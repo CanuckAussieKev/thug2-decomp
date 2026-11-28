@@ -79,6 +79,7 @@ constexpr std::array<const char*, section::kCount> kSections{
     "the front layer's depth",
     "the front layer's light",
     "the front layer's mirror and what is behind",
+    "ReSTIR DI's primary materials",
 };
 
 constexpr std::array<const char*, kPhaseCount> kPhases{

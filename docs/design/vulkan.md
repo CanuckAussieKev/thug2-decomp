@@ -6974,6 +6974,20 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   check's means equal to the last digit). Registers 168 -> 80 / 80 / 128. With frame_profile, the passes count what
   they did each frame (pixels, grid fallbacks, candidates, rays, the candidates the rays meet, history, cells made) and a
   pass far above its usual time is logged with the counts ("restir slow pass").
+- **Round GPU2: the primary surfaces as a visibility record and a material pass** (UE5's VisBuffer + material pass -
+  deferred texturing). PASS_PRIMARY now traces the camera ray and takes camera_surface's decisions (the drawn surface at
+  the depth, the layer lying on it, the depth's triangle where the rays' rule differs, the depth's own surface) with the
+  cheap tests alone - the triangle's corners readable, its mesh not hidden - and writes the chosen triangle's ids
+  (instance, primitive, custom index, barycentrics; the layer's) into the pixel's shared rows; PASS_PRIMARY_MATERIAL
+  reads them and evaluates hit_surface_at there (the transform from the instance's TLAS record), then writes the rows
+  and the reservoir's surface as before. The same surfaces and numbers (thug2_vulkan_restir_check's values equal to the
+  last digit); the camera ray's query state and the material walk no longer share one shader's registers. A raster
+  prepass writing the same ids (instance, primitive, barycentrics) would replace PASS_PRIMARY.
+- **Round GPU2: a see-through fragment's own rays only where it shows**: the forward pass's traced see-through keys
+  (kSurfaceSunTraced - the sun's, the local lights' and the indirect rays) branch once on "not the inputs' or the front
+  layer's surface, and kept" (ff_shaders.cpp surface_rays_kept: the alpha test and the coverage test it will take, an
+  alpha above 0 - the keys are alpha blends): a fragment that is discarded or adds nothing traces nothing. The same
+  picture.
 - **Round BUDGET: the lighting passes to a fixed budget** (120 fps at 2560 x 1440 DLSS Quality + Ray Reconstruction on
   an RTX 5070 Ti). Approved compromises, each the practice of shipping real-time path tracers:
   - ReSTIR DI, RTXDI's shape: PASS_BOUNDS prepares each listed triangle once a frame - its corners in the world and 16

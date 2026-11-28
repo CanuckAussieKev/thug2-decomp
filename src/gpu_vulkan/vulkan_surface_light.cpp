@@ -1499,6 +1499,7 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
     // visibility themselves, through the frame's TLAS - one rule for every see-through fragment lit per pixel. Not
     // where the device can't trace from a fragment shader or no TLAS was built this frame (the fallbacks stand).
     // (round BIND: their rays read the material table - set 2 - as every light ray does)
+    // (round GPU2: an alpha blend's alone - ff_shaders.cpp surface_rays_kept traces nothing for a fragment of alpha 0)
     if (overlay && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
         state.materials.descriptor_set() != VK_NULL_HANDLE) {
         fragment.surface = static_cast<uint8_t>(fragment.surface | kSurfaceSunTraced);

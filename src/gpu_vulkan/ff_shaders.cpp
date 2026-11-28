@@ -1607,6 +1607,39 @@ void surface_coat_layer(std::string& out, const FragmentKey& key, uint32_t sampl
               num(rt::material_values(rt::MaterialKind::kLacquer).roughness), ", surface_coat);\n    }"});
 }
 
+// (NOT ORIGINAL - round GPU2) Whether a see-through fragment that traces its own light (surface_sun_key) leaves anything
+// in the picture, decided before its rays from the alpha its program has made (surface_finish leaves the alpha alone;
+// fragment_shader_glsl clamps it, then the alpha test and the coverage test discard): kept by both tests, and with an
+// alpha above 0 - such a draw is an alpha blend (vulkan_surface_light.cpp surface_light_finish: see_through, the
+// transparency layer's colour factors the same), so a fragment of alpha 0 adds its colour x 0 and keeps what is there
+// whole. A discarded or invisible fragment's light is never seen: the rays are spent only on the fragments that show
+// (the early-out every forward ray-traced translucency takes - DXR 1.1 inline rays in a pixel shader cost per invocation).
+// Water draws keep their own alpha path (water_shade): no early-out there.
+// (the alpha test's comparisons as GLSL - CompareFunc's order; fragment_alpha_test)
+constexpr std::array<const char*, 9> kAlphaTests = {"", "", "<", "==", "<=", ">", "!=", ">=", ""};
+
+std::string surface_rays_kept(const FragmentKey& key)
+{
+    if (key.water != 0U) {
+        return "true";
+    }
+    const std::string alpha = "clamp(colour.a, 0.0, 1.0)";
+    // (a helper invocation - a quad's lane outside the triangle, run for its neighbours' derivatives - writes nothing, and
+    // no derivative after this point is taken of the light the rays bring: its rays are never seen either)
+    std::string kept = "!gl_HelperInvocation && " + alpha + " > 0.0";
+    if (key.alpha_test == CompareFunc::kNever) {
+        return "false";
+    }
+    if (key.alpha_test != CompareFunc::kOff && key.alpha_test != CompareFunc::kAlways) {
+        kept += std::string(" && floor(") + alpha + " * 255.0 + 0.5) " +
+                core::at(kAlphaTests, core::to_underlying(key.alpha_test)) + " u.alpha_reference.x";
+    }
+    if ((key.light & kLightDepthHalf) != 0U) {
+        kept += " && " + alpha + " > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x)";
+    }
+    return "(" + kept + ")";
+}
+
 // (NOT ORIGINAL - round CENSUS: the bake ratio retired) A surface lit per pixel without a light store (an unlit object's
 // own baked colours, a world mesh the relit data has no entry for, a relit mesh's vertex without a store word): `light`
 // names its colour as light - the original's bake x the light field's now-over-bake ratio where it stands (the instance
@@ -1693,26 +1726,30 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // diffuse's: < 0 the same as the diffuse's (surface_li.b)
     add(out, {"    float surface_spec_w = -1.0;"});
     if (surface_sun_key(key) && inputs) {
-        const std::string unseen = std::string("!light_here()") + (front ? " && !light_front_at" : "");
+        // (round GPU2) the fragment's rays only where it is neither the inputs' surface nor the front layer's and it will
+        // leave something in the picture (surface_rays_kept: its alpha test, its coverage, an alpha blend's zero alpha) -
+        // one branch over the three lights' rays (the same calls, in the same order)
+        add(out, {"    if (!light_here()", front ? " && !light_front_at" : "", " && ", surface_rays_kept(key), ") {"});
         if ((key.surface & kSurfaceLit) != 0U) {
-            add(out, {"    if (", unseen, " && v_surface_base.w < -0.5 && dot(s.light_toward[0].xyz, s.light_toward[0].xyz) > 0.0) {\n"
-                      "        surface_traced = surface_sun_traced(surface_eye, surface_geo, s.light_toward[0].xyz, "
-                      "SURFACE_OBJECT_SUN_RAYS);\n    }"});
+            add(out, {"        if (v_surface_base.w < -0.5 && dot(s.light_toward[0].xyz, s.light_toward[0].xyz) > 0.0) {\n"
+                      "            surface_traced = surface_sun_traced(surface_eye, surface_geo, s.light_toward[0].xyz, "
+                      "SURFACE_OBJECT_SUN_RAYS);\n        }"});
         } else {
-            add(out, {"    if (", unseen, " && s.sun.w > 0.5) {\n"
-                      "        surface_traced = surface_sun_traced(surface_eye, surface_geo, s.sun.xyz, SURFACE_LIGHT_RAYS);\n    }"});
+            add(out, {"        if (s.sun.w > 0.5) {\n"
+                      "            surface_traced = surface_sun_traced(surface_eye, surface_geo, s.sun.xyz, SURFACE_LIGHT_RAYS);\n"
+                      "        }"});
         }
         // (NOT ORIGINAL - round VEIL: kSurfaceLampsGlsl) ... and its local lights sampled here, on the side facing the eye
-        add(out, {"    if (", unseen, ") {\n        surface_lamps = surface_lamps_traced(surface_eye, "
-                  "dot(surface_geo, surface_v) >= 0.0 ? surface_geo : -surface_geo);\n    }"});
+        add(out, {"        surface_lamps = surface_lamps_traced(surface_eye, "
+                  "dot(surface_geo, surface_v) >= 0.0 ? surface_geo : -surface_geo);"});
         // (NOT ORIGINAL - round DEPTH: kSurfaceIndirectGlsl) ... and where ReSTIR GI lit the view, its indirect light the
         // front layer's rule (the sky's samples + the radiance cache's bounce) in place of the store's environment's
         // diffuse light; its specular estimate kept (nothing traces this fragment's reflection - not the reflections
         // pass, which sees the prepass's and the layer's surfaces alone - and GI's specular is the inputs')
-        add(out, {"    if (", unseen, " && SURFACE_GI_LIT) {\n"
-                  "        surface_li = vec4(surface_traced, 0.0, 0.0, 1.0);\n        surface_spec_w = 1.0;\n"
-                  "        surface_lamps += surface_indirect_traced(surface_eye, "
-                  "dot(surface_geo, surface_v) >= 0.0 ? surface_geo : -surface_geo);\n    }"});
+        add(out, {"        if (SURFACE_GI_LIT) {\n"
+                  "            surface_li = vec4(surface_traced, 0.0, 0.0, 1.0);\n            surface_spec_w = 1.0;\n"
+                  "            surface_lamps += surface_indirect_traced(surface_eye, "
+                  "dot(surface_geo, surface_v) >= 0.0 ? surface_geo : -surface_geo);\n        }\n    }"});
     }
     // (round DB: the decals' material layers - the environment's weight above stays the surface's own roughness's: what
     // the reflections pass, which sees the surface and not its decals, takes over; the layered material weighs the rest)
@@ -2501,9 +2538,8 @@ void fragment_alpha_test(std::string& out, const FragmentKey& key)
         add(out, {"    discard;"});
         return;
     }
-    static constexpr std::array<const char*, 9> kTests = {"", "", "<", "==", "<=", ">", "!=", ">=", ""};
     add(out, {"    float alpha8 = floor(colour.a * 255.0 + 0.5);"});
-    add(out, {"    if (!(alpha8 ", core::at(kTests, core::to_underlying(key.alpha_test)), " u.alpha_reference.x)) discard;"});
+    add(out, {"    if (!(alpha8 ", core::at(kAlphaTests, core::to_underlying(key.alpha_test)), " u.alpha_reference.x)) discard;"});
 }
 
 } // namespace
