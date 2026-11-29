@@ -12,8 +12,8 @@ namespace pre {
 class ArchiveFile;
 }
 
-// The asynchronous file system: up to 16 open file handles, with reads completed by a platform I/O thread and
-// their callbacks run later on the main thread (WaitForIO / ExecuteCallbacks). Files inside loaded .pre
+// The asynchronous file system: up to 16 open file handles, with overlapped reads whose completions the main
+// thread polls (the original also had an I/O thread poll them - async.cpp platform_init) and their callbacks run later (WaitForIO / ExecuteCallbacks). Files inside loaded .pre
 // archives are served directly from memory instead.
 //
 // AsyncFileHandle is the handle every platform shares; its virtual os_* methods are the
