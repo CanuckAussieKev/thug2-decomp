@@ -202,6 +202,9 @@ struct ForwardLocalLights {
 // tables (after rt_path.h's kPathGlsl, rt_lamp_glsl and vulkan_rt_scene.h emitter_faces_glsl; the caller declares
 // `lamps[]`). The forward pass's see-through fragments read it (ff_shaders.cpp kSurfaceLampsGlsl).
 [[nodiscard]] std::string_view local_light_seen_glsl();
+// (round LEFTOVER) GLSL: local_light_offset alone (in local_light_seen_glsl already) - where every ray from a surface
+// starts, off the point along its normal: for a shader without the list (the cel shading's sun ray).
+[[nodiscard]] std::string_view local_light_offset_glsl();
 // (round PERF) GLSL: the radiance cache's writes - a point's entry claimed (cache_claim) and a sample of its bounce
 // (cache_add) or of its direct light (cache_add_direct) added to the entry's sums, which ReSTIR GI's resolve pass folds
 // into its light the next frame. After light_sample_glsl with LL_CACHE; the caller declares `cache[]` writable and defines

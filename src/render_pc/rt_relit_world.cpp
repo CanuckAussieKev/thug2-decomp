@@ -1324,10 +1324,16 @@ bool finish_job(rt::RayTracing& tracer, const rt::RelitSettings& settings)
     }
     Job job = std::move(st.job);
     st.job = Job{};
-    const bool whole = std::ranges::all_of(job.order, [&st](const VertexBufferData* buffer) {
-        const auto found = st.entries.find(buffer);
-        return found != st.entries.end() && found->second.analysed;
-    });
+    // (round LEFTOVER) the order still whole - every entry still there - and each one asked of still in the data. Before,
+    // every entry of the order had to be in the data: a level with a mesh the data hasn't got (Barcelona's 30 - 40, in
+    // the order from its load on, never analysed) dropped every answer, so the sun was never traced again after the
+    // loading screen's - its meshes lit toward another sun kept their store unwritten (155 world meshes a frame drawn as
+    // meshes without a light of their own, at every time of day)
+    const bool whole =
+        std::ranges::all_of(job.order, [&st](const VertexBufferData* buffer) { return st.entries.contains(buffer); }) &&
+        std::ranges::all_of(job.ask.spans, [&st, &job](const rt::RelitSpan& span) {
+            return span.mesh < job.order.size() && st.entries.at(core::at(job.order, span.mesh)).analysed;
+        });
     const uint64_t pass = job.kind == Job::Kind::kBounce ? st.bounce_begun : st.relights;
     if (job.relight != pass || !whole || answers.size() != job.ask.requests.size()) {
         return true;

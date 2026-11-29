@@ -985,15 +985,18 @@ void cache_add_direct(vec3 at, vec3 ng, vec3 light, inout uint rng)
 namespace {
 // (round VEIL) local_light_glsl in two: what a pick sends a point (no scene table read - the forward pass's lamps read
 // it alone: local_light_seen_glsl) and the pick made from the list (the triangles' corners, emission and instances)
-constexpr std::string_view kLocalSeenGlsl = R"(
+constexpr std::string_view kLocalSeenHeadGlsl = R"(
 struct LocalLight {
     vec3 light;
     vec3 dir;
     float reach;
     float pdf;
 };
-float local_light_offset(vec3 p) { return 0.02 + 2.0e-5 * max(abs(p.x), max(abs(p.y), abs(p.z))); }
-// (round PF) A point of a local light as the list picks it - its entry `e`, and `uv` the point on a triangle: what of it
+)";
+// (round LEFTOVER: on its own - local_light_offset_glsl)
+constexpr std::string_view kLocalOffsetGlsl =
+    "float local_light_offset(vec3 p) { return 0.02 + 2.0e-5 * max(abs(p.x), max(abs(p.y), abs(p.z))); }\n";
+constexpr std::string_view kLocalSeenTailGlsl = R"(// (round PF) A point of a local light as the list picks it - its entry `e`, and `uv` the point on a triangle: what of it
 // doesn't depend on who looks (a triangle's point y, its normal, its emission there and the pdf per unit of its area; a
 // lamp's record index and the entry's pdf). local_light_at = this + light_seen_from; the presampled pool (below) keeps it.
 struct LightPick {
@@ -1150,11 +1153,18 @@ bool local_light_at(uint e, uint count, vec2 uv, vec3 at, out LocalLight l)
 )";
 } // namespace
 
-std::string_view local_light_seen_glsl() { return kLocalSeenGlsl; }
+std::string_view local_light_offset_glsl() { return kLocalOffsetGlsl; }
+
+std::string_view local_light_seen_glsl()
+{
+    static const std::string made =
+        std::string(kLocalSeenHeadGlsl) + std::string(kLocalOffsetGlsl) + std::string(kLocalSeenTailGlsl);
+    return made;
+}
 
 std::string_view local_light_glsl()
 {
-    static const std::string made = std::string(kLocalSeenGlsl) + std::string(kLocalPickGlsl);
+    static const std::string made = std::string(local_light_seen_glsl()) + std::string(kLocalPickGlsl);
     return made;
 }
 

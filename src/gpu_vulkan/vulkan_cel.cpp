@@ -45,8 +45,6 @@ constexpr std::size_t kSide = 4;
 constexpr uint32_t kFvfNormalBit = 0x010U;
 constexpr float kBaseHeight = 720.0F;
 constexpr float kEdgeWidth = 0.75F;      // a band's edge: this many of the derivative's width (about a pixel)
-constexpr float kRayOffset = 2.0F;       // the ray's start off the surface (the relit mode's own)
-constexpr float kRayAlong = 1.0F;        // ... and along the sun
 constexpr float kRayLength = 1.0e6F;     // (further than any level)
 constexpr float kFadeStart = 2500.0F;    // the world's lines faded out over this distance (world units) ...
 constexpr float kFadeEnd = 9000.0F;
@@ -838,7 +836,8 @@ void fill_cel_uniforms(const Backend& state, const GpuStateBlock& block, CelUnif
     uniforms->sun_light = {std::get<0>(view.world.sun) * exposure, std::get<1>(view.world.sun) * exposure,
                            std::get<2>(view.world.sun) * exposure, rt::kCelRimThreshold};
     fill_eye_to_world(block, &uniforms->eye_to_world);
-    uniforms->ray = {kRayOffset, kRayAlong, kRayLength, rt::kCelAmbientStops};
+    // (round LEFTOVER: x, y unused - the sun ray starts at local_light_offset, ff_shaders.cpp cel_declarations)
+    uniforms->ray = {0.0F, 0.0F, kRayLength, rt::kCelAmbientStops};
     uniforms->flatten = {rt::kCelFlattenBias, settings.flatten, rt::kCelResidualStep, 0.0F};
     const float height = static_cast<float>(std::max<uint32_t>(block.viewport.height, 1));
     uniforms->outline = {rt::kCelHullPixels * settings.outline_width * height / kBaseHeight, rt::kCelInkLightness,

@@ -4717,8 +4717,13 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // themselves (ReSTIR DI's grid and pool, one inline shadow ray). A pane low beside the box, the lamp across the box
     // from it: where the lamp sees the pane's point its light is the lamp model's (as the layer's above), in the box's
     // shadow none.
-    {
+    // (round LEFTOVER) `direct` kPasses: rt_lights' passes tier as well - no ReSTIR DI or GI to make the local group's
+    // pool; the forward pass makes it (vulkan_surface_light.cpp write_forward_lights). Before, no lamp light on the pane.
+    const auto veil_case = [&](vk::RtDirectLight direct, const char* what) {
         vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
+        vk::RtLightSettings veil_lights = lights;
+        veil_lights.direct = direct;
+        vk::set_rt_light_settings(veil_lights);
         const std::array<rt::Light, 1> veil_points{{{.kind = rt::Light::Kind::kPoint,
                                                      .colour = {1.0F, 0.9F, 0.7F},
                                                      .position = floats(kVeilLamp),
@@ -4811,8 +4816,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         }
         tally->check(ok && veil_made && veil_lit > 300 && veil_ratio >= kFrontRatioLow && veil_ratio <= kFrontRatioHigh &&
                          veil_dark * 100 <= veil_lit,
-                     text::format("  (round VEIL) a pane without a front layer (ReSTIR GI off) samples the local lights "
-                                  "itself: %d pixels the lamp sees, their light %.4f x the lamp model's (%d dark)",
+                     text::format("  %s: %d pixels the lamp sees, their light %.4f x the lamp model's (%d dark)", what,
                                   veil_lit, veil_ratio, veil_dark));
         tally->check(ok && veil_made && veil_shaded > 100 && veil_shaded_lit == 0,
                      text::format("  ... %d in the box's shadow of the lamp: brightest %.4f (the lit ones' mean %.4f), %d lit",
@@ -4826,7 +4830,11 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                      text::format("  (round BIND) the lamps traced here are the lamps pass's own (lamps_drawn %.1f): the "
                                   "light store holds none of their light - counted once",
                                   static_cast<double>(rt::lamps_drawn())));
-    }
+        vk::set_rt_light_settings(lights);
+    };
+    veil_case(vk::RtDirectLight::kRestir,
+              "(round VEIL) a pane without a front layer (ReSTIR GI off) samples the local lights itself");
+    veil_case(vk::RtDirectLight::kPasses, "(round LEFTOVER) ... in rt_lights' passes tier (no ReSTIR DI or GI)");
     // (round DEPTH - ff_shaders.cpp kSurfaceIndirectGlsl) With ReSTIR GI on, a pane seen through another one: its fragments
     // are neither the inputs' surface nor the front layer's (the pane over it is). A pane low over the floor (5 units: past
     // kLayerLift, not a layer of it) beside the box's lamp-lit wall (a fifth of its sky the wall: its bounce), a second
@@ -4839,8 +4847,13 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // points' radiance cache cells never written while it is seen through the high pane (checked), so its bounce is
     // traced on there (light_bounce_glsl traced_bounce - the front layer's rule) where before it took 0
     const auto depth_case = [&](const std::array<double, 5>& kLowPane, const std::array<double, 5>& kHighPane,
-                                const Vec3& lamp_at, bool miss, double kDepthTolerance, const char* what) {
+                                const Vec3& lamp_at, bool miss, double kDepthTolerance, const char* what,
+                                bool passes = false) {
         vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
+        // (round LEFTOVER) `passes`: rt_lights' passes tier (no ReSTIR DI)
+        vk::RtLightSettings depth_lights = lights;
+        depth_lights.direct = passes ? vk::RtDirectLight::kPasses : vk::RtDirectLight::kRestir;
+        vk::set_rt_light_settings(depth_lights);
         const std::array<rt::Light, 1> depth_points{{{.kind = rt::Light::Kind::kPoint,
                                                       .colour = {1.0F, 0.9F, 0.7F},
                                                       .position = floats(lamp_at),
@@ -4870,7 +4883,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         if (!miss) {
             frames(&kLowPane, nullptr, &low_only); // (first: the low pane the front layer - its cells written)
         }
-        frames(&kLowPane, &kHighPane, &both, miss ? &both_frames : nullptr);
+        frames(&kLowPane, &kHighPane, &both, miss || passes ? &both_frames : nullptr);
         if (miss) {
             std::vector<uint8_t> entries;
             vk::FrameLightList list;
@@ -4955,6 +4968,11 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // cell of the radiance cache is ever written while it is behind the high pane. Before, 0 there.
     depth_case({20.0, -26.0, -12.0, -40.0, 40.0}, {50.0, -22.0, -6.0, 14.0, 81.0}, Vec3{-60.0, 15.0, 0.0}, true, 0.10,
                "(round BIND) ... the pane in the air, a miss of the radiance cache: its bounce traced on");
+    // (round LEFTOVER) DEPTH's case in rt_lights' passes tier: the lamp's light on the low pane behind the high one the
+    // same as on it as the front layer (the pool ReSTIR GI's: restir_local_lights makes it with the list).
+    depth_case({5.0, -26.0, -12.0, -40.0, 40.0}, {40.0, -23.0, -4.0, 16.0, 84.0}, kVeilLamp, false, 0.08,
+               "(round LEFTOVER) ... in rt_lights' passes tier (no ReSTIR DI)", true);
+    vk::set_rt_light_settings(lights);
     vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
     vk::set_rt_light_settings({});
     rt::set_level_emitters({});

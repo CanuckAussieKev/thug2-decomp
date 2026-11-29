@@ -16,6 +16,7 @@
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_light_census.h"
+#include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/surface_trail.h"
 #include "engine/gfx/water_surfaces.h"
@@ -946,7 +947,17 @@ void write_forward_lights(Backend& state, VkCommandBuffer commands)
     if (own.forward_lights.buffer == VK_NULL_HANDLE) {
         return; // (no draw asked for it: no see-through fragment traces this view)
     }
-    const ForwardLocalLights lights = restir_forward_local_lights(state);
+    ForwardLocalLights lights = restir_forward_local_lights(state);
+    // (round LEFTOVER) rt_lights' passes tier without ReSTIR GI - no pass made the local group's pool this frame: the
+    // see-through fragments' lamps (ff_shaders.cpp kSurfaceLampsGlsl) took none. The list and its pool are made here
+    // for them (restir_local_lights - the same lights, the same pool ReSTIR DI and GI sample), while the lamps pass owns
+    // the lamps (lamps_drawn: else the light store holds their light). One light in both tiers.
+    if (core::at(lights.pool, 2) == 0U && rt::lamps_drawn() > 0.0F) {
+        RestirLocalLights local;
+        if (restir_local_lights(state, commands, scene_lighting(false, true), &local)) {
+            lights = restir_forward_local_lights(state);
+        }
+    }
     std::array<uint32_t, kForwardLightsWords> words{};
     std::copy(lights.pool.begin(), lights.pool.end(), words.begin());
     std::copy(lights.grid.begin(), lights.grid.end(), words.begin() + 4);

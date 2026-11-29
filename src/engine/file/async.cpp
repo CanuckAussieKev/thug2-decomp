@@ -36,8 +36,6 @@ constexpr int kDefaultBufferBytes = 0x10000;
 constexpr int kEventBitMask = 31;            // an event number's bit in the callback mask
 constexpr int kEventSeek = 5;                // io_done_handler's event that sets the anchor point
 constexpr int kSectorMask = 0x7FF;           // reads are in whole 2 KB sectors (unbuffered I/O)
-constexpr int kIoPollMs = 66;                // the I/O thread's period
-constexpr int kIoThreadStackBytes = 0x4000;
 constexpr int kWindowsXpMajorVersion = 5;    // overlapped I/O only after it
 constexpr size_t kGapStart = 0x3C;           // PcAsyncFileHandle: the bytes not understood
 constexpr size_t kGapEnd = 0x7C;
@@ -58,7 +56,7 @@ struct PendingCallback {
     int value;
 };
 
-// NOT ORIGINAL grouping - the asynchronous files: the handles, the reads pending (shared with the platform I/O thread),
+// NOT ORIGINAL grouping - the asynchronous files: the handles, the reads pending,
 // the loader module and the callbacks waiting. Made on first use, never destroyed (async_state()).
 struct AsyncState {
     std::array<AsyncFileHandle*, kMaxHandles> pool_{};
@@ -79,7 +77,7 @@ AsyncState& async_state()
     return state.get();
 }
 
-// Shared with the platform I/O thread: plain (volatile) accesses, as in the original.
+// Plain (volatile) accesses, as in the original (which shared them with its I/O thread).
 std::array<AsyncFileHandle*, kMaxHandles>& slab_bank() { return async_state().pool_; }
 int& handles_in_use() { return async_state().handles_in_use_; }
 volatile int& pending_io_counter() { return async_state().pending_reads_; }
@@ -155,7 +153,7 @@ int AsyncFileHandle::get_file_size()
         return outcome_val_;
     }
     while (payload_bytes_ < 0) {
-        // the platform's open sets it (on the I/O thread when overlapped)
+        // the platform's open sets it
     }
     return payload_bytes_;
 }
@@ -305,6 +303,7 @@ void async_wait_for_io(bool all)
         debug::printf("CAsyncFileLoader waiting for io completion: busy count %d completion %d\n", pending_io_counter(),
                       io_completed());
         while (!io_completed()) {
+            async_poll_handles(); // NOT ORIGINAL - the completions found here (the original waited for its I/O thread)
         }
         debug::printf("CAsyncFileLoader got completion: busy count %d completion %d\n", pending_io_counter(),
                       io_completed());
@@ -343,6 +342,7 @@ AsyncFileHandle* async_get_handle()
         } else {
             const AsyncFileHandle* busy = core::at(slab_bank(), first_free);
             for (bool again = true; again; again = busy->in_flight_ops() > 0) {
+                async_poll_handles(); // NOT ORIGINAL - as async_wait_for_io (no I/O thread completes it meanwhile)
                 async_execute_callbacks();
                 first_free = handles_in_use();
             }
@@ -557,7 +557,7 @@ bool PcAsyncFileHandle::os_close_file()
     return true;
 }
 
-// 0x005B9680 (called by the I/O thread while the handle is busy)
+// 0x005B9680 (polled while the handle is busy)
 bool PcAsyncFileHandle::os_read_finished()
 {
     if (!use_overlapped_io()) {
@@ -615,21 +615,13 @@ int PcAsyncFileHandle::os_read_chunk(void* buffer, int size, int count)
 }
 
 namespace {
-// 0x005B9B40: the I/O thread - every 66 ms, lets each busy handle check whether its I/O has finished
-DWORD WINAPI async_io_thread(void* /*unused*/)
-{
-    for (;;) {
-        Sleep(kIoPollMs);
-        for (int i = 0; i < kMaxHandles; ++i) {
-            AsyncFileHandle* file = core::at(slab_bank(), i);
-            if (file && file->is_occupied()) {
-                file->os_read_finished();
-            }
-        }
-    }
-}
-
-// 0x005B9B80: create the 16 PC handles (or reset them), start the I/O thread, choose overlapped I/O
+// 0x005B9B80: create the 16 PC handles (or reset them), choose overlapped I/O.
+// NOT ORIGINAL - no I/O thread: a read's completion is claimed only on the main thread (the loader module's task each
+// frame, a blocking read's wait, async_wait_for_io and async_get_handle's waits poll the handles themselves).
+// Original behaviour: it also started an I/O thread (0x005B9B40) that called each busy handle's os_read_finished every
+// 66 ms. Both threads claimed the same completion without a lock: when the thread won the race for a blocking read,
+// its wait in os_read_chunk saw the read no longer pending and spun for good (a load that hung once loading BA's
+// animations); both could also complete it twice, and the busy counts and callback lists were changed from two threads.
 void platform_init()
 {
     for (int i = 0; i < kMaxHandles; ++i) {
@@ -641,8 +633,6 @@ void platform_init()
             memory::make_owned<PcAsyncFileHandle>()}; // (the pool's, for the game's life)
         core::at(slab_bank(), i) = handle;
     }
-    CreateThread(nullptr, kIoThreadStackBytes, async_io_thread, nullptr, 0, nullptr);
-
     OSVERSIONINFOA version = {};
     version.dwOSVersionInfoSize = sizeof(version);
     THUG2_MSVC_WARNING(suppress : 4996) // GetVersionExA: deprecated, but what the original asks
@@ -675,7 +665,7 @@ void register_logic_task(tasks::SchedulerTask* task)
 
 } // namespace
 
-// 0x005B9780: give each busy handle the chance to complete (also done by the I/O thread)
+// 0x005B9780: give each busy handle the chance to complete
 void async_poll_handles()
 {
     for (int i = 0; i < kMaxHandles; ++i) {
