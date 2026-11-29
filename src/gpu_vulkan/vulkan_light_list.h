@@ -260,6 +260,9 @@ struct FrameLightList {
 //   float sun_kept(vec3 at); vec3 sky_radiance(vec3 dir); float sky_density(vec3 dir);
 //   vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 dir)   - the light along dir x its
 //       visibility / its density: x a BSDF x the cosine, or x a phase, the estimate (n = ng = vec3(0): a medium's point)
+//   (round REUSE) with `ll_sample_traced = false` light_sample traces no ray: the estimate unshadowed, the sample kept in
+//       `ll_sample` (LightSampleKept: kind LL_SAMPLE_DISC / _SKY / _LOCAL - 0 none -, light unshadowed, pdf, reach, a
+//       local light's point `pick`) - for a caller that resamples the samples and traces the one it keeps
 // With LL_NO_DISC (round FL) a pick of the disc brings nothing: the estimate is of the rest of the list (the caller owns
 // the disc's light - its own visibility ray).
 // With LL_CACHE (the caller's `cache[]` - ReSTIR GI's radiance cache, CACHE_STRIDE uvec4s an entry -, CACHE_CAPACITY,

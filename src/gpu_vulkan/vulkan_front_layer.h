@@ -19,7 +19,8 @@
 //   2. Its light (this pass, compute with ray queries): the point from that depth, its normal from its neighbours' (the
 //      layer's own pixels; a flat pane or the water's rest surface), and the light list ReSTIR GI used this frame
 //      (vulkan_light_list.h FrameLightList - the disc, the sky's grid, the emitting triangles, the lamps, one list, the
-//      same power) sampled by the shared light_sample (kSamples a pixel, each one light and one ray) with the disc left
+//      same power) sampled by the shared light_sample's draw (round REUSE: kFrontLayerCandidates a pixel resampled with
+//      the point's last reservoir - ReSTIR DI's temporal reuse - and the one kept traced) with the disc left
 //      to its own ray (LL_NO_DISC): the disc's visibility traced toward a point of it (its cone; the clouds' shadow map)
 //      - the shading puts the sun's or the moon's light through the light model with it, as the shadows pass's
 //      visibility on an opaque surface -; the rest of the list on a white diffuser (x cos / pi) + the radiance cache's
@@ -47,8 +48,11 @@ namespace render::vulkan {
 
 struct Backend;
 
-// The light samples a layer pixel takes a frame (one light, one ray each), and the most frames a pixel's history weighs.
-inline constexpr uint32_t kFrontLayerSamples = 2;
+// (round REUSE) The light list's candidates a layer pixel draws a frame (light_sample's draw - unshadowed, no ray) into its
+// reservoir, which also takes the point's last one; its one kept sample traced (one ray - two samples a frame, each
+// traced, before).
+inline constexpr uint32_t kFrontLayerCandidates = 2;
+// The most frames a pixel's history weighs.
 // (round PERF) The layer's update paths into the radiance cache (SHaRC's update - ReSTIR GI's cache pass is the opaque
 // surfaces'): a frame, every pixel of one 8 x 8 tile in this many traces its bounce and adds it to its cell - each tile
 // in turn, every this many frames (a trusted cell is freed after the cache's 64 frames without a sample). Whole tiles,

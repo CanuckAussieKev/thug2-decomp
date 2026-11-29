@@ -26,6 +26,7 @@
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_pass_profile.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_ring.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
@@ -67,7 +68,12 @@ constexpr uint32_t kBindingTail = kBindingCloudMap + 1; // (round GPU) the tail 
 static_assert(kBindingTail == 24);
 constexpr uint32_t kBindingBounce = kBindingTail + 1; // (round GPU) the bounce pass's queue (kBody's Bounced: binding 25)
 static_assert(kBindingBounce == 25);
-constexpr uint32_t kBindingCount = kBindingBounce + 1;
+// (round REUSE) the layer's light reservoirs: this frame's (written), the last view's (read) - kBody's LayerReservoirs
+constexpr uint32_t kBindingReservoirsNow = kBindingBounce + 1;
+static_assert(kBindingReservoirsNow == 26);
+constexpr uint32_t kBindingReservoirsBefore = kBindingReservoirsNow + 1;
+constexpr uint32_t kBindingCount = kBindingReservoirsBefore + 1;
+constexpr VkDeviceSize kReservoirBytes = 32; // (two uvec4s a pixel of the view)
 constexpr VkDeviceSize kTailEntryBytes = 16;   // (a uvec4 a queued pixel, after the dispatch's and the length's uvec4)
 constexpr VkDeviceSize kBounceEntryBytes = 48; // (three)
 constexpr uint32_t kTailGroup = 64;           // (the shader's TAIL_GROUP)
@@ -192,6 +198,10 @@ layout(std430, set = 0, binding = 25) buffer Bounced {
     uint bounce_count;
     uvec4 bounced[];
 };
+// (round REUSE) the layer's light reservoirs, two uvec4s a pixel of the view (layer_reservoir_words): this frame's,
+// written, and the last view's, read
+layout(std430, set = 0, binding = 26) writeonly buffer LayerReservoirs { uvec4 reservoirs_now[]; };
+layout(std430, set = 0, binding = 27) readonly buffer LayerReservoirsBefore { uvec4 reservoirs_before[]; };
 const uint TAIL_GROUP = 64u; // (local_size_x x local_size_y - the queues' passes)
 const uint FRONT_RAYS = 15u; // (the light rays' kinds: the world, the objects, the cut-outs, drawn apart - ReSTIR GI's)
 // (round LW) the most frames a reflection's history weighs (a mirror's light moves with the view: shorter than the light's;
@@ -221,6 +231,23 @@ bool in_front(ivec2 q, out float z, bool water)
     return z < 1.0 && z < opaque && (water || abs(z - opaque) > max(1.0e-6, (1.0 - opaque) * 0.01));
 }
 bool in_front(ivec2 q, out float z) { return in_front(q, z, false); }
+// The layer's point `here` (`dist` from the eye) in the last view's layer: its pixel `qi` there, where the layer's depth
+// there is the same point (within 2 % of the distance + 1 unit) - the history's test.
+bool history_pixel(vec3 here, float dist, out ivec2 qi)
+{
+    qi = ivec2(0);
+    if (pass.prev.y > 0.5) {
+        vec4 q = pass.prev_to_pixel * vec4(here, 1.0);
+        if (q.w > 0.0) {
+            qi = ivec2(floor(q.xy / q.w));
+            if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
+                float hz = imageLoad(h_depth, qi).r;
+                return hz < 1.0 && length(before_world_at(vec2(qi) + 0.5, hz) - here) <= 0.02 * dist + 1.0;
+            }
+        }
+    }
+    return false;
+}
 // (round POOL) Whether the see-through surface drawn `dist` along the view's `dir` is water: a ray from the eye over a
 // short span round it, every surface met there (the opaque ones too - the bed under a shallow pool) asked its material's
 // class (the material table's rt::kReflectWater - the class the rays and the path tracer meet water by). The layer's test
@@ -268,92 +295,6 @@ vec3 front_normal(ivec2 p, vec3 here, vec3 dir, bool water)
 
 )";
 constexpr const char* kBodyTail = R"(
-// (round LW) What a mirror at `origin` facing `n` reflects along `r`: the closest surface (the world, the objects, the
-// cut-outs by their alpha) lit (hit_lit) - or the sky's light that way (the disc's glint is the water's own: its
-// glitter). `travel` the hit's distance (-1: the sky).
-vec3 mirror_light(vec3 origin, vec3 r, inout uint rng, out float travel)
-{
-    travel = -1.0;
-    rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, FRONT_RAYS, origin, 0.0, r, LL_REACH);
-    while (rayQueryProceedEXT(query)) {
-        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
-            cutout_kept(rayQueryGetIntersectionInstanceIdEXT(query, false), rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
-                        rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
-                        rayQueryGetIntersectionBarycentricsEXT(query, false))) {
-            rayQueryConfirmIntersectionEXT(query);
-        }
-    }
-    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-        return sky_radiance(r);
-    }
-    HitSurface h;
-    if (!hit_surface(rayQueryGetIntersectionInstanceIdEXT(query, true), rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
-                     rayQueryGetIntersectionInstanceCustomIndexEXT(query, true),
-                     rayQueryGetIntersectionBarycentricsEXT(query, true),
-                     rayQueryGetIntersectionObjectToWorldEXT(query, true), r, h) || h.hidden) {
-        return vec3(0.0);
-    }
-    travel = rayQueryGetIntersectionTEXT(query, true);
-    return hit_lit(h, r, rng, true);
-}
-
-// (round SHEETS) What the layer's rest surface lets through from behind it: the view's ray from `origin` (just past the
-// surface) along `r` to the surface a camera ray takes there (camera_surface - the drawn surface's rule: a cut-out by its
-// alpha, a blended surface the prepass would keep, the blended world layer lying on it laid into its material), lit
-// (hit_lit), times what the see-through surfaces crossed before it let through (seen_through: a lower water
-// sheet, glass - each one's expected share, as every light ray takes them; the layer lying on the hit is its material's,
-// left out). Nothing met: no light (deep water - the water's body is the shading's), `travel` -1.
-vec3 behind_light(vec3 origin, vec3 r, inout uint rng, out float travel, out bool layered)
-{
-    travel = -1.0;
-    layered = false;
-    uint instance;
-    uint primitive;
-    uint id;
-    vec2 barycentrics;
-    float t;
-    mat4x3 to_world;
-    uint li;
-    uint lp;
-    uint lid;
-    vec2 lb;
-    mat4x3 lw;
-    HitSurface h;
-    // (camera_surface's steps, its layer known: trace_drawn_layered, the hit's surface, the layer laid by its alpha)
-    if (!trace_drawn_layered(origin, r, LL_REACH, -1.0, instance, primitive, id, barycentrics, t, to_world, layered, li, lp,
-                             lid, lb, lw) ||
-        !hit_surface_at(instance, primitive, id, barycentrics, to_world, r, no_cone(), h) || h.hidden) {
-        layered = false;
-        return vec3(0.0);
-    }
-    HitSurface layer;
-    if (layered && hit_surface_at(li, lp, lid, lb, lw, r, no_cone(), layer) && !layer.hidden && !layer.cut_out) {
-        float a = clamp(layer.alpha, 0.0, 1.0);
-        h.base_colour = mix(h.base_colour, layer.base_colour, a);
-        h.material.albedo = mix(h.material.albedo, layer.material.albedo, a);
-        h.material.f0 = mix(h.material.f0, layer.material.f0, a);
-        h.material.roughness = mix(h.material.roughness, layer.material.roughness, a);
-    } else {
-        layered = false;
-    }
-    travel = t;
-    float lift = RAY_LAYER_LIFT / max(abs(dot(h.normal, r)), 0.1); // (the layer lying on the hit: within this along the ray)
-    vec3 through = t > lift ? seen_through(RAY_WORLD_KINDS | RAY_OBJECT_KINDS, origin, r, t - lift) : vec3(1.0);
-    vec3 lit = hit_lit(h, r, rng, true);
-    // A blended surface met (one the prepass would keep - over half covering): a surface over its coverage, as the path
-    // tracer meets it (HIT_COVERAGE), the rest what lies behind it (a foam card round a buoy under the water's sheet is
-    // not a white floor)
-    if ((geometry_record(instance).instance_flags & HIT_INSTANCE_TRANSPARENT) != 0u) {
-        HitBlend b = hit_blend(instance, primitive, id, barycentrics);
-        float c = clamp(b.coverage, 0.0, 1.0);
-        float beyond_travel;
-        vec3 beyond = mirror_light(h.position + r * local_light_offset(h.position), r, rng, beyond_travel);
-        lit = lit * c + (beyond_travel > 0.0 ? beyond : vec3(0.0)) * (1.0 - c);
-    }
-    return lit * through;
-}
-
 #ifndef PASS_TAIL
 // (round GPU) A pixel whose rest surface faces up queued for the tail pass (mirror_and_behind): its place, its random
 // sequence's state, its history's frames, whether it is water; the tail's dispatch grows a group every TAIL_GROUP.
@@ -371,8 +312,7 @@ void queue_tail(ivec2 p, uint rng, float frames, bool water)
 void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool water, vec3 rest, vec3 bounce,
                   inout uint rng)
 {
-    uint samples = max(pass.counts.z, 1u);
-    rest = rest / (PATH_PI * float(samples)) + bounce;
+    rest = rest / PATH_PI + bounce; // (round REUSE: `rest` the reservoir's one sample's estimate)
     // the disc: its visibility toward a point of its cone (the clouds' shadow with it), its light on a white diffuser
     vec3 sun = vec3(0.0);
     float seen = 0.0;
@@ -391,21 +331,13 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
     float frames = 0.0;
     vec3 rest_before = vec3(0.0);
     vec4 sun_before = vec4(0.0);
-    if (pass.prev.y > 0.5) {
-        vec4 q = pass.prev_to_pixel * vec4(here, 1.0);
-        if (q.w > 0.0) {
-            ivec2 qi = ivec2(floor(q.xy / q.w));
-            if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
-                float hz = imageLoad(h_depth, qi).r;
-                if (hz < 1.0 && length(before_world_at(vec2(qi) + 0.5, hz) - here) <= 0.02 * dist + 1.0) {
-                    vec4 hl = imageLoad(h_light, qi);
-                    vec4 hs = imageLoad(h_sun, qi);
-                    frames = clamp(hl.a, 0.0, pass.prev.z - 1.0);
-                    rest_before = good3(hl.rgb * pass.prev.x);
-                    sun_before = vec4(good3(hs.rgb * pass.prev.x), clamp(hs.a, 0.0, 1.0));
-                }
-            }
-        }
+    ivec2 qi;
+    if (history_pixel(here, dist, qi)) {
+        vec4 hl = imageLoad(h_light, qi);
+        vec4 hs = imageLoad(h_sun, qi);
+        frames = clamp(hl.a, 0.0, pass.prev.z - 1.0);
+        rest_before = good3(hl.rgb * pass.prev.x);
+        sun_before = vec4(good3(hs.rgb * pass.prev.x), clamp(hs.a, 0.0, 1.0));
     }
     float w = 1.0 / (frames + 1.0);
     // (round FA - the debug views: sky.y 0 in a view without the front layer - its light none, its history too)
@@ -439,6 +371,169 @@ void queue_bounce(ivec2 p, uint rng, bool water, bool trusted, vec3 rest, vec3 b
     bounced[at] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, (water ? 1u : 0u) | (trusted ? 2u : 0u), 0u);
     bounced[at + 1u] = uvec4(floatBitsToUint(rest), 0u);
     bounced[at + 2u] = uvec4(floatBitsToUint(bounce), 0u);
+}
+
+// (round REUSE) The layer's light reservoir - ReSTIR DI's temporal reuse (Bitterli et al. 2020; RTXDI's, as NVIDIA's
+// guides apply it to secondary surfaces) on the layer's points: a sample of the list (not the disc's - the caller's own
+// ray) and its weights. The sample is what light_sample drew - a point of a local light (LightPick: a triangle's point by
+// value, a lamp by its record) or a direction of the sky - kept so its light can be found again from another point
+// (light_sample with ll_sample_traced false: its draw without its ray).
+struct LayerReservoir {
+    bool sky;       // (a sky direction - `dir`; else `pick`)
+    vec3 dir;
+    LightPick pick;
+    float W;        // the unbiased contribution weight (0: no sample)
+    float M;        // the candidates it stands for
+};
+// Its two words a pixel: x the place (a triangle's point y / a sky direction; a lamp: its record in x), w the pick's pdf
+// (a lamp's negative; a sky direction's 0); then the emission (16-bit: r g, b, the red word's sign bit a one-sided
+// triangle's), M (16-bit), the normal (octahedral, as the pool's) and W.
+void layer_reservoir_words(LayerReservoir r, out uvec4 w0, out uvec4 w1)
+{
+    bool lamp = !r.sky && r.pick.lamp != LIGHT_PICK_TRIANGLE;
+    w0 = r.sky ? uvec4(floatBitsToUint(r.dir), 0u)
+               : (lamp ? uvec4(r.pick.lamp, 0u, 0u, floatBitsToUint(-r.pick.pdf))
+                       : uvec4(floatBitsToUint(r.pick.y), floatBitsToUint(r.pick.pdf)));
+    vec3 e = min(max(r.pick.emitted, vec3(0.0)), vec3(65504.0));
+    uint rg = packHalf2x16(e.rg) | (!r.sky && !lamp && r.pick.sides < 1.5 ? 0x8000u : 0u);
+    w1 = uvec4(rg, packHalf2x16(vec2(e.b, r.M)), packSnorm2x16(light_pool_oct(r.pick.n)), floatBitsToUint(r.W));
+}
+LayerReservoir layer_reservoir_of(uvec4 w0, uvec4 w1)
+{
+    LayerReservoir r;
+    r.W = uintBitsToFloat(w1.w);
+    vec2 bm = unpackHalf2x16(w1.y);
+    r.M = bm.y;
+    float pdf = uintBitsToFloat(w0.w);
+    r.sky = pdf == 0.0;
+    r.dir = uintBitsToFloat(w0.xyz);
+    if (pdf < 0.0) {
+        r.pick = LightPick(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), -pdf, w0.x, 2.0);
+    } else {
+        vec2 rg = unpackHalf2x16(w1.x & 0xFFFF7FFFu);
+        r.pick = LightPick(uintBitsToFloat(w0.xyz), light_pool_unoct(unpackSnorm2x16(w1.z)), vec3(rg, bm.x), pdf,
+                           LIGHT_PICK_TRIANGLE, (w1.x & 0x8000u) != 0u ? 1.0 : 2.0);
+    }
+    return r;
+}
+// A sample's light at the layer's point `at` facing `n`, unshadowed - its target is this light's luminance x the cosine
+// (a white diffuser's integrand): `light`, `dir`, `reach` its ray. 0: none arrives.
+float layer_target(LayerReservoir r, vec3 at, vec3 n, out vec3 light, out vec3 dir, out float reach)
+{
+    light = vec3(0.0);
+    dir = vec3(0.0, 1.0, 0.0);
+    reach = LL_REACH;
+    if (!(r.W > 0.0)) {
+        return 0.0;
+    }
+    if (r.sky) {
+        dir = r.dir;
+        if (!(dot(dir, n) > 0.0)) {
+            return 0.0;
+        }
+        light = sky_radiance(dir);
+    } else {
+        LocalLight l;
+        if (!light_seen_from(r.pick, at, l) || !(dot(l.dir, n) > 1.0e-4)) {
+            return 0.0;
+        }
+        light = l.light;
+        dir = l.dir;
+        reach = l.reach;
+    }
+    return path_luma(light) * dot(n, dir);
+}
+// The layer's light at pixel p (its point `here`, `dist` from the eye, `at` lifted off it facing `n`) from the list but
+// the disc, on a white diffuser x pi: this frame's candidates (pass.counts.z light_sample draws, unshadowed - twice that
+// where the point has no history) resampled
+// toward the target, then with the reservoir the point had in the last view's layer (its M at most RESERVOIR_FRAMES x
+// the candidates - its sample's light found again from here), the one sample kept traced (one ray, where two traced
+// before) - the estimate its light x the cosine x W x what of it gets through. Kept for the next frame; a sample the
+// point doesn't see dropped from it (W 0 - RTXDI's).
+const float RESERVOIR_FRAMES = 8.0;
+vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng)
+{
+    uint candidates = max(pass.counts.z, 1u);
+    ivec2 qi;
+    bool has_history = pass.prev.w > 0.5 && history_pixel(here, dist, qi);
+    // (RTXDI's disocclusion boost: a point newly seen - no reservoir of its own to take up - draws twice the candidates)
+    uint drawn = has_history ? candidates : 2u * candidates;
+    LayerReservoir r = LayerReservoir(false, vec3(0.0, 1.0, 0.0), no_light_pick(), 0.0, float(drawn));
+    float wsum = 0.0;
+    float chosen = 0.0;
+    vec3 chosen_light = vec3(0.0);
+    vec3 chosen_dir = vec3(0.0, 1.0, 0.0);
+    float chosen_reach = 0.0;
+    ll_sample_traced = false; // (light_sample's draw without its ray: the sample kept in ll_sample)
+    for (uint k = 0u; k < drawn; ++k) {
+        vec3 toward;
+        light_sample(at, n, n, FRONT_RAYS, rng, toward);
+        if (ll_sample.kind != LL_SAMPLE_SKY && ll_sample.kind != LL_SAMPLE_LOCAL) {
+            continue;
+        }
+        float t = path_luma(ll_sample.light) * max(dot(n, toward), 0.0);
+        float w = t / ll_sample.pdf;
+        if (!(w > 0.0) || isinf(w)) {
+            continue;
+        }
+        wsum += w;
+        if (path_next(rng) * wsum < w) {
+            r.sky = ll_sample.kind == LL_SAMPLE_SKY;
+            r.dir = toward;
+            r.pick = ll_sample.pick;
+            chosen = t;
+            chosen_light = ll_sample.light;
+            chosen_dir = toward;
+            chosen_reach = ll_sample.reach;
+        }
+    }
+    ll_sample_traced = true;
+    float total = wsum;
+    float m = r.M;
+    if (has_history) {
+        ivec2 q = qi - pass.rect.xy;
+        uint j = uint(q.y * pass.rect.z + q.x);
+        LayerReservoir h = layer_reservoir_of(reservoirs_before[2u * j], reservoirs_before[2u * j + 1u]);
+        h.M = min(h.M, RESERVOIR_FRAMES * float(candidates));
+        vec3 h_light;
+        vec3 h_dir;
+        float h_reach;
+        float t_h = layer_target(h, at, n, h_light, h_dir, h_reach);
+        float w_h = t_h * h.W * h.M;
+        m += h.M;
+        if (w_h > 0.0 && !isinf(w_h)) {
+            total += w_h;
+            if (path_next(rng) * total < w_h) {
+                r.sky = h.sky;
+                r.dir = h.dir;
+                r.pick = h.pick;
+                chosen = t_h;
+                chosen_light = h_light;
+                chosen_dir = h_dir;
+                chosen_reach = h_reach;
+            }
+        }
+    }
+    // (the same point - the history's test: every candidate here could have been one there, so Z is the Ms' sum)
+    r.M = min(m, RESERVOIR_FRAMES * float(candidates));
+    r.W = chosen > 0.0 ? total / (m * chosen) : 0.0;
+    r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
+    vec3 estimate = vec3(0.0);
+    if (r.W > 0.0) {
+        vec3 through = ray_light_leaving(FRONT_RAYS, at, n, chosen_dir, chosen_reach);
+        estimate = chosen_light * (dot(n, chosen_dir) * r.W) * through;
+        if (!(max(through.r, max(through.g, through.b)) > 0.0)) {
+            r.W = 0.0;
+        }
+    }
+    ivec2 local = p - pass.rect.xy;
+    uint i = uint(local.y * pass.rect.z + local.x);
+    uvec4 w0;
+    uvec4 w1;
+    layer_reservoir_words(r, w0, w1);
+    reservoirs_now[2u * i] = w0;
+    reservoirs_now[2u * i + 1u] = w1;
+    return good3(estimate);
 }
 void main()
 {
@@ -476,14 +571,9 @@ void main()
     vec3 n = front_normal(p, here, dir, water);
     vec3 at = here + n * local_light_offset(here);
     uint rng = path_sequence_start(uint(p.x), uint(p.y), pass.counts.y, 0x464C4159u);
-    // the rest of the list on a white diffuser (the disc's picks bring nothing: LL_NO_DISC) + every further bounce
-    vec3 rest = vec3(0.0);
-    uint samples = max(pass.counts.z, 1u);
-    for (uint k = 0u; k < samples; ++k) {
-        vec3 toward;
-        vec3 incident = light_sample(at, n, n, FRONT_RAYS, rng, toward);
-        rest += incident * max(dot(n, toward), 0.0);
-    }
+    // the rest of the list on a white diffuser (the disc's picks bring nothing: LL_NO_DISC) - (round REUSE) the layer's
+    // reservoir (layer_light) - + every further bounce
+    vec3 rest = layer_light(p, here, dist, at, n, rng);
     // (round LAYER) the bounce: the radiance cache's where it has a trusted cell there, else traced on (traced_bounce)
     // (round PERF) ... and the traced bounce added to the point's own cell: a miss's (the cell fills - trusted after
     // CACHE_TRUSTED_FRAMES, as an opaque surface's) and every pixel's of one tile in UPDATE_TILES a frame, each tile in
@@ -539,81 +629,46 @@ void main()
 }
 #endif
 
-// The rest surface's mirror and its other side at a pixel of the layer facing up (`up_n`): its point `here`, `dist` along
-// the view's `dir`, the layer's history `frames`, the random sequence where the layer's light left it.
-void mirror_and_behind(ivec2 p, vec3 here, vec3 dir, float dist, vec3 up_n, float frames, inout uint rng)
+#ifdef PASS_TAIL
+// (round LW) The closest surface along `r` from `origin` a mirror sees: the world, the objects, the cut-outs by their
+// alpha. False: nothing met (the sky's light that way).
+bool mirror_hit(vec3 origin, vec3 r, out uint instance, out uint primitive, out uint id, out vec2 barycentrics, out float t,
+                out mat4x3 to_world)
 {
-    // (round LW) the rest surface's mirror, where it faces up: the view's ray reflected about its normal, traced; its
-    // history where the mirror image's point (as far behind the surface along the view as the hit is in front of it - the
-    // point the reflection shows) was in the last view's layer
-    vec4 reflect_out = vec4(0.0);
-    {
-        vec3 r = reflect(dir, up_n);
-        float travel;
-        vec3 mirrored = mirror_light(here + up_n * local_light_offset(here), r, rng, travel) * pass.eye.w;
-        float r_frames = 0.0;
-        vec3 r_before = vec3(0.0);
-        if (frames > 0.0) {
-            // (its validity the layer's own history - the same point found there; its weight at most REFLECT_FRAMES)
-            vec3 image = here + dir * (travel > 0.0 ? travel : 1.0e5);
-            vec4 q = pass.prev_to_pixel * vec4(image, 1.0);
-            if (q.w > 0.0) {
-                ivec2 qi = ivec2(floor(q.xy / q.w));
-                if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
-                    vec4 hr = imageLoad(h_reflect, qi);
-                    r_frames = hr.a > 0.0 ? min(frames, REFLECT_FRAMES - 1.0) : 0.0;
-                    r_before = good3(hr.rgb * pass.prev.x);
-                }
-            }
-        }
-        // (a the hit's distance - the water's shading moves the image by the waves' tilt x it; the sky's far)
-        reflect_out = vec4(min(mix(r_before, good3(mirrored), 1.0 / (r_frames + 1.0)), vec3(65504.0)),
-                           travel > 0.0 ? max(travel, 1.0e-3) : 65504.0);
-    }
-    imageStore(o_reflect, p, reflect_out);
-    // (round SHEETS - the reference's interface: what is under it seen through it, whatever was drawn when) The rest
-    // surface's other side, where it faces up (the water's): the view's ray traced on past the surface - the path
-    // tracer's thin interface goes straight on - to the first surface it meets (the bed, a slope, the coins on a
-    // fountain's floor, a cut-out lying in the water), lit by the light list as the mirror's hit is, times what the
-    // see-through surfaces it crosses on the way let through (a lower water sheet, glass: each one's expected share -
-    // hit_blend_transmittance, as every light ray takes them). The water's shading takes it in place of the frame copied
-    // before the view's first water draw, which lacks whatever is drawn after that copy (each sheet over another, the
-    // see-through and cut-out surfaces drawn among the transparencies - Barcelona's harbour slope, the fountain's coins).
-    // The water's own medium along it is the shading's (its distance in a).
-    vec4 behind_out = vec4(0.0);
-    {
-        behind_out = vec4(0.0, 0.0, 0.0, -65504.0); // (traced; nothing met)
-        vec3 from = here + dir * local_light_offset(here);
-        float travel;
-        bool layered;
-        vec3 seen = behind_light(from, dir, rng, travel, layered) * pass.eye.w;
-        if (travel > 0.0) {
-            float b_frames = 0.0;
-            vec3 b_before = vec3(0.0);
-            if (frames > 0.0) {
-                vec4 q = pass.prev_to_pixel * vec4(here + dir * travel, 1.0);
-                if (q.w > 0.0) {
-                    ivec2 qi = ivec2(floor(q.xy / q.w));
-                    if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
-                        vec4 hb = imageLoad(h_behind, qi);
-                        b_frames = hb.a != 0.0 && abs(abs(hb.a) - travel) <= 0.05 * travel + 1.0 ? min(frames, REFLECT_FRAMES - 1.0) : 0.0;
-                        b_before = good3(hb.rgb * pass.prev.x);
-                    }
-                }
-            }
-            // (a: the distance; negative where a blended layer lies on the hit - the overlay the raster may draw after
-            // the water's copy: the water takes the trace there, not the copy)
-            behind_out = vec4(min(mix(b_before, good3(seen), 1.0 / (b_frames + 1.0)), vec3(65504.0)),
-                              max(travel, 1.0e-3) * (layered ? -1.0 : 1.0));
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, FRONT_RAYS, origin, 0.0, r, LL_REACH);
+    while (rayQueryProceedEXT(query)) {
+        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
+            cutout_kept(rayQueryGetIntersectionInstanceIdEXT(query, false), rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
+                        rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
+                        rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+            rayQueryConfirmIntersectionEXT(query);
         }
     }
-    imageStore(o_behind, p, behind_out);
+    instance = 0u;
+    primitive = 0u;
+    id = 0u;
+    barycentrics = vec2(0.0);
+    t = -1.0;
+    to_world = mat4x3(1.0);
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
+        return false;
+    }
+    instance = rayQueryGetIntersectionInstanceIdEXT(query, true);
+    primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+    id = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+    barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    t = rayQueryGetIntersectionTEXT(query, true);
+    to_world = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+    return true;
 }
 
-#ifdef PASS_TAIL
 // (round GPU) The tail pass: one thread a queued pixel (the dispatch the queue's length), its point, view and normal found
-// again as the layer's pass found them (the same depths, the same numbers), then its mirror and its other side with the
-// random sequence where the layer's pass left it - what one pass did, in two.
+// again as the layer's pass found them (the same depths, the same numbers), then the rest surface's mirror and its other
+// side with the random sequence where the layer's pass left it - what one pass did, in two.
+// (round REUSE) Its three rays - the mirror's, what is behind, what is beyond a blended surface met behind - in one loop:
+// one copy of the hit's surface (hit_surface_at) and of its light (hit_lit) in the shader, each ray's in turn (ray-query
+// call-site coalescing - code size and registers; the same rays, in the same order, so the same random numbers).
 void main()
 {
     uint slot = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
@@ -632,7 +687,149 @@ void main()
     vec3 dir = (here - eye) / dist;
     vec3 n = front_normal(p, here, dir, water);
     vec3 up_n = n.y < 0.0 ? -n : n;
-    mirror_and_behind(p, here, dir, dist, up_n, frames, rng);
+    // Ray 0 (round LW): the rest surface's mirror - the view's ray reflected about its normal, to the closest surface,
+    // lit (hit_lit), or the sky's light that way (the disc's glint is the water's own: its glitter).
+    // Ray 1 (round SHEETS - the reference's interface: what is under it seen through it, whatever was drawn when): the
+    // rest surface's other side - the view's ray traced on past the surface (the path tracer's thin interface goes
+    // straight on) to the surface a camera ray takes there (camera_surface's rule: a cut-out by its alpha, a blended surface
+    // the prepass would keep, the blended world layer lying on it laid into its material - trace_drawn_layered), lit, times
+    // what the see-through surfaces crossed before it let through (seen_through: a lower water sheet, glass - each one's
+    // expected share, as every light ray takes them; the layer lying on the hit is its material's, left out). The water's
+    // shading takes it in place of the frame copied before the view's first water draw, which lacks whatever is drawn
+    // after that copy (each sheet over another, the see-through and cut-out surfaces drawn among the transparencies -
+    // Barcelona's harbour slope, the fountain's coins). The water's own medium along it is the shading's (its distance).
+    // Ray 2: where ray 1 met a blended surface (one the prepass would keep - over half covering): what lies behind it, as
+    // the mirror sees, for the rest of its coverage - a surface over its coverage, as the path tracer meets it
+    // (HIT_COVERAGE): a foam card round a buoy under the water's sheet is not a white floor.
+    vec3 lit[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+    float travel[3] = float[3](-1.0, -1.0, -1.0); // (-1: nothing met - the sky, deep water)
+    bool layered = false;
+    bool beyond = false;
+    float coverage = 1.0;
+    vec3 through = vec3(1.0);
+    vec3 beyond_from = vec3(0.0);
+    for (uint ray = 0u; ray < 3u; ++ray) {
+        if (ray == 2u && !beyond) {
+            break;
+        }
+        vec3 origin = ray == 0u ? here + up_n * local_light_offset(here)
+                                : (ray == 1u ? here + dir * local_light_offset(here) : beyond_from);
+        vec3 r = ray == 0u ? reflect(dir, up_n) : dir;
+        uint instance;
+        uint primitive;
+        uint id;
+        vec2 barycentrics;
+        float t;
+        mat4x3 to_world;
+        bool lay = false;
+        uint li = 0u;
+        uint lp = 0u;
+        uint lid = 0u;
+        vec2 lb = vec2(0.0);
+        mat4x3 lw = mat4x3(1.0);
+        bool met = ray == 1u ? trace_drawn_layered(origin, r, LL_REACH, -1.0, instance, primitive, id, barycentrics, t,
+                                                   to_world, lay, li, lp, lid, lb, lw)
+                             : mirror_hit(origin, r, instance, primitive, id, barycentrics, t, to_world);
+        if (!met) {
+            if (ray == 0u) {
+                lit[0] = sky_radiance(r);
+            }
+            continue;
+        }
+        // the hit's surface, then (ray 1) the layer lying on it - one copy of hit_surface_at
+        HitSurface h;
+        HitSurface layer;
+        bool seen = true;
+        bool layer_seen = false;
+        for (uint k = 0u; k < (lay ? 2u : 1u); ++k) {
+            HitSurface s;
+            bool got = hit_surface_at(k == 0u ? instance : li, k == 0u ? primitive : lp, k == 0u ? id : lid,
+                                      k == 0u ? barycentrics : lb, k == 0u ? to_world : lw, r, no_cone(), s);
+            if (k == 0u) {
+                h = s;
+                seen = got && !s.hidden;
+                if (!seen) {
+                    break;
+                }
+            } else {
+                layer = s;
+                layer_seen = got && !s.hidden && !s.cut_out;
+            }
+        }
+        if (!seen) {
+            continue;
+        }
+        if (ray == 1u) {
+            if (layer_seen) {
+                float a = clamp(layer.alpha, 0.0, 1.0);
+                h.base_colour = mix(h.base_colour, layer.base_colour, a);
+                h.material.albedo = mix(h.material.albedo, layer.material.albedo, a);
+                h.material.f0 = mix(h.material.f0, layer.material.f0, a);
+                h.material.roughness = mix(h.material.roughness, layer.material.roughness, a);
+            }
+            layered = layer_seen;
+            float lift = RAY_LAYER_LIFT / max(abs(dot(h.normal, r)), 0.1); // (the layer lying on the hit: within this)
+            through = t > lift ? seen_through(RAY_WORLD_KINDS | RAY_OBJECT_KINDS, origin, r, t - lift) : vec3(1.0);
+        }
+        travel[ray] = t;
+        lit[ray] = hit_lit(h, r, rng, true);
+        if (ray == 1u && (geometry_record(instance).instance_flags & HIT_INSTANCE_TRANSPARENT) != 0u) {
+            HitBlend b = hit_blend(instance, primitive, id, barycentrics);
+            coverage = clamp(b.coverage, 0.0, 1.0);
+            beyond = true;
+            beyond_from = h.position + r * local_light_offset(h.position);
+        }
+    }
+    // the mirror: its history where the mirror image's point (as far behind the surface along the view as the hit is in
+    // front of it - the point the reflection shows) was in the last view's layer
+    {
+        vec3 mirrored = lit[0] * pass.eye.w;
+        float r_frames = 0.0;
+        vec3 r_before = vec3(0.0);
+        if (frames > 0.0) {
+            // (its validity the layer's own history - the same point found there; its weight at most REFLECT_FRAMES)
+            vec3 image = here + dir * (travel[0] > 0.0 ? travel[0] : 1.0e5);
+            vec4 q = pass.prev_to_pixel * vec4(image, 1.0);
+            if (q.w > 0.0) {
+                ivec2 qi = ivec2(floor(q.xy / q.w));
+                if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
+                    vec4 hr = imageLoad(h_reflect, qi);
+                    r_frames = hr.a > 0.0 ? min(frames, REFLECT_FRAMES - 1.0) : 0.0;
+                    r_before = good3(hr.rgb * pass.prev.x);
+                }
+            }
+        }
+        // (a the hit's distance - the water's shading moves the image by the waves' tilt x it; the sky's far)
+        imageStore(o_reflect, p, vec4(min(mix(r_before, good3(mirrored), 1.0 / (r_frames + 1.0)), vec3(65504.0)),
+                                      travel[0] > 0.0 ? max(travel[0], 1.0e-3) : 65504.0));
+    }
+    // what is behind: its history where the hit was in the last view's layer
+    vec4 behind_out = vec4(0.0, 0.0, 0.0, -65504.0); // (traced; nothing met)
+    if (travel[1] > 0.0) {
+        vec3 lit_behind = lit[1];
+        if (beyond) {
+            lit_behind = lit_behind * coverage + (travel[2] > 0.0 ? lit[2] : vec3(0.0)) * (1.0 - coverage);
+        }
+        vec3 seen = lit_behind * through * pass.eye.w;
+        float b_frames = 0.0;
+        vec3 b_before = vec3(0.0);
+        if (frames > 0.0) {
+            vec4 q = pass.prev_to_pixel * vec4(here + dir * travel[1], 1.0);
+            if (q.w > 0.0) {
+                ivec2 qi = ivec2(floor(q.xy / q.w));
+                if (all(greaterThanEqual(qi, pass.rect.xy)) && all(lessThan(qi, pass.rect.xy + pass.rect.zw))) {
+                    vec4 hb = imageLoad(h_behind, qi);
+                    b_frames = hb.a != 0.0 && abs(abs(hb.a) - travel[1]) <= 0.05 * travel[1] + 1.0 ? min(frames, REFLECT_FRAMES - 1.0) : 0.0;
+                    b_before = good3(hb.rgb * pass.prev.x);
+                }
+            }
+        }
+        // (a: the distance; negative where a blended layer lies on the hit - the overlay the raster may draw after the
+        // water's copy: the water takes the trace there, not the copy)
+        behind_out = vec4(min(mix(b_before, good3(seen), 1.0 / (b_frames + 1.0)), vec3(65504.0)),
+                          max(travel[1], 1.0e-3) * (layered ? -1.0 : 1.0));
+    }
+    imageStore(o_behind, p, behind_out);
 }
 #endif
 )";
@@ -656,6 +853,12 @@ struct FrontState {
     VkSampler sampler = VK_NULL_HANDLE;
     DeviceBuffer tail;   // (round GPU) the tail pass's queue (its dispatch, then a pixel's entry each)
     DeviceBuffer bounce; // (round GPU) the bounce pass's
+    // (round REUSE) the layer's light reservoirs, the two in turn (`reservoir_now` this frame's), and the view's size
+    // they were written at (the history's reservoirs only at the same size)
+    std::array<DeviceBuffer, 2> reservoirs{};
+    uint32_t reservoir_now = 0;
+    uint32_t reservoir_width = 0;
+    uint32_t reservoir_height = 0;
     bool failed = false;
     // the last lit view's camera (the history's)
     bool before = false;
@@ -697,7 +900,10 @@ enum class Step : uint8_t { kLight, kBounce, kTail };
 std::string shader_source(bool cloud_map, Step step)
 {
     std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n";
-    if (step == Step::kBounce) {
+    if (step == Step::kLight) {
+        source += "#define PASS_FRONT_LIGHT\n"; // (round REUSE: the shader statistics' name)
+        source += "#define LL_SAMPLE_KEPT\n";   // (round REUSE: light_sample's draws kept - the reservoirs')
+    } else if (step == Step::kBounce) {
         source += "#define PASS_BOUNCE\n"; // (round GPU: the traced bounces - the queued pixels)
     } else if (step == Step::kTail) {
         source += "#define PASS_TAIL\n"; // (round GPU: the mirror and what is behind - the queued pixels)
@@ -757,7 +963,7 @@ VkPipeline make_compute(VkDevice device, VkPipelineLayout layout, const std::str
     }
     const VkComputePipelineCreateInfo info{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                            .pNext = nullptr,
-                                           .flags = 0,
+                                           .flags = pipeline_statistics_flags(), // (round REUSE: with frame_profile)
                                            .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                      .pNext = nullptr,
                                                      .flags = 0,
@@ -775,6 +981,7 @@ VkPipeline make_compute(VkDevice device, VkPipelineLayout layout, const std::str
         *error = "vkCreateComputePipelines failed";
         return VK_NULL_HANDLE;
     }
+    log_pipeline_statistics(device, pipeline, source); // (round REUSE: with frame_profile)
     return pipeline;
 }
 
@@ -943,7 +1150,7 @@ void release_front_layer(Backend& state)
             vkDestroyQueryPool(device, own.timing.pool, nullptr);
         }
     }
-    for (DeviceBuffer* queue : {&own.tail, &own.bounce}) {
+    for (DeviceBuffer* queue : {&own.tail, &own.bounce, &own.reservoirs[0], &own.reservoirs[1]}) {
         if (queue->buffer != VK_NULL_HANDLE) {
             state.memory.destroy_buffer(queue);
         }
@@ -1036,8 +1243,21 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
             }
         }
     }
+    // (round REUSE) the reservoirs: a pixel's two words each (made again only when the view grows)
+    for (DeviceBuffer& reservoirs : own.reservoirs) {
+        const VkDeviceSize bytes = kReservoirBytes * pixels;
+        if (reservoirs.buffer == VK_NULL_HANDLE || reservoirs.bytes < bytes) {
+            retire_buffer(state, &reservoirs);
+            own.reservoir_width = 0; // (no history in a new buffer)
+            if (!state.memory.create_buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kDevice, &reservoirs)) {
+                reservoirs = DeviceBuffer{};
+                return false;
+            }
+        }
+    }
     const float exposure = rt::frame_pre_exposure();
     const bool history = images.history && own.before;
+    const bool reservoir_history = history && own.reservoir_width == width && own.reservoir_height == height;
     FrontBlock block;
     block.to_world = view_matrix::column_major(to_world);
     block.prev_to_pixel = own.prev_to_pixel;
@@ -1045,10 +1265,10 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                  exposure};
     block.prev = {own.prev_exposure > 0.0F ? exposure / own.prev_exposure : 1.0F, history ? 1.0F : 0.0F,
-                  kFrontLayerHistoryFrames, 0.0F};
+                  kFrontLayerHistoryFrames, reservoir_history ? 1.0F : 0.0F};
     block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
                   static_cast<int32_t>(width), static_cast<int32_t>(height)};
-    block.counts = {list.entries, static_cast<uint32_t>(state.frame & 0xFFFFFFFFULL), kFrontLayerSamples,
+    block.counts = {list.entries, static_cast<uint32_t>(state.frame & 0xFFFFFFFFULL), kFrontLayerCandidates,
                     list.cache_on ? 1U : 0U};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, list.cache_frame};
@@ -1150,6 +1370,10 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     add(kBindingTail, &tail_info, nullptr, nullptr);
     const VkDescriptorBufferInfo bounce_info = whole(own.bounce.buffer);
     add(kBindingBounce, &bounce_info, nullptr, nullptr);
+    const VkDescriptorBufferInfo reservoirs_now = whole(core::at(own.reservoirs, own.reservoir_now).buffer);
+    const VkDescriptorBufferInfo reservoirs_before = whole(core::at(own.reservoirs, own.reservoir_now ^ 1U).buffer);
+    add(kBindingReservoirsNow, &reservoirs_now, nullptr, nullptr);
+    add(kBindingReservoirsBefore, &reservoirs_before, nullptr, nullptr);
     const VkDescriptorSet material_set = state.materials.descriptor_set();
     {
         const FrameStep light_step(state.frames, commands, gpu_markers::section::kFrontLight);
@@ -1211,15 +1435,18 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     own.prev_to_pixel = view_matrix::column_major(to_pixel);
     own.prev_exposure = exposure;
     own.before = true;
+    own.reservoir_now ^= 1U;
+    own.reservoir_width = width;
+    own.reservoir_height = height;
     own.width = width;
     own.height = height;
     own.timing.draws += images.draws;
     ++own.passes;
     surface_light_front_lit();
     if (first_report(state, kReportFirst)) {
-        get_log("front layer: the first see-through surfaces lit by the light list (%ux%u, %u lights listed, %u samples a "
-                "pixel, the clouds' shadow %s)",
-                width, height, list.entries, kFrontLayerSamples, map_now ? "on the disc" : "none");
+        get_log("front layer: the first see-through surfaces lit by the light list (%ux%u, %u lights listed, %u candidates "
+                "a pixel into its reservoir, the clouds' shadow %s)",
+                width, height, list.entries, kFrontLayerCandidates, map_now ? "on the disc" : "none");
     }
     return true;
 }
