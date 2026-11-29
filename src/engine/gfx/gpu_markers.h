@@ -35,7 +35,7 @@ inline constexpr uint16_t kUi = 6;            // the UI's draws (Dear ImGui)
 inline constexpr uint16_t kDiGrid = 7;        // ReSTIR DI: the emitters' scan, the light grid's bounds and cells
 inline constexpr uint16_t kDiTemporal = 8;    // ReSTIR DI: the initial candidates and the temporal reuse
 inline constexpr uint16_t kDiSpatial = 9;     // ReSTIR DI: the spatial reuse and the light inputs
-inline constexpr uint16_t kGiCache = 10;      // ReSTIR GI: the radiance cache's update and resolve
+inline constexpr uint16_t kGiCache = 10;      // ReSTIR GI: the radiance cache's update (its resolve: kGiCacheResolve)
 inline constexpr uint16_t kGiTemporal = 11;   // ReSTIR GI: the temporal reuse (round PERF2: the samples are kGiSamples)
 inline constexpr uint16_t kGiSpatial = 12;    // ReSTIR GI: the spatial reuse and the light inputs
 inline constexpr uint16_t kFogMap = 13;       // the fog: the air's sun map
@@ -54,7 +54,9 @@ inline constexpr uint16_t kFrontDepth = 24;
 inline constexpr uint16_t kFrontLight = 25;
 // (round GPU) ... and the water's mirror and what it lets through from behind, a pass of their own (the tail)
 inline constexpr uint16_t kFrontTail = 26;
-inline constexpr uint16_t kCount = 27;
+// (round GI2) the radiance cache's resolve (each entry's frame), inside kGiCache - whose own time is then its update paths
+inline constexpr uint16_t kGiCacheResolve = 27;
+inline constexpr uint16_t kCount = 28;
 } // namespace section
 
 struct Mark {
