@@ -903,11 +903,12 @@ uvec2 pack_light(vec3 c)
     return uvec2(floatBitsToUint(most), packUnorm4x8(vec4(most > 0.0 ? c / most : vec3(0.0), 0.0)));
 }
 vec3 unpack_light(uint most, uint ratio) { return uintBitsToFloat(most) * unpackUnorm4x8(ratio).rgb; }
-void store_reservoir(bool into_b, uint i, Reservoir r)
+// (round GI: `marks` - the temporal pass's visibility reuse, bits 3 - 4 of the kind byte; 0 everywhere else)
+void store_reservoir_marked(bool into_b, uint i, Reservoir r, uint marks)
 {
     uvec2 b = pack_light(r.bounce);
     uvec4 w0 = uvec4(floatBitsToUint(r.y), packSnorm2x16(oct_encode(r.ny)));
-    uvec4 w1 = uvec4(b.x, b.y | (kind_byte(r) << 24), floatBitsToUint(r.W), floatBitsToUint(r.M));
+    uvec4 w1 = uvec4(b.x, b.y | ((kind_byte(r) | (marks << 3)) << 24), floatBitsToUint(r.W), floatBitsToUint(r.M));
     if (into_b) {
         res_b[i * 2u] = w0;
         res_b[i * 2u + 1u] = w1;
@@ -916,6 +917,7 @@ void store_reservoir(bool into_b, uint i, Reservoir r)
         res_a[i * 2u + 1u] = w1;
     }
 }
+void store_reservoir(bool into_b, uint i, Reservoir r) { store_reservoir_marked(into_b, i, r, 0u); }
 Reservoir reservoir_of(uvec4 w0, uvec4 w1)
 {
     Reservoir r;
@@ -931,6 +933,18 @@ Reservoir reservoir_of(uvec4 w0, uvec4 w1)
 }
 Reservoir load_a(uint i) { return reservoir_of(res_a[i * 2u], res_a[i * 2u + 1u]); }
 Reservoir load_b(uint i) { return reservoir_of(res_b[i * 2u], res_b[i * 2u + 1u]); }
+// (round PERF5) where res_a's second part begins, after the cells' reservoirs: the continued paths' queue (the sample and
+// continued passes), then - the queue spent - (round GI) the temporal pass's light rays for the spatial pass
+uint continue_base() { return pass.trace.x * pass.trace.y * 2u; }
+// (round GI) RTXDI's visibility reuse, within the frame: the temporal pass's ray from the pixel's surface to the history's
+// sample it kept is the ray the spatial pass's result traces when that reservoir is the one it chooses - the same
+// surface, the same sample point (its bits as stored), so the same origin, direction and reach: the same light. The
+// temporal pass marks such a reservoir in its kind byte (bit 3; bit 4: all of the light got through) and, where some
+// was taken by the seen-through surfaces, puts what got through at res_a[continue_base() + i]; the spatial pass takes it
+// instead of tracing again. History reservoirs never carry the marks (store_reservoir writes kind_byte alone).
+const uint SEEN_HERE = 1u;  // (the kind byte's bit 3, >> 27)
+const uint SEEN_WHOLE = 2u; // (bit 4)
+uint seen_marks(uint i) { return (res_a[i * 2u + 1u].y >> 27) & 3u; }
 
 // A reservoir's sample seen from surface `s`: the way to it, how far to trace, and its surface element's solid angle
 // factor there (cos at the sample / d^2 - the reconnection's Jacobian is this over its value at the sample's own pixel;
@@ -985,6 +999,9 @@ float target_at(Surface s, vec3 eye, Reservoir r, out vec3 dir, out float reach,
 // What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
 vec3 seen(Surface s, vec3 dir, float reach) { return ray_light_leaving(rays_of(s), s.at + s.ng * ray_offset(s.at), s.ng, dir, reach); }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
+// (round GI) whether any of it gets there (a weight's visibility: seen_at_all(seen(...)) without the light's colour -
+// vulkan_rt_scene.h ray_seen_leaving)
+bool seen_any(Surface s, vec3 dir, float reach) { return ray_seen_leaving(rays_of(s), s.at + s.ng * ray_offset(s.at), s.ng, dir, reach); }
 
 // (round WS) The specular reservoir - ReSTIR GI's reuse of the environment's specular (Ouyang et al. 2021 resample with
 // the surface's whole BSDF; RTXDI's GI does the same with a BRDF-aware target): a reservoir of its own beside the diffuse
@@ -1201,7 +1218,6 @@ void main()
 // ray again for the vertex's light sample: the sample pass holds no light sampling (its registers 166 -> 96; ReSTIR GI's
 // samples 1.95 -> 1.03 ms, the continued pass 0.21 -> 0.68 - BO at night, 1707 x 960).
 const uint CONTINUE_GROUP = 64u; // (local_size_x x local_size_y)
-uint continue_base() { return pass.trace.x * pass.trace.y * 2u; }
 // The pixel's samples from its candidate (`traced`: the candidate's ray was traced - its pdf over 0 - meeting `sec`, else
 // the sky that way): the chosen lobe's reservoir the candidate where its target is over 0, the other none (M 1 - drawn
 // from the same mixture, the estimate stays unbiased).
@@ -1397,11 +1413,16 @@ void main()
 // The pixel's reservoir after its sample and the temporal reuse (stored by main, after the boiling filter); `weight` its
 // sample's contribution (target x W - what the filter compares). (Round WS) Also its specular reservoir and that one's
 // contribution.
-Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoir spec, out float spec_weight)
+// (Round GI) `marks` / `through`: SEEN_HERE where the reservoir kept is the history's, its ray traced from this surface,
+// and what that ray let through.
+Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoir spec, out float spec_weight,
+                             out uint marks, out vec3 through)
 {
     weight = 0.0;
     spec = no_reservoir(0.0);
     spec_weight = 0.0;
+    marks = 0u;
+    through = vec3(0.0);
     Surface s = surface_of(now_at[i], now_more[i]);
     if (!s.valid) {
         return no_reservoir(0.0);
@@ -1491,13 +1512,17 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoi
                 float t_g;
                 traced = target_at(then, pass.prev_eye.xyz, r, ray_dir, ray_reach, t_g) > 0.0;
             }
-            bool visible = traced && seen_at_all(seen(from, ray_dir, ray_reach));
+            vec3 light_through = traced ? seen(from, ray_dir, ray_reach) : vec3(0.0);
+            bool visible = traced && seen_at_all(light_through);
             if (take_h) {
                 // its light, seen from here: then this pixel's sample could have been it too
                 if (visible) {
                     out_r = h;
                     target = t_h;
                     z = history_confidence(h.ended, h.M) + r.M;
+                    // (round GI) the spatial pass's ray from here to this sample - this one
+                    through = light_through;
+                    marks = SEEN_HERE | (all(equal(light_through, vec3(1.0))) ? SEEN_WHOLE : 0u);
                 }
             } else {
                 out_r = r;
@@ -1589,8 +1614,10 @@ void main()
     float spec_weight = 0.0;
     Reservoir r = no_reservoir(0.0);
     Reservoir spec = no_reservoir(0.0);
+    uint marks = 0u;
+    vec3 through = vec3(0.0);
     if (inside) {
-        r = temporal_reservoir(local, i, weight, spec, spec_weight);
+        r = temporal_reservoir(local, i, weight, spec, spec_weight, marks, through);
     }
     // (round PT4d) the boiling filter - every invocation of the group takes part (no early return above); (round WS) the
     // specular reservoirs' apart from the diffuse ones (their contributions are of another lobe)
@@ -1604,8 +1631,15 @@ void main()
         spec = no_reservoir(0.0);
     }
     if (inside) {
-        store_reservoir(false, i, r);
+        // (round GI) the visibility reuse's marks (not where the boiling filter dropped the reservoir)
+        marks = r.kind != KIND_NONE ? marks : 0u;
+        store_reservoir_marked(false, i, r, marks);
         store_specular(false, i, spec);
+        if (marks != 0u) {
+            if ((marks & SEEN_WHOLE) == 0u) {
+                res_a[continue_base() + i] = uvec4(floatBitsToUint(through), 0u);
+            }
+        }
     }
 }
 #endif
@@ -1852,22 +1886,55 @@ void main()
     vec3 full_specular;
     vec3 specular = specular_spatial(local, i, s, e, rng, hit, full_specular);
     if (chosen != 0xFFFFFFFFu) {
-        vec3 through = seen(s, chosen_dir, chosen_reach);
+        // (round GI) this pixel's own reservoir chosen, its sample's ray traced from here by the temporal pass: that ray's
+        // light (the visibility reuse - seen_marks)
+        uint marks = chosen == 0u ? seen_marks(i) : 0u;
+        bool result_ray = (marks & SEEN_HERE) == 0u;
+        // Z: the samples of every reservoir that could have made this one - its own surface's target and a ray.
+        // (Round BUDGET2: RTXDI's basic bias correction - the targets alone, no ray here nor in the temporal pass - was
+        // measured: the check's room -5.8 % (spatial alone) / -12 % (both), the glossy floor -2.2 / -4.8 % - not kept.)
+        // (The Ms are whole numbers: their sum the same in any order.)
+        float z = 0.0;
+        uint z_rays = 0u; // (the neighbours whose ray decides theirs)
+        for (uint k = 0u; k < n; ++k) {
+            vec3 o_dir;
+            float o_reach;
+            float o_g;
+            if (k == chosen || k == 0u) {
+                z += taken[k].M; // (its own: seen there; this pixel's: seen just now)
+            } else if (target_at(where[k], eye, taken[chosen], o_dir, o_reach, o_g) > 0.0) {
+                z_rays |= 1u << k;
+            }
+        }
+        // (round GI) One light ray first, from one call site: the result's where it is traced, else (the visibility
+        // reused) Z's first one - a lane holds its subgroup's lanes at each call site that any of them takes, and the
+        // pixels take the one or the other at random (the result's ~ where a neighbour's sample is chosen): before, every
+        // subgroup traced both in turn. Z's further rays (another neighbour, or the result traced too) after it.
+        uint first = result_ray || z_rays == 0u ? 0u : uint(findLSB(z_rays));
+        Surface ray_from = s;
+        vec3 ray_dir = chosen_dir;
+        float ray_reach = chosen_reach;
+        if (first != 0u) {
+            float o_g;
+            target_at(where[first], eye, taken[chosen], ray_dir, ray_reach, o_g);
+            ray_from = where[first];
+            z_rays &= ~(1u << first);
+        }
+        vec3 traced = result_ray || first != 0u ? seen(ray_from, ray_dir, ray_reach) : vec3(0.0);
+        vec3 through = result_ray ? traced
+                     : ((marks & SEEN_WHOLE) != 0u ? vec3(1.0) : uintBitsToFloat(res_a[continue_base() + i].xyz));
+        if (first != 0u && seen_at_all(traced)) {
+            z += taken[first].M;
+        }
         if (seen_at_all(through)) {
-            // Z: the samples of every reservoir that could have made this one - its own surface's target and a ray.
-            // (Round BUDGET2: RTXDI's basic bias correction - the targets alone, no ray here nor in the temporal pass - was
-            // measured: the check's room -5.8 % (spatial alone) / -12 % (both), the glossy floor -2.2 / -4.8 % - not kept.)
-            float z = 0.0;
-            for (uint k = 0u; k < n; ++k) {
-                if (k == chosen || k == 0u) {
-                    z += taken[k].M; // (its own: seen there; this pixel's: seen just now)
-                    continue;
-                }
+            while (z_rays != 0u) {
+                uint k = uint(findLSB(z_rays));
+                z_rays &= ~(1u << k);
                 vec3 o_dir;
                 float o_reach;
                 float o_g;
-                if (target_at(where[k], eye, taken[chosen], o_dir, o_reach, o_g) > 0.0 &&
-                    seen_at_all(seen(where[k], o_dir, o_reach))) {
+                target_at(where[k], eye, taken[chosen], o_dir, o_reach, o_g);
+                if (seen_any(where[k], o_dir, o_reach)) {
                     z += taken[k].M;
                 }
             }
@@ -3093,7 +3160,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         own.scale = scale;
         own.restart = true;
     }
-    // (round PERF5: res_a holds the continued paths' queue after the cells' reservoirs - kContinueWords a path)
+    // (round PERF5: res_a holds the continued paths' queue after the cells' reservoirs - kContinueWords a path; round GI:
+    // once the queue is spent, the temporal pass's light rays for the spatial pass, a uvec4 a cell)
     bool made = ensure_buffer(state, &own.reservoirs_a, cells * 16 * (kReservoirWords + kContinueWords), storage,
                               BufferPlace::kDevice) &&
                 ensure_buffer(state, &own.reservoirs_b, cells * 16 * kReservoirWords, storage, BufferPlace::kDevice) &&

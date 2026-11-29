@@ -3349,7 +3349,11 @@ bool layer_of_origin(uint instance, uint primitive, mat4x3 to_world, vec3 dir, f
     return (flags & HIT_INSTANCE_TRANSPARENT) != 0u && (flags & RAY_INSTANCE_OBJECT) == 0u &&
            layer_at_origin(instance, primitive, to_world, dir, t);
 }
-vec3 seen_through(uint mask, vec3 origin, vec3 dir, float reach)
+// (round GI) `whether`: only whether any light gets through is asked (a resampling weight's visibility - ReSTIR's Z):
+// a glass or water candidate's share is then its coverage's alone - its Fresnel reflection (below 1 wherever the ray
+// crosses the pane at any angle) can't make it 0, so the pane's face and the waves' facet aren't read. The same answer
+// (above 0 or not) as the whole share's.
+vec3 seen_through_walk(uint mask, vec3 origin, vec3 dir, float reach, bool whether)
 {
     vec3 through = vec3(1.0);
     bool world = (mask & RAY_WORLD_KINDS) != 0u;
@@ -3385,6 +3389,9 @@ vec3 seen_through(uint mask, vec3 origin, vec3 dir, float reach)
             }
             float cos_theta = 1.0;
             HitVertices v;
+            if (whether && b.kind == HIT_GLASS) {
+                b.kind = HIT_COVERAGE; // (its coverage's share alone - the Fresnel's below 1)
+            }
             if (b.kind == HIT_GLASS && hit_vertices(i, p, v)) {
                 mat4x3 w = rayQueryGetIntersectionObjectToWorldEXT(query, false);
                 vec3 n = cross(w * vec4(v.position[1] - v.position[0], 0.0), w * vec4(v.position[2] - v.position[0], 0.0));
@@ -3425,6 +3432,7 @@ vec3 seen_through(uint mask, vec3 origin, vec3 dir, float reach)
     }
     return through;
 }
+vec3 seen_through(uint mask, vec3 origin, vec3 dir, float reach) { return seen_through_walk(mask, origin, dir, reach, false); }
 
 // (round PT-B) The light that gets from `origin` to `reach` along `direction`: none past anything solid `mask` picks
 // (ray_blocked), else what the seen-through surfaces of its kinds let through (seen_through). Every light ray - the
@@ -3451,6 +3459,18 @@ vec3 ray_light_leaving(uint mask, vec3 origin, vec3 face, vec3 direction, float 
     vec3 t = ray_light(mask, origin, direction, reach);
     ray_leaving_face = vec3(0.0);
     return t;
+}
+// (round GI) Whether any light gets through (ray_light_leaving's above 0) - seen_through_walk's `whether`
+bool ray_seen_leaving(uint mask, vec3 origin, vec3 face, vec3 direction, float reach)
+{
+    ray_leaving_face = face;
+    bool seen = !ray_blocked(mask & ~RAY_SEEN_THROUGH, origin, direction, reach);
+    if (seen) {
+        vec3 t = seen_through_walk(mask, origin, direction, reach, true);
+        seen = max(t.r, max(t.g, t.b)) > 0.0;
+    }
+    ray_leaving_face = vec3(0.0);
+    return seen;
 }
 float ray_light_share_leaving(uint mask, vec3 origin, vec3 face, vec3 direction, float reach)
 {

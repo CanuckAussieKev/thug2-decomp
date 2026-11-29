@@ -229,6 +229,8 @@ std::string_view scene_geometry_glsl();
 //        is that surface's material, laid in its albedo
 //        (round MIST) a water surface it crosses by the waves' facet there (water_surface_facet), not the flat mesh's
 //   vec3 ray_light(uint mask, vec3 origin, vec3 direction, float reach) - 0 when ray_blocked, else seen_through
+//   bool ray_seen_leaving(uint mask, vec3 origin, vec3 face, vec3 direction, float reach) - (round GI) whether
+//        ray_light_leaving is above 0, without the glass's Fresnel or the waves' facet (they can't make it 0)
 // (round MIST - one water surface for every ray: water_shader.h water_waves_glsl and the rain's rings are in it)
 //   bool water_surface_normal(uint instance, vec3 x, out vec3 n) - the waves' normal (world, up) at world point x of a
 //        water instance (its row's GEOMETRY_WATER record: its body's swell, the ripples from the material table's
