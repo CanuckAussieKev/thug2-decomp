@@ -6993,6 +6993,20 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   (ray-query call-site coalescing). The same rays in the same order: the same random numbers and pictures
   (rt_lights_check's and water_check's value lines unchanged). With frame_profile the front layer's pipelines log their
   statistics too (PASS_FRONT_LIGHT / PASS_BOUNCE / PASS_TAIL).
+- **Round GI2: where the light rays' time goes (measured, 2560 x 1440, DLSS Quality + RR)**: the pass profile times the
+  radiance cache's resolve apart from its update paths (gpu_markers kGiCacheResolve - ~0.14 ms; the update paths are the
+  rest). The seen-through walk of every light ray (ray_light's second traversal, seen_through) is ~1.4 ms of a frame at
+  New Orleans' street and ~5 ms at Barcelona's fountain - of which its candidates' shares (hit_blend: the mist's
+  particles, painted layers, glass, the fountain's water) ~0.8 / ~3.7 ms and the traversal itself ~0.6 / ~1.2 ms.
+  Tried and dropped: the solid kinds and the seen-through instances in ONE traversal (DXR's any-hit transmittance
+  accumulation), the shares multiplied in on the way or only noted - +1.2 ms (New Orleans) to +4 ms (the fountain): the
+  seen-through candidates then interrupt every light ray, the blocked ones too, where the two traversals walk them only
+  for the rays that are clear. The radiance cache's table runs ~90 % full in a level (Barcelona ~485 000 of 524 288
+  entries live, ~1 - 2 % of the update paths' claims dropped; twice the capacity: ~610 000 live, none dropped) - the
+  cells' check words apart from the entries (SHaRC's key buffer) and the claims' read-before-swap measured no faster.
+  The update paths' run-to-run "swing" is not theirs: their counts and the table stay steady while their time steps
+  between two levels within a run, at the same moments as ReSTIR DI's primary surfaces and the fog's froxel light (a
+  neighbour's time moving the other way) - the profile's attribution between adjacent passes, not the cache's work.
 - **Round REUSE: the front layer's light by reservoirs**: the layer's points take the light list's light (all but the
   disc) as ReSTIR DI does with temporal reuse (Bitterli et al. 2020; RTXDI's reuse on secondary surfaces): each frame
   kFrontLayerCandidates (2) draws of light_sample without their rays (LL_SAMPLE_KEPT, `ll_sample_traced = false`: the

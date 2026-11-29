@@ -79,6 +79,7 @@ constexpr std::array<const char*, section::kCount> kSections{
     "the front layer's depth",
     "the front layer's light",
     "the front layer's mirror and what is behind",
+    "ReSTIR GI's radiance cache resolve",
 };
 
 constexpr std::array<const char*, kPhaseCount> kPhases{
