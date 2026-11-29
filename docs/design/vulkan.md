@@ -6987,6 +6987,12 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   (its own, the ray reused) at random, and a subgroup traced both in turn. Z's other rays ask only whether any light
   gets through (vulkan_rt_scene.h ray_seen_leaving - no glass Fresnel, no wave facet: they can't make it 0). The same
   numbers (restir_gi_check's and rt_lights_check's value lines unchanged); the spatial pass 166 -> 128 registers.
+- **Round REUSE: the front layer's tail in one loop**: the tail pass's three rays - the rest surface's mirror, what is
+  behind it, what is beyond a blended surface met behind - go through one loop, so the shader holds one copy of the hit's
+  surface (hit_surface_at, also the layer lying on the hit) and of its light (hit_lit) where it held four and three
+  (ray-query call-site coalescing). The same rays in the same order: the same random numbers and pictures
+  (rt_lights_check's and water_check's value lines unchanged). With frame_profile the front layer's pipelines log their
+  statistics too (PASS_FRONT_LIGHT / PASS_BOUNCE / PASS_TAIL).
 - **Round BUDGET: the lighting passes to a fixed budget** (120 fps at 2560 x 1440 DLSS Quality + Ray Reconstruction on
   an RTX 5070 Ti). Approved compromises, each the practice of shipping real-time path tracers:
   - ReSTIR DI, RTXDI's shape: PASS_BOUNDS prepares each listed triangle once a frame - its corners in the world and 16
