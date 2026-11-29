@@ -331,6 +331,7 @@ struct State {
     // (unlit_world_colour); the misses logged per level when they change (log_misses)
     std::unordered_map<const MeshRef*, uint64_t> listed;
     std::unordered_map<const MeshRef*, const char*> refused;
+    std::size_t sharing = 0; // (round LEFTOVER) the last listing's meshes drawn from a buffer another mesh's entry holds
     std::string misses_logged;
     uint32_t misses_level = 0;
     uint64_t misses_updates = 0; // (round CPU) update's calls - the misses looked at every kMissesEvery of them
@@ -1068,6 +1069,7 @@ void list_world(std::span<const WorldMesh> world)
     State& st = state();
     st.order.clear();
     ++st.listing;
+    st.sharing = 0;
     for (const WorldMesh& mesh : world) {
         if (mesh.mesh == nullptr || mesh.geometry == nullptr || mesh.source == nullptr) {
             continue;
@@ -1092,10 +1094,17 @@ void list_world(std::span<const WorldMesh> world)
                 continue;
             }
             st.refused.erase(mesh.mesh);
-            st.buffer_of.insert_or_assign(mesh.mesh, mesh.source);
             st.entries.emplace(mesh.source, std::move(entry));
         }
+        // (round LEFTOVER - one key for a mesh's light: the buffer it is drawn from, as the draw's store - cel_stream -
+        // and the census find it) every listed mesh's buffer, at every listing. Before, only the mesh that made the
+        // buffer's entry was given it: the others drawn from the same buffer (Barcelona's 155) looked theirs up, found
+        // none and were drawn as meshes without a light of their own (unlit_world_colour, ray_hidden), their store unread
+        st.buffer_of.insert_or_assign(mesh.mesh, mesh.source);
         Entry& entry = st.entries.at(mesh.source);
+        if (entry.mesh != mesh.mesh) {
+            ++st.sharing;
+        }
         entry.input.id = mesh.id; // (ids are the RayTracing's: the hits are looked up by them)
         // (each entry once, where the world first gave it - marked, not searched for: a level has thousands)
         if (entry.listed != st.listing) {
@@ -1786,9 +1795,10 @@ void log_misses()
     const std::string line =
         text::format("%zu world meshes lit by their own light (%zu of them found by the file's mesh - the data made with "
                      "other geometry settings); without it - %zu not in the level's relit data (%zu "
-                     "vertices), %zu the mode can't relight%s%s%s; %zu animated vertices keep the game's colour",
+                     "vertices), %zu the mode can't relight%s%s%s; %zu animated vertices keep the game's colour; %zu more "
+                     "meshes drawn from those buffers (their light the buffer's)",
                      lit, other_geometry, not_in_data, not_in_data_vertices, refused_count, refused_count > 0 ? " (" : "",
-                     why_refused.c_str(), refused_count > 0 ? ")" : "", animated);
+                     why_refused.c_str(), refused_count > 0 ? ")" : "", animated, st.sharing);
     if (waiting == 0 && (line != st.misses_logged || st.misses_level != st.level)) {
         st.misses_logged = line;
         st.misses_level = st.level;
