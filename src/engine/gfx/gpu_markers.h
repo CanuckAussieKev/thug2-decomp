@@ -46,7 +46,7 @@ inline constexpr uint16_t kFogComposite = 17; // the fog: the composite over the
 inline constexpr uint16_t kLightPool = 18;    // the light list's presampled pool (vulkan_light_list.h kLightPoolSize)
 inline constexpr uint16_t kGiSamples = 19;    // (round PERF2) ReSTIR GI: each pixel's secondary path (its new samples)
 inline constexpr uint16_t kGiContinued = 20;  // (round PERF5) ReSTIR GI: the secondary paths continued past a cache miss
-inline constexpr uint16_t kDiPrimary = 21;   // (round PERF6) ReSTIR DI: the pixels' primary surfaces (the camera rays; round GPU2: their visibility record)
+inline constexpr uint16_t kDiPrimary = 21;   // (round PERF6) ReSTIR DI: the pixels' primary surfaces (the camera rays)
 inline constexpr uint16_t kDiCandidates = 22; // (round PERF6; round BUDGET: in kDiTemporal again - not marked)
 inline constexpr uint16_t kGiUpsample = 23;   // (round BUDGET) ReSTIR GI: the trace grid's light into the view's pixels
 // (round LW2) the front layer's two steps: the see-through draws' depth, then their light (round GPU: the water's traced mirror and what is behind it the tail's)
@@ -54,9 +54,7 @@ inline constexpr uint16_t kFrontDepth = 24;
 inline constexpr uint16_t kFrontLight = 25;
 // (round GPU) ... and the water's mirror and what it lets through from behind, a pass of their own (the tail)
 inline constexpr uint16_t kFrontTail = 26;
-// (round GPU2) ReSTIR DI: the primary surfaces' materials, read from the visibility record kDiPrimary wrote
-inline constexpr uint16_t kDiMaterial = 27;
-inline constexpr uint16_t kCount = 28;
+inline constexpr uint16_t kCount = 27;
 } // namespace section
 
 struct Mark {

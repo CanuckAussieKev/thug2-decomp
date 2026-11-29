@@ -475,185 +475,113 @@ Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, flo
 // The pixel's surface: the check's camera ray through its centre; the game's the prepass's depth there, its triangle the
 // one a camera ray meets at that point (round CW: the one the prepass kept - trace_drawn, a blended layer too) -
 // (round PT4d) where none does, the depth's own surface (depth_surface). (Round OM: written for ReSTIR GI as it is found.)
-// (round GPU2 - a visibility buffer, UE5's / Nanite's VisBuffer + material pass, "deferred texturing" (Burns and Hunt
-// 2013)) In two passes: PASS_PRIMARY finds which triangle the pixel shows - the rays and the cheap tests that decide
-// between camera_surface's steps (primary_visible) - and writes that triangle's ids into the pixel's shared rows
-// (VisibilityRows: overwritten in the same place by the next pass); PASS_PRIMARY_MATERIAL reads them and evaluates the
-// surface's material there (hit_surface_at - the pass's bulk: the textures at the raster's mips) with nothing of the rays
-// held: the two halves' registers apart (the camera ray's query state, the material walk's), more of each in flight. The
-// same surfaces, read with the same arguments, in the same order: the ids are the ray query's own (instance, primitive,
-// custom index, barycentrics), the transform the instance's TLAS record (instance_transform - what the query reports).
-// A raster prepass that writes the same ids would take PASS_PRIMARY's place.
-#if defined(PASS_PRIMARY) || defined(PASS_PRIMARY_MATERIAL)
-layout(buffer_reference, buffer_reference_align = 16, scalar) buffer VisibilityRows { uvec4 rows[]; };
-const uint VIS_NONE = 0u;  // nothing drawn there (the sky)
-const uint VIS_DEPTH = 1u; // drawn, no traced triangle at the depth: the depth's own surface (the check: none)
-const uint VIS_HIT = 2u;   // a triangle; with VIS_LAYERED the blended world layer lying on it as well
-const uint VIS_LAYERED = 4u;
-uint visibility_at(ivec2 local) { return (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 5u; }
-// The pixel's camera ray - false where nothing is drawn (the game: no depth there). `here` / `d`: the depth's point and
-// value (the game's).
-bool primary_ray(ivec2 p, out vec3 dir, out float reach, out float expected, out vec3 here, out float d)
+Surface primary(ivec2 p)
 {
     vec2 centre = vec2(p) + 0.5;
     vec3 eye = pass.eye.xyz;
-    expected = -1.0;
-    here = vec3(0.0);
-    d = 1.0;
+    vec3 dir;
+    float reach;
+    float expected = -1.0;
 #ifdef CHECK
     dir = normalize(world_at(centre, 1.0) - eye);
     reach = 1.0e6;
 #else
-    dir = vec3(0.0, 0.0, 1.0);
-    reach = 0.0;
-    d = imageLoad(u_depth, p).r;
+    float d = imageLoad(u_depth, p).r;
     if (!(d < 1.0)) {
-        return false;
+        return shared_primary(p, no_surface(), false, vec3(0.0), 1.0, PRIMARY_NONE);
     }
-    here = world_at(centre, d);
+    vec3 here = world_at(centre, d);
     expected = length(here - eye);
     if (!(expected > 0.0)) {
-        return false;
+        return shared_primary(p, no_surface(), false, vec3(0.0), 1.0, PRIMARY_NONE);
     }
     dir = (here - eye) / expected;
     reach = expected * 1.05 + 1.0;
 #endif
-    return true;
-}
-#endif
-
-#ifdef PASS_PRIMARY
-// Whether hit_surface_at reads a surface at the triangle - its corners readable and its mesh not hidden (its light store's
-// flag) - without its material: what decides camera_surface's next step.
-bool hit_readable(uint instance, uint primitive, vec2 barycentrics)
-{
-    HitVertices v;
-    if (!hit_vertices(instance, primitive, v)) {
-        return false;
-    }
-    vec3 emit;
-    uint texels;
-    bool hidden;
-    return !(hit_store(instance, primitive, barycentrics, emit, texels, hidden) && hidden);
-}
-// camera_surface's steps (vulkan_rt_scene.h) without the material: the drawn surface trace_drawn_layered finds at the
-// depth's distance and the blended world layer lying on it; where it reads no surface, (round PANES - vulkan_rt_scene.h
-// depth_triangle) the triangle the depth's point lies on - where the rays' drawn rule decides otherwise than the raster did
-// (a pane's border at the coverage threshold, a cut-out's texel edge), the surface the raster drew there, its material
-// known. Before, such a pixel took the depth's own surface: a normal from its neighbours' depths, another surface's on a
-// strip one or two pixels wide (Training's glass box: its frames' strips lit by the sky through the hall's roof, ReSTIR GI's
-// irradiance there x 10 000).
-void primary_visible(ivec2 p, ivec2 local)
-{
-    vec3 dir;
-    float reach;
-    float expected;
-    vec3 here;
-    float d;
-    uvec4 r0 = uvec4(VIS_NONE, 0u, 0u, 0u);
-    uvec4 r1 = uvec4(0u);
-    uvec4 r2 = uvec4(0u);
-    if (primary_ray(p, dir, reach, expected, here, d)) {
-#ifndef CHECK
-        ray_drawn_least = coverage_least(uvec2(p), pass.cone.z); // (round SKIN: the prepass's threshold here)
-#endif
-        uint instance;
-        uint primitive;
-        uint id;
-        vec2 bary;
-        float t;
-        mat4x3 to_world;
-        bool layered;
-        uint li;
-        uint lp;
-        uint lid;
-        vec2 lb;
-        mat4x3 lw;
-        bool found = trace_drawn_layered(pass.eye.xyz, dir, reach, expected, instance, primitive, id, bary, t, to_world,
-                                         layered, li, lp, lid, lb, lw) &&
-                     !(expected >= 0.0 && abs(t - expected) > 1.0 + 0.02 * expected) &&
-                     hit_readable(instance, primitive, bary);
-        bool layer = found && layered;
-#ifndef CHECK
-        if (!found && depth_triangle(RAY_DRAWN, pass.eye.xyz, dir, expected, instance, primitive, id, bary, t, to_world)) {
-            found = hit_readable(instance, primitive, bary);
-        }
-#endif
-        r0 = uvec4(found ? (VIS_HIT | (layer ? VIS_LAYERED : 0u)) : VIS_DEPTH, instance, primitive, id);
-        r1 = uvec4(floatBitsToUint(bary.x), floatBitsToUint(bary.y), li, lp);
-        r2 = uvec4(lid, floatBitsToUint(lb.x), floatBitsToUint(lb.y), 0u);
-    }
-    VisibilityRows rows = VisibilityRows(pass.surfaces.xy);
-    uint at = visibility_at(local);
-    rows.rows[at] = r0;
-    rows.rows[at + 1u] = r1;
-    rows.rows[at + 2u] = r2;
-}
-#endif
-
-#ifdef PASS_PRIMARY_MATERIAL
-// The pixel's surface from its visibility record (primary_visible's): its material read at the triangle, the layer's laid
-// over it by its alpha.
-Surface primary(ivec2 p, ivec2 local)
-{
-    VisibilityRows rows = VisibilityRows(pass.surfaces.xy);
-    uint at = visibility_at(local);
-    uvec4 r0 = rows.rows[at];
-    uvec4 r1 = rows.rows[at + 1u];
-    uvec4 r2 = rows.rows[at + 2u];
-    vec3 dir;
-    float reach;
-    float expected;
-    vec3 here;
-    float d;
-    bool drawn = primary_ray(p, dir, reach, expected, here, d);
-    uint kind = r0.x & 3u;
-    if (!drawn || kind == VIS_NONE) {
-        return shared_primary(p, no_surface(), false, vec3(0.0), 1.0, PRIMARY_NONE);
-    }
-    if (kind == VIS_DEPTH) {
-#ifdef CHECK
-        return shared_primary(p, no_surface(), false, vec3(0.0), 1.0, PRIMARY_NONE);
-#else
-        return shared_primary(p, depth_surface(p, here, dir), false, vec3(0.0), 1.0, PRIMARY_DEPTH);
-#endif
-    }
-    uint instance = r0.y;
-    uint primitive = r0.z;
-    uint id = r0.w;
+    uint instance;
+    uint primitive;
+    uint id;
+    vec2 bary;
+    float t;
+    mat4x3 to_world;
+    HitSurface h;
     // (round BAKEALB - ray cones) the pixel's footprint: its neighbours' rays (the check's camera rays: none - the most
     // detailed levels), sampled as the raster samples the pixel
     HitCone cone = no_cone();
 #ifndef CHECK
-    vec2 centre = vec2(p) + 0.5;
-    vec3 eye = pass.eye.xyz;
     cone.origin = eye;
     cone.dx = world_at(centre + vec2(1.0, 0.0), d) - eye;
     cone.dy = world_at(centre + vec2(0.0, 1.0), d) - eye;
     cone.bias = pass.cone.x;
     cone.most_anisotropy = max(pass.cone.y, 1.0);
 #endif
-    // the surface and the layer lying on it - one hit_surface_at call site (round GPU: the pass's code and registers were
-    // set by its inlined copies)
-    HitSurface h;
-    bool layered = (r0.x & VIS_LAYERED) != 0u;
-    for (uint k = 0u; k < (layered ? 2u : 1u); ++k) {
-        bool is_layer = k == 1u;
-        uint i = is_layer ? r1.z : instance;
-        HitSurface read;
-        bool got = hit_surface_at(i, is_layer ? r1.w : primitive, is_layer ? r2.x : id,
-                                  is_layer ? uintBitsToFloat(r2.yz) : uintBitsToFloat(r1.xy), instance_transform(i), dir,
-                                  cone, read) &&
-                   !read.hidden;
-        if (!is_layer) {
-            h = read; // (primary_visible read it: got)
-        } else if (got && !read.cut_out) {
-            float a = clamp(read.alpha, 0.0, 1.0);
-            h.base_colour = mix(h.base_colour, read.base_colour, a);
-            h.material.albedo = mix(h.material.albedo, read.material.albedo, a);
-            h.material.f0 = mix(h.material.f0, read.material.f0, a);
-            h.material.roughness = mix(h.material.roughness, read.material.roughness, a);
+#ifndef CHECK
+    ray_drawn_least = coverage_least(uvec2(p), pass.cone.z); // (round SKIN: the prepass's threshold here)
+#endif
+    // camera_surface's steps (vulkan_rt_scene.h), with the fallback below, as one loop over the surfaces whose hit is
+    // read: (round GPU) hit_surface_at - the material at the raster's mips, the pass's bulk - inlined once, not three
+    // times (camera_surface's hit and its layer's, the fallback's): the pass's code and registers were set by the copies.
+    // The same surfaces, read with the same arguments, in the same order.
+    // (round PANES - vulkan_rt_scene.h depth_triangle) where the rays' drawn rule decides otherwise than the raster did (a
+    // pane's border at the coverage threshold, a cut-out's texel edge), the triangle the depth's point lies on - the
+    // surface the raster drew there, its material known. Before, such a pixel took the depth's own surface: a normal
+    // from its neighbours' depths, another surface's on a strip one or two pixels wide (Training's glass box: its frames'
+    // strips lit by the sky through the hall's roof, ReSTIR GI's irradiance there x 10 000).
+    const uint READ_HIT = 0u;      // camera_surface's hit (trace_drawn_layered's, at the depth's distance)
+    const uint READ_LAYER = 1u;    // ... the blended world layer lying on it
+    const uint READ_FALLBACK = 2u; // the depth's own triangle (depth_triangle)
+    const uint READ_DONE = 3u;
+    bool layered;
+    uint li;
+    uint lp;
+    uint lid;
+    vec2 lb;
+    mat4x3 lw;
+    bool found = false;
+    uint reading = READ_HIT;
+    if (!trace_drawn_layered(eye, dir, reach, expected, instance, primitive, id, bary, t, to_world, layered, li, lp, lid, lb,
+                             lw) ||
+        (expected >= 0.0 && abs(t - expected) > 1.0 + 0.02 * expected)) {
+        reading = READ_FALLBACK;
+    }
+    while (reading != READ_DONE) {
+#ifdef CHECK
+        if (reading == READ_FALLBACK) {
+            break;
         }
+#else
+        if (reading == READ_FALLBACK &&
+            !depth_triangle(RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t, to_world)) {
+            break;
+        }
+#endif
+        bool is_layer = reading == READ_LAYER;
+        HitSurface read;
+        bool got = hit_surface_at(is_layer ? li : instance, is_layer ? lp : primitive, is_layer ? lid : id,
+                                  is_layer ? lb : bary, is_layer ? lw : to_world, dir, cone, read) && !read.hidden;
+        if (is_layer) {
+            if (got && !read.cut_out) {
+                float a = clamp(read.alpha, 0.0, 1.0);
+                h.base_colour = mix(h.base_colour, read.base_colour, a);
+                h.material.albedo = mix(h.material.albedo, read.material.albedo, a);
+                h.material.f0 = mix(h.material.f0, read.material.f0, a);
+                h.material.roughness = mix(h.material.roughness, read.material.roughness, a);
+            }
+            reading = READ_DONE;
+        } else if (got) {
+            h = read;
+            found = true;
+            reading = reading == READ_HIT && layered ? READ_LAYER : READ_DONE;
+        } else {
+            reading = reading == READ_HIT ? READ_FALLBACK : READ_DONE;
+        }
+    }
+    if (!found) {
+#ifdef CHECK
+        return shared_primary(p, no_surface(), false, vec3(0.0), 1.0, PRIMARY_NONE);
+#else
+        return shared_primary(p, depth_surface(p, here, dir), false, vec3(0.0), 1.0, PRIMARY_DEPTH);
+#endif
     }
     Surface s;
     s.at = h.position;
@@ -676,7 +604,6 @@ Surface primary(ivec2 p, ivec2 local)
     shared_primary(p, written, h.kind == HIT_KIND_METAL, h.material.f0, h.material.roughness, PRIMARY_TRACED);
     return s;
 }
-#endif
 
 // (round PERF6) The pixel's surface as PASS_PRIMARY found it, from the shared rows it wrote (full precision: the same
 // numbers primary() returned - the check's material put back on it as primary() does).
@@ -709,28 +636,16 @@ Surface primary_found(ivec2 local)
 #ifdef PASS_PRIMARY
 // (round PERF6) The pixels' primary surfaces - the camera rays and their hit surfaces - in a pass of their own (wavefront
 // style, as ReSTIR GI's samples, round PERF5): the temporal pass then holds the light points and light rays alone.
-// (round GPU2) This pass the camera rays (the visibility record); PASS_PRIMARY_MATERIAL the hit surfaces.
 void main()
 {
     ivec2 local = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
-    primary_visible(pass.rect.xy + local, local);
+    put_surface(uint(local.y * pass.rect.z + local.x), primary(pass.rect.xy + local));
     if ((pass.counts.w & FLAG_COUNT) != 0u) {
         count_one(DI_COUNT_CAMERA_CANDIDATES, g_ray_candidates[0]);
     }
-}
-#endif
-
-#ifdef PASS_PRIMARY_MATERIAL
-void main()
-{
-    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(local, pass.rect.zw))) {
-        return;
-    }
-    put_surface(uint(local.y * pass.rect.z + local.x), primary(pass.rect.xy + local, local));
 }
 #endif
 
@@ -1792,7 +1707,7 @@ void main()
 }
 )";
 
-enum class Shader : uint8_t { kScan, kPrimary, kPrimaryMaterial, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd };
+enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd };
 
 std::string shader_source(Shader which, bool check)
 {
@@ -1812,7 +1727,6 @@ std::string shader_source(Shader which, bool check)
     }
     switch (which) {
     case Shader::kPrimary: source += "#define PASS_PRIMARY\n"; break; // (round PERF6)
-    case Shader::kPrimaryMaterial: source += "#define PASS_PRIMARY_MATERIAL\n"; break; // (round GPU2)
     case Shader::kTemporal: source += "#define PASS_TEMPORAL\n"; break;
     case Shader::kSpatial: source += "#define PASS_SPATIAL\n"; break;
     case Shader::kBounds: source += "#define PASS_BOUNDS\n"; break;
@@ -2014,7 +1928,6 @@ struct RestirState {
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     VkPipeline scan = VK_NULL_HANDLE;
     std::array<VkPipeline, 2> primary{};  // (round PERF6) the game's, the check's
-    std::array<VkPipeline, 2> primary_material{}; // (round GPU2) ... the primary surfaces' materials (the visibility record's)
     std::array<VkPipeline, 2> temporal{}; // the game's, the check's
     std::array<VkPipeline, 2> spatial{};
     VkPipeline bounds_pass = VK_NULL_HANDLE; // (round PT4c) the light grid's
@@ -2247,13 +2160,6 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
     if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
         core::at(own.primary, variant) = make_compute(device, own.layout, shader_source(Shader::kPrimary, check), error);
         if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
-            return false;
-        }
-    }
-    if (core::at(own.primary_material, variant) == VK_NULL_HANDLE) {
-        core::at(own.primary_material, variant) =
-            make_compute(device, own.layout, shader_source(Shader::kPrimaryMaterial, check), error);
-        if (core::at(own.primary_material, variant) == VK_NULL_HANDLE) {
             return false;
         }
     }
@@ -3346,14 +3252,6 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     }
     {
-        // (round GPU2) ... their materials, from the visibility record the camera rays left in the shared rows
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiMaterial);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary_material, variant));
-        vkCmdDispatch(commands, groups_x, groups_y, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-    }
-    {
         const FrameStep step(state.frames, commands, gpu_markers::section::kDiTemporal); // (round PF)
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
         vkCmdDispatch(commands, groups_x, groups_y, 1);
@@ -3497,7 +3395,7 @@ void release_restir_di(Backend& state)
 {
     RestirState& own = restir_state();
     const VkDevice device = state.context.device();
-    for (std::array<VkPipeline, 2>* set : {&own.primary, &own.primary_material, &own.temporal, &own.spatial}) {
+    for (std::array<VkPipeline, 2>* set : {&own.primary, &own.temporal, &own.spatial}) {
         for (VkPipeline& pipeline : *set) {
             if (pipeline != VK_NULL_HANDLE) {
                 vkDestroyPipeline(device, pipeline, nullptr);
