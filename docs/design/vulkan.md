@@ -6979,6 +6979,14 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   layer's surface, and kept" (ff_shaders.cpp surface_rays_kept: the alpha test and the coverage test it will take, an
   alpha above 0 - the keys are alpha blends): a fragment that is discarded or adds nothing traces nothing. The same
   picture.
+- **Round GI: ReSTIR GI spatial's light rays**: (1) RTXDI's visibility reuse within the frame - where the temporal pass
+  keeps the history's sample, its ray from the pixel's surface is the ray the spatial result traces when it chooses that
+  reservoir (the same surface and sample point: the same ray); the temporal pass marks the reservoir (its kind byte's
+  bits 3 - 4: seen, all of it through) and keeps what got through in res_a's spent continued-paths queue. (2) The
+  result's ray and Z's first ray from one call site: a pixel needs the one (a neighbour's sample chosen) or the other
+  (its own, the ray reused) at random, and a subgroup traced both in turn. Z's other rays ask only whether any light
+  gets through (vulkan_rt_scene.h ray_seen_leaving - no glass Fresnel, no wave facet: they can't make it 0). The same
+  numbers (restir_gi_check's and rt_lights_check's value lines unchanged); the spatial pass 166 -> 128 registers.
 - **Round BUDGET: the lighting passes to a fixed budget** (120 fps at 2560 x 1440 DLSS Quality + Ray Reconstruction on
   an RTX 5070 Ti). Approved compromises, each the practice of shipping real-time path tracers:
   - ReSTIR DI, RTXDI's shape: PASS_BOUNDS prepares each listed triangle once a frame - its corners in the world and 16
