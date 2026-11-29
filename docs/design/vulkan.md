@@ -6974,6 +6974,11 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   check's means equal to the last digit). Registers 168 -> 80 / 80 / 128. With frame_profile, the passes count what
   they did each frame (pixels, grid fallbacks, candidates, rays, the candidates the rays meet, history, cells made) and a
   pass far above its usual time is logged with the counts ("restir slow pass").
+- **Round GPU2: a see-through fragment's own rays only where it shows**: the forward pass's traced see-through keys
+  (kSurfaceSunTraced - the sun's, the local lights' and the indirect rays) branch once on "not the inputs' or the front
+  layer's surface, and kept" (ff_shaders.cpp surface_rays_kept: the alpha test and the coverage test it will take, an
+  alpha above 0 - the keys are alpha blends): a fragment that is discarded or adds nothing traces nothing. The same
+  picture.
 - **Round BUDGET: the lighting passes to a fixed budget** (120 fps at 2560 x 1440 DLSS Quality + Ray Reconstruction on
   an RTX 5070 Ti). Approved compromises, each the practice of shipping real-time path tracers:
   - ReSTIR DI, RTXDI's shape: PASS_BOUNDS prepares each listed triangle once a frame - its corners in the world and 16
