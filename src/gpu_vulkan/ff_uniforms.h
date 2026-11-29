@@ -221,7 +221,7 @@ struct CelUniforms {
     Float4 sun_world{};  // xyz: toward the scene's sun (world); w: 1 when there is one
     Float4 sun_light{};  // rgb: the relit model's sun light (light units: 1 the bake's 128); w: the rim's threshold
     std::array<Float4, 3> eye_to_world{}; // camera space (the vertex shader's eye) to the world: rows, w the offset
-    Float4 ray{};        // x: the ray's start off the surface; y: along the sun; z: its length; w: the ambient's stops
+    Float4 ray{};        // x, y: unused (0 - the sun ray starts at local_light_offset); z: its length; w: the ambient's stops
     Float4 flatten{};    // x: the blurred sample's mip bias; y: how far the colour goes toward it; z: the residual's step
     Float4 outline{};    // x: the hull's width (pixels); y: the ink's lightness; z: its chroma; w: the fallback's shadow low
     Float4 limits{};     // x: the fallback's shadow high; y: 1 objects trace the world's mask too; z, w: unused

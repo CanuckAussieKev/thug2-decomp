@@ -692,8 +692,12 @@ float cel_visible(vec3 eye, vec3 eye_normal, uint mask)
     vec3 n = vec3(dot(c.eye_to_world[0].xyz, eye_normal), dot(c.eye_to_world[1].xyz, eye_normal),
                   dot(c.eye_to_world[2].xyz, eye_normal));
     vec3 to = c.sun_world.xyz;
+    if (!(dot(n, n) > 1.0e-12)) {
+        return 1.0;
+    }
+    n = normalize(n);
     if (dot(n, to) < 0.0) n = -n;
-    vec3 origin = world + n * c.ray.x + to * c.ray.y;
+    vec3 origin = world + n * local_light_offset(world);
     rayQueryEXT q;
     rayQueryInitializeEXT(q, cel_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, to,
                           c.ray.z);
@@ -1032,6 +1036,11 @@ void cel_declarations(std::string& out, const FragmentKey& key)
     }
     add(out, {kCelFunctions});
     if ((key.surface & kSurfaceSunTraced) != 0U) {
+        // (round LEFTOVER) the sun ray from where every ray from a surface starts (local_light_offset off the point along
+        // its normal on the sun's side - DEPTH's rule for the forward pass's rays, the light list's, ReSTIR GI's and the
+        // path reference's). Before, 2 units along the normal + 1 along the sun: the shadow's edge moved by that much
+        // at a low sun. (A cel key is never a traced key - surface_sun_key -, so the function isn't there twice.)
+        out += local_light_offset_glsl();
         add(out, {kCelVisibility});
     }
 }
