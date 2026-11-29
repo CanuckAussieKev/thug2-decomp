@@ -6993,20 +6993,6 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   (ray-query call-site coalescing). The same rays in the same order: the same random numbers and pictures
   (rt_lights_check's and water_check's value lines unchanged). With frame_profile the front layer's pipelines log their
   statistics too (PASS_FRONT_LIGHT / PASS_BOUNCE / PASS_TAIL).
-- **Round GI2: every light ray in one traversal**: ray_light (and ray_seen_leaving) traced the scene twice - the solid
-  kinds (ray_blocked), then, where nothing solid stood in the way, the seen-through instances alone (seen_through) for
-  their shares. Now one traversal over both (vulkan_rt_scene.h ray_light_once), as a shadow ray with translucent
-  occluders is traced in DXR / Vulkan ray tracing: a seen-through candidate's share multiplied in and the candidate
-  ignored (the any-hit step), a solid hit (opaque, or a cut-out kept) ending the search. The geometry record marks the
-  seen-through instances (kGeometrySeenThrough: the instance mask kMaskNoShadow) so the loop can tell the two kinds
-  apart. Where the two traversals settle a hit in their own way - a blended layer lying on the ray's own surface (they
-  look past it), a seen-through instance committed (a micromap's or a forced-opaque one's), or a geometry table that
-  isn't the traced scene's - the old two traversals answer. The same candidates and shares (the product in the
-  traversal's order): every Vulkan check's value lines unchanged. The second traversal alone - its candidates aside - was
-  ~0.6 - 1.2 ms of a frame at 2560 x 1440 (every pass that traces light rays: ReSTIR DI and GI, the per-surface lights,
-  the front layer, the fog, the shadows); the candidates' own shares (the mist's particles at Barcelona's fountain, the
-  painted layers, glass) another ~0.8 (New Orleans) - 3.7 ms (the fountain), untouched. The pass profile also times the
-  radiance cache's resolve apart from its update paths (gpu_markers kGiCacheResolve).
 - **Round REUSE: the front layer's light by reservoirs**: the layer's points take the light list's light (all but the
   disc) as ReSTIR DI does with temporal reuse (Bitterli et al. 2020; RTXDI's reuse on secondary surfaces): each frame
   kFrontLayerCandidates (2) draws of light_sample without their rays (LL_SAMPLE_KEPT, `ll_sample_traced = false`: the

@@ -140,9 +140,6 @@ inline constexpr uint32_t kGeometryNormal = 1U << 4; // (added for the skater's 
 inline constexpr uint32_t kGeometryLight = 1U << 5;  // (added by the light energy audit) the light stream
 inline constexpr uint32_t kGeometryObjectLight = 1U << 6; // (the objects' shadows) its object's lights
 inline constexpr uint32_t kGeometryWater = 1U << 7;       // (round WAVES) its water body's waves
-// (round GI2) its instance's mask is kMaskNoShadow - one of the seen-through surfaces a light ray takes its share through
-// (ray_light's one traversal tells them from the solid ones it meets by this)
-inline constexpr uint32_t kGeometrySeenThrough = 1U << 12;
 // (round WAVES) A water body's waves as the shaders read them: rt::WaterSurface's slopes, speeds, sea (four each), the
 // wind's way (two), the rain's share and a zero; (round MIST) then the waves' clock (the frame record's water_seconds),
 // 1 when the ripple texture is in the material table's kWaterRipplesSlot, the rain's rings' cell (0: no rain) and a zero.
