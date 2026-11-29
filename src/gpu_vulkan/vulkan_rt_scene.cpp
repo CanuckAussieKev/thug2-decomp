@@ -411,6 +411,10 @@ struct Mesh {
     bool hashed = false;
 };
 
+// (round OMM) A mesh built anew at each change (the particles' and billboards' cards - rt::Geometry::rebuilt): its micromap
+// baked with each build (vulkan_rt_micromaps.h).
+bool built_each_change(const Mesh& mesh) { return mesh.geometry.dynamic && mesh.geometry.rebuilt; }
+
 // A frame in flight's TLAS and the instances it is built from.
 struct FrameScene {
     Structure tlas;
@@ -1027,12 +1031,14 @@ void log_scene(Scene& made, bool now)
         get_log("vulkan: ray tracing scene: opacity micromaps on %u meshes, %.1f MB, %llu micro-triangles; %llu bakes, "
                 "%llu dropped (deciding under a quarter) "
                 "(micro-triangles baked transparent / opaque / unknown: cut-outs %llu / %llu / %llu, seen-through solid "
-                "%llu / - / %llu, seen-through blended %llu / - / %llu)",
+                "%llu / - / %llu, seen-through blended %llu / %llu / %llu, drawn apart blended %llu / - / %llu)",
                 micro.meshes, static_cast<double>(micro.bytes) / kMegabyte,
                 static_cast<unsigned long long>(micro.micro_triangles), static_cast<unsigned long long>(micro.bakes),
                 static_cast<unsigned long long>(micro.dropped), count(MicromapMode::kCutout, 0), count(MicromapMode::kCutout, 1), count(MicromapMode::kCutout, 3),
                 count(MicromapMode::kSeenSolid, 0), count(MicromapMode::kSeenSolid, 2),
-                count(MicromapMode::kSeenBlended, 0), count(MicromapMode::kSeenBlended, 2));
+                count(MicromapMode::kSeenBlended, 0), count(MicromapMode::kSeenBlended, 1),
+                count(MicromapMode::kSeenBlended, 2), count(MicromapMode::kSeenApart, 0),
+                count(MicromapMode::kSeenApart, 2));
     }
 }
 
@@ -1391,8 +1397,9 @@ VkAccelerationStructureInstanceKHR instance_of(const rt::Instance& given, const 
     // states (neither forced opaque nor forced non-opaque - either would override them); any other instance of the mesh
     // is traced without it, as before
     const bool has_micromap = live && mesh->micromap.handle != VK_NULL_HANDLE;
-    const bool uses_micromap = has_micromap && mesh->micromap.key.material == given.material &&
-                               mesh->micromap.key.mode == micromap_mode(given, shape.mask, shape.opaque);
+    const bool uses_micromap =
+        has_micromap && mesh->micromap.key.material == given.material &&
+        mesh->micromap.key.mode == micromap_mode(given, shape.mask, shape.opaque, built_each_change(*mesh));
     if (!uses_micromap) {
         flags |= shape.opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
     }
@@ -1459,8 +1466,9 @@ void attach_micromap(Backend& state, Mesh& mesh, const std::vector<uint32_t>& co
     const MicromapKey key = mesh.wanted.mode != MicromapMode::kNone ? mesh.wanted : mesh.micromap.key;
     const uint64_t writes = mesh.wanted.mode != MicromapMode::kNone ? mesh.wanted_writes : mesh.micromap.vertex_writes;
     mesh.wanted = MicromapKey{};
-    if (key.mode == MicromapMode::kNone || !micromaps_on() || mesh.geometry.dynamic || corners.empty() ||
-        key == mesh.micromap_refused) {
+    const bool each_build = built_each_change(mesh); // (round OMM: baked with each build, its buffers kept)
+    if (key.mode == MicromapMode::kNone || !micromaps_on() || (mesh.geometry.dynamic && !each_build) ||
+        corners.empty() || key == mesh.micromap_refused) {
         micromap_retire(state, &mesh.micromap);
         return;
     }
@@ -1470,8 +1478,15 @@ void attach_micromap(Backend& state, Mesh& mesh, const std::vector<uint32_t>& co
         return;
     }
     const MaterialTable::TextureInfo texture = state.materials.texture_info(key.material);
-    const uint32_t level = micromap_level(written_bytes(vertices), mesh.geometry, corners, texture.width, texture.height);
-    if (!micromap_prepare(state, &mesh.micromap, key, mesh.triangles, level)) {
+    // (round OMM: a card mesh's level found once, while its buffers hold its triangles - a dynamic buffer's memory is
+    // the device's, slow to read back every frame)
+    const bool level_known = each_build && mesh.micromap.handle != VK_NULL_HANDLE &&
+                             mesh.micromap.key.material == key.material && mesh.triangles <= mesh.micromap.capacity;
+    const uint32_t level =
+        level_known ? mesh.micromap.level
+                    : micromap_level(written_bytes(vertices), mesh.geometry, corners, texture.width, texture.height,
+                                     each_build);
+    if (!micromap_prepare(state, &mesh.micromap, key, mesh.triangles, level, each_build)) {
         mesh.micromap_refused = key;
         return;
     }
@@ -1517,15 +1532,16 @@ void plan_micromaps(Backend& state, Scene& made, const rt::FrameRecord& record)
         return verdict != MicromapVerdict::kWaiting;
     });
     for (const rt::Instance& given : record.instances) {
-        if ((given.flags & rt::kDrawnApart) != 0U) {
-            continue; // (round PG: an object's - never a micromap; thousands of clutter instances, no lookup each)
+        if ((given.flags & (rt::kDrawnApart | rt::kOpaque)) == (rt::kDrawnApart | rt::kOpaque)) {
+            continue; // (round PG: the clutter's - forced opaque, never a micromap; thousands of instances, no lookup each)
         }
         const auto found = made.meshes.find(given.mesh);
         if (found == made.meshes.end()) {
             continue;
         }
         Mesh& mesh = found->second;
-        if (mesh.refused || mesh.geometry.dynamic || mesh.micromap_round == round) {
+        const bool each_build = built_each_change(mesh); // (round OMM: the cards - baked with each build)
+        if (mesh.refused || (mesh.geometry.dynamic && !each_build) || mesh.micromap_round == round) {
             continue;
         }
         const MicromapKey& have = mesh.micromap.key;
@@ -1534,19 +1550,21 @@ void plan_micromaps(Backend& state, Scene& made, const rt::FrameRecord& record)
             continue;
         }
         const InstanceShape shape = shape_of(given, alpha_tested_for(made, given));
-        const MicromapMode mode = micromap_mode(given, shape.mask, shape.opaque);
+        const MicromapMode mode = micromap_mode(given, shape.mask, shape.opaque, each_build);
         if (mode == MicromapMode::kNone || !made.alpha_refs.contains(given.material) ||
             (have.mode != MicromapMode::kNone && (have.material != given.material || have.mode != mode))) {
             continue; // (another instance may want it - or owns it)
         }
         mesh.micromap_round = round;
         Buffer* const vertices = live_buffer(state, object(mesh.geometry.vertices));
-        if (vertices == nullptr || vertices->dynamic) {
+        if (vertices == nullptr || (vertices->dynamic && !each_build)) {
             continue;
         }
         MicromapKey key = micromap_key(state, given.material, mode);
         const uint32_t vertex_count = mesh.built ? mesh.max_vertex + 1 : mesh.geometry.vertex_count;
-        if (have.mode != MicromapMode::kNone && vertices->writes == mesh.micromap.vertex_writes) {
+        if (each_build) {
+            key.alpha_hash = 0; // (round OMM: no hash - each build bakes the vertices it reads)
+        } else if (have.mode != MicromapMode::kNone && vertices->writes == mesh.micromap.vertex_writes) {
             key.alpha_hash = have.alpha_hash;
         } else if (mesh.hashed && vertices->writes == mesh.hashed_writes && vertex_count == mesh.hashed_vertices) {
             key.alpha_hash = mesh.hashed_alpha;
@@ -1578,7 +1596,7 @@ bool plan_job(Backend& state, Scene& made, rt::MeshId id, Mesh& mesh, MeshWork w
     }
     const bool rebuild = work == MeshWork::kBuild;
     std::vector<uint32_t> corners; // (round OM: a micromap's level)
-    const bool micromap_due = micromaps_on() && !mesh.geometry.dynamic &&
+    const bool micromap_due = micromaps_on() && (!mesh.geometry.dynamic || built_each_change(mesh)) &&
                               (mesh.wanted.mode != MicromapMode::kNone || mesh.micromap.key.mode != MicromapMode::kNone);
     if (mesh.needs_build) {
         std::vector<uint32_t> list;
@@ -2021,7 +2039,10 @@ void begin_scene_frame(Backend& state, Scene& made, const rt::FrameRecord& recor
         if (job.attached) {
             bakes.push_back({.micromap = &job.mesh->micromap,
                              .geometry = geometry_record_of(state, made, rt::Instance{}, job.mesh)});
-            made.micromap_verdicts.push_back(job.id); // (its verdict looked for from the next frame)
+            if (!job.mesh->micromap.judged && job.mesh->micromap.verdict_serial == 0) {
+                made.micromap_verdicts.push_back(job.id); // (its verdict looked for from the next frame - round OMM: a
+                                                          // micromap kept from build to build judged by its first bake)
+            }
         }
     }
 

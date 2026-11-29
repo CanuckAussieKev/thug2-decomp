@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,9 @@ namespace rt = render::rt;
 constexpr uint32_t kLeastLevel = 2;        // 16 micro-triangles: a triangle's states fill a word
 constexpr uint32_t kMostLevel = 6;         // 4096 micro-triangles: a kilobyte a triangle
 constexpr VkDeviceSize kMostMeshBytes = 8ULL * 1024 * 1024;    // a mesh's states at most (its level lowered to fit)
+// (round OMM) ... a mesh baked with each build (every frame: the particles' cards) - a million micro-triangles at most
+constexpr VkDeviceSize kMostRebuiltBytes = 256ULL * 1024;
+constexpr uint32_t kLeastCapacity = 64; // (round OMM) the triangles a kept micromap's buffers hold at least
 constexpr uint64_t kMostBytes = 512ULL * 1024 * 1024;          // every micromap's states and storage at most
 constexpr VkDeviceSize kInputAlignment = 256;                  // the build's data and triangle array addresses
 constexpr uint32_t kGroup = 64;                                // the bake's local size
@@ -47,6 +51,9 @@ constexpr std::size_t kTallyWords = kMicromapTally;
 // (each bake's decided / unknown micro-triangles, read back: a micromap that decides less than this share of its
 // micro-triangles costs the traversal more than it saves - soft alpha everywhere - and is dropped)
 constexpr uint32_t kVerdictSlots = 8192;
+// (round OMM) the slot a bake that isn't judged counts in (a micromap baked with each build: only its first bake is) -
+// never handed out
+constexpr uint32_t kUnjudgedSlot = kVerdictSlots - 1;
 constexpr std::size_t kTallyBytes = (kTallyWords + (2 * std::size_t{kVerdictSlots})) * sizeof(uint32_t);
 constexpr double kLeastDecided = 0.25;
 
@@ -63,13 +70,14 @@ layout(push_constant) uniform Bake {
     uint mode;
     uint first;        // the dispatch's first triangle
     uint count;        // its triangles
-    uvec2 tally;       // the states counted: 4 words a mode (MicroTally), then 2 a bake (decided, unknown)
+    uvec2 tally;       // the states counted: 4 words a mode (MicroTally: 5 modes), then 2 a bake (decided, unknown)
     uint verdict;      // the bake's pair (its word: 16 + 2 x this)
 } bake;
 layout(buffer_reference, buffer_reference_align = 4) buffer MicroTally { uint counts[]; };
 const uint MODE_CUTOUT = 1u;
 const uint MODE_SEEN_SOLID = 2u;
 const uint MODE_SEEN_BLENDED = 3u;
+const uint MODE_SEEN_APART = 4u; // (round OMM: kSeenBlended's transparent states only)
 const uint STATE_TRANSPARENT = 0u;
 const uint STATE_OPAQUE = 1u;
 const uint STATE_UNKNOWN_TRANSPARENT = 2u;
@@ -78,6 +86,7 @@ const float BAKE_ALPHA_MARGIN = 1.0 / 1024.0;
 const int BAKE_MOST_TEXELS = 1024;
 const uint BAKE_TEXTURE_ALPHA = 128u; // (rt::kTextureAlpha)
 const uint BAKE_GLASS = 2u;           // (rt::kReflectGlass)
+const uint BAKE_WATER = 1u;           // (rt::kReflectWater: hit_blend's HIT_GLASS too - a pane at any coverage)
 
 // VK_EXT_opacity_micromap's reference BarycentricsToSpaceFillingCurveIndex.
 uint micro_index(float u, float v, uint level)
@@ -176,14 +185,21 @@ void main()
     uvec3 corners;
     Material m = material(bake.material);
     bool usable = geometry_triangle(g, triangle, corners);
+    // (round OMM: a card mesh's unused triangle - its position not a number, no triangle in the structure - neither read
+    // nor counted; its states left transparent)
+    if (usable && isnan(geometry_float(g, corners[0], g.position_offset))) {
+        return;
+    }
     uint blend = m.blend & 0xFFFFFFu;
-    if (usable && bake.mode == MODE_SEEN_BLENDED) {
-        // (hit_blend: a coverage surface - not glass, not a filter or an added one - read through set 0)
+    bool seen_blend = bake.mode == MODE_SEEN_BLENDED || bake.mode == MODE_SEEN_APART;
+    if (usable && seen_blend) {
+        // (hit_blend: a coverage surface - not glass or water, not a filter or an added one - read through set 0)
         bool coverage = blend == 5u || blend == 6u || blend == 0u || blend == 11u || blend == 12u || blend == 13u;
         uint sets = (g.flags >> 8) & 15u;
-        usable = coverage && m.reflection_class != BAKE_GLASS && (m.uv_set == 0u || m.uv_set >= sets);
+        usable = coverage && m.reflection_class != BAKE_GLASS && m.reflection_class != BAKE_WATER &&
+                 (m.uv_set == 0u || m.uv_set >= sets);
     }
-    if (usable && (m.flags & MATERIAL_ALPHA_TESTED) == 0u && bake.mode != MODE_SEEN_BLENDED) {
+    if (usable && (m.flags & MATERIAL_ALPHA_TESTED) == 0u && !seen_blend) {
         state = bake.mode == MODE_CUTOUT ? STATE_OPAQUE : state; // (no test: every point kept)
         usable = false;
     }
@@ -250,7 +266,10 @@ void main()
                 covered = 2.0 * least_vertex * least >= 1.0 + BAKE_ALPHA_MARGIN;
             }
             bool kept = bake_passes(m, drawn_least - BAKE_ALPHA_MARGIN);
-            if (!bake_passes(m, drawn_most + BAKE_ALPHA_MARGIN)) {
+            // (round OMM) hit_blend's coverage 0 at every point without an alpha test: blend 5's drawn alpha 0 over the
+            // whole footprint (the texels 0 - whatever the vertex alpha), blend 6's fixed alpha 0
+            bool uncovered = seen_blend && ((blend == 5u && drawn_most <= 0.0) || (blend == 6u && m.colour.a <= 0.0));
+            if (!bake_passes(m, drawn_most + BAKE_ALPHA_MARGIN) || uncovered) {
                 state = STATE_TRANSPARENT;
             } else if (bake.mode == MODE_CUTOUT && kept) {
                 state = STATE_OPAQUE;
@@ -264,7 +283,7 @@ void main()
         }
     }
     atomicAdd(MicroTally(bake.tally).counts[bake.mode * 4u + state], 1u);
-    atomicAdd(MicroTally(bake.tally).counts[16u + 2u * bake.verdict + (state >= STATE_UNKNOWN_TRANSPARENT ? 1u : 0u)], 1u);
+    atomicAdd(MicroTally(bake.tally).counts[20u + 2u * bake.verdict + (state >= STATE_UNKNOWN_TRANSPARENT ? 1u : 0u)], 1u);
     if (state != STATE_TRANSPARENT) {
         uint bit = (triangle * per + index) * 2u;
         atomicOr(MicroStates(bake.states).words[bit >> 5], state << (bit & 31u));
@@ -521,18 +540,21 @@ void micromaps_release(Backend& state)
 
 bool micromaps_on() { return micromaps().on; }
 
-MicromapMode micromap_mode(const rt::Instance& instance, uint32_t mask, bool forced_opaque)
+MicromapMode micromap_mode(const rt::Instance& instance, uint32_t mask, bool forced_opaque, bool built_each_change)
 {
-    if (!micromaps().on || forced_opaque || (instance.flags & (rt::kObject | rt::kAddsLight)) != 0 ||
-        instance.material == 0) {
+    if (!micromaps().on || forced_opaque || (instance.flags & rt::kAddsLight) != 0 || instance.material == 0 ||
+        ((instance.flags & rt::kObject) != 0 && !built_each_change)) {
         return MicromapMode::kNone;
     }
     const bool blended = (instance.flags & rt::kTransparent) != 0;
+    // (round OMM) drawn apart: a blended card's transparent states only (vulkan_rt_micromaps.h kSeenApart)
+    const MicromapMode seen_blended =
+        (instance.flags & rt::kDrawnApart) != 0 ? MicromapMode::kSeenApart : MicromapMode::kSeenBlended;
     if (mask == kMaskNoShadow) {
-        return blended ? MicromapMode::kSeenBlended : MicromapMode::kSeenSolid;
+        return blended ? seen_blended : MicromapMode::kSeenSolid;
     }
-    if (mask == kMaskAlphaTested || mask == kMaskWorld) {
-        return blended ? MicromapMode::kSeenBlended : MicromapMode::kCutout;
+    if (mask == kMaskAlphaTested || mask == kMaskWorld || mask == kMaskDrawnApart) {
+        return blended ? seen_blended : MicromapMode::kCutout;
     }
     return MicromapMode::kNone;
 }
@@ -573,7 +595,7 @@ uint64_t micromap_alpha_hash(std::span<const uint8_t> vertices, const rt::Geomet
 }
 
 uint32_t micromap_level(std::span<const uint8_t> vertices, const rt::Geometry& geometry, std::span<const uint32_t> corners,
-                        uint32_t width, uint32_t height)
+                        uint32_t width, uint32_t height, bool baked_each_build)
 {
     const Micromaps& made = micromaps();
     const auto triangles = static_cast<uint32_t>(corners.size() / kTriangleCorners);
@@ -606,7 +628,7 @@ uint32_t micromap_level(std::span<const uint8_t> vertices, const rt::Geometry& g
         const float du2 = (std::get<0>(c) - std::get<0>(a)) * static_cast<float>(width);
         const float dv2 = (std::get<1>(c) - std::get<1>(a)) * static_cast<float>(height);
         const float area = 0.5F * std::abs((du1 * dv2) - (du2 * dv1));
-        if (std::isfinite(area)) {
+        if (std::isfinite(area) && area > 0.0F) { // (round OMM: a card mesh's unused triangles - no UVs - left out)
             areas.push_back(area);
         }
     }
@@ -619,7 +641,8 @@ uint32_t micromap_level(std::span<const uint8_t> vertices, const rt::Geometry& g
         level = static_cast<uint32_t>(std::ceil(std::log2(texels) / 2.0));
     }
     level = std::clamp(level, kLeastLevel, std::max(kLeastLevel, made.most_level));
-    while (level > kLeastLevel && triangle_bytes(level) * triangles > kMostMeshBytes) {
+    const VkDeviceSize most_bytes = baked_each_build ? kMostRebuiltBytes : kMostMeshBytes;
+    while (level > kLeastLevel && triangle_bytes(level) * triangles > most_bytes) {
         --level;
     }
     return level;
@@ -646,15 +669,26 @@ void micromap_retire(Backend& state, MeshMicromap* micromap)
 }
 
 bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey& key, uint32_t triangles,
-                      uint32_t level)
+                      uint32_t level, bool keep)
 {
     Micromaps& made = micromaps();
+    if (keep && made.on && triangles > 0 && micromap->handle != VK_NULL_HANDLE && micromap->level == level &&
+        triangles <= micromap->capacity) {
+        // (round OMM) its buffers kept: the same records and indices (triangle i's states at i x its bytes)
+        count_live(made, *micromap, false);
+        micromap->key = key;
+        micromap->count = triangles;
+        micromap->usage.count = triangles;
+        count_live(made, *micromap, true);
+        return true;
+    }
     micromap_retire(state, micromap);
     if (!made.on || triangles == 0) {
         return false;
     }
+    const uint32_t capacity = keep ? std::max(kLeastCapacity, std::bit_ceil(triangles)) : triangles;
     const VkDeviceSize per = triangle_bytes(level);
-    const VkDeviceSize data_bytes = per * triangles;
+    const VkDeviceSize data_bytes = per * capacity;
     if (made.stats.bytes + (data_bytes * 2) > kMostBytes) {
         if (!made.budget_logged) {
             made.budget_logged = true;
@@ -667,12 +701,13 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
     MeshMicromap made_now;
     made_now.key = key;
     made_now.level = level;
-    made_now.count = triangles;
-    made_now.usage = {.count = triangles,
+    made_now.count = capacity; // (the storage's size asked for its capacity; the count set below)
+    made_now.capacity = capacity;
+    made_now.usage = {.count = capacity,
                       .subdivisionLevel = level,
                       .format = VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT};
     const auto fail = [&](const char* what) {
-        get_log("vulkan: ray tracing: no memory for an opacity micromap's %s (%u triangles, level %u)", what, triangles,
+        get_log("vulkan: ray tracing: no memory for an opacity micromap's %s (%u triangles, level %u)", what, capacity,
                 level);
         micromap_retire(state, &made_now);
         return false;
@@ -687,7 +722,7 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
     }
     state.memory.name_buffer(made_now.data, "an opacity micromap's states");
     made_now.data_address = aligned(buffer_address(device, made_now.data.buffer), kInputAlignment);
-    const VkDeviceSize triangle_records = VkDeviceSize{triangles} * sizeof(VkMicromapTriangleEXT);
+    const VkDeviceSize triangle_records = VkDeviceSize{capacity} * sizeof(VkMicromapTriangleEXT);
     if (!state.memory.create_buffer(triangle_records + kInputAlignment,
                                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                         VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT,
@@ -699,8 +734,8 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
     const VkDeviceAddress triangles_start = buffer_address(device, made_now.triangles.buffer);
     made_now.triangles_address = aligned(triangles_start, kInputAlignment);
     {
-        std::vector<VkMicromapTriangleEXT> records(triangles);
-        for (uint32_t i = 0; i < triangles; ++i) {
+        std::vector<VkMicromapTriangleEXT> records(capacity);
+        for (uint32_t i = 0; i < capacity; ++i) {
             core::at(records, i) = {.dataOffset = static_cast<uint32_t>(per * i),
                                     .subdivisionLevel = static_cast<uint16_t>(level),
                                     .format = static_cast<uint16_t>(VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT)};
@@ -712,7 +747,7 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
                     static_cast<std::size_t>(triangle_records));
         state.memory.flush(made_now.triangles, skip, triangle_records);
     }
-    const VkDeviceSize index_bytes = VkDeviceSize{triangles} * sizeof(uint32_t);
+    const VkDeviceSize index_bytes = VkDeviceSize{capacity} * sizeof(uint32_t);
     if (!state.memory.create_buffer(index_bytes,
                                     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
                                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
@@ -722,8 +757,8 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
     }
     state.memory.name_buffer(made_now.indices, "an opacity micromap's indices");
     {
-        std::vector<uint32_t> indices(triangles);
-        for (uint32_t i = 0; i < triangles; ++i) {
+        std::vector<uint32_t> indices(capacity);
+        for (uint32_t i = 0; i < capacity; ++i) {
             core::at(indices, i) = i;
         }
         std::memcpy(made_now.indices.mapped, indices.data(), static_cast<std::size_t>(index_bytes));
@@ -754,6 +789,8 @@ bool micromap_prepare(Backend& state, MeshMicromap* micromap, const MicromapKey&
         return fail("object");
     }
     made_now.build_scratch = sizes.buildScratchSize;
+    made_now.count = triangles;
+    made_now.usage.count = triangles;
     *micromap = made_now;
     count_live(made, *micromap, true);
     return true;
@@ -818,10 +855,12 @@ bool record_micromap_bakes(Backend& state, VkCommandBuffer commands, std::span<M
     constexpr uint32_t kAllUnknown = 0xFFFFFFFFU;
     for (const MicromapBake& bake : bakes) {
         vkCmdFillBuffer(commands, bake.micromap->data.buffer, 0, VK_WHOLE_SIZE, baked ? 0U : kAllUnknown);
-        if (baked) { // (its verdict's pair zeroed, the submission it is read after)
+        if (baked && (bake.micromap->judged || bake.micromap->verdict_serial != 0)) {
+            bake.micromap->verdict_slot = kUnjudgedSlot; // (round OMM: judged by its first bake, or that one pending)
+        } else if (baked) { // (its verdict's pair zeroed, the submission it is read after)
             bake.micromap->verdict_slot = made.next_verdict;
             bake.micromap->verdict_serial = state.frames.serial();
-            made.next_verdict = (made.next_verdict + 1) % kVerdictSlots;
+            made.next_verdict = (made.next_verdict + 1) % kUnjudgedSlot;
             const VkDeviceSize at = (kTallyWords + (2 * VkDeviceSize{bake.micromap->verdict_slot})) * sizeof(uint32_t);
             vkCmdFillBuffer(commands, made.tally.buffer, at, 2 * sizeof(uint32_t), 0);
         }
@@ -914,6 +953,7 @@ MicromapVerdict micromap_verdict(Backend& state, MeshMicromap* micromap)
         return MicromapVerdict::kWaiting;
     }
     micromap->verdict_serial = 0;
+    micromap->judged = true;
     state.memory.invalidate(made.tally);
     std::array<uint32_t, 2> pair{};
     const std::span<const uint8_t> words(static_cast<const uint8_t*>(made.tally.mapped), kTallyBytes);

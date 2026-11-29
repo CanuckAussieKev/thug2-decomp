@@ -1366,7 +1366,8 @@ rt::Instance micro_instance(rt::MeshId mesh, rt::MaterialId material, uint32_t f
 }
 
 // (round OM - gpu_vulkan/vulkan_rt_micromaps.h) Opacity micromaps: a cut-out (alpha tested at 0.5) and a seen-through
-// overlay (blend 5, tested at 1/255) on a grid with a disc / ring / checker alpha and three vertex alphas, each mesh drawn
+// overlay (blend 5 with no alpha test - render_pc's material_of for a blend: round OMM, transparent where its drawn alpha
+// is 0) on a grid with a disc / ring / checker alpha and three vertex alphas, each mesh drawn
 // twice - with the material that owns its micromap, and with an equal material of another id (traced without it, the
 // shader's test as before). The micromaps' states against the shader's own test at the other instance (an opaque
 // micro-triangle kept at three points of it, a transparent one rejected), the same random rays at both instances (the
@@ -1406,7 +1407,7 @@ void check_micromaps(render::Gpu& gpu, Tally* tally, std::mt19937& random, uint6
     rt::Material overlay;
     overlay.texture = texture;
     overlay.blend = kBlendAlpha;
-    overlay.flags = rt::kTransparent | rt::kAlphaTested;
+    overlay.flags = rt::kTransparent; // (round OMM: no alpha test - its coverage 0 where the texels' alpha is)
     overlay.alpha_ref = kNoRejectAlphaRef;
     const std::array<rt::MaterialId, 4> ids{rt::next_material_id(), rt::next_material_id(), rt::next_material_id(),
                                             rt::next_material_id()};
@@ -1789,6 +1790,7 @@ void check_drawn_apart(render::Gpu& gpu, Tally* tally, uint64_t* frame)
     constexpr std::array<float, 3> kAt{0.0F, 40.0F, 80.0F}; // (each kind's quad's x)
     constexpr float kMoved = 200.0F;                        // (the next frame's quads)
     rt::ApartStore store;
+    std::vector<rt::MeshId> committed; // (round OMM: the frame's meshes - their micromaps looked at)
     const auto commit = [&](bool moved) {
         std::array<std::vector<uint8_t>, 3> bytes;
         for (std::size_t k = 0; k < 3; ++k) {
@@ -1803,6 +1805,7 @@ void check_drawn_apart(render::Gpu& gpu, Tally* tally, uint64_t* frame)
         }
         std::vector<rt::MeshId> meshes;
         store.commit(batches, gpu, *backend, &meshes);
+        committed = meshes;
         std::vector<rt::Instance> instances;
         for (std::size_t k = 0; k < meshes.size(); ++k) {
             instances.push_back(micro_instance(core::at(meshes, k), core::at(ids, k), core::at(flags, k), 0.0F, 0.0F));
@@ -1838,6 +1841,34 @@ void check_drawn_apart(render::Gpu& gpu, Tally* tally, uint64_t* frame)
         const auto hit = [&](std::size_t i) { return traced && core::at(hits, i).hit; };
         const auto share = [&](std::size_t i) { return traced ? core::at(hits, i).seen_through : -1.0F; };
         const char* when = moved ? "the next frame (moved, two quads each)" : "the first frame";
+        // (round OMM - vulkan_rt_micromaps.h) the cards' micromaps, baked with each build: the cut-out's by its alpha test
+        // (kCutout), the smoke's transparent where its texels' alpha is 0 and never opaque (kSeenApart); the added one none
+        if (render::vulkan::scene_micromaps_on()) {
+            const std::array<render::vulkan::MicromapMode, 2> modes{render::vulkan::MicromapMode::kCutout,
+                                                                    render::vulkan::MicromapMode::kSeenApart};
+            for (std::size_t k = 0; k < modes.size(); ++k) {
+                render::vulkan::MicromapView view;
+                const bool has = made && render::vulkan::scene_micromap(core::at(committed, k), &view);
+                std::array<uint64_t, 4> counts{};
+                const std::size_t per = std::size_t{1} << (2U * view.level);
+                for (std::size_t i = 0; has && i < std::size_t{view.triangles} * per; ++i) {
+                    ++core::at(counts, (core::at(view.words, i / 16) >> ((i % 16) * 2)) & 3U);
+                }
+                const bool smoke = k == 1;
+                tally->check(has && view.mode == static_cast<uint32_t>(core::at(modes, k)) &&
+                                 view.triangles >= (moved ? 4U : 2U) && counts[0] > 0 && counts[2] + counts[3] > 0 &&
+                                 (smoke ? counts[1] == 0 : counts[1] > 0),
+                             text::format("drawn apart, %s: the %s card's micromap baked with its build (mode %u, %u "
+                                          "triangles, level %u): transparent %llu, opaque %llu, unknown %llu",
+                                          when, smoke ? "smoke" : "cut-out", view.mode, view.triangles, view.level,
+                                          static_cast<unsigned long long>(counts[0]),
+                                          static_cast<unsigned long long>(counts[1]),
+                                          static_cast<unsigned long long>(counts[2] + counts[3])));
+            }
+            render::vulkan::MicromapView added;
+            tally->check(made && !render::vulkan::scene_micromap(core::at(committed, 2), &added),
+                         text::format("drawn apart, %s: the added card has no micromap", when));
+        }
         tally->check(hit(0) && std::abs(core::at(hits, 0).t - kApartAbove) < 1e-3F && !hit(1) && share(1) >= 1.0F,
                      text::format("drawn apart, %s: a cut-out particle quad occludes a light ray by its alpha (drawn: hit "
                                   "at %.3f; empty: %s)",
