@@ -6993,6 +6993,18 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   (ray-query call-site coalescing). The same rays in the same order: the same random numbers and pictures
   (rt_lights_check's and water_check's value lines unchanged). With frame_profile the front layer's pipelines log their
   statistics too (PASS_FRONT_LIGHT / PASS_BOUNCE / PASS_TAIL).
+- **Round REUSE: the front layer's light by reservoirs**: the layer's points take the light list's light (all but the
+  disc) as ReSTIR DI does with temporal reuse (Bitterli et al. 2020; RTXDI's reuse on secondary surfaces): each frame
+  kFrontLayerCandidates (2) draws of light_sample without their rays (LL_SAMPLE_KEPT, `ll_sample_traced = false`: the
+  sample - a triangle's point by value, a lamp's record, a sky direction - its light unshadowed and density) resampled
+  toward the white diffuser's target (luminance x cosine), then with the reservoir the point had in the last view's
+  layer (the history's own test - the same point; its M at most 8 frames' candidates, its sample's light found again
+  from here: light_seen_from, the sky's grid), and the one sample kept traced: one light ray a pixel where two were (each
+  of two fresh samples its own). A sample the point doesn't see is dropped from the kept reservoir (W 0). Two uvec4s a
+  pixel, two buffers in turn (the history's only at the same view size). Z is the Ms' sum (the same point: every
+  candidate of one could be the other's). A point with no history draws twice the candidates (RTXDI's disocclusion
+  boost - newly revealed water and mist while the camera turns). The layer's moving average over its frames stays on
+  top. Front layer light 128 registers (168).
 - **Round BUDGET: the lighting passes to a fixed budget** (120 fps at 2560 x 1440 DLSS Quality + Ray Reconstruction on
   an RTX 5070 Ti). Approved compromises, each the practice of shipping real-time path tracers:
   - ReSTIR DI, RTXDI's shape: PASS_BOUNDS prepares each listed triangle once a frame - its corners in the world and 16

@@ -490,8 +490,29 @@ float sky_density(vec3 dir) { return LL_SKY_DIST > 0.0 ? path_luma(sky_cells[sky
 // BSDF x the cosine (a surface) or x a phase (a medium) it is the estimate of the light reflected or scattered. `n` /
 // `ng` the receiver's shading and geometric normals - directions below either bring nothing (no ray); vec3(0.0) for a
 // point in a medium (every direction).
+// (round REUSE) With LL_SAMPLE_KEPT (a caller that resamples the samples and traces only the one it keeps - the front
+// layer's reservoirs, ReSTIR) and ll_sample_traced false the sample's ray is left to the caller: the estimate unshadowed,
+// the sample itself kept in ll_sample - its kind, its light (unshadowed), density and reach, a local light's point.
+#ifdef LL_SAMPLE_KEPT
+const uint LL_SAMPLE_DISC = 1u;
+const uint LL_SAMPLE_SKY = 2u;
+const uint LL_SAMPLE_LOCAL = 3u;
+struct LightSampleKept {
+    uint kind;      // (LL_SAMPLE_...; 0: none - the estimate 0)
+    vec3 light;     // what arrives along the sample's direction, unshadowed
+    float pdf;      // its density (the estimate: light / pdf x the ray's share)
+    float reach;    // the ray's length
+    LightPick pick; // (a local light's point)
+};
+bool ll_sample_traced = true;
+LightSampleKept ll_sample;
+#define LL_KEEP(statement) statement
+#else
+#define LL_KEEP(statement)
+#endif
 vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 dir)
 {
+    LL_KEEP(ll_sample.kind = 0u;)
     float u = path_next(rng);
     float u1 = path_next(rng);
     float u2 = path_next(rng);
@@ -524,6 +545,7 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
         }
         float pdf = e.pdf / LL_SUN_RADIANCE.w;
         carried = LL_SUN_RADIANCE.rgb * sun_kept(p) / pdf;
+        LL_KEEP(ll_sample = LightSampleKept(LL_SAMPLE_DISC, LL_SUN_RADIANCE.rgb * sun_kept(p), pdf, LL_REACH, no_light_pick());)
     } else if (kind == LIGHT_SKY) {
         uint cell;
         dir = sky_sample(u1, u2, u3, u4, cell);
@@ -536,8 +558,10 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
             return vec3(0.0);
         }
         carried = radiance / pdf;
+        LL_KEEP(ll_sample = LightSampleKept(LL_SAMPLE_SKY, radiance, pdf, LL_REACH, no_light_pick());)
     } else {
     LocalLight l;
+    LL_KEEP(LightPick chosen_pick = no_light_pick();)
 #ifdef LL_POOL
     // (round OM - RTXDI's presampled light tiles, as the fog's candidates) the local group's light from the pool: a pick
     // of the group by power and a uniform point on it, as local_light_at's - its pdf the group's; x the group's share of
@@ -592,6 +616,7 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
             if (uc * wsum < w) {
                 l = c;
                 chosen_target = target;
+                LL_KEEP(chosen_pick = pick;)
             }
         }
         if (!(chosen_target > 0.0)) {
@@ -601,16 +626,31 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
         l.pdf = LL_POOL_SHARE * chosen_target * float(LL_LOCAL_CANDIDATES) / wsum;
     } else
 #endif
+#ifdef LL_SAMPLE_KEPT
+    {
+        chosen_pick = light_pick_at(picked, count, vec2(u1, u2)); // (local_light_at's two halves)
+        if (!light_seen_from(chosen_pick, p, l) || !(l.pdf > 0.0)) {
+            return vec3(0.0);
+        }
+    }
+#else
     if (!local_light_at(picked, count, vec2(u1, u2), p, l) || !(l.pdf > 0.0)) {
         return vec3(0.0);
     }
+#endif
     dir = l.dir;
     if (surface && (dot(dir, ng) <= 0.0 || !(dot(dir, n) > 1.0e-4))) {
         return vec3(0.0);
     }
     carried = l.light / l.pdf;
     reach = l.reach;
+    LL_KEEP(ll_sample = LightSampleKept(LL_SAMPLE_LOCAL, l.light, l.pdf, reach, chosen_pick);)
     }
+#ifdef LL_SAMPLE_KEPT
+    if (!ll_sample_traced) {
+        return carried;
+    }
+#endif
     return carried * ray_light_leaving(mask, p, ng, dir, reach);
 }
 )";
