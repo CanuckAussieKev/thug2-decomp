@@ -1464,7 +1464,14 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
     const bool writes_depth = block.render_state(GpuRenderState::kZEnable) != 0 &&
                               block.render_state(GpuRenderState::kZWriteEnable) != 0 && blend != Blend::kOther;
     if (writes_depth) {
-        const VkPipeline depth = depth_pipeline(state, kept.prepared.key, blend != Blend::kNone);
+        // (round CACHED: kept with the draw's translation once made)
+        VkPipeline* const slot = translation_depth_pipeline(blend != Blend::kNone);
+        const VkPipeline depth = slot != nullptr && *slot != VK_NULL_HANDLE
+                                     ? *slot
+                                     : depth_pipeline(state, kept.prepared.key, blend != Blend::kNone);
+        if (slot != nullptr) {
+            *slot = depth;
+        }
         if (depth != VK_NULL_HANDLE) {
             own.prepass.emplace_back(own.kept.size() - 1, depth);
             state.frames.defer(&prepass_work());
@@ -1611,6 +1618,29 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
         fragment.light = static_cast<uint8_t>(fragment.light | kLightLayer);
     }
 }
+
+uint32_t surface_light_translation_bits(Backend& state)
+{
+    const LightState& own = light_state();
+    const bool traced_overlays = state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
+                                 state.materials.descriptor_set() != VK_NULL_HANDLE;
+    const std::array<bool, 9> read{own.particle_now,
+                                   own.on,
+                                   own.visibility.image != VK_NULL_HANDLE,
+                                   own.view_set != VK_NULL_HANDLE,
+                                   own.front_on,
+                                   ray_reconstruction_active() || own.guides_forced,
+                                   traced_overlays,
+                                   own.lay_lit_forced,
+                                   own.decals.image != VK_NULL_HANDLE && own.layer_material.image != VK_NULL_HANDLE};
+    uint32_t bits = 0;
+    for (std::size_t i = 0; i < read.size(); ++i) {
+        bits |= core::at(read, i) ? 1U << i : 0U;
+    }
+    return bits;
+}
+
+VkDescriptorSet surface_light_view_set() { return light_state().view_set; }
 
 bool surface_light_front_prepass(Backend& state, FrontLayerImages* out)
 {

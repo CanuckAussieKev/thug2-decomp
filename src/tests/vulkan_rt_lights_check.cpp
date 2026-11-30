@@ -5341,6 +5341,68 @@ void run_parallel_recording(render::Gpu& gpu, std::span<const SceneMesh> meshes,
                      text::format("the tiles in parallel as one by one: %zu and %zu pixels differ (one by one twice: %zu)",
                                   first, second, again));
     }
+    // (round CACHED) The draws' cached translations (prepare_draw): the same view drawn with every draw translated afresh,
+    // with the translations kept (the first time made - its 256 tiles alike reuse the first's - then all reused), and
+    // checked (each draw that would reuse one prepared both ways) - each byte the same, no draw prepared differently.
+    if (ok) {
+        std::array<std::vector<uint8_t>, 4> views;
+        constexpr std::array<render::vulkan::DrawCacheMode, 4> kModes{
+            render::vulkan::DrawCacheMode::kOff, render::vulkan::DrawCacheMode::kOn, render::vulkan::DrawCacheMode::kOn,
+            render::vulkan::DrawCacheMode::kCheck};
+        std::array<render::vulkan::DrawCacheStats, 4> stats{};
+        for (std::size_t i = 0; ok && i < views.size(); ++i) {
+            const render::vulkan::DrawCacheStats before = render::vulkan::draw_cache_stats();
+            {
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                render::vulkan::set_draw_cache(core::at(kModes, i));
+                if (i == 1) {
+                    render::vulkan::forget_draw_translations(); // (made again from the first of its draws)
+                }
+            }
+            ok = draw_per_surface(gpu, targets, meshes, false, Over::kTiles, frame, &core::at(views, i));
+            const render::vulkan::DrawCacheStats after = render::vulkan::draw_cache_stats();
+            core::at(stats, i) = {.reused = after.reused - before.reused,
+                                  .made = after.made - before.made,
+                                  .checked = after.checked - before.checked,
+                                  .differing = after.differing - before.differing};
+        }
+        {
+            render::vulkan::Backend& state = render::vulkan::backend();
+            const std::scoped_lock lock(state.mutex);
+            render::vulkan::set_draw_cache(render::vulkan::DrawCacheMode::kOn);
+        }
+        ++frame;
+        std::array<std::size_t, 3> differing{};
+        for (std::size_t i = 1; i < views.size(); ++i) {
+            const std::vector<uint8_t>& a = views.front();
+            const std::vector<uint8_t>& b = core::at(views, i);
+            std::size_t count = a.size() != b.size() ? 1 : 0;
+            for (std::size_t k = 0; k + 8 <= a.size() && k + 8 <= b.size(); k += 8) {
+                count += std::memcmp(a.data() + k, b.data() + k, 8) != 0 ? 1 : 0;
+            }
+            core::at(differing, i - 1) = count;
+        }
+        const render::vulkan::DrawCacheStats& off = core::at(stats, 0);
+        const render::vulkan::DrawCacheStats& first = core::at(stats, 1);
+        const render::vulkan::DrawCacheStats& second = core::at(stats, 2);
+        const render::vulkan::DrawCacheStats& checked = core::at(stats, 3);
+        tally->check(ok && off.reused == 0 && off.made == 0 && first.made > 0 && first.reused >= kTileSide * kTileSide &&
+                         second.made == 0 && second.reused == first.reused + first.made && checked.checked == second.reused &&
+                         checked.differing == 0,
+                     text::format("the tiles' translations: afresh %llu kept; kept %llu, reused %llu; then reused %llu, %llu "
+                                  "made; checked %llu, %llu prepared differently",
+                                  static_cast<unsigned long long>(off.made), static_cast<unsigned long long>(first.made),
+                                  static_cast<unsigned long long>(first.reused),
+                                  static_cast<unsigned long long>(second.reused),
+                                  static_cast<unsigned long long>(second.made),
+                                  static_cast<unsigned long long>(checked.checked),
+                                  static_cast<unsigned long long>(checked.differing)));
+        tally->check(ok && differing == std::array<std::size_t, 3>{},
+                     text::format("the tiles with their translations kept as afresh: %zu, %zu and %zu pixels differ "
+                                  "(kept, reused, checked)",
+                                  std::get<0>(differing), std::get<1>(differing), std::get<2>(differing)));
+    }
     gpu.set_render_target(0, nullptr);
     gpu.set_depth_surface(nullptr);
     for (GpuSurface* surface : {targets.colour, targets.depth}) {

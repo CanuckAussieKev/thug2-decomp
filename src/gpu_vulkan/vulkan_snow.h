@@ -117,6 +117,8 @@ struct SnowDescriptors {
 // The draw's key with the snow's cover where it takes it (snow on, the sky map on the device, a draw render_pc marked as
 // the ground, one of the per-pixel lighting's programs, not water), and its descriptors. The caller holds the lock.
 void snow_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, ShaderKey* shaders, SnowDescriptors* out);
+// (round CACHED) Whether snow_key may cover any draw now (false: it leaves every draw's key and descriptors as they are).
+[[nodiscard]] bool snow_may_cover();
 
 // The snow on the ground as another pass reads it - the decals' (vulkan_scatter.h: the marks the scatter put on the
 // collision's faces lie under the snow, faded by its cover there). `on` false: snow off, or no sky map on the device.

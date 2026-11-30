@@ -70,6 +70,8 @@ struct WetDescriptors {
 // caller holds the lock.
 void rain_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, ShaderKey* shaders,
               WetDescriptors* out);
+// (round CACHED) Whether rain_key may wet any draw now (false: it leaves every draw's key and descriptors as they are).
+[[nodiscard]] bool rain_may_wet();
 
 // The listener's work (also the check's). The caller holds the lock.
 void begin_rain_view(Backend& state, const rt::ViewDrawn& view);

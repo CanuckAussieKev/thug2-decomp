@@ -3124,7 +3124,27 @@ and without cel shading:
    pass of secondary command buffers on the same attachments (loaded and stored), the pass then ended and the stream's
    bound state forgotten (the ring's uniform blocks kept). A run under 128 draws, or a pass with a query counting its draws
    open, is emitted one by one. The GPU draws the same commands in the same order; only redundant state is set again at
-   each chunk's start (vulkan_rt_lights_check: overlapping tiles, one by one and in parallel, every byte the same). Water render_pc marks is left
+   each chunk's start (vulkan_rt_lights_check: overlapping tiles, one by one and in parallel, every byte the same).
+   (Round CACHED - cached draw translations, as UE's cached mesh draw commands: a primitive's draw translated once and
+   reused while its state and the view-independent inputs stay the same.) `prepare_draw` is the translation - the
+   shaders' key from the state block and the frame's state, the pipeline, the samplers - then the per-draw rest
+   (`finish_prepared`: the textures made ready, the uniform blocks into the ring, the surface's and light inputs'
+   descriptors, the dynamic states, the streams). A translation is kept under a key of everything it reads: the block's
+   `GpuStateBlock::translation` (a 128-bit Zobrist signature of the render, stage and sampler states, which textures are
+   set, the vertex format, the pixel shader and the lights switched on - each setter takes its field's old term out and
+   puts the new one in; the transforms, constants, material, lights' values, viewport, tint and coat are left out: they
+   are the uniforms and dynamic states, read for every draw), the draw's primitive and stride, whether its vertices have
+   a relit light store, the draw's role, the view's per-surface light state (`surface_light_translation_bits` - every
+   global `surface_light_force` / `_finish` read), the upscaler's motion and texture bias, the retro geometry, the
+   volumetric fog's replacing and the pipelines' scene. `surface_draw`'s bits (the surface maps, the material table) are
+   worked out again for each draw and must match; the pass's formats must be the kept key's. The draws a feature decides
+   alone are translated afresh while it is on (rt_water's candidates, the snow, the paint, the wet ground, cel shading),
+   as is a draw drawn meanwhile without its traced light. The kept translations are forgotten when a pixel shader is
+   made or released (its address may be reused) and when the pipelines or samplers are destroyed; past 16 384 those
+   unused for 600 frames are dropped. The depth prepass's pipeline is kept with the translation too. Most draws of a
+   level share a few hundred translations (NO: ~2 850 of ~3 300 prepared draws a frame reused). `DrawCacheMode::kCheck`
+   prepares each draw that would reuse one both ways and counts those that differ (NO and BA in the game: 0).
+   Water render_pc marks is left
    to rt_water (kept back to the opaque world's end, as before): kept with its state block and recorded at the shading
    (its copy behind the water is made when it is drawn) - as is a draw whose preparation no longer holds (prepared in a
    submission a read-back ended mid-view: its ring blocks were that submission's). A vertex or index buffer written

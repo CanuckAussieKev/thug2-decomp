@@ -109,6 +109,12 @@ void surface_light_force(const GpuStateBlock& block, bool relit, ShaderKey* shad
 [[nodiscard]] std::array<uint32_t, 4> surface_light_forward_lights(Backend& state);
 // Then: a shaded draw's light bits and the inputs to push (`out`).
 void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey* shaders, SurfaceInputDescriptors* out);
+// (round CACHED) Everything surface_light_force and surface_light_finish read beyond the block, the key and the role, as
+// bits: a draw of the same block, key and role with the same bits is given the same key and light inputs (prepare_draw's
+// cached translations). Keep it to what those two read.
+[[nodiscard]] uint32_t surface_light_translation_bits(Backend& state);
+// (round CACHED) The view's light inputs' descriptor set as surface_light_finish gives it (SurfaceInputDescriptors::set).
+[[nodiscard]] VkDescriptorSet surface_light_view_set();
 // The view's inputs while its passes make them; null: none - a pass draws over the colour as before.
 [[nodiscard]] const SurfaceInputs* surface_inputs(Backend& state);
 // (round NOBIAS3 - `pt frames ... inputs`) The inputs' images as the last view left them, whatever its phase now (a

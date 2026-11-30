@@ -49,6 +49,7 @@
 #include "gpu_vulkan/vulkan_style.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "gpu_vulkan/vulkan_pixel_program.h"
+#include "gpu_vulkan/vulkan_prepared_draw.h"
 #include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_ring.h"
 #include "gpu_vulkan/vulkan_samplers.h"
@@ -1290,6 +1291,7 @@ public:
         if (!made->program.known) {
             get_log("vulkan: a pixel shader not recognised - its draws use the texture stages:\n%s", made->source.c_str());
         }
+        forget_draw_translations(); // (NOT ORIGINAL - round CACHED: a translation kept for a pixel shader at its address)
         *shader = shader_handle(state.shaders.add(std::move(made)));
         return kOk;
     }
@@ -1304,6 +1306,7 @@ public:
         const uint32_t left = --kept->refs;
         if (left == 0) {
             state.shaders.erase(kept);
+            forget_draw_translations(); // (NOT ORIGINAL - round CACHED)
         }
         return left;
     }
@@ -1804,6 +1807,7 @@ void release_device_objects(Backend& state)
     release_draw_objects(state);
     state.ring.shutdown();
     state.samplers.clear();
+    forget_draw_translations(); // (NOT ORIGINAL - round CACHED: their samplers gone)
     state.memory.shutdown();
 }
 

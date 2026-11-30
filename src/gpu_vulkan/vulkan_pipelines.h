@@ -131,6 +131,8 @@ public:
               VkDescriptorSetLayout scene_materials = VK_NULL_HANDLE);
     // (round SKIN2) whether fragment shaders that trace can be made (init's `ray_queries`)
     [[nodiscard]] bool ray_queries() const { return ray_queries_; }
+    // (round CACHED) The scene whose draws pipeline() records the keys of now (set_scene; 0: none).
+    [[nodiscard]] uint32_t scene() const { return scene_; }
     // The caches written and everything destroyed (the device idle).
     void shutdown();
     // The caches written to disk (when something new was made since the last time) - by a thread of their own, never

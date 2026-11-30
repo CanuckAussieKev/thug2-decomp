@@ -119,4 +119,26 @@ void set_parallel_recording(bool on);
 // (round CPU2) The pass on the device's targets open (as a draw opens it); false when they can't be drawn into.
 bool ensure_draw_pass(Backend& state);
 
+// (round CACHED) prepare_draw's cached translations (vulkan_draws.cpp): kOn (the default) reuses a draw's translation for
+// the draws after it that translate alike; kOff translates every draw afresh; kCheck (the checks') translates every draw
+// afresh too, and where a kept translation would have been reused prepares the draw both ways and counts the draws that
+// differ. The caller holds the lock.
+enum class DrawCacheMode : uint8_t { kOff, kOn, kCheck };
+void set_draw_cache(DrawCacheMode mode);
+struct DrawCacheStats {
+    uint64_t reused = 0;    // draws prepared from a kept translation
+    uint64_t made = 0;      // translations kept
+    uint64_t checked = 0;   // (kCheck) draws prepared both ways
+    uint64_t differing = 0; // (kCheck) of them, prepared differently
+};
+[[nodiscard]] DrawCacheStats draw_cache_stats();
+// The kept translations forgotten: what they name may be gone or mean another thing (a pixel shader made or released,
+// the pipelines or samplers destroyed). The caller holds the lock.
+void forget_draw_translations();
+// (round CACHED) The depth prepass's pipeline for the draw prepare_draw prepared last, kept with its translation - whole
+// or by its coverage (vulkan_surface_light.cpp depth_pipeline: a pure function of the prepared key and that): the slot
+// (VK_NULL_HANDLE: not made yet - the caller makes it and puts it there), or null where the draw's translation isn't
+// kept. Valid until the next prepare_draw. The caller holds the lock.
+[[nodiscard]] VkPipeline* translation_depth_pipeline(bool coverage);
+
 } // namespace render::vulkan

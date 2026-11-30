@@ -35,6 +35,8 @@ struct PaintDescriptors {
 // The draw's key with the paint's coat where it takes it (paint on, the windows on the device, a draw render_pc marked as
 // the ground, a program that takes it, not water), and its descriptors. The caller holds the lock.
 void paint_key(Backend& state, const GpuStateBlock& block, ShaderKey* shaders, PaintDescriptors* out);
+// (round CACHED) Whether paint_key may coat any draw now (false: it leaves every draw's key and descriptors as they are).
+[[nodiscard]] bool paint_may_cover();
 // What the view begins with: the view noted, the windows brought up to date (the frame's first view).
 void begin_paint_view(Backend& state, const rt::ViewDrawn& view);
 
