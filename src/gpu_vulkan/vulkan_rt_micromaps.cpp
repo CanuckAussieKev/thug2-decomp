@@ -798,7 +798,8 @@ bool record_micromap_bakes(Backend& state, VkCommandBuffer commands, std::span<M
     }
     // the meshes' rows, read through the geometry records' GLSL
     DeviceBuffer rows;
-    const VkDeviceSize row_bytes = bakes.size() * sizeof(GeometryRecord);
+    // (round PACE: after the table's frame constants - none read by the bake, left 0)
+    const VkDeviceSize row_bytes = geometry_table_bytes(static_cast<uint32_t>(bakes.size()));
     bool baked = make_pass(state, made);
     if (baked && (!state.memory.create_buffer(row_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kUpload, &rows) ||
                   rows.mapped == nullptr)) {
@@ -807,9 +808,11 @@ bool record_micromap_bakes(Backend& state, VkCommandBuffer commands, std::span<M
     }
     if (baked) {
         state.memory.name_buffer(rows, "the opacity micromaps' bake rows");
-        const std::span<GeometryRecord> into(static_cast<GeometryRecord*>(rows.mapped), bakes.size());
+        const std::span<uint8_t> table(static_cast<uint8_t*>(rows.mapped), static_cast<std::size_t>(row_bytes));
+        std::ranges::fill(table.first(kGeometryFrameBytes), uint8_t{0});
         for (std::size_t i = 0; i < bakes.size(); ++i) {
-            core::at(into, i) = core::at(bakes, i).geometry;
+            std::memcpy(table.subspan(kGeometryFrameBytes + (i * sizeof(GeometryRecord)), sizeof(GeometryRecord)).data(),
+                        &core::at(bakes, i).geometry, sizeof(GeometryRecord));
         }
         state.memory.flush(rows, 0, row_bytes);
     } else {

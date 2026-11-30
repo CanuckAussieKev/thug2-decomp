@@ -2846,7 +2846,7 @@ six 8-bit words of pre-exposed light x 128: a lamp's head held at 2 (about 1.8 c
   light words 0, 2 - 5, 7 (indirect, lamps, sun, sky, the light drawn, the vertex's own emission), the tint and its sun
   share (word 1) and the flags (word 6: N.L, K, "emission on lamp texels only", has the stream / hidden) as D3DCOLORs.
 - The frame's pre-exposure is applied where the light is read, one value a frame (`frame_pre_exposure`): the draws'
-  `VertexUniforms::light_store`, the ray-traced passes' `GeometryRecord::light_exposure` (hit_world_light), the light
+  `VertexUniforms::light_store`, the ray-traced passes' `GeometryFrame::light_exposure` (the geometry table's frame constants - hit_world_light; round PACE), the light
   field's reads (`LightField::light_at / at / whole`; `physical_light_at` for the light window, whose halves hold physical
   light x 2^10 and whose origin's w carries P / 2^10), the relit sun of the surface and cel draws. relit's lighting
   (`day_scales`) divides the published state's pre-exposure out; `vertex_lamps` and the bulbs' emission no longer carry it;

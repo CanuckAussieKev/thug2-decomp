@@ -108,7 +108,6 @@ struct GeometryRecord {
     uint normal_offset;
     uvec2 light_address;
     uvec2 object_light_address;
-    float light_exposure;
     uint triangles;
     uint vertices;
     uint light_vertices;
@@ -116,16 +115,24 @@ struct GeometryRecord {
     uvec2 water_address;
 };
 // (round BIND) THUG2_GEOMETRY_ADDRESS (a uvec2 expression) and THUG2_GEOMETRY_COUNT: the table read by its device address
-// (a pass with no binding for it - the forward pass's draws), else its binding
+// (a pass with no binding for it - the forward pass's draws), else its binding.
+// (round PACE) The table starts with the frame's constants (GeometryFrame: x the frame's pre-exposure, what the light
+// stores' physical light is multiplied by where it is read - GEOMETRY_LIGHT_EXPOSURE), then a record per instance.
 #ifdef THUG2_GEOMETRY_ADDRESS
-layout(buffer_reference, buffer_reference_align = 4, scalar) readonly buffer GeometryTable { GeometryRecord records[]; };
+layout(buffer_reference, buffer_reference_align = 4, scalar) readonly buffer GeometryTable {
+    vec4 frame;
+    GeometryRecord records[];
+};
 #define geometry_records (GeometryTable(THUG2_GEOMETRY_ADDRESS).records)
 #define GEOMETRY_RECORD_COUNT (THUG2_GEOMETRY_COUNT)
+#define GEOMETRY_LIGHT_EXPOSURE (GeometryTable(THUG2_GEOMETRY_ADDRESS).frame.x)
 #else
 layout(set = THUG2_GEOMETRY_SET, binding = THUG2_GEOMETRY_BINDING, scalar) readonly buffer GeometryRecords {
+    vec4 geometry_frame;
     GeometryRecord geometry_records[];
 };
 #define GEOMETRY_RECORD_COUNT uint(geometry_records.length())
+#define GEOMETRY_LIGHT_EXPOSURE (geometry_frame.x)
 #endif
 layout(buffer_reference, buffer_reference_align = 4, scalar) readonly buffer GeometryWords { uint words[]; };
 const uint GEOMETRY_LIVE = 1u;
@@ -139,8 +146,8 @@ const uint GEOMETRY_WATER = 128u;
 GeometryRecord geometry_record(uint instance)
 {
     if (instance >= GEOMETRY_RECORD_COUNT) {
-        return GeometryRecord(uvec2(0u), uvec2(0u), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, uvec2(0u), uvec2(0u), 0.0, 0u,
-                              0u, 0u, 0u, uvec2(0u));
+        return GeometryRecord(uvec2(0u), uvec2(0u), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, uvec2(0u), uvec2(0u), 0u, 0u,
+                              0u, 0u, uvec2(0u));
     }
     return geometry_records[instance];
 }
@@ -257,8 +264,8 @@ vec4 hit_colour(HitVertices v, vec2 barycentrics)
            v.colour[2] * barycentrics.y;
 }
 // (added by the light energy audit) The relit world's light store (engine/gfx/rt_cel.h: eight words a vertex - round L:
-// its light words RGB9E5, physical light in the global unit, x the frame's pre-exposure here - the record's
-// light_exposure, one value a frame) blended at a hit - how a hit's surface is lit, in the frame's unit (round MATALB: its
+// its light words RGB9E5, physical light in the global unit, x the frame's pre-exposure here - the
+// table's GEOMETRY_LIGHT_EXPOSURE, one value a frame) blended at a hit - how a hit's surface is lit, in the frame's unit (round MATALB: its
 // albedo is its material's - material_albedo -, the store holds light alone).
 struct WorldLight {
     vec3 ambient;   // the sky's and the bounce's light
@@ -288,7 +295,7 @@ bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out World
         }
         vec4 w1 = unpackUnorm4x8(geometry_word(g.light_address, at + 4u)).zyxw;
         float s = weights[k];
-        float e = s * g.light_exposure;
+        float e = s * GEOMETRY_LIGHT_EXPOSURE;
         w.ambient += stored_light(geometry_word(g.light_address, at)) * e;
         w.n_dot_l += flags.r * s;
         w.seen += w1.a * s;
@@ -602,7 +609,8 @@ struct Scene {
     // its geometry replaced or removed: `stale`), whether it is built, its triangles and strip list, the version of each
     // buffer it names (a dynamic buffer's discard moves to another), and the scene's row inputs (rows_generation: a
     // buffer released or made, a light stream or emission map given, the material table's slots). A kept row's buffer
-    // versions are held again each frame and its light's exposure set - the rest is as made.
+    // versions are held again each frame - the rest is as made. (round PACE: the frame's pre-exposure is no longer a
+    // row's - the table's frame constants, GeometryFrame -, so a relit mesh's row is as static as any other)
     struct MeshRow {
         uint64_t used = 0; // the write_instances call it was last used in
         bool stale = true;
@@ -644,6 +652,7 @@ struct Scene {
     ProbePass probe;
     SceneStats stats;
     double last_log = 0.0;
+    double last_counted = 0.0; // (round PACE) when count_bytes last walked the meshes for the frame's build
     bool budget_logged = false;
     bool changed = false; // built or compacted since the scene's last line
     uint32_t compactions_wanted = 0; // meshes with compaction_wanted
@@ -1344,7 +1353,8 @@ bool ensure_frame_scene(Backend& state, Scene& made, FrameScene* frame, uint32_t
     state.memory.name_buffer(frame->instances, "a frame's TLAS instances"); // (round GF: the crash report's)
     // (R5's reflections: the geometry table, a record per instance; round BIND: read by address too - the forward pass's
     // own rays, ff_shaders.cpp)
-    if (!state.memory.create_buffer(static_cast<VkDeviceSize>(capacity) * sizeof(GeometryRecord),
+    // (round PACE: its frame constants first)
+    if (!state.memory.create_buffer(kGeometryFrameBytes + (static_cast<VkDeviceSize>(capacity) * sizeof(GeometryRecord)),
                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                     BufferPlace::kUpload, &frame->geometry) ||
         frame->geometry.mapped == nullptr) {
@@ -1814,7 +1824,6 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
             row.light_address = address_words(address_of(made.device, light_version.memory));
             row.light_vertices = static_cast<uint32_t>(light_version.memory.bytes / rt::kCelStreamBytes);
             row.flags |= kGeometryLight;
-            row.light_exposure = rt::frame_pre_exposure(); // (round L: the store's physical light x it where it is read)
             // (round SUBPIX) the emission map its store's emission is read through (its slot taken when it was given)
             if (const auto map = made.emission_maps.find(given.mesh); map != made.emission_maps.end()) {
                 row.emission_slot = state.materials.slot_of(map->second);
@@ -1863,8 +1872,8 @@ bool row_current(const Scene& made, const Scene::MeshRow& kept)
 }
 
 // (round PERSIST) A mesh's row for this frame: kept (its buffer versions held again for this frame, as geometry_record_of
-// holds them, and its light's exposure the frame's) or made again.
-void mesh_row(Backend& state, Scene& made, const rt::Instance& given, float exposure, Scene::MeshRow* kept)
+// holds them) or made again.
+void mesh_row(Backend& state, Scene& made, const rt::Instance& given, Scene::MeshRow* kept)
 {
     if (row_current(made, *kept)) {
         const uint64_t serial = state.frames.serial();
@@ -1876,9 +1885,6 @@ void mesh_row(Backend& state, Scene& made, const rt::Instance& given, float expo
                 version.last_use = std::max(version.last_use, serial);
                 version.held_frame = std::max(version.held_frame, frame);
             }
-        }
-        if ((kept->row.flags & kGeometryLight) != 0U) {
-            kept->row.light_exposure = exposure;
         }
         ++made.stats.rows_kept;
         if (made.rows_mode == SceneRowsMode::kCheck) {
@@ -2022,7 +2028,6 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     if (made.places.size() < record.instances.size()) {
         made.places.resize(record.instances.size());
     }
-    const float exposure = rt::frame_pre_exposure();
     // (the run of instances of one mesh and material before - the clutter's, emitted in such runs: no lookups)
     Scene::MeshRow* last_row = nullptr;
     rt::MeshId last_mesh = 0;
@@ -2044,7 +2049,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
             Scene::MeshRow& kept = at.row != nullptr && at.mesh == given.mesh ? *at.row : made.mesh_rows[given.mesh];
             if (kept.used != now) {
                 kept.used = now;
-                mesh_row(state, made, given, exposure, &kept);
+                mesh_row(state, made, given, &kept);
             }
             last_row = &kept;
             last_mesh = given.mesh;
@@ -2104,15 +2109,20 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     }
     frame.live_key = live_key;
     frame.light_key = light_key;
+    // (round PACE) the table's frame constants - the frame's pre-exposure, one value every relit hit reads (it was each
+    // relit row's, every such row written again each frame)
+    const GeometryFrame constants{.light_exposure = rt::frame_pre_exposure()};
+    std::memcpy(frame.geometry.mapped, &constants, sizeof(constants));
+    state.memory.flush(frame.geometry, 0, sizeof(constants));
     if (instances.empty()) {
         return;
     }
-    // (round PERSIST) written where the slot's buffers hold something else (write_changed)
+    // (round PERSIST) written where the slot's buffers hold something else (write_changed) - after the frame constants
     const bool whole = made.rows_mode == SceneRowsMode::kOff;
     const std::size_t row_bytes = rows.size() * sizeof(GeometryRecord);
     made.stats.rows_bytes += row_bytes;
     made.stats.rows_bytes_written +=
-        write_changed<GeometryRecord>(state, frame.geometry, 0, rows, &frame.written_rows, whole);
+        write_changed<GeometryRecord>(state, frame.geometry, kGeometryFrameBytes, rows, &frame.written_rows, whole);
     const std::size_t bytes = instances.size() * sizeof(VkAccelerationStructureInstanceKHR);
     const auto skip = static_cast<std::size_t>(frame.instances_address - address_of(made.device, frame.instances));
     made.stats.instance_bytes += bytes;
@@ -2122,7 +2132,10 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
         // (the slot's buffers as the frame's arrays, every byte - what was left as it was held them already)
         const std::span<const uint8_t> held(static_cast<const uint8_t*>(frame.instances.mapped),
                                             static_cast<std::size_t>(frame.instances.bytes));
-        made.stats.rows_differing += std::memcmp(frame.geometry.mapped, rows.data(), row_bytes) != 0 ? 1U : 0U;
+        const std::span<const uint8_t> table(static_cast<const uint8_t*>(frame.geometry.mapped),
+                                             static_cast<std::size_t>(frame.geometry.bytes));
+        made.stats.rows_differing +=
+            std::memcmp(table.subspan(kGeometryFrameBytes, row_bytes).data(), rows.data(), row_bytes) != 0 ? 1U : 0U;
         made.stats.rows_differing += std::memcmp(held.subspan(skip, bytes).data(), instances.data(), bytes) != 0 ? 1U : 0U;
     }
 }
@@ -2320,9 +2333,17 @@ void begin_scene_frame(Backend& state, Scene& made, const rt::FrameRecord& recor
     made.any_built = true;
     ++made.stats.tlas_builds;
     made.stats.last_instances = count;
-    count_bytes(made);
     made.changed = made.changed || !jobs.empty() || !copies.empty();
-    if (made.changed && seconds_now() - made.last_log >= kLogSeconds) {
+    // (round PACE) the sizes counted - a walk of every mesh - for the scene's line and the budget's, at most every
+    // kLogSeconds, not each frame (nothing else reads them between: scene_stats counts afresh)
+    const double now = seconds_now();
+    const bool log_now = made.changed && now - made.last_log >= kLogSeconds;
+    if (!log_now && now - made.last_counted < kLogSeconds) {
+        return;
+    }
+    count_bytes(made);
+    made.last_counted = now;
+    if (log_now) {
         made.changed = false;
         log_scene(made, true);
     }
@@ -2938,8 +2959,7 @@ SceneView current_scene(const Backend& state)
             .instances = frame.count,
             .frame = frame.frame,
             .geometry = frame.geometry.buffer,
-            .geometry_bytes = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(frame.count) * sizeof(GeometryRecord),
-                                                     sizeof(GeometryRecord)),
+            .geometry_bytes = geometry_table_bytes(frame.count),
             .reflective_instances = frame.reflective,
             .instances_address = frame.instances_address,
             .live_key = frame.live_key,

@@ -20,6 +20,7 @@
 
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_streamline.h"
+#include "platform/frame_profile.h"
 #include "platform/run_log.h"
 #endif
 
@@ -297,6 +298,7 @@ void reflex_marker(GpuContext::LatencyMarker marker)
         }
         sl::FrameToken* token = streamline_frame_token();
         if (token != nullptr && sl_state.functions.reflex_sleep != nullptr) {
+            const frame_profile::Scope phase("reflex_sleep"); // (round PACE: the frame start's wait, [debug] frame_profile)
             sl_state.functions.reflex_sleep(*token);
             ++own.sleeps;
         }
