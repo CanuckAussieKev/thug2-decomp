@@ -86,6 +86,7 @@
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_loader.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_prepared_draw.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_rt_fog.h"
 #include "gpu_vulkan/vulkan_rt_lights.h"
@@ -2721,7 +2722,12 @@ bool standing_point(int x, int y, double z, Vec3* at)
 // (round SKIN2) kLitPane: a lit object's see-through pane (alpha-blended, no depth written, wholly opaque by its alpha -
 // its pixels its own light) kPaneHeight over the floor beside the box, on the side away from the sun - the box's sun
 // shadow falls across part of it; lit by the one light (linear: its key the sun, nothing else)
-enum class Over : uint8_t { kNothing, kGlass, kGlow, kLitGlow, kCoverFull, kCoverHigh, kCoverLow, kLitPane };
+enum class Over : uint8_t { kNothing, kGlass, kGlow, kLitGlow, kCoverFull, kCoverHigh, kCoverLow, kLitPane, kTiles };
+// (round CPU2) kTiles: kTileSide x kTileSide opaque tiles over the floor, each a little larger than its cell - its
+// neighbours overlapping it in the same plane, so the last drawn shows: the picture depends on the draws' order
+constexpr int kTileSide = 16;
+constexpr double kTileCell = 15.0;
+constexpr double kTileOverlap = 1.6;
 constexpr double kPaneHeight = 10.0;
 constexpr std::array<double, 4> kPane{-100.0, -14.0, -60.0, 60.0}; // x0, x1, z0, z1
 constexpr uint32_t kCoverColour = 0x00C08040U; // (rgb; the alpha per case: 0xFF, 0xC0 - 0.75 -, 0x40 - 0.25)
@@ -2963,6 +2969,18 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
                              sizeof(ColourVertex));
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+    } else if (over == Over::kTiles) {
+        gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+        for (int i = 0; i < kTileSide * kTileSide; ++i) {
+            const double x0 = (static_cast<double>(i % kTileSide) - (kTileSide / 2)) * kTileCell;
+            const double z0 = (static_cast<double>(i / kTileSide) - (kTileSide / 2)) * kTileCell;
+            const auto index = static_cast<uint32_t>(i);
+            const uint32_t colour = 0xFF000000U | ((index * 0x9E3779B1U) >> 8U);
+            const std::vector<ColourVertex> quad =
+                quad_at(kOverFloor, x0, x0 + (kTileCell * kTileOverlap), z0, z0 + (kTileCell * kTileOverlap), colour);
+            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
+                                 sizeof(ColourVertex));
+        }
     } else if (over != Over::kNothing) {
         const bool glass = over == Over::kGlass;
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 0);
@@ -5241,6 +5259,103 @@ Opened open_device(const Options& options, SDL_Window* window)
     return Opened::kYes;
 }
 
+// (round CPU2) The depth prepass and the shading recorded in parallel (secondary command buffers - emit_draws) draw the
+// same picture as recorded one by one: a view of overlapping tiles (its order shows) drawn one by one, in parallel, one by
+// one, in parallel - each byte the same. Last of the check's cases (its frames change no other case's).
+void run_parallel_recording(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally* tally)
+{
+    text::print("round CPU2 - the views' draws recorded in parallel:\n");
+    const Vec3 toward = normalised({core::at(kStreamSun, 0), core::at(kStreamSun, 1), core::at(kStreamSun, 2)});
+    const std::array<float, 3> toward_sun = floats(toward);
+    rt::set_sun_override(&toward_sun);
+    render::vulkan::set_rt_light_settings({});
+    render::vulkan::RtShadowSettings shadows;
+    shadows.on = true;
+    shadows.rays = 1;
+    render::vulkan::set_rt_shadow_settings(shadows);
+    render::vulkan::set_hdr_settings({.on = true});
+    const bool hdr_before = rt::hdr_colour();
+    rt::set_hdr_colour(true);
+    rt::set_cel_world({.relit = true, .sun = {1.0F, 1.0F, 1.0F}, .toward = toward_sun});
+    rt::DayLight day;
+    day.on = true;
+    day.light = {core::at(toward_sun, 0), core::at(toward_sun, 1), core::at(toward_sun, 2)};
+    day.sun = day.light;
+    day.sun_light = {1.0F, 1.0F, 1.0F};
+    day.sky_light = {core::at(toward_sun, 1), core::at(toward_sun, 1), core::at(toward_sun, 1)};
+    rt::set_day_light(day);
+    const render::GpuSurfaceDesc colour{.width = kTargetWidth,
+                                        .height = kTargetHeight,
+                                        .format = value::kFormatA16B16G16R16F,
+                                        .samples = 0,
+                                        .quality = 0,
+                                        .lockable_or_discard = true};
+    render::GpuSurfaceDesc depth = colour;
+    depth.format = value::kFormatD24S8;
+    depth.lockable_or_discard = false;
+    Targets targets;
+    bool ok = gpu.create_render_target(colour, &targets.colour) == value::kResultOk &&
+              gpu.create_depth_surface(depth, &targets.depth) == value::kResultOk;
+    uint64_t frame = 1;
+    for (int pass = 0; ok && pass < 2; ++pass) { // (the TLAS of the frame before built, as run_per_surface's)
+        std::vector<uint8_t> warm;
+        ok = draw_per_surface(gpu, targets, meshes, false, Over::kNothing, frame++, &warm);
+    }
+    {
+        std::array<std::vector<uint8_t>, 4> tiles;
+        std::array<uint64_t, 4> recorded{};
+        for (std::size_t i = 0; ok && i < tiles.size(); ++i) {
+            {
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                render::vulkan::set_parallel_recording(i % 2 == 1);
+            }
+            const uint64_t before_tiles = render::vulkan::parallel_recorded_draws();
+            ok = draw_per_surface(gpu, targets, meshes, false, Over::kTiles, frame, &core::at(tiles, i));
+            core::at(recorded, i) = render::vulkan::parallel_recorded_draws() - before_tiles;
+        }
+        {
+            render::vulkan::Backend& state = render::vulkan::backend();
+            const std::scoped_lock lock(state.mutex);
+            render::vulkan::set_parallel_recording(true);
+        }
+        ++frame;
+        const auto differing = [&tiles](std::size_t a, std::size_t b) {
+            std::size_t count = 0;
+            for (std::size_t k = 0; k < core::at(tiles, a).size() && k < core::at(tiles, b).size(); k += 8) {
+                count += std::memcmp(core::at(tiles, a).data() + k, core::at(tiles, b).data() + k, 8) != 0 ? 1 : 0;
+            }
+            return count + (core::at(tiles, a).size() != core::at(tiles, b).size() ? 1 : 0);
+        };
+        tally->check(ok && core::at(recorded, 0) == 0 && core::at(recorded, 2) == 0 &&
+                         core::at(recorded, 1) >= 2U * kTileSide * kTileSide && core::at(recorded, 3) == core::at(recorded, 1),
+                     text::format("the tiles' depth and shading recorded in parallel: %llu / %llu draws (one by one: %llu / %llu)",
+                                  static_cast<unsigned long long>(core::at(recorded, 1)),
+                                  static_cast<unsigned long long>(core::at(recorded, 3)),
+                                  static_cast<unsigned long long>(core::at(recorded, 0)),
+                                  static_cast<unsigned long long>(core::at(recorded, 2))));
+        const std::size_t again = differing(0, 2);
+        const std::size_t first = differing(0, 1);
+        const std::size_t second = differing(2, 3);
+        tally->check(ok && again == 0 && first == 0 && second == 0,
+                     text::format("the tiles in parallel as one by one: %zu and %zu pixels differ (one by one twice: %zu)",
+                                  first, second, again));
+    }
+    gpu.set_render_target(0, nullptr);
+    gpu.set_depth_surface(nullptr);
+    for (GpuSurface* surface : {targets.colour, targets.depth}) {
+        if (surface != nullptr) {
+            gpu.release_surface(surface);
+        }
+    }
+    rt::set_day_light({});
+    rt::set_cel_world({});
+    render::vulkan::set_hdr_settings({});
+    rt::set_hdr_colour(hdr_before);
+    render::vulkan::set_rt_shadow_settings({});
+    rt::set_sun_override(nullptr);
+}
+
 int run(const Options& options, SDL_Window* window, Tally* tally)
 {
     const Opened opened = open_device(options, window);
@@ -5282,6 +5397,7 @@ int run(const Options& options, SDL_Window* window, Tally* tally)
         run_fog_lamp(gpu, meshes, tally);     // (added by the volumetric light)
         run_fog_lamp_night(gpu, meshes, tally); // (added by the street air)
         run_fog_noise(gpu, meshes, tally);      // (round NK)
+        run_parallel_recording(gpu, meshes, tally); // (round CPU2)
         if (options.perf) {
             run_perf(gpu, meshes, tally);
         }

@@ -152,6 +152,12 @@ struct LightState {
     Surface* target = nullptr; // the view's colour target and depth at its beginning
     Surface* depth = nullptr;
     std::vector<KeptDraw> kept;
+    // (round CPU2) a run of prepared draws handed to emit_draws (recorded in parallel) - kept for its storage
+    std::vector<DrawEmission> emissions;
+    // (round CPU2) the depth prepass's draws not recorded yet: each kept draw's place in `kept` and its depth pipeline,
+    // recorded together (emit_draws) at the stream's next use by anything else (Frames::defer - record_prepass)
+    std::vector<std::pair<std::size_t, VkPipeline>> prepass;
+    std::vector<DrawEmission> prepass_list; // (its emissions as handed to emit_draws - kept for its storage)
     Image depth_copy;
     Image visibility;
     Image lamps;
@@ -206,6 +212,64 @@ LightState& light_state()
 {
     static LightState state;
     return state;
+}
+
+// (round CPU2) The depth prepass's draws kept so far recorded now, in their order, into the view's targets (emit_draws:
+// in parallel) - before whatever uses the stream next (Frames::Deferred), so the stream's order is the one they came in.
+// The device's targets, and a pass found open on them, are left as they were: the use that set this off goes on as it
+// would have (a draw into another target ending the view's pass, a listener's pass outside it).
+void record_prepass(Backend& state)
+{
+    LightState& own = light_state();
+    if (own.prepass.empty()) {
+        return;
+    }
+    std::vector<DrawEmission>& list = own.prepass_list;
+    list.clear();
+    for (const auto& [index, pipeline] : own.prepass) {
+        list.push_back({.draw = &core::at(own.kept, index).prepared, .how = {.pipeline = pipeline, .light_inputs = false}});
+    }
+    own.prepass.clear();
+    Surface* const colour = core::at(state.targets, 0);
+    Surface* const depth = state.depth;
+    const bool was_open = state.pass.open;
+    Surface* const open_colour = state.pass.colour;
+    Surface* const open_depth = state.pass.depth;
+    core::at(state.targets, 0) = own.target;
+    state.depth = own.depth;
+    emit_draws(state, list);
+    list.clear();
+    if (was_open && (!state.pass.open || state.pass.colour != open_colour || state.pass.depth != open_depth)) {
+        core::at(state.targets, 0) = open_colour;
+        state.depth = open_depth;
+        (void)ensure_draw_pass(state);
+    }
+    core::at(state.targets, 0) = colour;
+    state.depth = depth;
+}
+
+class PrepassWork final : public Frames::Deferred {
+public:
+    void waiting_recorded() override
+    {
+        // (the caller - Frames::stream or the submission - holds the backend's lock)
+        record_prepass(backend());
+    }
+};
+
+PrepassWork& prepass_work()
+{
+    static PrepassWork work;
+    return work;
+}
+
+// The prepass recorded now, if any of it waits (a phase of the view's that needs it in the stream).
+void record_prepass_now(Backend& state)
+{
+    if (!light_state().prepass.empty()) {
+        state.frames.defer(nullptr);
+        record_prepass(state);
+    }
 }
 
 bool first_report(Backend& state, uint64_t what) { return state.reported.insert(what).second; }
@@ -740,6 +804,7 @@ bool begin_layer(Backend& state)
 void draw_kept(Backend& state)
 {
     LightState& own = light_state();
+    record_prepass_now(state); // (round CPU2: never left behind the shading)
     std::vector<KeptDraw> kept;
     kept.swap(own.kept);
     own.kept_reads.clear();
@@ -792,17 +857,27 @@ void draw_kept(Backend& state)
         own.particle_now = false;
         ++own.stats.recorded;
     };
+    // (round CPU2) the prepared draws between two recorded again emitted as a run - recorded in parallel (emit_draws), in
+    // the same order as one by one
+    std::vector<DrawEmission>& run = own.emissions;
+    run.clear();
+    const auto emit_run = [&state, &run] {
+        emit_draws(state, run);
+        run.clear();
+    };
     for (KeptDraw& draw : kept) {
         if (layered && transparency(draw.block)) {
             continue;
         }
         ++own.stats.shaded;
         if (prepared_now(state, draw)) {
-            emit_draw(state, draw.prepared);
+            run.push_back({.draw = &draw.prepared, .how = {}});
             continue;
         }
+        emit_run();
         record_again(draw);
     }
+    emit_run();
     if (layered) {
         // into the layer, recorded again for its target (no motion attachment there: what they cover is the layer's
         // alpha, not the reactive mask's) with its alpha blend (vulkan_pipelines.h PipelineKey::layer)
@@ -1031,6 +1106,7 @@ void write_forward_lights(Backend& state, VkCommandBuffer commands)
 void flush(Backend& state)
 {
     LightState& own = light_state();
+    record_prepass_now(state); // (round CPU2)
     if (!own.kept.empty()) {
         if (first_report(state, kReportLeftOver)) {
             get_log("vulkan: per-surface lighting: a view's kept draws shaded without their passes' inputs (the view ended "
@@ -1168,6 +1244,7 @@ public:
                 flush(state);
                 return;
             }
+            record_prepass_now(state); // (round CPU2: the inputs are begun from its depth)
             if (!begin_inputs(state)) {
                 flush(state);
                 return;
@@ -1254,6 +1331,8 @@ void uninstall_surface_light()
 void release_surface_light(Backend& state)
 {
     LightState& own = light_state();
+    own.prepass.clear(); // (round CPU2: its draws dropped with what they were kept from)
+    state.frames.defer(nullptr);
     own.kept.clear();
     own.phase = Phase::kIdle;
     own.role = SurfaceDrawRole::kAsItComes;
@@ -1357,7 +1436,9 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
     // Prepared once as the shading will draw it (its key with the light inputs, its pipeline, blocks and descriptors)
     own.role = SurfaceDrawRole::kShaded;
     own.particle_now = kept.particle;
+    state.frames.hold_deferred(true); // (round CPU2: its pass and textures made ready leave the prepass waiting)
     const Prepared prepared = prepare_draw(state, block, call, &kept.prepared);
+    state.frames.hold_deferred(false);
     own.particle_now = false;
     own.role = SurfaceDrawRole::kAsItComes;
     if (prepared != Prepared::kDraw) {
@@ -1375,15 +1456,18 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
         rt::note_light_path(kept.particle ? rt::LightPath::kSurfaceParticle : rt::LightPath::kSurfaceShares);
     }
     // The prepass: the nearest surface the light inputs are made for - every draw that writes depth but an added or
-    // multiplied one, an alpha-blended one by its mostly opaque part - emitted at once from the same preparation with its
-    // depth-only pipeline (no colour, no blend, no light inputs; the draws are shaded later over a cleared depth)
+    // multiplied one, an alpha-blended one by its mostly opaque part - emitted from the same preparation with its
+    // depth-only pipeline (no colour, no blend, no light inputs; the draws are shaded later over a cleared depth).
+    // (round CPU2) Not at once: kept in order and recorded together, in parallel (record_prepass), when anything else
+    // uses the stream next - the stream's order as before.
     const Blend blend = blend_of(block);
     const bool writes_depth = block.render_state(GpuRenderState::kZEnable) != 0 &&
                               block.render_state(GpuRenderState::kZWriteEnable) != 0 && blend != Blend::kOther;
     if (writes_depth) {
         const VkPipeline depth = depth_pipeline(state, kept.prepared.key, blend != Blend::kNone);
         if (depth != VK_NULL_HANDLE) {
-            emit_draw(state, kept.prepared, {.pipeline = depth, .light_inputs = false});
+            own.prepass.emplace_back(own.kept.size() - 1, depth);
+            state.frames.defer(&prepass_work());
             ++own.stats.prepassed;
         }
     }
@@ -1690,6 +1774,9 @@ void surface_light_buffer_rewritten(Backend& state, VkBuffer buffer, VkDeviceSiz
     if (!own.kept_reads.contains(buffer)) {
         return;
     }
+    // (round CPU2) the prepass's draws waiting recorded first, reading the buffer they were kept with - as they were when
+    // recorded at once
+    record_prepass_now(state);
     DeviceBuffer copy;
     constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                           VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;

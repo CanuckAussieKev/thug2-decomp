@@ -3113,7 +3113,18 @@ and without cel shading:
    fragment half `depth_only_fragment` (`FragmentKey::light` `kLightDepthOnly`: the stages for the alpha test and nothing
    of the surface's keys; an alpha-blended one's pixels under half opaque discarded - `kLightDepthHalf` - so a translucent
    edge isn't the surface), nothing written to the colour, the light inputs not pushed. As a modern renderer submits one
-   prepared draw list to its depth prepass and its base pass, no draw is translated twice. Water render_pc marks is left
+   prepared draw list to its depth prepass and its base pass, no draw is translated twice. (Round CPU2 - multithreaded
+   command recording, as 2026 Vulkan / D3D12 renderers record their prepass and base pass: UE's parallel mesh draw
+   command translation, per-thread command lists.) The prepass's draws are not emitted one by one as they come: they are
+   kept in order and recorded together when anything else next uses the stream, or before the submission
+   (`Frames::Deferred` - a kept draw's own preparation, its pass and textures made ready, `Frames::Quiet`, leaves them
+   waiting), so the stream's order is unchanged; the shading's runs of prepared draws likewise. A run (`emit_draws`) is
+   cut into chunks, each recorded on a worker (`core::parallel_for`) into a secondary command buffer from a fresh bound
+   state (`Frames::secondary`: a pool per chunk a frame slot, reset when the slot comes round) and executed in order in a
+   pass of secondary command buffers on the same attachments (loaded and stored), the pass then ended and the stream's
+   bound state forgotten (the ring's uniform blocks kept). A run under 128 draws, or a pass with a query counting its draws
+   open, is emitted one by one. The GPU draws the same commands in the same order; only redundant state is set again at
+   each chunk's start (vulkan_rt_lights_check: overlapping tiles, one by one and in parallel, every byte the same). Water render_pc marks is left
    to rt_water (kept back to the opaque world's end, as before): kept with its state block and recorded at the shading
    (its copy behind the water is made when it is drawn) - as is a draw whose preparation no longer holds (prepared in a
    submission a read-back ended mid-view: its ring blocks were that submission's). A vertex or index buffer written

@@ -94,6 +94,9 @@ struct OpenPass {
     bool motion = false;          // (the upscaler's) the motion attachment is the second colour attachment
     VkExtent2D area{};
     std::vector<Query*> queries; // begun inside it, not yet ended
+    // (round CPU2) its contents are secondary command buffers (emit_draws' chunks, recorded in parallel) - nothing is
+    // recorded into it inline; ended as soon as they are executed
+    bool secondaries = false;
 };
 
 // What the stream command buffer has bound and set, so a draw sets only what changed (forgotten when a new one begins).
@@ -146,6 +149,8 @@ struct BoundState {
 // Counts and times for the log (vulkan_draws.cpp writes a line every so many frames).
 struct DrawStats {
     uint64_t draws = 0;
+    uint64_t parallel_draws = 0; // (round CPU2) of them, recorded in parallel (emit_draws)
+    uint64_t parallel_chunks = 0;
     uint64_t passes = 0;
     uint64_t uploads = 0;
     uint64_t upload_bytes = 0;
