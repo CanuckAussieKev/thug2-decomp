@@ -1873,18 +1873,18 @@ bool effect_ready(Backend& state, EffectsState& own)
         own.geometry_bytes = scene.geometry_bytes;
     } else if (own.scene != VK_NULL_HANDLE) {
         if (own.no_geometry.buffer == VK_NULL_HANDLE &&
-            state.memory.create_buffer(sizeof(GeometryRecord), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            state.memory.create_buffer(geometry_table_bytes(1), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                        BufferPlace::kUpload, &own.no_geometry)) {
             if (own.no_geometry.mapped != nullptr) {
-                std::memset(own.no_geometry.mapped, 0, sizeof(GeometryRecord));
-                state.memory.flush(own.no_geometry, 0, sizeof(GeometryRecord));
+                std::memset(own.no_geometry.mapped, 0, geometry_table_bytes(1));
+                state.memory.flush(own.no_geometry, 0, geometry_table_bytes(1));
             } else {
                 state.memory.destroy_buffer(&own.no_geometry);
                 own.no_geometry = DeviceBuffer{};
             }
         }
         own.geometry = own.no_geometry.buffer;
-        own.geometry_bytes = sizeof(GeometryRecord);
+        own.geometry_bytes = geometry_table_bytes(1);
     }
     if (own.scene == VK_NULL_HANDLE || own.geometry == VK_NULL_HANDLE) {
         if (first_report(state, kReportNoScene + key)) {

@@ -177,16 +177,24 @@ ExtraFrames& extra_frames()
 // random sequences are put back as they were (anything the draws took from them - the weather's splashes, a sort key -
 // is not the game's). [Graphics] max_fps's frames between the steps, and the level's first frames drawn under the
 // loading screen while the simulation is held (engine/gfx/level_cover.h).
-void draw_render_only(frame_blend::Frame& blend, float alpha)
+// (round PACE) `clock`: the tick it blends from and the tick's length - its alpha read from the clock once the frame's
+// start has waited (Reflex's sleep in the simulation-start marker), as a tick's frame reads its alpha after its own start
+// (and its logic); none: alpha 1 (the step as it is). Read before that wait, a render-only frame showed the time it was
+// decided, not the time its work began.
+struct BlendClock {
+    uint64_t tick_time = 0;
+    uint64_t tick_length = 0;
+};
+void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
 {
+    // (a render-only frame is a frame of its own to frame generation and Reflex: no simulation between its markers)
+    latency_marker(render::GpuContext::LatencyMarker::kSimulationStart);
     const uint32_t crt_random = crt::game_rand_state();
     const maths::RandomStreams streams = maths::random_streams();
     blend.extra = true;
-    blend.alpha = alpha;
+    blend.alpha = clock != nullptr ? frame_pacing::blend_alpha(counter_now(), clock->tick_time, clock->tick_length) : 1.0F;
     render::engine_parts().set_suppress_draw(false);
     render::rt::latch_pre_exposure();
-    // (a render-only frame is a frame of its own to frame generation and Reflex: no simulation between its markers)
-    latency_marker(render::GpuContext::LatencyMarker::kSimulationStart);
     latency_marker(render::GpuContext::LatencyMarker::kSimulationEnd);
     latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitStart);
     begin_scene();
@@ -208,7 +216,7 @@ void covered_frame(frame_blend::Frame& blend, bool drawn)
     ext::held_frame();
     if (!render::engine_parts().suppress_draw()) {
         const frame_profile::Scope phase("render");
-        draw_render_only(blend, 1.0F);
+        draw_render_only(blend, nullptr);
     }
     frame_profile::loop_end(drawn, false);
 }
@@ -258,7 +266,8 @@ void draw_extra_frames(uint64_t tick_time, uint64_t tick_length, int64_t frequen
             break;
         }
         const frame_profile::Scope phase("extra_frame"); // ([debug] frame_profile)
-        draw_render_only(blend, frame_pacing::blend_alpha(now, tick_time, tick_length));
+        const BlendClock clock{.tick_time = tick_time, .tick_length = tick_length};
+        draw_render_only(blend, &clock);
         if (own.drawn++ == 0) {
             own.first_tick = blend.tick;
         } else if (own.drawn == kExtraFramesLogged) {

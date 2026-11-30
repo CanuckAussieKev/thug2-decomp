@@ -69,8 +69,8 @@ struct SceneView {
     VkDeviceAddress address = 0;
     uint32_t instances = 0; // in it (0: an empty scene - every ray misses)
     uint64_t frame = 0;     // the frame record's
-    // (added by R5's reflections) the frame's geometry table (below: a GeometryRecord per instance, in the order of
-    // the frame record's instances - bind it as a storage buffer beside the TLAS, for the frame it was handed out in)
+    // (added by R5's reflections) the frame's geometry table (below: its frame constants - GeometryFrame, round PACE -
+    // then a GeometryRecord per instance, in the order of the frame record's instances - bind it as a storage buffer beside the TLAS, for the frame it was handed out in)
     // and how many of its instances have a reflective material (rt::Material::reflectivity above 0)
     VkBuffer geometry = VK_NULL_HANDLE;
     VkDeviceSize geometry_bytes = 0;
@@ -114,9 +114,6 @@ struct GeometryRecord {
     // (the one lighting path - the objects' shadows) its object's lights (rt::ObjectLight: kObjectLightFloats floats,
     // the frame's own buffer - with kGeometryObjectLight)
     std::array<uint32_t, 2> object_light_address{};
-    // (round L - the physical light store) what the light stream's light is multiplied by where it is read: the frame's
-    // pre-exposure (rt_daylight.h frame_pre_exposure)
-    float light_exposure = 0.0F;
     // (round GF - bounds) what may be read through the addresses: the mesh's triangles (a primitive past them is not
     // followed), the vertices its vertex buffer holds from vertex_offset (a corner past them is not read), and the
     // vertices its light stream holds (with kGeometryLight)
@@ -130,8 +127,24 @@ struct GeometryRecord {
     // kGeometryWater)
     std::array<uint32_t, 2> water_address{};
 };
-inline constexpr std::size_t kGeometryRecordBytes = 96;
+inline constexpr std::size_t kGeometryRecordBytes = 92;
 static_assert(sizeof(GeometryRecord) == kGeometryRecordBytes);
+// (round PACE - the frame's constants, out of the rows) What a geometry table holds before its first record: the frame's
+// values every record's reader shares - `light_exposure`, what a light stream's light is multiplied by where it is read
+// (the frame's pre-exposure, rt_daylight.h frame_pre_exposure; round L - the physical light store). In a row it changed
+// every relit row each frame; here the rows stay as made (round PERSIST's kept rows written only where they changed).
+struct GeometryFrame {
+    float light_exposure = 0.0F;
+    std::array<float, 3> unused{};
+};
+inline constexpr std::size_t kGeometryFrameBytes = 16;
+static_assert(sizeof(GeometryFrame) == kGeometryFrameBytes);
+// A geometry table's bytes for `records` records (at least one - an empty table is still bound): its frame constants
+// and the records.
+constexpr VkDeviceSize geometry_table_bytes(uint32_t records)
+{
+    return kGeometryFrameBytes + (static_cast<VkDeviceSize>(records > 0 ? records : 1) * kGeometryRecordBytes);
+}
 inline constexpr uint32_t kGeometryLive = 1U << 0;    // its mesh is built (else every other field is 0)
 inline constexpr uint32_t kGeometryIndex32 = 1U << 1; // 32-bit indices (else 16-bit)
 inline constexpr uint32_t kGeometryUv = 1U << 2;
@@ -171,7 +184,7 @@ inline constexpr uint32_t kGeometryUvSetsMask = 0xF;
 //        float sky_share; vec3 emit; };
 //   bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out WorldLight w) - (added by the light
 //        energy audit) the relit world's light stream blended at the hit, in the frame's unit (round L: the store's
-//        physical light x the record's light_exposure); false when the mesh has none or a corner has no stream (an
+//        physical light x the table's GEOMETRY_LIGHT_EXPOSURE - GeometryFrame, round PACE); false when the mesh has none or a corner has no stream (an
 //        animated vertex, a hidden mesh). `emit` the surface's own emission (radiance x the texel)
 //   vec3 world_light_with(WorldLight w, float seen, vec3 sky) - the light a vertex colour of that stream shows with the
 //        sun's visibility `seen` and the sky's part `sky`: tint x (bounce + sky + sun x N.L x seen) + lamps + emit
