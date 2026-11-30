@@ -95,6 +95,9 @@ struct Emission {
     // (round DECAL) into a pass the caller opened on other attachments (the decals' inputs - vulkan_surface_light.cpp):
     // the device's targets' pass not opened for it
     bool caller_pass = false;
+    // (round EQUAL - vulkan_surface_light.h LaidDepthMode) over its own prepass's depth: depth compare EQUAL, no depth
+    // write (the pipeline given: its key with FragmentKey::depth kDepthLaid - the test declared before the shader)
+    bool depth_laid = false;
 };
 // Its commands recorded in the stream (the pass on the device's targets opened when it isn't). The caller holds the lock.
 void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how = {});
@@ -140,5 +143,7 @@ void forget_draw_translations();
 // (VK_NULL_HANDLE: not made yet - the caller makes it and puts it there), or null where the draw's translation isn't
 // kept. Valid until the next prepare_draw. The caller holds the lock.
 [[nodiscard]] VkPipeline* translation_depth_pipeline(bool coverage);
+// (round EQUAL) Likewise the pipeline of its shading over the laid depth (its key with FragmentKey::depth kDepthLaid).
+[[nodiscard]] VkPipeline* translation_laid_pipeline();
 
 } // namespace render::vulkan

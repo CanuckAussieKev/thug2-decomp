@@ -2310,6 +2310,11 @@ void ps_common(std::string& out, const FragmentKey& key, uint32_t textures)
     for (uint32_t index = 0; index < textures; ++index) {
         if (index == 0 && relief) { // (added by surface relief: stage 0 where the view ray meets the relief)
             add(out, {"    vec4 t0 = stage_texel(0, textureGrad(t0_map, relief_uv, relief_dx, relief_dy));"});
+            // (round EQUAL) its alpha - the cut-out's coverage - the polygon's: the relief has no silhouette (no depth
+            // written, no shadow cast), so the surface covers the pixels its depth prepass and its rays take it to
+            // cover. Read where the view ray meets the height field, a cut-out's edge moved off the prepass's: a pixel
+            // the prepass kept and the shading discarded, or the other way round.
+            add(out, {"    t0.a = stage_texel(0, texture(t0_map, ", coord_of(key, 0), ")).a;"});
         } else {
             add(out, {"    vec4 t", num(index), " = stage_texel(", num(index), ", texture(t", num(index), "_map, ",
                       coord_of(key, index), "));"});
@@ -2716,6 +2721,15 @@ std::string fragment_shader_glsl(const FragmentKey& key)
     // (NOT ORIGINAL - round RX: pre-exposed light past the 16-bit target's range written as its largest finite value -
     // UE5's scene colour; rt_daylight.h kFrameHalfMost)
     add(out, {"    o_colour = vec4(min(colour.rgb, vec3(65504.0)), colour.a);\n}"});
+    // NOT ORIGINAL - (round EQUAL, kDepthLaid: the per-surface shading drawn over its depth prepass's depth, tested
+    // EQUAL with no depth write - UE's full depth prepass and its base pass's masked early-Z) the depth test declared
+    // before the shader. A discard or an image store (Ray Reconstruction's guides) would otherwise hold it after the
+    // shader, and every hidden fragment ran the whole light model. Exact: the draw writes no depth, so a fragment's
+    // discard can't change it, and a fragment off the laid depth is one the cleared-depth replay hid
+    // (vulkan_surface_light.cpp draw_kept).
+    if ((key.depth & kDepthLaid) != 0U) {
+        add(out, {"layout(early_fragment_tests) in;"});
+    }
     return out;
 }
 

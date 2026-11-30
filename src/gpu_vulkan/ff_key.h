@@ -281,6 +281,14 @@ constexpr uint8_t kTrailSnowTint = 8;
 // on the puddles (WetUniforms at kWetUniformsBinding, the precipitation occlusion map at kWetMapBinding).
 constexpr uint8_t kTrailWet = 16;
 constexpr uint8_t kTrailKnown = kTrailSnow | kTrailPaint | kTrailSnowTraced | kTrailSnowTint | kTrailWet;
+// (NOT ORIGINAL - round EQUAL, vulkan_surface_light.h "the depth laid") FragmentKey::depth: kDepthLaid - a draw of the
+// per-surface shading drawn over its own depth prepass's depth (a full depth prepass and a base pass tested EQUAL with
+// no depth write: UE's DDM_AllOpaque prepass with masked materials, its base pass's "masked early-Z"): the depth test
+// declared before the shader (layout(early_fragment_tests)) - exact although the shader may discard or store Ray
+// Reconstruction's guides, since the draw writes no depth and its fragments behind the laid depth are the ones the
+// cleared-depth replay hid anyway. Its own byte: every bit of `light` is spoken for (the key grew 52 -> 56 bytes, the
+// three after it spare and zero). 0 leaves the key's shaders exactly as before.
+constexpr uint8_t kDepthLaid = 1;
 
 // The stages the key holds: the game uses up to four textures with its pixel shaders, and up to two stages without.
 constexpr std::size_t kStageCount = 4;
@@ -368,6 +376,8 @@ struct FragmentKey {
     uint8_t trails = 0;  // (NOT ORIGINAL - the surface trails) kTrail*: the snow's cover, the paint, on the colour; 0: as before
     uint8_t light = 0;   // (NOT ORIGINAL - round V, vulkan_surface_light.h) kLight*: the surface's light inputs; 0: as before
     std::array<StageKey, kStageCount> stages{};
+    uint8_t depth = 0; // (NOT ORIGINAL - round EQUAL) kDepthLaid: over its prepass's depth, tested early; 0: as before
+    std::array<uint8_t, 3> spare{}; // (keeps the shader key free of padding: it is hashed as bytes)
 
     bool operator==(const FragmentKey&) const = default;
 };
@@ -383,7 +393,7 @@ struct ShaderKey {
 static_assert(std::has_unique_object_representations_v<VertexKey>, "VertexKey is hashed as bytes");
 static_assert(std::has_unique_object_representations_v<FragmentKey>, "FragmentKey is hashed as bytes");
 constexpr std::size_t kVertexKeyBytes = 40;
-constexpr std::size_t kFragmentKeyBytes = 52;
+constexpr std::size_t kFragmentKeyBytes = 56; // (round EQUAL: 52 + the depth byte and three spare)
 static_assert(sizeof(VertexKey) == kVertexKeyBytes && sizeof(FragmentKey) == kFragmentKeyBytes, "the keys stay compact");
 
 // The texture coordinate sets of `fvf` (0-8).

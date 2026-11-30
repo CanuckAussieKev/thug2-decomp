@@ -384,6 +384,7 @@ FragmentKey depth_only_fragment(FragmentKey key, bool half)
     key.trails = 0;
     key.water = 0;
     key.motion = 0;
+    key.depth = 0;
     key.light = static_cast<uint8_t>(kLightDepthOnly | (half ? kLightDepthHalf : 0U));
     return key;
 }
@@ -615,6 +616,7 @@ std::string describe(const FragmentKey& key)
     text += (key.light & kLightFront) != 0U ? " front" : ""; // (round FL)
     text += (key.light & kLightLayer) != 0U ? " layer" : "";       // (round DECAL)
     text += (key.light & kLightLayerWrite) != 0U ? "-write" : ""; // (round DECAL)
+    text += (key.depth & kDepthLaid) != 0U ? " depth-laid" : "";  // (round EQUAL)
     if (key.projected_mask != 0U) {
         text += " projected=" + std::to_string(key.projected_mask);
     }

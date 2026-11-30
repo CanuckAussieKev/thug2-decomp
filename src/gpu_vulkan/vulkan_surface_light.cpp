@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstring>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -13,6 +14,7 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/enum_ops.h"
+#include "engine/gfx/gpu.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_light_census.h"
@@ -20,6 +22,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/surface_trail.h"
 #include "engine/gfx/water_surfaces.h"
+#include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_cel_draw.h"
@@ -46,6 +49,9 @@ constexpr uint64_t kReportNotHere = 0x52560002U;
 constexpr uint64_t kReportFailed = 0x52560003U;
 constexpr uint64_t kReportLeftOver = 0x52560004U;
 constexpr uint64_t kReportNotRelit = 0x52560005U;
+constexpr uint64_t kReportLaid = 0x52560100U; // (round EQUAL: + the reason a view fell back to the cleared depth)
+constexpr uint64_t kReportLaidPipeline = 0x52560200U; // (round EQUAL: a pipeline over the laid depth not made)
+constexpr uint64_t kLaidLogEvery = 600; // (round EQUAL: the views between two lines of the per-surface log)
 
 constexpr uint32_t kBlendZero = 1;         // D3DBLEND_ZERO
 constexpr uint32_t kBlendOne = 2;          // D3DBLEND_ONE
@@ -124,7 +130,24 @@ struct KeptDraw {
     bool particle = false;
     bool ready = false; // prepared
     bool water = false; // (round FL) rt_water's (recorded at the shading - its front-layer depth prepared on its own)
+    // (round EQUAL) its depth in the prepass, and its shading's pipeline over that depth (FragmentKey::depth
+    // kDepthLaid; VK_NULL_HANDLE: not made yet - its own pipeline then, tested EQUAL all the same, after its shader)
+    bool prepassed = false;
+    VkPipeline laid = VK_NULL_HANDLE;
     PreparedDraw prepared;
+};
+
+// (round EQUAL) A kCheck view's two shadings read back for comparison (LaidDepthMode::kCheck): one buffer the device
+// writes and the processor reads - the colour, motion and guides before the shading (put back between the two), after
+// it over the laid depth, and after it over the cleared depth - compared once the submission that wrote it is done.
+struct LaidCheck {
+    DeviceBuffer buffer;
+    bool pending = false;
+    uint64_t serial = 0;                 // the submission that wrote it
+    std::array<VkDeviceSize, 3> bytes{}; // colour, motion, guides (0: not copied)
+    VkDeviceSize part = 0;               // one copy of the three
+    uint32_t texel = 0;                  // the colour's and motion's bytes a pixel (the comparisons' unit)
+    std::array<uint32_t, 3> texels{};    // ... each image's
 };
 
 // (round FL) The view-wide descriptor sets (set 1, ff_uniforms.h kLightInputsSet): a pool per frame slot, reset when its
@@ -158,6 +181,18 @@ struct LightState {
     // recorded together (emit_draws) at the stream's next use by anything else (Frames::defer - record_prepass)
     std::vector<std::pair<std::size_t, VkPipeline>> prepass;
     std::vector<DrawEmission> prepass_list; // (its emissions as handed to emit_draws - kept for its storage)
+    // (round EQUAL) the view's depth drawn into or cleared by something not kept since it began (its prepass's depth is
+    // then not the kept draws' alone: the shading falls back to the cleared depth)
+    bool depth_foreign = false;
+    // (round EQUAL) the first kept draw that writes depth but isn't prepassed (rt_water's water, an added or multiplied
+    // draw writing depth, a prepass refused: kept.size() - none yet), and the view's depth as the prepass had laid it
+    // just before that draw (its prepassed draws before it alone): the shading's laid depth for the draws before it
+    std::size_t unlaid_from = SIZE_MAX;
+    Image prefix_depth;
+    bool prefix_taken = false;
+    LaidDepthMode laid_mode = LaidDepthMode::kOn;
+    LaidDepthStats laid_stats;
+    LaidCheck check;
     Image depth_copy;
     Image visibility;
     Image lamps;
@@ -344,6 +379,24 @@ VkPipeline depth_pipeline(Backend& state, const PipelineKey& shaded, bool half, 
     if (pipeline == VK_NULL_HANDLE && first_report(state, kReportFailed + 0x20)) {
         get_log("vulkan: per-surface lighting: a prepass pipeline couldn't be made (%s) - that draw's depth left out: %s / %s",
                 error.c_str(), describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
+    }
+    return pipeline;
+}
+
+// (round EQUAL) A prepassed draw's shading pipeline over its laid depth: its shaded key with FragmentKey::depth
+// kDepthLaid (the depth test declared before the shader; the compare EQUAL and no depth write are the emission's
+// dynamic states). VK_NULL_HANDLE while it is being made (round HITCH's workers - the draw's own pipeline meanwhile,
+// tested EQUAL after its shader: the same picture) or when it can't be (reported once).
+VkPipeline laid_pipeline(Backend& state, const PipelineKey& shaded)
+{
+    PipelineKey key = shaded;
+    key.shaders.fragment.depth = kDepthLaid;
+    const VkPipeline pipeline = state.pipelines.ready_or_made_ahead(key);
+    if (pipeline == VK_NULL_HANDLE && state.pipelines.pending() == 0 && first_report(state, kReportLaidPipeline)) {
+        get_log(
+            "vulkan: per-surface lighting: a pipeline over the laid depth isn't made yet or couldn't be - that draw "
+            "tested EQUAL after its shader: %s / %s",
+            describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
     }
     return pipeline;
 }
@@ -613,7 +666,8 @@ bool make_inputs(Backend& state)
         return false;
     }
     const Extent extent{.width = colour->extent.width, .height = colour->extent.height};
-    if (!ensure_image(state, &own.depth_copy, VK_FORMAT_R32_SFLOAT, extent, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) ||
+    if (!ensure_image(state, &own.depth_copy, VK_FORMAT_R32_SFLOAT, extent,
+                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) ||
         !ensure_image(state, &own.visibility, kHdrFormat, extent, kUsage) ||
         // (round BIAS: written by a clear too - thug2_vulkan_rt_lights_check sets the lamps input to a known light)
         !ensure_image(state, &own.lamps, kHdrFormat, extent,
@@ -624,8 +678,11 @@ bool make_inputs(Backend& state)
                       kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
         !ensure_image(state, &own.layer_material, kHdrFormat, extent,
                       kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-        !ensure_image(state, &own.guides, VK_FORMAT_R32G32B32A32_UINT, extent,
-                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
+        !ensure_image(
+            state, &own.guides, VK_FORMAT_R32G32B32A32_UINT, extent,
+            // (round EQUAL: written by a copy too - LaidDepthMode::kCheck puts them back between its two shadings)
+            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
         own.failed = true;
         if (first_report(state, kReportFailed)) {
             get_log("vulkan: per-surface lighting: its images couldn't be made - the passes draw over the colour as before");
@@ -741,6 +798,63 @@ void clear_depth(Backend& state, Image* depth = nullptr)
     state.bound = BoundState{};
 }
 
+// (round EQUAL) The view's depth copied into (`back`: from) its laid prefix (LightState::prefix_depth) - outside a
+// pass. False where it can't be (the depth not copyable: the view's shading then falls back to the cleared depth).
+bool copy_prefix_depth(Backend& state, bool back)
+{
+    LightState& own = light_state();
+    Image* const depth = image_of_surface(own.depth);
+    constexpr VkImageUsageFlags kBoth = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (depth == nullptr || (depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) == 0 || (depth->usage & kBoth) != kBoth ||
+        depth->samples != VK_SAMPLE_COUNT_1_BIT) {
+        return false;
+    }
+    Image& prefix = own.prefix_depth;
+    if (prefix.image == VK_NULL_HANDLE || prefix.format != depth->format ||
+        prefix.extent.width != depth->extent.width || prefix.extent.height != depth->extent.height) {
+        if (back) {
+            return false;
+        }
+        retire_image(state, &prefix);
+        const ImageRequest request{.format = depth->format,
+                                   .aspect = depth->aspect,
+                                   .extent = depth->extent,
+                                   .levels = 1,
+                                   .samples = VK_SAMPLE_COUNT_1_BIT,
+                                   .usage = kBoth,
+                                   .alpha_one = false};
+        if (!state.memory.create_image(request, &prefix)) {
+            prefix = Image{};
+            return false;
+        }
+        prefix.resting = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    }
+    VkCommandBuffer commands = outside_pass(state);
+    Image* const from = back ? &prefix : depth;
+    Image* const into = back ? depth : &prefix;
+    const VkImageLayout depth_was = depth->layout;
+    Memory::transition(commands, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true);
+    Memory::transition(commands, into, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+    const VkImageSubresourceLayers layers{
+        .aspectMask = depth->aspect, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1};
+    const VkImageCopy region{.srcSubresource = layers,
+                             .srcOffset = {.x = 0, .y = 0, .z = 0},
+                             .dstSubresource = layers,
+                             .dstOffset = {.x = 0, .y = 0, .z = 0},
+                             .extent = {.width = depth->extent.width, .height = depth->extent.height, .depth = 1}};
+    vkCmdCopyImage(commands, from->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, into->image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    Memory::transition(
+        commands, depth,
+        depth_was == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : depth_was, true);
+    Memory::transition(commands, &prefix, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true);
+    const uint64_t serial = state.frames.serial();
+    depth->used = serial;
+    prefix.used = serial;
+    state.bound = BoundState{};
+    return true;
+}
+
 // Whether a kept draw's preparation still holds: prepared in this submission (a read-back mid-view submits the frame's
 // work and starts the ring again).
 bool prepared_now(const Backend& state, const KeptDraw& draw)
@@ -799,6 +913,223 @@ bool begin_layer(Backend& state)
     return true;
 }
 
+// (round EQUAL) Why the view's shading can't be drawn over its laid depth (kLaidRefusals; 0: it can). Over the laid
+// depth go the kept draws before the first that writes depth but isn't prepassed (LightState::unlaid_from - rt_water's
+// water, an added or multiplied draw writing depth, a prepass refused; all of them when there is none): their laid
+// depth is the prepass's over the prepassed draws among them - the view's depth itself, or a copy taken before that
+// draw - which is the cleared-depth replay's depth once they are drawn, and a fragment of theirs off it one that replay
+// hides or overwrites, while each prepassed one is emitted from its preparation (its depth then exactly the prepass's -
+// the same vertex shader, invariant positions, the same dynamic states), each is tested LESS_EQUAL (a draw tested
+// otherwise sees another depth) and nothing else wrote or cleared the view's depth meanwhile. With the same colour and
+// depth then, the draws from that first one on are drawn as the cleared-depth replay draws them, each with its own test
+// and write.
+constexpr std::array<const char*, 5> kLaidRefusals{
+    "", "the view's depth drawn into or cleared by a draw not kept", "a kept draw tested other than LESS_EQUAL",
+    "the depth before a kept draw that writes depth but isn't prepassed couldn't be copied",
+    "a prepassed draw recorded again (its preparation no longer holds)"};
+uint32_t laid_depth_refused(const Backend& state, const std::vector<KeptDraw>& kept)
+{
+    const LightState& own = light_state();
+    if (own.depth_foreign) {
+        return 1;
+    }
+    if (own.unlaid_from < kept.size() && !own.prefix_taken) {
+        return 3;
+    }
+    for (std::size_t i = 0; i < std::min(kept.size(), own.unlaid_from); ++i) {
+        const KeptDraw& draw = core::at(kept, i);
+        if (draw.block.render_state(GpuRenderState::kZEnable) != 0 &&
+            draw.block.render_state(GpuRenderState::kZFunc) != gpu_value::kCompareLessEqual) {
+            return 2;
+        }
+        if (draw.prepassed && !prepared_now(state, draw)) {
+            return 4;
+        }
+    }
+    return 0;
+}
+
+// (round EQUAL, kCheck) The bytes a pixel of the images the comparison copies (0: a format it doesn't take).
+uint32_t texel_bytes(VkFormat format)
+{
+    constexpr uint32_t kFour = 4;
+    constexpr uint32_t kEight = 8;
+    constexpr uint32_t kSixteen = 16;
+    switch (format) {
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+    case VK_FORMAT_R32G32_SFLOAT:
+    case VK_FORMAT_R32G32_UINT:
+        return kEight;
+    case VK_FORMAT_R32G32B32A32_SFLOAT:
+    case VK_FORMAT_R32G32B32A32_UINT:
+        return kSixteen;
+    case VK_FORMAT_R16G16_SFLOAT:
+    case VK_FORMAT_R8G8B8A8_UNORM:
+    case VK_FORMAT_B8G8R8A8_UNORM:
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+    case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
+    case VK_FORMAT_R32_SFLOAT:
+        return kFour;
+    default:
+        return 0;
+    }
+}
+
+// (kCheck) The images the two shadings write and the comparison copies: the colour, the motion, the guides (null: not
+// written this view, or not copyable).
+std::array<Image*, 3> check_images(Backend& state)
+{
+    LightState& own = light_state();
+    const auto copyable = [](Image* image) {
+        constexpr VkImageUsageFlags kBoth = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        return image != nullptr && image->image != VK_NULL_HANDLE && (image->usage & kBoth) == kBoth &&
+                       image->samples == VK_SAMPLE_COUNT_1_BIT && texel_bytes(image->format) != 0
+                   ? image
+                   : nullptr;
+    };
+    Image* const motion =
+        state.motion.image.image != VK_NULL_HANDLE && !state.motion.fresh ? &state.motion.image : nullptr;
+    Image* const guides = own.guides_frame == state.frames.serial() ? &own.guides : nullptr;
+    return {copyable(image_of_surface(own.target)), copyable(motion), copyable(guides)};
+}
+
+// (kCheck) Its buffer made for the images (false: it can't be, or a comparison still waits for the device).
+bool check_begin(Backend& state, const std::array<Image*, 3>& images)
+{
+    LaidCheck& check = light_state().check;
+    if (check.pending || images.front() == nullptr) {
+        return false;
+    }
+    VkDeviceSize part = 0;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const Image* const image = core::at(images, i);
+        const uint32_t texel = image != nullptr ? texel_bytes(image->format) : 0U;
+        core::at(check.texels, i) = texel;
+        core::at(check.bytes, i) =
+            image != nullptr ? VkDeviceSize{image->extent.width} * image->extent.height * texel : 0U;
+        part += core::at(check.bytes, i);
+    }
+    if (check.buffer.buffer == VK_NULL_HANDLE || check.part != part) {
+        retire_buffer(state, &check.buffer);
+        check.part = 0;
+        if (!state.memory.create_buffer(part * 3, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                        BufferPlace::kReadBack, &check.buffer)) {
+            check.buffer = DeviceBuffer{};
+            return false;
+        }
+        check.part = part;
+    }
+    return true;
+}
+
+// (kCheck) The images copied into (or, `back`, from) the buffer's copy `copy` (0: before the shading, 1: over the laid
+// depth, 2: over the cleared depth) - outside a pass, each left in its layout.
+void check_transfer(Backend& state, const std::array<Image*, 3>& images, uint32_t copy, bool back)
+{
+    LaidCheck& check = light_state().check;
+    VkCommandBuffer commands = outside_pass(state);
+    VkDeviceSize offset = check.part * copy;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        Image* const image = core::at(images, i);
+        if (image == nullptr) {
+            continue;
+        }
+        const VkImageLayout was = image->layout;
+        const VkBufferImageCopy region{
+            .bufferOffset = offset,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                 .mipLevel = 0,
+                                 .baseArrayLayer = 0,
+                                 .layerCount = 1},
+            .imageOffset = {.x = 0, .y = 0, .z = 0},
+            .imageExtent = {.width = image->extent.width, .height = image->extent.height, .depth = 1}};
+        if (back) {
+            Memory::transition(commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+            vkCmdCopyBufferToImage(commands, check.buffer.buffer, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                                   &region);
+        } else {
+            Memory::transition(commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true);
+            vkCmdCopyImageToBuffer(commands, image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, check.buffer.buffer, 1,
+                                   &region);
+        }
+        Memory::transition(commands, image, was == VK_IMAGE_LAYOUT_UNDEFINED ? image->resting : was, true);
+        image->used = state.frames.serial();
+        offset += core::at(check.bytes, i);
+    }
+    const VkMemoryBarrier copied{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                                 .pNext = nullptr,
+                                 .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                                 .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                                                  VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &copied, 0, nullptr, 0,
+                         nullptr);
+    state.bound = BoundState{};
+}
+
+// (kCheck) A comparison whose submission the device has finished: the two shadings' pixels compared (the colour and
+// motion; the guides apart), counted and the first differences told.
+void check_compare(Backend& state)
+{
+    LightState& own = light_state();
+    LaidCheck& check = own.check;
+    if (!check.pending || state.frames.completed() < check.serial) {
+        return;
+    }
+    check.pending = false;
+    vmaInvalidateAllocation(state.memory.allocator(), check.buffer.allocation, 0, VK_WHOLE_SIZE);
+    const std::span<const uint8_t> all(static_cast<const uint8_t*>(check.buffer.mapped),
+                                       static_cast<std::size_t>(check.buffer.bytes));
+    std::array<uint64_t, 3> differing{};
+    std::array<uint64_t, 3> first{};
+    VkDeviceSize offset = 0;
+    for (std::size_t i = 0; i < check.bytes.size(); ++i) {
+        const VkDeviceSize bytes = core::at(check.bytes, i);
+        const uint32_t texel = core::at(check.texels, i);
+        if (bytes == 0 || texel == 0) {
+            continue;
+        }
+        const std::span<const uint8_t> laid =
+            all.subspan(static_cast<std::size_t>(check.part + offset), static_cast<std::size_t>(bytes));
+        const std::span<const uint8_t> cleared =
+            all.subspan(static_cast<std::size_t>((check.part * 2) + offset), static_cast<std::size_t>(bytes));
+        for (std::size_t at = 0; at + texel <= laid.size(); at += texel) {
+            if (std::memcmp(laid.subspan(at, texel).data(), cleared.subspan(at, texel).data(), texel) != 0) {
+                if (core::at(differing, i)++ == 0) {
+                    core::at(first, i) = at / texel;
+                }
+            }
+        }
+        offset += bytes;
+    }
+    ++own.laid_stats.checked;
+    own.laid_stats.colour_differing += core::at(differing, 0) + core::at(differing, 1);
+    own.laid_stats.guides_differing += core::at(differing, 2);
+    if (differing != std::array<uint64_t, 3>{} || own.laid_stats.checked <= 2 ||
+        own.laid_stats.checked % kLaidLogEvery == 0) {
+        const auto pixels = [&check](std::size_t image) {
+            return static_cast<unsigned long long>(
+                core::at(check.texels, image) != 0 ? core::at(check.bytes, image) / core::at(check.texels, image) : 0);
+        };
+        get_log("vulkan: per-surface lighting: the laid depth checked (view %llu; %llu / %llu / %llu pixels compared): "
+                "%llu colour, %llu motion, %llu guides pixels differ from the cleared depth's shading (first at %llu / "
+                "%llu "
+                "/ %llu); %llu views checked, %llu colour or motion and %llu guides pixels differing in all",
+                static_cast<unsigned long long>(own.laid_stats.checked), pixels(0), pixels(1), pixels(2),
+                static_cast<unsigned long long>(core::at(differing, 0)),
+                static_cast<unsigned long long>(core::at(differing, 1)),
+                static_cast<unsigned long long>(core::at(differing, 2)),
+                static_cast<unsigned long long>(core::at(first, 0)),
+                static_cast<unsigned long long>(core::at(first, 1)),
+                static_cast<unsigned long long>(core::at(first, 2)),
+                static_cast<unsigned long long>(own.laid_stats.checked),
+                static_cast<unsigned long long>(own.laid_stats.colour_differing),
+                static_cast<unsigned long long>(own.laid_stats.guides_differing));
+    }
+}
+
 // The kept draws shaded in their order with the view's light inputs: each prepared one emitted as prepared, the others
 // recorded again from their state blocks with render_pc's per-draw state named for each (and put back after).
 void draw_kept(Backend& state)
@@ -810,10 +1141,49 @@ void draw_kept(Backend& state)
     own.kept_reads.clear();
     own.last_reads = {};
     restore_sampled_layouts(state, kept);
-    // The depth cleared: the draws are made again as the game made them, each with its own depth test and write, in its
-    // order - the prepass's depth (the nearest surface, translucent ones' mostly opaque parts too: what the inputs were
-    // made for) would hide what a translucent layer drawn later lets through (a shirt's print, a road's edge).
+    check_compare(state); // (round EQUAL, kCheck: a comparison the device has finished)
+    // (round EQUAL - the full depth prepass and an EQUAL-tested base pass: UE's DDM_AllOpaque prepass with masked
+    // materials, its base pass's "masked early-Z") The prepass's depth kept: each prepassed draw is drawn where its
+    // fragment is at that depth - compare EQUAL, no depth write, its test declared before its shader (kDepthLaid) - so
+    // a hidden fragment never runs the light model; the draws that write no depth keep their own test against it. Since
+    // round SKIN a blended draw that writes depth is drawn wholly where its prepass kept it and nothing elsewhere, so
+    // that depth is the final depth of the replay over a cleared depth below, and a fragment off it one that replay hid
+    // or overwrote: the same picture (kCheck draws both and compares them). Where it can't be exact
+    // (laid_depth_refused) - and with LaidDepthMode::kOff - the depth is cleared and the draws are made again as the
+    // game made them, each with its own depth test and write, in its order.
+    const bool may_lay =
+        own.laid_mode != LaidDepthMode::kOff && !kept.empty() && image_of_surface(own.depth) != nullptr;
+    uint32_t refused = may_lay ? laid_depth_refused(state, kept) : 0U;
+    // (the laid depth of the draws before the first that writes depth but isn't prepassed: the copy taken before it,
+    // put back into the view's depth)
+    const std::size_t laid_until = std::min(kept.size(), own.unlaid_from);
+    if (may_lay && refused == 0U && laid_until < kept.size() && !copy_prefix_depth(state, true)) {
+        refused = 3;
+    }
+    const bool laid = may_lay && refused == 0U;
     if (!kept.empty()) {
+        if (laid) {
+            ++own.laid_stats.laid;
+            own.laid_stats.laid_draws += laid_until;
+            own.laid_stats.kept_draws += kept.size();
+        } else {
+            ++own.laid_stats.cleared;
+        }
+    }
+    if (refused != 0U) {
+        ++own.laid_stats.fallback;
+        if (first_report(state, kReportLaid + refused)) {
+            get_log("vulkan: per-surface lighting: a view shaded over the cleared depth, not its laid depth: %s",
+                    core::at(kLaidRefusals, refused));
+        }
+    }
+    const std::array<Image*, 3> checked =
+        laid && own.laid_mode == LaidDepthMode::kCheck ? check_images(state) : std::array<Image*, 3>{};
+    const bool check = laid && own.laid_mode == LaidDepthMode::kCheck && check_begin(state, checked);
+    if (check) {
+        check_transfer(state, checked, 0, false); // (what was there before the shading)
+    }
+    if (!kept.empty() && !laid) {
         clear_depth(state);
     }
     // (round RG) Under Ray Reconstruction the transparencies are drawn last, into its transparency layer (NVIDIA's DLSS-RR
@@ -865,19 +1235,39 @@ void draw_kept(Backend& state)
         emit_draws(state, run);
         run.clear();
     };
-    for (KeptDraw& draw : kept) {
-        if (layered && transparency(draw.block)) {
-            continue;
-        }
-        ++own.stats.shaded;
-        if (prepared_now(state, draw)) {
-            run.push_back({.draw = &draw.prepared, .how = {}});
-            continue;
+    const auto shade = [&](bool over_laid) {
+        std::size_t index = 0;
+        for (const KeptDraw& draw : kept) {
+            const bool before_unlaid = index++ < laid_until;
+            if (layered && transparency(draw.block)) {
+                continue;
+            }
+            ++own.stats.shaded;
+            if (prepared_now(state, draw)) {
+                // (round EQUAL) a prepassed draw over its laid depth: tested EQUAL, writing none (its own pipeline when
+                // the laid one isn't made yet - the same picture, its test after its shader)
+                const bool at_laid = over_laid && draw.prepassed && before_unlaid;
+                run.push_back({.draw = &draw.prepared,
+                               .how = {.pipeline = at_laid ? draw.laid : VK_NULL_HANDLE, .depth_laid = at_laid}});
+                continue;
+            }
+            emit_run();
+            record_again(draw);
         }
         emit_run();
-        record_again(draw);
+    };
+    shade(laid);
+    if (check) {
+        // (kCheck) the laid depth's shading copied, what was there before put back, and the view shaded again over the
+        // cleared depth as before - the picture kept; the two compared once the device is done (check_compare)
+        check_transfer(state, checked, 1, false);
+        check_transfer(state, checked, 0, true);
+        clear_depth(state);
+        shade(false);
+        check_transfer(state, checked, 2, false);
+        own.check.pending = true;
+        own.check.serial = state.frames.serial();
     }
-    emit_run();
     if (layered) {
         // into the layer, recorded again for its target (no motion attachment there: what they cover is the layer's
         // alpha, not the reactive mask's) with its alpha blend (vulkan_pipelines.h PipelineKey::layer)
@@ -916,6 +1306,8 @@ void draw_kept(Backend& state)
     if (own.kept.empty()) {
         own.kept.swap(kept); // (the vector's storage kept for the next view)
     }
+    own.unlaid_from = SIZE_MAX; // (round EQUAL: the view's)
+    own.prefix_taken = false;
 }
 
 // (round DECAL - UE's DBuffer decals) The see-through overlays lit per pixel (kLightLayer: painted shadows, grime, stains
@@ -1230,6 +1622,9 @@ public:
         own.depth = state.depth;
         own.decided = false;
         own.on = false;
+        own.depth_foreign = false;
+        own.unlaid_from = SIZE_MAX;
+        own.prefix_taken = false;
     }
     void opaque_drawn(const rt::ViewDrawn& /*view*/) override
     {
@@ -1268,17 +1663,24 @@ public:
         const std::size_t kept = own.kept.size();
         lay_layers(state); // (round DECAL: the overlays laid into their surfaces' material first)
         draw_kept(state);
-        if (own.stats.views <= 3 || own.stats.views % 3600 == 0) {
-            get_log("vulkan: per-surface lighting: view %llu: %zu draws kept, %llu prepassed so far, %llu shaded now (%llu of "
+        if (own.stats.views <= 3 || own.stats.views % kLaidLogEvery == 0) { // (round EQUAL: every 600 views - was 3600)
+            get_log("vulkan: per-surface lighting: view %llu: %zu draws kept, %llu prepassed so far, %llu shaded now "
+                    "(%llu of "
                     "them recorded again, %llu laid into their surfaces); %llu world draws into other targets, %llu "
-                    "buffers kept before a write so far",
+                    "buffers kept before a write so far; views shaded over the laid depth %llu, over the cleared depth "
+                    "%llu (%llu fallen back; %llu of %llu draws laid)",
                     static_cast<unsigned long long>(own.stats.views), kept,
                     static_cast<unsigned long long>(own.stats.prepassed),
                     static_cast<unsigned long long>(own.stats.shaded - before.shaded),
                     static_cast<unsigned long long>(own.stats.recorded - before.recorded),
                     static_cast<unsigned long long>(own.stats.laid - before.laid),
                     static_cast<unsigned long long>(own.stats.elsewhere),
-                    static_cast<unsigned long long>(own.stats.rewritten));
+                    static_cast<unsigned long long>(own.stats.rewritten),
+                    static_cast<unsigned long long>(own.laid_stats.laid),
+                    static_cast<unsigned long long>(own.laid_stats.cleared),
+                    static_cast<unsigned long long>(own.laid_stats.fallback),
+                    static_cast<unsigned long long>(own.laid_stats.laid_draws),
+                    static_cast<unsigned long long>(own.laid_stats.kept_draws));
         }
         own.inputs = {};
         own.decided = false;
@@ -1328,20 +1730,61 @@ void uninstall_surface_light()
     rt::remove_view_listener(&shading_listener());
 }
 
+void set_laid_depth(LaidDepthMode mode) { light_state().laid_mode = mode; }
+
+VkImageUsageFlags surface_light_depth_usage(const Backend& state, VkFormat format)
+{
+    if (!state.context.ray_tracing_enabled()) {
+        return 0;
+    }
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(state.context.physical_device(), format, &properties);
+    constexpr VkFormatFeatureFlags kCopies = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    return (properties.optimalTilingFeatures & kCopies) == kCopies
+               ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+               : 0;
+}
+
+LaidDepthStats laid_depth_stats(Backend& state)
+{
+    check_compare(state);
+    return light_state().laid_stats;
+}
+
 void release_surface_light(Backend& state)
 {
     LightState& own = light_state();
+    if (own.check.buffer.buffer != VK_NULL_HANDLE) { // (round EQUAL: kCheck's read-back - the device idle)
+        state.memory.destroy_buffer(&own.check.buffer);
+    }
+    own.check = LaidCheck{};
     own.prepass.clear(); // (round CPU2: its draws dropped with what they were kept from)
     state.frames.defer(nullptr);
     own.kept.clear();
     own.phase = Phase::kIdle;
     own.role = SurfaceDrawRole::kAsItComes;
     own.inputs = {};
-    for (Image* image : {&own.depth_copy, &own.visibility, &own.lamps, &own.lamps_on, &own.decals, &own.layer_material,
-                         &own.guides, &own.specular, &own.layer.image, &own.front.image, &own.front_depth.front(),
-                         &own.front_depth.back(), &own.front_light.front(), &own.front_light.back(),
-                         &own.front_sun.front(), &own.front_sun.back(), &own.front_reflect.front(),
-                         &own.front_reflect.back(), &own.front_behind.front(), &own.front_behind.back()}) {
+    for (Image* image : {&own.depth_copy,
+                         &own.visibility,
+                         &own.lamps,
+                         &own.lamps_on,
+                         &own.decals,
+                         &own.layer_material,
+                         &own.guides,
+                         &own.specular,
+                         &own.layer.image,
+                         &own.prefix_depth,
+                         &own.front.image,
+                         &own.front_depth.front(),
+                         &own.front_depth.back(),
+                         &own.front_light.front(),
+                         &own.front_light.back(),
+                         &own.front_sun.front(),
+                         &own.front_sun.back(),
+                         &own.front_reflect.front(),
+                         &own.front_reflect.back(),
+                         &own.front_behind.front(),
+                         &own.front_behind.back()}) {
         if (image->image != VK_NULL_HANDLE) {
             state.memory.destroy_image(image);
         }
@@ -1383,7 +1826,59 @@ void release_surface_light(Backend& state)
     own.failed = false;
 }
 
+namespace {
+
+bool keep_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call);
+
+} // namespace
+
 bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCall& call)
+{
+    LightState& own = light_state();
+    // (round EQUAL) a draw into the view's depth as it comes - not kept - that writes it: the prepass's depth is then
+    // not the kept draws' alone (draw_kept falls back to the cleared depth)
+    const bool into_view_depth = (own.phase == Phase::kKeeping || own.phase == Phase::kInputs) &&
+                                 own.role == SurfaceDrawRole::kAsItComes && own.depth != nullptr &&
+                                 state.depth == own.depth;
+    const bool kept = keep_draw(state, block, call);
+    if (!kept && into_view_depth && block.render_state(GpuRenderState::kZEnable) != 0 &&
+        block.render_state(GpuRenderState::kZWriteEnable) != 0) {
+        own.depth_foreign = true;
+    }
+    return kept;
+}
+
+void surface_light_depth_cleared(Backend& state, float z)
+{
+    // (round EQUAL) a clear of the view's depth once its kept draws began laying it, or to another depth than the far
+    // plane: its prepass's depth is no longer the kept draws' alone
+    LightState& own = light_state();
+    if ((own.phase == Phase::kKeeping || own.phase == Phase::kInputs) && own.depth != nullptr &&
+        state.depth == own.depth && (!own.kept.empty() || z != 1.0F)) {
+        own.depth_foreign = true;
+    }
+}
+
+namespace {
+
+// (round EQUAL) The kept draw just added writes depth but isn't prepassed: the first such marks where the shading over
+// the laid depth ends (draw_kept), and the depth the prepassed draws before it laid is copied now - those waiting
+// recorded first, in their order - as that shading's laid depth.
+void note_unlaid_writer(Backend& state, const GpuStateBlock& block)
+{
+    LightState& own = light_state();
+    if (own.unlaid_from != SIZE_MAX || own.kept.empty() || block.render_state(GpuRenderState::kZEnable) == 0 ||
+        block.render_state(GpuRenderState::kZWriteEnable) == 0) {
+        return;
+    }
+    own.unlaid_from = own.kept.size() - 1;
+    if (own.laid_mode != LaidDepthMode::kOff) {
+        record_prepass_now(state);
+        own.prefix_taken = copy_prefix_depth(state, false);
+    }
+}
+
+bool keep_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call)
 {
     LightState& own = light_state();
     if (own.phase != Phase::kKeeping || own.role != SurfaceDrawRole::kAsItComes || !rt::world_surfaces_drawing()) {
@@ -1431,6 +1926,7 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
     // (water rt_water shades: recorded at the shading, its copy behind the water made then - never in the prepass)
     if (water_candidate(state, block)) {
         kept.water = true;
+        note_unlaid_writer(state, block); // (round EQUAL)
         return true;
     }
     // Prepared once as the shading will draw it (its key with the light inputs, its pipeline, blocks and descriptors)
@@ -1476,10 +1972,23 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
             own.prepass.emplace_back(own.kept.size() - 1, depth);
             state.frames.defer(&prepass_work());
             ++own.stats.prepassed;
+            kept.prepassed = true;
+            // (round EQUAL) its shading's pipeline over the laid depth - kept with the translation once made
+            VkPipeline* const laid_slot = translation_laid_pipeline();
+            kept.laid = laid_slot != nullptr && *laid_slot != VK_NULL_HANDLE ? *laid_slot
+                                                                             : laid_pipeline(state, kept.prepared.key);
+            if (laid_slot != nullptr) {
+                *laid_slot = kept.laid;
+            }
         }
+    }
+    if (!kept.prepassed) {
+        note_unlaid_writer(state, block); // (round EQUAL: an added or multiplied draw writing depth, a prepass refused)
     }
     return true;
 }
+
+} // namespace
 
 SurfaceDrawRole surface_draw_role() { return light_state().role; }
 

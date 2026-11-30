@@ -1449,6 +1449,7 @@ struct Translation {
     VkSampler blank = VK_NULL_HANDLE;              // a stage's without one
     VkSampler detail = VK_NULL_HANDLE;
     std::array<VkPipeline, 2> depth{}; // its depth prepass's pipelines, whole and by coverage (translation_depth_pipeline)
+    VkPipeline laid = VK_NULL_HANDLE;  // (round EQUAL) its shading's over the laid depth (translation_laid_pipeline)
     uint64_t used = 0; // the frame it was last used in
 };
 
@@ -1820,6 +1821,12 @@ VkPipeline* translation_depth_pipeline(bool coverage)
     return last != nullptr ? &core::at(last->depth, coverage ? 1 : 0) : nullptr;
 }
 
+VkPipeline* translation_laid_pipeline()
+{
+    Translation* const last = translations().last;
+    return last != nullptr ? &last->laid : nullptr;
+}
+
 Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call, PreparedDraw* out)
 {
     Translations& cache = translations();
@@ -1891,7 +1898,15 @@ void emit_commands(const Backend& state, BoundState& bound, VkCommandBuffer comm
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         bound.pipeline = pipeline;
     }
-    set_dynamic_states(bound, commands, draw.dynamics);
+    if (how.depth_laid) {
+        // (round EQUAL) over its prepass's depth: only the fragments at it, none written
+        DrawDynamics laid = draw.dynamics;
+        laid.depth_write = false;
+        laid.depth_compare = VK_COMPARE_OP_EQUAL;
+        set_dynamic_states(bound, commands, laid);
+    } else {
+        set_dynamic_states(bound, commands, draw.dynamics);
+    }
     push_descriptors(state, bound, commands, draw, how.light_inputs);
     const DrawCall& call = draw.call;
     if (call.vertex_buffer != bound.vertex_buffer || call.vertex_offset != bound.vertex_offset ||
@@ -2098,6 +2113,9 @@ long record_clear(Backend& state, const GpuStateBlock& block, std::span<const Gp
     clear.colour = (flags & gpu_value::kClearTarget) != 0;
     clear.depth = (flags & gpu_value::kClearDepth) != 0;
     clear.z = z;
+    if (clear.depth) {
+        surface_light_depth_cleared(state, z); // (round EQUAL)
+    }
     std::ranges::copy(rgba, std::begin(clear.colour_value.float32));
     // a clear of the whole of the targets with no pass open on them: the pass opens clearing them
     const bool on_targets =

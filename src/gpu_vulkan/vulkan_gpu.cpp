@@ -400,15 +400,16 @@ long make_depth_surface(Backend& state, const GpuSurfaceDesc& desc, GpuSurface**
                                .samples = samples_of(desc.samples),
                                .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                         rt_shadow_depth_usage(state, plan->format) | // (NOT ORIGINAL - R4, R5)
-                                            rt_effects_depth_usage(state, plan->format) |
-                                            rt_lights_depth_usage(state, plan->format) | // (the night lighting's)
-                                            rt_reflections_depth_usage(state, plan->format) |
-                                            rt_fog_depth_usage(state, plan->format) |
-                                            rt_sun_depth_usage(state, plan->format) | // (and the sun's: vulkan_rt_sun.h)
-                                            rt_sky_depth_usage(state, plan->format) | // (and the sky's)
-                                            upscale_depth_usage(state, plan->format) | // (the upscaler's: vulkan_upscale.h)
-                                            compare_depth_usage(state, plan->format) | // (a split comparison's side B)
-                                            style_depth_usage(state, plan->format), // (the art style's: vulkan_style.h)
+                                        rt_effects_depth_usage(state, plan->format) |
+                                        rt_lights_depth_usage(state, plan->format) | // (the night lighting's)
+                                        rt_reflections_depth_usage(state, plan->format) |
+                                        rt_fog_depth_usage(state, plan->format) |
+                                        rt_sun_depth_usage(state, plan->format) |  // (and the sun's: vulkan_rt_sun.h)
+                                        rt_sky_depth_usage(state, plan->format) |  // (and the sky's)
+                                        upscale_depth_usage(state, plan->format) | // (the upscaler's: vulkan_upscale.h)
+                                        compare_depth_usage(state, plan->format) | // (a split comparison's side B)
+                                        style_depth_usage(state, plan->format) |   // (the art style's: vulkan_style.h)
+                                        surface_light_depth_usage(state, plan->format), // (round EQUAL)
                                .alpha_one = false};
     if (!state.memory.create_image(request, &surface->image)) {
         destroy_surface(state, surface);

@@ -2722,7 +2722,26 @@ bool standing_point(int x, int y, double z, Vec3* at)
 // (round SKIN2) kLitPane: a lit object's see-through pane (alpha-blended, no depth written, wholly opaque by its alpha -
 // its pixels its own light) kPaneHeight over the floor beside the box, on the side away from the sun - the box's sun
 // shadow falls across part of it; lit by the one light (linear: its key the sun, nothing else)
-enum class Over : uint8_t { kNothing, kGlass, kGlow, kLitGlow, kCoverFull, kCoverHigh, kCoverLow, kLitPane, kTiles, kTilesAgain };
+// (round EQUAL) kUnkept: before the floor and the box, an opaque quad kOverFloor over half the floor drawn as it comes
+// (the world's surfaces not being drawn - not kept) into the view's depth, writing it: the prepass's depth is then not
+// the kept draws' alone (the cleared-depth replay draws the floor over that quad; over the laid depth it would show the
+// quad); kWrittenGlowBetween / kWrittenGlowLast: an added glow kOverFloor over half the floor that writes depth (kept,
+// not prepassed) drawn between the floor and the box / after both (draw_per_surface's written_glow)
+enum class Over : uint8_t {
+    kNothing,
+    kGlass,
+    kGlow,
+    kLitGlow,
+    kCoverFull,
+    kCoverHigh,
+    kCoverLow,
+    kLitPane,
+    kTiles,
+    kTilesAgain,
+    kUnkept,
+    kWrittenGlowBetween,
+    kWrittenGlowLast
+};
 // (round CPU2) kTiles: kTileSide x kTileSide opaque tiles over the floor, each a little larger than its cell - its
 // neighbours overlapping it in the same plane, so the last drawn shows: the picture depends on the draws' order
 // (round PERSIST) kTilesAgain: the tiles, then the same tiles again as they come (the world's surfaces no longer being
@@ -2879,12 +2898,37 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.set_texture(0, nullptr);
         gpu.set_vertex_format(kFvfColour);
     };
+    if (over == Over::kUnkept) {
+        rt::set_world_surfaces_drawing(false);
+        gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+        const std::vector<ColourVertex> quad = quad_at(kOverFloor, -kFloorHalf, 0.0, 0.0, kFloorHalf, kGlassColour);
+        gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
+                             sizeof(ColourVertex));
+        rt::set_world_surfaces_drawing(true);
+    }
+    // (round EQUAL) a glow added over half the floor writing depth - kept, never prepassed (it adds): after the floor
+    // and before the box (kWrittenGlowBetween), or after both (kWrittenGlowLast)
+    const auto written_glow = [&gpu] {
+        gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 1);
+        gpu.set_render_state(GpuRenderState::kSrcBlend, value::kBlendOne);
+        gpu.set_render_state(GpuRenderState::kDestBlend, value::kBlendOne);
+        const std::vector<ColourVertex> quad = quad_at(kOverFloor, -kFloorHalf, 0.0, 0.0, kFloorHalf, kGlowColour);
+        gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
+                             sizeof(ColourVertex));
+        gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+    };
     if (floor_first) {
         draw_floor();
+        if (over == Over::kWrittenGlowBetween) {
+            written_glow();
+        }
         draw_solid(core::at(kScene, 1), false);
     } else {
         draw_solid(core::at(kScene, 1), false);
         draw_floor();
+    }
+    if (over == Over::kWrittenGlowLast) {
+        written_glow();
     }
     if (over == Over::kLitGlow) {
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 0);
@@ -2988,7 +3032,8 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
                                      quad.data(), sizeof(ColourVertex));
             }
         }
-    } else if (over != Over::kNothing) {
+    } else if (over != Over::kNothing && over != Over::kUnkept && over != Over::kWrittenGlowBetween &&
+               over != Over::kWrittenGlowLast) {
         const bool glass = over == Over::kGlass;
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 0);
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 1);
@@ -5461,6 +5506,108 @@ void run_parallel_recording(render::Gpu& gpu, std::span<const SceneMesh> meshes,
                                   static_cast<unsigned long long>(first.reused),
                                   static_cast<unsigned long long>(checked.checked),
                                   static_cast<unsigned long long>(checked.differing), differing));
+    }
+    // (round EQUAL - the full depth prepass and an EQUAL-tested base pass, vulkan_surface_light.h LaidDepthMode) Each
+    // scene shaded over the cleared depth (kOff), over its laid depth (kOn) and both ways compared on the device's
+    // copies (kCheck): the colour and Ray Reconstruction's guides byte for byte the same - the floor's blended first
+    // pass before and after the box, glass, a glow, a lit glow, a blended surface that writes depth by its coverage
+    // (high and low), a lit pane, the overlapping tiles (the last drawn shows) -, and a view whose depth a draw not
+    // kept wrote first (kUnkept) shaded over the cleared depth by the rule.
+    if (ok) {
+        text::print("round EQUAL - the shading over its prepass's depth (EQUAL, no depth write, tested early):\n");
+        struct Scene {
+            Over over;
+            bool floor_first;
+            const char* name;
+        };
+        constexpr std::array<Scene, 12> kScenes{
+            {{.over = Over::kNothing, .floor_first = true, .name = "the floor first"},
+             {.over = Over::kNothing, .floor_first = false, .name = "the box first"},
+             {.over = Over::kGlass, .floor_first = false, .name = "glass"},
+             {.over = Over::kGlow, .floor_first = false, .name = "a glow"},
+             {.over = Over::kLitGlow, .floor_first = false, .name = "a lit glow"},
+             {.over = Over::kCoverHigh, .floor_first = false, .name = "a blended surface writing depth (0.75)"},
+             {.over = Over::kCoverLow, .floor_first = false, .name = "a blended surface writing depth (0.25)"},
+             {.over = Over::kLitPane, .floor_first = false, .name = "a lit pane"},
+             {.over = Over::kTiles, .floor_first = false, .name = "the overlapping tiles"},
+             {.over = Over::kUnkept, .floor_first = true, .name = "a draw not kept into the view's depth"},
+             {.over = Over::kWrittenGlowBetween, .floor_first = true, .name = "a glow writing depth before the box"},
+             {.over = Over::kWrittenGlowLast, .floor_first = true, .name = "a glow writing depth after the world"}}};
+        constexpr std::array<render::vulkan::LaidDepthMode, 3> kModes{render::vulkan::LaidDepthMode::kOff,
+                                                                      render::vulkan::LaidDepthMode::kOn,
+                                                                      render::vulkan::LaidDepthMode::kCheck};
+        {
+            render::vulkan::Backend& state = render::vulkan::backend();
+            const std::scoped_lock lock(state.mutex);
+            render::vulkan::set_surface_light_guides_forced(true);
+        }
+        for (const Scene& scene : kScenes) {
+            std::array<std::vector<uint8_t>, kModes.size()> shots;
+            std::array<std::vector<uint8_t>, kModes.size()> guides;
+            std::array<render::vulkan::LaidDepthStats, kModes.size()> stats{};
+            for (std::size_t i = 0; ok && i < kModes.size(); ++i) {
+                render::vulkan::LaidDepthStats before;
+                {
+                    render::vulkan::Backend& state = render::vulkan::backend();
+                    const std::scoped_lock lock(state.mutex);
+                    render::vulkan::set_laid_depth(core::at(kModes, i));
+                    before = render::vulkan::laid_depth_stats(state);
+                }
+                ok = draw_per_surface(gpu, targets, meshes, scene.floor_first, scene.over, frame++, &core::at(shots, i),
+                                      &core::at(guides, i));
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                const render::vulkan::LaidDepthStats after = render::vulkan::laid_depth_stats(state);
+                core::at(stats, i) = {.laid = after.laid - before.laid,
+                                      .cleared = after.cleared - before.cleared,
+                                      .fallback = after.fallback - before.fallback,
+                                      .checked = after.checked - before.checked,
+                                      .colour_differing = after.colour_differing - before.colour_differing,
+                                      .guides_differing = after.guides_differing - before.guides_differing};
+            }
+            const auto differing = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, std::size_t texel) {
+                std::size_t count = a.size() != b.size() ? 1 : 0;
+                for (std::size_t k = 0; k + texel <= a.size() && k + texel <= b.size(); k += texel) {
+                    count += std::memcmp(std::span(a).subspan(k, texel).data(), std::span(b).subspan(k, texel).data(),
+                                         texel) != 0
+                                 ? 1
+                                 : 0;
+                }
+                return count;
+            };
+            constexpr std::size_t kColourTexel = 8;  // (RGBA16F)
+            constexpr std::size_t kGuidesTexel = 16; // (RGBA32UI)
+            const std::size_t colour_on = differing(shots.front(), core::at(shots, 1), kColourTexel);
+            const std::size_t colour_check = differing(shots.front(), core::at(shots, 2), kColourTexel);
+            const std::size_t guides_on = differing(guides.front(), core::at(guides, 1), kGuidesTexel);
+            const render::vulkan::LaidDepthStats& off = stats.front();
+            const render::vulkan::LaidDepthStats& on = core::at(stats, 1);
+            const render::vulkan::LaidDepthStats& checked = core::at(stats, 2);
+            // (kUnkept: shaded over the cleared depth by the rule - nothing checked; the others over the laid depth -
+            // with the written glows, the draws before the first glow over the depth laid before it, the rest as over a
+            // cleared depth)
+            const bool unkept = scene.over == Over::kUnkept;
+            const bool ways = off.laid == 0 && off.cleared > 0 && off.fallback == 0 &&
+                              (unkept ? on.laid == 0 && on.fallback > 0 && checked.checked == 0
+                                      : on.laid > 0 && on.fallback == 0 && checked.checked > 0);
+            // (the guides are told, not held to it: image stores - where several fragments store into one pixel, their
+            // order is the device's, run to run over the cleared depth too: two cleared-depth frames of the tiles
+            // differ in ~23 000 guides, of the floor's edges in ~25)
+            tally->check(
+                ok && ways && colour_on == 0 && colour_check == 0 && checked.colour_differing == 0,
+                text::format("%s: over the laid depth %llu views (%llu fallen back), %zu pixels differ from the "
+                             "cleared depth's (guides %zu); checked %llu views on the device: %llu colour or "
+                             "motion pixels differ (guides %llu)",
+                             scene.name, static_cast<unsigned long long>(on.laid),
+                             static_cast<unsigned long long>(on.fallback), colour_on, guides_on,
+                             static_cast<unsigned long long>(checked.checked),
+                             static_cast<unsigned long long>(checked.colour_differing),
+                             static_cast<unsigned long long>(checked.guides_differing)));
+        }
+        render::vulkan::Backend& state = render::vulkan::backend();
+        const std::scoped_lock lock(state.mutex);
+        render::vulkan::set_laid_depth(render::vulkan::LaidDepthMode::kOn);
+        render::vulkan::set_surface_light_guides_forced(false);
     }
     gpu.set_render_target(0, nullptr);
     gpu.set_depth_surface(nullptr);
