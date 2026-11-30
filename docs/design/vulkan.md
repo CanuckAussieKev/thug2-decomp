@@ -6958,8 +6958,8 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   arrays (`thug2_vulkan_rt_check`: every case's rows - discards, buffers taking turns, `update_mesh`, removals, poses,
   micromaps, the draws apart - the same; mutations of the version test, the update's staleness, the materials'
   generation and the slot copy each caught); `WorldPlacesMode::kCheck` records the world both ways and checks each
-  place's answers against the lookups' (NO and BA in the game: 0 differ in ~65 million). NO noon: the main thread's
-  `rt_begin` + `rt_record` ~0.6 ms less.
+  place's answers against the lookups' (NO and BA in the game: 0 differ in ~65 million). At noon the main thread's
+  `rt_begin` + `rt_record` ~0.95 ms less at NO (5.7 -> 4.7 ms a drawn loop), ~1.1 ms at BA (5.9 -> 4.8).
 
 ### Each renderer's surfaces and emitters as the frame's (round BIAS)
 
