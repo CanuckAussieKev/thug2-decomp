@@ -3210,18 +3210,19 @@ depth can't be kept for it - translucent layers drawn with depth); per-pixel lam
 surface the inputs were made for has them); a colour lit already has no albedo of its own for the guides; the
 reflections pass still adds over the shaded colour (round M's M6).
 
-(Round BUDGET3 - the depth test before the shading, early-Z.) Under Ray Reconstruction every lit surface's shader writes
-its guides with an image store; a fragment shader with a store runs before its depth test unless it declares
-`early_fragment_tests`, so the replay ran the whole light model for every fragment it rasterised, the hidden ones too -
-the replay's overdraw at full cost. Now a shader that writes the guides and has no `discard` declares the test early
-(ff_shaders.cpp `fragment_early_tests`): its depth test and write are the same before or after it (no ff shader writes
-`gl_FragDepth`), the hidden fragments are rejected before it, and a fragment stores its guides only when it passed the
-test (and lies on the inputs' surface, as before). A shader that may discard (the alpha test, a blended draw's coverage,
-a laid decal layer) keeps the late test - declared early it would write the depth of the fragments it discards. The
-per-surface shading at 2560x1440 DLSS Quality: NO noon 1.9 -> ~0.7 ms, BA noon 1.7 -> ~0.8 (the record's bench).
-`thug2_ff_shader_check --light` checks the rule over every key (early exactly where the key stores and never discards)
-and compiles the opaque guides keys too. Still open: the alpha-tested and blended draws' replay at full overdraw (their
-own depth would need the prepass's, which translucent layers drawn with depth rule out - above).
+(Round BUDGET3, measured - not changed.) The replay's overdraw is shaded in full: at 2560x1440 DLSS Quality the pass
+costs 1.9 ms at NO noon, 1.7 at BA (~0.5 of it the draws, the rest pixels). The world's draws nearly all may discard
+(the alpha test) and write depth, so the device tests their depth after the shader; with Ray Reconstruction their
+guides' image store forces the late test on every lit draw. Diagnostic builds: the test declared early on every lit
+key cut the pass to 0.69 / 0.83 ms (NO / BA) - not exact (a discarded fragment's depth written) -, and declared early
+only where the shader can't discard changed nothing in the game (the world's keys all can). The exact form is the
+full depth prepass with an EQUAL-tested base pass (UE's masked materials in the prepass, then the base pass with depth
+EQUAL and no depth write): the replay keeps the prepass's depth (since round SKIN a blended draw that writes depth is
+opaque where its prepass kept it, so the prepass's depth should be the replay's final one - to be checked against the
+cleared-depth replay, and the depth compare of every kept draw LESS_EQUAL), draws each prepassed draw with
+depth EQUAL and no write and its test declared early - a fragment-key bit (no light bit is free) and a fallback to the
+cleared depth for a frame with a depth-writing draw not prepassed or recorded again. Diagnostic (prepass depth kept +
+early tests): 0.59 / 0.71 ms.
 
 ### Round DB: decals and painted layers as material layers
 
