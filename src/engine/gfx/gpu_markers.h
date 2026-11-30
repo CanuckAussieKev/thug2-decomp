@@ -56,7 +56,9 @@ inline constexpr uint16_t kFrontLight = 25;
 inline constexpr uint16_t kFrontTail = 26;
 // (round GI2) the radiance cache's resolve (each entry's frame), inside kGiCache - whose own time is then its update paths
 inline constexpr uint16_t kGiCacheResolve = 27;
-inline constexpr uint16_t kCount = 28;
+// (round TAIL) the tail's hits lit - its shade pass, after its rays (kFrontTail)
+inline constexpr uint16_t kFrontTailShade = 28;
+inline constexpr uint16_t kCount = 29;
 } // namespace section
 
 struct Mark {
