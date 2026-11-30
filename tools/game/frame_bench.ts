@@ -11,7 +11,7 @@
 //
 // run: under the workspace's lock (game_lock.ps1; --no-lock: the caller holds it), --build deployed (deploy_build.ps1
 // -Arch x64; without it the folder's exe as it is), the ini's [Graphics] from --settings (default the main install's,
-// read only - every key but the window's) and --set's, `[debug] frame_profile=1` (2 with --samples). Each level is
+// read only - every key but the window's, its size included - round BUDGET) and --set's, `[debug] frame_profile=1` (2 with --samples). Each level is
 // started with -level and driven by the automation channel - pushing forward, an ollie and a turn every five seconds
 // for --seconds - then quit (--scenario <file>: the file's automation commands instead, a line each, `#` comments -
 // e.g. tools/game/scenarios/live_settings_soak.txt, settings changed while the game runs); the logic is a fixed step a loop, so a run is the same each time. Gathered into
@@ -100,6 +100,37 @@ export function spotScenario(spot: SceneSpot, tod: string, seconds: number): str
         "camera off",
         "quit",
     ];
+}
+
+// (round BUDGET) The settings' render size: graphicsOf leaves the window's keys out (a workspace keeps its own window),
+// but a frame's cost depends on its size - the bench draws at the settings' ResolutionX / ResolutionY (the user's
+// target) unless --set gives another. Without this, benches ran at the workspace's 1280x720 and read as a quarter of
+// the target's pixel work.
+export function renderSizeOf(text: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    let inside = false;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (line.startsWith("[")) {
+            inside = line.toLowerCase() === "[graphics]";
+            continue;
+        }
+        const eq = line.indexOf("=");
+        if (!inside || eq <= 0) continue;
+        const key = line.slice(0, eq).trim();
+        if (/^resolution[xy]$/i.test(key)) out[`Graphics.${key}`] = line.slice(eq + 1).trim();
+    }
+    return out;
+}
+
+// (round BUDGET) The size a run drew at, from its log: the window's (its back buffer) and the upscaler's input.
+export function drawnSizeOf(log: string): string {
+    const window = /Window: (\d+x\d+) pixels/.exec(log)?.[1];
+    const upscaler = /upscaler: (\S+)[^\n]*? (\d+)% of (\d+x\d+)/.exec(log);
+    if (!window) return "the size drawn at: not in the log";
+    return upscaler
+        ? `drawn at ${window} (${upscaler[1]} from ${upscaler[2]}% of ${upscaler[3]})`
+        : `drawn at ${window} (no upscaler)`;
 }
 
 // (round PERF) The device's time a pass over the measured frames: the log's "gpu passes:" reports (each over the
@@ -333,7 +364,7 @@ export function summaryText(name: string, s: Summary): string {
         .map(([phase, ms]) => `${phase} ${f2(ms)}`)
         .join(", ");
     return [
-        `${name}: ${s.loops} loops (${s.drawn} drawn) in ${f1(s.seconds)} s - ${f1(s.fps)} fps; frames ${f2(s.interval)} ms apart ` +
+        `${name}: ${s.loops} loops (${s.drawn} drawn) in ${f1(s.seconds)} s - ${f1(s.fps)} steps drawn a second; frames ${f2(s.interval)} ms apart ` +
             `(99%: ${f2(s.interval99)}, worst ${f1(s.worst)}, ${s.hitches} over ${HITCH_MS} ms); work ${f2(s.work)} ms (99%: ${f2(s.work99)})`,
         `    a drawn loop: ${phases || "-"}`,
         ...(s.presented
@@ -344,6 +375,86 @@ export function summaryText(name: string, s: Summary): string {
               ]
             : []),
     ].join("\n");
+}
+
+// (round BUDGET) A presented frame's wall time and where it goes. The loop is the 60 Hz step's: a loop presents its
+// step's frame (when drawn) and the render-only frames after it (max_fps), so "a drawn loop"'s phases above add up every
+// frame the loop presented (rt_record counts each one's) and its "fps" counts the steps drawn, not the frames shown.
+// Here everything is over the measured loops' wall time divided by the frames presented. The rows add up to the wall
+// time: the step's work, the 60 Hz wait, the frames' recording on the CPU (their render, before_present, present and
+// extra_frame phases less the waits inside them), the waits for the device (the frame slot's fence: the frame before
+// last still on the device - vk_slot_wait) and for the swap chain (vk_acquire), and the time outside every phase (the
+// cap's sleep before a render-only frame, the step's Reflex sleep). Phases nest, so the parts listed under a row
+// (rt_record...) are information, not added. The device's rows aren't wall time: the frame's span on the device (its
+// first command to its last - "gpu") and the passes' own times summed (the marked work: what the pass table lists).
+export interface Budget {
+    presents: number;
+    wall: number; // ms a present
+    rows: [string, number][]; // add up to wall
+    parts: [string, number][]; // information: nested phases, ms a present
+    device: [string, number][];
+}
+const kStepPhases = ["events", "system", "logic"];
+const kRecordPhases = ["render", "before_present", "present", "extra_frame"];
+const kRecordWaits = ["vk_slot_wait", "vk_acquire"];
+const kNestedParts = [
+    "rt_record",
+    "rt_begin",
+    "viewports",
+    "shadow_textures",
+    "2d",
+    "draw_world",
+    "fx_opaque",
+    "vk_finish",
+    "vk_submit",
+    "vk_queue_present",
+    "reflex_sleep",
+];
+export function budgetOf(frames: Frames, loops: readonly Loop[], passesOwn: number | null): Budget {
+    const index = new Map(frames.phases.map((name, i) => [name, i]));
+    const sums = new Array<number>(frames.phases.length).fill(0);
+    let wall = 0;
+    let presents = 0;
+    for (const loop of loops) {
+        wall += loop.ms;
+        presents += loop.presents.length;
+        loop.phases.forEach((ms, i) => {
+            if (i < sums.length) sums[i] = sums[i]! + ms;
+        });
+    }
+    const per = (total: number): number => (presents ? total / presents : 0);
+    const sum = (names: readonly string[]): number =>
+        names.reduce((total, name) => total + (index.has(name) ? sums[index.get(name)!]! : 0), 0);
+    const step = sum(kStepPhases);
+    const pace = sum(["pace"]);
+    const slotWait = sum(["vk_slot_wait"]);
+    const acquire = sum(["vk_acquire"]);
+    const record = sum(kRecordPhases) - sum(kRecordWaits);
+    const outside = wall - step - pace - sum(kRecordPhases);
+    const rows: [string, number][] = [
+        ["the step's work (events, system, logic)", per(step)],
+        ["the 60 Hz wait (pace)", per(pace)],
+        ["the frames' recording on the CPU (render + present + extra_frame, less the waits)", per(record)],
+        ["waiting for the frame slot - the device (vk_slot_wait)", per(slotWait)],
+        ["waiting for the swap chain (vk_acquire)", per(acquire)],
+        ["outside every phase (the cap's sleep, the step's Reflex sleep)", per(outside)],
+    ];
+    const parts: [string, number][] = kNestedParts
+        .filter((name) => index.has(name))
+        .map((name): [string, number] => [name, per(sum([name]))]);
+    const device: [string, number][] = [];
+    if (index.has("gpu")) device.push(["the frame's span on the device (gpu)", per(sum(["gpu"]))]);
+    if (passesOwn !== null) device.push(["the passes' own times summed (marked work)", passesOwn]);
+    return { presents, wall: per(wall), rows, parts, device };
+}
+
+export function budgetText(b: Budget): string {
+    if (!b.presents) return "    a present: none recorded";
+    const lines = [`    a present: ${f2(b.wall)} ms wall (${f1(1000 / b.wall)} a second) =`];
+    for (const [name, ms] of b.rows) lines.push(`      ${f2(ms).padStart(6)} ${name}`);
+    lines.push(`      (inside, not added: ${b.parts.map(([name, ms]) => `${name} ${f2(ms)}`).join(", ") || "-"})`);
+    for (const [name, ms] of b.device) lines.push(`      device: ${f2(ms)} ms ${name}`);
+    return lines.join("\n");
 }
 
 // The runs of a folder: <folder>/<level>/run<k>/frames.jsonl.
@@ -377,14 +488,25 @@ function median(summaries: readonly Summary[]): Summary {
     return sorted[Math.floor((sorted.length - 1) / 2)]!;
 }
 
+// A run's report: its summary, the size it drew at and a present's budget (round BUDGET), and the pass table when
+// `passes` (a spot bench's: the marks bound them).
+function runText(label: string, file: string, skip: number, passes: boolean): string {
+    const frames = parseFrames(fs.readFileSync(file, "utf8"));
+    const lines = [summaryText(label, summarise(frames, skip))];
+    const logFile = path.join(path.dirname(file), "game.log");
+    const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : null;
+    const times = log !== null && passes ? passTimes(log) : null;
+    const own = times?.frames ? [...times.passes.values()].reduce((total, t) => total + t.own, 0) : null;
+    if (log !== null) lines.push(`    ${drawnSizeOf(log)}`);
+    lines.push(budgetText(budgetOf(frames, measured(frames, skip), own)));
+    if (times?.frames) lines.push(passTableText(times));
+    return lines.join("\n");
+}
+
 export function reportFolder(folder: string, skip: number): string {
     const lines: string[] = [];
     for (const { level, run, file } of runsOf(folder)) {
-        const s = summarise(parseFrames(fs.readFileSync(file, "utf8")), skip);
-        lines.push(summaryText(`${level} ${run}`, s));
-        const log = path.join(path.dirname(file), "game.log");
-        const times = fs.existsSync(log) ? passTimes(fs.readFileSync(log, "utf8")) : null;
-        if (times?.frames) lines.push(passTableText(times));
+        lines.push(runText(`${level} ${run}`, file, skip, true));
     }
     const text = lines.join("\n");
     fs.writeFileSync(path.join(folder, "report.txt"), `${text}\n`);
@@ -609,7 +731,6 @@ async function runLevel(
         if (fs.existsSync(from)) fs.copyFileSync(from, path.join(folder, to));
     }
     if (!fs.existsSync(path.join(folder, "frames.jsonl"))) return `exit ${result.code}; no frames (frame_profile off?)`;
-    const summary = summarise(parseFrames(fs.readFileSync(path.join(folder, "frames.jsonl"), "utf8")), options.skip);
     if (options.samples && fs.existsSync(path.join(folder, "samples.txt"))) {
         const named = await nameSamples(
             path.join(folder, "samples.txt"),
@@ -619,17 +740,16 @@ async function runLevel(
         );
         fs.writeFileSync(path.join(folder, "samples-named.txt"), `${named}\n`);
     }
-    const log2 = path.join(folder, "game.log");
-    const passes =
-        spotCommands && fs.existsSync(log2) ? `\n${passTableText(passTimes(fs.readFileSync(log2, "utf8")))}` : "";
     const label = spotCommands ? path.basename(path.dirname(folder)) : level;
-    return `exit ${result.code}\n${summaryText(label, summary)}${passes}`;
+    return `exit ${result.code}\n${runText(label, path.join(folder, "frames.jsonl"), options.skip, spotCommands !== null)}`;
 }
 
 async function runAll(options: RunOptions): Promise<number> {
     const { game, out } = options;
     if (!isWorkspace(game)) exitWith(`${game} isn't a workspace (C:\\Games\\THUG2-<n>): this tool runs only there`);
-    const graphics = graphicsOf(fs.readFileSync(options.settings, "utf8"));
+    const settingsText = fs.readFileSync(options.settings, "utf8");
+    // (round BUDGET) the settings' render size too - a --set of it wins
+    const graphics = { ...graphicsOf(settingsText), ...renderSizeOf(settingsText) };
     fs.mkdirSync(out, { recursive: true });
     const journal = path.join(out, "run.txt");
     const note = (line: string): void => {
