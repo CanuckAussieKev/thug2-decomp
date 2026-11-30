@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <source_location>
 #include <vector>
 #include <volk.h>
 
@@ -84,6 +86,8 @@ bool Frames::init(const Context& context, Memory* memory, const Rings& rings)
     memory_ = memory;
     draws_ = rings.draws;
     staging_ = rings.staging;
+    draws_->set_gate(this); // (round SLOT)
+    staging_->set_gate(this);
     for (Slot& each : slots_) {
         const VkCommandPoolCreateInfo pool{.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                            .pNext = nullptr,
@@ -116,6 +120,9 @@ bool Frames::init(const Context& context, Memory* memory, const Rings& rings)
     frame_ = 1;
     completed_frame_ = 0;
     core::at(slots_, current_).frame = frame_;
+    slot_ready_ = true; // (round SLOT: nothing in flight yet)
+    slot_waits_ = SlotWaits{};
+    early_places_.clear();
     memory_->set_submission(serial_);
     lost_ = Lost{};
     init_timing(context);
@@ -240,7 +247,68 @@ const Frames::Slot& Frames::slot() const { return core::at(slots_, current_); }
 
 bool Frames::stream_begun() const { return slot().stream_begun; }
 
-VkSemaphore Frames::acquire_semaphore() const { return slot().acquired; }
+VkSemaphore Frames::acquire_semaphore(std::source_location where)
+{
+    slot_needed(where);
+    return slot().acquired;
+}
+
+uint32_t Frames::slot_index(std::source_location where)
+{
+    slot_needed(where);
+    return current_;
+}
+
+void Frames::slot_needed(std::source_location where)
+{
+    if (!slot_ready_) {
+        make_ready(&where);
+    }
+}
+
+void Frames::wait_for_slot()
+{
+    if (!slot_ready_) {
+        make_ready(nullptr);
+    }
+}
+
+void Frames::make_ready(const std::source_location* where)
+{
+    slot_ready_ = true; // (first: what it does below asks for nothing of the slot's, but stays out of the gate)
+    Slot& now = slot();
+    if (now.pending) {
+        const frame_profile::Scope phase("vk_slot_wait"); // ([debug] frame_profile: the frame-latency wait)
+        const auto before = std::chrono::steady_clock::now();
+        wait(now);
+        slot_waits_.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+        completed_ = std::max(completed_, now.submitted);
+        recycle(now);
+    }
+    // (round GF) the frame the slot held is over - its last submission waited for (or none pending)
+    completed_frame_ = std::max(completed_frame_, now.frame);
+    now.frame = frame_;
+    destroy(now.retired);
+    draws_->begin_frame(current_);
+    staging_->begin_frame(current_);
+    if (where == nullptr) {
+        ++slot_waits_.at_start;
+        return;
+    }
+    if (slot_waits_.early++ == 0) {
+        slot_waits_.first_early = *where;
+    }
+    if (slot_check_) {
+        early_places_.push_back(*where);
+    }
+}
+
+Frames::SlotWaits Frames::take_slot_waits()
+{
+    const SlotWaits taken = slot_waits_;
+    slot_waits_ = SlotWaits{};
+    return taken;
+}
 
 void Frames::add_wait(const Wait& wait)
 {
@@ -250,8 +318,9 @@ void Frames::add_wait(const Wait& wait)
 
 void Frames::add_signal(VkSemaphore semaphore) { signals_.push_back(semaphore); }
 
-VkCommandBuffer Frames::uploads()
+VkCommandBuffer Frames::uploads(std::source_location where)
 {
+    slot_needed(where);
     Slot& now = slot();
     if (!now.uploads_begun) {
         now.uploads_begun = begin(now.uploads);
@@ -273,8 +342,9 @@ void Frames::record_deferred()
     }
 }
 
-VkCommandBuffer Frames::stream()
+VkCommandBuffer Frames::stream(std::source_location where)
 {
+    slot_needed(where);
     if (deferred_ != nullptr && !(held_ && quiet_ > 0)) { // (round CPU2)
         record_deferred();
     }
@@ -297,8 +367,9 @@ VkCommandBuffer Frames::stream()
     return now.stream;
 }
 
-VkCommandBuffer Frames::secondary(std::size_t pool)
+VkCommandBuffer Frames::secondary(std::size_t pool, std::source_location where)
 {
+    slot_needed(where);
     if (pool >= kSecondaryPools || device_ == nullptr) {
         return VK_NULL_HANDLE;
     }
@@ -335,12 +406,21 @@ bool Frames::take_stream_restarted()
     return was;
 }
 
-void Frames::retire(const Image& image) { slot().retired.images.push_back(image); }
-
-void Frames::retire(const DeviceBuffer& buffer) { slot().retired.buffers.push_back(buffer); }
-
-void Frames::retire(VkAccelerationStructureKHR structure, const DeviceBuffer& memory)
+void Frames::retire(const Image& image, std::source_location where)
 {
+    slot_needed(where);
+    slot().retired.images.push_back(image);
+}
+
+void Frames::retire(const DeviceBuffer& buffer, std::source_location where)
+{
+    slot_needed(where);
+    slot().retired.buffers.push_back(buffer);
+}
+
+void Frames::retire(VkAccelerationStructureKHR structure, const DeviceBuffer& memory, std::source_location where)
+{
+    slot_needed(where);
     Retired& retired = slot().retired;
     if (structure != VK_NULL_HANDLE) {
         retired.structures.push_back(structure);
@@ -350,8 +430,9 @@ void Frames::retire(VkAccelerationStructureKHR structure, const DeviceBuffer& me
     }
 }
 
-void Frames::retire(VkMicromapEXT micromap, const DeviceBuffer& memory)
+void Frames::retire(VkMicromapEXT micromap, const DeviceBuffer& memory, std::source_location where)
 {
+    slot_needed(where);
     Retired& retired = slot().retired;
     if (micromap != VK_NULL_HANDLE) {
         retired.micromaps.push_back(micromap);
@@ -393,6 +474,7 @@ void Frames::destroy(Retired& retired)
 
 bool Frames::submit(VkSemaphore acquired, VkSemaphore presented)
 {
+    slot_needed(std::source_location::current()); // (round SLOT: a frame that used nothing of its slot - early)
     record_deferred(); // (round CPU2: nothing deferred is left out of the submission)
     Slot& now = slot();
     if (lost_.lost) { // (round GD: nothing more submitted - what was recorded is dropped)
@@ -533,19 +615,10 @@ bool Frames::end_frame(VkSemaphore acquired, VkSemaphore presented)
 {
     const bool submitted = submit(acquired, presented);
     current_ = (current_ + 1) % kSlots;
-    Slot& next = slot();
-    if (next.pending) {
-        wait(next);
-        completed_ = std::max(completed_, next.submitted);
-        recycle(next);
-    }
-    // (round GF) the frame the slot held is over - its last submission waited for (or none pending)
-    completed_frame_ = std::max(completed_frame_, next.frame);
     ++frame_;
-    next.frame = frame_;
-    destroy(next.retired);
-    draws_->begin_frame(current_);
-    staging_->begin_frame(current_);
+    // (round SLOT) the next slot's previous frame is waited for at the next frame's start (wait_for_slot), or at its
+    // first use before that - not here, after this one's submission
+    slot_ready_ = false;
     return submitted;
 }
 

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <vector>
 #include <volk.h>
@@ -16,6 +17,21 @@
 // than its buffer holds, a buffer twice the size takes its place and the old one is kept until that frame comes round
 // again (the device may still read it).
 namespace render::vulkan {
+
+// (round SLOT) What hands a ring's frame its slot: asked before each copy, so nothing is written into a frame in flight's
+// buffer before that frame's slot has been waited for (Frames: the frame-latency wait - vulkan_frames.h wait_for_slot).
+class SlotGate {
+public:
+    virtual void slot_needed(std::source_location where) = 0;
+
+protected:
+    SlotGate() = default;
+    ~SlotGate() = default;
+    SlotGate(const SlotGate&) = default;
+    SlotGate& operator=(const SlotGate&) = default;
+    SlotGate(SlotGate&&) = default;
+    SlotGate& operator=(SlotGate&&) = default;
+};
 
 // Where a copy went: the buffer, the offset, and the bytes (the processor's view of them).
 struct RingSpan {
@@ -43,8 +59,12 @@ public:
     void shutdown();
     // The next frame in flight's buffer, from its start (its earlier frame has been waited for).
     void begin_frame(uint32_t frame);
-    // Room for `bytes` at a multiple of `alignment`, the bytes copied in; none when the memory ran out.
-    std::optional<RingSpan> copy(std::span<const uint8_t> bytes, VkDeviceSize alignment);
+    // (round SLOT) The gate asked before each copy (null: none - a ring of a check program's own).
+    void set_gate(SlotGate* gate) { gate_ = gate; }
+    // Room for `bytes` at a multiple of `alignment`, the bytes copied in; none when the memory ran out. The gate asked
+    // first (`where`: the caller, for its check).
+    std::optional<RingSpan> copy(std::span<const uint8_t> bytes, VkDeviceSize alignment,
+                                 std::source_location where = std::source_location::current());
     // The current frame's buffer and how much of it is used (for the checks).
     [[nodiscard]] VkDeviceSize used() const { return used_; }
     [[nodiscard]] VkDeviceSize capacity() const;
@@ -55,6 +75,7 @@ private:
         std::vector<DeviceBuffer> retired; // outgrown this frame: released when the frame comes round again
     };
     Memory* memory_ = nullptr;
+    SlotGate* gate_ = nullptr; // (round SLOT)
     VkBufferUsageFlags usage_ = kDrawUsage;
     std::array<FrameBuffers, Context::kFramesInFlight> frames_{};
     uint32_t frame_ = 0;

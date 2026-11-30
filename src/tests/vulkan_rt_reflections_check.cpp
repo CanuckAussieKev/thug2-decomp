@@ -72,6 +72,8 @@
 #include "base/core/parse_number.h"
 #include "base/maths/view_transforms.h"
 #include "engine/gfx/rt_material_table.h"
+#include "engine/gfx/rt_brdf.h"
+#include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
@@ -906,6 +908,7 @@ struct Reflection {
     std::array<double, 2> uv{};
     double cosine = 0.0;  // between the view and the floor's normal (the Fresnel weight's)
     Vec3 mirrored{};      // the reflected direction (the floor's pixels)
+    Face face{};          // (round SLOT) the box face it meets
     // the cover's texel at the floor point (its second set, filtered linearly): kCoverClear (between columns 0 - 3's
     // centres), kCoverOpaque (4 - 7's), or kCoverBlend (between the two: left out)
     int cover = 0;
@@ -950,6 +953,7 @@ Reflection reflection_at(const View& view, double px, double py)
         return out;
     }
     out.hit = true;
+    out.face = hit.face;
     out.uv = face_uv(hit.face, step(step(point, normal, offset), mirrored, hit.distance));
     out.column = std::min(kTextureSide - 1, static_cast<uint32_t>(std::max(0.0, out.uv.front() * kTextureSide)));
     out.row = std::min(kTextureSide - 1, static_cast<uint32_t>(std::max(0.0, out.uv.back() * kTextureSide)));
@@ -1654,6 +1658,39 @@ std::vector<uint32_t> box_stream(std::size_t vertices, uint32_t light_byte)
     return words;
 }
 
+// (round SLOT) A reflected relit hit's pixel as the reflection pass works it out (vulkan_rt_reflections.cpp hit_light):
+// the box's stream (box_stream: `light_byte` / 128 in word 0, its every-direction light - no sun, lamps or emission) as
+// the store holds it (RGB9E5), x the frame's pre-exposure (`exposure` - the geometry table's header, what
+// hit_world_light multiplies by), through the light model's ambient (rt_brdf.h ambient: the box's material untouched by
+// a surface map - a painted surface, its albedo the texel decoded, its texture's albedo scale 1), from the face it meets
+// toward the mirror point; seen in the perfect mirror (E 1) on black, written to the 8-bit target as it is.
+constexpr int kRelitSlack = 50; // (2 % of the value on top of the 8-bit tolerance: RGB9E5, half floats)
+Rgb relit_reflection(const Reflection& seen, uint32_t light_byte, float exposure)
+{
+    const float level = static_cast<float>(light_byte) / 128.0F;
+    const float stored = std::get<0>(rt::stored_light(rt::store_light({level, level, level})));
+    const float light = stored * exposure;
+    const Rgb texel = rgb_of(texel_colour(seen.column, seen.row));
+    rt::brdf::Material m;
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        core::at(m.albedo, channel) = static_cast<float>(
+            std::min(1.0, rt::linear_from_display(static_cast<double>(core::at(texel, channel)) / kByteRange)));
+    }
+    m.f0 = rt::material_f0(rt::MaterialKind::kPainted);
+    m.roughness = rt::material_values(rt::MaterialKind::kPainted).roughness;
+    Vec3 normal{};
+    core::at(normal, seen.face.axis) = seen.face.high ? 1.0 : -1.0;
+    const Vec3 to_mirror = step(Vec3{}, seen.mirrored, -1.0);
+    const auto n_dot_v = static_cast<float>(dot(normal, to_mirror));
+    const rt::brdf::Rgb out = rt::brdf::ambient(m, n_dot_v, {light, light, light}, {light, light, light});
+    Rgb pixel{};
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        core::at(pixel, channel) = static_cast<int>(
+            std::lround(std::clamp(static_cast<double>(core::at(out, channel)), 0.0, 1.0) * kByteRange));
+    }
+    return pixel;
+}
+
 void run_night(render::Gpu& gpu, Mirror& mirror, Tally* tally)
 {
     text::print("a reflection lit by the light store now (round O: day and night):\n");
@@ -1688,6 +1725,10 @@ void run_night(render::Gpu& gpu, Mirror& mirror, Tally* tally)
     tally->check(ok, "the box's stream set, both frames drawn and read");
     int compared = 0;
     std::vector<double> ratios;
+    const float exposure = rt::frame_pre_exposure();
+    int absolute_wrong = 0;
+    int worst = 0;
+    std::string first_off;
     if (ok) {
         const View view = view_from(kEye);
         for (int row = 0; row < kRows; ++row) {
@@ -1708,6 +1749,22 @@ void run_night(render::Gpu& gpu, Mirror& mirror, Tally* tally)
                 }
                 ++compared;
                 ratios.push_back(static_cast<double>(night[1]) / static_cast<double>(day[1]));
+                // (round SLOT) each shot's light as it should be, not only their ratio
+                for (std::size_t at = 0; at < shots.size(); ++at) {
+                    const Rgb got = at == 0 ? day : night;
+                    const Rgb should = relit_reflection(here, at == 0 ? kDay : kNight, exposure);
+                    bool off = false;
+                    for (std::size_t channel = 0; channel < 3; ++channel) {
+                        const int error = std::abs(core::at(got, channel) - core::at(should, channel));
+                        worst = std::max(worst, error);
+                        off = off || error > kTolerance + (core::at(should, channel) / kRelitSlack);
+                    }
+                    absolute_wrong += off ? 1 : 0;
+                    if (off && first_off.empty()) {
+                        first_off = text::format("%s at (%d, %d): %s, should be %s", at == 0 ? "day" : "night", column,
+                                                 row, rgb_text(got).c_str(), rgb_text(should).c_str());
+                    }
+                }
             }
         }
     }
@@ -1718,6 +1775,14 @@ void run_night(render::Gpu& gpu, Mirror& mirror, Tally* tally)
                  text::format("the night's reflection is the store's night light: %d pixels, night / day %.4f (the "
                               "stream's %.4f; the bake's would be 1)",
                               compared, median, want));
+    // (round SLOT - round PACE's coverage gap: the ratio above holds whatever one factor every relit hit is off by, e.g.
+    // the geometry table's frame pre-exposure halved) each relit hit's absolute light: the store's x the frame's
+    // pre-exposure through the light model, as the processor works it out (relit_reflection)
+    tally->check(compared >= 500 && absolute_wrong == 0,
+                 text::format("each reflected relit hit is the store's light x the frame's pre-exposure (%.3g) through "
+                              "the light model: %d pixels x 2 shots, %d off (worst by %d)%s%s",
+                              static_cast<double>(exposure), compared, absolute_wrong, worst,
+                              first_off.empty() ? "" : " - first ", first_off.c_str()));
     rt::ray_tracing()->set_light_stream(mirror.box.id, nullptr);
     for (render::GpuVertexBuffer* stream : streams) {
         if (stream != nullptr) {

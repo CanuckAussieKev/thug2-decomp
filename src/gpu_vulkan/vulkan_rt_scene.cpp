@@ -2221,6 +2221,10 @@ void ask_compacted_sizes(Backend& state, Scene& made, VkCommandBuffer commands, 
 
 void begin_scene_frame(Backend& state, Scene& made, const rt::FrameRecord& record)
 {
+    // (round SLOT) the frame's slot asked for first: the frame's scene is recorded into it, and what it reads of the
+    // device's finished work (the compactions' sizes) is then as of the slot's wait - the frame-latency wait at the
+    // frame's start (begin_scene) in the game; here when a frame's scene comes before it (a check's frame)
+    const uint32_t slot = state.frames.slot_index();
     std::vector<std::pair<Mesh*, Structure>> copies;
     collect_compactions(state, made, &copies);
     plan_micromaps(state, made, record); // (round OM)
@@ -2236,7 +2240,6 @@ void begin_scene_frame(Backend& state, Scene& made, const rt::FrameRecord& recor
     }
 
     // the instances
-    const uint32_t slot = state.frames.slot_index();
     FrameScene& frame = core::at(made.frames, slot);
     const auto count = static_cast<uint32_t>(record.instances.size());
     if (!ensure_frame_scene(state, made, &frame, count)) {

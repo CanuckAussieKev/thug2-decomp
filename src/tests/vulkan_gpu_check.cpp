@@ -37,6 +37,7 @@
 #include <iterator>
 #include <mutex>
 #include <system_error>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -814,7 +815,11 @@ void check_others(render::Gpu& gpu, Tally* tally)
     const VkDeviceSize grown = state.ring.capacity();
     ok = ok && grown > render::vulkan::UploadRing::kFirstBytes && state.ring.used() > 0;
     gpu.present();
-    tally->check(ok && state.ring.used() == 0,
+    // (round SLOT: the next frame starts at its begin_scene - its slot waited for, its ring used from the start)
+    ok = ok && gpu.begin_scene() == value::kResultOk;
+    const bool started = state.ring.used() == 0;
+    ok = gpu.end_scene() == value::kResultOk && ok;
+    tally->check(ok && started,
                  text::format("%d draws from memory copied into the ring (grown to %u KB); "
                               "the next frame starts it again",
                               kRingDraws, static_cast<uint32_t>(grown / kKilobyte)));
@@ -1561,6 +1566,96 @@ void check_loading_threads(render::Gpu& gpu, Tally* tally)
                               presented, loaded, kThreadRounds, read_backs, failures.load()));
 }
 
+// (round SLOT) The frame-latency wait (vulkan_frames.h wait_for_slot): a frame's slot is waited for at begin_scene - the
+// start of its recording, where the main loop reads the frame's time - not at the frame before's present. With the
+// check mode on, frames drawn as the game draws them - draws from memory (the ring), a texture made, filled and released
+// (the uploads, a retired image), a dynamic buffer discarded - use nothing of their slot before begin_scene: every wait
+// at a frame's start, none early, the slot not ready between a present and the next begin_scene. Then a draw from memory
+// before begin_scene is caught: one early use, its place kept, and the slot made ready before its bytes go into the
+// ring (they are in the frame's own buffer, not the one a frame in flight reads).
+void check_slot_wait(render::Gpu& gpu, Tally* tally)
+{
+    text::print("the frame slot's wait (round SLOT):\n");
+    render::vulkan::Frames& frames = render::vulkan::backend().frames;
+    gpu.present(); // (what came before in frames of its own)
+    frames.set_slot_check(true);
+    frames.clear_early_places();
+    (void)frames.take_slot_waits();
+    const std::vector<uint8_t> vertices = pattern_bytes(Seed{17}, static_cast<std::size_t>(kRingVertices) * kRingStride);
+    const std::vector<uint8_t> bytes = pattern_bytes(Seed{19}, kBufferBytes);
+    constexpr int kFrames = 6;
+    bool ok = true;
+    int waiting_after_present = 0;
+    int ready_after_begin = 0;
+    render::GpuVertexBuffer* dynamic = nullptr;
+    ok = gpu.create_vertex_buffer(kBufferBytes, kUsageDynamicWriteOnly, kFvf, value::kPoolDefault, &dynamic) ==
+         value::kResultOk;
+    gpu.present(); // (the buffer's making in a frame of its own)
+    (void)frames.take_slot_waits();
+    frames.clear_early_places();
+    for (int frame = 0; ok && frame < kFrames; ++frame) {
+        waiting_after_present += frames.slot_ready() ? 0 : 1;
+        ok = gpu.begin_scene() == value::kResultOk;
+        ready_after_begin += frames.slot_ready() ? 1 : 0;
+        GpuTexture* texture = nullptr;
+        GpuLockedRect locked;
+        ok = ok && gpu.clear(0, nullptr, value::kClearTarget, 0, 1.0F, 0) == value::kResultOk &&
+             gpu.draw_from_memory(render::GpuPrimitive::kTriangleStrip, kRingVertices - 2, vertices.data(),
+                                  kRingStride) == value::kResultOk &&
+             gpu.create_texture({.width = kTextureWidth,
+                                 .height = kTextureHeight,
+                                 .levels = 1,
+                                 .usage = 0,
+                                 .format = value::kFormatA8R8G8B8,
+                                 .pool = value::kPoolManaged},
+                                &texture) == value::kResultOk &&
+             gpu.lock_texture(texture, 0, &locked, nullptr, 0) == value::kResultOk &&
+             gpu.unlock_texture(texture, 0) == value::kResultOk &&
+             lock_write(gpu, dynamic, {0, 0, value::kLockDiscard}, bytes);
+        if (texture != nullptr) {
+            ok = gpu.release_texture(texture) == 0 && ok;
+        }
+        ok = ok && gpu.end_scene() == value::kResultOk && gpu.present() == value::kResultOk;
+    }
+    const render::vulkan::Frames::SlotWaits waits = frames.take_slot_waits();
+    const std::size_t places = frames.early_places().size();
+    tally->check(ok && waits.at_start == kFrames && waits.early == 0 && places == 0 && waiting_after_present == kFrames &&
+                     ready_after_begin == kFrames,
+                 text::format("%d frames drawn as the game draws them: the slot waited for at %llu frames' start, %llu "
+                              "early (%zu places kept); not ready after the present %d times, ready after begin_scene "
+                              "%d times",
+                              kFrames, static_cast<unsigned long long>(waits.at_start),
+                              static_cast<unsigned long long>(waits.early), places, waiting_after_present,
+                              ready_after_begin));
+    // a draw before begin_scene: caught, and its bytes in the frame's own ring buffer
+    const bool waiting = !frames.slot_ready();
+    ok = gpu.draw_from_memory(render::GpuPrimitive::kTriangleStrip, kRingVertices - 2, vertices.data(), kRingStride) ==
+         value::kResultOk;
+    const VkDeviceSize in_ring = render::vulkan::backend().ring.used();
+    const render::vulkan::Frames::SlotWaits early = frames.take_slot_waits();
+    const std::vector<std::source_location> early_places = frames.early_places();
+    ok = ok && gpu.begin_scene() == value::kResultOk && gpu.end_scene() == value::kResultOk &&
+         gpu.present() == value::kResultOk;
+    const std::string_view file = early_places.empty() ? std::string_view() : early_places.front().file_name();
+    const std::size_t slash = file.find_last_of("\\/");
+    const std::string place = early_places.empty() ? std::string("none")
+                                                   : text::format("%s:%u", std::string(file.substr(slash + 1)).c_str(),
+                                                                  static_cast<unsigned>(early_places.front().line()));
+    tally->check(ok && waiting && early.early == 1 && early.at_start == 0 && early_places.size() == 1 &&
+                     in_ring >= static_cast<VkDeviceSize>(vertices.size()),
+                 text::format("a draw from memory before begin_scene: %llu early use (at %s), its %zu bytes in the "
+                              "frame's ring (%llu used)",
+                              static_cast<unsigned long long>(early.early), place.c_str(), vertices.size(),
+                              static_cast<unsigned long long>(in_ring)));
+    frames.set_slot_check(false);
+    frames.clear_early_places();
+    if (dynamic != nullptr) {
+        gpu.release_vertex_buffer(dynamic);
+    }
+    gpu.present();
+    gpu.present();
+}
+
 // A reset as the PC layer makes one at the size given (its default-pool objects released before, the state block reset
 // after): the back buffer and depth surface bound and of that size, the viewport theirs, a frame drawn and presented.
 bool reset_to(render::Gpu& gpu, render::GpuContext& context, render::GpuSettings settings)
@@ -1700,8 +1795,12 @@ int run(const Options& options, SDL_Window* window)
     check_ui(gpu, &tally);
     check_threads(gpu, &tally);
     check_loading_threads(gpu, &tally);
+    check_slot_wait(gpu, &tally);
     check_pipelines_ahead(&tally);
 
+    // (round SLOT) the last frame's slot comes round at the next frame's start: what it retired destroyed there
+    gpu.begin_scene();
+    gpu.end_scene();
     const VmaTotalStatistics after = state.memory.statistics();
     const bool all_released = after.total.statistics.allocationCount == baseline && state.textures.size() == 0 &&
                               state.buffers.size() == 0 && state.shaders.size() == 0 && state.queries.size() == 0 &&

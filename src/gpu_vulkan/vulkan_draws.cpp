@@ -22,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -29,6 +30,7 @@
 #include <volk.h>
 
 #include "base/core/checked_index.h"
+#include "base/core/format.h"
 #include "base/core/parallel_for.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_markers.h"
@@ -948,6 +950,9 @@ void log_stats(Backend& state)
     const PipelineStats made = state.pipelines.stats();
     DrawStats& stats = state.stats;
     const double frames = static_cast<double>(std::max<uint64_t>(stats.frames, 1));
+    // (round SLOT) the frame slot's waits - at the frames' start (begin_scene) or early, by a use before it
+    const Frames::SlotWaits slot_waits = state.frames.take_slot_waits();
+    stats.wait_seconds += slot_waits.seconds;
     get_log("vulkan: frame %llu: %u pipelines (%u refused), shaders %u compiled in %.1f s and %u from the disk cache, "
             "pipelines made in %.1f s (%u while drawing in %.2f s, %u ahead; %u draws without their traced light meanwhile); %.2f ms a frame (%.2f ms of it waiting for the device and the swapchain), %.0f draws and %.1f passes a frame over the last %llu; uploads "
             "%llu (%.1f MB) in %.2f s; %llu waits for the device; %.0f draws a frame recorded in parallel (%.1f command "
@@ -963,6 +968,16 @@ void log_stats(Backend& state)
             stats.upload_seconds, static_cast<unsigned long long>(stats.finishes),
             static_cast<double>(stats.parallel_draws) / frames, static_cast<double>(stats.parallel_chunks) / frames,
             static_cast<double>(stats.translations_reused) / frames, static_cast<double>(stats.translations_made) / frames);
+    const std::string_view early_file = slot_waits.early != 0 ? slot_waits.first_early.file_name() : "";
+    const std::size_t slash = early_file.find_last_of("\\/");
+    const std::string first_early =
+        slot_waits.early != 0 ? text::format(" (the first by %s:%u)",
+                                             std::string(slash == std::string_view::npos ? early_file : early_file.substr(slash + 1)).c_str(),
+                                             static_cast<unsigned>(slot_waits.first_early.line()))
+                              : std::string();
+    get_log("vulkan: the frame slot waited for at %llu frames' start, early at %llu%s; %.2f ms a frame waiting for it",
+            static_cast<unsigned long long>(slot_waits.at_start), static_cast<unsigned long long>(slot_waits.early),
+            first_early.c_str(), slot_waits.seconds * kMilliseconds / frames);
     const double last = stats.last_present;
     stats = DrawStats{};
     stats.last_present = last;
@@ -2199,7 +2214,7 @@ long record_present(Backend& state)
     const double before_end = seconds_now();
     bool ended = false;
     {
-        const frame_profile::Scope phase("vk_submit"); // (with the next slot's wait: the device's frame before last)
+        const frame_profile::Scope phase("vk_submit"); // (round SLOT: the submission alone - no slot wait)
         ended = state.frames.end_frame(acquired, presented);
     }
     state.stats.wait_seconds += seconds_now() - before_end;

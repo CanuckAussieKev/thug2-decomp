@@ -1547,6 +1547,10 @@ public:
             return kInvalid;
         }
         state.in_scene = true;
+        // NOT ORIGINAL - (round SLOT) the frame-latency wait at the start of the frame's recording: the slot it records
+        // into waited for (its frame before last finished on the device) - vulkan_frames.h wait_for_slot. The main loop
+        // reads the frame's time after it (engine/sys/mlp.cpp).
+        state.frames.wait_for_slot();
         return kOk;
     }
     long end_scene() override

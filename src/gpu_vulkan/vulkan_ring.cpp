@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <volk.h>
 
@@ -55,8 +56,11 @@ void UploadRing::begin_frame(uint32_t frame)
 
 VkDeviceSize UploadRing::capacity() const { return core::at(frames_, frame_).buffer.bytes; }
 
-std::optional<RingSpan> UploadRing::copy(std::span<const uint8_t> bytes, VkDeviceSize alignment)
+std::optional<RingSpan> UploadRing::copy(std::span<const uint8_t> bytes, VkDeviceSize alignment, std::source_location where)
 {
+    if (gate_ != nullptr) {
+        gate_->slot_needed(where); // (round SLOT: the frame's slot waited for first - begin_frame may run in it)
+    }
     FrameBuffers& buffers = core::at(frames_, frame_);
     const VkDeviceSize step = std::max<VkDeviceSize>(alignment, 1);
     VkDeviceSize offset = ((used_ + step - 1) / step) * step; // (the next multiple of the alignment)
