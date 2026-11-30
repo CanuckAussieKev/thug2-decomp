@@ -585,6 +585,10 @@ void add_light_keys(ff_check::KeySets& sets)
             covered.fragment.light =
                 static_cast<uint8_t>(covered.fragment.light | render::vulkan::kLightDepthHalf | render::vulkan::kLightGuides);
             keys.push_back(covered);
+            // (round BUDGET3: an opaque one with the guides - its depth test declared early where it can't discard)
+            ShaderKey guided = lit;
+            guided.fragment.light = static_cast<uint8_t>(guided.fragment.light | render::vulkan::kLightGuides);
+            keys.push_back(guided);
         }
         if (lit.fragment.light == kLightShare) {
             // (round FRONT: a particle - shares that read the front layer - and its depth in the layer where it covers)
@@ -680,7 +684,31 @@ struct Totals {
     std::size_t failures = 0;
     std::size_t shown = 0;
     double seconds = 0.0;
+    std::size_t early = 0;       // (round BUDGET3) fragment shaders with the depth test declared early
+    std::size_t early_wrong = 0; // ... where the rule says otherwise
 };
+
+// (NOT ORIGINAL - round BUDGET3, ff_shaders.cpp fragment_early_tests) Each fragment shader of the batch: its depth test
+// declared before the shader exactly where its key writes Ray Reconstruction's guides (a store) and its text has no
+// discard - a discarding shader declared early would write the depth of the fragments it discards.
+void check_early_tests(const std::vector<FragmentKey>& fragment_order, std::size_t begin, const std::vector<Job>& jobs,
+                       Totals& totals)
+{
+    for (std::size_t index = 0; index < jobs.size(); ++index) {
+        const FragmentKey& key = core::at(fragment_order, begin + index);
+        const std::string& glsl = core::at(jobs, index).source;
+        const bool declared = glsl.find("layout(early_fragment_tests) in;") != std::string::npos;
+        const bool discards = glsl.find("discard;") != std::string::npos;
+        const bool stores = (key.light & render::vulkan::kLightGuides) != 0U &&
+                            (key.light & (render::vulkan::kLightInputs | render::vulkan::kLightShare)) != 0U &&
+                            (key.light & render::vulkan::kLightDepthOnly) == 0U;
+        totals.early += declared ? 1U : 0U;
+        if (declared != (stores && !discards) && totals.early_wrong++ == 0) {
+            text::print("FAILED (early tests) %s where they shouldn't be: %s\n%s\n", declared ? "declared" : "not declared",
+                        core::at(jobs, index).description.c_str(), glsl.c_str());
+        }
+    }
+}
 
 // Compiles and validates the jobs, reports the failures and counts them; dumps the sources when asked.
 void compile_batch(std::vector<Job>& jobs, const Options& options, Totals& totals)
@@ -753,6 +781,7 @@ int sweep(const ff_check::KeySets& sets, const Options& options)
     for (std::size_t begin = 0; begin < fragment_order.size(); begin += batch) {
         const std::size_t end = std::min(begin + batch, fragment_order.size());
         std::vector<Job> jobs = make_fragment_jobs(fragment_order, begin, end);
+        check_early_tests(fragment_order, begin, jobs, totals);
         compile_batch(jobs, options, totals);
         if (gpu) {
             std::vector<ff_check::BatchPair> pairs;
@@ -769,7 +798,12 @@ int sweep(const ff_check::KeySets& sets, const Options& options)
     text::print("compiled %u shaders with %d threads in %.1f s (%u KB of SPIR-V): %u failed\n",
                 static_cast<unsigned>(totals.shaders), options.jobs, totals.seconds, static_cast<unsigned>(kilobytes),
                 static_cast<unsigned>(totals.failures));
-    bool ok = totals.failures == 0U && gpu_ok;
+    // (round BUDGET3) with the light keys the rule has shaders to declare it in (the opaque lit keys with the guides)
+    const bool early_ok = totals.early_wrong == 0U && (!options.light || totals.early > 0U);
+    text::print("%s: the depth test declared early in %u fragment shaders (those that store the guides and never "
+                "discard), %u wrong\n",
+                early_ok ? "ok" : "FAILED", static_cast<unsigned>(totals.early), static_cast<unsigned>(totals.early_wrong));
+    bool ok = totals.failures == 0U && gpu_ok && early_ok;
     if (gpu) {
         ok = gpu->finish() && ok;
     }

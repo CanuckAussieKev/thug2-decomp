@@ -3210,6 +3210,19 @@ depth can't be kept for it - translucent layers drawn with depth); per-pixel lam
 surface the inputs were made for has them); a colour lit already has no albedo of its own for the guides; the
 reflections pass still adds over the shaded colour (round M's M6).
 
+(Round BUDGET3 - the depth test before the shading, early-Z.) Under Ray Reconstruction every lit surface's shader writes
+its guides with an image store; a fragment shader with a store runs before its depth test unless it declares
+`early_fragment_tests`, so the replay ran the whole light model for every fragment it rasterised, the hidden ones too -
+the replay's overdraw at full cost. Now a shader that writes the guides and has no `discard` declares the test early
+(ff_shaders.cpp `fragment_early_tests`): its depth test and write are the same before or after it (no ff shader writes
+`gl_FragDepth`), the hidden fragments are rejected before it, and a fragment stores its guides only when it passed the
+test (and lies on the inputs' surface, as before). A shader that may discard (the alpha test, a blended draw's coverage,
+a laid decal layer) keeps the late test - declared early it would write the depth of the fragments it discards. The
+per-surface shading at 2560x1440 DLSS Quality: NO noon 1.9 -> ~0.7 ms, BA noon 1.7 -> ~0.8 (the record's bench).
+`thug2_ff_shader_check --light` checks the rule over every key (early exactly where the key stores and never discards)
+and compiles the opaque guides keys too. Still open: the alpha-tested and blended draws' replay at full overdraw (their
+own depth would need the prepass's, which translucent layers drawn with depth rule out - above).
+
 ### Round DB: decals and painted layers as material layers
 
 The deferred decal's model (UE's DBuffer decals, RTX Remix's decal textures): a mark or a painted layer edits the

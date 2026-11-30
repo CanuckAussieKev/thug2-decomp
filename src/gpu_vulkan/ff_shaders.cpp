@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -2551,6 +2552,34 @@ void fragment_alpha_test(std::string& out, const FragmentKey& key)
     add(out, {"    if (!(alpha8 ", core::at(kAlphaTests, core::to_underlying(key.alpha_test)), " u.alpha_reference.x)) discard;"});
 }
 
+// NOT ORIGINAL - (round BUDGET3, the depth test before the shading: early-Z - every forward renderer's "early depth
+// test" declared, as engines do for shaders with UAV / storage writes) A shader that writes Ray Reconstruction's guides
+// (light_write_guides: an image store) has a side effect, and Vulkan then runs the depth test after it - every fragment
+// the draw rasterises, the hidden ones too, ran the whole light model (the per-surface shading pass: 1.9 ms at NO, 1.7
+// at BA, at 2560x1440 DLSS Quality). Declared early, the hidden fragments are rejected before it. The picture is the
+// same: with no discard in the shader and no depth written by it (none of the ff shaders writes gl_FragDepth), its depth
+// test and write come out the same before as after it; only its store changes - a hidden fragment no longer stores, and
+// one stores only where it is light_exact (its depth the light inputs' surface's), where a surface that passed the test
+// stores too. A shader that may discard (the alpha test, a blended draw's coverage, a laid decal layer) keeps the test
+// after it: a fragment it discards must not write the depth.
+void fragment_early_tests(std::string& out, const FragmentKey& key)
+{
+    if ((key.light & kLightGuides) == 0U || (key.light & (kLightInputs | kLightShare)) == 0U ||
+        (key.light & kLightDepthOnly) != 0U) {
+        return;
+    }
+    // (any discard in the generated text - the generator's own and its included snippets')
+    for (std::size_t at = out.find("discard"); at != std::string::npos; at = out.find("discard", at + 1)) {
+        const std::size_t after = out.find_first_not_of(" \t", at + std::string_view("discard").size());
+        const char before = at == 0 ? ' ' : core::at(out, at - 1);
+        const bool word = std::isalnum(static_cast<unsigned char>(before)) == 0 && before != '_';
+        if (word && after != std::string::npos && core::at(out, after) == ';') {
+            return;
+        }
+    }
+    add(out, {"layout(early_fragment_tests) in;"});
+}
+
 } // namespace
 
 std::string vertex_shader_glsl(const VertexKey& key)
@@ -2716,6 +2745,7 @@ std::string fragment_shader_glsl(const FragmentKey& key)
     // (NOT ORIGINAL - round RX: pre-exposed light past the 16-bit target's range written as its largest finite value -
     // UE5's scene colour; rt_daylight.h kFrameHalfMost)
     add(out, {"    o_colour = vec4(min(colour.rgb, vec3(65504.0)), colour.a);\n}"});
+    fragment_early_tests(out, key);
     return out;
 }
 

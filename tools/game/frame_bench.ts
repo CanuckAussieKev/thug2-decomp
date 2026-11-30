@@ -503,10 +503,14 @@ function runText(label: string, file: string, skip: number, passes: boolean): st
     return lines.join("\n");
 }
 
-export function reportFolder(folder: string, skip: number): string {
+// (round BUDGET3) `skip` null: each run's own - a spot bench's (its log has the measure marks) from the warm-up's end
+// (kSpotSkip), else 120 loops. Before, `report` on a spot bench's folder counted its warm-up too.
+export function reportFolder(folder: string, skip: number | null): string {
     const lines: string[] = [];
     for (const { level, run, file } of runsOf(folder)) {
-        lines.push(runText(`${level} ${run}`, file, skip, true));
+        const log = path.join(path.dirname(file), "game.log");
+        const spot = fs.existsSync(log) && fs.readFileSync(log, "utf8").includes(`echo ${kMeasureBegin}`);
+        lines.push(runText(`${level} ${run}`, file, skip ?? (spot ? kSpotSkip : 120), true));
     }
     const text = lines.join("\n");
     fs.writeFileSync(path.join(folder, "report.txt"), `${text}\n`);
@@ -863,7 +867,7 @@ async function main(): Promise<number> {
         set[s.slice(0, eq)] = s.slice(eq + 1);
     }
     if (command === "report" && first && positionals.length === 2) {
-        print(reportFolder(path.resolve(first), skip));
+        print(reportFolder(path.resolve(first), values.skip === "120" && !values.spots ? null : skip));
         return 0;
     }
     if (command === "compare" && first && second && positionals.length === 3) {
