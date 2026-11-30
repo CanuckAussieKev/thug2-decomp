@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    budgetOf,
+    drawnSizeOf,
     kMeasureBegin,
     kMeasureEnd,
     measured,
@@ -8,6 +10,7 @@ import {
     parseSamples,
     passTimes,
     percentile,
+    renderSizeOf,
     scenario,
     spotScenario,
     summarise,
@@ -145,4 +148,63 @@ test("(round PERF) the pass times: the reports inside the marks but the first, w
     const times = passTimes(log);
     assert.equal(times.frames, 400);
     assert.equal(times.passes.get("the Gpu: stream")!.own, 3);
+});
+
+test("(round BUDGET) the settings' render size carried (graphicsOf leaves the window's keys out)", () => {
+    const ini = [
+        "[Graphics]",
+        "ResolutionX=2560",
+        "ResolutionY=1440",
+        "Windowed=1",
+        "rt_gi=1",
+        "[Other]",
+        "ResolutionX=5",
+    ];
+    assert.deepEqual(renderSizeOf(ini.join("\n")), { "Graphics.ResolutionX": "2560", "Graphics.ResolutionY": "1440" });
+});
+
+test("(round BUDGET) the size a run drew at, from its log", () => {
+    const log = [
+        "pc: Window: 2560x1440 pixels, display scale 1.00",
+        "vulkan: upscaler: DLSS - NVIDIA DLSS Ray Reconstruction (Streamline), 67% of 2560x1440, ...",
+    ].join("\n");
+    assert.equal(drawnSizeOf(log), "drawn at 2560x1440 (DLSS from 67% of 2560x1440)");
+    assert.equal(drawnSizeOf("nothing"), "the size drawn at: not in the log");
+});
+
+test("(round BUDGET) a present's budget: rows adding up to the wall time, nested parts and the device apart", () => {
+    const phases = ["events", "pace", "logic", "render", "vk_slot_wait", "rt_record", "present", "vk_acquire"];
+    phases.push("extra_frame", "gpu");
+    // two loops, three presents: 60 ms of wall
+    const row = (p: number[], s: [number, number][]): string =>
+        JSON.stringify({ f: 1, d: 1, l: 0, t: 30, w: 20, p, s });
+    const frames = parseFrames(
+        [
+            JSON.stringify({ phases }),
+            row(
+                [1, 5, 4, 10, 2, 3, 1, 0.5, 8, 9],
+                [
+                    [0, 0],
+                    [10, 10],
+                ],
+            ),
+            row([1, 2, 4, 12, 3, 3, 2, 0.5, 0, 9], [[20, 20]]),
+        ].join("\n"),
+    );
+    const b = budgetOf(frames, frames.loops, 7.5);
+    assert.equal(b.presents, 3);
+    assert.equal(b.wall, 20);
+    const total = b.rows.reduce((sum, [, ms]) => sum + ms, 0);
+    assert.ok(Math.abs(total - b.wall) < 1e-9);
+    const rows = new Map(b.rows);
+    assert.equal(rows.get("the step's work (events, system, logic)"), 10 / 3);
+    assert.equal(rows.get("waiting for the frame slot - the device (vk_slot_wait)"), 5 / 3);
+    // recording: render 22 + present 3 + extra 8 = 33, less the slot waits 5 and the acquires 1
+    const record = rows.get("the frames' recording on the CPU (render + present + extra_frame, less the waits)")!;
+    assert.ok(Math.abs(record - 27 / 3) < 1e-9);
+    assert.deepEqual(b.parts, [["rt_record", 2]]);
+    assert.deepEqual(b.device, [
+        ["the frame's span on the device (gpu)", 6],
+        ["the passes' own times summed (marked work)", 7.5],
+    ]);
 });

@@ -3210,6 +3210,20 @@ depth can't be kept for it - translucent layers drawn with depth); per-pixel lam
 surface the inputs were made for has them); a colour lit already has no albedo of its own for the guides; the
 reflections pass still adds over the shaded colour (round M's M6).
 
+(Round BUDGET3, measured - not changed.) The replay's overdraw is shaded in full: at 2560x1440 DLSS Quality the pass
+costs 1.9 ms at NO noon, 1.7 at BA (~0.5 of it the draws, the rest pixels). The world's draws nearly all may discard
+(the alpha test) and write depth, so the device tests their depth after the shader; with Ray Reconstruction their
+guides' image store forces the late test on every lit draw. Diagnostic builds: the test declared early on every lit
+key cut the pass to 0.69 / 0.83 ms (NO / BA) - not exact (a discarded fragment's depth written) -, and declared early
+only where the shader can't discard changed nothing in the game (the world's keys all can). The exact form is the
+full depth prepass with an EQUAL-tested base pass (UE's masked materials in the prepass, then the base pass with depth
+EQUAL and no depth write): the replay keeps the prepass's depth (since round SKIN a blended draw that writes depth is
+opaque where its prepass kept it, so the prepass's depth should be the replay's final one - to be checked against the
+cleared-depth replay, and the depth compare of every kept draw LESS_EQUAL), draws each prepassed draw with
+depth EQUAL and no write and its test declared early - a fragment-key bit (no light bit is free) and a fallback to the
+cleared depth for a frame with a depth-writing draw not prepassed or recorded again. Diagnostic (prepass depth kept +
+early tests): 0.59 / 0.71 ms.
+
 ### Round DB: decals and painted layers as material layers
 
 The deferred decal's model (UE's DBuffer decals, RTX Remix's decal textures): a mark or a painted layer edits the

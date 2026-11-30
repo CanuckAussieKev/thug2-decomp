@@ -334,15 +334,20 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   [--levels BO,AU,z_dt,sch,foun] [--seconds 30] [--runs 1] [--samples] [--no-lock] [--owner <name>] [--set S.key=v]...` -
   frame times in the game (`[debug] frame_profile`, src/platform/frame_profile.h): under the workspace's lock (`--no-lock`:
   you hold it), --build deployed (without it the folder's exe), the [Graphics] of --settings (default the main install's
-  ini, read only; the window's keys the workspace's own - `--set Graphics.ResolutionX=1920` etc. for another size) and
-  `--set`'s. Each level is started with `-level` and driven by the automation channel - pushing forward, an ollie and a
+  ini, read only; the window's keys the workspace's own but its ResolutionX / ResolutionY - the size drawn at, the
+  user's target: `--set Graphics.ResolutionX=1920` etc. for another) and `--set`'s. Each level is started with `-level` and driven by the automation channel - pushing forward, an ollie and a
   turn every five seconds for --seconds - then quit (the logic is a fixed step a loop: each run is the same). Per run
   `<out>/<level>/run<k>/`: frames.jsonl (a line a loop: drawn, loading, its time, its work - less the pacing wait - and
   each phase's milliseconds), game.log, and with `--samples` samples.txt and samples-named.txt (the main thread's
   samples by function, named with the PDB: over every loop, each busy phase, and the hitches - loops whose work passed
   33 ms - alone). The report (also `report <folder>`): per level and run the drawn frames a second, their spacing (average,
   99th percentile - the "1% low" -, the worst, the hitches over 33.4 ms) and a drawn loop's work and phases, from 120
-  loops after the level's loading screen. `compare <before> <after>` puts two folders' median runs side by side.
+  loops after the level's loading screen; the size drawn at (from the log); and a present's budget - the measured loops'
+  wall time over the frames presented, split into rows that add up to it (the step's work, the 60 Hz wait, the frames'
+  recording on the CPU, the waits for the frame slot - the device - and the swap chain, the time outside every phase)
+  with the device's span of the frame and its passes' own times beside them. ("A drawn loop"'s phases add up every
+  frame the loop presented - its render-only frames too - and its rate counts the steps drawn, not the frames shown.)
+  `compare <before> <after>` puts two folders' median runs side by side.
   `--scenario <file>`: the file's automation commands (a line each, `#` comments) instead of the skating, then quit -
   e.g. `tools/game/scenarios/live_settings_soak.txt` (with `--set Graphics.tod=night --set Graphics.tod_cycle=off
   --seconds 330`): the time of day set by hand four times, its clock started, the characters' shading changed six times
