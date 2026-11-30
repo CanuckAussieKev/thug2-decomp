@@ -2846,9 +2846,10 @@ six 8-bit words of pre-exposed light x 128: a lamp's head held at 2 (about 1.8 c
   light words 0, 2 - 5, 7 (indirect, lamps, sun, sky, the light drawn, the vertex's own emission), the tint and its sun
   share (word 1) and the flags (word 6: N.L, K, "emission on lamp texels only", has the stream / hidden) as D3DCOLORs.
 - The frame's pre-exposure is applied where the light is read, one value a frame (`frame_pre_exposure`): the draws'
-  `VertexUniforms::light_store`, the ray-traced passes' `GeometryFrame::light_exposure` (the geometry table's frame constants - hit_world_light; round PACE), the light
-  field's reads (`LightField::light_at / at / whole`; `physical_light_at` for the light window, whose halves hold physical
-  light x 2^10 and whose origin's w carries P / 2^10), the relit sun of the surface and cel draws. relit's lighting
+  `VertexUniforms::light_store`, the ray-traced passes' `GeometryFrame::light_exposure` (the geometry table's frame
+  constants, read by hit_world_light - round PACE; it was each relit row's), the light field's reads
+  (`LightField::light_at / at / whole`; `physical_light_at` for the light window, whose halves hold physical light x
+  2^10 and whose origin's w carries P / 2^10), the relit sun of the surface and cel draws. relit's lighting
   (`day_scales`) divides the published state's pre-exposure out; `vertex_lamps` and the bulbs' emission no longer carry it;
   the lighting's hash no longer holds it - **a pre-exposure change writes nothing** (rt_relit_check: the same words at
   P 1, 4096 and 65 536).
@@ -6941,13 +6942,16 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
     made from changed - its Mesh registered again, its geometry replaced or removed (`row_stale`), whether it is built,
     its triangles and strip list, the version of each buffer it names (a dynamic buffer's discard moves on), or the
     scene's row inputs (`rows_generation`: a Gpu buffer made or released, the material table's slots). A kept row's
-    buffer versions are held again for the frame (as `geometry_record_of` holds them) and its light's exposure set. The
+    buffer versions are held again for the frame (as `geometry_record_of` holds them). The
     instances' places keep their row and their material's facts (reflective, alpha tested) from the frame before while
     the same mesh, material and flags come at the same place and no material has been given since
     (`materials_generation`) - no lookup while the world is recorded in the same order.
   - *The slots' buffers written where they changed* (`write_changed`): each frame slot keeps a copy of the instances
     and rows its buffers hold; runs of 32 that differ are written and flushed, the rest left. NO: ~4 % of the instance
-    bytes written a frame; the rows ~70 % - each relit row carries the frame's pre-exposure, which moves every frame.
+    bytes written a frame. (Round PACE) The rows are as static: the frame's pre-exposure, which moves every frame and
+    was in each relit row (~70 % of the rows' bytes written a frame at NO), is the table's frame constants now -
+    `GeometryFrame`, the 16 bytes before the first record, read by `hit_world_light` (`GEOMETRY_LIGHT_EXPOSURE`, in
+    binding and in address mode) - so a row changes only when its mesh does.
   - *The world's record* (`rt_record.cpp` `add_instance_at`): each place of the world's walk, and of the objects', keeps
     the mesh's and material's entries it found (followed while no entry of their maps has been dropped since -
     `meshes_dropped` / `materials_dropped`), the light-volume verdict of the buffer it was drawn from (while no verdict
@@ -6960,6 +6964,8 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   generation and the slot copy each caught); `WorldPlacesMode::kCheck` records the world both ways and checks each
   place's answers against the lookups' (NO and BA in the game: 0 differ in ~65 million). At noon the main thread's
   `rt_begin` + `rt_record` ~0.95 ms less at NO (5.7 -> 4.7 ms a drawn loop), ~1.1 ms at BA (5.9 -> 4.8).
+  (Round PACE) The structures' sizes (`count_bytes`, a walk of every mesh) are counted for the scene's 10-second line and
+  the budget's line at most every 10 s, not every frame (`scene_stats` counts afresh).
 
 ### Each renderer's surfaces and emitters as the frame's (round BIAS)
 
