@@ -2018,6 +2018,9 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     if (backend == nullptr) {
         return;
     }
+    // (round PERSIST) every kept geometry row made again too and compared, and every slot's buffers compared with the
+    // frame's arrays (vulkan_rt_scene.h SceneRowsMode::kCheck) - checked at the end
+    render::vulkan::set_scene_rows(render::vulkan::SceneRowsMode::kCheck);
     // no frame yet: nothing to trace against
     {
         std::vector<TracedHit> hits;
@@ -2293,6 +2296,23 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
                    random);
     }
 
+    // (round PERSIST) the materials of the alpha-tested instances that rejected nothing given again rejecting: each
+    // instance's place keeps its material's facts from the frame before only while no material has been given since
+    {
+        std::size_t changed = 0;
+        for (SceneInstance& each : instances) {
+            if ((each.instance.flags & rt::kAlphaTested) != 0 && each.alpha_ref == kNoRejectAlphaRef) {
+                backend->set_material(each.instance.material, {.alpha_ref = kRejectingAlphaRef, .flags = rt::kAlphaTested});
+                each.alpha_ref = kRejectingAlphaRef;
+                ++changed;
+            }
+        }
+        draw_frame(gpu, meshes, instances, frame++, true);
+        tally->check(changed > 0, text::format("%zu alpha-tested instances' materials made rejecting", changed));
+        std::mt19937 own(options.seed + 1); // (its own rays: the cases after it draw the same ones as before)
+        check_rays(tally, "their materials' alpha references changed", meshes, instances, options.rays, own);
+    }
+
     // an empty scene: every ray misses
     {
         const std::vector<SceneInstance> none;
@@ -2329,6 +2349,26 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     check_drawn_apart(gpu, tally, &frame);       // (round PG)
     check_water_shadow(gpu, tally, random, &frame); // (round MIST)
     check_frame_lifetime(gpu, tally, random, &frame); // (round GF)
+
+    // (round PERSIST) the geometry rows kept from frame to frame (vulkan_rt_scene.cpp mesh_row) through every case above -
+    // rewrites, discards, buffers taking turns, update_mesh, removals, poses, micromaps, the draws apart - each kept row
+    // as made afresh, each slot's instances and rows (written where they changed) the frame's every byte
+    {
+        const render::vulkan::SceneStats rows = render::vulkan::scene_stats();
+        tally->check(rows.rows_kept > 0 && rows.rows_made > 0 && rows.rows_checked == rows.rows_kept &&
+                         rows.rows_differing == 0 && rows.instance_bytes_written < rows.instance_bytes,
+                     text::format("the persistent scene: %llu rows made, %llu kept (made again too: %llu, %llu differ); "
+                                  "%llu of %llu instance bytes written, %llu of %llu row bytes",
+                                  static_cast<unsigned long long>(rows.rows_made),
+                                  static_cast<unsigned long long>(rows.rows_kept),
+                                  static_cast<unsigned long long>(rows.rows_checked),
+                                  static_cast<unsigned long long>(rows.rows_differing),
+                                  static_cast<unsigned long long>(rows.instance_bytes_written),
+                                  static_cast<unsigned long long>(rows.instance_bytes),
+                                  static_cast<unsigned long long>(rows.rows_bytes_written),
+                                  static_cast<unsigned long long>(rows.rows_bytes)));
+        render::vulkan::set_scene_rows(render::vulkan::SceneRowsMode::kOn);
+    }
 
     // everything removed and released: the meshes' structures destroyed once their frames have run
     for (TestMesh& mesh : meshes) {

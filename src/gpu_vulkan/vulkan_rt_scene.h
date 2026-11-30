@@ -308,6 +308,9 @@ void release_ray_tracing(Backend& state);
 // later frame takes another buffer made at the same address for it.
 struct Buffer;
 void rt_scene_buffer_released_locked(Backend& state, const Buffer* buffer);
+// (round PERSIST) One of the Gpu's buffers made (vulkan_gpu.cpp make_buffer; the caller holds the lock): a kept geometry
+// row that named a buffer not live then is made again (a row's buffers are found live or not when it is made).
+void rt_scene_buffer_made_locked();
 // The usage a buffer the Gpu draws from also needs (vulkan_gpu.cpp's make_buffer): device addresses and build input
 // when ray tracing is on, else none.
 VkBufferUsageFlags ray_tracing_buffer_usage(const Backend& state);
@@ -367,8 +370,29 @@ struct SceneStats {
     uint64_t released_first_meshes = 0;
     uint64_t released_first_streams = 0;
     uint32_t retired_pending = 0; // structures and buffers waiting for their submissions
+    // (round PERSIST) the geometry rows, ever: made (a mesh's inputs changed, or first seen), kept from a frame before,
+    // and with SceneRowsMode::kCheck those kept made again too and compared (differing: not the same bytes - or a slot's
+    // instances or rows, as written where they changed, not the frame's every byte)
+    uint64_t rows_made = 0;
+    uint64_t rows_kept = 0;
+    uint64_t rows_checked = 0;
+    uint64_t rows_differing = 0;
+    uint64_t rows_generations = 0; // times the scene's row inputs changed (rows_generation moved on)
+    // ... and the bytes of the frames' instances and rows, and of them those written into their slot's buffers (the
+    // rest held there already)
+    uint64_t instance_bytes = 0;
+    uint64_t instance_bytes_written = 0;
+    uint64_t rows_bytes = 0;
+    uint64_t rows_bytes_written = 0;
 };
 SceneStats scene_stats(); // takes the lock
+
+// (round PERSIST) The geometry rows kept from frame to frame (the persistent scene, vulkan_rt_scene.cpp write_instances):
+// kOff makes every row each frame (as before), kOn (the default) keeps a row while its inputs are the same, kCheck keeps
+// them and makes each kept one again as well, counting those that differ (SceneStats::rows_differing - the checks').
+// Takes the lock.
+enum class SceneRowsMode : uint8_t { kOff, kOn, kCheck };
+void set_scene_rows(SceneRowsMode mode);
 
 // (round OM - the checks') A mesh's opacity micromap (vulkan_rt_micromaps.h): its level (4^level micro-triangles a
 // triangle), triangles, material and mode (MicromapMode's number), and its states read back - 2 bits a micro-triangle,

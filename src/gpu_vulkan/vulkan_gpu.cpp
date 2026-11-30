@@ -496,6 +496,7 @@ long make_buffer(Backend& state, bool index, const std::array<uint32_t, 4>& args
         made->shadow.assign(made->bytes, 0);
     }
     *out = state.buffers.add(std::move(made));
+    rt_scene_buffer_made_locked(); // NOT ORIGINAL - round PERSIST: the ray tracing scene's kept rows
     return kOk;
 }
 

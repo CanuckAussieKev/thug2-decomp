@@ -238,6 +238,38 @@ struct State {
         std::size_t lit_meshes = 0;
         std::size_t own_meshes = 0;
     } counts;
+    // (round PERSIST - the world's record kept from frame to frame, as the persistent scenes of 2026's engines keep
+    // their static primitives' data: UE's GPU Scene, Frostbite's) Each place of the record's walks - the world's
+    // (record_world) and the objects' (record_object) - as the last record had it: its mesh, the entries of the meshes' and materials' maps it took (followed without a lookup while no entry
+    // has been dropped since - meshes_dropped / materials_dropped count the drops; an entry made moves no other), its
+    // light-volume verdict (while the buffer it was read from is the same and no verdict has been dropped -
+    // volumes_dropped) and the relit world's verdict on hiding it (while rt_relit_world::hidden_generation is the same).
+    // The record is made with the same calls, in the same order, as without them.
+    struct WorldPlace {
+        const MeshRef* mesh = nullptr;
+        MeshEntry* entry = nullptr;
+        uint64_t entries = 0;
+        const MaterialRef* material = nullptr;
+        MaterialEntry* material_entry = nullptr;
+        uint64_t materials = 0;
+        const VertexBuffer* volume_buffer = nullptr;
+        uint64_t volumes = 0;
+        bool volume = false;
+        rt_relit_world::HiddenKept hidden;
+    };
+    std::vector<WorldPlace> world_places;
+    std::vector<WorldPlace> object_places; // (record_object's, in the order the instances are walked)
+    std::size_t object_place = 0;          // (this frame's next)
+    uint64_t meshes_dropped = 1;
+    uint64_t materials_dropped = 1;
+    uint64_t volumes_dropped = 1;
+    bool world_places_on = true; // (rt_record.h set_world_places: off, every place found by lookups as before)
+    bool world_places_check = false;
+    WorldPlacesStats world_places_stats;
+    // the entries st.world's meshes took this frame (record_world - world_meshes follows them while none was dropped)
+    std::vector<std::pair<MeshEntry*, MaterialEntry*>> world_entries;
+    uint64_t world_entries_meshes = 0;
+    uint64_t world_entries_materials = 0;
 };
 
 State& state()
@@ -352,28 +384,44 @@ bool geometry_of(const MeshRef* mesh, rt::Geometry* out, const VertexBufferData*
     return true;
 }
 
-// The mesh's id - registered, given again or reported changed as needed - or 0 (nothing to trace).
-rt::MeshId mesh_id(const MeshRef* mesh, rt::RayTracing& rt)
+// The mesh's id - registered, given again or reported changed as needed - or 0 (nothing to trace). `kept` (round
+// PERSIST - record_world's places): its entry in st.meshes when the caller has it (null: looked up), set to the entry it
+// has now (null: none).
+rt::MeshId mesh_id(const MeshRef* mesh, rt::RayTracing& rt, MeshEntry** kept = nullptr)
 {
     State& st = state();
     rt::Geometry geometry;
     const VertexBufferData* source = nullptr;
-    const auto found = st.meshes.find(mesh);
+    MeshEntry* known = kept != nullptr ? *kept : nullptr;
+    if (known == nullptr) {
+        const auto found = st.meshes.find(mesh);
+        known = found != st.meshes.end() ? &found->second : nullptr;
+    }
     if (!geometry_of(mesh, &geometry, &source)) {
-        if (found != st.meshes.end()) {
-            rt.remove_mesh(found->second.id);
-            st.meshes.erase(found);
+        if (known != nullptr) {
+            rt.remove_mesh(known->id);
+            st.meshes.erase(mesh);
+            ++st.meshes_dropped;
+        }
+        if (kept != nullptr) {
+            *kept = nullptr;
         }
         return 0;
     }
-    if (found == st.meshes.end()) {
+    if (known == nullptr) {
         const MeshEntry entry{.id = rt::next_mesh_id(), .geometry = geometry, .source = source, .frame = st.frame};
         rt.add_mesh(entry.id, geometry);
-        st.meshes.emplace(mesh, entry);
+        MeshEntry& made = st.meshes.emplace(mesh, entry).first->second;
         report_offsets(mesh, geometry);
+        if (kept != nullptr) {
+            *kept = &made;
+        }
         return entry.id;
     }
-    MeshEntry& entry = found->second;
+    if (kept != nullptr) {
+        *kept = known;
+    }
+    MeshEntry& entry = *known;
     if (entry.frame == st.frame) { // (an instance of it recorded already this frame)
         return entry.id;
     }
@@ -784,15 +832,25 @@ void log_seen_through_material(const MaterialRef* material, const rt::Material& 
             texture != nullptr ? texture->checksum : 0U);
 }
 
-// The material's id - given (again, when its first pass changed) once a frame - or 0 for none.
-rt::MaterialId material_id(const MaterialRef* material, rt::RayTracing& rt)
+// The material's id - given (again, when its first pass changed) once a frame - or 0 for none. `kept` (round PERSIST -
+// record_world's places): its entry in st.materials when the caller has it (null: looked up, and set).
+rt::MaterialId material_id(const MaterialRef* material, rt::RayTracing& rt, MaterialEntry** kept = nullptr)
 {
     if (material == nullptr) {
         return 0;
     }
     State& st = state();
-    auto [found, made] = st.materials.try_emplace(material);
-    MaterialEntry& entry = found->second;
+    MaterialEntry* known = kept != nullptr ? *kept : nullptr;
+    bool made = false;
+    if (known == nullptr) {
+        auto [found, emplaced] = st.materials.try_emplace(material);
+        known = &found->second;
+        made = emplaced;
+        if (kept != nullptr) {
+            *kept = known;
+        }
+    }
+    MaterialEntry& entry = *known;
     if (made) {
         entry.id = rt::next_material_id();
     } else if (entry.frame == st.frame) {
@@ -817,14 +875,16 @@ rt::MaterialId material_id(const MaterialRef* material, rt::RayTracing& rt)
 // (round SHINE) The id an instance of `material` on a mesh of class `surface` takes: the material's own, or - where
 // rt_surface_class.h reflection_class_on gives it another reflection class (a shine mask's coat on a solid mesh) - its
 // variant with that class (its passes the same, once a frame with the material's). 0 for none.
-rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surface, rt::RayTracing& rt)
+rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surface, rt::RayTracing& rt,
+                              MaterialEntry* kept = nullptr)
 {
-    const rt::MaterialId base = material_id(material, rt);
+    // (round PERSIST: `kept` - the material's entry, its id given this frame already - from the caller)
+    const rt::MaterialId base = kept != nullptr ? kept->id : material_id(material, rt);
     if (base == 0) {
         return 0;
     }
     State& st = state();
-    const rt::Material& own = st.materials.at(material).material;
+    const rt::Material& own = kept != nullptr ? kept->material : st.materials.at(material).material;
     const uint32_t kind = rt::reflection_class_on(own, surface);
     if (kind == own.reflection_class) {
         return base;
@@ -1044,6 +1104,36 @@ uint32_t water_surface_of(const MeshRef* mesh, uint32_t kind, rt::FrameRecord* r
     return static_cast<uint32_t>(record->water_surfaces.size() - 1);
 }
 
+// The instance of a mesh (`id`, `material` its material's id) put in the record: its flags from its class - the one
+// classification every ray takes (round PT-B - rt_surface_class.h) - and its material on it. `entry` (round PERSIST):
+// the material's entry when the caller has it (its id given this frame).
+void push_instance(const MeshRef* mesh, rt::MeshId id, rt::MaterialId material, uint32_t kind, const maths::Mat4& world,
+                   rt::RayTracing& rt, uint32_t light, bool skinned, const rt::Geometry* layout,
+                   MaterialEntry* entry = nullptr)
+{
+    uint32_t flags = kind;
+    if (material != 0) {
+        const rt::Material& surface = entry != nullptr ? entry->material : state().materials.at(mesh->material()).material;
+        const rt::SurfaceClass surface_class = surface_class_of(mesh, surface);
+        flags |= rt::surface_instance_flags(surface_class, surface);
+        // (round SHINE) a shine mask's coat where the mesh is solid to every ray (reflection_class_on)
+        material = material_id_on(mesh->material(), surface_class, rt, entry);
+    } else {
+        flags |= rt::kOpaque | rt::kCastsShadow;
+    }
+    if (skinned) {
+        flags |= rt::kSkinned;
+    }
+    log_object_mesh(mesh, skinned ? layout : nullptr, id, flags, material);
+    rt::FrameRecord& record = rt::frame_record();
+    record.instances.push_back({.mesh = id,
+                                .material = material,
+                                .flags = flags,
+                                .object_to_world = rt::object_to_world_rows(world.floats()),
+                                .light = light,
+                                .water = water_surface_of(mesh, kind, &record)});
+}
+
 // One instance of a mesh with a world transform (a Direct3D matrix); `light`: its object's lights in the record
 // (rt::Instance::light); `skin`: the drawing instance and its bones, for a mesh skinned on the processor (its pose).
 void add_instance(const MeshRef* mesh, uint32_t kind, const maths::Mat4& world, rt::RayTracing& rt,
@@ -1064,36 +1154,137 @@ void add_instance(const MeshRef* mesh, uint32_t kind, const maths::Mat4& world, 
     if (id == 0 || rt_relit_world::ray_hidden(mesh)) {
         return;
     }
-    rt::MaterialId material = material_id(mesh->material(), rt);
-    uint32_t flags = kind;
-    // (round PT-B) its flags from its class - the one classification every ray takes (rt_surface_class.h)
-    if (material != 0) {
-        const rt::Material& surface = state().materials.at(mesh->material()).material;
-        const rt::SurfaceClass surface_class = surface_class_of(mesh, surface);
-        flags |= rt::surface_instance_flags(surface_class, surface);
-        // (round SHINE) a shine mask's coat where the mesh is solid to every ray (reflection_class_on)
-        material = material_id_on(mesh->material(), surface_class, rt);
-    } else {
-        flags |= rt::kOpaque | rt::kCastsShadow;
+    const rt::MaterialId material = material_id(mesh->material(), rt);
+    push_instance(mesh, id, material, kind, world, rt, light, skinned, &layout);
+}
+
+// (round PERSIST) A mesh's light-volume verdict (light_volume_mesh) at a place of the world's walk: the material's facts
+// read each time, the buffer's verdict kept while the mesh is drawn from the same buffer (its copy there) and no verdict
+// has been dropped since (a write, a release - State::volumes_dropped) - the verdict light_volume_mesh keeps for it.
+bool moving_material(const MaterialRef* material);
+
+bool light_volume_at(const MeshRef* mesh, State::WorldPlace* at)
+{
+    const MaterialRef* material = mesh->material();
+    if (material == nullptr || blend_mode(material, 0) != rt::kBlendShowsAlpha || moving_material(material)) {
+        return false;
     }
-    if (skinned) {
-        flags |= rt::kSkinned;
+    const State& st = state();
+    const VertexBuffer* buffer = last_drawn_buffer(mesh);
+    if (buffer != nullptr && buffer->data() != nullptr && buffer == at->volume_buffer && at->volumes == st.volumes_dropped &&
+        st.world_places_on) {
+        return at->volume;
     }
-    log_object_mesh(mesh, skinned ? &layout : nullptr, id, flags, material);
-    rt::FrameRecord& record = rt::frame_record();
-    record.instances.push_back({.mesh = id,
-                                .material = material,
-                                .flags = flags,
-                                .object_to_world = rt::object_to_world_rows(world.floats()),
-                                .light = light,
-                                .water = water_surface_of(mesh, kind, &record)});
+    const bool volume = light_volume_mesh(mesh);
+    at->volume_buffer = buffer;
+    at->volumes = st.volumes_dropped;
+    at->volume = volume;
+    return volume;
+}
+
+// (round PERSIST - WorldPlacesMode::kCheck) What a place followed checked against the lookups' answers: its mesh's and
+// material's entries, its light-volume verdict and the relit data's hidden verdict - each that differs counted.
+void check_place(const MeshRef* mesh, const State::WorldPlace& at, bool volume, bool hidden, bool checked_hidden)
+{
+    State& st = state();
+    uint64_t differing = 0;
+    if (at.entries == st.meshes_dropped && at.entry != nullptr) {
+        const auto found = st.meshes.find(mesh);
+        differing += found == st.meshes.end() || &found->second != at.entry ? 1U : 0U;
+    }
+    if (at.materials == st.materials_dropped && at.material_entry != nullptr && at.material == mesh->material()) {
+        const auto found = st.materials.find(at.material);
+        differing += found == st.materials.end() || &found->second != at.material_entry ? 1U : 0U;
+    }
+    differing += volume != light_volume_mesh(mesh) ? 1U : 0U;
+    if (checked_hidden) {
+        differing += hidden != rt_relit_world::ray_hidden(mesh) ? 1U : 0U;
+    }
+    ++st.world_places_stats.checked;
+    st.world_places_stats.differing += differing;
+}
+
+// (round PERSIST) add_instance at a place of the record's walk (the world's, record_world - or the objects', record_object
+// - each kept from frame to frame): the same calls in the same order, its mesh's and material's entries followed from
+// the place while their maps have dropped none since, its light-volume verdict and the relit data's hidden verdict kept
+// while they are the same (light_volume_at, rt_relit_world::HiddenKept).
+void add_instance_at(const MeshRef* mesh, State::WorldPlace* at, uint32_t kind, const maths::Mat4& world,
+                     rt::RayTracing& rt, uint32_t light = rt::kNoObjectLight, const Skin& skin = {})
+{
+    const State& st = state();
+    if (!st.world_places_on) {
+        add_instance(mesh, kind, world, rt, light, skin);
+        return;
+    }
+    if (at->mesh != mesh) {
+        *at = State::WorldPlace{};
+        at->mesh = mesh;
+    }
+    const bool skinned = mesh->per_vertex_data() != nullptr;
+    const bool volume = light_volume_at(mesh, at);
+    if (st.world_places_check) {
+        check_place(mesh, *at, volume, false, false);
+    }
+    if (volume) {
+        return;
+    }
+    if (at->entries != st.meshes_dropped) {
+        at->entry = nullptr;
+        at->entries = st.meshes_dropped;
+    }
+    rt::Geometry layout;
+    const rt::MeshId id = skinned ? pose_id(mesh, skin.owner, skin.palette, rt, &layout) : mesh_id(mesh, rt, &at->entry);
+    if (id == 0) {
+        return;
+    }
+    const bool hidden = rt_relit_world::ray_hidden(mesh, false, &at->hidden);
+    if (st.world_places_check) {
+        check_place(mesh, *at, false, hidden, true);
+    }
+    if (hidden) {
+        return;
+    }
+    const MaterialRef* material = mesh->material();
+    if (at->materials != st.materials_dropped || at->material != material) {
+        at->material_entry = nullptr;
+        at->materials = st.materials_dropped;
+        at->material = material;
+    }
+    const rt::MaterialId material_now = material_id(material, rt, material != nullptr ? &at->material_entry : nullptr);
+    push_instance(mesh, id, material_now, kind, world, rt, light, skinned, &layout,
+                  material_now != 0 ? at->material_entry : nullptr);
+}
+
+// (round PERSIST) The next place of the objects' walk this frame (State::object_places).
+State::WorldPlace* next_object_place()
+{
+    State& st = state();
+    if (st.object_place == st.object_places.size()) {
+        st.object_places.emplace_back();
+    }
+    return &core::at(st.object_places, st.object_place++);
+}
+
+// (round PERSIST) A world mesh of the frame (State::world) and the entries its place took (world_meshes follows them).
+void note_world(const MeshRef* mesh, const State::WorldPlace& at)
+{
+    State& st = state();
+    st.world.push_back(mesh);
+    const bool same_meshes = at.entries == st.meshes_dropped && at.mesh == mesh;
+    const bool same_materials = at.materials == st.materials_dropped && at.mesh == mesh && at.material == mesh->material();
+    st.world_entries.emplace_back(same_meshes ? at.entry : nullptr, same_materials ? at.material_entry : nullptr);
 }
 
 // The loaded scenes' meshes but the sky's (draw_viewport's world passes; the world transform is the identity).
-void record_world(rt::RayTracing& rt)
+void walk_world(rt::RayTracing& rt)
 {
     maths::Mat4 identity;
     identity.reset_to_identity();
+    std::vector<State::WorldPlace>& places = state().world_places;
+    std::size_t place = 0;
+    state().world_entries.clear();
+    state().world_entries_meshes = state().meshes_dropped;
+    state().world_entries_materials = state().materials_dropped;
     const memory::ListNode* node = engine_parts().scene_list().next();
     while (node != nullptr && !node->is_head()) {
         const auto* scene = static_cast<const PcScene*>(node->data());
@@ -1117,15 +1308,24 @@ void record_world(rt::RayTracing& rt)
             if (mesh->billboard() != nullptr) {
                 continue;
             }
+            // (round PERSIST) the place's record of the last frame (State::world_places)
+            if (place == places.size()) {
+                places.emplace_back();
+            }
+            State::WorldPlace& at = core::at(places, place++);
+            if (at.mesh != mesh) {
+                at = State::WorldPlace{};
+                at.mesh = mesh;
+            }
             // (round FIXTURE) a light volume is in neither the rays nor the relit bake (rt_lights.h light_volume)
-            if (light_volume_mesh(mesh)) {
+            if (light_volume_at(mesh, &at)) {
                 continue;
             }
             if (mesh_shown(mesh)) {
-                add_instance(mesh, rt::kWorld, identity, rt);
-                state().world.push_back(mesh);
+                add_instance_at(mesh, &at, rt::kWorld, identity, rt);
+                note_world(mesh, at);
             } else if (every && mesh_id(mesh, rt) != 0) {
-                state().world.push_back(mesh);
+                note_world(mesh, State::WorldPlace{});
             }
         }
         // (the loaded scenes' key: which they are and how many meshes each has - not which are shown, so a sector
@@ -1134,6 +1334,69 @@ void record_world(rt::RayTracing& rt)
                                     static_cast<uint64_t>(std::bit_cast<uintptr_t>(meshes)), count}) {
             state().scene_key = (state().scene_key ^ part) * kFnvPrime;
         }
+    }
+}
+
+bool same_instance(const rt::Instance& a, const rt::Instance& b)
+{
+    return a.mesh == b.mesh && a.material == b.material && a.flags == b.flags && a.object_to_world == b.object_to_world &&
+           a.light == b.light && a.water == b.water;
+}
+
+// The world's record (walk_world). (round PERSIST - WorldPlacesMode::kCheck) Recorded with the places, then again without
+// them (every entry looked up), the second kept: its instances compared with the first's, those differing counted.
+void record_world(rt::RayTracing& rt)
+{
+    State& st = state();
+    if (!st.world_places_check) {
+        walk_world(rt);
+        return;
+    }
+    rt::FrameRecord& record = rt::frame_record();
+    const std::size_t instances = record.instances.size();
+    const std::size_t waters = record.water_surfaces.size();
+    const std::size_t world = st.world.size();
+    const uint64_t key = st.scene_key;
+    walk_world(rt);
+    const std::vector<rt::Instance> placed(record.instances.begin() + static_cast<std::ptrdiff_t>(instances),
+                                           record.instances.end());
+    const std::vector<rt::WaterSurface> placed_waters(
+        record.water_surfaces.begin() + static_cast<std::ptrdiff_t>(waters), record.water_surfaces.end());
+    const std::vector<const MeshRef*> placed_world(st.world.begin() + static_cast<std::ptrdiff_t>(world), st.world.end());
+    record.instances.resize(instances);
+    record.water_surfaces.resize(waters);
+    st.world.resize(world);
+    st.scene_key = key;
+    st.world_places_on = false;
+    walk_world(rt);
+    st.world_places_on = true;
+    const std::size_t looked = record.instances.size() - instances;
+    uint64_t differing = looked != placed.size() || placed_world.size() != st.world.size() - world ||
+                                 !std::equal(placed_waters.begin(), placed_waters.end(),
+                                             record.water_surfaces.begin() + static_cast<std::ptrdiff_t>(waters),
+                                             record.water_surfaces.end())
+                             ? 1U
+                             : 0U;
+    for (std::size_t i = 0; i < looked && i < placed.size(); ++i) {
+        differing += same_instance(core::at(placed, i), core::at(record.instances, instances + i)) ? 0U : 1U;
+    }
+    st.world_places_stats.checked += looked;
+    st.world_places_stats.differing += differing;
+    if (differing > 0) {
+        constexpr uint64_t kToldAtMost = 8;
+        static uint64_t told = 0;
+        if (told++ < kToldAtMost) {
+            get_log("rt: the world's places recorded %zu instances, its lookups %zu - %llu differ (frame %llu)",
+                    placed.size(), looked, static_cast<unsigned long long>(differing),
+                    static_cast<unsigned long long>(st.frame));
+        }
+    }
+    constexpr uint64_t kCheckLogFrames = 600;
+    if (st.frame % kCheckLogFrames == 0) {
+        get_log("rt: the record's places checked: %llu (the world's instances recorded both ways, each place's answers "
+                "against the lookups'), %llu differing",
+                static_cast<unsigned long long>(st.world_places_stats.checked),
+                static_cast<unsigned long long>(st.world_places_stats.differing));
     }
 }
 
@@ -1198,7 +1461,7 @@ void record_object(const Singleton* instance, rt::RayTracing& rt)
             }
             maths::Mat4 world = transform;
             maths::matrix_multiply(&world, &core::at(bones, static_cast<std::size_t>(bone)), &world);
-            add_instance(mesh, rt::kObject, world, rt, light);
+            add_instance_at(mesh, next_object_place(), rt::kObject, world, rt, light);
         }
         return;
     }
@@ -1215,9 +1478,9 @@ void record_object(const Singleton* instance, rt::RayTracing& rt)
             maths::Mat4 world;
             maths::matrix_multiply(&world, &core::at(skin.palette, static_cast<std::size_t>(mesh->unknown98)),
                                    &transform);
-            add_instance(mesh, rt::kObject, world, rt, light, skin);
+            add_instance_at(mesh, next_object_place(), rt::kObject, world, rt, light, skin);
         } else {
-            add_instance(mesh, rt::kObject, transform, rt, light, skin);
+            add_instance_at(mesh, next_object_place(), rt::kObject, transform, rt, light, skin);
             place(mesh, transform);
         }
     }
@@ -1601,23 +1864,38 @@ std::vector<rt_relit_world::WorldMesh> world_meshes()
     State& st = state();
     std::vector<rt_relit_world::WorldMesh> world;
     world.reserve(st.world.size());
-    for (const MeshRef* mesh : st.world) {
-        const auto found = st.meshes.find(mesh);
-        if (found != st.meshes.end()) {
+    // (round PERSIST) the entries record_world's places took, while neither map has dropped one since (else looked up)
+    const bool entries_kept = st.world_entries.size() == st.world.size() &&
+                              st.world_entries_meshes == st.meshes_dropped &&
+                              st.world_entries_materials == st.materials_dropped;
+    for (std::size_t i = 0; i < st.world.size(); ++i) {
+        const MeshRef* mesh = core::at(st.world, i);
+        const std::pair<MeshEntry*, MaterialEntry*> kept =
+            entries_kept ? core::at(st.world_entries, i) : std::pair<MeshEntry*, MaterialEntry*>{};
+        const MeshEntry* found = kept.first;
+        if (found == nullptr) {
+            const auto looked = st.meshes.find(mesh);
+            found = looked != st.meshes.end() ? &looked->second : nullptr;
+        }
+        if (found != nullptr) {
             const MaterialRef* material = mesh->material();
             const uint32_t first = material != nullptr ? blend_mode(material, 0) : 0U;
             // (round light cards) the instance flags add_instance gives it: blended and not cut out - never in the lamps
             // pass's camera ray (vulkan_rt_scene.cpp instance_of: kMaskNoShadow)
             // (round PT-B: by its class - a blended surface drawn opaque is one of them)
-            const auto surface = material != nullptr ? st.materials.find(material) : st.materials.end();
+            const MaterialEntry* surface = material != nullptr ? kept.second : nullptr;
+            if (surface == nullptr && material != nullptr) {
+                const auto looked = st.materials.find(material);
+                surface = looked != st.materials.end() ? &looked->second : nullptr;
+            }
             const rt::SurfaceClass kind =
-                surface != st.materials.end() ? surface_class_of(mesh, surface->second.material) : rt::SurfaceClass::kOpaque;
+                surface != nullptr ? surface_class_of(mesh, surface->material) : rt::SurfaceClass::kOpaque;
             const bool lit_per_pixel = kind == rt::SurfaceClass::kOpaque || kind == rt::SurfaceClass::kCutOut ||
                                        kind == rt::SurfaceClass::kBlendedOpaque;
             world.push_back({.mesh = mesh,
-                             .id = found->second.id,
-                             .geometry = &found->second.geometry,
-                             .source = found->second.source,
+                             .id = found->id,
+                             .geometry = &found->geometry,
+                             .source = found->source,
                              .blended = first != 0U && first != kBlendAdd && first != kBlendFixedAdd,
                              .surface = kind,
                              .glow = material != nullptr && glow_card(material),
@@ -2721,6 +2999,7 @@ void record_frame()
     std::erase_if(st.still, [&st](const auto& kept) { return kept.second.seen + 2 < st.frame; });
     st.placed.clear();
     st.counts = {};
+    st.object_place = 0;
     record_world(*rt);
     skin_ahead();
     for (const Singleton* instance = first_instance(); instance != nullptr; instance = instance->next()) {
@@ -2740,6 +3019,15 @@ void record_frame()
     record_lights();
     st.written.clear();
 }
+
+void set_world_places(WorldPlacesMode mode)
+{
+    State& st = state();
+    st.world_places_on = mode != WorldPlacesMode::kOff;
+    st.world_places_check = mode == WorldPlacesMode::kCheck;
+}
+
+WorldPlacesStats world_places_stats() { return state().world_places_stats; }
 
 std::string object_census(bool detail) { return object_census_text() + (detail ? object_census_detail() : std::string()); }
 
@@ -3238,6 +3526,7 @@ void mesh_released(const MeshRef* mesh)
     if (found != st.meshes.end()) {
         rt->remove_mesh(found->second.id);
         st.meshes.erase(found);
+        ++st.meshes_dropped; // (round PERSIST)
     }
     st.poses.release_source(mesh, gpu(), *rt);
     rt_relit_world::mesh_released(mesh);
@@ -3255,6 +3544,7 @@ void material_released(const MaterialRef* material)
     if (found != st.materials.end()) {
         rt->remove_material(found->second.id);
         st.materials.erase(found);
+        ++st.materials_dropped; // (round PERSIST)
     }
     if (const auto coat = st.coats.find(material); coat != st.coats.end()) { // (round SHINE)
         rt->remove_material(coat->second.id);
@@ -3278,6 +3568,7 @@ void vertex_buffer_written(const VertexBufferData* buffer)
         return;
     }
     st.light_volumes.erase(buffer); // (round FIXTURE: so its light-volume verdict - the buffer written whole)
+    ++st.volumes_dropped;           // (round PERSIST)
     state().written.insert(buffer);
     rt_relit_world::buffer_written(buffer); // (the game's own write over the relit colours)
 }
@@ -3287,6 +3578,7 @@ void vertex_buffer_released(const VertexBufferData* buffer)
     state().written.erase(buffer);
     state().vertex_alpha.erase(buffer);
     state().light_volumes.erase(buffer); // (round FIXTURE)
+    ++state().volumes_dropped;           // (round PERSIST)
     state().light_volumes_told.erase(buffer);
     rt_relit_world::buffer_released(buffer);
 }
@@ -3302,6 +3594,7 @@ void forget_meshes()
         rt->remove_mesh(entry.id);
     }
     st.meshes.clear();
+    ++st.meshes_dropped; // (round PERSIST)
     st.written.clear();
     st.lamp_medians.clear(); // (round PERF4: the level's textures go with it)
     st.least_texel_lumas.clear(); // (round FIXTURE: so do their least texels)

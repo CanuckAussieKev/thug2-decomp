@@ -6935,6 +6935,31 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   `lod_distance_scale` 3 - 26,000 items within range, ~31,000 instances in the TLAS): the main thread ~+1.3 ms (the
   TLAS's writer +0.8, the clutter's record 0.4), the device +0.15 ms (clutter) and +0.3 ms (particles) at equal clocks,
   the scene's builds +0.07 ms.
+- **The scene kept from frame to frame** (round PERSIST - the persistent GPU scene of 2026's engines: UE's GPU Scene,
+  Frostbite's persistent TLAS instance data, updated where it changed). Three layers, each exact by construction:
+  - *The geometry rows* (`vulkan_rt_scene.cpp` `mesh_row`): a mesh's row is kept and made again only when what it was
+    made from changed - its Mesh registered again, its geometry replaced or removed (`row_stale`), whether it is built,
+    its triangles and strip list, the version of each buffer it names (a dynamic buffer's discard moves on), or the
+    scene's row inputs (`rows_generation`: a Gpu buffer made or released, the material table's slots). A kept row's
+    buffer versions are held again for the frame (as `geometry_record_of` holds them) and its light's exposure set. The
+    instances' places keep their row and their material's facts (reflective, alpha tested) from the frame before while
+    the same mesh, material and flags come at the same place and no material has been given since
+    (`materials_generation`) - no lookup while the world is recorded in the same order.
+  - *The slots' buffers written where they changed* (`write_changed`): each frame slot keeps a copy of the instances
+    and rows its buffers hold; runs of 32 that differ are written and flushed, the rest left. NO: ~4 % of the instance
+    bytes written a frame; the rows ~70 % - each relit row carries the frame's pre-exposure, which moves every frame.
+  - *The world's record* (`rt_record.cpp` `add_instance_at`): each place of the world's walk, and of the objects', keeps
+    the mesh's and material's entries it found (followed while no entry of their maps has been dropped since -
+    `meshes_dropped` / `materials_dropped`), the light-volume verdict of the buffer it was drawn from (while no verdict
+    has been dropped - `volumes_dropped`), and the relit data's verdict on hiding it (`rt_relit_world::HiddenKept`,
+    while the relit status, entries and buffers are the same - `hidden_generation`). The same calls are made in the
+    same order: only the lookups are gone.
+  `SceneRowsMode::kCheck` makes every kept row again and compares it, and compares each slot's buffers with the frame's
+  arrays (`thug2_vulkan_rt_check`: every case's rows - discards, buffers taking turns, `update_mesh`, removals, poses,
+  micromaps, the draws apart - the same; mutations of the version test, the update's staleness, the materials'
+  generation and the slot copy each caught); `WorldPlacesMode::kCheck` records the world both ways and checks each
+  place's answers against the lookups' (NO and BA in the game: 0 differ in ~65 million). NO noon: the main thread's
+  `rt_begin` + `rt_record` ~0.6 ms less.
 
 ### Each renderer's surfaces and emitters as the frame's (round BIAS)
 

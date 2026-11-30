@@ -246,6 +246,9 @@ public:
     [[nodiscard]] TextureInfo texture_info(rt::MaterialId id) const;
     // ... and how many make_visible calls changed something the shaders read (rows, slots, a new buffer).
     [[nodiscard]] uint64_t changes() const;
+    // (round PERSIST) ... and how many times a texture's slot was given, taken back or every slot dropped (slot_of's
+    // answers changed) - the ray tracing scene's kept rows read the emission maps' slots.
+    [[nodiscard]] uint64_t slot_changes() const;
 
 private:
     // A buffer of records and the set that names it.
@@ -297,6 +300,7 @@ private:
     std::vector<uint32_t> slots_to_write_;          // slots whose descriptor changed since the last make_visible
     bool full_reported_ = false;
     uint64_t changes_ = 0; // (round OM)
+    uint64_t slot_changes_ = 0; // (round PERSIST)
 };
 
 } // namespace render::vulkan

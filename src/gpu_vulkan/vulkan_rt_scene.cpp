@@ -433,6 +433,17 @@ struct FrameScene {
     DeviceBuffer object_lights;
     // (round WAVES) the record's water surfaces (rt::WaterSurface, kWaterSurfaceFloats floats each), likewise
     DeviceBuffer water_surfaces;
+    // (round PERSIST - the persistent instance data, written where it changed: write_changed) what the slot's instances
+    // and geometry rows hold, as last written - cleared when its buffers are made again
+    std::vector<VkAccelerationStructureInstanceKHR> written_instances;
+    std::vector<GeometryRecord> written_rows;
+};
+
+// (round PERSIST) The buffers a geometry row names by address - its vertices, indices and light stream (null: none) - and
+// the version of each it took (Buffer::current then): held again for each frame that reads the row.
+struct RowSources {
+    std::array<Buffer*, 3> buffers{};
+    std::array<std::size_t, 3> versions{};
 };
 
 // The probe's compute pass (made on first use).
@@ -584,15 +595,44 @@ struct Scene {
     std::unordered_map<rt::MeshId, GpuTexture*> emission_maps;      // (round SUBPIX) set_emission_map's
     std::vector<VkAccelerationStructureInstanceKHR> instance_scratch; // (round PG: write_instances' - reused)
     std::vector<GeometryRecord> row_scratch;
-    // (round CPU) write_instances' rows a mesh, made again each frame (`made` its frame) - the map's entries kept from
-    // frame to frame (no allocation a mesh a frame), those unused for a while dropped
+    // (round CPU) write_instances' rows a mesh - the map's entries kept from frame to frame, those unused for a while
+    // dropped.
+    // (round PERSIST - the persistent GPU scene: UE's GPU Scene / Frostbite's persistent TLAS instance data, kept and
+    // updated where it changed) A row is made again only when what it was made from changed: its Mesh (registered again,
+    // its geometry replaced or removed: `stale`), whether it is built, its triangles and strip list, the version of each
+    // buffer it names (a dynamic buffer's discard moves to another), and the scene's row inputs (rows_generation: a
+    // buffer released or made, a light stream or emission map given, the material table's slots). A kept row's buffer
+    // versions are held again each frame and its light's exposure set - the rest is as made.
     struct MeshRow {
-        uint64_t made = 0;
+        uint64_t used = 0; // the write_instances call it was last used in
+        bool stale = true;
+        uint64_t generation = 0; // rows_generation when it was made
         const Mesh* mesh = nullptr;
+        bool built = false;
+        uint32_t triangles = 0;
+        VkBuffer list = VK_NULL_HANDLE;
+        RowSources sources; // the buffers it names and their versions then
         GeometryRecord row;
     };
     std::unordered_map<rt::MeshId, MeshRow> mesh_rows;
     uint64_t rows_made = 0; // write_instances' calls
+    uint64_t rows_generation = 1;
+    uint64_t slots_seen = 0; // (the material table's slot changes rows_generation last took in)
+    // (round PERSIST) each place of the record's instances as the last frame had it: its mesh's row (found again without a
+    // lookup while the world is recorded in the same order) and its material's facts (made.reflective, alpha_tested_for)
+    // as they were at materials_generation - set_material / remove_material move it on
+    struct Place {
+        rt::MeshId mesh = 0;
+        MeshRow* row = nullptr;
+        uint64_t material = 0;
+        uint32_t flags = 0;
+        uint64_t generation = 0;
+        bool reflective = false;
+        bool tested = false;
+    };
+    std::vector<Place> places;
+    uint64_t materials_generation = 1;
+    SceneRowsMode rows_mode = SceneRowsMode::kOn;
     std::array<FrameScene, Frames::kSlots> frames{};
     uint32_t current = 0; // the slot of the last TLAS built
     bool any_built = false;
@@ -1007,7 +1047,9 @@ void log_scene(Scene& made, bool now)
     get_log("vulkan: ray tracing scene: %u meshes (%u built, %u compacted, %u dynamic, %u refused), BLAS %.1f MB "
             "(%.1f MB before compaction), TLAS + instances %.1f MB, scratch %.1f MB; %u instances in the last TLAS; "
             "%llu builds, %llu refits, %llu TLAS builds (asked for: %llu new meshes, %llu new geometry, %llu written; %llu "
-            "dynamic ones after their refits); buffers released before their users: %llu meshes, %llu light streams",
+            "dynamic ones after their refits); buffers released before their users: %llu meshes, %llu light streams; "
+            "geometry rows made %llu, kept %llu (their inputs changed %llu times; checked %llu, %llu differing); "
+            "written %.1f %% of the instances' bytes, %.1f %% of the rows'",
             stats.meshes, stats.built, stats.compacted, stats.dynamic, stats.refused,
             static_cast<double>(stats.blas_bytes) / kMegabyte, static_cast<double>(stats.built_bytes) / kMegabyte,
             static_cast<double>(stats.tlas_bytes) / kMegabyte, static_cast<double>(stats.scratch_bytes) / kMegabyte,
@@ -1017,7 +1059,15 @@ void log_scene(Scene& made, bool now)
             static_cast<unsigned long long>(stats.asked_written),
             static_cast<unsigned long long>(stats.rebuilt_after_refits),
             static_cast<unsigned long long>(stats.released_first_meshes),
-            static_cast<unsigned long long>(stats.released_first_streams));
+            static_cast<unsigned long long>(stats.released_first_streams),
+            static_cast<unsigned long long>(stats.rows_made), static_cast<unsigned long long>(stats.rows_kept),
+            static_cast<unsigned long long>(stats.rows_generations),
+            static_cast<unsigned long long>(stats.rows_checked), static_cast<unsigned long long>(stats.rows_differing),
+            stats.instance_bytes > 0 ? 100.0 * static_cast<double>(stats.instance_bytes_written) /
+                                           static_cast<double>(stats.instance_bytes)
+                                     : 0.0,
+            stats.rows_bytes > 0 ? 100.0 * static_cast<double>(stats.rows_bytes_written) / static_cast<double>(stats.rows_bytes)
+                                 : 0.0);
     if (micromaps_on()) { // (round OM)
         const MicromapStats micro = micromap_stats();
         const auto count = [&micro](MicromapMode mode, uint32_t state) {
@@ -1281,6 +1331,8 @@ bool ensure_frame_scene(Backend& state, Scene& made, FrameScene* frame, uint32_t
     retire(state, VK_NULL_HANDLE, &frame->object_lights);
     retire(state, VK_NULL_HANDLE, &frame->water_surfaces); // (round WAVES)
     frame->capacity = 0;
+    frame->written_instances.clear(); // (round PERSIST: the new buffers hold nothing yet)
+    frame->written_rows.clear();
     const VkDeviceSize instance_bytes = static_cast<VkDeviceSize>(capacity) * sizeof(VkAccelerationStructureInstanceKHR);
     if (!state.memory.create_buffer(instance_bytes + kInstanceAlignment,
                                     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
@@ -1663,9 +1715,20 @@ std::array<uint32_t, 2> address_words(VkDeviceAddress address)
 }
 
 // (R5's reflections) An instance's row of the geometry table: its mesh's buffers as they are now (their current
-// memory, kept by this frame's submission) - nothing (not live) when the mesh isn't built.
-GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::Instance& given, const Mesh* mesh)
+// memory, kept by this frame's submission) - nothing (not live) when the mesh isn't built. `sources` (round PERSIST):
+// the buffers it named and their versions, when given.
+GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::Instance& given, const Mesh* mesh,
+                                  RowSources* sources = nullptr)
 {
+    if (sources != nullptr) {
+        *sources = {};
+    }
+    const auto named = [sources](std::size_t which, Buffer* buffer) {
+        if (sources != nullptr) {
+            core::at(sources->buffers, which) = buffer;
+            core::at(sources->versions, which) = buffer->current;
+        }
+    };
     GeometryRecord row;
     if (mesh == nullptr || !mesh->built) {
         return row;
@@ -1685,6 +1748,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
     };
     BufferVersion& vertex_version = current_version(vertices);
     hold(vertex_version);
+    named(0, vertices);
     row.vertex_address = address_words(address_of(made.device, vertex_version.memory));
     row.vertex_offset = geometry.vertex_offset;
     row.stride = geometry.vertex_stride;
@@ -1727,6 +1791,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         }
         BufferVersion& index_version = current_version(indices);
         hold(index_version);
+        named(1, indices);
         row.index_address = address_words(address_of(made.device, index_version.memory));
         const uint32_t index_bytes = geometry.indices_32bit ? kIndex32Bytes : kIndex16Bytes;
         row.index_offset = geometry.index_offset * index_bytes;
@@ -1745,6 +1810,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         if (light != nullptr) {
             BufferVersion& light_version = current_version(light);
             hold(light_version);
+            named(2, light);
             row.light_address = address_words(address_of(made.device, light_version.memory));
             row.light_vertices = static_cast<uint32_t>(light_version.memory.bytes / rt::kCelStreamBytes);
             row.flags |= kGeometryLight;
@@ -1756,6 +1822,124 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         }
     }
     return row;
+}
+
+// (round PERSIST) The scene's row inputs changed: every kept row is made again at its next use.
+void rows_changed(Scene& made)
+{
+    ++made.rows_generation;
+    ++made.stats.rows_generations;
+}
+
+// (round PERSIST) A mesh's kept row marked to be made again (its Mesh registered again, its geometry replaced, removed).
+void row_stale(Scene& made, rt::MeshId mesh)
+{
+    if (const auto found = made.mesh_rows.find(mesh); found != made.mesh_rows.end()) {
+        found->second.stale = true;
+        found->second.mesh = nullptr; // (never followed again: a removed Mesh is gone)
+    }
+}
+
+// (round PERSIST) Whether a kept row is still what geometry_record_of would make now: not marked stale, the scene's row
+// inputs the same, its Mesh as built, with the same triangles and strip list, and each buffer it names at the same
+// version.
+bool row_current(const Scene& made, const Scene::MeshRow& kept)
+{
+    if (kept.stale || kept.generation != made.rows_generation || made.rows_mode == SceneRowsMode::kOff) {
+        return false;
+    }
+    const Mesh* const mesh = kept.mesh;
+    if (mesh != nullptr && (mesh->built != kept.built || mesh->triangles != kept.triangles ||
+                            mesh->list_indices.buffer != kept.list)) {
+        return false;
+    }
+    for (std::size_t i = 0; i < kept.sources.buffers.size(); ++i) {
+        const Buffer* const buffer = core::at(kept.sources.buffers, i);
+        if (buffer != nullptr && buffer->current != core::at(kept.sources.versions, i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// (round PERSIST) A mesh's row for this frame: kept (its buffer versions held again for this frame, as geometry_record_of
+// holds them, and its light's exposure the frame's) or made again.
+void mesh_row(Backend& state, Scene& made, const rt::Instance& given, float exposure, Scene::MeshRow* kept)
+{
+    if (row_current(made, *kept)) {
+        const uint64_t serial = state.frames.serial();
+        const uint64_t frame = state.frames.frame();
+        for (std::size_t i = 0; i < kept->sources.buffers.size(); ++i) {
+            Buffer* const buffer = core::at(kept->sources.buffers, i);
+            if (buffer != nullptr) {
+                BufferVersion& version = core::at(buffer->versions, core::at(kept->sources.versions, i));
+                version.last_use = std::max(version.last_use, serial);
+                version.held_frame = std::max(version.held_frame, frame);
+            }
+        }
+        if ((kept->row.flags & kGeometryLight) != 0U) {
+            kept->row.light_exposure = exposure;
+        }
+        ++made.stats.rows_kept;
+        if (made.rows_mode == SceneRowsMode::kCheck) {
+            // (instance_flags aside: each instance's own is set over the row's - write_instances)
+            GeometryRecord again = geometry_record_of(state, made, given, kept->mesh);
+            again.instance_flags = kept->row.instance_flags;
+            ++made.stats.rows_checked;
+            // (their bytes: what the device reads)
+            const bool same = std::ranges::equal(std::as_bytes(std::span(&again, 1)), std::as_bytes(std::span(&kept->row, 1)));
+            made.stats.rows_differing += same ? 0U : 1U;
+        }
+        return;
+    }
+    const auto found = made.meshes.find(given.mesh);
+    kept->mesh = found == made.meshes.end() ? nullptr : &found->second;
+    kept->row = geometry_record_of(state, made, given, kept->mesh, &kept->sources);
+    kept->stale = false;
+    kept->generation = made.rows_generation;
+    kept->built = kept->mesh != nullptr && kept->mesh->built;
+    kept->triangles = kept->mesh != nullptr ? kept->mesh->triangles : 0U;
+    kept->list = kept->mesh != nullptr ? kept->mesh->list_indices.buffer : VK_NULL_HANDLE;
+    ++made.stats.rows_made;
+}
+
+// (round PERSIST - the persistent instance data with dirty ranges: the instances and rows a slot's buffer holds already
+// left as they are, only the runs that differ written and flushed) `items` into a frame slot's mapped buffer, from byte
+// `skip`; `written`: the slot's copy of what it holds (made to match). The bytes written (with kOff every one).
+template <class Item>
+std::size_t write_changed(Backend& state, const DeviceBuffer& buffer, std::size_t skip, std::span<const Item> items,
+                          std::vector<Item>* written, bool whole)
+{
+    constexpr std::size_t kRun = 32; // items compared at a time
+    const std::span<uint8_t> into(static_cast<uint8_t*>(buffer.mapped), static_cast<std::size_t>(buffer.bytes));
+    const std::size_t kept = whole ? 0 : std::min(written->size(), items.size());
+    written->resize(std::max(written->size(), items.size()));
+    std::size_t dirty_from = items.size(); // (the run being gathered: its first item - none open)
+    std::size_t bytes = 0;
+    const auto flush_run = [&](std::size_t end) {
+        if (dirty_from < end) {
+            const std::size_t from = skip + (dirty_from * sizeof(Item));
+            const std::size_t count = (end - dirty_from) * sizeof(Item);
+            std::memcpy(into.subspan(from, count).data(), items.subspan(dirty_from, end - dirty_from).data(), count);
+            state.memory.flush(buffer, from, count);
+            bytes += count;
+        }
+        dirty_from = items.size();
+    };
+    for (std::size_t at = 0; at < items.size(); at += kRun) {
+        const std::size_t end = std::min(items.size(), at + kRun);
+        const std::size_t size = (end - at) * sizeof(Item);
+        const std::span<Item> held = std::span(*written).subspan(at, end - at);
+        const bool same = end <= kept && std::memcmp(items.subspan(at, end - at).data(), held.data(), size) == 0;
+        if (same) {
+            flush_run(at);
+            continue;
+        }
+        std::memcpy(held.data(), items.subspan(at, end - at).data(), size);
+        dirty_from = std::min(dirty_from, at);
+    }
+    flush_run(items.size());
+    return bytes;
 }
 
 // The record's instances written for the frame's TLAS (and their meshes kept for the probe), and the geometry table.
@@ -1823,13 +2007,24 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     // (round PG) a mesh's row made once a frame - every instance of it has the same one but for its flags (the clutter:
     // thousands of instances of a few meshes)
     // (round CPU: in the scene's map, kept from frame to frame - Scene::mesh_rows)
+    // (round PERSIST: made again only when its inputs changed - mesh_row)
     const uint64_t now = ++made.rows_made;
     constexpr uint64_t kRowsKept = 600; // calls a row unused is kept for
     if (now % kRowsKept == 0) {
-        std::erase_if(made.mesh_rows, [now](const auto& kept) { return kept.second.made + kRowsKept < now; });
+        std::erase_if(made.mesh_rows, [now](const auto& kept) { return kept.second.used + kRowsKept < now; });
+        made.places.clear(); // (they may name rows just dropped)
     }
+    const uint64_t slots = state.materials.slot_changes();
+    if (slots != made.slots_seen) {
+        made.slots_seen = slots;
+        rows_changed(made);
+    }
+    if (made.places.size() < record.instances.size()) {
+        made.places.resize(record.instances.size());
+    }
+    const float exposure = rt::frame_pre_exposure();
     // (the run of instances of one mesh and material before - the clutter's, emitted in such runs: no lookups)
-    const Scene::MeshRow* last_row = nullptr;
+    Scene::MeshRow* last_row = nullptr;
     rt::MeshId last_mesh = 0;
     uint64_t last_material = std::numeric_limits<uint64_t>::max();
     bool last_reflective = false;
@@ -1842,23 +2037,39 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     uint64_t light_key = kKeyBasis;
     uint64_t place = 0;
     for (const rt::Instance& given : record.instances) {
+        Scene::Place& at = core::at(made.places, static_cast<std::size_t>(place));
         if (last_row == nullptr || given.mesh != last_mesh) {
-            Scene::MeshRow& kept = made.mesh_rows[given.mesh];
-            if (kept.made != now) {
-                kept.made = now;
-                const auto found = made.meshes.find(given.mesh);
-                kept.mesh = found == made.meshes.end() ? nullptr : &found->second;
-                kept.row = geometry_record_of(state, made, given, kept.mesh);
+            // (round PERSIST) the place's row of the frame before when it is the same mesh's (the world recorded in the
+            // same order each frame) - else found by its id
+            Scene::MeshRow& kept = at.row != nullptr && at.mesh == given.mesh ? *at.row : made.mesh_rows[given.mesh];
+            if (kept.used != now) {
+                kept.used = now;
+                mesh_row(state, made, given, exposure, &kept);
             }
             last_row = &kept;
             last_mesh = given.mesh;
         }
+        at.mesh = given.mesh;
+        at.row = last_row;
         if (given.material != last_material || given.flags != last_flags) {
             last_material = given.material;
             last_flags = given.flags;
-            last_reflective = made.reflective.contains(given.material);
-            last_tested = alpha_tested_for(made, given);
+            // (round PERSIST) the place's facts of the frame before when its material, flags and the materials' facts are
+            // the same
+            if (at.generation == made.materials_generation && at.material == given.material && at.flags == given.flags &&
+                made.rows_mode != SceneRowsMode::kOff) {
+                last_reflective = at.reflective;
+                last_tested = at.tested;
+            } else {
+                last_reflective = made.reflective.contains(given.material);
+                last_tested = alpha_tested_for(made, given);
+            }
         }
+        at.material = given.material;
+        at.flags = given.flags;
+        at.generation = made.materials_generation;
+        at.reflective = last_reflective;
+        at.tested = last_tested;
         const Mesh* const mesh = last_row->mesh;
         instances.push_back(instance_of(given, mesh, last_tested));
         frame.meshes.push_back(given.mesh);
@@ -1896,15 +2107,24 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     if (instances.empty()) {
         return;
     }
+    // (round PERSIST) written where the slot's buffers hold something else (write_changed)
+    const bool whole = made.rows_mode == SceneRowsMode::kOff;
     const std::size_t row_bytes = rows.size() * sizeof(GeometryRecord);
-    std::memcpy(frame.geometry.mapped, rows.data(), row_bytes);
-    state.memory.flush(frame.geometry, 0, row_bytes);
+    made.stats.rows_bytes += row_bytes;
+    made.stats.rows_bytes_written +=
+        write_changed<GeometryRecord>(state, frame.geometry, 0, rows, &frame.written_rows, whole);
     const std::size_t bytes = instances.size() * sizeof(VkAccelerationStructureInstanceKHR);
     const auto skip = static_cast<std::size_t>(frame.instances_address - address_of(made.device, frame.instances));
-    const std::span<uint8_t> into(static_cast<uint8_t*>(frame.instances.mapped),
-                                  static_cast<std::size_t>(frame.instances.bytes));
-    std::memcpy(into.subspan(skip, bytes).data(), instances.data(), bytes);
-    state.memory.flush(frame.instances, skip, bytes);
+    made.stats.instance_bytes += bytes;
+    made.stats.instance_bytes_written += write_changed<VkAccelerationStructureInstanceKHR>(
+        state, frame.instances, skip, instances, &frame.written_instances, whole);
+    if (made.rows_mode == SceneRowsMode::kCheck) {
+        // (the slot's buffers as the frame's arrays, every byte - what was left as it was held them already)
+        const std::span<const uint8_t> held(static_cast<const uint8_t*>(frame.instances.mapped),
+                                            static_cast<std::size_t>(frame.instances.bytes));
+        made.stats.rows_differing += std::memcmp(frame.geometry.mapped, rows.data(), row_bytes) != 0 ? 1U : 0U;
+        made.stats.rows_differing += std::memcmp(held.subspan(skip, bytes).data(), instances.data(), bytes) != 0 ? 1U : 0U;
+    }
 }
 
 // The scratch the jobs' batches need: all of theirs up to kScratchBatchBytes, and at least the largest one's.
@@ -2125,6 +2345,7 @@ void register_mesh(Backend& state, Scene& made, rt::MeshId mesh, const rt::Geome
     Mesh& entry = made.meshes[mesh];
     entry = Mesh{};
     entry.geometry = geometry;
+    row_stale(made, mesh); // (round PERSIST)
 }
 
 void VulkanRayTracing::add_mesh(rt::MeshId mesh, const rt::Geometry& geometry)
@@ -2165,6 +2386,7 @@ void VulkanRayTracing::update_mesh(rt::MeshId mesh, const rt::Geometry& geometry
         // buffers, or one moved in an arena - hold a newer pose: refitted, as mesh_changed does. Before, only the
         // buffer was swapped and the structure kept the pose it was built with.
         found->second.geometry = geometry;
+        row_stale(made, mesh); // (round PERSIST: its buffers' addresses, its attributes)
         if (geometry.rebuilt) {
             found->second.needs_build = true; // (round PG: another set of triangles in the same buffers' shape)
         } else {
@@ -2189,6 +2411,7 @@ void VulkanRayTracing::set_material(rt::MaterialId material, const rt::Material&
         } else {
             scene().reflective.erase(material);
         }
+        ++scene().materials_generation; // (round PERSIST: the places' material facts made again)
     }
 }
 
@@ -2198,6 +2421,7 @@ void VulkanRayTracing::remove_material(rt::MaterialId material)
         const std::scoped_lock lock(backend().mutex);
         scene().alpha_refs.erase(material);
         scene().reflective.erase(material);
+        ++scene().materials_generation;
     }
     backend().materials.remove(material);
 }
@@ -2226,6 +2450,7 @@ void VulkanRayTracing::remove_mesh(rt::MeshId mesh)
     made.meshes.erase(found);
     made.light_streams.erase(mesh);
     made.emission_maps.erase(mesh);
+    row_stale(made, mesh); // (round PERSIST)
 }
 
 void VulkanRayTracing::set_light_stream(rt::MeshId mesh, GpuVertexBuffer* stream)
@@ -2241,6 +2466,7 @@ void VulkanRayTracing::set_light_stream(rt::MeshId mesh, GpuVertexBuffer* stream
     } else {
         made.light_streams[mesh] = stream;
     }
+    row_stale(made, mesh); // (round PERSIST)
 }
 
 void VulkanRayTracing::set_emission_map(rt::MeshId mesh, GpuTexture* map)
@@ -2251,6 +2477,7 @@ void VulkanRayTracing::set_emission_map(rt::MeshId mesh, GpuTexture* map)
     if (!made.installed || mesh == 0) {
         return;
     }
+    row_stale(made, mesh); // (round PERSIST)
     if (map == nullptr) {
         made.emission_maps.erase(mesh);
         return;
@@ -4016,6 +4243,7 @@ void rt_scene_buffer_released_locked(Backend& state, const Buffer* buffer)
     if (!made.installed || buffer == nullptr) {
         return;
     }
+    rows_changed(made); // (round PERSIST: a row may name it - kept rows are made again)
     // (each is an owner that let its buffer go before telling the ray tracing - its mesh or stream would otherwise be
     // read through whatever buffer the Gpu makes next at the same address; the first few named, all counted in the
     // scene's line)
@@ -4050,6 +4278,20 @@ void rt_scene_buffer_released_locked(Backend& state, const Buffer* buffer)
     }
 }
 
+void rt_scene_buffer_made_locked()
+{
+    Scene& made = scene();
+    if (made.installed) {
+        rows_changed(made);
+    }
+}
+
+void set_scene_rows(SceneRowsMode mode)
+{
+    const std::scoped_lock lock(backend().mutex);
+    scene().rows_mode = mode;
+}
+
 void release_ray_tracing(Backend& state)
 {
     Scene& made = scene();
@@ -4080,6 +4322,9 @@ void release_ray_tracing(Backend& state)
         forget_mesh(state, made, &mesh);
     }
     made.meshes.clear();
+    made.mesh_rows.clear(); // (round PERSIST: they name the Meshes)
+    made.places.clear();
+    rows_changed(made);
     made.light_streams.clear();
     made.alpha_refs.clear();
     made.reflective.clear();
