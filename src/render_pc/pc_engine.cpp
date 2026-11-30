@@ -70,6 +70,24 @@ uint32_t back_buffer_fill()
 // A shadow caster's key: the texture's image (its own, or its edit's: image_of).
 TextureRef* caster_key(const BitmapTexture* texture) { return image_of(texture); }
 
+// NOT ORIGINAL - (round SLOT) the next frame's clear (finish_rendering's last step: what it clears, the colour as it
+// was then) kept until that frame begins (begin_frame_draw). The original cleared right after the present; the
+// Vulkan device records a clear into the frame it belongs to, and a frame's recording waits for its slot first (the
+// frame-latency wait, gpu_vulkan/vulkan_frames.h wait_for_slot) - recorded at the present, the clear made that wait
+// there, before the next frame's simulation step, not at the frame's start. The picture is the same: nothing is drawn
+// between the present and the next frame's BeginScene.
+struct NextClear {
+    bool pending = false;
+    uint32_t flags = 0;
+    uint32_t colour = 0;
+};
+NextClear& next_clear()
+{
+    static NextClear clear;
+    return clear;
+}
+void keep_next_clear(uint32_t flags, uint32_t colour) { next_clear() = {.pending = true, .flags = flags, .colour = colour}; }
+
 } // namespace
 
 // 0x004B2280 (the device 0x007D69E0's BeginScene, vtable slot 41; not while the loading screen is up: 0x00786D04)
@@ -79,6 +97,12 @@ void begin_frame_draw()
         return;
     }
     gpu().begin_scene();
+    // Not original - (round SLOT) the clear the last frame's end asked for (finish_rendering), now that this frame's
+    // recording has begun. Original behaviour: cleared at the last frame's end.
+    if (NextClear& clear = next_clear(); clear.pending) {
+        clear.pending = false;
+        clear_device(0, nullptr, clear.flags, clear.colour, 1.0F, 0);
+    }
 }
 
 // 0x004B22B0
@@ -144,23 +168,25 @@ void finish_rendering()
     }
     // The next frame's clear: with the screen blur on, colour and depth (and the blur's frames counted, from 0
     // again once it's off); letterboxed, to black; with 0x00786CBD set, colour and depth; else the depth alone.
+    // Not original - (round SLOT) kept for the next frame's BeginScene (begin_frame_draw, above), the values as they
+    // are now. Original behaviour: cleared here (the device's Clear: colour, depth 1, stencil 0, the whole viewport).
     if (effects_state().screen_blur() != 0) {
         if (!engine_parts().suppress_draw()) {
-            gpu().clear(0, nullptr, gpu_value::kClearTarget | gpu_value::kClearDepth, back_buffer_fill(), 1.0F, 0);
+            keep_next_clear(gpu_value::kClearTarget | gpu_value::kClearDepth, back_buffer_fill());
         }
         ++effects_state().screen_blur_frames();
         return;
     }
     if (renderer().render_camera().letterbox_active_ != 0U) {
         if (!engine_parts().suppress_draw()) {
-            clear_device(0, nullptr, gpu_value::kClearTarget | gpu_value::kClearDepth, 0, 1.0F, 0);
+            keep_next_clear(gpu_value::kClearTarget | gpu_value::kClearDepth, 0);
         }
     } else if (renderer().render_camera().clear_colour_and_depth_) {
         if (!engine_parts().suppress_draw()) {
-            clear_device(0, nullptr, gpu_value::kClearTarget | gpu_value::kClearDepth, back_buffer_fill(), 1.0F, 0);
+            keep_next_clear(gpu_value::kClearTarget | gpu_value::kClearDepth, back_buffer_fill());
         }
     } else if (!engine_parts().suppress_draw()) {
-        clear_device(0, nullptr, gpu_value::kClearDepth, renderer().render_camera().background_colour_, 1.0F, 0);
+        keep_next_clear(gpu_value::kClearDepth, renderer().render_camera().background_colour_);
     }
     effects_state().screen_blur_frames() = 0;
 }

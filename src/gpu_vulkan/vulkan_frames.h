@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <source_location>
 #include <vector>
 #include <volk.h>
 
@@ -27,7 +28,14 @@
 // (round GF) Objects are retired for the frame, not the submission: a frame finished part-way (a read-back) goes on
 // recording after it, and what it captured at its start - the ray tracing scene's TLAS (its BLASes' addresses) and
 // geometry table (buffers' addresses) - may still name them; they are destroyed only once the frame's slot comes round
-// (its last submission waited for). Frames are numbered too (frame(), completed_frame()): a dynamic buffer's memory
+// (its last submission waited for). (round SLOT) The slot's wait is the frame-latency wait at the start of the next
+// frame's recording, not at the end of this one's submission: end_frame submits and moves to the next slot; that slot's
+// previous frame is waited for (its fence), its deleted objects destroyed, its pools and rings used from their start at
+// wait_for_slot - the Gpu's begin_scene, after the main loop's simulation step and before it reads the frame's time
+// (the Vulkan "wait the slot's fence, then record" structure; DXGI's frame-latency waitable object is the same idea).
+// Every per-slot user asks for the slot (the command buffers, slot_index, retire, the rings' copies): a use before the
+// wait makes the slot ready there (never a write into a frame still in flight) and is counted as early - the check mode
+// (set_slot_check) records where each came from. Frames are numbered too (frame(), completed_frame()): a dynamic buffer's memory
 // whose address a frame captured is not handed out again until that frame is over (vulkan_gpu.cpp discard_version).
 namespace render::vulkan {
 
@@ -39,7 +47,7 @@ struct Retired {
     std::vector<VkMicromapEXT> micromaps;               // (round OM: the opacity micromaps - likewise)
 };
 
-class Frames {
+class Frames final : public SlotGate {
 public:
     static constexpr uint32_t kSlots = Context::kFramesInFlight;
 
@@ -60,15 +68,15 @@ public:
     // Everything waited for, every retired object destroyed, the slots released.
     void shutdown();
 
-    // The command buffers being recorded (begun on first use).
-    VkCommandBuffer uploads();
-    VkCommandBuffer stream();
+    // The command buffers being recorded (begun on first use; the slot waited for first - round SLOT).
+    VkCommandBuffer uploads(std::source_location where = std::source_location::current());
+    VkCommandBuffer stream(std::source_location where = std::source_location::current());
     [[nodiscard]] bool stream_begun() const;
     // (round CPU2) A secondary command buffer from pool `pool` (0 .. kSecondaryPools - 1) of the slot being recorded, to be
     // begun, recorded (on any one thread at a time per pool) and executed in the stream (vulkan_draws.cpp emit_draws); the
     // pools reset when the slot comes round. VK_NULL_HANDLE when one couldn't be made.
     static constexpr std::size_t kSecondaryPools = 8;
-    VkCommandBuffer secondary(std::size_t pool);
+    VkCommandBuffer secondary(std::size_t pool, std::source_location where = std::source_location::current());
     // A new stream command buffer was begun since the last call (the Gpu's bound state is then forgotten).
     bool take_stream_restarted();
 
@@ -118,12 +126,14 @@ public:
     [[nodiscard]] uint64_t completed_frame() const { return completed_frame_; }
 
     // Destroyed once the frame being recorded is over (its slot come round, its fence waited for).
-    void retire(const Image& image);
-    void retire(const DeviceBuffer& buffer);
+    void retire(const Image& image, std::source_location where = std::source_location::current());
+    void retire(const DeviceBuffer& buffer, std::source_location where = std::source_location::current());
     // (round GF) An acceleration structure and the buffer holding it (either may be null).
-    void retire(VkAccelerationStructureKHR structure, const DeviceBuffer& memory);
+    void retire(VkAccelerationStructureKHR structure, const DeviceBuffer& memory,
+                std::source_location where = std::source_location::current());
     // (round OM) An opacity micromap and the buffer holding it (either may be null).
-    void retire(VkMicromapEXT micromap, const DeviceBuffer& memory);
+    void retire(VkMicromapEXT micromap, const DeviceBuffer& memory,
+                std::source_location where = std::source_location::current());
     // Objects retired, not destroyed yet (the log's, the checks').
     [[nodiscard]] std::size_t retired_count() const;
 
@@ -132,12 +142,35 @@ public:
     // failure.
     bool finish();
     // The frame's end: what is recorded submitted (waiting for `acquired` at the transfer stage and signalling
-    // `presented`, when given), then the next slot made ready (its previous frame waited for).
+    // `presented`, when given), then the next slot taken - (round SLOT) waited for at wait_for_slot, not here.
     bool end_frame(VkSemaphore acquired, VkSemaphore presented);
+    // NOT ORIGINAL - (round SLOT) the frame-latency wait: the slot the frame records into made ready - its previous frame
+    // waited for (its fence), its command pools reset, its retired objects destroyed, its rings used from their start.
+    // Once a frame (nothing the second time). The Gpu's begin_scene calls it: the start of the frame's recording.
+    void wait_for_slot();
+    // (SlotGate) A per-slot use: the slot made ready first; before wait_for_slot it is counted as early (`where`).
+    void slot_needed(std::source_location where) override;
     // The current slot's semaphore for the swapchain's acquire.
-    [[nodiscard]] VkSemaphore acquire_semaphore() const;
-    // The slot being recorded (0 .. kSlots - 1).
-    [[nodiscard]] uint32_t slot_index() const { return current_; }
+    [[nodiscard]] VkSemaphore acquire_semaphore(std::source_location where = std::source_location::current());
+    // The slot being recorded (0 .. kSlots - 1) - for a per-slot user's own arrays: the slot made ready first.
+    [[nodiscard]] uint32_t slot_index(std::source_location where = std::source_location::current());
+    // (round SLOT) The slot's waits since the last take: made ready at the frame's start (wait_for_slot) or early (by a
+    // use before it - the first such use's place), and the time spent waiting for the device in them.
+    struct SlotWaits {
+        uint64_t at_start = 0;
+        uint64_t early = 0;
+        std::source_location first_early;
+        double seconds = 0.0;
+    };
+    [[nodiscard]] const SlotWaits& slot_waits() const { return slot_waits_; }
+    SlotWaits take_slot_waits();
+    // (round SLOT) The check mode: every early use's place kept (early_places), for a check that no per-slot user runs
+    // before the frame's wait. Off: only counted.
+    void set_slot_check(bool on) { slot_check_ = on; }
+    [[nodiscard]] const std::vector<std::source_location>& early_places() const { return early_places_; }
+    void clear_early_places() { early_places_.clear(); }
+    // The slot waited for this frame (wait_for_slot or an early use) - false between end_frame and then.
+    [[nodiscard]] bool slot_ready() const { return slot_ready_; }
     // A semaphore the next submission waits for (at `stage`) and one it signals, besides the present's - the UI's own
     // windows' swapchain images (vulkan_ui_windows.cpp): whichever submission comes next, finish() or end_frame(),
     // takes them.
@@ -227,6 +260,12 @@ private:
     Lost lost_;
     // A frame's fence waited for (wait_for_frame), a loss noted; true when it finished.
     bool wait(const Slot& slot);
+    // (round SLOT) The current slot made ready (its previous frame over) - an early use when `where` is given.
+    void make_ready(const std::source_location* where);
+    bool slot_ready_ = true;
+    bool slot_check_ = false;
+    SlotWaits slot_waits_;
+    std::vector<std::source_location> early_places_;
 };
 
 // NOT ORIGINAL - (round PF) a step inside a pass marked from here to the end of the scope (gpu_markers.h section::kDiGrid

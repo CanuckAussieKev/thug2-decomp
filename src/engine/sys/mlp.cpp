@@ -177,10 +177,10 @@ ExtraFrames& extra_frames()
 // random sequences are put back as they were (anything the draws took from them - the weather's splashes, a sort key -
 // is not the game's). [Graphics] max_fps's frames between the steps, and the level's first frames drawn under the
 // loading screen while the simulation is held (engine/gfx/level_cover.h).
-// (round PACE) `clock`: the tick it blends from and the tick's length - its alpha read from the clock once the frame's
-// start has waited (Reflex's sleep in the simulation-start marker), as a tick's frame reads its alpha after its own start
-// (and its logic); none: alpha 1 (the step as it is). Read before that wait, a render-only frame showed the time it was
-// decided, not the time its work began.
+// (round PACE) `clock`: the tick it blends from and the tick's length; none: alpha 1 (the step as it is). (round SLOT)
+// Its alpha read from the clock once the frame's slot is free - begin_scene's wait for it (the frame-latency wait,
+// gpu_vulkan/vulkan_frames.h wait_for_slot) - as a tick's frame reads its own: every frame then shows the time its
+// recording began, whichever wait paced it (the device's frame before last, Reflex's sleep, the cap's).
 struct BlendClock {
     uint64_t tick_time = 0;
     uint64_t tick_length = 0;
@@ -192,12 +192,13 @@ void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
     const uint32_t crt_random = crt::game_rand_state();
     const maths::RandomStreams streams = maths::random_streams();
     blend.extra = true;
-    blend.alpha = clock != nullptr ? frame_pacing::blend_alpha(counter_now(), clock->tick_time, clock->tick_length) : 1.0F;
     render::engine_parts().set_suppress_draw(false);
     render::rt::latch_pre_exposure();
     latency_marker(render::GpuContext::LatencyMarker::kSimulationEnd);
     latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitStart);
     begin_scene();
+    // (round SLOT) the time read once the frame's slot is free (begin_scene's wait), as a tick's frame reads it
+    blend.alpha = clock != nullptr ? frame_pacing::blend_alpha(counter_now(), clock->tick_time, clock->tick_length) : 1.0F;
     render::device().draw_world();
     ext::before_present(true);
     latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitEnd);
@@ -573,8 +574,6 @@ void Hub::get_main_loop()
         } else {
             ext::held_frame();
         }
-        // (not original: the tick's frame blended by how far into the tick it is drawn - max_fps above)
-        blend.alpha = blend.on ? frame_pacing::blend_alpha(counter_now(), tick_time, frame_ticks) : 1.0F;
         latency_marker(render::GpuContext::LatencyMarker::kSimulationEnd); // (not original - latency_marker)
         {
             const frame_profile::Scope phase("render");
@@ -582,6 +581,9 @@ void Hub::get_main_loop()
                 latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitStart); // (not original)
                 begin_scene();
             }
+            // Not original - the tick's frame blended by how far into the tick it is drawn (max_fps above), the time read
+            // (round SLOT) after begin_scene's wait for the frame's slot - where a render-only frame reads its own.
+            blend.alpha = blend.on ? frame_pacing::blend_alpha(counter_now(), tick_time, frame_ticks) : 1.0F;
             render_frame_letterboxed();
             after_render();
         }

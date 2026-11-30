@@ -601,8 +601,17 @@ Direct3D 9 (V7).
 - **The frame** (`vulkan_frames`): two frames in flight, each an uploads and a stream command buffer, a fence and the
   swapchain acquire's semaphore. A submission is both, uploads first; submissions are numbered and resources remember
   the last one that used them. The present blits the back buffer (resolved first when multisampled) into the acquired
-  swapchain image, submits, presents, and waits for the frame in flight that comes round (its retired objects
-  destroyed, its rings started again). A swapchain out of date or suboptimal is made again by the next present; the back
+  swapchain image, submits and presents. (Round SLOT) The frame in flight that comes round is waited for at the next
+  frame's start, not after this one's submission - the frame-latency wait (Vulkan's "wait the slot's fence, then
+  record"; DXGI's frame-latency waitable object): `Frames::wait_for_slot` at `begin_scene` (its retired objects
+  destroyed, its pools and rings started again), which the main loop calls after the simulation step and before it
+  reads the frame's time - a tick's frame and a render-only frame (`max_fps`) both read their time right after the
+  same wait, so a device-paced loop shows each frame's motion in step with its presents (before, a tick's frame read
+  its time ~1.4 ms after the wait, after its logic, and a render-only frame right after it: BA's motion half that off
+  the presents' spacing). Every per-slot user asks for the slot (the command buffers, `slot_index`, `retire`, the
+  rings' copies, the ray-tracing scene's frame): a use before the frame's wait makes the slot ready there - never a
+  write into a frame still in flight - and is counted as early (the log's "the frame slot waited for at N frames'
+  start, early at M" line every 10 s; `Frames::set_slot_check` keeps each early use's place for the checks). A swapchain out of date or suboptimal is made again by the next present; the back
   buffer is the Gpu's own image, so the device is never lost (`test_cooperative_level` answers ok) and
   `GpuContext::reset` remakes the swapchain after finishing the frame's work.
 - **Uploads**: texture levels, static buffers' locked bytes, a new image's first layout and query resets are staged in a
