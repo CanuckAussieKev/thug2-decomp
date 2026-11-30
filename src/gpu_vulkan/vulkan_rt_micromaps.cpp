@@ -78,6 +78,7 @@ const float BAKE_ALPHA_MARGIN = 1.0 / 1024.0;
 const int BAKE_MOST_TEXELS = 1024;
 const uint BAKE_TEXTURE_ALPHA = 128u; // (rt::kTextureAlpha)
 const uint BAKE_GLASS = 2u;           // (rt::kReflectGlass)
+const uint BAKE_WATER = 1u;           // (rt::kReflectWater: hit_blend's HIT_GLASS too - a pane at any coverage)
 
 // VK_EXT_opacity_micromap's reference BarycentricsToSpaceFillingCurveIndex.
 uint micro_index(float u, float v, uint level)
@@ -178,10 +179,11 @@ void main()
     bool usable = geometry_triangle(g, triangle, corners);
     uint blend = m.blend & 0xFFFFFFu;
     if (usable && bake.mode == MODE_SEEN_BLENDED) {
-        // (hit_blend: a coverage surface - not glass, not a filter or an added one - read through set 0)
+        // (hit_blend: a coverage surface - not glass or water, not a filter or an added one - read through set 0)
         bool coverage = blend == 5u || blend == 6u || blend == 0u || blend == 11u || blend == 12u || blend == 13u;
         uint sets = (g.flags >> 8) & 15u;
-        usable = coverage && m.reflection_class != BAKE_GLASS && (m.uv_set == 0u || m.uv_set >= sets);
+        usable = coverage && m.reflection_class != BAKE_GLASS && m.reflection_class != BAKE_WATER &&
+                 (m.uv_set == 0u || m.uv_set >= sets);
     }
     if (usable && (m.flags & MATERIAL_ALPHA_TESTED) == 0u && bake.mode != MODE_SEEN_BLENDED) {
         state = bake.mode == MODE_CUTOUT ? STATE_OPAQUE : state; // (no test: every point kept)
@@ -250,7 +252,11 @@ void main()
                 covered = 2.0 * least_vertex * least >= 1.0 + BAKE_ALPHA_MARGIN;
             }
             bool kept = bake_passes(m, drawn_least - BAKE_ALPHA_MARGIN);
-            if (!bake_passes(m, drawn_most + BAKE_ALPHA_MARGIN)) {
+            // (round OMM) hit_blend's coverage 0 at every point without an alpha test: blend 5's drawn alpha 0 over the
+            // whole footprint (the texels 0 - whatever the vertex alpha), blend 6's fixed alpha 0
+            bool uncovered = bake.mode == MODE_SEEN_BLENDED &&
+                             ((blend == 5u && drawn_most <= 0.0) || (blend == 6u && m.colour.a <= 0.0));
+            if (!bake_passes(m, drawn_most + BAKE_ALPHA_MARGIN) || uncovered) {
                 state = STATE_TRANSPARENT;
             } else if (bake.mode == MODE_CUTOUT && kept) {
                 state = STATE_OPAQUE;

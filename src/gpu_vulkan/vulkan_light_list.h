@@ -224,7 +224,11 @@ struct ForwardLocalLights {
 // restir_gi_frame_lights): what the passes after it that light surfaces the prepass doesn't hold sample - one light list
 // (its alias table over the disc, the sky's grid and the local group by power), one cache. The buffers live while the
 // frame's work does.
-inline constexpr uint32_t kRadianceCacheCapacity = 1U << 19U; // (entries: 8 uvec4 each - light_sample_glsl's CACHE_STRIDE)
+// (round OMM) The entries: 2^20 (128 MB, 8 uvec4 each - light_sample_glsl's CACHE_STRIDE). A fixed size as SHaRC sizes
+// its table (2^22 in its sample - never per level): the busiest scene measured, BA's fountain at 2560 x 1440, keeps
+// ~610 000 entries live - 2^19 ran it ~90 % full and dropped 1 - 2 % of the update paths' samples (round GI2); 2^20 is
+// under 60 % full there, where linear probing stays short.
+inline constexpr uint32_t kRadianceCacheCapacity = 1U << 20U;
 inline constexpr uint32_t kRadianceCacheProbes = 8;
 inline constexpr float kRadianceCacheCellLeast = 4.0F; // (world units: the cells' least side)
 // (round PERF) the fixed point the cache's sums are kept in (a sample's exposed light x this, rounded at random)

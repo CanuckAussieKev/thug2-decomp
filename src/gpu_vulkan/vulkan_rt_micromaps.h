@@ -31,9 +31,12 @@
 //   kSeenSolid  - not blended, but a seen-through instance (mask 0x80: casts no shadow): its candidates count as light
 //                 through it where the test rejects (vulkan_rt_scene.h seen_through), so an opaque state - a commit -
 //                 would drop its share: transparent only.
-//   kSeenBlended- a blended instance drawn over by an alpha (hit_blend's HIT_COVERAGE: blend 5, 6, 0, 11 - 13, not glass,
-//                 its UVs set 0): transparent where the alpha test rejects everywhere (coverage 0: no surface, no share,
-//                 the path tracer's coin never lands); filters, glass and added surfaces never (a path counts them).
+//   kSeenBlended- a blended instance drawn over by an alpha (hit_blend's HIT_COVERAGE: blend 5, 6, 0, 11 - 13, not glass
+//                 or water, its UVs set 0): transparent where its coverage is 0 everywhere - the alpha test rejects, or
+//                 (round OMM) the drawn alpha itself is 0 (blend 5: render_pc gives a blend no alpha test) or the pass's
+//                 fixed alpha is (blend 6): no surface, no share, the path tracer's coin never lands, the prepass never
+//                 keeps it -; opaque where it covers wholly; filters, glass, water and added surfaces never (a path
+//                 counts them: a pane's Fresnel share is there at any coverage).
 // "Everywhere" is conservative: the micro-triangle's texels with a texel's margin around them (the filter's footprint,
 // the address mode - wrap, mirror, clamp, border), the vertex alpha's range over its corners with 128's (0.5) added, and
 // a margin of 1/1024 on the alpha; a footprint past 32 x 32 texels is unknown. Objects (moving, skinned) and dynamic

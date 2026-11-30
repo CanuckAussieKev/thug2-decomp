@@ -1366,7 +1366,8 @@ rt::Instance micro_instance(rt::MeshId mesh, rt::MaterialId material, uint32_t f
 }
 
 // (round OM - gpu_vulkan/vulkan_rt_micromaps.h) Opacity micromaps: a cut-out (alpha tested at 0.5) and a seen-through
-// overlay (blend 5, tested at 1/255) on a grid with a disc / ring / checker alpha and three vertex alphas, each mesh drawn
+// overlay (blend 5 with no alpha test - render_pc's material_of for a blend: round OMM, transparent where its drawn alpha
+// is 0) on a grid with a disc / ring / checker alpha and three vertex alphas, each mesh drawn
 // twice - with the material that owns its micromap, and with an equal material of another id (traced without it, the
 // shader's test as before). The micromaps' states against the shader's own test at the other instance (an opaque
 // micro-triangle kept at three points of it, a transparent one rejected), the same random rays at both instances (the
@@ -1406,7 +1407,7 @@ void check_micromaps(render::Gpu& gpu, Tally* tally, std::mt19937& random, uint6
     rt::Material overlay;
     overlay.texture = texture;
     overlay.blend = kBlendAlpha;
-    overlay.flags = rt::kTransparent | rt::kAlphaTested;
+    overlay.flags = rt::kTransparent; // (round OMM: no alpha test - its coverage 0 where the texels' alpha is)
     overlay.alpha_ref = kNoRejectAlphaRef;
     const std::array<rt::MaterialId, 4> ids{rt::next_material_id(), rt::next_material_id(), rt::next_material_id(),
                                             rt::next_material_id()};
