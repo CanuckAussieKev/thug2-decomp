@@ -7029,6 +7029,22 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   - SHaRC's 5 x 5 update density (4 % of the pixels) dropped: restir_gi_check's frame-to-frame stability of the floor
     with the grid's candidates failed (0.1440 of its mean against the pool's 0.1057, at most 1.25 x; 4 x 4: 0.1315 /
     0.1321) - each 12-pixel cell gets ~6 samples a frame instead of ~9.
+- **Round TAIL: the front layer's tail traced, then shaded a ray at a time** (wavefront path tracing's split of tracing
+  from shading - Laine et al. 2013 -, the hits sorted by the ray's kind, as 2026 path tracers run their hit shading in
+  passes of their own). The tail pass (PASS_TAIL, 163 registers) traces its three rays and writes each pixel's hit
+  records (TAIL_WORDS uvec4s a queued pixel: the rays' distances, what ray 1 crossed and the blended coverage, each hit's
+  instance, triangle, material and barycentrics, the layer lying on ray 1's); a pixel whose rays met nothing to light is
+  finished there. Each hit to light goes into its ray's queue (four queues interleaved in one buffer: rays 0, 1, 2 and
+  the pixels to finish). One shade pass a ray (PASS_TAIL_SHADE, TAIL_RAY) lights its hits, one hit a thread: the surface
+  found again from the record (hit_surface_at, the instance's transform), lit by hit_lit - 128 registers, where the one
+  pass ran at 255. The passes run in the rays' order and each takes the pixel's random sequence where the last left it
+  (the tail entry's y), so the same numbers and the same light: rt_lights / water / restir / restir_gi / rt /
+  rt_effects / rt_reflections / rt_gi / rt_shadow / rt_materials value lines unchanged. A finish pass (PASS_TAIL_FINISH)
+  writes the outputs with their histories. Measured (2560 x 1440, DLSS Quality + RR, quiet GPU, two quartets): the tail
+  at Barcelona's fountain 1.70 -> 1.22 ms (night), 1.62 -> 1.15 (noon); New Orleans' street 0.07 -> 0.10 (four more
+  dispatches and barriers). Tried first and superseded: one shade pass a pixel, its hits in a loop - still 255 registers,
+  the tail within 0.1 ms of before. The frame's sum moves ~1 ms between sessions of one build (GI's and DI's passes
+  step together - round GI2), larger than this change; compare the tail's rows.
 - **Round REUSE: the front layer's light by reservoirs**: the layer's points take the light list's light (all but the
   disc) as ReSTIR DI does with temporal reuse (Bitterli et al. 2020; RTXDI's reuse on secondary surfaces): each frame
   kFrontLayerCandidates (2) draws of light_sample without their rays (LL_SAMPLE_KEPT, `ll_sample_traced = false`: the
