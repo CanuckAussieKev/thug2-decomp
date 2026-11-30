@@ -121,6 +121,44 @@ std::size_t transform_slot(GpuTransform transform)
     return kGpuTransformCount;
 }
 
+// (round CACHED) The translation signature's fields (GpuStateBlock::translation): each value a numbered field, its term
+// two 64-bit hashes of the field and value; the signature the exclusive-or of every field's term, so a changed field's
+// term is taken out and put in again by exclusive-or (Zobrist hashing).
+constexpr uint32_t kFieldStage = 256;                               // + stage x 64 + the stage state
+constexpr uint32_t kFieldSampler = kFieldStage + (kGpuStageCount * 64); // + sampler x 16 + the sampler state
+constexpr uint32_t kFieldTexture = kFieldSampler + (kGpuSamplerCount * 16); // + stage: whether a texture is set
+constexpr uint32_t kFieldVertexFormat = kFieldTexture + kGpuSamplerCount;
+constexpr uint32_t kFieldPixelShader = kFieldVertexFormat + 1;
+constexpr uint32_t kFieldLightsEnabled = kFieldPixelShader + 1;
+static_assert(kGpuRenderStateCount <= kFieldStage && kGpuStageStateCount <= 64 && kGpuSamplerStateCount <= 16);
+
+// SplitMix64's finaliser (a bijection of 64 bits whose every output bit depends on every input bit).
+constexpr uint64_t mixed(uint64_t x)
+{
+    x ^= x >> 30U;
+    x *= 0xBF58476D1CE4E5B9ULL;
+    x ^= x >> 27U;
+    x *= 0x94D049BB133111EBULL;
+    x ^= x >> 31U;
+    return x;
+}
+constexpr uint64_t kSecondLane = 0x9E3779B97F4A7C15ULL;
+
+std::array<uint64_t, 2> field_term(uint32_t field, uint64_t value)
+{
+    const uint64_t first = mixed(mixed(field + 1ULL) ^ value);
+    return {first, mixed(first ^ kSecondLane ^ (static_cast<uint64_t>(field) << 32U))};
+}
+
+void add_term(std::array<uint64_t, 2>& signature, uint32_t field, uint64_t value)
+{
+    const std::array<uint64_t, 2> term = field_term(field, value);
+    std::get<0>(signature) ^= std::get<0>(term);
+    std::get<1>(signature) ^= std::get<1>(term);
+}
+
+uint64_t texture_set(const GpuTexture* texture) { return texture != nullptr ? 1U : 0U; }
+
 } // namespace
 
 Gpu& gpu() { return *installed(); }
@@ -177,6 +215,38 @@ void GpuStateBlock::reset()
     lights_enabled = 0;
     transforms.fill(kIdentity);
     viewport = GpuViewport{};
+    translation = translation_signature();
+}
+
+std::array<uint64_t, 2> GpuStateBlock::translation_signature() const
+{
+    std::array<uint64_t, 2> signature{};
+    for (uint32_t state = 0; state < kGpuRenderStateCount; ++state) {
+        add_term(signature, state, core::at(render_states, state));
+    }
+    for (uint32_t stage = 0; stage < kGpuStageCount; ++stage) {
+        for (uint32_t state = 0; state < kGpuStageStateCount; ++state) {
+            add_term(signature, kFieldStage + (stage * 64) + state, core::at(core::at(stage_states, stage), state));
+        }
+    }
+    for (uint32_t sampler = 0; sampler < kGpuSamplerCount; ++sampler) {
+        for (uint32_t state = 0; state < kGpuSamplerStateCount; ++state) {
+            add_term(signature, kFieldSampler + (sampler * 16) + state, core::at(core::at(sampler_states, sampler), state));
+        }
+        add_term(signature, kFieldTexture + sampler, texture_set(core::at(textures, sampler)));
+    }
+    add_term(signature, kFieldVertexFormat, vertex_format);
+    add_term(signature, kFieldPixelShader, std::bit_cast<std::uintptr_t>(pixel_shader));
+    add_term(signature, kFieldLightsEnabled, lights_enabled);
+    return signature;
+}
+
+void GpuStateBlock::retranslate(uint32_t field, uint64_t before, uint64_t after)
+{
+    if (before != after) {
+        add_term(translation, field, before);
+        add_term(translation, field, after);
+    }
 }
 
 int GpuStateBlock::enabled_light_count() const { return std::popcount(lights_enabled); }
@@ -185,7 +255,9 @@ void GpuStateBlock::record_render_state(GpuRenderState state, uint32_t value)
 {
     const uint32_t number = core::to_underlying(state);
     if (number < kGpuRenderStateCount) {
-        core::at(render_states, number) = value;
+        uint32_t& kept = core::at(render_states, number);
+        retranslate(number, kept, value);
+        kept = value;
     }
 }
 
@@ -193,7 +265,9 @@ void GpuStateBlock::record_stage_state(uint32_t stage, GpuStageState state, uint
 {
     const uint32_t number = core::to_underlying(state);
     if (stage < kGpuStageCount && number < kGpuStageStateCount) {
-        core::at(core::at(stage_states, stage), number) = value;
+        uint32_t& kept = core::at(core::at(stage_states, stage), number);
+        retranslate(kFieldStage + (stage * 64) + number, kept, value);
+        kept = value;
     }
 }
 
@@ -201,14 +275,18 @@ void GpuStateBlock::record_sampler_state(uint32_t sampler, GpuSamplerState state
 {
     const uint32_t number = core::to_underlying(state);
     if (sampler < kGpuSamplerCount && number < kGpuSamplerStateCount) {
-        core::at(core::at(sampler_states, sampler), number) = value;
+        uint32_t& kept = core::at(core::at(sampler_states, sampler), number);
+        retranslate(kFieldSampler + (sampler * 16) + number, kept, value);
+        kept = value;
     }
 }
 
 void GpuStateBlock::record_texture(uint32_t stage, GpuTexture* texture)
 {
     if (stage < kGpuSamplerCount) {
-        core::at(textures, stage) = texture;
+        GpuTexture*& kept = core::at(textures, stage);
+        retranslate(kFieldTexture + stage, texture_set(kept), texture_set(texture));
+        kept = texture;
     }
 }
 
@@ -252,8 +330,22 @@ void GpuStateBlock::record_light_enabled(uint32_t index, bool on)
 {
     if (index < kGpuLightCount) {
         const uint32_t bit = 1U << index;
-        lights_enabled = on ? (lights_enabled | bit) : (lights_enabled & ~bit);
+        const uint32_t now = on ? (lights_enabled | bit) : (lights_enabled & ~bit);
+        retranslate(kFieldLightsEnabled, lights_enabled, now);
+        lights_enabled = now;
     }
+}
+
+void GpuStateBlock::record_vertex_format(uint32_t fvf)
+{
+    retranslate(kFieldVertexFormat, vertex_format, fvf);
+    vertex_format = fvf;
+}
+
+void GpuStateBlock::record_pixel_shader(GpuPixelShader* shader)
+{
+    retranslate(kFieldPixelShader, std::bit_cast<std::uintptr_t>(pixel_shader), std::bit_cast<std::uintptr_t>(shader));
+    pixel_shader = shader;
 }
 
 void GpuStateBlock::record_transform(GpuTransform transform, const float* matrix)

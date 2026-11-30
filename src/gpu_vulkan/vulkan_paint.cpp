@@ -226,12 +226,19 @@ void begin_paint_view(Backend& state, const rt::ViewDrawn& view)
     }
 }
 
+bool paint_may_cover()
+{
+    const PaintState& own = paint_state();
+    return own.settings.on && !own.failed && own.view_known && own.coats.image != VK_NULL_HANDLE &&
+           own.places.image != VK_NULL_HANDLE;
+}
+
 void paint_key(Backend& state, const GpuStateBlock& block, ShaderKey* shaders, PaintDescriptors* out)
 {
     *out = {};
     PaintState& own = paint_state();
-    if (!own.settings.on || own.failed || !own.view_known || own.coats.image == VK_NULL_HANDLE || own.places.image == VK_NULL_HANDLE ||
-        !surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) || shaders->fragment.water != 0U) {
+    if (!paint_may_cover() || !surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) ||
+        shaders->fragment.water != 0U) {
         return;
     }
     ShaderKey with_paint = *shaders;

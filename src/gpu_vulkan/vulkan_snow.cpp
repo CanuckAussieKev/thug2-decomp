@@ -2360,12 +2360,18 @@ SnowGround snow_ground(Backend& state)
             .range = {map->low, map->span, static_cast<float>(map->columns), static_cast<float>(map->rows)}};
 }
 
+bool snow_may_cover()
+{
+    const SnowState& own = snow_state();
+    return own.settings.on && own.view_known && own.sky.image != VK_NULL_HANDLE && own.sky_uploaded != nullptr;
+}
+
 void snow_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, ShaderKey* shaders, SnowDescriptors* out)
 {
     *out = {};
     SnowState& own = snow_state();
-    if (!own.settings.on || !own.view_known || own.sky.image == VK_NULL_HANDLE || own.sky_uploaded == nullptr ||
-        !surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) || shaders->fragment.water != 0U) {
+    if (!snow_may_cover() || !surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) ||
+        shaders->fragment.water != 0U) {
         return;
     }
     // (round W) traced: where the falling snow reaches is the precipitation occlusion map's (traced this frame - a device

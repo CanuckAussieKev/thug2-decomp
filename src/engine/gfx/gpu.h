@@ -370,9 +370,19 @@ struct GpuStateBlock {
     uint32_t lights_enabled{}; // bit n: light n on
     std::array<GpuMatrix, kGpuTransformCount> transforms{}; // world, view, projection, texture 0-7
     GpuViewport viewport{};
+    // NOT ORIGINAL - (round CACHED) The block as a backend's translation of a draw reads it, as a 128-bit signature the
+    // recording setters keep up to date (each changed value's term taken out and the new one's put in): the render,
+    // stage and sampler states, whether each texture is set, the vertex format, the pixel shader and the lights switched
+    // on. Not the transforms, the constants, the material, the lights' values, the viewport, the pass tint or the coat -
+    // the draw's uniforms and dynamic states, read again for every draw. Blocks with the same signature translate alike
+    // (the Vulkan backend's cached draw translations, vulkan_prepared_draw.h). Set the fields through the setters.
+    std::array<uint64_t, 2> translation{};
 
     // Direct3D 9's defaults for a new or reset device (its documentation's tables).
     void reset();
+    // (round CACHED) The translation signature worked out from the fields themselves (what `translation` holds when every
+    // change went through the setters).
+    [[nodiscard]] std::array<uint64_t, 2> translation_signature() const;
     // (defined here: read for every draw, in the backends' hot paths)
     [[nodiscard]] uint32_t render_state(GpuRenderState state) const
     {
@@ -399,6 +409,12 @@ struct GpuStateBlock {
     void record_light(uint32_t index, const GpuLight& light);
     void record_light_enabled(uint32_t index, bool on);
     void record_transform(GpuTransform transform, const float* matrix);
+    void record_vertex_format(uint32_t fvf);
+    void record_pixel_shader(GpuPixelShader* shader);
+
+private:
+    // (round CACHED) `translation` with a field's value changed from `before` to `after`.
+    void retranslate(uint32_t field, uint64_t before, uint64_t after);
 };
 
 // The device's state saved (Gpu::save_state), to be put back (restore_state) and released: the state block as it was and
@@ -456,12 +472,12 @@ public:
     }
     long set_vertex_format(uint32_t fvf)
     {
-        block_.vertex_format = fvf;
+        block_.record_vertex_format(fvf);
         return send_vertex_format(fvf);
     }
     long set_pixel_shader(GpuPixelShader* shader)
     {
-        block_.pixel_shader = shader;
+        block_.record_pixel_shader(shader);
         return send_pixel_shader(shader);
     }
     // `count` four-float constants from constant `first`.

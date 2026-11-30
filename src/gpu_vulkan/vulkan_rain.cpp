@@ -1738,16 +1738,21 @@ void begin_rain_view(Backend& state, const rt::ViewDrawn& view)
     }
 }
 
+bool rain_may_wet()
+{
+    const RainState& own = rain_state();
+    return ((own.settings.rate > 0.0F) || (rain::stored() > 0.0)) && own.view_known;
+}
+
 void rain_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, ShaderKey* shaders, WetDescriptors* out)
 {
     (void)call;
     *out = {};
     RainState& own = rain_state();
-    if (!(own.settings.rate > 0.0F) && !(rain::stored() > 0.0)) {
-        return; // (no rain, and the ground dry)
+    if (!rain_may_wet()) {
+        return; // (no rain and the ground dry, or no view)
     }
-    if (!own.view_known || !surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) ||
-        shaders->fragment.water != 0U) {
+    if (!surface_trail::current_ground() || fvf_pre_transformed(block.vertex_format) || shaders->fragment.water != 0U) {
         return;
     }
     ShaderKey with_wet = *shaders;

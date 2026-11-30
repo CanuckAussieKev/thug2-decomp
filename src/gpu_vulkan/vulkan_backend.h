@@ -151,6 +151,8 @@ struct DrawStats {
     uint64_t draws = 0;
     uint64_t parallel_draws = 0; // (round CPU2) of them, recorded in parallel (emit_draws)
     uint64_t parallel_chunks = 0;
+    uint64_t translations_reused = 0; // (round CACHED) draws prepared from a kept translation (prepare_draw)
+    uint64_t translations_made = 0;   // (round CACHED) translations made and kept
     uint64_t passes = 0;
     uint64_t uploads = 0;
     uint64_t upload_bytes = 0;
