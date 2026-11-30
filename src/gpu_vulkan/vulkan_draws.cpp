@@ -1433,6 +1433,7 @@ struct Translation {
     std::array<VkSampler, kStageCount> samplers{}; // a stage's with its texture (VK_NULL_HANDLE: not made yet)
     VkSampler blank = VK_NULL_HANDLE;              // a stage's without one
     VkSampler detail = VK_NULL_HANDLE;
+    std::array<VkPipeline, 2> depth{}; // its depth prepass's pipelines, whole and by coverage (translation_depth_pipeline)
     uint64_t used = 0; // the frame it was last used in
 };
 
@@ -1441,6 +1442,7 @@ struct Translations {
     std::unordered_map<TranslationKey, Translation, TranslationKeyHash> kept;
     DrawCacheMode mode = DrawCacheMode::kOn;
     DrawCacheStats stats;
+    Translation* last = nullptr; // the translation the last draw was prepared with or kept (null: none)
 };
 Translations& translations()
 {
@@ -1453,7 +1455,8 @@ constexpr std::size_t kMostTranslations = 16384;
 constexpr uint64_t kUnusedFrames = 600;
 
 // A draw's translation key now; false where its translation can't be reused (a feature decides it for each draw).
-bool translation_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, TranslationKey* key)
+// `relit`: the relit light store of the draw's vertices (relit_stream_of).
+bool translation_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, TranslationKey* key, Buffer** relit)
 {
     if (cel_on() || snow_may_cover() || paint_may_cover() || rain_may_wet() || water_candidate(state, block)) {
         return false;
@@ -1466,9 +1469,10 @@ bool translation_key(Backend& state, const GpuStateBlock& block, const DrawCall&
     key->primitive = static_cast<uint8_t>(call.primitive);
     key->role = static_cast<uint8_t>(surface_draw_role());
     const bool motion = motion_wanted(state, core::at(state.targets, 0), attachment_of(core::at(state.targets, 0)));
+    *relit = relit_stream_of(state, call);
     key->flags = static_cast<uint8_t>((motion ? kTranslatedMotion : 0U) | (retro_geometry() ? kTranslatedRetro : 0U) |
                                       (rt_fog_replaces_level_fog() ? kTranslatedFogReplaced : 0U) |
-                                      (relit_stream_of(state, call) != nullptr ? kTranslatedRelit : 0U));
+                                      (*relit != nullptr ? kTranslatedRelit : 0U));
     return true;
 }
 
@@ -1691,9 +1695,9 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
 }
 
 // A draw prepared from its kept translation; none where it doesn't hold for this draw (its surface map's bits differ, or
-// the pass it is drawn in takes another pipeline) - translated afresh then.
+// the pass it is drawn in takes another pipeline) - translated afresh then. `relit_store`: relit_stream_of's.
 std::optional<Prepared> prepare_reused(Backend& state, const GpuStateBlock& block, const DrawCall& call, Translation& kept,
-                                       PreparedDraw* out)
+                                       Buffer* relit_store, PreparedDraw* out)
 {
     const SurfaceDraw surface = surface_draw(block, kept.drawn);
     if (surface.flags != kept.surface_flags || surface.detail != kept.surface_detail) {
@@ -1739,7 +1743,7 @@ std::optional<Prepared> prepare_reused(Backend& state, const GpuStateBlock& bloc
         const Image& shown = image != nullptr ? *image : state.blank;
         core::at(out->images, stage) = {.sampler = sampler, .imageView = shown.view, .imageLayout = shown.layout};
     }
-    Buffer* const relit = (shaders.vertex.surface & kVertexRelitColour) != 0U ? relit_stream_of(state, call) : nullptr;
+    Buffer* const relit = (shaders.vertex.surface & kVertexRelitColour) != 0U ? relit_store : nullptr;
     return finish_prepared(state, block, call, surface, images, kept.detail, relit, out);
 }
 
@@ -1789,13 +1793,25 @@ void set_draw_cache(DrawCacheMode mode) { translations().mode = mode; }
 
 DrawCacheStats draw_cache_stats() { return translations().stats; }
 
-void forget_draw_translations() { translations().kept.clear(); }
+void forget_draw_translations()
+{
+    translations().kept.clear();
+    translations().last = nullptr;
+}
+
+VkPipeline* translation_depth_pipeline(bool coverage)
+{
+    Translation* const last = translations().last;
+    return last != nullptr ? &core::at(last->depth, coverage ? 1 : 0) : nullptr;
+}
 
 Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call, PreparedDraw* out)
 {
     Translations& cache = translations();
+    cache.last = nullptr;
     TranslationKey key;
-    const bool reusable = cache.mode != DrawCacheMode::kOff && translation_key(state, block, call, &key);
+    Buffer* relit = nullptr;
+    const bool reusable = cache.mode != DrawCacheMode::kOff && translation_key(state, block, call, &key, &relit);
     if (reusable) {
         const auto found = cache.kept.find(key);
         if (found != cache.kept.end()) {
@@ -1803,7 +1819,7 @@ Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall
             if (cache.mode == DrawCacheMode::kCheck) {
                 // (the check: prepared from the translation, then afresh - the fresh one drawn; any difference counted)
                 PreparedDraw reused_draw;
-                const std::optional<Prepared> reused = prepare_reused(state, block, call, kept, &reused_draw);
+                const std::optional<Prepared> reused = prepare_reused(state, block, call, kept, relit, &reused_draw);
                 Translation made;
                 bool keep = false;
                 const Prepared fresh = prepare_translated(state, block, call, out, &made, &keep);
@@ -1823,9 +1839,10 @@ Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall
                 }
                 return fresh;
             }
-            const std::optional<Prepared> reused = prepare_reused(state, block, call, kept, out);
+            const std::optional<Prepared> reused = prepare_reused(state, block, call, kept, relit, out);
             if (reused) {
                 kept.used = state.frame;
+                cache.last = &kept;
                 ++cache.stats.reused;
                 ++state.stats.translations_reused;
                 return *reused;
@@ -1838,7 +1855,7 @@ Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall
     if (reusable && keep) {
         made.used = state.frame;
         sweep_translations(state, cache);
-        cache.kept.insert_or_assign(key, made);
+        cache.last = &cache.kept.insert_or_assign(key, made).first->second;
         ++cache.stats.made;
         ++state.stats.translations_made;
     }

@@ -1464,7 +1464,14 @@ bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCa
     const bool writes_depth = block.render_state(GpuRenderState::kZEnable) != 0 &&
                               block.render_state(GpuRenderState::kZWriteEnable) != 0 && blend != Blend::kOther;
     if (writes_depth) {
-        const VkPipeline depth = depth_pipeline(state, kept.prepared.key, blend != Blend::kNone);
+        // (round CACHED: kept with the draw's translation once made)
+        VkPipeline* const slot = translation_depth_pipeline(blend != Blend::kNone);
+        const VkPipeline depth = slot != nullptr && *slot != VK_NULL_HANDLE
+                                     ? *slot
+                                     : depth_pipeline(state, kept.prepared.key, blend != Blend::kNone);
+        if (slot != nullptr) {
+            *slot = depth;
+        }
         if (depth != VK_NULL_HANDLE) {
             own.prepass.emplace_back(own.kept.size() - 1, depth);
             state.frames.defer(&prepass_work());

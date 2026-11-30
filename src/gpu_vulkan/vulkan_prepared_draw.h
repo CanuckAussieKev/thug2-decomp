@@ -135,5 +135,10 @@ struct DrawCacheStats {
 // The kept translations forgotten: what they name may be gone or mean another thing (a pixel shader made or released,
 // the pipelines or samplers destroyed). The caller holds the lock.
 void forget_draw_translations();
+// (round CACHED) The depth prepass's pipeline for the draw prepare_draw prepared last, kept with its translation - whole
+// or by its coverage (vulkan_surface_light.cpp depth_pipeline: a pure function of the prepared key and that): the slot
+// (VK_NULL_HANDLE: not made yet - the caller makes it and puts it there), or null where the draw's translation isn't
+// kept. Valid until the next prepare_draw. The caller holds the lock.
+[[nodiscard]] VkPipeline* translation_depth_pipeline(bool coverage);
 
 } // namespace render::vulkan
