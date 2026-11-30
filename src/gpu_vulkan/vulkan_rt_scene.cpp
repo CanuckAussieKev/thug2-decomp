@@ -264,9 +264,9 @@ vec4 hit_colour(HitVertices v, vec2 barycentrics)
            v.colour[2] * barycentrics.y;
 }
 // (added by the light energy audit) The relit world's light store (engine/gfx/rt_cel.h: eight words a vertex - round L:
-// its light words RGB9E5, physical light in the global unit, x the frame's pre-exposure here - the
-// table's GEOMETRY_LIGHT_EXPOSURE, one value a frame) blended at a hit - how a hit's surface is lit, in the frame's unit (round MATALB: its
-// albedo is its material's - material_albedo -, the store holds light alone).
+// its light words RGB9E5, physical light in the global unit, x the frame's pre-exposure here - the table's
+// GEOMETRY_LIGHT_EXPOSURE, one value a frame) blended at a hit - how a hit's surface is lit, in the frame's unit (round
+// MATALB: its albedo is its material's - material_albedo -, the store holds light alone).
 struct WorldLight {
     vec3 ambient;   // the sky's and the bounce's light
     float n_dot_l;
@@ -287,6 +287,8 @@ bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out World
         return false;
     }
     float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    // (read before the loop's `s`: the forward pass's THUG2_GEOMETRY_ADDRESS names its own block `s`)
+    float light_exposure = GEOMETRY_LIGHT_EXPOSURE;
     for (uint k = 0u; k < 3u; ++k) {
         uint at = corners[k] * 32u; // (rt_cel.h kCelStreamBytes)
         vec4 flags = unpackUnorm4x8(geometry_word(g.light_address, at + 24u)).zyxw; // (B, G, R, A in memory)
@@ -295,7 +297,7 @@ bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out World
         }
         vec4 w1 = unpackUnorm4x8(geometry_word(g.light_address, at + 4u)).zyxw;
         float s = weights[k];
-        float e = s * GEOMETRY_LIGHT_EXPOSURE;
+        float e = s * light_exposure;
         w.ambient += stored_light(geometry_word(g.light_address, at)) * e;
         w.n_dot_l += flags.r * s;
         w.seen += w1.a * s;
