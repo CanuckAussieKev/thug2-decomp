@@ -64,9 +64,51 @@ public:
     VkCommandBuffer uploads();
     VkCommandBuffer stream();
     [[nodiscard]] bool stream_begun() const;
+    // (round CPU2) A secondary command buffer from pool `pool` (0 .. kSecondaryPools - 1) of the slot being recorded, to be
+    // begun, recorded (on any one thread at a time per pool) and executed in the stream (vulkan_draws.cpp emit_draws); the
+    // pools reset when the slot comes round. VK_NULL_HANDLE when one couldn't be made.
+    static constexpr std::size_t kSecondaryPools = 8;
+    VkCommandBuffer secondary(std::size_t pool);
     // A new stream command buffer was begun since the last call (the Gpu's bound state is then forgotten).
     bool take_stream_restarted();
 
+    // (round CPU2) Commands recorded later than they were asked for - the per-surface lighting's depth prepass
+    // (vulkan_surface_light.cpp): its draws kept as they come and recorded together (in parallel) at the stream's next
+    // use by anything else, or before the submission. In the stream's order nothing changes: whatever is recorded next
+    // finds them recorded before it - except a use inside a Quiet scope while held (a kept draw's own preparation: its
+    // pass on the view's targets opened, its textures made ready to be sampled - layouts the recording tracks, nothing
+    // the deferred draws read or write).
+    class Deferred {
+    public:
+        virtual void waiting_recorded() = 0;
+
+    protected:
+        Deferred() = default;
+        ~Deferred() = default;
+        Deferred(const Deferred&) = default;
+        Deferred& operator=(const Deferred&) = default;
+        Deferred(Deferred&&) = default;
+        Deferred& operator=(Deferred&&) = default;
+    };
+    // The work waiting (null: none).
+    void defer(Deferred* work) { deferred_ = work; }
+    // While held (the deferred work's owner preparing what it will add), uses of the stream inside a Quiet scope leave it
+    // waiting.
+    void hold_deferred(bool held) { held_ = held; }
+    class Quiet {
+    public:
+        explicit Quiet(Frames& frames) : frames_(frames) { ++frames_.quiet_; }
+        ~Quiet() { --frames_.quiet_; }
+        Quiet(const Quiet&) = delete;
+        Quiet& operator=(const Quiet&) = delete;
+        Quiet(Quiet&&) = delete;
+        Quiet& operator=(Quiet&&) = delete;
+
+    private:
+        Frames& frames_;
+    };
+    // The deferred work recorded now, if any is waiting.
+    void record_deferred();
     // The submission being recorded, and the last one known to have finished.
     [[nodiscard]] uint64_t serial() const { return serial_; }
     [[nodiscard]] uint64_t completed() const { return completed_; }
@@ -125,8 +167,16 @@ public:
     void note_lost(const char* where, VkResult result);
 
 private:
+    // (round CPU2) A pool of secondary command buffers (Frames::secondary), its buffers handed out from the first again
+    // when it is reset.
+    struct SecondaryPool {
+        VkCommandPool pool = VK_NULL_HANDLE;
+        std::vector<VkCommandBuffer> buffers;
+        std::size_t used = 0;
+    };
     struct Slot {
         VkCommandPool pool = VK_NULL_HANDLE;
+        std::array<SecondaryPool, kSecondaryPools> secondaries{}; // (round CPU2)
         VkCommandBuffer uploads = nullptr;
         VkCommandBuffer stream = nullptr;
         VkFence done = VK_NULL_HANDLE;
@@ -155,6 +205,10 @@ private:
 
     VkDevice device_ = nullptr;
     VkQueue queue_ = nullptr;
+    uint32_t queue_family_ = 0; // (round CPU2: the secondary pools')
+    Deferred* deferred_ = nullptr; // (round CPU2)
+    bool held_ = false;
+    int quiet_ = 0;
     Memory* memory_ = nullptr;
     UploadRing* draws_ = nullptr;
     UploadRing* staging_ = nullptr;

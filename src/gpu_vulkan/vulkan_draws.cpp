@@ -28,6 +28,7 @@
 #include <volk.h>
 
 #include "base/core/checked_index.h"
+#include "base/core/parallel_for.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_markers.h"
 #include "engine/gfx/rt_cel.h"
@@ -194,14 +195,16 @@ struct PassClear {
 };
 
 // The pass on the device's targets open (the one open kept when it is on them and nothing is to be cleared as it
-// opens); false when they can't be drawn into.
-bool ensure_pass(Backend& state, const PassClear* clear)
+// opens); false when they can't be drawn into. `secondaries` (round CPU2): a pass whose contents are secondary command
+// buffers (emit_draws) - the same attachments, loaded and stored as an inline one.
+bool ensure_pass(Backend& state, const PassClear* clear, bool secondaries = false)
 {
+    const Frames::Quiet quiet(state.frames); // (round CPU2: a kept draw's pass leaves the deferred depth prepass waiting)
     Surface* const colour = core::at(state.targets, 0);
     Surface* const depth = state.depth;
     OpenPass& pass = state.pass;
     if (pass.open && pass.colour == colour && pass.depth == depth && clear == nullptr &&
-        pass.motion == motion_wanted(state, colour, pass.colour_image)) {
+        pass.motion == motion_wanted(state, colour, pass.colour_image) && pass.secondaries == secondaries) {
         return true;
     }
     end_pass(state);
@@ -266,6 +269,7 @@ bool ensure_pass(Backend& state, const PassClear* clear)
     }
     VkRenderingInfo info{};
     info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    info.flags = secondaries ? VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT : 0U;
     info.renderArea = {.offset = {.x = 0, .y = 0}, .extent = area};
     info.layerCount = 1;
     info.colorAttachmentCount = motion ? 2U : 1U;
@@ -284,6 +288,7 @@ bool ensure_pass(Backend& state, const PassClear* clear)
     pass.depth_image = depth_image;
     pass.motion = motion;
     pass.area = area;
+    pass.secondaries = secondaries;
     ++state.stats.passes;
     return true;
 }
@@ -325,9 +330,8 @@ DrawDynamics dynamics_of(const Backend& state, const GpuStateBlock& block, const
 }
 
 // The dynamic states set where they differ from the stream's.
-void set_dynamic_states(Backend& state, VkCommandBuffer commands, const DrawDynamics& dynamics)
+void set_dynamic_states(BoundState& bound, VkCommandBuffer commands, const DrawDynamics& dynamics)
 {
-    BoundState& bound = state.bound;
     const bool first = !bound.dynamic_set;
     if (first) {
         vkCmdSetFrontFace(commands, VK_FRONT_FACE_CLOCKWISE);
@@ -477,9 +481,9 @@ SamplerKey detail_sampler_key()
 
 // The draw's descriptors pushed (when they differ from those last pushed; `light_inputs` false: without its light inputs -
 // its depth alone drawn).
-void push_descriptors(Backend& state, VkCommandBuffer commands, const PreparedDraw& draw, bool light_inputs)
+void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer commands, const PreparedDraw& draw,
+                      bool light_inputs)
 {
-    BoundState& bound = state.bound;
     const std::array<VkDescriptorImageInfo, kStageCount>& images = draw.images;
     const SurfaceDescriptors& surface = draw.surface;
     const WaterDescriptors& water = draw.water;
@@ -801,9 +805,8 @@ void bind_cel_stream(VkCommandBuffer commands, VkBuffer stream_buffer)
 }
 
 // The draw itself (its indices bound when they changed).
-void issue_draw(Backend& state, VkCommandBuffer commands, const DrawCall& call)
+void issue_draw(BoundState& bound, VkCommandBuffer commands, const DrawCall& call)
 {
-    BoundState& bound = state.bound;
     if (call.indexed) {
         if (call.index_buffer != bound.index_buffer || call.index_offset != bound.index_offset ||
             call.index_type != bound.index_type) {
@@ -837,19 +840,20 @@ VkPipeline cel_hull_pipeline(Backend& state, const GpuStateBlock& block, const S
     std::string error;
     return state.pipelines.pipeline(pipeline_key(state, block, hull, primitive), &error);
 }
-void draw_cel_hull(Backend& state, VkCommandBuffer commands, VkPipeline pipeline, const DrawCall& call)
+void draw_cel_hull(BoundState& bound, VkCommandBuffer commands, VkPipeline pipeline, const DrawCall& call)
 {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-    state.bound.pipeline = pipeline;
+    bound.pipeline = pipeline;
     vkCmdSetCullMode(commands, VK_CULL_MODE_FRONT_BIT);
-    state.bound.cull = VK_CULL_MODE_FRONT_BIT;
-    issue_draw(state, commands, call);
+    bound.cull = VK_CULL_MODE_FRONT_BIT;
+    issue_draw(bound, commands, call);
 }
 
 // A texture's image made ready to be sampled; null (the blank texture) when there is none, it was released while still
 // set, or the open pass draws into it.
 Image* image_to_sample(Backend& state, Texture* texture)
 {
+    const Frames::Quiet quiet(state.frames); // (round CPU2: so do its textures made ready)
     if (texture == nullptr || !state.textures.contains(texture)) {
         return nullptr;
     }
@@ -945,7 +949,8 @@ void log_stats(Backend& state)
     const double frames = static_cast<double>(std::max<uint64_t>(stats.frames, 1));
     get_log("vulkan: frame %llu: %u pipelines (%u refused), shaders %u compiled in %.1f s and %u from the disk cache, "
             "pipelines made in %.1f s (%u while drawing in %.2f s, %u ahead; %u draws without their traced light meanwhile); %.2f ms a frame (%.2f ms of it waiting for the device and the swapchain), %.0f draws and %.1f passes a frame over the last %llu; uploads "
-            "%llu (%.1f MB) in %.2f s; %llu waits for the device",
+            "%llu (%.1f MB) in %.2f s; %llu waits for the device; %.0f draws a frame recorded in parallel (%.1f command "
+            "buffers)",
             static_cast<unsigned long long>(state.frame), static_cast<unsigned>(made.pipelines),
             static_cast<unsigned>(made.refused), static_cast<unsigned>(made.shaders_compiled), made.compile_seconds,
             static_cast<unsigned>(made.shaders_from_disk), made.pipeline_seconds, static_cast<unsigned>(made.made_drawing),
@@ -954,7 +959,8 @@ void log_stats(Backend& state)
             static_cast<double>(stats.draws) / frames,
             static_cast<double>(stats.passes) / frames, static_cast<unsigned long long>(stats.frames),
             static_cast<unsigned long long>(stats.uploads), static_cast<double>(stats.upload_bytes) / kMegabyte,
-            stats.upload_seconds, static_cast<unsigned long long>(stats.finishes));
+            stats.upload_seconds, static_cast<unsigned long long>(stats.finishes),
+            static_cast<double>(stats.parallel_draws) / frames, static_cast<double>(stats.parallel_chunks) / frames);
     const double last = stats.last_present;
     stats = DrawStats{};
     stats.last_present = last;
@@ -1490,7 +1496,10 @@ Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall
         const Image& shown = image != nullptr ? *image : state.blank;
         core::at(out->images, stage) = {.sampler = sampler, .imageView = shown.view, .imageLayout = shown.layout};
     }
-    (void)stream(state); // (a new command buffer: what the last one had bound forgotten - the ring's blocks with it)
+    {
+        const Frames::Quiet quiet(state.frames); // (round CPU2)
+        (void)stream(state); // (a new command buffer: what the last one had bound forgotten - the ring's blocks with it)
+    }
     if (!set_uniforms(state, block, shaders.vertex, images)) {
         return Prepared::kRingFull;
     }
@@ -1535,20 +1544,22 @@ Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall
     return Prepared::kDraw;
 }
 
-void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how)
+namespace {
+
+// A prepared draw's commands into `commands`, each set where it differs from `bound` (what that command buffer has bound
+// and set so far): the pipeline, the dynamic states, the descriptors, the vertex streams, the draw (and a cel outline).
+// It reads `state` and writes only `bound` and `commands` - emit_draws' chunks run it on several threads at once, each
+// with a command buffer and a bound state of its own.
+void emit_commands(const Backend& state, BoundState& bound, VkCommandBuffer commands, const PreparedDraw& draw,
+                   const Emission& how)
 {
-    if (!how.caller_pass && !ensure_pass(state, nullptr)) {
-        return;
-    }
-    VkCommandBuffer commands = stream(state);
-    BoundState& bound = state.bound;
     const VkPipeline pipeline = how.pipeline != VK_NULL_HANDLE ? how.pipeline : draw.pipeline;
     if (pipeline != bound.pipeline) {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         bound.pipeline = pipeline;
     }
-    set_dynamic_states(state, commands, draw.dynamics);
-    push_descriptors(state, commands, draw, how.light_inputs);
+    set_dynamic_states(bound, commands, draw.dynamics);
+    push_descriptors(state, bound, commands, draw, how.light_inputs);
     const DrawCall& call = draw.call;
     if (call.vertex_buffer != bound.vertex_buffer || call.vertex_offset != bound.vertex_offset ||
         call.stride != bound.vertex_stride) {
@@ -1570,12 +1581,144 @@ void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how)
         }
     }
     bind_cel_stream(commands, draw.stream);
-    issue_draw(state, commands, call);
+    issue_draw(bound, commands, call);
     if (draw.hull != VK_NULL_HANDLE && how.pipeline == VK_NULL_HANDLE) {
-        draw_cel_hull(state, commands, draw.hull, call); // (added by cel shading)
+        draw_cel_hull(bound, commands, draw.hull, call); // (added by cel shading)
     }
+}
+
+} // namespace
+
+bool ensure_draw_pass(Backend& state) { return ensure_pass(state, nullptr); }
+
+void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how)
+{
+    if (!how.caller_pass && !ensure_pass(state, nullptr)) {
+        return;
+    }
+    VkCommandBuffer commands = stream(state);
+    emit_commands(state, state.bound, commands, draw, how);
     ++state.stats.draws;
 }
+
+namespace {
+
+// (round CPU2) The fewest draws a chunk of emit_draws is given: below it a command buffer's own cost (begun, its states
+// all set again, executed) outweighs what another thread saves.
+constexpr std::size_t kLeastChunkDraws = 64;
+// The most chunks a list is split into (Frames::secondary's pools a frame slot).
+constexpr std::size_t kMostChunks = Frames::kSecondaryPools;
+constexpr uint64_t kReportChunkFailed = 0xC4C2U;
+// (set_parallel_recording; read under the backend's lock)
+bool& parallel_on()
+{
+    static bool on = true;
+    return on;
+}
+// (parallel_recorded_draws)
+uint64_t& parallel_recorded()
+{
+    static uint64_t recorded = 0;
+    return recorded;
+}
+} // namespace
+
+void set_parallel_recording(bool on) { parallel_on() = on; }
+
+uint64_t parallel_recorded_draws() { return parallel_recorded(); }
+
+void emit_draws(Backend& state, std::span<const DrawEmission> draws)
+{
+    const std::size_t chunks = std::min({core::parallel_threads(), draws.size() / kLeastChunkDraws, kMostChunks});
+    // (inline, one at a time: too few to share, or a query counting the open pass's draws - a pass of secondary command
+    // buffers would end it)
+    const bool counted = state.pass.open && !state.pass.queries.empty();
+    if (!parallel_on() || chunks < 2 || counted || !ensure_pass(state, nullptr, true)) {
+        for (const DrawEmission& each : draws) {
+            emit_draw(state, *each.draw, each.how);
+        }
+        return;
+    }
+    const OpenPass& pass = state.pass;
+    const std::array<VkFormat, 2> colour_formats{pass.colour_image->format,
+                                                 pass.motion ? state.motion.image.format : VK_FORMAT_UNDEFINED};
+    const VkCommandBufferInheritanceRenderingInfo rendering{
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .viewMask = 0,
+        .colorAttachmentCount = pass.motion ? 2U : 1U,
+        .pColorAttachmentFormats = colour_formats.data(),
+        .depthAttachmentFormat = pass.depth_image != nullptr ? pass.depth_image->format : VK_FORMAT_UNDEFINED,
+        .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
+        .rasterizationSamples = pass.colour_image->samples};
+    const VkCommandBufferInheritanceInfo inheritance{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO,
+                                                     .pNext = &rendering,
+                                                     .renderPass = VK_NULL_HANDLE,
+                                                     .subpass = 0,
+                                                     .framebuffer = VK_NULL_HANDLE,
+                                                     .occlusionQueryEnable = VK_FALSE,
+                                                     .queryFlags = 0,
+                                                     .pipelineStatistics = 0};
+    const VkCommandBufferBeginInfo begin{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                                         .pNext = nullptr,
+                                         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
+                                                  VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT,
+                                         .pInheritanceInfo = &inheritance};
+    std::array<VkCommandBuffer, kMostChunks> buffers{};
+    for (std::size_t chunk = 0; chunk < chunks; ++chunk) {
+        core::at(buffers, chunk) = state.frames.secondary(chunk);
+    }
+    // Each chunk a run of the list in its order, recorded on its own thread from a fresh bound state (its first draw sets
+    // everything); executed in the chunks' order, the commands are the list's, drawn as emit_draw draws them one by one.
+    std::array<bool, kMostChunks> recorded{};
+    const Backend& reading = state;
+    core::parallel_for(chunks, [&](std::size_t chunk) {
+        VkCommandBuffer commands = core::at(buffers, chunk);
+        if (commands == VK_NULL_HANDLE || vkBeginCommandBuffer(commands, &begin) != VK_SUCCESS) {
+            return;
+        }
+        BoundState bound;
+        const std::size_t first = draws.size() * chunk / chunks;
+        const std::size_t end = draws.size() * (chunk + 1) / chunks;
+        for (std::size_t i = first; i < end; ++i) {
+            const DrawEmission& each = draws[i];
+            emit_commands(reading, bound, commands, *each.draw, each.how);
+        }
+        core::at(recorded, chunk) = vkEndCommandBuffer(commands) == VK_SUCCESS;
+    });
+    const bool all = std::all_of(recorded.begin(), recorded.begin() + static_cast<std::ptrdiff_t>(chunks),
+                                 [](bool done) { return done; });
+    if (all) {
+        vkCmdExecuteCommands(stream(state), static_cast<uint32_t>(chunks), buffers.data());
+        state.stats.draws += draws.size();
+        state.stats.parallel_draws += draws.size();
+        state.stats.parallel_chunks += chunks;
+        parallel_recorded() += draws.size();
+    }
+    end_pass(state);
+    // (the stream's commands' state after secondary command buffers: undefined - set again; the uniform blocks copied
+    // into the ring are still there)
+    BoundState fresh;
+    fresh.uniforms_kept = state.bound.uniforms_kept;
+    fresh.vertex_uniforms = state.bound.vertex_uniforms;
+    fresh.fragment_uniforms = state.bound.fragment_uniforms;
+    fresh.vertex_block = state.bound.vertex_block;
+    fresh.fragment_block = state.bound.fragment_block;
+    fresh.surface_kept = state.bound.surface_kept;
+    fresh.surface_uniforms = state.bound.surface_uniforms;
+    fresh.surface_block = state.bound.surface_block;
+    state.bound = fresh;
+    if (!all) {
+        if (first_report(state, kReportChunkFailed)) {
+            get_log("vulkan: a list of draws couldn't be recorded in parallel - recorded one by one");
+        }
+        for (const DrawEmission& each : draws) {
+            emit_draw(state, *each.draw, each.how);
+        }
+    }
+}
+
 
 long record_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call)
 {

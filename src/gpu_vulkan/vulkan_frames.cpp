@@ -80,6 +80,7 @@ bool Frames::init(const Context& context, Memory* memory, const Rings& rings)
 {
     device_ = context.device();
     queue_ = context.queue();
+    queue_family_ = context.queue_family();
     memory_ = memory;
     draws_ = rings.draws;
     staging_ = rings.staging;
@@ -218,6 +219,11 @@ void Frames::shutdown()
         if (each.pool != VK_NULL_HANDLE) {
             vkDestroyCommandPool(device_, each.pool, nullptr); // (frees its command buffers)
         }
+        for (SecondaryPool& secondaries : each.secondaries) { // (round CPU2)
+            if (secondaries.pool != VK_NULL_HANDLE) {
+                vkDestroyCommandPool(device_, secondaries.pool, nullptr);
+            }
+        }
         each = Slot{};
     }
     if (timing_ != VK_NULL_HANDLE) {
@@ -258,8 +264,20 @@ VkCommandBuffer Frames::uploads()
     return now.uploads;
 }
 
+void Frames::record_deferred()
+{
+    if (deferred_ != nullptr) {
+        Deferred* const work = deferred_;
+        deferred_ = nullptr; // (its own recording uses the stream)
+        work->waiting_recorded();
+    }
+}
+
 VkCommandBuffer Frames::stream()
 {
+    if (deferred_ != nullptr && !(held_ && quiet_ > 0)) { // (round CPU2)
+        record_deferred();
+    }
     Slot& now = slot();
     if (!now.stream_begun) {
         now.stream_begun = begin(now.stream);
@@ -277,6 +295,37 @@ VkCommandBuffer Frames::stream()
         }
     }
     return now.stream;
+}
+
+VkCommandBuffer Frames::secondary(std::size_t pool)
+{
+    if (pool >= kSecondaryPools || device_ == nullptr) {
+        return VK_NULL_HANDLE;
+    }
+    SecondaryPool& own = core::at(slot().secondaries, pool);
+    if (own.pool == VK_NULL_HANDLE) {
+        const VkCommandPoolCreateInfo create{.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                                             .pNext = nullptr,
+                                             .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
+                                             .queueFamilyIndex = queue_family_};
+        if (vkCreateCommandPool(device_, &create, nullptr, &own.pool) != VK_SUCCESS) {
+            own.pool = VK_NULL_HANDLE;
+            return VK_NULL_HANDLE;
+        }
+    }
+    if (own.used == own.buffers.size()) {
+        VkCommandBuffer made = VK_NULL_HANDLE;
+        const VkCommandBufferAllocateInfo allocate{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                                                   .pNext = nullptr,
+                                                   .commandPool = own.pool,
+                                                   .level = VK_COMMAND_BUFFER_LEVEL_SECONDARY,
+                                                   .commandBufferCount = 1};
+        if (vkAllocateCommandBuffers(device_, &allocate, &made) != VK_SUCCESS) {
+            return VK_NULL_HANDLE;
+        }
+        own.buffers.push_back(made);
+    }
+    return core::at(own.buffers, own.used++);
 }
 
 bool Frames::take_stream_restarted()
@@ -344,6 +393,7 @@ void Frames::destroy(Retired& retired)
 
 bool Frames::submit(VkSemaphore acquired, VkSemaphore presented)
 {
+    record_deferred(); // (round CPU2: nothing deferred is left out of the submission)
     Slot& now = slot();
     if (lost_.lost) { // (round GD: nothing more submitted - what was recorded is dropped)
         if (now.uploads_begun) {
@@ -439,6 +489,12 @@ void Frames::recycle(Slot& slot)
     read_timing(slot);
     pass_profile_.read({.slot = static_cast<uint32_t>(&slot - slots_.data()), .frame = slot.frame}); // (round PF)
     vkResetCommandPool(device_, slot.pool, 0);
+    for (SecondaryPool& secondaries : slot.secondaries) { // (round CPU2)
+        if (secondaries.pool != VK_NULL_HANDLE && secondaries.used > 0) {
+            vkResetCommandPool(device_, secondaries.pool, 0);
+        }
+        secondaries.used = 0;
+    }
     slot.pending = false;
 }
 

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <volk.h>
 
 #include "gpu_vulkan/ff_key.h"
@@ -97,5 +98,25 @@ struct Emission {
 };
 // Its commands recorded in the stream (the pass on the device's targets opened when it isn't). The caller holds the lock.
 void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how = {});
+
+// (round CPU2) A list of prepared draws for the device's targets as they are now (not into a caller's pass) emitted in
+// its order, as emit_draw would one by one - but recorded in parallel: the list cut into runs, each run's commands
+// recorded on a thread of its own (core::parallel_for) into a secondary command buffer from a fresh bound state, the
+// buffers executed in the runs' order inside one pass of secondary command buffers (the same attachments, loaded and
+// stored), the pass then ended. Multithreaded command recording as 2026 Vulkan / D3D12 renderers do it for their
+// depth prepass and base pass (UE's parallel mesh draw command translation, Frostbite's / id Tech's per-thread command
+// lists): the GPU draws the same commands in the same order - only redundant state is set again at each run's start.
+// A short list, or a pass with a query counting its draws open, is emitted one by one instead.
+struct DrawEmission {
+    const PreparedDraw* draw = nullptr;
+    Emission how;
+};
+void emit_draws(Backend& state, std::span<const DrawEmission> draws);
+// (the checks') false: every list emitted one by one in the stream (on by default)
+void set_parallel_recording(bool on);
+// (the checks') The draws recorded in parallel so far.
+[[nodiscard]] uint64_t parallel_recorded_draws();
+// (round CPU2) The pass on the device's targets open (as a draw opens it); false when they can't be drawn into.
+bool ensure_draw_pass(Backend& state);
 
 } // namespace render::vulkan
