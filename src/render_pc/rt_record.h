@@ -92,6 +92,17 @@ void release_emission_map(GpuTexture* map);
 // draw_world, before anything is drawn: the record cleared and filled - instances (meshes and materials registered,
 // changed ones reported) and lights.
 void record_frame();
+// (round PERSIST) The world's record kept a place of its walk from frame to frame (rt_record.cpp State::world_places):
+// kOff finds every entry by its lookups (as before), kOn (the default) follows each place's entries while their maps
+// have dropped none, kCheck records the world both ways each frame and checks each place's answers (the world's and the
+// objects') against the lookups', counting those that differ (logged; the checks' and a validation run's).
+enum class WorldPlacesMode : uint8_t { kOff, kOn, kCheck };
+void set_world_places(WorldPlacesMode mode);
+struct WorldPlacesStats {
+    uint64_t checked = 0;   // the world's instances recorded both ways, and each place's answers checked
+    uint64_t differing = 0; // ... not the same
+};
+[[nodiscard]] WorldPlacesStats world_places_stats();
 // draw_viewport, the world's camera chosen: the viewport's camera added; the frame's first: begin_frame.
 void camera_chosen(int viewport);
 // (the one lighting path - the objects' shadows) An instance drawn lit by the game's lights (Singleton::render, as it

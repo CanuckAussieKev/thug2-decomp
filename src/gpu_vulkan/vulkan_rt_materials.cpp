@@ -510,6 +510,7 @@ void MaterialTable::shutdown(Backend& state)
     dirty_.clear();
     dirty_mark_.clear();
     slots_.clear();
+    ++slot_changes_;
     slot_textures_.clear();
     slot_users_.clear();
     free_slots_.clear();
@@ -666,6 +667,7 @@ uint32_t MaterialTable::slot_for(Texture* texture)
         return 0;
     }
     slots_.emplace(texture, slot);
+    ++slot_changes_;
     core::at(slot_textures_, slot) = texture;
     slots_to_write_.push_back(slot);
     return slot;
@@ -780,6 +782,7 @@ void MaterialTable::texture_released(Backend& state, Texture* texture)
     }
     const uint32_t slot = found->second;
     slots_.erase(found);
+    ++slot_changes_;
     core::at(slot_textures_, slot) = nullptr;
     // (white at once: the image goes when the submissions that may read it have finished, the slot no sooner)
     write_slots(state, current_.set, {slot});
@@ -985,6 +988,12 @@ uint64_t MaterialTable::changes() const
 {
     const std::scoped_lock lock(mutex_);
     return changes_;
+}
+
+uint64_t MaterialTable::slot_changes() const
+{
+    const std::scoped_lock lock(mutex_);
+    return slot_changes_;
 }
 
 } // namespace render::vulkan

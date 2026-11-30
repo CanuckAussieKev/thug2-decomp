@@ -167,6 +167,14 @@ struct ObjectLighting {
 // while the light rays (ray_blocked / seen_through: next-event estimation, ReSTIR DI's and GI's visibility) stopped at
 // it - one mesh two ways.
 [[nodiscard]] bool ray_hidden(const MeshRef* mesh);
+// (round PERSIST - rt_record's world places) The same, with the mesh's light-volume verdict given (rt_record::
+// light_volume_mesh's, which the caller has) and the relit data's part kept by the caller in `kept`: taken again only when
+// what it reads has changed since (the status, an entry made or dropped, a mesh's buffer).
+struct HiddenKept {
+    bool hidden = false;
+    uint64_t generation = 0; // (0: not taken)
+};
+[[nodiscard]] bool ray_hidden(const MeshRef* mesh, bool light_volume, HiddenKept* kept);
 // (round P10 - objects relit) Whether an object (a Singleton) drawn with its own colours is one of the relit level's
 // world meshes now (WorldMesh::object - listed this frame): its meshes are drawn from their light store, or each with
 // the light field's ratio where it stands when it has none (unlit_world_colour) - not the instance's ratio as a whole.

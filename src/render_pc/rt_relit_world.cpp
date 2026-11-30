@@ -269,6 +269,9 @@ const rt::RelitDataMesh* data_of(const LevelData& data, const std::shared_ptr<co
 struct State {
     std::unordered_map<const VertexBufferData*, Entry> entries;
     std::unordered_map<const MeshRef*, const VertexBufferData*> buffer_of;
+    // (round PERSIST) moved on whenever what ray_hidden reads may have changed - the status, an entry made or dropped,
+    // a mesh's buffer - so a caller may keep its verdict on an entry (HiddenKept) until it does
+    uint64_t hidden_generation = 1;
     std::vector<const VertexBufferData*> order; // the entries in the order the world gave them
     uint64_t listing = 0;                        // each update's order made again: its number (Entry::listed)
     rt::RelitModel model;
@@ -1083,6 +1086,7 @@ void list_world(std::span<const WorldMesh> world)
                 forget_entry(kept->second);
                 std::erase(st.order, mesh.source);
                 st.entries.erase(kept);
+                ++st.hidden_generation;
             }
         }
         if (!st.entries.contains(mesh.source)) {
@@ -1094,6 +1098,7 @@ void list_world(std::span<const WorldMesh> world)
             st.refused.erase(mesh.mesh);
             st.buffer_of.insert_or_assign(mesh.mesh, mesh.source);
             st.entries.emplace(mesh.source, std::move(entry));
+            ++st.hidden_generation;
         }
         Entry& entry = st.entries.at(mesh.source);
         entry.input.id = mesh.id; // (ids are the RayTracing's: the hits are looked up by them)
@@ -1460,6 +1465,9 @@ void rebounce(rt::RayTracing& tracer, const rt::RelitSettings& settings, const r
 void log_status(Status status)
 {
     State& st = state();
+    if (st.status != status) {
+        ++st.hidden_generation; // (round PERSIST: given each frame - moved on only when it changes)
+    }
     st.status = status;
     if (status != Status::kRelit) {
         rt::note_sun_used(rt::SunUser::kRelit, false, {}); // (added by the scene's sun: the bake kept)
@@ -1843,6 +1851,7 @@ void update(std::span<const WorldMesh> world, bool stable, rt::RayTracing& trace
     level_changed(level);
     if (st.status == Status::kOff) {
         st.status = Status::kWaiting;
+        ++st.hidden_generation;
     }
     if (!stable || world.empty() || level == 0) {
         return;
@@ -2044,6 +2053,7 @@ void buffer_released(const VertexBufferData* buffer)
     forget_entry(entry->second);
     std::erase_if(st.buffer_of, [buffer](const auto& kept) { return kept.second == buffer; });
     st.entries.erase(entry);
+    ++st.hidden_generation;
     std::erase(st.order, buffer);
 }
 
@@ -2066,6 +2076,7 @@ void mesh_released(const MeshRef* mesh)
     }
     const VertexBufferData* buffer = found->second;
     st.buffer_of.erase(found);
+    ++st.hidden_generation;
     const auto entry = st.entries.find(buffer);
     if (entry != st.entries.end() && entry->second.mesh == mesh) {
         forget_entry(entry->second);
@@ -2200,6 +2211,19 @@ bool light_card_hidden(const MeshRef* mesh)
            (rt_record::light_card_material(mesh->material()) || rt_record::light_volume_mesh(mesh));
 }
 
+namespace {
+// ray_hidden's part the relit data decides: the mesh's entry a baked shadow or a glow card (the level relit).
+bool entry_hidden(const State& st, const MeshRef* mesh)
+{
+    const auto buffer = st.buffer_of.find(mesh);
+    if (buffer == st.buffer_of.end()) {
+        return false;
+    }
+    const auto entry = st.entries.find(buffer->second);
+    return entry != st.entries.end() && (entry->second.baked_shadow || entry->second.glow_card);
+}
+} // namespace
+
 bool ray_hidden(const MeshRef* mesh)
 {
     if (light_card_hidden(mesh)) {
@@ -2209,12 +2233,23 @@ bool ray_hidden(const MeshRef* mesh)
     if (st.status != Status::kRelit || mesh == nullptr) {
         return false;
     }
-    const auto buffer = st.buffer_of.find(mesh);
-    if (buffer == st.buffer_of.end()) {
+    return entry_hidden(st, mesh);
+}
+
+bool ray_hidden(const MeshRef* mesh, bool light_volume, HiddenKept* kept)
+{
+    const State& st = state();
+    if (st.status != Status::kRelit || mesh == nullptr) {
         return false;
     }
-    const auto entry = st.entries.find(buffer->second);
-    return entry != st.entries.end() && (entry->second.baked_shadow || entry->second.glow_card);
+    if (light_volume || rt_record::light_card_material(mesh->material())) {
+        return true; // (light_card_hidden)
+    }
+    if (kept->generation != st.hidden_generation) {
+        kept->hidden = entry_hidden(st, mesh);
+        kept->generation = st.hidden_generation;
+    }
+    return kept->hidden;
 }
 
 bool unlit_world_colour(const MeshRef* mesh, std::array<uint8_t, 4>* out)

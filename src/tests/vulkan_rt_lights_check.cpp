@@ -2722,9 +2722,11 @@ bool standing_point(int x, int y, double z, Vec3* at)
 // (round SKIN2) kLitPane: a lit object's see-through pane (alpha-blended, no depth written, wholly opaque by its alpha -
 // its pixels its own light) kPaneHeight over the floor beside the box, on the side away from the sun - the box's sun
 // shadow falls across part of it; lit by the one light (linear: its key the sun, nothing else)
-enum class Over : uint8_t { kNothing, kGlass, kGlow, kLitGlow, kCoverFull, kCoverHigh, kCoverLow, kLitPane, kTiles };
+enum class Over : uint8_t { kNothing, kGlass, kGlow, kLitGlow, kCoverFull, kCoverHigh, kCoverLow, kLitPane, kTiles, kTilesAgain };
 // (round CPU2) kTiles: kTileSide x kTileSide opaque tiles over the floor, each a little larger than its cell - its
 // neighbours overlapping it in the same plane, so the last drawn shows: the picture depends on the draws' order
+// (round PERSIST) kTilesAgain: the tiles, then the same tiles again as they come (the world's surfaces no longer being
+// drawn - not kept, not lit per surface; the view's light state otherwise the same): one block in two roles
 constexpr int kTileSide = 16;
 constexpr double kTileCell = 15.0;
 constexpr double kTileOverlap = 1.6;
@@ -2969,17 +2971,22 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
                              sizeof(ColourVertex));
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
-    } else if (over == Over::kTiles) {
+    } else if (over == Over::kTiles || over == Over::kTilesAgain) {
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
-        for (int i = 0; i < kTileSide * kTileSide; ++i) {
-            const double x0 = (static_cast<double>(i % kTileSide) - (kTileSide / 2)) * kTileCell;
-            const double z0 = (static_cast<double>(i / kTileSide) - (kTileSide / 2)) * kTileCell;
-            const auto index = static_cast<uint32_t>(i);
-            const uint32_t colour = 0xFF000000U | ((index * 0x9E3779B1U) >> 8U);
-            const std::vector<ColourVertex> quad =
-                quad_at(kOverFloor, x0, x0 + (kTileCell * kTileOverlap), z0, z0 + (kTileCell * kTileOverlap), colour);
-            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
-                                 sizeof(ColourVertex));
+        for (int pass = 0; pass < (over == Over::kTilesAgain ? 2 : 1); ++pass) {
+            if (pass == 1) {
+                rt::set_world_surfaces_drawing(false); // (round PERSIST: drawn as they come)
+            }
+            for (int i = 0; i < kTileSide * kTileSide; ++i) {
+                const double x0 = (static_cast<double>(i % kTileSide) - (kTileSide / 2)) * kTileCell;
+                const double z0 = (static_cast<double>(i / kTileSide) - (kTileSide / 2)) * kTileCell;
+                const auto index = static_cast<uint32_t>(i);
+                const uint32_t colour = 0xFF000000U | ((index * 0x9E3779B1U) >> 8U);
+                const std::vector<ColourVertex> quad =
+                    quad_at(kOverFloor, x0, x0 + (kTileCell * kTileOverlap), z0, z0 + (kTileCell * kTileOverlap), colour);
+                gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3),
+                                     quad.data(), sizeof(ColourVertex));
+            }
         }
     } else if (over != Over::kNothing) {
         const bool glass = over == Over::kGlass;
@@ -5402,6 +5409,58 @@ void run_parallel_recording(render::Gpu& gpu, std::span<const SceneMesh> meshes,
                      text::format("the tiles with their translations kept as afresh: %zu, %zu and %zu pixels differ "
                                   "(kept, reused, checked)",
                                   std::get<0>(differing), std::get<1>(differing), std::get<2>(differing)));
+    }
+    // (round PERSIST - round CACHED's coverage) The draw's role is part of its translation's key: the tiles kept (prepared
+    // to be shaded per surface) and then drawn again as they come, every other term of their keys the same - each role
+    // its own translation, never the other's (kCheck: none prepared differently; the picture as afresh).
+    if (ok) {
+        std::array<std::vector<uint8_t>, 4> views;
+        constexpr std::array<render::vulkan::DrawCacheMode, 4> kModes{
+            render::vulkan::DrawCacheMode::kOff, render::vulkan::DrawCacheMode::kOn, render::vulkan::DrawCacheMode::kOn,
+            render::vulkan::DrawCacheMode::kCheck};
+        std::array<render::vulkan::DrawCacheStats, 4> stats{};
+        for (std::size_t i = 0; ok && i < views.size(); ++i) {
+            const render::vulkan::DrawCacheStats before = render::vulkan::draw_cache_stats();
+            {
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                render::vulkan::set_draw_cache(core::at(kModes, i));
+                if (i == 1) {
+                    render::vulkan::forget_draw_translations();
+                }
+            }
+            ok = draw_per_surface(gpu, targets, meshes, false, Over::kTilesAgain, frame, &core::at(views, i));
+            const render::vulkan::DrawCacheStats after = render::vulkan::draw_cache_stats();
+            core::at(stats, i) = {.reused = after.reused - before.reused,
+                                  .made = after.made - before.made,
+                                  .checked = after.checked - before.checked,
+                                  .differing = after.differing - before.differing};
+        }
+        {
+            render::vulkan::Backend& state = render::vulkan::backend();
+            const std::scoped_lock lock(state.mutex);
+            render::vulkan::set_draw_cache(render::vulkan::DrawCacheMode::kOn);
+        }
+        ++frame;
+        std::size_t differing = 0;
+        for (std::size_t i = 1; i < views.size(); ++i) {
+            const std::vector<uint8_t>& a = views.front();
+            const std::vector<uint8_t>& b = core::at(views, i);
+            differing += a.size() != b.size() ? 1 : 0;
+            for (std::size_t k = 0; k + 8 <= a.size() && k + 8 <= b.size(); k += 8) {
+                differing += std::memcmp(a.data() + k, b.data() + k, 8) != 0 ? 1 : 0;
+            }
+        }
+        // (the translations made from fresh: the kept tiles' and, under its own role, theirs as they come)
+        const render::vulkan::DrawCacheStats& first = core::at(stats, 1);
+        const render::vulkan::DrawCacheStats& checked = core::at(stats, 3);
+        tally->check(ok && first.made >= 2 && checked.checked > 0 && checked.differing == 0 && differing == 0,
+                     text::format("one block in two roles (kept, then as it comes): %llu translations made, %llu "
+                                  "reused; checked %llu, %llu prepared differently; %zu pixels differ from afresh",
+                                  static_cast<unsigned long long>(first.made),
+                                  static_cast<unsigned long long>(first.reused),
+                                  static_cast<unsigned long long>(checked.checked),
+                                  static_cast<unsigned long long>(checked.differing), differing));
     }
     gpu.set_render_target(0, nullptr);
     gpu.set_depth_surface(nullptr);
