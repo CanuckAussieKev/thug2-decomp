@@ -7007,6 +7007,28 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   The update paths' run-to-run "swing" is not theirs: their counts and the table stay steady while their time steps
   between two levels within a run, at the same moments as ReSTIR DI's primary surfaces and the fog's froxel light (a
   neighbour's time moving the other way) - the profile's attribution between adjacent passes, not the cache's work.
+- **Round OMM: opacity micromaps for the seen-through candidates; the radiance cache's table at 2^20** (measured,
+  2560 x 1440, DLSS Quality + RR, base / after / after / base on a quiet GPU):
+  - A blended surface with no alpha test (blend 5 / 6 - every blend render_pc makes) now has transparent
+    micro-triangles where hit_blend's coverage is 0 everywhere (blend 5's drawn alpha 0 over the footprint, blend 6's
+    fixed alpha 0), not only where an alpha test rejects; water is left out with glass (a pane at any coverage). Output
+    unchanged. Barcelona's fountain: 624 meshes keep a micromap where 557 did, the blended ones' transparent
+    micro-triangles 0.95 -> 1.71 M - and the frame no faster (within 0.2 ms): the candidates that cost (the mist's
+    cards, painted grime, glass, the fountain's water) are a partial alpha or a pane, which no micromap can decide.
+  - Tried and dropped: the particles' cards baked with each build (NVIDIA's OMM guidance for particles; a transparent-
+    only mode for cards drawn apart, the buffers kept from frame to frame, the counts summed per subgroup). The mist's
+    cards are ~22 % transparent micro-triangles, the rest unknown; the bake and micromap build cost 0.1 - 0.6 ms in the
+    scene builds and the light rays' passes won nothing.
+  - The table's capacity 2^19 -> 2^20 entries (SHaRC's fixed table, its sample's 2^22): Barcelona's ~610 000 live
+    entries no longer drop 1 - 2 % of the update paths' claims. Resolve +0.05 - 0.07 ms, GI's continued paths -0.2 ms
+    and the front layer's light -0.15 ms at Barcelona (likely fewer probe steps in a table under 60 % full), GI spatial /
+    temporal +0.1 - 0.3 ms at Barcelona noon; the frame within +-0.6 ms (night -0.4, noon +0.5 at Barcelona; New
+    Orleans -0.4 / +0.1). Its output: scene_bias at the six spots within the runs' spread (three night runs a side),
+    the noise in a pan at the fountain no larger (moving 23.77 -> 23.43, stopped 24.96 -> 24.03 against the
+    reference).
+  - SHaRC's 5 x 5 update density (4 % of the pixels) dropped: restir_gi_check's frame-to-frame stability of the floor
+    with the grid's candidates failed (0.1440 of its mean against the pool's 0.1057, at most 1.25 x; 4 x 4: 0.1315 /
+    0.1321) - each 12-pixel cell gets ~6 samples a frame instead of ~9.
 - **Round REUSE: the front layer's light by reservoirs**: the layer's points take the light list's light (all but the
   disc) as ReSTIR DI does with temporal reuse (Bitterli et al. 2020; RTXDI's reuse on secondary surfaces): each frame
   kFrontLayerCandidates (2) draws of light_sample without their rays (LL_SAMPLE_KEPT, `ll_sample_traced = false`: the
