@@ -607,8 +607,10 @@ Direct3D 9 (V7).
   destroyed, its pools and rings started again), which the main loop calls after the simulation step and before it
   reads the frame's time - a tick's frame and a render-only frame (`max_fps`) both read their time right after the
   same wait, so a device-paced loop shows each frame's motion in step with its presents (before, a tick's frame read
-  its time ~1.4 ms after the wait, after its logic, and a render-only frame right after it: BA's motion half that off
-  the presents' spacing). Every per-slot user asks for the slot (the command buffers, `slot_index`, `retire`, the
+  its time ~1.4 ms after the wait, after its logic, and a render-only frame right after it: at BA's fountain, GPU-bound,
+  the motion shown was 0.86 ms off the presents' spacing at the median, 0.29 ms after). The original's clear of the
+  next frame right after the present (`finish_rendering`) is kept for the next frame's BeginScene
+  (`begin_frame_draw`) - recorded at the present, it was the next frame's first use of its slot. Every per-slot user asks for the slot (the command buffers, `slot_index`, `retire`, the
   rings' copies, the ray-tracing scene's frame): a use before the frame's wait makes the slot ready there - never a
   write into a frame still in flight - and is counted as early (the log's "the frame slot waited for at N frames'
   start, early at M" line every 10 s; `Frames::set_slot_check` keeps each early use's place for the checks). A swapchain out of date or suboptimal is made again by the next present; the back
