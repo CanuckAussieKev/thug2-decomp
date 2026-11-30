@@ -78,7 +78,8 @@ constexpr uint32_t kBindingCount = kBindingShade + 1;
 constexpr VkDeviceSize kReservoirBytes = 32; // (two uvec4s a pixel of the view)
 constexpr VkDeviceSize kQueueHeadBytes = 16;   // (a queue's dispatch and its length, before its entries)
 constexpr VkDeviceSize kTailEntryBytes = 8 * 16; // (round TAIL: TAIL_WORDS uvec4s a queued pixel - its entry, its hit records)
-constexpr VkDeviceSize kShadeEntryBytes = 4;     // (round TAIL: a tail slot)
+constexpr VkDeviceSize kShadeEntryBytes = 4 * 4; // (round TAIL: a tail slot in each of the four shade queues)
+constexpr VkDeviceSize kShadeHeadBytes = 4 * 16;   // (round TAIL: the four queues' heads - TAIL_QUEUES)
 constexpr VkDeviceSize kBounceEntryBytes = 48; // (three)
 constexpr uint32_t kTailGroup = 64;           // (the shader's TAIL_GROUP)
 static_assert(kTailGroup == 8 * 8);
@@ -207,12 +208,13 @@ layout(std430, set = 0, binding = 25) buffer Bounced {
 // written, and the last view's, read
 layout(std430, set = 0, binding = 26) writeonly buffer LayerReservoirs { uvec4 reservoirs_now[]; };
 layout(std430, set = 0, binding = 27) readonly buffer LayerReservoirsBefore { uvec4 reservoirs_before[]; };
-// (round TAIL) the tail's shade pass's queue: its dispatch, its length, then the tail's slot of each pixel queued (queue_shade)
+// (round TAIL) the tail's shade queues (queue_shade): TAIL_QUEUES heads - each its dispatch (x, y, z) and its length; the
+// hits of ray 0, 1 and 2 to light, then the pixels to finish - then their entries interleaved (entry i of queue q at
+// i x TAIL_QUEUES + q), each a tail slot
+const uint TAIL_QUEUES = 4u;
+const uint TAIL_FINISH = 3u;
 layout(std430, set = 0, binding = 28) buffer TailShade {
-    uint shade_groups;
-    uint shade_rows;
-    uint shade_depth;
-    uint shade_count;
+    uvec4 shade_heads[TAIL_QUEUES];
     uint shade_slots[];
 };
 const uint TAIL_WORDS = 8u; // (round TAIL: a tail pixel's uvec4s - its entry and its hit records)
@@ -309,7 +311,7 @@ vec3 front_normal(ivec2 p, vec3 here, vec3 dir, bool water)
 
 )";
 constexpr const char* kBodyTail = R"(
-#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE)
+#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH)
 // (round GPU) A pixel whose rest surface faces up queued for the tail pass (mirror_and_behind): its place, its random
 // sequence's state, its history's frames, whether it is water; the tail's dispatch grows a group every TAIL_GROUP.
 void queue_tail(ivec2 p, uint rng, float frames, bool water)
@@ -371,7 +373,7 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
 }
 #endif
 
-#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_BOUNCE)
+#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE)
 // (round GPU) A pixel whose bounce is traced queued for the bounce pass: its place, its random sequence's state, whether
 // it is water and its cell trusted, its light samples' sum, the trusted cell's bounce. The bounce pass's dispatch grows a
 // group every TAIL_GROUP.
@@ -643,7 +645,7 @@ void main()
 }
 #endif
 
-#if defined(PASS_TAIL) || defined(PASS_TAIL_SHADE)
+#if defined(PASS_TAIL) || defined(PASS_TAIL_SHADE) || defined(PASS_TAIL_FINISH)
 // (round LW) The closest surface along `r` from `origin` a mirror sees: the world, the objects, the cut-outs by their
 // alpha. False: nothing met (the sky's light that way).
 bool mirror_hit(vec3 origin, vec3 r, out uint instance, out uint primitive, out uint id, out vec2 barycentrics, out float t,
@@ -782,13 +784,13 @@ void tail_finish(ivec2 p, vec3 here, vec3 dir, float frames, vec3 lit[3], float 
 // Ray 2: where ray 1 met a blended surface (one the prepass would keep - over half covering): what lies behind it, as
 // the mirror sees, for the rest of its coverage - a surface over its coverage, as the path tracer meets it
 // (HIT_COVERAGE): a foam card round a buoy under the water's sheet is not a white floor.
-void queue_shade(uint slot)
+void queue_shade(uint q, uint slot)
 {
-    uint at = atomicAdd(shade_count, 1u);
+    uint at = atomicAdd(shade_heads[q].w, 1u);
     if (at % TAIL_GROUP == 0u) {
-        atomicAdd(shade_groups, 1u);
+        atomicAdd(shade_heads[q].x, 1u);
     }
-    shade_slots[at] = slot;
+    shade_slots[at * TAIL_QUEUES + q] = slot;
 }
 void main()
 {
@@ -897,70 +899,89 @@ void main()
     tail[base + 5u] = hit[2];
     tail[base + 6u] = layer_hit;
     tail[base + 7u] = uvec4(floatBitsToUint(bary_y), floatBitsToUint(layer_y));
-    queue_shade(slot);
+    for (uint ray = 0u; ray < 3u; ++ray) {
+        if ((flags & (1u << ray)) != 0u) {
+            queue_shade(ray, slot);
+        }
+    }
+    queue_shade(TAIL_FINISH, slot);
 }
 #endif
 
 #ifdef PASS_TAIL_SHADE
-// (round TAIL) The tail's shade pass: one thread a pixel whose rays met a surface to light (the trace pass's queue - the
-// pixels compacted), each hit's surface found again from its record (hit_surface_at by its instance, triangle and
-// barycentrics, the instance's transform), the layer lying on ray 1's laid into its material, lit (hit_lit) in the rays'
-// order with the pixel's random sequence where the layer's pass left it - the same light the one pass found - then the
-// tail's outputs (tail_finish). Its registers are the shading's alone: the rays' traversals and their candidates' tests
-// are the trace pass's.
+// (round TAIL) The tail's shade passes, one a ray (TAIL_RAY: 0 the mirror's, 1 what is behind, 2 what is beyond a blended
+// surface met behind), each over its own queue: one thread a hit to light (the trace pass's queue - the hits compacted,
+// each pass's of one kind: wavefront path tracing's split of tracing from shading, Laine et al. 2013, shading sorted by
+// the ray's kind), its surface found again from its record (hit_surface_at by its instance, triangle and barycentrics,
+// the instance's transform), the layer lying on ray 1's laid into its material, lit (hit_lit). The rays' passes run in
+// the rays' order and each takes the pixel's random sequence where the last left it (the tail's entry's y): the same
+// numbers, the same light the one pass found. Its light in place of its record (the finish pass's). Its registers are one
+// hit's shading alone: the rays' traversals and their candidates' tests are the trace pass's, the outputs the finish's.
 void main()
 {
     uint at = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
-    if (at >= shade_count) {
+    if (at >= shade_heads[TAIL_RAY].w) {
         return;
     }
-    uint base = shade_slots[at] * TAIL_WORDS;
+    uint base = shade_slots[at * TAIL_QUEUES + TAIL_RAY] * TAIL_WORDS;
+    uvec4 e = tail[base];
+    vec3 r;
+    {
+        ivec2 p;
+        vec3 here;
+        vec3 dir;
+        vec3 up_n;
+        tail_pixel(e, p, here, dir, up_n);
+        r = TAIL_RAY == 0u ? reflect(dir, up_n) : dir;
+    }
+    uint rng = e.y;
+    uvec4 hit = tail[base + 3u + TAIL_RAY];
+    vec4 bary_y = uintBitsToFloat(tail[base + 7u]); // (the three hits' barycentric y, the layer's)
+    HitSurface h;
+    float by = TAIL_RAY == 0u ? bary_y.x : (TAIL_RAY == 1u ? bary_y.y : bary_y.z);
+    hit_surface_at(hit.x, hit.y, hit.z, vec2(uintBitsToFloat(hit.w), by), instance_transform(hit.x), r, no_cone(), h);
+#ifdef TAIL_RAY_BEHIND
+    if ((tail[base + 1u].x & TAIL_LAYERED) != 0u) {
+        uvec4 w = tail[base + 6u];
+        HitSurface layer;
+        hit_surface_at(w.x, w.y, w.z, vec2(uintBitsToFloat(w.w), bary_y.w), instance_transform(w.x), r, no_cone(), layer);
+        float a = clamp(layer.alpha, 0.0, 1.0);
+        h.base_colour = mix(h.base_colour, layer.base_colour, a);
+        h.material.albedo = mix(h.material.albedo, layer.material.albedo, a);
+        h.material.f0 = mix(h.material.f0, layer.material.f0, a);
+        h.material.roughness = mix(h.material.roughness, layer.material.roughness, a);
+    }
+#endif
+    vec3 lit = hit_lit(h, r, rng, true);
+    tail[base + 3u + TAIL_RAY] = uvec4(floatBitsToUint(lit), 0u);
+    tail[base].y = rng;
+}
+#endif
+
+#ifdef PASS_TAIL_FINISH
+// (round TAIL) The tail's finish pass: one thread a pixel whose rays met a surface to light (the trace pass finished the
+// rest), its outputs from the rays' light the shade passes left in their records (ray 0's the sky's where it met none to
+// light; nothing where a ray met nothing) - tail_finish.
+void main()
+{
+    uint at = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
+    if (at >= shade_heads[TAIL_FINISH].w) {
+        return;
+    }
+    uint base = shade_slots[at * TAIL_QUEUES + TAIL_FINISH] * TAIL_WORDS;
     uvec4 e = tail[base];
     ivec2 p;
     vec3 here;
     vec3 dir;
     vec3 up_n;
     tail_pixel(e, p, here, dir, up_n);
-    uint rng = e.y;
     uvec4 head = tail[base + 1u];
     uint flags = head.x;
     float travel[3] = float[3](uintBitsToFloat(head.y), uintBitsToFloat(head.z), uintBitsToFloat(head.w));
     uvec4 shares = tail[base + 2u];
-    vec4 bary_y = uintBitsToFloat(tail[base + 7u]); // (the three hits' barycentric y, the layer's)
-    uvec4 layer_hit = tail[base + 6u];
-    vec3 lit[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
-    for (uint ray = 0u; ray < 3u; ++ray) {
-        uvec4 hit = tail[base + 3u + ray];
-        if ((flags & (1u << ray)) == 0u) {
-            if (ray == 0u) {
-                lit[0] = uintBitsToFloat(hit.xyz); // (the sky's light the mirror met)
-            }
-            continue;
-        }
-        vec3 r = ray == 0u ? reflect(dir, up_n) : dir;
-        bool lay = ray == 1u && (flags & TAIL_LAYERED) != 0u;
-        HitSurface h;
-        HitSurface layer;
-        for (uint k = 0u; k < (lay ? 2u : 1u); ++k) {
-            uvec4 w = k == 0u ? hit : layer_hit;
-            float by = k == 0u ? (ray == 0u ? bary_y.x : (ray == 1u ? bary_y.y : bary_y.z)) : bary_y.w;
-            HitSurface s;
-            hit_surface_at(w.x, w.y, w.z, vec2(uintBitsToFloat(w.w), by), instance_transform(w.x), r, no_cone(), s);
-            if (k == 0u) {
-                h = s;
-            } else {
-                layer = s;
-            }
-        }
-        if (lay) {
-            float a = clamp(layer.alpha, 0.0, 1.0);
-            h.base_colour = mix(h.base_colour, layer.base_colour, a);
-            h.material.albedo = mix(h.material.albedo, layer.material.albedo, a);
-            h.material.f0 = mix(h.material.f0, layer.material.f0, a);
-            h.material.roughness = mix(h.material.roughness, layer.material.roughness, a);
-        }
-        lit[ray] = hit_lit(h, r, rng, true);
-    }
+    vec3 lit[3] = vec3[3](uintBitsToFloat(tail[base + 3u].xyz),
+                          (flags & 2u) != 0u ? uintBitsToFloat(tail[base + 4u].xyz) : vec3(0.0),
+                          (flags & 4u) != 0u ? uintBitsToFloat(tail[base + 5u].xyz) : vec3(0.0));
     tail_finish(p, here, dir, uintBitsToFloat(e.z), lit, travel, flags, uintBitsToFloat(shares.w),
                 uintBitsToFloat(shares.xyz));
 }
@@ -981,9 +1002,9 @@ struct FrontState {
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    // without, with the clouds' shadow map; (round GPU) then the bounce pass's two, the tail pass's two, (round TAIL) its
-    // shade pass's two (Step)
-    std::array<VkPipeline, 8> pipelines{};
+    // without, with the clouds' shadow map, a step each (Step): the light, (round GPU) the bounce, the tail, (round TAIL) the
+    // tail's three shade passes and its finish
+    std::array<VkPipeline, 14> pipelines{};
     VkSampler sampler = VK_NULL_HANDLE;
     DeviceBuffer tail;   // (round GPU) the tail pass's queue (its dispatch, then a pixel's entry each)
     DeviceBuffer bounce; // (round GPU) the bounce pass's
@@ -1030,7 +1051,7 @@ VkDescriptorType binding_type(uint32_t binding)
 
 // (round GPU) The pass's steps: the layer's light, the traced bounces queued by it, the mirror and what is behind (the
 // tail) - each a pipeline; (round TAIL) the tail's rays traced, then their hits lit (its shade pass).
-enum class Step : uint8_t { kLight, kBounce, kTail, kTailShade };
+enum class Step : uint8_t { kLight, kBounce, kTail, kTailShade0, kTailShade1, kTailShade2, kTailFinish };
 
 std::string shader_source(bool cloud_map, Step step)
 {
@@ -1042,8 +1063,15 @@ std::string shader_source(bool cloud_map, Step step)
         source += "#define PASS_BOUNCE\n"; // (round GPU: the traced bounces - the queued pixels)
     } else if (step == Step::kTail) {
         source += "#define PASS_TAIL\n"; // (round GPU: the mirror and what is behind - the queued pixels)
-    } else if (step == Step::kTailShade) {
-        source += "#define PASS_TAIL_SHADE\n"; // (round TAIL: the tail's hits lit - the pixels its trace pass queued)
+    } else if (step == Step::kTailShade0 || step == Step::kTailShade1 || step == Step::kTailShade2) {
+        // (round TAIL: the tail's hits lit - a ray's, the hits its trace pass queued)
+        source += "#define PASS_TAIL_SHADE\n#define TAIL_RAY " +
+                  std::to_string(static_cast<int>(step) - static_cast<int>(Step::kTailShade0)) + "u\n";
+        if (step == Step::kTailShade1) {
+            source += "#define TAIL_RAY_BEHIND\n"; // (the layer lying on its hit)
+        }
+    } else if (step == Step::kTailFinish) {
+        source += "#define PASS_TAIL_FINISH\n"; // (round TAIL: the tail's outputs where its hits were lit)
     }
     source += "layout(set = 0, binding = 0) uniform accelerationStructureEXT u_scene;\n";
     source += "#define THUG2_MATERIAL_SET 1\n";
@@ -1319,10 +1347,15 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
         pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kBounce, &error);
     const VkPipeline tail_pipeline =
         bounce_pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kTail, &error);
-    const VkPipeline shade_pipeline =
-        tail_pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kTailShade, &error);
-    if (pipeline == VK_NULL_HANDLE || bounce_pipeline == VK_NULL_HANDLE || tail_pipeline == VK_NULL_HANDLE ||
-        shade_pipeline == VK_NULL_HANDLE) {
+    // (round TAIL) the tail's shade passes - a ray's each - and its finish
+    std::array<VkPipeline, 4> shade_pipelines{};
+    bool shade_made = tail_pipeline != VK_NULL_HANDLE;
+    for (std::size_t k = 0; k < shade_pipelines.size() && shade_made; ++k) {
+        core::at(shade_pipelines, k) =
+            ensure_pipeline(state, map_now, static_cast<Step>(static_cast<std::size_t>(Step::kTailShade0) + k), &error);
+        shade_made = core::at(shade_pipelines, k) != VK_NULL_HANDLE;
+    }
+    if (pipeline == VK_NULL_HANDLE || bounce_pipeline == VK_NULL_HANDLE || tail_pipeline == VK_NULL_HANDLE || !shade_made) {
         own.failed = true;
         if (first_report(state, kReportPipeline)) {
             get_log("front layer: its pass couldn't be made (%s) - see-through surfaces keep their own light", error.c_str());
@@ -1373,7 +1406,7 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     const auto pixels = static_cast<VkDeviceSize>(width) * height;
     for (const auto& [queue, entry] : {std::pair{&own.bounce, kBounceEntryBytes}, std::pair{&own.tail, kTailEntryBytes},
                                        std::pair{&own.shade, kShadeEntryBytes}}) {
-        const VkDeviceSize bytes = kQueueHeadBytes + (entry * pixels);
+        const VkDeviceSize bytes = (queue == &own.shade ? kShadeHeadBytes : kQueueHeadBytes) + (entry * pixels);
         if (queue->buffer == VK_NULL_HANDLE || queue->bytes < bytes) {
             retire_buffer(state, queue);
             if (!state.memory.create_buffer(bytes,
@@ -1451,7 +1484,8 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     constexpr std::array<uint32_t, 4> kNoTail{0U, 1U, 1U, 0U};
     vkCmdUpdateBuffer(commands, own.tail.buffer, 0, sizeof(kNoTail), kNoTail.data());
     vkCmdUpdateBuffer(commands, own.bounce.buffer, 0, sizeof(kNoTail), kNoTail.data());
-    vkCmdUpdateBuffer(commands, own.shade.buffer, 0, sizeof(kNoTail), kNoTail.data());
+    constexpr std::array<uint32_t, 16> kNoShade{0U, 1U, 1U, 0U, 0U, 1U, 1U, 0U, 0U, 1U, 1U, 0U, 0U, 1U, 1U, 0U};
+    vkCmdUpdateBuffer(commands, own.shade.buffer, 0, sizeof(kNoShade), kNoShade.data());
     const VkMemoryBarrier ready{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                 .pNext = nullptr,
                                 .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
@@ -1535,7 +1569,7 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     // behind, where the rest surface faces up (the water, level panes). The layer's pass no longer holds their traces,
     // hits and lights (its registers), and each runs densely over its own pixels - the mist's pixels that face no way up,
     // a trusted cell's, don't sit idle in their work groups.
-    const auto queued_pass = [&](VkPipeline queued_pipeline, const DeviceBuffer& queue) {
+    const auto queued_pass = [&](VkPipeline queued_pipeline, const DeviceBuffer& queue, VkDeviceSize head = 0) {
         const VkMemoryBarrier queued{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                      .pNext = nullptr,
                                      .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
@@ -1549,7 +1583,7 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
                                 nullptr);
         vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
                                   static_cast<uint32_t>(writes.size()), writes.data());
-        vkCmdDispatchIndirect(commands, queue.buffer, 0);
+        vkCmdDispatchIndirect(commands, queue.buffer, head);
     };
     {
         const FrameStep bounce_step(state.frames, commands, gpu_markers::section::kFrontLight);
@@ -1560,9 +1594,12 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
         queued_pass(tail_pipeline, own.tail);
     }
     {
-        // (round TAIL) the tail's hits lit - the pixels whose rays met a surface to light, compacted by the trace pass
+        // (round TAIL) the tail's hits lit - each ray's hits compacted by the trace pass, the rays in order - then the
+        // pixels' outputs
         const FrameStep shade_step(state.frames, commands, gpu_markers::section::kFrontTailShade);
-        queued_pass(shade_pipeline, own.shade);
+        for (std::size_t k = 0; k < shade_pipelines.size(); ++k) {
+            queued_pass(core::at(shade_pipelines, k), own.shade, 16 * static_cast<VkDeviceSize>(k));
+        }
     }
     const VkMemoryBarrier written{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                   .pNext = nullptr,
