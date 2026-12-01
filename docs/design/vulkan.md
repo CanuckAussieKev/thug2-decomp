@@ -6469,23 +6469,18 @@ specular input against the reference's direct light, -0.30 %.
   between two views every frame; a moving lamp against the exact light; the per-frame error against the light list
   alone; round PT4b: a lamp drawn in a texture - every triangle listed, the mean within 2 %, the per-frame error low;
   no NaN).
-- **Round DI2 - RTXDI's defaults and its packed buffers.** 8 initial candidates and 2 spatial neighbours (RTXDI's
-  defaults: 8 local light samples with ReGIR, 1 - 2 spatial samples; 16 and 1 since round BUDGET): a candidate costs its
-  light point and target, a neighbour only its reservoir, surface and target (Z by the targets, no ray) - the temporal
-  pass 0.26 ms less, the spatial 0.1 ms more at 1920 x 1080 (DLSS Quality); the check's per-frame errors lower (the
-  lamp in a few texels 0.165 -> 0.144 of the mean). A reservoir is 16 bytes (RTXDI's packed reservoir; two uvec4s
-  before): the entry + 1 in 20 bits and M - a whole count, its cap below 2^12 - in the 12 above, the point's uv as
-  unorm16 x 2, W, and the sample's emission as RGB9E5 (EXT_texture_shared_exponent's shared exponent: 2^-24 - 65408,
-  the global unit's emitters) - the presampled points' emission rounded alike in PASS_BOUNDS, so every target of a
-  sample is evaluated with the same numbers. A surface is a uvec4 (RTXDI's packed G-buffer surface: its distance along
-  the pixel's ray - the point found again on the ray through the pixel's centre, a.w b - b.w a of the unprojection, last
-  frame's with its own matrix -, the shading and triangle normals octahedral snorm16, albedo and roughness unorm8) and
-  a word (F0, the object flag) only the pixel's own reads: a neighbour's or last frame's surface is asked only whether
-  it is alike and whether a light's target is over 0 there, which F0 doesn't change. The temporal pass reads the pixel's
-  surface packed too (the shared rows' 80 bytes before). Not taken: RTXDI's final visibility reuse (the light ray's
-  answer carried with the sample, at most 4 frames and 16 pixels): no time saved at NO or BA (DI spatial 0.774 ->
-  0.772 / 0.779 ms - a warp still waits for the pixels that trace; few warps skip the ray), and a moving shadow's
-  per-frame error 0.002 -> 0.119 of the mean in the check.
+- **Round DI2 - RTXDI's defaults.** 8 initial candidates and 2 spatial neighbours (RTXDI's defaults: 8 local light
+  samples with ReGIR, 1 - 2 spatial samples; 16 and 1 since round BUDGET): a candidate costs its light point and target,
+  a neighbour only its reservoir, surface and target (Z by the targets, no ray) - at 1920 x 1080 (DLSS Quality) the
+  temporal pass 0.26 ms less, the spatial 0.1 ms more; the check's per-frame errors lower (the lamp in a few texels
+  0.165 -> 0.144 of the mean); scene_bias and the pan's error against the reference within their run spreads. Tried and
+  not taken: (1) RTXDI's packed reservoir (16 bytes: entry and M in a word, the emission as RGB9E5) and packed G-buffer
+  surface (the distance along the pixel's ray, octahedral normals) - 0.1 ms at 1920 x 1080 (the primary pass's writes;
+  the spatial pass 0.04: not bandwidth-bound), but AU's lamp pool at night 1.8 % darker over 6 runs a side (0.990 ->
+  0.974 of the reference; neither the RGB9E5 emission alone nor the temporal pass's packed surface alone explained it);
+  (2) RTXDI's final visibility reuse (the light ray's answer carried with the sample, at most 4 frames and 16 pixels) -
+  no time saved at NO or BA (DI spatial 0.774 -> 0.772 / 0.779 ms: a warp still waits for its pixels that trace), and
+  a moving shadow's per-frame error 0.002 -> 0.119 of the mean in the check.
 
 ### ReSTIR GI: the indirect light in real time (path tracing, stage 5)
 

@@ -114,12 +114,6 @@ constexpr uint32_t kInitialCandidates = 8;
 constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
 constexpr uint32_t kHistoryCap = 20;
-// (round DI2 - RTXDI's packed reservoir) a reservoir in 16 bytes (kRestirBody words_of): its entry + 1 in the low bits, its
-// M (a whole count) in the 12 above them
-constexpr VkDeviceSize kReservoirBytes = 16;
-constexpr uint32_t kReservoirEntryBits = 20;
-constexpr uint32_t kReservoirMostM = (1U << (32U - kReservoirEntryBits)) - 1U;
-static_assert((kHistoryCap + 1) * kInitialCandidates <= kReservoirMostM);
 constexpr float kSpatialRadius = 24.0F;
 constexpr float kNormalAgreement = 0.9F;
 constexpr float kPlaneShare = 0.02F;
@@ -222,10 +216,8 @@ struct RestirBlock {
     // (round BAKEALB - ray cones) the raster's sampling of the view's pixels: x its level bias (the upscaler's), y its
     // anisotropy (1: none) - the traced primary's passes at the raster's mips
     std::array<float, 4> cone{};
-    // (round DI2) last frame's to_world: its surfaces' points along their pixels' rays (surface_of)
-    std::array<float, kMatrixSide * kMatrixSide> prev_to_world{};
 };
-static_assert(sizeof(RestirBlock) == (3 * 64) + (14 * 16));
+static_assert(sizeof(RestirBlock) == (2 * 64) + (14 * 16));
 
 // --- the shaders -------------------------------------------------------------------------------------------------------
 
@@ -248,7 +240,6 @@ layout(std140, set = 0, binding = 2) uniform RestirBlock {
     uvec4 surfaces;
     uvec4 grid_shift;
     vec4 cone;
-    mat4 prev_to_world;
 } pass;
 struct LightEntry {
     float threshold;
@@ -286,45 +277,18 @@ const uvec2 sky_alias[1] = uvec2[1](uvec2(0u)); // (the light list's sky isn't s
 #define LIST_INSTANCES pass.instances.z
 #define LIST_TRIANGLES pass.instances.w
 #define LIST_CAPACITY pass.list.x
-// (round DI2) A light's emission in 32 bits - the shared-exponent RGB9E5 of EXT_texture_shared_exponent (9-bit mantissas,
-// a 5-bit exponent: 2^-24 to 65408, the global unit's whole range of emitters; RTXDI's packed reservoir keeps its sample in
-// 16 bytes). What a reservoir keeps of its sample's emission, and the presampled points' emission as PASS_BOUNDS finds it -
-// rounded alike, so every target of a sample is evaluated with the same numbers.
-uint emission_pack(vec3 rgb)
-{
-    vec3 c = clamp(rgb, vec3(0.0), vec3(65408.0));
-    float most = max(c.r, max(c.g, c.b));
-    if (!(most > 0.0)) {
-        return 0u;
-    }
-    int shared_exp = max(-16, int(floor(log2(most)))) + 16;
-    float step = exp2(float(shared_exp - 24));
-    if (floor(most / step + 0.5) >= 512.0) {
-        step *= 2.0;
-        ++shared_exp;
-    }
-    uvec3 m = min(uvec3(floor(c / step + 0.5)), uvec3(511u));
-    return m.r | (m.g << 9) | (m.b << 18) | (uint(shared_exp) << 27);
-}
-vec3 emission_unpack(uint v)
-{
-    return vec3(float(v & 511u), float((v >> 9) & 511u), float((v >> 18) & 511u)) * exp2(float(int(v >> 27) - 24));
-}
-vec3 emission_rounded(vec3 rgb) { return emission_unpack(emission_pack(rgb)); }
 )";
 
 // The two passes (PASS_TEMPORAL: the surface, the initial candidates, the temporal reuse; PASS_SPATIAL: the spatial
 // reuse and the result). CHECK: the check's variant - the surface from camera rays, the result accumulated.
 constexpr const char* kRestirBody = R"(
 layout(local_size_x = 8, local_size_y = 8) in;
-// (round DI2 - RTXDI's packed reservoir and packed G-buffer surface) a reservoir one uvec4 a pixel (words_of); a surface
-// one uvec4 (put_surface: its distance along the pixel's ray, its normals, albedo and roughness) and a word beside it (its
-// F0 and flags) - what the reuse reads of a neighbour or of last frame's pixel is the uvec4 alone
 layout(std430, set = 0, binding = 6) buffer ReservoirsA { uvec4 res_a[]; };
 layout(std430, set = 0, binding = 7) buffer ReservoirsB { uvec4 res_b[]; };
-layout(std430, set = 0, binding = 8) buffer SurfacesNow { uvec4 now_at[]; };
-layout(std430, set = 0, binding = 9) buffer SurfacesNowMore { uint now_more[]; };
-layout(std430, set = 0, binding = 10) readonly buffer SurfacesBefore { uvec4 before_at[]; };
+layout(std430, set = 0, binding = 8) buffer SurfacesNow { vec4 now_at[]; };
+layout(std430, set = 0, binding = 9) buffer SurfacesNowMore { uvec4 now_more[]; };
+layout(std430, set = 0, binding = 10) readonly buffer SurfacesBefore { vec4 before_at[]; };
+layout(std430, set = 0, binding = 11) readonly buffer SurfacesBeforeMore { uvec4 before_more[]; };
 #ifdef CHECK
 layout(std430, set = 0, binding = 15) buffer Sums { vec4 sums[]; };
 #else
@@ -411,42 +375,26 @@ Surface no_surface()
 {
     return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false);
 }
-// (round DI2 - RTXDI's packed G-buffer surface: its view depth, octahedral normals) The point as its distance from the eye
-// along the pixel's ray (every primary surface lies on the ray through its pixel's centre - primary()); 0: no surface.
 void put_surface(uint i, Surface s)
 {
-    float distance = s.valid ? max(length(s.at - pass.eye.xyz), 1.0e-20) : 0.0;
-    now_at[i] = uvec4(floatBitsToUint(distance), packSnorm2x16(oct_encode(s.n)), packSnorm2x16(oct_encode(s.ng)),
-                      packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))));
-    now_more[i] = (s.object ? 1u : 0u) | (packUnorm4x8(vec4(sqrt(clamp(s.f0, 0.0, 1.0)), 0.0)) << 8);
+    now_at[i] = vec4(s.at, s.valid ? 1.0 : 0.0);
+    now_more[i] = uvec4(packSnorm2x16(oct_encode(s.n)), packSnorm2x16(oct_encode(s.ng)),
+                        packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))),
+                        (s.object ? 1u : 0u) | (packUnorm4x8(vec4(sqrt(clamp(s.f0, 0.0, 1.0)), 0.0)) << 8));
 }
-// The surface of `local` (this frame's - or last frame's, `then`: its camera and matrix) from its packed words; `more`
-// its F0 and flags (a neighbour's or last frame's surface is read without them: F0 0 - the reuse asks of it only whether a
-// light's target is over 0 there, which its F0 doesn't change, and whether it is alike).
-Surface surface_of(uvec4 v, uint more, ivec2 local, bool then)
+Surface surface_of(vec4 at, uvec4 more)
 {
     Surface s;
-    float distance = uintBitsToFloat(v.x);
-    s.valid = distance > 0.0;
-    vec3 eye = then ? pass.prev_eye.xyz : pass.eye.xyz;
-    // the pixel's ray: the line its unprojected points (a + z b) / (a.w + z b.w) lie on, its direction a.w b - b.w a (no
-    // division - a far plane at infinity too), turned away from the eye
-    mat4 m = then ? pass.prev_to_world : pass.to_world;
-    vec4 a = m * vec4(vec2(pass.rect.xy + local) + 0.5, 0.0, 1.0);
-    vec4 b = m[2];
-    vec3 dir = normalize(a.w * b.xyz - b.w * a.xyz);
-    if (dot(dir, a.xyz / a.w - eye) < 0.0) {
-        dir = -dir;
-    }
-    s.at = eye + dir * distance;
-    s.n = oct_decode(unpackSnorm2x16(v.y));
-    s.ng = oct_decode(unpackSnorm2x16(v.z));
-    vec4 albedo_rough = unpackUnorm4x8(v.w);
-    s.albedo = albedo_rough.rgb * albedo_rough.rgb;
-    s.rough = albedo_rough.a;
-    vec3 f = unpackUnorm4x8(more >> 8).rgb;
+    s.at = at.xyz;
+    s.valid = at.w > 0.5;
+    s.n = oct_decode(unpackSnorm2x16(more.x));
+    s.ng = oct_decode(unpackSnorm2x16(more.y));
+    vec4 a = unpackUnorm4x8(more.z);
+    s.albedo = a.rgb * a.rgb;
+    s.rough = a.a;
+    vec3 f = unpackUnorm4x8(more.w >> 8).rgb;
     s.f0 = f * f;
-    s.object = (more & 1u) != 0u;
+    s.object = (more.w & 1u) != 0u;
     return s;
 }
 
@@ -661,6 +609,33 @@ Surface primary(ivec2 p)
     return s;
 }
 
+// (round PERF6) The pixel's surface as PASS_PRIMARY found it, from the shared rows it wrote (full precision: the same
+// numbers primary() returned - the check's material put back on it as primary() does).
+layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer SharedRows { vec4 rows[]; };
+Surface primary_found(ivec2 local)
+{
+    uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 5u;
+    SharedRows rows = SharedRows(pass.surfaces.xy);
+    vec4 a = rows.rows[at];
+    vec4 n = rows.rows[at + 1u];
+    vec4 ng = rows.rows[at + 2u];
+    Surface s;
+    s.at = a.xyz;
+    s.valid = a.w > 0.5;
+    s.n = n.xyz;
+    s.rough = n.w;
+    s.ng = ng.xyz;
+    s.object = (floatBitsToUint(ng.w) & 1u) != 0u;
+    s.albedo = rows.rows[at + 3u].rgb;
+    s.f0 = rows.rows[at + 4u].rgb;
+#ifdef CHECK
+    if (s.valid) {
+        s.f0 = vec3(pass.force.y);
+        s.rough = pass.force.x;
+    }
+#endif
+    return s;
+}
 
 #ifdef PASS_PRIMARY
 // (round PERF6) The pixels' primary surfaces - the camera rays and their hit surfaces - in a pass of their own (wavefront
@@ -877,18 +852,13 @@ struct Reservoir {
     float M;
     vec3 light; // (round BUDGET) the emission at its point as it was found (light_point_at)
 };
-// (round DI2 - RTXDI's packed reservoir, 16 bytes; round BUDGET's was two uvec4s) x: the entry + 1 in the low 20 bits
-// (kReservoirEntryBits), M above them (a whole count of candidates - its cap below 2^12); y: the point (its kept uv); z: W;
-// w: the emission at the point (emission_pack - the presampled points are rounded alike).
-Reservoir reservoir_of(uvec4 v)
+// (round BUDGET: two words a pixel - the second the emission)
+Reservoir reservoir_of(uvec4 v, uvec4 more)
 {
-    return Reservoir(v.x & 0xFFFFFu, unpackUnorm2x16(v.y), uintBitsToFloat(v.z), float(v.x >> 20), emission_unpack(v.w));
+    return Reservoir(v.x, unpackUnorm2x16(v.y), uintBitsToFloat(v.z), uintBitsToFloat(v.w), uintBitsToFloat(more.xyz));
 }
-uvec4 words_of(Reservoir r)
-{
-    uint m = uint(clamp(round(r.M), 0.0, 4095.0));
-    return uvec4(min(r.entry, 0xFFFFFu) | (m << 20), packUnorm2x16(r.uv), floatBitsToUint(r.W), emission_pack(r.light));
-}
+uvec4 words_of(Reservoir r) { return uvec4(r.entry, packUnorm2x16(r.uv), floatBitsToUint(r.W), floatBitsToUint(r.M)); }
+uvec4 more_words_of(Reservoir r) { return uvec4(floatBitsToUint(r.light), 0u); }
 Reservoir no_reservoir(float m) { return Reservoir(0u, vec2(0.0), 0.0, m, vec3(0.0)); }
 // (a point's numbers as the reservoir keeps them: what it is drawn with is what it is found again with)
 vec2 kept_uv(vec2 uv) { return round(clamp(uv, 0.0, 1.0) * 65535.0) / 65535.0; }
@@ -965,8 +935,7 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
 Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
 {
     weight = 0.0;
-    // (round PERF6: PASS_PRIMARY's - round DI2: as it packed it, the spatial pass's own numbers; was its shared rows')
-    Surface s = surface_of(now_at[i], now_more[i], local, false);
+    Surface s = primary_found(local); // (round PERF6: PASS_PRIMARY's)
     float cap = float(pass.params.z);
     if (!s.valid) {
         return no_reservoir(0.0);
@@ -996,10 +965,10 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
             }
             if (all(greaterThanEqual(before, ivec2(0))) && all(lessThan(before, pass.rect.zw))) {
                 uint j = uint(before.y * pass.rect.z + before.x);
-                Surface then = surface_of(before_at[j], 0u, before, true);
+                Surface then = surface_of(before_at[j], before_more[j]);
                 has_then = alike(s, then);
                 if (has_then) {
-                    Reservoir h = reservoir_of(res_b[j]);
+                    Reservoir h = reservoir_of(res_b[2u * j], res_b[2u * j + 1u]);
                     h.M = min(h.M, cap);
                     LightPoint lp;
                     float t_h = h.entry > 0u && h.W > 0.0 && light_point_at(h.entry - 1u, h.uv, h.light, s, lp) ? lp.target : 0.0;
@@ -1064,7 +1033,8 @@ void main()
         r = no_reservoir(0.0);
     }
     if (inside) {
-        res_a[i] = words_of(r);
+        res_a[2u * i] = words_of(r);
+        res_a[2u * i + 1u] = more_words_of(r);
     }
 }
 #endif
@@ -1093,10 +1063,11 @@ void main()
     }
     ivec2 p = pass.rect.xy + local;
     uint i = uint(local.y * pass.rect.z + local.x);
-    Surface s = surface_of(now_at[i], now_more[i], local, false);
+    Surface s = surface_of(now_at[i], now_more[i]);
     float cap = float(pass.params.z);
     if (!s.valid) {
-        res_b[i] = uvec4(0u);
+        res_b[2u * i] = uvec4(0u, 0u, 0u, floatBitsToUint(0.0));
+        res_b[2u * i + 1u] = uvec4(0u);
         put_result(p, i, vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
         return;
     }
@@ -1105,7 +1076,7 @@ void main()
     Reservoir taken[MOST_SPATIAL + 1u];
     Surface where[MOST_SPATIAL + 1u];
     uint n = 1u;
-    taken[0] = reservoir_of(res_a[i]);
+    taken[0] = reservoir_of(res_a[2u * i], res_a[2u * i + 1u]);
     where[0] = s;
     if ((pass.counts.w & FLAG_SPATIAL) != 0u) {
         // (round NOISE) RTXDI's disocclusion boost: a pixel without history (its reservoir no more than this frame's
@@ -1120,11 +1091,11 @@ void main()
                 continue;
             }
             uint j = uint(q.y * pass.rect.z + q.x);
-            Surface other = surface_of(now_at[j], 0u, q, false);
+            Surface other = surface_of(now_at[j], now_more[j]);
             if (!alike(s, other)) {
                 continue;
             }
-            taken[n] = reservoir_of(res_a[j]);
+            taken[n] = reservoir_of(res_a[2u * j], res_a[2u * j + 1u]);
             taken[n].M = min(taken[n].M, cap);
             where[n] = other;
             ++n;
@@ -1214,7 +1185,8 @@ void main()
         full = vec3(0.0);
         r.W = 0.0;
     }
-    res_b[i] = words_of(r);
+    res_b[2u * i] = words_of(r);
+    res_b[2u * i + 1u] = more_words_of(r);
     if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
         count_one(DI_COUNT_SPATIAL_RAYS, g_rays);
         count_one(DI_COUNT_LONG_RAYS, g_long_rays);
@@ -1305,8 +1277,7 @@ void main()
                     if (!hit_emission_of(listed.x, listed.y, material_id, bc.yz, tri, emitted)) {
                         emitted = vec3(0.0);
                     }
-                    // (round DI2: rounded as a reservoir keeps it - emission_pack)
-                    bounds[record_at(e) + 3u + k] = vec4(uintBitsToFloat(packUnorm2x16(uv)), emission_rounded(emitted));
+                    bounds[record_at(e) + 3u + k] = vec4(uintBitsToFloat(packUnorm2x16(uv)), max(emitted, vec3(0.0)));
                 }
             }
         }
@@ -2028,7 +1999,6 @@ struct RestirState {
     uint64_t history_layout = 0;
     bool history_check = false; // (made by the check's variant)
     std::array<float, 16> prev_to_pixel{};
-    std::array<float, kMatrixSide * kMatrixSide> prev_to_world{}; // (round DI2)
     std::array<float, 3> prev_eye{};
     bool accumulate = true; // (the check's: this frame's estimate added to the sums)
     bool restart = false;
@@ -3021,10 +2991,9 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         own.height = height;
         own.restart = true;
     }
-    // (round DI2: a reservoir 16 bytes - its entry + 1 in kReservoirEntryBits: a list longer than that isn't lit here)
-    bool made = own.entries < (1U << kReservoirEntryBits) - 1U &&
-                ensure_buffer(state, &own.reservoirs_a, pixels * kReservoirBytes, storage, BufferPlace::kDevice) &&
-                ensure_buffer(state, &own.reservoirs_b, pixels * kReservoirBytes, storage, BufferPlace::kDevice) &&
+    // (round BUDGET: a reservoir two words - the second its sample's emission)
+    bool made = ensure_buffer(state, &own.reservoirs_a, pixels * 32, storage, BufferPlace::kDevice) &&
+                ensure_buffer(state, &own.reservoirs_b, pixels * 32, storage, BufferPlace::kDevice) &&
                 ensure_buffer(state, &own.counters, kCountersBytes, storage, BufferPlace::kDevice) &&
                 (!check || ensure_buffer(state, &own.sums, pixels * 2 * 16, storage, BufferPlace::kDevice)) &&
                 ensure_buffer(state, &own.bounds, std::max<VkDeviceSize>(own.entries, 1) * kRecordStride * 16, storage,
@@ -3038,9 +3007,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                               ((static_cast<VkDeviceSize>(kGridStateWord) + kGridCells) * 4 * sizeof(uint32_t)),
                               storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
     for (std::size_t k = 0; k < 2 && made; ++k) {
-        // (round DI2: a surface's packed words, then its F0 and flags)
         made = ensure_buffer(state, &core::at(own.at, k), pixels * 16, storage, BufferPlace::kDevice) &&
-               ensure_buffer(state, &core::at(own.more, k), pixels * sizeof(uint32_t), storage, BufferPlace::kDevice);
+               ensure_buffer(state, &core::at(own.more, k), pixels * 16, storage, BufferPlace::kDevice);
     }
     // (round OM) the shared primary surface, read by ReSTIR GI through its address - (round PERF6) and by this view's
     // temporal pass (PASS_PRIMARY writes it): made whether or not GI may read it
@@ -3078,7 +3046,6 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     RestirBlock block;
     block.to_world = column_major(to_world);
     block.prev_to_pixel = own.prev_to_pixel;
-    block.prev_to_world = own.prev_to_world;
     block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                  rt::frame_pre_exposure()};
     block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
@@ -3093,9 +3060,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                            (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) |
                            (counting ? kFlagCount : 0U);
     block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
-    // (M's cap: a temporal reservoir's M - the cap and this frame's candidates - kept in its bits)
-    block.params = {candidates, std::min(spatial, kMostSpatial),
-                    std::min(kHistoryCap * candidates, kReservoirMostM - std::min(candidates, kReservoirMostM)),
+    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap * candidates,
                     check ? own.overrides.seed : 0x2545F491U};
     block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
     block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
@@ -3358,7 +3323,6 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (invertible) {
         own.prev_to_pixel = column_major(to_pixel);
     }
-    own.prev_to_world = block.to_world;
     own.prev_eye = view.camera.position;
     ++own.passes;
     own.lit_view = !check;
