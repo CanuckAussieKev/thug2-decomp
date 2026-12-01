@@ -655,19 +655,22 @@ struct BounceReservoir {
 };
 // (at most this many frames' candidates - one a frame; RTXDI's GI default history cap is 30, the layer's light history 16)
 const float BOUNCE_FRAMES = 16.0;
-void bounce_reservoir_words(BounceReservoir r, out uvec4 w0, out uvec4 w1)
+// The light is stored pre-exposed (x `exposure`, the frame's): in the global unit a night's light is 10^-5 - 10^-7,
+// under half floats' normal range - stored so it lost most of its precision or became 0 (a darker bounce at night).
+// Read back with the exposure it was written with (the last view's for the history: this frame's / pass.prev.x).
+void bounce_reservoir_words(BounceReservoir r, float exposure, out uvec4 w0, out uvec4 w1)
 {
-    vec3 l = min(max(r.L, vec3(0.0)), vec3(65504.0));
+    vec3 l = min(max(r.L * exposure, vec3(0.0)), vec3(65504.0));
     w0 = uvec4(floatBitsToUint(r.x), packSnorm2x16(light_pool_oct(dot(r.ng, r.ng) > 0.0 ? r.ng : vec3(0.0, 1.0, 0.0))));
     w1 = uvec4(packHalf2x16(l.rg), packHalf2x16(vec2(l.b, r.M)), floatBitsToUint(r.W), dot(r.ng, r.ng) > 0.0 ? 1u : 0u);
 }
-BounceReservoir bounce_reservoir_of(uvec4 w0, uvec4 w1)
+BounceReservoir bounce_reservoir_of(uvec4 w0, uvec4 w1, float exposure)
 {
     BounceReservoir r;
     r.x = uintBitsToFloat(w0.xyz);
     r.ng = w1.w != 0u ? light_pool_unoct(unpackSnorm2x16(w0.w)) : vec3(0.0);
     vec2 bm = unpackHalf2x16(w1.y);
-    r.L = vec3(unpackHalf2x16(w1.x), bm.x);
+    r.L = vec3(unpackHalf2x16(w1.x), bm.x) / max(exposure, 1.0e-30);
     r.M = bm.y;
     r.W = w1.w != 0u ? uintBitsToFloat(w1.z) : 0.0;
     r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
@@ -760,7 +763,8 @@ void main()
     ivec2 qi;
     if (pass.prev.w > 0.5 && history_pixel(here, dist, qi)) {
         uint j = bounce_index(qi);
-        BounceReservoir h = bounce_reservoir_of(bounce_before[2u * j], bounce_before[2u * j + 1u]);
+        BounceReservoir h = bounce_reservoir_of(bounce_before[2u * j], bounce_before[2u * j + 1u],
+                                                       pass.eye.w / max(pass.prev.x, 1.0e-30));
         h.M = min(h.M, BOUNCE_FRAMES);
         float t_h = bounce_target(h, at, n, toward, reach);
         float w_h = t_h * h.W * h.M;
@@ -781,7 +785,7 @@ void main()
     r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
     uvec4 w0;
     uvec4 w1;
-    bounce_reservoir_words(r, w0, w1);
+    bounce_reservoir_words(r, pass.eye.w, w0, w1);
     uint i = bounce_index(p);
     bounce_now[2u * i] = w0;
     bounce_now[2u * i + 1u] = w1;
@@ -819,7 +823,7 @@ void main()
     vec3 at;
     bounce_pixel(p, water, z, here, dist, n, at);
     uint i = bounce_index(p);
-    BounceReservoir r = bounce_reservoir_of(bounce_now[2u * i], bounce_now[2u * i + 1u]);
+    BounceReservoir r = bounce_reservoir_of(bounce_now[2u * i], bounce_now[2u * i + 1u], pass.eye.w);
     vec3 toward;
     float reach;
     float chosen = bounce_target(r, at, n, toward, reach);
@@ -866,7 +870,7 @@ void main()
         }
         vec3 at_q = xq + nq * local_light_offset(xq);
         uint j = bounce_index(q);
-        BounceReservoir h = bounce_reservoir_of(bounce_now[2u * j], bounce_now[2u * j + 1u]);
+        BounceReservoir h = bounce_reservoir_of(bounce_now[2u * j], bounce_now[2u * j + 1u], pass.eye.w);
         near_at[taken] = at_q;
         near_n[taken] = nq;
         near_m[taken] = h.M;
