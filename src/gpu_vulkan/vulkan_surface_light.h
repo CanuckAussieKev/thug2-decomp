@@ -161,6 +161,9 @@ struct FrontLayerImages {
     Image* opaque = nullptr;
     std::array<Image*, 2> depth{};
     std::array<Image*, 2> light{};
+    // (round SQUARES2) the light as the frames accumulate it (RGBA16F, a the frames) - the history; `light` is it after
+    // the layer's spatial filter, what the draws read
+    std::array<Image*, 2> accum{};
     std::array<Image*, 2> sun{};
     std::array<Image*, 2> reflect{}; // (round LW) what its rest surface mirrors
     std::array<Image*, 2> behind{};  // (round SHEETS) what its rest surface lets through from behind it

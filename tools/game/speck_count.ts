@@ -37,7 +37,21 @@ export interface SpeckStats {
     regionStd: number;
     regionStep: number;
     blockStd: number;
+    // (round SQUARES2) still-camera stability: the change from one frame to the next - each pixel's |luma(t) - luma(t-1)|
+    // averaged over the pixels and frames, and its 99.9th percentile (the pops a viewer sees); each 16 x 16 block's mean's
+    // change likewise (patches stepping together: a cell's light, a burst)
+    pixelStep: number;
+    pixelStepTop: number;
+    blockStep: number;
+    blockStepTop: number;
     stdMap: Float32Array; // each pixel's temporal standard deviation (w x h)
+}
+
+// The value under which `share` of the values lie (0 for none).
+function percentile(values: Float32Array, share: number): number {
+    if (values.length === 0) return 0;
+    const sorted = Float32Array.from(values).sort();
+    return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]!;
 }
 
 function median(values: Float32Array): number {
@@ -110,6 +124,7 @@ export function speckStats(frames: Float32Array[], rect: Rect, threshold: number
     regionStep = n > 1 ? regionStep / (n - 1) : 0;
     let blockSum = 0;
     let blocks = 0;
+    const blockSteps: number[] = [];
     for (let by = 0; by + kBlock <= h; by += kBlock) {
         for (let bx = 0; bx + kBlock <= w; bx += kBlock) {
             const means = frames.map((f) => {
@@ -119,13 +134,29 @@ export function speckStats(frames: Float32Array[], rect: Rect, threshold: number
             });
             blockSum += deviation(means);
             ++blocks;
+            for (let k = 1; k < n; k++) blockSteps.push(Math.abs(means[k]! - means[k - 1]!));
         }
     }
+    const pixelSteps = new Float32Array(Math.max(n - 1, 0) * w * h);
+    for (let k = 1; k < n; k++) {
+        const a = frames[k - 1]!;
+        const b = frames[k]!;
+        for (let i = 0; i < w * h; i++) pixelSteps[(k - 1) * w * h + i] = Math.abs(b[i]! - a[i]!);
+    }
+    const meanOf = (values: ArrayLike<number>) => {
+        let sum = 0;
+        for (let i = 0; i < values.length; i++) sum += values[i]!;
+        return values.length > 0 ? sum / values.length : 0;
+    };
     return {
         frames: n,
         regionStd,
         regionStep,
         blockStd: blocks > 0 ? blockSum / blocks : 0,
+        pixelStep: meanOf(pixelSteps),
+        pixelStepTop: percentile(pixelSteps, 0.999),
+        blockStep: meanOf(blockSteps),
+        blockStepTop: percentile(Float32Array.from(blockSteps), 0.999),
         flickering: flickering / n,
         steady: steady / n,
         std: stdSum / (w * h),
@@ -196,7 +227,9 @@ function main(): number {
     print(
         `${folder}: ${s.frames} frames, specks a frame ${s.flickering.toFixed(1)} flickering + ${s.steady.toFixed(1)} steady, ` +
             `per-pixel std ${s.std.toFixed(2)}, mean ${s.mean.toFixed(2)}, region std ${s.regionStd.toFixed(2)} ` +
-            `(step ${s.regionStep.toFixed(2)}), 16x16 blocks' std ${s.blockStd.toFixed(2)}`,
+            `(step ${s.regionStep.toFixed(2)}), 16x16 blocks' std ${s.blockStd.toFixed(2)}; frame to frame: pixel ` +
+            `${s.pixelStep.toFixed(2)} (99.9 % ${s.pixelStepTop.toFixed(1)}), block ${s.blockStep.toFixed(3)} ` +
+            `(99.9 % ${s.blockStepTop.toFixed(2)})`,
     );
     return 0;
 }
