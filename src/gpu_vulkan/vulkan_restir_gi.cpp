@@ -749,9 +749,12 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
         // (the sample pass: a path that doesn't end here is handed on whole - its light sample is the continued pass's)
         vec3 cached;
         vec3 cached_direct;
+        // (round SQUARES) the first vertex's cell jittered (cache_jittered - Binder et al.): a glossy ray's hit shows it
+        // as the reflection's picture (its own copy of the sequence: the path's numbers as before)
+        uint jitter = rng ^ 0x51A2E5u;
         out_s.ended = spread > 0.0 && out_s.t * spread >= cache_cell_side(h.position) &&
                       cache_may_end(brdf_specular_albedo(m.f0, max(dot(n, v), 1.0e-4), m.roughness)) &&
-                      cache_lookup_whole(h.position, ng, cached, cached_direct);
+                      cache_lookup_whole(cache_jittered(h.position, ng, jitter), ng, cached, cached_direct);
         out_s.bounce = out_s.reflectance * cached_direct;
         out_s.beyond = cached;
 #else
@@ -1388,7 +1391,10 @@ void main()
     Secondary sec = trace_secondary(rays_of(s), s.at + s.ng * ray_offset(s.at), dir, FOOTPRINT_NONE, rng);
     if (sec.hit) {
         vec3 cached;
-        if (cache_lookup(sec.at, sec.n, cached)) {
+        // (round SQUARES) the first vertex's cell jittered, as the sample pass's (cache_jittered); the continued path's
+        // light still goes into the vertex's own cell
+        uint jitter = rng ^ 0x51A2E5u;
+        if (cache_lookup(cache_jittered(sec.at, sec.n, jitter), sec.n, cached)) {
             sec.beyond = good3(cached);
         } else {
             sec.beyond = continue_path(sec, rng);

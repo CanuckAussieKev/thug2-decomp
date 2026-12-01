@@ -276,6 +276,9 @@ struct FrameLightList {
 // CACHE_PROBES, CACHE_CELL_LEAST, LL_EYE, LL_CACHE_CELLS, LL_CACHE_ON):
 //   void cache_key(vec3 at, vec3 ng, out uint slot, out uint check); vec3 cache_bounce(vec3 at, vec3 ng);
 //   bool cache_lookup_whole(vec3 at, vec3 ng, out vec3 bounce, out vec3 direct); float cache_cell_side(vec3 at)
+//   (round SQUARES) vec3 cache_jittered(vec3 at, vec3 ng, inout uint rng) - the point moved at random within one cell
+//       side across the surface: what a reader whose result the picture shows directly (a point the camera sees, the
+//       first hit of a reflected or refracted ray) looks up (Binder et al.'s jittered spatial hashing - no squares)
 [[nodiscard]] const std::string& light_sample_glsl();
 // (round DEPTH) The radiance cache's readers alone (light_sample_glsl's LL_CACHE part, its contract; after rt_path.h's
 // kPathGlsl): what a pass that doesn't sample the list reads the cache with - the forward pass's see-through fragments.

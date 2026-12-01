@@ -692,7 +692,8 @@ vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
             lit += path_bsdf_cosine(h.material, sn, v, l) * LL_SUN_RADIANCE.rgb * (LL_SUN_RADIANCE.w * seen);
         }
     }
-    lit += brdf_ambient(h.material, dot(sn, v), vec3(1.0), vec3(1.0)) * cache_bounce(h.position, ng);
+    // (round SQUARES: the jittered cell - a refracted or mirrored ray's hit shows it as the picture's)
+    lit += brdf_ambient(h.material, dot(sn, v), vec3(1.0), vec3(1.0)) * cache_bounce(cache_jittered(h.position, ng, rng), ng);
     return good3(lit);
 }
 
@@ -736,6 +737,20 @@ vec3 traced_bounce(vec3 at, vec3 n, inout uint rng)
             return vec3(0.0);
         }
         if (!h.hidden) {
+            // (round SQUARES) the bounce ends at the radiance cache where the ray's footprint there (its length - a
+            // cosine lobe's spread is 1) covers the hit's cell and the cell is trusted - SHaRC's path ending, ReSTIR
+            // GI's continued paths' rule (continue_path); its cell jittered (cache_jittered). Not where the hit's
+            // specular lobe reflects much (cache_may_end). Else lit as a vertex (hit_lit).
+            vec3 v = -r;
+            vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
+            vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
+            vec3 cached;
+            vec3 cached_direct;
+            if (length(h.position - at) >= cache_cell_side(h.position) &&
+                cache_may_end(brdf_specular_albedo(h.material.f0, max(dot(sn, v), 1.0e-4), h.material.roughness)) &&
+                cache_lookup_whole(cache_jittered(h.position, ng, rng), ng, cached, cached_direct)) {
+                return good3(brdf_ambient(h.material, dot(sn, v), vec3(1.0), vec3(1.0)) * (cached_direct + cached));
+            }
             return hit_lit(h, r, rng, false);
         }
         origin = h.position + r * local_light_offset(h.position); // (a mesh the light store hides: not there)
@@ -897,6 +912,25 @@ bool cache_lookup_whole(vec3 at, vec3 ng, out vec3 bounce, out vec3 direct)
 // most a few % of the vertex's light (Boston: ending vs traced 1.00, the continued paths +0.07 ms at 853 x 480).
 const float CACHE_END_SPECULAR_MOST = 0.05;
 bool cache_may_end(vec3 specular_albedo) { return path_luma(specular_albedo) <= CACHE_END_SPECULAR_MOST; }
+// (round SQUARES) Where a reader shows the cache's light as the picture's - at a point the camera sees (a see-through
+// layer, a surface drawn without the prepass) or the first vertex a reflected or refracted ray meets - its cell showed:
+// every pixel of a cell (~kCacheCellPixels across, powers of 2 with distance) the same light, a flat square against its
+// neighbours', and each cell's own update stepping it - the "floating, shimmering squares" over BA's scaffold net and
+// TR's grilles at night. Jittered spatial hashing (Binder, Fricke and Keller 2018 / 2019's path space filtering): each
+// such query reads the cell of a point moved at random within one cell side across the surface (its tangent plane - not
+// off it), a new offset every frame and pixel, so a pixel takes its own and its neighbours' cells in proportion to how
+// near they are - the cells' steps become noise the denoiser averages (the expected light a tent filter of the cells, no
+// edges). Writes stay at the point (the cells' content unchanged).
+vec3 cache_jittered(vec3 at, vec3 ng, inout uint rng)
+{
+    vec3 t = normalize(cross(ng, abs(ng.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(normalize(ng), t);
+    float side = cache_cell_side(at);
+    float u = path_next(rng) - 0.5;
+    float w = path_next(rng) - 0.5;
+    vec3 moved = at + (t * u + b * w) * side;
+    return any(isnan(moved)) ? at : moved;
+}
 // The bounce at a point, 0 on a miss (a reader that can't continue the path: the front layer's).
 vec3 cache_bounce(vec3 at, vec3 ng)
 {

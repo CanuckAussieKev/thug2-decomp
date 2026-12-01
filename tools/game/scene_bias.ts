@@ -90,6 +90,25 @@ export const kSceneSpots: SceneSpot[] = [
         direction: { x: 0.815, y: -0.179, z: 0.551 },
         tods: ["dusk"],
     },
+    {
+        // (round SQUARES) Barcelona's green scaffold net at night (the user's 2026-12-01 17-09-56 sidecar): a see-through
+        // layer lit by the radiance cache - its squares (block_structure.ts)
+        name: "bas",
+        level: "ba",
+        skater: { x: 2265.4, y: 0.0, z: 1388.3 },
+        heading: 70.6,
+        camera: { x: 2277.6, y: 77.4, z: 1529.4 },
+        direction: { x: -0.084, y: -0.179, z: -0.98 },
+    },
+    {
+        // (round SQUARES) Training's grille and glass walls over the half pipe at night (the user's 2026-12-01 17-09-31)
+        name: "trg",
+        level: "tr",
+        skater: { x: 956.8, y: -814.5, z: -2451.5 },
+        heading: 92.1,
+        camera: { x: 816.0, y: -732.8, z: -2446.4 },
+        direction: { x: 0.977, y: -0.209, z: -0.035 },
+    },
 ];
 export const kDefaultSpots = ["no", "p1", "ba", "au", "tr", "bah"];
 export const kDefaultTods = ["noon", "night"];

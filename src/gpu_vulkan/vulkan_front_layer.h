@@ -28,7 +28,9 @@
 //      particle cloud's - one ray along the cosine lobe to the surface it meets, lit there: SHaRC's query rule, the path
 //      traced on past a miss; (round PERF) that bounce added to the layer point's own cell - and, so the cells stay
 //      current once trusted, every pixel of one tile in kFrontLayerUpdateTiles (in turn) traces and adds it too: SHaRC's
-//      update paths for the points no opaque surface's path claims - the water's surface, the mist in the air):
+//      update paths for the points no opaque surface's path claims - the water's surface, the mist in the air;
+//      (round SQUARES) the cache no longer read at the layer's point - its cells showed as squares there -: every
+//      pixel's bounce traced, the cache read where that ray's footprint covers a cell, SHaRC's rule):
 //      a white diffuser's radiance, the lamps input's unit, pre-exposed.
 //      Accumulated over frames (the layer's point taken back through the last view's camera, its depth there within 2 %
 //      of the distance: at most kHistoryFrames, as a moving average) - Ray Reconstruction denoises the frame, not its
