@@ -1247,8 +1247,12 @@ void draw_kept(Backend& state)
                 // (round EQUAL) a prepassed draw over its laid depth: tested EQUAL, writing none (its own pipeline when
                 // the laid one isn't made yet - the same picture, its test after its shader)
                 const bool at_laid = over_laid && draw.prepassed && before_unlaid;
+                // ... and (round EQUAL) one that writes no depth with its own test declared before its shader (exact:
+                // the same test before or after a shader that writes no depth) - its hidden fragments (glass, glows,
+                // particles, overlays tracing their own sun) never shaded
+                const bool early = at_laid || (over_laid && !draw.prepassed && draw.laid != VK_NULL_HANDLE);
                 run.push_back({.draw = &draw.prepared,
-                               .how = {.pipeline = at_laid ? draw.laid : VK_NULL_HANDLE, .depth_laid = at_laid}});
+                               .how = {.pipeline = early ? draw.laid : VK_NULL_HANDLE, .depth_laid = at_laid}});
                 continue;
             }
             emit_run();
@@ -1973,13 +1977,19 @@ bool keep_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call)
             state.frames.defer(&prepass_work());
             ++own.stats.prepassed;
             kept.prepassed = true;
-            // (round EQUAL) its shading's pipeline over the laid depth - kept with the translation once made
-            VkPipeline* const laid_slot = translation_laid_pipeline();
-            kept.laid = laid_slot != nullptr && *laid_slot != VK_NULL_HANDLE ? *laid_slot
-                                                                             : laid_pipeline(state, kept.prepared.key);
-            if (laid_slot != nullptr) {
-                *laid_slot = kept.laid;
-            }
+        }
+    }
+    // (round EQUAL) its shading's pipeline with the depth test before the shader (kDepthLaid) - over its laid depth for
+    // a prepassed draw, its own test for one that writes no depth (exact either way: no depth written) - kept with the
+    // translation once made
+    const bool tests_only =
+        block.render_state(GpuRenderState::kZEnable) != 0 && block.render_state(GpuRenderState::kZWriteEnable) == 0;
+    if (kept.prepassed || tests_only) {
+        VkPipeline* const laid_slot = translation_laid_pipeline();
+        kept.laid =
+            laid_slot != nullptr && *laid_slot != VK_NULL_HANDLE ? *laid_slot : laid_pipeline(state, kept.prepared.key);
+        if (laid_slot != nullptr) {
+            *laid_slot = kept.laid;
         }
     }
     if (!kept.prepassed) {

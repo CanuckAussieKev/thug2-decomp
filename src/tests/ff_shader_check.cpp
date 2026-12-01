@@ -658,6 +658,15 @@ void add_light_keys(ff_check::KeySets& sets)
             }
         }
     }
+    // (round EQUAL) every shaded key with its depth test declared before the shader (kDepthLaid): a prepassed draw over
+    // its laid depth, and any kept draw that writes no depth - a see-through overlay, a particle, a glow
+    for (FragmentKey key : std::vector<FragmentKey>(sets.fragment.begin(), sets.fragment.end())) {
+        if ((key.light & (kLightInputs | kLightShare)) != 0U && (key.light & render::vulkan::kLightDepthOnly) == 0U &&
+            (key.light & render::vulkan::kLightLayerWrite) == 0U && key.depth == 0U) {
+            key.depth = render::vulkan::kDepthLaid;
+            added += sets.fragment.insert(key).second ? 1U : 0U;
+        }
+    }
     text::print("light: %u fragment keys with the light inputs or depth alone added\n", static_cast<unsigned>(added));
 }
 
@@ -702,9 +711,10 @@ struct Totals {
 };
 
 // (NOT ORIGINAL - round EQUAL, ff_shaders.cpp kDepthLaid) Each fragment shader of the batch: its depth test declared
-// before the shader exactly where its key is drawn over its prepass's depth (FragmentKey::depth kDepthLaid - tested
-// EQUAL with no depth write, so a discard or a store can't change the depth); any other shader keeps the test after it
-// - a discarding shader tested early with its depth written would write the depth of the fragments it discards.
+// before the shader exactly where its key says so (FragmentKey::depth kDepthLaid: a draw that writes no depth - over
+// its prepass's depth tested EQUAL, or a see-through draw with its own test - so a discard or a store can't change the
+// depth); any other shader keeps the test after it - a discarding shader tested early with its depth written would
+// write the depth of the fragments it discards.
 void check_early_tests(const std::vector<FragmentKey>& fragment_order, std::size_t begin, const std::vector<Job>& jobs,
                        Totals& totals)
 {
@@ -812,7 +822,7 @@ int sweep(const ff_check::KeySets& sets, const Options& options)
                 static_cast<unsigned>(totals.failures));
     // (round EQUAL) with the light keys the rule has shaders to declare it in (the keys drawn over the laid depth)
     const bool early_ok = totals.early_wrong == 0U && (!options.light || totals.early > 0U);
-    text::print("%s: the depth test declared early in %u fragment shaders (those drawn over their prepass's depth), %u "
+    text::print("%s: the depth test declared early in %u fragment shaders (those of draws that write no depth), %u "
                 "wrong\n",
                 early_ok ? "ok" : "FAILED", static_cast<unsigned>(totals.early),
                 static_cast<unsigned>(totals.early_wrong));

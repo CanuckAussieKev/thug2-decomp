@@ -3231,7 +3231,7 @@ fragment key has `FragmentKey::depth` `kDepthLaid` - `layout(early_fragment_test
 never runs the light model. Exact although the shaders discard (the alpha test, a blended draw's coverage) and store the
 guides: no depth is written, and a fragment off the laid depth is one the cleared-depth replay hid or overwrote - since
 SKIN a depth-writing blended draw is drawn wholly where its prepass kept it, so the prepass's depth is that replay's final
-depth. The draws that write no depth keep their own test against it. The key grew by a byte (every `light` bit is taken;
+depth. The draws that write no depth keep their own test against it, declared before their shader too (the same pipeline variant: exact for any draw that writes no depth) - a hidden see-through fragment (glass, a particle, an overlay tracing its own sun) is never shaded. The key grew by a byte (every `light` bit is taken;
 56 bytes, three spare - PipelineKey stays padding-free). The world's blended group has rt_water's water among its draws
 (drawn with their own test and depth write at the shading, never prepassed - ~25 a view at NO and BA, then ~500 / ~370
 prepassed draws after the first): over the laid depth go the kept draws before the first that writes depth but isn't

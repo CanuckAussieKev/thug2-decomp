@@ -287,7 +287,9 @@ constexpr uint8_t kTrailKnown = kTrailSnow | kTrailPaint | kTrailSnowTraced | kT
 // declared before the shader (layout(early_fragment_tests)) - exact although the shader may discard or store Ray
 // Reconstruction's guides, since the draw writes no depth and its fragments behind the laid depth are the ones the
 // cleared-depth replay hid anyway. Its own byte: every bit of `light` is spoken for (the key grew 52 -> 56 bytes, the
-// three after it spare and zero). 0 leaves the key's shaders exactly as before.
+// three after it spare and zero). 0 leaves the key's shaders exactly as before. Also on a kept draw that writes no
+// depth (a see-through surface, a particle, a glow) shaded in such a view: its own test before the shader, exact the
+// same way.
 constexpr uint8_t kDepthLaid = 1;
 
 // The stages the key holds: the game uses up to four textures with its pixel shaders, and up to two stages without.
