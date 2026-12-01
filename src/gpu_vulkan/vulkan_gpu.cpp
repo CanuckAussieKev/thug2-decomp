@@ -501,17 +501,18 @@ long make_buffer(Backend& state, bool index, const std::array<uint32_t, 4>& args
     return kOk;
 }
 
+// Whether the device is done with a dynamic buffer's version (NOT ORIGINAL - round GF: a version a frame's ray tracing
+// scene names by address is free once that frame is over, not merely its submissions so far - vulkan_frames.h).
+bool version_free(const Backend& state, const BufferVersion& version)
+{
+    return version.last_use <= state.frames.completed() && version.held_frame <= state.frames.completed_frame();
+}
+
 // A dynamic buffer's memory for a discard: the current version if the device is done with it, else one that is free,
 // else a new one.
 bool discard_version(Backend& state, Buffer* buffer)
 {
-    // (NOT ORIGINAL - round GF: a version a frame's ray tracing scene names by address is free once that frame is over,
-    // not merely its submissions so far - vulkan_frames.h)
-    const uint64_t completed = state.frames.completed();
-    const uint64_t completed_frame = state.frames.completed_frame();
-    const auto free = [completed, completed_frame](const BufferVersion& version) {
-        return version.last_use <= completed && version.held_frame <= completed_frame;
-    };
+    const auto free = [&state](const BufferVersion& version) { return version_free(state, version); };
     if (free(core::at(buffer->versions, buffer->current))) {
         return true;
     }
@@ -548,6 +549,33 @@ long lock_buffer(Backend& state, Buffer* buffer, const std::array<uint32_t, 2>& 
             return kInvalid;
         }
         const DeviceBuffer& memory = core::at(buffer->versions, buffer->current).memory;
+        // (NOT ORIGINAL - round DI) A lock with neither discard nor no-overwrite keeps the buffer's bytes and may write
+        // any of them while the device still reads them - Direct3D 9's driver then waits for the device or gives the
+        // buffer fresh memory holding its bytes ("renaming"). It was written in place: the frames still on the device -
+        // and the shading's replay of the view's draws, which reads the vertices again after the prepass - drew from
+        // bytes the processor was rewriting for the next frame (the per-surface shading at NO at night: 1 - 8 pixels in
+        // ~8 % of views differed between two shadings of one view; ~40 such locks a frame, each of a small buffer,
+        // whole). Such a buffer keeps the processor's copy of its bytes (`mirror`, read once from its memory), every
+        // lock of it hands that out, and the unlock writes it into the current version - or, where the device may still
+        // read that one, whole into a version it is done with (unlock_buffer). Buffers only ever locked with discard or
+        // no-overwrite (the particles' appends) are written in place as before: their lock promises to leave what the
+        // device reads alone.
+        const bool plain =
+            (flags & (gpu_value::kLockDiscard | gpu_value::kLockNoOverwrite | gpu_value::kLockReadOnly)) == 0;
+        if (plain && buffer->mirror.empty() && memory.mapped != nullptr) {
+            const std::span<const uint8_t> bytes_now(static_cast<const uint8_t*>(memory.mapped), buffer->bytes);
+            buffer->mirror.assign(bytes_now.begin(), bytes_now.end());
+        }
+        if (!buffer->mirror.empty()) {
+            *data = std::span(buffer->mirror).subspan(offset).data();
+            buffer->lock = {.locked = true,
+                            .read_only = (flags & gpu_value::kLockReadOnly) != 0,
+                            .plain = plain,
+                            .discarded = (flags & gpu_value::kLockDiscard) != 0};
+            buffer->lock_offset = offset;
+            buffer->lock_bytes = bytes;
+            return kOk;
+        }
         // NOT ORIGINAL - round V: draws kept for the view's shading that read this memory keep its content first.
         // (round FRONT) Not for a lock that promises to leave what is drawn from alone (Direct3D 9's NOOVERWRITE - the
         // dynamic buffer's appends: the particles kept since round FRONT wrote one each, and every one copied the whole
@@ -571,9 +599,32 @@ long unlock_buffer(Backend& state, Buffer* buffer)
     if (!buffer->lock.locked) {
         return kInvalid;
     }
-    const bool read_only = buffer->lock.read_only;
+    const LockState was = buffer->lock;
+    const bool read_only = was.read_only;
     buffer->lock = {};
     if (read_only) {
+        return kOk;
+    }
+    if (buffer->dynamic && !buffer->mirror.empty()) {
+        // (round DI - lock_buffer) the processor's copy into the current version: the part written - or all of it
+        // after a discard, or, for a plain lock, into a version the device is done with when it may still read the
+        // current one
+        bool whole = was.discarded;
+        if (was.plain && !version_free(state, core::at(buffer->versions, buffer->current))) {
+            if (!discard_version(state, buffer)) {
+                return kInvalid;
+            }
+            whole = true;
+        }
+        const DeviceBuffer& memory = core::at(buffer->versions, buffer->current).memory;
+        if (memory.mapped == nullptr) {
+            return kInvalid;
+        }
+        const uint32_t from = whole ? 0U : buffer->lock_offset;
+        const uint32_t count = whole ? buffer->bytes : buffer->lock_bytes;
+        const std::span<uint8_t> into(static_cast<uint8_t*>(memory.mapped), buffer->bytes);
+        std::ranges::copy(std::span<const uint8_t>(buffer->mirror).subspan(from, count), into.subspan(from).begin());
+        state.memory.flush(memory, from, count);
         return kOk;
     }
     BufferVersion& version = core::at(buffer->versions, buffer->current);
