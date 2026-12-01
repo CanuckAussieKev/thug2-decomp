@@ -96,6 +96,9 @@ void release_surface_light(Backend& state);
 // record_draw's: whether the draw was kept for the view's shading (its prepass drawn first when it writes depth) - the
 // caller then draws nothing. The caller holds the lock.
 [[nodiscard]] bool surface_light_keep(Backend& state, const GpuStateBlock& block, const DrawCall& call);
+// (round EQUAL) record_clear's: the device's depth surface cleared to `z` (the view's: its laid depth may no longer be
+// the kept draws' alone - LaidDepthMode). The caller holds the lock.
+void surface_light_depth_cleared(Backend& state, float z);
 // The role of the draw record_draw is making now.
 [[nodiscard]] SurfaceDrawRole surface_draw_role();
 // A kept draw's key, its prepass's and its shaded draw's alike (one vertex shader for both): the relit world's and the
@@ -196,5 +199,37 @@ struct SurfaceLightStats {
     uint64_t laid = 0;      // (round DECAL) see-through draws laid into the surfaces' material layers
 };
 [[nodiscard]] SurfaceLightStats surface_light_stats();
+
+// (round EQUAL - the full depth prepass and an EQUAL-tested base pass: UE's DDM_AllOpaque prepass with masked
+// materials, its base pass's "masked early-Z") How the shading draws over the depth. kOn (the default): the prepass's
+// depth kept - each prepassed draw emitted with depth compare EQUAL, no depth write and its depth test declared before
+// the shader (FragmentKey::depth kDepthLaid), so a hidden fragment never runs the light model. Only the draws before
+// the first kept draw that writes depth but isn't prepassed (rt_water's water among the world's blended draws, an added
+// or multiplied draw writing depth): their laid depth is a copy of the view's depth taken just before it, and the draws
+// from it on are drawn as over the cleared depth. The view falls back to the cleared depth (every draw with its own
+// test and write, as before) when it can't be exact - a laid draw tested other than LESS_EQUAL, a prepassed one
+// recorded again, a draw or clear into the view's depth that wasn't kept, the copy not made. kOff: always the cleared
+// depth. kCheck (the checks', a check build): each view that can lay it is drawn both ways - over the laid depth, then
+// (its colour, motion and guides put back) over the cleared depth, which is kept - and the two read back and compared
+// once the device is done. The caller holds the lock.
+enum class LaidDepthMode : uint8_t { kOff, kOn, kCheck };
+void set_laid_depth(LaidDepthMode mode);
+// (round EQUAL) The usage a depth surface needs for it (vulkan_gpu.cpp create_depth_surface): copied from and into -
+// the laid depth of the draws before the first kept draw that writes depth but isn't prepassed (rt_water's water drawn
+// among the world's blended draws) is a copy of the view's depth taken then. While ray tracing is on and the format
+// allows it.
+[[nodiscard]] VkImageUsageFlags surface_light_depth_usage(const Backend& state, VkFormat format);
+struct LaidDepthStats {
+    uint64_t laid = 0;             // views shaded over the laid depth
+    uint64_t cleared = 0;          // views lit per surface shaded over the cleared depth (kOff, or a fallback)
+    uint64_t fallback = 0;         // of them, fallen back by the rule
+    uint64_t checked = 0;          // (kCheck) views drawn both ways and compared
+    uint64_t colour_differing = 0; // (kCheck) pixels whose colour or motion differs between the two
+    uint64_t guides_differing = 0; // (kCheck) pixels whose Ray Reconstruction guides differ
+    uint64_t laid_draws = 0;       // of the views shaded over the laid depth, their draws before the first not laid
+    uint64_t kept_draws = 0;       // ... and all their kept draws
+};
+// The counts so far - a kCheck comparison the device has finished made first. The caller holds the lock.
+[[nodiscard]] LaidDepthStats laid_depth_stats(Backend& state);
 
 } // namespace render::vulkan

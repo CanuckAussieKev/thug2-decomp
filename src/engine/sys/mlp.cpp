@@ -185,6 +185,13 @@ struct BlendClock {
     uint64_t tick_time = 0;
     uint64_t tick_length = 0;
 };
+// (round EQUAL) The time the frames show held a steady delay behind the clock while the device is slower than the ticks
+// (frame_pacing.h shown_alpha) - the tick's frames and the render-only ones alike.
+frame_pacing::ShownDelay& shown_delay()
+{
+    static frame_pacing::ShownDelay delay;
+    return delay;
+}
 void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
 {
     // (a render-only frame is a frame of its own to frame generation and Reflex: no simulation between its markers)
@@ -198,7 +205,9 @@ void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
     latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitStart);
     begin_scene();
     // (round SLOT) the time read once the frame's slot is free (begin_scene's wait), as a tick's frame reads it
-    blend.alpha = clock != nullptr ? frame_pacing::blend_alpha(counter_now(), clock->tick_time, clock->tick_length) : 1.0F;
+    blend.alpha = clock != nullptr
+                      ? frame_pacing::shown_alpha(counter_now(), clock->tick_time, clock->tick_length, &shown_delay())
+                      : 1.0F;
     render::device().draw_world();
     ext::before_present(true);
     latency_marker(render::GpuContext::LatencyMarker::kRenderSubmitEnd);
@@ -583,7 +592,9 @@ void Hub::get_main_loop()
             }
             // Not original - the tick's frame blended by how far into the tick it is drawn (max_fps above), the time read
             // (round SLOT) after begin_scene's wait for the frame's slot - where a render-only frame reads its own.
-            blend.alpha = blend.on ? frame_pacing::blend_alpha(counter_now(), tick_time, frame_ticks) : 1.0F;
+            // (round EQUAL: shown_alpha - a steady delay behind the clock while the device is slower than the ticks)
+            blend.alpha =
+                blend.on ? frame_pacing::shown_alpha(counter_now(), tick_time, frame_ticks, &shown_delay()) : 1.0F;
             render_frame_letterboxed();
             after_render();
         }

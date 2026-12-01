@@ -89,6 +89,21 @@ apart but showed motion 13 - 33 ms apart - the judder of an average that looks s
 records every present and the time it shows; `tools/game/frame_bench.ts` reports their spacing and how far the motion
 is off it.
 
+(Round EQUAL.) A device slower than the steps themselves (BA at 2560x1440: ~40 - 44 presents a second, every frame
+waiting for the device's frame before last) draws each step's frame after its step is over, and the loop skips steps
+to catch up - so `alpha` (by the time since the step was due) was 1 on nearly every frame: each frame showed its step's
+end, and the motion advanced 16.7 or 33.3 ms between frames presented evenly ~23 ms apart (frame_bench at BA: the motion
+off the frames' spacing 6.1 - 8.1 ms median; the presents' "time shown" against their time spread over 12 ms). A judder
+in what is shown, not the measure's: the shown time is what the frame draws. The time a frame shows is now held a steady
+delay behind the clock (`frame_pacing::shown_alpha` - the interpolation delay of a fixed-step loop's interpolated
+rendering, as "Fix Your Timestep" renders a step behind and networked games keep an interpolation buffer): a frame past
+its step's end raises the delay by a quarter of how far past, one before its step's start lowers it so (never below 0),
+and it settles where the frames' lateness fits a step - the time shown then advances with the frames. A device that
+keeps up draws every frame inside its step: the delay stays 0 and every `alpha` is the one before, to the bit
+(`thug2_frame_pacing_check`'s device-bound model: the motion off 3.4 ms median before, under 1 ms with the delay, and a
+device at 10 ms a frame unchanged). The price is the delay itself - what is shown lags by it (up to about a step) while
+the device is slower than the steps. Only the display: the steps, their input and their order are untouched.
+
 The proof that none of it reaches the simulation is the check below: the same demos at max_fps 0, 120, 144 and 240 give
 the same state on every frame, to the bit.
 

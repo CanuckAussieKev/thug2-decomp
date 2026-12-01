@@ -3205,8 +3205,8 @@ glow adds its light whole; a decal (the decals' input x 0.5) is lit with its sur
 is the floor's own under the glass too. `thug2_ff_shader_check --light` compiles every key's prepass, shares, inputs and
 guides variants.
 
-What it costs and what remains: see the round's record. Open: the replay draws the world's full overdraw (the prepass's
-depth can't be kept for it - translucent layers drawn with depth); per-pixel lamps on translucent surfaces (only the
+What it costs and what remains: see the round's record. Open: (closed by round EQUAL below: the replay drew the world's
+full overdraw); per-pixel lamps on translucent surfaces (only the
 surface the inputs were made for has them); a colour lit already has no albedo of its own for the guides; the
 reflections pass still adds over the shaded colour (round M's M6).
 
@@ -3223,6 +3223,34 @@ cleared-depth replay, and the depth compare of every kept draw LESS_EQUAL), draw
 depth EQUAL and no write and its test declared early - a fragment-key bit (no light bit is free) and a fallback to the
 cleared depth for a frame with a depth-writing draw not prepassed or recorded again. Diagnostic (prepass depth kept +
 early tests): 0.59 / 0.71 ms.
+
+(Round EQUAL - the full depth prepass and an EQUAL-tested base pass: UE's DDM_AllOpaque prepass with masked materials,
+its base pass's "masked early-Z".) The shading now keeps the prepass's depth: each prepassed draw is emitted with depth
+compare EQUAL and no depth write (`Emission::depth_laid`: the prepared dynamic states but those two) from a pipeline whose
+fragment key has `FragmentKey::depth` `kDepthLaid` - `layout(early_fragment_tests)`, so a fragment off the laid depth
+never runs the light model. Exact although the shaders discard (the alpha test, a blended draw's coverage) and store the
+guides: no depth is written, and a fragment off the laid depth is one the cleared-depth replay hid or overwrote - since
+SKIN a depth-writing blended draw is drawn wholly where its prepass kept it, so the prepass's depth is that replay's final
+depth. The draws that write no depth keep their own test against it, declared before their shader too (the same pipeline variant: exact for any draw that writes no depth) - a hidden see-through fragment (glass, a particle, an overlay tracing its own sun) is never shaded. So are the transparencies drawn into Ray Reconstruction's transparency layer after such a view (glows, light shafts, haze cards: `LightState::layer_early`, a bit of the translation) - at 2560x1440 the layer had cost 1.07 ms at NO and 0.67 at BA, nearly all of it fragments behind the walls; 0.10 / 0.04 ms now. The key grew by a byte (every `light` bit is taken;
+56 bytes, three spare - PipelineKey stays padding-free). The world's blended group has rt_water's water among its draws
+(drawn with their own test and depth write at the shading, never prepassed - ~25 a view at NO and BA, then ~500 / ~370
+prepassed draws after the first): over the laid depth go the kept draws before the first that writes depth but isn't
+prepassed (LightState::unlaid_from - the water, an added or multiplied draw writing depth, a prepass refused), their
+laid depth a copy of the view's depth taken just before it in the prepass's stream (copy_prefix_depth; the depth
+surfaces are made copyable while ray tracing is on - surface_light_depth_usage) and put back before the shading; from
+that draw on the draws are drawn as over the cleared depth (once the draws before it are drawn, the two replays hold the
+same colour and depth). The view falls back by rule to the cleared depth (laid_depth_refused, logged once a reason)
+when a draw not kept wrote the view's depth or it was cleared after its kept draws began (surface_light_depth_cleared),
+when a laid draw's test isn't LESS_EQUAL or a prepassed one is recorded again, or when the copy can't be made. A
+pipeline over the laid depth not made yet (the workers make it) leaves that draw on its own pipeline, tested EQUAL after
+its shader - thesame picture. `LaidDepthMode::kCheck` draws each view both ways - over the laid depth, then, its colour, motion and guides
+put back from a copy, over the cleared depth (kept) - and compares the two read-backs once the device is done
+(`laid_depth_stats`). The guides can differ where the cleared-depth replay's hidden fragments within `light_exact`'s
+tolerance of the visible surface ran their shader (their depth test after it) and stored theirs - over the laid depth only
+fragments at the visible surface's depth store, so the guides describe the surface shown. Surface relief's cut-outs: stage 0's alpha (the coverage) is read at the polygon's coordinates, its colour where the view ray meets the height field (ff_shaders.cpp ps_common) - the relief has no silhouette, so a surface covers the pixels its prepass and its rays take it to cover; before, a cut-out's edge moved with the relief and the shading kept other pixels than its prepass (kCheck at BA: 2 - 7 pixels a view). Checks:
+`thug2_vulkan_rt_lights_check` "round EQUAL" (ten scenes off / on / kCheck, colours byte for byte; a draw not kept into the
+view's depth falls back), `thug2_ff_shader_check --light` (the laid keys compiled; the early test declared exactly in
+them).
 
 ### Round DB: decals and painted layers as material layers
 
