@@ -661,7 +661,9 @@ void add_light_keys(ff_check::KeySets& sets)
     // (round EQUAL) every shaded key with its depth test declared before the shader (kDepthLaid): a prepassed draw over
     // its laid depth, and any kept draw that writes no depth - a see-through overlay, a particle, a glow
     for (FragmentKey key : std::vector<FragmentKey>(sets.fragment.begin(), sets.fragment.end())) {
-        if ((key.light & (kLightInputs | kLightShare)) != 0U && (key.light & render::vulkan::kLightDepthOnly) == 0U &&
+        // (and a transparency drawn into Ray Reconstruction's transparency layer - an added glow, a haze card: any key
+        // without the light inputs too)
+        if ((key.light & render::vulkan::kLightDepthOnly) == 0U &&
             (key.light & render::vulkan::kLightLayerWrite) == 0U && key.depth == 0U) {
             key.depth = render::vulkan::kDepthLaid;
             added += sets.fragment.insert(key).second ? 1U : 0U;

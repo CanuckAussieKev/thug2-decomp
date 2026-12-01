@@ -210,6 +210,7 @@ struct LightState {
     uint64_t layer_frame = 0;  // the frame whose view drew it (0: none)
     bool layer_forced = false; // (the checks': drawn without Ray Reconstruction)
     bool in_layer = false;     // its draws being recorded (vulkan_draws.cpp's pipeline key: the layer's alpha blend)
+    bool layer_early = false;  // (round EQUAL) ... over the view's laid depth: those writing no depth tested early
     bool lay_lit_forced = false; // (round DECAL, the checks': a lit object's overlays laid as the relit world's are)
     std::vector<DeviceBuffer> kept_buffers; // (kept draws' vertices and indices whose buffers were written again)
     std::unordered_set<VkBuffer> kept_reads; // the buffers the kept draws read now
@@ -1279,6 +1280,7 @@ void draw_kept(Backend& state)
         core::at(state.targets, 0) = &own.layer;
         state.bound = BoundState{};
         own.in_layer = true;
+        own.layer_early = laid; // (round EQUAL: their depth tests before their shaders - surface_light_finish)
         for (KeptDraw& draw : kept) {
             if (transparency(draw.block)) {
                 ++own.stats.shaded;
@@ -1287,6 +1289,7 @@ void draw_kept(Backend& state)
             }
         }
         own.in_layer = false;
+        own.layer_early = false;
         (void)outside_pass(state); // (the layer's pass ended)
         core::at(state.targets, 0) = colour;
         state.bound = BoundState{};
@@ -2060,6 +2063,14 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
         fvf_pre_transformed(shaders->vertex.fvf) || (fragment.surface & (kSurfaceCel | kSurfaceCelHull)) != 0U) {
         return;
     }
+    // (round EQUAL) a transparency drawn into Ray Reconstruction's transparency layer after a view shaded over its laid
+    // depth, writing no depth: its depth test declared before its shader (kDepthLaid - exact for a draw that writes no
+    // depth), so its fragments behind the view's surfaces (a light shaft, a glow, a haze card behind a wall) aren't
+    // shaded
+    if (own.in_layer && own.layer_early &&
+        (block.render_state(GpuRenderState::kZEnable) == 0 || block.render_state(GpuRenderState::kZWriteEnable) == 0)) {
+        fragment.depth = kDepthLaid;
+    }
     if (fragment.water != 0U) {
         // (round FL) rt_water's water reads the front layer alone - its body lit by the light list there
         if (own.front_on) {
@@ -2143,15 +2154,16 @@ uint32_t surface_light_translation_bits(Backend& state)
     const LightState& own = light_state();
     const bool traced_overlays = state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
                                  state.materials.descriptor_set() != VK_NULL_HANDLE;
-    const std::array<bool, 9> read{own.particle_now,
-                                   own.on,
-                                   own.visibility.image != VK_NULL_HANDLE,
-                                   own.view_set != VK_NULL_HANDLE,
-                                   own.front_on,
-                                   ray_reconstruction_active() || own.guides_forced,
-                                   traced_overlays,
-                                   own.lay_lit_forced,
-                                   own.decals.image != VK_NULL_HANDLE && own.layer_material.image != VK_NULL_HANDLE};
+    const std::array<bool, 10> read{own.particle_now,
+                                    own.on,
+                                    own.visibility.image != VK_NULL_HANDLE,
+                                    own.view_set != VK_NULL_HANDLE,
+                                    own.front_on,
+                                    ray_reconstruction_active() || own.guides_forced,
+                                    traced_overlays,
+                                    own.lay_lit_forced,
+                                    own.decals.image != VK_NULL_HANDLE && own.layer_material.image != VK_NULL_HANDLE,
+                                    own.in_layer && own.layer_early}; // (round EQUAL)
     uint32_t bits = 0;
     for (std::size_t i = 0; i < read.size(); ++i) {
         bits |= core::at(read, i) ? 1U << i : 0U;
