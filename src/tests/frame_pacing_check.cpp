@@ -4,6 +4,8 @@
 // ending before the next tick, the blend's alpha). Exit code 0 when everything holds.
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -262,6 +264,81 @@ void check_slow_renderer()
                " ms a frame (25 ms drawn), off the frames' own spacing by " + std::to_string(off) + " ms at most");
 }
 
+// (round EQUAL - frame_pacing.h shown_alpha) A device slower than the ticks, as the game meets it at 2560x1440 at BA
+// (~40 presents a second): each drawn tick's frame waits at its start for the frame before last to be done on the
+// device (the frame slot: two in flight), reads its alpha then, is recorded (8 ms) and presented; the device takes 24
+// ms a frame; a tick's frame more than half a tick late is skipped (at most four in a row), as the main loop does. The
+// time each frame shows against when it is presented: by blend_alpha every frame shows its tick's end - the motion
+// advancing one or two ticks between frames ~24 ms apart; by shown_alpha (a steady delay) it advances as the frames do.
+// And a device that keeps up (each frame inside its tick) gets exactly blend_alpha's frames - the delay never moves
+// from 0.
+void check_device_bound()
+{
+    constexpr uint64_t kFrequency = 10000000;
+    constexpr uint64_t kTick = kFrequency / 60;
+    constexpr uint64_t kMs = kFrequency / 1000;
+    constexpr uint64_t kTicks = 600;           // (10 s)
+    constexpr std::size_t kSettled = 60;       // (the first second left out)
+    constexpr uint64_t kLogic = 2 * kMs;       // a tick's logic
+    constexpr uint64_t kRecord = 8 * kMs;      // a frame's recording
+    constexpr uint64_t kSlowDevice = 24 * kMs; // the device's time a frame: slower than the ticks
+    constexpr uint64_t kFastDevice = 10 * kMs; // ... and one that keeps up
+    constexpr double kJudder = 2.0;            // (ms: the motion off the frames' spacing at the ticks' ends, at least)
+    constexpr double kEven = 1.0;              // (ms: with the delay, at most)
+    constexpr double kTickMs = 1000.0 / 60.0;
+    struct Run {
+        double off_median = 0.0; // the motion shown off the frames' spacing, ms
+        double delay_ms = 0.0;   // the delay it settled at
+        bool same = true;        // every alpha blend_alpha's, bit for bit
+    };
+    const auto run = [&](uint64_t device, bool delayed) {
+        Run out;
+        pacing::ShownDelay delay;
+        std::array<uint64_t, 2> done{}; // (the device's last two frames' ends)
+        uint64_t now = 0;
+        int skipped = 0;
+        std::vector<double> shown;
+        std::vector<double> presented;
+        for (uint64_t tick = 1; tick <= kTicks; ++tick) {
+            const uint64_t tick_time = tick * kTick;
+            now = std::max(now, tick_time);
+            const bool late = now - tick_time >= kTick / 2;
+            const bool own = !late || skipped >= 4;
+            skipped = own ? 0 : skipped + 1;
+            now += kLogic;
+            if (!own) {
+                continue;
+            }
+            now = std::max(now, done.front()); // (the frame slot: the frame before last done)
+            const float before = pacing::blend_alpha(now, tick_time, kTick);
+            const float alpha = delayed ? pacing::shown_alpha(now, tick_time, kTick, &delay) : before;
+            out.same = out.same && std::bit_cast<uint32_t>(alpha) == std::bit_cast<uint32_t>(before);
+            shown.push_back((static_cast<double>(tick_time) - ((1.0 - static_cast<double>(alpha)) * kTick)) / kMs);
+            now += kRecord;
+            presented.push_back(static_cast<double>(now) / kMs);
+            done = {done.back(), std::max(now, done.back()) + device};
+        }
+        std::vector<double> off;
+        for (std::size_t k = kSettled; k + 1 < shown.size(); ++k) {
+            off.push_back(std::abs((shown.at(k + 1) - shown.at(k)) - (presented.at(k + 1) - presented.at(k))));
+        }
+        std::ranges::sort(off);
+        out.off_median = off.empty() ? 0.0 : off.at(off.size() / 2);
+        out.delay_ms = delay.ticks / kMs;
+        return out;
+    };
+    const Run before = run(kSlowDevice, false);
+    const Run after = run(kSlowDevice, true);
+    expect(before.off_median > kJudder && after.off_median < kEven && after.delay_ms > 0.0 && after.delay_ms < kTickMs,
+           "a device slower than the ticks (24 ms a frame): the motion shown off the frames' spacing by " +
+               std::to_string(before.off_median) + " ms (median) at its ticks' ends, " +
+               std::to_string(after.off_median) + " ms with the steady delay (" + std::to_string(after.delay_ms) +
+               " ms)");
+    const Run fast = run(kFastDevice, true);
+    expect(fast.same && fast.delay_ms == 0.0,
+           "a device that keeps up (10 ms a frame): every alpha blend_alpha's, bit for bit - the delay stays 0");
+}
+
 void check_schedule()
 {
     double carry = 0.0;
@@ -346,6 +423,7 @@ void check_schedule()
     expect(in_order, "render-only frames come in order within their tick and end before the next");
     expect(drawn >= 140 && drawn <= 144, "about 144 frames in the second at max_fps 144 (" + std::to_string(drawn) + ")");
     check_slow_renderer();
+    check_device_bound();
 }
 
 } // namespace

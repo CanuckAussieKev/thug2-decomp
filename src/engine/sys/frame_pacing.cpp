@@ -128,6 +128,24 @@ float blend_alpha(uint64_t now, uint64_t tick_time, uint64_t tick_length)
     return static_cast<float>(std::min(alpha, 1.0));
 }
 
+float shown_alpha(uint64_t now, uint64_t tick_time, uint64_t tick_length, ShownDelay* delay)
+{
+    if (tick_length == 0) {
+        return 0.0F;
+    }
+    const auto length = static_cast<double>(tick_length);
+    const double into = static_cast<double>(now) - static_cast<double>(tick_time) - delay->ticks; // (into the tick)
+    if (into > length) {
+        delay->ticks += kDelayFollow * (into - length);
+    } else if (into < 0.0) {
+        delay->ticks = std::max(0.0, delay->ticks + (kDelayFollow * into));
+    }
+    if (delay->ticks == 0.0) {
+        return blend_alpha(now, tick_time, tick_length); // (no delay: exactly as before)
+    }
+    return static_cast<float>(std::clamp(into / length, 0.0, 1.0));
+}
+
 uint32_t shown_time_ms(uint32_t now_ms, float alpha)
 {
     constexpr double kTickMs = 1000.0 / kTicksPerSecond;

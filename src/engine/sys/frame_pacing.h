@@ -71,6 +71,24 @@ uint64_t cost_after_refusal(uint64_t cost);
 // The blend between the tick before and this one for a frame drawn at `now`: the time since this tick was due over the
 // tick's length, 0 - 1.
 float blend_alpha(uint64_t now, uint64_t tick_time, uint64_t tick_length);
+// (round EQUAL - the interpolation delay of a fixed-step loop's interpolated rendering: the shown time held a steady
+// distance behind the clock, as Fiedler's "Fix Your Timestep" renders a step behind and networked games keep an
+// interpolation buffer - Source's cl_interp) A frame can show only the time between the tick before and this one. While
+// the device keeps up, every frame is drawn inside its tick and shows the time it is drawn at (blend_alpha's). A device
+// slower than the ticks draws each tick's frame after its tick is over - by a lateness that steps with the ticks the
+// loop skips to catch up -, and blend_alpha then shows each frame at its tick's end: the motion advancing 16.7 or 33.3
+// ms between frames shown ~25 ms apart (BA at 2560x1440: 6.5 - 7.9 ms off the frames' spacing, median), a judder in
+// what is shown. Here the time shown is the time drawn less a delay (`delay`, counter ticks, kept between frames): a
+// frame past its tick's end raises it by a share of how far past (kDelayFollow), one before its tick's start lowers it
+// so (not below 0) - it settles where the frames' lateness fits a tick, and the time shown advances with the frames. A
+// frame drawn inside its tick with no delay moves nothing: while the device keeps up the frames are blend_alpha's
+// exactly. The price is the delay - what is shown lags by it (up to about a tick) - while the device is slower than the
+// ticks.
+struct ShownDelay {
+    double ticks = 0.0; // the delay in performance-counter ticks
+};
+inline constexpr double kDelayFollow = 0.25;
+float shown_alpha(uint64_t now, uint64_t tick_time, uint64_t tick_length, ShownDelay* delay);
 // The milliseconds the frame shows (the clock's time, frame_clock::get_time, is this tick's): `now_ms` less the part of a
 // tick it is behind (1 - alpha ticks).
 uint32_t shown_time_ms(uint32_t now_ms, float alpha);
