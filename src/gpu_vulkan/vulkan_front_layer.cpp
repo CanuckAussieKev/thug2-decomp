@@ -80,7 +80,7 @@ constexpr VkDeviceSize kQueueHeadBytes = 16;   // (a queue's dispatch and its le
 constexpr VkDeviceSize kTailEntryBytes = 8 * 16; // (round TAIL: TAIL_WORDS uvec4s a queued pixel - its entry, its hit records)
 constexpr VkDeviceSize kShadeEntryBytes = 4 * 4; // (round TAIL: a tail slot in each of the four shade queues)
 constexpr VkDeviceSize kShadeHeadBytes = 4 * 16;   // (round TAIL: the four queues' heads - TAIL_QUEUES)
-constexpr VkDeviceSize kBounceEntryBytes = 48; // (three)
+constexpr VkDeviceSize kBounceEntryBytes = 32; // (two - round SQUARES: no cell's bounce carried)
 constexpr uint32_t kTailGroup = 64;           // (the shader's TAIL_GROUP)
 static_assert(kTailGroup == 8 * 8);
 constexpr uint32_t kMaterialSet = 1;
@@ -375,18 +375,17 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
 
 #if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE)
 // (round GPU) A pixel whose bounce is traced queued for the bounce pass: its place, its random sequence's state, whether
-// it is water and its cell trusted, its light samples' sum, the trusted cell's bounce. The bounce pass's dispatch grows a
-// group every TAIL_GROUP.
-void queue_bounce(ivec2 p, uint rng, bool water, bool trusted, vec3 rest, vec3 bounce)
+// it is water and (round SQUARES) whether its traced bounce goes into its cell (an update tile's), its light samples'
+// sum. The bounce pass's dispatch grows a group every TAIL_GROUP.
+void queue_bounce(ivec2 p, uint rng, bool water, bool update, vec3 rest)
 {
     uint slot = atomicAdd(bounce_count, 1u);
     if (slot % TAIL_GROUP == 0u) {
         atomicAdd(bounce_groups, 1u);
     }
-    uint at = slot * 3u;
-    bounced[at] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, (water ? 1u : 0u) | (trusted ? 2u : 0u), 0u);
+    uint at = slot * 2u;
+    bounced[at] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, (water ? 1u : 0u) | (update ? 2u : 0u), 0u);
     bounced[at + 1u] = uvec4(floatBitsToUint(rest), 0u);
-    bounced[at + 2u] = uvec4(floatBitsToUint(bounce), 0u);
 }
 
 // (round REUSE) The layer's light reservoir - ReSTIR DI's temporal reuse (Bitterli et al. 2020; RTXDI's, as NVIDIA's
@@ -597,15 +596,18 @@ void main()
     // no path ever wrote a layer point's cell (the water's surface, the mist: no opaque surface's path ends there), so
     // every layer pixel traced its bounce every frame (Barcelona's fountain at 1707 x 960: ~3 ms of the layer's ~6).
     // (round GPU) A traced bounce is the bounce pass's: the pixel queued with what it has so far.
-    vec3 bounce;
-    bool trusted = cache_lookup(here, n, bounce);
+    // (round SQUARES) Every layer pixel's bounce traced: the cache is no longer read at the layer's point. Its cells are
+    // ~kCacheCellPixels across where the camera sees them (powers of 2 with distance), so a trusted cell's one light lit
+    // all its pixels - a flat square against its neighbours', stepping each time an update tile fed it (BA's scaffold net
+    // and TR's grilles at night: "floating, shimmering squares"; with the layer's bounce traced the squares were gone,
+    // the per-pixel noise the denoiser's). SHaRC's rule: the cache is queried where a path's footprint covers a cell -
+    // past the first bounce, never at the point the camera sees (traced_bounce ends at the cache by that rule).
+    // Compromise (named): one bounce ray a layer pixel a frame, no reuse (round PERF's ~1.5 ms at the fountain, 1707 x
+    // 960) - Ray Reconstruction averages it, as the local lights'. The update tiles still add their traced bounce to
+    // the point's cell (SHaRC's update paths - the cells the surfaces share with the layer kept as before).
     uint tile_turn = path_sequence_start(gl_WorkGroupID.x, gl_WorkGroupID.y, 0u, 0x46435550u);
     bool update = LL_CACHE_ON && (tile_turn + pass.counts.y) % UPDATE_TILES == 0u;
-    if (!trusted || update) {
-        queue_bounce(p, rng, water, trusted, rest, bounce);
-        return;
-    }
-    finish_layer(p, z, here, dist, n, at, water, rest, bounce, rng);
+    queue_bounce(p, rng, water, update, rest);
 }
 #endif
 
@@ -619,14 +621,13 @@ void main()
     if (slot >= bounce_count) {
         return;
     }
-    uint e_at = slot * 3u;
+    uint e_at = slot * 2u;
     uvec4 e = bounced[e_at];
     ivec2 p = ivec2(int(e.x & 0xFFFFu), int(e.x >> 16));
     uint rng = e.y;
     bool water = (e.z & 1u) != 0u;
-    bool trusted = (e.z & 2u) != 0u;
+    bool update = (e.z & 2u) != 0u;
     vec3 rest = uintBitsToFloat(bounced[e_at + 1u].xyz);
-    vec3 bounce = uintBitsToFloat(bounced[e_at + 2u].xyz);
     float z = texelFetch(u_drawn, p, 0).r;
     vec3 eye = pass.eye.xyz;
     vec3 here = world_at(vec2(p) + 0.5, z);
@@ -634,12 +635,9 @@ void main()
     vec3 dir = (here - eye) / dist;
     vec3 n = front_normal(p, here, dir, water);
     vec3 at = here + n * local_light_offset(here);
-    vec3 traced = traced_bounce(at, n, rng);
-    if (LL_CACHE_ON) {
-        cache_add(here, n, traced, rng);
-    }
-    if (!trusted) {
-        bounce = traced;
+    vec3 bounce = traced_bounce(at, n, rng);
+    if (update) {
+        cache_add(here, n, bounce, rng);
     }
     finish_layer(p, z, here, dist, n, at, water, rest, bounce, rng);
 }

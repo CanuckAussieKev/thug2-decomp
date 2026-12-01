@@ -1092,9 +1092,12 @@ bool list_hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, m
     vec3 reflectance = brdf_ambient(h.material, dot(n, v), vec3(1.0), vec3(1.0));
     vec3 cached;
     vec3 cached_direct;
+    // (round SQUARES) the cache read at a point jittered within one cell (cache_jittered - Binder et al.): a mirror's hit
+    // shows its cell as the picture's, a flat square at the point itself
+    vec3 read_at = cache_jittered(h.position, ng, rng);
     if (list_footprint > 0.0 && list_footprint >= cache_cell_side(h.position) &&
         cache_may_end(brdf_specular_albedo(h.material.f0, max(dot(n, v), 1.0e-4), h.material.roughness)) &&
-        cache_lookup_whole(h.position, ng, cached, cached_direct)) {
+        cache_lookup_whole(read_at, ng, cached, cached_direct)) {
         lit = (max(h.emitted, vec3(0.0)) + reflectance * (cached_direct + cached)) * list.eye.w;
         lit = any(isnan(lit)) || any(isinf(lit)) ? vec3(0.0) : lit;
         return true;
@@ -1109,7 +1112,7 @@ bool list_hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, m
     vec3 incident = light_sample(p, n, ng, LIST_RAYS, rng, toward);
     vec3 direct = max(incident.r, max(incident.g, incident.b)) > 0.0 ? path_bsdf_cosine(h.material, n, v, toward) * incident
                                                                      : vec3(0.0);
-    lit = (max(h.emitted, vec3(0.0)) + direct + reflectance * cache_bounce(h.position, ng)) * list.eye.w;
+    lit = (max(h.emitted, vec3(0.0)) + direct + reflectance * cache_bounce(read_at, ng)) * list.eye.w;
     if (any(isnan(lit)) || any(isinf(lit))) {
         lit = vec3(0.0);
     }

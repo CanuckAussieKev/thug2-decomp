@@ -3446,6 +3446,26 @@ sequence; the cache's adds land later in the frame, as other work groups' always
 4.46 -> 2.96 ms, the harbour 3.30 -> 2.53 (noon, 2560 x 1440 DLSS Quality + Ray Reconstruction); the queues take 16 and
 48 bytes a pixel of the view.
 
+**Round SQUARES: the radiance cache no longer read where the camera sees it.** "Floating, shimmering squares" over
+see-through surfaces at night (Barcelona's green scaffold net, Training's grilles and glass): the front layer read the
+radiance cache at its own point, so a trusted cell's one light (~`kCacheCellPixels` across where it is seen, powers of
+2 with distance) covered all its pixels - a flat square against its neighbours' - and stepped each time an update tile
+fed the cell (every `kFrontLayerUpdateTiles` frames, a burst of one tile's samples: noisy cells, some several times
+their neighbours). Proven by a diagnostic build with the layer's bounce traced for every pixel: the squares were gone.
+The fix is SHaRC's rule (the cache is queried where a path's footprint covers a cell - past the first bounce, never at
+the point the camera sees): every layer pixel's bounce is traced (`traced_bounce`, one cosine ray), and that ray ends at
+the cache where its length covers the hit's cell and the cell is trusted (`cache_lookup_whole` - ReSTIR GI's continued
+paths' rule), else its hit is lit as a vertex. The update tiles still add their traced bounce to the layer point's cell
+(the cells the surfaces share kept as before). Every cache read whose result the picture shows almost directly - the
+forward pass's see-through fragments, the hit of a mirrored or refracted ray (`hit_lit`, the reflections pass), ReSTIR
+GI's first vertex - reads the cell of a point jittered within one cell side across the surface (`cache_jittered`:
+jittered spatial hashing, Binder, Fricke and Keller's path space filtering): a pixel takes its own and its neighbours'
+cells by how near they are, the cells' steps become noise the denoiser averages. Jitter alone at the layer's point was
+tried and not taken: the noisy cells became soft blobs (Training's glass worse). Compromise (named): the forward pass's
+fragments keep the jittered read at the point - tracing every overlapping fragment's bounce (the particles' overdraw)
+lost the device at Barcelona. Cost: one bounce ray a layer pixel a frame (round PERF measured ~1.5 ms at the fountain
+when the layer last traced every pixel) - not yet timed for this round.
+
 **Round SKIN2: a see-through fragment's own sun ray.** A see-through draw lit per pixel (an object's glass, a
 character's alpha-blended hair or strap cards, the relit world's blended overlays) has light inputs only where its
 fragment is the prepass's surface or the front layer's - the nearest see-through surface. A second pane behind the

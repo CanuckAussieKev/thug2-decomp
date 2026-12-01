@@ -969,7 +969,12 @@ vec3 surface_indirect_traced(vec3 eye, vec3 eye_normal)
     uint rng = path_sequence_start(uint(gl_FragCoord.x), uint(gl_FragCoord.y), SURFACE_LOCAL.frame.x, 0x534B5944u);
     // (round BIND) the bounce: the radiance cache's where it has a trusted cell, else traced on - the front layer's rule
     vec3 light;
-    if (!cache_lookup(at, n, light)) {
+    // (round SQUARES) the cell of a point jittered within one cell across the surface (cache_jittered: Binder et al.'s
+    // jittered spatial hashing) - read at the point itself, every pixel of a cell showed its one light as a square.
+    // Compromise (named): these fragments still read the cache at the point the camera sees, where the front layer now
+    // traces every pixel's bounce (SHaRC's rule) - a fragment pass pays it for every overlapping fragment (particles'
+    // overdraw): with every fragment's bounce traced Barcelona's first frames lost the device
+    if (!cache_lookup(cache_jittered(at, n, rng), n, light)) {
         light = traced_bounce(from, n, rng);
     }
     if (SURFACE_SKY_DIST > 0.0) {
