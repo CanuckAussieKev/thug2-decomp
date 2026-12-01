@@ -104,10 +104,14 @@ constexpr double kSingular = 1e-300;
 // (round BUDGET) 16: with the prepared records and presampled points (light_point_at) a candidate is a few loads and the
 // geometry term, and with one spatial neighbour (below) the 8 left the check's lamp drawn in 1 texel in 64 over its
 // per-frame error bound (1.69 of the mean; 16: 1.31 - 2 neighbours and their rays had it at 1.15).
-constexpr uint32_t kInitialCandidates = 16;
+// (round DI2) 8 again, with a second spatial neighbour (below) - RTXDI's defaults (8 local light samples, ReGIR; 1 - 2
+// spatial samples): a candidate costs its light point and target (~0.05 ms at 2560 x 1440 each), a neighbour only its
+// reservoir, surface and target (Z by the targets: no ray) - the spatial reuse's two neighbours give each pixel more of
+// the samples the 8 candidates no longer draw.
+constexpr uint32_t kInitialCandidates = 8;
 // (round BUDGET) One spatial neighbour - RTXDI's default (numSpatialSamples 1): with the shading's one ray and Z by the
-// targets (no ray a neighbour) the pass is one light ray a pixel.
-constexpr uint32_t kSpatialNeighbours = 1;
+// targets (no ray a neighbour) the pass is one light ray a pixel. (Round DI2) Two, with 8 initial candidates (above).
+constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
 constexpr uint32_t kHistoryCap = 20;
 constexpr float kSpatialRadius = 24.0F;
