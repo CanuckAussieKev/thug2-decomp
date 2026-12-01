@@ -512,7 +512,13 @@ Direct3D 9 (V7).
   read-only lock uploads nothing. A level's surface shares its texture's references, as Direct3D 9's do.
 - **Buffers** (VMA): static ones in device memory with a system-memory copy, the locked part uploaded at the unlock; dynamic
   ones in memory the processor writes, locked in place - a discard moves to a version the device is done with (V7's
-  frames record when a version was last drawn from; until then it is the same memory), a no-overwrite keeps it. The draws
+  frames record when a version was last drawn from; until then it is the same memory), a no-overwrite keeps it. (Round
+  DI) A lock with neither - which keeps the buffer's bytes and may rewrite any of them - is Direct3D 9's driver's
+  "renaming": such a buffer keeps the processor's copy of its bytes, its locks hand that out, and the unlock writes it
+  into the current version, or whole into a version the device is done with when it may still read the current one.
+  Before, it was written in place under the frames still on the device and the shading's replay of the view (~40 small
+  buffers a frame at NO / BA): the cleared-depth shading at NO at night differed from itself in 1 - 8 pixels of ~8 % of
+  views - 0 since, laid against cleared too (NO and BA at night, 1 170 views). The draws
   from memory copy their vertices and indices into a ring (a buffer per frame in flight, doubled when outgrown, the old
   one kept until its frame comes round).
 - **Surfaces**: render targets (lockable ones read back at the lock, uploaded at the unlock; multisampled ones resolved

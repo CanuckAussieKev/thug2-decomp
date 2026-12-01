@@ -22,6 +22,8 @@ namespace render::vulkan {
 struct LockState {
     bool locked = false;
     bool read_only = false;
+    bool plain = false;     // (NOT ORIGINAL - round DI) a dynamic buffer's lock with neither discard nor no-overwrite
+    bool discarded = false; // (round DI) ... with discard (a mirrored buffer's new version then takes all its bytes)
 };
 
 struct Surface;
@@ -93,6 +95,9 @@ struct Buffer {
     std::vector<BufferVersion> versions; // a static buffer: one
     std::size_t current = 0;
     std::vector<uint8_t> shadow; // a static buffer's copy
+    // (NOT ORIGINAL - round DI) a dynamic buffer once the game has locked it without discard or no-overwrite: the
+    // processor's copy of its bytes, which its locks then hand out (lock_buffer). Its current version holds them all.
+    std::vector<uint8_t> mirror;
     LockState lock;
     uint32_t lock_offset = 0;
     uint32_t lock_bytes = 0;

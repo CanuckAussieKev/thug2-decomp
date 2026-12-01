@@ -716,6 +716,32 @@ void check_buffers(render::Gpu& gpu, Tally* tally)
     tally->check(ok && renamed && old_kept && render::vulkan::read_vertex_buffer(dynamic, &back) && back == second,
                  "a discard while the device may read the memory: new memory, the old left as it was");
     core::at(kept->versions, 0).last_use = 0;
+    // (round DI) a lock with neither discard nor no-overwrite while the device may read the memory: Direct3D 9's
+    // renaming - the bytes in memory the device is done with, the rest of them kept; the memory it may read left alone
+    std::vector<uint8_t> third = second;
+    std::ranges::copy(part, std::next(third.begin(), kPartOffset));
+    const std::size_t in_use = kept->current;
+    core::at(kept->versions, in_use).last_use = state.frames.completed() + 1;
+    ok = lock_write(gpu, dynamic, {kPartOffset, kPartBytes, 0}, part);
+    const bool moved = kept->current != in_use;
+    const bool untouched =
+        state.memory.read_buffer(core::at(kept->versions, in_use).memory, 0, kBufferBytes, &old_memory) &&
+        old_memory == second;
+    tally->check(ok && moved && untouched && render::vulkan::read_vertex_buffer(dynamic, &back) && back == third,
+                 "a plain lock while the device may read the memory: free memory holding all the bytes, the old left");
+    core::at(kept->versions, in_use).last_use = 0;
+    // ... and once the device is done with it, written where it is (the part written, the rest kept)
+    const std::size_t now = kept->current;
+    const std::vector<uint8_t> more = pattern_bytes(Seed{7}, kPartBytes);
+    std::ranges::copy(more, third.begin());
+    ok = lock_write(gpu, dynamic, {0, kPartBytes, 0}, more);
+    tally->check(ok && kept->current == now && render::vulkan::read_vertex_buffer(dynamic, &back) && back == third,
+                 "a plain lock of memory the device is done with: written in place, the rest kept");
+    void* seen = nullptr;
+    ok = gpu.lock_vertex_buffer(dynamic, 0, 0, &seen, value::kLockReadOnly) == value::kResultOk &&
+         std::ranges::equal(std::span(static_cast<const uint8_t*>(seen), kBufferBytes), third);
+    ok = gpu.unlock_vertex_buffer(dynamic) == value::kResultOk && ok;
+    tally->check(ok, "a read-only lock of it reads what was written");
 
     // an index buffer (16-bit), static and dynamic
     for (const uint32_t usage : {value::kUsageWriteOnly, kUsageDynamicWriteOnly}) {
