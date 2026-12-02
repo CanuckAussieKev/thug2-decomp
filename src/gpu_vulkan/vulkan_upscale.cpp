@@ -1121,6 +1121,8 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
     }
 }
 
+void upscale_reset_history_locked() { upscale().reset = true; }
+
 float upscale_texture_lod_bias()
 {
     const UpscaleState& own = upscale();

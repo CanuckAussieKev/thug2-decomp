@@ -2812,8 +2812,10 @@ void forget_restir_history()
 {
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
-    restir_state().history = false;
+    forget_restir_history_locked();
 }
+
+void forget_restir_history_locked() { restir_state().history = false; }
 
 void set_restir_accumulate(bool on)
 {

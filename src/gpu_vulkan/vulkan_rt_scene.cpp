@@ -51,6 +51,7 @@
 #include "gpu_vulkan/vulkan_rt_sky.h"
 #include "gpu_vulkan/vulkan_rt_sky_pass.h"
 #include "gpu_vulkan/vulkan_backend.h"
+#include "gpu_vulkan/vulkan_upscale.h"
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
@@ -2550,10 +2551,7 @@ void VulkanRayTracing::begin_frame(const rt::FrameRecord& record)
     const uint64_t cut = rt::day_light().cut;
     if (cut != made.history_cut && !rt::cut_settling()) {
         made.history_cut = cut;
-        rt_effects_reset_history(state);
-        rt_gi_reset_history(state);
-        rt_fog_reset_history(state);
-        rt_sky_reset_history();
+        restart_temporal_state_locked(state);
     }
     if (state.materials.ready() && !state.materials.make_visible(state)) {
         get_log("vulkan: ray tracing: the material table's changes couldn't be made visible (out of memory)");
@@ -2576,9 +2574,7 @@ void VulkanRayTracing::settle(const rt::FrameRecord& record)
     }
     // (another world: what the temporal effects remember is of the last one - a camera held at the same place would
     // find it again; every history starts again, seeded in this frame - vulkan_rt_history.h)
-    rt_effects_reset_history(state);
-    rt_gi_reset_history(state);
-    rt_fog_reset_history(state);
+    restart_temporal_state_locked(state);
     const auto waiting = [&made] {
         return made.compactions_wanted > 0 || std::ranges::any_of(made.meshes, [](const auto& entry) {
                    return entry.second.query_serial != kNoQuery;
@@ -4211,6 +4207,18 @@ VkBufferUsageFlags ray_tracing_buffer_usage(const Backend& state)
                ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
                : 0;
+}
+
+void restart_temporal_state_locked(Backend& state)
+{
+    rt_effects_reset_history(state);
+    rt_gi_reset_history(state);
+    rt_fog_reset_history(state);
+    rt_sky_reset_history();
+    forget_restir_history_locked();
+    forget_restir_gi_history_locked();
+    forget_front_layer_history_locked();
+    upscale_reset_history_locked();
 }
 
 void create_ray_tracing(Backend& state)

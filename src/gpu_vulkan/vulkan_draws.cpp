@@ -469,7 +469,6 @@ bool same_image_info(const VkDescriptorImageInfo& a, const VkDescriptorImageInfo
 // (NOT ORIGINAL - rt_detail) The detail textures' sampler: repeating, linear between texels and levels, anisotropic.
 SamplerKey detail_sampler_key()
 {
-    constexpr uint32_t kDetailAnisotropy = 8;
     return {.address_u = gpu_value::kAddressWrap,
             .address_v = gpu_value::kAddressWrap,
             .address_w = gpu_value::kAddressWrap,
@@ -743,7 +742,9 @@ bool set_detail_descriptors(Backend& state, const SurfaceSource& source, Surface
     if (source.detail == 0U) {
         return true;
     }
-    const DetailUniforms& uniforms = source.surface.detail_uniforms;
+    // (round STILL: with the level bias the detail sampler is made with - the layer's fade reads the level it samples)
+    DetailUniforms uniforms = source.surface.detail_uniforms;
+    std::get<3>(uniforms.delight) = upscale_texture_lod_bias();
     const void* const data = &uniforms;
     const std::optional<RingSpan> span =
         state.ring.copy(std::span<const uint8_t>(static_cast<const uint8_t*>(data), sizeof(uniforms)), state.uniform_alignment);

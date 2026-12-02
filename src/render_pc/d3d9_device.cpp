@@ -33,6 +33,7 @@
 #include "render_pc/pc_font.h"
 #include "render_pc/pc_lights.h"
 #include "render_pc/pc_mesh.h"  // IWYU pragma: keep - PcMesh to SubMesh
+#include "render_pc/render_state.h"
 #include "render_pc/pc_scene.h" // IWYU pragma: keep - PcScene to WorldScene
 #include "render_pc/pc_primitive.h"
 #include "render_pc/pc_texture.h"
@@ -91,8 +92,9 @@ public:
         // NOT ORIGINAL - Direct3D 9's Reset loaded its x87 word again: the same word whatever the renderer
         // (base/maths/fpu_precision.h).
         maths::use_device_fpu_precision();
-        // NOT ORIGINAL - the Gpu's state block (engine/gfx/gpu.h) to the defaults the reset device has.
-        render::gpu().reset_state_block();
+        // NOT ORIGINAL - the Gpu's state block (engine/gfx/gpu.h) to the defaults the reset device has, (round STILL)
+        // and the caches of its states with it (render_state.h reset_device_state_caches): a fresh start's.
+        render::reset_device_state_caches();
         return reset;
     }
     void apply_display_settings() override { render::apply_display_settings(); }

@@ -4192,9 +4192,11 @@ constexpr double kFrontRatioHigh = 1.07;
 constexpr double kBehindRatioLow = 0.93;
 constexpr double kBehindRatioHigh = 1.07;
 constexpr double kFrontGlassAlpha = 2.0 * 64.0 / 255.0; // (the pane's vertex alpha 0x40: the program's x 2 on v0.a x t0.a)
-// (round FRONT2) the same pane as a particle: vertex alpha 0x40, its colour 0x20 grey (the game's light on it - never its
-// albedo), the pass colour 0.25: its albedo the program's under v0 0.5 - 4 x 0.5 x the white texel x 0.25 = 0.5 (display)
-constexpr uint32_t kParticleFrontColour = 0x40202020U;
+// (round FRONT2) the same pane as a particle: vertex alpha 0x40, the pass colour 0.25; (round STILL) its colour 0x60 grey -
+// the particle system's own colour, its albedo with the program's: 4 x 0x60 / 255 x the white texel x 0.25 = 0.376
+// (display). Before, a neutral 0.5 stood in for the vertex colour (taken as the game's light on it).
+constexpr uint32_t kParticleFrontColour = 0x40606060U;
+constexpr double kParticleFrontGrey = 96.0 / 255.0;
 constexpr float kParticleFrontC0 = 0.25F;
 // (round LAYER) a particle card standing in the air, facing the eye (+z) with the lamp behind it (z 40): no direct light on
 // its face - its whole light the bounce off the lamp's pool on the floor in front of it, where the radiance cache has no
@@ -4603,7 +4605,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               floor_pixels, floor_ratio, floor_ratio > 0.0 ? glass_ratio / floor_ratio : 0.0));
     // (round FRONT2) the same pane drawn as a particle (rt::set_particles_drawing - a colour lit already, kLightShare):
     // in the front layer where it covers, its light there the lamp model's as the glass's; drawn as its albedo (the
-    // program's under v0 0.5, not its dark vertex colour) x the layer's light over the floor behind by its alpha
+    // program's with its own vertex colour - round STILL) x the layer's light over the floor behind by its alpha
     std::vector<uint8_t> particle_front;
     std::vector<uint8_t> with_particle;
     for (int k = 0; ok && k < kFrontFrames; ++k) {
@@ -4611,7 +4613,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         ok = draw_front(gpu, targets, meshes, points, true, frame++, last ? &particle_front : nullptr, nullptr,
                         last ? &with_particle : nullptr, true);
     }
-    const double particle_albedo = rt::linear_from_display(static_cast<float>(4.0 * 0.5 * kParticleFrontC0));
+    const double particle_albedo = rt::linear_from_display(static_cast<float>(4.0 * kParticleFrontGrey * kParticleFrontC0));
     double particle_got = 0.0;
     double particle_want = 0.0;
     int particle_pixels = 0;
@@ -4683,8 +4685,8 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               "the lamp model's",
                               particle_pixels, particle_ratio));
     tally->check(ok && particle_pixels > 500 && particle_wrong * 100 <= particle_pixels * 8,
-                 text::format("  ... and drawn by it (the program's albedo under v0 0.5, %.3f, x the layer's light over the "
-                              "floor behind - not its vertex colour): %d of %d pixels off",
+                 text::format("  ... and drawn by it (the program's albedo with its own vertex colour, %.3f, x the layer's light "
+                              "over the floor behind): %d of %d pixels off",
                               particle_albedo, particle_wrong, particle_pixels));
     // (round LAYER) the standing card: its light the floor's bounce alone
     const std::vector<ColourVertex> card =

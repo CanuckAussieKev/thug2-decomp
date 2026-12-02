@@ -3504,6 +3504,57 @@ Compromise kept from SQUARES (named): a see-through fragment that is neither the
 (a second pane behind the first) keeps its own one-sample light and the jittered cache read at its point; the
 translucency lighting volume (UE's) is the technique for those layers - at the measured spots they add nothing visible.
 
+**Round STILL: the front layer's light held still, particles on their own colour, the detail layer at its sampled
+level, a setting changed while playing.** After SQUARES2 the user still saw Barcelona's scaffold net move with the camera
+held - soft patches drifting, the odd bright dot -, Training's grate smoke as a bright teal plume, Training's floor
+sharp only in the bottom rows of the frame (with or without the upscaler), and the picture broken after switching the
+upscaler off while playing.
+- The net (each frame's departure from the series' own mean, display luma, the layer's light alone - `rt_debug_view
+  front` -, 290 frames, the world frozen): 16 x 16 blocks 0.63 mean / 17.5 at the 99.9th percentile, 64 x 64 blocks
+  0.41 / 11.9. The patches and dots were the layer's 16-frame average of an estimate whose samples are correlated in
+  time and space (the reservoirs keep a sample for up to 16 frames, the spatial reuse shares it 16 pixels round): too
+  short a window. The layer's light now has two histories, as a real-time denoiser's temporal stage keeps them (NRD's
+  ReBLUR and RELAX): a slow one of up to `kFrontLayerHistoryFrames` = 64 frames - what is drawn - and a fast one of 6
+  with its luminance's second moment; where the slow mean leaves the fast one by more than 3 of the fast mean's
+  deviations the light has changed and the slow history starts again from the fast one (A-SVGF's adaptive history,
+  Schied et al. 2018 - the anti-lag). The disc's visibility keeps 16. Packed into the accumulated light's image
+  (RGBA32UI: halves - the push descriptors' 32 bindings are all taken). After: 16 x 16 blocks 0.45 / 9.4, 64 x 64 0.24 /
+  3.7 (the whole picture's 64 x 64 blocks 0.29 / 2.6 -> 0.24 / 1.7). Lowering the reservoirs' M caps (GI 4 or 8, DI 2 x
+  the candidates) was tried and not taken: fewer samples resampled, more single bright ones (the 99.9th percentile up).
+  The net's own texture is drawn on the filtered light (the light is a white diffuser's - demodulated - and the draw
+  multiplies its texture in), and the original draws the net as smooth as this: no detail was lost.
+- The particles: a particle's vertex colour is the particle system's colour (Training's grate smoke: 19, 33, 20, alpha
+  41 - a faint dark green haze, as the Direct3D 9 renderer draws it) times the level colour - the game's light on every
+  particle. Round FRONT had put a neutral 0.5 in its place (taking the colour for light) and lit that by the front layer:
+  a bright teal plume. Now the program takes its own vertex colour (the albedo the front layer's light falls on), and
+  the relit mode leaves the level colour neutral for the particles (their light is the per-pixel one; before, the level's
+  light as a whole, 0 at night, multiplied on top). Remaining difference (named): the rays still see a particle with its
+  material's albedo, not its colour (round MATALB keeps vertex colours out of every ray's albedo - right for the world,
+  where they are the bake's light; a particle is the exception, to be carried as an instance flag).
+- The floor: Training's floor has a detail material (the concrete's tiling detail texture). Its fade - by the detail's
+  level of detail, so the layer goes where it would alias - took the footprint's longer axis alone, an isotropic
+  footprint, while the detail sampler filters anisotropically: at the floor's grazing angle the grain faded out a few
+  rows above the bottom of the frame, with or without the upscaler. The level is now the Vulkan specification's rule for
+  an anisotropic sampler (Texel Filtering, "Level-of-Detail Operation": the longer axis over eta = min(longer / shorter,
+  the anisotropy), plus the sampler's bias - the upscaler's log2(drawn / output)). Mean |Laplacian| of the floor's luma
+  in the user's view (1920 x 1080, DLSS Quality + Ray Reconstruction), rows 600 - 1080: 0.73 - 1.6 -> 1.5 - 4.5. The
+  upscaler's own side checked: thug2_vulkan_upscale_check's jitter cases pass, the mip bias is applied to the detail
+  sampler too.
+- A setting changed while playing (the upscaler, Ray Reconstruction, anisotropy - every `apply` = display setting): the
+  device reset put the Gpu's state block back to its defaults but left the render-state caches as the frame had left
+  them; the z test's cache said off (the HUD's last state), `apply_render_state` sent it as the depth test's enable, and
+  no later draw tested depth - the per-surface lighting kept none of the world (black, the floor blown out) until another
+  level loaded. A reset now puts the device's states' caches back with the state block (`reset_device_state_caches`, the
+  device half of the original's 0x004D7D70), and every temporal state - the effects', fog's and sky's histories, ReSTIR's
+  reservoirs and radiance cache, the front layer's, the upscaler's - starts again (`restart_temporal_state_locked`: a
+  reset, a new world, a lighting cut).
+Against the reference (scene_bias, night, three sessions a side): Barcelona's net and fountain within the sessions'
+spread; Training's grille spot 2.5 % darker, all of it in the cells the grate smoke covers (the rest of the picture
+within 1 %) - closer to the reference there except where the reference still lights the smoke with its material's
+albedo. In motion (Barcelona's fountain, a pan, against 512 samples): no growth (moving 20.9 -> 20.4, at the stop 21.9
+-> 21.5, the pixels revealed 19.3 -> 16.3). Training's grille with the camera held: its 16 x 16 blocks' departures 0.17
+/ 2.5 (mean / 99.9th percentile) -> 0.08 / 0.42.
+
 **Round SKIN2: a see-through fragment's own sun ray.** A see-through draw lit per pixel (an object's glass, a
 character's alpha-blended hair or strap cards, the relit world's blended overlays) has light inputs only where its
 fragment is the prepass's surface or the front layer's - the nearest see-through surface. A second pane behind the

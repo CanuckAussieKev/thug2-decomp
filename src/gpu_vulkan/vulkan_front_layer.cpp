@@ -186,10 +186,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 3, r32f) uniform readonly image2D u_opaque;
 layout(set = 0, binding = 4) uniform sampler2D u_drawn;
 layout(set = 0, binding = 5, r32f) uniform writeonly image2D o_depth;
-layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D o_light;
+// (round STILL) the accumulated light: its slow and fast histories packed (accum_words)
+layout(set = 0, binding = 6, rgba32ui) uniform writeonly uimage2D o_accum;
 layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D o_sun;
 layout(set = 0, binding = 8, r32f) uniform readonly image2D h_depth;
-layout(set = 0, binding = 9, rgba16f) uniform readonly image2D h_light;
+layout(set = 0, binding = 9, rgba32ui) uniform readonly uimage2D h_accum;
 layout(set = 0, binding = 10, rgba16f) uniform readonly image2D h_sun;
 layout(set = 0, binding = 11, rgba16f) uniform writeonly image2D o_reflect;
 layout(set = 0, binding = 12, rgba16f) uniform readonly image2D h_reflect;
@@ -238,6 +239,11 @@ const float REFLECT_FRAMES = 8.0;
 // (round LW) the rest surface's mirror: where the layer faces up this far (the water's test - water_shader.cpp - and a
 // level pane's; a wall's pane keeps the in-place reflections pass's)
 const float REFLECT_LEAST_UP = 0.82;
+// (round STILL) the fast history's frames (NRD's default fast history: 6), the anti-lag's test (its mean's deviations),
+// the disc's visibility's frames (the light's whole history before)
+const float FAST_FRAMES = 6.0;
+const float ANTILAG_SIGMAS = 3.0;
+const float SUN_FRAMES = 16.0;
 
 vec3 world_at(vec2 pixel, float depth)
 {
@@ -324,6 +330,25 @@ vec3 front_normal(ivec2 p, vec3 here, vec3 dir, bool water)
 )";
 constexpr const char* kBodyTail = R"(
 #if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH)
+// (round STILL) The accumulated light's words (o_accum / h_accum): the slow mean's rgb and its frames, the fast mean's
+// rgb and its luminance's second moment - halves, pre-exposed (65504 at most: the frame's range).
+uvec4 accum_words(vec3 slow, float frames, vec3 fast, float moment)
+{
+    slow = min(max(slow, vec3(0.0)), vec3(65504.0));
+    fast = min(max(fast, vec3(0.0)), vec3(65504.0));
+    return uvec4(packHalf2x16(slow.rg), packHalf2x16(vec2(slow.b, frames)), packHalf2x16(fast.rg),
+                 packHalf2x16(vec2(fast.b, min(max(moment, 0.0), 65504.0))));
+}
+void accum_of(uvec4 w, out vec3 slow, out float frames, out vec3 fast, out float moment)
+{
+    vec2 b = unpackHalf2x16(w.y);
+    vec2 d = unpackHalf2x16(w.w);
+    slow = vec3(unpackHalf2x16(w.x), b.x);
+    frames = b.y;
+    fast = vec3(unpackHalf2x16(w.z), d.x);
+    moment = d.y;
+}
+float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 // (round GPU) A pixel whose rest surface faces up queued for the tail pass (mirror_and_behind): its place, its random
 // sequence's state, its history's frames, whether it is water; the tail's dispatch grows a group every TAIL_GROUP.
 void queue_tail(ivec2 p, uint rng, float frames, bool water)
@@ -357,23 +382,53 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
     rest = good3(rest * pass.eye.w);
     sun = good3(sun * pass.eye.w);
     // the history: the point through the last view's camera, the same layer there
+    // (round STILL) Two histories of the light, as a real-time denoiser's temporal stage keeps them (NRD's ReBLUR and
+    // RELAX: a slow history and a fast one beside it): the slow one a running mean of up to pass.prev.z frames - what the
+    // draws show -, the fast one of FAST_FRAMES with its luminance's second moment (its noise). Where the slow mean is
+    // further from the fast one than the fast one's own noise allows (ANTILAG_SIGMAS of its mean's deviation), the light
+    // has changed - a lamp switched, a shadow moved -: the slow history starts again from the fast one (A-SVGF's adaptive
+    // history, Schied et al. 2018, with RELAX's fast history for the temporal gradient). Before, one 16-frame moving
+    // average: its window too short to average the reservoirs' correlated samples out - a still view's light wandered
+    // (BA's scaffold net: soft patches drifting, a bright patch a few frames long where a bright bounce sample was kept).
     float frames = 0.0;
     vec3 rest_before = vec3(0.0);
+    vec3 fast_before = vec3(0.0);
+    float moment_before = 0.0;
     vec4 sun_before = vec4(0.0);
     ivec2 qi;
     if (history_pixel(here, dist, qi)) {
-        vec4 hl = imageLoad(h_light, qi);
+        vec3 slow_h;
+        vec3 fast_h;
+        float frames_h;
+        float moment_h;
+        accum_of(imageLoad(h_accum, qi), slow_h, frames_h, fast_h, moment_h);
         vec4 hs = imageLoad(h_sun, qi);
-        frames = clamp(hl.a, 0.0, pass.prev.z - 1.0);
-        rest_before = good3(hl.rgb * pass.prev.x);
+        frames = clamp(frames_h, 0.0, pass.prev.z - 1.0);
+        rest_before = good3(slow_h * pass.prev.x);
+        fast_before = good3(fast_h * pass.prev.x);
+        moment_before = good(moment_h * pass.prev.x * pass.prev.x);
         sun_before = vec4(good3(hs.rgb * pass.prev.x), clamp(hs.a, 0.0, 1.0));
     }
+    float w_fast = 1.0 / (min(frames, FAST_FRAMES - 1.0) + 1.0);
+    vec3 fast_out = mix(fast_before, rest, w_fast);
+    float l_now = path_luma(rest);
+    float moment_out = mix(moment_before, l_now * l_now, w_fast);
+    if (frames >= FAST_FRAMES) {
+        float l_fast = path_luma(fast_out);
+        float spread = sqrt(max(moment_out - l_fast * l_fast, 0.0) / FAST_FRAMES);
+        if (abs(path_luma(rest_before) - l_fast) > ANTILAG_SIGMAS * spread) {
+            rest_before = fast_out; // (the slow history from the fast one's frames on)
+            frames = FAST_FRAMES - 1.0;
+        }
+    }
     float w = 1.0 / (frames + 1.0);
+    // (the disc's visibility keeps its window: a shadow edge moves with what casts it, the ray is one sample)
+    float w_sun = 1.0 / (min(frames, SUN_FRAMES - 1.0) + 1.0);
     // (round FA - the debug views: sky.y 0 in a view without the front layer - its light none, its history too)
     vec3 rest_out = mix(rest_before, rest, w) * pass.sky.y;
-    vec4 sun_out = mix(sun_before, vec4(sun, seen), w) * vec4(vec3(pass.sky.y), 1.0);
+    vec4 sun_out = mix(sun_before, vec4(sun, seen), w_sun) * vec4(vec3(pass.sky.y), 1.0);
     imageStore(o_depth, p, vec4(z, 0.0, 0.0, 0.0));
-    imageStore(o_light, p, vec4(min(rest_out, vec3(65504.0)), frames + 1.0));
+    imageStore(o_accum, p, accum_words(rest_out, frames + 1.0, fast_out * pass.sky.y, moment_out * pass.sky.y));
     imageStore(o_sun, p, vec4(min(sun_out.rgb, vec3(65504.0)), sun_out.a));
     vec3 up_n = n.y < 0.0 ? -n : n;
     if (up_n.y >= REFLECT_LEAST_UP) {
@@ -599,7 +654,7 @@ void main()
     }
     if (!(dist > 0.0)) {
         imageStore(o_depth, p, vec4(1.0, 0.0, 0.0, 0.0));
-        imageStore(o_light, p, vec4(0.0));
+        imageStore(o_accum, p, uvec4(0u));
         imageStore(o_sun, p, vec4(0.0));
         imageStore(o_reflect, p, vec4(0.0));
         return;
@@ -645,7 +700,6 @@ void main()
 // bright pixels a few frames long, over every see-through surface at night (BA's scaffold net, TR's grilles: "specks
 // all over"). Resampled, a pixel's estimate stands for its reservoir's whole history and its neighbours': the bright
 // part's share of every pixel round it, not all of it at one.
-float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 struct BounceReservoir {
     vec3 x;  // the sample: the point met
     vec3 ng; // ... its normal toward the side the light was found from (0: no sample)
@@ -1310,7 +1364,18 @@ void main()
 constexpr const char* kFilterGlsl = R"(
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 4) uniform sampler2D u_drawn;
+#if FILTER_STEP == 1
+// (round STILL) the first pass reads the accumulated light (the light pass's accum_words): the slow mean and its frames
+layout(set = 0, binding = 6, rgba32ui) uniform readonly uimage2D f_src;
+vec4 source_at(ivec2 q)
+{
+    uvec4 w = imageLoad(f_src, q);
+    return vec4(unpackHalf2x16(w.x), unpackHalf2x16(w.y));
+}
+#else
 layout(set = 0, binding = 6, rgba16f) uniform readonly image2D f_src;
+vec4 source_at(ivec2 q) { return imageLoad(f_src, q); }
+#endif
 layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D f_dst;
 vec3 world_at(vec2 pixel, float depth)
 {
@@ -1325,7 +1390,7 @@ bool layer_at(ivec2 q, out vec3 x, out vec4 light)
     if (any(lessThan(q, pass.rect.xy)) || any(greaterThanEqual(q, pass.rect.xy + pass.rect.zw))) {
         return false;
     }
-    light = imageLoad(f_src, q);
+    light = source_at(q);
     if (!(light.a > 0.0)) {
         return false;
     }
@@ -2169,6 +2234,14 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
                 width, height, list.entries, kFrontLayerCandidates, map_now ? "on the disc" : "none");
     }
     return true;
+}
+
+void forget_front_layer_history_locked()
+{
+    FrontState& own = front_state();
+    own.before = false;
+    own.reservoir_width = 0;
+    own.reservoir_height = 0;
 }
 
 FrontLayerStats front_layer_stats()

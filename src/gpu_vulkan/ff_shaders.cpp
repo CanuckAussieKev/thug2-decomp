@@ -1178,6 +1178,18 @@ void detail_declarations(std::string& out, const FragmentKey& key)
     add(out, {(key.detail & kDetailRelief) != 0U ? kDetailReliefBlock : kDetailBlock});
     if ((key.detail & kDetailMaterial) != 0U) {
         add(out, {"layout(set = 0, binding = 16) uniform sampler2D detail_map;"});
+        // (round STILL) The detail's level of detail as its anisotropic sampler resolves it - the Vulkan specification's
+        // rule (Texel Filtering, "Level-of-Detail Operation"): the footprint's longer axis over its taps, eta = min(longer /
+        // shorter, the sampler's anisotropy), plus the sampler's bias (the upscaler's). Before, the longer axis alone - an
+        // isotropic footprint: at a grazing view the layer faded out where the anisotropic sampling still resolved it
+        // (Training's floor: its concrete grain only in the bottom rows of the frame, near or far from the upscaler).
+        add(out, {"float detail_level(vec2 dx, vec2 dy)\n{\n"
+                  "    vec2 size = d.scale.x * vec2(textureSize(detail_map, 0));\n"
+                  "    float a = length(dx * size);\n    float b = length(dy * size);\n"
+                  "    float longer = max(a, b);\n    float shorter = max(min(a, b), 1.0e-12);\n"
+                  "    float eta = clamp(longer / shorter, 1.0, ",
+                  std::to_string(kDetailAnisotropy), ".0);\n"
+                  "    return log2(max(longer / eta, 1.0e-6)) + d.delight.w;\n}"});
     }
 }
 
@@ -1518,8 +1530,7 @@ void surface_lighting(std::string& out, const FragmentKey& key)
         if (detail) {
             add(out, {relief ? "        detail_m = textureGrad(detail_map, uv * d.scale.x, uv_dx * d.scale.x, uv_dy * d.scale.x);\n"
                              : "        detail_m = texture(detail_map, uv * d.scale.x);\n",
-                      "        float detail_lod = log2(max(max(length(uv_dx), length(uv_dy)) * d.scale.x * "
-                      "float(textureSize(detail_map, 0).x), 1.0e-6));\n"
+                      "        float detail_lod = detail_level(uv_dx, uv_dy);\n"
                       "        detail_w = d.scale.y * (1.0 - smoothstep(d.scale.z, d.scale.w, detail_lod));\n"
                       "        vec2 detail_xy = (detail_m.rg * 255.0 - 127.5) / 127.5 * detail_w;\n"
                       "        nt = normalize(vec3(nt.xy + detail_xy * nt.z, nt.z));"});
@@ -1888,9 +1899,9 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
 }
 
 // (NOT ORIGINAL - round FRONT) Whether a key is a colour lit already that reads the front layer - the particles
-// (vulkan_surface_light.cpp surface_light_finish): its colour the program's under the game's neutral light (v0 0.5, the
-// game's light 1 - the material's, as the per-pixel lighting's albedo and the path tracer's surface are), lit by the
-// front layer's light at its depth or in front of it (the disc's and the rest's on a white diffuser).
+// (vulkan_surface_light.cpp surface_light_finish): its colour the program's with its own vertex colour (round STILL: the
+// particle system's colour - the albedo), lit by the front layer's light at its depth or in front of it (the disc's and
+// the rest's on a white diffuser).
 bool share_front(const FragmentKey& key)
 {
     return (key.light & kLightShare) != 0U && (key.light & kLightFront) != 0U && (key.light & kLightDepthOnly) == 0U &&
@@ -2289,8 +2300,8 @@ void ps_common(std::string& out, const FragmentKey& key, uint32_t textures)
 {
     add(out, {"    vec4 v0 = ",
               key.surface != 0   ? "surface_v0"
-              : share_front(key) || water_albedo_program(key)
-                  ? "vec4(0.5, 0.5, 0.5, v_diffuse.a)" // (round FRONT: the material's colour; round POOL: the water's)
+              : water_albedo_program(key)
+                  ? "vec4(0.5, 0.5, 0.5, v_diffuse.a)" // (round POOL: the water's colour; round STILL: a particle keeps its own)
                   : "v_diffuse",
               ";\n    vec4 v1 = v_specular;\n    vec4 r0 = vec4(0.0);\n    vec4 r1 = vec4(0.0);"});
     if (key.unlit != 0) {
@@ -2655,12 +2666,12 @@ std::string fragment_shader_glsl(const FragmentKey& key)
     }
     if (share_front(key)) {
         // (NOT ORIGINAL - round FRONT: a particle - a see-through surface by its coverage, as the path tracer meets it - its
-        // colour (the material's, v0 0.5 above) lit by the front layer's light; where it has none, the game's light on it -
-        // its vertex colour doubled, as the bake's)
-        add(out, {"    if (frame_linear()) {\n"
-                  "        colour.rgb *= light_front_at ? max(light_front_now().rgb + light_front_sun_now().rgb, vec3(0.0))\n"
-                  "                                     : linear_from_display(v_diffuse.rgb * 2.0);\n"
-                  "    } else {\n        colour.rgb = clamp(colour.rgb * v_diffuse.rgb * 2.0, 0.0, 1.0);\n    }"});
+        // colour lit by the front layer's light; where it has none, its colour as the game draws it)
+        // (round STILL) Its colour is the program's with its own vertex colour - the particle system's colour (the
+        // level colour neutral in the relit mode: engine/gfx/day_clock.cpp) -, the albedo the light falls on. Before, a
+        // neutral grey stood in for it (v0 0.5): Training's dark green smoke (its colour 19, 33, 20) drawn bright teal.
+        add(out, {"    if (frame_linear() && light_front_at) {\n"
+                  "        colour.rgb *= max(light_front_now().rgb + light_front_sun_now().rgb, vec3(0.0));\n    }"});
     } else if ((key.light & kLightShare) != 0U && key.surface == 0 && !water) {
         // (NOT ORIGINAL - round V: a colour lit already - its light not separated - takes the surface's light inputs as
         // shares of it, and the lamps on its traced albedo; kLightInputsGlsl)

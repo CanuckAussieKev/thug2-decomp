@@ -597,12 +597,19 @@ void set_pixel_shader_with_constants(void* shader, uint32_t count)
 // 0x004DB620
 void set_world_transform(const float* matrix) { renderer().set_world_transform(matrix); }
 
-// 0x004D7D70
-void reset_render_state()
+// NOT ORIGINAL - (round STILL) the first part of 0x004D7D70 (reset_render_state): the caches of the device's own states
+// put to a new device's, the Gpu's state block (engine/gfx/gpu.h) to its defaults with them - so a device reset made
+// while the game runs (a setting changed: engine/sys/mlp.h request_display_reset) leaves the device and the caches as a
+// fresh start does. The reset put the state block back to the defaults alone before, so the caches no longer said what
+// the device held: the z test's (the game turns it by the depth function, the depth test's enable is sent from the cache
+// by apply_render_state) was the frame's last - off, after the HUD -, so every later draw went without its depth test
+// and the per-surface lighting kept none of the world (Training black, its floor and the skater's feet blown out - until
+// another level was loaded).
+void reset_device_state_caches()
 {
     auto& gfx = renderer();
-    // NOT ORIGINAL - the Gpu's state block (engine/gfx/gpu.h) to a new device's defaults, as the device is.
     gpu().reset_state_block();
+    vertex_format() = 0;
     local_viewer() = 0;
     // The world, view and projection transforms (0x00786B90, 0x00786BD0, 0x00786C10): identity.
     gfx.reset_transforms();
@@ -628,8 +635,6 @@ void reset_render_state()
     blend_op() = kUnsetState;
     src_blend() = kUnsetState;
     dest_blend() = kUnsetState;
-    core::at(effects_state().pending_screen_shot(), 0) = 0;
-    effects_state().set_screen_shot_name_exact(false);
     // Pixel shader constant 4: (0, 0.5, 0, 0.5).
     gfx.set_ps_constant(kPsConstant4X, 0.0F);
     gfx.set_ps_constant(kPsConstant4Y, kPsGrey);
@@ -638,12 +643,23 @@ void reset_render_state()
     gfx.set_pixel_shader_locked(nullptr);
     gfx.set_current_pixel_shader(nullptr);
     gfx.set_pixel_shader_changed(0);
+    gfx.set_vertex_format_locked(0);
+    forced_blend() = 0;
+}
+
+// 0x004D7D70
+void reset_render_state()
+{
+    auto& gfx = renderer();
+    // NOT ORIGINAL - (round STILL) the device's states' part apart (reset_device_state_caches); the Gpu's state block
+    // to a new device's defaults with it, as the device is.
+    reset_device_state_caches();
+    core::at(effects_state().pending_screen_shot(), 0) = 0;
+    effects_state().set_screen_shot_name_exact(false);
     gfx.set_custom_transforms(0);
     view_setup().set_billboard_flag(0);
-    gfx.set_vertex_format_locked(0);
     gfx.set_skipped_passes(0);
     gfx.set_submit_locked(0);
-    forced_blend() = 0;
     gfx.set_clear_colour_and_depth(true);
     gfx.set_background_colour(0);
     gfx.set_letterbox_active(0); // the letterbox

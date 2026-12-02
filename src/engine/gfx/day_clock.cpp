@@ -56,6 +56,8 @@ constexpr uint32_t kByteMask = 0xFFU;
 constexpr uint32_t kGreenShift = 8U;
 constexpr uint32_t kBlueShift = 16U;
 constexpr int kMostByte = 255;
+// (round STILL) the level colour that leaves a colour as it is (0 - 255 as 0 - 2: the game's 128)
+constexpr int kNeutralLevel = 128;
 
 uint32_t rgba(int red, int green, int blue)
 {
@@ -398,7 +400,9 @@ void apply_original(Clock& own, gfx::CtodManager& manager, const rt::DayLight& l
     const bool relit = rt::sun_relight().relights;
     const bool sky_drawn = rt::sky_replacement().on;
     const rt::LightRatio level_light = rt::level_light_ratio(); // (the one lighting path: the level's whole)
-    rt::note_light_path(rt::LightPath::kParticlesWhole); // (the light energy audit's census: one value for every particle)
+    if (!relit) {
+        rt::note_light_path(rt::LightPath::kParticlesWhole); // (the light energy audit's census: one value for every particle)
+    }
     const auto native = static_cast<std::size_t>(own.native.state);
     // (the sky's parts - render_pc/sky_scenery.h) the light now over the level's own, channel by channel, as the level's
     // colour has it (its system's, not a sky's): what the sky scene's scenery is lit by while the backend draws the sky
@@ -434,18 +438,21 @@ void apply_original(Clock& own, gfx::CtodManager& manager, const rt::DayLight& l
         // by vertex is lit by the same light where it is - the one lighting path, engine/gfx/rt_light_field.h: the
         // objects' models their own colour times the light where each stands, the objects and characters lit by the
         // game's lights the level's own state's lights (pc_lights.cpp scales them where they are), the particles -
-        // params' lev, theirs alone - the level's own colour times the level's light as a whole)
+        // params' lev, theirs alone - their own colour, lit per pixel by the front layer: round STILL)
         colours.models_own = relit && !sky_system;
         if (relit) {
             colours.level = rgba(own_params.lev_red_, own_params.lev_green_, own_params.lev_blue_);
             colours.models = colours.level;
             own_lights(own_params, &params);
-            const auto lit = [](int value, float ratio) {
-                return std::clamp(static_cast<int>(std::lround(static_cast<float>(value) * ratio)), 0, kMostByte);
-            };
-            params.lev_red_ = lit(own_params.lev_red_, std::get<0>(level_light.whole));
-            params.lev_green_ = lit(own_params.lev_green_, std::get<1>(level_light.whole));
-            params.lev_blue_ = lit(own_params.lev_blue_, std::get<2>(level_light.whole));
+            // (round STILL) The particles' colour is their own - the level colour neutral (128: x 1). The relit mode
+            // lights them per pixel (the front layer - ff_shaders.cpp share_front: their colour is the albedo the light
+            // falls on), so the level's light on them - before, its own colour x its light as a whole, 0 at night - was
+            // a second light on top, and the per-pixel path, finding nothing of their colour left, put a neutral grey in
+            // its place: Training's dark green smoke from the half pipe's grate (its own colour 19, 33, 20) drawn as a
+            // bright teal plume. Before round FRONT this was their only light.
+            params.lev_red_ = kNeutralLevel;
+            params.lev_green_ = kNeutralLevel;
+            params.lev_blue_ = kNeutralLevel;
         }
         // (the backend's sky has its own night; changed by the sky's parts - render_pc/sky_scenery.h: what it draws of
         // the sky scene is its scenery, lit as the world is - the scene's own colour times the light now over the

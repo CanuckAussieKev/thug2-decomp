@@ -187,5 +187,8 @@ void set_upscalers_ready(bool ready, bool dlss);
 // (round CS) The upscaler turned off while the game runs: its provider and images given back (the display's reset,
 // after the device's work is done). The caller holds the lock.
 void release_unused_upscaler(Backend& state);
+// (round STILL) The provider's history thrown away at its next frame (restart_temporal_state_locked). The caller holds
+// the lock.
+void upscale_reset_history_locked();
 
 } // namespace render::vulkan

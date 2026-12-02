@@ -316,6 +316,11 @@ SceneView current_scene(const Backend& state);
 // RayTracing and logs whether ray tracing is on, on which device, or why not.
 void create_ray_tracing(Backend& state);
 void release_ray_tracing(Backend& state);
+// (round STILL) Every temporal state the frame keeps from the frames before - the effects' and the fog's histories, the
+// sky's, ReSTIR DI's and GI's reservoirs (and the radiance cache), the front layer's light and reservoirs, the upscaler's
+// history - started again, as at a fresh start: a new world (settle), a lighting cut, the display made again (a
+// setting changed while the game runs - vulkan_gpu_context.cpp reset). The caller holds the lock.
+void restart_temporal_state_locked(Backend& state);
 // (round GF) One of the Gpu's buffers destroyed (vulkan_gpu.cpp destroy_buffer; the caller holds the lock): the meshes
 // built from it and the light streams given as it are forgotten now (logged - their owners release them first), so no
 // later frame takes another buffer made at the same address for it.
