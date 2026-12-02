@@ -82,6 +82,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_loader.h"
@@ -5044,6 +5045,69 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // same as on it as the front layer (the pool ReSTIR GI's: restir_local_lights makes it with the list).
     depth_case({5.0, -26.0, -12.0, -40.0, 40.0}, {40.0, -23.0, -4.0, 16.0, 84.0}, kVeilLamp, false, 0.08,
                "(round LEFTOVER) ... in rt_lights' passes tier (no ReSTIR DI)", true);
+    // (round DENOISE - vulkan_denoise.h) Our denoiser on ReSTIR DI and GI's light: the floor and the box's wall lit by the
+    // lamp (its light and the bounce off the wall), the camera held - each pixel's deviation over 16 frames and the
+    // picture's mean, with the light inputs as ReSTIR wrote them and denoised: the noise far lower, the light the same.
+    {
+        vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
+        vk::RtLightSettings denoise_lights = lights;
+        denoise_lights.direct = vk::RtDirectLight::kRestir;
+        vk::set_rt_light_settings(denoise_lights);
+        const std::array<rt::Light, 1> denoise_points{{{.kind = rt::Light::Kind::kPoint,
+                                                        .colour = {1.0F, 0.9F, 0.7F},
+                                                        .position = floats(kVeilLamp),
+                                                        .radius = static_cast<float>(kFrontReach)}}};
+        const auto series = [&](vk::DenoiseMode mode, double* deviation, double* mean) {
+            vk::set_denoise_mode(mode);
+            constexpr int kWarm = 64;
+            constexpr int kKept = 16;
+            std::vector<std::vector<uint8_t>> kept;
+            for (int k = 0; ok && k < kWarm + kKept; ++k) {
+                std::vector<uint8_t> one;
+                ok = draw_front(gpu, targets, meshes, denoise_points, false, frame++, nullptr, nullptr,
+                                k >= kWarm ? &one : nullptr);
+                if (k >= kWarm) {
+                    kept.push_back(std::move(one));
+                }
+            }
+            double deviations = 0.0;
+            double means = 0.0;
+            int pixels = 0;
+            for (int y = 0; ok && y < kRows; ++y) {
+                for (int x = 0; x < kColumns; ++x) {
+                    double sum = 0.0;
+                    double squares = 0.0;
+                    for (const std::vector<uint8_t>& one : kept) {
+                        const double l = luma_of(linear_pixel_at(one, x, y));
+                        sum += l;
+                        squares += l * l;
+                    }
+                    const double m = sum / kKept;
+                    if (!(m > 0.0)) {
+                        continue;
+                    }
+                    deviations += std::sqrt(std::max((squares / kKept) - (m * m), 0.0));
+                    means += m;
+                    ++pixels;
+                }
+            }
+            *deviation = pixels > 0 ? deviations / pixels : 0.0;
+            *mean = pixels > 0 ? means / pixels : 0.0;
+        };
+        double deviation_off = 0.0;
+        double mean_off = 0.0;
+        double deviation_on = 0.0;
+        double mean_on = 0.0;
+        series(vk::DenoiseMode::kOff, &deviation_off, &mean_off);
+        series(vk::DenoiseMode::kOn, &deviation_on, &mean_on);
+        vk::set_denoise_mode(vk::DenoiseMode::kOff);
+        const double mean_ratio = mean_off > 0.0 ? mean_on / mean_off : 0.0;
+        tally->check(ok && deviation_off > 0.0 && deviation_on <= 0.5 * deviation_off && std::abs(mean_ratio - 1.0) <= 0.03,
+                     text::format("  (round DENOISE) our denoiser on ReSTIR's light, the camera held: each pixel's deviation "
+                                  "over 16 frames %.5f -> %.5f (x %.3f), the picture's mean %.5f -> %.5f (x %.4f)",
+                                  deviation_off, deviation_on, deviation_off > 0.0 ? deviation_on / deviation_off : 0.0,
+                                  mean_off, mean_on, mean_ratio));
+    }
     vk::set_rt_light_settings(lights);
     vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
     vk::set_rt_light_settings({});
@@ -5699,6 +5763,9 @@ int main(int argc, char** argv)
     tests::no_error_dialogs();
     set_log_listener(print_log_line);
     const Options options = read_options(std::span(argv, static_cast<size_t>(argc)));
+    // (round DENOISE) the light as ReSTIR and the passes make it: these cases measure the light itself, not a denoiser's
+    // temporal response (check_denoiser turns ours on for its own case)
+    render::vulkan::set_denoise_mode(render::vulkan::DenoiseMode::kOff);
     text::print("thug2_vulkan_rt_lights_check: a %d-bit process\n", static_cast<int>(sizeof(void*)) * kBitsPerByte);
     Tally tally;
     check_sources(&tally);

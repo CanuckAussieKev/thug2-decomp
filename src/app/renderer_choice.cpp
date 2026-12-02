@@ -359,6 +359,10 @@ render::vulkan::UpscaleSettings make_upscale(const Resolution& in_effect)
         upscale.quality = render::vulkan::UpscaleQuality::kQuality;
     }
     upscale.ray_reconstruction = in_effect.on("ray_reconstruction");
+    // (round DENOISE) what cleans up the path tracer's light (vulkan_denoise.h) - auto where it is out of effect
+    if (!render::vulkan::parse_denoiser(in_effect.value("denoiser"), &upscale.denoiser)) {
+        upscale.denoiser = render::vulkan::Denoiser::kAuto;
+    }
     upscale.sharpness = in_effect.number("upscale_sharpness", 0.0F);
     upscale.fsr_major = static_cast<unsigned>(std::max(0, in_effect.integer("fsr_version", 0)));
     return upscale;
@@ -375,7 +379,7 @@ void reload_display()
     const render::vulkan::UpscaleSettings before = render::vulkan::upscale_settings();
     const render::vulkan::UpscaleSettings after = make_upscale(in_effect);
     if (before.upscaler == after.upscaler && before.quality == after.quality &&
-        before.ray_reconstruction == after.ray_reconstruction &&
+        before.ray_reconstruction == after.ray_reconstruction && before.denoiser == after.denoiser &&
         before.sharpness == std::clamp(after.sharpness, 0.0F, 1.0F) &&
         before.fsr_major == after.fsr_major) {
         return; // (as it was: the provider's history kept)

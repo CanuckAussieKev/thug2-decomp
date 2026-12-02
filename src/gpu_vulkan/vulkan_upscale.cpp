@@ -420,7 +420,9 @@ UpscaleProvider* ensure_provider(Backend& state, Extent output)
     const bool try_dlss = settings.upscaler == Upscaler::kDlss || (settings.upscaler == Upscaler::kAuto && nvidia);
     std::string why;
     if (try_dlss) {
-        own.provider = make_dlss_provider(state, output, settings.ray_reconstruction, &why);
+        // (round DENOISE: denoiser=ours - our own denoiser, DLSS Super Resolution alone)
+        own.provider = make_dlss_provider(state, output, settings.ray_reconstruction && settings.denoiser != Denoiser::kOurs,
+                                          &why);
         if (!own.provider) {
             get_log("vulkan: upscaler: DLSS can't run here (%s) - FSR instead", why.c_str());
         }
@@ -990,6 +992,20 @@ bool parse_upscale_quality(const std::string& text, UpscaleQuality* quality)
         *quality = UpscaleQuality::kPerformance;
     } else if (text == "ultra" || text == "ultra_performance") {
         *quality = UpscaleQuality::kUltra;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool parse_denoiser(const std::string& text, Denoiser* denoiser)
+{
+    if (text == "auto" || text.empty()) {
+        *denoiser = Denoiser::kAuto;
+    } else if (text == "rr") {
+        *denoiser = Denoiser::kRr;
+    } else if (text == "ours") {
+        *denoiser = Denoiser::kOurs;
     } else {
         return false;
     }

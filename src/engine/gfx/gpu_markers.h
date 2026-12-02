@@ -58,7 +58,10 @@ inline constexpr uint16_t kFrontTail = 26;
 inline constexpr uint16_t kGiCacheResolve = 27;
 // (round TAIL) the tail's hits lit - its shade pass, after its rays (kFrontTail)
 inline constexpr uint16_t kFrontTailShade = 28;
-inline constexpr uint16_t kCount = 29;
+// (round DENOISE - vulkan_denoise.h) our denoiser: its pre-pass, temporal accumulation and variance; its a-trous passes
+inline constexpr uint16_t kDenoiseTemporal = 29;
+inline constexpr uint16_t kDenoiseFilter = 30;
+inline constexpr uint16_t kCount = 31;
 } // namespace section
 
 struct Mark {

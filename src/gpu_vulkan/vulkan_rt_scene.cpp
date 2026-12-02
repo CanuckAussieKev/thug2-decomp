@@ -42,6 +42,7 @@
 #include "gpu_vulkan/vulkan_rt_effects.h"
 #include "gpu_vulkan/vulkan_rt_fog.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_path_reference.h"
@@ -4218,6 +4219,7 @@ void restart_temporal_state_locked(Backend& state)
     forget_restir_history_locked();
     forget_restir_gi_history_locked();
     forget_front_layer_history_locked();
+    forget_denoise_history_locked(); // (round DENOISE)
     upscale_reset_history_locked();
 }
 
@@ -4263,6 +4265,7 @@ void create_ray_tracing(Backend& state)
     install_restir_di();      // (path tracing, stage 4: the lamps by ReSTIR DI - vulkan_restir_di.h)
     install_restir_gi();      // (path tracing, stage 5: the indirect light by ReSTIR GI - vulkan_restir_gi.h)
     install_front_layer();    // (round FL: see-through surfaces lit by the light list - vulkan_front_layer.h)
+    install_denoiser();       // (round DENOISE: ReSTIR's light denoised without Ray Reconstruction - vulkan_denoise.h)
     rt::set_ray_tracing(&made.backend);
     get_log("vulkan: ray tracing on (%s): acceleration structures and ray queries; at most %llu instances, scratch "
             "aligned to %u",
@@ -4338,6 +4341,8 @@ void release_ray_tracing(Backend& state)
     release_surface_light(state);
     uninstall_front_layer(); // (round FL)
     release_front_layer(state);
+    uninstall_denoiser(); // (round DENOISE)
+    release_denoiser(state);
     uninstall_path_reference(); // (path tracing, stage 1)
     release_path_reference(state);
     uninstall_restir_di(); // (path tracing, stage 4)
