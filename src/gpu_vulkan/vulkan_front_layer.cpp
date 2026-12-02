@@ -1899,16 +1899,16 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
             }
         }
     }
-    // (round REUSE) the reservoirs: a pixel's two words each (made again only when the view grows)
-    for (DeviceBuffer& reservoirs :
-         {std::ref(core::at(own.reservoirs, 0)), std::ref(core::at(own.reservoirs, 1)),
-          std::ref(core::at(own.bounce_reservoirs, 0)), std::ref(core::at(own.bounce_reservoirs, 1))}) {
+    // (round REUSE) the reservoirs: a pixel's two words each (made again only when the view grows); (round SQUARES2) the
+    // bounce's too
+    for (DeviceBuffer* reservoirs : {&core::at(own.reservoirs, 0), &core::at(own.reservoirs, 1),
+                                     &core::at(own.bounce_reservoirs, 0), &core::at(own.bounce_reservoirs, 1)}) {
         const VkDeviceSize bytes = kReservoirBytes * pixels;
-        if (reservoirs.buffer == VK_NULL_HANDLE || reservoirs.bytes < bytes) {
-            retire_buffer(state, &reservoirs);
+        if (reservoirs->buffer == VK_NULL_HANDLE || reservoirs->bytes < bytes) {
+            retire_buffer(state, reservoirs);
             own.reservoir_width = 0; // (no history in a new buffer)
-            if (!state.memory.create_buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kDevice, &reservoirs)) {
-                reservoirs = DeviceBuffer{};
+            if (!state.memory.create_buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kDevice, reservoirs)) {
+                *reservoirs = DeviceBuffer{};
                 return false;
             }
         }
