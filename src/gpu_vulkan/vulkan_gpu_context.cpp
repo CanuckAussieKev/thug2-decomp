@@ -23,6 +23,7 @@
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
 #include "gpu_vulkan/vulkan_framegen.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 #include "platform/sdl_window.h"
@@ -237,6 +238,9 @@ public:
             return false;
         }
         release_unused_upscaler(state); // (round CS: the upscaler turned off while the game runs)
+        // (round STILL) a setting changed while the game runs leaves the renderer as a fresh start would: what the
+        // frames before kept - histories, reservoirs, caches - started again (vulkan_rt_scene.h)
+        restart_temporal_state_locked(state);
         return state.context.remake() && reset_device_bindings(state);
     }
 

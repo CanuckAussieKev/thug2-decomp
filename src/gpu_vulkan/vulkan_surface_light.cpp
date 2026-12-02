@@ -223,7 +223,8 @@ struct LightState {
     std::array<Image, 2> front_depth;
     std::array<Image, 2> front_light;
     // (round SQUARES2) the layer's light as its frames accumulate it, before the spatial filter (ront_light is the
-    // filtered light the draws read) - the history's
+    // filtered light the draws read) - the history's; (round STILL) its slow and fast histories packed (RGBA32UI:
+    // vulkan_front_layer.cpp accum_words)
     std::array<Image, 2> front_accum;
     std::array<Image, 2> front_sun;
     std::array<Image, 2> front_reflect; // (round LW)
@@ -701,7 +702,7 @@ bool make_inputs(Backend& state)
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_light, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
-                     ensure_image(state, &core::at(own.front_accum, k), kHdrFormat, extent,
+                     ensure_image(state, &core::at(own.front_accum, k), VK_FORMAT_R32G32B32A32_UINT, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_sun, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&

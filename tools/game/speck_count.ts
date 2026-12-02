@@ -74,7 +74,12 @@ function deviation(values: number[]): number {
 
 // Each `size` x `size` block's mean frame by frame: its temporal standard deviation (averaged over the blocks), its change
 // from one frame to the next (mean, 99.9th percentile).
-function blockMetrics(frames: Float32Array[], w: number, h: number, size: number): { std: number; step: number; stepTop: number } {
+function blockMetrics(
+    frames: Float32Array[],
+    w: number,
+    h: number,
+    size: number,
+): { std: number; step: number; stepTop: number } {
     const n = frames.length;
     let sum = 0;
     let blocks = 0;

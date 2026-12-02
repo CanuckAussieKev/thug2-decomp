@@ -37,7 +37,8 @@
 //      surface (spatial), the kept samples traced - a bright sample's light shared by every pixel round it, not all of it
 //      at one ("specks all over" the scaffold net and the grilles at night: the bounce's single bright rays).
 //      Accumulated over frames (the layer's point taken back through the last view's camera, its depth there within 2 %
-//      of the distance: at most kHistoryFrames, as a moving average) - Ray Reconstruction denoises the frame, not its
+//      of the distance: at most kHistoryFrames, as a moving average - round STILL: with a fast history beside it whose
+//      disagreement beyond its noise starts the slow one again) - Ray Reconstruction denoises the frame, not its
 //      transparency layer, where the see-through surfaces are drawn (NVIDIA's DLSS-RR guide 3.4.10) - and (round
 //      SQUARES2) filtered in space (SVGF's edge-avoiding a-trous wavelet filter, the layer's own plane its edges): the
 //      layer's own denoiser, the stage Ray Reconstruction is for the opaque surfaces.
@@ -64,14 +65,16 @@ inline constexpr uint32_t kFrontLayerCandidates = 2;
 // disc of kFrontLayerReuseRadius pixels of the view (the shader's BOUNCE_NEIGHBOURS / BOUNCE_RADIUS).
 inline constexpr uint32_t kFrontLayerNeighbours = 4;
 inline constexpr float kFrontLayerReuseRadius = 16.0F;
-// The most frames a pixel's history weighs.
 // (round PERF) The layer's update paths into the radiance cache (SHaRC's update - ReSTIR GI's cache pass is the opaque
 // surfaces'): a frame, every pixel of one 8 x 8 tile in this many traces its bounce and adds it to its cell - each tile
 // in turn, every this many frames (a trusted cell is freed after the cache's 64 frames without a sample). Whole tiles,
 // not one pixel of each block: a pixel's trace keeps its whole subgroup waiting (1 lane of 16 tracing cost ~0.8 ms of
 // the 1 a whole one did at Barcelona's fountain, 1707 x 960).
 inline constexpr uint32_t kFrontLayerUpdateTiles = 16;
-inline constexpr float kFrontLayerHistoryFrames = 16.0F;
+// The most frames a pixel's history weighs. (round STILL) 64 - a real-time denoiser's longest history (NRD's ReBLUR: up
+// to 63 frames), cut short where the light changes (the shader's fast history and its anti-lag test): 16 left the
+// reservoirs' correlated samples visible as drifting patches and short-lived bright dots on a still see-through surface.
+inline constexpr float kFrontLayerHistoryFrames = 64.0F;
 
 void install_front_layer();
 void uninstall_front_layer();
@@ -80,6 +83,9 @@ void release_front_layer(Backend& state);
 // The pass for the view being drawn (the listener's work; the checks call it too). The caller holds the lock. False: no
 // layer lit (no front layer drawn, no light list this frame, ray tracing off).
 bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view);
+// (round STILL) Its histories - the accumulated light, the reservoirs - started again at the next pass (the caller holds
+// the lock): restart_temporal_state_locked.
+void forget_front_layer_history_locked();
 
 struct FrontLayerStats {
     uint64_t passes = 0;

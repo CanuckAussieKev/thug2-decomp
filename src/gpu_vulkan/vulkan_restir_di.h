@@ -78,6 +78,8 @@ struct RestirOverrides {
 // (kept as they are: the reservoirs carry on - the lamps may move between frames; forget_restir_history drops them)
 void set_restir_overrides(const RestirOverrides& overrides);
 void forget_restir_history();
+// (round STILL) The same with the backend's lock held (restart_temporal_state_locked).
+void forget_restir_history_locked();
 // Whether the check's frames are added to the sums (the frames between, e.g. another camera's, still reuse).
 void set_restir_accumulate(bool on);
 

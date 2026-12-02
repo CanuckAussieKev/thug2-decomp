@@ -2991,6 +2991,11 @@ void forget_restir_gi_history()
 {
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
+    forget_restir_gi_history_locked();
+}
+
+void forget_restir_gi_history_locked()
+{
     gi_state().history = false;
     gi_state().cache_clear = true;
 }

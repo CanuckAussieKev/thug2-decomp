@@ -161,7 +161,8 @@ struct FrontLayerImages {
     Image* opaque = nullptr;
     std::array<Image*, 2> depth{};
     std::array<Image*, 2> light{};
-    // (round SQUARES2) the light as the frames accumulate it (RGBA16F, a the frames) - the history; `light` is it after
+    // (round SQUARES2) the light as the frames accumulate it (round STILL: RGBA32UI - its slow and fast histories, the
+    // frames, packed: vulkan_front_layer.cpp accum_words) - the history; `light` is it after
     // the layer's spatial filter, what the draws read
     std::array<Image*, 2> accum{};
     std::array<Image*, 2> sun{};

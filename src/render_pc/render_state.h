@@ -108,6 +108,9 @@ void* pixel_shader_from_index(uint32_t index);
 
 // 0x004D7D70: the cache set to the state of a new device (identity transforms, the default light...).
 void reset_render_state();
+// NOT ORIGINAL - (round STILL) its first part: the caches of the device's own states and the Gpu's state block put to a
+// new device's (a device reset while the game runs: the device is as new, so are they).
+void reset_device_state_caches();
 // 0x004D80D0: the cached state sent to the device (after it is created or reset), with the fixed ones.
 void apply_render_state();
 
