@@ -3494,6 +3494,12 @@ Still camera, night, 1280 x 720 at DLSS 67 % (each pixel's change of display lum
 fountain's mist 1.45 / 33.7, 1279 -> 0.15 / 3.9, 6; the harbour's water 0.31 / 11.0, 40 -> 0.07 / 1.7, 3 - an opaque
 floor under Ray Reconstruction there 0.06 - 0.08 / 0.9 - 1.0. The mean light the same (the net 38.6 -> 38.0 of 255, the
 mist 53.1 -> 52.2, the water 34.3 -> 34.3, Training's grille 34.0 -> 34.1 and wall 52.3 -> 52.2).
+Cost (2560 x 1440 DLSS Quality + Ray Reconstruction, night): the layer's passes +1.7 ms at Barcelona's fountain, +2.1
+ms at the scaffold net, +0.6 ms at Training's grille (two more rays a layer pixel - the reused samples' visibility -,
+the four neighbours, the filter's two passes). Against the reference (scene_bias, three sessions a side at night, two at
+noon): the same within the sessions' spread, but Barcelona's fountain at noon 1 % darker in both noon sessions - the
+spatial reuse's bias correction is RTXDI's basic one (Z by unshadowed targets, as the opaque ReSTIR DI's), and inside the
+mist the sky's visibility differs between neighbours; the ray-traced correction would trace a ray a neighbour.
 Compromise kept from SQUARES (named): a see-through fragment that is neither the inputs' surface nor the front layer's
 (a second pane behind the first) keeps its own one-sample light and the jittered cache read at its point; the
 translucency lighting volume (UE's) is the technique for those layers - at the measured spots they add nothing visible.
