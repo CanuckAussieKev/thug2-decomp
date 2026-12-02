@@ -90,6 +90,10 @@ enum InstanceFlag : uint32_t {
     // seen, so an emitting one sends its light from both; without it only its front (kFrontFaceSign) is ever drawn, and
     // it emits from that face alone
     kTwoSided = 1U << 10,
+    // (round FIREFLY - an instance's flags only, with kDrawnApart) its vertex colour is its surface's colour, as the draw
+    // takes it (the particles: a particle system's colour - its albedo, round STILL), not the bake's light the world's
+    // vertex colours hold (round MATALB): every ray's albedo there the program's with that colour
+    kOwnColour = 1U << 11,
 };
 
 // (round EMIT) The front of a triangle the game draws one-sided: (b - a) x (c - a) x kFrontFaceSign points out of it, the

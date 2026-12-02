@@ -514,7 +514,7 @@ float layer_target(LayerReservoir r, vec3 at, vec3 n, out vec3 light, out vec3 d
 // doesn't see dropped from it (W 0 - RTXDI's visibility reuse). Kept for the next frame and (round SQUARES2) for the
 // reuse pass, whose spatial reuse makes the pixel's estimate (not this reservoir's alone any more).
 const float RESERVOIR_FRAMES = 8.0;
-void layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng)
+LayerReservoir layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng, out float weight)
 {
     uint candidates = max(pass.counts.z, 1u);
     ivec2 qi;
@@ -594,19 +594,18 @@ void layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng
             r.W = 0.0;
         }
     }
-    ivec2 local = p - pass.rect.xy;
-    uint i = uint(local.y * pass.rect.z + local.x);
-    uvec4 w0;
-    uvec4 w1;
-    layer_reservoir_words(r, w0, w1);
-    reservoirs_now[2u * i] = w0;
-    reservoirs_now[2u * i + 1u] = w1;
+    weight = good(chosen * r.W); // (its contribution - target x W: what the boiling filter compares)
+    return r;
 }
-void main()
+// The layer pixel's work: false where the pixel has no layer (its images cleared) - else its reservoir `r` (pixel `i`
+// of the view) and that reservoir's contribution, written by main after the boiling filter.
+bool front_light_pixel(ivec2 local, out uint i, out LayerReservoir r, out float weight)
 {
-    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    i = 0u;
+    r = LayerReservoir(false, vec3(0.0, 1.0, 0.0), no_light_pick(), 0.0, 0.0);
+    weight = 0.0;
     if (any(greaterThanEqual(local, pass.rect.zw))) {
-        return;
+        return false;
     }
     ivec2 p = pass.rect.xy + local;
     float z;
@@ -632,7 +631,7 @@ void main()
         imageStore(o_accum, p, uvec4(0u));
         imageStore(o_sun, p, vec4(0.0));
         imageStore(o_reflect, p, vec4(0.0));
-        return;
+        return false;
     }
     vec3 dir = (here - eye) / dist;
     vec3 n = front_normal(p, here, dir, water);
@@ -640,7 +639,8 @@ void main()
     uint rng = path_sequence_start(uint(p.x), uint(p.y), pass.counts.y, 0x464C4159u);
     // the rest of the list on a white diffuser (the disc's picks bring nothing: LL_NO_DISC) - (round REUSE) the layer's
     // reservoir (layer_light) - + every further bounce
-    layer_light(p, here, dist, at, n, rng);
+    i = uint(local.y * pass.rect.z + local.x);
+    r = layer_light(p, here, dist, at, n, rng, weight);
     // (round LAYER) the bounce: the radiance cache's where it has a trusted cell there, else traced on (traced_bounce)
     // (round PERF) ... and the traced bounce added to the point's own cell: a miss's (the cell fills - trusted after
     // CACHE_TRUSTED_FRAMES, as an opaque surface's) and every pixel's of one tile in UPDATE_TILES a frame, each tile in
@@ -660,6 +660,28 @@ void main()
     uint tile_turn = path_sequence_start(gl_WorkGroupID.x, gl_WorkGroupID.y, 0u, 0x46435550u);
     bool update = LL_CACHE_ON && (tile_turn + pass.counts.y) % UPDATE_TILES == 0u;
     queue_bounce(p, rng, water, update);
+    return true;
+}
+void main()
+{
+    uint i;
+    LayerReservoir r;
+    float weight;
+    bool layer = front_light_pixel(ivec2(gl_GlobalInvocationID.xy), i, r, weight);
+    // (round FIREFLY) RTXDI's boiling filter, as the opaque surfaces' ReSTIR DI applies it (restir_boiling - every
+    // invocation of the group takes part: no early return above): a reservoir whose contribution dwarfs the group's is
+    // dropped before the reuse pass shares it with its neighbours
+    if (restir_boiling(weight)) {
+        r.W = 0.0;
+        r.M = 0.0;
+    }
+    if (layer) {
+        uvec4 w0;
+        uvec4 w1;
+        layer_reservoir_words(r, w0, w1);
+        reservoirs_now[2u * i] = w0;
+        reservoirs_now[2u * i + 1u] = w1;
+    }
 }
 #endif
 
@@ -758,13 +780,10 @@ uint bounce_index(ivec2 p)
 // layer's pass left it. (Round SQUARES2) The traced bounce is the candidate of the pixel's bounce reservoir, which takes
 // the point's last one (the history's pixel - ReSTIR GI's temporal reuse: the same point, no Jacobian); the reservoir is
 // written for the reuse pass, which finishes the pixel (its sequence left in the queue's entry).
-void main()
+// The queued pixel's work: its reservoir `r` (pixel `i`), its contribution and its sequence's state, written by main after
+// the boiling filter.
+void bounce_queued(uint e_at, out uint i, out BounceReservoir r, out float weight, out uint rng_out)
 {
-    uint slot = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
-    if (slot >= bounce_count) {
-        return;
-    }
-    uint e_at = slot;
     uvec4 e = bounced[e_at];
     ivec2 p = ivec2(int(e.x & 0xFFFFu), int(e.x >> 16));
     uint rng = e.y;
@@ -776,7 +795,8 @@ void main()
     vec3 n;
     vec3 at;
     bounce_pixel(p, water, z, here, dist, n, at);
-    BounceReservoir r;
+    r.W = 0.0;
+    r.M = 0.0;
     r.L = traced_bounce_hit(at, n, rng, r.x, r.ng);
     if (update) {
         cache_add(here, n, r.L, rng); // (SHaRC's update path: the traced sample itself)
@@ -812,13 +832,45 @@ void main()
     r.M = min(m, BOUNCE_FRAMES);
     r.W = chosen > 0.0 ? wsum / (m * chosen) : 0.0;
     r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
-    uvec4 w0;
-    uvec4 w1;
-    bounce_reservoir_words(r, pass.eye.w, w0, w1);
-    uint i = bounce_index(p);
-    bounce_now[2u * i] = w0;
-    bounce_now[2u * i + 1u] = w1;
-    bounced[e_at].y = rng;
+    weight = good(chosen * r.W); // (its contribution - target x W: what the boiling filter compares)
+    i = bounce_index(p);
+    rng_out = rng;
+}
+void main()
+{
+    uint slot = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
+    bool queued = slot < bounce_count;
+    uint i = 0u;
+    BounceReservoir r;
+    r.x = vec3(0.0);
+    r.ng = vec3(0.0);
+    r.L = vec3(0.0);
+    r.W = 0.0;
+    r.M = 0.0;
+    float weight = 0.0;
+    uint rng = 0u;
+    if (queued) {
+        bounce_queued(slot, i, r, weight, rng);
+    }
+    // (round FIREFLY) RTXDI's boiling filter, as the opaque surfaces' ReSTIR GI applies it after its temporal reuse
+    // (restir_boiling - every invocation of the group takes part): a sample whose contribution dwarfs the group's - a
+    // cosine ray that met a small, very bright patch far off (a ceiling round a lamp mounted on it, a cell of the radiance
+    // cache whose few samples hold such a hit) - is dropped instead of being kept for frames and shared with the
+    // neighbours (round STILL's "odd bright dot" on BA's scaffold net: round blobs the reuse spread and the history's
+    // anti-lag let through as a change of light)
+    if (restir_boiling(weight)) {
+        r.ng = vec3(0.0);
+        r.W = 0.0;
+        r.M = 0.0;
+    }
+    if (queued) {
+        uvec4 w0;
+        uvec4 w1;
+        bounce_reservoir_words(r, pass.eye.w, w0, w1);
+        bounce_now[2u * i] = w0;
+        bounce_now[2u * i + 1u] = w1;
+        bounced[slot].y = rng;
+    }
 }
 #endif
 
@@ -1553,6 +1605,7 @@ std::string shader_source(bool cloud_map, Step step)
     source += light_grid_reader_glsl("pass.grid"); // (round DO: ... from the light grid's cells inside it)
     source += local_light_glsl();
     source += light_sample_glsl();
+    source += restir_denoiser_glsl(); // (round FIREFLY: the boiling filter - restir_boiling)
     source += radiance_cache_write_glsl(); // (round PERF: the layer's own cells - its update paths)
     source += kBody;
     source += "#define LL_RAYS FRONT_RAYS\n"; // (round BIND: the bounce's rays - vulkan_light_list.h light_bounce_glsl)

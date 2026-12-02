@@ -4368,6 +4368,62 @@ puts the albedo and E back, so the textures stay sharp.
   anti-aliases the frame: edges and see-through sparkle (mist, water glints) are as drawn - FSR's or DLSS's native
   anti-aliasing (`upscale_quality=dlaa`) is the mode for that.
 
+### Round FIREFLY: what the bright dots on a see-through layer were
+
+After round STILL the user still saw, with the camera held, bright round blobs on Barcelona's green scaffold net at night
+(10 - 30 px, often a cluster of 3 - 5 - the layer's a-trous taps round one sample), mostly near the net's lower edge,
+gone or elsewhere a few frames later. A firefly is a sampling event, so each one was logged before anything changed: a
+temporary build wrote, for every layer pixel whose estimate was over 8 x its own fast history, the sample behind it
+(which term, which reservoir - its own or which neighbour's -, W, M, Z, the reconnection's Jacobian, the cosines, the
+point met, how that point was lit - the radiance cache's cell (its samples and weight) or the hit lit by its light
+sample (the light, its pdf and reach, the material) -), and for every fresh bounce candidate over that bound the same.
+What they were (the user's pose, 130 frames, the world frozen):
+- **~55 %: a cosine ray from the net that met a small, very bright patch far off.** The underside of an arcade 1 700
+  units away (y 227), met at a grazing angle (cos 0.03 - 0.13), with a lamp mounted on it 0 - 15 units from the point:
+  the point lies within the lamp's falloff core, and the grazing view puts its glossy lobe (roughness 0.72, F0 0.04 -
+  specular albedo 0.1 there, so the path doesn't end at the cache) on the lamp. Its light ~4 000 x the net pixel's own
+  mean. A real path - lamp, ceiling, net -, found by one ray in thousands.
+- **~25 %: a radiance-cache cell by the green lamp** (a floor or wall cell next to the lamp's fitting): bounce 2 400 -
+  4 000 against its direct 0.06 - 0.5, its light the mean of ~3 effective samples (its faded weight 2.5 - 4, though 89
+  samples and 558 frames old - trusted), one of them such a hit.
+- Not found: an emitter's light counted twice (no bounce vertex adds emission; the paths' NEE owns it), a Jacobian
+  blowing up (0.96 - 1.06 on the outliers), an M / weight mismatch between the passes (Z = the Ms' sum, 48 - 80), the
+  layer's albedo or alpha at the edge (the outliers were the bounce's light, not the albedo).
+- Why they showed: the layer's ReSTIR GI kept such a sample (its temporal reuse holds it while its weight dwarfs the
+  new candidates', fading by M / (M + 1) a frame), its spatial reuse handed it to the neighbours 16 px round, the
+  filter spread it, and once it had lasted ~6 frames the history's anti-lag read it as a change of light. The opaque
+  surfaces' ReSTIR DI and GI drop such reservoirs with RTXDI's **boiling filter** (round PT4d: a reservoir whose
+  contribution, target x W, is over 41 x the mean of its 8 x 8 group's is dropped - its stated bias the dropped
+  outliers' energy); the layer's two reservoirs - the light list's (the light pass) and the bounce's (after its temporal
+  reuse, before the reuse pass reads the neighbours') - didn't go through it. They now do (`restir_boiling`, the one
+  function; both passes run in uniform control flow for its group barrier).
+- After (the same log): the pixels over 8 x their mean 14 566 -> 3 370 in 130 frames, their excess light 78 900 ->
+  4 100 (-95 %), over 64 x: 384 -> 4. A still series' transient blobs (each frame's departure from the pixel's mean,
+  blurred 9 x 9, its largest over 110 frames; the net, 1920 x 1080): Ray Reconstruction p99.9 17.1 -> 9.1 luma, 16 x
+  16 blocks over 4 luma 118 -> 27; our denoiser native 10.7 -> 2.4, 91 -> 4. Against the reference (scene_bias, three
+  sessions a side, night): the net's spot within the sessions' spread (its realtime light -1.7 %, the base sessions' own spread 1.7 % - the filter's dropped energy); in a pan at
+  Barcelona's fountain against 512 spp, lower in every phase (Ray Reconstruction moving 22.2 -> 21.3, converged 23.6 ->
+  22.9; ours native 15.6 -> 14.8, 16.9 -> 16.3).
+- Left (named): the cache cell above is "trusted" by its samples and frames since it was claimed (round PERF / PERF2, for
+  the paths' cost) while its light is the mean of a few recent samples; a path that continues instead reads the same
+  cell through the hit's own bounce, so the cell's variance is the cache's (SHaRC's) to reduce, not the layer's.
+
+**A particle's colour in every ray.** Round STILL gave the raster's particles their own vertex colour (the particle
+system's colour - the albedo the front layer's light falls on); the rays still met them with their material's colour
+alone (round MATALB keeps the world's vertex colours, the bake's light, out of every ray's albedo). The particles' draws
+apart now carry `rt::kOwnColour` (render_pc/rt_apart: a draw of the particle passes; billboards keep the world's rule),
+and `hit_texel_at` - every ray's colour: hit_surface's albedo, the probes, the path tracer - takes the program's colour
+with that vertex colour, as share_front draws it: the composed colour is the program's under the neutral v0 0.5 and
+the program is linear in v0, so x 2 v0 on the colour as drawn, then decoded. Training's grate smoke is now the same dark
+green haze to the light rays, the bounce and the path tracer as to the raster (the reference at the grate spot 2.5 %
+darker, the realtime picture unchanged). `thug2_vulkan_rt_check`: a probe reads a particle's own colour. The smoke's
+"somewhat teal" look over the grille, measured against the Direct3D 9 renderer at the same frozen moment (the
+particles on minus off, the grille's 420 x 180 px): Direct3D 9 adds (+2.5, +4.2, +2.5) of display RGB - its particles
+are lit by the level's light as a whole, a faint green glow over a dark grille -; Vulkan takes (-1.1, 0.0, -0.6) - the
+authored colour (19, 33, 20, alpha 41: a dark absorber) lit by the grille's own lamps over an orange-lit grille,
+keeping its green and losing red and blue: that relative shift is the teal the eye reads. It is the authored colour
+under Training's lights.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

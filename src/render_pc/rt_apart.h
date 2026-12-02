@@ -47,6 +47,7 @@ void billboard_drawn(const MeshRef* mesh, std::span<const uint8_t> vertices);
 // A draw kept: its material, vertex format and stride, and its triangles' vertices (three a triangle).
 struct Draw {
     const MaterialRef* material = nullptr;
+    bool particle = false; // (round FIREFLY) drawn by the particle passes (its vertex colour its own colour)
     uint32_t fvf = 0;
     uint32_t stride = 0;
     std::vector<uint8_t> vertices;

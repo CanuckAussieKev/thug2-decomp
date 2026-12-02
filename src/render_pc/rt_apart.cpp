@@ -65,6 +65,7 @@ Draw* new_draw(uint32_t stride, std::size_t vertices)
     st.kept_bytes += bytes;
     Draw& draw = st.draws.emplace_back();
     draw.material = st.material;
+    draw.particle = st.particles;
     draw.fvf = current_format();
     draw.stride = stride;
     draw.vertices.reserve(bytes);
@@ -183,8 +184,8 @@ void billboard_drawn(const MeshRef* mesh, std::span<const uint8_t> vertices)
     // to it - record_apart joins a material's draws in their order anyway - instead of a draw (an allocation) a card
     Draw* draw = nullptr;
     const std::size_t bytes = count * 3 * stride;
-    if (!st.draws.empty() && st.draws.back().material == mesh->material() && st.draws.back().fvf == mesh->fvf() &&
-        st.draws.back().stride == stride && stride != 0 && count * 3 >= 3) {
+    if (!st.draws.empty() && !st.draws.back().particle && st.draws.back().material == mesh->material() &&
+        st.draws.back().fvf == mesh->fvf() && st.draws.back().stride == stride && stride != 0 && count * 3 >= 3) {
         if (st.kept_bytes + bytes > kMostKeptBytes) {
             return;
         }
@@ -199,6 +200,7 @@ void billboard_drawn(const MeshRef* mesh, std::span<const uint8_t> vertices)
         if (draw == nullptr) {
             return;
         }
+        draw->particle = false; // (a billboard's vertex colour is the level's light, as the world's)
         draw->fvf = mesh->fvf();
     }
     const auto triangle = [&](uint16_t first, uint16_t second, uint16_t third) {

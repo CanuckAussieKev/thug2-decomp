@@ -3812,12 +3812,30 @@ float hit_cone_level(uint instance, uint primitive, uint slot, uint set, vec2 ba
 // calibration, hit_albedo_at - its albedo. With a cone (a camera ray's: the triangle's world corners a, b, c) each pass at
 // its texture's level for the pixel - the raster's mips, so the rays' primary and the raster's albedo are one; without,
 // every pass at its most detailed level.
+const uint HIT_INSTANCE_OWN_COLOUR = 2048u; // (round FIREFLY: rt::kOwnColour - a particle's vertex colour its own)
+// (round FIREFLY - rt::kOwnColour: a particle) The composed colour `linear` with the instance's own vertex colour, as the
+// draw makes it (ff_shaders.cpp share_front, round STILL): the composed colour is the program's under the game's neutral
+// v0 0.5 and the program is linear in the vertex colour - x 2 v0 on the colour as drawn (display), then decoded. Before,
+// every ray met a particle with its material's colour alone: Training's grate smoke (its colour 19, 33, 20) a grey haze
+// to the light rays, the bounce and the path tracer, a dark green one to the raster. Any other instance: as it is.
+vec3 hit_own_colour(uint instance, uint primitive, vec2 barycentrics, vec3 linear)
+{
+    if ((geometry_record(instance).instance_flags & HIT_INSTANCE_OWN_COLOUR) == 0u) {
+        return linear;
+    }
+    HitVertices v;
+    if (!hit_vertices(instance, primitive, v) || (v.flags & GEOMETRY_COLOUR) == 0u) {
+        return linear;
+    }
+    return linear_from_display(clamp(display_from_linear(linear) * 2.0 * hit_colour(v, barycentrics).rgb, 0.0, 1.0));
+}
 vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec2 uv, float vertex_alpha, vec3 a,
                   vec3 b, vec3 c, HitCone cone)
 {
     if (!(cone.most_anisotropy > 0.0)) {
-        return linear_from_display(clamp(hit_composed_colour(instance, primitive, id, barycentrics, uv, vertex_alpha).rgb,
-                                         0.0, 1.0));
+        return hit_own_colour(instance, primitive, barycentrics,
+                              linear_from_display(clamp(hit_composed_colour(instance, primitive, id, barycentrics, uv,
+                                                                            vertex_alpha).rgb, 0.0, 1.0)));
     }
     Material m = material(id);
     vec2 layer_uv[3];
@@ -3833,7 +3851,9 @@ vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec
     }
     vec4 first = material_texel_lod(id, uv, hit_cone_level(instance, primitive, m.texture_slot, m.uv_set, barycentrics,
                                                             a, b, c, cone));
-    return linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod, vertex_alpha).rgb, 0.0, 1.0));
+    return hit_own_colour(instance, primitive, barycentrics,
+                          linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod, vertex_alpha).rgb,
+                                                    0.0, 1.0)));
 }
 // (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour calibrated
 // (material_albedo - the material table's measured range for its kind), never the light store's tint. hit_surface's

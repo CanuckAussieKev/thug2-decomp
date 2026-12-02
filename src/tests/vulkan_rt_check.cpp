@@ -1508,7 +1508,7 @@ constexpr float kApartAbove = 10.0F;
 
 // A particle quad's two triangles (six vertices) at (x, z), y = 0, UV 0 - 1 across it, vertex alpha 0x80 (the drawn
 // alpha the texel's, as the game's pixel shader doubles it).
-void apart_quad(std::vector<uint8_t>* out, float x, float z)
+void apart_quad(std::vector<uint8_t>* out, float x, float z, uint32_t colour = 0x80FFFFFFU)
 {
     const std::array<std::array<float, 4>, 4> corners{{{x, z, 0.0F, 0.0F},
                                                         {x + kApartQuad, z, 1.0F, 0.0F},
@@ -1520,7 +1520,6 @@ void apart_quad(std::vector<uint8_t>* out, float x, float z)
         put_float(vertex, 0, c[0]);
         put_float(vertex, sizeof(float), 0.0F);
         put_float(vertex, 2 * sizeof(float), c[1]);
-        const uint32_t colour = 0x80FFFFFFU;
         std::memcpy(std::span(vertex).subspan(kMicroColourOffset, sizeof(colour)).data(), &colour, sizeof(colour));
         put_float(vertex, kMicroUvOffset, c[2]);
         put_float(vertex, kMicroUvOffset + sizeof(float), c[3]);
@@ -1872,6 +1871,40 @@ void check_drawn_apart(render::Gpu& gpu, Tally* tally, uint64_t* frame)
                                   traced ? core::at(hits, 10).albedo[2] : -1.0F,
                                   rt::linear_from_display(kCutoutColour[0]), rt::linear_from_display(kCutoutColour[1]),
                                   rt::linear_from_display(kCutoutColour[2])));
+    }
+    {
+        // (round FIREFLY - rt::kOwnColour) the cut-out quad again as a particle, its vertex colour its own (48, 64, 48):
+        // a probe's albedo is the material's composed colour x 2 v0 (on the colour as drawn), decoded - the raster's
+        // particle albedo (ff_shaders.cpp share_front); before, the material's alone
+        constexpr uint32_t kOwnColour = 0x80304030U;
+        std::vector<uint8_t> bytes;
+        apart_quad(&bytes, kAt[0], 0.0F, kOwnColour);
+        std::vector<rt::ApartStore::Batch> batches{
+            {.key = &core::at(ids, 0), .layout_key = 0, .layout = layout, .vertices = bytes}}; // (its mesh: the store's same one)
+        std::vector<rt::MeshId> meshes;
+        store.commit(batches, gpu, *backend, &meshes);
+        bool made = meshes.size() == 1 && meshes.front() != 0;
+        if (made) {
+            micro_frame(gpu, {micro_instance(meshes.front(), core::at(ids, 0), core::at(flags, 0) | rt::kOwnColour, 0.0F, 0.0F)},
+                        frame);
+        }
+        std::vector<TracedRay> rays{apart_ray(kAt[0], 0.0F, kMiddle, kMiddle, kMaskApart, true)};
+        rays.back().albedo = true;
+        std::vector<TracedHit> hits;
+        const bool traced = made && trace(rays, &hits) && hits.front().hit;
+        constexpr std::array<float, 3> kOwn{48.0F / 255.0F, 64.0F / 255.0F, 48.0F / 255.0F};
+        float error = traced ? 0.0F : 1.0F;
+        std::array<float, 3> want{};
+        for (std::size_t ch = 0; ch < 3; ++ch) {
+            core::at(want, ch) =
+                rt::linear_from_display(std::clamp(core::at(kCutoutColour, ch) * 2.0F * core::at(kOwn, ch), 0.0F, 1.0F));
+            error = std::max(error, traced ? std::abs(core::at(hits.front().albedo, ch) - core::at(want, ch)) : 1.0F);
+        }
+        tally->check(error < 2e-3F,
+                     text::format("drawn apart: a particle's own vertex colour in the rays' albedo (rt::kOwnColour: %.4f "
+                                  "%.4f %.4f, expected %.4f %.4f %.4f)",
+                                  traced ? hits.front().albedo[0] : -1.0F, traced ? hits.front().albedo[1] : -1.0F,
+                                  traced ? hits.front().albedo[2] : -1.0F, want[0], want[1], want[2]));
     }
     const render::vulkan::SceneStats before_release = render::vulkan::scene_stats();
     store.release_all(gpu, backend);

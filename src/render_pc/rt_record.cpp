@@ -2882,16 +2882,18 @@ void record_apart(rt::RayTracing& rt)
         const MaterialRef* material = nullptr;
         uint32_t fvf = 0;
         uint32_t stride = 0;
+        bool particle = false; // (round FIREFLY: its vertex colour its own - rt::kOwnColour)
         std::vector<uint8_t> vertices;
     };
     std::vector<Group> groups;
     for (rt_apart::Draw& draw : draws) {
         const auto found = std::ranges::find_if(groups, [&draw](const Group& g) {
-            return g.material == draw.material && g.fvf == draw.fvf && g.stride == draw.stride;
+            return g.material == draw.material && g.fvf == draw.fvf && g.stride == draw.stride &&
+                   g.particle == draw.particle;
         });
         if (found == groups.end()) {
             groups.push_back({.material = draw.material, .fvf = draw.fvf, .stride = draw.stride,
-                              .vertices = std::move(draw.vertices)});
+                              .particle = draw.particle, .vertices = std::move(draw.vertices)});
         } else {
             found->vertices.insert(found->vertices.end(), draw.vertices.begin(), draw.vertices.end());
         }
@@ -2918,10 +2920,11 @@ void record_apart(rt::RayTracing& rt)
         const rt::SurfaceClass surface_class =
             rt::surface_class(surface, rt::vertex_alpha_counts(surface) ? least_alpha : 1.0F);
         batches.push_back({.key = group.material,
-                           .layout_key = (group.fvf * kFnvPrime32) ^ group.stride,
+                           .layout_key = ((group.fvf * kFnvPrime32) ^ group.stride) ^ (group.particle ? 0x80000000U : 0U),
                            .layout = layout,
                            .vertices = group.vertices});
-        flags.push_back(rt::kObject | rt::kDrawnApart | rt::surface_instance_flags(surface_class, surface));
+        flags.push_back(rt::kObject | rt::kDrawnApart | (group.particle ? rt::kOwnColour : 0U) |
+                        rt::surface_instance_flags(surface_class, surface));
         materials.push_back(material_id_on(group.material, surface_class, rt)); // (round SHINE)
     }
     std::vector<rt::MeshId> meshes;
