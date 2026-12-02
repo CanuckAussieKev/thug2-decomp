@@ -109,6 +109,16 @@ export const kSceneSpots: SceneSpot[] = [
         camera: { x: 816.0, y: -732.8, z: -2446.4 },
         direction: { x: 0.977, y: -0.209, z: -0.035 },
     },
+    {
+        // (round DENOISE) Training's floor and ramps at night with no upscaler (the user's 2026-12-02 17-10-35 sidecar):
+        // ReSTIR's light with no Ray Reconstruction - the built-in denoiser's spot
+        name: "trn",
+        level: "tr",
+        skater: { x: -163.4, y: -765.4, z: -3356.6 },
+        heading: 166.9,
+        camera: { x: -195.4, y: -687.2, z: -3218.7 },
+        direction: { x: 0.223, y: -0.184, z: -0.957 },
+    },
 ];
 export const kDefaultSpots = ["no", "p1", "ba", "au", "tr", "bah"];
 export const kDefaultTods = ["noon", "night"];

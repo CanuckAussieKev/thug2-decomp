@@ -48,15 +48,13 @@ constexpr uint32_t kBindingLampsOn = 4;   // the lamps on the traced albedo (wri
 constexpr uint32_t kBindingHit = 5;       // ReSTIR GI's specular hit distance (R16F)
 constexpr uint32_t kBindingDiffuseNow = 6; // the histories (RGBA32UI: accum_words) - this view's, written
 constexpr uint32_t kBindingSpecularNow = 7;
-constexpr uint32_t kBindingGeometryNow = 8; // each pixel's point, normal and roughness (RGBA32UI) - this view's
+constexpr uint32_t kBindingGeometryNow = 8; // each pixel's depth, normal and roughness (RG32UI) - this view's
 constexpr uint32_t kBindingDiffuseBefore = 9; // ... the last view's, read
 constexpr uint32_t kBindingSpecularBefore = 10;
 constexpr uint32_t kBindingGeometryBefore = 11;
-constexpr uint32_t kBindingDiffuseFrom = 12; // the work images (RGBA16F: rgb, the variance): a pass's source ...
-constexpr uint32_t kBindingSpecularFrom = 13;
-constexpr uint32_t kBindingDiffuseTo = 14; // ... and its target
-constexpr uint32_t kBindingSpecularTo = 15;
-constexpr uint32_t kBindingCount = 16;
+constexpr uint32_t kBindingWorkFrom = 12; // the work images (RGBA32UI: both signals' rgb and variance, halves): a pass's
+constexpr uint32_t kBindingWorkTo = 13;   // source and its target
+constexpr uint32_t kBindingCount = 14;
 constexpr uint32_t kGroupSide = 8;
 constexpr VkDeviceSize kUniformAlignment = 256;
 constexpr VkDeviceSize kGuideBytes = 16; // (a uvec4 a pixel)
@@ -73,6 +71,7 @@ constexpr float kIndependentFrames = 16.0F;
 struct DenoiseBlock {
     std::array<float, 16> to_world{};      // (pixel x, pixel y, depth, 1) -> world, column-major
     std::array<float, 16> prev_to_pixel{}; // world -> the last view's (pixel x, pixel y, depth, w)
+    std::array<float, 16> prev_to_world{}; // the last view's (pixel x, pixel y, depth, 1) -> world
     std::array<float, 4> eye{};            // xyz the camera; w the frame's pre-exposure
     std::array<float, 4> prev_eye{};       // xyz the last view's camera
     std::array<float, 4> prev{};           // x this frame's pre-exposure over the last view's, y 1: history, z the slow
@@ -81,7 +80,7 @@ struct DenoiseBlock {
     std::array<uint32_t, 4> guide{};       // xy the guides' device address, z this frame's stamp
     std::array<float, 4> tune{};           // x the luminance sigma, y / z the pre-pass's radii, w the independent frames
 };
-static_assert(sizeof(DenoiseBlock) == (2 * 64) + (6 * 16), "the shader's block (std140)");
+static_assert(sizeof(DenoiseBlock) == (3 * 64) + (6 * 16), "the shader's block (std140)");
 
 constexpr const char* kHistoryGlsl = R"(
 // (round DENOISE - vulkan_denoise.h denoise_history_glsl) The temporal stage every denoiser here shares (the front layer's
@@ -140,6 +139,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std140, set = 0, binding = 0) uniform DenoiseBlock {
     mat4 to_world;
     mat4 prev_to_pixel;
+    mat4 prev_to_world;
     vec4 eye;
     vec4 prev_eye;
     vec4 prev;
@@ -155,14 +155,13 @@ layout(set = 0, binding = 4, rgba16f) uniform image2D io_lamps_on;
 layout(set = 0, binding = 5, r16f) uniform readonly image2D u_hit;
 layout(set = 0, binding = 6, rgba32ui) uniform uimage2D diffuse_now;
 layout(set = 0, binding = 7, rgba32ui) uniform uimage2D specular_now;
-layout(set = 0, binding = 8, rgba32ui) uniform uimage2D geometry_now;
+layout(set = 0, binding = 8, rg32ui) uniform uimage2D geometry_now;
 layout(set = 0, binding = 9, rgba32ui) uniform readonly uimage2D diffuse_before;
 layout(set = 0, binding = 10, rgba32ui) uniform readonly uimage2D specular_before;
-layout(set = 0, binding = 11, rgba32ui) uniform readonly uimage2D geometry_before;
-layout(set = 0, binding = 12, rgba16f) uniform readonly image2D diffuse_from;
-layout(set = 0, binding = 13, rgba16f) uniform readonly image2D specular_from;
-layout(set = 0, binding = 14, rgba16f) uniform writeonly image2D diffuse_to;
-layout(set = 0, binding = 15, rgba16f) uniform writeonly image2D specular_to;
+layout(set = 0, binding = 11, rg32ui) uniform readonly uimage2D geometry_before;
+// the work images: both signals, each its rgb and its variance as halves (work_words)
+layout(set = 0, binding = 12, rgba32ui) uniform readonly uimage2D work_from;
+layout(set = 0, binding = 13, rgba32ui) uniform writeonly uimage2D work_to;
 // ReSTIR GI's guides (vulkan_denoise.h DenoiseGuide)
 layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer Guides { uvec4 rows[]; };
 
@@ -199,10 +198,16 @@ vec3 oct_decode(vec2 e)
 }
 vec3 good3(vec3 v) { return any(isnan(v)) || any(isinf(v)) ? vec3(0.0) : v; }
 bool inside(ivec2 q) { return all(greaterThanEqual(q, pass.rect.xy)) && all(lessThan(q, pass.rect.xy + pass.rect.zw)); }
-// A pixel's surface from the prepass's depth and ReSTIR GI's guide row (this frame's stamp): its point, shading normal,
-// roughness and albedo.
+vec3 world_at(mat4 m, ivec2 q, float z)
+{
+    vec4 w = m * vec4(vec2(q) + 0.5, z, 1.0);
+    return w.xyz / w.w;
+}
+// A pixel's surface from the prepass's depth and ReSTIR GI's guide row (this frame's stamp): its depth, point, shading
+// normal, roughness and albedo.
 struct Px {
     bool valid;
+    float z;
     vec3 at;
     vec3 n;
     float rough;
@@ -210,7 +215,7 @@ struct Px {
 };
 Px pixel_at(ivec2 q)
 {
-    Px s = Px(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 1.0, vec3(0.0));
+    Px s = Px(false, 1.0, vec3(0.0), vec3(0.0, 1.0, 0.0), 1.0, vec3(0.0));
     if (!inside(q)) {
         return s;
     }
@@ -222,27 +227,44 @@ Px pixel_at(ivec2 q)
     if (g.z != pass.guide.z) {
         return s;
     }
-    vec4 w = pass.to_world * vec4(vec2(q) + 0.5, z, 1.0);
     vec4 a = unpackUnorm4x8(g.y);
     s.valid = true;
-    s.at = w.xyz / w.w;
+    s.z = z;
+    s.at = world_at(pass.to_world, q, z);
     s.n = oct_decode(unpackSnorm2x16(g.x));
     s.albedo = a.rgb * a.rgb;
     s.rough = a.a;
     return s;
 }
-// The geometry image's last word: the normal (octahedral, 12 bits a side), the roughness (7 bits), valid
+// The geometry image (RG32UI): the depth's bits, and the normal (octahedral, 12 bits a side), the roughness (7 bits),
+// valid - the point found again through the view's matrix
 uint geometry_word(vec3 n, float rough)
 {
     uvec2 e = uvec2(round(clamp(oct_encode(n) * 0.5 + 0.5, 0.0, 1.0) * 4095.0));
     return e.x | (e.y << 12) | (uint(round(clamp(rough, 0.0, 1.0) * 127.0)) << 24) | GEOMETRY_VALID;
 }
-bool geometry_of(uvec4 g, out vec3 at, out vec3 n, out float rough)
+bool geometry_of(uvec2 g, ivec2 q, mat4 m, out vec3 at, out vec3 n, out float rough)
 {
-    at = uintBitsToFloat(g.xyz);
-    n = oct_decode(vec2(float(g.w & 4095u), float((g.w >> 12) & 4095u)) / 4095.0 * 2.0 - 1.0);
-    rough = float((g.w >> 24) & 127u) / 127.0;
-    return (g.w & GEOMETRY_VALID) != 0u;
+    at = world_at(m, q, uintBitsToFloat(g.x));
+    n = oct_decode(vec2(float(g.y & 4095u), float((g.y >> 12) & 4095u)) / 4095.0 * 2.0 - 1.0);
+    rough = float((g.y >> 24) & 127u) / 127.0;
+    return (g.y & GEOMETRY_VALID) != 0u;
+}
+bool geometry_now_at(ivec2 q, out vec3 at, out vec3 n, out float rough)
+{
+    return geometry_of(imageLoad(geometry_now, q).xy, q, pass.to_world, at, n, rough);
+}
+// The work words: the diffuse's rgb and variance, the specular's - halves
+uvec4 work_words(vec4 d, vec4 s)
+{
+    d = clamp(d, vec4(-65504.0), vec4(65504.0));
+    s = clamp(s, vec4(-65504.0), vec4(65504.0));
+    return uvec4(packHalf2x16(d.rg), packHalf2x16(d.ba), packHalf2x16(s.rg), packHalf2x16(s.ba));
+}
+void work_of(uvec4 w, out vec4 d, out vec4 s)
+{
+    d = vec4(unpackHalf2x16(w.x), unpackHalf2x16(w.y));
+    s = vec4(unpackHalf2x16(w.z), unpackHalf2x16(w.w));
 }
 // How far a point may lie off this surface's plane and still be it
 float plane_reach(float dist) { return PLANE_SHARE * dist + PLANE_FLOOR; }
@@ -276,12 +298,11 @@ void main()
         return;
     }
     Px c = pixel_at(p);
-    imageStore(geometry_now, p, c.valid ? uvec4(floatBitsToUint(c.at), geometry_word(c.n, c.rough)) : uvec4(0u));
+    imageStore(geometry_now, p, c.valid ? uvec4(floatBitsToUint(c.z), geometry_word(c.n, c.rough), 0u, 0u) : uvec4(0u));
     vec3 d = good3(imageLoad(io_diffuse, p).rgb);
     vec3 s = good3(imageLoad(io_specular, p).rgb);
     if (!c.valid) {
-        imageStore(diffuse_to, p, vec4(d, 0.0));
-        imageStore(specular_to, p, vec4(s, 0.0));
+        imageStore(work_to, p, work_words(vec4(d, 0.0), vec4(s, 0.0)));
         return;
     }
     float dist = length(c.at - pass.eye.xyz);
@@ -318,13 +339,12 @@ void main()
             }
         }
     }
-    imageStore(diffuse_to, p, vec4(d_sum / d_w, 0.0));
-    imageStore(specular_to, p, vec4(s_sum / s_w, 0.0));
+    imageStore(work_to, p, work_words(vec4(d_sum / d_w, 0.0), vec4(s_sum / s_w, 0.0)));
 }
 )";
 
 // 2. Temporal accumulation: the histories reprojected (the surface's point; the specular's also the point behind the
-// mirror - ReLAX's virtual motion) and advanced; the work image: the slow mean, the variance (-1: a short history).
+// mirror - ReLAX's virtual motion) and advanced; the work image: the slow means, their variance (-1: a short history).
 constexpr const char* kTemporalGlsl = R"(
 // The last view's histories at `clip` (its pixel, homogeneous) from the four pixels round it that are this surface,
 // weighed bilinearly; false where none is.
@@ -354,8 +374,8 @@ bool history_at(vec4 clip, vec3 at, vec3 n, float reach, bool specular, out vec3
         vec3 q_at;
         vec3 q_n;
         float q_rough;
-        if (!geometry_of(imageLoad(geometry_before, q), q_at, q_n, q_rough) || abs(dot(q_at - at, n)) > reach ||
-            dot(q_n, n) < NORMAL_AGREE) {
+        if (!geometry_of(imageLoad(geometry_before, q).xy, q, pass.prev_to_world, q_at, q_n, q_rough) ||
+            abs(dot(q_at - at, n)) > reach || dot(q_n, n) < NORMAL_AGREE) {
             continue;
         }
         float w = (o.x == 1 ? t.x : 1.0 - t.x) * (o.y == 1 ? t.y : 1.0 - t.y);
@@ -405,16 +425,18 @@ void main()
     if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
         return;
     }
-    vec3 d = imageLoad(diffuse_from, p).rgb;
-    vec3 s = imageLoad(specular_from, p).rgb;
+    vec4 d4;
+    vec4 s4;
+    work_of(imageLoad(work_from, p), d4, s4);
+    vec3 d = d4.rgb;
+    vec3 s = s4.rgb;
     vec3 at;
     vec3 n;
     float rough;
-    if (!geometry_of(imageLoad(geometry_now, p), at, n, rough)) {
+    if (!geometry_now_at(p, at, n, rough)) {
         imageStore(diffuse_now, p, uvec4(0u));
         imageStore(specular_now, p, uvec4(0u));
-        imageStore(diffuse_to, p, vec4(d, 0.0));
-        imageStore(specular_to, p, vec4(s, 0.0));
+        imageStore(work_to, p, work_words(vec4(d, 0.0), vec4(s, 0.0)));
         return;
     }
     float dist = length(at - pass.eye.xyz);
@@ -430,7 +452,6 @@ void main()
     uvec4 words;
     vec4 out_d = advance(had, d, slow, frames, fast, moment, most, words);
     imageStore(diffuse_now, p, words);
-    imageStore(diffuse_to, p, out_d);
     // the specular: the surface's point and the point behind the mirror (ReLAX's virtual motion - what a smooth lobe
     // reflects moves as that point), mixed by the lobe's smoothness
     float hit = imageLoad(u_hit, p).r;
@@ -461,7 +482,7 @@ void main()
     float s_most = clamp(most * (rough * rough + 0.002) / (2.0 * parallax + 0.002), 4.0, most);
     vec4 out_s = advance(s_had, s, s_slow, s_frames, s_fast, s_moment, s_most, words);
     imageStore(specular_now, p, words);
-    imageStore(specular_to, p, out_s);
+    imageStore(work_to, p, work_words(out_d, out_s));
 }
 )";
 
@@ -473,14 +494,14 @@ void main()
     if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
         return;
     }
-    vec4 d = imageLoad(diffuse_from, p);
-    vec4 s = imageLoad(specular_from, p);
+    vec4 d;
+    vec4 s;
+    work_of(imageLoad(work_from, p), d, s);
     vec3 at;
     vec3 n;
     float rough;
-    if (!geometry_of(imageLoad(geometry_now, p), at, n, rough) || (d.a >= 0.0 && s.a >= 0.0)) {
-        imageStore(diffuse_to, p, vec4(d.rgb, max(d.a, 0.0)));
-        imageStore(specular_to, p, vec4(s.rgb, max(s.a, 0.0)));
+    if (!geometry_now_at(p, at, n, rough) || (d.a >= 0.0 && s.a >= 0.0)) {
+        imageStore(work_to, p, work_words(vec4(d.rgb, max(d.a, 0.0)), vec4(s.rgb, max(s.a, 0.0))));
         return;
     }
     float reach = plane_reach(length(at - pass.eye.xyz));
@@ -493,13 +514,16 @@ void main()
             vec3 q_at;
             vec3 q_n;
             float q_rough;
-            if (!inside(q) || !geometry_of(imageLoad(geometry_now, q), q_at, q_n, q_rough)) {
+            if (!inside(q) || !geometry_now_at(q, q_at, q_n, q_rough)) {
                 continue;
             }
             float wd = surface_weight(at, n, reach, q_at, q_n, DIFFUSE_NORMAL_POWER);
             float ws = surface_weight(at, n, reach, q_at, q_n, s_power) * max(1.0 - abs(q_rough - rough) * 5.0, 0.0);
-            float ld = denoise_luma(imageLoad(diffuse_from, q).rgb);
-            float ls = denoise_luma(imageLoad(specular_from, q).rgb);
+            vec4 qd;
+            vec4 qs;
+            work_of(imageLoad(work_from, q), qd, qs);
+            float ld = denoise_luma(qd.rgb);
+            float ls = denoise_luma(qs.rgb);
             d_m += vec3(ld, ld * ld, 1.0) * wd;
             s_m += vec3(ls, ls * ls, 1.0) * ws;
         }
@@ -510,8 +534,7 @@ void main()
     if (s.a < 0.0) {
         s.a = s_m.z > 0.0 ? max(s_m.y / s_m.z - (s_m.x / s_m.z) * (s_m.x / s_m.z), 0.0) : 0.0;
     }
-    imageStore(diffuse_to, p, d);
-    imageStore(specular_to, p, s);
+    imageStore(work_to, p, work_words(d, s));
 }
 )";
 
@@ -524,15 +547,16 @@ void main()
         return;
     }
     bool last = it.y != 0;
-    vec4 d = imageLoad(diffuse_from, p);
-    vec4 s = imageLoad(specular_from, p);
+    uvec4 own = imageLoad(work_from, p);
+    vec4 d;
+    vec4 s;
+    work_of(own, d, s);
     vec3 at;
     vec3 n;
     float rough;
-    if (!geometry_of(imageLoad(geometry_now, p), at, n, rough)) {
+    if (!geometry_now_at(p, at, n, rough)) {
         if (!last) {
-            imageStore(diffuse_to, p, d);
-            imageStore(specular_to, p, s);
+            imageStore(work_to, p, own);
         }
         return;
     }
@@ -543,11 +567,12 @@ void main()
     for (int j = -1; j <= 1; ++j) {
         for (int i = -1; i <= 1; ++i) {
             ivec2 q = p + ivec2(i, j);
-            if (!inside(q) || (imageLoad(geometry_now, q).w & GEOMETRY_VALID) == 0u) {
+            if (!inside(q)) {
                 continue;
             }
+            uvec4 w4 = imageLoad(work_from, q);
             float w = kernel[i + 1] * kernel[j + 1];
-            v += vec2(imageLoad(diffuse_from, q).a, imageLoad(specular_from, q).a) * w;
+            v += vec2(unpackHalf2x16(w4.y).y, unpackHalf2x16(w4.w).y) * w;
             v_w += w;
         }
     }
@@ -572,18 +597,19 @@ void main()
             vec3 q_at;
             vec3 q_n;
             float q_rough;
-            if (!inside(q) || !geometry_of(imageLoad(geometry_now, q), q_at, q_n, q_rough)) {
+            if (!inside(q) || !geometry_now_at(q, q_at, q_n, q_rough)) {
                 continue;
             }
             float h = kernel[i + 1] * kernel[j + 1];
-            vec4 qd = imageLoad(diffuse_from, q);
+            vec4 qd;
+            vec4 qs;
+            work_of(imageLoad(work_from, q), qd, qs);
             float wd = h * surface_weight(at, n, reach, q_at, q_n, DIFFUSE_NORMAL_POWER) *
                        exp(-abs(denoise_luma(qd.rgb) - l_d) / sigma_d);
             d_sum += qd.rgb * wd;
             d_var += qd.a * wd * wd;
             d_w += wd;
             if (s_on) {
-                vec4 qs = imageLoad(specular_from, q);
                 float ws = h * surface_weight(at, n, reach, q_at, q_n, s_power) *
                            max(1.0 - abs(q_rough - rough) * 5.0, 0.0) * exp(-abs(denoise_luma(qs.rgb) - l_s) / sigma_s);
                 s_sum += qs.rgb * ws;
@@ -595,8 +621,7 @@ void main()
     vec4 d_out = d_w > 0.0 ? vec4(d_sum / d_w, d_var / (d_w * d_w)) : d;
     vec4 s_out = s_on && s_w > 0.0 ? vec4(s_sum / s_w, s_var / (s_w * s_w)) : s;
     if (!last) {
-        imageStore(diffuse_to, p, d_out);
-        imageStore(specular_to, p, s_out);
+        imageStore(work_to, p, work_words(d_out, s_out));
         return;
     }
     // the light inputs: the lamps (a white diffuser's), the specular over E, the lamps on the traced albedo
@@ -641,11 +666,11 @@ struct DenoiseState {
     std::array<Image, 2> diffuse{};
     std::array<Image, 2> specular{};
     std::array<Image, 2> geometry{};
-    std::array<Image, 2> work_diffuse{};
-    std::array<Image, 2> work_specular{};
+    std::array<Image, 2> work{};
     std::size_t now = 0;
     bool before = false;
     std::array<float, 16> prev_to_pixel{};
+    std::array<float, 16> prev_to_world{};
     std::array<float, 4> prev_eye{};
     float prev_exposure = 0.0F;
     uint64_t passes = 0;
@@ -854,7 +879,7 @@ void release_denoiser(Backend& state)
             vkDestroyDescriptorSetLayout(device, own.set_layout, nullptr);
         }
     }
-    for (std::array<Image, 2>* pair : {&own.diffuse, &own.specular, &own.geometry, &own.work_diffuse, &own.work_specular}) {
+    for (std::array<Image, 2>* pair : {&own.diffuse, &own.specular, &own.geometry, &own.work}) {
         for (Image& image : *pair) {
             if (image.image != VK_NULL_HANDLE) {
                 state.memory.destroy_image(&image);
@@ -938,9 +963,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     for (std::size_t k = 0; k < 2 && made; ++k) {
         made = ensure_image(state, &core::at(own.diffuse, k), VK_FORMAT_R32G32B32A32_UINT, extent) &&
                ensure_image(state, &core::at(own.specular, k), VK_FORMAT_R32G32B32A32_UINT, extent) &&
-               ensure_image(state, &core::at(own.geometry, k), VK_FORMAT_R32G32B32A32_UINT, extent) &&
-               ensure_image(state, &core::at(own.work_diffuse, k), VK_FORMAT_R16G16B16A16_SFLOAT, extent) &&
-               ensure_image(state, &core::at(own.work_specular, k), VK_FORMAT_R16G16B16A16_SFLOAT, extent);
+               ensure_image(state, &core::at(own.geometry, k), VK_FORMAT_R32G32_UINT, extent) &&
+               ensure_image(state, &core::at(own.work, k), VK_FORMAT_R32G32B32A32_UINT, extent);
     }
     if (!made) {
         if (first_report(state, kReportImages)) {
@@ -955,6 +979,7 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     DenoiseBlock block;
     block.to_world = view_matrix::column_major(to_world);
     block.prev_to_pixel = own.prev_to_pixel;
+    block.prev_to_world = own.prev_to_world;
     block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                  exposure};
     block.prev_eye = own.prev_eye;
@@ -989,10 +1014,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
                                &core::at(own.diffuse, before),
                                &core::at(own.specular, before),
                                &core::at(own.geometry, before),
-                               &core::at(own.work_diffuse, 0),
-                               &core::at(own.work_specular, 0),
-                               &core::at(own.work_diffuse, 1),
-                               &core::at(own.work_specular, 1)};
+                               &core::at(own.work, 0),
+                               &core::at(own.work, 1)};
     for (Image* image : images) {
         Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
@@ -1009,7 +1032,7 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     const auto image_info = [](const Image* image) {
         return VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = image->view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     };
-    // the bindings 1 - 11 for every pass; 12 - 15 (from, to) per pass
+    // the bindings 1 - 11 for every pass; 12 and 13 (the work images from, to) per pass
     std::array<VkDescriptorImageInfo, 11> fixed{image_info(inputs->depth),
                                                 image_info(inputs->lamps),
                                                 image_info(inputs->specular),
@@ -1022,10 +1045,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
                                                 image_info(&core::at(own.specular, before)),
                                                 image_info(&core::at(own.geometry, before))};
     const auto run = [&](Pass which, std::size_t from, std::size_t to, int32_t step, bool last) {
-        std::array<VkDescriptorImageInfo, 4> moving{image_info(&core::at(own.work_diffuse, from)),
-                                                    image_info(&core::at(own.work_specular, from)),
-                                                    image_info(&core::at(own.work_diffuse, to)),
-                                                    image_info(&core::at(own.work_specular, to))};
+        std::array<VkDescriptorImageInfo, 2> moving{image_info(&core::at(own.work, from)),
+                                                    image_info(&core::at(own.work, to))};
         std::array<VkWriteDescriptorSet, kBindingCount> writes{};
         for (uint32_t k = 0; k < kBindingCount; ++k) {
             VkWriteDescriptorSet& one = core::at(writes, k);
@@ -1035,10 +1056,10 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
             one.descriptorType = binding_type(k);
             if (k == kBindingBlock) {
                 one.pBufferInfo = &block_info;
-            } else if (k < kBindingDiffuseFrom) {
+            } else if (k < kBindingWorkFrom) {
                 one.pImageInfo = &core::at(fixed, k - 1);
             } else {
-                one.pImageInfo = &core::at(moving, k - kBindingDiffuseFrom);
+                one.pImageInfo = &core::at(moving, k - kBindingWorkFrom);
             }
         }
         const std::array<int32_t, 4> constants{step, last ? 1 : 0, 0, 0};
@@ -1079,6 +1100,7 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
         image->used = serial;
     }
     own.prev_to_pixel = view_matrix::column_major(to_pixel);
+    own.prev_to_world = block.to_world;
     own.prev_eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                     0.0F};
     own.prev_exposure = exposure;
