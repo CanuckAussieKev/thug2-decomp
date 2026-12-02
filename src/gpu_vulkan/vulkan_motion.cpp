@@ -173,6 +173,7 @@ bool begin_motion(Backend& state, const rt::ViewDrawn& view, const Image& colour
 {
     MotionVectors& motion = state.motion;
     motion.active = false;
+    motion.resolve = false;
     // the motion attachment, the target's size
     constexpr VkImageUsageFlags kMotionUsage =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

@@ -3278,7 +3278,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     (void)disc_of(lighting, &block.sun, &block.sun_radiance);
     // (y - round SKIN, rt_coverage.h: the frame's seed for a blended surface's coverage at a pixel)
     block.cache_cells = {static_cast<float>(kCacheCellPixels * pixel_angle(to_world, view)),
-                         check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active), 0.0F, 0.0F};
+                         check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F, 0.0F};
     // (round OM) the local lights' next-event picks from ReSTIR DI's presampled pool (vulkan_light_list.h) - made for this
     // submission from the same local group the list holds
     if (!own.pool_off && local.light_pool != VK_NULL_HANDLE && local.entries > 0 && own.local_share > 0.0F) {

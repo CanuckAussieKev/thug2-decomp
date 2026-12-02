@@ -383,7 +383,6 @@ FragmentKey depth_only_fragment(FragmentKey key, bool half)
     key.detail = 0;
     key.trails = 0;
     key.water = 0;
-    key.motion = 0;
     key.depth = 0;
     key.light = static_cast<uint8_t>(kLightDepthOnly | (half ? kLightDepthHalf : 0U));
     return key;

@@ -1039,11 +1039,21 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         // (the upscaler's motion attachment, vulkan_motion.h: a draw that doesn't blend writes its motion (x, y) - what
         // is seen through a blended draw keeps its own -, a blended one only its share of the pixel (z, the largest);
         // a draw without the motion bit (pre-transformed) nothing)
+        // (round DENOISE2) a surface's motion: x, y and w - the point's depth in the view the frame before; a kept draw's
+        // depth prepass (FragmentKey::light kLightDepthOnly: no colour) writes it too, so the motion of what the light
+        // inputs are made for is there before the denoiser runs (vulkan_denoise.h)
         const bool motion_shader = key.motion != 0U && key.shaders.fragment.motion != 0U;
+        const bool prepass = (key.shaders.fragment.light & kLightDepthOnly) != 0U;
         VkColorComponentFlags motion_mask = 0;
-        if (motion_shader && key.write_mask != 0U) {
-            motion_mask = key.blend != 0U && key.motion != kMotionSurface ? VkColorComponentFlags{VK_COLOR_COMPONENT_B_BIT}
-                                          : VkColorComponentFlags{VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT};
+        if (motion_shader && (key.write_mask != 0U || prepass)) {
+            motion_mask = key.blend != 0U && key.motion != kMotionSurface
+                              ? VkColorComponentFlags{VK_COLOR_COMPONENT_B_BIT}
+                              : VkColorComponentFlags{VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                                      VK_COLOR_COMPONENT_A_BIT};
+            // (round DENOISE2) rt_water's own share of the reactive mask: what of its light its motion doesn't carry
+            if (key.shaders.fragment.water != 0U && !prepass) {
+                motion_mask |= VK_COLOR_COMPONENT_B_BIT;
+            }
         }
         std::array<VkPipelineColorBlendAttachmentState, 2> blend_attachments{{
             blend_attachment,

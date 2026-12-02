@@ -290,5 +290,9 @@ struct FrameLightList {
 //   bool restir_boiling(float weight) - the boiling filter (every invocation of the group calls it: a barrier inside).
 // Defined in vulkan_restir_di.cpp; docs/design/vulkan.md "ReSTIR under Ray Reconstruction".
 [[nodiscard]] std::string_view restir_denoiser_glsl();
+// The boiling filter's strength (RTXDI's default): a contribution over 10 / strength - 9 (41) x its neighbourhood's
+// non-zero mean is an outlier - the reservoirs' filter (restir_boiling) and, round DENOISE2, the denoiser's input
+// (vulkan_denoise.cpp, the firefly pass).
+inline constexpr float kRestirBoilingStrength = 0.2F;
 
 } // namespace render::vulkan

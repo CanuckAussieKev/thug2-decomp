@@ -140,6 +140,8 @@ public:
         dispatch.color = ffx_resource(*frame.colour, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         dispatch.depth = ffx_resource(*frame.depth, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         dispatch.motionVectors = ffx_resource(*frame.motion, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+        // (the light the motion vectors don't carry: blended draws' share, round DENOISE2 rt_water's reflection and what
+        // is seen through its waves - vulkan_motion.h z)
         dispatch.reactive = ffx_resource(*frame.reactive, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         dispatch.output = ffx_resource(*frame.output, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         // (FSR is given the offset that takes the jitter back out: the projection moved the picture by +jitter)
