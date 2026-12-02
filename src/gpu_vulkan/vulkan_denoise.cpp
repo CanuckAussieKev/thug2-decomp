@@ -918,7 +918,11 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
     return true;
 }
 
-// Whether this frame's views are ours to denoise: ray tracing on, Ray Reconstruction not denoising them, the setting.
+// Whether this frame's views are ours to denoise: ray tracing on, the setting (rr: Ray Reconstruction alone). (Round DENOISE2)
+// Under Ray Reconstruction too (auto): ReSTIR keeps a sample in a pixel's reservoirs up to 20 frames and hands it to
+// its neighbours - an error correlated over frames and patches, longer than Ray Reconstruction's own history takes in: it
+// kept it as low-frequency blotches that move (Barcelona's floor at night, a still camera: 16 x 16 blocks' temporal
+// deviation p99 2.6 luma against ours' 1.0). Our temporal stage (64 frames with the anti-lag) averages it out first.
 bool wanted(Backend& state)
 {
     const DenoiseState& own = denoise_state();
@@ -928,7 +932,7 @@ bool wanted(Backend& state)
     if (own.mode != DenoiseMode::kSettings) {
         return own.mode == DenoiseMode::kOn;
     }
-    return !ray_reconstruction_active() && upscale_settings_locked().denoiser != Denoiser::kRr;
+    return upscale_settings_locked().denoiser != Denoiser::kRr;
 }
 
 Image* colour_image_of(Surface* surface)
@@ -1329,13 +1333,14 @@ const char* running_denoiser_name()
 {
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
-    if (ray_reconstruction_active()) {
-        return "DLSS Ray Reconstruction";
-    }
     const DenoiseState& own = denoise_state();
     // (a pass within the last few frames: the views are ours)
     constexpr uint64_t kRecent = 8;
-    return own.passes > 0 && own.last_frame + kRecent >= state.frames.serial() ? "ours (ReLAX)" : "none";
+    const bool ours = own.passes > 0 && own.last_frame + kRecent >= state.frames.serial();
+    if (ray_reconstruction_active()) {
+        return ours ? "ours (ReLAX), then DLSS Ray Reconstruction" : "DLSS Ray Reconstruction";
+    }
+    return ours ? "ours (ReLAX)" : "none";
 }
 
 } // namespace render::vulkan

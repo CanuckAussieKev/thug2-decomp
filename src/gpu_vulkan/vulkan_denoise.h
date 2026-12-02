@@ -44,7 +44,7 @@
 //   already) from the denoised lamps x the surface's albedo.
 // The surface each pixel is (its normal, roughness and albedo) comes from ReSTIR GI's output pass, written into this
 // pass's guide buffer by its device address (GI's pushed bindings are full): denoise_guide_for_view.
-// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser): auto - Ray Reconstruction where it runs, this elsewhere; rr -
+// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser): auto - this, and Ray Reconstruction after it where it runs; rr -
 // only Ray Reconstruction (without it, none); ours - this, and Ray Reconstruction not made (DLSS Super Resolution alone).
 namespace render::vulkan {
 
