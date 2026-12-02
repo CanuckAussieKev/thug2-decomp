@@ -32,6 +32,7 @@ constexpr std::array kListeners{
     ListenerName{.order = rt::ViewOrder::kLights - 1, .name = "ReSTIR direct light"},
     ListenerName{.order = rt::ViewOrder::kLights, .name = "lamps"},
     ListenerName{.order = rt::ViewOrder::kLights + 1, .name = "ReSTIR indirect light"},
+    ListenerName{.order = rt::ViewOrder::kDenoise, .name = "the denoiser"},
     ListenerName{.order = rt::ViewOrder::kDecals, .name = "decals"},
     ListenerName{.order = rt::ViewOrder::kSurfaceShading, .name = "per-surface shading"},
     ListenerName{.order = rt::ViewOrder::kRain, .name = "rain"},
@@ -81,6 +82,8 @@ constexpr std::array<const char*, section::kCount> kSections{
     "the front layer's mirror and what is behind",
     "ReSTIR GI's radiance cache resolve",
     "the front layer's mirror and what is behind: their hits lit",
+    "the denoiser's pre-pass, temporal accumulation and variance",
+    "the denoiser's a-trous filter",
 };
 
 constexpr std::array<const char*, kPhaseCount> kPhases{

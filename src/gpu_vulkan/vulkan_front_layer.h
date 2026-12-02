@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "engine/gfx/rt_scene.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 
 // NOT ORIGINAL - round FL: see-through surfaces lit per pixel by the light everything else is lit by - UE5 Lumen's
 // "Front Layer Translucency" (docs/design/vulkan.md "Round FL: the front layer"). Glass, a soft overlay and rt_water's
@@ -74,7 +75,8 @@ inline constexpr uint32_t kFrontLayerUpdateTiles = 16;
 // The most frames a pixel's history weighs. (round STILL) 64 - a real-time denoiser's longest history (NRD's ReBLUR: up
 // to 63 frames), cut short where the light changes (the shader's fast history and its anti-lag test): 16 left the
 // reservoirs' correlated samples visible as drifting patches and short-lived bright dots on a still see-through surface.
-inline constexpr float kFrontLayerHistoryFrames = 64.0F;
+// (round DENOISE) the denoisers' one slow history (vulkan_denoise.h).
+inline constexpr float kFrontLayerHistoryFrames = kDenoiseSlowFrames;
 
 void install_front_layer();
 void uninstall_front_layer();

@@ -4311,6 +4311,63 @@ off by default - nothing is drawn differently then: no listener, no motion bit, 
   SSIM - DLSS quality 34.65 dB / 0.944, performance 34.52 / 0.951, DLAA 35.16 / 0.945; FSR quality 35.61 / 0.958,
   performance 34.39 / 0.940; worst spot z_dt-back (30.7 dB); nothing black; the logs say every view was upscaled.
 
+### Round DENOISE: our own denoiser (`denoiser`)
+
+`gpu_vulkan/vulkan_denoise` (`[Graphics] denoiser=auto|rr|ours`, `gpu_vulkan.h Denoiser`). ReSTIR DI and GI write their
+estimate into the view's light inputs - the lamps input (the diffuse light a white diffuser gets) and the specular
+input (the specular light over the surface's specular albedo E), both demodulated - and DLSS Ray Reconstruction
+denoised the shaded frame. Without it (the upscaler off, FSR, DLSS Super Resolution alone, any GPU) nothing did: the
+native picture was grainy. The renderer now has its own denoiser for every other mode, at ViewOrder::kDenoise (380:
+after ReSTIR GI, before the decals and the shading), on the two inputs where the shading reads them - the shading then
+puts the albedo and E back, so the textures stay sharp.
+- **Techniques** (written from the papers, no outside code): NVIDIA's ReLAX (Kozlowski & Cheblokov, "ReLAX: A Denoiser
+  Tailored to Work with the ReSTIR Algorithm", GTC 2021) on SVGF (Schied et al. 2017) with A-SVGF's adaptive history
+  (Schied et al. 2018):
+  1. ReLAX's pre-pass: each signal over a Poisson disc of 8 taps turned per pixel and frame (8 pixels; the specular's
+     radius shrinking with its GGX alpha), plane and normal weights only - ReSTIR's correlated samples spread before
+     they are accumulated;
+  2. temporal accumulation: the pixel's point through the last view's camera, the four pixels round it that are the same
+     surface (plane within 1 % of the distance + 0.25, normals cos >= 0.9 - ReSTIR DI's temporal test) weighed
+     bilinearly; the specular also from the point behind the mirror its hit distance gives (ReLAX's virtual motion),
+     mixed by the lobe's smoothness, its history shortened as the camera's parallax outgrows the lobe; the slow history
+     (up to 64 frames) and the fast one (6) with the anti-lag - **one temporal stage with the front layer's**
+     (`denoise_history_glsl`: accum_words / accum_of / history_step; the front layer's output is unchanged -
+     thug2_vulkan_rt_lights_check's layer values the same to four places);
+  3. the variance: the fast history's luminance moments over the frames counted independent (ReSTIR keeps a sample up
+     to 20 frames: at most 16), a history under 4 frames its 7 x 7 neighbourhood's (SVGF's spatial estimate - such
+     pixels are blurred wide: ReLAX's history fix);
+  4. SVGF's edge-avoiding a-trous wavelet filter: 5 passes of the 3 x 3 B-spline kernel, taps 1 - 16 pixels apart
+     (plane, normal - the specular's tighter by its lobe and only while the step is within 64 x alpha pixels - and
+     luminance against the variance's 3 x 3 Gaussian, SVGF's sigma 4); not recurrent (the histories stay the frames'
+     own averages, as the front layer's).
+  The last pass writes the lamps and specular inputs and the lamps on the traced albedo (= the lamps x the guide's
+  albedo).
+- **Its G-buffer**: the prepass's depth and ReSTIR GI's surface of each pixel - its output pass writes the shading
+  normal, albedo and roughness into the denoiser's guide buffer by its device address (GI's pushed bindings are full),
+  stamped with the frame (a row of another frame is no guide). Moving surfaces are reprojected as standing (a moved one
+  fails the tests and starts afresh - ReSTIR's own temporal reuse does the same); the motion vectors are drawn after this
+  point (the shading's draws) and don't exist without an upscaler.
+- **The setting**: `auto` - Ray Reconstruction where it runs, ours elsewhere; `rr` - Ray Reconstruction only (without it
+  nothing: the light as ReSTIR wrote it); `ours` - ours always, and with DLSS Super Resolution alone (Ray Reconstruction
+  isn't made). Shown in the screenshot sidecar (`running denoiser`). A change while playing is a display reset: the
+  renderer as a fresh start (restart_temporal_state_locked forgets the denoiser's histories too).
+- **The checks**: thug2_vulkan_rt_lights_check keeps the inputs raw for its light measurements (`set_denoise_mode`) and
+  has a case of its own - ReSTIR DI + GI on a lamp-lit floor and wall, the camera held: each pixel's deviation over
+  16 frames x 0.115, the picture's mean x 0.998.
+- **Measured** (the user's Training spot at night - scene_bias `trn` - and Barcelona's fountain `ba`, 1920 x 1080, the
+  world frozen; numbers in the round's record): the still picture's per-pixel temporal deviation (display luma) at
+  Training 12.8 -> 0.29 (Ray Reconstruction at DLSS Quality: 0.33), 64 x 64 blocks 0.51 -> 0.10 (RR 0.16); the
+  whole-picture light against the 256-spp reference within the runs' spread (three sessions a side); in a pan at
+  Barcelona against 512-spp references the error while moving 32.1 -> 16.1 (RR 21.4), converged 17.7 against the
+  references' own floor of 16.9; no ghosting behind the skater beyond Ray Reconstruction's (settle curves the same);
+  the cost at 1920 x 1080 ~2 ms (the round's bench).
+- **Named compromises**: the a-trous variance prefilter takes every pixel round (sky included, its variance 0); the
+  specular's virtual motion is ReLAX's for a planar mirror (curved reflectors fall back to the surface's motion by the
+  lobe's share); the sun's shadow ray (rt_shadow_rays) and the see-through layers are not this denoiser's (the front
+  layer has its own stage; the shadows' penumbrae are NRD SIGMA's job - not done). With the upscaler off nothing
+  anti-aliases the frame: edges and see-through sparkle (mist, water glints) are as drawn - FSR's or DLSS's native
+  anti-aliasing (`upscale_quality=dlaa`) is the mode for that.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

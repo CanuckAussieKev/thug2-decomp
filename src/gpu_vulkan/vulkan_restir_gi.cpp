@@ -30,6 +30,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
@@ -216,8 +217,10 @@ struct GiBlock {
     // in each cell (x the second byte, y the third)
     std::array<uint32_t, 4> trace{};
     std::array<uint32_t, 4> results{}; // (round BUDGET) xy the cells' results (PASS_SPATIAL -> PASS_UPSAMPLE)
+    // (round DENOISE) xy the denoiser's guides (vulkan_denoise.h DenoiseGuide), z their stamp, w 1: written
+    std::array<uint32_t, 4> guide{};
 };
-static_assert(sizeof(GiBlock) == (2 * 64) + (24 * 16));
+static_assert(sizeof(GiBlock) == (2 * 64) + (25 * 16));
 
 // --- the shaders -------------------------------------------------------------------------------------------------------
 
@@ -249,6 +252,7 @@ layout(std140, set = 0, binding = 2) uniform GiBlock {
     uvec4 grid;
     uvec4 trace;
     uvec4 results;
+    uvec4 guide;
 } pass;
 struct LightEntry {
     float threshold;
@@ -393,6 +397,9 @@ ivec2 cell_pixel(ivec2 c)
 }
 uint cell_index(ivec2 c) { return uint(c.y) * pass.trace.x + uint(c.x); }
 layout(buffer_reference, buffer_reference_align = 16, scalar) buffer GiResults { vec4 rows[]; };
+// (round DENOISE - vulkan_denoise.h DenoiseGuide) the pixel's surface for our denoiser: its shading normal, its albedo's
+// square root and its roughness, the frame's stamp, 1 for an object (none: zeros)
+layout(buffer_reference, buffer_reference_align = 16, scalar) writeonly buffer DenoiseGuides { uvec4 rows[]; };
 
 // A pixel's surface: where it is, its shading normal (toward the eye) and its triangle's, its albedo (linear - what the
 // lamps input is put on), its material's F0 and roughness, whether it is an object's, a metal's (no diffuse).
@@ -1650,6 +1657,20 @@ void main()
 }
 #endif
 
+#if (defined(PASS_SPATIAL) || defined(PASS_UPSAMPLE)) && !defined(CHECK)
+// (round DENOISE) The pixel's row of the denoiser's guides (when it runs for this view)
+void put_guide(ivec2 p, Surface s)
+{
+    if (pass.guide.w == 0u) {
+        return;
+    }
+    DenoiseGuides guides = DenoiseGuides(pass.guide.xy);
+    guides.rows[uint((p.y - pass.rect.y) * pass.rect.z + (p.x - pass.rect.x))] =
+        s.valid ? uvec4(packSnorm2x16(oct_encode(s.n)), packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))),
+                        pass.guide.z, s.object ? 1u : 0u)
+                : uvec4(0u);
+}
+#endif
 #ifdef PASS_SPATIAL
 const float DISOCCLUDED_M = 4.0;            // (round BUDGET2) a history this short ...
 const uint DISOCCLUDED_NEIGHBOURS = 2u;     // ... takes this many spatial neighbours
@@ -1681,6 +1702,7 @@ void put_result(ivec2 p, uint i, Surface s, vec3 diffuse, vec3 specular, float h
         imageStore(io_specular, p, vec4(specular_in, 1.0));
     }
     imageStore(o_specular_hit, p, vec4(hit, 0.0, 0.0, 0.0));
+    put_guide(p, s);
 #endif
 }
 // (round WS) The specular reservoir's spatial reuse and its result: the pixel's reservoir and, for a lobe of
@@ -1998,6 +2020,7 @@ void main()
     }
     ivec2 p = pass.rect.xy + local;
     Surface s = primary(p);
+    put_guide(p, s);
     if (!s.valid) {
         imageStore(o_specular_hit, p, vec4(0.0));
         return;
@@ -3241,6 +3264,14 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = own.results.buffer};
         const VkDeviceAddress results = vkGetBufferDeviceAddress(state.context.device(), &results_info);
         block.results = {static_cast<uint32_t>(results & 0xFFFFFFFFULL), static_cast<uint32_t>(results >> 32U), 0U, 0U};
+    }
+    if (!check) {
+        // (round DENOISE) each pixel's surface for our denoiser, where it runs for this view (vulkan_denoise.h)
+        const DenoiseGuide guide = denoise_guide_for_view(state, width, height);
+        if (guide.address != 0) {
+            block.guide = {static_cast<uint32_t>(guide.address & 0xFFFFFFFFULL), static_cast<uint32_t>(guide.address >> 32U),
+                           guide.stamp, 1U};
+        }
     }
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};

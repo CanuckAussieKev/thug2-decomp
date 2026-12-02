@@ -27,6 +27,7 @@
 #include "platform/platform_config.h"
 #ifdef THUG2_VULKAN
 #include "gpu_vulkan/gpu_vulkan.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_restir_di.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #endif
@@ -220,6 +221,8 @@ void add_running(Fields* out)
             text += " (asked for one - the libraries or the device don't run it: fell back)";
         }
         add("upscaler", text);
+        // (round DENOISE) what cleans up the path tracer's light now (vulkan_denoise.h)
+        add("denoiser", render::vulkan::running_denoiser_name());
         // (rt_style as the renderer took it; cel is cel shading, on with rt_style=cel)
         const render::vulkan::ArtStyle style = render::vulkan::style_settings().style;
         const bool cel = render::rt::cel_settings().on;

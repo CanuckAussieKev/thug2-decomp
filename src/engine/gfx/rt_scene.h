@@ -571,6 +571,8 @@ inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with th
                                             // write the inputs), before the rain's wet mask and the reflections
 inline constexpr int kFrontLayer = 391;     // (round FL - gpu_vulkan/vulkan_front_layer.h) its nearest see-through surface's
                                             // depth and light (after ReSTIR GI's light list), before the shading
+inline constexpr int kDenoise = 380;      // (round DENOISE - gpu_vulkan/vulkan_denoise.h) the light inputs denoised where
+                                          // Ray Reconstruction doesn't: after ReSTIR GI, before the decals and the shading
 inline constexpr int kLights = 350;       // (added by the night lighting) the lamps' light: after the bounce, before the
                                           // reflections (opaque_drawn) - gpu_vulkan/vulkan_rt_lights.h
 } // namespace ViewOrder

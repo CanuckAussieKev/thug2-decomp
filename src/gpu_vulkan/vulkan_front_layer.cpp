@@ -23,6 +23,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
@@ -239,10 +240,8 @@ const float REFLECT_FRAMES = 8.0;
 // (round LW) the rest surface's mirror: where the layer faces up this far (the water's test - water_shader.cpp - and a
 // level pane's; a wall's pane keeps the in-place reflections pass's)
 const float REFLECT_LEAST_UP = 0.82;
-// (round STILL) the fast history's frames (NRD's default fast history: 6), the anti-lag's test (its mean's deviations),
-// the disc's visibility's frames (the light's whole history before)
-const float FAST_FRAMES = 6.0;
-const float ANTILAG_SIGMAS = 3.0;
+// (round STILL) the disc's visibility's frames (the light's whole history before); (round DENOISE) the fast history and
+// the anti-lag are the denoisers' shared temporal stage (vulkan_denoise.h denoise_history_glsl)
 const float SUN_FRAMES = 16.0;
 
 vec3 world_at(vec2 pixel, float depth)
@@ -330,24 +329,8 @@ vec3 front_normal(ivec2 p, vec3 here, vec3 dir, bool water)
 )";
 constexpr const char* kBodyTail = R"(
 #if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH)
-// (round STILL) The accumulated light's words (o_accum / h_accum): the slow mean's rgb and its frames, the fast mean's
-// rgb and its luminance's second moment - halves, pre-exposed (65504 at most: the frame's range).
-uvec4 accum_words(vec3 slow, float frames, vec3 fast, float moment)
-{
-    slow = min(max(slow, vec3(0.0)), vec3(65504.0));
-    fast = min(max(fast, vec3(0.0)), vec3(65504.0));
-    return uvec4(packHalf2x16(slow.rg), packHalf2x16(vec2(slow.b, frames)), packHalf2x16(fast.rg),
-                 packHalf2x16(vec2(fast.b, min(max(moment, 0.0), 65504.0))));
-}
-void accum_of(uvec4 w, out vec3 slow, out float frames, out vec3 fast, out float moment)
-{
-    vec2 b = unpackHalf2x16(w.y);
-    vec2 d = unpackHalf2x16(w.w);
-    slow = vec3(unpackHalf2x16(w.x), b.x);
-    frames = b.y;
-    fast = vec3(unpackHalf2x16(w.z), d.x);
-    moment = d.y;
-}
+// (round STILL) The accumulated light's words (o_accum / h_accum): accum_words / accum_of - (round DENOISE) the
+// denoisers' shared temporal stage (vulkan_denoise.h denoise_history_glsl, before kBody)
 float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 // (round GPU) A pixel whose rest surface faces up queued for the tail pass (mirror_and_behind): its place, its random
 // sequence's state, its history's frames, whether it is water; the tail's dispatch grows a group every TAIL_GROUP.
@@ -384,8 +367,8 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
     // the history: the point through the last view's camera, the same layer there
     // (round STILL) Two histories of the light, as a real-time denoiser's temporal stage keeps them (NRD's ReBLUR and
     // RELAX: a slow history and a fast one beside it): the slow one a running mean of up to pass.prev.z frames - what the
-    // draws show -, the fast one of FAST_FRAMES with its luminance's second moment (its noise). Where the slow mean is
-    // further from the fast one than the fast one's own noise allows (ANTILAG_SIGMAS of its mean's deviation), the light
+    // draws show -, the fast one of DENOISE_FAST_FRAMES with its luminance's second moment (its noise). Where the slow mean is
+    // further from the fast one than the fast one's own noise allows (DENOISE_ANTILAG_SIGMAS of its mean's deviation), the light
     // has changed - a lamp switched, a shadow moved -: the slow history starts again from the fast one (A-SVGF's adaptive
     // history, Schied et al. 2018, with RELAX's fast history for the temporal gradient). Before, one 16-frame moving
     // average: its window too short to average the reservoirs' correlated samples out - a still view's light wandered
@@ -409,23 +392,15 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
         moment_before = good(moment_h * pass.prev.x * pass.prev.x);
         sun_before = vec4(good3(hs.rgb * pass.prev.x), clamp(hs.a, 0.0, 1.0));
     }
-    float w_fast = 1.0 / (min(frames, FAST_FRAMES - 1.0) + 1.0);
-    vec3 fast_out = mix(fast_before, rest, w_fast);
-    float l_now = path_luma(rest);
-    float moment_out = mix(moment_before, l_now * l_now, w_fast);
-    if (frames >= FAST_FRAMES) {
-        float l_fast = path_luma(fast_out);
-        float spread = sqrt(max(moment_out - l_fast * l_fast, 0.0) / FAST_FRAMES);
-        if (abs(path_luma(rest_before) - l_fast) > ANTILAG_SIGMAS * spread) {
-            rest_before = fast_out; // (the slow history from the fast one's frames on)
-            frames = FAST_FRAMES - 1.0;
-        }
-    }
-    float w = 1.0 / (frames + 1.0);
+    // (round DENOISE: the denoisers' shared temporal stage - vulkan_denoise.h denoise_history_glsl)
+    vec3 slow_out = rest_before;
+    vec3 fast_out = fast_before;
+    float moment_out = moment_before;
+    history_step(rest, slow_out, frames, fast_out, moment_out);
     // (the disc's visibility keeps its window: a shadow edge moves with what casts it, the ray is one sample)
     float w_sun = 1.0 / (min(frames, SUN_FRAMES - 1.0) + 1.0);
     // (round FA - the debug views: sky.y 0 in a view without the front layer - its light none, its history too)
-    vec3 rest_out = mix(rest_before, rest, w) * pass.sky.y;
+    vec3 rest_out = slow_out * pass.sky.y;
     vec4 sun_out = mix(sun_before, vec4(sun, seen), w_sun) * vec4(vec3(pass.sky.y), 1.0);
     imageStore(o_depth, p, vec4(z, 0.0, 0.0, 0.0));
     imageStore(o_accum, p, accum_words(rest_out, frames + 1.0, fast_out * pass.sky.y, moment_out * pass.sky.y));
@@ -1571,6 +1546,7 @@ std::string shader_source(bool cloud_map, Step step)
     source += "const float BOUNCE_RADIUS = " + std::to_string(kFrontLayerReuseRadius) + ";\n";
     source += kBlockGlsl;
     source += kCommon;
+    source += denoise_history_glsl(); // (round DENOISE: the denoisers' shared temporal stage)
     source += light_instances_glsl();
     source += rt::lights::kLightListGlsl;
     source += light_pool_reader_glsl("pass.pool"); // (round SK: the local lights resampled as GI's)

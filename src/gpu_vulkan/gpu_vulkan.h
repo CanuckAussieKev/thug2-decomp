@@ -281,10 +281,15 @@ enum class UpscaleQuality : uint8_t {
     kPerformance, // 50%
     kUltra,       // ultra performance: 33%
 };
+// NOT ORIGINAL - (round DENOISE) [Graphics] denoiser: what cleans up the path tracer's light (vulkan_denoise.h). kAuto:
+// DLSS Ray Reconstruction where it runs, our own denoiser everywhere else; kRr: only Ray Reconstruction (without it the
+// light goes undenoised); kOurs: ours always - Ray Reconstruction isn't made (DLSS Super Resolution alone).
+enum class Denoiser : uint8_t { kAuto, kRr, kOurs };
 struct UpscaleSettings {
     Upscaler upscaler = Upscaler::kOff;
     UpscaleQuality quality = UpscaleQuality::kQuality;
     bool ray_reconstruction = false; // DLSS Ray Reconstruction denoises the ray-traced effects (NVIDIA, dlss)
+    Denoiser denoiser = Denoiser::kAuto; // (round DENOISE)
     float sharpness = 0.0F;          // 0 - 1 (FSR's sharpening pass; 0: none)
     unsigned fsr_major = 0;          // fsr_version: 0 the newest the device runs (FSR 4 where it can), 3: FSR 3.1
 };
@@ -298,6 +303,8 @@ void set_upscale_settings(const UpscaleSettings& settings);
 // false: not one of them.
 bool parse_upscaler(const std::string& text, Upscaler* upscaler);
 bool parse_upscale_quality(const std::string& text, UpscaleQuality* quality);
+// (round DENOISE) auto / rr / ours; false: not one of them.
+bool parse_denoiser(const std::string& text, Denoiser* denoiser);
 // NOT ORIGINAL - frame generation and low latency (vulkan_framegen.h, docs/design/vulkan.md "Frame generation"):
 // [Graphics] frame_generation, frame_generation_provider, reflex. Frames made between the drawn ones from their motion
 // vectors and depth (the upscaler's - frame generation turns it on at native resolution when upscaler=off) by NVIDIA
