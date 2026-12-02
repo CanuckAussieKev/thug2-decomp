@@ -44,6 +44,10 @@ export interface SpeckStats {
     pixelStepTop: number;
     blockStep: number;
     blockStepTop: number;
+    // (round STILL) the same for 64 x 64 blocks
+    broadStd: number;
+    broadStep: number;
+    broadStepTop: number;
     stdMap: Float32Array; // each pixel's temporal standard deviation (w x h)
 }
 
@@ -60,9 +64,35 @@ function median(values: Float32Array): number {
 }
 
 const kBlock = 16;
+// (round STILL) the low-frequency part: 64 x 64 blocks - a denoiser's slow "boiling" patches, which 16 x 16 blocks and
+// per-pixel numbers under-weigh
+const kBroadBlock = 64;
 function deviation(values: number[]): number {
     const mean = values.reduce((a, v) => a + v, 0) / Math.max(values.length, 1);
     return Math.sqrt(values.reduce((a, v) => a + (v - mean) * (v - mean), 0) / Math.max(values.length, 1));
+}
+
+// Each `size` x `size` block's mean frame by frame: its temporal standard deviation (averaged over the blocks), its change
+// from one frame to the next (mean, 99.9th percentile).
+function blockMetrics(frames: Float32Array[], w: number, h: number, size: number): { std: number; step: number; stepTop: number } {
+    const n = frames.length;
+    let sum = 0;
+    let blocks = 0;
+    const steps: number[] = [];
+    for (let by = 0; by + size <= h; by += size) {
+        for (let bx = 0; bx + size <= w; bx += size) {
+            const means = frames.map((f) => {
+                let total = 0;
+                for (let y = by; y < by + size; y++) for (let x = bx; x < bx + size; x++) total += f[y * w + x]!;
+                return total / (size * size);
+            });
+            sum += deviation(means);
+            ++blocks;
+            for (let k = 1; k < n; k++) steps.push(Math.abs(means[k]! - means[k - 1]!));
+        }
+    }
+    const step = steps.length > 0 ? steps.reduce((a, v) => a + v, 0) / steps.length : 0;
+    return { std: blocks > 0 ? sum / blocks : 0, step, stepTop: percentile(Float32Array.from(steps), 0.999) };
 }
 
 // The frames' luma over the rectangle, frame-major.
@@ -122,21 +152,8 @@ export function speckStats(frames: Float32Array[], rect: Rect, threshold: number
     let regionStep = 0;
     for (let k = 1; k < n; k++) regionStep += Math.abs(regionMeans[k]! - regionMeans[k - 1]!);
     regionStep = n > 1 ? regionStep / (n - 1) : 0;
-    let blockSum = 0;
-    let blocks = 0;
-    const blockSteps: number[] = [];
-    for (let by = 0; by + kBlock <= h; by += kBlock) {
-        for (let bx = 0; bx + kBlock <= w; bx += kBlock) {
-            const means = frames.map((f) => {
-                let sum = 0;
-                for (let y = by; y < by + kBlock; y++) for (let x = bx; x < bx + kBlock; x++) sum += f[y * w + x]!;
-                return sum / (kBlock * kBlock);
-            });
-            blockSum += deviation(means);
-            ++blocks;
-            for (let k = 1; k < n; k++) blockSteps.push(Math.abs(means[k]! - means[k - 1]!));
-        }
-    }
+    const fine = blockMetrics(frames, w, h, kBlock);
+    const broad = blockMetrics(frames, w, h, kBroadBlock);
     const pixelSteps = new Float32Array(Math.max(n - 1, 0) * w * h);
     for (let k = 1; k < n; k++) {
         const a = frames[k - 1]!;
@@ -152,11 +169,14 @@ export function speckStats(frames: Float32Array[], rect: Rect, threshold: number
         frames: n,
         regionStd,
         regionStep,
-        blockStd: blocks > 0 ? blockSum / blocks : 0,
+        blockStd: fine.std,
         pixelStep: meanOf(pixelSteps),
         pixelStepTop: percentile(pixelSteps, 0.999),
-        blockStep: meanOf(blockSteps),
-        blockStepTop: percentile(Float32Array.from(blockSteps), 0.999),
+        blockStep: fine.step,
+        blockStepTop: fine.stepTop,
+        broadStd: broad.std,
+        broadStep: broad.step,
+        broadStepTop: broad.stepTop,
         flickering: flickering / n,
         steady: steady / n,
         std: stdSum / (w * h),
@@ -229,7 +249,8 @@ function main(): number {
             `per-pixel std ${s.std.toFixed(2)}, mean ${s.mean.toFixed(2)}, region std ${s.regionStd.toFixed(2)} ` +
             `(step ${s.regionStep.toFixed(2)}), 16x16 blocks' std ${s.blockStd.toFixed(2)}; frame to frame: pixel ` +
             `${s.pixelStep.toFixed(2)} (99.9 % ${s.pixelStepTop.toFixed(1)}), block ${s.blockStep.toFixed(3)} ` +
-            `(99.9 % ${s.blockStepTop.toFixed(2)})`,
+            `(99.9 % ${s.blockStepTop.toFixed(2)}); 64x64 blocks' std ${s.broadStd.toFixed(3)}, step ` +
+            `${s.broadStep.toFixed(3)} (99.9 % ${s.broadStepTop.toFixed(2)})`,
     );
     return 0;
 }

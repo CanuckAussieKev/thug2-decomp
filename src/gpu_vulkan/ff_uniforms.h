@@ -253,6 +253,10 @@ struct WaterUniforms {
     Float4 sea{};
 };
 
+// (NOT ORIGINAL - rt_detail; round STILL) The detail textures' sampler's anisotropy (vulkan_draws.cpp detail_sampler_key)
+// - the detail layer's fade reads its level of detail as that sampler resolves it.
+inline constexpr uint32_t kDetailAnisotropy = 8;
+
 // (NOT ORIGINAL - rt_detail / rt_delight) Binding 15, the detail layer's (fragment shader): vulkan_detail.cpp fills it.
 struct DetailUniforms {
     Float4 scale{};    // x: the detail's tiles per unit of stage 0's coordinates; y: its strength (0 - 2); z, w: its
@@ -260,7 +264,8 @@ struct DetailUniforms {
     Float4 material{}; // x: the kind's roughness; y: the detail's roughness swing; z: metalness (0 - 1); w: how far the
                        // kind's roughness replaces the map's (0 - 1)
     Float4 delight{};  // x: the de-lighting's strength (0: none); y: the texture's mean luminance (< 0: unknown - its last
-                       // mip read); z: the most the scale may brighten or darken (a factor); w: unused
+                       // mip read); z: the most the scale may brighten or darken (a factor); w: (round STILL) the
+                       // detail sampler's level bias (the upscaler's - vulkan_upscale.h upscale_texture_lod_bias)
     // (added by surface relief - kDetailRelief; zeros without it) x: the relief's depth - the world units the map's
     // height's full range (0 - 1) spans: its material's relief (rt_material_table.h, millimetres); y, z: the map's level of
     // detail (log2 of its texels a pixel) where the relief starts to fade and where it is gone; w: unused
