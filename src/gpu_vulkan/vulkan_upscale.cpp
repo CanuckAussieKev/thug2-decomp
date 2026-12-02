@@ -418,11 +418,11 @@ UpscaleProvider* ensure_provider(Backend& state, Extent output)
     const UpscaleSettings& settings = own.settings;
     const bool nvidia = state.adapter.vendor_id == kVendorNvidia;
     const bool try_dlss = settings.upscaler == Upscaler::kDlss || (settings.upscaler == Upscaler::kAuto && nvidia);
+    // (round DENOISE: denoiser=ours - our own denoiser, DLSS Super Resolution alone)
+    const bool reconstruct = settings.ray_reconstruction && settings.denoiser != Denoiser::kOurs;
     std::string why;
     if (try_dlss) {
-        // (round DENOISE: denoiser=ours - our own denoiser, DLSS Super Resolution alone)
-        own.provider = make_dlss_provider(state, output, settings.ray_reconstruction && settings.denoiser != Denoiser::kOurs,
-                                          &why);
+        own.provider = make_dlss_provider(state, output, reconstruct, &why);
         if (!own.provider) {
             get_log("vulkan: upscaler: DLSS can't run here (%s) - FSR instead", why.c_str());
         }
@@ -435,8 +435,7 @@ UpscaleProvider* ensure_provider(Backend& state, Extent output)
             return nullptr;
         }
     }
-    own.reconstruct =
-        settings.ray_reconstruction && std::string(own.provider->name()) == "DLSS" && ray_reconstruction_ready();
+    own.reconstruct = reconstruct && std::string(own.provider->name()) == "DLSS" && ray_reconstruction_ready();
     get_log("vulkan: upscaler: %s - %s, %.0f%% of %ux%u%s", own.provider->name(), own.provider->describe().c_str(),
             static_cast<double>(upscale_ratio(settings.quality)) * 100.0, output.width, output.height,
             own.reconstruct ? ", the ray-traced effects' denoisers left to Ray Reconstruction" : "");
