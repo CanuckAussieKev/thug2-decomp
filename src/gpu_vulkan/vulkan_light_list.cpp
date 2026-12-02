@@ -706,8 +706,13 @@ vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
 // often in the air - a particle cloud, a pane away from every wall - where no surface ever claims a cell: read as 0 there
 // (the cache's miss), the layer had no bounce at all (Barcelona's fountain mist ~0.6 - 0.8 of the reference's light, 0.4 -
 // 0.5 over the shaded facade, where the bounce is most of it).
-vec3 traced_bounce(vec3 at, vec3 n, inout uint rng)
+// (round SQUARES2) ... and the surface it met: `hit_at` its point, `hit_ng` its geometric normal toward the ray's start
+// (0: nothing met - the sky, a ray that left the world) - the front layer's bounce reservoirs (ReSTIR GI's sample: a
+// visible point and the light it sends back).
+vec3 traced_bounce_hit(vec3 at, vec3 n, inout uint rng, out vec3 hit_at, out vec3 hit_ng)
 {
+    hit_at = at;
+    hit_ng = vec3(0.0);
     vec3 r = path_to_world(n, path_cosine_direction(path_next(rng), path_next(rng)));
     if (!(dot(r, n) > 0.0)) {
         return vec3(0.0);
@@ -746,6 +751,8 @@ vec3 traced_bounce(vec3 at, vec3 n, inout uint rng)
             vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
             vec3 cached;
             vec3 cached_direct;
+            hit_at = h.position;
+            hit_ng = ng;
             if (length(h.position - at) >= cache_cell_side(h.position) &&
                 cache_may_end(brdf_specular_albedo(h.material.f0, max(dot(sn, v), 1.0e-4), h.material.roughness)) &&
                 cache_lookup_whole(cache_jittered(h.position, ng, rng), ng, cached, cached_direct)) {
@@ -756,6 +763,12 @@ vec3 traced_bounce(vec3 at, vec3 n, inout uint rng)
         origin = h.position + r * local_light_offset(h.position); // (a mesh the light store hides: not there)
     }
     return vec3(0.0);
+}
+vec3 traced_bounce(vec3 at, vec3 n, inout uint rng)
+{
+    vec3 hit_at;
+    vec3 hit_ng;
+    return traced_bounce_hit(at, n, rng, hit_at, hit_ng);
 }
 )";
     return kSource;

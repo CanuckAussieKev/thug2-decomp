@@ -222,6 +222,9 @@ struct LightState {
     Surface front;
     std::array<Image, 2> front_depth;
     std::array<Image, 2> front_light;
+    // (round SQUARES2) the layer's light as its frames accumulate it, before the spatial filter (ront_light is the
+    // filtered light the draws read) - the history's
+    std::array<Image, 2> front_accum;
     std::array<Image, 2> front_sun;
     std::array<Image, 2> front_reflect; // (round LW)
     std::array<Image, 2> front_behind;  // (round SHEETS)
@@ -697,6 +700,8 @@ bool make_inputs(Backend& state)
         front_made = ensure_image(state, &core::at(own.front_depth, k), VK_FORMAT_R32_SFLOAT, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_light, k), kHdrFormat, extent,
+                                  kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
+                     ensure_image(state, &core::at(own.front_accum, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_sun, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
@@ -1786,6 +1791,8 @@ void release_surface_light(Backend& state)
                          &own.front_depth.back(),
                          &own.front_light.front(),
                          &own.front_light.back(),
+                         &own.front_accum.front(),
+                         &own.front_accum.back(),
                          &own.front_sun.front(),
                          &own.front_sun.back(),
                          &own.front_reflect.front(),
@@ -2260,6 +2267,7 @@ bool surface_light_front_prepass(Backend& state, FrontLayerImages* out)
     out->opaque = own.inputs.depth;
     out->depth = {&core::at(own.front_depth, now), &core::at(own.front_depth, before)};
     out->light = {&core::at(own.front_light, now), &core::at(own.front_light, before)};
+    out->accum = {&core::at(own.front_accum, now), &core::at(own.front_accum, before)};
     out->sun = {&core::at(own.front_sun, now), &core::at(own.front_sun, before)};
     out->reflect = {&core::at(own.front_reflect, now), &core::at(own.front_reflect, before)};
     out->behind = {&core::at(own.front_behind, now), &core::at(own.front_behind, before)};

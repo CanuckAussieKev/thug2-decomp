@@ -74,13 +74,19 @@ static_assert(kBindingReservoirsNow == 26);
 constexpr uint32_t kBindingReservoirsBefore = kBindingReservoirsNow + 1;
 constexpr uint32_t kBindingShade = kBindingReservoirsBefore + 1; // (round TAIL) the tail's shade pass's queue (kBody's TailShade)
 static_assert(kBindingShade == 28);
-constexpr uint32_t kBindingCount = kBindingShade + 1;
+// (round SQUARES2) the layer's bounce reservoirs: this frame's (written by the bounce pass, read by its reuse pass), the
+// last view's (read) - kBody's BounceReservoirs
+constexpr uint32_t kBindingBounceNow = kBindingShade + 1;
+static_assert(kBindingBounceNow == 29);
+constexpr uint32_t kBindingBounceBefore = kBindingBounceNow + 1;
+constexpr uint32_t kBindingCount = kBindingBounceBefore + 1;
+static_assert(kBindingCount <= 32, "the device's push descriptors (32 with ray queries)");
 constexpr VkDeviceSize kReservoirBytes = 32; // (two uvec4s a pixel of the view)
 constexpr VkDeviceSize kQueueHeadBytes = 16;   // (a queue's dispatch and its length, before its entries)
 constexpr VkDeviceSize kTailEntryBytes = 8 * 16; // (round TAIL: TAIL_WORDS uvec4s a queued pixel - its entry, its hit records)
 constexpr VkDeviceSize kShadeEntryBytes = 4 * 4; // (round TAIL: a tail slot in each of the four shade queues)
 constexpr VkDeviceSize kShadeHeadBytes = 4 * 16;   // (round TAIL: the four queues' heads - TAIL_QUEUES)
-constexpr VkDeviceSize kBounceEntryBytes = 32; // (two - round SQUARES: no cell's bounce carried)
+constexpr VkDeviceSize kBounceEntryBytes = 16; // (one - round SQUARES2: the light samples' sum no longer carried)
 constexpr uint32_t kTailGroup = 64;           // (the shader's TAIL_GROUP)
 static_assert(kTailGroup == 8 * 8);
 constexpr uint32_t kMaterialSet = 1;
@@ -111,7 +117,7 @@ struct FrontBlock {
 };
 static_assert(sizeof(FrontBlock) == (3 * 64) + (13 * 16), "the shader's block (std140)");
 
-constexpr const char* kCommon = R"(
+constexpr const char* kBlockGlsl = R"(
 layout(std140, set = 0, binding = 2) uniform FrontBlock {
     mat4 to_world;
     mat4 prev_to_pixel;
@@ -130,6 +136,8 @@ layout(std140, set = 0, binding = 2) uniform FrontBlock {
     uvec4 pool;
     uvec4 grid;
 } pass;
+)";
+constexpr const char* kCommon = R"(
 struct LightEntry {
     float threshold;
     uint alias;
@@ -206,7 +214,7 @@ layout(std430, set = 0, binding = 25) buffer Bounced {
 };
 // (round REUSE) the layer's light reservoirs, two uvec4s a pixel of the view (layer_reservoir_words): this frame's,
 // written, and the last view's, read
-layout(std430, set = 0, binding = 26) writeonly buffer LayerReservoirs { uvec4 reservoirs_now[]; };
+layout(std430, set = 0, binding = 26) buffer LayerReservoirs { uvec4 reservoirs_now[]; }; // (round SQUARES2: read by the reuse pass)
 layout(std430, set = 0, binding = 27) readonly buffer LayerReservoirsBefore { uvec4 reservoirs_before[]; };
 // (round TAIL) the tail's shade queues (queue_shade): TAIL_QUEUES heads - each its dispatch (x, y, z) and its length; the
 // hits of ray 0, 1 and 2 to light, then the pixels to finish - then their entries interleaved (entry i of queue q at
@@ -217,6 +225,10 @@ layout(std430, set = 0, binding = 28) buffer TailShade {
     uvec4 shade_heads[TAIL_QUEUES];
     uint shade_slots[];
 };
+// (round SQUARES2) the layer's bounce reservoirs, two uvec4s a pixel of the view (bounce_reservoir_words): this frame's
+// (the bounce pass's temporal reuse writes it, its reuse pass reads the neighbours'), and the last view's
+layout(std430, set = 0, binding = 29) buffer BounceReservoirs { uvec4 bounce_now[]; };
+layout(std430, set = 0, binding = 30) readonly buffer BounceReservoirsBefore { uvec4 bounce_before[]; };
 const uint TAIL_WORDS = 8u; // (round TAIL: a tail pixel's uvec4s - its entry and its hit records)
 const uint TAIL_GROUP = 64u; // (local_size_x x local_size_y - the queues' passes)
 const uint FRONT_RAYS = 15u; // (the light rays' kinds: the world, the objects, the cut-outs, drawn apart - ReSTIR GI's)
@@ -322,13 +334,14 @@ void queue_tail(ivec2 p, uint rng, float frames, bool water)
     }
     tail[slot * TAIL_WORDS] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, floatBitsToUint(frames), water ? 1u : 0u);
 }
-// The layer's light at pixel p once its light samples (`rest`: their sum) and its bounce are known: the disc's
+// The layer's light at pixel p once its light samples' estimate (`rest`: (round SQUARES2) the reuse pass's, x pi) and its
+// bounce are known: the disc's
 // visibility and light, the history, the layer's images written, and - where the rest surface faces up - the pixel
 // queued for the tail.
 void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool water, vec3 rest, vec3 bounce,
                   inout uint rng)
 {
-    rest = rest / PATH_PI + bounce; // (round REUSE: `rest` the reservoir's one sample's estimate)
+    rest = rest / PATH_PI + bounce;
     // the disc: its visibility toward a point of its cone (the clouds' shadow with it), its light on a white diffuser
     vec3 sun = vec3(0.0);
     float seen = 0.0;
@@ -373,21 +386,22 @@ void finish_layer(ivec2 p, float z, vec3 here, float dist, vec3 n, vec3 at, bool
 }
 #endif
 
-#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE)
+#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE) && \
+    !defined(PASS_BOUNCE_REUSE)
 // (round GPU) A pixel whose bounce is traced queued for the bounce pass: its place, its random sequence's state, whether
 // it is water and (round SQUARES) whether its traced bounce goes into its cell (an update tile's), its light samples'
 // sum. The bounce pass's dispatch grows a group every TAIL_GROUP.
-void queue_bounce(ivec2 p, uint rng, bool water, bool update, vec3 rest)
+void queue_bounce(ivec2 p, uint rng, bool water, bool update)
 {
     uint slot = atomicAdd(bounce_count, 1u);
     if (slot % TAIL_GROUP == 0u) {
         atomicAdd(bounce_groups, 1u);
     }
-    uint at = slot * 2u;
-    bounced[at] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, (water ? 1u : 0u) | (update ? 2u : 0u), 0u);
-    bounced[at + 1u] = uvec4(floatBitsToUint(rest), 0u);
+    bounced[slot] = uvec4(uint(p.x) | (uint(p.y) << 16), rng, (water ? 1u : 0u) | (update ? 2u : 0u), 0u);
 }
+#endif
 
+#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE)
 // (round REUSE) The layer's light reservoir - ReSTIR DI's temporal reuse (Bitterli et al. 2020; RTXDI's, as NVIDIA's
 // guides apply it to secondary surfaces) on the layer's points: a sample of the list (not the disc's - the caller's own
 // ray) and its weights. The sample is what light_sample drew - a point of a local light (LightPick: a triangle's point by
@@ -458,15 +472,19 @@ float layer_target(LayerReservoir r, vec3 at, vec3 n, out vec3 light, out vec3 d
     }
     return path_luma(light) * dot(n, dir);
 }
+#endif
+
+#if !defined(PASS_TAIL) && !defined(PASS_TAIL_SHADE) && !defined(PASS_TAIL_FINISH) && !defined(PASS_BOUNCE) && \
+    !defined(PASS_BOUNCE_REUSE)
 // The layer's light at pixel p (its point `here`, `dist` from the eye, `at` lifted off it facing `n`) from the list but
 // the disc, on a white diffuser x pi: this frame's candidates (pass.counts.z light_sample draws, unshadowed - twice that
 // where the point has no history) resampled
 // toward the target, then with the reservoir the point had in the last view's layer (its M at most RESERVOIR_FRAMES x
-// the candidates - its sample's light found again from here), the one sample kept traced (one ray, where two traced
-// before) - the estimate its light x the cosine x W x what of it gets through. Kept for the next frame; a sample the
-// point doesn't see dropped from it (W 0 - RTXDI's).
+// the candidates - its sample's light found again from here), the one sample kept traced (one ray) - a sample the point
+// doesn't see dropped from it (W 0 - RTXDI's visibility reuse). Kept for the next frame and (round SQUARES2) for the
+// reuse pass, whose spatial reuse makes the pixel's estimate (not this reservoir's alone any more).
 const float RESERVOIR_FRAMES = 8.0;
-vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng)
+void layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng)
 {
     uint candidates = max(pass.counts.z, 1u);
     ivec2 qi;
@@ -480,6 +498,12 @@ vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng
     vec3 chosen_dir = vec3(0.0, 1.0, 0.0);
     float chosen_reach = 0.0;
     ll_sample_traced = false; // (light_sample's draw without its ray: the sample kept in ll_sample)
+    // (round SQUARES2) the candidates each point's own (the pool's - RTXDI's presampled light tiles), not the light grid
+    // cell's shared picks: a cell's points drew the same few lights each frame, and the layer has no denoiser over its
+    // whole picture to average that out - the shared picks, held by the reservoirs and reused between neighbours, lit
+    // whole cells alike for frames: blotches with the cells' edges (Barcelona's net: its 16 x 16 blocks' wander 0.91 ->
+    // 0.42 of 255 with the pool's)
+    ll_cell_candidates = false;
     for (uint k = 0u; k < drawn; ++k) {
         vec3 toward;
         light_sample(at, n, n, FRONT_RAYS, rng, toward);
@@ -503,6 +527,7 @@ vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng
         }
     }
     ll_sample_traced = true;
+    ll_cell_candidates = true;
     float total = wsum;
     float m = r.M;
     if (has_history) {
@@ -533,10 +558,8 @@ vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng
     r.M = min(m, RESERVOIR_FRAMES * float(candidates));
     r.W = chosen > 0.0 ? total / (m * chosen) : 0.0;
     r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
-    vec3 estimate = vec3(0.0);
     if (r.W > 0.0) {
         vec3 through = ray_light_leaving(FRONT_RAYS, at, n, chosen_dir, chosen_reach);
-        estimate = chosen_light * (dot(n, chosen_dir) * r.W) * through;
         if (!(max(through.r, max(through.g, through.b)) > 0.0)) {
             r.W = 0.0;
         }
@@ -548,7 +571,6 @@ vec3 layer_light(ivec2 p, vec3 here, float dist, vec3 at, vec3 n, inout uint rng
     layer_reservoir_words(r, w0, w1);
     reservoirs_now[2u * i] = w0;
     reservoirs_now[2u * i + 1u] = w1;
-    return good3(estimate);
 }
 void main()
 {
@@ -588,7 +610,7 @@ void main()
     uint rng = path_sequence_start(uint(p.x), uint(p.y), pass.counts.y, 0x464C4159u);
     // the rest of the list on a white diffuser (the disc's picks bring nothing: LL_NO_DISC) - (round REUSE) the layer's
     // reservoir (layer_light) - + every further bounce
-    vec3 rest = layer_light(p, here, dist, at, n, rng);
+    layer_light(p, here, dist, at, n, rng);
     // (round LAYER) the bounce: the radiance cache's where it has a trusted cell there, else traced on (traced_bounce)
     // (round PERF) ... and the traced bounce added to the point's own cell: a miss's (the cell fills - trusted after
     // CACHE_TRUSTED_FRAMES, as an opaque surface's) and every pixel's of one tile in UPDATE_TILES a frame, each tile in
@@ -607,39 +629,327 @@ void main()
     // the point's cell (SHaRC's update paths - the cells the surfaces share with the layer kept as before).
     uint tile_turn = path_sequence_start(gl_WorkGroupID.x, gl_WorkGroupID.y, 0u, 0x46435550u);
     bool update = LL_CACHE_ON && (tile_turn + pass.counts.y) % UPDATE_TILES == 0u;
-    queue_bounce(p, rng, water, update, rest);
+    queue_bounce(p, rng, water, update);
+}
+#endif
+
+#if defined(PASS_BOUNCE) || defined(PASS_BOUNCE_REUSE)
+// (round SQUARES2) The layer's bounce by ReSTIR GI (Ouyang et al. 2021), as the opaque surfaces' is: a pixel's one traced
+// bounce - one ray along the white diffuser's cosine lobe, the surface it meets and the light that surface sends back
+// (traced_bounce_hit) - is a candidate sample; reservoirs of such samples are reused over the frames (the point's last
+// one - its history pixel) and between neighbouring pixels of the layer (the reuse pass), each sample weighed by its
+// light toward the point (its luminance x the cosine - a white diffuser's integrand, unshadowed); the one sample kept is
+// traced (its visibility) and is the pixel's estimate x its unbiased contribution weight. Before, the layer's bounce was
+// the one ray's light alone, kept in the layer's 16-frame average: a ray that met the small, bright part of what lies
+// round the point (a wall by a lamp, a lit floor through a grille) brought it at 1 / (its share of the lobe) - single
+// bright pixels a few frames long, over every see-through surface at night (BA's scaffold net, TR's grilles: "specks
+// all over"). Resampled, a pixel's estimate stands for its reservoir's whole history and its neighbours': the bright
+// part's share of every pixel round it, not all of it at one.
+float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
+struct BounceReservoir {
+    vec3 x;  // the sample: the point met
+    vec3 ng; // ... its normal toward the side the light was found from (0: no sample)
+    vec3 L;  // ... the light it sends back that way (the global unit)
+    float W; // the unbiased contribution weight
+    float M; // the candidates it stands for
+};
+// (at most this many frames' candidates - one a frame; RTXDI's GI default history cap is 30, the layer's light history 16)
+const float BOUNCE_FRAMES = 16.0;
+// The light is stored pre-exposed (x `exposure`, the frame's): in the global unit a night's light is 10^-5 - 10^-7,
+// under half floats' normal range - stored so it lost most of its precision or became 0 (a darker bounce at night).
+// Read back with the exposure it was written with (the last view's for the history: this frame's / pass.prev.x).
+void bounce_reservoir_words(BounceReservoir r, float exposure, out uvec4 w0, out uvec4 w1)
+{
+    vec3 l = min(max(r.L * exposure, vec3(0.0)), vec3(65504.0));
+    w0 = uvec4(floatBitsToUint(r.x), packSnorm2x16(light_pool_oct(dot(r.ng, r.ng) > 0.0 ? r.ng : vec3(0.0, 1.0, 0.0))));
+    w1 = uvec4(packHalf2x16(l.rg), packHalf2x16(vec2(l.b, r.M)), floatBitsToUint(r.W), dot(r.ng, r.ng) > 0.0 ? 1u : 0u);
+}
+BounceReservoir bounce_reservoir_of(uvec4 w0, uvec4 w1, float exposure)
+{
+    BounceReservoir r;
+    r.x = uintBitsToFloat(w0.xyz);
+    r.ng = w1.w != 0u ? light_pool_unoct(unpackSnorm2x16(w0.w)) : vec3(0.0);
+    vec2 bm = unpackHalf2x16(w1.y);
+    r.L = vec3(unpackHalf2x16(w1.x), bm.x) / max(exposure, 1.0e-30);
+    r.M = bm.y;
+    r.W = w1.w != 0u ? uintBitsToFloat(w1.z) : 0.0;
+    r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
+    return r;
+}
+// A sample's target at the point `at` facing `n`: its light's luminance x the cosine there (0: below the point's side, or
+// the sample's surface turned away from it - its light is its other side's). `dir`, `reach` toward it.
+float bounce_target(BounceReservoir r, vec3 at, vec3 n, out vec3 dir, out float reach)
+{
+    dir = n;
+    reach = 0.0;
+    if (!(dot(r.ng, r.ng) > 0.0)) {
+        return 0.0;
+    }
+    vec3 d = r.x - at;
+    reach = length(d);
+    if (!(reach > 1.0e-3)) {
+        return 0.0;
+    }
+    dir = d / reach;
+    float c = dot(n, dir);
+    if (!(c > 1.0e-4) || !(dot(r.ng, -dir) > 0.0)) {
+        return 0.0;
+    }
+    return path_luma(r.L) * c;
+}
+// The sample's surface element seen from `at` (cos there / d^2): the reconnection's Jacobian is its ratio between the
+// receiving and the giving point.
+float bounce_solid(BounceReservoir r, vec3 at)
+{
+    vec3 d = at - r.x;
+    float dd = max(dot(d, d), 1.0e-6);
+    return max(dot(r.ng, d), 0.0) / (dd * sqrt(dd));
+}
+// The queued pixel's point found again as the layer's pass found it (the same depths, the same numbers).
+void bounce_pixel(ivec2 p, bool water, out float z, out vec3 here, out float dist, out vec3 n, out vec3 at)
+{
+    z = texelFetch(u_drawn, p, 0).r;
+    vec3 eye = pass.eye.xyz;
+    here = world_at(vec2(p) + 0.5, z);
+    dist = length(here - eye);
+    vec3 dir = (here - eye) / dist;
+    n = front_normal(p, here, dir, water);
+    at = here + n * local_light_offset(here);
+}
+uint bounce_index(ivec2 p)
+{
+    ivec2 local = p - pass.rect.xy;
+    return uint(local.y * pass.rect.z + local.x);
 }
 #endif
 
 #ifdef PASS_BOUNCE
 // (round GPU) The bounce pass: one thread a queued pixel (the dispatch the queue's length), its point and normal found
 // again as the layer's pass found them, its bounce traced (and added to its cell) with the random sequence where the
-// layer's pass left it, then the rest of the layer's light (finish_layer) - what one pass did, in two.
+// layer's pass left it. (Round SQUARES2) The traced bounce is the candidate of the pixel's bounce reservoir, which takes
+// the point's last one (the history's pixel - ReSTIR GI's temporal reuse: the same point, no Jacobian); the reservoir is
+// written for the reuse pass, which finishes the pixel (its sequence left in the queue's entry).
 void main()
 {
     uint slot = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
     if (slot >= bounce_count) {
         return;
     }
-    uint e_at = slot * 2u;
+    uint e_at = slot;
     uvec4 e = bounced[e_at];
     ivec2 p = ivec2(int(e.x & 0xFFFFu), int(e.x >> 16));
     uint rng = e.y;
     bool water = (e.z & 1u) != 0u;
     bool update = (e.z & 2u) != 0u;
-    vec3 rest = uintBitsToFloat(bounced[e_at + 1u].xyz);
-    float z = texelFetch(u_drawn, p, 0).r;
-    vec3 eye = pass.eye.xyz;
-    vec3 here = world_at(vec2(p) + 0.5, z);
-    float dist = length(here - eye);
-    vec3 dir = (here - eye) / dist;
-    vec3 n = front_normal(p, here, dir, water);
-    vec3 at = here + n * local_light_offset(here);
-    vec3 bounce = traced_bounce(at, n, rng);
+    float z;
+    vec3 here;
+    float dist;
+    vec3 n;
+    vec3 at;
+    bounce_pixel(p, water, z, here, dist, n, at);
+    BounceReservoir r;
+    r.L = traced_bounce_hit(at, n, rng, r.x, r.ng);
     if (update) {
-        cache_add(here, n, bounce, rng);
+        cache_add(here, n, r.L, rng); // (SHaRC's update path: the traced sample itself)
     }
-    finish_layer(p, z, here, dist, n, at, water, rest, bounce, rng);
+    // the candidate: drawn by the cosine lobe (pdf cos / pi), its weight target / pdf = pi x its luminance
+    vec3 toward;
+    float reach;
+    float chosen = bounce_target(r, at, n, toward, reach);
+    float wsum = chosen > 0.0 ? PATH_PI * path_luma(r.L) : 0.0;
+    wsum = isnan(wsum) || isinf(wsum) ? 0.0 : wsum;
+    chosen = wsum > 0.0 ? chosen : 0.0;
+    float m = 1.0;
+    ivec2 qi;
+    if (pass.prev.w > 0.5 && history_pixel(here, dist, qi)) {
+        uint j = bounce_index(qi);
+        BounceReservoir h = bounce_reservoir_of(bounce_before[2u * j], bounce_before[2u * j + 1u],
+                                                       pass.eye.w / max(pass.prev.x, 1.0e-30));
+        h.M = min(h.M, BOUNCE_FRAMES);
+        float t_h = bounce_target(h, at, n, toward, reach);
+        float w_h = t_h * h.W * h.M;
+        m += h.M;
+        if (w_h > 0.0 && !isinf(w_h)) {
+            wsum += w_h;
+            if (path_next(rng) * wsum < w_h) {
+                r.x = h.x;
+                r.ng = h.ng;
+                r.L = h.L;
+                chosen = t_h;
+            }
+        }
+    }
+    // (the same point - every candidate here could have been one there: Z the Ms' sum)
+    r.M = min(m, BOUNCE_FRAMES);
+    r.W = chosen > 0.0 ? wsum / (m * chosen) : 0.0;
+    r.W = isnan(r.W) || isinf(r.W) ? 0.0 : r.W;
+    uvec4 w0;
+    uvec4 w1;
+    bounce_reservoir_words(r, pass.eye.w, w0, w1);
+    uint i = bounce_index(p);
+    bounce_now[2u * i] = w0;
+    bounce_now[2u * i + 1u] = w1;
+    bounced[e_at].y = rng;
+}
+#endif
+
+#ifdef PASS_BOUNCE_REUSE
+// (round SQUARES2) The bounce's reuse pass: one thread a queued pixel, after the bounce pass wrote every pixel's
+// reservoir - ReSTIR GI's spatial reuse (RTXDI's defaults for its GI: a few neighbours in a disc round the pixel). Each
+// neighbour on the layer's same surface (its point within 1 % of the distance of the pixel's plane, its normal within
+// ~25 degrees) gives its reservoir, its sample reconnected to this point (the reconnection shift - Lin et al. 2022 - its
+// Jacobian the sample's surface element seen from here over from there, RTXDI's validation: 1/10 .. 10); the combined
+// reservoir's weight by 1 / Z, Z the candidates (Ms) of the reservoirs whose point could have drawn the kept sample
+// (Bitterli et al. 2020's unbiased combination, the targets unshadowed). The kept sample's visibility traced (one ray to
+// its point - what the opaque surfaces' ReSTIR GI traces), its light x the cosine x W / pi the pixel's bounce (E / pi -
+// a white diffuser's), then the rest of the layer's light (finish_layer). Not written back: the next frame's temporal
+// reuse takes the bounce pass's reservoir (no spatial feedback - RTXDI's choice against correlation spreading).
+// (BOUNCE_NEIGHBOURS, BOUNCE_RADIUS: vulkan_front_layer.h kFrontLayerNeighbours, kFrontLayerReuseRadius)
+void main()
+{
+    uint slot = gl_WorkGroupID.x * TAIL_GROUP + gl_LocalInvocationIndex;
+    if (slot >= bounce_count) {
+        return;
+    }
+    uint e_at = slot;
+    uvec4 e = bounced[e_at];
+    ivec2 p = ivec2(int(e.x & 0xFFFFu), int(e.x >> 16));
+    uint rng = e.y;
+    bool water = (e.z & 1u) != 0u;
+    float z;
+    vec3 here;
+    float dist;
+    vec3 n;
+    vec3 at;
+    bounce_pixel(p, water, z, here, dist, n, at);
+    uint i = bounce_index(p);
+    BounceReservoir r = bounce_reservoir_of(bounce_now[2u * i], bounce_now[2u * i + 1u], pass.eye.w);
+    vec3 toward;
+    float reach;
+    float chosen = bounce_target(r, at, n, toward, reach);
+    float wsum = chosen * r.W * r.M;
+    wsum = isnan(wsum) || isinf(wsum) ? 0.0 : wsum;
+    chosen = wsum > 0.0 ? chosen : 0.0;
+    BounceReservoir kept = r;
+    // (the light list's reservoir - the layer pass's temporal one, ReSTIR DI's - reused over the same neighbours: its
+    // samples are lights' points and the sky's directions, the same measure at every point - no Jacobian, RTXDI's)
+    LayerReservoir l_own = layer_reservoir_of(reservoirs_now[2u * i], reservoirs_now[2u * i + 1u]);
+    vec3 l_light;
+    vec3 l_dir;
+    float l_reach;
+    float l_chosen = layer_target(l_own, at, n, l_light, l_dir, l_reach);
+    float l_wsum = good(l_chosen * l_own.W * l_own.M);
+    l_chosen = l_wsum > 0.0 ? l_chosen : 0.0;
+    LayerReservoir l_kept = l_own;
+    float near_lm[BOUNCE_NEIGHBOURS];
+    // the neighbours taken: their points and normals (Z's test) and Ms
+    vec3 near_at[BOUNCE_NEIGHBOURS];
+    vec3 near_n[BOUNCE_NEIGHBOURS];
+    float near_m[BOUNCE_NEIGHBOURS];
+    uint taken = 0u;
+    float spin = path_next(rng) * 2.0 * PATH_PI;
+    for (uint k = 0u; k < BOUNCE_NEIGHBOURS; ++k) {
+        float a = spin + float(k) * (2.0 * PATH_PI / float(BOUNCE_NEIGHBOURS));
+        float rad = BOUNCE_RADIUS * sqrt(mix(0.05, 1.0, path_next(rng)));
+        ivec2 q = p + ivec2(round(vec2(cos(a), sin(a)) * rad));
+        if (any(lessThan(q, pass.rect.xy)) || any(greaterThanEqual(q, pass.rect.xy + pass.rect.zw)) || q == p) {
+            continue;
+        }
+        float zq;
+        if (!in_front(q, zq, water)) {
+            continue;
+        }
+        vec3 xq = world_at(vec2(q) + 0.5, zq);
+        if (abs(dot(xq - here, n)) > 0.01 * dist + 0.25) {
+            continue;
+        }
+        float dq = length(xq - pass.eye.xyz);
+        vec3 nq = front_normal(q, xq, (xq - pass.eye.xyz) / dq, water);
+        if (dot(nq, n) < 0.9) {
+            continue;
+        }
+        vec3 at_q = xq + nq * local_light_offset(xq);
+        uint j = bounce_index(q);
+        BounceReservoir h = bounce_reservoir_of(bounce_now[2u * j], bounce_now[2u * j + 1u], pass.eye.w);
+        near_at[taken] = at_q;
+        near_n[taken] = nq;
+        near_m[taken] = h.M;
+        LayerReservoir lh = layer_reservoir_of(reservoirs_now[2u * j], reservoirs_now[2u * j + 1u]);
+        near_lm[taken] = lh.M;
+        ++taken;
+        {
+            vec3 lh_light;
+            vec3 lh_dir;
+            float lh_reach;
+            float t_l = layer_target(lh, at, n, lh_light, lh_dir, lh_reach);
+            float w_l = good(t_l * lh.W * lh.M);
+            if (w_l > 0.0) {
+                l_wsum += w_l;
+                if (path_next(rng) * l_wsum < w_l) {
+                    l_kept = lh;
+                    l_chosen = t_l;
+                }
+            }
+        }
+        float t_h = bounce_target(h, at, n, toward, reach);
+        float g_then = bounce_solid(h, at_q);
+        float jacobian = t_h > 0.0 && g_then > 0.0 ? bounce_solid(h, at) / g_then : 0.0;
+        if (!(jacobian <= 10.0 && jacobian >= 0.1)) {
+            continue;
+        }
+        float w_h = t_h * h.W * h.M * jacobian;
+        if (w_h > 0.0 && !isinf(w_h) && !isnan(w_h)) {
+            wsum += w_h;
+            if (path_next(rng) * wsum < w_h) {
+                kept = h;
+                chosen = t_h;
+            }
+        }
+    }
+    vec3 bounce = vec3(0.0);
+    if (chosen > 0.0 && wsum > 0.0) {
+        // Z: the Ms of the reservoirs that could have given the kept sample here - its light reaches their point (its
+        // target there over 0) and its reconnection from there to here is one the validation takes (a sample it would
+        // refuse from there brought nothing: counted, it would darken every pixel by the refused share)
+        float z_sum = r.M;
+        float g_here = bounce_solid(kept, at);
+        for (uint k = 0u; k < taken; ++k) {
+            vec3 dk;
+            float rk;
+            float g_k = bounce_solid(kept, near_at[k]);
+            float jacobian = g_k > 0.0 ? g_here / g_k : 0.0;
+            if (bounce_target(kept, near_at[k], near_n[k], dk, rk) > 0.0 &&
+                jacobian <= 10.0 && jacobian >= 0.1) {
+                z_sum += near_m[k];
+            }
+        }
+        float W = wsum / (max(z_sum, 1.0) * chosen);
+        float t = bounce_target(kept, at, n, toward, reach);
+        if (t > 0.0 && W > 0.0 && !isinf(W)) {
+            vec3 through = ray_light_leaving(FRONT_RAYS, at, n, toward, max(reach - 2.0 * local_light_offset(kept.x), 0.0));
+            bounce = good3(kept.L * (dot(n, toward) * W / PATH_PI) * through);
+        }
+    }
+    // the light list's: Z the Ms of the reservoirs whose point the kept sample's light reaches, its ray traced
+    vec3 listed = vec3(0.0);
+    if (l_chosen > 0.0 && l_wsum > 0.0) {
+        float z_sum = l_own.M;
+        for (uint k = 0u; k < taken; ++k) {
+            vec3 lk;
+            vec3 dk;
+            float rk;
+            if (layer_target(l_kept, near_at[k], near_n[k], lk, dk, rk) > 0.0) {
+                z_sum += near_lm[k];
+            }
+        }
+        float W = l_wsum / (max(z_sum, 1.0) * l_chosen);
+        float t = layer_target(l_kept, at, n, l_light, l_dir, l_reach);
+        if (t > 0.0 && W > 0.0 && !isinf(W)) {
+            vec3 through = ray_light_leaving(FRONT_RAYS, at, n, l_dir, l_reach);
+            listed = good3(l_light * (dot(n, l_dir) * W) * through);
+        }
+    }
+    finish_layer(p, z, here, dist, n, at, water, listed, bounce, rng);
 }
 #endif
 
@@ -986,6 +1296,97 @@ void main()
 #endif
 )";
 
+// (round SQUARES2) The layer's spatial filter - the spatial stage of a real-time path tracer's denoiser, which Ray
+// Reconstruction is for the opaque surfaces and nothing was for the layer (RR composites its transparency layer
+// undenoised - NVIDIA's DLSS-RR guide 3.4.10): SVGF's edge-avoiding a-trous wavelet filter (Dammertz et al. 2010, Schied
+// et al. 2017; NRD's RELAX is its descendant) over the layer's demodulated light - a white diffuser's, its texture not in
+// it - two passes of the 5 x 5 B3-spline kernel, the taps FILTER_STEP pixels apart (1, then 2: a 13 x 13 footprint),
+// each tap weighed by how near it lies to the pixel's own plane (the layer's same surface - its point within 1 % of the
+// distance + 0.25 units along the normal, fading to 0 there; another pane, the wall behind, the sky: none). Not
+// recurrent: the history (`accum`) stays the frames' own average, so the filter never compounds over frames (ReBLUR's
+// and SVGF's recurrent blur widen with every frame), and the light the draws read is the filtered one. No luminance
+// edge-stopping (SVGF's variance-guided weight): it keeps an outlier as it is - the outliers' cause is the sampling's
+// (the reservoirs). The disc's light (its traced visibility: the shadows' edges) is not filtered.
+constexpr const char* kFilterGlsl = R"(
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4) uniform sampler2D u_drawn;
+layout(set = 0, binding = 6, rgba16f) uniform readonly image2D f_src;
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D f_dst;
+vec3 world_at(vec2 pixel, float depth)
+{
+    vec4 w = pass.to_world * vec4(pixel, depth, 1.0);
+    return w.xyz / w.w;
+}
+// Whether pixel q holds the layer (its accumulated light's frames over 0), its point.
+bool layer_at(ivec2 q, out vec3 x, out vec4 light)
+{
+    x = vec3(0.0);
+    light = vec4(0.0);
+    if (any(lessThan(q, pass.rect.xy)) || any(greaterThanEqual(q, pass.rect.xy + pass.rect.zw))) {
+        return false;
+    }
+    light = imageLoad(f_src, q);
+    if (!(light.a > 0.0)) {
+        return false;
+    }
+    x = world_at(vec2(q) + 0.5, texelFetch(u_drawn, q, 0).r);
+    return true;
+}
+void main()
+{
+    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+        return;
+    }
+    vec3 here;
+    vec4 own;
+    if (!layer_at(p, here, own)) {
+        imageStore(f_dst, p, own);
+        return;
+    }
+    vec3 eye = pass.eye.xyz;
+    float dist = length(here - eye);
+    vec3 dir = (here - eye) / max(dist, 1.0e-6);
+    // the plane: from the layer's neighbours, the nearer along the view on each axis (the layer pass's front_normal)
+    float best[2] = float[2](1.0e30, 1.0e30);
+    vec3 step[2] = vec3[2](vec3(0.0), vec3(0.0));
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = k == 0 ? ivec2(1, 0) : (k == 1 ? ivec2(-1, 0) : (k == 2 ? ivec2(0, 1) : ivec2(0, -1)));
+        vec3 q;
+        vec4 unused;
+        if (!layer_at(p + o, q, unused)) {
+            continue;
+        }
+        float apart = abs(dot(q - here, dir));
+        int axis = k < 2 ? 0 : 1;
+        if (apart < best[axis]) {
+            best[axis] = apart;
+            step[axis] = (q - here) * float(o.x + o.y);
+        }
+    }
+    vec3 n = cross(step[0], step[1]);
+    n = dot(n, n) > 0.0 ? normalize(n) : -dir;
+    float reach = 0.01 * dist + 0.25;
+    const float kernel[5] = float[5](1.0 / 16.0, 1.0 / 4.0, 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (int j = -2; j <= 2; ++j) {
+        for (int i = -2; i <= 2; ++i) {
+            vec3 q;
+            vec4 light;
+            if (!layer_at(p + ivec2(i, j) * FILTER_STEP, q, light)) {
+                continue;
+            }
+            float off = abs(dot(q - here, n)) / reach;
+            float w = kernel[i + 2] * kernel[j + 2] * max(1.0 - off, 0.0);
+            sum += light.rgb * w;
+            weights += w;
+        }
+    }
+    imageStore(f_dst, p, vec4(weights > 0.0 ? sum / weights : own.rgb, own.a));
+}
+)";
+
 struct Timing {
     VkQueryPool pool = VK_NULL_HANDLE;
     bool unavailable = false;
@@ -1002,7 +1403,12 @@ struct FrontState {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     // without, with the clouds' shadow map, a step each (Step): the light, (round GPU) the bounce, the tail, (round TAIL) the
     // tail's three shade passes and its finish
-    std::array<VkPipeline, 14> pipelines{};
+    std::array<VkPipeline, 16> pipelines{}; // (round SQUARES2: + the bounce's reuse pass)
+    // (round SQUARES2) the spatial filter's own layout (the block, the see-through depth, its source and target) and its
+    // two passes' pipelines (the taps 1 and 2 pixels apart)
+    VkDescriptorSetLayout filter_set_layout = VK_NULL_HANDLE;
+    VkPipelineLayout filter_layout = VK_NULL_HANDLE;
+    std::array<VkPipeline, 2> filter_pipelines{};
     VkSampler sampler = VK_NULL_HANDLE;
     DeviceBuffer tail;   // (round GPU) the tail pass's queue (its dispatch, then a pixel's entry each)
     DeviceBuffer bounce; // (round GPU) the bounce pass's
@@ -1010,6 +1416,7 @@ struct FrontState {
     // (round REUSE) the layer's light reservoirs, the two in turn (`reservoir_now` this frame's), and the view's size
     // they were written at (the history's reservoirs only at the same size)
     std::array<DeviceBuffer, 2> reservoirs{};
+    std::array<DeviceBuffer, 2> bounce_reservoirs{}; // (round SQUARES2: the bounce's - the same turns)
     uint32_t reservoir_now = 0;
     uint32_t reservoir_width = 0;
     uint32_t reservoir_height = 0;
@@ -1049,7 +1456,8 @@ VkDescriptorType binding_type(uint32_t binding)
 
 // (round GPU) The pass's steps: the layer's light, the traced bounces queued by it, the mirror and what is behind (the
 // tail) - each a pipeline; (round TAIL) the tail's rays traced, then their hits lit (its shade pass).
-enum class Step : uint8_t { kLight, kBounce, kTail, kTailShade0, kTailShade1, kTailShade2, kTailFinish };
+// (round SQUARES2) the bounce's reuse pass after the bounce pass
+enum class Step : uint8_t { kLight, kBounce, kTail, kTailShade0, kTailShade1, kTailShade2, kTailFinish, kBounceReuse };
 
 std::string shader_source(bool cloud_map, Step step)
 {
@@ -1068,6 +1476,8 @@ std::string shader_source(bool cloud_map, Step step)
         if (step == Step::kTailShade1) {
             source += "#define TAIL_RAY_BEHIND\n"; // (the layer lying on its hit)
         }
+    } else if (step == Step::kBounceReuse) {
+        source += "#define PASS_BOUNCE_REUSE\n"; // (round SQUARES2: the bounce reservoirs' spatial reuse, the pixels finished)
     } else if (step == Step::kTailFinish) {
         source += "#define PASS_TAIL_FINISH\n"; // (round TAIL: the tail's outputs where its hits were lit)
     }
@@ -1092,6 +1502,9 @@ std::string shader_source(bool cloud_map, Step step)
     source += "const float CACHE_CELL_LEAST = " + std::to_string(kRadianceCacheCellLeast) + ";\n";
     source += "const float CACHE_SCALE = " + std::to_string(kRadianceCacheScale) + ";\n";
     source += "const uint UPDATE_TILES = " + std::to_string(kFrontLayerUpdateTiles) + "u;\n";
+    source += "const uint BOUNCE_NEIGHBOURS = " + std::to_string(kFrontLayerNeighbours) + "u;\n";
+    source += "const float BOUNCE_RADIUS = " + std::to_string(kFrontLayerReuseRadius) + ";\n";
+    source += kBlockGlsl;
     source += kCommon;
     source += light_instances_glsl();
     source += rt::lights::kLightListGlsl;
@@ -1212,6 +1625,56 @@ VkPipeline ensure_pipeline(Backend& state, bool cloud_map, Step step, std::strin
     return pipeline;
 }
 
+// (round SQUARES2) The spatial filter's layout and its pass `step` (0: taps 1 pixel apart, 1: 2) - made on first use.
+constexpr std::array<uint32_t, 4> kFilterBindings{kBindingBlock, kBindingDrawn, kBindingLightNow, kBindingLightBefore};
+VkPipeline ensure_filter(Backend& state, std::size_t step, std::string* error)
+{
+    FrontState& own = front_state();
+    const VkDevice device = state.context.device();
+    if (own.filter_set_layout == VK_NULL_HANDLE) {
+        std::array<VkDescriptorSetLayoutBinding, kFilterBindings.size()> bindings{};
+        for (std::size_t k = 0; k < bindings.size(); ++k) {
+            const uint32_t binding = core::at(kFilterBindings, k);
+            core::at(bindings, k) = {.binding = binding,
+                                     .descriptorType = binding_type(binding),
+                                     .descriptorCount = 1,
+                                     .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                     .pImmutableSamplers = nullptr};
+        }
+        const VkDescriptorSetLayoutCreateInfo set_info{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                       .pNext = nullptr,
+                                                       .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                                       .bindingCount = static_cast<uint32_t>(bindings.size()),
+                                                       .pBindings = bindings.data()};
+        if (vkCreateDescriptorSetLayout(device, &set_info, nullptr, &own.filter_set_layout) != VK_SUCCESS) {
+            own.filter_set_layout = VK_NULL_HANDLE;
+            *error = "vkCreateDescriptorSetLayout failed (the filter's)";
+            return VK_NULL_HANDLE;
+        }
+    }
+    if (own.filter_layout == VK_NULL_HANDLE) {
+        const VkPipelineLayoutCreateInfo layout_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                                     .pNext = nullptr,
+                                                     .flags = 0,
+                                                     .setLayoutCount = 1,
+                                                     .pSetLayouts = &own.filter_set_layout,
+                                                     .pushConstantRangeCount = 0,
+                                                     .pPushConstantRanges = nullptr};
+        if (vkCreatePipelineLayout(device, &layout_info, nullptr, &own.filter_layout) != VK_SUCCESS) {
+            own.filter_layout = VK_NULL_HANDLE;
+            *error = "vkCreatePipelineLayout failed (the filter's)";
+            return VK_NULL_HANDLE;
+        }
+    }
+    VkPipeline& pipeline = core::at(own.filter_pipelines, step);
+    if (pipeline == VK_NULL_HANDLE) {
+        const std::string source = std::string("#version 460\n#define FILTER_STEP ") + std::to_string(1U << step) + "\n" +
+                                   kBlockGlsl + kFilterGlsl;
+        pipeline = make_compute(device, own.filter_layout, source, error);
+    }
+    return pipeline;
+}
+
 bool ensure_timing(Backend& state, Timing& timing)
 {
     if (timing.pool != VK_NULL_HANDLE || timing.unavailable) {
@@ -1306,6 +1769,17 @@ void release_front_layer(Backend& state)
         if (own.set_layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(device, own.set_layout, nullptr);
         }
+        for (const VkPipeline pipeline : own.filter_pipelines) {
+            if (pipeline != VK_NULL_HANDLE) {
+                vkDestroyPipeline(device, pipeline, nullptr);
+            }
+        }
+        if (own.filter_layout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device, own.filter_layout, nullptr);
+        }
+        if (own.filter_set_layout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(device, own.filter_set_layout, nullptr);
+        }
         if (own.sampler != VK_NULL_HANDLE) {
             vkDestroySampler(device, own.sampler, nullptr);
         }
@@ -1313,7 +1787,8 @@ void release_front_layer(Backend& state)
             vkDestroyQueryPool(device, own.timing.pool, nullptr);
         }
     }
-    for (DeviceBuffer* queue : {&own.tail, &own.bounce, &own.shade, &own.reservoirs[0], &own.reservoirs[1]}) {
+    for (DeviceBuffer* queue : {&own.tail, &own.bounce, &own.shade, &own.reservoirs[0], &own.reservoirs[1],
+                                 &core::at(own.bounce_reservoirs, 0), &core::at(own.bounce_reservoirs, 1)}) {
         if (queue->buffer != VK_NULL_HANDLE) {
             state.memory.destroy_buffer(queue);
         }
@@ -1343,8 +1818,10 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     const VkPipeline pipeline = ensure_pipeline(state, map_now, Step::kLight, &error);
     const VkPipeline bounce_pipeline =
         pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kBounce, &error);
+    const VkPipeline reuse_pipeline =
+        bounce_pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kBounceReuse, &error);
     const VkPipeline tail_pipeline =
-        bounce_pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kTail, &error);
+        reuse_pipeline == VK_NULL_HANDLE ? VK_NULL_HANDLE : ensure_pipeline(state, map_now, Step::kTail, &error);
     // (round TAIL) the tail's shade passes - a ray's each - and its finish
     std::array<VkPipeline, 4> shade_pipelines{};
     bool shade_made = tail_pipeline != VK_NULL_HANDLE;
@@ -1353,7 +1830,13 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
             ensure_pipeline(state, map_now, static_cast<Step>(static_cast<std::size_t>(Step::kTailShade0) + k), &error);
         shade_made = core::at(shade_pipelines, k) != VK_NULL_HANDLE;
     }
-    if (pipeline == VK_NULL_HANDLE || bounce_pipeline == VK_NULL_HANDLE || tail_pipeline == VK_NULL_HANDLE || !shade_made) {
+    std::array<VkPipeline, 2> filter_pipelines{};
+    for (std::size_t k = 0; k < filter_pipelines.size() && shade_made; ++k) {
+        core::at(filter_pipelines, k) = ensure_filter(state, k, &error);
+        shade_made = core::at(filter_pipelines, k) != VK_NULL_HANDLE;
+    }
+    if (pipeline == VK_NULL_HANDLE || bounce_pipeline == VK_NULL_HANDLE || reuse_pipeline == VK_NULL_HANDLE ||
+        tail_pipeline == VK_NULL_HANDLE || !shade_made) {
         own.failed = true;
         if (first_report(state, kReportPipeline)) {
             get_log("front layer: its pass couldn't be made (%s) - see-through surfaces keep their own light", error.c_str());
@@ -1416,14 +1899,16 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
             }
         }
     }
-    // (round REUSE) the reservoirs: a pixel's two words each (made again only when the view grows)
-    for (DeviceBuffer& reservoirs : own.reservoirs) {
+    // (round REUSE) the reservoirs: a pixel's two words each (made again only when the view grows); (round SQUARES2) the
+    // bounce's too
+    for (DeviceBuffer* reservoirs : {&core::at(own.reservoirs, 0), &core::at(own.reservoirs, 1),
+                                     &core::at(own.bounce_reservoirs, 0), &core::at(own.bounce_reservoirs, 1)}) {
         const VkDeviceSize bytes = kReservoirBytes * pixels;
-        if (reservoirs.buffer == VK_NULL_HANDLE || reservoirs.bytes < bytes) {
-            retire_buffer(state, &reservoirs);
+        if (reservoirs->buffer == VK_NULL_HANDLE || reservoirs->bytes < bytes) {
+            retire_buffer(state, reservoirs);
             own.reservoir_width = 0; // (no history in a new buffer)
-            if (!state.memory.create_buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kDevice, &reservoirs)) {
-                reservoirs = DeviceBuffer{};
+            if (!state.memory.create_buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kDevice, reservoirs)) {
+                *reservoirs = DeviceBuffer{};
                 return false;
             }
         }
@@ -1463,13 +1948,16 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     }
     VkCommandBuffer commands = outside_pass(state);
     Memory::transition(commands, images.drawn, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-    std::array<Image*, 11> storage{images.opaque,         images.depth.front(), images.light.front(), images.sun.front(),
-                                   images.depth.back(),   images.light.back(),  images.sun.back(),
+    // (round SQUARES2: the light's bindings the accumulated light's - the history; the filter writes the light)
+    std::array<Image*, 11> storage{images.opaque,         images.depth.front(), images.accum.front(), images.sun.front(),
+                                   images.depth.back(),   images.accum.back(),  images.sun.back(),
                                    images.reflect.front(), images.reflect.back(), images.behind.front(),
                                    images.behind.back()};
     for (Image* image : storage) {
         Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
+    Memory::transition(commands, images.light.front(), VK_IMAGE_LAYOUT_GENERAL, true);
+    Memory::transition(commands, images.light.back(), VK_IMAGE_LAYOUT_GENERAL, true);
     // (round GPU) the queues emptied, their dispatches (0, 1, 1) - after the last pass's reads of them (the barrier below
     // makes the fills visible to this pass)
     const VkMemoryBarrier tail_free{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -1551,6 +2039,11 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     const VkDescriptorBufferInfo reservoirs_before = whole(core::at(own.reservoirs, own.reservoir_now ^ 1U).buffer);
     add(kBindingReservoirsNow, &reservoirs_now, nullptr, nullptr);
     add(kBindingReservoirsBefore, &reservoirs_before, nullptr, nullptr);
+    const VkDescriptorBufferInfo bounce_reservoirs_now = whole(core::at(own.bounce_reservoirs, own.reservoir_now).buffer);
+    const VkDescriptorBufferInfo bounce_reservoirs_before =
+        whole(core::at(own.bounce_reservoirs, own.reservoir_now ^ 1U).buffer);
+    add(kBindingBounceNow, &bounce_reservoirs_now, nullptr, nullptr);
+    add(kBindingBounceBefore, &bounce_reservoirs_before, nullptr, nullptr);
     const VkDescriptorSet material_set = state.materials.descriptor_set();
     {
         const FrameStep light_step(state.frames, commands, gpu_markers::section::kFrontLight);
@@ -1586,6 +2079,7 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     {
         const FrameStep bounce_step(state.frames, commands, gpu_markers::section::kFrontLight);
         queued_pass(bounce_pipeline, own.bounce);
+        queued_pass(reuse_pipeline, own.bounce); // (round SQUARES2: the bounce reservoirs' spatial reuse, the pixels finished)
     }
     {
         const FrameStep tail_step(state.frames, commands, gpu_markers::section::kFrontTail);
@@ -1597,6 +2091,45 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
         const FrameStep shade_step(state.frames, commands, gpu_markers::section::kFrontTailShade);
         for (std::size_t k = 0; k < shade_pipelines.size(); ++k) {
             queued_pass(core::at(shade_pipelines, k), own.shade, 16 * static_cast<VkDeviceSize>(k));
+        }
+    }
+    {
+        // (round SQUARES2) the spatial filter: the accumulated light into the last view's light image (free once the
+        // passes above read the history - it is the history no more: `accum` is), then from there into this view's
+        // light, what the draws read
+        const FrameStep filter_step(state.frames, commands, gpu_markers::section::kFrontLight);
+        const std::array<std::pair<Image*, Image*>, 2> passes{std::pair{images.accum.front(), images.light.back()},
+                                                               std::pair{images.light.back(), images.light.front()}};
+        for (std::size_t k = 0; k < passes.size(); ++k) {
+            const VkMemoryBarrier before{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                                         .pNext = nullptr,
+                                         .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                                         .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
+                                 &before, 0, nullptr, 0, nullptr);
+            const VkDescriptorImageInfo source{.sampler = VK_NULL_HANDLE, .imageView = core::at(passes, k).first->view,
+                                               .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            const VkDescriptorImageInfo target{.sampler = VK_NULL_HANDLE, .imageView = core::at(passes, k).second->view,
+                                               .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            std::vector<VkWriteDescriptorSet> filter_writes;
+            for (const VkWriteDescriptorSet& write : writes) {
+                if (write.dstBinding == kBindingBlock || write.dstBinding == kBindingDrawn) {
+                    filter_writes.push_back(write);
+                }
+            }
+            for (const auto& [binding, info] : {std::pair{kBindingLightNow, &source}, std::pair{kBindingLightBefore, &target}}) {
+                VkWriteDescriptorSet one{};
+                one.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                one.dstBinding = binding;
+                one.descriptorCount = 1;
+                one.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+                one.pImageInfo = info;
+                filter_writes.push_back(one);
+            }
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(filter_pipelines, k));
+            vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.filter_layout, 0,
+                                      static_cast<uint32_t>(filter_writes.size()), filter_writes.data());
+            vkCmdDispatch(commands, (width + kGroupSide - 1) / kGroupSide, (height + kGroupSide - 1) / kGroupSide, 1);
         }
     }
     const VkMemoryBarrier written{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -1616,6 +2149,8 @@ bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view)
     for (Image* image : storage) {
         image->used = serial;
     }
+    images.light.front()->used = serial;
+    images.light.back()->used = serial;
     own.prev_to_world = block.to_world;
     own.prev_to_pixel = view_matrix::column_major(to_pixel);
     own.prev_exposure = exposure;

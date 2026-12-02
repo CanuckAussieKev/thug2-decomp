@@ -3466,6 +3466,44 @@ fragments keep the jittered read at the point - tracing every overlapping fragme
 lost the device at Barcelona. Cost: one bounce ray a layer pixel a frame (round PERF measured ~1.5 ms at the fountain
 when the layer last traced every pixel) - not yet timed for this round.
 
+**Round SQUARES2: the front layer's light converged and still - ReSTIR's reuse and a denoiser of its own.** After
+SQUARES the net and the grilles still sparkled with a still camera ("specks all over", soft blotches). Measured term by
+term with the camera held (a debug switch per part of the layer's light, the frames' change per pixel and per 16 x 16
+block - `tools/game/speck_count.ts`): everything on those surfaces was the layer's own light (the disc's part 0 at
+night, the forward pass's own lamps and bounce no part there); the specks were its bounce - one cosine ray a pixel whose
+rare hits on a small bright patch (a wall by a lamp) came at 1 / (its share of the lobe), kept by the 16-frame average for
+frames (Barcelona's net 264 specks a frame with the bounce alone, the list's light 8); the blotches were the list's
+light - its candidates the light grid cell's shared picks, so a cell's points drew the same few lamps and held them in
+their reservoirs. And nothing denoised the layer: Ray Reconstruction composites its transparency layer as it is. The
+opaque surfaces get ReSTIR's reuse in time and space and then Ray Reconstruction; the layer now gets the same:
+- ReSTIR GI (Ouyang et al. 2021) on the layer's bounce: the traced ray's hit and the light it sends back
+  (`traced_bounce_hit`) is a candidate, reused over time at the same point (the bounce pass) and from
+  `kFrontLayerNeighbours` neighbours on the same plane within `kFrontLayerReuseRadius` pixels (a new reuse pass: the
+  reconnection shift with RTXDI's Jacobian validation, weights by 1 / Z), the kept sample's visibility traced; its light
+  stored pre-exposed (a night's light in the global unit, 10^-5 - 10^-7, is under half floats' normal range - stored
+  as it was, the first try's bounce at Barcelona's fountain at night came out 13 % darker);
+- ReSTIR DI's spatial reuse of the list's reservoir over the same neighbours, its candidates each point's own from the
+  pool (RTXDI's presampled light tiles) - not the grid cell's shared picks;
+- the layer's own spatial denoiser: SVGF's edge-avoiding a-trous wavelet filter (Dammertz et al. 2010, Schied et al.
+  2017) over its demodulated light (a white diffuser's), two passes of the 5 x 5 B3 kernel, taps 1 and 2 pixels apart,
+  weighed by the distance from the pixel's plane; not recurrent - the history is the accumulated light (`front_accum`),
+  the draws read the filtered one. The disc's traced visibility (shadow edges) is not filtered.
+Still camera, night, 1280 x 720 at DLSS 67 % (each pixel's change of display luma from one frame to the next, mean and
+99.9th percentile; flickering specks a frame), before -> after: Barcelona's scaffold net 1.07 / 17.8, 146 -> 0.12 / 2.2,
+0; Training's glass over the wall 0.37 / 13.9, 32 -> 0.06 / 2.3, 0; its grille 0.21 / 6.7, 14 -> 0.04 / 1.2, 0; the
+fountain's mist 1.45 / 33.7, 1279 -> 0.15 / 3.9, 6; the harbour's water 0.31 / 11.0, 40 -> 0.07 / 1.7, 3 - an opaque
+floor under Ray Reconstruction there 0.06 - 0.08 / 0.9 - 1.0. The mean light the same (the net 38.6 -> 38.0 of 255, the
+mist 53.1 -> 52.2, the water 34.3 -> 34.3, Training's grille 34.0 -> 34.1 and wall 52.3 -> 52.2).
+Cost (2560 x 1440 DLSS Quality + Ray Reconstruction, night): the layer's passes +1.7 ms at Barcelona's fountain, +2.1
+ms at the scaffold net, +0.6 ms at Training's grille (two more rays a layer pixel - the reused samples' visibility -,
+the four neighbours, the filter's two passes). Against the reference (scene_bias, three sessions a side at night, two at
+noon): the same within the sessions' spread, but Barcelona's fountain at noon 1 % darker in both noon sessions - the
+spatial reuse's bias correction is RTXDI's basic one (Z by unshadowed targets, as the opaque ReSTIR DI's), and inside the
+mist the sky's visibility differs between neighbours; the ray-traced correction would trace a ray a neighbour.
+Compromise kept from SQUARES (named): a see-through fragment that is neither the inputs' surface nor the front layer's
+(a second pane behind the first) keeps its own one-sample light and the jittered cache read at its point; the
+translucency lighting volume (UE's) is the technique for those layers - at the measured spots they add nothing visible.
+
 **Round SKIN2: a see-through fragment's own sun ray.** A see-through draw lit per pixel (an object's glass, a
 character's alpha-blended hair or strap cards, the relit world's blended overlays) has light inputs only where its
 fragment is the prepass's surface or the front layer's - the nearest see-through surface. A second pane behind the

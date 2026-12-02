@@ -32,9 +32,15 @@
 //      (round SQUARES) the cache no longer read at the layer's point - its cells showed as squares there -: every
 //      pixel's bounce traced, the cache read where that ray's footprint covers a cell, SHaRC's rule):
 //      a white diffuser's radiance, the lamps input's unit, pre-exposed.
+//      (round SQUARES2) Both estimates by ReSTIR, as the opaque surfaces': the list's reservoir (temporal) and the
+//      traced bounce's (ReSTIR GI - temporal) reused between kFrontLayerNeighbours neighbours on the layer's same
+//      surface (spatial), the kept samples traced - a bright sample's light shared by every pixel round it, not all of it
+//      at one ("specks all over" the scaffold net and the grilles at night: the bounce's single bright rays).
 //      Accumulated over frames (the layer's point taken back through the last view's camera, its depth there within 2 %
 //      of the distance: at most kHistoryFrames, as a moving average) - Ray Reconstruction denoises the frame, not its
-//      transparency layer, where the see-through surfaces are drawn (NVIDIA's DLSS-RR guide 3.4.10).
+//      transparency layer, where the see-through surfaces are drawn (NVIDIA's DLSS-RR guide 3.4.10) - and (round
+//      SQUARES2) filtered in space (SVGF's edge-avoiding a-trous wavelet filter, the layer's own plane its edges): the
+//      layer's own denoiser, the stage Ray Reconstruction is for the opaque surfaces.
 //   3. Its use (ff_shaders.cpp kLightFrontGlsl, water_shader.cpp): a fragment of a key with kLightFront at the layer's
 //      depth takes the layer's light in place of its light store's (the sun's visibility, the rest as the lamps input,
 //      the store's environment without weight - the in-place reflections pass owns the glass's and the water's
@@ -54,6 +60,10 @@ struct Backend;
 // reservoir, which also takes the point's last one; its one kept sample traced (one ray - two samples a frame, each
 // traced, before).
 inline constexpr uint32_t kFrontLayerCandidates = 2;
+// (round SQUARES2) The neighbours a layer pixel's reservoirs (the list's and the bounce's) take in the reuse pass - in a
+// disc of kFrontLayerReuseRadius pixels of the view (the shader's BOUNCE_NEIGHBOURS / BOUNCE_RADIUS).
+inline constexpr uint32_t kFrontLayerNeighbours = 4;
+inline constexpr float kFrontLayerReuseRadius = 16.0F;
 // The most frames a pixel's history weighs.
 // (round PERF) The layer's update paths into the radiance cache (SHaRC's update - ReSTIR GI's cache pass is the opaque
 // surfaces'): a frame, every pixel of one 8 x 8 tile in this many traces its bounce and adds it to its cell - each tile
