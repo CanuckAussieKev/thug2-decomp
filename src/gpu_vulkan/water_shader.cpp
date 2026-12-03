@@ -483,7 +483,14 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     }
     shaded = max(shaded, vec3(0.0));
     // where the game drew any water it is all shaded here (what is behind is in it); where it drew none, still none
-    alpha = mix(colour.a, copied ? clamp(colour.a * 4.0, 0.0, 1.0) : colour.a, weight);
+    // (round SHEETS; round U2) where layer 1 is this water the sheet is the whole interface over layer 0 - its coverage
+    // the body's share above, the rest layer 0 through the medium: nothing drawn under it since the copy is kept (a lower
+    // sheet would show its own reflection again through this one's uncovered share - Barcelona's fountain)
+    bool whole_interface = false;
+#ifdef LIGHT_FRONT
+    whole_interface = copied && light_front_at;
+#endif
+    alpha = mix(colour.a, whole_interface ? 1.0 : (copied ? clamp(colour.a * 4.0, 0.0, 1.0) : colour.a), weight);
     return vec4(mix(colour.rgb, shaded, weight), colour.a);
 })";
 

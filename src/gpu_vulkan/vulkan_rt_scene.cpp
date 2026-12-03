@@ -3316,6 +3316,11 @@ vec3 hit_blend_transmittance(HitBlend b, float cos_theta)
 // kept - a road's painted crosswalk, 0.8 units over the asphalt - was missed: the ray found the asphalt under it, and the
 // light rays from there were shaded by the paint over it, texel by texel as its alpha (dark blotches over the paint).
 const uint RAY_DRAWN = 0x87u; // (kMaskWorld, kMaskObjects, kMaskAlphaTested, kMaskNoShadow - not kMaskAddsLight)
+// (round U2) depth_triangle for layer 1 (a flag above the instance masks' 8 bits, with RAY_DRAWN's kinds): only what the
+// see-through draws' depth holds - a seen-through instance, or water (its material's class: the classification's rule,
+// water_drawn_at - a pool drawn without a see-through class is still water). A shallow pool's bed lies within the depth's
+// match of its water: the nearest triangle alone took the bed for the water - its material, its specular.
+const uint RAY_LAYER_ONE = RAY_DRAWN | 0x100u;
 const uint RAY_INSTANCE_APART = 512u; // (round PG: rt::kDrawnApart - drawn by a pass of its own, never the prepass's)
 const uint RAY_INSTANCE_OBJECT = 32u; // (rt::kObject)
 // (round DECAL) a layer lies on a surface facing as it does: |cos| between the two faces at least this (~25 degrees)
@@ -3497,14 +3502,18 @@ bool depth_triangle(uint mask, vec3 eye, vec3 dir, float expected, out uint inst
     bool found = false;
     rayQueryEXT query;
     // (every triangle a candidate - none confirmed: the window is a few units deep)
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, mask, eye, max(expected - match, 0.0), dir,
+    bool layer_one = (mask & 0x100u) != 0u;
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, mask & 0xFFu, eye, max(expected - match, 0.0), dir,
                           expected + match);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
             continue;
         }
         uint i = rayQueryGetIntersectionInstanceIdEXT(query, false);
-        if ((geometry_record(i).instance_flags & RAY_INSTANCE_APART) != 0u) {
+        uint flags = geometry_record(i).instance_flags;
+        if ((flags & RAY_INSTANCE_APART) != 0u ||
+            (layer_one && (flags & HIT_INSTANCE_TRANSPARENT) == 0u &&
+             material(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)).reflection_class != HIT_CLASS_WATER)) {
             continue;
         }
         float ct = rayQueryGetIntersectionTEXT(query, false);

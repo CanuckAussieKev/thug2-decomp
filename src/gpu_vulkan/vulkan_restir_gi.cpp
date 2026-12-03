@@ -634,7 +634,8 @@ Surface primary(ivec2 p)
 #ifndef CHECK
     // (round PANES - ReSTIR DI's primary's rule: the triangle the depth's point lies on where the drawn rule disagrees)
     if (!found) {
-        found = depth_triangle(RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t, to_world) &&
+        found = depth_triangle(layer_depth ? RAY_LAYER_ONE : RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t,
+                               to_world) &&
                 hit_surface_at(instance, primitive, id, bary, to_world, dir, no_cone(), h) && !h.hidden;
     }
 #endif
@@ -710,11 +711,12 @@ struct Secondary {
     uint skipped; // (round PERF5) the hidden surfaces passed before it (its path's steps so far: continue_path's)
     vec3 white;   // (round BUDGET2) its direct light on a white diffuser (E / pi - next_event's `white`)
     bool ended;   // (round BUDGET2) the path ended at the radiance cache there (bounce and beyond the cache's)
+    vec3 emitted; // (round U2) its emission toward the ray's origin (a lobe that owns it takes it - path_lobe_owns_emission)
 };
 Secondary no_secondary()
 {
     return Secondary(false, vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), GI_REACH, vec3(0.0),
-                     0u, vec3(0.0), false);
+                     0u, vec3(0.0), false, vec3(0.0));
 }
 // (round BUDGET2) Where a path ends at the radiance cache (SHaRC's intended use: its paths end at the first vertex whose
 // cell they reach with a footprint as wide as the cell - the cache's light is then no blurrier than what the path would
@@ -777,6 +779,7 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
         out_s.shading = n;
         out_s.t = travelled + t;
         out_s.reflectance = good3(brdf_ambient(m, dot(n, v), vec3(1.0), vec3(1.0)));
+        out_s.emitted = good3(h.emitted);
 #ifdef PASS_SAMPLE
         // (the sample pass: a path that doesn't end here is handed on whole - its light sample is the continued pass's)
         vec3 cached;
@@ -1269,6 +1272,11 @@ void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir,
             c.y = sec.at;
             c.ny = sec.n;
             c.bounce = with_bounces(sec);
+            // (round U2) the emitter the specular lobe's own ray meets, where the lobe is too narrow for ReSTIR DI's light
+            // samples to land in (path_lobe_owns_emission: DI leaves its lights' specular out there)
+            if (take_specular && path_lobe_owns_emission(s.rough)) {
+                c.bounce += sec.emitted;
+            }
             c.ended = sec.ended; // (round LW: its light the cache's - history_confidence)
         } else {
             c.kind = KIND_SKY;

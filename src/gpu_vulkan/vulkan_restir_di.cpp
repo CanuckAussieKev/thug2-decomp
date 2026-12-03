@@ -590,7 +590,8 @@ Surface primary(ivec2 p)
         }
 #else
         if (reading == READ_FALLBACK &&
-            !depth_triangle(RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t, to_world)) {
+            !depth_triangle(layer_depth ? RAY_LAYER_ONE : RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t,
+                            to_world)) {
             break;
         }
 #endif
@@ -1263,8 +1264,12 @@ void main()
                 float facing = max(dot(s.n, exact.dir), 1.0e-4);
                 vec3 incoming = exact.light / facing * through * r.W;
                 vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
-                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 ? vec3(0.0) : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
-                           max(e, vec3(1.0e-4));
+                // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
+                // the lamp there)
+                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
+                               ? vec3(0.0)
+                               : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
+                                     max(e, vec3(1.0e-4));
 #ifdef CHECK
                 // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
                 BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
