@@ -1151,6 +1151,8 @@ std::vector<Decl> declarations()
         debug("particles", K::kSwitch, "1").live(O::kSelf), // (round HAZE: 0 - drawn and traced neither)
         debug("rt_lights_log", K::kSwitch, "0").need(is_not("rt_lights", {"0"})).live(E::kLights),
         debug("rt_water_view", K::kSwitch, "0").need(on("rt_water")).live(E::kWater),
+        // (round LAMPS - render_pc/lamp_inventory.h: the lamp table and its view over the frame)
+        debug("lamp_inventory", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
         // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map; the
         // camera effects' part of the renderer draws it)
         debug("rt_debug_view", K::kChoice, "off")

@@ -29,6 +29,7 @@
 //   or two later (rt::RayTracing::probe_later): the frame never waits for the device.
 // - The level's data: thug2-decomp-relit\<the level's scene checksum>.relit beside the exe (tools/game/relit_bake.ts).
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -43,6 +44,10 @@ namespace render {
 
 struct MeshRef;
 struct VertexBufferData;
+namespace rt {
+struct RelitDataMesh;   // (engine/gfx/relit_data.h)
+struct RelitLevelData;
+} // namespace rt
 
 namespace rt_relit_world {
 
@@ -126,6 +131,19 @@ void buffer_written(const VertexBufferData* buffer);
 // (path tracing, stage 1) `surfaced`, when given: per lamp of `out`, 1 when it has emitting vertices in the data (its own
 // surface shows its radiance - one owner for a path tracer: rt_lights.h LevelEmitters::surfaced).
 bool data_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced = nullptr);
+// (round LAMPS - render_pc/lamp_inventory.h) The level's relit data and the world meshes matched with it, as they stand
+// now: each one's mesh, its vertices and triangles as the mode read them (world space - an object's where it stands),
+// its mesh in the data (its emitting vertices: the lamps' own surfaces) and whether it is a light card. A mesh whose
+// read is lent to a trace this frame is left out (`lent` counts them). Null: no data for this world. The pointers live
+// until the next update.
+struct InventoryMesh {
+    const MeshRef* mesh = nullptr;
+    const void* object = nullptr;
+    const rt::RelitMesh* read = nullptr;
+    const rt::RelitDataMesh* data = nullptr;
+    bool glow_card = false;
+};
+[[nodiscard]] const rt::RelitLevelData* inventory_meshes(std::vector<InventoryMesh>* out, std::size_t* lent);
 // The baked colours of a buffer the mode has written into (A8R8G8B8, a word a vertex), or empty: it holds its own.
 [[nodiscard]] std::span<const uint32_t> original_colours(const VertexBufferData* buffer);
 // How the skater's and the objects' lights follow the relit world (pc_lights.cpp): while the world is relit by a sun
