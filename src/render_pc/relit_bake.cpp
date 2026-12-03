@@ -422,6 +422,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
         core::at(card_meshes, mi) = cards.contains(core::at(meshes, mi).id) ? 1 : 0;
     }
     std::size_t on_fittings = 0;
+    std::size_t no_fitting = 0; // (reported: the lamps on a fitting whose lit geometry is no head)
     for (std::size_t li = 0; li < lamps.size(); ++li) {
         const rt::RelitLamp& lamp = core::at(lamps, li);
         std::array<float, 4> extent = core::at(card_extent, li);
@@ -460,6 +461,14 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                                                kUnitsPerMetre * kUnitsPerMetre
                                          : 0.0;
         if (fitting.empty() || fitting_area < least_fitting) {
+            if (lamp.on_fitting && no_fitting < 24) {
+                ++no_fitting;
+                get_log("relit bake: lamp %zu (%s, on a fitting at %.0f %.0f %.0f) - its fitting's lit triangles %zu, %.0f of "
+                        "the %.0f units^2 its flux needs at its kind's brightest: no head",
+                        li, rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
+                        static_cast<double>(rt::x_of(lamp.position)), static_cast<double>(rt::y_of(lamp.position)),
+                        static_cast<double>(rt::z_of(lamp.position)), fitting.size(), fitting_area, least_fitting);
+            }
             continue;
         }
         ++on_fittings;

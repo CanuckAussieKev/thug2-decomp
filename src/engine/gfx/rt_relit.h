@@ -593,8 +593,8 @@ struct RelitLamp {
 // light takes is no lamp (relit_lamp_models: the game never shows it lit). Returns how many lights became their heads;
 // `moved_to` (when given, one per lamp of the list before): where each went (kNoEmitter: carried by its head).
 std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<uint32_t>* moved_to = nullptr);
-// (round FIXTURE; round HAZE) A glow lamp's head on the fitting the original drew lit: the triangles in its cards'
-// column (`extent`: x min, z min, x max, z max) within its size of it in height, whose every corner the original drew at
+// (round FIXTURE; round HAZE) A glow lamp's head on the fitting the original drew lit: the triangles whose middle is in its cards'
+// column (`extent`: x min, z min, x max, z max - round LAMPS2: the middle, a tube runs past a pool) within its size + core of it in height, whose every corner the original drew at
 // full brightness (kFullBrightByte), a panel's in its plane, of the meshes not `skipped` (a light card's) - each no larger
 // than the fitting's whole luminous area, lit_fitting_area (a triangle bigger than that sends the lamp's flux dimmer than
 // any lit fitting's face: Training's glass boxes' 9 m^2 undersides). `distance` the triangle's middle's from the lamp, squared;
