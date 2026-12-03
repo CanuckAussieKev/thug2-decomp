@@ -613,8 +613,9 @@ struct RelitLamp {
 // `moved_to` (when given, one per lamp of the list before): where each went (kNoEmitter: carried by its head).
 std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<uint32_t>* moved_to = nullptr);
 // (round FIXTURE; round HAZE) A glow lamp's head on the fitting the original drew lit: the triangles whose middle is in its cards'
-// column (`extent`: x min, z min, x max, z max - round LAMPS2: the middle, a tube runs past a pool) within its size + core of it in height, whose every corner the original drew at
-// full brightness (kFullBrightByte), a panel's in its plane, of the meshes not `skipped` (a light card's) - each no larger
+// column (`extent`: x min, z min, x max, z max - round LAMPS2: the middle, a tube runs past a pool) within its size + core of it in height, (round LAMPS3: how
+// bright the original drew it in FittingTriangle::bright - drawn lit, every corner at kFullBrightByte, is relit_fitting_head's
+// first evidence, no longer a gate), a panel's in its plane, of the meshes not `skipped` (a light card's) - each no larger
 // than the fitting's whole luminous area, lit_fitting_area (a triangle bigger than that sends the lamp's flux dimmer than
 // any lit fitting's face: Training's glass boxes' 9 m^2 undersides). `distance` the triangle's middle's from the lamp, squared;
 // `area` in world units^2. Unordered.
@@ -845,17 +846,22 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
 //      for a card lying flat and facing up (a pool of light on a floor - pool_card_lamp) the fixture within its cone
 //      (kPoolConeDegrees from the vertical, at least kPoolLeastMount over it, the pool in its sight - one ray) most
 //      nearly straight over it - with none, the fitting the original drew lit (every corner at full brightness) most
-//      nearly straight over it within the cone: the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
-//      the fitting's lit geometry; for any other card the fixture nearest its centre within the card's own extent (its
-//      core and half length) and the fixture's. That fixture is then marked (RelitLamp::marked: the artists' mark of a
+//      nearly straight over it within the cone (round LAMPS3: else the face toward the floor it drew brightest there -
+//      drawn-lit is evidence, not a gate): the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
+//      the fitting's geometry; for any other card the fixture nearest its centre within the card's own extent (its
+//      core) and the fixture's (round LAMPS3: both tested at the fixture's nearest point - a line's along its length,
+//      a troffer row's end over a pool). That fixture is then marked (RelitLamp::marked: the artists' mark of a
 //      lamp - lit by its model where the bake can't tell it, as an artists' glow was) and takes a saturated card's colour
-//      (a neon's or a sign's glow); the card leaves the list. A pool card with no fixture in its cone leaves the list (its
-//      fitting is not drawn - nothing to emit from); any other card with none stays - its head is looked for on the
-//      full-bright fitting in its column (lit_fitting_triangles), and with none it lights nothing.
+//      (a neon's or a sign's glow) and its evidence (round LAMPS3: RelitLamp::pools - a pool card's core, the pools
+//      under one fixture add - and glare - another card's, the same light: the largest); the card leaves the list. A pool
+//      card with no face over it in its cone leaves the list (the open sky over it - nothing to emit from); any other
+//      card with none stays - its head is looked for in its column (lit_fitting_triangles, relit_fitting_head: drawn
+//      lit first, else drawn brightest), and with none it lights nothing.
 //   3. LIGHT NODES: each of the game's lights takes the nearest glowing fixture within its reach as its emitter
 //      (relit_adopt_game_lights) - else the nearest fitting drawn lit (full-bright, its face down) within its reach, its
-//      head that fitting's lit geometry; with neither it stays a small light at its authored place (RelitLamp::node_at
-//      keeps that place on the head that took it, for a head that ends with no surface).
+//      head that fitting's lit geometry; (round LAMPS3) with neither its head is the geometry the original drew
+//      brightest within its own core (RelitLamp::head_at_core); with none it stays a small light at its authored place
+//      (RelitLamp::node_at keeps that place on the head that took it, for a head that ends with no surface).
 // No lamp is moved: the bake gives a lamp brightness and colour, never a position (round U0b's rule). Replaces the pool
 // cards' mounting (round HAZE / GLOW: a card hung kPoolMount under the surface over it, a fitted panel) and the lamps
 // fitted from the bake's pools (round indoor lamps' find_pool_lamps: a panel hung over a surplus of light).
