@@ -1027,13 +1027,16 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         const bool layer = key.layer != 0U && key.blend != 0U;
         const VkBlendFactor alpha_source =
             !layer ? source : (dest == VK_BLEND_FACTOR_ONE ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE);
+        // (round RRLAYER - kLayerBehind, vulkan_surface_light.h) a see-through surface drawn in the colour, met in the
+        // layer's order: what the layer holds behind it x (1 - its alpha), its premultiplied colour and coverage alike
+        const bool behind = layer && key.layer == kLayerBehind;
         const VkPipelineColorBlendAttachmentState blend_attachment{
             .blendEnable = key.blend != 0 ? VK_TRUE : VK_FALSE,
-            .srcColorBlendFactor = source,
-            .dstColorBlendFactor = dest,
-            .colorBlendOp = operation,
-            .srcAlphaBlendFactor = alpha_source,
-            .dstAlphaBlendFactor = dest,
+            .srcColorBlendFactor = behind ? VK_BLEND_FACTOR_ZERO : source,
+            .dstColorBlendFactor = behind ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : dest,
+            .colorBlendOp = behind ? VK_BLEND_OP_ADD : operation,
+            .srcAlphaBlendFactor = behind ? VK_BLEND_FACTOR_ZERO : alpha_source,
+            .dstAlphaBlendFactor = behind ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : dest,
             .alphaBlendOp = layer ? VK_BLEND_OP_ADD : operation,
             .colorWriteMask = key.write_mask};
         // (the upscaler's motion attachment, vulkan_motion.h: a draw that doesn't blend writes its motion (x, y) - what

@@ -4199,6 +4199,7 @@ constexpr double kFrontGlassAlpha = 2.0 * 64.0 / 255.0; // (the pane's vertex al
 constexpr uint32_t kParticleFrontColour = 0x40606060U;
 constexpr double kParticleFrontGrey = 96.0 / 255.0;
 constexpr float kParticleFrontC0 = 0.25F;
+constexpr double kRrlParticleHeight = 20.0; // (round RRLAYER: a particle pane under the glass, behind it from the eye)
 // (round LAYER) a particle card standing in the air, facing the eye (+z) with the lamp behind it (z 40): no direct light on
 // its face - its whole light the bounce off the lamp's pool on the floor in front of it, where the radiance cache has no
 // cell (no surface there). Its layer's light against the floor's light integrated over its hemisphere (the floor's albedo
@@ -4289,7 +4290,8 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
                 bool glass, uint64_t frame, std::vector<uint8_t>* front, std::vector<uint8_t>* lamps,
                 std::vector<uint8_t>* colour = nullptr, bool particle = false, std::vector<uint8_t>* layer = nullptr,
                 std::vector<uint8_t>* behind = nullptr, const std::vector<ColourVertex>* particle_quad = nullptr,
-                const std::array<double, 5>* pane = nullptr, const std::array<double, 5>* over_pane = nullptr)
+                const std::array<double, 5>* pane = nullptr, const std::array<double, 5>* over_pane = nullptr,
+                std::vector<uint8_t>* guide_over = nullptr, bool particle_under = false)
 {
     using render::GpuRenderState;
     rt::FrameRecord& record = rt::frame_record();
@@ -4339,6 +4341,23 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 1);
         gpu.set_render_state(GpuRenderState::kSrcBlend, value::kBlendSrcAlpha);
         gpu.set_render_state(GpuRenderState::kDestBlend, value::kBlendInvSrcAlpha);
+        if (particle_under && !particle) {
+            // (round RRLAYER) a particle under the pane (kRrlParticleHeight), drawn before it - behind it from the eye
+            gpu.set_render_state(GpuRenderState::kLighting, 0);
+            gpu.set_vertex_format(kFvfColour);
+            const std::array<float, 4> c0{kParticleFrontC0, kParticleFrontC0, kParticleFrontC0, kParticleFrontC0};
+            gpu.set_pixel_constants(0, c0.data(), 1);
+            rt::set_particles_drawing(true);
+            const std::vector<ColourVertex> corners =
+                quad_at(kRrlParticleHeight, core::at(kFrontGlass, 0), core::at(kFrontGlass, 1), core::at(kFrontGlass, 2),
+                        core::at(kFrontGlass, 3), kParticleFrontColour);
+            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(corners.size() / 3),
+                                 corners.data(), sizeof(ColourVertex));
+            rt::set_particles_drawing(false);
+            gpu.set_pixel_constants(0, kHalf.data(), 1);
+            gpu.set_vertex_format(kFvfColourNormal);
+            gpu.set_render_state(GpuRenderState::kLighting, 1);
+        }
         if (particle) {
             // (round FRONT2) the pane drawn as the particles are: unlit, no normal, its vertex colour dark (the game's
             // light on it - not its albedo), the pass colour kParticleFrontC0, inside the particle passes
@@ -4381,6 +4400,23 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
     rt::set_world_surfaces_drawing(false);
     rt::opaque_view_drawn(view_drawn());
     bool read = true;
+    if (layer != nullptr || guide_over != nullptr) {
+        // (round FRONT2) Ray Reconstruction's transparency layer as the transparencies drew it; (round RRLAYER) the
+        // see-through surfaces' material over the guides - both taken before the work is submitted (the reads below):
+        // the view's images are its submission's
+        render::vulkan::Backend& state = render::vulkan::backend();
+        const std::scoped_lock lock(state.mutex);
+        render::vulkan::Image* const layer_image = render::vulkan::surface_light_layer(state);
+        render::vulkan::Image* const over_image = render::vulkan::surface_light_guide_over(state);
+        read = (layer == nullptr || layer_image != nullptr) && (guide_over == nullptr || over_image != nullptr) &&
+               render::vulkan::finish_work(state);
+        for (const auto& [out, image] : {std::pair{layer, layer_image}, std::pair{guide_over, over_image}}) {
+            if (read && out != nullptr) {
+                out->resize(static_cast<std::size_t>(kTargetWidth) * kTargetHeight * 8);
+                read = state.memory.read_image_level(image, 0, out);
+            }
+        }
+    }
     if (front != nullptr || lamps != nullptr) {
         render::vulkan::Backend& state = render::vulkan::backend();
         const std::scoped_lock lock(state.mutex);
@@ -4391,7 +4427,7 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
         const std::size_t bytes = static_cast<std::size_t>(kTargetWidth) * kTargetHeight * 8;
         if (read && front != nullptr) {
             front->resize(bytes);
-            read = state.memory.read_image_level(images.light.front(), 0, front);
+            read = state.memory.read_image_level(images.light, 0, front);
         }
         if (read && lamps != nullptr) {
             lamps->resize(bytes);
@@ -4401,14 +4437,6 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
             behind->resize(bytes);
             read = state.memory.read_image_level(images.behind.front(), 0, behind);
         }
-    }
-    if (layer != nullptr) { // (round FRONT2: Ray Reconstruction's transparency layer as the transparencies drew it)
-        render::vulkan::Backend& state = render::vulkan::backend();
-        const std::scoped_lock lock(state.mutex);
-        render::vulkan::Image* const image = render::vulkan::surface_light_layer(state);
-        layer->resize(static_cast<std::size_t>(kTargetWidth) * kTargetHeight * 8);
-        read = read && image != nullptr && render::vulkan::finish_work(state) &&
-               state.memory.read_image_level(image, 0, layer);
     }
     if (colour != nullptr) {
         read = read && render::vulkan::read_surface(targets.colour, colour);
@@ -4749,42 +4777,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               "bounce (traced on past the radiance cache's miss) - %d pixels, %.4f x the floor's integral "
                               "(mean %.4g)",
                               card_pixels, card_ratio, card_pixels > 0 ? card_want / card_pixels : 0.0));
-    // (round SKIN2 - round PERF's writes) the card stands in the air: no surface's path ever meets its points, so their
-    // radiance cache cells are the layer's own update paths' alone (SHaRC's: a miss's traced bounce added to its point's
-    // cell, and each tile's in turn). After the card's frames every point of it has its cell claimed and trusted (as an
-    // opaque surface's after CACHE_TRUSTED_FRAMES) - before round PERF none was ever written (each layer pixel a miss
-    // every frame, its bounce traced again).
-    {
-        std::vector<uint8_t> entries;
-        vk::FrameLightList list;
-        bool read = false;
-        {
-            vk::Backend& state = vk::backend();
-            const std::scoped_lock lock(state.mutex);
-            read = vk::restir_gi_read_cache(state, &entries, &list);
-        }
-        constexpr double kCellStep = 4.0;
-        constexpr uint32_t kTrustedSamples = 32; // (vulkan_light_list.cpp CACHE_TRUSTED_SAMPLES / _FRAMES)
-        constexpr uint32_t kTrustedFrames = 16;
-        int points = 0;
-        int trusted = 0;
-        int claimed = 0;
-        for (double x = core::at(kCard, 0) + kFrontMargin; read && x <= core::at(kCard, 1) - kFrontMargin; x += kCellStep) {
-            for (double y = core::at(kCard, 2) + kFrontMargin; y <= core::at(kCard, 3) - kFrontMargin; y += kCellStep) {
-                CacheCell cell = cache_cell_at(entries, list, Vec3{x, y, kCardZ}, Vec3{0.0, 0.0, 1.0});
-                if (!cell.found) {
-                    cell = cache_cell_at(entries, list, Vec3{x, y, kCardZ}, Vec3{0.0, 0.0, -1.0});
-                }
-                ++points;
-                claimed += cell.found ? 1 : 0;
-                trusted += cell.found && (cell.samples >= kTrustedSamples || cell.frames >= kTrustedFrames) ? 1 : 0;
-            }
-        }
-        tally->check(read && list.cache_on && points > 20 && trusted == points,
-                     text::format("  (round SKIN2) the card's points in the radiance cache - written by the front layer's "
-                                  "update paths alone (round PERF): %d points, %d cells claimed, %d trusted",
-                                  points, claimed, trusted));
-    }
+    // (round U1 LAYERS) round SKIN2's case on the card's radiance cache cells - written by the front layer's own update
+    // paths - is gone with those paths: layer 1 is ReSTIR GI's, whose cache is updated from layer 0's surfaces; a point
+    // in the air ends no path, so its cells are never read.
     // (round VEIL - ff_shaders.cpp kSurfaceLampsGlsl) Without ReSTIR GI there is no front layer: the pane's fragments are
     // neither the inputs' surface (the floor is) nor a layer's, and took no lamp light at all. They sample the local lights
     // themselves (ReSTIR DI's grid and pool, one inline shadow ray). A pane low beside the box, the lamp across the box
@@ -4938,6 +4933,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         // (round BIND: more - the frames' last kAveraged colours too, the one-sample estimates averaged)
         constexpr int kAveraged = 16;
         std::vector<std::vector<uint8_t>> both_frames;
+        // (round U1 LAYERS) the low pane's frames as the front layer averaged too: layer 1's light is ReSTIR's one frame
+        // estimate where the denoiser is off (these cases' mode) - its own 64-frame history was the deleted front layer's
+        std::vector<std::vector<uint8_t>> low_frames;
         const auto frames = [&](const std::array<double, 5>* pane, const std::array<double, 5>* over, std::vector<uint8_t>* out,
                                 std::vector<std::vector<uint8_t>>* more = nullptr) {
             for (int k = 0; ok && k < kFrontFrames; ++k) {
@@ -4954,7 +4952,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         int missed = 0; // (round BIND: the low pane's points without a trusted cell after its frames behind the high one)
         int cell_points = 0;
         if (!miss) {
-            frames(&kLowPane, nullptr, &low_only); // (first: the low pane the front layer - its cells written)
+            frames(&kLowPane, nullptr, &low_only, &low_frames); // (first: the low pane the front layer - its cells written)
         }
         frames(&kLowPane, &kHighPane, &both, miss || passes ? &both_frames : nullptr);
         if (miss) {
@@ -4977,7 +4975,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         frames(&kHighPane, nullptr, &high_only);
         frames(nullptr, nullptr, &neither);
         if (miss) {
-            frames(&kLowPane, nullptr, &low_only); // (last: as the front layer it writes its cells)
+            frames(&kLowPane, nullptr, &low_only, &low_frames); // (last: as the front layer)
         }
         const Solid& box = core::at(kScene, 1);
         double behind_sum = 0.0;
@@ -5018,15 +5016,26 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                 const double behind = ((both_light - luma_of(linear_pixel_at(high_only, x, y))) /
                                        (1.0 - kFrontGlassAlpha)) +
                                       (kFrontGlassAlpha * floor);
-                const double front = luma_of(linear_pixel_at(low_only, x, y)) - ((1.0 - kFrontGlassAlpha) * floor);
+                double low_light = 0.0;
+                for (const std::vector<uint8_t>& one : low_frames) {
+                    low_light += luma_of(linear_pixel_at(one, x, y)) / static_cast<double>(low_frames.size());
+                }
+                const double front = low_light - ((1.0 - kFrontGlassAlpha) * floor);
                 behind_sum += behind;
                 front_sum += front;
                 ++pixels;
             }
         }
         const double depth_ratio = front_sum > 0.0 ? behind_sum / front_sum : 0.0;
-        tally->check(ok && pixels > 300 && std::abs(depth_ratio - 1.0) <= kDepthTolerance &&
-                         (!miss || (cell_points > 20 && missed == cell_points)),
+        // (round U1 LAYERS) `miss`: the forward pass's one sample (round SQUARES' named compromise for a layer behind the
+        // front one - round U3 replaces it) ends one vertex past the radiance cache's miss (light_bounce_glsl's hit, lit
+        // there); layer 1 is ReSTIR GI's now, whose path goes on past a miss (continue_path) - more of the further bounces
+        // (the deleted front layer's bounce ended as the forward pass's: 0.93 here). Below layer 1's by at most
+        // `kDepthTolerance` + its further bounces' share (kMissFurtherShare), never above it by more than the tolerance.
+        constexpr double kMissFurtherShare = 0.05;
+        const bool depth_ok = miss ? depth_ratio >= 1.0 - kDepthTolerance - kMissFurtherShare && depth_ratio <= 1.0 + kDepthTolerance
+                                   : std::abs(depth_ratio - 1.0) <= kDepthTolerance;
+        tally->check(ok && pixels > 300 && depth_ok && (!miss || (cell_points > 20 && missed == cell_points)),
                      text::format("  %s: its light %.4f x its light as the front layer at the same %d pixels (its colour's "
                                   "mean %.4f there)%s",
                                   what, depth_ratio, pixels, pixels > 0 ? front_sum / (pixels * kFrontGlassAlpha) : 0.0,
@@ -5199,6 +5208,133 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                   "most %d more (the fast history alone: 19 / 11, the slow alone: 216 / 128)",
                                   dimmed, dimmed_raw, brightened, brightened_raw, kMostFrames));
     }
+    // (round RRLAYER) the glass pane - a see-through surface the front layer lights, not a particle - with Ray
+    // Reconstruction's transparency layer and guides (as in the game with it on): drawn in the colour Ray Reconstruction
+    // resolves, as without them (RR lays its transparency layer over each output frame as given, resampled at the jitter,
+    // without a history - a still surface there moved), nothing of it in the transparency layer, and its material laid
+    // over the guides by its coverage (the albedo guide then the composite the colour holds)
+    // (last in the case: its frames' cache and reservoirs don't change the cases above)
+    vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
+    vk::set_rt_light_settings(lights);
+    {
+        vk::Backend& state = vk::backend();
+        const std::scoped_lock lock(state.mutex);
+        vk::set_surface_light_layer_forced(true);
+        vk::set_surface_light_guides_forced(true);
+    }
+    const vk::SurfaceLightStats stats_before = vk::surface_light_stats();
+    std::vector<uint8_t> glass_colour;
+    std::vector<uint8_t> glass_front;
+    std::vector<uint8_t> glass_over;
+    for (int k = 0; ok && k < kFrontFrames; ++k) {
+        const bool last = k + 1 == kFrontFrames;
+        // (the splat's emitters none: a frame whose layer has nothing drawn into it gives none - read as all clear)
+        ok = draw_front(gpu, targets, meshes, points, true, frame++, last ? &glass_front : nullptr, nullptr,
+                        last ? &glass_colour : nullptr, false, nullptr, nullptr, nullptr, nullptr, nullptr,
+                        last ? &glass_over : nullptr);
+    }
+    const vk::SurfaceLightStats stats_after = vk::surface_light_stats();
+    {
+        vk::Backend& state = vk::backend();
+        const std::scoped_lock lock(state.mutex);
+        vk::set_surface_light_layer_forced(false);
+        vk::set_surface_light_guides_forced(false);
+    }
+    // ... and a particle under the pane (behind it from the eye, drawn before it): in the transparency layer, seen through
+    // the pane - its alpha x albedo x the front layer's light (the pane's: the nearest see-through surface) x (1 - the
+    // pane's alpha) (kLayerBehind)
+    {
+        vk::Backend& state = vk::backend();
+        const std::scoped_lock lock(state.mutex);
+        vk::set_surface_light_layer_forced(true);
+        vk::set_surface_light_guides_forced(true);
+    }
+    std::vector<uint8_t> under_layer;
+    std::vector<uint8_t> under_front;
+    for (int k = 0; ok && k < kFrontFrames; ++k) {
+        const bool last = k + 1 == kFrontFrames;
+        ok = draw_front(gpu, targets, meshes, points, true, frame++, last ? &under_front : nullptr, nullptr, nullptr, false,
+                        last ? &under_layer : nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, true);
+    }
+    {
+        vk::Backend& state = vk::backend();
+        const std::scoped_lock lock(state.mutex);
+        vk::set_surface_light_layer_forced(false);
+        vk::set_surface_light_guides_forced(false);
+    }
+    const double under_albedo = rt::linear_from_display(static_cast<float>(4.0 * kParticleFrontGrey * kParticleFrontC0));
+    int under_pixels = 0;
+    int under_wrong = 0;
+    for (int y = 0; ok && emitter && y < kRows; ++y) {
+        for (int x = 0; x < kColumns; ++x) {
+            Vec3 at{};
+            Vec3 below{};
+            if (!through_quad(x, y, kFrontGlassHeight, x0, x1, z0, z1) || !through_quad(x, y, kRrlParticleHeight, x0, x1, z0, z1) ||
+                !floor_point(kEye, x, y, kFrontGlassHeight, &at) || !floor_point(kEye, x, y, kRrlParticleHeight, &below) ||
+                x_of(at) < x0 + kFrontMargin || x_of(at) > x1 - kFrontMargin || z_of(at) < z0 + kFrontMargin ||
+                z_of(at) > z1 - kFrontMargin || x_of(below) < x0 + kFrontMargin || x_of(below) > x1 - kFrontMargin ||
+                z_of(below) < z0 + kFrontMargin || z_of(below) > z1 - kFrontMargin || luma_of(model(at)) < kFrontLeast) {
+                continue;
+            }
+            const double expected = kFrontGlassAlpha * under_albedo * luma_of(linear_pixel_at(under_front, x, y)) *
+                                    (1.0 - kFrontGlassAlpha);
+            const double drawn = luma_of(linear_pixel_at(under_layer, x, y));
+            const double coverage = half_alpha_at(under_layer, x, y);
+            ++under_pixels;
+            under_wrong += std::abs(drawn - expected) > std::max(0.002, 0.05 * expected) ||
+                                   std::abs(coverage - (kFrontGlassAlpha * (1.0 - kFrontGlassAlpha))) > 0.01
+                               ? 1
+                               : 0;
+        }
+    }
+    tally->check(ok && under_pixels > 300 && under_wrong * 100 <= under_pixels * 8,
+                 text::format("  ... a particle behind it in the transparency layer seen through it (x (1 - its alpha), "
+                              "colour and coverage): %d of %d pixels off",
+                              under_wrong, under_pixels));
+    std::vector<uint8_t> glass_behind; // (the floor without the pane, the next frame)
+    ok = ok && draw_front(gpu, targets, meshes, points, false, frame++, nullptr, nullptr, &glass_behind);
+    int over_pixels = 0;
+    int over_wrong = 0;
+    const uint64_t over_layered = stats_after.layered - stats_before.layered;
+    const uint64_t over_guided = stats_after.guided - stats_before.guided;
+    int over_shaded_wrong = 0;
+    double over_albedo = 0.0;
+    for (int y = 0; ok && emitter && y < kRows; ++y) {
+        for (int x = 0; x < kColumns; ++x) {
+            Vec3 at{};
+            if (!through_quad(x, y, kFrontGlassHeight, x0, x1, z0, z1) || !floor_point(kEye, x, y, kFrontGlassHeight, &at) ||
+                x_of(at) < x0 + kFrontMargin || x_of(at) > x1 - kFrontMargin || z_of(at) < z0 + kFrontMargin ||
+                z_of(at) > z1 - kFrontMargin || luma_of(model(at)) < kFrontLeast) {
+                continue;
+            }
+            ++over_pixels;
+            // its coverage and its albedo (white: 1) laid over the guides, premultiplied
+            const double a = half_alpha_at(glass_over, x, y);
+            const double albedo = a > 0.0 ? luma_of(linear_pixel_at(glass_over, x, y)) / a : 0.0;
+            over_albedo += albedo;
+            over_wrong += std::abs(a - kFrontGlassAlpha) > 0.01 || std::abs(albedo - 1.0) > 0.03 ? 1 : 0;
+            // the colour: the pane as without Ray Reconstruction (its diffuse lobe x the layer's light over the floor)
+            const auto pane_nv = static_cast<float>(y_of(normalised(minus(kEye, at))));
+            const rt::brdf::Rgb pane_e = rt::brdf::specular_albedo(
+                rt::material_f0(rt::MaterialKind::kPainted), pane_nv, rt::material_values(rt::MaterialKind::kPainted).roughness);
+            const double expected = (kFrontGlassAlpha * (1.0 - core::at(pane_e, 1)) * luma_of(linear_pixel_at(glass_front, x, y))) +
+                                    ((1.0 - kFrontGlassAlpha) * luma_of(linear_pixel_at(glass_behind, x, y)));
+            const double drawn = luma_of(linear_pixel_at(glass_colour, x, y));
+            over_shaded_wrong += std::abs(drawn - expected) > std::max(0.002, 0.03 * expected) ? 1 : 0;
+        }
+    }
+    tally->check(ok && over_pixels > 500 && over_layered == 0 && over_guided == static_cast<uint64_t>(kFrontFrames) &&
+                     over_shaded_wrong * 100 <= over_pixels * 8,
+                 text::format("  (round RRLAYER) the glass pane with Ray Reconstruction's transparency layer and guides: drawn "
+                              "in the colour as without them - %d of %d pixels off -, drawn into the transparency layer %llu "
+                              "times, over the guides %llu (of %d frames)",
+                              over_shaded_wrong, over_pixels, static_cast<unsigned long long>(over_layered),
+                              static_cast<unsigned long long>(over_guided), kFrontFrames));
+    tally->check(ok && over_pixels > 500 && over_wrong * 100 <= over_pixels,
+                 text::format("  ... its material laid over the guides by its coverage (%.3f; its albedo 1): %d of %d pixels "
+                              "off (albedo %.3f on average)",
+                              kFrontGlassAlpha, over_wrong, over_pixels,
+                              over_pixels > 0 ? over_albedo / static_cast<double>(over_pixels) : 0.0));
     vk::set_rt_light_settings(lights);
     vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
     vk::set_rt_light_settings({});

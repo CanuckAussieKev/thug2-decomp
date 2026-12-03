@@ -51,6 +51,13 @@ namespace render::vulkan {
 inline constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 // (round RG) PipelineKey::motion of a blended draw that writes depth: the surface - its motion written, not its share
 inline constexpr uint8_t kMotionSurface = 2;
+// (round RRLAYER) PipelineKey::layer: kLayerOver - over Ray Reconstruction's transparency layer or the see-through
+// surfaces' material over its guides (premultiplied "over", its alpha the coverage - vulkan_surface_light.h
+// surface_light_guide_over); kLayerBehind - a see-through surface drawn in the colour, met in the transparency layer's
+// order: what the layer holds so far (behind it) x (1 - its alpha), colour and coverage alike - an emitter's splat or a
+// particle seen through a net.
+inline constexpr uint8_t kLayerOver = 1;
+inline constexpr uint8_t kLayerBehind = 2;
 
 struct PipelineKey {
     ShaderKey shaders{};

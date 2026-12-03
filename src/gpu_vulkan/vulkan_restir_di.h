@@ -132,7 +132,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view);
 // 2 a metal), albedo, F0); ReSTIR GI's passes read it where it is this view's (the same frame, rectangle, camera and
 // matrix - else they trace their own, as before). Its device address, the frame's submission and the view it was
 // written for: the caller holds the lock. set_restir_shared_primary(false): never shared (the checks' comparison).
-inline constexpr std::size_t kSharedSurfaceBytes = 80;
+// (round U1 LAYERS) + a sixth row: where the point was the frame before (xyz; w 1: moved by the view's motion)
+inline constexpr std::size_t kSharedSurfaceBytes = 96;
 struct SharedPrimary {
     uint64_t address = 0; // (a device address) 0: none this frame
     uint64_t serial = 0;
@@ -141,7 +142,8 @@ struct SharedPrimary {
     std::array<float, 3> eye{};
     bool check = false; // (the check's camera rays through the pixels' centres)
 };
-[[nodiscard]] SharedPrimary restir_shared_primary(const Backend& state);
+// (round U1 LAYERS) `layer`: 0 the opaque surfaces', 1 the front layer's (vulkan_front_layer.h)
+[[nodiscard]] SharedPrimary restir_shared_primary(const Backend& state, uint32_t layer = 0);
 // (round SUBPIX - emitters smaller than a pixel: engine/gfx/rt_emission_map.h emission_splat_share) Whether this frame's
 // view made the listed emitters' splat (their directly seen share the draws leave out under Ray Reconstruction), and
 // its adding into the view's transparency layer (an R16G16B16A16 image in the general layout, the view's target size: the

@@ -1999,7 +1999,8 @@ void save_upscaler_inputs(Backend& state, const LinearFrames& own, const rt::Vie
     if (surface_light_front_images(&front)) {
         for (std::size_t half = 0; half < 2; ++half) {
             const std::array<std::pair<const char*, Image*>, 3> layer{{{"front_depth", core::at(front.depth, half)},
-                                                                       {"front_light", core::at(front.light, half)},
+                                                                       // (round U1 LAYERS: layer 1's lamps input, one)
+                                                                       {"front_light", half == 0 ? front.light : nullptr},
                                                                        {"front_sun", core::at(front.sun, half)}}};
             for (const auto& [name, image] : layer) {
                 std::vector<std::array<float, 3>> rgb;

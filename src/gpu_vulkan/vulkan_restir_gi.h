@@ -170,7 +170,8 @@ bool restir_gi_frame_lights(const Backend& state, FrameLightList* out);
 bool restir_gi_read_cache(Backend& state, std::vector<uint8_t>* entries, FrameLightList* list);
 // The specular ray's hit distance (R16F, world units; the colour target's size, the view at its rect) written for the
 // view being drawn - Ray Reconstruction's specular hit distance guide; null when this frame's view has none.
-[[nodiscard]] Image* restir_gi_specular_hit(Backend& state);
+// (round U1 LAYERS) `layer`: 0 the opaque surfaces', 1 the front layer's.
+[[nodiscard]] Image* restir_gi_specular_hit(Backend& state, uint32_t layer = 0);
 
 void install_restir_gi();
 void uninstall_restir_gi();

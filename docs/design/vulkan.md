@@ -3307,6 +3307,9 @@ surface's - the paint is relit, so it never reads it.
 
 ### Round FL: the front layer (see-through surfaces lit per pixel)
 
+(Round U1 LAYERS: the front layer is now layer 1 of the layered G-buffer - its own light, reuse, history and filter below
+are gone; ReSTIR DI, ReSTIR GI and the denoiser light it - "Round U1 LAYERS". What follows is the round's history.)
+
 UE5 Lumen's Front Layer Translucency (`gpu_vulkan/vulkan_front_layer.h`). Glass, soft overlays and rt_water's water write
 no depth - what is behind them shows through - so the prepass has no pixel for them and they kept their vertices' light
 store (the bake's light: no per-pixel lamps, no traced sun shadow). Lumen's answer: the nearest see-through surface of
@@ -4730,6 +4733,149 @@ below the HUD (0, 100, 1280, 620) and Training's floor (0, 420, 540, 300); the p
   BO p1 0.934 (the lamps' colours enter both sides alike; the camera is not in the comparison - manual there).
 
 **The checks**: rt_relit (6c and the colour rule's cases), hdr ("(round U0b)"), options (`rt_white_balance`); the others unchanged - see the round's record. The ff shader generator is unchanged. **Relit data v28: the lead rebakes every level.**
+
+### Round U1 LAYERS: the front layer as layer 1 of one lighting and denoising path
+
+The render-unify plan's core round (`docs/design/render-unify.md` section 3, U1). Before, the nearest see-through surface
+- the front layer (round FL) - had a lighting and denoising path of its own: its own ReSTIR DI reservoir over the light
+list, its own bounce reservoirs and their spatial reuse pass (SQUARES2), its own boiling filters (FIREFLY), its own
+64-frame history with the anti-lag (STILL) and its own a-trous filter (SQUARES2) - each round's fix made twice. Now it is
+**layer 1 of a layered G-buffer**, lit and denoised by the passes layer 0 (the opaque surfaces) uses: UE5 Lumen's Front
+Layer Translucency as Lumen builds it (the same final gather and denoiser on a second G-buffer), RTXPT's denoising layers
+(its per-layer NRD runs and the guides blended across the layers for Ray Reconstruction - read for the design, nothing
+taken).
+
+- **Layer 1's G-buffer** (`vulkan_front_layer.cpp`, ViewOrder::kLayerOne = 61 - the inputs begun, before ReSTIR DI): the
+  see-through draws' depth (surface_light_front_prepass, as before) and the classification: a pixel's layer 1 where that
+  depth is in front of the prepass's by more than 1 % of its distance (or, round POOL, water nearer), its depth into
+  layer 1's depth image (1: none), and each 8 x 8 tile holding one appended to layer 1's tile list.
+- **The work lists** (`vulkan_layer_tiles.h`): every per-pixel pass of ReSTIR DI (primary, temporal, spatial), ReSTIR GI
+  (sample, temporal, spatial; the continued paths by their own queue) and the denoiser (firefly, pre-pass, temporal,
+  variance, a-trous) runs once a layer over that layer's tile list - an indirect dispatch, the work group's tile read
+  from the list (`layer_pixel`). Layer 0's list is every tile of the view (the same groups and pixels as the 2D dispatch
+  before); layer 1's the classified tiles (tile classification, as NRD and tiled deferred renderers compact their work).
+  One pipeline for both layers: the layer only chooses the images and buffers bound, the list, and two flags.
+- **Per-layer state**: reservoirs, surfaces (this frame's and the history), the shared primary surfaces (ReSTIR DI's ->
+  GI's), the specular hit distance, the denoiser's guides, histories and work images - a set per layer. Layer 1's
+  surface buffers are cleared each frame (a fill: ~32 MB at 1080p), so a neighbour or a history pixel in a tile that
+  isn't listed this frame is no surface rather than an older frame's.
+- **Layer 1's surface**: the depth's own surface (ReSTIR DI's / GI's `depth_surface`: the point from layer 1's depth, the
+  normal from its neighbours' - what the front layer used) - a white diffuser; the draws put their texture on its light
+  as before (`kLightFront` reads layer 1's denoised lamps input where it read the front layer's filtered light - the ff
+  shaders unchanged). Its material's specular is round U2's (glass and water reflections).
+- **What stays at ViewOrder::kFrontLayer (391)**: the disc's light on layer 1 by one ray (a 16-frame moving average -
+  round U4 moves the disc into ReSTIR DI) and the tail - the water's mirror and what is behind it (round U2).
+- **Deleted** (-684 lines in vulkan_front_layer.cpp, -31 in its header): the layer's list reservoir and its temporal and
+  spatial reuse, the bounce reservoirs and their reuse pass, the two boiling filters, the accumulated light (its slow and
+  fast histories, the anti-lag), the a-trous filter and its pipelines, the update tiles feeding the radiance cache from
+  layer points (no path reads a cell in the air since round SQUARES), the history images `front_light[2]` /
+  `front_accum[2]`. Added: the tile lists (+126), the per-layer loops in DI (+209), GI (+137), the denoiser (+82) and
+  the surface inputs (+30). Net -131 lines, one path.
+- **Named exceptions this round leaves** (render-unify.md 3.2 and the later rounds): layer 1's own specular (U2); the
+  disc's own ray and 16-frame average on layer 1 (U4); the tail (U2); particles in layer 1 (U3 moves them to the volume
+  - below: their light under the upscaler's jitter); the forward pass's one sample for a pane behind a pane (R7, U3);
+  layer 1 always denoised by ours, `denoiser=rr` too (the front layer always had its own; U6 removes `rr` without
+  ours); ReSTIR DI runs for layer 1 in rt_lights' passes tier as well (its only light; U6 removes the tier); the radiance
+  cache's update paths from layer 0 alone.
+
+**Found on the way - ReSTIR DI's history (second commit).** On the one path the net drifted as the opaque floor does: its
+64 x 64 blocks' temporal std 0.105 - 0.123 (display luma, native ours, the camera held) against the old front layer's
+0.047. Isolated with a temporary switch: ReSTIR DI's temporal reuse kept a reservoir up to 20 frames' candidates (RTXDI's
+default maxHistoryLength 20) and shared it with its spatial neighbours - an error correlated over 20 frames and a patch,
+which a 64-frame denoiser history can't average out (the front layer's own cap had been 8 x its 2 candidates). Now 2 x a
+frame's candidates (maxHistoryLength 2) for both layers: the net 0.048 and **the opaque floor beside it 0.148 - 0.239 ->
+0.104 - 0.112**. Unbiased either way (RIS's weights; bias below).
+
+**The skater's temporal reuse by motion** (DENOISE2's leftover): ReSTIR DI's primary pass writes, in a sixth shared row
+(kSharedSurfaceBytes 80 -> 96), where each point was the frame before - by the view's motion where a draw moved it (the
+denoiser's `point_then`), else the point itself; ReSTIR DI's and GI's temporal reuse reproject that point and test the
+history's surface against it. Layer 0 only (the motion is layer 0's surfaces').
+
+**Ray Reconstruction** (round RRLAYER, unmerged, taken in first - its commit): layer 1's surfaces other than particles
+are drawn in the colour RR resolves with their material over the guides; particles and added light stay in RR's
+transparency layer. `auto` runs ours on both layers, then RR.
+
+#### Measured (night, the camera held, the world frozen; 1920 x 1080 output, native = upscaler off + ours, RR = DLSS
+Quality + RR (1280 x 720 drawn, denoiser auto); 110-frame series, 10 skipped; speck_count.ts - per-pixel temporal std
+mean / p99, 16 x 16 blocks' std mean / p99, 64 x 64 blocks' std, frame-to-frame step; display luma 0 - 255; base = main
+cd7d0d64f, after = this round incl. RRLAYER)
+
+| spot / region | mode | base | after |
+|---|---|---|---|
+| BA net (user's 09-55-04 pose; 1488,128 384x256) | native | 0.190 / 0.389, 0.104 / 0.250, 0.042 | 0.151 / 0.380, 0.091 / 0.197, 0.051 |
+| BA net | RR | 0.465 / 0.939, 0.289 / 0.691, 0.119 | 0.204 / 0.383, 0.126 / 0.238, 0.083 |
+| BA net + pole (1104,128 576x320) | native | 0.213 / 0.610, 0.124 / 0.461, 0.058 | 0.159 / 0.383, 0.095 / 0.205, 0.055 |
+| BA net + pole | RR | 0.565 / 1.473, 0.343 / 0.827, 0.152 | 0.219 / 0.901, 0.143 / 0.699, 0.091 |
+| BA floor by the net (opaque; 200,700 600x300) | native | 0.298 - 0.415 / 0.72 - 0.90, 0.22 - 0.35, 0.148 - 0.263 | 0.270 - 0.276 / 0.57 - 0.61, 0.19 - 0.20, 0.104 - 0.112 |
+| BA floor by the net | RR | 0.417 / 1.159, 0.352 / 1.002, 0.299 | 0.189 / 0.510, 0.127 / 0.374, 0.096 |
+| TR grille + steam (`trg`; 128,336 576x256) | native | 0.143 / 0.531, 0.086 / 0.317, 0.047 | 0.113 / 0.458, 0.061 / 0.185, 0.026 |
+| TR grille + steam | RR | 0.228 / 0.888, 0.114 / 0.461, 0.067 (step 0.031) | 0.356 - 0.363 / ~1.0, 0.197 - 0.201 / ~0.5, 0.101 - 0.107 (step 0.089) |
+| TR grille, particles off | RR | 0.221 / 0.806, 0.107 / 0.465, 0.064 | 0.192 / 0.737, 0.082 / 0.316, 0.041 |
+| TR ramp (opaque; 1200,500 600x500) | native | 0.197 / 0.469, 0.144 / 0.333, 0.095 | 0.168 / 0.464, 0.118 / 0.308, 0.066 |
+| TR ramp | RR | 0.086 / 0.415, 0.053 / 0.209, 0.043 | 0.137 - 0.204, 0.088 - 0.144, 0.066 - 0.126 |
+| TR ramp, particles off | RR | 0.084 / 0.416, 0.054 / 0.185, 0.044 | 0.070 / 0.384, 0.042 / 0.122, 0.034 |
+| BA fountain, mist (`ba`; 0,250 800x350) | native | 0.338 / 0.881, 0.212 / 0.602, 0.122 | 0.224 / 0.822, 0.133 / 0.530, 0.078 |
+| BA fountain, mist | RR | 0.640 / 2.292, 0.417 / 1.260, 0.199 (step 0.083) | 0.432 / 1.702, 0.304 / 1.025, 0.193 (step 0.110) |
+| BA fountain, floor (1200,450 700x600) | native | 0.321 / 1.003, 0.247 / 0.961, 0.181 | 0.200 / 0.490, 0.126 / 0.300, 0.067 |
+| BA fountain, floor | RR | 0.288 / 1.109, 0.218 / 0.802, 0.167 (step 0.042) | 0.314 / 1.083, 0.226 / 0.855, 0.146 (step 0.091) |
+| BA fountain, whole frame | native | 1.115, 0.542, 0.275; 3 973 flickering specks | 1.019, 0.456, 0.207; 3 949 |
+
+- **Native: every region steadier**, the see-through surfaces and the opaque ones (the DI history's share on the opaque).
+- **RR: BA's net and floor far steadier** (RR's net 0.465 -> 0.204 px, near native's 0.151; the 28 % brighter RR frame
+  RRLAYER found is gone: means 47.4 -> 33.8, native 33.9). **TR's grille under RR worse with the grate's steam on** -
+  as good as native's gain with the particles off (0.221 -> 0.192): the steam is layer 1 (the nearest particle), and under
+  the upscaler's jitter the nearest particle at a pixel changes from frame to frame - layer 1's surface there changes, the
+  ReSTIR and denoiser histories (their surface tests) don't hold, and RR lays that light over its frame in its
+  transparency layer without a history. The old front layer's history test was looser (2 % of the distance + 1 unit, no
+  normal) and held across particles. The same at BA's mist under RR (its per-pixel std better, its frame-to-frame step
+  up). Named: round U3 lights particles from the froxel volume (render-unify.md E3) - their light then has the volume's
+  history, not a surface's.
+- RR as still as ours: at the net, nearly (0.204 / 0.126 / 0.083 vs 0.151 / 0.091 / 0.051); not where particles are.
+
+**scene_bias** (256 spp, night, realtime / reference whole-frame ratio, native ours; three sessions a side, the same
+plans): bas (BA net) base 0.948 / 0.960 / 0.959 -> after 0.960 / 0.965 / 0.960; ba (fountain) 1.026 / 1.018 / 1.032 ->
+1.032 / 1.024 / 1.024; trg (TR grille + steam) 1.333 / 1.331 / 1.328 -> 1.333 / 1.331 / 1.331. Within the sessions'
+spread at every spot. (The reference no longer draws BA's net opaque at this pose: bas reads ~0.96 on both sides, not
+the ~1.8 of rounds SQUARES2 - FIREFLY - nothing to fix first; the comparison is base against after either way.)
+
+**Noise in motion** (motion_error.ts plan ba --motions pan --terms off --ref-samples 512, native ours; one session a
+side; whole RMSE / revealed pixels' RMSE against the 512-spp reference): moving 16.09 / 14.64 -> 16.17 / 14.01; at the
+stop 17.30 / 17.91 -> 17.33 / 18.56; 5 frames after 17.28 / 18.92 -> 17.28 / 19.61; converged held 17.71 -> 17.85;
+moving against its own converged picture 12.27 -> 12.37 (the references' floor 16.72 / 17.32 both). Not growing beyond a
+session's spread (the revealed pixels at the stop inside round DI2's 18.1 - 19.5); revealed pixels while moving better
+(the skater's and the newly seen surfaces' reservoirs no longer held 20 frames).
+
+**Sharpness** (mean |Laplacian| of the series' time-mean display luma): native unchanged (BA net 0.521 -> 0.526, BA floor
+4.53 -> 4.50, TR ramp 0.326 -> 0.354, TR grille 1.700 -> 1.720); RR at BA the same relative to its mean (net 0.0100 ->
+0.0122 of the mean, floor 0.086 -> 0.090 - base RR was 28 % brighter); RR at TR softer with the steam on (ramp 0.491 ->
+0.352, grille 0.954 -> 0.850), as sharp or sharper with it off (0.485 -> 0.507, 1.036 -> 1.083): the particles' light
+under the jitter (above) - RR resolves less where its transparency layer flickers.
+
+**Cost** (frame_bench --spots ba,bas,trg --tods night --seconds 20, the main install's settings - DLSS Quality + RR,
+denoiser rr; 1920 x 1080 output, 1280 x 720 drawn; pairs base, after, after, base; quiet machine: no game under
+C:\Games\THUG2\, no build, no WoW, the ff sweep finished, CPU ~10 %). The device's span a frame: ba (fountain) 22.83 /
+22.55 -> 25.42 / 24.48 (**+2.3 ms**), bas (net) 27.96 / 26.92 -> 29.86 / 29.18 (**+2.1 ms**), trg 17.57 / 18.16 -> 18.17 /
+18.06 (+0.3 ms). The front layer's own light passes (2.0 / 4.6 ms at ba / bas) are gone; layer 1 through ReSTIR DI
+(+0.5 - 1.0 ms: primary, temporal, spatial), ReSTIR GI (+1.5 - 2.3 ms: samples, continued paths, temporal, spatial) and
+our denoiser (0.5 - 0.9 ms - with `denoiser=rr` it runs for layer 1 alone) cost more than the layer's own passes did:
+**over the plan's +0.5 ms at ba and bas** (the mist and the net fill much of those views). Levers, each needing the
+stability measured again: layer 1's GI spatial reuse (its biggest share) at 1 neighbour already - its samples and
+continued paths per layer-1 pixel are the cost; a half-resolution trace grid for layer 1 (kTraceScale's machinery); U3
+takes the particles (the mist: most of ba's layer 1) out of layer 1.
+
+**Memory**: layer 1's per-pixel state is full size (not compacted): ~420 bytes a pixel more (DI 224, GI 226, the
+denoiser 112, the layer's inputs 32, less the front layer's reservoirs and histories 176) - ~0.87 GB at 1920 x 1080
+drawn, ~0.39 GB at 1280 x 720. The design's "allocated for the compacted list" is a leftover (tile-slot indexing in the
+passes).
+
+**Checks**: rt_lights_check 149 / 149 - the pane 0.9929 x the lamp model's (0.9932 before), the particle 0.9929, the card
+in the air 1.0176 x the floor's integral (0.9854 before) on the new path; round SKIN2's case (the card's cache cells from
+the front layer's update paths) removed with those paths; DEPTH / BIND average the front layer's last 16 frames (its
+history is the denoiser's now, off in those cases); BIND's miss case: the forward pass's one sample (R7) reads 0.886 of
+layer 1 - ReSTIR GI goes on past a cache miss (continue_path), R7 ends one vertex past it - allowed 5 % lower than the
+tolerance with that named (U3 replaces R7). restir 27, restir_gi 40, rt_check 75, rt_reflections 152, upscale 22, water
+56, pbr 78, hdr 131, options 7517 / 0. ff_shader_check --light (RRLAYER's ff change - U1 changes no ff text): 607 876
+shaders, 0 failed; the early depth test in 276 908, 0 wrong; 650 882 pipelines, 0 refused.
 
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 

@@ -32,6 +32,8 @@
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
 #include "gpu_vulkan/vulkan_frames.h"
+#include "gpu_vulkan/vulkan_front_layer.h"
+#include "gpu_vulkan/vulkan_layer_tiles.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_pass_profile.h"
@@ -83,7 +85,8 @@ constexpr uint32_t kBindingLightPool = 22;   // (round PF) the presampled pool (
 constexpr uint32_t kBindingGridPicks = 23;   // (round DO) the light grid's picks (vulkan_light_list.h kLightGridPicks)
 constexpr uint32_t kBindingSplat = 24;       // (round SUBPIX) the emitters' splat: 4 words a pixel (rgb float bits)
 constexpr uint32_t kBindingLayer = 25;       // (round SUBPIX) Ray Reconstruction's transparency layer (rgba16f)
-constexpr uint32_t kBindingCount = 26;
+constexpr uint32_t kBindingMotion = 26;      // (round U1 LAYERS) the view's motion (vulkan_motion.h: rgba16f)
+constexpr uint32_t kBindingCount = 27;
 constexpr uint32_t kMaterialSet = 1;
 
 constexpr uint32_t kGroupSide = 8;
@@ -113,7 +116,13 @@ constexpr uint32_t kInitialCandidates = 8;
 // targets (no ray a neighbour) the pass is one light ray a pixel. (Round DI2) Two, with 8 initial candidates (above).
 constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
-constexpr uint32_t kHistoryCap = 20;
+// (round U1 LAYERS) The temporal reuse's history: at most 2 x a frame's candidates (RTXDI's maxHistoryLength - its default
+// 20 - set to 2). With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
+// spatial neighbours) is an error correlated over 20 frames and a patch of pixels: the denoiser can't average it out and
+// shows it as patches drifting with the camera held. Measured (BA's net and floor, the camera held, native ours, 100
+// frames; 64 x 64 blocks' temporal std): the net 0.105 - 0.123 -> 0.048 (as layer 1 the old front layer's cap - 8 x its 2
+// candidates - gave 0.047), the opaque floor 0.148 - 0.239 -> 0.104 - 0.112. Unbiased either way (RIS's weights).
+constexpr uint32_t kHistoryCap = 2;
 constexpr float kSpatialRadius = 24.0F;
 constexpr float kNormalAgreement = 0.9F;
 constexpr float kPlaneShare = 0.02F;
@@ -167,6 +176,9 @@ constexpr uint32_t kFlagNoSpecular = 64U;
 // (round PERF6) With frame_profile on: what the passes did each frame (the shaders' di_counts, after the not-finite count
 // and its spare words), read back with the pass's time - a burst of slow passes is logged with them (collect_timing).
 constexpr uint32_t kFlagCount = 128U;
+// (round U1 LAYERS) the layer's surfaces are its depth's own (depth_surface): layer 1 - a white diffuser, the draws put
+// their material on its light (its specular is round U2's)
+constexpr uint32_t kFlagDepthSurface = 256U;
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -216,8 +228,14 @@ struct RestirBlock {
     // (round BAKEALB - ray cones) the raster's sampling of the view's pixels: x its level bias (the upscaler's), y its
     // anisotropy (1: none) - the traced primary's passes at the raster's mips
     std::array<float, 4> cone{};
+    // (round U1 LAYERS) xy the layer's tile list (vulkan_layer_tiles.h), z the layer (0 opaque, 1 the front layer)
+    std::array<uint32_t, 4> tiles{};
+    // (round U1 LAYERS - the skater's temporal reuse by the view's motion) the last view's (pixel, depth, 1) -> world, its
+    // forward (w 1: the view's motion bound - vulkan_motion.h)
+    std::array<float, 16> prev_to_world{};
+    std::array<float, 4> prev_forward{};
 };
-static_assert(sizeof(RestirBlock) == (2 * 64) + (14 * 16));
+static_assert(sizeof(RestirBlock) == (3 * 64) + (16 * 16));
 
 // --- the shaders -------------------------------------------------------------------------------------------------------
 
@@ -240,6 +258,9 @@ layout(std140, set = 0, binding = 2) uniform RestirBlock {
     uvec4 surfaces;
     uvec4 grid_shift;
     vec4 cone;
+    uvec4 tiles;
+    mat4 prev_to_world;
+    vec4 prev_forward;
 } pass;
 struct LightEntry {
     float threshold;
@@ -309,6 +330,7 @@ const uint FLAG_BOILING = 16u;
 const uint FLAG_NO_DIFFUSE = 32u;
 const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
+const uint FLAG_DEPTH_SURFACE = 256u; // (round U1 LAYERS) layer 1: the depth's own surface (depth_surface)
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -457,6 +479,9 @@ Surface depth_surface(ivec2 p, vec3 here, vec3 dir)
 const float PRIMARY_NONE = 0.0;
 const float PRIMARY_TRACED = 1.0;
 const float PRIMARY_DEPTH = 2.0;
+// (round U1 LAYERS) a pixel's rows: the five above, then where its point was the frame before (xyz; w 1: moved by the
+// view's motion - PASS_PRIMARY)
+const uint SHARED_ROWS = 6u;
 layout(buffer_reference, buffer_reference_align = 16, scalar) writeonly buffer SharedSurfaces { vec4 rows[]; };
 // (round ALBEDO - `pt frames ... inputs`' di_material) the traced primary's material id + 1 (0: none) in the F0 row's w
 uint g_primary_material = 0u;
@@ -464,7 +489,7 @@ Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, flo
 {
     if (pass.surfaces.z != 0u) {
         ivec2 local = p - pass.rect.xy;
-        uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 5u;
+        uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS;
         SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
         uint flags = (s.object ? 1u : 0u) | (metal ? 2u : 0u);
         rows.rows[at] = vec4(s.at, s.valid ? 1.0 : 0.0);
@@ -501,6 +526,10 @@ Surface primary(ivec2 p)
     }
     dir = (here - eye) / expected;
     reach = expected * 1.05 + 1.0;
+    // (round U1 LAYERS) layer 1: the depth's own surface - a white diffuser (its draws put their material on its light)
+    if ((pass.counts.w & FLAG_DEPTH_SURFACE) != 0u) {
+        return shared_primary(p, depth_surface(p, here, dir), false, vec3(0.0), 1.0, PRIMARY_DEPTH);
+    }
 #endif
     uint instance;
     uint primitive;
@@ -614,7 +643,7 @@ Surface primary(ivec2 p)
 layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer SharedRows { vec4 rows[]; };
 Surface primary_found(ivec2 local)
 {
-    uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 5u;
+    uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS;
     SharedRows rows = SharedRows(pass.surfaces.xy);
     vec4 a = rows.rows[at];
     vec4 n = rows.rows[at + 1u];
@@ -636,17 +665,69 @@ Surface primary_found(ivec2 local)
 #endif
     return s;
 }
+// (round U1 LAYERS) Where the pixel's point was the frame before (PASS_PRIMARY's sixth row: the view's motion where a
+// draw moved it - the skater -, else the point itself).
+vec3 primary_then(ivec2 local, vec3 at)
+{
+    SharedRows rows = SharedRows(pass.surfaces.xy);
+    vec4 then = rows.rows[(uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS + 5u];
+    return then.w > 0.5 ? then.xyz : at;
+}
 
 #ifdef PASS_PRIMARY
+#ifndef CHECK
+// (round U1 LAYERS - the denoiser's point_then, vulkan_denoise.cpp) Where the pixel's point was the frame before, by the
+// view's motion where a draw wrote it and it isn't the camera's own (a moving object - the skater): its point on that
+// pixel's ray in the last view at the depth it had then. False: the world's - the camera's reprojection of the point.
+layout(set = 0, binding = 26, rgba16f) uniform readonly image2D u_motion;
+const float MOTION_NONE = 999.0;
+const float MOTION_OWN = 0.5; // (pixels: the motion's halves keep a few hundredths at a frame's moves)
+bool point_then(ivec2 p, vec3 at, out vec3 then)
+{
+    then = at;
+    if (!(pass.prev_forward.w > 0.5)) {
+        return false;
+    }
+    vec4 m = imageLoad(u_motion, p);
+    if (!(m.x < MOTION_NONE) || !(m.w > 0.0)) {
+        return false;
+    }
+    vec2 px = vec2(p) + 0.5 + m.xy * vec2(pass.rect.zw);
+    vec4 clip = pass.prev_to_pixel * vec4(at, 1.0);
+    if (clip.w > 0.0 && distance(px, clip.xy / clip.w) <= MOTION_OWN) {
+        return false;
+    }
+    vec4 a = pass.prev_to_world * vec4(px, 0.5, 1.0);
+    vec3 ray = a.xyz / a.w - pass.prev_eye.xyz;
+    float along = abs(dot(ray, pass.prev_forward.xyz));
+    if (!(along > 0.0)) {
+        return false;
+    }
+    then = pass.prev_eye.xyz + ray * (m.w / along);
+    return true;
+}
+#endif
 // (round PERF6) The pixels' primary surfaces - the camera rays and their hit surfaces - in a pass of their own (wavefront
 // style, as ReSTIR GI's samples, round PERF5): the temporal pass then holds the light points and light rays alone.
+// (Round U1 LAYERS) Over the layer's tiles (vulkan_layer_tiles.h); and where the point was the frame before - the shared
+// rows' sixth - for both ReSTIRs' temporal reuse.
 void main()
 {
-    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(local, pass.rect.zw))) {
+    ivec2 local;
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
-    put_surface(uint(local.y * pass.rect.z + local.x), primary(pass.rect.xy + local));
+    Surface s = primary(pass.rect.xy + local);
+    put_surface(uint(local.y * pass.rect.z + local.x), s);
+    if (pass.surfaces.z != 0u) {
+        vec3 then = s.at;
+        bool moved = false;
+#ifndef CHECK
+        moved = s.valid && point_then(pass.rect.xy + local, s.at, then);
+#endif
+        SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
+        rows.rows[(uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS + 5u] = vec4(then, moved ? 1.0 : 0.0);
+    }
     if ((pass.counts.w & FLAG_COUNT) != 0u) {
         count_one(DI_COUNT_CAMERA_CANDIDATES, g_ray_candidates[0]);
     }
@@ -957,7 +1038,11 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
     // 2. the reservoir this point had last frame - (round PT4d) a neighbour's in its 4 x 4 block by the frame's permutation
     bool has_then = false;
     if ((pass.counts.w & FLAG_TEMPORAL) != 0u) {
-        vec4 q = pass.prev_to_pixel * vec4(s.at, 1.0);
+        // (round U1 LAYERS) the point where it was the frame before - moved by the view's motion where a draw moved it
+        // (the skater: its reservoirs reused as it moves - before, every moving pixel started afresh), else itself
+        Surface s_then = s;
+        s_then.at = pass.surfaces.z != 0u ? primary_then(local, s.at) : s.at;
+        vec4 q = pass.prev_to_pixel * vec4(s_then.at, 1.0);
         if (q.w > 0.0) {
             ivec2 before = ivec2(floor(q.xy / q.w)) - pass.rect.xy;
             if ((pass.counts.w & FLAG_PERMUTE) != 0u) {
@@ -966,7 +1051,7 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
             if (all(greaterThanEqual(before, ivec2(0))) && all(lessThan(before, pass.rect.zw))) {
                 uint j = uint(before.y * pass.rect.z + before.x);
                 Surface then = surface_of(before_at[j], before_more[j]);
-                has_then = alike(s, then);
+                has_then = alike(s_then, then);
                 if (has_then) {
                     Reservoir h = reservoir_of(res_b[2u * j], res_b[2u * j + 1u]);
                     h.M = min(h.M, cap);
@@ -1011,8 +1096,8 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
 }
 void main()
 {
-    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
-    bool inside = all(lessThan(local, pass.rect.zw));
+    ivec2 local;
+    bool inside = layer_pixel(pass.tiles.xy, local) && all(lessThan(local, pass.rect.zw));
     uint i = uint(local.y * pass.rect.z + local.x);
     float weight = 0.0;
     Reservoir r = no_reservoir(0.0);
@@ -1057,8 +1142,8 @@ void put_result(ivec2 p, uint i, vec3 lamps, vec3 on_albedo, vec3 specular, vec3
 }
 void main()
 {
-    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(local, pass.rect.zw))) {
+    ivec2 local;
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
     ivec2 p = pass.rect.xy + local;
@@ -1790,6 +1875,8 @@ std::string shader_source(Shader which, bool check)
         // (round PERF3) the grid's cells' state words (grid_cell_of)
         source += "#define GRID_STATE_WORD " + std::to_string(kGridStateWord) + "u\nlayout(std430, set = 0, binding = " +
                   std::to_string(kBindingGridPicks) + ") buffer GridWords { uvec4 grid_words[]; };\n";
+        source += "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n#extension GL_EXT_scalar_block_layout : require\n";
+        source += layer_tiles_glsl(); // (round U1 LAYERS: the passes over a layer's tiles)
         source += kRestirBody;
     }
     return source;
@@ -1926,6 +2013,21 @@ struct Timing {
     uint64_t tables = 0;
 };
 
+// (round U1 LAYERS) A layer's per-pixel state: its reservoirs (this frame's after the temporal pass, after the spatial
+// pass - the next frame's history), its surfaces this frame and the last ([now], [before] in turn) and its primary
+// surfaces shared with ReSTIR GI (kSharedSurfaceBytes a pixel).
+struct DiLayer {
+    DeviceBuffer reservoirs_a;
+    DeviceBuffer reservoirs_b;
+    std::array<DeviceBuffer, 2> at{};
+    std::array<DeviceBuffer, 2> more{};
+    DeviceBuffer shared;
+    SharedPrimary shared_view;
+    bool history = false;       // last frame's reservoirs and surfaces are this view's
+    uint64_t history_layout = 0;
+    bool history_check = false; // (made by the check's variant)
+};
+
 struct RestirState {
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1983,22 +2085,16 @@ struct RestirState {
     double power = 0.0; // (the table's total: 0 - every lamp off, nothing emitting - nothing to light)
     uint64_t layout_key = 0; // which light an entry is (the list's triangles, the lamps' count): history across it only
     std::vector<rt::Emitter> local_lamps; // (the lamps the records were made from - restir_local_lights)
-    // per pixel
+    // per pixel - (round U1 LAYERS) a layer each (DiLayer: 0 the opaque surfaces, 1 the front layer)
     uint32_t width = 0;
     uint32_t height = 0;
-    DeviceBuffer reservoirs_a;
-    DeviceBuffer reservoirs_b;
-    std::array<DeviceBuffer, 2> at{};
-    std::array<DeviceBuffer, 2> more{};
+    std::array<DiLayer, 2> layers{};
     DeviceBuffer sums;
     DeviceBuffer counters;
-    DeviceBuffer shared; // (round OM) the view's primary surface for ReSTIR GI (kSharedSurfaceBytes a pixel)
-    SharedPrimary shared_view;
     uint64_t frames = 0;
-    bool history = false;       // last frame's reservoirs and surfaces are this view's
-    uint64_t history_layout = 0;
-    bool history_check = false; // (made by the check's variant)
     std::array<float, 16> prev_to_pixel{};
+    std::array<float, 16> prev_to_world{}; // (round U1 LAYERS - the view's motion: the last view's pixels to the world)
+    std::array<float, 3> prev_forward{};
     std::array<float, 3> prev_eye{};
     bool accumulate = true; // (the check's: this frame's estimate added to the sums)
     bool restart = false;
@@ -2101,7 +2197,7 @@ bool ensure_scan(Backend& state, std::string* error)
             } else if (binding == kBindingBlock) {
                 type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             } else if (binding == kBindingDepth || binding == kBindingLampsOut || binding == kBindingLampsOnOut ||
-                       binding == kBindingSpecularOut || binding == kBindingLayer) {
+                       binding == kBindingSpecularOut || binding == kBindingLayer || binding == kBindingMotion) {
                 type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             }
             core::at(bindings, binding) = {.binding = binding,
@@ -2821,7 +2917,12 @@ void forget_restir_history()
     forget_restir_history_locked();
 }
 
-void forget_restir_history_locked() { restir_state().history = false; }
+void forget_restir_history_locked()
+{
+    for (DiLayer& layer : restir_state().layers) {
+        layer.history = false;
+    }
+}
 
 void set_restir_accumulate(bool on)
 {
@@ -2879,14 +2980,15 @@ bool read_restir_primary(Backend& state, RestirPrimaryReadback* out)
 {
     *out = RestirPrimaryReadback{};
     RestirState& own = restir_state();
-    if (own.shared.buffer == VK_NULL_HANDLE || own.width == 0 || own.height == 0 || !finish_work(state)) {
+    const DeviceBuffer& shared = core::at(own.layers, 0).shared;
+    if (shared.buffer == VK_NULL_HANDLE || own.width == 0 || own.height == 0 || !finish_work(state)) {
         return false;
     }
     const std::size_t pixels = static_cast<std::size_t>(own.width) * own.height;
     constexpr std::size_t kRowFloats = kSharedSurfaceBytes / sizeof(float);
     constexpr std::size_t kAlbedoRow = 3; // (at, normal, triangle normal, albedo + kind, F0)
     std::vector<uint8_t> bytes;
-    if (!state.memory.read_buffer(own.shared, 0, pixels * kSharedSurfaceBytes, &bytes) ||
+    if (!state.memory.read_buffer(shared, 0, pixels * kSharedSurfaceBytes, &bytes) ||
         bytes.size() < pixels * kSharedSurfaceBytes) {
         return false;
     }
@@ -2927,9 +3029,19 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
 {
     RestirState& own = restir_state();
     own.lit_view = false;
-    own.shared_view = SharedPrimary{}; // (round OM: none for this view until its first pass is recorded)
+    for (DiLayer& layer : own.layers) {
+        layer.shared_view = SharedPrimary{}; // (round OM: none for this view until its first pass is recorded)
+    }
     const bool check = own.overrides.on;
-    if (own.failed || (!check && !wanted(state)) || !state.context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
+    // (round U1 LAYERS) the layers it lights: layer 0 where the direct light is ReSTIR's (else the lamps pass lights the
+    // opaque surfaces - tier B), layer 1 wherever the view has one (vulkan_front_layer.h - ReSTIR is its only light)
+    LayerOne one;
+    const bool layer_one = !check && front_layer_one(state, &one);
+    const bool layer_zero = check || wanted(state);
+    if (!layer_one) {
+        core::at(own.layers, 1).history = false;
+    }
+    if (own.failed || (!layer_zero && !layer_one) || !state.context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
         return false;
     }
     const SceneView scene = current_scene(state);
@@ -2948,11 +3060,17 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (own.material_layout != state.materials.layout()) {
         return false;
     }
-    // the view's rectangle and its images
-    const SurfaceInputs* const inputs = check ? nullptr : surface_inputs(state);
+    // the view's rectangle and its images (each layer's inputs: layer 0's the view's, layer 1's the front layer's)
+    const SurfaceInputs* const inputs = check || !layer_zero ? nullptr : surface_inputs(state);
+    if (layer_zero && !check &&
+        (inputs == nullptr || inputs->depth == nullptr || inputs->lamps == nullptr || inputs->lamps_on == nullptr ||
+         inputs->specular == nullptr)) {
+        return false;
+    }
+    const Image* const sized = inputs != nullptr ? inputs->lamps : (layer_one ? one.inputs.lamps : nullptr);
     std::array<uint32_t, 4> rect = view.rect;
-    if (inputs != nullptr) {
-        const Extent extent{.width = inputs->lamps->extent.width, .height = inputs->lamps->extent.height};
+    if (sized != nullptr) {
+        const Extent extent{.width = sized->extent.width, .height = sized->extent.height};
         core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
         core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
         core::at(rect, 2) = std::min(core::at(rect, 2), extent.width - core::at(rect, 0));
@@ -2979,30 +3097,28 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (!keep_local_lights(state, own, commands, scene, lighting)) {
         return false;
     }
-    if (!(own.power > 0.0) && !check) {
-        // (no lamp on and nothing emitting - by day: the inputs were begun with no lamps; nothing to trace)
-        own.history = false;
-        own.lit_view = true;
-        return true;
+    // (no lamp on and nothing emitting - by day: the inputs were begun with no lamps; nothing to trace. (Round U1 LAYERS)
+    // The primary surfaces are still found: they are ReSTIR GI's too, and where the view's motion puts each point.)
+    const bool lights = check || own.power > 0.0;
+    if (lights) {
+        // (round VEIL) the presampled pool made each frame ReSTIR DI runs, as its grid is: the forward pass's see-through
+        // fragments take their local lights from them whether or not ReSTIR GI runs (GI then finds it made this frame)
+        static_cast<void>(keep_light_pool(state, own, commands, scene,
+                                          core::at(own.emitters, static_cast<std::size_t>(std::max(own.list_now, 0)))));
     }
-    // (round VEIL) the presampled pool made each frame ReSTIR DI runs, as its grid is: the forward pass's see-through
-    // fragments take their local lights from them whether or not ReSTIR GI runs (GI then finds it made this frame)
-    static_cast<void>(keep_light_pool(state, own, commands, scene,
-                                      core::at(own.emitters, static_cast<std::size_t>(std::max(own.list_now, 0)))));
     // the per-pixel buffers (a new size: no history)
     const std::size_t pixels = static_cast<std::size_t>(width) * height;
     const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     if (own.width != width || own.height != height) {
-        own.history = false;
+        for (DiLayer& layer : own.layers) {
+            layer.history = false;
+        }
         own.width = width;
         own.height = height;
         own.restart = true;
     }
-    // (round BUDGET: a reservoir two words - the second its sample's emission)
-    bool made = ensure_buffer(state, &own.reservoirs_a, pixels * 32, storage, BufferPlace::kDevice) &&
-                ensure_buffer(state, &own.reservoirs_b, pixels * 32, storage, BufferPlace::kDevice) &&
-                ensure_buffer(state, &own.counters, kCountersBytes, storage, BufferPlace::kDevice) &&
+    bool made = ensure_buffer(state, &own.counters, kCountersBytes, storage, BufferPlace::kDevice) &&
                 (!check || ensure_buffer(state, &own.sums, pixels * 2 * 16, storage, BufferPlace::kDevice)) &&
                 ensure_buffer(state, &own.bounds, std::max<VkDeviceSize>(own.entries, 1) * kRecordStride * 16, storage,
                               BufferPlace::kDevice) &&
@@ -3014,29 +3130,44 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                 ensure_buffer(state, &own.grid_picks,
                               ((static_cast<VkDeviceSize>(kGridStateWord) + kGridCells) * 4 * sizeof(uint32_t)),
                               storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
-    for (std::size_t k = 0; k < 2 && made; ++k) {
-        made = ensure_buffer(state, &core::at(own.at, k), pixels * 16, storage, BufferPlace::kDevice) &&
-               ensure_buffer(state, &core::at(own.more, k), pixels * 16, storage, BufferPlace::kDevice);
+    const std::array<bool, 2> lit{layer_zero, layer_one};
+    for (std::size_t k = 0; k < own.layers.size() && made; ++k) {
+        if (!core::at(lit, k)) {
+            continue;
+        }
+        DiLayer& layer = core::at(own.layers, k);
+        // (round BUDGET: a reservoir two words - the second its sample's emission)
+        made = ensure_buffer(state, &layer.reservoirs_a, pixels * 32, storage, BufferPlace::kDevice) &&
+               ensure_buffer(state, &layer.reservoirs_b, pixels * 32, storage, BufferPlace::kDevice);
+        for (std::size_t h = 0; h < 2 && made; ++h) {
+            made = ensure_buffer(state, &core::at(layer.at, h), pixels * 16, storage, BufferPlace::kDevice) &&
+                   ensure_buffer(state, &core::at(layer.more, h), pixels * 16, storage, BufferPlace::kDevice);
+        }
+        // (round OM) the shared primary surface, read by ReSTIR GI through its address - (round PERF6) and by this view's
+        // temporal pass (PASS_PRIMARY writes it): made whether or not GI may read it
+        made = made && ensure_buffer(state, &layer.shared, pixels * kSharedSurfaceBytes,
+                                     storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
     }
-    // (round OM) the shared primary surface, read by ReSTIR GI through its address - (round PERF6) and by this view's
-    // temporal pass (PASS_PRIMARY writes it): made whether or not GI may read it
-    made = made && ensure_buffer(state, &own.shared, pixels * kSharedSurfaceBytes,
-                                 storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
     const bool sharing = shared_primary_on() && made;
+    // (round U1 LAYERS) the layers' tile lists: layer 0 every tile of the view, layer 1 the front layer's
+    std::array<LayerTiles, 2> tiles{};
+    made = made && (!layer_zero || all_tiles(state, width, height, &core::at(tiles, 0)));
+    if (layer_one) {
+        core::at(tiles, 1) = one.tiles;
+    }
     // (round SUBPIX) the emitters' splat - Ray Reconstruction's view, its draws splitting their small emitters (the
     // fragment barycentrics: ff_shaders.cpp emission_kept), the list in use
-    const bool splatting = made && !check && inputs != nullptr && ray_reconstruction_active() &&
-                           state.context.fragment_barycentrics_enabled() && own.list_now >= 0 && !own.triangle_powers.empty() &&
+    const bool splatting = made && lights && !check && inputs != nullptr && ray_reconstruction_active() &&
+                           state.context.fragment_barycentrics_enabled() && own.list_now >= 0 &&
+                           !own.triangle_powers.empty() &&
                            ensure_buffer(state, &own.splat, pixels * 4 * sizeof(uint32_t), storage, BufferPlace::kDevice);
     if (!made) {
         if (first_report(state, kReportBuffers)) {
             get_log("restir: the reservoirs (%ux%u) couldn't be made - the lamps pass lights the lamps", width, height);
         }
-        own.history = false;
-        return false;
-    }
-    if (inputs != nullptr && (inputs->depth == nullptr || inputs->lamps == nullptr || inputs->lamps_on == nullptr ||
-                            inputs->specular == nullptr)) {
+        for (DiLayer& layer : own.layers) {
+            layer.history = false;
+        }
         return false;
     }
 
@@ -3044,16 +3175,24 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const bool counting = !check && frame_profile::on() && ensure_timing(state, own) &&
                           ensure_buffer(state, &own.timing.counts, kTimingSlots * kCountersBytes,
                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack);
+    // (round U1 LAYERS - the skater's temporal reuse) the view's motion, where a draw wrote it this frame at this size
+    // (layer 0's surfaces: the prepass's draws write it - vulkan_motion.h)
+    const MotionVectors& motion = state.motion;
+    Image* const motion_image = !check && inputs != nullptr && motion.active && motion.frame == state.frame &&
+                                        motion.image.image != VK_NULL_HANDLE &&
+                                        motion.image.extent.width == inputs->lamps->extent.width &&
+                                        motion.image.extent.height == inputs->lamps->extent.height
+                                    ? &state.motion.image
+                                    : nullptr;
 
-    // the block
+    // the block (each layer's from it)
     ++own.frames;
     const std::size_t now = own.frames & 1U;
     const std::size_t before = now ^ 1U;
-    const bool history = own.history && invertible && own.history_layout == own.layout_key && own.history_check == check &&
-                         (!check || own.overrides.temporal);
     RestirBlock block;
     block.to_world = column_major(to_world);
     block.prev_to_pixel = own.prev_to_pixel;
+    block.prev_to_world = own.prev_to_world;
     block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                  rt::frame_pre_exposure()};
     block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
@@ -3062,14 +3201,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const uint32_t candidates =
         check && own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates;
     const uint32_t spatial = check && own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours;
-    const uint32_t flags = (history ? kFlagTemporal : 0U) | (spatial > 0 ? kFlagSpatial : 0U) |
-                           (check && own.accumulate ? kFlagAccumulate : 0U) |
-                           (!check || own.overrides.permutation ? kFlagPermute : 0U) |
-                           (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) |
-                           (counting ? kFlagCount : 0U);
-    block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
-    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap * candidates,
-                    check ? own.overrides.seed : 0x2545F491U};
+    const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
+    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap * candidates, seed};
     block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
     block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
@@ -3084,7 +3217,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     block.list = {kListCapacity, 0U, 0U, 0U};
     // (round PT4c) the light grid round the camera, its corner on a cell's boundary (cells keep their place in the world
     // while the camera moves within one)
-    const bool grid = (!check || own.overrides.grid) && own.entries > 0;
+    const bool grid = lights && (!check || own.overrides.grid) && own.entries > 0;
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const uint32_t across = axis == 1 ? kGridUp : kGridAcross;
         const float corner = std::floor(core::at(view.camera.position, axis) / kGridSide) - static_cast<float>(across / 2);
@@ -3097,28 +3230,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     core::at(block.list, 2) = check ? 1U : 0U; // (round PERF3: the check makes every cell)
     core::at(block.grid, 3) = kGridSide;
     block.grid_cells = {kGridAcross, kGridUp, kGridAcross, grid ? kGridSlots : 0U};
-    VkDeviceAddress shared_address = 0;
-    {
-        const VkBufferDeviceAddressInfo address_info{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = own.shared.buffer};
-        shared_address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
-        block.shared = {static_cast<uint32_t>(shared_address & 0xFFFFFFFFULL), static_cast<uint32_t>(shared_address >> 32U),
-                        1U, 0U};
-    }
-    std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
-    std::memcpy(block_bytes.data(), &block, sizeof(block));
-    const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
-    if (!block_span) {
-        return false;
-    }
-    if (sharing) { // (round OM: what ReSTIR GI's passes of this view may read)
-        own.shared_view = {.address = shared_address,
-                           .serial = state.frames.serial(),
-                           .rect = block.rect,
-                           .to_world = block.to_world,
-                           .eye = {core::at(block.eye, 0), core::at(block.eye, 1), core::at(block.eye, 2)},
-                           .check = check};
-    }
+    block.prev_forward = {core::at(own.prev_forward, 0), core::at(own.prev_forward, 1), core::at(own.prev_forward, 2), 0.0F};
 
     // the passes
     const bool timed = ensure_timing(state, own);
@@ -3141,18 +3253,33 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (splatting) {
         vkCmdFillBuffer(commands, own.splat.buffer, 0, VK_WHOLE_SIZE, 0); // (round SUBPIX)
     }
+    if (layer_one) {
+        // (round U1 LAYERS) layer 1's surfaces this frame none but its tiles' (the passes run over those alone; a
+        // neighbour or a history pixel in another tile is no surface - not an older frame's)
+        vkCmdFillBuffer(commands, core::at(core::at(own.layers, 1).at, now).buffer, 0, VK_WHOLE_SIZE, 0);
+    }
     barrier(commands,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
             VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
                 VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
             VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
-                VK_ACCESS_UNIFORM_READ_BIT);
-    if (inputs != nullptr) {
-        for (Image* image : {inputs->depth, inputs->lamps, inputs->lamps_on, inputs->specular}) {
-            Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
+                VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    std::vector<Image*> images_used;
+    const std::array<const SurfaceInputs*, 2> layer_inputs_of{inputs, layer_one ? &one.inputs : nullptr};
+    for (const SurfaceInputs* layer_inputs : layer_inputs_of) {
+        if (layer_inputs != nullptr) {
+            for (Image* image : {layer_inputs->depth, layer_inputs->lamps, layer_inputs->lamps_on, layer_inputs->specular}) {
+                images_used.push_back(image);
+            }
         }
+    }
+    if (motion_image != nullptr) {
+        images_used.push_back(motion_image);
+    }
+    for (Image* image : images_used) {
+        Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
     const VkWriteDescriptorSetAccelerationStructureKHR scene_info{
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
@@ -3163,132 +3290,201 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         return VkDescriptorBufferInfo{.buffer = buffer.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
     };
     const DeviceBuffer& list = core::at(own.emitters, static_cast<std::size_t>(std::max(own.list_now, 0)));
-    const std::array<VkDescriptorBufferInfo, 16> buffers{
-        VkDescriptorBufferInfo{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes},
-        VkDescriptorBufferInfo{.buffer = block_span->buffer, .offset = block_span->offset, .range = sizeof(RestirBlock)},
-        whole(own.lights),
-        whole(list),
-        whole(own.lamps),
-        whole(own.reservoirs_a),
-        whole(own.reservoirs_b),
-        whole(core::at(own.at, now)),
-        whole(core::at(own.more, now)),
-        whole(core::at(own.at, before)),
-        whole(core::at(own.more, before)),
-        whole(check ? own.sums : own.counters),
-        whole(own.counters),
-        whole(own.bounds),
-        whole(own.cells),
-        whole(own.grid_picks)};
-    constexpr std::array<uint32_t, 16> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
-                                                       kBindingEmitters,    kBindingLamps,      kBindingReservoirsA,
-                                                       kBindingReservoirsB, kBindingNowAt,      kBindingNowMore,
-                                                       kBindingBeforeAt,    kBindingBeforeMore, kBindingSums,
-                                                       kBindingCounters,    kBindingBounds,     kBindingCells,
-                                                       kBindingGridPicks};
-    std::array<VkDescriptorImageInfo, 4> images{};
-    if (inputs != nullptr) {
-        images = {VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = inputs->depth->view,
-                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-                  VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = inputs->lamps->view,
-                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-                  VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = inputs->lamps_on->view,
-                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-                  VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = inputs->specular->view,
-                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL}};
-    }
-    std::vector<VkWriteDescriptorSet> writes;
-    const auto add = [&writes](uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* buffer,
-                               const VkDescriptorImageInfo* image, const void* next) {
-        VkWriteDescriptorSet one{};
-        one.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        one.pNext = next;
-        one.dstBinding = binding;
-        one.descriptorCount = 1;
-        one.descriptorType = type;
-        one.pBufferInfo = buffer;
-        one.pImageInfo = image;
-        writes.push_back(one);
-    };
-    add(kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, &scene_info);
-    const VkDescriptorBufferInfo splat_info = whole(own.splat);
-    if (splatting) {
-        add(kBindingSplat, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &splat_info, nullptr, nullptr); // (round SUBPIX)
-    }
-    for (std::size_t k = 0; k < buffers.size(); ++k) {
-        add(core::at(kBufferBindings, k),
-            core::at(kBufferBindings, k) == kBindingBlock ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                                                          : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            &core::at(buffers, k), nullptr, nullptr);
-    }
-    if (inputs != nullptr) {
-        add(kBindingDepth, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 0), nullptr);
-        add(kBindingLampsOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 1), nullptr);
-        add(kBindingLampsOnOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 2), nullptr);
-        add(kBindingSpecularOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 3), nullptr);
-    }
     const VkDescriptorSet material_set = state.materials.descriptor_set();
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, kMaterialSet, 1, &material_set, 0,
-                            nullptr);
-    vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0, static_cast<uint32_t>(writes.size()),
-                              writes.data());
     const std::size_t variant = check ? 1U : 0U;
-    const uint32_t groups_x = (width + kGroupSide - 1) / kGroupSide;
-    const uint32_t groups_y = (height + kGroupSide - 1) / kGroupSide;
-    if (own.entries > 0) {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiGrid); // (round PF)
+    const VkDescriptorBufferInfo splat_info = whole(own.splat);
+    // A layer's bindings pushed (its block, buffers and images).
+    const auto bind = [&](const RingSpan& block_span, const DiLayer& layer, const SurfaceInputs* layer_inputs, bool motion) {
+        const std::array<VkDescriptorBufferInfo, 16> buffers{
+            VkDescriptorBufferInfo{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes},
+            VkDescriptorBufferInfo{.buffer = block_span.buffer, .offset = block_span.offset, .range = sizeof(RestirBlock)},
+            whole(own.lights),
+            whole(list),
+            whole(own.lamps),
+            whole(layer.reservoirs_a),
+            whole(layer.reservoirs_b),
+            whole(core::at(layer.at, now)),
+            whole(core::at(layer.more, now)),
+            whole(core::at(layer.at, before)),
+            whole(core::at(layer.more, before)),
+            whole(check ? own.sums : own.counters),
+            whole(own.counters),
+            whole(own.bounds),
+            whole(own.cells),
+            whole(own.grid_picks)};
+        constexpr std::array<uint32_t, 16> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
+                                                           kBindingEmitters,    kBindingLamps,      kBindingReservoirsA,
+                                                           kBindingReservoirsB, kBindingNowAt,      kBindingNowMore,
+                                                           kBindingBeforeAt,    kBindingBeforeMore, kBindingSums,
+                                                           kBindingCounters,    kBindingBounds,     kBindingCells,
+                                                           kBindingGridPicks};
+        std::array<VkDescriptorImageInfo, 5> images{};
+        if (layer_inputs != nullptr) {
+            const auto info = [](const Image* image) {
+                return VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = image->view,
+                                             .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            };
+            // (no motion: the lamps input in its place - an image of its format, never read: prev_forward.w 0)
+            images = {info(layer_inputs->depth), info(layer_inputs->lamps), info(layer_inputs->lamps_on),
+                      info(layer_inputs->specular), info(motion && motion_image != nullptr ? motion_image : layer_inputs->lamps)};
+        }
+        std::vector<VkWriteDescriptorSet> writes;
+        const auto add = [&writes](uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* buffer,
+                                   const VkDescriptorImageInfo* image, const void* next) {
+            VkWriteDescriptorSet one_write{};
+            one_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            one_write.pNext = next;
+            one_write.dstBinding = binding;
+            one_write.descriptorCount = 1;
+            one_write.descriptorType = type;
+            one_write.pBufferInfo = buffer;
+            one_write.pImageInfo = image;
+            writes.push_back(one_write);
+        };
+        add(kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, &scene_info);
+        if (splatting) {
+            add(kBindingSplat, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &splat_info, nullptr, nullptr); // (round SUBPIX)
+        }
+        for (std::size_t k = 0; k < buffers.size(); ++k) {
+            add(core::at(kBufferBindings, k),
+                core::at(kBufferBindings, k) == kBindingBlock ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                                                              : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                &core::at(buffers, k), nullptr, nullptr);
+        }
+        if (layer_inputs != nullptr) {
+            add(kBindingDepth, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 0), nullptr);
+            add(kBindingLampsOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 1), nullptr);
+            add(kBindingLampsOnOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 2), nullptr);
+            add(kBindingSpecularOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 3), nullptr);
+            add(kBindingMotion, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(images, 4), nullptr);
+        }
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, kMaterialSet, 1, &material_set, 0,
+                                nullptr);
+        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
+                                  static_cast<uint32_t>(writes.size()), writes.data());
+    };
+    const auto step_barrier = [commands](bool last) {
+        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                last ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                last ? VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT
+                     : VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    };
+    if (lights && own.entries > 0) {
         // (round PT4c) the light grid: the entries' bounds - (round BUDGET) and their prepared records, which every pass
-        // reads, grid or not -, then every cell's slots
+        // reads, grid or not -, then every cell's slots - once a frame, for both layers
+        RestirBlock grid_block = block;
+        grid_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), debug_flags(check)};
+        std::array<uint8_t, sizeof(RestirBlock)> grid_bytes{};
+        std::memcpy(grid_bytes.data(), &grid_block, sizeof(grid_block));
+        const std::optional<RingSpan> grid_span = state.ring.copy(grid_bytes, kUniformAlignment);
+        if (!grid_span) {
+            return false;
+        }
+        bind(*grid_span, core::at(own.layers, layer_zero ? 0U : 1U), nullptr, false);
+        const FrameStep step(state.frames, commands, gpu_markers::section::kDiGrid); // (round PF)
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.bounds_pass);
         vkCmdDispatch(commands, (own.entries + kScanGroup - 1) / kScanGroup, 1, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        step_barrier(false);
+        if (grid) {
+            // (round NOISE2) one workgroup a cell
+            static_assert(kGridCells <= kMostGroupsX);
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.cells_pass);
+            vkCmdDispatch(commands, kGridCells, 1, 1);
+            step_barrier(false);
+            own.grid_serial = state.frames.serial(); // (round DO: the grid's picks this frame's, of this table)
+            own.grid_table = own.table_key;
+        }
     }
-    if (grid) {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiGrid);
-        // (round NOISE2) one workgroup a cell
-        static_assert(kGridCells <= kMostGroupsX);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.cells_pass);
-        vkCmdDispatch(commands, kGridCells, 1, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        own.grid_serial = state.frames.serial(); // (round DO: the grid's picks this frame's, of this table)
-        own.grid_table = own.table_key;
-    }
-    {
-        // (round PERF6) the primary surfaces in their own pass (the camera rays), then the candidates and the reuse
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiPrimary);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, variant));
-        vkCmdDispatch(commands, groups_x, groups_y, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-    }
-    {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiTemporal); // (round PF)
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
-        vkCmdDispatch(commands, groups_x, groups_y, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-    }
-    {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDiSpatial);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, variant));
-        vkCmdDispatch(commands, groups_x, groups_y, 1);
-        barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+    bool history_used = false;
+    for (std::size_t k = 0; k < own.layers.size(); ++k) {
+        if (!core::at(lit, k)) {
+            continue;
+        }
+        DiLayer& layer = core::at(own.layers, k);
+        const SurfaceInputs* const layer_inputs = k == 0 ? inputs : &one.inputs;
+        const bool history = layer.history && invertible && layer.history_layout == own.layout_key &&
+                             layer.history_check == check && (!check || own.overrides.temporal);
+        history_used = history_used || history;
+        // (round FA - the debug views: layer 1 is the `front` term's)
+        const uint32_t terms = k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular : 0U;
+        const uint32_t flags = (history ? kFlagTemporal : 0U) | (spatial > 0 ? kFlagSpatial : 0U) |
+                               (check && own.accumulate ? kFlagAccumulate : 0U) |
+                               (!check || own.overrides.permutation ? kFlagPermute : 0U) |
+                               (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) | terms |
+                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagDepthSurface : 0U);
+        RestirBlock layer_block = block;
+        layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
+        // (each layer its own random sequences: a pixel's two layers draw apart)
+        core::at(layer_block.params, 3) = seed ^ (k == 0 ? 0U : 0x4C415931U);
+        layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
+                             static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
+        core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;
+        const VkBufferDeviceAddressInfo address_info{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = layer.shared.buffer};
+        const VkDeviceAddress shared_address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
+        layer_block.shared = {static_cast<uint32_t>(shared_address & 0xFFFFFFFFULL),
+                              static_cast<uint32_t>(shared_address >> 32U), 1U, 0U};
+        std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
+        std::memcpy(block_bytes.data(), &layer_block, sizeof(layer_block));
+        const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
+        if (!block_span) {
+            return false;
+        }
+        if (sharing) { // (round OM: what ReSTIR GI's passes of this view may read)
+            layer.shared_view = {.address = shared_address,
+                                 .serial = state.frames.serial(),
+                                 .rect = layer_block.rect,
+                                 .to_world = layer_block.to_world,
+                                 .eye = {core::at(layer_block.eye, 0), core::at(layer_block.eye, 1),
+                                         core::at(layer_block.eye, 2)},
+                                 .check = check};
+        }
+        bind(*block_span, layer, layer_inputs, k == 0);
+        const LayerTiles& layer_tiles = core::at(tiles, k);
+        {
+            // (round PERF6) the primary surfaces in their own pass (the camera rays), then the candidates and the reuse
+            const FrameStep step(state.frames, commands, gpu_markers::section::kDiPrimary);
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, variant));
+            dispatch_layer(commands, layer_tiles);
+            step_barrier(!lights);
+        }
+        if (lights) {
+            {
+                const FrameStep step(state.frames, commands, gpu_markers::section::kDiTemporal); // (round PF)
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
+                dispatch_layer(commands, layer_tiles);
+                step_barrier(false);
+            }
+            {
+                const FrameStep step(state.frames, commands, gpu_markers::section::kDiSpatial);
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, variant));
+                dispatch_layer(commands, layer_tiles);
+                step_barrier(true);
+            }
+        }
+        // this frame's surfaces and reservoirs are the next's history (where its reservoirs were made: lights to reuse)
+        layer.history = lights;
+        layer.history_layout = own.layout_key;
+        layer.history_check = check;
+        if (k == 0) {
+            own.splat_rect = layer_block.rect;
+            own.splat_block = *block_span;
+        }
     }
     own.splat_serial = 0;
-    if (splatting) {
+    if (splatting && layer_zero) {
         // (round SUBPIX) the listed emitters' small share splatted (kSplatBody); added into the transparency layer when the
-        // view's transparencies are drawn (restir_splat_into_layer)
+        // view's transparencies are drawn (restir_splat_into_layer) - with layer 0's bindings (pushed last for it when
+        // layer 1 isn't lit; again otherwise)
+        if (layer_one) {
+            bind(own.splat_block, core::at(own.layers, 0), inputs, true);
+        }
         const FrameStep step(state.frames, commands, gpu_markers::section::kDiSpatial);
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.splat_pass);
         vkCmdDispatch(commands, (static_cast<uint32_t>(own.triangle_powers.size()) + kScanGroup - 1) / kScanGroup, 1, 1);
         barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         own.splat_serial = state.frames.serial();
-        own.splat_rect = block.rect;
-        own.splat_block = *block_span;
         if (first_report(state, kReportSplat)) {
             get_log("restir: the listed emitters drawn over a few pixels or fewer splatted into Ray Reconstruction's "
                     "transparency layer (%zu listed; whole up to %.0f drawn pixels, none from %.0f)",
@@ -3314,26 +3510,25 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         core::at(own.timing.facts, slot) = {.lists = own.lists,
                                             .tables = own.timing.tables,
                                             .scanning = own.scan_serial != 0,
-                                            .history = history,
+                                            .history = history_used,
                                             .entries = own.entries};
     }
     state.bound = BoundState{};
     const uint64_t serial = state.frames.serial();
-    if (inputs != nullptr) {
-        for (Image* image : {inputs->depth, inputs->lamps, inputs->lamps_on, inputs->specular}) {
-            image->used = serial;
-        }
+    for (Image* image : images_used) {
+        image->used = serial;
     }
-    // this frame's surfaces and reservoirs are the next's history
-    own.history = true;
-    own.history_layout = own.layout_key;
-    own.history_check = check;
     if (invertible) {
         own.prev_to_pixel = column_major(to_pixel);
     }
+    own.prev_to_world = block.to_world;
     own.prev_eye = view.camera.position;
+    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        core::at(own.prev_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
+    }
     ++own.passes;
-    own.lit_view = !check;
+    own.lit_view = !check && layer_zero;
     if (own.passes == 1 && first_report(state, kReportFirst)) {
         get_log("restir: lamps by ReSTIR DI - %ux%u, %u candidates a pixel, %u spatial neighbours; %u lamps, the emitting "
                 "triangles %s",
@@ -3391,9 +3586,9 @@ bool restir_splat_into_layer(Backend& state, Image* layer)
     return true;
 }
 
-SharedPrimary restir_shared_primary(const Backend& state)
+SharedPrimary restir_shared_primary(const Backend& state, uint32_t layer)
 {
-    const SharedPrimary& shared = restir_state().shared_view;
+    const SharedPrimary& shared = core::at(restir_state().layers, layer).shared_view;
     return shared.serial == state.frames.serial() ? shared : SharedPrimary{};
 }
 
@@ -3431,10 +3626,15 @@ void release_restir_di(Backend& state)
     }
     for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &core::at(own.slots, 0),
                                  &core::at(own.slots, 1),
-                                 &own.read_back, &own.lights, &own.lamps, &own.reservoirs_a, &own.reservoirs_b,
-                                 &core::at(own.at, 0), &core::at(own.at, 1), &core::at(own.more, 0), &core::at(own.more, 1),
-                                 &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.light_pool, &own.shared, &own.timing.counts, &own.splat}) {
+                                 &own.read_back, &own.lights, &own.lamps,
+                                 &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.light_pool, &own.timing.counts, &own.splat}) {
         state.memory.destroy_buffer(buffer);
+    }
+    for (DiLayer& layer : own.layers) {
+        for (DeviceBuffer* buffer : {&layer.reservoirs_a, &layer.reservoirs_b, &core::at(layer.at, 0), &core::at(layer.at, 1),
+                                     &core::at(layer.more, 0), &core::at(layer.more, 1), &layer.shared}) {
+            state.memory.destroy_buffer(buffer);
+        }
     }
     const RestirOverrides overrides = own.overrides;
     own = RestirState{};

@@ -42,6 +42,10 @@ export interface SpeckStats {
     // change likewise (patches stepping together: a cell's light, a burst)
     pixelStep: number;
     pixelStepTop: number;
+    // (round RRLAYER) the 99th percentile of the pixels' and of the 16 x 16 blocks' temporal standard deviation (the
+    // worst-moving pixels and patches of a held view)
+    stdTop: number;
+    blockStdTop: number;
     blockStep: number;
     blockStepTop: number;
     // (round STILL) the same for 64 x 64 blocks
@@ -79,11 +83,12 @@ function blockMetrics(
     w: number,
     h: number,
     size: number,
-): { std: number; step: number; stepTop: number } {
+): { std: number; stdTop: number; step: number; stepTop: number } {
     const n = frames.length;
     let sum = 0;
     let blocks = 0;
     const steps: number[] = [];
+    const stds: number[] = [];
     for (let by = 0; by + size <= h; by += size) {
         for (let bx = 0; bx + size <= w; bx += size) {
             const means = frames.map((f) => {
@@ -91,13 +96,20 @@ function blockMetrics(
                 for (let y = by; y < by + size; y++) for (let x = bx; x < bx + size; x++) total += f[y * w + x]!;
                 return total / (size * size);
             });
-            sum += deviation(means);
+            const d = deviation(means);
+            sum += d;
+            stds.push(d);
             ++blocks;
             for (let k = 1; k < n; k++) steps.push(Math.abs(means[k]! - means[k - 1]!));
         }
     }
     const step = steps.length > 0 ? steps.reduce((a, v) => a + v, 0) / steps.length : 0;
-    return { std: blocks > 0 ? sum / blocks : 0, step, stepTop: percentile(Float32Array.from(steps), 0.999) };
+    return {
+        std: blocks > 0 ? sum / blocks : 0,
+        stdTop: percentile(Float32Array.from(stds), 0.99),
+        step,
+        stepTop: percentile(Float32Array.from(steps), 0.999),
+    };
 }
 
 // The frames' luma over the rectangle, frame-major.
@@ -177,6 +189,8 @@ export function speckStats(frames: Float32Array[], rect: Rect, threshold: number
         blockStd: fine.std,
         pixelStep: meanOf(pixelSteps),
         pixelStepTop: percentile(pixelSteps, 0.999),
+        stdTop: percentile(stdMap, 0.99),
+        blockStdTop: fine.stdTop,
         blockStep: fine.step,
         blockStepTop: fine.stepTop,
         broadStd: broad.std,
@@ -255,7 +269,8 @@ function main(): number {
             `(step ${s.regionStep.toFixed(2)}), 16x16 blocks' std ${s.blockStd.toFixed(2)}; frame to frame: pixel ` +
             `${s.pixelStep.toFixed(2)} (99.9 % ${s.pixelStepTop.toFixed(1)}), block ${s.blockStep.toFixed(3)} ` +
             `(99.9 % ${s.blockStepTop.toFixed(2)}); 64x64 blocks' std ${s.broadStd.toFixed(3)}, step ` +
-            `${s.broadStep.toFixed(3)} (99.9 % ${s.broadStepTop.toFixed(2)})`,
+            `${s.broadStep.toFixed(3)} (99.9 % ${s.broadStepTop.toFixed(2)}); std 99 %: pixel ${s.stdTop.toFixed(2)}, ` +
+            `16x16 block ${s.blockStdTop.toFixed(2)}`,
     );
     return 0;
 }

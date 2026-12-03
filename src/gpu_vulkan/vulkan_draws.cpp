@@ -943,7 +943,7 @@ PipelineKey pipeline_key(const Backend& state, const GpuStateBlock& block, const
         block.render_state(GpuRenderState::kZWriteEnable) != 0) {
         key.motion = kMotionSurface;
     }
-    key.layer = key.blend != 0U && surface_light_in_layer() ? 1 : 0; // (round RG: Ray Reconstruction's transparency layer)
+    key.layer = key.blend != 0U ? surface_light_layer_key() : 0; // (round RG: Ray Reconstruction's transparency layer)
     return key;
 }
 
@@ -1738,7 +1738,7 @@ std::optional<Prepared> prepare_reused(Backend& state, const GpuStateBlock& bloc
         pass.depth_image != nullptr ? static_cast<uint32_t>(pass.depth_image->format) : VK_FORMAT_UNDEFINED;
     if (key.colour_format != static_cast<uint32_t>(pass.colour_image->format) || key.depth_format != depth_format ||
         key.samples != static_cast<uint8_t>(pass.colour_image->samples) || (key.motion != 0U) != pass.motion ||
-        key.layer != (key.blend != 0U && surface_light_in_layer() ? 1 : 0)) {
+        key.layer != (key.blend != 0U ? surface_light_layer_key() : 0)) {
         return std::nullopt;
     }
     out->key = key;
