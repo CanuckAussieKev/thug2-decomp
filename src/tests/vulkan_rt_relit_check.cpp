@@ -3065,7 +3065,7 @@ void check_fixture_owners(Tally* tally)
     const rt::PlayBounds bounds{.known = true, .low = {-10.0F, -10.0F, -10.0F}, .high = {kSide + 10.0F, kHeight + 10.0F, kSide + 10.0F}};
     rt::PlayBounds wide = bounds; // (the open pool's street inside the bounds)
     wide.high = {6000.0F, kHeight + 10.0F, kSide + 10.0F};
-    const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, wide, cpu);
+    const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, wide, meshes, {}, cpu);
     // left: the troffer (0), the lens carrying the node (1), the lone card (2), the bare node (3)
     const std::vector<uint32_t> moved{rt::kNoEmitter, 0U, rt::kNoEmitter, 1U, rt::kNoEmitter, 2U, rt::kNoEmitter,
                                       rt::kNoEmitter, 3U};
@@ -3097,7 +3097,7 @@ void check_fixture_owners(Tally* tally)
                               owners.cards));
     // the tight bounds: the open pool's street is outside them too
     std::vector<rt::RelitLamp> again{pool, troffer, open, backdrop};
-    const rt::FixtureOwners tight = rt::relit_fixture_owners(&again, bounds, cpu);
+    const rt::FixtureOwners tight = rt::relit_fixture_owners(&again, bounds, meshes, {}, cpu);
     tally->check(tight.backdrops == 2 && again.size() == 1 && again.at(0).marked,
                  text::format("backdrops by the playable bounds: %zu outside (2 wanted), %zu lamps left", tight.backdrops,
                               again.size()));
@@ -3227,14 +3227,17 @@ void check_game_lights(Tally* tally)
             night[k].game_light = 0x100U + static_cast<uint32_t>(k);
         }
         night[7].game_on = 1.0F; // (the last on at the bake's time)
+        // (round LAMPS2) a light card is never a head - its light the fixture's it marks (relit_fixture_owners): the
+        // light by the card stays a point light
         const std::size_t taken = rt::relit_adopt_game_lights(&night);
-        tally->check(taken == 2 && night.size() == 6 && night[0].game_light == 0U && night[1].game_light == 0U &&
-                         night[2].game_light == 0x106U && night[3].game_light == 0x107U &&
+        tally->check(taken == 1 && night.size() == 7 && night[0].game_light == 0U && night[1].game_light == 0U &&
+                         night[2].game_light == 0U && night[3].game_light == 0x107U &&
                          night[4].kind == rt::EmitterKind::kPoint && night[4].game_light == 0x104U &&
-                         night[5].kind == rt::EmitterKind::kPoint && night[5].game_light == 0x105U,
+                         night[5].kind == rt::EmitterKind::kPoint && night[5].game_light == 0x105U &&
+                         night[6].kind == rt::EmitterKind::kPoint && night[6].game_light == 0x106U,
                      text::format("a night light takes no shown textured or self-lit surface (a facade's texels, a pale "
-                                  "wall) - it stays a point light; a light card and, for a light on in the bake, a shown "
-                                  "lamp glass are taken (%zu lamps, %zu at heads)",
+                                  "wall) nor a light card - it stays a point light; for a light on in the bake a shown "
+                                  "lamp glass is taken (%zu lamps, %zu at heads)",
                                   night.size(), taken));
     }
     // what the bake knew: the night's head and the bare light off at the bake's time; the day's head on but not told

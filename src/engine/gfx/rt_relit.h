@@ -575,15 +575,18 @@ struct RelitLamp {
     // (round LAMPS2, the bake's) the authored place of the light node it carries (relit_adopt_game_lights): where that
     // light stays, a small light, should this head end with no surface that emits
     Vec3 node_at{};
+    // (round LAMPS2, the bake's) a pool card's lamp put on the lit fitting over its pool (relit_fixture_owners): its head
+    // is looked for round its place, not in the pool's column
+    bool on_fitting = false;
 };
 [[nodiscard]] LampShape lamp_shape(const RelitLamp& lamp);
 // (round SL - one owner for a light that is both the game's light and a glowing surface) Each of the game's own lights
-// (RelitLamp::game_light, kind kPoint) whose head a found emitter is - a glow, self-lit or textured emitter - becomes
-// that emitter: the head takes the light's switch (the game's), its reach where longer, and, when the bake can't see it
+// (RelitLamp::game_light, kind kPoint) whose head a found emitter is - a self-lit or textured emitter (round LAMPS2: never
+// a light card - a card lights nothing) - becomes that emitter: the head takes the light's switch (the game's), its reach where longer, and, when the bake can't see it
 // lit (the light off at the bake's time), the light's colour; the light itself leaves the list. (Round LAMPS2 - rule 4)
 // The head is the nearest such emitter within the light's reach (was: within the head's extent and the light's core),
 // one shown in the same lighting state as the light first; (round FG) a light off in the bake - a night's - takes only a
-// surface of another state (its night geometry), a light card or a fixture a card marked: a shown textured or self-lit
+// surface of another state (its night geometry) or a fixture a light card marked: a shown textured or self-lit
 // surface's brightness is its daylight look, no evidence of that light (it stays a point light at its authored place); an
 // emitter is one light's head at most (a second light at it stays a light of its own). A surface of another state no
 // light takes is no lamp (relit_lamp_models: the game never shows it lit). Returns how many lights became their heads;
@@ -796,23 +799,25 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
 // (round LAMPS2 - lights come from the fixtures; the user's four rules, 2026-12-04) Which lamps of the list light, and
 // from what - before the lamps are traced (their links, the solve and the models read the list):
 //   1. BACKDROPS: a lamp outside the level's playable bounds (`bounds`: the extent of its collision - the faces the skater
-//      and everything else can touch, render_pc/snow_world.h collision_faces; the sky scenes have none) is the sky or a
-//      backdrop: drawn, never a lamp. It leaves the list, whatever its kind (TR's red backdrop cards 12 - 15 km out, BA's
-//      backdrop lamp-texel triangles).
+//      and everything else can touch, render_pc/snow_world.h collision_faces; the sky scenes have none), or whose reach
+//      meets no collision face, is the sky or a backdrop: drawn, never a lamp. It leaves the list, whatever its kind.
 //   2. FIXTURES EMIT, CARDS ARE THE LOOK: a light card (a glow - the artists' halo, starburst or pool of light drawn round
 //      a lamp) never lights. Its lamp is the glowing fixture it was drawn for - a candidate (rt_lights.h candidate_kind: a
 //      self-lit surface or a texture's lamp texels - the lens, the tube, the bulb, the panel; its own triangles emit):
 //      for a card lying flat and facing up (a pool of light on a floor - pool_card_lamp) the fixture within its cone
 //      (kPoolConeDegrees from the vertical, at least kPoolLeastMount over it, the pool in its sight - one ray) most
-//      nearly straight over it; for any other card the fixture nearest its centre within the card's own extent (its
+//      nearly straight over it - with none, the fitting the original drew lit (every corner at full brightness) most
+//      nearly straight over it within the cone: the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
+//      the fitting's lit geometry; for any other card the fixture nearest its centre within the card's own extent (its
 //      core and half length) and the fixture's. That fixture is then marked (RelitLamp::marked: the artists' mark of a
 //      lamp - lit by its model where the bake can't tell it, as an artists' glow was) and takes a saturated card's colour
 //      (a neon's or a sign's glow); the card leaves the list. A pool card with no fixture in its cone leaves the list (its
 //      fitting is not drawn - nothing to emit from); any other card with none stays - its head is looked for on the
 //      full-bright fitting in its column (lit_fitting_triangles), and with none it lights nothing.
 //   3. LIGHT NODES: each of the game's lights takes the nearest glowing fixture within its reach as its emitter
-//      (relit_adopt_game_lights); with none it stays a small light at its authored place (RelitLamp::node_at keeps that
-//      place on the head that took it, for a head that ends with no surface).
+//      (relit_adopt_game_lights) - else the nearest fitting drawn lit (full-bright, its face down) within its reach, its
+//      head that fitting's lit geometry; with neither it stays a small light at its authored place (RelitLamp::node_at
+//      keeps that place on the head that took it, for a head that ends with no surface).
 // No lamp is moved: the bake gives a lamp brightness and colour, never a position (round U0b's rule). Replaces the pool
 // cards' mounting (round HAZE / GLOW: a card hung kPoolMount under the surface over it, a fitted panel) and the lamps
 // fitted from the bake's pools (round indoor lamps' find_pool_lamps: a panel hung over a surplus of light).
@@ -824,22 +829,29 @@ struct PlayBounds {
     bool known = false; // (none: no lamp is a backdrop)
     Vec3 low{};
     Vec3 high{};
+    // the collision's faces' boxes (low x y z, high x y z): a lamp none of whose light reaches any of them - no face
+    // within its reach - lights nothing anyone can touch: a backdrop's, inside the extent or not
+    std::vector<std::array<float, 6>> faces;
 };
 struct FixtureOwners {
     std::size_t backdrops = 0;          // lamps outside the playable bounds (left the list)
     std::size_t pool_cards = 0;         // light cards lying on a floor ...
     std::size_t pools_on_fixtures = 0;  // ... whose fixture is in their cone
+    std::size_t pools_on_surfaces = 0;  // ... with none: on the fitting drawn lit in their cone (its lit geometry their head)
     std::size_t cards = 0;              // the other light cards ...
     std::size_t cards_on_fixtures = 0;  // ... drawn round a fixture (left the list: the fixture lights)
     std::size_t fixtures_marked = 0;    // the fixtures the cards marked
     std::size_t nodes = 0;              // the game's lights ...
     std::size_t nodes_on_fixtures = 0;  // ... carried by a fixture (or a card's head)
+    std::size_t nodes_on_fittings = 0;  // ... else put on a fitting drawn lit within their reach
     // (round LAMPS) where each lamp of the list as it was went: its index in the list now, kNoEmitter where it left.
     // Whatever numbers the lamps by the list before (the found emitters' triangles - LevelEmitters::triangle_emitter)
     // reads its lamp through this (relit_bake.cpp triangle_lamp).
     std::vector<uint32_t> moved_to;
 };
-FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBounds& bounds, RayTracing& tracer);
+// `cards`: per mesh of `meshes`, 1 for a light card's (never a fitting).
+FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBounds& bounds,
+                                   std::span<const RelitMesh> meshes, std::span<const uint8_t> cards, RayTracing& tracer);
 [[nodiscard]] bool pool_card_lamp(const RelitLamp& lamp);
 // (round LAMPS2) A lamp the bake must confirm before it lights: a candidate (rt_lights.h candidate_kind) no light card
 // marked (RelitLamp::marked) - one of the game's lights' heads is told by its light (relit_lamp_models).
