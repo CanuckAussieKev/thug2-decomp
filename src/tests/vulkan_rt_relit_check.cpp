@@ -3162,6 +3162,105 @@ void check_fitting_heads(Tally* tally)
     tally->check(without.empty(), text::format("the fitting a light card's mesh: %zu triangles taken", without.size()));
 }
 
+// (round LAMPS3 - every light the original has, from a fixture) Drawn-lit is evidence, not a gate: a head is the fitting
+// drawn lit (with none drawn lit, none - the brightest geometry was a window frame or the water); a pool card finds a
+// troffer row whose middle is out of
+// its cone by the row's nearest point; two pools under one fixture add their light, a halo is the same light (the
+// largest); a candidate drawn lit is a lamp; a lantern pane with a pool under it is no sign; an indoor luminaire of a
+// fitting's size lights though the bake calls it dark.
+void check_lamps3(Tally* tally)
+{
+    // (1) the head: full-bright triangles only where any are drawn lit; else the brightest first
+    {
+        const auto triangle = [](uint32_t bright, double distance) {
+            return rt::FittingTriangle{.distance = distance, .area = 10.0, .bright = bright};
+        };
+        const std::vector<rt::FittingTriangle> lit_one{triangle(0x80, 50.0), triangle(0x70, 1.0), triangle(0x90, 10.0)};
+        const std::vector<rt::FittingTriangle> head = rt::relit_fitting_head(lit_one, 100.0);
+        const std::vector<rt::FittingTriangle> dim{triangle(0x30, 1.0), triangle(0x60, 50.0), triangle(0x60, 20.0)};
+        const std::vector<rt::FittingTriangle> brightest = rt::relit_fitting_head(dim, 15.0);
+        tally->check(head.size() == 2 && head.at(0).bright == 0x90 && head.at(1).bright == 0x80 && brightest.empty(),
+                     text::format("a head: %zu drawn-lit triangles of 3 (2 wanted, the nearest first, the dimmer left "
+                                  "out); with none drawn lit %zu taken (none)",
+                                  head.size(), brightest.size()));
+    }
+    // (2) a pool card at the end of a troffer row: the row's middle 60 degrees off the vertical, its near end over it
+    constexpr float kHeight = 400.0F;
+    rt::RelitMesh hall;
+    add_face(&hall, {.corner = {-200.0F, 0.0F, -200.0F}, .across = {1400.0F, 0.0F, 0.0F}, .up = {0.0F, 0.0F, 400.0F}}, 4);
+    hall.id = kCpuIds + 11;
+    const std::vector<rt::RelitMesh> meshes{hall};
+    CpuTracer cpu(meshes);
+    const rt::RelitLamp row{.position = {600.0F, kHeight - 10.0F, 0.0F}, .size = 10.0F, .light = {0.9F, 0.9F, 0.9F},
+                            .core = 10.0F, .reach = 800.0F, .shape = rt::EmitterShape::kLine, .axis = {1.0F, 0.0F, 0.0F},
+                            .half_length = 600.0F, .kind = rt::EmitterKind::kTextured};
+    rt::RelitLamp pool{.position = {0.0F, 100.0F, 0.0F}, .size = 300.0F, .light = {1.0F, 1.0F, 1.0F}, .core = 100.0F,
+                       .reach = 1000.0F, .shape = rt::EmitterShape::kPanel, .axis = {0.0F, 1.0F, 0.0F},
+                       .kind = rt::EmitterKind::kGlow};
+    pool.card_area = 2.0F;
+    rt::RelitLamp second = pool; // (a second pool under the same row)
+    second.position = {300.0F, 100.0F, 0.0F};
+    second.card_area = 3.0F;
+    rt::RelitLamp halo = pool; // (a halo card round the row's far end)
+    halo.position = {1150.0F, kHeight - 10.0F, 0.0F};
+    halo.shape = rt::EmitterShape::kPoint;
+    halo.core = 40.0F;
+    halo.card_area = 0.5F;
+    std::vector<rt::RelitLamp> lamps{row, pool, second, halo};
+    const rt::PlayBounds bounds{.known = true, .low = {-300.0F, -10.0F, -300.0F}, .high = {1400.0F, kHeight + 10.0F, 300.0F}};
+    const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, bounds, meshes, {}, cpu);
+    const bool one = lamps.size() == 1;
+    tally->check(one && lamps.at(0).marked && lamps.at(0).pools.size() == 2 && lamps.at(0).glare == 0.5F &&
+                     owners.pools_on_fixtures == 2 && owners.cards_on_fixtures == 1,
+                 text::format("a troffer row's evidence: %zu lamps left (1 wanted), %zu pools on it (2 - one whose cone "
+                              "holds only the row's near end), its glare %.2f m^2 (0.5)",
+                              lamps.size(), one ? lamps.at(0).pools.size() : 0, one ? static_cast<double>(lamps.at(0).glare) : 0.0));
+    if (one) {
+        // (3) the evidence summed: two pools add, the halo is the same light
+        rt::RelitLamp alone = lamps.at(0);
+        alone.pools.clear();
+        alone.glare = 0.0F;
+        alone.switch_sky = rt::kLampAlwaysOn;
+        std::vector<rt::RelitLamp> both{lamps.at(0), alone};
+        both.at(0).switch_sky = rt::kLampAlwaysOn;
+        const std::vector<rt::RelitLampTold> told{rt::RelitLampTold::kNoEdges, rt::RelitLampTold::kNoEdges};
+        const std::vector<float> areas{0.05F, 0.05F};
+        const std::vector<rt::Rgbf> own{row.light, row.light};
+        (void)rt::relit_lamp_models(both, told, areas, own, rt::unit_illuminance());
+        const rt::FixtureValues& values = rt::fixture_values(static_cast<rt::LampFixture>(both.at(0).fixture));
+        tally->check(both.at(0).lumens >= 2.0F * values.least_lumens && both.at(0).pool_lumens > 0.0F &&
+                         both.at(0).lumens >= both.at(0).pool_lumens && both.at(0).lumens > both.at(1).lumens,
+                     text::format("two pools under one row bring their light: %.0f lm (their sum %.0f lm), the row alone "
+                                  "%.0f lm",
+                                  static_cast<double>(both.at(0).lumens), static_cast<double>(both.at(0).pool_lumens),
+                                  static_cast<double>(both.at(1).lumens)));
+    }
+    // (4) drawn lit: a candidate is a lamp by it
+    rt::RelitLamp drawn = row;
+    tally->check(rt::unconfirmed_candidate(drawn) && (drawn.drawn_lit = true, !rt::unconfirmed_candidate(drawn)),
+                 "a candidate drawn lit (unshaded, no sun of the bake on it) needs no other confirmation");
+    // (5) a lantern's pane: a vertical panel with a pool under it is no sign
+    const rt::FixtureEvidence pane{.shape = 1, .axis = {1.0F, 0.0F, 0.0F}, .colour = {1.0F, 0.95F, 0.85F}};
+    rt::FixtureEvidence pooled = pane;
+    pooled.pool = true;
+    tally->check(rt::fixture_of(pane) == rt::LampFixture::kSign && rt::fixture_of(pooled) != rt::LampFixture::kSign,
+                 "a vertical lamp-texel panel is a sign, with a pool drawn under it a luminaire's pane");
+    // (6) an indoor troffer of a fitting's size, told dark: its model lights it; outdoors it stays dark
+    rt::RelitLamp indoor = row;
+    indoor.half_length = 60.0F;
+    indoor.switch_sky = rt::kLampAlwaysOn;
+    rt::RelitLamp outdoor = indoor;
+    outdoor.switch_sky = 0.01F;
+    std::vector<rt::RelitLamp> rooms{indoor, outdoor};
+    const std::vector<rt::RelitLampTold> dark{rt::RelitLampTold::kDark, rt::RelitLampTold::kDark};
+    const std::vector<float> tube_areas{0.3F, 0.3F};
+    const std::vector<rt::Rgbf> tube_own{row.light, row.light};
+    (void)rt::relit_lamp_models(rooms, dark, tube_areas, tube_own, rt::unit_illuminance());
+    tally->check(rooms.at(0).lumens > 0.0F && !(rooms.at(1).lumens > 0.0F),
+                 text::format("an indoor troffer the bake calls dark: %.0f lm (lit by its model); outdoors %.0f lm",
+                              static_cast<double>(rooms.at(0).lumens), static_cast<double>(rooms.at(1).lumens)));
+}
+
 // (round SL - the game's own lights) A light node's light becomes a lamp from the game's data alone, its head one owner
 // with it; a surface of another state no light takes, and a candidate the bake can't see lit with no light at it, stay
 // dark.
@@ -3421,6 +3520,7 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     check_game_lights(tally);
     check_fitting_heads(tally);
     check_fixture_owners(tally);
+    check_lamps3(tally);
     check_round_l(tally);
     check_data_bounce(tally);
     check_lamp_solve(tally);

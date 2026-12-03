@@ -695,6 +695,9 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
         if (l.away) {
             l.flags.push_back(text::format("light %.0f units from its surface", static_cast<double>(l.offset)));
         }
+        if (source == rt::RelitLampSource::kJoined) {
+            l.flags.emplace_back("joined: its light is its fixture's lamp's (round LAMPS3)");
+        }
     }
     // 4. the lights with no fixture: the nearest surface of the inventory
     for (Lamp& l : inv->lamps) {

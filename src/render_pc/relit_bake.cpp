@@ -281,12 +281,16 @@ uint64_t triangle_key(uint32_t x, uint32_t y, uint32_t z)
 // `drawn` (round NOBIAS): per lamp the luminous area its marked vertices draw (m^2) - each triangle's area x its lit
 // share (a lamp's own triangle's; 1 for a head's) x the mean of its corners that show the lamp (the store's emission is
 // blended across the triangle from its corners), x (round EMIT) the faces it sends from; `shown` the same for one face.
+// `joined` (round LAMPS3): per lamp, the lamp whose head its own head is - every vertex of it already that lamp's (two pool
+// cards under one troffer, a node put on a pool's fitting) - or kNoEmitter: its flux goes onto that lamp (join_lamps).
 std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt::RelitMesh> meshes,
                                                               std::span<const rt::RelitLamp> lamps,
                                                               const std::unordered_map<rt::MeshId, std::size_t>& mesh_of,
                                                               std::vector<double>* drawn, std::vector<double>* shown,
-                                                              std::vector<double>* emitted, std::vector<double>* own_found)
+                                                              std::vector<double>* emitted, std::vector<double>* own_found,
+                                                              std::vector<uint32_t>* joined)
 {
+    joined->assign(lamps.size(), rt::kNoEmitter);
     emitted->assign(lamps.size(), 0.0);
     own_found->assign(lamps.size(), 0.0);
     std::vector<std::vector<rt::RelitEmitting>> out(meshes.size());
@@ -330,6 +334,19 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
     // nor the next lamp of a fixture split in two): the housing's small faces round the lens take part of the blend, the
     // flux is still the lamp's (the drawn and emitted areas below count every triangle a marked corner touches), and a
     // lamp drawn in a texture still emits on its lamp texels alone (the mesh's emission map).
+    // (Round LAMPS3 - the fixture's own surface always emits) ... and only where that larger triangle would show it: a
+    // corner's emission is drawn on a triangle through its emission map, so a larger triangle of a lamp drawn in a texture
+    // shows it only on its own lamp texels (a facade's other windows - New Orleans'); one with none (a troffer's housing
+    // round its tubes, the ceiling it hangs from) shows nothing of it and keeps no corner from its lamp. Before, every
+    // corner of Training's hall troffers' tubes was shared with their larger housing faces: their lamps (11 000 - 38 000
+    // lm, drawn lit, indoors) had no vertex to emit from and went dark.
+    struct Spread {
+        std::size_t mesh = 0;
+        uint32_t vertex = 0;
+    };
+    std::vector<Spread> spread_asked;
+    std::vector<rt_record::EmissionTexelQuery> spread_queries;
+    std::vector<std::unordered_map<uint32_t, uint32_t>> claims(meshes.size());
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const auto& triangles = core::at(own, mi);
         if (triangles.empty()) {
@@ -346,7 +363,14 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                                          rt::minus(core::at(mesh.positions, z), core::at(mesh.positions, x)));
             return 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
         };
-        for (const auto& [x, y, z] : mesh.triangles) {
+        // (round LAMPS3) a lamp's own triangles are the level file's (the found emitters' - rt_lights.h EmitterTriangle:
+        // the file's strip over its original vertices); the game's geometry passes at load (smoothing, building relief)
+        // drew the mesh with other triangles over them and vertices made from theirs (RelitMesh::baked_triangles,
+        // made). Before, the own triangles were looked for among the drawn ones: every lamp on a smoothed mesh - Training's
+        // hall troffers - found none and had no vertex to emit from.
+        const std::vector<std::array<uint32_t, 3>>& file_triangles =
+            mesh.baked_triangles.empty() ? mesh.triangles : mesh.baked_triangles;
+        for (const auto& [x, y, z] : file_triangles) {
             const auto found_own = triangles.find(triangle_key(x, y, z));
             if (found_own == triangles.end()) {
                 continue;
@@ -361,8 +385,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                 claimed.emplace(vertex, found_own->second.first);
             }
         }
-        std::unordered_set<uint32_t> spreads; // (a claimed vertex on a larger surface no lamp's own)
-        for (const auto& [x, y, z] : mesh.triangles) {
+        for (const auto& [x, y, z] : file_triangles) {
             const auto found_own = triangles.find(triangle_key(x, y, z));
             for (const uint32_t vertex : {x, y, z}) {
                 const auto claim = claimed.find(vertex);
@@ -370,13 +393,53 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                     continue;
                 }
                 if (found_own == triangles.end() && area_of(x, y, z) > own_area[claim->second]) {
-                    spreads.insert(vertex);
+                    // (a larger surface no lamp's own at the corner: would it show the lamp?)
+                    spread_asked.push_back({.mesh = mi, .vertex = vertex});
+                    spread_queries.push_back(
+                        {.mesh = mesh.id,
+                         .corner = {x, y, z},
+                         .lamp_texels = claim->second < lamps.size() &&
+                                        core::at(lamps, claim->second).kind == rt::EmitterKind::kTextured});
                 }
             }
         }
-        for (const auto& [vertex, lamp] : claimed) {
-            if (!spreads.contains(vertex)) {
-                core::at(marked, mi).emplace(vertex, lamp);
+        core::at(claims, mi) = std::move(claimed);
+    }
+    {
+        const std::vector<std::array<float, 3>> shows = rt_record::emission_texels(spread_queries);
+        std::vector<std::unordered_set<uint32_t>> spreads(meshes.size()); // (a claimed vertex a larger surface would show)
+        for (std::size_t qi = 0; qi < spread_asked.size() && qi < shows.size(); ++qi) {
+            const std::array<float, 3>& texel = core::at(shows, qi);
+            if (std::max({std::get<0>(texel), std::get<1>(texel), std::get<2>(texel)}) > 0.0F) {
+                core::at(spreads, core::at(spread_asked, qi).mesh).insert(core::at(spread_asked, qi).vertex);
+            }
+        }
+        for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+            for (const auto& [vertex, lamp] : core::at(claims, mi)) {
+                if (!core::at(spreads, mi).contains(vertex)) {
+                    core::at(marked, mi).emplace(vertex, lamp);
+                }
+            }
+            // (round LAMPS3) a vertex the geometry passes made from marked ones only - all of one lamp's - shows that lamp
+            // too: the drawn triangles over the lamp's own (in the order they were made: each from earlier ones)
+            const rt::RelitMesh& mesh = core::at(meshes, mi);
+            auto& marks = core::at(marked, mi);
+            if (marks.empty() || mesh.file_vertices == 0 ||
+                mesh.made.size() != mesh.positions.size() - std::min<std::size_t>(mesh.file_vertices, mesh.positions.size())) {
+                continue;
+            }
+            for (std::size_t k = 0; k < mesh.made.size(); ++k) {
+                const rt::RelitMesh::Source& from = core::at(mesh.made, k);
+                uint32_t lamp = rt::kNoEmitter;
+                bool one = from.count > 0;
+                for (std::size_t c = 0; c < from.count && c < from.from.size() && one; ++c) {
+                    const auto mark = marks.find(core::at(from.from, c));
+                    one = mark != marks.end() && (lamp == rt::kNoEmitter || mark->second == lamp);
+                    lamp = one ? mark->second : lamp;
+                }
+                if (one && lamp != rt::kNoEmitter) {
+                    marks.emplace(static_cast<uint32_t>(mesh.file_vertices + k), lamp);
+                }
             }
         }
     }
@@ -445,13 +508,15 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
             extent = {rt::x_of(lamp.position) - across, rt::z_of(lamp.position) - deep, rt::x_of(lamp.position) + across,
                       rt::z_of(lamp.position) + deep};
         }
-        // (round FIXTURE) the geometry in its cards' column (x, z within their extent; within its size of it in height)
-        // whose every corner the original drew at full brightness (its brightest channel at least 0x80 - unshaded, as a
-        // lamp's lit fitting), not a card's; a panel's in its plane (the diffuser, not the housing's sides) - and it must
-        // hold the flux at its kind's brightest face: a few full-bright triangles of a sign or a lantern's frame over a big
-        // lamp's card would send it at 10^7 cd/m^2 - no lit fitting's
+        // (round FIXTURE) the geometry in its cards' column (x, z within their extent; within its size of it in height),
+        // not a card's; a panel's in its plane (the diffuser, not the housing's sides); (round LAMPS3) the triangles the
+        // original drew lit there (every corner full-bright - unshaded, as a lamp's lit fitting) - its head (rt_relit.h
+        // relit_fitting_head) - and it must hold the flux at its kind's
+        // brightest face: a few triangles of a sign or a lantern's frame over a big lamp's card would send it at 10^7
+        // cd/m^2 - no lit fitting's
         const rt::FixtureValues& values = rt::fixture_values(static_cast<rt::LampFixture>(lamp.fixture));
-        std::vector<rt::FittingTriangle> fitting = rt::lit_fitting_triangles(meshes, card_meshes, lamp, extent);
+        std::vector<rt::FittingTriangle> fitting = rt::relit_fitting_head(
+            rt::lit_fitting_triangles(meshes, card_meshes, lamp, extent), rt::lit_fitting_area(lamp.lumens));
         double fitting_area = 0.0;
         for (const rt::FittingTriangle& each : fitting) {
             fitting_area += each.area;
@@ -461,28 +526,21 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                                                kUnitsPerMetre * kUnitsPerMetre
                                          : 0.0;
         if (fitting.empty() || fitting_area < least_fitting) {
-            if (lamp.on_fitting && no_fitting < 24) {
+            if (no_fitting < 24) {
                 ++no_fitting;
-                get_log("relit bake: lamp %zu (%s, on a fitting at %.0f %.0f %.0f) - its fitting's lit triangles %zu, %.0f of "
+                get_log("relit bake: lamp %zu (%s, %s at %.0f %.0f %.0f) - its fitting's triangles %zu, %.0f of "
                         "the %.0f units^2 its flux needs at its kind's brightest: no head",
                         li, rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
+                        lamp.on_fitting ? "on a fitting" : "a card's",
                         static_cast<double>(rt::x_of(lamp.position)), static_cast<double>(rt::y_of(lamp.position)),
                         static_cast<double>(rt::z_of(lamp.position)), fitting.size(), fitting_area, least_fitting);
             }
             continue;
         }
         ++on_fittings;
-        // (the nearest first, taken until their area is the fitting's luminous area)
-        const double luminous = rt::lit_fitting_area(lamp.lumens);
-        std::ranges::sort(fitting, {}, &rt::FittingTriangle::distance);
-        double taken = 0.0;
-        std::size_t kept = 0;
-        while (kept < fitting.size() && (kept == 0 || taken < luminous)) {
-            taken += core::at(fitting, kept).area;
-            ++kept;
-        }
-        fitting.resize(kept);
         std::ranges::sort(fitting, {}, &rt::FittingTriangle::mesh);
+        std::size_t new_marks = 0;
+        std::unordered_map<uint32_t, std::size_t> held; // (the lamps whose marks its head's vertices already are)
         for (std::size_t first = 0; first < fitting.size();) {
             const std::size_t mi = core::at(fitting, first).mesh;
             const rt::RelitMesh& mesh = core::at(meshes, mi);
@@ -521,9 +579,16 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
             }
             for (const uint32_t vertex : in_head) {
                 if (!spreads.contains(vertex)) {
-                    core::at(marked, mi).emplace(vertex, static_cast<uint32_t>(li));
+                    const auto [at, made] = core::at(marked, mi).emplace(vertex, static_cast<uint32_t>(li));
+                    new_marks += made ? 1 : 0;
+                    held[at->second] += made ? 0 : 1;
                 }
             }
+        }
+        if (new_marks == 0 && !held.empty()) {
+            // (round LAMPS3 - rule 2) its whole head another lamp's: one fixture, its evidence that lamp's
+            core::at(*joined, li) =
+                std::ranges::max_element(held, [](const auto& a, const auto& b) { return a.second < b.second; })->first;
         }
     }
     {
@@ -663,6 +728,62 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
                           [](const rt::RelitEmitting& a, const rt::RelitEmitting& b) { return a.vertex < b.vertex; });
     }
     return out;
+}
+
+// (round LAMPS3 - rule 2: all the evidence of one light on its fixture, nothing counted twice) A lamp whose head is
+// another's (emitting_vertices' `joined`: the same fixture) gives that lamp its flux and keeps none: pools add (each its
+// light on another patch of floor - rt_relit.h RelitLamp::pool_lumens), any other statement of the light (a card's glare,
+// a node, the fixture's own model, the bake's solve) is the same light - the largest of them stands. Its switch, a
+// game's light's, goes with it where the lamp it joins has none.
+void join_lamps(std::span<rt::RelitLamp> lamps, std::span<const uint32_t> joined)
+{
+    std::vector<double> pooled(lamps.size(), 0.0);
+    std::vector<double> whole(lamps.size(), 0.0);
+    for (std::size_t li = 0; li < lamps.size(); ++li) {
+        const rt::RelitLamp& lamp = core::at(lamps, li);
+        // (a pool card's own lamp on the fitting over it - solved or modelled - is a pool: its whole flux)
+        const bool pool = lamp.kind == rt::EmitterKind::kGlow && lamp.on_fitting;
+        const float pools = pool ? lamp.lumens : std::min(lamp.pool_lumens, lamp.lumens);
+        core::at(pooled, li) = static_cast<double>(pools);
+        core::at(whole, li) = pools >= lamp.lumens ? 0.0 : static_cast<double>(lamp.lumens);
+    }
+    std::size_t count = 0;
+    double moved = 0.0;
+    for (std::size_t li = 0; li < lamps.size() && li < joined.size(); ++li) {
+        uint32_t to = core::at(joined, li);
+        // (a chain: the lamp it joins joined another first - the fixture's lamp is the last)
+        for (std::size_t hops = 0; hops < lamps.size() && to < joined.size() && core::at(joined, to) != rt::kNoEmitter;
+             ++hops) {
+            to = core::at(joined, to);
+        }
+        rt::RelitLamp& lamp = core::at(lamps, li);
+        if (to >= lamps.size() || to == li || !(luma(lamp.light) > 0.0F)) {
+            continue;
+        }
+        rt::RelitLamp& owner = core::at(lamps, to);
+        core::at(pooled, to) += core::at(pooled, li);
+        core::at(whole, to) = std::max(core::at(whole, to), core::at(whole, li));
+        const double lumens = std::max(core::at(pooled, to), core::at(whole, to));
+        if (owner.lumens > 0.0F && lumens > static_cast<double>(owner.lumens)) {
+            owner.light = rt::scaled(owner.light, static_cast<float>(lumens / static_cast<double>(owner.lumens)));
+            owner.candela *= static_cast<float>(lumens / static_cast<double>(owner.lumens));
+            owner.lumens = static_cast<float>(lumens);
+        }
+        owner.pool_lumens = static_cast<float>(core::at(pooled, to));
+        if (owner.game_light == 0U && lamp.game_light != 0U) {
+            owner.game_light = lamp.game_light;
+            owner.game_on = lamp.game_on;
+        }
+        moved += static_cast<double>(lamp.lumens);
+        lamp.light = {};
+        lamp.lumens = 0.0F;
+        lamp.candela = 0.0F;
+        lamp.source = static_cast<uint8_t>(rt::RelitLampSource::kJoined);
+        ++count;
+    }
+    get_log("relit bake: lamps joined to the lamp on their fixture (its head theirs already) - %zu, %.0f lm of theirs (the "
+            "pools added, the rest the largest)",
+            count, moved);
 }
 
 // (round NOBIAS - one owner, one energy) A lamp whose surface shows it sends its flux from that surface: its luminance
@@ -827,7 +948,8 @@ void log_lamp_models(std::span<const rt::RelitLamp> lamps, std::span<const rt::R
             "light, %zu of the game's lights (or their heads) by their fixture's model; the bake knew: %zu told, "
             "%zu no edges, %zu off in the bake, %zu dark, %zu run off; fixtures shining: %zu sodium, %zu white street, "
             "%zu tubes, %zu panels, %zu bulbs, %zu neon, %zu signs / windows, %zu high-bays, %zu unknown; lumens per shining lamp: median "
-            "%.0f, 90th percentile %.0f, most %.0f; %.0f lm in all; the art's lamp exposure %.3g (from %zu solved lamps)",
+            "%.0f, 90th percentile %.0f, most %.0f; %.0f lm in all; the art's lamp exposure %.3g (from %zu solved lamps; their "
+            "quartiles %.3g - %.3g)",
             lamps.size(), core::at(counts.by_source, 1), core::at(counts.by_source, 2), core::at(counts.by_source, 3),
             core::at(counts.by_source, 4), core::at(counts.by_source, 5), core::at(counts.by_source, 0),
             core::at(counts.by_source, 6), core::at(verdicts, 0), core::at(verdicts, 1),
@@ -835,7 +957,7 @@ void log_lamp_models(std::span<const rt::RelitLamp> lamps, std::span<const rt::R
             core::at(counts.by_fixture, 2), core::at(counts.by_fixture, 3), core::at(counts.by_fixture, 4),
             core::at(counts.by_fixture, 5), core::at(counts.by_fixture, 6), core::at(counts.by_fixture, 7),
             core::at(counts.by_fixture, 8), core::at(counts.by_fixture, 0), at(0.5), at(0.9), lumens.empty() ? 0.0 : static_cast<double>(lumens.back()),
-            total, counts.exposure, counts.exposure_lamps);
+            total, counts.exposure, counts.exposure_lamps, counts.exposure_low, counts.exposure_high);
     // the implausible solves, each (a failed measurement replaced by the model)
     std::size_t shown = 0;
     for (std::size_t li = 0; li < lamps.size() && shown < 24; ++li) {
@@ -960,7 +1082,7 @@ void log_told_lamps(std::span<const rt::RelitLamp> solved, std::span<const rt::R
     for (std::size_t li = 0; li < lamps.size() && li < told.size(); ++li) {
         const rt::RelitLamp& lamp = core::at(lamps, li);
         get_log("relit bake: list %zu kind %u shape %u axis %.2f %.2f %.2f links %zu at %.0f %.0f %.0f core %.0f half %.0f - "
-                "told %u, switch %s, %s, %s, area %.4f m^2, %.0f lm%s",
+                "told %u, switch %s, %s, %s, area %.4f m^2, %.0f lm%s%s",
                 li, static_cast<unsigned>(lamp.kind), static_cast<unsigned>(lamp.shape),
                 static_cast<double>(rt::x_of(lamp.axis)), static_cast<double>(rt::y_of(lamp.axis)),
                 static_cast<double>(rt::z_of(lamp.axis)), core::at(linked, li),
@@ -976,7 +1098,12 @@ void log_told_lamps(std::span<const rt::RelitLamp> solved, std::span<const rt::R
                                                      lamp.other_state ? ", another state's surface" : "")
                                             .c_str()
                 : lamp.other_state ? " - another state's surface"
-                                   : "");
+                                   : "",
+                text::format(" [%s%s%s%s pools %zu (%.0f lm) glare %.2f m^2 card %.2f m^2]", lamp.unshaded ? "unshaded " : "",
+                             lamp.drawn_lit ? "drawn-lit " : "", lamp.marked ? "marked " : "",
+                             lamp.on_fitting ? "on-fitting" : "", lamp.pools.size(), static_cast<double>(lamp.pool_lumens),
+                             static_cast<double>(lamp.glare), static_cast<double>(lamp.card_area))
+                    .c_str());
     }
     for (std::size_t kind = 0; kind < none.size(); ++kind) {
         const std::array<std::size_t, 5>& row = core::at(none, kind);
@@ -1327,6 +1454,13 @@ void no_fitted_lights(std::span<rt::RelitLamp> lamps, std::span<const std::vecto
             continue;
         }
         if (lamp.game_light == 0U) {
+            if (dark < 32) {
+                get_log("relit bake: lamp %zu (%s, kind %u, %s) at %.0f %.0f %.0f - %.0f lm with no surface that emits: dark",
+                        li, rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
+                        static_cast<unsigned>(lamp.kind), rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(lamp.source)),
+                        static_cast<double>(rt::x_of(lamp.position)), static_cast<double>(rt::y_of(lamp.position)),
+                        static_cast<double>(rt::z_of(lamp.position)), static_cast<double>(lamp.lumens));
+            }
             lamp.light = {};
             lamp.source = static_cast<uint8_t>(rt::RelitLampSource::kNotAFixture);
             ++dark;
@@ -1356,6 +1490,111 @@ void no_fitted_lights(std::span<rt::RelitLamp> lamps, std::span<const std::vecto
     get_log("relit bake: lamps with no surface that emits - %zu light nodes at their authored place, %zu fixtures' heads "
             "showing nothing back at their light node's place, %zu others dark (no fitted light)",
             authored, back_at_node, dark);
+}
+
+// (round LAMPS3 - the energy measured) The light the level's lamps add against the bake's evidence of it, per level, in
+// the bake's own colours: at each of the bake's vertices the bake's light less the fit's sun, sky and floor (what its
+// lamps put there, directly and bounced - a lamp-lit hall's bounce term is its lamps' light again) against our lamps' L and
+// its first bounce (traced: the lamps alone), x the fit's bounce coefficient over the art's lamp exposure (the physical
+// lamps in the bake's colours - rt_relit.h relit_to_unit, relit_lamp_models). Reported: the sums' ratio, and the vertices'
+// ratios (where both are lit) at their quartiles - the spread one lamp's pool shows against the next. Only where the lamps
+// were on at the bake's time (`on`: the share of their flux) is it evidence. And the direct light alone: the bake's less
+// its fit's bounce term too (`bake_bounce`: g B per vertex, luma, the bake's colours - what the fit told as reflected;
+// a gain over 1 there is the art's fill, no lamp's) against our L.
+void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::RelitVertices> light,
+                 std::span<const rt::RelitLamp> lamps, std::span<const float> on, const rt::RelitModel& bake,
+                 const rt::RelitModel& unit, std::span<const std::vector<float>> bake_bounce,
+                 const rt::LampModelCounts& exposure, rt::RayTracing& tracer, const rt::RelitParams& params)
+{
+    double flux = 0.0;
+    double flux_on = 0.0;
+    for (std::size_t li = 0; li < lamps.size(); ++li) {
+        flux += static_cast<double>(core::at(lamps, li).lumens);
+        flux_on += static_cast<double>(core::at(lamps, li).lumens) * (li < on.size() ? static_cast<double>(core::at(on, li)) : 0.0);
+    }
+    if (!bake.valid || !(unit.lamp_exposure > 0.0F) || !(unit.albedo_scale > 0.0F)) {
+        get_log("relit bake: the lamps' energy against the bake's - not measured (%s)",
+                !bake.valid ? "no model" : "the art's lamp exposure untold");
+        return;
+    }
+    // (our lamps' first bounce: the lamps' light alone, received, traced to every vertex)
+    std::vector<rt::RelitMesh> lit(meshes.begin(), meshes.end());
+    for (std::size_t mi = 0; mi < lit.size() && mi < light.size(); ++mi) {
+        rt::RelitMesh& mesh = core::at(lit, mi);
+        const rt::RelitVertices& vertices = core::at(light, mi);
+        mesh.light.assign(mesh.positions.size(), rt::Rgbf{});
+        for (std::size_t vi = 0; vi < mesh.light.size() && vi < vertices.size(); ++vi) {
+            core::at(mesh.light, vi) = core::at(vertices, vi).lamp;
+        }
+    }
+    std::vector<rt::RelitVertices> bounced(light.begin(), light.end());
+    rt::RelitParams again = params;
+    again.keep_sky = true;
+    rt::RelitStats stats;
+    rt::trace_relit_sky(lit, {}, again, tracer, &bounced, &stats);
+    const double to_bake = static_cast<double>(unit.albedo_scale) / static_cast<double>(unit.lamp_exposure);
+    double ours_sum = 0.0;
+    double bake_sum = 0.0;
+    double ours_direct = 0.0;
+    double bake_direct = 0.0;
+    std::vector<double> ratios;
+    std::size_t counted = 0;
+    for (std::size_t mi = 0; mi < meshes.size() && mi < light.size(); ++mi) {
+        const rt::RelitMesh& mesh = core::at(meshes, mi);
+        const rt::RelitVertices& vertices = core::at(light, mi);
+        for (std::size_t vi = 0; vi < vertices.size() && vi < mesh.colours.size(); ++vi) {
+            const rt::RelitVertex& vertex = core::at(vertices, vi);
+            if (!vertex.used || !rt::relit_baked_vertex(mesh, vi)) {
+                continue;
+            }
+            const float sun = vertex.sun_baked * std::max(0.0F, rt::dot(vertex.normal, bake.toward));
+            const double daylight = static_cast<double>((luma(bake.sun) * sun) + (luma(bake.sky) * vertex.sky) + luma(bake.floor));
+            const double bake_lamps = std::max(0.0, static_cast<double>(luma(rt::colour_light(core::at(mesh.colours, vi)))) - daylight);
+            const double ours =
+                static_cast<double>(luma(rt::plus(vertex.lamp, core::at(core::at(bounced, mi), vi).bounce))) * to_bake;
+            if (!(bake_lamps > 0.0) && !(ours > 0.0)) {
+                continue;
+            }
+            ++counted;
+            bake_sum += bake_lamps;
+            ours_sum += ours;
+            const float reflected = mi < bake_bounce.size() && vi < core::at(bake_bounce, mi).size()
+                                        ? core::at(core::at(bake_bounce, mi), vi)
+                                        : 0.0F;
+            bake_direct += std::max(0.0, bake_lamps - static_cast<double>(reflected));
+            ours_direct += static_cast<double>(luma(vertex.lamp)) * to_bake;
+            if (bake_lamps > 0.0 && ours > 0.0) {
+                ratios.push_back(ours / bake_lamps);
+            }
+        }
+    }
+    const auto quantile = [&ratios](double at) {
+        if (ratios.empty()) {
+            return 0.0;
+        }
+        const auto it = ratios.begin() + static_cast<std::ptrdiff_t>(static_cast<double>(ratios.size() - 1) * at);
+        std::ranges::nth_element(ratios, it);
+        return *it;
+    };
+    constexpr double kQuarter = 0.25;
+    constexpr double kMiddle = 0.5;
+    constexpr double kThree = 0.75;
+    const double low = quantile(kQuarter);
+    const double middle = quantile(kMiddle);
+    const double high = quantile(kThree);
+    // (the bake's light in physical units scales with the exposure: our lamps' in the bake's colours / it)
+    const double implied = ours_direct > 0.0 ? static_cast<double>(unit.lamp_exposure) * ours_direct / bake_direct : 0.0;
+    get_log("relit bake: the lamps' energy against the bake's - ours %.4g, the bake's %.4g (its colours less the fit's sun, "
+            "sky and floor, over %zu vertices): x %.3f; per vertex (both lit, %zu) x %.3f / %.3f / %.3f (quartiles); direct "
+            "alone (the bake's less its fit's bounce term too) ours %.4g, the bake's %.4g: x %.3f - the art's exposure that "
+            "would make them one %.3g, against the told lamps' %.3g (quartiles %.3g - %.3g: %s); the lamps %.0f lm, %.0f lm "
+            "of it on at the bake's time (%s)",
+            ours_sum, bake_sum, counted, bake_sum > 0.0 ? ours_sum / bake_sum : 0.0, ratios.size(), low, middle, high,
+            ours_direct, bake_direct, bake_direct > 0.0 ? ours_direct / bake_direct : 0.0, implied, exposure.exposure,
+            exposure.exposure_low, exposure.exposure_high,
+            implied >= exposure.exposure_low && implied <= exposure.exposure_high ? "within their spread"
+                                                                                : "outside their spread",
+            flux, flux_on, flux > 0.0 && flux_on >= 0.5 * flux ? "evidence" : "mostly off then: no evidence");
 }
 
 void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& tracer)
@@ -1428,6 +1667,18 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         object_models.push_back(mesh.object ? mesh.model : 0);
     }
     data.content = rt::relit_level_content(contents);
+    std::unordered_map<rt::MeshId, std::size_t> mesh_of; // (a world mesh's id -> the bake's mesh of its content)
+    {
+        std::unordered_map<uint64_t, std::size_t> by_content;
+        for (std::size_t mi = 0; mi < contents.size(); ++mi) {
+            by_content.emplace(core::at(contents, mi), mi);
+        }
+        for (const auto& [id, content] : content_of) {
+            if (const auto at = by_content.find(content); at != by_content.end()) {
+                mesh_of.emplace(id, at->second);
+            }
+        }
+    }
     data.facing = rt::relit_facing(std::span<const rt::RelitMesh>(meshes).first(fit_count));
     const auto fitted_part = [fit_count](auto& all) { return std::span(all).first(std::min(fit_count, all.size())); };
     std::vector<uint32_t> before_cards; // (reported: the colours the cards' light was put in, as baked)
@@ -1471,6 +1722,22 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             for (std::size_t li = 0; li < lamps.size(); ++li) {
                 core::at(lamps, li).unshaded = core::at(seen, li) != 0 && core::at(shaded, li) == 0;
             }
+            // (round LAMPS3) each light card's own statement of its light's size: its luminous core (m^2 - its triangles x
+            // their lit share), before the cards leave the list for their fixtures (relit_fixture_owners)
+            constexpr double kSquareMetresPerUnit = (1.0 / 39.37) * (1.0 / 39.37);
+            for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
+                const uint32_t lamp = core::at(found->triangle_emitter, ti);
+                const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
+                if (lamp >= lamps.size() || triangle.kind != rt::EmitterKind::kGlow) {
+                    continue;
+                }
+                const rt::Vec3 a = std::get<0>(triangle.corners);
+                const rt::Vec3 n =
+                    rt::cross(rt::minus(std::get<1>(triangle.corners), a), rt::minus(std::get<2>(triangle.corners), a));
+                core::at(lamps, lamp).card_area += static_cast<float>(
+                    0.5 * std::sqrt(static_cast<double>(rt::dot(n, n))) * kSquareMetresPerUnit *
+                    static_cast<double>(std::clamp(triangle.lit_share, 0.0F, 1.0F)));
+            }
         }
         const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, bounds, meshes, card_meshes, tracer);
         // (round LAMPS) the found triangles' lamps renumbered as the list now is
@@ -1502,6 +1769,8 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
     float floors_open = 0.0F; // (the floors' sky share - open_sky -, reported)
     double fit_ms = 0.0;
     double bounce_ms = 0.0;
+    rt::RelitModel bake_units; // (round LAMPS3) the fit before the unit ...
+    std::vector<std::vector<float>> bake_bounce; // ... and its bounce term at each vertex (luma)
     {
         // (lighting round A) every bake is taken apart: with a sun, or - a night or indoor bake, no sun in it - by its sky,
         // bounce and lamps alone. (round A2) Which: the relit fit itself picks the baked sun - each of the baked sun's
@@ -1700,6 +1969,37 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             const rt::BakeTime bake_time{.unit_lux = rt::unit_illuminance(),
                                          .sky = light_luma(bake_day.sky_light),
                                          .lamps = bake_day.lamps};
+            // (round LAMPS3 - rt_relit.h RelitLamp::drawn_lit) a candidate the original drew unshaded where the bake's
+            // sun reaches none of its surface: its own light (the sun's rays at its corners - the picked sun's, none in a
+            // sunless bake)
+            {
+                std::vector<uint8_t> sunlit(lamps.size(), 0);
+                if (const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters(); found != nullptr) {
+                    for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
+                        const uint32_t lamp = triangle_lamp(ti);
+                        const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
+                        const auto owner = mesh_of.find(triangle.mesh);
+                        if (lamp >= lamps.size() || owner == mesh_of.end() || owner->second >= light.size()) {
+                            continue;
+                        }
+                        const rt::RelitVertices& vertices = core::at(light, owner->second);
+                        for (const uint32_t vertex : triangle.vertices) {
+                            if (vertex < vertices.size() && core::at(vertices, vertex).sun_baked > 0.0F) {
+                                core::at(sunlit, lamp) = 1;
+                            }
+                        }
+                    }
+                }
+                std::size_t drawn = 0;
+                for (std::size_t li = 0; li < lamps.size(); ++li) {
+                    rt::RelitLamp& lamp = core::at(lamps, li);
+                    lamp.drawn_lit = rt::candidate_kind(lamp.kind) && lamp.unshaded && core::at(sunlit, li) == 0;
+                    drawn += lamp.drawn_lit ? 1 : 0;
+                }
+                get_log("relit bake: candidates drawn lit (every triangle full-bright, no sun of the bake on them: their "
+                        "own light) - %zu",
+                        drawn);
+            }
             const auto solving = std::chrono::steady_clock::now();
             rt::solve_relit_lamps(meshes, light, links, lamps, &model, bake_time, &told);
             get_log("relit bake: lamps told by the bake's light level (not its edges) - %zu; the level's tint where no lamp "
@@ -1780,6 +2080,15 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         // bake); the bake's own daylight over the physical one reported
         const rt::DayLight own_day = own_day_light(data.sun);
         if (model.valid) {
+            bake_units = model; // (round LAMPS3: the fit in the bake's own colours, for the energy's measure)
+            bake_bounce.resize(light.size());
+            for (std::size_t mi = 0; mi < light.size(); ++mi) {
+                for (const rt::RelitVertex& vertex : core::at(light, mi)) {
+                    core::at(bake_bounce, mi).push_back(luma(rt::Rgbf{std::get<0>(model.bounce) * std::get<0>(vertex.bounce),
+                                                                      std::get<1>(model.bounce) * std::get<1>(vertex.bounce),
+                                                                      std::get<2>(model.bounce) * std::get<2>(vertex.bounce)}));
+                }
+            }
             rt::relit_to_unit(&model, light, lamps);
             rt::relit_lamp_light(meshes, light, links, lamps); // (L in the unit: the lamps' own and the solved)
             rt::relit_lamp_switches(light, links, lamps, rt::unit_illuminance()); // (round A3: a photocell's switch)
@@ -1861,24 +2170,14 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         }
         log_lamp_models(lamps, told, modelled);
         log_cones(meshes, blended_meshes, lamps);
-        std::unordered_map<rt::MeshId, std::size_t> mesh_of; // (a world mesh's id -> the bake's mesh of its content)
-        {
-            std::unordered_map<uint64_t, std::size_t> by_content;
-            for (std::size_t mi = 0; mi < contents.size(); ++mi) {
-                by_content.emplace(core::at(contents, mi), mi);
-            }
-            for (const auto& [id, content] : content_of) {
-                if (const auto at = by_content.find(content); at != by_content.end()) {
-                    mesh_of.emplace(id, at->second);
-                }
-            }
-        }
         std::vector<double> drawn_areas;
         std::vector<double> shown_areas;
         std::vector<double> emitted_areas;
         std::vector<double> own_found;
+        std::vector<uint32_t> joined;
         std::vector<std::vector<rt::RelitEmitting>> emitting =
-            emitting_vertices(meshes, lamps, mesh_of, &drawn_areas, &shown_areas, &emitted_areas, &own_found);
+            emitting_vertices(meshes, lamps, mesh_of, &drawn_areas, &shown_areas, &emitted_areas, &own_found, &joined);
+        join_lamps(lamps, joined);
         const std::vector<uint8_t> dropped = drawn_luminances(lamps, drawn_areas, shown_areas, emitted_areas, own_found);
         for (std::vector<rt::RelitEmitting>& marks : emitting) {
             std::erase_if(marks, [&dropped](const rt::RelitEmitting& mark) {
@@ -1949,6 +2248,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             rt::relit_lamp_light(meshes, light, links, lamps); // (kept: L with every lamp on - the game switches them)
             stats.rays += bounce_stats.rays;
             bounce_ms = ms_since(bounced);
+            lamp_energy(meshes, light, lamps, on, bake_units, model, bake_bounce, modelled, tracer, params);
         }
         data.model = model;
         log_card_surfaces(meshes, light, card_given, before_cards);

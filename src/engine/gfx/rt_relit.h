@@ -578,6 +578,22 @@ struct RelitLamp {
     // (round LAMPS2, the bake's) a pool card's lamp put on the lit fitting over its pool (relit_fixture_owners): its head
     // is looked for round its place, not in the pool's column
     bool on_fitting = false;
+    // (round LAMPS3, the bake's - relit_fixture_owners, relit_lamp_models) The evidence of this fixture's light besides
+    // its own surface, every piece summed onto the one fixture it describes (relit_evidence_lumens): `card_area` a light
+    // card's own luminous core (m^2: its saturated core - the card's statement of the light's size, set before the
+    // owners); `pools` the cores of the pool cards drawn under this fixture (each its light on a different patch of
+    // floor: they add); `glare` the largest other card drawn round it (its halo - the same light seen at the lamp: the
+    // largest, never added)
+    float card_area = 0.0F;
+    std::vector<float> pools;
+    float glare = 0.0F;
+    // (round LAMPS3, the bake's) drawn lit - the original drew every triangle of its surface at full brightness
+    // (`unshaded`) where the bake's sun reaches none of it: its own light, as a lit sign's. One piece of evidence that a
+    // candidate is a lamp (unconfirmed_candidate), never a gate.
+    bool drawn_lit = false;
+    // (round LAMPS3, the bake's - relit_lamp_models) the share of its flux its pools bring (lm: the pools' sum), for a
+    // pool joining it later (relit_bake.cpp join_lamps: pools add, the rest is the largest)
+    float pool_lumens = 0.0F;
 };
 [[nodiscard]] LampShape lamp_shape(const RelitLamp& lamp);
 // (round SL - one owner for a light that is both the game's light and a glowing surface) Each of the game's own lights
@@ -594,16 +610,22 @@ struct RelitLamp {
 // `moved_to` (when given, one per lamp of the list before): where each went (kNoEmitter: carried by its head).
 std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<uint32_t>* moved_to = nullptr);
 // (round FIXTURE; round HAZE) A glow lamp's head on the fitting the original drew lit: the triangles whose middle is in its cards'
-// column (`extent`: x min, z min, x max, z max - round LAMPS2: the middle, a tube runs past a pool) within its size + core of it in height, whose every corner the original drew at
-// full brightness (kFullBrightByte), a panel's in its plane, of the meshes not `skipped` (a light card's) - each no larger
+// column (`extent`: x min, z min, x max, z max - round LAMPS2: the middle, a tube runs past a pool) within its size + core of it in height, (round LAMPS3: how
+// bright the original drew it in FittingTriangle::bright - drawn lit, every corner at kFullBrightByte, is relit_fitting_head's
+// first evidence, no longer a gate), a panel's in its plane, of the meshes not `skipped` (a light card's) - each no larger
 // than the fitting's whole luminous area, lit_fitting_area (a triangle bigger than that sends the lamp's flux dimmer than
 // any lit fitting's face: Training's glass boxes' 9 m^2 undersides). `distance` the triangle's middle's from the lamp, squared;
 // `area` in world units^2. Unordered.
+// (round LAMPS3 - drawn-lit is evidence, not a gate) Every triangle of the region (its corners within that height, its
+// middle in the column, no larger than the luminous area, a panel's in its plane), each with `bright`: the darkest of
+// its corners' brightest byte (kFullBrightByte or more: drawn lit). relit_fitting_head picks the fitting's triangles
+// from them.
 struct FittingTriangle {
     std::size_t mesh = 0;
     std::array<uint32_t, 3> triangle{};
     double distance = 0.0;
     double area = 0.0;
+    uint32_t bright = 0;
 };
 [[nodiscard]] std::vector<FittingTriangle> lit_fitting_triangles(std::span<const RelitMesh> meshes,
                                                                  std::span<const uint8_t> skipped, const RelitLamp& lamp,
@@ -611,6 +633,11 @@ struct FittingTriangle {
 // The most a lit fitting's luminous surface covers for a lamp of `lumens` (world units^2): its flux at the dimmest face
 // a lit fitting shows (lamp_fixtures.h kLitFittingLeast) - Phi / (pi L).
 [[nodiscard]] double lit_fitting_area(float lumens);
+// (round LAMPS3) A lamp's head among the region's triangles (lit_fitting_triangles): the ones the original drew lit
+// (full-bright), the nearest first, taken until their area holds `luminous` (world units^2: the fitting's luminous area).
+// Tried and refused: with none drawn lit, the ones it drew brightest - Barcelona's shop front's window frames and its
+// fountain's water lit as lamps (blobs on surfaces that are no fixture).
+[[nodiscard]] std::vector<FittingTriangle> relit_fitting_head(std::vector<FittingTriangle> region, double luminous);
 // (round L) Where a lamp's light comes from.
 enum class RelitLampSource : uint8_t {
     kNone = 0,        // no light (a candidate the bake doesn't confirm)
@@ -622,6 +649,8 @@ enum class RelitLampSource : uint8_t {
                       // saturated core - a halo or haze, not drawn round a lamp): no light
     kGameLight = 6,   // (round SL) one of the game's own lights (or its head) the bake couldn't tell (off then, or
                       // not told): its fixture's model - its kind from its own colour, shape and place
+    kJoined = 7,      // (round LAMPS3) evidence of a light whose fixture another lamp's head already is: its flux summed
+                      // onto that lamp (relit_join_lumens), no light of its own
 };
 [[nodiscard]] const char* relit_lamp_source_name(RelitLampSource source);
 // (round L) What the bake knew of a lamp's light (solve_relit_lamps' verdict, before the model).
@@ -723,10 +752,14 @@ struct LampEvidenceReport {
     std::size_t vertices = 0;    // the bake's vertices that took part
 };
 struct LampModelCounts {
-    std::array<std::size_t, 7> by_source{};
+    std::array<std::size_t, 8> by_source{};
     std::array<std::size_t, kLampFixtures> by_fixture{};
     double exposure = 0.0;         // the art's lamp exposure (physical over solved flux; 0: not told)
     std::size_t exposure_lamps = 0; // the solved lamps it was told from
+    // (round LAMPS3, reported) the spread of the lamps it was told from: their own exposures' quartiles - how far one told
+    // lamp's measure of the art's exposure is from the next (the energy's ratio is "within spread" inside them)
+    double exposure_low = 0.0;
+    double exposure_high = 0.0;
     // (round U0b LIGHT COLOUR) the lamps' colours by where they came from: white by the bake's evidence, white by an
     // authored light's colour (no evidence), white by the fixture's nominal temperature (no evidence), coloured (authored)
     std::size_t white_by_evidence = 0;
@@ -809,12 +842,15 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
 //      (kPoolConeDegrees from the vertical, at least kPoolLeastMount over it, the pool in its sight - one ray) most
 //      nearly straight over it - with none, the fitting the original drew lit (every corner at full brightness) most
 //      nearly straight over it within the cone: the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
-//      the fitting's lit geometry; for any other card the fixture nearest its centre within the card's own extent (its
-//      core and half length) and the fixture's. That fixture is then marked (RelitLamp::marked: the artists' mark of a
+//      the fitting's geometry; for any other card the fixture nearest its centre within the card's own extent (its
+//      core) and the fixture's (round LAMPS3: both tested at the fixture's nearest point - a line's along its length,
+//      a troffer row's end over a pool). That fixture is then marked (RelitLamp::marked: the artists' mark of a
 //      lamp - lit by its model where the bake can't tell it, as an artists' glow was) and takes a saturated card's colour
-//      (a neon's or a sign's glow); the card leaves the list. A pool card with no fixture in its cone leaves the list (its
-//      fitting is not drawn - nothing to emit from); any other card with none stays - its head is looked for on the
-//      full-bright fitting in its column (lit_fitting_triangles), and with none it lights nothing.
+//      (a neon's or a sign's glow) and its evidence (round LAMPS3: RelitLamp::pools - a pool card's core, the pools
+//      under one fixture add - and glare - another card's, the same light: the largest); the card leaves the list. A pool
+//      card with no fitting in its cone leaves the list (nothing to emit from); any other card with none stays - its head
+//      is looked for on the fitting drawn lit in its column (lit_fitting_triangles, relit_fitting_head), and with none it
+//      lights nothing.
 //   3. LIGHT NODES: each of the game's lights takes the nearest glowing fixture within its reach as its emitter
 //      (relit_adopt_game_lights) - else the nearest fitting drawn lit (full-bright, its face down) within its reach, its
 //      head that fitting's lit geometry; with neither it stays a small light at its authored place (RelitLamp::node_at
@@ -855,7 +891,10 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
                                    std::span<const RelitMesh> meshes, std::span<const uint8_t> cards, RayTracing& tracer);
 [[nodiscard]] bool pool_card_lamp(const RelitLamp& lamp);
 // (round LAMPS2) A lamp the bake must confirm before it lights: a candidate (rt_lights.h candidate_kind) no light card
-// marked (RelitLamp::marked) - one of the game's lights' heads is told by its light (relit_lamp_models).
+// marked (RelitLamp::marked) - one of the game's lights' heads is told by its light (relit_lamp_models). (Round LAMPS3)
+// nor drawn lit (RelitLamp::drawn_lit): the original drawing a surface at full brightness where no sun of its bake
+// reaches is its statement that the surface is a light - the evidence the sign rule reads, for every fixture (Training's
+// hall troffers, dark in the bake's fit - their light is in its bounce term - lit by it).
 [[nodiscard]] bool unconfirmed_candidate(const RelitLamp& lamp);
 // Each vertex's L from its links and the lamps' intensities (building relief's made vertices from their sources) - with
 // all lamps on, or (`on`, one a lamp) each x how much it is on.
