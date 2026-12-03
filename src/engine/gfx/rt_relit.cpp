@@ -4319,6 +4319,10 @@ std::vector<Vec3> pool_cone_directions()
 PoolCards mount_pool_cards(std::vector<RelitLamp>* lamps, RayTracing& tracer)
 {
     PoolCards result;
+    result.moved_to.resize(lamps->size());
+    for (std::size_t li = 0; li < lamps->size(); ++li) {
+        core::at(result.moved_to, li) = static_cast<uint32_t>(li); // (none leaves: each where it was)
+    }
     const std::vector<Vec3> cone = pool_cone_directions();
     const auto least_up = static_cast<float>(std::cos(kPoolConeDegrees * kRadiansPerDegree));
     // the pool cards, and every other lamp - a fitting's head another light already is
@@ -4437,7 +4441,10 @@ PoolCards mount_pool_cards(std::vector<RelitLamp>* lamps, RayTracing& tracer)
     std::size_t kept = 0;
     for (std::size_t li = 0; li < lamps->size(); ++li) {
         if (core::at(drop, li) == 0U) {
+            core::at(result.moved_to, li) = static_cast<uint32_t>(kept);
             core::at(*lamps, kept++) = core::at(*lamps, li);
+        } else {
+            core::at(result.moved_to, li) = kNoEmitter;
         }
     }
     lamps->resize(kept);

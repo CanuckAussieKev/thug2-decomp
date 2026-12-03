@@ -71,12 +71,22 @@ struct State {
     std::chrono::steady_clock::time_point since; // ... then
     bool level_seen = false;                     // the level asked for running (logged once) ...
     uint32_t named_scene = 0;                    // ... and the scene its level structure names (0: none)
+    // (round LAMPS) each found emitter triangle's lamp in the bake's list (rt::LevelEmitters::triangle_emitter through
+    // the pool cards' move - rt_relit.h PoolCards::moved_to; kNoEmitter: none)
+    std::vector<uint32_t> triangle_lamp;
 };
 
 State& state()
 {
     static core::NoDestroy<State> made;
     return made.get();
+}
+
+// A found emitter triangle's lamp in the bake's list (kNoEmitter: none) - every reader of a triangle's lamp reads it here.
+uint32_t triangle_lamp(std::size_t ti)
+{
+    const std::vector<uint32_t>& lamps = state().triangle_lamp;
+    return ti < lamps.size() ? core::at(lamps, ti) : rt::kNoEmitter;
 }
 
 // The load script of the level asked for: Load_<name> (the name may have its Load_ already - as -level takes it,
@@ -276,7 +286,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
     // (round NOBIAS) A lamp's own triangles per mesh, by their corners (sorted) - the lamp and the triangle's lit share.
     std::vector<std::unordered_map<uint64_t, std::pair<uint32_t, float>>> own(meshes.size());
     for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
-        const uint32_t lamp = core::at(found->triangle_emitter, ti);
+        const uint32_t lamp = triangle_lamp(ti);
         const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
         // (round L: a candidate with light - solved or its fixture's model)
         if (lamp >= lamps.size() || !rt::candidate_kind(triangle.kind) || !(luma(core::at(lamps, lamp).light) > 0.0F)) {
@@ -355,7 +365,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
     // cards are the pools they throw on the floor, the fitting 11 m over them)
     std::vector<std::array<float, 4>> card_extent(lamps.size(), {1e30F, 1e30F, -1e30F, -1e30F});
     for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
-        const uint32_t lamp = core::at(found->triangle_emitter, ti);
+        const uint32_t lamp = triangle_lamp(ti);
         const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
         if (lamp >= lamps.size() || triangle.kind != rt::EmitterKind::kGlow) {
             continue;
@@ -755,7 +765,7 @@ std::vector<float> lamp_areas(std::size_t count)
     }
     constexpr double kSquareMetresPerUnit = (1.0 / 39.37) * (1.0 / 39.37); // (the world's units are inches)
     for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
-        const uint32_t lamp = core::at(found->triangle_emitter, ti);
+        const uint32_t lamp = triangle_lamp(ti);
         if (lamp >= count) {
             continue;
         }
@@ -1393,6 +1403,15 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         // (round HAZE) a pool card's lamp is the fitting over it (rt_relit.h mount_pool_cards) - before the lamps are traced
         // (round GLOW: within the pool's cone; another lamp's pool, or none - no lamp)
         const rt::PoolCards cards = rt::mount_pool_cards(&lamps, tracer);
+        // (round LAMPS) the found triangles' lamps renumbered as the list now is
+        std::vector<uint32_t>& triangle_lamps = state().triangle_lamp;
+        triangle_lamps.clear();
+        if (const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters(); found != nullptr) {
+            for (const uint32_t emitter : found->triangle_emitter) {
+                triangle_lamps.push_back(emitter < cards.moved_to.size() ? core::at(cards.moved_to, emitter)
+                                                                         : rt::kNoEmitter);
+            }
+        }
         get_log("relit bake: %zu lamps from light cards lying on a floor (pools): %zu mounted at the fitting over them, "
                 "%zu another lamp's pools, %zu with no fitting within their cone (both no lamp)",
                 cards.cards, cards.mounted, cards.theirs, cards.unlit);
@@ -1822,7 +1841,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             for (std::size_t ti = 0; ti < found->triangles.size(); ++ti) {
                 const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
                 const uint32_t lamp =
-                    ti < found->triangle_emitter.size() ? core::at(found->triangle_emitter, ti) : rt::kNoEmitter;
+                    ti < found->triangle_emitter.size() ? triangle_lamp(ti) : rt::kNoEmitter;
                 rt::RelitEmissive emissive{.lamp = lamp};
                 for (std::size_t k = 0; k < 3; ++k) {
                     core::at(emissive.corners, k) = core::at(triangle.corners, k);

@@ -2140,6 +2140,41 @@ bool data_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced
     return true;
 }
 
+const rt::RelitLevelData* inventory_meshes(std::vector<InventoryMesh>* out, std::size_t* lent)
+{
+    const State& st = state();
+    out->clear();
+    *lent = 0;
+    if (st.level == 0) {
+        return nullptr;
+    }
+    const LevelData& data = level_data(st.level);
+    if (!data.found) {
+        return nullptr;
+    }
+    for (const VertexBufferData* buffer : st.order) {
+        const auto found = st.entries.find(buffer);
+        if (found == st.entries.end()) {
+            continue;
+        }
+        const Entry& entry = found->second;
+        const rt::RelitDataMesh* mesh = data_of(data, entry.data_for_geometry, entry.data_mesh);
+        if (mesh == nullptr) {
+            continue;
+        }
+        if (entry.input.positions.empty()) {
+            ++*lent; // (its read lent to a trace: State::job)
+            continue;
+        }
+        out->push_back({.mesh = entry.mesh,
+                        .object = entry.object,
+                        .read = &entry.input,
+                        .data = mesh,
+                        .glow_card = entry.glow_card});
+    }
+    return &data.data;
+}
+
 bool object_lighting(ObjectLighting* out)
 {
     const State& st = state();

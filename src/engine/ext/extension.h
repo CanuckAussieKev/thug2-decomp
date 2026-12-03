@@ -137,6 +137,9 @@ public:
     // (added by photo mode) While true the frame is a clean picture: no 2D pass (as draws_2d false) and no extension's
     // draw_over_frame - the HUD, the menus, the panels, the counters and the console all left out.
     virtual bool hides_overlays() { return false; }
+    // (added by the lamp inventory's view - render_pc/lamp_inventory.h) While true its draw_over_frame is called over a
+    // clean picture too: a debug view of the picture itself, asked for by its setting, is what the clean picture is for.
+    virtual bool draws_over_clean_picture() { return false; }
     // The device is about to be reset: its default-pool objects dropped (made again on its next frame).
     virtual void device_lost() {}
     // The screen elements' layout pass is about to run (the original's elements may be hidden or shown).

@@ -165,7 +165,13 @@ void end_views()
 void draw_over_frame()
 {
     if (overlays_hidden()) {
-        return; // (a clean picture: nothing over the frame - photo mode)
+        // (a clean picture: nothing over the frame - photo mode - but a debug view of the picture asked for)
+        for (Extension* extension : registered()) {
+            if (extension->draws_over_clean_picture()) {
+                extension->draw_over_frame();
+            }
+        }
+        return;
     }
     for (Extension* extension : registered()) {
         extension->draw_over_frame();

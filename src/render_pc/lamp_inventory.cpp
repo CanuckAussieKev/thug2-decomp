@@ -1,0 +1,1095 @@
+// NOT ORIGINAL - the lamp inventory and its debug view (see lamp_inventory.h).
+#include "render_pc/lamp_inventory.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <span>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "base/core/format.h"
+#include "base/core/no_destroy.h"
+#include "engine/ext/extension.h"
+#include "engine/file/disk.h"
+#include "engine/file/disk_files.h"
+#include "engine/gfx/engine_geom.h"
+#include "engine/gfx/engine_parts.h"
+#include "engine/gfx/engine_scene.h"
+#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/relit_data.h"
+#include "engine/gfx/rt_lights.h"
+#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_sun.h"
+#include "engine/gfx/sector.h"
+#include "engine/gfx/surface_material.h"
+#include "engine/lists/key_map.h"
+#include "engine/memory/arena_alloc.h"
+#include "engine/script/names.h"
+#include "engine/ui/ui_backend.h"
+#include "engine/ui/ui_fonts.h"
+#include "platform/platform_config.h"
+#include "platform/run_log.h"
+#include "platform/sdl_window.h"
+#include "render_pc/bitmap_texture.h"
+#include "render_pc/geom.h"
+#include "render_pc/rt_relit_world.h"
+#include "render_pc/sub_mesh.h"
+
+namespace render::lamp_inventory {
+
+namespace {
+
+using rt::Vec3;
+
+constexpr const char* kFolder = "thug2-decomp-lamps";
+constexpr float kUnitsPerMetre = 39.37F;
+constexpr float kSquareUnitsPerSquareMetre = kUnitsPerMetre * kUnitsPerMetre;
+constexpr int kMostScenes = 256;
+constexpr uint32_t kMostTableBits = 20;
+constexpr uint32_t kNone = 0xFFFFFFFFU;
+// (the build) a world whose meshes are lent to a trace is tried again next frame, at most this many frames - then the
+// inventory is made from what is there (the lent meshes' lamps left without their surfaces, counted in the summary)
+constexpr int kMostTries = 600;
+constexpr int kSteadyFrames = 60;
+// (the rule) a light further from its surface than this (and than its own size) is "away from its surface"
+constexpr float kLeastOffset = 24.0F;
+constexpr float kOffsetPerSize = 2.0F;
+constexpr float kLargeSquareMetres = 4.0F; // a surface larger than this: a window, a screen or the sky?
+constexpr float kTubeRatio = 4.0F;         // a surface this many times longer than wide is a tube ...
+constexpr float kFlatRatio = 0.25F;        // ... this thin across against its width flat
+constexpr float kHigh = 2.5F;
+constexpr float kMedium = 1.5F;
+constexpr float kQuantum = 0.01F; // (a vertex's place as a key: to a hundredth of a unit)
+// (the view) the lamps drawn within this of the camera, labelled within the nearer distance
+constexpr float kDrawFar = 9000.0F;
+constexpr float kLabelFar = 2500.0F;
+constexpr float kNearW = 1.0F; // (a segment cut where it passes this near the eye: clip w)
+constexpr std::size_t kMostOutlineTriangles = 4096; // (more: the surface's box is drawn)
+constexpr float kBaseHeight = 720.0F;
+constexpr float kLabelPixels = 13.0F;
+constexpr float kLineWidth = 1.5F;
+constexpr float kMarkPixels = 7.0F;
+
+enum class Category : uint8_t { kLamp, kGlowOnly, kLightOnly, kDarkLight };
+
+const char* category_name(Category c)
+{
+    switch (c) {
+    case Category::kLamp: return "lamp";
+    case Category::kGlowOnly: return "glow, no light";
+    case Category::kLightOnly: return "light, no fixture";
+    case Category::kDarkLight: return "dark light";
+    }
+    return "?";
+}
+
+const char* kind_name(rt::EmitterKind kind)
+{
+    switch (kind) {
+    case rt::EmitterKind::kGlow: return "glow";
+    case rt::EmitterKind::kSelfLit: return "self-lit";
+    case rt::EmitterKind::kPoint: return "light node";
+    case rt::EmitterKind::kTextured: return "lamp texels";
+    case rt::EmitterKind::kPool: return "pool";
+    }
+    return "?";
+}
+
+const char* shape_name(rt::EmitterShape shape)
+{
+    switch (shape) {
+    case rt::EmitterShape::kPoint: return "point";
+    case rt::EmitterShape::kPanel: return "panel";
+    case rt::EmitterShape::kLine: return "line";
+    }
+    return "?";
+}
+
+// What a surface of the inventory is on.
+struct SurfaceObject {
+    uint32_t sector = 0;   // the sector's name (0: an object's mesh, or none found)
+    bool object = false;   // an object drawn where it stands (rt_relit_world::InventoryMesh::object)
+    uint32_t material = 0; // the material's name
+    uint32_t texture = 0;  // its first texture's
+    uint32_t blend = 0;    // its first pass's blend mode
+    bool card = false;     // one of the original's light cards
+    std::size_t triangles = 0;
+    bool operator<(const SurfaceObject& o) const
+    {
+        return std::tie(sector, object, material, texture) < std::tie(o.sector, o.object, o.material, o.texture);
+    }
+};
+
+struct Triangle {
+    std::array<Vec3, 3> corners{};
+    std::size_t object = 0; // (an index into the lamp's objects)
+};
+
+struct Lamp {
+    std::size_t index = 0;
+    rt::RelitLamp data;
+    Category category = Category::kLamp;
+    float confidence = 0.0F;
+    bool emitting = false;   // its surface the bake confirmed (emitting vertices), else candidate triangles
+    std::vector<Triangle> surface;
+    std::vector<SurfaceObject> objects;
+    // measured from the surface
+    float area = 0.0F;        // m^2
+    Vec3 centre{};
+    std::array<float, 3> extent{}; // its spread's three lengths, longest first (world units)
+    const char* measured = "none";
+    float offset = 0.0F; // the light's distance from its surface (world units)
+    bool away = false;
+    // its light node
+    bool node_found = false;
+    rt::GameLight node;
+    std::vector<std::string> flags;
+    // (a light with no fixture) the nearest surface of the inventory and its distance
+    std::size_t nearest = kNone;
+    float nearest_distance = 0.0F;
+};
+
+struct Inventory {
+    uint32_t scene = 0;
+    uint64_t serial = 0;
+    std::vector<Lamp> lamps;
+    std::vector<rt::GameLight> unlisted; // light nodes not among the data's lamps
+    std::size_t lent = 0;
+    std::size_t orphan_triangles = 0; // candidate triangles of no lamp
+    std::array<std::size_t, 4> counts{};
+    std::array<std::size_t, 3> confidence{}; // high, medium, low (lamps and lights)
+    std::string path;
+};
+
+// The camera the world was last drawn with (a view listener's copy: the frame's drawing thread).
+struct View {
+    bool valid = false;
+    rt::Camera camera;
+    std::array<uint32_t, 4> output{};
+};
+
+class ViewCopy final : public rt::ViewListener {
+public:
+    void opaque_drawn(const rt::ViewDrawn& /*view*/) override {}
+    void world_drawn(const rt::ViewDrawn& view) override
+    {
+        const std::scoped_lock lock(mutex_);
+        view_.valid = true;
+        view_.camera = view.camera;
+        view_.output = view.output_rect[2] != 0U ? view.output_rect : view.rect;
+    }
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kDebugView; }
+    View get()
+    {
+        const std::scoped_lock lock(mutex_);
+        return view_;
+    }
+
+private:
+    std::mutex mutex_;
+    View view_;
+};
+
+struct State {
+    std::shared_ptr<const Inventory> inventory;
+    uint32_t tried_scene = 0;
+    uint64_t tried_serial = 0;
+    int tries = 0;
+    int steady = 0;          // frames the matched meshes' count held ...
+    std::size_t meshes = 0;  // ... at this
+    bool built = false;
+    bool listening = false;
+    ViewCopy view;
+    // the view's ImGui context
+    ImGuiContext* context = nullptr;
+    bool failed = false;
+    ImFont* font = nullptr;
+    float scale = 1.0F;
+};
+
+State& state()
+{
+    static core::NoDestroy<State> made;
+    return made.get();
+}
+
+bool on()
+{
+    static build_info::LiveInt setting{"debug", "lamp_inventory", 0};
+    return setting.on();
+}
+
+std::string name_of(uint32_t checksum)
+{
+    if (checksum == 0U) {
+        return {};
+    }
+    const char* name = script::look_up_hash_name(checksum);
+    return name != nullptr ? std::string(name) : text::format("%08x", checksum);
+}
+
+// --- the level's sectors: each mesh's ---
+
+std::unordered_map<const MeshRef*, uint32_t> sectors_of_meshes()
+{
+    std::unordered_map<const MeshRef*, uint32_t> out;
+    const memory::ListNode* node = engine_parts().scene_list().next();
+    for (int guard = 0; node != nullptr && !node->is_head() && guard < kMostScenes; ++guard) {
+        const auto* scene = static_cast<const WorldScene*>(node->data());
+        node = node->next();
+        if (scene == nullptr || scene->is_sky()) {
+            continue;
+        }
+        const lists::KeyMap* table = scene->sectors();
+        if (table == nullptr || std::cmp_greater(table->bits(), kMostTableBits) || table->buckets() == nullptr) {
+            continue;
+        }
+        const std::span<const lists::KeyMap::Item> buckets(table->buckets(), std::size_t{1} << table->bits());
+        for (const lists::KeyMap::Item& bucket : buckets) {
+            for (const lists::KeyMap::Item* entry = &bucket; entry != nullptr; entry = entry->next) {
+                const auto* sector = static_cast<const WorldCell*>(entry->value);
+                if (sector == nullptr || !is_pc_geom(sector->geom_handle())) {
+                    continue;
+                }
+                const auto* geom = static_cast<const PcGeom*>(static_cast<const Geom*>(sector->geom_handle()));
+                if (geom->meshes() == nullptr) {
+                    continue;
+                }
+                for (const MeshRef* mesh : geom->mesh_run()) {
+                    out.emplace(mesh, sector->checksum());
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// --- geometry ---
+
+float length(const Vec3& v) { return std::sqrt(rt::dot(v, v)); }
+
+float triangle_area(const std::array<Vec3, 3>& t)
+{
+    return 0.5F * length(rt::cross(rt::minus(t[1], t[0]), rt::minus(t[2], t[0])));
+}
+
+// The nearest point of a triangle to `p` (Ericson, Real-Time Collision Detection 5.1.5) - its distance.
+float distance_to_triangle(const Vec3& p, const std::array<Vec3, 3>& t)
+{
+    const Vec3& a = t[0];
+    const Vec3& b = t[1];
+    const Vec3& c = t[2];
+    const Vec3 ab = rt::minus(b, a);
+    const Vec3 ac = rt::minus(c, a);
+    const Vec3 ap = rt::minus(p, a);
+    const float d1 = rt::dot(ab, ap);
+    const float d2 = rt::dot(ac, ap);
+    if (d1 <= 0.0F && d2 <= 0.0F) {
+        return length(ap);
+    }
+    const Vec3 bp = rt::minus(p, b);
+    const float d3 = rt::dot(ab, bp);
+    const float d4 = rt::dot(ac, bp);
+    if (d3 >= 0.0F && d4 <= d3) {
+        return length(bp);
+    }
+    const float vc = (d1 * d4) - (d3 * d2);
+    if (vc <= 0.0F && d1 >= 0.0F && d3 <= 0.0F) {
+        const float v = d1 / (d1 - d3);
+        return length(rt::minus(p, rt::plus(a, rt::scaled(ab, v))));
+    }
+    const Vec3 cp = rt::minus(p, c);
+    const float d5 = rt::dot(ab, cp);
+    const float d6 = rt::dot(ac, cp);
+    if (d6 >= 0.0F && d5 <= d6) {
+        return length(cp);
+    }
+    const float vb = (d5 * d2) - (d1 * d6);
+    if (vb <= 0.0F && d2 >= 0.0F && d6 <= 0.0F) {
+        const float w = d2 / (d2 - d6);
+        return length(rt::minus(p, rt::plus(a, rt::scaled(ac, w))));
+    }
+    const float va = (d3 * d6) - (d5 * d4);
+    if (va <= 0.0F && (d4 - d3) >= 0.0F && (d5 - d6) >= 0.0F) {
+        const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return length(rt::minus(p, rt::plus(b, rt::scaled(rt::minus(c, b), w))));
+    }
+    const float denominator = 1.0F / (va + vb + vc);
+    const float v = vb * denominator;
+    const float w = vc * denominator;
+    return length(rt::minus(p, rt::plus(a, rt::plus(rt::scaled(ab, v), rt::scaled(ac, w)))));
+}
+
+// The eigenvalues of a symmetric 3 x 3 matrix (Jacobi rotations), largest first.
+std::array<double, 3> eigenvalues(std::array<std::array<double, 3>, 3> m)
+{
+    constexpr int kSweeps = 24;
+    constexpr double kTiny = 1e-12;
+    for (int sweep = 0; sweep < kSweeps; ++sweep) {
+        for (std::size_t p = 0; p < 2; ++p) {
+            for (std::size_t q = p + 1; q < 3; ++q) {
+                const double apq = core::at(core::at(m, p), q);
+                if (std::abs(apq) < kTiny) {
+                    continue;
+                }
+                const double theta = (core::at(core::at(m, q), q) - core::at(core::at(m, p), p)) / (2.0 * apq);
+                const double t = (theta >= 0.0 ? 1.0 : -1.0) / (std::abs(theta) + std::sqrt((theta * theta) + 1.0));
+                const double c = 1.0 / std::sqrt((t * t) + 1.0);
+                const double s = t * c;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double mkp = core::at(core::at(m, k), p);
+                    const double mkq = core::at(core::at(m, k), q);
+                    core::at(core::at(m, k), p) = (c * mkp) - (s * mkq);
+                    core::at(core::at(m, k), q) = (s * mkp) + (c * mkq);
+                }
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double mpk = core::at(core::at(m, p), k);
+                    const double mqk = core::at(core::at(m, q), k);
+                    core::at(core::at(m, p), k) = (c * mpk) - (s * mqk);
+                    core::at(core::at(m, q), k) = (s * mpk) + (c * mqk);
+                }
+            }
+        }
+    }
+    std::array<double, 3> out{m[0][0], m[1][1], m[2][2]};
+    std::ranges::sort(out, std::greater<>());
+    return out;
+}
+
+// The surface's area, centre and spread (its triangles' corners weighted by the triangles' areas): its three lengths
+// (a uniform spread's full length, 2 sqrt(3) x its deviation) and the shape they make.
+void measure(Lamp* lamp)
+{
+    double area = 0.0;
+    std::array<double, 3> sum{};
+    for (const Triangle& t : lamp->surface) {
+        const double a = triangle_area(t.corners);
+        area += a;
+        for (const Vec3& c : t.corners) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(sum, k) += a * static_cast<double>(core::at(c, k)) / 3.0;
+            }
+        }
+    }
+    if (!(area > 0.0)) {
+        if (!lamp->surface.empty()) {
+            lamp->centre = lamp->surface.front().corners[0];
+        }
+        return;
+    }
+    const std::array<double, 3> mean{sum[0] / area, sum[1] / area, sum[2] / area};
+    std::array<std::array<double, 3>, 3> covariance{};
+    for (const Triangle& t : lamp->surface) {
+        const double a = triangle_area(t.corners) / 3.0;
+        for (const Vec3& c : t.corners) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (std::size_t j = 0; j < 3; ++j) {
+                    core::at(core::at(covariance, i), j) += a * (static_cast<double>(core::at(c, i)) - core::at(mean, i)) *
+                                                            (static_cast<double>(core::at(c, j)) - core::at(mean, j));
+                }
+            }
+        }
+    }
+    for (auto& row : covariance) {
+        for (double& v : row) {
+            v /= area;
+        }
+    }
+    const std::array<double, 3> values = eigenvalues(covariance);
+    constexpr double kTwoRootThree = 3.4641016;
+    for (std::size_t k = 0; k < 3; ++k) {
+        core::at(lamp->extent, k) = static_cast<float>(kTwoRootThree * std::sqrt(std::max(core::at(values, k), 0.0)));
+    }
+    lamp->area = static_cast<float>(area) / kSquareUnitsPerSquareMetre;
+    lamp->centre = {static_cast<float>(mean[0]), static_cast<float>(mean[1]), static_cast<float>(mean[2])};
+    const float longest = lamp->extent[0];
+    const float middle = lamp->extent[1];
+    const float least = lamp->extent[2];
+    lamp->measured = longest >= kTubeRatio * std::max(middle, 1e-3F) ? "tube"
+                     : least <= kFlatRatio * std::max(middle, 1e-3F) ? "flat"
+                                                                      : "bulb";
+}
+
+// --- the build ---
+
+std::string json_text(const std::string& s)
+{
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) < 0x20U) {
+            out += ' ';
+        } else {
+            out += c;
+        }
+    }
+    return out + "\"";
+}
+
+std::string json_vec(const Vec3& v)
+{
+    return text::format("[%.1f, %.1f, %.1f]", static_cast<double>(v[0]), static_cast<double>(v[1]),
+                        static_cast<double>(v[2]));
+}
+
+std::string json_colour(const std::array<float, 3>& v)
+{
+    return text::format("[%.4g, %.4g, %.4g]", static_cast<double>(v[0]), static_cast<double>(v[1]),
+                        static_cast<double>(v[2]));
+}
+
+std::string lamp_json(const Lamp& lamp)
+{
+    const rt::RelitLamp& d = lamp.data;
+    const float brightest = std::max({d.light[0], d.light[1], d.light[2]});
+    const std::array<float, 3> colour =
+        brightest > 0.0F ? std::array<float, 3>{d.light[0] / brightest, d.light[1] / brightest, d.light[2] / brightest}
+                         : std::array<float, 3>{};
+    std::string objects;
+    for (const SurfaceObject& o : lamp.objects) {
+        objects += text::format("%s{\"sector\": %s, \"object\": %s, \"material\": %s, \"texture\": %s, \"blend\": %u, "
+                                "\"card\": %s, \"triangles\": %zu}",
+                                objects.empty() ? "" : ", ", json_text(name_of(o.sector)).c_str(),
+                                o.object ? "true" : "false", json_text(name_of(o.material)).c_str(),
+                                json_text(name_of(o.texture)).c_str(), o.blend, o.card ? "true" : "false", o.triangles);
+    }
+    std::string flags;
+    for (const std::string& f : lamp.flags) {
+        flags += (flags.empty() ? "" : ", ") + json_text(f);
+    }
+    std::string node = "null";
+    if (d.game_light != 0U) {
+        node = lamp.node_found
+                   ? text::format("{\"name\": %s, \"position\": %s, \"colour\": %s, \"radius\": %.0f, \"brightness\": %.2f}",
+                                  json_text(name_of(d.game_light)).c_str(), json_vec(lamp.node.position).c_str(),
+                                  json_colour(lamp.node.colour).c_str(), static_cast<double>(lamp.node.radius),
+                                  static_cast<double>(lamp.node.strength))
+                   : text::format("{\"name\": %s}", json_text(name_of(d.game_light)).c_str());
+    }
+    std::string nearest = "null";
+    if (lamp.nearest != kNone) {
+        nearest = text::format("{\"lamp\": %zu, \"distance\": %.0f}", lamp.nearest,
+                               static_cast<double>(lamp.nearest_distance));
+    }
+    return text::format(
+        "{\"index\": %zu, \"category\": %s, \"confidence\": %.1f, \"kind\": %s, \"source\": %s, \"fixture\": %s, "
+        "\"shape\": %s, \"half_length\": %.1f, \"core\": %.1f, \"reach\": %.0f, \"light_position\": %s, "
+        "\"colour\": %s, \"kelvin\": %.0f, \"lumens\": %.0f, \"candela\": %.0f, \"luminous_area_m2\": %.4f, "
+        "\"luminance\": %.0f, \"solved\": %s, \"switch_sky\": %.4g, \"node\": %s, \"surface\": %s, "
+        "\"surface_triangles\": %zu, \"surface_area_m2\": %.4f, \"surface_centre\": %s, \"surface_extent\": [%.1f, %.1f, "
+        "%.1f], \"surface_shape\": %s, \"offset\": %.1f, \"away\": %s, \"objects\": [%s], \"nearest\": %s, \"flags\": [%s]}",
+        lamp.index, json_text(category_name(lamp.category)).c_str(), static_cast<double>(lamp.confidence),
+        json_text(kind_name(d.kind)).c_str(),
+        json_text(rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(d.source))).c_str(),
+        json_text(std::string(rt::fixture_name(static_cast<rt::LampFixture>(d.fixture)))).c_str(),
+        json_text(shape_name(d.shape)).c_str(), static_cast<double>(d.half_length), static_cast<double>(d.core),
+        static_cast<double>(d.reach), json_vec(d.position).c_str(), json_colour(colour).c_str(),
+        static_cast<double>(d.kelvin), static_cast<double>(d.lumens), static_cast<double>(d.candela),
+        static_cast<double>(d.area), static_cast<double>(d.luminance), d.solved ? "true" : "false",
+        static_cast<double>(d.switch_sky), node.c_str(),
+        json_text(lamp.surface.empty() ? "none" : lamp.emitting ? "emitting" : "candidate").c_str(), lamp.surface.size(),
+        static_cast<double>(lamp.area), json_vec(lamp.centre).c_str(), static_cast<double>(lamp.extent[0]),
+        static_cast<double>(lamp.extent[1]), static_cast<double>(lamp.extent[2]), json_text(lamp.measured).c_str(),
+        static_cast<double>(lamp.offset), lamp.away ? "true" : "false", objects.c_str(), nearest.c_str(), flags.c_str());
+}
+
+void write_inventory(Inventory* inv)
+{
+    std::string text = text::format("{\n\"scene\": \"%08x\", \"scene_name\": %s, \"lamps_in_data\": %zu, \"lent\": %zu, "
+                                    "\"orphan_candidate_triangles\": %zu,\n\"counts\": {\"lamp\": %zu, \"glow_only\": %zu, "
+                                    "\"light_only\": %zu, \"dark_light\": %zu},\n\"lamps\": [\n",
+                                    inv->scene, json_text(name_of(inv->scene)).c_str(), inv->lamps.size(), inv->lent,
+                                    inv->orphan_triangles, inv->counts[0], inv->counts[1], inv->counts[2], inv->counts[3]);
+    for (std::size_t i = 0; i < inv->lamps.size(); ++i) {
+        text += lamp_json(core::at(inv->lamps, i)) + (i + 1 < inv->lamps.size() ? ",\n" : "\n");
+    }
+    text += "],\n\"unlisted_nodes\": [";
+    for (std::size_t i = 0; i < inv->unlisted.size(); ++i) {
+        const rt::GameLight& n = core::at(inv->unlisted, i);
+        text += text::format("%s{\"name\": %s, \"position\": %s, \"colour\": %s, \"radius\": %.0f, \"brightness\": %.2f}",
+                             i == 0 ? "" : ", ", json_text(name_of(n.owner)).c_str(), json_vec(n.position).c_str(),
+                             json_colour(n.colour).c_str(), static_cast<double>(n.radius),
+                             static_cast<double>(n.strength));
+    }
+    text += "]\n}\n";
+    const std::string folder = std::string(build_info::executable_directory()) + kFolder;
+    fs::disk().make_folders(folder.c_str());
+    inv->path = text::format("%s\\%08x.json", folder.c_str(), inv->scene);
+    const fs::Written written = fs::write_text(inv->path, text);
+    if (!written.written || !written.closed) {
+        get_log("lamp inventory: %s not written", inv->path.c_str());
+        inv->path.clear();
+    }
+}
+
+// The quantised place of a vertex (a key).
+uint64_t place_key(const Vec3& p)
+{
+    const auto q = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::lround(v / kQuantum)) & 0x1FFFFF); };
+    return (q(p[0]) << 42U) | (q(p[1]) << 21U) | q(p[2]);
+}
+
+std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_ok)
+{
+    std::vector<rt_relit_world::InventoryMesh> meshes;
+    std::size_t lent = 0;
+    const rt::RelitLevelData* data = rt_relit_world::inventory_meshes(&meshes, &lent);
+    if (data == nullptr || (lent > 0 && !partial_ok)) {
+        return nullptr;
+    }
+    auto inv = std::make_shared<Inventory>();
+    inv->scene = scene;
+    inv->serial = serial;
+    inv->lent = lent;
+    const std::unordered_map<const MeshRef*, uint32_t> sectors = sectors_of_meshes();
+    const std::size_t count = data->lamp_list.size();
+    inv->lamps.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        core::at(inv->lamps, i).index = i;
+        core::at(inv->lamps, i).data = core::at(data->lamp_list, i);
+    }
+    // each lamp's objects, by what they are on
+    std::vector<std::map<SurfaceObject, std::size_t>> object_of(count);
+    const auto object_index = [&](std::size_t lamp, const rt_relit_world::InventoryMesh& m) {
+        SurfaceObject key;
+        const auto found = sectors.find(m.mesh);
+        key.sector = found != sectors.end() ? found->second : 0U;
+        key.object = m.object != nullptr;
+        if (const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr; material != nullptr) {
+            key.material = material->checksum();
+            key.blend = material->blend_modes()[0] & 0xFFFFFFU;
+            if (const TextureImage* texture = material->textures()[0]; texture != nullptr) {
+                key.texture = texture->checksum;
+            }
+        }
+        key.card = m.glow_card;
+        Lamp& l = core::at(inv->lamps, lamp);
+        auto& map = core::at(object_of, lamp);
+        const auto [at, added] = map.try_emplace(key, l.objects.size());
+        if (added) {
+            l.objects.push_back(key);
+        }
+        return at->second;
+    };
+    // 1. the emitting surfaces: the triangles whose corners are all one lamp's emitting vertices
+    std::unordered_map<uint64_t, std::size_t> mesh_at; // (a vertex's place -> its mesh, for the candidates below)
+    for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+        const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+        const std::vector<Vec3>& positions = m.read->positions;
+        for (const Vec3& p : positions) {
+            mesh_at.emplace(place_key(p), mi);
+        }
+        if (m.data->emitting.empty()) {
+            continue;
+        }
+        std::vector<uint32_t> lamp_of(positions.size(), kNone);
+        for (const rt::RelitEmitting& e : m.data->emitting) {
+            if (e.vertex < lamp_of.size() && e.lamp < count) {
+                core::at(lamp_of, e.vertex) = e.lamp;
+            }
+        }
+        for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+            if (t[0] >= lamp_of.size() || t[1] >= lamp_of.size() || t[2] >= lamp_of.size()) {
+                continue;
+            }
+            const uint32_t lamp = core::at(lamp_of, t[0]);
+            if (lamp == kNone || core::at(lamp_of, t[1]) != lamp || core::at(lamp_of, t[2]) != lamp ||
+                t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) {
+                continue;
+            }
+            Lamp& l = core::at(inv->lamps, lamp);
+            l.emitting = true;
+            const std::size_t object = object_index(lamp, m);
+            l.surface.push_back({.corners = {core::at(positions, t[0]), core::at(positions, t[1]), core::at(positions, t[2])},
+                                 .object = object});
+            core::at(l.objects, object).triangles += 1;
+        }
+    }
+    // 2. the candidate triangles the lamps were found from (the data's emissive triangles) - a lamp's surface where it
+    //    has no emitting one
+    for (const rt::RelitEmissive& e : data->emissive) {
+        if (e.lamp >= count) {
+            inv->orphan_triangles += 1;
+            continue;
+        }
+        Lamp& l = core::at(inv->lamps, e.lamp);
+        if (l.emitting) {
+            continue;
+        }
+        const auto found = mesh_at.find(place_key(e.corners[0]));
+        std::size_t object = kNone;
+        if (found != mesh_at.end()) {
+            object = object_index(e.lamp, core::at(meshes, found->second));
+            core::at(l.objects, object).triangles += 1;
+        }
+        l.surface.push_back({.corners = e.corners, .object = object});
+    }
+    // 3. each lamp's light node, measures, class and confidence
+    const std::vector<rt::GameLight>& nodes = rt::frame_record().game_lights;
+    std::unordered_map<uint32_t, std::size_t> node_of;
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        node_of.emplace(core::at(nodes, n).owner, n);
+    }
+    std::set<uint32_t> listed;
+    for (Lamp& l : inv->lamps) {
+        const rt::RelitLamp& d = l.data;
+        if (d.game_light != 0U) {
+            listed.insert(d.game_light);
+            if (const auto n = node_of.find(d.game_light); n != node_of.end()) {
+                l.node_found = true;
+                l.node = core::at(nodes, n->second);
+            }
+        }
+        measure(&l);
+        const bool has_surface = !l.surface.empty();
+        const auto source = static_cast<rt::RelitLampSource>(d.source);
+        const bool lit = std::max({d.light[0], d.light[1], d.light[2]}) > 0.0F && source != rt::RelitLampSource::kNone &&
+                         source != rt::RelitLampSource::kNotAFixture;
+        l.category = has_surface ? (lit ? Category::kLamp : Category::kGlowOnly)
+                                 : (lit ? Category::kLightOnly : Category::kDarkLight);
+        if (has_surface) {
+            float nearest = 1e30F;
+            for (const Triangle& t : l.surface) {
+                nearest = std::min(nearest, distance_to_triangle(d.position, t.corners));
+            }
+            l.offset = nearest;
+            // (the light's own size - not its surface's: a card many metres wide with the light hanging over it is a
+            // light away from its surface)
+            const float own = std::max({d.size, d.core, d.half_length});
+            l.away = nearest > std::max(kLeastOffset, kOffsetPerSize * own);
+        }
+        float score = 0.0F;
+        score += d.game_light != 0U ? 1.0F : 0.0F;
+        score += l.emitting ? 1.0F : has_surface ? 0.5F : 0.0F;
+        score += source == rt::RelitLampSource::kSolved ? 1.0F : 0.0F;
+        score -= l.away ? 1.0F : 0.0F;
+        l.confidence = score;
+        // the flags: where the rule may misread
+        const auto fixture = static_cast<rt::LampFixture>(d.fixture);
+        if (fixture == rt::LampFixture::kSign || fixture == rt::LampFixture::kNeon) {
+            l.flags.emplace_back("sign / neon / lit window (its fixture)");
+        }
+        if (l.area > kLargeSquareMetres) {
+            l.flags.push_back(text::format("large surface %.1f m2 (window, screen, sky?)", static_cast<double>(l.area)));
+        }
+        if (has_surface && std::ranges::all_of(l.objects, [](const SurfaceObject& o) { return o.card; })) {
+            l.flags.emplace_back("light card its only surface");
+        }
+        if (l.away) {
+            l.flags.push_back(text::format("light %.0f units from its surface", static_cast<double>(l.offset)));
+        }
+        if (d.kind == rt::EmitterKind::kPool) {
+            l.flags.emplace_back("found from its pool of light");
+        }
+    }
+    // 4. the lights with no fixture: the nearest surface of the inventory
+    for (Lamp& l : inv->lamps) {
+        if (l.category != Category::kLightOnly && l.category != Category::kDarkLight) {
+            continue;
+        }
+        for (const Lamp& other : inv->lamps) {
+            for (const Triangle& t : other.surface) {
+                const float distance = distance_to_triangle(l.data.position, t.corners);
+                if (l.nearest == kNone || distance < l.nearest_distance) {
+                    l.nearest = other.index;
+                    l.nearest_distance = distance;
+                }
+            }
+        }
+    }
+    for (const rt::GameLight& n : nodes) {
+        if (!listed.contains(n.owner)) {
+            inv->unlisted.push_back(n);
+        }
+    }
+    for (const Lamp& l : inv->lamps) {
+        core::at(inv->counts, static_cast<std::size_t>(l.category)) += 1;
+        if (l.category == Category::kLamp || l.category == Category::kLightOnly) {
+            core::at(inv->confidence, l.confidence >= kHigh ? 0U : l.confidence >= kMedium ? 1U : 2U) += 1;
+        }
+    }
+    write_inventory(inv.get());
+    std::size_t away = 0;
+    for (const Lamp& l : inv->lamps) {
+        away += l.away ? 1 : 0;
+    }
+    get_log("lamp inventory: scene %08x - %zu of the data's lamps: %zu lamps (surface + light), %zu glows with no light, "
+            "%zu lights with no fixture, %zu dark lights; confidence high %zu, medium %zu, low %zu; %zu lights away from "
+            "their surface; %zu light nodes not listed, %zu candidate triangles of no lamp%s -> %s",
+            scene, count, inv->counts[0], inv->counts[1], inv->counts[2], inv->counts[3], inv->confidence[0],
+            inv->confidence[1], inv->confidence[2], away, inv->unlisted.size(), inv->orphan_triangles,
+            lent > 0 ? text::format(" (%zu meshes lent to a trace: their surfaces left out)", lent).c_str() : "",
+            inv->path.empty() ? "(not written)" : inv->path.c_str());
+    return inv;
+}
+
+void step()
+{
+    State& st = state();
+    if (!on()) {
+        return;
+    }
+    if (!st.listening) {
+        rt::add_view_listener(&st.view);
+        st.listening = true;
+    }
+    const uint32_t scene = rt_relit_world::level_scene();
+    const std::shared_ptr<const rt::LevelEmitters> emitters = rt::level_emitters();
+    const uint64_t serial = emitters != nullptr ? emitters->serial : 0U;
+    if (scene == 0U || serial == 0U) {
+        return;
+    }
+    if (scene != st.tried_scene || serial != st.tried_serial) {
+        st.tried_scene = scene;
+        st.tried_serial = serial;
+        st.tries = 0;
+        st.built = false;
+        st.inventory = nullptr;
+    }
+    if (st.built) {
+        return;
+    }
+    // (the level's scripts show their meshes over its first frames: the inventory waits for the matched meshes to hold
+    // still kSteadyFrames frames)
+    {
+        std::vector<rt_relit_world::InventoryMesh> meshes;
+        std::size_t lent = 0;
+        const bool data = rt_relit_world::inventory_meshes(&meshes, &lent) != nullptr;
+        const std::size_t now = data ? meshes.size() + lent : 0U;
+        st.steady = now == st.meshes ? st.steady + 1 : 0;
+        st.meshes = now;
+        if (data && st.steady < kSteadyFrames && st.tries < kMostTries) {
+            ++st.tries;
+            return;
+        }
+    }
+    ++st.tries;
+    std::shared_ptr<Inventory> made = build(scene, serial, st.tries >= kMostTries);
+    if (made != nullptr) {
+        st.inventory = std::move(made);
+        st.built = true;
+    } else if (st.tries >= kMostTries) {
+        st.built = true; // (no relit data for this world: nothing to list)
+        get_log("lamp inventory: scene %08x - no relit data matched (nothing listed)", scene);
+    }
+}
+
+// --- the view ---
+
+bool begin_context(ImGuiContext** previous)
+{
+    State& st = state();
+    *previous = ImGui::GetCurrentContext();
+    if (st.context == nullptr) {
+        if (st.failed) {
+            return false;
+        }
+        st.context = ImGui::CreateContext();
+        ImGui::SetCurrentContext(st.context);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse;
+        int height = 0;
+        if (SDL_Window* window = sys::sdl_window()) {
+            SDL_GetWindowSize(window, nullptr, &height);
+        }
+        st.scale = std::max(1.0F, static_cast<float>(height) / kBaseHeight);
+        const frontend::ui_fonts::CompressedFont font = frontend::ui_fonts::inter_semi_bold();
+        st.font = io.Fonts->AddFontFromMemoryCompressedTTF(font.data, font.size, kLabelPixels * st.scale);
+        io.Fonts->Build();
+        if (!frontend::ui_backend::prepare_all()) {
+            ImGui::DestroyContext(st.context);
+            st.context = nullptr;
+            st.failed = true;
+            ImGui::SetCurrentContext(*previous);
+            get_log("lamp inventory: ImGui couldn't start on the game's window / device - no view");
+            return false;
+        }
+    }
+    ImGui::SetCurrentContext(st.context);
+    return true;
+}
+
+struct Projector {
+    rt::Camera camera;
+    std::array<float, 4> rect{}; // the output rectangle in ImGui's pixels: x, y, width, height
+
+    [[nodiscard]] std::array<float, 4> clip(const Vec3& p) const
+    {
+        std::array<float, 4> eye{};
+        const std::array<float, 4> in{p[0], p[1], p[2], 1.0F};
+        for (std::size_t j = 0; j < 4; ++j) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                core::at(eye, j) += core::at(in, i) * core::at(core::at(camera.view, i), j);
+            }
+        }
+        std::array<float, 4> out{};
+        for (std::size_t j = 0; j < 4; ++j) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                core::at(out, j) += core::at(eye, i) * core::at(core::at(camera.projection, i), j);
+            }
+        }
+        return out;
+    }
+    [[nodiscard]] ImVec2 pixel(const std::array<float, 4>& c) const
+    {
+        const float x = c[0] / c[3];
+        const float y = c[1] / c[3];
+        return {rect[0] + ((x * 0.5F) + 0.5F) * rect[2], rect[1] + (0.5F - (y * 0.5F)) * rect[3]};
+    }
+    // A segment, cut where it passes behind the eye; false: wholly behind.
+    bool segment(const Vec3& a, const Vec3& b, ImVec2* pa, ImVec2* pb) const
+    {
+        std::array<float, 4> ca = clip(a);
+        std::array<float, 4> cb = clip(b);
+        if (ca[3] < kNearW && cb[3] < kNearW) {
+            return false;
+        }
+        if (ca[3] < kNearW || cb[3] < kNearW) {
+            const float t = (kNearW - ca[3]) / (cb[3] - ca[3]);
+            std::array<float, 4> cut{};
+            for (std::size_t k = 0; k < 4; ++k) {
+                core::at(cut, k) = core::at(ca, k) + (t * (core::at(cb, k) - core::at(ca, k)));
+            }
+            (ca[3] < kNearW ? ca : cb) = cut;
+        }
+        *pa = pixel(ca);
+        *pb = pixel(cb);
+        return true;
+    }
+    bool point(const Vec3& p, ImVec2* at) const
+    {
+        const std::array<float, 4> c = clip(p);
+        if (c[3] < kNearW) {
+            return false;
+        }
+        *at = pixel(c);
+        return true;
+    }
+};
+
+ImU32 colour_of(const Lamp& l)
+{
+    switch (l.category) {
+    case Category::kLamp:
+        return l.confidence >= kHigh ? IM_COL32(60, 230, 90, 255)
+               : l.confidence >= kMedium ? IM_COL32(240, 220, 40, 255)
+                                         : IM_COL32(255, 140, 30, 255);
+    case Category::kGlowOnly: return IM_COL32(240, 60, 240, 255);
+    case Category::kLightOnly: return IM_COL32(255, 40, 40, 255);
+    case Category::kDarkLight: return IM_COL32(150, 150, 150, 255);
+    }
+    return IM_COL32(255, 255, 255, 255);
+}
+
+// A surface's outline: the edges only one of its triangles has (its border), or its box when it has very many.
+void draw_outline(const Lamp& l, const Projector& p, ImDrawList* list, ImU32 colour, float width)
+{
+    const auto line = [&](const Vec3& a, const Vec3& b) {
+        ImVec2 pa;
+        ImVec2 pb;
+        if (p.segment(a, b, &pa, &pb)) {
+            list->AddLine(pa, pb, colour, width);
+        }
+    };
+    if (l.surface.size() > kMostOutlineTriangles) {
+        Vec3 low = l.surface.front().corners[0];
+        Vec3 high = low;
+        for (const Triangle& t : l.surface) {
+            for (const Vec3& c : t.corners) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(low, k) = std::min(core::at(low, k), core::at(c, k));
+                    core::at(high, k) = std::max(core::at(high, k), core::at(c, k));
+                }
+            }
+        }
+        for (uint32_t e = 0; e < 12; ++e) {
+            // (the box's 12 edges: a corner and the one across one axis)
+            const uint32_t axis = e / 4;
+            const uint32_t others = e % 4;
+            Vec3 a{};
+            for (uint32_t k = 0, bit = 0; k < 3; ++k) {
+                if (k == axis) {
+                    core::at(a, k) = core::at(low, k);
+                } else {
+                    core::at(a, k) = ((others >> bit) & 1U) != 0U ? core::at(high, k) : core::at(low, k);
+                    ++bit;
+                }
+            }
+            Vec3 b = a;
+            core::at(b, axis) = core::at(high, axis);
+            line(a, b);
+        }
+        return;
+    }
+    std::map<std::pair<uint64_t, uint64_t>, std::pair<int, std::pair<Vec3, Vec3>>> edges;
+    for (const Triangle& t : l.surface) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec3& a = core::at(t.corners, k);
+            const Vec3& b = core::at(t.corners, (k + 1) % 3);
+            uint64_t ka = place_key(a);
+            uint64_t kb = place_key(b);
+            if (ka > kb) {
+                std::swap(ka, kb);
+            }
+            auto& edge = edges[{ka, kb}];
+            edge.first += 1;
+            edge.second = {a, b};
+        }
+    }
+    for (const auto& [key, edge] : edges) {
+        if (edge.first == 1) {
+            line(edge.second.first, edge.second.second);
+        }
+    }
+}
+
+void draw_view()
+{
+    State& st = state();
+    const std::shared_ptr<const Inventory> inv = st.inventory;
+    if (inv == nullptr) {
+        return;
+    }
+    const View view = st.view.get();
+    if (!view.valid || view.output[2] == 0U || view.output[3] == 0U) {
+        return;
+    }
+    ImGuiContext* previous = nullptr;
+    if (!begin_context(&previous)) {
+        return;
+    }
+    frontend::ui_backend::new_frame();
+    ImGui::NewFrame();
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    int back_width = 0;
+    int back_height = 0;
+    frontend::ui_backend::back_buffer_size({.width = &back_width, .height = &back_height});
+    const float sx = back_width > 0 ? io.DisplaySize.x / static_cast<float>(back_width) : 1.0F;
+    const float sy = back_height > 0 ? io.DisplaySize.y / static_cast<float>(back_height) : 1.0F;
+    const Projector p{.camera = view.camera,
+                      .rect = {static_cast<float>(view.output[0]) * sx, static_cast<float>(view.output[1]) * sy,
+                               static_cast<float>(view.output[2]) * sx, static_cast<float>(view.output[3]) * sy}};
+    const float width = kLineWidth * st.scale;
+    const float mark = kMarkPixels * st.scale;
+    for (const Lamp& l : inv->lamps) {
+        const Vec3 at = l.surface.empty() ? l.data.position : l.centre;
+        const float distance = length(rt::minus(at, view.camera.position));
+        if (distance > kDrawFar) {
+            continue;
+        }
+        const ImU32 colour = colour_of(l);
+        if (!l.surface.empty()) {
+            draw_outline(l, p, list, colour, width);
+        }
+        ImVec2 light;
+        const bool light_seen = p.point(l.data.position, &light);
+        if (l.surface.empty() && light_seen) {
+            list->AddCircle(light, mark, colour, 0, width);
+            list->AddLine(ImVec2(light.x - mark, light.y - mark), ImVec2(light.x + mark, light.y + mark), colour, width);
+            list->AddLine(ImVec2(light.x - mark, light.y + mark), ImVec2(light.x + mark, light.y - mark), colour, width);
+        }
+        if (l.away) {
+            ImVec2 a;
+            ImVec2 b;
+            if (p.segment(l.centre, l.data.position, &a, &b)) {
+                list->AddLine(a, b, IM_COL32(40, 220, 255, 255), width);
+                list->AddCircleFilled(b, mark * 0.5F, IM_COL32(40, 220, 255, 255));
+            }
+        }
+        ImVec2 label;
+        if (distance <= kLabelFar && p.point(at, &label)) {
+            const std::string text =
+                text::format("#%zu %s %.1f", l.index,
+                             std::string(rt::fixture_name(static_cast<rt::LampFixture>(l.data.fixture))).c_str(),
+                             static_cast<double>(l.confidence));
+            list->AddText(st.font, st.font->FontSize, ImVec2(label.x + 1.0F, label.y + 1.0F), IM_COL32(0, 0, 0, 200),
+                          text.c_str());
+            list->AddText(st.font, st.font->FontSize, label, colour, text.c_str());
+        }
+    }
+    const std::string legend = text::format(
+        "LAMPS %08x: %zu lamps (green high, yellow medium, orange low)  %zu glows no light (magenta)  %zu lights no "
+        "fixture (red)  %zu dark (grey)  cyan: light away from its surface",
+        inv->scene, inv->counts[0], inv->counts[1], inv->counts[2], inv->counts[3]);
+    list->AddRectFilled(ImVec2(8.0F, 8.0F),
+                        ImVec2(16.0F + st.font->CalcTextSizeA(st.font->FontSize, 1e9F, 0.0F, legend.c_str()).x,
+                               16.0F + st.font->FontSize),
+                        IM_COL32(0, 0, 0, 160));
+    list->AddText(st.font, st.font->FontSize, ImVec2(12.0F, 12.0F), IM_COL32(255, 255, 255, 255), legend.c_str());
+    ImGui::Render();
+    frontend::ui_backend::render();
+    ImGui::SetCurrentContext(previous);
+}
+
+class LampInventoryExtension final : public ext::Extension {
+public:
+    void before_draw_world() override { step(); }
+    void draw_over_frame() override
+    {
+        if (on()) {
+            draw_view();
+        }
+    }
+    bool draws_over_clean_picture() override { return on(); }
+    void device_lost() override
+    {
+        if (state().context == nullptr) {
+            return;
+        }
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(state().context);
+        frontend::ui_backend::invalidate_context_objects();
+        ImGui::SetCurrentContext(previous);
+    }
+    bool describe(ext::Description* out) override
+    {
+        const std::string text = summary();
+        if (text.empty()) {
+            return false;
+        }
+        out->title = "lamp inventory";
+        out->fields = {{"inventory", text}};
+        return true;
+    }
+};
+
+} // namespace
+
+std::string summary()
+{
+    const std::shared_ptr<const Inventory> inv = state().inventory;
+    if (inv == nullptr || !on()) {
+        return {};
+    }
+    return text::format("scene %08x: %zu lamps, %zu glows with no light, %zu lights with no fixture, %zu dark lights - %s",
+                        inv->scene, inv->counts[0], inv->counts[1], inv->counts[2], inv->counts[3], inv->path.c_str());
+}
+
+ext::Extension& extension()
+{
+    static core::NoDestroy<LampInventoryExtension> made;
+    return made.get();
+}
+
+} // namespace render::lamp_inventory
