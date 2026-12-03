@@ -5060,6 +5060,102 @@ haze cards (no saturated core, told dark by the bake) and its four small sign ca
 each) stay dark by the same rule. Cost (frame_bench, device span, pairs base, after, after, base): ba 17.05 / 17.93 /
 17.82 / 17.47 ms, tr 8.43 / 8.57 / 8.60 / 8.45 ms - +0.5 ms at ba (Barcelona's 28 nodes now analytic lights).
 
+### Round U2 GLASS AND WATER: their reflections are the surfaces' own specular, through ReSTIR GI and the one denoiser
+
+The render-unify plan's U2 (`docs/design/render-unify.md`). Barcelona at night with the upscaler off showed the shop
+windows and the small pool full of sparkle and squares that changed every frame. Measured by the debug views at that
+pose: the windows' sparkle was the reflections pass (ViewOrder 400 - a reflection traced per pixel with one light sample
+at its hit and a 3 x 3 tent, added after our denoiser); the windows are glass painted into the walls' textures, so
+layer 0. The pool's was layer 1's tail (the rest surface's mirror and what is behind it, one light sample a hit and an
+8-frame average) and, under it, the reflections pass again (its opaque camera ray met the shallow water within the bed's
+depth match). Neither route reaches a denoiser.
+
+- **One material for the in-place classes.** A shine mask's coat (round SHINE) was the only in-place class whose
+  material the rays and the raster both knew; glass and water were the reflections pass's own constants. Now every
+  in-place class lays its material on the surface by its share (`rt_surface_class.h` `in_place_material`: the material
+  table's lacquer, glass, water - water wholly wherever its class is, always physical): the rays in `hit_surface_at`, the
+  raster in `surface_coat_layer` (the coat's material in `SurfaceUniforms::albedo.w`). ReSTIR DI's lights' specular and
+  ReSTIR GI's specular sample at a window or the water are then the surface's own lobe, the specular input carries them
+  over E, and our denoiser takes them with the surface's virtual motion (ReLAX's) like any opaque surface's. In a view
+  ReSTIR GI lit, the reflections pass leaves every in-place class (it already left the coat); without GI (the passes
+  tier) it keeps them - round U5 / U6.
+- **Layer 1's surface is the triangle at its depth** (`depth_triangle` with `RAY_LAYER_ONE`: only a seen-through
+  instance or water - a shallow pool's bed lies within the depth's match of its water), its material read as layer 0's,
+  water's normal its waves' facet (`water_surface_facet` - every ray's water). Before (round U1), a white diffuser from
+  the neighbours' depths: no specular. `kLightFront` draws read layer 1's specular input (set 1 binding 11, replacing the
+  tail's two images); the water reflects it, else the level's captured sky.
+- **Each lobe one owner for the light straight from an emitter** (`rt_path.h` `path_lobe_owns_emission`). Glass and
+  water are smooth (the table's roughness 0): ReSTIR DI's light samples can't land in a near-delta lobe - the lamps'
+  reflections in the windows were speckled streaks and missing in the pool. Below perceptual roughness 0.2 the specular
+  lobe's own ray (ReSTIR GI's specular sample) keeps the emission it meets and DI leaves its lights' specular out there:
+  multiple importance sampling's weights 1 and 0 chosen by the shading point's roughness (Veach 1997 - any weights that
+  sum to 1 per lobe stay unbiased). A lamp's reflection in a mirror is then the same pixels every frame.
+- **The water sheet is the whole interface over layer 0** where layer 1 is the water and the frame was copied (alpha 1 -
+  round SHEETS' rule, now without its trace): what is behind is layer 0 as the one path lit and denoised it (the copy),
+  through the medium. With the copy's own alpha x 4 a lower sheet's reflection showed again through the upper sheet's
+  uncovered share (Barcelona's fountain: bright cells over the pool).
+- **Deleted:** the front layer's tail - its trace pass, three shade passes, finish pass, their queues and the mirror /
+  behind images and bindings (`vulkan_front_layer.cpp` 1 598 -> 1 093 lines); the water's screen-space march and screen
+  sky and `water_mirror_image` with its check case (`water_shader.cpp` -151); `rt_water_screen_reflections` retired
+  (README). In all 27 files: +~330 / -~945 lines.
+
+**Named exceptions left.** The frame copy at the first water draw stays as the forward pass's read of layer 0 (a
+per-channel Beer-Lambert over the frame needs the colour under the water: dual-source blending can't be used with the
+motion attachment the water writes); what is drawn after the copy and lies under the water is not seen through it. The
+reflections pass for the in-place classes in the passes tier, and for the game's other shine everywhere (U5). The disc's
+light on layer 1 by its own ray (U4). **Particles in layer 1 hide the water's reflection** (U3): where the nearest
+see-through surface is a particle over the water (Barcelona's fountain mist), the water is not layer 1 and reflects the
+level's captured sky, which is not in the frame's unit at night (a bright patch at the fountain's back; the screen march
+filled it before).
+
+**Measured** (night, 1920 x 1080; native = upscaler off + ours, FSR = FSR Quality + ours, RR = DLSS Quality + RR with
+`denoiser=auto`; 110-frame series, 10 skipped, the camera held and the world frozen; speck_count.ts per-pixel temporal std
+mean / p99, display luma; base = main c82b4518f). The user's Barcelona pose (15-20-54):
+
+| region | mode | base | after |
+|---|---|---|---|
+| windows, lamp-lit (395,190 200x150) | native | 7.31 / 31.66 | 1.28 / 5.98 |
+| windows, dark (690,60 230x270) | native | 3.09 / 13.70 | 0.25 / 1.44 |
+| shop window (690,410 230x380) | native | 1.53 / 7.66 | 0.28 / 1.51 |
+| pool (0,600 300x120) | native | 13.21 / 49.47 | 1.13 / 5.07 |
+| opaque wall (1100,300 500x400) | native | 0.25 / 0.53 | 0.23 / 0.53 |
+| whole frame | native | 1.31 / 21.67 (4 831 flickering specks) | 0.44 / 3.03 (102) |
+| windows, lamp-lit | FSR | 5.46 / 33.60 | 3.98 / 25.03 |
+| windows, dark | FSR | 1.56 / 11.69 | 0.24 / 1.36 |
+| shop window | FSR | 1.23 / 7.62 | 0.80 / 7.17 |
+| pool | FSR | 16.72 / 50.28 | 1.88 / 11.41 |
+| opaque wall | FSR | 0.23 / 1.07 | 0.25 / 1.31 |
+| windows, lamp-lit | RR | 4.80 / 24.35 | 2.45 / 22.46 |
+| windows, dark | RR | 1.73 / 13.24 | 0.27 / 1.38 |
+| shop window | RR | 1.30 / 8.52 | 0.82 / 7.57 |
+| pool | RR | 13.44 / 44.23 | 1.80 / 11.14 |
+| opaque wall | RR | 0.19 / 1.67 | 0.24 / 1.78 |
+
+Natively the dark windows and the shop window reach 2.7 - 2.8 x the wall's p99 (from 26 x / 14 x), the pool 9.6 x (from
+93 x), the lamp-lit windows 11 x (from 60 x - the lamp's reflection itself, a bright streak at 88 display luma). Under FSR
+and RR the dark windows are at the wall's level; the lamp-lit window and the shop window keep their reflections' edges
+moving with the jitter (RR 22 / 7.6; FSR 25 / 7.2).
+
+At the bench spots (native, the same series): Barcelona's fountain (`ba`) - its pool 4.50 / 38.57 -> 1.58 / 4.50, the
+whole frame 1.38 / 20.58 -> 0.78 / 4.05 and **3 982 -> 381 flickering specks** (the floor beside it 0.40 / 0.84 -> 0.54 /
+1.22, the mist 0.58 / 5.37 -> 0.74 / 4.58); the net (`bas`) 0.55 / 14.93 -> 0.34 / 2.75 (its floor 0.30 / 0.70 -> 0.29 /
+0.63); Training's grille (`trg`) 0.14 / 0.47 -> 0.14 / 0.47. **DENOISE2's reading of the fountain ("missing AA", 4 050
+specks natively) was wrong**: nine in ten of its specks were the water's undenoised routes and the reflections pass.
+
+Noise in motion (motion_error.ts plan ba --motions pan, native ours, the same 512-spp references for both builds): moving
+against its own converged picture 11.57 -> 4.42, at the stop 11.60 -> 4.81, 30 frames after 11.23 -> 4.32 - **2.6 x less
+noise in motion**. Against the reference, though, the broad band rose (converged held 19.46 b15.39 -> 24.86 b23.35; the
+mean 0.986 -> 0.998): the fountain's pool - its cells 0.69 - 0.78 of the reference before, 1.37 - 1.46 after. The bright
+part is the patch at the pool's back where the mist is layer 1 over the water (the captured-sky fallback above - U3);
+before, the screen march filled it with the dark wall and mist. At the user's pose the pool (0,600 300x120, display luma)
+was 48.0 before, 39.0 after, the reference 46.8: what is behind the water is the frame copy's bed, darker than round
+SHEETS' traced bed - not resolved this round (the copy's layer-0 light under the water against the reference's).
+
+Sharpness: the 512-spp reference at night is too noisy at these regions to measure detail against (its own mean
+|Laplacian| 22 - 103 on the windows and the pool, a second reference's noise included) - "reflection sharpness against the
+reference" is not measurable here. The time-mean's mean |Laplacian| (base -> after): windows 4.21 -> 3.80, 0.95 -> 0.55,
+2.03 -> 1.97; the pool 17.9 -> 3.05 (the base's was its sparkle). The pictures: `out/u2_ba_user_base_after.png`.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

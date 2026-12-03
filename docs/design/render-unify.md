@@ -446,6 +446,16 @@ pass for the in-place classes (glass, water).
 - Accept (the GLASS brief): BA windows and pool per-pixel std p99 25 -> within 2 x the opaque wall's, natively with
   ours, and under FSR / RR; reflection sharpness against the 512-spp reference >= 90 %; motion error not growing; the
   windows' and pool's scene_bias cells toward 1. Re-check DENOISE2's "missing AA" reading of the fountain.
+- **Done (round U2 GLASS AND WATER, docs/design/vulkan.md "Round U2 GLASS AND WATER").** The user's windows were layer
+  0 (glass painted into the walls' textures), so the plan's "layer 1's specular" became "every in-place class's
+  specular, on both layers": glass and water lay their material on the surface as round SHINE's coat did
+  (`rt_surface_class.h` `in_place_material`, the rays' `hit_surface_at` and the raster's `surface_coat_layer`), ReSTIR
+  GI's specular sample and the one denoiser carry their reflection, and the reflections pass leaves them where GI lit
+  the view. Layer 1's surface is the triangle at its depth (a seen-through one or water; water's normal its waves'
+  facet); `kLightFront` and the water read layer 1's specular input. Found on the way: a smooth lobe's lamps can't come
+  from light samples - below roughness 0.2 the lobe's own ray owns the emission (MIS weights 1 / 0 by roughness). The
+  tail, the screen march and screen sky deleted; the frame copy kept as the forward pass's read of layer 0 (named
+  exception); particles in layer 1 hide the water's ray-traced reflection until U3.
 
 **U3 - PARTICLES INTO THE VOLUME.** The fog's froxel grid lights particles, drops, flakes and panes beyond layer 1
 (E1, E3); delete R6, R7 (the one-sample fragment route, kSurfaceSunTraced), the drops' / flakes' own light.
