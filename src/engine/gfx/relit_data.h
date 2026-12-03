@@ -126,8 +126,14 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // PoolCards::moved_to) - before, every lamp after a card that left took the next lamp's triangles: its luminous area,
 // its emitting surface, its emissive triangles (Barcelona: most of its lamps' surfaces 1 - 556 m from their light).
 // Older files are not read.
-inline constexpr uint32_t kRelitDataVersion = 29;
-inline constexpr uint32_t kRelitDataOldestRead = 29;
+// v30 (round LAMPS2 - lights come from the fixtures): a lamp lights from its fixture's own glowing surface (its emitting
+// vertices - a mesh light ReSTIR DI samples) or not at all; light cards and pool cards light nothing (the look of the
+// fixture they were drawn round, which they mark - rt_relit.h relit_fixture_owners); lamps outside the playable bounds
+// (the collision's extent) are backdrops, no lamp; a light node takes the nearest glowing fixture within its reach, else
+// stays at its authored place; a sign or window drawn in a texture emits only where the original drew it unshaded; no
+// lamp is fitted (the pool cards' mounting and the pool lamps are gone). Older files are not read.
+inline constexpr uint32_t kRelitDataVersion = 30;
+inline constexpr uint32_t kRelitDataOldestRead = 30;
 inline constexpr const char* kRelitDataFolder = "thug2-decomp-relit";
 // A level's data matches it when its meshes holding at least this share of the world's vertices are found in it (the
 // rest - a script's mesh made later - keep their bake); under it the data is out of date.
