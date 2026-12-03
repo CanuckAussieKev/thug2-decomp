@@ -664,32 +664,67 @@ struct LampFixtures {
 // colour is their own, lamp_fixtures.h kLightDuv) sends a spectrum on the Planckian locus: ANSI C78.377's white-light
 // chromaticities sit within +-0.006 Duv of it, from its 2 200 K quadrangle to its 6 500 K one (6 020 - 7 040 K) - low-
 // pressure sodium's 1 700 - 1 800 K below them. So a white lamp's light is a black body's at its colour temperature, and
-// that temperature is a white light's (kWhiteLightLeastKelvin - kWhiteLightMostKelvin):
-//   - told by the bake (solved), its measured temperature (McCamy's, of its solved colour) when it is a white light's,
-//     its chromaticity put on the locus there: the solve fits each channel alone, and what is off the locus is the fit's
-//     error - Training's high-bays solved 3 650 - 12 900 K, +0.011 Duv (green) -, not a lamp's light;
-//   - modelled (the bake couldn't tell it), its kind's temperature as this level's bake measured it - the median over the
-//     level's solved white lamps of that kind (kLeastExposureLamps at least, as the exposure), else the fixture table's.
-//     Not its drawn surface's colour: a lamp texel or a light card is display-referred paint of a source far brighter
-//     than white, its hue the artist's glare, clipping and tint (Training's high-bay cards are a pale cyan, 7 860 K
-//     +0.010 Duv: the hall's grey floor lit teal - 0.30 / 0.35 / 0.35 of the frame - where the bake's own floor is warm,
-//     0.38 / 0.35 / 0.27). A light the level defines (a point light, the game's light node) keeps its own colour: that is
-//     the artists' light, as RTX Remix takes a game's lights.
+// that temperature is a white light's (kWhiteLightLeastKelvin - kWhiteLightMostKelvin). (Round U0b LIGHT COLOUR) Which
+// temperature: the bake's evidence where the lamp shines, the same for every lamp (RelitLampEvidence below). Not the
+// per-channel solve's colour (each channel fitted alone: Training's high-bays solved 3 650 - 12 900 K, +0.011 Duv - the
+// fit's error), not a level median of a kind (U0's, for the lamps the bake couldn't tell: Training's high-bays 4 887 K,
+// its hall too warm), and never a drawn surface's colour: a lamp texel or a light card is display-referred paint of a
+// source far brighter than white, its hue the artist's glare, clipping and tint (Training's high-bay cards are a pale
+// cyan, 7 860 K +0.010 Duv: the hall's grey floor lit teal).
 inline constexpr float kWhiteLightLeastKelvin = 1700.0F;
 inline constexpr float kWhiteLightMostKelvin = 7040.0F;
+// (round U0b LIGHT COLOUR) A lamp's colour from the bake's evidence where it shines - one rule for every lamp, told by
+// its edges or not (U0's half-and-half - a solved lamp's own measure, a modelled one its kind's level median - is gone).
+// The bake's colour at a vertex is the mix of the lights there (the model's sun, sky and bounce, the lamps), each light's
+// hue (its colour over its luma) weighted by its share of the light: colour / luma(colour) = sum(share x hue) - the
+// surface's tint, a scale, divides out. With each light's level known (a lamp its edges told: its solve; one lit in the
+// bake that they didn't tell - no edges, under the noise: by non-negative least squares on what the bake's light leaves
+// where it shines, the bake's colour over the level's tint less the model's and the told lamps' light), the shares are
+// known, and the lamps' hues are the least-squares solution of every vertex's mix at once, weighted by the vertex's
+// luma: where lamps overlap each one's hue is told by the vertices where it is more or less of the light (projected
+// Gauss-Seidel, kLampEvidenceSweeps over the level). Vertices at the bake's clamp (relit_clamped_colour: a channel cut
+// off, its hue lost), dark ones and those no lamp lit in the bake reaches are left out. A lamp whose shares add to under
+// kLampEvidenceVertices (the vertices' worth where it is all the light) - lit in the bake, but the level solve gave its
+// pool's light to its neighbours - takes its pool's light as the bake shows it: what is left of the bake's colour after
+// the model's sun and sky, over the vertices its links reach, weighted by their geometry. The model's bounce is light the
+// level's own sources sent: where lamps light a surface it goes with their shares (a lamp-lit hall's light is mostly the
+// fit's bounce term). No evidence: a lamp off at the bake's time (its own switch, the game's, a surface of another
+// lighting state), an unconfirmed candidate, a lamp that reaches no vertex of the bake.
+// Its use (relit_lamp_models): a white light (its authored colour - its glow's, surface's or light node's - no coloured
+// light's, lamp_fixtures.h kLightDuv) is a black body's at its evidence's colour temperature, held to a white light's
+// range (kWhiteLightLeastKelvin - kWhiteLightMostKelvin); without evidence, a light the level defines (a point light, a
+// light node: the artists' light) at its authored colour's temperature, a found emitter at its fixture's nominal one -
+// never a drawn surface's colour. A coloured light (a sign, neon, a coloured light node) keeps its authored colour.
+struct RelitLampEvidence {
+    Rgbf hue{};           // its light's colour over its luma (the fit's), as the bake shows it; 0: no evidence
+    float vertices = 0.0F; // the sum of its shares over the vertices it lights
+};
+inline constexpr float kLampEvidenceVertices = 4.0F;
+inline constexpr int kLampEvidenceSweeps = 24;
+struct LampEvidenceReport {
+    std::size_t told = 0;        // lamps with evidence: told apart from their neighbours
+    std::size_t by_pool = 0;     // ... their pool's light (lit in the bake, not told apart)
+    std::size_t too_little = 0;  // lit in the bake, no vertices of its own
+    std::size_t not_in_bake = 0; // off at the bake's time, another state's, an unconfirmed candidate
+    std::size_t vertices = 0;    // the bake's vertices that took part
+};
 struct LampModelCounts {
     std::array<std::size_t, 7> by_source{};
     std::array<std::size_t, kLampFixtures> by_fixture{};
     double exposure = 0.0;         // the art's lamp exposure (physical over solved flux; 0: not told)
     std::size_t exposure_lamps = 0; // the solved lamps it was told from
-    // (round U0 COLOUR) each kind's white-light temperature as the level's solved lamps measured it (0: the fixture
-    // table's - fewer than kLeastExposureLamps of the kind solved) and the lamps it was told from
-    std::array<float, kLampFixtures> kelvin_by_fixture{};
-    std::array<std::size_t, kLampFixtures> kelvin_lamps{};
+    // (round U0b LIGHT COLOUR) the lamps' colours by where they came from: white by the bake's evidence, white by an
+    // authored light's colour (no evidence), white by the fixture's nominal temperature (no evidence), coloured (authored)
+    std::size_t white_by_evidence = 0;
+    std::size_t white_by_authored = 0;
+    std::size_t white_by_fixture = 0;
+    std::size_t coloured = 0;
 };
-// `own_colours`: each lamp's colour as found (its glow's or surface's, before the solve).
+// `own_colours`: each lamp's colour as found (its glow's or surface's, before the solve); `evidence`:
+// relit_lamp_evidence's (none: every white lamp without evidence).
 LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const RelitLampTold> told,
-                                  std::span<const float> areas, std::span<const Rgbf> own_colours, double unit_lux);
+                                  std::span<const float> areas, std::span<const Rgbf> own_colours, double unit_lux,
+                                  std::span<const RelitLampEvidence> evidence = {});
 // The unit's intensity (lamp_geometry's 1 x this) that sends `lumens` by the lamp's shape (relit_lamp_photometry's
 // inverse; 0 without a core).
 [[nodiscard]] float relit_lamp_intensity_for(const RelitLamp& lamp, double lumens, double unit_lux);
@@ -739,6 +774,15 @@ struct BakeTime {
 void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertices> light, const RelitLampLinks& links,
                        std::span<RelitLamp> lamps, RelitModel* model, const BakeTime& bake_time = {},
                        std::vector<RelitLampTold>* told = nullptr);
+// (round U0b LIGHT COLOUR - RelitLampEvidence above) The evidence for each lamp: `lamps` and `told` as solve_relit_lamps
+// left them, `model` the fit with the lamps solved - before the decomposition and the unit (the bake's own colours).
+[[nodiscard]] std::vector<RelitLampEvidence> relit_lamp_evidence(std::span<const RelitMesh> meshes,
+                                                                 std::span<const RelitVertices> light,
+                                                                 const RelitLampLinks& links,
+                                                                 std::span<const RelitLamp> lamps,
+                                                                 const RelitModel& model,
+                                                                 std::span<const RelitLampTold> told,
+                                                                 LampEvidenceReport* report = nullptr);
 // (round indoor lamps - lamps found from their pools) Where the bake shows light that neither the model (sun, sky,
 // bounce) nor the lamps it told explain - the decomposition's "brighter" vertices (the bake over the level's tint x the
 // light there by kRelitLampHigh or more: lamps the list doesn't hold; Training's hall lit by fittings the art drew as

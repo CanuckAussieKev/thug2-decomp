@@ -118,8 +118,12 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // v27 (round U0 COLOUR): a white lamp's light a black body's (rt_relit.h kWhiteLightLeastKelvin) - a solved one's at its
 // measured temperature, a modelled one's at its kind's as the level's solved lamps measured it, never its drawn surface's
 // colour (Training's high-bays lit its hall teal). Older files are not read.
-inline constexpr uint32_t kRelitDataVersion = 27;
-inline constexpr uint32_t kRelitDataOldestRead = 27;
+// v28 (round U0b LIGHT COLOUR): every lamp's colour by one rule - a white lamp a black body's at the colour temperature
+// of the bake's own light where it shines (rt_relit.h RelitLampEvidence: overlapping lamps separated by a least-squares
+// solve of every vertex's mix), told by its edges or not; no level medians (U0's for the lamps the bake couldn't tell -
+// Training's hall too warm). Older files are not read.
+inline constexpr uint32_t kRelitDataVersion = 28;
+inline constexpr uint32_t kRelitDataOldestRead = 28;
 inline constexpr const char* kRelitDataFolder = "thug2-decomp-relit";
 // A level's data matches it when its meshes holding at least this share of the world's vertices are found in it (the
 // rest - a script's mesh made later - keep their bake); under it the data is out of date.

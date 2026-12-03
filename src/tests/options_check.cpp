@@ -1111,6 +1111,11 @@ void check_forces_and_conflicts()
            "rt_tonemap: 2 (ACES) by default on Vulkan");
     expect(resolve(rtx50(), {{"rt_local_exposure", "0"}}).value("rt_local_exposure") == "0",
            "rt_local_exposure=0: off");
+    // (round U0b LIGHT COLOUR) the camera's auto white balance on by default on Vulkan; 0: the fixed daylight white
+    expect(metered.value("rt_white_balance") == "1" && metered.at("rt_white_balance").in_effect,
+           "rt_white_balance: on (auto) by default on Vulkan");
+    expect(resolve(rtx50(), {{"rt_white_balance", "0"}}).value("rt_white_balance") == "0",
+           "rt_white_balance=0: the fixed daylight white");
     // (round F - a linear, scene-referred frame) rt_hdr is retired: the frame is linear light whatever it says, so no
     // other setting's effective value moves with it - the scene the renderer is given is the same
     {

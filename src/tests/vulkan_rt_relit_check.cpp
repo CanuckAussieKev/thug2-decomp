@@ -2301,6 +2301,142 @@ void check_ceiling_panel(Tally* tally)
                               static_cast<double>(outdoor), static_cast<double>(rt::kPhotocellLux)));
 }
 
+// 6c. (round U0b LIGHT COLOUR - rt_relit.h RelitLampEvidence) A lamp's colour from the bake's light where it shines. A
+// closed hall (no sky) lit by two ceiling lamps whose pools overlap - a warm one the edges told (3 000 K) and a cool one
+// they didn't (5 600 K: lit in the bake, its level unknown) - over an even neutral bounce, the floor and walls painted
+// two neutral greys; the "bake" paint x (each lamp's light x its geometry + the bounce - their light mixed). Each lamp's
+// hue comes back at
+// its own colour temperature - the overlap separated - from the bake alone; and with the floor painted a warm colour (a
+// surface's tint in the hue), the error that leaves.
+void check_lamp_evidence(Tally* tally)
+{
+    constexpr float kSide = 600.0F;
+    constexpr float kHeight = 160.0F;
+    constexpr float kBounce = 0.12F;
+    constexpr std::array<float, 2> kKelvin{3000.0F, 5600.0F};
+    constexpr std::array<float, 2> kLuma{0.9F, 0.7F};
+    rt::RelitMesh hall;
+    const std::array<Face, 6> faces{{
+        {.corner = {0.0F, 0.0F, 0.0F}, .across = {0.0F, 0.0F, kSide}, .up = {0.0F, kHeight, 0.0F}},
+        {.corner = {kSide, 0.0F, kSide}, .across = {0.0F, 0.0F, -kSide}, .up = {0.0F, kHeight, 0.0F}},
+        {.corner = {kSide, 0.0F, 0.0F}, .across = {-kSide, 0.0F, 0.0F}, .up = {0.0F, kHeight, 0.0F}},
+        {.corner = {0.0F, 0.0F, kSide}, .across = {kSide, 0.0F, 0.0F}, .up = {0.0F, kHeight, 0.0F}},
+        {.corner = {0.0F, kHeight, 0.0F}, .across = {0.0F, 0.0F, kSide}, .up = {kSide, 0.0F, 0.0F}},
+        {.corner = {0.0F, 0.0F, 0.0F}, .across = {kSide, 0.0F, 0.0F}, .up = {0.0F, 0.0F, kSide}},
+    }};
+    constexpr uint32_t kHallSteps = 16;
+    for (const Face& face : faces) {
+        add_face(&hall, face, kHallSteps);
+    }
+    hall.normals.assign(hall.positions.size(), Vec3{});
+    for (auto& triangle : hall.triangles) {
+        std::swap(std::get<1>(triangle), std::get<2>(triangle));
+        const auto& [a, b, c] = triangle;
+        const Vec3 inward = unit(rt::cross(rt::minus(core::at(hall.positions, b), core::at(hall.positions, a)),
+                                           rt::minus(core::at(hall.positions, c), core::at(hall.positions, a))));
+        for (const uint32_t corner : triangle) {
+            core::at(hall.normals, corner) = inward;
+        }
+    }
+    hall.id = kCpuIds + 3;
+    std::vector<rt::RelitMesh> meshes{hall};
+    CpuTracer cpu(meshes);
+    std::vector<rt::RelitVertices> light(1);
+    rt::relit_normals(meshes.front(), 1.0F, &light.front());
+    for (rt::RelitVertex& vertex : light.front()) {
+        vertex.bounce = {kBounce, kBounce, kBounce};
+    }
+    std::array<Rgbf, 2> truth{};
+    std::vector<rt::RelitLamp> lamps;
+    for (std::size_t k = 0; k < 2; ++k) {
+        const Rgbf hue = rt::blackbody_colour(core::at(kKelvin, k)); // (luma 1 - Rec. 709)
+        core::at(truth, k) = rt::scaled(hue, core::at(kLuma, k));
+        lamps.push_back({.position = {kSide * (k == 0 ? 0.35F : 0.6F), kHeight - 1.0F, kSide * 0.5F},
+                         .size = 2.0F,
+                         .light = core::at(truth, k),
+                         .core = 120.0F,
+                         .reach = 900.0F,
+                         .shape = rt::EmitterShape::kPanel,
+                         .axis = {0.0F, -1.0F, 0.0F},
+                         .kind = rt::EmitterKind::kGlow});
+    }
+    rt::RelitStats stats;
+    rt::RelitLampLinks links;
+    rt::trace_relit_lamps(meshes, {}, lamps, cpu, &light, &stats, &links);
+    // the bounce: the lamps' light reflected - near where it lands (a share of the direct light there: `local`), or
+    // spread evenly over the hall (their mix everywhere - the case the attribution can't take apart)
+    const Rgbf even = rt::scaled(rt::plus(truth[0], truth[1]), kBounce / (kLuma[0] + kLuma[1]));
+    constexpr float kLocalBounce = 0.4F;
+    const auto bake = [&](const Rgbf& floor_paint, bool local) {
+        rt::RelitMesh& baked = meshes.front();
+        baked.colours.assign(baked.positions.size(), 0U);
+        const rt::RelitMeshLinks& here = links.front();
+        for (std::size_t vi = 0; vi < baked.positions.size(); ++vi) {
+            Rgbf lamp{};
+            for (uint32_t k = core::at(here.first, vi); k < core::at(here.first, vi + 1); ++k) {
+                const rt::RelitLampLink& link = core::at(here.links, k);
+                lamp = rt::plus(lamp, rt::scaled(core::at(truth, link.lamp), link.weight));
+            }
+            lamp = local ? rt::scaled(lamp, 1.0F + kLocalBounce) : rt::plus(lamp, even);
+            const bool floor = rt::y_of(core::at(baked.positions, vi)) <= 0.0F &&
+                               rt::y_of(core::at(light.front(), vi).normal) > 0.5F;
+            core::at(baked.colours, vi) = to_argb(times_rgb(floor ? floor_paint : Rgbf{0.35F, 0.35F, 0.35F}, lamp));
+        }
+    };
+    rt::RelitModel model;
+    model.valid = true;
+    model.sunless = true;
+    model.bounce = {1.0F, 1.0F, 1.0F};
+    model.level_tint = 0.4F;
+    // (as the solve leaves them: the warm lamp told by its edges, its light in the bake's colours - here its truth x the
+    // paint's level; the cool one lit in the bake, not told)
+    lamps.at(0).solved = true;
+    lamps.at(1).solved = false;
+    lamps.at(1).light = {};
+    const std::vector<rt::RelitLampTold> told{rt::RelitLampTold::kSolved, rt::RelitLampTold::kNoEdges};
+    for (const int variant : {0, 1, 2}) {
+        const bool painted = variant == 1;
+        const bool local = variant != 2;
+        bake(painted ? Rgbf{0.55F, 0.45F, 0.33F} : Rgbf{0.45F, 0.45F, 0.45F}, local);
+        rt::LampEvidenceReport report;
+        const std::vector<rt::RelitLampEvidence> evidence =
+            rt::relit_lamp_evidence(meshes, light, links, lamps, model, told, &report);
+        std::array<float, 2> kelvin{};
+        for (std::size_t k = 0; k < 2; ++k) {
+            core::at(kelvin, k) = core::at(evidence, k).vertices >= rt::kLampEvidenceVertices
+                                      ? rt::colour_kelvin(core::at(evidence, k).hue)
+                                      : 0.0F;
+        }
+        // (a CCT step of ~100 K is a just-noticeable white-point change at 3 000 K, ~300 K at 5 600 K - 6 mired)
+        const auto mired_apart = [](float got, float want) {
+            return got > 0.0F ? std::abs((1.0e6F / got) - (1.0e6F / want)) : 1.0e6F;
+        };
+        const float apart0 = mired_apart(kelvin[0], kKelvin[0]);
+        const float apart1 = mired_apart(kelvin[1], kKelvin[1]);
+        const std::string line = text::format(
+            "(round U0b) two overlapping ceiling lamps' colours from the bake's light where they shine%s: the told one "
+            "%.0f K (true %.0f, %.1f mired off, %.0f vertices' worth), the untold one %.0f K (true %.0f, %.1f mired off, "
+            "%.0f); %zu told over %zu vertices",
+            painted ? " - the floor painted warm" : !local ? " - their bounce spread evenly over the hall" : "",
+            static_cast<double>(kelvin[0]), static_cast<double>(kKelvin[0]),
+            static_cast<double>(apart0), static_cast<double>(evidence[0].vertices), static_cast<double>(kelvin[1]),
+            static_cast<double>(kKelvin[1]), static_cast<double>(apart1), static_cast<double>(evidence[1].vertices),
+            report.told, report.vertices);
+        // (neutral paint, the bounce where the light lands: within 6 mired - half ANSI C78.377's step between its nominal
+        // whites at 3 000 K; reported: the warm floor - a surface's own tint is in the bake's hue -, and an even bounce -
+        // the lamps' mix everywhere, which their shares give to each in part: the two pulled toward each other)
+        tally->check(variant != 0 || (report.told == 2 && apart0 <= 6.0F && apart1 <= 6.0F), line);
+    }
+    // a lamp off at the bake's time: no evidence
+    {
+        bake({0.45F, 0.45F, 0.45F}, true);
+        const std::vector<rt::RelitLampTold> off{rt::RelitLampTold::kSolved, rt::RelitLampTold::kOffInBake};
+        const std::vector<rt::RelitLampEvidence> evidence = rt::relit_lamp_evidence(meshes, light, links, lamps, model, off);
+        tally->check(evidence.at(1).vertices == 0.0F && evidence.at(0).vertices >= rt::kLampEvidenceVertices,
+                     "(round U0b) a lamp off at the bake's time has no evidence (its light isn't in the bake)");
+    }
+}
+
 // 7. the data file: the level's light and model written and read back - the colours relit from what was read the
 // same; the half floats; a level whose meshes changed tells by its content key
 void check_data_file(const Scene& scene, const rt::RelitModel& model, const std::vector<rt::RelitVertices>& light,
@@ -2607,7 +2743,15 @@ void check_round_l(Tally* tally)
                                                   rt::RelitLampTold::kNoEdges, rt::RelitLampTold::kNoEdges};
         const std::vector<float> areas{0.1F, 0.1F, 0.1F, 0.1F, 0.0F, 0.02F};
         const std::vector<rt::Rgbf> own{greenish, greenish, greenish, cyan, cyan, magenta};
-        const rt::LampModelCounts counts = rt::relit_lamp_models(lamps, told, areas, own, unit_lux);
+        // (round U0b LIGHT COLOUR) the bake's evidence where they shine: the first two street lights 4 200 K, the third
+        // none (too little of its light in the bake), the cyan glow 6 570 K (Training's floor: the bake's own light
+        // there), the point light and the sign none
+        std::vector<rt::RelitLampEvidence> evidence(lamps.size());
+        evidence[0] = {.hue = rt::blackbody_colour(4200.0F), .vertices = 40.0F};
+        evidence[1] = {.hue = rt::scaled(rt::blackbody_colour(4200.0F), 1.3F), .vertices = 25.0F};
+        evidence[2] = {.hue = rt::blackbody_colour(9000.0F), .vertices = 2.0F};
+        evidence[3] = {.hue = rt::blackbody_colour(6570.0F), .vertices = 60.0F};
+        const rt::LampModelCounts counts = rt::relit_lamp_models(lamps, told, areas, own, unit_lux, evidence);
         const auto hue = [](const rt::Rgbf& c) {
             const float y = (0.2126F * c[0]) + (0.7152F * c[1]) + (0.0722F * c[2]);
             return y > 0.0F ? rt::scaled(c, 1.0F / y) : rt::Rgbf{};
@@ -2617,33 +2761,35 @@ void check_round_l(Tally* tally)
             const rt::Rgbf hb = hue(b);
             return std::abs(ha[0] - hb[0]) <= 2e-3F && std::abs(ha[1] - hb[1]) <= 2e-3F && std::abs(ha[2] - hb[2]) <= 2e-3F;
         };
-        const float measured = rt::colour_kelvin(greenish);
-        bool solved_on_locus = true;
-        for (int k = 0; k < 3; ++k) {
-            const rt::RelitLamp& lamp = lamps[static_cast<std::size_t>(k)];
-            solved_on_locus = solved_on_locus && lamp.source == static_cast<uint8_t>(rt::RelitLampSource::kSolved) &&
-                              same_hue(lamp.light, rt::blackbody_colour(measured));
-        }
-        tally->check(solved_on_locus,
-                     text::format("(round U0 COLOUR) solved white lamps 4 500 K + 0.01 Duv: a black body's light at their "
-                                  "measured %.0f K (the solve's green taken out), r / g / b per luminance %.3f / %.3f / %.3f",
-                                  static_cast<double>(measured), static_cast<double>(hue(lamps[0].light)[0]),
-                                  static_cast<double>(hue(lamps[0].light)[1]), static_cast<double>(hue(lamps[0].light)[2])));
-        const float kind = core::at(counts.kelvin_by_fixture, static_cast<std::size_t>(rt::LampFixture::kWhiteStreet));
+        const auto told_at = [&same_hue](const rt::RelitLamp& lamp, float kelvin) {
+            return luma(lamp.light) > 0.0F && same_hue(lamp.light, rt::blackbody_colour(kelvin));
+        };
+        const float nominal = rt::fixture_values(rt::LampFixture::kWhiteStreet).kelvin;
+        tally->check(lamps[0].source == static_cast<uint8_t>(rt::RelitLampSource::kSolved) && told_at(lamps[0], 4200.0F) &&
+                         told_at(lamps[1], 4200.0F) && told_at(lamps[2], std::clamp(nominal, rt::kWhiteLightLeastKelvin,
+                                                                                    rt::kWhiteLightMostKelvin)),
+                     text::format("(round U0b) white lamps the bake told: a black body's light at the bake's evidence where "
+                                  "they shine (4 200 K - not their solve's 4 500 K + 0.01 Duv), r / g / b per luminance "
+                                  "%.3f / %.3f / %.3f; one with too little evidence at its fixture's nominal %.0f K",
+                                  static_cast<double>(hue(lamps[0].light)[0]), static_cast<double>(hue(lamps[0].light)[1]),
+                                  static_cast<double>(hue(lamps[0].light)[2]), static_cast<double>(nominal)));
         tally->check(lamps[3].source == static_cast<uint8_t>(rt::RelitLampSource::kModel) &&
-                         lamps[3].fixture == static_cast<uint8_t>(rt::LampFixture::kWhiteStreet) &&
-                         std::abs(kind - measured) <= 1.0F && same_hue(lamps[3].light, rt::blackbody_colour(measured)),
-                     text::format("(round U0 COLOUR) a white glow the bake couldn't tell, drawn pale cyan: its kind's "
-                                  "temperature as the level's solved lamps measured it (%.0f K, %zu lamps), not its card's "
-                                  "%.0f K - r / g / b per luminance %.3f / %.3f / %.3f",
-                                  static_cast<double>(kind),
-                                  core::at(counts.kelvin_lamps, static_cast<std::size_t>(rt::LampFixture::kWhiteStreet)),
+                         lamps[3].fixture == static_cast<uint8_t>(rt::LampFixture::kWhiteStreet) && told_at(lamps[3], 6570.0F),
+                     text::format("(round U0b) a white glow the bake couldn't tell, drawn pale cyan: the bake's light where "
+                                  "it shines (6 570 K) by the same rule, not its card's %.0f K nor a level median - r / g / "
+                                  "b per luminance %.3f / %.3f / %.3f",
                                   static_cast<double>(rt::colour_kelvin(cyan)), static_cast<double>(hue(lamps[3].light)[0]),
                                   static_cast<double>(hue(lamps[3].light)[1]), static_cast<double>(hue(lamps[3].light)[2])));
-        tally->check(luma(lamps[4].light) > 0.0F && same_hue(lamps[4].light, cyan) &&
-                         luma(lamps[5].light) > 0.0F && same_hue(lamps[5].light, magenta),
-                     "(round U0 COLOUR) the level's own point light keeps its colour (the artists' light), so does a "
-                     "magenta sign (a coloured light)");
+        tally->check(told_at(lamps[4], rt::kWhiteLightMostKelvin) && luma(lamps[5].light) > 0.0F &&
+                         same_hue(lamps[5].light, magenta) && counts.white_by_evidence == 3 && counts.white_by_authored == 1 &&
+                         counts.white_by_fixture == 1 && counts.coloured == 1,
+                     text::format("(round U0b) the level's own white point light with no evidence: a black body at its "
+                                  "authored colour's temperature (%.0f K, held to a white light's %.0f K); a magenta sign "
+                                  "keeps its authored colour - colours by evidence %zu, authored %zu, fixture %zu, coloured "
+                                  "%zu",
+                                  static_cast<double>(rt::colour_kelvin(cyan)),
+                                  static_cast<double>(rt::kWhiteLightMostKelvin), counts.white_by_evidence,
+                                  counts.white_by_authored, counts.white_by_fixture, counts.coloured));
     }
 }
 
@@ -3337,6 +3483,7 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
         check_unit(scene, model, light, tally);
         check_furnace(tally); // (lighting round A2)
         check_ceiling_panel(tally); // (lighting round A3)
+        check_lamp_evidence(tally); // (round U0b LIGHT COLOUR)
         check_asked(gpu, device, scene, *backend, light, tally); // (added for the relit mode's moving light)
         check_bake_sun(scene, model, light, tally);
         check_counted_once(scene, model, light, tally); // (added by the light energy audit)

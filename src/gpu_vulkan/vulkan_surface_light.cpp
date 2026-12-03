@@ -202,6 +202,9 @@ struct LightState {
     Image guides;
     Image specular; // (path tracing, stage 5: the environment's specular - ReSTIR GI's; 0, a 0 where none)
     uint64_t guides_frame = 0; // the frame whose view wrote them (0: none)
+    // (round U0b - the camera's white balance reads the inputs) the frame whose view was shaded with them, its rect
+    uint64_t shaded_frame = 0;
+    std::array<uint32_t, 4> shaded_rect{};
     bool guides_forced = false; // (the checks': written without Ray Reconstruction)
     // (round RG) Ray Reconstruction's transparency layer: what the view's transparent kept draws (blended without writing
     // depth - glows, light cones and shafts, haze cards) laid over the surfaces, drawn apart from the colour (a render
@@ -1669,6 +1672,8 @@ public:
             Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
         }
         own.guides_frame = ray_reconstruction_active() || own.guides_forced ? state.frames.serial() : 0;
+        own.shaded_frame = state.frames.serial();
+        own.shaded_rect = own.view.rect;
         own.phase = Phase::kIdle;
         write_forward_lights(state, commands);
         state.bound = BoundState{}; // (the inputs pushed afresh: draw_kept's draws then keep them)
@@ -2325,6 +2330,16 @@ SurfaceInputs surface_input_images(Backend& state)
             .layer = made(own.layer_material),
             .guides = made(own.guides),
             .specular = made(own.specular)};
+}
+
+bool surface_inputs_shaded(Backend& state, const std::array<uint32_t, 4>& rect, SurfaceInputs* out)
+{
+    const LightState& own = light_state();
+    if (own.shaded_frame == 0 || own.shaded_frame != state.frames.serial() || own.shaded_rect != rect) {
+        return false;
+    }
+    *out = surface_input_images(state);
+    return out->visibility != nullptr && out->lamps != nullptr && out->depth != nullptr;
 }
 
 bool surface_light_view(const Backend& state)

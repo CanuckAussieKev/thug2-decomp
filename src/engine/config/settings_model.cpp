@@ -739,6 +739,13 @@ std::vector<Decl> declarations()
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr)
             .off("0"),
+        // (round U0b LIGHT COLOUR) the camera's auto white balance (gpu_vulkan/vulkan_hdr.h, engine/gfx/rt_white_balance.h);
+        // 0: round L's fixed daylight white
+        gfx("rt_white_balance", K::kSwitch, "1")
+            .tab(G::kColour, t::kOptWhiteBalance, t::kOptWhiteBalanceHelp)
+            .need(vulkan(), t::kNeedsVulkan)
+            .live(E::kHdr)
+            .off("0"),
         // (round EX: 2, ACES's reference rendering and output transforms, the default)
         gfx("rt_tonemap", K::kNumber, "2")
             .tab(G::kColour, t::kOptTonemap)

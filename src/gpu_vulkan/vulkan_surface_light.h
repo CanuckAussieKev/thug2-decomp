@@ -123,6 +123,9 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
 // (round NOBIAS3 - `pt frames ... inputs`) The inputs' images as the last view left them, whatever its phase now (a
 // measurement's read-back after the frame's work; null members where not made).
 [[nodiscard]] SurfaceInputs surface_input_images(Backend& state);
+// (round U0b LIGHT COLOUR - the camera's white balance) The inputs of the view drawn at `rect` when it was shaded with
+// them in this frame (its light: the sun's visibility, the lamps input, the depth); false: it wasn't.
+[[nodiscard]] bool surface_inputs_shaded(Backend& state, const std::array<uint32_t, 4>& rect, SurfaceInputs* out);
 // Whether this view is lit per surface (from its first kept draw to its shading) - Ray Reconstruction's albedo is then
 // taken after the shading (vulkan_upscale.h).
 [[nodiscard]] bool surface_light_view(const Backend& state);

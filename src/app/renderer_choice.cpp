@@ -257,6 +257,7 @@ render::vulkan::HdrSettings make_hdr(const Resolution& in_effect)
                                        .white_point = in_effect.number("rt_white_point", defaults.white_point),
                                        .exposure_adapt = in_effect.number("rt_exposure_adapt", defaults.exposure_adapt),
                                        .local_exposure = in_effect.on("rt_local_exposure"),
+                                       .white_balance = in_effect.on("rt_white_balance"),
                                        .grade_lut = lut_path};
 }
 
