@@ -5154,7 +5154,13 @@ SHEETS' traced bed - not resolved this round (the copy's layer-0 light under the
 Sharpness: the 512-spp reference at night is too noisy at these regions to measure detail against (its own mean
 |Laplacian| 22 - 103 on the windows and the pool, a second reference's noise included) - "reflection sharpness against the
 reference" is not measurable here. The time-mean's mean |Laplacian| (base -> after): windows 4.21 -> 3.80, 0.95 -> 0.55,
-2.03 -> 1.97; the pool 17.9 -> 3.05 (the base's was its sparkle). The pictures: `out/u2_ba_user_base_after.png`.
+2.03 -> 1.97; the pool 17.9 -> 3.05 (the base's was its sparkle).
+
+Cost (frame_bench --spots ba,bas --tods night --seconds 20, the main install's settings - DLSS Quality + RR; pairs base,
+after, after, base; quiet machine): the device's span ba 17.50 / 17.31 / 17.51 / 17.33 ms (neutral), bas 18.29 / 19.00 /
+18.60 / 18.38 ms (+0.5 ms). The tail's passes (0.55 ms) and a quarter of the reflections pass (0.28 -> 0.21 ms at ba) are gone;
+layer 1's specular samples and the window glass's GI specular take their place. U1's layer-1 GI cost is not cut this round
+(its per-pixel state still full size - compaction is the leftover). The pictures: `out/u2_ba_user_base_after.png`.
 
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
