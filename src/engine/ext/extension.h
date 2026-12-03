@@ -62,6 +62,11 @@ struct LoopPace {
     bool hold = false;
     bool flat_out = false;
     bool skip_draw = false;
+    // (added by photo mode) with `hold`: the held loop's frame a render-only frame (engine/sys/mlp.cpp - as a level's
+    // first frames under its loading screen are drawn): none of the renderer's own steps run either (the particles, the
+    // weather, the sun's scripts, the time of day's clock) and the game's random sequences are left as they were - the
+    // simulation's state untouched while the frames are drawn.
+    bool render_only = false;
 };
 
 // A section of the screenshot key's sidecar that an extension adds (title, then key / value lines).
@@ -129,6 +134,9 @@ public:
     // render::draw_world: whether the 2D pass (the HUD, the game's menus, text) is drawn this frame (false: the 3D only -
     // the demo viewer's HUD switch).
     virtual bool draws_2d() { return true; }
+    // (added by photo mode) While true the frame is a clean picture: no 2D pass (as draws_2d false) and no extension's
+    // draw_over_frame - the HUD, the menus, the panels, the counters and the console all left out.
+    virtual bool hides_overlays() { return false; }
     // The device is about to be reset: its default-pool objects dropped (made again on its next frame).
     virtual void device_lost() {}
     // The screen elements' layout pass is about to run (the original's elements may be hidden or shown).
@@ -229,8 +237,10 @@ bool keeps_every_frame();
 // The first extension's pace for this loop (none: the game's own - every field false).
 LoopPace loop_pace();
 void held_frame();
-// False when any extension leaves the 2D out.
+// False when any extension leaves the 2D out (or hides the overlays).
 bool draws_2d();
+// True when any extension hides everything over the frame (hides_overlays).
+bool overlays_hidden();
 void device_lost();
 void before_screen_layout();
 bool uses_front_end_overlay();

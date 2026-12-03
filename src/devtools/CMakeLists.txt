@@ -17,6 +17,8 @@ add_library(thug2_devtools STATIC
     demo.cpp
     demo_overlay.cpp
     demo_camera_path.cpp
+    free_camera.cpp
+    photo_mode.cpp
     demo_viewer.cpp
     demo_viewer_ui.cpp
     compare_split.cpp

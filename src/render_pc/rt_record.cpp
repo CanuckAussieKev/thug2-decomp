@@ -1493,7 +1493,7 @@ void skin_ahead()
 {
     std::vector<MeshRef::SkinAhead> wanted;
     for (const Singleton* instance = first_instance(); instance != nullptr; instance = instance->next()) {
-        if (!instance->active() || instance->viewports() == 0U) {
+        if (!instance_drawn(instance) || instance->viewports() == 0U) {
             continue;
         }
         const SceneRef* scene = instance->scene();
@@ -3006,7 +3006,7 @@ void record_frame()
     record_world(*rt);
     skin_ahead();
     for (const Singleton* instance = first_instance(); instance != nullptr; instance = instance->next()) {
-        if (instance->active() && instance->viewports() != 0U) {
+        if (instance_drawn(instance) && instance->viewports() != 0U) { // (view_veil.h: veiled ones left out)
             record_object(instance, *rt);
         }
     }

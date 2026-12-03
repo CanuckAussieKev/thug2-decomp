@@ -76,6 +76,8 @@ export const ADDED_C_FUNCTIONS = [
     "NewFrontend_Item",
     "NewFrontend_Open",
     "PaintTrailsClear",
+    "PhotoMode_Item",
+    "PhotoMode_Start",
     "TeleportSkaterStanding",
     "ThawBmx_Available",
     "ThawBmx_BikeReachable",

@@ -24,6 +24,7 @@
 #include "devtools/compare_split.h"
 #include "devtools/demo.h"
 #include "devtools/demo_viewer.h"
+#include "devtools/photo_mode.h"
 #include "engine/ext/extension.h"
 #include "engine/config/settings_live.h"
 #include "engine/gfx/paint_trails.h"
@@ -191,6 +192,7 @@ constexpr const char* kHelp = "scripts [text]  the scripts running (names holdin
                               "demo play <name>    a demo played back; demo status\n"
                               "demo view <name>    a demo in the viewer; viewer help: its commands\n"
                               "compare on | off | set <key> <value> | divider <x> | status  the split\n"
+                              "photo on | off | at <x y z yaw pitch> | status  photo mode (F2): the game held, a free camera\n"
                               "clear           clear the console\n"
                               "rt summary      ray tracing's contract check: its counts and violations\n"
                               "rt dump [file]  the last frame's ray-tracing record as JSON (game folder)\n"
@@ -523,6 +525,9 @@ std::string run_command(const std::string& line)
     }
     if (command == "viewer") {
         return demo_viewer::console_command(rest);
+    }
+    if (command == "photo") {
+        return photo_mode::console_command(rest);
     }
     if (command == "compare") {
         return compare_split::console_command(rest);

@@ -17,7 +17,7 @@ namespace ext {
 
 namespace {
 
-constexpr size_t kMaxExtensions = 20;
+constexpr size_t kMaxExtensions = 32;
 
 // NOT ORIGINAL grouping - the extensions app/ registered, in their order. Made on first use, never destroyed
 // (registry()).
@@ -41,7 +41,7 @@ std::span<Extension* const> registered()
 
 void add(Extension& extension)
 {
-    // (a 17th ends the game with core::at's report)
+    // (one past kMaxExtensions ends the game with core::at's report)
     core::at(registry().extensions_, registry().count_++) = &extension;
 }
 
@@ -164,6 +164,9 @@ void end_views()
 
 void draw_over_frame()
 {
+    if (overlays_hidden()) {
+        return; // (a clean picture: nothing over the frame - photo mode)
+    }
     for (Extension* extension : registered()) {
         extension->draw_over_frame();
     }
@@ -207,11 +210,21 @@ void held_frame()
 bool draws_2d()
 {
     for (Extension* extension : registered()) {
-        if (!extension->draws_2d()) {
+        if (!extension->draws_2d() || extension->hides_overlays()) {
             return false;
         }
     }
     return true;
+}
+
+bool overlays_hidden()
+{
+    for (Extension* extension : registered()) {
+        if (extension->hides_overlays()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void device_lost()
