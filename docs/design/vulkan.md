@@ -4908,6 +4908,44 @@ fitting over them (50 of them; the card is the pool, the fitting over it). With 
 flux changes - Barcelona's brightest is now a 40 m^2 lamp-texel triangle of a backdrop solved as a tube at 201 162 lm
 (the "sky" case the inventory flags; step 2's). Rebake every level.
 
+### Round LAMPS2: lights come from the fixtures (relit data v30)
+
+The user's four rules, one each for every level (rt_relit.h `relit_fixture_owners`, relit_bake.cpp `emitting_vertices`,
+`no_fitted_lights`, rt_relit.cpp `relit_lamp_models`). The bake gives a lamp its brightness and colour (round U0b's
+rule); where its light comes from is its fixture's own glowing geometry - the emitting vertices the light store shows,
+the triangles the light list scans and ReSTIR DI samples as mesh lights (RTX Remix turns a game's light geometry into
+emissive mesh lights; RTXPT samples emissive triangles - the same idea, our own code).
+
+- **Backdrops.** A lamp outside the level's collision extent (render_pc/snow_world.h `collision_faces`: every static
+  collidable face; the sky scenes have none), or whose reach meets no collision face, is the sky or a backdrop: drawn,
+  never a lamp. Training's collision reaches 13.9 km east, so its red backdrop cards out there are told by
+  the reach test, not the extent.
+- **Fixtures emit, cards are the look.** A light card (an additive halo, starburst, beam or floor pool) never lights.
+  A pool card (flat, facing up) marks the glowing candidate (a self-lit surface or a texture's lamp texels) in its cone
+  (45 degrees from the vertical, at least a door's height up, the pool in its sight) most nearly straight over it; with
+  none, its lamp is put on the fitting the original drew lit (every corner at full brightness, its face down) most
+  nearly straight over it within the cone, and that fitting's lit geometry is its head. Any other card marks the
+  candidate nearest it within both their extents; with none, its head is the fitting drawn lit in its column, or
+  nothing. A marked candidate is the artists' lamp: lit by its fixture's model where the bake can't tell it. The card
+  leaves the list.
+- **Light nodes.** The game's light takes the nearest glowing candidate within its reach (`relit_adopt_game_lights`,
+  never a card), else the nearest fitting drawn lit (face down) within its reach; a head that ends with no surface puts
+  the light back at its authored place, a small light (`RelitLamp::node_at`).
+- **Signs and windows.** A sign or window drawn in a texture emits only where the original drew it unshaded (every
+  triangle of its surface at full brightness - its own light); one the bake shaded like the wall round it is a printed
+  poster or decal: no light. Misses: a lit sign the artists shaded, a poster drawn full-bright, a scene light pushing a
+  poster's vertices to full brightness.
+- **No fitted lights.** A lamp with no surface that emits lights nothing - no analytic light at a card's centre, a mount
+  over a pool or a few texels' middle; only an authored light node keeps a small light at its place. The surface: a
+  corner of a lamp's own triangle shows its lamp unless it is also a corner of a larger triangle no lamp owns (a wall,
+  a facade); the housing's small faces round a lens take part of the blend, the flux is still the lamp's (round
+  EMIT2's drawn and emitted areas count every triangle a marked corner touches). The emissive triangles in the data
+  name a lamp only where its surface emits (a card's none).
+- **Deleted.** The pool cards' mounting (a fitted panel 12 units under the surface over the card, its cone of 577 rays),
+  the pool lamps (`find_pool_lamps`, `EmitterKind::kPool`: panels hung over a surplus of the bake's light), the glow
+  heads' radius search (any small triangles within a lamp's luminous radius - Training's pillar lamp took its square
+  halo quad), a light card as a light's head, the analytic light of every lamp with no surface.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

@@ -1890,10 +1890,12 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             constexpr float kLambertian = 1.0F / 3.14159265F; // (a Lambertian emitter's radiance: its intensity over pi)
             for (std::size_t ti = 0; ti < found->triangles.size(); ++ti) {
                 const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
-                // (round LAMPS2) a light card's triangles are no lamp's surface (its look), nor are those of a lamp whose
-                // surface shows nothing (dark, or its light node back at its place)
+                // (round LAMPS2) a light card's triangles are no lamp's surface (its look), nor are those of a lamp that
+                // shines from elsewhere (its light node back at its place); a dark candidate keeps its own (a glowing
+                // surface with no light - the inventory shows it)
                 uint32_t lamp = ti < found->triangle_emitter.size() ? triangle_lamp(ti) : rt::kNoEmitter;
-                if (triangle.kind == rt::EmitterKind::kGlow || lamp >= surfaced.size() || core::at(surfaced, lamp) == 0) {
+                if (triangle.kind == rt::EmitterKind::kGlow ||
+                    (lamp < surfaced.size() && core::at(surfaced, lamp) == 0 && luma(core::at(lamps, lamp).light) > 0.0F)) {
                     lamp = rt::kNoEmitter;
                 }
                 rt::RelitEmissive emissive{.lamp = lamp};
