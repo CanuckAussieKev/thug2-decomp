@@ -349,6 +349,12 @@ vec4 water_screen_trace(vec3 origin, vec3 d)
     return vec4(0.0);
 }
 
+// (round DENOISE2) The share of the water's light its surface's motion doesn't carry - the reflection, what is seen
+// through the waves, the glitter: all move with the waves and with what they show, not with the sheet (its body's own
+// colour and the foam do) - the upscalers' reactive mask (vulkan_motion.h z: FSR's reactive and transparency-and-composition
+// masks, DLSS's bias-current-colour hint). Without it their history clamps cut the light of what flickers there - Barcelona's
+// fountain's coins under the water lost half their light under FSR, two thirds under DLSS.
+float water_moving = 0.0;
 // `albedo`: (round POOL) the program's colour under the game's neutral light - the texel x the material's colour, the
 // rays' albedo for this material (ff_shaders.cpp water_albedo_program); display-referred
 vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albedo)
@@ -590,6 +596,12 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
 
     vec3 shaded = mix(refracted, water_light_of(reflected), fresnel) + water_light_of(glitter) * (1.0 - foam);
     shaded = mix(shaded, water_light_of(foam_colour), foam);
+    {
+        float own = (1.0 - fresnel) * (seen_behind ? cover : 1.0) * water_luma(body) * (1.0 - foam) +
+                    foam * water_luma(water_light_of(foam_colour));
+        float total = water_luma(shaded);
+        water_moving = total > 0.0 ? clamp(1.0 - own / total, 0.0, 1.0) * weight : 0.0;
+    }
     shaded = frame_linear() ? display_from_linear(shaded) : shaded; // (the draw's output: display-referred, decoded after)
     if (water.misc.z > 0.5) {
         // ([debug] rt_water_view=1) what the reflection found: red the screen's march, green the sky on the screen,

@@ -21,7 +21,9 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_frames.h"
+#include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_motion.h"
 #include "gpu_vulkan/vulkan_pass_profile.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_ring.h"
@@ -54,7 +56,8 @@ constexpr uint32_t kBindingSpecularBefore = 10;
 constexpr uint32_t kBindingGeometryBefore = 11;
 constexpr uint32_t kBindingWorkFrom = 12; // the work images (RGBA32UI: both signals' rgb and variance, halves): a pass's
 constexpr uint32_t kBindingWorkTo = 13;   // source and its target
-constexpr uint32_t kBindingCount = 14;
+constexpr uint32_t kBindingMotion = 14;  // (round DENOISE2) the view's motion (vulkan_motion.h: RGBA16F, its target's size)
+constexpr uint32_t kBindingCount = 15;
 constexpr uint32_t kGroupSide = 8;
 constexpr VkDeviceSize kUniformAlignment = 256;
 constexpr VkDeviceSize kGuideBytes = 16; // (a uvec4 a pixel)
@@ -79,27 +82,32 @@ struct DenoiseBlock {
     std::array<int32_t, 4> rect{};         // the view: x, y, width, height (target pixels)
     std::array<uint32_t, 4> guide{};       // xy the guides' device address, z this frame's stamp
     std::array<float, 4> tune{};           // x the luminance sigma, y / z the pre-pass's radii, w the independent frames
+    std::array<float, 4> prev_forward{};   // (round DENOISE2) xyz the last view's forward; w 1: the view's motion bound
 };
-static_assert(sizeof(DenoiseBlock) == (3 * 64) + (6 * 16), "the shader's block (std140)");
+static_assert(sizeof(DenoiseBlock) == (3 * 64) + (7 * 16), "the shader's block (std140)");
 
 constexpr const char* kHistoryGlsl = R"(
 // (round DENOISE - vulkan_denoise.h denoise_history_glsl) The temporal stage every denoiser here shares (the front layer's
 // light, the light inputs'): a slow history and a fast one beside it (NRD's ReBLUR and RELAX), the fast one's luminance's
-// second moment its noise; where the slow mean leaves the fast one by more than DENOISE_ANTILAG_SIGMAS of the fast mean's
-// deviations, the light has changed - a lamp switched, a shadow moved - and the slow history starts again from the fast
+// second moment its noise; where the slow mean leaves the fast one by more than DENOISE_ANTILAG_SIGMAS of a frame's
+// deviation, the light has changed - a lamp switched, a shadow moved - and the slow history starts again from the fast
 // one (A-SVGF's adaptive history, Schied et al. 2018, with RELAX's fast history for the temporal gradient). Not a clamp:
-// the history's length is cut, the value is the fast history's own.
+// the history's length is cut, the value is the fast history's own. (Round DENOISE2) The fast window's frames are one
+// sample, not DENOISE_FAST_FRAMES: ReSTIR keeps a sample in a pixel's reservoir longer than the window (up to 20 frames),
+// so the fast mean wanders as far as one frame does - counted as 6 independent ones, its noise read as a change of light
+// and the slow history restarted on a surface that hadn't changed (0.04 % of the pixels a frame at Training: specks).
 const float DENOISE_FAST_FRAMES = @FAST@;
 const float DENOISE_ANTILAG_SIGMAS = @SIGMAS@;
 float denoise_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // The accumulated light's words: the slow mean's rgb and its frames, the fast mean's rgb and its luminance's second
-// moment - halves, pre-exposed (65504 at most: the frame's range).
+// moment - halves, pre-exposed (65504 at most: the frame's range); (round DENOISE2) the moment as its root - a frame's
+// light past 256 overflowed its square: the variance 0 on the brightest samples, which the a-trous then kept as specks.
 uvec4 accum_words(vec3 slow, float frames, vec3 fast, float moment)
 {
     slow = min(max(slow, vec3(0.0)), vec3(65504.0));
     fast = min(max(fast, vec3(0.0)), vec3(65504.0));
     return uvec4(packHalf2x16(slow.rg), packHalf2x16(vec2(slow.b, frames)), packHalf2x16(fast.rg),
-                 packHalf2x16(vec2(fast.b, min(max(moment, 0.0), 65504.0))));
+                 packHalf2x16(vec2(fast.b, min(sqrt(max(moment, 0.0)), 65504.0))));
 }
 void accum_of(uvec4 w, out vec3 slow, out float frames, out vec3 fast, out float moment)
 {
@@ -108,7 +116,7 @@ void accum_of(uvec4 w, out vec3 slow, out float frames, out vec3 fast, out float
     slow = vec3(unpackHalf2x16(w.x), b.x);
     frames = b.y;
     fast = vec3(unpackHalf2x16(w.z), d.x);
-    moment = d.y;
+    moment = d.y * d.y;
 }
 // One frame `now` into the histories: `frames` the slow history's frames before it (the caller's cap - 1 at most; 0: no
 // history), cut back where the anti-lag restarts it - the slow mean then weighs `now` by 1 / (frames + 1).
@@ -120,7 +128,7 @@ void history_step(vec3 now, inout vec3 slow, inout float frames, inout vec3 fast
     moment = mix(moment, l_now * l_now, w_fast);
     if (frames >= DENOISE_FAST_FRAMES) {
         float l_fast = denoise_luma(fast);
-        float spread = sqrt(max(moment - l_fast * l_fast, 0.0) / DENOISE_FAST_FRAMES);
+        float spread = sqrt(max(moment - l_fast * l_fast, 0.0));
         if (abs(denoise_luma(slow) - l_fast) > DENOISE_ANTILAG_SIGMAS * spread) {
             slow = fast; // (the slow history from the fast one's frames on)
             frames = DENOISE_FAST_FRAMES - 1.0;
@@ -146,6 +154,7 @@ layout(std140, set = 0, binding = 0) uniform DenoiseBlock {
     ivec4 rect;
     uvec4 guide;
     vec4 tune;
+    vec4 prev_forward;
 } pass;
 layout(push_constant) uniform Iteration { ivec4 it; }; // x the taps' step (pixels), y 1: the last pass
 layout(set = 0, binding = 1, r32f) uniform readonly image2D u_depth;
@@ -162,6 +171,13 @@ layout(set = 0, binding = 11, rg32ui) uniform readonly uimage2D geometry_before;
 // the work images: both signals, each its rgb and its variance as halves (work_words)
 layout(set = 0, binding = 12, rgba32ui) uniform readonly uimage2D work_from;
 layout(set = 0, binding = 13, rgba32ui) uniform writeonly uimage2D work_to;
+// (round DENOISE2) the view's motion: xy the move to where the point was the frame before (0 - 1 of the view), w its depth
+// in the view then (0: none - the clear, a draw without it); x MOTION_NONE where no draw wrote it
+layout(set = 0, binding = 14, rgba16f) uniform readonly image2D u_motion;
+const float MOTION_NONE = 999.0;
+// a pixel whose motion leaves the camera's reprojection of its point by more than this (pixels) moved itself (the
+// motion's halves keep a few hundredths of a pixel at a frame's moves)
+const float MOTION_OWN = 0.5;
 // ReSTIR GI's guides (vulkan_denoise.h DenoiseGuide)
 layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer Guides { uvec4 rows[]; };
 
@@ -171,6 +187,10 @@ const float PI = 3.14159265358979;
 const float PLANE_SHARE = 0.01;
 const float PLANE_FLOOR = 0.25;
 const float NORMAL_AGREE = 0.9;
+// (the firefly pass) a neighbour's specular is of this surface's lobe within this much roughness; the boiling filter's
+// bound (vulkan_light_list.h kRestirBoilingStrength - RTXDI's)
+const float ROUGH_AGREE = 0.2;
+const float BOILING_BOUND = 10.0 / @BOILING@ - 9.0;
 // A history this short (frames) has its variance from its neighbourhood (SVGF).
 const float SHORT_HISTORY = 4.0;
 // The normal weight's exponents: the diffuse's (a wide lobe - the surface maps' bumps kept), the specular's at a lobe of
@@ -202,6 +222,35 @@ vec3 world_at(mat4 m, ivec2 q, float z)
 {
     vec4 w = m * vec4(vec2(q) + 0.5, z, 1.0);
     return w.xyz / w.w;
+}
+// (round DENOISE2) Where the pixel's point was the frame before, by the view's motion where a draw wrote it (a moving
+// object's - the skater's), else the point itself (the world, which doesn't move): `then` that point, `clip` its place in
+// the last view (pixel x, pixel y, -, w) for history_at; true when it moved (its motion not the camera's).
+bool point_then(ivec2 p, vec3 at, out vec3 then, out vec4 clip)
+{
+    then = at;
+    clip = pass.prev_to_pixel * vec4(at, 1.0);
+    if (!(pass.prev_forward.w > 0.5)) {
+        return false;
+    }
+    vec4 m = imageLoad(u_motion, p);
+    if (!(m.x < MOTION_NONE) || !(m.w > 0.0)) {
+        return false;
+    }
+    vec2 px = vec2(p) + 0.5 + m.xy * vec2(pass.rect.zw);
+    vec4 a = pass.prev_to_world * vec4(px, 0.5, 1.0); // (a point on that pixel's ray in the last view)
+    vec3 ray = a.xyz / a.w - pass.prev_eye.xyz;
+    float along = abs(dot(ray, pass.prev_forward.xyz)); // (the view's z axis: forward or back, its clip w the distance along it)
+    if (!(along > 0.0)) {
+        return false;
+    }
+    // (the world's own - where the camera's move alone puts it within MOTION_OWN pixels: reprojected exactly as before)
+    if (clip.w > 0.0 && distance(px, clip.xy / clip.w) <= MOTION_OWN) {
+        return false;
+    }
+    then = pass.prev_eye.xyz + ray * (m.w / along);
+    clip = vec4(px, 0.0, 1.0);
+    return true;
 }
 // A pixel's surface from the prepass's depth and ReSTIR GI's guide row (this frame's stamp): its depth, point, shading
 // normal, roughness and albedo.
@@ -277,8 +326,55 @@ float surface_weight(vec3 at, vec3 n, float reach, vec3 q_at, vec3 q_n, float po
 float specular_power(float rough) { return SPECULAR_NORMAL_POWER / max(rough * rough, 0.05); }
 )";
 
+// 0. The firefly pass: the geometry image written; each signal's outliers brought down to the boiling filter's bound
+// (RTXDI's rule, the reservoirs' restir_boiling: over 10 / strength - 9 x the non-zero mean of the same surface's 5 x 5
+// neighbours, the pixel itself left out) - the inputs into the work image.
+constexpr const char* kFireflyGlsl = R"(
+void main()
+{
+    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+        return;
+    }
+    Px c = pixel_at(p);
+    imageStore(geometry_now, p, c.valid ? uvec4(floatBitsToUint(c.z), geometry_word(c.n, c.rough), 0u, 0u) : uvec4(0u));
+    vec3 d = good3(imageLoad(io_diffuse, p).rgb);
+    vec3 s = good3(imageLoad(io_specular, p).rgb);
+    float l_d = denoise_luma(d);
+    float l_s = denoise_luma(s);
+    if (c.valid) {
+        float reach = plane_reach(length(c.at - pass.eye.xyz));
+        vec2 d_m = vec2(0.0); // (the non-zero luminances' sum and count)
+        vec2 s_m = vec2(0.0);
+        for (int j = -2; j <= 2; ++j) {
+            for (int i = -2; i <= 2; ++i) {
+                ivec2 q = p + ivec2(i, j);
+                if (i == 0 && j == 0) {
+                    continue;
+                }
+                Px t = pixel_at(q);
+                if (!t.valid || abs(dot(t.at - c.at, c.n)) > reach || dot(t.n, c.n) < NORMAL_AGREE) {
+                    continue;
+                }
+                float l = denoise_luma(good3(imageLoad(io_diffuse, q).rgb));
+                d_m += l > 0.0 ? vec2(l, 1.0) : vec2(0.0);
+                if (abs(t.rough - c.rough) <= ROUGH_AGREE) {
+                    l = denoise_luma(good3(imageLoad(io_specular, q).rgb));
+                    s_m += l > 0.0 ? vec2(l, 1.0) : vec2(0.0);
+                }
+            }
+        }
+        float d_most = BOILING_BOUND * d_m.x / max(d_m.y, 1.0);
+        float s_most = BOILING_BOUND * s_m.x / max(s_m.y, 1.0);
+        d *= d_m.y > 0.0 && l_d > d_most ? d_most / l_d : 1.0;
+        s *= s_m.y > 0.0 && l_s > s_most ? s_most / l_s : 1.0;
+    }
+    imageStore(work_to, p, work_words(vec4(d, 0.0), vec4(s, 0.0)));
+}
+)";
+
 // 1. The pre-pass (ReLAX's): each signal over a disc of the same surface (8 taps of a Poisson disc turned per pixel and
-// frame; plane and normal weights only), the geometry image written.
+// frame; plane and normal weights only).
 constexpr const char* kPreGlsl = R"(
 const vec2 DISC[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, -0.792), vec2(0.645, 0.493),
                              vec2(-0.651, -0.072), vec2(0.421, -0.716), vec2(-0.112, 0.982), vec2(0.951, -0.112));
@@ -297,10 +393,13 @@ void main()
     if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
         return;
     }
-    Px c = pixel_at(p);
-    imageStore(geometry_now, p, c.valid ? uvec4(floatBitsToUint(c.z), geometry_word(c.n, c.rough), 0u, 0u) : uvec4(0u));
-    vec3 d = good3(imageLoad(io_diffuse, p).rgb);
-    vec3 s = good3(imageLoad(io_specular, p).rgb);
+    vec4 d4;
+    vec4 s4;
+    work_of(imageLoad(work_from, p), d4, s4);
+    vec3 d = d4.rgb;
+    vec3 s = s4.rgb;
+    Px c;
+    c.valid = geometry_now_at(p, c.at, c.n, c.rough);
     if (!c.valid) {
         imageStore(work_to, p, work_words(vec4(d, 0.0), vec4(s, 0.0)));
         return;
@@ -320,23 +419,25 @@ void main()
     for (int k = 0; k < 8; ++k) {
         vec2 o = rotate * DISC[k];
         ivec2 q = p + ivec2(round(o * r_diffuse));
-        if (q != p) {
-            Px t = pixel_at(q);
-            if (t.valid) {
-                float w = surface_weight(c.at, c.n, reach, t.at, t.n, DIFFUSE_NORMAL_POWER);
-                d_sum += good3(imageLoad(io_diffuse, q).rgb) * w;
-                d_w += w;
-            }
+        vec3 t_at;
+        vec3 t_n;
+        float t_rough;
+        if (q != p && inside(q) && geometry_now_at(q, t_at, t_n, t_rough)) {
+            float w = surface_weight(c.at, c.n, reach, t_at, t_n, DIFFUSE_NORMAL_POWER);
+            vec4 td;
+            vec4 ts;
+            work_of(imageLoad(work_from, q), td, ts);
+            d_sum += td.rgb * w;
+            d_w += w;
         }
         ivec2 qs = p + ivec2(round(o * r_specular));
-        if (qs != p) {
-            Px t = pixel_at(qs);
-            if (t.valid) {
-                float w = surface_weight(c.at, c.n, reach, t.at, t.n, s_power) *
-                          max(1.0 - abs(t.rough - c.rough) * 5.0, 0.0);
-                s_sum += good3(imageLoad(io_specular, qs).rgb) * w;
-                s_w += w;
-            }
+        if (qs != p && inside(qs) && geometry_now_at(qs, t_at, t_n, t_rough)) {
+            float w = surface_weight(c.at, c.n, reach, t_at, t_n, s_power) * max(1.0 - abs(t_rough - c.rough) * 5.0, 0.0);
+            vec4 td;
+            vec4 ts;
+            work_of(imageLoad(work_from, qs), td, ts);
+            s_sum += ts.rgb * w;
+            s_w += w;
         }
     }
     imageStore(work_to, p, work_words(vec4(d_sum / d_w, 0.0), vec4(s_sum / s_w, 0.0)));
@@ -348,7 +449,7 @@ void main()
 constexpr const char* kTemporalGlsl = R"(
 // The last view's histories at `clip` (its pixel, homogeneous) from the four pixels round it that are this surface,
 // weighed bilinearly; false where none is.
-bool history_at(vec4 clip, vec3 at, vec3 n, float reach, bool specular, out vec3 slow, out float frames, out vec3 fast,
+bool history_at(vec4 clip, vec3 then, vec3 n, float reach, bool specular, out vec3 slow, out float frames, out vec3 fast,
                 out float moment)
 {
     slow = vec3(0.0);
@@ -375,7 +476,7 @@ bool history_at(vec4 clip, vec3 at, vec3 n, float reach, bool specular, out vec3
         vec3 q_n;
         float q_rough;
         if (!geometry_of(imageLoad(geometry_before, q).xy, q, pass.prev_to_world, q_at, q_n, q_rough) ||
-            abs(dot(q_at - at, n)) > reach || dot(q_n, n) < NORMAL_AGREE) {
+            abs(dot(q_at - then, n)) > reach || dot(q_n, n) < NORMAL_AGREE) {
             continue;
         }
         float w = (o.x == 1 ? t.x : 1.0 - t.x) * (o.y == 1 ? t.y : 1.0 - t.y);
@@ -448,7 +549,10 @@ void main()
     float frames;
     vec3 fast;
     float moment;
-    bool had = history_at(pass.prev_to_pixel * vec4(at, 1.0), at, n, reach, false, slow, frames, fast, moment);
+    vec3 then;
+    vec4 clip_then;
+    bool moved = point_then(p, at, then, clip_then);
+    bool had = history_at(clip_then, then, n, reach, false, slow, frames, fast, moment);
     uvec4 words;
     vec4 out_d = advance(had, d, slow, frames, fast, moment, most, words);
     imageStore(diffuse_now, p, words);
@@ -456,18 +560,18 @@ void main()
     // reflects moves as that point), mixed by the lobe's smoothness
     float hit = imageLoad(u_hit, p).r;
     vec4 behind = hit < MISS_DISTANCE ? vec4(at + dir * max(hit, 0.0), 1.0) : vec4(dir, 0.0);
-    float virtual_share = 1.0 - smoothstep(0.0, 0.6, rough);
+    float virtual_share = moved ? 0.0 : 1.0 - smoothstep(0.0, 0.6, rough); // (a moving mirror: its surface's motion)
     vec3 s_slow;
     float s_frames;
     vec3 s_fast;
     float s_moment;
-    bool s_had = history_at(pass.prev_to_pixel * vec4(at, 1.0), at, n, reach, true, s_slow, s_frames, s_fast, s_moment);
+    bool s_had = history_at(clip_then, then, n, reach, true, s_slow, s_frames, s_fast, s_moment);
     vec3 v_slow;
     float v_frames;
     vec3 v_fast;
     float v_moment;
     bool v_had = virtual_share > 0.0 &&
-                 history_at(pass.prev_to_pixel * behind, at, n, reach, true, v_slow, v_frames, v_fast, v_moment);
+                 history_at(pass.prev_to_pixel * behind, then, n, reach, true, v_slow, v_frames, v_fast, v_moment);
     if (v_had) {
         float k = s_had ? virtual_share : 1.0;
         s_slow = mix(s_slow, v_slow, k);
@@ -478,7 +582,7 @@ void main()
     }
     // ... its history shortened as the camera's parallax outgrows the lobe (ReLAX's specular accumulation speed): the
     // angle the point turned through from the last camera against the lobe's GGX alpha
-    float parallax = acos(clamp(dot(dir, normalize(at - pass.prev_eye.xyz)), -1.0, 1.0));
+    float parallax = acos(clamp(dot(dir, normalize(then - pass.prev_eye.xyz)), -1.0, 1.0));
     float s_most = clamp(most * (rough * rough + 0.002) / (2.0 * parallax + 0.002), 4.0, most);
     vec4 out_s = advance(s_had, s, s_slow, s_frames, s_fast, s_moment, s_most, words);
     imageStore(specular_now, p, words);
@@ -633,15 +737,19 @@ void main()
 }
 )";
 
-enum class Pass : uint8_t { kPre, kTemporal, kVariance, kAtrous };
-constexpr std::size_t kPasses = 4;
+enum class Pass : uint8_t { kFirefly, kPre, kTemporal, kVariance, kAtrous };
+constexpr std::size_t kPasses = 5;
 
 std::string shader_source(Pass which)
 {
     std::string source = "#version 460\n";
-    source += kCommonGlsl;
+    std::string common = kCommonGlsl;
+    const std::string boiling = "@BOILING@";
+    common.replace(common.find(boiling), boiling.size(), std::to_string(kRestirBoilingStrength));
+    source += common;
     source += denoise_history_glsl();
     switch (which) {
+    case Pass::kFirefly: source += kFireflyGlsl; break;
     case Pass::kPre: source += kPreGlsl; break;
     case Pass::kTemporal: source += kTemporalGlsl; break;
     case Pass::kVariance: source += kVarianceGlsl; break;
@@ -672,6 +780,8 @@ struct DenoiseState {
     std::array<float, 16> prev_to_pixel{};
     std::array<float, 16> prev_to_world{};
     std::array<float, 4> prev_eye{};
+    std::array<float, 3> prev_forward{};
+    bool began_motion = false; // (round DENOISE2) this view's motion begun by the listener (no upscaler took it)
     float prev_exposure = 0.0F;
     uint64_t passes = 0;
     uint64_t last_frame = 0;
@@ -808,7 +918,11 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
     return true;
 }
 
-// Whether this frame's views are ours to denoise: ray tracing on, Ray Reconstruction not denoising them, the setting.
+// Whether this frame's views are ours to denoise: ray tracing on, the setting (rr: Ray Reconstruction alone). (Round DENOISE2)
+// Under Ray Reconstruction too (auto): ReSTIR keeps a sample in a pixel's reservoirs up to 20 frames and hands it to
+// its neighbours - an error correlated over frames and patches, longer than Ray Reconstruction's own history takes in: it
+// kept it as low-frequency blotches that move (Barcelona's floor at night, a still camera: 16 x 16 blocks' temporal
+// deviation p99 2.6 luma against ours' 1.0). Our temporal stage (64 frames with the anti-lag) averages it out first.
 bool wanted(Backend& state)
 {
     const DenoiseState& own = denoise_state();
@@ -818,12 +932,66 @@ bool wanted(Backend& state)
     if (own.mode != DenoiseMode::kSettings) {
         return own.mode == DenoiseMode::kOn;
     }
-    return !ray_reconstruction_active() && upscale_settings_locked().denoiser != Denoiser::kRr;
+    return upscale_settings_locked().denoiser != Denoiser::kRr;
+}
+
+Image* colour_image_of(Surface* surface)
+{
+    if (surface == nullptr) {
+        return nullptr;
+    }
+    switch (surface->kind) {
+    case SurfaceKind::kTextureLevel:
+        return surface->level == 0 ? &surface->texture->image : nullptr;
+    case SurfaceKind::kRenderTarget:
+    case SurfaceKind::kDepth:
+        return &surface->image;
+    case SurfaceKind::kSystemMemory:
+        break;
+    }
+    return nullptr;
+}
+
+// (round DENOISE2) The view's motion begun where no upscaler begins it (it does at its own view_begins, after this one):
+// every draw of the view writes it from its depth prepass on (vulkan_motion.h), so a moving object - the skater - has
+// its history found where it was (NVIDIA ReLAX / every 2026 temporal denoiser takes the motion vectors before it runs).
+void begin_denoise_motion(Backend& state, const rt::ViewDrawn& view)
+{
+    DenoiseState& own = denoise_state();
+    own.began_motion = false;
+    if (state.motion.active || !wanted(state) || upscale_settings_locked().upscaler != Upscaler::kOff) {
+        return;
+    }
+    const Image* const colour = colour_image_of(core::at(state.targets, 0));
+    if (colour == nullptr || colour->attachment_view == VK_NULL_HANDLE || colour->samples != VK_SAMPLE_COUNT_1_BIT) {
+        return;
+    }
+    const Extent output{.width = std::max(core::at(view.output_rect, 2), 1U),
+                        .height = std::max(core::at(view.output_rect, 3), 1U)};
+    own.began_motion = begin_motion(state, view, *colour, output);
 }
 
 class DenoiseListener final : public rt::ViewListener {
 public:
     [[nodiscard]] int order() const override { return rt::ViewOrder::kDenoise; }
+    void view_begins(const rt::ViewDrawn& view) override
+    {
+        Backend& state = backend();
+        const std::scoped_lock lock(state.mutex);
+        if (state.device_made && state.draws_made) {
+            begin_denoise_motion(state, view);
+        }
+    }
+    void world_drawn(const rt::ViewDrawn& /*view*/) override
+    {
+        Backend& state = backend();
+        const std::scoped_lock lock(state.mutex);
+        DenoiseState& own = denoise_state();
+        if (own.began_motion) {
+            state.motion.active = false; // (the view's motion ends with its world; the camera effects read it after)
+            own.began_motion = false;
+        }
+    }
     void opaque_drawn(const rt::ViewDrawn& view) override
     {
         Backend& state = backend();
@@ -994,6 +1162,16 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
         block.guide = {static_cast<uint32_t>(address & 0xFFFFFFFFULL), static_cast<uint32_t>(address >> 32U), own.stamp, 0U};
     }
     block.tune = {kLuminanceSigma, kPreRadiusDiffuse, kPreRadiusSpecular, kIndependentFrames};
+    // (round DENOISE2) the view's motion - its depth prepass wrote it for the surfaces the inputs are made for: a moving
+    // object's pixels found where they were (vulkan_motion.h; begun by the upscaler, or by this listener without one)
+    const MotionVectors& motion = state.motion;
+    Image* const motion_image = motion.active && motion.frame == state.frame && motion.image.image != VK_NULL_HANDLE &&
+                                        motion.image.extent.width == extent.width &&
+                                        motion.image.extent.height == extent.height
+                                    ? &state.motion.image
+                                    : nullptr;
+    block.prev_forward = {core::at(own.prev_forward, 0), core::at(own.prev_forward, 1), core::at(own.prev_forward, 2),
+                          motion_image != nullptr ? 1.0F : 0.0F};
     std::array<uint8_t, sizeof(DenoiseBlock)> block_bytes{};
     std::memcpy(block_bytes.data(), &block, sizeof(block));
     const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
@@ -1016,6 +1194,9 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
                                &core::at(own.geometry, before),
                                &core::at(own.work, 0),
                                &core::at(own.work, 1)};
+    if (motion_image != nullptr) {
+        images.push_back(motion_image);
+    }
     for (Image* image : images) {
         Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
@@ -1032,6 +1213,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     const auto image_info = [](const Image* image) {
         return VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = image->view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     };
+    // (no motion: the lamps input in its place - an image of its format, never read: prev_forward.w 0)
+    const VkDescriptorImageInfo motion_info = image_info(motion_image != nullptr ? motion_image : inputs->lamps);
     // the bindings 1 - 11 for every pass; 12 and 13 (the work images from, to) per pass
     std::array<VkDescriptorImageInfo, 11> fixed{image_info(inputs->depth),
                                                 image_info(inputs->lamps),
@@ -1056,6 +1239,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
             one.descriptorType = binding_type(k);
             if (k == kBindingBlock) {
                 one.pBufferInfo = &block_info;
+            } else if (k == kBindingMotion) {
+                one.pImageInfo = &motion_info;
             } else if (k < kBindingWorkFrom) {
                 one.pImageInfo = &core::at(fixed, k - 1);
             } else {
@@ -1076,7 +1261,8 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     };
     {
         const FrameStep step(state.frames, commands, gpu_markers::section::kDenoiseTemporal);
-        run(Pass::kPre, 1, 0, 0, false);      // the inputs -> work 0 (and the geometry)
+        run(Pass::kFirefly, 0, 1, 0, false);  // the inputs -> work 1 (and the geometry)
+        run(Pass::kPre, 1, 0, 0, false);      // work 1 -> work 0
         run(Pass::kTemporal, 0, 1, 0, false); // work 0 -> the histories, work 1
         run(Pass::kVariance, 1, 0, 0, false); // work 1 -> work 0
     }
@@ -1103,6 +1289,10 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     own.prev_to_world = block.to_world;
     own.prev_eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
                     0.0F};
+    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        core::at(own.prev_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
+    }
     own.prev_exposure = exposure;
     own.before = true;
     own.now = before;
@@ -1143,13 +1333,14 @@ const char* running_denoiser_name()
 {
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
-    if (ray_reconstruction_active()) {
-        return "DLSS Ray Reconstruction";
-    }
     const DenoiseState& own = denoise_state();
     // (a pass within the last few frames: the views are ours)
     constexpr uint64_t kRecent = 8;
-    return own.passes > 0 && own.last_frame + kRecent >= state.frames.serial() ? "ours (ReLAX)" : "none";
+    const bool ours = own.passes > 0 && own.last_frame + kRecent >= state.frames.serial();
+    if (ray_reconstruction_active()) {
+        return ours ? "ours (ReLAX), then DLSS Ray Reconstruction" : "DLSS Ray Reconstruction";
+    }
+    return ours ? "ours (ReLAX)" : "none";
 }
 
 } // namespace render::vulkan

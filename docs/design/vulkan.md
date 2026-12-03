@@ -4424,6 +4424,161 @@ authored colour (19, 33, 20, alpha 41: a dark absorber) lit by the grille's own 
 keeping its green and losing red and blue: that relative shift is the teal the eye reads. It is the authored colour
 under Training's lights.
 
+### Round DENOISE2: what the denoiser's specks were, the skater's motion, the water's reactive mask
+
+Four leftovers of rounds DENOISE and FIREFLY, each logged before anything changed (a temporary build wrote, for every
+pixel whose denoised light left its own running mean by a factor, what each stage made of it: the raw input, the
+pre-pass, the histories' frames, whether the anti-lag restarted them, the slow and fast means, the variance, the a-trous
+input and output - and per frame how many pixels the anti-lag restarted).
+
+**1. Training's ramp with the upscaler off: the specks (the opaque denoiser's).** At the half pipe at night (scene_bias
+spot `trg`, the world frozen, 1920 x 1080 native) the specks were the specular input's: Ray Reconstruction's
+`lamps_specular` view (ReSTIR DI's) gave ~0 outliers, `gi_specular` ~90 a frame. What each was:
+- **A lone ReSTIR GI sample 10^2 - 10^4 x the pixel's mean** (a rough lobe's ray meeting a lamp's hot spot - FIREFLY's
+  kind of path), one pixel for one frame (the next frame ~0). The reservoirs' boiling filter (RTXDI's: over 41 x the 8 x
+  8 group's *non-zero* mean) can't drop it: where the group's other specular reservoirs are empty (a rough lobe's GI rays
+  that met nothing lit - raw 0 in most pixels there) the non-zero mean is the sample itself. Then the pre-pass handed it
+  to every pixel whose disc tap landed on it (+1/9 of it each - a cluster of ~8 pixels, 16 px across), the slow history
+  took 1/64 of it (40 x the pixel's mean for 64 frames: a blob for a second), and the a-trous spread it as far as the
+  variance let it.
+- **Its variance 0**: the fast history's luminance second moment is a half (65504 at most): a frame's light over 256
+  overflowed it, the variance read 0, and the a-trous - its luminance weight against that variance - kept the pixel as it
+  was: an isolated dot (the brightest ones, 1 000 x their mean).
+- **The anti-lag restarting histories that hadn't changed**: it took the fast window's 6 frames as independent - its
+  mean's deviation the frames' / sqrt(6) - but ReSTIR keeps a sample in a pixel's reservoir up to 20 frames: the window
+  is one sample. Its noise read as a change of light at 0.009 % (diffuse) and 0.04 % (specular) of the pixels every frame
+  (~1 000 restarts a frame at 1080p): each such pixel's slow history replaced by a 6-frame mean - a speck.
+The fixes (vulkan_denoise.cpp):
+- **The firefly pass** (new first pass, before the pre-pass): a pixel's light over the boiling filter's bound (RTXDI's
+  10 / strength - 9 = 41 x, `kRestirBoilingStrength` - one constant with restir_boiling) of the non-zero mean of the same
+  surface's 5 x 5 neighbours, itself left out, is brought down to it. ReLAX's anti-firefly (NRD's RELAX
+  `enableAntiFirefly`, a neighbourhood clamp) at the input, where such a sample is still alone - after the pre-pass it is a
+  cluster no neighbourhood clamp sees. Named bias: the clamped energy (RTXDI's trade; measured below).
+- **The moment as its root** in the histories' words (accum_words / accum_of - the front layer's too).
+- **The anti-lag's spread a frame's deviation** (the window counted as one sample; denoise_history_glsl - the front
+  layer's too). Its restarts on the frozen scene 0.009 / 0.04 % -> 0.001 / 0.000 % of the pixels a frame. Its response to
+  a real change (thug2_vulkan_rt_lights_check, new case: a lamp dimmed to a quarter and back, the camera held): within
+  10 % of the new light after 28 -> 33 frames (dimmed) and 19 -> 25 (back) - the fast history alone takes 19 / 11, the
+  slow alone 216 / 128. The trade named: a light change about one frame's noise in size is followed by the fast history's
+  pace, not restarted.
+- Tried and not taken (measured): RELAX's history clamping (the slow history held to the fast one's 3 x 3 box, 2
+  deviations) - with a 6-frame fast history of ReSTIR's light the box is as noisy as the input: blobs over 1 luma 216 ->
+  ~550 blocks; the variance of the mean counted over 4 independent frames instead of 16 (wider a-trous): more blobs, not
+  fewer; ReLAX's anti-firefly after the temporal stage: nothing (the pre-pass had made the sample a cluster).
+Measured (the `trg` pose, 120-frame series, 10 skipped; blobs = each frame's departure from the pixel's series mean,
+blurred 9 x 9, its largest; display luma, 16 x 16 blocks of the 1700 x 960 region over 1 / 2 / 4 luma; speck events =
+the logged pixels whose denoised light left their running mean by over 4 x / 10 x, a frame):
+| | base (three sessions) | after (two) |
+|---|---|---|
+| blobs p99.9 / max (luma) | 3.13 / 8.2, 6.78 / 19.2, 2.66 / 9.1 | 1.47 / 4.9, 1.48 / 3.2 |
+| 16 x 16 blocks over 1 / 2 / 4 (of 6360) | 523 / 113 / 23, 1241 / 521 / 165, 534 / 123 / 21 | 211 / 11 / 5, 223 / 6 / 0 |
+| per-pixel temporal deviation, 64 x 64 blocks' | 0.251 - 0.315, 0.096 - 0.146 | 0.219, 0.090 - 0.092 |
+| speck events a frame (over 4 x / 10 x) | 8.6 / 0.96 | 0.5 - 0.7 / 0.03 - 0.09 |
+Training's `trn` view (the whole frame), the same metric: blocks over 1 / 2 / 4 974 / 181 / 63 -> 437 / 56 / 22; the
+per-pixel deviation natively 0.293 -> 0.243, FSR + ours 0.277 -> 0.268, DLSS SR + ours 0.252 -> 0.230.
+Against the reference (scene_bias, night, three sessions a side): Barcelona's fountain within the sessions' spread (base
+1.112 / 1.101 / 1.090, after 1.096 / 1.136 / 1.122); Training 0.985 / 0.985 / 0.986 -> 0.977 / 0.975 / 0.975 - the
+firefly pass's clamped energy (without it, the same build: 0.987), -1.0 % natively, -1.5 - 2 % at the upscalers' 1280 x
+720 (its 5 x 5 neighbourhood a larger share of the surface).
+
+**2. Barcelona darker under FSR and DLSS Super Resolution (with our denoiser).** Where the light went (the realtime
+pictures of scene_bias's `ba`, native against FSR): 85 % of the missing light was the fountain's coin patches, seen
+through the pool's water - sub-pixel glints of the coins (the reference has them too: its median 3e-6, its 99th percentile
+6e-4 there) that change from frame to frame with the jitter and the waves. The water is drawn as a surface (it writes
+depth: no share in the reactive mask - round RG), so the upscalers' history clamps took the glints for noise: the patch
+kept 0.62 of its native light under FSR, 0.36 under DLSS SR. The fix, the standard one: **rt_water writes its share of
+the reactive mask** - the share of its light its surface's motion doesn't carry: the reflection, what is seen through the
+waves, the glitter (all move with the waves and with what they show; the body's own colour and the foam move with the
+sheet) - `water_moving` in water_shader.cpp, written into the motion's z (FSR's reactive mask, DLSS's
+bias-current-colour hint). (FSR's transparency-and-composition mask was tried as the same image - 0.982 at `ba` - but
+FSR transitions each resource it is given apart: the one image twice is a layout error (thug2_vulkan_upscale_check's
+validation); not passed - a separate image for it is a small follow-up.)
+| scene_bias `ba` (night) | native ours | FSR + ours | DLSS SR + ours | DLSS RR |
+|---|---|---|---|---|
+| base | 1.112 / 1.101 / 1.090 | 0.879 | 0.823 | 1.048 |
+| after | 1.096 / 1.136 / 1.122 | 0.958 | 0.809 | 1.024 |
+(Training `trn`: FSR 0.976 -> 0.959, SR 0.990 -> 0.969, RR 0.982 -> 0.967 - the firefly pass's, item 1.) The coin patch
+under FSR 2.5e-5 -> 4.1e-5 (the reference 4.1e-5, native 5.2e-5). The trade: what the mask lets through flickers as
+natively there (FSR's flickering specks at the fountain 3 937 -> 5 451).
+DLSS Super Resolution doesn't follow the hint there (the patch 1.49e-5 -> 1.54e-5): DLSS 310's presets treat such
+sub-pixel sparkle as aliasing whatever the mask says - Ray Reconstruction (1.00) or FSR are the modes that keep it.
+What is left is the glints' own aliasing (named below).
+
+**3. The skater's motion before the denoiser runs.** The motion vectors were written by the shading's draws, after the
+denoiser - and with the upscaler off not at all: a moving object's pixels were reprojected through the camera alone,
+their history taken from where the pixel was on the screen. Now:
+- the kept draws' **depth prepass writes the motion** (ff_key.h depth_only_fragment keeps the motion bit; the pipeline
+  writes x, y and w - vulkan_pipelines.cpp), and **w is the point's depth in the view the frame before** (the previous
+  clip w - every surface draw writes it): where it was, in 3-D, not only on the screen;
+- the denoiser's listener **begins the view's motion** where no upscaler does (vulkan_denoise.cpp
+  begin_denoise_motion; ends it at world_drawn), so the motion exists natively too;
+- the temporal stage **takes a pixel's history where its motion says it was** (point_then: the last view's ray through
+  that pixel at that depth) when the motion leaves the camera's reprojection by more than half a pixel - else the camera's
+  exactly as before -, its surface tests against that point; a moving mirror's specular its surface's motion (no virtual
+  motion).
+- `MotionVectors::resolve`: the motion alone (ours, the blur's) is no temporal resolve - a blended surface's stochastic
+  coverage (rt_coverage.h), the raster's and the rays', stays a temporal resolve's (the upscaler's) only. (Found by
+  thug2_vulkan_rt_lights_check's laid-depth cases when the motion began natively.)
+Measured (Training `trn`, the skater walking out of the held view, the world running): of the skater's moving pixels
+(the motion over half a pixel off the camera's) 94 % found a history where it was (camera reprojection: 81 %, and those
+from where the pixel was on the screen, not where the surface was - the rest uncovered from behind it: disocclusions).
+The trail behind the skater (settle_curve, 300,560 1300x440, against the last 30 frames): rms at frames 80 / 120 / 150
+2.69 / 0.97 / 0.45 -> 2.53 / 0.75 / 0.21, specks at 30 / 40 / 60 73 / 42 / 47 -> 34 / 13 / 16.
+Not done (named): **ReSTIR DI's and GI's temporal reuse** still reproject through the camera (a moving object's
+reservoirs restart where its surface tests fail); GI's pushed bindings are full (32) - the motion would go to both by a
+device address, as the denoiser's guides do. Its own round.
+
+**4. Barcelona's fountain natively: water, coins, mist and windows sparkle more than under Ray Reconstruction.**
+The fountain's flicker is the frame's missing anti-aliasing, not the denoiser's light: the same render size, the
+same denoiser, with DLSS's anti-aliasing at 100 % (`upscale_quality=dlaa`, Ray Reconstruction off, denoiser=ours) the
+flickering specks of the whole frame (speck_count, 120 frames, world frozen) are 1 172 against Ray Reconstruction's 915
+and native ours' 4 050 (base 4 228) - the coins' sub-pixel glints, the water's waves and the mist's edges sampled at one
+point a pixel. FSR's native AA (100 %) keeps more (6 301 - with the reactive mask now letting the water's light through).
+Nothing for the denoiser to own there; the mode for a native picture without that sparkle is `upscale_quality=dlaa`.
+Named for later: the coins seen through the water are traced (the front layer's other side) and the rays read a texel at
+level 0 with no footprint - a ray cone's level of detail there would prefilter their glints (Toksvig on the surface maps
+is the raster's).
+
+**5. Ray Reconstruction boiling where ours is still (the user's Barcelona net, 09-55, a still camera).** At the user's pose
+(night, the world frozen, 1920 x 1080 / 1280 x 720 drawn; temporal deviation of display luma, per pixel and of 16 x 16
+blocks, p99 over 110 frames): Ray Reconstruction alone - the net 1.61 / 0.94, the floor 3.58 / 2.67; ours natively 0.80 /
+0.59 and 1.15 / 1.02. The floor's blotches were ReSTIR's: its reservoirs keep a sample up to 20 frames and hand it 16 px
+round, an error correlated over frames and patches that Ray Reconstruction's own history (shorter: it is made to follow
+change) keeps as moving picture. Tried at its source and measured, none changing the floor: the radiance cache's history
+16 -> 64 frames (2.61), its samples 64 -> 256 (2.32), ReSTIR GI's M cap 20 -> 8 (2.69). Our temporal stage before Ray
+Reconstruction did: **denoiser=auto now runs ours, then Ray Reconstruction where it runs** (`rr`: Ray Reconstruction
+alone, as before; `ours`: ours with Super Resolution alone): the floor 3.57 / 2.61 -> 1.34 / 1.10 (ours natively 1.15 /
+1.02); Training's `trn` under RR, per pixel 0.33 -> 0.16, 64 x 64 blocks 0.15 -> 0.07; the floor's sharpness the same
+(2.75 -> 2.82, the round STILL metric below); Ray Reconstruction then has the textures, the edges and the upscale to do -
+named: two denoisers in a row (NVIDIA's guide gives Ray Reconstruction the raw estimate; ReSTIR's correlation is longer
+than its history). Its cost: ours' passes at the drawn size (~0.9 ms at 1280 x 720).
+**The net itself is not yet as still** (1.75 / 0.99 under RR with ours before it): it is the front layer - its own
+temporal stage, then Ray Reconstruction's transparency layer, which Ray Reconstruction lays over its output per frame at
+the drawn size, the jitter moving the net's fine alpha pattern under it every frame (natively nothing jitters: 0.80 /
+0.59). Not changed this round; candidates for the lead: the layer drawn into the colour Ray Reconstruction resolves (round
+RG moved it out because RR smeared its light), or the layer's coverage resolved temporally before it is laid.
+
+**6. Training's floor "blurry again" under Ray Reconstruction (the user's 09-54-36).** Not a regression: at the user's
+pose, under DLSS Quality + RR, round STILL's build (the install of 2026-12-02 19:52), DENOISE's (00:28) and FIREFLY's
+(04:03) give the same floor (mean |Laplacian| of display luma, columns 100 - 800 / 1100 - 1800 from row 560: 2.76 / 3.37,
+2.76 / 3.37, 2.75 / 3.37), and the workspace's picture is the user's (2.68 on the user's screenshot). What the eye compares
+it with is the native picture with our denoiser - 3.51 / 4.00: DLSS Quality draws 67 % of the pixels; DLSS SR + ours at
+the same size 2.87 / 3.33 (Ray Reconstruction keeps the texture as Super Resolution does); DLAA + RR 3.08 / 3.86. The
+detail layer's fade and the mip bias (round STILL) are in all three builds.
+
+**Cost** (frame_bench --spots trn,ba --tods night, native 1920 x 1080, denoiser=ours; base, after, after, base on a quiet
+machine): device ms a frame, base b1 / b2 -> after a1 / a2: Barcelona's fountain 28.24 / 27.98 -> 31.05 / 29.63
+(+2.2), Training 13.82 / 13.82 -> 14.57 / 14.36 (+0.6); the denoiser's first stage (firefly, pre-pass, temporal,
+variance) 0.81 -> 1.15 ms (+0.34: the firefly pass's 25 taps), the a-trous unchanged (1.0); the rest the view's motion
+natively - the second colour attachment on every draw of the view and the prepass's writes (Barcelona's many draws:
+~1.5 ms). Quiet machine for all four (no game under C:\Games\THUG2\, no build, no WoW, CPU 2 - 8 %). Under Ray
+Reconstruction (auto) ours adds its passes at the drawn size (~0.9 ms at 1280 x 720, round DENOISE's bench).
+
+**The checks**: thug2_vulkan_rt_lights_check 146 / 146 (the anti-lag case new), restir_gi 38, restir 26, rt_check 75,
+rt_reflections 152, water 56, pbr 78, upscale 22, options 7484; the ff shader generator changed (the motion's w, the
+prepass's motion, rt_water's z): `ff_shader_check --light` - 607 876 shaders, 0 failed; the early depth test declared in
+276 908, 0 wrong; 650 882 pipelines, 0 refused (6 735 s); `--surface` / `--water` the lead's.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

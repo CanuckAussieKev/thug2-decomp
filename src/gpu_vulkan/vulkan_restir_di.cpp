@@ -2776,7 +2776,7 @@ ivec2 restir_permuted(ivec2 before, uint frame)
 // chance, its weight dwarfing its neighbours' - is kept by the temporal reuse and spread by the spatial reuse for frames:
 // a bright patch that grows and fades (the "boiling"). Bias: the dropped outliers' energy (darker where a rare very bright
 // light is the true answer) - RTXDI's stated trade.
-const float RESTIR_BOILING_STRENGTH = 0.2;
+const float RESTIR_BOILING_STRENGTH = @STRENGTH@;
 shared float restir_boil_weight[64];
 shared uint restir_boil_count[64];
 bool restir_boiling(float weight)
@@ -2798,7 +2798,13 @@ bool restir_boiling(float weight)
     return weight > mean * (10.0 / RESTIR_BOILING_STRENGTH - 9.0);
 }
 )";
-    return kSource;
+    static const std::string text = [] {
+        std::string made(kSource);
+        const std::string name = "@STRENGTH@";
+        made.replace(made.find(name), name.size(), std::to_string(kRestirBoilingStrength));
+        return made;
+    }();
+    return text;
 }
 
 void set_restir_overrides(const RestirOverrides& overrides)
@@ -3072,7 +3078,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                                      graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
                                                      static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
                   // (round SKIN - rt_coverage.h) the frame's seed for a blended surface's coverage at a pixel
-                  check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active), 0.0F};
+                  check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
     block.list = {kListCapacity, 0U, 0U, 0U};

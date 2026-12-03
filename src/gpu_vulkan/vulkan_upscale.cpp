@@ -1120,6 +1120,7 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
     if (!begin_motion(state, view, *colour, output)) {
         return;
     }
+    motion.resolve = true; // (round DENOISE2: the one temporal resolve - vulkan_motion.h)
     own.view_on = true;
     // (round GRIT) the textures' level of detail for the output's pixels: log2(drawn / output) - NVIDIA's DLSS
     // Programming Guide's mip bias (-0.58 at Quality's 2/3; 0 at DLAA). The draws' derivatives are the drawn pixels';

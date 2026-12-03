@@ -282,8 +282,10 @@ enum class UpscaleQuality : uint8_t {
     kUltra,       // ultra performance: 33%
 };
 // NOT ORIGINAL - (round DENOISE) [Graphics] denoiser: what cleans up the path tracer's light (vulkan_denoise.h). kAuto:
-// DLSS Ray Reconstruction where it runs, our own denoiser everywhere else; kRr: only Ray Reconstruction (without it the
-// light goes undenoised); kOurs: ours always - Ray Reconstruction isn't made (DLSS Super Resolution alone).
+// our own denoiser, and DLSS Ray Reconstruction after it where it runs (round DENOISE2: ReSTIR's error is correlated
+// over more frames than Ray Reconstruction's history - alone it kept it as moving blotches); kRr: only Ray
+// Reconstruction (without it the light goes undenoised); kOurs: ours always - Ray Reconstruction isn't made (DLSS Super
+// Resolution alone).
 enum class Denoiser : uint8_t { kAuto, kRr, kOurs };
 struct UpscaleSettings {
     Upscaler upscaler = Upscaler::kOff;

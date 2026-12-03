@@ -5107,6 +5107,75 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                   "over 16 frames %.5f -> %.5f (x %.3f), the picture's mean %.5f -> %.5f (x %.4f)",
                                   deviation_off, deviation_on, deviation_off > 0.0 ? deviation_on / deviation_off : 0.0,
                                   mean_off, mean_on, mean_ratio));
+        // (round DENOISE2) The anti-lag: the lamp dimmed to a quarter, then brought back, the camera held - the frames the
+        // denoised picture's mean takes to come within 10 % of the new light (the undenoised light's mean over 16 frames
+        // at that level) and to stay there. A light that changes is followed in a few frames, not the slow history's 64.
+        const auto picture_mean = [&](const std::vector<uint8_t>& one) {
+            double sum = 0.0;
+            for (int y = 0; y < kRows; ++y) {
+                for (int x = 0; x < kColumns; ++x) {
+                    sum += luma_of(linear_pixel_at(one, x, y));
+                }
+            }
+            return sum / (kRows * kColumns);
+        };
+        const auto lamp_at = [&](float scale) {
+            std::array<rt::Light, 1> lamp = denoise_points;
+            for (float& channel : lamp[0].colour) {
+                channel *= scale;
+            }
+            return lamp;
+        };
+        // the undenoised level of each light (16 frames' mean after 32 to settle ReSTIR's own reuse)
+        const auto level_of = [&](float scale) {
+            vk::set_denoise_mode(vk::DenoiseMode::kOff);
+            double sum = 0.0;
+            for (int k = 0; ok && k < 48; ++k) {
+                std::vector<uint8_t> one;
+                ok = draw_front(gpu, targets, meshes, lamp_at(scale), false, frame++, nullptr, nullptr, k >= 32 ? &one : nullptr);
+                if (k >= 32) {
+                    sum += picture_mean(one);
+                }
+            }
+            return sum / 16.0;
+        };
+        const double level_full = level_of(1.0F);
+        const double level_dim = level_of(0.25F);
+        // the frames after the change until the mean is within 10 % of `level` for good (of `frames` drawn)
+        const auto settle = [&](float from, float to, double level, vk::DenoiseMode mode) {
+            vk::set_denoise_mode(mode);
+            for (int k = 0; ok && k < 96; ++k) {
+                ok = draw_front(gpu, targets, meshes, lamp_at(from), false, frame++, nullptr, nullptr, nullptr);
+            }
+            constexpr int kFrames = 64;
+            int settled = kFrames;
+            for (int k = 0; ok && k < kFrames; ++k) {
+                std::vector<uint8_t> one;
+                ok = draw_front(gpu, targets, meshes, lamp_at(to), false, frame++, nullptr, nullptr, &one);
+                const bool within = std::abs(picture_mean(one) - level) <= 0.1 * level;
+                if (!within) {
+                    settled = kFrames;
+                } else if (settled == kFrames) {
+                    settled = k + 1;
+                }
+            }
+            vk::set_denoise_mode(vk::DenoiseMode::kOff);
+            return settled;
+        };
+        const int dimmed_raw = settle(1.0F, 0.25F, level_dim, vk::DenoiseMode::kOff);
+        const int brightened_raw = settle(0.25F, 1.0F, level_full, vk::DenoiseMode::kOff);
+        const int dimmed = settle(1.0F, 0.25F, level_dim, vk::DenoiseMode::kOn);
+        const int brightened = settle(0.25F, 1.0F, level_full, vk::DenoiseMode::kOn);
+        // The fast history alone (its 1 / 6 a frame) comes within 10 % of a step to a quarter after 19 frames, of one back
+        // after 11; the slow history alone (1 / 64) after 216 and 128. The anti-lag restarts the slow one from the fast one
+        // once they part by 3 of a frame's deviations (round DENOISE2: the window's frames counted as one sample - before,
+        // as 6: 28 / 19 frames here, and restarts on noise).
+        constexpr int kMostFrames = 40;
+        tally->check(ok && level_dim > 0.0 && dimmed <= dimmed_raw + kMostFrames && brightened <= brightened_raw + kMostFrames,
+                     text::format("  (round DENOISE2) the anti-lag: the lamp dimmed to a quarter - the denoised light within "
+                                  "10 %% of the new level after %d frames (undenoised %d), brought back after %d (%d); at "
+                                  "most %d more (the fast history alone: 19 / 11, the slow alone: 216 / 128)",
+                                  dimmed, dimmed_raw, brightened, brightened_raw, kMostFrames));
     }
     vk::set_rt_light_settings(lights);
     vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});

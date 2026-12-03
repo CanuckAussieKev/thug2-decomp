@@ -417,8 +417,9 @@ static_assert(sizeof(VertexKey) == kVertexKeyBytes && sizeof(FragmentKey) == kFr
 [[nodiscard]] ShaderKey normalised(const ShaderKey& key);
 
 // (NOT ORIGINAL - round V, vulkan_surface_light.h) A kept draw's prepass: its fragment half with only its program and
-// alpha test - none of the surface's keys, no motion - and kLightDepthOnly (with kLightDepthHalf for a blended draw: its
-// pixels under half opaque left out). Its vertex half stays the shaded draw's, so both place every vertex alike.
+// alpha test - none of the surface's keys - and kLightDepthOnly (with kLightDepthHalf for a blended draw: its pixels under
+// half opaque left out). Its vertex half stays the shaded draw's, so both place every vertex alike. (Round DENOISE2) Its
+// motion bit kept: the prepass writes the motion of what the light inputs are made for (vulkan_denoise.h).
 [[nodiscard]] FragmentKey depth_only_fragment(FragmentKey key, bool half);
 
 // Whether the generator emulates everything the key asks for; false names what it doesn't in `why`: bump mapping,

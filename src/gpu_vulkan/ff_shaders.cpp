@@ -2732,7 +2732,10 @@ std::string fragment_shader_glsl(const FragmentKey& key)
         // a point behind the camera then: none
         add(out, {"    vec2 now = v_motion_now.xy / v_motion_now.w;"});
         add(out, {"    vec2 before = v_motion_before.w > 0.0 ? v_motion_before.xy / v_motion_before.w : now;"});
-        add(out, {"    o_motion = vec4((before - now) * vec2(0.5, -0.5), colour.a, 1.0);"}); // (z: a blended draw's share)
+        // (z: a blended draw's share; round DENOISE2 - w: the point's depth in the view the frame before, 0 behind it)
+        // (round DENOISE2: rt_water's z the share of its light its motion doesn't carry - water_shader.h water_moving)
+        add(out, {"    o_motion = vec4((before - now) * vec2(0.5, -0.5), ", water ? "water_moving" : "colour.a",
+                  ", max(v_motion_before.w, 0.0));"});
     }
     // (NOT ORIGINAL - round RX: pre-exposed light past the 16-bit target's range written as its largest finite value -
     // UE5's scene colour; rt_daylight.h kFrameHalfMost)

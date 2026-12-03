@@ -15,17 +15,23 @@
 // Our own implementation of NVIDIA's ReLAX (Kozlowski & Cheblokov, "ReLAX: A Denoiser Tailored to Work with the ReSTIR
 // Algorithm", GTC 2021) on SVGF (Schied et al. 2017) with A-SVGF's adaptive history (Schied et al. 2018) - no outside
 // code:
+//   0. (round DENOISE2) the firefly pass: a pixel's light over RTXDI's boiling bound (10 / kRestirBoilingStrength - 9 =
+//      41 x) of the non-zero mean of the same surface's 5 x 5 neighbours is brought down to it - the reservoirs' own
+//      boiling filter (restir_boiling) compares a sample with its 8 x 8 group's non-zero mean, which is the sample itself
+//      where the group's other reservoirs are empty (a rough lobe's GI rays that met nothing lit): a lone ReSTIR GI sample
+//      of a lamp's hot spot 10^3 - 10^4 x the pixel's mean passed it, and the pre-pass spread it to its disc's taps;
 //   1. the pre-pass (ReLAX's): each signal blurred over a few pixels of the same surface (a Poisson disc of 8 taps,
 //      turned per pixel and frame; plane and normal weights only; the specular's radius shrinking with its lobe) - the
 //      reservoirs' correlated samples spread before they are accumulated;
-//   2. temporal accumulation: the pixel's point taken back through the last view's camera (the world stands still: a
-//      moved surface fails the tests and starts afresh, as ReSTIR's own temporal reuse), the last view's four pixels
+//   2. temporal accumulation: the pixel's point taken back through the last view's camera, or (round DENOISE2) by the
+//      view's motion where a draw moved it (the skater: vulkan_motion.h - the depth prepass writes it, and this listener
+//      begins the view's motion where no upscaler does) to where it was and its depth then, the last view's four pixels
 //      round it that are the same surface (plane within 1 % of the distance, normals within 25 degrees) weighed
 //      bilinearly - the specular also from the point behind the mirror its hit distance gives (ReLAX's virtual motion:
 //      a reflection moves with what it shows, by the lobe's smoothness); the slow history (up to kDenoiseSlowFrames,
 //      the specular's fewer as the camera's parallax outgrows its lobe) and the fast one (kDenoiseFastFrames, with its
-//      luminance's second moment) - where they disagree beyond the fast one's noise the light changed and the slow one
-//      starts again from the fast one (the anti-lag: shared with the front layer - denoise_history_glsl);
+//      luminance's second moment) - where they disagree beyond a frame's noise the light changed and the slow one starts
+//      again from the fast one (the anti-lag: shared with the front layer - denoise_history_glsl);
 //   3. the variance: the fast history's (SVGF's temporal moments); a history shorter than 4 frames (disoccluded) its
 //      7 x 7 neighbourhood's on the same surface (SVGF's spatial estimate - ReLAX's history fix: such pixels are
 //      blurred wide);
@@ -38,14 +44,15 @@
 //   already) from the denoised lamps x the surface's albedo.
 // The surface each pixel is (its normal, roughness and albedo) comes from ReSTIR GI's output pass, written into this
 // pass's guide buffer by its device address (GI's pushed bindings are full): denoise_guide_for_view.
-// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser): auto - Ray Reconstruction where it runs, this elsewhere; rr -
+// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser): auto - this, and Ray Reconstruction after it where it runs; rr -
 // only Ray Reconstruction (without it, none); ours - this, and Ray Reconstruction not made (DLSS Super Resolution alone).
 namespace render::vulkan {
 
 struct Backend;
 
 // The slow history's most frames (NRD's ReBLUR: up to 63; the front layer's round STILL history), the fast one's (NRD's
-// default fast history), the anti-lag's test in the fast mean's deviations - the front layer's too.
+// default fast history), the anti-lag's test in a frame's deviations (round DENOISE2: the fast window's frames share
+// ReSTIR's samples - one) - the front layer's too.
 inline constexpr float kDenoiseSlowFrames = 64.0F;
 inline constexpr float kDenoiseFastFrames = 6.0F;
 inline constexpr float kDenoiseAntilagSigmas = 3.0F;
@@ -54,7 +61,7 @@ inline constexpr uint32_t kDenoiseIterations = 5;
 
 // The GLSL every denoiser's temporal stage shares (the front layer's light and this pass): DENOISE_FAST_FRAMES,
 // DENOISE_ANTILAG_SIGMAS, denoise_luma, accum_words / accum_of (the slow and fast histories packed in an RGBA32UI texel:
-// rgb and frames, rgb and the luminance's second moment, halves) and history_step (one frame into both histories, the
+// rgb and frames, rgb and the root of the luminance's second moment, halves) and history_step (one frame into both histories, the
 // anti-lag's restart).
 [[nodiscard]] std::string_view denoise_history_glsl();
 
