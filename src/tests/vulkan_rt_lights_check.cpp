@@ -5057,7 +5057,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                                         .colour = {1.0F, 0.9F, 0.7F},
                                                         .position = floats(kVeilLamp),
                                                         .radius = static_cast<float>(kFrontReach)}}};
-        const auto series = [&](vk::DenoiseMode mode, double* deviation, double* mean) {
+        const auto series = [&](vk::DenoiseMode mode, double* deviation, double* mean, std::array<double, 3>* rgb) {
             vk::set_denoise_mode(mode);
             constexpr int kWarm = 64;
             constexpr int kKept = 16;
@@ -5073,14 +5073,19 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
             double deviations = 0.0;
             double means = 0.0;
             int pixels = 0;
+            *rgb = {};
             for (int y = 0; ok && y < kRows; ++y) {
                 for (int x = 0; x < kColumns; ++x) {
                     double sum = 0.0;
                     double squares = 0.0;
                     for (const std::vector<uint8_t>& one : kept) {
-                        const double l = luma_of(linear_pixel_at(one, x, y));
+                        const auto c = linear_pixel_at(one, x, y);
+                        const double l = luma_of(c);
                         sum += l;
                         squares += l * l;
+                        for (std::size_t ch = 0; ch < 3; ++ch) {
+                            core::at(*rgb, ch) += core::at(c, ch) / (kKept * kRows * kColumns);
+                        }
                     }
                     const double m = sum / kKept;
                     if (!(m > 0.0)) {
@@ -5098,8 +5103,10 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         double mean_off = 0.0;
         double deviation_on = 0.0;
         double mean_on = 0.0;
-        series(vk::DenoiseMode::kOff, &deviation_off, &mean_off);
-        series(vk::DenoiseMode::kOn, &deviation_on, &mean_on);
+        std::array<double, 3> rgb_off{};
+        std::array<double, 3> rgb_on{};
+        series(vk::DenoiseMode::kOff, &deviation_off, &mean_off, &rgb_off);
+        series(vk::DenoiseMode::kOn, &deviation_on, &mean_on, &rgb_on);
         vk::set_denoise_mode(vk::DenoiseMode::kOff);
         const double mean_ratio = mean_off > 0.0 ? mean_on / mean_off : 0.0;
         tally->check(ok && deviation_off > 0.0 && deviation_on <= 0.5 * deviation_off && std::abs(mean_ratio - 1.0) <= 0.03,
@@ -5107,6 +5114,21 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                   "over 16 frames %.5f -> %.5f (x %.3f), the picture's mean %.5f -> %.5f (x %.4f)",
                                   deviation_off, deviation_on, deviation_off > 0.0 ? deviation_on / deviation_off : 0.0,
                                   mean_off, mean_on, mean_ratio));
+        // (round U0 COLOUR) the denoiser keeps the light's colour: each channel's mean changed by the same factor (within
+        // 1 %) - it demodulates by the albedo and remodulates by the same albedo, its history and filter treat the
+        // channels alike; a hue it turned would show as one channel's ratio apart from the others'
+        {
+            std::array<double, 3> ratio{};
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                core::at(ratio, ch) = core::at(rgb_off, ch) > 0.0 ? core::at(rgb_on, ch) / core::at(rgb_off, ch) : 0.0;
+            }
+            const double most = std::max({ratio[0], ratio[1], ratio[2]});
+            const double least = std::min({ratio[0], ratio[1], ratio[2]});
+            tally->check(ok && least > 0.0 && (most - least) / most <= 0.01,
+                         text::format("  (round U0 COLOUR) our denoiser keeps the colour: each channel's mean denoised over "
+                                      "undenoised r %.4f, g %.4f, b %.4f (within 1 %% of each other)",
+                                      ratio[0], ratio[1], ratio[2]));
+        }
         // (round DENOISE2) The anti-lag: the lamp dimmed to a quarter, then brought back, the camera held - the frames the
         // denoised picture's mean takes to come within 10 % of the new light (the undenoised light's mean over 16 frames
         // at that level) and to stay there. A light that changes is followed in a few frames, not the slow history's 64.

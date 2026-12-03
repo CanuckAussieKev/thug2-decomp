@@ -660,11 +660,32 @@ struct LampFixtures {
     double count = 1.0;
 };
 [[nodiscard]] LampFixtures lamp_fixtures(const RelitLamp& lamp, LampFixture fixture, float area);
+// (round U0 COLOUR) A white light's colour. A lamp whose light is white (no sign's, neon's or coloured light's - their
+// colour is their own, lamp_fixtures.h kLightDuv) sends a spectrum on the Planckian locus: ANSI C78.377's white-light
+// chromaticities sit within +-0.006 Duv of it, from its 2 200 K quadrangle to its 6 500 K one (6 020 - 7 040 K) - low-
+// pressure sodium's 1 700 - 1 800 K below them. So a white lamp's light is a black body's at its colour temperature, and
+// that temperature is a white light's (kWhiteLightLeastKelvin - kWhiteLightMostKelvin):
+//   - told by the bake (solved), its measured temperature (McCamy's, of its solved colour) when it is a white light's,
+//     its chromaticity put on the locus there: the solve fits each channel alone, and what is off the locus is the fit's
+//     error - Training's high-bays solved 3 650 - 12 900 K, +0.011 Duv (green) -, not a lamp's light;
+//   - modelled (the bake couldn't tell it), its kind's temperature as this level's bake measured it - the median over the
+//     level's solved white lamps of that kind (kLeastExposureLamps at least, as the exposure), else the fixture table's.
+//     Not its drawn surface's colour: a lamp texel or a light card is display-referred paint of a source far brighter
+//     than white, its hue the artist's glare, clipping and tint (Training's high-bay cards are a pale cyan, 7 860 K
+//     +0.010 Duv: the hall's grey floor lit teal - 0.30 / 0.35 / 0.35 of the frame - where the bake's own floor is warm,
+//     0.38 / 0.35 / 0.27). A light the level defines (a point light, the game's light node) keeps its own colour: that is
+//     the artists' light, as RTX Remix takes a game's lights.
+inline constexpr float kWhiteLightLeastKelvin = 1700.0F;
+inline constexpr float kWhiteLightMostKelvin = 7040.0F;
 struct LampModelCounts {
     std::array<std::size_t, 7> by_source{};
     std::array<std::size_t, kLampFixtures> by_fixture{};
     double exposure = 0.0;         // the art's lamp exposure (physical over solved flux; 0: not told)
     std::size_t exposure_lamps = 0; // the solved lamps it was told from
+    // (round U0 COLOUR) each kind's white-light temperature as the level's solved lamps measured it (0: the fixture
+    // table's - fewer than kLeastExposureLamps of the kind solved) and the lamps it was told from
+    std::array<float, kLampFixtures> kelvin_by_fixture{};
+    std::array<std::size_t, kLampFixtures> kelvin_lamps{};
 };
 // `own_colours`: each lamp's colour as found (its glow's or surface's, before the solve).
 LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const RelitLampTold> told,

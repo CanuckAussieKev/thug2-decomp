@@ -115,8 +115,11 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // v26 (round GLOW): a pool card's fitting is looked for within the pool's cone - the surface or the other lamp most
 // nearly straight over it; a card that is another lamp's pool, or has no fitting within its cone, is no lamp (it hung in
 // the air at its pool's radius). Older files are not read.
-inline constexpr uint32_t kRelitDataVersion = 26;
-inline constexpr uint32_t kRelitDataOldestRead = 26;
+// v27 (round U0 COLOUR): a white lamp's light a black body's (rt_relit.h kWhiteLightLeastKelvin) - a solved one's at its
+// measured temperature, a modelled one's at its kind's as the level's solved lamps measured it, never its drawn surface's
+// colour (Training's high-bays lit its hall teal). Older files are not read.
+inline constexpr uint32_t kRelitDataVersion = 27;
+inline constexpr uint32_t kRelitDataOldestRead = 27;
 inline constexpr const char* kRelitDataFolder = "thug2-decomp-relit";
 // A level's data matches it when its meshes holding at least this share of the world's vertices are found in it (the
 // rest - a script's mesh made later - keep their bake); under it the data is out of date.

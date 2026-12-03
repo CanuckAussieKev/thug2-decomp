@@ -21,8 +21,11 @@
 //     that sun with the same tints and lamp;
 //   - the game's own guard: rt_sun.h's fit finds the bake's sun in the level, and none in a level whose bake has no sun
 //     (a, the sun's light, 0: indoors - it keeps its bake);
+//   - (round U0 COLOUR) a white lamp's light a black body's: solved ones at their measured temperature, an untold glow at
+//     its kind's as the level's solved lamps measured it (not its card's drawn colour), a point light and a sign their own;
 //   - no value is NaN or infinite; the per-level JSON reads as the game reads it; no validation message.
 //   thug2_vulkan_rt_relit_check [--device N] [--display N] [--no-validation] [--perf]
+//   thug2_vulkan_rt_relit_check --lamps <file.relit> [--near x,y,z]   (round U0) a level's lamps by colour, no device
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray tracing for it.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -35,6 +38,8 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <fstream>
+#include <iterator>
 #include <ratio>
 #include <span>
 #include <string>
@@ -192,6 +197,9 @@ struct Options {
     int device = -1;
     bool validation = true;
     bool perf = false;
+    std::string lamps; // (round U0) --lamps <file.relit>: its lamps' colours listed, no device
+    std::array<float, 3> point{};
+    bool has_point = false;
 };
 
 Options read_options(std::span<char*> arguments)
@@ -204,6 +212,17 @@ Options read_options(std::span<char*> arguments)
             options.validation = false;
         } else if (argument == "--perf") {
             options.perf = true;
+        } else if (argument == "--lamps" && has_value) {
+            options.lamps = core::at(arguments, ++iv);
+        } else if (argument == "--near" && has_value) {
+            const std::string_view at = core::at(arguments, ++iv);
+            std::size_t from = 0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t comma = std::min(at.find(',', from), at.size());
+                core::at(options.point, k) = static_cast<float>(text::to_double(std::string(at.substr(from, comma - from)).c_str()));
+                from = comma + 1;
+            }
+            options.has_point = true;
         } else if (argument == "--device" && has_value) {
             options.device = text::to_int(core::at(arguments, ++iv));
         } else if (argument == "--display" && has_value) {
@@ -2548,6 +2567,84 @@ void check_round_l(Tally* tally)
                                   static_cast<double>(cd), static_cast<double>(hps.luminance),
                                   static_cast<double>(frame_luma)));
     }
+    // (round U0 COLOUR - rt_relit.h kWhiteLightLeastKelvin) a white lamp's light is a black body's. Three street lights
+    // the bake told, their solved colours 4 500 K pushed toward green (the solve's channel error: Duv +0.01); a fourth
+    // glow of the kind the bake couldn't tell, drawn a pale cyan (7 860 K +0.010 Duv - Training's high-bay cards); a
+    // point light of the level's in the same cyan; a magenta sign's card.
+    {
+        const auto glow_at = [](float x, const rt::Rgbf& light) {
+            rt::RelitLamp lamp;
+            lamp.position = {x, 300.0F, 0.0F};
+            lamp.core = 10.0F;
+            lamp.reach = 600.0F;
+            lamp.shape = rt::EmitterShape::kPoint;
+            lamp.kind = rt::EmitterKind::kGlow;
+            lamp.light = light;
+            lamp.switch_sky = 0.01F;
+            return lamp;
+        };
+        rt::Rgbf greenish = rt::blackbody_colour(4500.0F);
+        greenish[1] *= 1.06F;
+        const rt::Rgbf cyan{0.273F, 0.349F, 0.377F};
+        const rt::Rgbf magenta{0.9F, 0.05F, 0.8F};
+        std::vector<rt::RelitLamp> lamps;
+        const rt::FixtureValues& street = rt::fixture_values(rt::LampFixture::kWhiteStreet);
+        const float greenish_y = (0.2126F * greenish[0]) + (0.7152F * greenish[1]) + (0.0722F * greenish[2]);
+        for (int k = 0; k < 3; ++k) {
+            rt::RelitLamp lamp = glow_at(static_cast<float>(k) * 2000.0F, greenish);
+            lamp.solved = true;
+            lamp.light = rt::scaled(greenish, rt::relit_lamp_intensity_for(lamp, street.lumens, unit_lux) / greenish_y);
+            lamps.push_back(lamp);
+        }
+        lamps.push_back(glow_at(8000.0F, rt::scaled(cyan, 0.2F)));
+        rt::RelitLamp point = glow_at(10000.0F, rt::scaled(cyan, 0.2F));
+        point.kind = rt::EmitterKind::kPoint;
+        point.game_light = 0x5150U;
+        lamps.push_back(point);
+        lamps.push_back(glow_at(12000.0F, rt::scaled(magenta, 0.2F)));
+        const std::vector<rt::RelitLampTold> told{rt::RelitLampTold::kSolved,  rt::RelitLampTold::kSolved,
+                                                  rt::RelitLampTold::kSolved,  rt::RelitLampTold::kNoEdges,
+                                                  rt::RelitLampTold::kNoEdges, rt::RelitLampTold::kNoEdges};
+        const std::vector<float> areas{0.1F, 0.1F, 0.1F, 0.1F, 0.0F, 0.02F};
+        const std::vector<rt::Rgbf> own{greenish, greenish, greenish, cyan, cyan, magenta};
+        const rt::LampModelCounts counts = rt::relit_lamp_models(lamps, told, areas, own, unit_lux);
+        const auto hue = [](const rt::Rgbf& c) {
+            const float y = (0.2126F * c[0]) + (0.7152F * c[1]) + (0.0722F * c[2]);
+            return y > 0.0F ? rt::scaled(c, 1.0F / y) : rt::Rgbf{};
+        };
+        const auto same_hue = [&hue](const rt::Rgbf& a, const rt::Rgbf& b) {
+            const rt::Rgbf ha = hue(a);
+            const rt::Rgbf hb = hue(b);
+            return std::abs(ha[0] - hb[0]) <= 2e-3F && std::abs(ha[1] - hb[1]) <= 2e-3F && std::abs(ha[2] - hb[2]) <= 2e-3F;
+        };
+        const float measured = rt::colour_kelvin(greenish);
+        bool solved_on_locus = true;
+        for (int k = 0; k < 3; ++k) {
+            const rt::RelitLamp& lamp = lamps[static_cast<std::size_t>(k)];
+            solved_on_locus = solved_on_locus && lamp.source == static_cast<uint8_t>(rt::RelitLampSource::kSolved) &&
+                              same_hue(lamp.light, rt::blackbody_colour(measured));
+        }
+        tally->check(solved_on_locus,
+                     text::format("(round U0 COLOUR) solved white lamps 4 500 K + 0.01 Duv: a black body's light at their "
+                                  "measured %.0f K (the solve's green taken out), r / g / b per luminance %.3f / %.3f / %.3f",
+                                  static_cast<double>(measured), static_cast<double>(hue(lamps[0].light)[0]),
+                                  static_cast<double>(hue(lamps[0].light)[1]), static_cast<double>(hue(lamps[0].light)[2])));
+        const float kind = core::at(counts.kelvin_by_fixture, static_cast<std::size_t>(rt::LampFixture::kWhiteStreet));
+        tally->check(lamps[3].source == static_cast<uint8_t>(rt::RelitLampSource::kModel) &&
+                         lamps[3].fixture == static_cast<uint8_t>(rt::LampFixture::kWhiteStreet) &&
+                         std::abs(kind - measured) <= 1.0F && same_hue(lamps[3].light, rt::blackbody_colour(measured)),
+                     text::format("(round U0 COLOUR) a white glow the bake couldn't tell, drawn pale cyan: its kind's "
+                                  "temperature as the level's solved lamps measured it (%.0f K, %zu lamps), not its card's "
+                                  "%.0f K - r / g / b per luminance %.3f / %.3f / %.3f",
+                                  static_cast<double>(kind),
+                                  core::at(counts.kelvin_lamps, static_cast<std::size_t>(rt::LampFixture::kWhiteStreet)),
+                                  static_cast<double>(rt::colour_kelvin(cyan)), static_cast<double>(hue(lamps[3].light)[0]),
+                                  static_cast<double>(hue(lamps[3].light)[1]), static_cast<double>(hue(lamps[3].light)[2])));
+        tally->check(luma(lamps[4].light) > 0.0F && same_hue(lamps[4].light, cyan) &&
+                         luma(lamps[5].light) > 0.0F && same_hue(lamps[5].light, magenta),
+                     "(round U0 COLOUR) the level's own point light keeps its colour (the artists' light), so does a "
+                     "magenta sign (a coloured light)");
+    }
 }
 
 // (the lamp solve check) The fixture table against its sources (lamp_fixtures.h: [F] Flagstaff's lamp tables, [P] the
@@ -3325,12 +3422,134 @@ int run(const Options& options, SDL_Window* window)
     return tally.failed == 0 ? 0 : 1;
 }
 
+// (round U0 COLOUR) --lamps <file.relit> [--near x,y,z]: a level's relit data's lamps by their colour - each shining
+// lamp's light as r / g / b shares (each channel over their sum), where its light came from (the bake's solve or its
+// fixture's model), its fixture's colour temperature's blackbody shares beside it, and the light model's own colours
+// (the bake's sun a, sky b, bounce g, lamps c). With --near, sorted by their light at that point (flux / distance^2).
+// No device: the data read as the game reads it.
+std::array<double, 3> colour_shares(const Rgbf& colour)
+{
+    const double sum = static_cast<double>(std::get<0>(colour)) + std::get<1>(colour) + std::get<2>(colour);
+    if (!(sum > 0.0)) {
+        return {};
+    }
+    return {std::get<0>(colour) / sum, std::get<1>(colour) / sum, std::get<2>(colour) / sum};
+}
+
+int list_lamps(const Options& options)
+{
+    std::ifstream file(options.lamps, std::ios::binary);
+    if (!file) {
+        text::print("can't open %s\n", options.lamps.c_str());
+        return 1;
+    }
+    const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    rt::RelitLevelData data;
+    std::string why;
+    if (!rt::read_relit_data(bytes, &data, &why)) {
+        text::print("not relit data of this version: %s\n", why.c_str());
+        return 1;
+    }
+    const auto put = [](const char* what, const Rgbf& colour) {
+        const std::array<double, 3> share = colour_shares(colour);
+        text::print("  model %-6s %.4f %.4f %.4f  share %.3f / %.3f / %.3f\n", what, static_cast<double>(std::get<0>(colour)),
+                    static_cast<double>(std::get<1>(colour)), static_cast<double>(std::get<2>(colour)), std::get<0>(share),
+                    std::get<1>(share), std::get<2>(share));
+    };
+    text::print("%s: scene %08x, verdict %s, %zu lamps\n", options.lamps.c_str(), data.scene, rt::relit_verdict_name(data.verdict),
+                data.lamp_list.size());
+    put("sun a", data.model.sun);
+    put("sky b", data.model.sky);
+    put("bounce g", data.model.bounce);
+    put("lamps c", data.model.lamps);
+    struct Row {
+        std::size_t index = 0;
+        double weight = 0.0; // its light at --near (lm / m^2 of distance), else its flux
+        double distance = 0.0;
+    };
+    constexpr double kMetresPerUnit = 1.0 / 39.37;
+    std::vector<Row> rows;
+    std::array<double, 4> by_flux{}; // r, g, b x lumens and the lumens (shining lamps)
+    std::array<double, 4> solved_flux{};
+    for (std::size_t li = 0; li < data.lamp_list.size(); ++li) {
+        const rt::RelitLamp& lamp = core::at(data.lamp_list, li);
+        if (!(luma(lamp.light) > 0.0F)) {
+            continue;
+        }
+        const std::array<double, 3> share = colour_shares(lamp.light);
+        const bool solved = lamp.source == static_cast<uint8_t>(rt::RelitLampSource::kSolved);
+        for (std::size_t ch = 0; ch < 3; ++ch) {
+            core::at(by_flux, ch) += core::at(share, ch) * lamp.lumens;
+            if (solved) {
+                core::at(solved_flux, ch) += core::at(share, ch) * lamp.lumens;
+            }
+        }
+        std::get<3>(by_flux) += lamp.lumens;
+        if (solved) {
+            std::get<3>(solved_flux) += lamp.lumens;
+        }
+        Row row{.index = li, .weight = lamp.lumens};
+        if (options.has_point) {
+            const Vec3 apart = rt::minus(lamp.position, Vec3{std::get<0>(options.point), std::get<1>(options.point),
+                                                             std::get<2>(options.point)});
+            row.distance = std::sqrt(static_cast<double>(rt::dot(apart, apart))) * kMetresPerUnit;
+            row.weight = lamp.lumens / std::max(row.distance * row.distance, 1.0);
+        }
+        rows.push_back(row);
+    }
+    std::ranges::sort(rows, [](const Row& a, const Row& b) { return a.weight > b.weight; });
+    const auto mean_line = [](const char* what, const std::array<double, 4>& sum) {
+        const double total = std::get<3>(sum);
+        if (total > 0.0) {
+            text::print("  %s (flux-weighted shares): %.3f / %.3f / %.3f over %.0f lm\n", what, std::get<0>(sum) / total,
+                        std::get<1>(sum) / total, std::get<2>(sum) / total, total);
+        }
+    };
+    mean_line("every shining lamp", by_flux);
+    mean_line("the solved lamps", solved_flux);
+    text::print("  idx  source                  fixture              K      lm        share r/g/b          fixture's K: r/g/b%s\n",
+                options.has_point ? "   m away" : "");
+    std::array<double, 4> near_sum{};
+    for (std::size_t k = 0; k < rows.size() && k < 40; ++k) {
+        const Row& row = core::at(rows, k);
+        const rt::RelitLamp& lamp = core::at(data.lamp_list, row.index);
+        const std::array<double, 3> share = colour_shares(lamp.light);
+        const rt::LampFixture fixture = static_cast<rt::LampFixture>(lamp.fixture);
+        const float fixture_kelvin = rt::fixture_values(fixture).kelvin;
+        const std::array<double, 3> body =
+            fixture_kelvin > 0.0F ? colour_shares(rt::blackbody_colour(fixture_kelvin)) : std::array<double, 3>{};
+        text::print("  %4zu %-23s %-20s %5.0f %9.0f  %.3f / %.3f / %.3f  %5.0f: %.3f / %.3f / %.3f",
+                    row.index, rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(lamp.source)),
+                    std::string(rt::fixture_name(fixture)).c_str(), static_cast<double>(lamp.kelvin),
+                    static_cast<double>(lamp.lumens), std::get<0>(share), std::get<1>(share), std::get<2>(share),
+                    static_cast<double>(fixture_kelvin), std::get<0>(body), std::get<1>(body), std::get<2>(body));
+        if (options.has_point) {
+            text::print("  %7.1f", row.distance);
+        }
+        text::print("\n");
+    }
+    for (const Row& row : rows) {
+        const std::array<double, 3> share = colour_shares(core::at(data.lamp_list, row.index).light);
+        for (std::size_t ch = 0; ch < 3; ++ch) {
+            core::at(near_sum, ch) += core::at(share, ch) * row.weight;
+        }
+        std::get<3>(near_sum) += row.weight;
+    }
+    if (options.has_point) {
+        mean_line("at the point (flux / distance^2-weighted)", near_sum);
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
     tests::no_error_dialogs();
     const Options options = read_options(std::span(argv, static_cast<size_t>(argc)));
+    if (!options.lamps.empty()) {
+        return list_lamps(options);
+    }
     text::print("thug2_vulkan_rt_relit_check: a %d-bit process\n", static_cast<int>(sizeof(void*)) * kBitsPerByte);
     if (!render::vulkan::open_loader()) {
         text::print("no Vulkan loader (vulkan-1.dll) for this process\n");

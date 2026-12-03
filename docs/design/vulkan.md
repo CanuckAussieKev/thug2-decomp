@@ -4579,6 +4579,48 @@ rt_reflections 152, water 56, pbr 78, upscale 22, options 7484; the ff shader ge
 prepass's motion, rt_water's z): `ff_shader_check --light` - 607 876 shaders, 0 failed; the early depth test declared in
 276 908, 0 wrong; 650 882 pipelines, 0 refused (6 735 s); `--surface` / `--water` the lead's.
 
+### Round U0 COLOUR: why the light favoured teal, and a white lamp's colour
+
+The user: "our lighting system is for some reason favouring green / teal" (Training's floor, Barcelona at night). Measured
+before anything changed (`tools/game/colour_balance.ts`: linear r / g / b shares; the views as `scene_bias` spots `tru`
+and `ban`, Direct3D 9 at the same poses, 512-spp references; the whole table in docs/design/render-unify.md 2.3):
+
+- **The one path turns no hue.** The realtime frame is the reference's within 0.002 of every share at both views and
+  times. New grey-card cases: a neutral grey under neutral light is r = g = b (to 0.000 %) through ReSTIR DI
+  (`restir_check`) and ReSTIR GI with the radiance cache (`restir_gi_check`, the room through its roof), and in the
+  reference; our denoiser scales each channel's mean by the same factor (`rt_lights_check`: 1.0005 / 1.0005 / 1.0006);
+  the three tone curves keep greys within 5e-6 (`hdr_check`).
+- **The cause at Training: the lamps' colour.** The hall's high-bays are lamps the bake couldn't tell, coloured by
+  their drawn light cards - a pale cyan, 7 860 K +0.010 Duv: their light at the floor 0.300 / 0.353 / 0.347, the user's
+  frame's 0.30 / 0.35 / 0.35. Direct3D 9's floor is 0.380 / 0.350 / 0.270 (the bake's light there 6 570 K). The lamps the
+  bake solved were off the locus as well (3 650 - 12 900 K, +0.011 Duv - each channel fitted alone).
+- **Not the cause:** the textures lean red (TR 0.373 / 0.331 / 0.296; BA, AU, BO alike), so the bounce's albedo^n
+  saturates toward orange; 2.2 vs the sRGB curve moves no level's texture share by 0.001; the seedvr2 set holds AU and BO
+  only (their shares unchanged, +1.1 / +1.3 % brightness); no water in the views; ACES (Hill's fit) keeps greys and
+  amplifies a dark colour's dominant share (0.02 - 0.14) - it showed the teal, it didn't make it; the moon records warm
+  on the daylight-balanced camera. **Barcelona's night green is authored**: green signs and the game's own green light
+  nodes (0.16 / 0.62 / 0.22, Duv 0.059).
+
+**The fix (relit data v27 - rebake):** a white lamp's light is a black body's (rt_relit.h kWhiteLightLeastKelvin): ANSI
+C78.377's white lights lie within +-0.006 Duv of the Planckian locus, 2 200 - 6 500 K nominal (to 7 040 K), low-pressure
+sodium 1 700 - 1 800 K. A solved lamp takes its measured temperature when that is a white light's (its chromaticity put
+on the locus: the off-locus part is the fit's error), else its kind's; a modelled lamp its kind's temperature as the
+level's solved lamps measured it (their median, at least kLeastExposureLamps - as the art's exposure is told), else the
+fixture table's - never its drawn surface's colour (display-referred paint of a source far brighter than white). Kept as
+they are: the level's own lights (point lights and the game's light nodes - the artists' light, as RTX Remix takes a
+game's lights) and coloured lights (signs, neon: further than kLightDuv from the locus). After: Training's floor 0.466 /
+0.316 / 0.218 (the realtime frame and the reference alike); Barcelona at night 0.244 / 0.586 / 0.170 (the green kept),
+by day unchanged (0.428 / 0.341 / 0.231 against Direct3D 9's 0.403 / 0.376 / 0.221). Training is now warmer than the
+original's: its high-bays measure 4 887 K by their solved median and the camera is daylight-balanced, where the
+original's art painted that hall near display white. Open: a modelled lamp's colour from the bake's light where it
+shines, and the camera's white balance (fixed daylight since round L).
+
+`thug2_vulkan_rt_relit_check --lamps <file.relit> [--near x,y,z]` lists a level's lamps by colour (no device): source,
+fixture, temperature, flux, r / g / b shares, its kind's black body, and the flux / d^2-weighted colour at a point.
+
+**The checks**: rt_relit 119 (the white-lamp cases new), restir 27, restir_gi 40, rt_lights 147, hdr 125, rt_check 75,
+rt_reflections 152, upscale 22, water 56, pbr 78, style 132, options 7484. The ff shader generator is unchanged.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
