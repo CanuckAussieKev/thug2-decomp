@@ -44,9 +44,8 @@ namespace render::rt {
 
 struct LightCards; // (round light cards - light_cards.h)
 
-// (round indoor lamps) kPool: a lamp found from its pool of light in the bake (rt_relit.h find_pool_lamps) - where the
-// bake shows light no listed lamp explains, at the mount above it.
-enum class EmitterKind : uint8_t { kGlow = 0, kSelfLit = 1, kPoint = 2, kTextured = 3, kPool = 4 };
+// (round LAMPS2: kPool, a lamp fitted over a pool of light in the bake, is gone - a lamp lights from its fixture)
+enum class EmitterKind : uint8_t { kGlow = 0, kSelfLit = 1, kPoint = 2, kTextured = 3 };
 // (lighting round A3 - the original's light cards) A world mesh whose first pass adds (blend mode 1 - add - or 2 - add
 // by the fixed alpha) and whose texture doesn't move (no UV wibble or texture animation: not water, not an effect) is a
 // light card: a halo, light cone, pool or starburst the artists drew round a lamp. It is the lamp's evidence (a glow -
@@ -106,11 +105,12 @@ inline constexpr uint32_t kBlendShowsVertexTexAlpha = 0xB;
     return first_pass_blend == kBlendShowsDiffuse || first_pass_blend == kBlendShowsAlpha ||
            first_pass_blend == kBlendShowsFixedAlpha || first_pass_blend == kBlendShowsVertexTexAlpha;
 }
-// (round A3) A candidate the bake must confirm (its light seen in the bake) - not an artist's glow or a point light.
-// (round indoor lamps) A lamp found from its pool too: a hypothesis the bake's light must tell.
+// (round A3) A candidate the bake must confirm (its light seen in the bake) - not an artist's glow or a point light -
+// unless a light card marks it (rt_relit.h unconfirmed_candidate). (Round LAMPS2) The glowing fixtures: a self-lit
+// surface or a texture's lamp texels.
 [[nodiscard]] constexpr bool candidate_kind(EmitterKind kind)
 {
-    return kind == EmitterKind::kSelfLit || kind == EmitterKind::kTextured || kind == EmitterKind::kPool;
+    return kind == EmitterKind::kSelfLit || kind == EmitterKind::kTextured;
 }
 
 // A triangle of an emissive surface (world space), its colour (the vertices' x the pass's, 1 = the game's white; mean

@@ -467,6 +467,8 @@ relit data, the settings in section 4; grass into layer 0 (E7); the snow layer a
 every removed setting (the Options screen loses rows, defaults change).
 - Accept: `options_check`, README, every check program, frame_bench at the six spots.
 
+**Lamps from their fixtures (round LAMPS2, docs/design/vulkan.md "Round LAMPS2"; relit data v30).** Beside the plan: the light list's analytic lamps are now only the level's authored light nodes that found no glowing fixture (a small light at the node's place); every other lamp's light is its fixture's emitting triangles - ReSTIR DI's mesh lights. Deleted with it: the pool cards' mounting, the pool lamps, the glow heads' radius search, a light card as a light's head, the analytic light of a lamp with no surface.
+
 Order: U0 beside U1; then U2 (the user's current complaint), U3, U4, U5, U6. U1 is the largest; it can be split in
 two (layer-1 G-buffer + DI first, then GI + denoiser) if it does not fit a round.
 

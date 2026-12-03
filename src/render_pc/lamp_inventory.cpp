@@ -106,7 +106,6 @@ const char* kind_name(rt::EmitterKind kind)
     case rt::EmitterKind::kSelfLit: return "self-lit";
     case rt::EmitterKind::kPoint: return "light node";
     case rt::EmitterKind::kTextured: return "lamp texels";
-    case rt::EmitterKind::kPool: return "pool";
     }
     return "?";
 }
@@ -695,9 +694,6 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
         }
         if (l.away) {
             l.flags.push_back(text::format("light %.0f units from its surface", static_cast<double>(l.offset)));
-        }
-        if (d.kind == rt::EmitterKind::kPool) {
-            l.flags.emplace_back("found from its pool of light");
         }
     }
     // 4. the lights with no fixture: the nearest surface of the inventory

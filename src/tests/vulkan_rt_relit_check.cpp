@@ -3002,24 +3002,6 @@ void check_indoor_lamps(Tally* tally)
                                      static_cast<double>(std::get<0>(kTrue)), static_cast<double>(std::get<1>(kTrue)),
                                      static_cast<double>(std::get<2>(kTrue)), static_cast<double>(model.level_tint),
                                      static_cast<double>(std::get<1>(kTint)), model.lamps_by_level));
-    // the same bake with no lamp listed: a lamp found above its pool, at its mount (the ceiling), facing it
-    {
-        rt::RelitLampLinks none(meshes.size());
-        for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
-            core::at(none, mi).first.assign(core::at(meshes, mi).positions.size() + 1, 0U);
-        }
-        rt::PoolSearch search;
-        const std::vector<rt::RelitLamp> pools = rt::find_pool_lamps(meshes, light, none, {}, model, cpu, &search);
-        bool pooled = !pools.empty();
-        bool ceiling = false;
-        for (const rt::RelitLamp& pool : pools) {
-            pooled = pooled && pool.kind == rt::EmitterKind::kPool;
-            ceiling = ceiling || std::abs(rt::y_of(pool.position) - (kHeight - rt::kPoolMount)) <= 4.0F;
-        }
-        tally->check(pooled && ceiling, text::format("a pool no listed lamp explains: %zu lamps found at their mounts, "
-                                           "the floor's under the ceiling; %zu brighter vertices, %zu pools",
-                                           pools.size(), search.seeds, search.pools));
-    }
     rt::relit_lamp_mounts(meshes, light, links, lamps);
     tally->check(std::abs(lamps.front().mount - (kHeight - 2.0F)) <= 1.0F,
                  text::format("a lamp's mount over its floors %.1f (true %.1f)", static_cast<double>(lamps.front().mount),
@@ -3036,105 +3018,106 @@ void check_indoor_lamps(Tally* tally)
                  "the high-bay's flux range holds a 400 W metal halide's 36 000 lm and a 150 W LED's 17 250 lm");
 }
 
-/// (round HAZE) A light card lying on a floor - the pool of light the artists drew under a fitting - is the fitting that
-// throws it: mounted under the ceiling over it, a ceiling panel's luminous size, its flux kept. Training's hall lamps were
-// discs of their pools' size 7 m over them (no skater's shadow under one). (Round GLOW) The fitting is the one most nearly
-// straight over the pool within its cone: a lamp head on an arm off to the side (no ceiling) mounts the card there, a
-// panel facing the pool; a card with the game's own light over it is that light's pool - no lamp of its own, the light
-// kept; a pool under the open sky with nothing within its cone is no lamp (it hung in the air at its pool's radius).
-void check_pool_cards(Tally* tally)
+// (round LAMPS2 - lights come from the fixtures) Which lamps light, and from what: a lamp outside the playable bounds is a
+// backdrop (no lamp); a pool card marks the fixture in its cone over it and leaves (a pool under the open sky leaves with
+// no fixture marked); a halo card marks the fixture it was drawn round and leaves, one with no fixture at it stays (its
+// head is looked for on a fitting drawn lit); a light node takes the nearest glowing fixture within its reach, one with
+// none stays where it was authored. No lamp is moved.
+void check_fixture_owners(Tally* tally)
 {
     constexpr float kSide = 600.0F;
     constexpr float kHeight = 400.0F;
-    constexpr float kPost = 10000.0F;    // (a street: a lamp head on an arm, nothing else over the pool)
-    constexpr float kHeadUp = 300.0F;    // its head's underside 7.6 m over the pool ...
-    constexpr float kHeadAside = 120.0F; // ... 3 m to one side of its centre (22 degrees off the vertical)
-    constexpr float kHead = 30.0F;
     rt::RelitMesh hall;
     // (the floor and a ceiling over it)
     add_face(&hall, {.corner = {0.0F, 0.0F, 0.0F}, .across = {kSide, 0.0F, 0.0F}, .up = {0.0F, 0.0F, kSide}}, 8);
     add_face(&hall, {.corner = {0.0F, kHeight, 0.0F}, .across = {0.0F, 0.0F, kSide}, .up = {kSide, 0.0F, 0.0F}}, 8);
-    // (the street lamp's head: its underside, 30 units square)
-    add_face(&hall,
-             {.corner = {kPost + kHeadAside - (kHead * 0.5F), kHeadUp, -kHead * 0.5F},
-              .across = {0.0F, 0.0F, kHead},
-              .up = {kHead, 0.0F, 0.0F}},
-             1);
     hall.id = kCpuIds + 9;
     const std::vector<rt::RelitMesh> meshes{hall};
     CpuTracer cpu(meshes);
     constexpr float kCardCore = 290.0F;
-    rt::RelitLamp card{.position = {kSide * 0.5F, kCardCore, kSide * 0.5F}, .size = 400.0F, .light = {1.0F, 1.0F, 1.0F},
-                       .core = kCardCore, .reach = 1500.0F, .shape = rt::EmitterShape::kPanel,
-                       .axis = {0.0F, 1.0F, 0.0F}, .kind = rt::EmitterKind::kGlow};
-    rt::RelitLamp open = card;
-    open.position = {5000.0F, kCardCore, 0.0F}; // (no ceiling over it, nothing within its cone)
-    rt::RelitLamp post = card;
-    post.position = {kPost, kCardCore, 0.0F};
-    rt::RelitLamp lit = card;
-    lit.position = {-5000.0F, kCardCore, 0.0F};
-    constexpr uint32_t kGameLight = 0x1234U;
-    const rt::RelitLamp light{.position = {-5000.0F + 60.0F, 320.0F, 0.0F}, .light = {1.0F, 1.0F, 1.0F}, .core = 10.0F,
-                              .reach = 900.0F, .kind = rt::EmitterKind::kPoint, .game_light = kGameLight};
-    std::vector<rt::RelitLamp> lamps{card, open, post, lit, light};
-    const double flux_before = rt::lights::lamp_power({.position = card.position, .colour = {1.0F, 1.0F, 1.0F},
-                                                       .intensity = 1.0F, .reach = 1500.0F, .core = card.core,
-                                                       .shape = rt::EmitterShape::kPanel});
-    const rt::PoolCards cards = rt::mount_pool_cards(&lamps, cpu);
-    // (round LAMPS) where each went - what the found triangles' lamp numbers are read through (relit_bake.cpp
-    // triangle_lamp): the hall's card stays first, the open card leaves, the street's card is second, the lit card
-    // leaves, the game's light is third
-    const std::vector<uint32_t> moved{0U, rt::kNoEmitter, 1U, rt::kNoEmitter, 2U};
-    tally->check(cards.moved_to == moved,
-                 text::format("pool cards: each lamp's place in the list after (%zu given): the found triangles' lamps "
-                              "renumbered with the list",
-                              cards.moved_to.size()));
-    const bool listed = lamps.size() == 3 && rt::x_of(lamps.at(0).position) == kSide * 0.5F &&
-                        rt::x_of(lamps.at(1).position) > kPost - 1.0F && lamps.at(2).game_light == kGameLight;
-    if (!listed) {
-        tally->check(false, text::format("pool cards: %zu lamps left (the hall's, the street lamp's and the game's light "
-                                         "wanted); %zu mounted, %zu another lamp's, %zu no fitting",
-                                         lamps.size(), cards.mounted, cards.theirs, cards.unlit));
+    const rt::RelitLamp pool{.position = {kSide * 0.5F, kCardCore, kSide * 0.5F}, .size = 400.0F,
+                             .light = {1.0F, 1.0F, 1.0F}, .core = kCardCore, .reach = 1500.0F,
+                             .shape = rt::EmitterShape::kPanel, .axis = {0.0F, 1.0F, 0.0F}, .kind = rt::EmitterKind::kGlow};
+    // (a troffer's tube texels under the ceiling, 30 units to one side of the pool's centre)
+    const rt::RelitLamp troffer{.position = {(kSide * 0.5F) + 30.0F, kHeight - 10.0F, kSide * 0.5F}, .size = 10.0F,
+                                .light = {0.9F, 0.9F, 0.9F}, .core = 20.0F, .reach = 600.0F,
+                                .shape = rt::EmitterShape::kLine, .axis = {1.0F, 0.0F, 0.0F}, .half_length = 60.0F,
+                                .kind = rt::EmitterKind::kTextured};
+    rt::RelitLamp open = pool;
+    open.position = {5000.0F, kCardCore, 0.0F}; // (no ceiling, no fixture within its cone)
+    // (a pillar lamp's lens - a self-lit bulb - and the square halo card drawn round it)
+    const rt::RelitLamp lens{.position = {100.0F, 200.0F, 100.0F}, .size = 25.0F, .light = {1.0F, 0.8F, 0.6F},
+                             .core = 25.0F, .reach = 500.0F, .kind = rt::EmitterKind::kSelfLit};
+    const rt::RelitLamp halo{.position = {110.0F, 205.0F, 100.0F}, .size = 140.0F, .light = {1.0F, 0.7F, 0.4F},
+                             .core = 120.0F, .reach = 900.0F, .kind = rt::EmitterKind::kGlow};
+    rt::RelitLamp lone = halo; // (a card with no fixture at it)
+    lone.position = {450.0F, 200.0F, 450.0F};
+    rt::RelitLamp backdrop = troffer; // (a red light 12 km out: a backdrop)
+    backdrop.position = {12000.0F, 900.0F, 1800.0F};
+    constexpr uint32_t kNear = 0x1234U;
+    constexpr uint32_t kBare = 0x5678U;
+    const rt::RelitLamp node{.position = {100.0F, 150.0F, 100.0F}, .light = {1.0F, 1.0F, 1.0F}, .reach = 300.0F,
+                             .kind = rt::EmitterKind::kPoint, .game_light = kNear, .game_on = 1.0F};
+    rt::RelitLamp bare = node; // (no fixture within its reach)
+    bare.position = {20.0F, 20.0F, 580.0F};
+    bare.game_light = kBare;
+    std::vector<rt::RelitLamp> lamps{pool, troffer, open, lens, halo, lone, backdrop, node, bare};
+    const rt::PlayBounds bounds{.known = true, .low = {-10.0F, -10.0F, -10.0F}, .high = {kSide + 10.0F, kHeight + 10.0F, kSide + 10.0F}};
+    rt::PlayBounds wide = bounds; // (the open pool's street inside the bounds)
+    wide.high = {6000.0F, kHeight + 10.0F, kSide + 10.0F};
+    const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, wide, meshes, {}, cpu);
+    // left: the troffer (0), the lens carrying the node (1), the lone card (2), the bare node (3)
+    const std::vector<uint32_t> moved{rt::kNoEmitter, 0U, rt::kNoEmitter, 1U, rt::kNoEmitter, 2U, rt::kNoEmitter,
+                                      rt::kNoEmitter, 3U};
+    tally->check(owners.moved_to == moved && lamps.size() == 4,
+                 text::format("fixtures: %zu lamps left (4 wanted), each lamp's place after - the found triangles' lamps "
+                              "renumbered with the list (%zu backdrops, %zu of %zu pools and %zu of %zu cards on a fixture, "
+                              "%zu of %zu nodes)",
+                              lamps.size(), owners.backdrops, owners.pools_on_fixtures, owners.pool_cards,
+                              owners.cards_on_fixtures, owners.cards, owners.nodes_on_fixtures, owners.nodes));
+    if (lamps.size() != 4) {
         return;
     }
-    const rt::RelitLamp& hung = lamps.at(0);
-    const double flux_after = rt::lights::lamp_power({.position = hung.position, .colour = {1.0F, 1.0F, 1.0F},
-                                                      .intensity = std::get<0>(hung.light), .reach = 1500.0F,
-                                                      .core = hung.core, .shape = rt::EmitterShape::kPanel});
-    const bool under_ceiling = std::abs(rt::y_of(hung.position) - (kHeight - rt::kPoolMount)) <= 3.0F;
-    const bool small = hung.core < 40.0F;
-    const bool kept = std::abs(flux_after / flux_before - 1.0) <= 1e-3;
-    tally->check(cards.cards == 4 && cards.mounted == 2 && under_ceiling && small && kept,
-                 text::format("a pool card's lamp: %zu of %zu mounted, at y %.1f (the ceiling %.0f), core %.1f (was %.0f), its "
-                              "flux x %.4f",
-                              cards.mounted, cards.cards, static_cast<double>(rt::y_of(hung.position)), static_cast<double>(kHeight),
-                              static_cast<double>(hung.core), static_cast<double>(kCardCore), flux_after / flux_before));
-    // the street lamp's: at its head (within a ring's step of the line to it), facing the pool, the same flux
-    const rt::RelitLamp& head = lamps.at(1);
-    const Vec3 card_at{kPost, 0.0F, 0.0F};
-    const Vec3 to_head = rt::minus(Vec3{kPost + kHeadAside, kHeadUp, 0.0F}, card_at);
-    const float to_length = std::sqrt(rt::dot(to_head, to_head));
-    const Vec3 from_card = rt::minus(head.position, card_at);
-    const float along = rt::dot(from_card, to_head) / to_length;
-    const Vec3 off = rt::minus(from_card, rt::scaled(to_head, along / to_length));
-    const float aside = std::sqrt(rt::dot(off, off));
-    const bool at_head = rt::y_of(head.position) < kHeadUp &&
-                         rt::y_of(head.position) > kHeadUp - (2.0F * rt::kPoolMount) && aside <= kHead &&
-                         rt::x_of(head.position) > kPost + 60.0F;
-    const bool facing = head.shape == rt::EmitterShape::kPanel && rt::y_of(head.axis) > 0.85F &&
-                        rt::y_of(head.axis) < 0.99F && rt::x_of(head.axis) > 0.2F;
-    tally->check(at_head && facing && std::abs(head.core - hung.core) <= 1e-3F &&
-                     std::abs(std::get<0>(head.light) - std::get<0>(hung.light)) <= 1e-6F * std::get<0>(hung.light),
-                 text::format("a street lamp's pool card: mounted at its head on the arm (%.1f %.1f %.1f; %.1f off the "
-                              "line to it), facing the pool (axis %.2f %.2f %.2f)",
-                              static_cast<double>(rt::x_of(head.position)), static_cast<double>(rt::y_of(head.position)),
-                              static_cast<double>(rt::z_of(head.position)), static_cast<double>(aside),
-                              static_cast<double>(rt::x_of(head.axis)), static_cast<double>(rt::y_of(head.axis)),
-                              static_cast<double>(rt::z_of(head.axis))));
-    tally->check(cards.theirs == 1 && cards.unlit == 1,
-                 text::format("a pool card under the game's own light is that light's pool, one under the open sky no "
-                              "lamp: %zu another lamp's, %zu with no fitting (1 and 1)",
-                              cards.theirs, cards.unlit));
+    const rt::RelitLamp& lit_troffer = lamps.at(0);
+    const rt::RelitLamp& lit_lens = lamps.at(1);
+    tally->check(lit_troffer.marked && lit_troffer.position == troffer.position && lit_troffer.kind == rt::EmitterKind::kTextured &&
+                     !rt::unconfirmed_candidate(lit_troffer),
+                 "a pool card marks the troffer over it (the troffer lights, unmoved; the card is its look)");
+    tally->check(lit_lens.marked && lit_lens.game_light == kNear && lit_lens.position == lens.position &&
+                     lit_lens.node_at == node.position,
+                 "a halo card marks the lens it was drawn round; the light node takes that lens (its place kept for it)");
+    tally->check(lamps.at(2).kind == rt::EmitterKind::kGlow && lamps.at(3).kind == rt::EmitterKind::kPoint &&
+                     lamps.at(3).position == bare.position && lamps.at(3).game_light == kBare,
+                 "a card with no fixture stays (a fitting drawn lit is its head, or nothing); a node with no fixture in "
+                 "its reach stays at its authored place");
+    tally->check(owners.backdrops == 1 && owners.pool_cards == 2 && owners.pools_on_fixtures == 1 && owners.cards == 2 &&
+                     owners.cards_on_fixtures == 1 && owners.nodes_on_fixtures == 1,
+                 text::format("the counts: %zu backdrop, %zu of %zu pools and %zu of %zu cards on fixtures",
+                              owners.backdrops, owners.pools_on_fixtures, owners.pool_cards, owners.cards_on_fixtures,
+                              owners.cards));
+    // the tight bounds: the open pool's street is outside them too
+    std::vector<rt::RelitLamp> again{pool, troffer, open, backdrop};
+    const rt::FixtureOwners tight = rt::relit_fixture_owners(&again, bounds, meshes, {}, cpu);
+    tally->check(tight.backdrops == 2 && again.size() == 1 && again.at(0).marked,
+                 text::format("backdrops by the playable bounds: %zu outside (2 wanted), %zu lamps left", tight.backdrops,
+                              again.size()));
+    // (rule 2) two signs drawn in textures on a wall, both marked by a card: the one the original drew unshaded (its own
+    // light) emits, the one the bake shaded like the wall (a printed poster) doesn't
+    const rt::RelitLamp sign{.position = {0.0F, 150.0F, 0.0F}, .size = 40.0F, .light = {0.9F, 0.9F, 0.9F}, .core = 30.0F,
+                             .reach = 400.0F, .shape = rt::EmitterShape::kPanel, .axis = {1.0F, 0.0F, 0.0F},
+                             .kind = rt::EmitterKind::kTextured, .marked = true, .unshaded = true};
+    rt::RelitLamp poster = sign;
+    poster.unshaded = false;
+    std::vector<rt::RelitLamp> walls{sign, poster};
+    const std::vector<rt::RelitLampTold> walls_told{rt::RelitLampTold::kNoEdges, rt::RelitLampTold::kNoEdges};
+    const std::vector<float> walls_area{0.5F, 0.5F};
+    const std::vector<rt::Rgbf> walls_own{sign.light, poster.light};
+    (void)rt::relit_lamp_models(walls, walls_told, walls_area, walls_own, rt::unit_illuminance());
+    tally->check(walls.at(0).fixture == static_cast<uint8_t>(rt::LampFixture::kSign) && walls.at(0).lumens > 0.0F &&
+                     !(walls.at(1).lumens > 0.0F) &&
+                     walls.at(1).source == static_cast<uint8_t>(rt::RelitLampSource::kNotAFixture),
+                 text::format("a lit sign (drawn unshaded) emits %.0f lm; a poster the bake shaded %.0f lm (none)",
+                              static_cast<double>(walls.at(0).lumens), static_cast<double>(walls.at(1).lumens)));
 }
 
 // (round HAZE) A glow lamp's head on its lit fitting: a triangle larger than the fitting's whole luminous area (the flux
@@ -3209,6 +3192,8 @@ void check_game_lights(Tally* tally)
         lamp_at(rt::EmitterKind::kTextured, {3000.0F, 300.0F, 0.0F}, 10.0F, {0.9F, 0.9F, 0.9F}), // a bright texture
     };
     lamps[1].other_state = true;
+    lamps[0].unshaded = true; // (round LAMPS2: a lamp glass drawn lit - its own light, not a poster)
+    lamps[1].unshaded = true;
     lamps[2].game_light = kNightLight;
     lamps[2].reach = 500.0F;
     lamps[3].game_light = kDayLight;
@@ -3239,19 +3224,23 @@ void check_game_lights(Tally* tally)
             lamp_at(rt::EmitterKind::kPoint, {1800.0F, 305.0F, 0.0F}, 50.0F, sodium),
         };
         night[0].shape = rt::EmitterShape::kLine;
+        night[3].unshaded = true; // (the lamp's glass drawn lit)
         night[0].half_length = 500.0F;
         for (std::size_t k = 4; k < night.size(); ++k) {
             night[k].game_light = 0x100U + static_cast<uint32_t>(k);
         }
         night[7].game_on = 1.0F; // (the last on at the bake's time)
+        // (round LAMPS2) a light card is never a head - its light the fixture's it marks (relit_fixture_owners): the
+        // light by the card stays a point light
         const std::size_t taken = rt::relit_adopt_game_lights(&night);
-        tally->check(taken == 2 && night.size() == 6 && night[0].game_light == 0U && night[1].game_light == 0U &&
-                         night[2].game_light == 0x106U && night[3].game_light == 0x107U &&
+        tally->check(taken == 1 && night.size() == 7 && night[0].game_light == 0U && night[1].game_light == 0U &&
+                         night[2].game_light == 0U && night[3].game_light == 0x107U &&
                          night[4].kind == rt::EmitterKind::kPoint && night[4].game_light == 0x104U &&
-                         night[5].kind == rt::EmitterKind::kPoint && night[5].game_light == 0x105U,
+                         night[5].kind == rt::EmitterKind::kPoint && night[5].game_light == 0x105U &&
+                         night[6].kind == rt::EmitterKind::kPoint && night[6].game_light == 0x106U,
                      text::format("a night light takes no shown textured or self-lit surface (a facade's texels, a pale "
-                                  "wall) - it stays a point light; a light card and, for a light on in the bake, a shown "
-                                  "lamp glass are taken (%zu lamps, %zu at heads)",
+                                  "wall) nor a light card - it stays a point light; for a light on in the bake a shown "
+                                  "lamp glass is taken (%zu lamps, %zu at heads)",
                                   night.size(), taken));
     }
     // what the bake knew: the night's head and the bare light off at the bake's time; the day's head on but not told
@@ -3431,7 +3420,7 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     check_geometry_settings(tally);
     check_game_lights(tally);
     check_fitting_heads(tally);
-    check_pool_cards(tally);
+    check_fixture_owners(tally);
     check_round_l(tally);
     check_data_bounce(tally);
     check_lamp_solve(tally);
