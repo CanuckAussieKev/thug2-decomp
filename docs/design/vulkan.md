@@ -4945,6 +4945,15 @@ emissive mesh lights; RTXPT samples emissive triangles - the same idea, our own 
   the pool lamps (`find_pool_lamps`, `EmitterKind::kPool`: panels hung over a surplus of the bake's light), the glow
   heads' radius search (any small triangles within a lamp's luminous radius - Training's pillar lamp took its square
   halo quad), a light card as a light's head, the analytic light of every lamp with no surface.
+- **Measured** (night, 1920 x 1080, DLSS Quality + RR). Inventory: Training 48 -> 13 lamps with a surface (every one a
+  fixture's own geometry - the hall's troffer tubes, the pillar lamp's lens, pendant bulbs), 5 light nodes at their
+  places, no light away from its surface (13 before); Barcelona 81 -> 37, 141 light nodes at their places, none away (51
+  before). scene_bias at tru / tr / ba within the sessions' spread (tr 0.98 -> 0.97); ban's whole frame 1.10 -> 0.63 -
+  three green floor emitters seen directly far brighter in the reference (trimmed 1.15 -> 0.92). The light level at
+  night falls where no fixture is drawn lit (Training's references x 0.22, Barcelona's shop front x 0.04). In motion
+  (a pan): Training steadier (2.32 -> 1.78 against its converged picture), Barcelona's fountain noisier with its darker
+  picture (4.74 -> 6.23; the reference's own floor 16.8 -> 21.5). Cost: the device's frame the same within the pairs'
+  spread (ba 17.5 / 17.8 -> 17.9 / 17.6 ms, tr 8.5 / 8.4 -> 8.5 / 8.7 ms at 1280 x 720 drawn).
 
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
