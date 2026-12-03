@@ -85,6 +85,10 @@ struct BatchPass {
 void draw_instance_batch(BatchPass batch_pass);
 // NOT ORIGINAL - the first on the instances' list (0x007825C0; null: none), for ray tracing's record (rt_record.h).
 Singleton* first_instance();
+// NOT ORIGINAL - whether the instance is in the frame's picture: active (the game's flag - what the original tested)
+// and not veiled (engine/gfx/view_veil.h: photo mode's skater). The one test of every draw of an instance (the
+// batches, a single instance's draw - the shadow casters' too) and of the ray tracing's record.
+[[nodiscard]] bool instance_drawn(const Singleton* instance);
 // NOT ORIGINAL - (round P10, objects relit) whether Singleton::render draws the instance lit by the game's lights - its
 // vertex colours the material's diffuse (Direct3D's colour vertex: Cd the vertex colour), paint under light -, or with
 // its own baked vertex colours (lighting off: the colour is the light the bake gave it).

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstring>
 #include <span>
+#include <vector>
 
 #include "engine/gfx/mesh_records.h"
 #include "engine/memory/manager.h"
@@ -40,6 +41,8 @@
 #include "render_pc/rt_relit_world.h"
 #include "render_pc/rt_record.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/view_veil.h"
+#include "base/core/down_cast.h"
 
 namespace render {
 
@@ -252,6 +255,32 @@ rt::ObjectLight lights_sent()
 
 Singleton* first_instance() { return instances(); }
 
+bool instance_drawn(const Singleton* instance)
+{
+    if (!instance->active()) {
+        return false;
+    }
+    // (the veiled geometries' instances, looked up again when they are handed over - a few, a frame)
+    struct Veiled {
+        std::vector<const Singleton*> instances;
+        unsigned serial = ~0U;
+    };
+    static core::NoDestroy<Veiled> veiled_store;
+    Veiled& veiled = veiled_store.get();
+    if (veiled.serial != view_veil::serial()) {
+        veiled.serial = view_veil::serial();
+        veiled.instances.clear();
+        for (const Geom* geom : view_veil::geoms()) {
+            if (geom != nullptr && geom->kind() == GeomKind::kPc) {
+                if (const Singleton* owned = core::down_cast<const PcGeom>(geom)->instance()) {
+                    veiled.instances.push_back(owned);
+                }
+            }
+        }
+    }
+    return std::ranges::find(veiled.instances, instance) == veiled.instances.end();
+}
+
 bool instance_drawn_lit(const Singleton* instance)
 {
     // (Singleton::render's two ways: skinned by the vertex shader - lit unless its scene is unlit -, else lit when the
@@ -434,7 +463,7 @@ void Singleton::render(uint32_t draw_bits)
 void draw_one_instance(Singleton* instance, uint32_t flags)
 {
     set_last_bones(nullptr);
-    if (!instance->active()) {
+    if (!instance_drawn(instance)) { // (not original: veiled ones too - the original tested active)
         return;
     }
     set_world_transform((instance->transform()).data());
@@ -468,7 +497,8 @@ void draw_instance_batch(BatchPass batch_pass)
     set_last_bones(nullptr);
     if (instances()) {
         for (Singleton* instance = instances(); instance; instance = instance->next()) {
-            if (!instance->active() || ((instance->viewports() & mask) == 0U)) {
+            // (not original: instance_drawn - veiled ones too; the original tested active)
+            if (!instance_drawn(instance) || ((instance->viewports() & mask) == 0U)) {
                 continue;
             }
             const SceneRef* list = instance->scene();

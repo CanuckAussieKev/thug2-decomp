@@ -1034,14 +1034,15 @@ void held_tick()
     }
     Runner& runner = get_state();
     poll_file(runner);
-    // (a console command - the demo viewer's own: `viewer play`, `viewer seek` - or an echo: nothing of the game runs)
+    // (a console command - the demo viewer's own: `viewer play`, `viewer seek`; photo mode's `photo ...` -, an echo or a
+    // screenshot - asked for here, taken as the held frame is drawn: photo mode's pictures: nothing of the game runs)
     const auto runs_held = [](const std::string& line) {
         const size_t start = line.find_first_not_of(" \t");
         if (start == std::string::npos) {
             return false;
         }
         const std::string_view text = std::string_view(line).substr(start);
-        return text.starts_with("console ") || text.starts_with("echo ");
+        return text.starts_with("console ") || text.starts_with("echo ") || text.starts_with("screenshot");
     };
     for (int i = 0; i < kMaxCommandsPerFrame && !runner.active && !runner.queue.empty() &&
                     runs_held(runner.queue.front().text);

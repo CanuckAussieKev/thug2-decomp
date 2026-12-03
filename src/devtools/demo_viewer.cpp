@@ -26,6 +26,7 @@
 #include "devtools/compare_split.h"
 #include "devtools/demo_camera_path.h"
 #include "devtools/demo_viewer_internal.h"
+#include "devtools/free_camera.h"
 #include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/view_cam.h"
@@ -48,18 +49,13 @@ constexpr double kSaveSeconds = 0.5;      // the camera path saved this long aft
 constexpr double kLongestTick = 0.1;      // (a camera's step: at most this much time at once)
 constexpr float kLookDegreesPerPixel = 0.15F;
 constexpr float kPadLookDegrees = 120.0F; // a second, the stick pushed fully
-constexpr float kFastFactor = 4.0F;       // Shift
-constexpr float kSlowFactor = 0.25F;      // Ctrl
 constexpr float kWheelStep = 1.2F;
-constexpr float kLeastSpeed = 25.0F;
-constexpr float kMostSpeed = 20000.0F;
 constexpr float kOrbitHeight = 45.0F;     // above the skater's origin (its feet)
 constexpr float kLeastDistance = 40.0F;
 constexpr float kMostDistance = 3000.0F;
 constexpr float kPadDeadZone = 0.15F;
 constexpr int16_t kPadMost = 32767;
 constexpr int kSecondFrames = 60;
-constexpr float kHalfTurn = 180.0F;
 // (SDL's gamepad axes: the sticks' x and y, the triggers)
 constexpr std::size_t kPadLeftX = 0;
 constexpr std::size_t kPadLeftY = 1;
@@ -67,8 +63,6 @@ constexpr std::size_t kPadRightX = 2;
 constexpr std::size_t kPadRightY = 3;
 constexpr std::size_t kPadLeftTrigger = 4;
 constexpr std::size_t kPadRightTrigger = 5;
-constexpr float kTurn = 360.0F;
-constexpr float kOneX = 1.0F;
 
 State& the_state()
 {
@@ -177,11 +171,6 @@ std::optional<Pose> viewer_pose(double fraction)
     }
 }
 
-bool key_held(const input::KeyState& keys, SDL_Scancode key)
-{
-    return static_cast<std::size_t>(key) < keys.size() && core::at(keys, static_cast<std::size_t>(key)) != 0U;
-}
-
 float pad_axis(std::size_t axis)
 {
     const float value = core::at(the_state().pad, axis);
@@ -202,40 +191,22 @@ void move_cameras()
     view.look_y = 0.0F;
     view.wheel = 0.0F;
     if (view.mode == CameraMode::kFree) {
-        view.free.yaw += (look_x * kLookDegreesPerPixel) + (pad_axis(kPadRightX) * kPadLookDegrees * dt);
-        view.free.pitch = std::clamp(view.free.pitch - (look_y * kLookDegreesPerPixel) - (pad_axis(kPadRightY) * kPadLookDegrees * dt),
-                                  -camera_path::kMostPitch, camera_path::kMostPitch);
-        if (view.free.yaw > kHalfTurn) {
-            view.free.yaw -= kTurn;
-        } else if (view.free.yaw < -kHalfTurn) {
-            view.free.yaw += kTurn;
-        }
-        if (wheel != 0.0F) {
-            view.free_speed = std::clamp(view.free_speed * std::pow(kWheelStep, wheel), kLeastSpeed, kMostSpeed);
-        }
-        float right = pad_axis(kPadLeftX);
-        float ahead = -pad_axis(kPadLeftY);
-        float rise = core::at(view.pad, kPadRightTrigger) - core::at(view.pad, kPadLeftTrigger);
+        // (the free camera's flight - devtools/free_camera.h, photo mode's too; no smoothing here: it moves as steered)
+        free_camera::Steer steer{.right = pad_axis(kPadLeftX),
+                                 .ahead = -pad_axis(kPadLeftY),
+                                 .rise = core::at(view.pad, kPadRightTrigger) - core::at(view.pad, kPadLeftTrigger),
+                                 .look_yaw = look_x * kLookDegreesPerPixel,
+                                 .look_pitch = -look_y * kLookDegreesPerPixel,
+                                 .turn_yaw_rate = pad_axis(kPadRightX) * kPadLookDegrees,
+                                 .turn_pitch_rate = -pad_axis(kPadRightY) * kPadLookDegrees,
+                                 .wheel = wheel};
         if (!panels_want_keyboard()) {
-            const input::KeyState keys = input::keys();
-            right += (key_held(keys, SDL_SCANCODE_D) ? kOneX : 0.0F) - (key_held(keys, SDL_SCANCODE_A) ? kOneX : 0.0F);
-            ahead += (key_held(keys, SDL_SCANCODE_W) ? kOneX : 0.0F) - (key_held(keys, SDL_SCANCODE_S) ? kOneX : 0.0F);
-            rise += (key_held(keys, SDL_SCANCODE_E) ? kOneX : 0.0F) - (key_held(keys, SDL_SCANCODE_Q) ? kOneX : 0.0F);
-            float factor = 1.0F;
-            if (key_held(keys, SDL_SCANCODE_LSHIFT) || key_held(keys, SDL_SCANCODE_RSHIFT)) {
-                factor = kFastFactor;
-            } else if (key_held(keys, SDL_SCANCODE_LCTRL) || key_held(keys, SDL_SCANCODE_RCTRL)) {
-                factor = kSlowFactor;
-            }
-            right *= factor;
-            ahead *= factor;
-            rise *= factor;
+            free_camera::add_keys(&steer, input::keys());
         }
-        const camera_path::Rows rows = camera_path::rows_of(view.free);
-        const float step = view.free_speed * dt;
-        view.free.position.x += ((rows.right.x * right) - (rows.back.x * ahead)) * step;
-        view.free.position.y += (((rows.right.y * right) - (rows.back.y * ahead)) + rise) * step;
-        view.free.position.z += ((rows.right.z * right) - (rows.back.z * ahead)) * step;
+        free_camera::Flight flight{.pose = view.free, .velocity = {}, .speed = view.free_speed};
+        free_camera::fly(&flight, steer, dt);
+        view.free = flight.pose;
+        view.free_speed = flight.speed;
     } else if (view.mode == CameraMode::kOrbit) {
         view.orbit_yaw += (look_x * kLookDegreesPerPixel) + (pad_axis(kPadRightX) * kPadLookDegrees * dt);
         view.orbit_pitch = std::clamp(view.orbit_pitch + (look_y * kLookDegreesPerPixel) + (pad_axis(kPadRightY) * kPadLookDegrees * dt),

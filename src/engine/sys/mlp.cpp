@@ -557,7 +557,8 @@ void Hub::get_main_loop()
         // exposure), with the loading screen over it until the first ready frame (render_pc/load_cover.h). No step of
         // the renderer's own runs either (engine::render_frame's - particles, weather, the sun's scripts, the time of
         // day's clock: simulation state). Original behaviour: none.
-        if (covered) {
+        // (and a held loop whose extension asks for render-only frames - photo mode's: engine/ext/extension.h LoopPace)
+        if (covered || (pace.hold && pace.render_only)) {
             covered_frame(blend, drawn);
             continue;
         }

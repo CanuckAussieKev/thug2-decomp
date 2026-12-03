@@ -56,6 +56,10 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
 - [Demos, replays and videos](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Demos) - record a run, play it back, watch it in the viewer with free cameras, save it as a video, compare settings in a split screen.
 - [Console](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Console) - a developer console over the game.
 - [Screenshots](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Screenshots) - a PNG with a text file of the game's state beside it.
+- Photo mode - F2 (or the pause menu's PHOTO MODE) stops the game and flies a free camera through the level, no HUD and no
+  skater in the picture: W / A / S / D and E / Q, the mouse looks, the wheel sets the speed (Shift fast, Ctrl slow); a
+  pad's sticks, triggers up / down, shoulders fast / slow. F2, Esc or a pad's B / Start leaves it, the game carrying on
+  from the very frame it stopped at.
 - [Restart tester](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Restart-Tester) - F8 visits a level's restarts in turn.
 - [Collision events](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Collision-Events) - finds broken collision in converted levels.
 - [Automation](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Automation) - a command channel for test runs.
@@ -348,7 +352,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `editor_ui` / `debug_editor` | 1 / 0 | The level editor: `editor_ui=0` the old on-screen HUD instead of the Dear ImGui UI; `debug_editor=1` logs its picks and moves |
 | `start_level` / `edit_level` | (none) | Start straight in a level / the level editor in a level (as `-level` / `-edit`) |
 | `start_at` | (none) | With a start level: the skater put standing at `x,y,z[,heading]` once it's up (as `-at`) |
-| `screenshots` | 1 | The screenshot key (Print Screen, or F12 if Windows' Snipping Tool takes it): a PNG and a `.txt` of the game's state; `screenshot_dir=` changes the folder |
+| `screenshots` | 1 | The screenshot key (Print Screen, or F12 if Windows' Snipping Tool takes it): a PNG and a `.txt` of the game's state; `screenshot_dir=` changes the folder. The "Screenshot saved" notice is never in a later picture (it is taken down first); the `.txt` says whether photo mode was on and where its camera was |
 | `clips` | 1 | The clip key (F4; `[Keybinds] RecordClip=`): press to start recording, press again to stop - an .mp4 and a `.txt` (the game's state at the start and the stop, a line per frame with the camera) in `Videos` next to the exe. `clip_dir=` the folder, `clip_scale=` the size as a percentage of the game's (default 50), `clip_max_seconds=` (300), `clip_quality=` 1-100 and `clip_fps=` (default: `[demo]` `video_quality` / `video_fps`). A red dot and the time show while recording (not in the clip); a level change ends it. `node tools/game/clip_frames.ts` takes frames out of a clip as PNGs |
 | `clip_scale` | 50 | A clip's size as a percentage of the picture's (10-100) |
 | `clip_max_seconds` | 300 | A clip stops by itself after this many seconds |
@@ -644,7 +648,7 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 
 | Key | Default | Effect |
 |---|---|---|
-| `[Keybinds]` (PartyMod's keys) | PartyMod's | Keyboard bindings (SDL 2 scan codes, as PartyMod wrote them - they still mean the same keys); plus `Screenshot=`, `RecordClip=`, `ThawBmx=` and `DemoRecord=` (an SDL key name or scan code) |
+| `[Keybinds]` (PartyMod's keys) | PartyMod's | Keyboard bindings (SDL 2 scan codes, as PartyMod wrote them - they still mean the same keys); plus `Screenshot=`, `RecordClip=`, `ThawBmx=`, `DemoRecord=` and `PhotoMode=` (photo mode, default F2) (an SDL key name or scan code) |
 | `[Gamepad]` (PartyMod's keys) | PartyMod's | Controller bindings by button number: 0 A, 1 B, 2 X, 3 Y, 4 Back, 5 Guide, 6 Start, 7 / 8 left / right stick, 9 / 10 left / right shoulder, 11-14 d-pad up / down / left / right, 15 Misc1 (Share, Capture, Mic), 16-19 paddles (right 1, left 1, right 2, left 2), 20 touchpad, 21 / 22 right / left trigger, 23-27 Misc2-Misc6 (extra buttons some controllers have); -1 none |
 | `[Gamepad] MovementStick` / `CameraStick` | left / right | Which stick moves and which turns the camera |
 | `[Logging] Level` | 2 | How much goes into the log |

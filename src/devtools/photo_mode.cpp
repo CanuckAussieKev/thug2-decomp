@@ -1,0 +1,463 @@
+// NOT ORIGINAL - photo mode (photo_mode.h).
+
+#include "devtools/photo_mode.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <sstream>
+#include <string>
+
+#include <SDL3/SDL.h>
+
+#include "base/core/checked_index.h"
+#include "base/core/down_cast.h"
+#include "base/core/format.h"
+#include "base/core/no_destroy.h"
+#include "base/maths/mat4.h"
+#include "base/maths/vec4.h"
+#include "devtools/automation.h"
+#include "devtools/demo_viewer.h"
+#include "devtools/free_camera.h"
+#include "engine/ext/extension.h"
+#include "engine/gfx/engine_parts.h"
+#include "engine/gfx/view_cam.h"
+#include "engine/gfx/view_veil.h"
+#include "engine/gfx/viewport.h"
+#include "engine/objects/entity.h"
+#include "engine/objects/model_component.h"
+#include "engine/pad_input/input_event.h"
+#include "engine/pad_input/input_source.h"
+#include "engine/script/context.h"
+#include "engine/script/names.h"
+#include "game/skate/skate_module.h"
+#include "platform/platform_config.h"
+#include "platform/run_log.h"
+#include "platform/screenshot_files.h"
+#include "platform/sdl_keys.h"
+
+namespace devtools::photo_mode {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate module's level in the front end)
+constexpr double kLongestStep = 0.1;           // a step's time at most (a hitch doesn't throw the camera)
+constexpr float kSmoothing = 0.12F;            // seconds: how the moves and the stick's turns glide
+constexpr float kLookDegreesPerPixel = 0.12F;  // the mouse
+constexpr float kPadLookDegrees = 110.0F;      // a second, the stick pushed fully
+constexpr float kPadDeadZone = 0.15F;
+constexpr float kPadMost = 32767.0F;
+constexpr std::size_t kPadAxes = 6; // (SDL's gamepad axes: the sticks' x and y, the triggers)
+constexpr std::size_t kPadLeftX = 0;
+constexpr std::size_t kPadLeftY = 1;
+constexpr std::size_t kPadRightX = 2;
+constexpr std::size_t kPadRightY = 3;
+constexpr std::size_t kPadLeftTrigger = 4;
+constexpr std::size_t kPadRightTrigger = 5;
+constexpr std::size_t kKeySettingSize = 64;
+
+struct State {
+    free_camera::Flight flight{.pose = {}, .velocity = {}, .speed = free_camera::kStartSpeed, .smoothing = kSmoothing};
+    Clock::time_point last_step;
+    // the game's camera put elsewhere this frame (null: none), as it was
+    gfx::ViewCam* camera = nullptr;
+    maths::Mat4 saved_matrix{};
+    maths::Vec4 saved_position{};
+    std::array<float, kPadAxes> pad{};
+    float look_x = 0.0F; // the mouse's motion since the last step (pixels)
+    float look_y = 0.0F;
+    float wheel = 0.0F;
+    int key = SDL_SCANCODE_F2;
+    int cursor_before = -1;
+    int exit_buttons = 0; // a pad's B / Start held (the game doesn't get them until they're let go)
+    bool on = false;
+    bool placed = false;  // the flight started from the game's camera
+    bool releasing = false; // off, the keys or buttons that left it still held: the game doesn't read them yet
+    bool pad_fast = false;
+    bool pad_slow = false;
+};
+
+State& state()
+{
+    static core::NoDestroy<State> value;
+    return value.get();
+}
+
+modules::Skate* skate() { return modules::Skate::sole(); }
+
+bool in_level()
+{
+    modules::Skate* module = skate();
+    return module != nullptr && module->level() != 0 && module->level() != kLoadMainMenu &&
+           module->get_home_rider() != nullptr;
+}
+
+// Why photo mode can't come on now ("" : it can).
+std::string why_not()
+{
+    if (!in_level()) {
+        return "not in a level";
+    }
+    if (static_cast<uint8_t>(render::engine_parts().loading_screen_up()) != 0) {
+        return "the level is loading";
+    }
+    if (!frontend::automation::online_refusal().empty()) {
+        return "not in a network game";
+    }
+    if (ext::game_owner() != nullptr) {
+        return "the level editor has the game";
+    }
+    if (demo_viewer::active()) {
+        return "the demo viewer is up";
+    }
+    if (modules::viewport_count() != 1) {
+        return "not in split screen";
+    }
+    return "";
+}
+
+float pad_axis(std::size_t axis)
+{
+    const float value = core::at(state().pad, axis);
+    return std::abs(value) < kPadDeadZone ? 0.0F : value;
+}
+
+// The local skaters' models veiled for the frames drawn now (view_veil.h) - every loop while on: a model made again (the
+// skater's look changed) is the one veiled.
+void veil_skaters()
+{
+    render::view_veil::clear();
+    modules::Skate* module = skate();
+    if (module == nullptr) {
+        return;
+    }
+    const int count = module->count_riders();
+    for (int i = 0; i < count; ++i) {
+        objects::GameEntity* rider = module->get_rider_at(i);
+        if (rider == nullptr) {
+            continue;
+        }
+        if (auto* model = core::down_cast<objects::MeshInstanceModule>(rider->fetch_module(objects::MeshInstanceModule::kType))) {
+            render::view_veil::add_model(model->mesh_instance().get());
+        }
+    }
+}
+
+// The game's camera put back as it was before this frame's drawing.
+void put_camera_back()
+{
+    State& photo = state();
+    if (photo.camera != nullptr) {
+        photo.camera->set_at_point(photo.saved_position);
+        photo.camera->set_basis_frame(photo.saved_matrix);
+        photo.camera = nullptr;
+    }
+}
+
+void turn_on()
+{
+    State& photo = state();
+    photo.on = true;
+    photo.placed = false;
+    photo.flight.velocity = {};
+    photo.flight.yaw_rate = 0.0F;
+    photo.flight.pitch_rate = 0.0F;
+    photo.look_x = 0.0F;
+    photo.look_y = 0.0F;
+    photo.wheel = 0.0F;
+    photo.last_step = Clock::now();
+    photo.cursor_before = input::show_cursor(-1);
+    input::set_relative_mouse(true);
+    veil_skaters();
+    get_log("photo mode: on - the game held, the free camera from the game's (%s or Esc leaves)",
+            SDL_GetScancodeName(static_cast<SDL_Scancode>(photo.key)));
+}
+
+void turn_off()
+{
+    State& photo = state();
+    put_camera_back();
+    photo.on = false;
+    photo.releasing = true;
+    render::view_veil::clear();
+    input::set_relative_mouse(false);
+    if (photo.cursor_before == 0) {
+        input::show_cursor(0);
+    }
+    const camera_path::Pose& pose = photo.flight.pose;
+    get_log("photo mode: off - the free camera was at (%.1f, %.1f, %.1f), yaw %.1f, pitch %.1f; the game carries on",
+            static_cast<double>(pose.position.x), static_cast<double>(pose.position.y),
+            static_cast<double>(pose.position.z), static_cast<double>(pose.yaw), static_cast<double>(pose.pitch));
+}
+
+bool key_held(input::KeyState keys, int key)
+{
+    return key > 0 && static_cast<std::size_t>(key) < keys.size() && core::at(keys, static_cast<std::size_t>(key)) != 0U;
+}
+
+void handle_event(const input::Event& event)
+{
+    State& photo = state();
+    switch (event.type) {
+    case input::EventType::kKeyDown:
+        if (event.repeat) {
+            return;
+        }
+        if (event.key == photo.key) {
+            const std::string result = set_on(!photo.on);
+            if (!result.empty()) {
+                get_log("photo mode: not now - %s", result.c_str());
+            }
+        } else if (photo.on && event.key == SDL_SCANCODE_ESCAPE) {
+            set_on(false);
+        }
+        return;
+    case input::EventType::kMouseMotion:
+        if (photo.on) {
+            photo.look_x += static_cast<float>(event.dx);
+            photo.look_y += static_cast<float>(event.dy);
+        }
+        return;
+    case input::EventType::kMouseWheel:
+        if (photo.on) {
+            photo.wheel += static_cast<float>(event.wheel_flipped ? -event.wheel : event.wheel);
+        }
+        return;
+    case input::EventType::kPadAxis:
+        if (event.pad_axis < kPadAxes) {
+            core::at(photo.pad, event.pad_axis) = static_cast<float>(event.pad_value) / kPadMost;
+        }
+        return;
+    case input::EventType::kPadButtonDown:
+        if (!photo.on) {
+            return;
+        }
+        if (event.pad_button == SDL_GAMEPAD_BUTTON_EAST || event.pad_button == SDL_GAMEPAD_BUTTON_START) {
+            ++photo.exit_buttons;
+            set_on(false);
+        } else if (event.pad_button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            photo.pad_fast = true;
+        } else if (event.pad_button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
+            photo.pad_slow = true;
+        }
+        return;
+    case input::EventType::kPadButtonUp:
+        if (event.pad_button == SDL_GAMEPAD_BUTTON_EAST || event.pad_button == SDL_GAMEPAD_BUTTON_START) {
+            photo.exit_buttons = std::max(0, photo.exit_buttons - 1);
+        } else if (event.pad_button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            photo.pad_fast = false;
+        } else if (event.pad_button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
+            photo.pad_slow = false;
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+// One step of the free camera (real time).
+void step()
+{
+    State& photo = state();
+    const Clock::time_point now = Clock::now();
+    const auto dt = static_cast<float>(std::min(kLongestStep, std::chrono::duration<double>(now - photo.last_step).count()));
+    photo.last_step = now;
+    float factor = 1.0F;
+    if (photo.pad_fast) {
+        factor = free_camera::kFastFactor;
+    } else if (photo.pad_slow) {
+        factor = free_camera::kSlowFactor;
+    }
+    free_camera::Steer steer{
+        .right = pad_axis(kPadLeftX) * factor,
+        .ahead = -pad_axis(kPadLeftY) * factor,
+        .rise = (core::at(photo.pad, kPadRightTrigger) - core::at(photo.pad, kPadLeftTrigger)) * factor,
+        .look_yaw = photo.look_x * kLookDegreesPerPixel,
+        .look_pitch = -photo.look_y * kLookDegreesPerPixel,
+        .turn_yaw_rate = pad_axis(kPadRightX) * kPadLookDegrees,
+        .turn_pitch_rate = -pad_axis(kPadRightY) * kPadLookDegrees,
+        .wheel = photo.wheel,
+    };
+    photo.look_x = 0.0F;
+    photo.look_y = 0.0F;
+    photo.wheel = 0.0F;
+    free_camera::add_keys(&steer, input::keys());
+    if (photo.placed) {
+        free_camera::fly(&photo.flight, steer, dt);
+    }
+}
+
+std::string fixed(double value) { return text::format("%.1f", value); }
+
+// --- the pause menu's commands ---
+
+// PhotoMode_Item: whether the pause menu makes PHOTO MODE (in a level, not a network game).
+bool cfunc_item(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return frontend::automation::online_refusal().empty() && in_level();
+}
+
+// PhotoMode_Start: photo mode on (the pause menu stays under it, hidden, until it is left).
+bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
+{
+    const std::string result = set_on(true);
+    get_log("photo mode: the pause menu's PHOTO MODE - %s", result.empty() ? "on" : result.c_str());
+    return result.empty();
+}
+
+class PhotoModeExtension final : public ext::Extension {
+public:
+    void register_script_commands() override
+    {
+        static const auto kFunctions = std::to_array<script::NativeCommand>({
+            {.name = "PhotoMode_Item", .function = &cfunc_item},
+            {.name = "PhotoMode_Start", .function = &cfunc_start},
+        });
+        script::install_script_functions(kFunctions);
+    }
+    void prepare_input() override
+    {
+        std::array<char, kKeySettingSize> setting = {""};
+        build_info::fetch_text(build_info::kKeybinds, "PhotoMode", "", setting.data(), setting.size());
+        state().key = sys::screenshot::parse_key(setting.data(), SDL_SCANCODE_F2, platform::scancode_from_name,
+                                                 platform::scancode_from_sdl2);
+        get_log("photo mode key: %s", SDL_GetScancodeName(static_cast<SDL_Scancode>(state().key)));
+        input::add_event_handler(handle_event);
+    }
+    // (the game held: no logic frame, render-only frames - LoopPace)
+    bool loop_pace(ext::LoopPace* pace) override
+    {
+        State& photo = state();
+        if (!photo.on) {
+            return false;
+        }
+        if (!in_level()) {
+            set_on(false); // (the level went away under it)
+            return false;
+        }
+        step();
+        veil_skaters();
+        pace->hold = true;
+        pace->render_only = true;
+        return true;
+    }
+    bool blocks_game_input() override
+    {
+        State& photo = state();
+        if (photo.on) {
+            return true;
+        }
+        if (photo.releasing) {
+            const input::KeyState keys = input::keys();
+            photo.releasing = key_held(keys, photo.key) || key_held(keys, SDL_SCANCODE_ESCAPE) || photo.exit_buttons > 0;
+        }
+        return photo.releasing;
+    }
+    void place_camera(gfx::ViewCam* camera, int viewport) override
+    {
+        State& photo = state();
+        if (!photo.on || viewport != 0 || camera == nullptr) {
+            return;
+        }
+        if (photo.camera == nullptr) {
+            photo.camera = camera;
+            photo.saved_position = camera->at_point();
+            photo.saved_matrix = camera->basis_frame();
+        }
+        if (!photo.placed) {
+            photo.flight.pose = free_camera::pose_of(camera, 0.0F);
+            photo.placed = true;
+        }
+        free_camera::put_on(camera, photo.flight.pose);
+    }
+    void before_present(bool /*rendering*/) override { put_camera_back(); }
+    bool hides_overlays() override { return state().on; }
+    bool describe(ext::Description* out) override
+    {
+        const State& photo = state();
+        out->title = "photo mode";
+        if (!photo.on) {
+            out->fields = {{"on", "no"}};
+            return true;
+        }
+        const camera_path::Pose& pose = photo.flight.pose;
+        out->fields = {
+            {"on", "yes - the game held, the skater and the HUD hidden"},
+            {"position", fixed(pose.position.x) + ", " + fixed(pose.position.y) + ", " + fixed(pose.position.z)},
+            {"yaw", fixed(pose.yaw) + " (degrees; 0 looks along +z, 90 along +x)"},
+            {"pitch", fixed(pose.pitch) + " (degrees, up positive)"},
+            {"speed", fixed(photo.flight.speed) + " units a second"},
+        };
+        return true;
+    }
+};
+
+} // namespace
+
+bool is_on() { return state().on; }
+
+std::string set_on(bool on)
+{
+    State& photo = state();
+    if (on == photo.on) {
+        return "";
+    }
+    if (on) {
+        std::string why = why_not();
+        if (!why.empty()) {
+            return why;
+        }
+        turn_on();
+    } else {
+        turn_off();
+    }
+    return "";
+}
+
+std::string console_command(const std::string& args)
+{
+    std::istringstream in(args);
+    std::string action;
+    in >> action;
+    if (action == "on" || action == "off") {
+        const std::string result = set_on(action == "on");
+        return result.empty() ? "photo mode " + action : "photo mode: " + result;
+    }
+    State& photo = state();
+    if (action == "at") {
+        camera_path::Pose pose = photo.flight.pose;
+        if (!(in >> pose.position.x >> pose.position.y >> pose.position.z >> pose.yaw >> pose.pitch)) {
+            return "photo at <x> <y> <z> <yaw> <pitch>";
+        }
+        if (!photo.on) {
+            return "photo mode is off";
+        }
+        pose.pitch = std::clamp(pose.pitch, -camera_path::kMostPitch, camera_path::kMostPitch);
+        photo.flight.pose = pose;
+        photo.flight.velocity = {};
+        photo.placed = true;
+        return "the free camera placed";
+    }
+    if (!photo.on) {
+        return "photo mode: off (photo on | off | at <x> <y> <z> <yaw> <pitch>)";
+    }
+    if (!photo.placed) {
+        return "photo mode: on - the free camera starts at the game's camera with the next frame";
+    }
+    const camera_path::Pose& pose = photo.flight.pose;
+    return "photo mode: on - at " + fixed(pose.position.x) + ", " + fixed(pose.position.y) + ", " +
+           fixed(pose.position.z) + ", yaw " + fixed(pose.yaw) + ", pitch " + fixed(pose.pitch);
+}
+
+ext::Extension& extension()
+{
+    static PhotoModeExtension photo_mode;
+    return photo_mode;
+}
+
+} // namespace devtools::photo_mode

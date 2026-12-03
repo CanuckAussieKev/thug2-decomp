@@ -59,6 +59,8 @@
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/ui/screen_element.h"
+#include "engine/ui/screen_element_manager.h"
 #include "base/maths/vec4.h"
 
 namespace sys::screenshot {
@@ -157,6 +159,13 @@ struct ScreenshotJob {
     std::string message_;
     uint32_t message_since_{};
     float message_y_ = 40.0F; // (show_notice's lower, clear of the score: 100)
+    // (clean pictures) The notice on screen now: until when (platform ticks; 0: none), whether it is the extension's
+    // message line or the panel message (made by a script the loop after it was spawned: spawned_loop), and the frames
+    // a picture has waited for one to go.
+    uint32_t notice_until_{};
+    uint32_t notice_spawned_loop_{};
+    int notice_waits_{};
+    bool notice_in_extension_{false};
 };
 
 ScreenshotJob& screenshot_job()
@@ -353,8 +362,15 @@ std::vector<Section> gather_sections(const TickCycle& frame, ShotFiles files, Bu
 
 void show_message(const std::string& text)
 {
+    // (nothing over a clean picture - photo mode: the log has it)
+    if (ext::overlays_hidden()) {
+        return;
+    }
+    ScreenshotJob& shot = screenshot_job();
     // (the extension that has the screen shows it itself: the level editor's message line)
     if (ext::show_message(text, kMessageMs / kMillisecondsPerSecond)) {
+        shot.notice_until_ = platform::ticks_ms() + kMessageMs;
+        shot.notice_in_extension_ = true;
         return;
     }
     // A panel message (as the restart tester's), once the game's scripts are up.
@@ -371,6 +387,42 @@ void show_message(const std::string& text)
     script::spawn_script(kScript, params);
     params->get_clear();
     script::delete_struct(params);
+    shot.notice_until_ = platform::ticks_ms() + kMessageMs;
+    shot.notice_in_extension_ = false;
+    shot.notice_spawned_loop_ = frame_loop::frames_run();
+}
+
+// (clean pictures) Our notice ("Screenshot saved: ..." and the debugging aids') is never in a later picture: while one
+// may be on screen it is taken down and the picture waits for a frame drawn without it (at most kMostNoticeWaits). The
+// player still sees it until then. False: none is up - the picture can be taken now.
+constexpr int kMostNoticeWaits = 4;
+bool notice_in_the_way()
+{
+    ScreenshotJob& shot = screenshot_job();
+    if (shot.notice_until_ == 0 || static_cast<int32_t>(platform::ticks_ms() - shot.notice_until_) >= 0 ||
+        ext::overlays_hidden() || shot.notice_waits_ >= kMostNoticeWaits) {
+        shot.notice_until_ = 0;
+        shot.notice_waits_ = 0;
+        return false;
+    }
+    if (shot.notice_waits_++ == 0) {
+        get_log("screenshot: the notice on screen taken down first - the picture waits for a frame without it");
+    }
+    if (shot.notice_in_extension_) {
+        ext::show_message("", 0.0); // (the message line emptied)
+        shot.notice_until_ = 0;     // (gone from the next frame)
+        return true;
+    }
+    // The panel message: its element destroyed (as DestroyScreenElement does; its wait-and-die script goes with it).
+    // Spawned this loop or the last, its script may not have made it yet: the picture waits for that loop too.
+    static const uint32_t kId = checksums::hash_from_text("thug2_decomp_screenshot_message");
+    frontend::ElementPtr element;
+    frontend::UiTree::fetch_part(&element, kId, 0);
+    if (element && frontend::UiTree::sole() != nullptr) {
+        frontend::UiTree::sole()->dismantle_part(kId, true, false, nullptr);
+        return true;
+    }
+    return frame_loop::frames_run() - shot.notice_spawned_loop_ <= 1;
 }
 
 void tick_message()
@@ -828,7 +880,8 @@ void before_present(bool rendering)
         }
     }
     // (one at a time: a press while the last is still being written waits for it)
-    if (rendering && screenshot_state().requested_ && !screenshot_job().job_) {
+    if (rendering && screenshot_state().requested_ && !screenshot_job().job_ && !notice_in_the_way()) {
+        screenshot_job().notice_waits_ = 0;
         screenshot_state().requested_ = false;
         get_take();
         screenshot_state().event_note_.clear();

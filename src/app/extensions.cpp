@@ -13,6 +13,7 @@
 #include "devtools/console.h"
 #include "devtools/fps_counter.h"
 #include "devtools/demo.h"
+#include "devtools/photo_mode.h"
 #include "devtools/extensions.h"
 #include "devtools/rt_check.h"
 #include "engine/ext/extension.h"
@@ -92,6 +93,8 @@ void register_extensions()
                                            // the frame as -level does)
     ext::add(frontend::automation::extension());
     ext::add(frontend::test_view::extension());
+    // (photo mode after the test views: its camera the one drawn - devtools/photo_mode.h)
+    ext::add(devtools::photo_mode::extension());
     ext::add(frontend::new_frontend::extension());
     // (the texture set switch after the front end and automation: one they asked for is made in the same frame)
     render::texture_sets::set_reloader(&render::reload_dictionary);
@@ -117,6 +120,7 @@ void register_added_script_commands()
     frontend::new_frontend::extension().register_script_commands(); // (the overlay's pause items: NewFrontend_...)
     devtools::demo::extension().register_script_commands();          // (the overlay's DEMOS menu: Demo_...)
     skater::paint_brushes::register_script_functions();              // (PaintTrailsClear)
+    devtools::photo_mode::extension().register_script_commands();    // (the overlay's PHOTO MODE: PhotoMode_...)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)
