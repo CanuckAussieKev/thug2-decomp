@@ -2920,16 +2920,8 @@ std::vector<FittingTriangle> lit_fitting_triangles(std::span<const RelitMesh> me
 
 std::vector<FittingTriangle> relit_fitting_head(std::vector<FittingTriangle> region, double luminous)
 {
-    const bool drawn_lit =
-        std::ranges::any_of(region, [](const FittingTriangle& each) { return each.bright >= kFullBrightByte; });
-    if (drawn_lit) {
-        std::erase_if(region, [](const FittingTriangle& each) { return each.bright < kFullBrightByte; });
-        std::ranges::sort(region, {}, &FittingTriangle::distance);
-    } else {
-        std::ranges::sort(region, [](const FittingTriangle& a, const FittingTriangle& b) {
-            return a.bright != b.bright ? a.bright > b.bright : a.distance < b.distance;
-        });
-    }
+    std::erase_if(region, [](const FittingTriangle& each) { return each.bright < kFullBrightByte; });
+    std::ranges::sort(region, {}, &FittingTriangle::distance);
     double taken = 0.0;
     std::size_t kept = 0;
     while (kept < region.size() && (kept == 0 || taken < luminous)) {
@@ -4295,7 +4287,7 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
     // bake's sunlight at its clamp): their triangles' middles
     // (round LAMPS3 - drawn-lit is evidence, not a gate) every face toward the floor, with how bright the original drew
     // it (its corners' darkest brightest byte): a pool's fitting is the one drawn lit (full-bright) most nearly straight
-    // over it, else the one drawn brightest in its cone
+    // over it
     struct Face {
         Vec3 middle{};
         uint32_t bright = 0;
@@ -4362,7 +4354,6 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             const Vec3 origin = plus(minus(card.position, Vec3{0.0F, card.core, 0.0F}), Vec3{0.0F, kRelitOffset, 0.0F});
             float best_up = -1.0F;
             float best_distance = 0.0F;
-            uint32_t best_bright = 0;
             Vec3 fitting{};
             for (const Face& face : lit) {
                 const Vec3 to = minus(face.middle, origin);
@@ -4370,16 +4361,15 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
                 if (!(distance > 0.0F) || y_of(to) < kPoolLeastMount || y_of(to) < least_up * distance) {
                     continue;
                 }
-                // (drawn lit - full-bright - first, else the brighter; of equal brightness the straighter, then the nearer)
-                const uint32_t bright = std::min(face.bright, static_cast<uint32_t>(kFullBrightByte));
+                if (face.bright < kFullBrightByte) {
+                    continue; // (a fitting the original drew lit - round LAMPS3: the brightest face of a ceiling the
+                              // original didn't draw lit was a ceiling patch, no fitting: a blob)
+                }
                 const float up = y_of(to) / distance;
                 constexpr float kAsStraight = 1e-3F; // (two fittings as straight over it: the nearer)
-                if (best_up < 0.0F || bright > best_bright ||
-                    (bright == best_bright &&
-                     (up > best_up + kAsStraight || (std::abs(up - best_up) <= kAsStraight && distance < best_distance)))) {
+                if (up > best_up + kAsStraight || (std::abs(up - best_up) <= kAsStraight && distance < best_distance)) {
                     best_up = up;
                     best_distance = distance;
-                    best_bright = bright;
                     fitting = face.middle;
                 }
             }
@@ -4473,14 +4463,6 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             node.position = minus(*fitting, Vec3{0.0F, kRelitOffset, 0.0F}); // (just under its face)
             node.on_fitting = true;
             ++result.nodes_on_fittings;
-        } else {
-            // (round LAMPS3 - every light from a fixture) none drawn lit: its head the geometry the original drew brightest
-            // at its authored place, within its own core (relit_bake.cpp emitting_vertices - relit_fitting_head); with
-            // none there it stays a small light at that place
-            node.node_at = node.position;
-            node.on_fitting = true;
-            node.head_at_core = true;
-            ++result.nodes_at_core;
         }
     }
     return result;

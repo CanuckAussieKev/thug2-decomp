@@ -132,11 +132,12 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // (the collision's extent) are backdrops, no lamp; a light node takes the nearest glowing fixture within its reach, else
 // stays at its authored place; a sign or window drawn in a texture emits only where the original drew it unshaded; no
 // lamp is fitted (the pool cards' mounting and the pool lamps are gone). Older files are not read.
-// v31 (round LAMPS3 - every light the original has, from a fixture): drawn-lit is evidence, not a gate - a lamp's head
-// is the geometry the original drew lit where its evidence points, else the geometry it drew brightest there
-// (rt_relit.h relit_fitting_head); a candidate drawn unshaded where the bake's sun doesn't reach is a lamp
-// (RelitLamp::drawn_lit); every light card drawn for one fixture states its light - the pools under it add, its glare is
-// the same light (RelitLamp::pools / glare, relit_bake.cpp join_lamps: lamps whose head is one fixture's join it). Older
+// v31 (round LAMPS3 - every light the original has, from a fixture): a lamp's own triangles found on the level file's
+// triangles (a smoothed mesh's lamps had no vertex to emit from), a larger neighbour that shows nothing keeps no corner
+// from it; drawn-lit is evidence, not a gate - a candidate drawn unshaded where the bake's sun doesn't reach, an indoor
+// luminaire of a fitting's size, a lamp-texel pane with a pool under it are lamps; a card or pool finds a line fixture by
+// its nearest point; every light card drawn for one fixture states its light - the pools under it add, its glare is the
+// same light (RelitLamp::pools / glare, relit_bake.cpp join_lamps: lamps whose head is one fixture's join it). Older
 // files are not read.
 inline constexpr uint32_t kRelitDataVersion = 31;
 inline constexpr uint32_t kRelitDataOldestRead = 31;

@@ -3163,7 +3163,8 @@ void check_fitting_heads(Tally* tally)
 }
 
 // (round LAMPS3 - every light the original has, from a fixture) Drawn-lit is evidence, not a gate: a head is the fitting
-// drawn lit where there is one, else the geometry drawn brightest; a pool card finds a troffer row whose middle is out of
+// drawn lit (with none drawn lit, none - the brightest geometry was a window frame or the water); a pool card finds a
+// troffer row whose middle is out of
 // its cone by the row's nearest point; two pools under one fixture add their light, a halo is the same light (the
 // largest); a candidate drawn lit is a lamp; a lantern pane with a pool under it is no sign; an indoor luminaire of a
 // fitting's size lights though the bake calls it dark.
@@ -3178,11 +3179,9 @@ void check_lamps3(Tally* tally)
         const std::vector<rt::FittingTriangle> head = rt::relit_fitting_head(lit_one, 100.0);
         const std::vector<rt::FittingTriangle> dim{triangle(0x30, 1.0), triangle(0x60, 50.0), triangle(0x60, 20.0)};
         const std::vector<rt::FittingTriangle> brightest = rt::relit_fitting_head(dim, 15.0);
-        tally->check(head.size() == 2 && head.at(0).bright == 0x90 && head.at(1).bright == 0x80 && brightest.size() == 2 &&
-                         brightest.at(0).bright == 0x60 && brightest.at(0).distance == 20.0 &&
-                         brightest.at(1).distance == 50.0,
-                     text::format("a head: %zu drawn-lit triangles of 3 (2 wanted, the dimmer left out); with none drawn "
-                                  "lit the brightest first, the nearer of equal brightness (%zu taken)",
+        tally->check(head.size() == 2 && head.at(0).bright == 0x90 && head.at(1).bright == 0x80 && brightest.empty(),
+                     text::format("a head: %zu drawn-lit triangles of 3 (2 wanted, the nearest first, the dimmer left "
+                                  "out); with none drawn lit %zu taken (none)",
                                   head.size(), brightest.size()));
     }
     // (2) a pool card at the end of a troffer row: the row's middle 60 degrees off the vertical, its near end over it

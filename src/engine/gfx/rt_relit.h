@@ -591,9 +591,6 @@ struct RelitLamp {
     // (`unshaded`) where the bake's sun reaches none of it: its own light, as a lit sign's. One piece of evidence that a
     // candidate is a lamp (unconfirmed_candidate), never a gate.
     bool drawn_lit = false;
-    // (round LAMPS3, the bake's) a light node with no fixture drawn lit in its reach: its head is looked for within its
-    // own core round its authored place (the geometry drawn brightest there)
-    bool head_at_core = false;
     // (round LAMPS3, the bake's - relit_lamp_models) the share of its flux its pools bring (lm: the pools' sum), for a
     // pool joining it later (relit_bake.cpp join_lamps: pools add, the rest is the largest)
     float pool_lumens = 0.0F;
@@ -636,12 +633,10 @@ struct FittingTriangle {
 // The most a lit fitting's luminous surface covers for a lamp of `lumens` (world units^2): its flux at the dimmest face
 // a lit fitting shows (lamp_fixtures.h kLitFittingLeast) - Phi / (pi L).
 [[nodiscard]] double lit_fitting_area(float lumens);
-// (round LAMPS3 - one rule: the fixture is the geometry the evidence points at, drawn-lit the first evidence of which)
-// A lamp's head among the region's triangles (lit_fitting_triangles): the ones the original drew lit (full-bright) where
-// there are any - the nearest first; else the ones it drew brightest there - the brightest first, the nearest of equal
-// brightness - each taken until their area holds `luminous` (world units^2: the fitting's luminous area). Was: the
-// full-bright ones or none - a lamp whose fitting the original didn't draw lit sent nothing (Barcelona's street lamp by the
-// fountain, its glow card's light lost).
+// (round LAMPS3) A lamp's head among the region's triangles (lit_fitting_triangles): the ones the original drew lit
+// (full-bright), the nearest first, taken until their area holds `luminous` (world units^2: the fitting's luminous area).
+// Tried and refused: with none drawn lit, the ones it drew brightest - Barcelona's shop front's window frames and its
+// fountain's water lit as lamps (blobs on surfaces that are no fixture).
 [[nodiscard]] std::vector<FittingTriangle> relit_fitting_head(std::vector<FittingTriangle> region, double luminous);
 // (round L) Where a lamp's light comes from.
 enum class RelitLampSource : uint8_t {
@@ -846,22 +841,20 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
 //      for a card lying flat and facing up (a pool of light on a floor - pool_card_lamp) the fixture within its cone
 //      (kPoolConeDegrees from the vertical, at least kPoolLeastMount over it, the pool in its sight - one ray) most
 //      nearly straight over it - with none, the fitting the original drew lit (every corner at full brightness) most
-//      nearly straight over it within the cone (round LAMPS3: else the face toward the floor it drew brightest there -
-//      drawn-lit is evidence, not a gate): the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
+//      nearly straight over it within the cone: the card's lamp is put on that fitting (RelitLamp::on_fitting), its head
 //      the fitting's geometry; for any other card the fixture nearest its centre within the card's own extent (its
 //      core) and the fixture's (round LAMPS3: both tested at the fixture's nearest point - a line's along its length,
 //      a troffer row's end over a pool). That fixture is then marked (RelitLamp::marked: the artists' mark of a
 //      lamp - lit by its model where the bake can't tell it, as an artists' glow was) and takes a saturated card's colour
 //      (a neon's or a sign's glow) and its evidence (round LAMPS3: RelitLamp::pools - a pool card's core, the pools
 //      under one fixture add - and glare - another card's, the same light: the largest); the card leaves the list. A pool
-//      card with no face over it in its cone leaves the list (the open sky over it - nothing to emit from); any other
-//      card with none stays - its head is looked for in its column (lit_fitting_triangles, relit_fitting_head: drawn
-//      lit first, else drawn brightest), and with none it lights nothing.
+//      card with no fitting in its cone leaves the list (nothing to emit from); any other card with none stays - its head
+//      is looked for on the fitting drawn lit in its column (lit_fitting_triangles, relit_fitting_head), and with none it
+//      lights nothing.
 //   3. LIGHT NODES: each of the game's lights takes the nearest glowing fixture within its reach as its emitter
 //      (relit_adopt_game_lights) - else the nearest fitting drawn lit (full-bright, its face down) within its reach, its
-//      head that fitting's lit geometry; (round LAMPS3) with neither its head is the geometry the original drew
-//      brightest within its own core (RelitLamp::head_at_core); with none it stays a small light at its authored place
-//      (RelitLamp::node_at keeps that place on the head that took it, for a head that ends with no surface).
+//      head that fitting's lit geometry; with neither it stays a small light at its authored place (RelitLamp::node_at
+//      keeps that place on the head that took it, for a head that ends with no surface).
 // No lamp is moved: the bake gives a lamp brightness and colour, never a position (round U0b's rule). Replaces the pool
 // cards' mounting (round HAZE / GLOW: a card hung kPoolMount under the surface over it, a fitted panel) and the lamps
 // fitted from the bake's pools (round indoor lamps' find_pool_lamps: a panel hung over a surplus of light).
@@ -888,7 +881,6 @@ struct FixtureOwners {
     std::size_t nodes = 0;              // the game's lights ...
     std::size_t nodes_on_fixtures = 0;  // ... carried by a fixture (or a card's head)
     std::size_t nodes_on_fittings = 0;  // ... else put on a fitting drawn lit within their reach
-    std::size_t nodes_at_core = 0;      // ... else their head looked for within their core (round LAMPS3)
     // (round LAMPS) where each lamp of the list as it was went: its index in the list now, kNoEmitter where it left.
     // Whatever numbers the lamps by the list before (the found emitters' triangles - LevelEmitters::triangle_emitter)
     // reads its lamp through this (relit_bake.cpp triangle_lamp).

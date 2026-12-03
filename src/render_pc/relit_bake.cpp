@@ -490,10 +490,9 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
         const rt::RelitLamp& lamp = core::at(lamps, li);
         std::array<float, 4> extent = core::at(card_extent, li);
         if (lamp.on_fitting && std::get<0>(extent) > std::get<2>(extent)) {
-            // (a light node put on a fitting: the fitting round it, within its reach - its nearest lit triangles taken;
-            // round LAMPS3: one with no fitting drawn lit in its reach, the geometry within its own core)
+            // (a light node put on a fitting: the fitting round it, within its reach - its nearest lit triangles taken)
             extent = {rt::x_of(lamp.position), rt::z_of(lamp.position), rt::x_of(lamp.position), rt::z_of(lamp.position)};
-            const float reach = lamp.head_at_core ? lamp.core : lamp.reach;
+            const float reach = lamp.reach;
             extent = {std::get<0>(extent) - reach, std::get<1>(extent) - reach, std::get<2>(extent) + reach,
                       std::get<3>(extent) + reach};
         }
@@ -511,8 +510,8 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
         }
         // (round FIXTURE) the geometry in its cards' column (x, z within their extent; within its size of it in height),
         // not a card's; a panel's in its plane (the diffuser, not the housing's sides); (round LAMPS3) the triangles the
-        // original drew lit there (every corner full-bright - unshaded, as a lamp's lit fitting) where it drew any, else
-        // the ones it drew brightest - its head (rt_relit.h relit_fitting_head) - and it must hold the flux at its kind's
+        // original drew lit there (every corner full-bright - unshaded, as a lamp's lit fitting) - its head (rt_relit.h
+        // relit_fitting_head) - and it must hold the flux at its kind's
         // brightest face: a few triangles of a sign or a lantern's frame over a big lamp's card would send it at 10^7
         // cd/m^2 - no lit fitting's
         const rt::FixtureValues& values = rt::fixture_values(static_cast<rt::LampFixture>(lamp.fixture));
@@ -1754,13 +1753,13 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
                 "collision's extent): %zu lamps outside it or reaching no collision face (backdrops, no lamp); %zu pool cards, %zu on the fixture in their "
                 "cone, %zu on the surface in it (their head the fitting drawn lit there, or nothing); %zu other light cards, %zu on the fixture they were drawn round (the cards light nothing: their "
                 "look); %zu fixtures marked; %zu of %zu light nodes (%zu listed) on the nearest fixture in their reach, %zu "
-                "on a fitting drawn lit there, %zu with their head looked for within their core",
+                "on a fitting drawn lit there, the rest at their authored place",
                 bounds.known ? "known" : "unknown", static_cast<double>(rt::x_of(bounds.low)),
                 static_cast<double>(rt::y_of(bounds.low)), static_cast<double>(rt::z_of(bounds.low)),
                 static_cast<double>(rt::x_of(bounds.high)), static_cast<double>(rt::y_of(bounds.high)),
                 static_cast<double>(rt::z_of(bounds.high)), owners.backdrops, owners.pool_cards, owners.pools_on_fixtures,
                 owners.pools_on_surfaces, owners.cards, owners.cards_on_fixtures, owners.fixtures_marked, owners.nodes_on_fixtures, owners.nodes,
-                lights, owners.nodes_on_fittings, owners.nodes_at_core);
+                lights, owners.nodes_on_fittings);
     }
     data.lamps = static_cast<uint32_t>(lamps.size());
     rt::RelitLampLinks links;
