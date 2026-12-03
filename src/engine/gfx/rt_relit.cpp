@@ -4318,6 +4318,24 @@ Rgbf hue_of(const Rgbf& colour)
     return y > 0.0F ? scaled(colour, 1.0F / y) : Rgbf{1.0F, 1.0F, 1.0F};
 }
 
+// (round U0 COLOUR - rt_relit.h kWhiteLightLeastKelvin) A white light's colour temperature (0: not one - dark, a coloured
+// light's, or outside a white light's range).
+float white_kelvin(const Rgbf& colour)
+{
+    if (!(luma(colour) > 0.0F) || saturated_colour(colour)) {
+        return 0.0F;
+    }
+    const float kelvin = colour_kelvin(colour);
+    return kelvin >= kWhiteLightLeastKelvin && kelvin <= kWhiteLightMostKelvin ? kelvin : 0.0F;
+}
+
+// A light of colour's luminance as a black body's at kelvin (on the Planckian locus).
+Rgbf on_locus(const Rgbf& colour, float kelvin)
+{
+    const float y = (0.2126F * std::get<0>(colour)) + (0.7152F * std::get<1>(colour)) + (0.0722F * std::get<2>(colour));
+    return scaled(hue_of(blackbody_colour(kelvin)), y);
+}
+
 } // namespace
 
 LampFixtures lamp_fixtures(const RelitLamp& lamp, LampFixture fixture, float area)
@@ -4410,6 +4428,32 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             counts.exposure = std::exp(centre);
         }
     }
+    // (round U0 COLOUR) each kind's white-light temperature as the level's solved lamps measured it (rt_relit.h
+    // kWhiteLightLeastKelvin): the median of theirs, kLeastExposureLamps at least
+    {
+        std::array<std::vector<float>, kLampFixtures> temperatures;
+        for (std::size_t li = 0; li < lamps.size(); ++li) {
+            const RelitLamp& lamp = core::at(lamps, li);
+            const float kelvin = verdict_of(li) == RelitLampTold::kSolved ? white_kelvin(lamp.light) : 0.0F;
+            if (kelvin > 0.0F) {
+                core::at(temperatures, static_cast<std::size_t>(fixture_for(lamp, lamp.light))).push_back(kelvin);
+            }
+        }
+        for (std::size_t fi = 0; fi < temperatures.size(); ++fi) {
+            std::vector<float>& kind = core::at(temperatures, fi);
+            core::at(counts.kelvin_lamps, fi) = kind.size();
+            if (kind.size() >= kLeastExposureLamps) {
+                std::ranges::sort(kind);
+                const std::size_t half = kind.size() / 2;
+                core::at(counts.kelvin_by_fixture, fi) =
+                    kind.size() % 2 == 0 ? static_cast<float>(kHalf) * (core::at(kind, half - 1) + core::at(kind, half)) : core::at(kind, half);
+            }
+        }
+    }
+    const auto kind_kelvin = [&counts](LampFixture fixture) {
+        const float measured = core::at(counts.kelvin_by_fixture, static_cast<std::size_t>(fixture));
+        return measured > 0.0F ? measured : fixture_values(fixture).kelvin;
+    };
     for (std::size_t li = 0; li < lamps.size(); ++li) {
         RelitLamp& lamp = core::at(lamps, li);
         const RelitLampTold verdict = verdict_of(li);
@@ -4531,6 +4575,15 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             // a sparse or short row).
             glow_row = true;
         }
+        if (source == RelitLampSource::kSolved && !saturated_colour(lamp.light)) {
+            // (round U0 COLOUR) a white lamp the bake told: a black body's light at its measured temperature (the
+            // solve's channels' error off the locus taken out), or its kind's where the measure is no white light's
+            const float measured = white_kelvin(lamp.light);
+            const float kelvin = measured > 0.0F ? measured : kind_kelvin(fixture);
+            if (kelvin > 0.0F) {
+                lamp.light = on_locus(lamp.light, kelvin);
+            }
+        }
         if (model) {
             // Phi = pi L A (or, with no luminous area of a fixture's, its kind's typical fixture's), in its colour: a
             // sign's or a neon's own, a light's own where it is one, else its kind's
@@ -4558,8 +4611,13 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                 lumens > static_cast<double>(values.most_lumens) * fixtures.count) {
                 lumens = static_cast<double>(values.lumens) * fixtures.count;
             }
-            const bool own_light = colour_kelvin(own) > 0.0F && !saturated_colour(own) && luma(own) > 0.0F;
-            const Rgbf hue = values.kelvin <= 0.0F || own_light ? hue_of(own) : blackbody_colour(values.kelvin);
+            // (round U0 COLOUR - rt_relit.h kWhiteLightLeastKelvin) its colour: a light the level defines keeps its own
+            // (a point light, the game's light node: the artists' light), so does a coloured light (a sign's, a neon's -
+            // its colour is its glass's or gas's); a white light's is its kind's temperature as the level's bake measured
+            // it, not its drawn surface's (paint of a source brighter than white)
+            const bool own_light = luma(own) > 0.0F && (lamp.kind == EmitterKind::kPoint || saturated_colour(own));
+            const float kelvin = kind_kelvin(fixture);
+            const Rgbf hue = kelvin <= 0.0F || own_light ? hue_of(own) : hue_of(blackbody_colour(kelvin));
             lamp.light = scaled(hue, relit_lamp_intensity_for(lamp, lumens, unit_lux));
             lamp.luminance = values.luminance;
             if (source == RelitLampSource::kGameLight && area > 0.0F &&

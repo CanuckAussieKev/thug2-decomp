@@ -2026,6 +2026,29 @@ void measure_cost(render::Gpu& gpu)
     vkDestroyQueryPool(state.context.device(), pool, nullptr);
 }
 
+// (round U0 COLOUR) The grey card through the curve: a neutral grey stays neutral at every exposure - the shoulder, the
+// ACES fit (its matrices' rows sum to 1), saturation and contrast at their defaults - each channel within 1 / 1000 of the
+// others (the pass is the processor's twin within a step: check_curve).
+void check_grey_card(Tally* tally)
+{
+    double worst = 0.0;
+    for (const unsigned curve : {0U, 1U, 2U}) {
+        vk::HdrSettings settings;
+        settings.on = true;
+        settings.tonemap = curve;
+        const vk::ToneParameters parameters = vk::tone_parameters(settings);
+        for (float grey = 1.0e-4F; grey < 64.0F; grey *= 1.5F) {
+            const std::array<float, 3> mapped = vk::tone_map_reference(parameters, nullptr, {grey, grey, grey});
+            const float most = std::max({mapped[0], mapped[1], mapped[2]});
+            const float least = std::min({mapped[0], mapped[1], mapped[2]});
+            worst = std::max(worst, static_cast<double>(most - least));
+        }
+    }
+    tally->check(worst <= 1.0e-3, text::format("the grey card through each curve (shoulder, ACES, Hill's ACES) from 1e-4 to 64: "
+                                               "the channels apart by at most %.2g (within 1e-3)",
+                                               worst));
+}
+
 void check_cube_files(Tally* tally)
 {
     text::print(".cube files:\n");
@@ -2172,6 +2195,7 @@ int run(const Options& options, SDL_Window* window)
     check_back_buffer(gpu, &tally);
     check_linear_blend(gpu, &tally);
     check_cube_files(&tally);
+    check_grey_card(&tally);
     measure_cost(gpu);
     vk::set_hdr_settings({});
     vk::gpu_context().shutdown();

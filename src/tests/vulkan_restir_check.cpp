@@ -23,6 +23,8 @@
 //   - (round PT4d) the same as a temporal denoiser gets it (a running average over the frames): with permutation
 //     sampling and the boiling filter (vulkan_light_list.h restir_denoiser_glsl) the error's frame-to-frame correlation
 //     and what the running average still varies by lower than without; the mean within 2 % of the exact light;
+//   - (round U0 COLOUR) the grey card: the still scene's white lamps and disc on grey surfaces - the direct light's channels
+//     within 1 % of each other (ReSTIR's and the reference's);
 //   - no estimate NaN or infinite; the validation layer silent; the passes' device time printed.
 //   thug2_vulkan_restir_check [--device N] [--display N] [--no-validation]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
@@ -950,6 +952,34 @@ void check_device(render::Gpu& gpu, Tally* tally)
                  text::format("still: ReSTIR (temporal + spatial) %.5f +- %.5f, the reference %.5f +- %.5f (%+.2f %%)",
                               full.mean, full.sigma, ref_a.mean, ref_a.sigma,
                               100.0 * (full.mean - ref_a.mean) / std::max(ref_a.mean, 1e-12)));
+    // (round U0 COLOUR) the grey card: the still scene's lamps and disc are white and its surfaces grey - its direct light
+    // neutral, each channel's mean within 1 % of the others' (ReSTIR's and the reference's): no route turns a hue
+    {
+        const auto spread_of = [&region_a](const Answer& answer, std::array<double, 3>* means) {
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                double sum = 0.0;
+                std::size_t count = 0;
+                for (std::size_t i = 0; i < answer.pixels.size() && i < region_a.size(); ++i) {
+                    if (core::at(region_a, i) != 0) {
+                        sum += static_cast<double>(core::at(core::at(answer.pixels, i), ch));
+                        ++count;
+                    }
+                }
+                core::at(*means, ch) = count > 0 ? sum / static_cast<double>(count) : 0.0;
+            }
+            const double most = std::max({means->at(0), means->at(1), means->at(2)});
+            const double least = std::min({means->at(0), means->at(1), means->at(2)});
+            return most > 0.0 ? (most - least) / most : 1.0;
+        };
+        std::array<double, 3> got{};
+        std::array<double, 3> want{};
+        const double spread_got = spread_of(full, &got);
+        const double spread_want = spread_of(ref_a, &want);
+        tally->check(read && spread_got <= 0.01 && spread_want <= 0.01,
+                     text::format("the grey card's direct light r / g / b: ReSTIR %.5f / %.5f / %.5f (spread %.3f %%), the "
+                                  "reference %.5f / %.5f / %.5f (%.3f %%; each within 1 %%)",
+                                  got[0], got[1], got[2], 100.0 * spread_got, want[0], want[1], want[2], 100.0 * spread_want));
+    }
     plan.spatial = 0;
     plan.temporal = false;
     const Answer alone = restir(gpu, targets, everything, plan, region_a, &read);

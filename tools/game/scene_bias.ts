@@ -110,6 +110,25 @@ export const kSceneSpots: SceneSpot[] = [
         direction: { x: 0.977, y: -0.209, z: -0.035 },
     },
     {
+        // (round U0 COLOUR) Training's grey floor under its high-bays (the user's 2026-12-03 09-54-36 sidecar): the
+        // "teal" floor - its colour balance against the original's and the reference's
+        name: "tru",
+        level: "tr",
+        skater: { x: -285.3, y: -765.4, z: -3322.8 },
+        heading: 173.6,
+        camera: { x: -301.1, y: -687.6, z: -3182.1 },
+        direction: { x: 0.11, y: -0.182, z: -0.977 },
+    },
+    {
+        // (round U0 COLOUR) Barcelona's plaza by the green-lit shop front at night (the user's 2026-12-03 15-20-58)
+        name: "ban",
+        level: "ba",
+        skater: { x: 3092.3, y: 97.2, z: 626.1 },
+        heading: 129.1,
+        camera: { x: 2980.4, y: 165.4, z: 715.2 },
+        direction: { x: 0.777, y: -0.115, z: -0.619 },
+    },
+    {
         // (round DENOISE) Training's floor and ramps at night with no upscaler (the user's 2026-12-02 17-10-35 sidecar):
         // ReSTIR's light with no Ray Reconstruction - the built-in denoiser's spot
         name: "trn",

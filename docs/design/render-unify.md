@@ -184,6 +184,62 @@ Ranked by how much of the frame they can move and how systematic they are:
 Not suspects (checked): texture filtering in display space (hue-neutral), the vertex x2 vs 255 / 128 (achromatic),
 Rec.601 vs 709 (scale only), the denoiser's and upscalers' demodulation (self-consistent), the swapchain (one encode).
 
+### 2.3 Measured (round U0 COLOUR, 2026-12-03)
+
+Linear r / g / b shares (each channel over their sum) of the user's two views at 1280 x 720 - Training's floor (the
+09-54-36 pose, `scene_bias` spot `tru`) and Barcelona's shop front at night (15-20-58, `ban`) - in the Direct3D 9
+renderer (its PNG decoded with 2.2), the realtime frame and the 512-spp reference (`tools/game/colour_balance.ts`):
+
+| View | Direct3D 9 | realtime before | reference before | realtime after | reference after |
+|---|---|---|---|---|---|
+| TR floor (left third) | 0.380 / 0.350 / 0.270 | 0.332 / 0.352 / 0.316 | 0.331 / 0.352 / 0.317 | 0.466 / 0.316 / 0.218 | 0.466 / 0.316 / 0.218 |
+| TR, the frame below the HUD | 0.355 / 0.356 / 0.289 | 0.307 / 0.349 / 0.344 | 0.307 / 0.349 / 0.344 | 0.442 / 0.319 / 0.239 | 0.441 / 0.319 / 0.239 |
+| BA night, below the HUD | (no night: its day 0.403 / 0.376 / 0.221) | 0.254 / 0.579 / 0.167 | 0.253 / 0.579 / 0.169 | 0.244 / 0.586 / 0.170 | 0.243 / 0.586 / 0.171 |
+| BA at its own time (day) | 0.403 / 0.376 / 0.221 | 0.428 / 0.341 / 0.231 | 0.425 / 0.341 / 0.234 | 0.428 / 0.341 / 0.231 | - |
+
+The realtime frame is the reference's within 0.002 of every share, at both views and both times: **no route of the one
+path turns a hue** (DI, GI, the cache, the denoisers, the upscaler). The grey-card cases agree: a neutral grey under
+neutral light comes out with r = g = b to 0.000 % through ReSTIR DI and GI with the cache (and the reference), our
+denoiser changes each channel's mean by the same factor, the three tone curves keep greys within 5e-6. The shift is in
+the inputs. Each suspect's share at TR / BA:
+
+1. **Lamp hues - the cause at Training.** The high-bays over Training's floor are lamps the bake couldn't tell; their
+   colour was their drawn light cards' (`relit_lamp_models`: a modelled lamp took its own colour when it lay within
+   0.03 uv of the Planckian locus) - a pale cyan, 7 860 K at +0.010 Duv. Their light at the floor (flux / d^2-weighted,
+   `thug2_vulkan_rt_relit_check --lamps <file.relit> --near x,y,z`) was 0.300 / 0.353 / 0.347: the user's frame's
+   0.30 / 0.35 / 0.35 exactly. The bake's own light on that floor (Direct3D 9 over our albedo) is 6 570 K +0.009 Duv.
+   The solved lamps were off the locus too (Training's high-bays 3 650 - 12 900 K, +0.011 Duv; Barcelona's 20 100 K
+   ceiling panel): the per-channel solve's error. Fixed at the root (rt_relit.h kWhiteLightLeastKelvin, relit data
+   v27): a white lamp's light is a black body's - a solved one's at its measured temperature when that is a white
+   light's (1 700 - 7 040 K, ANSI C78.377's range), a modelled one's at its kind's temperature as the level's solved
+   lamps measured it (their median; Training's high-bays 4 887 K), never its drawn surface's; the level's own lights
+   (point lights, light nodes) and coloured lights (signs, neon) keep their colour.
+2. **Blue sky / moon on yellow-green albedos: 0.** Training is lit indoors by its lamps (night and its own time give
+   the same shares). The camera is daylight-balanced (D65, round L), so the full moon (red 1.17 / blue 0.73 of the
+   sun's) records warm: Barcelona's moonlit wall is 0.516 / 0.396 / 0.089.
+3. **Albedo saturation through the bounce: away from green.** The levels' textures lean red, not green (texel-weighted
+   linear means: TR 0.373 / 0.331 / 0.296, BA 0.383 / 0.334 / 0.284, AU 0.379 / 0.329 / 0.291, BO 0.365 / 0.332 /
+   0.303), so albedo^n saturates toward orange.
+4. **2.2 vs the sRGB curve: < 0.001.** The four levels' texture shares are the same to three decimals either way;
+   the texel-weighted saturation of the textures' means rises 0.005 - 0.007 with the power (3 - 6 % of texels have a
+   channel under display 0.04). Not worth a second transfer.
+5. **The seedvr2 set: 0 at TR and BA** - it holds AU and BO only (the user's `texture_set=seedvr2` changes nothing
+   there). On AU and BO the set's texel-weighted share equals the original's to three decimals, its brightness +1.1 /
+   +1.3 %; a few small textures drift (one 64 x 64 AU texture +0.24 green share).
+6. **Water's hue model: 0** - no water in either view. (The model takes its hue from the authored tint, red absorbed
+   first as in water's absorption spectrum; not measured here.)
+7. **ACES (Hill's fit): amplifies what is there.** Greys stay grey (5e-6); a dark colour (exposed 0.02 - 0.1) gains
+   0.02 - 0.14 in its dominant share, a bright one desaturates. Training's floor: the linear 0.307 / 0.349 / 0.344 is
+   shown 0.302 / 0.353 / 0.345 (before) - a teal it was given, not one it made.
+8. **Authored: Barcelona's night green.** The shop front's light is green signs and the game's own green light nodes
+   (0.16 / 0.62 / 0.22, Duv 0.059 - a coloured light), up to 20 000 lm each; the lamp fix leaves it (0.579 -> 0.586).
+   Training's steam (round FIREFLY) likewise.
+
+After the fix Training's floor is warmer than Direct3D 9's (+0.086 red share): the level's high-bays measure 4 887 K
+by their solved median, shown by a daylight-balanced camera, where the original's art painted that hall's light near
+display white (6 570 K). Two follow-ups for the user to decide: a modelled lamp's colour from the bake's light where it
+shines (local, the pool's), and whether the camera should keep a fixed daylight white balance.
+
 ---
 
 ## 3. The target: one path

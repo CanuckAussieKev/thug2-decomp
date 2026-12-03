@@ -22,6 +22,8 @@
 //     secondary vertices' local lights by RIS over 8 of the pool's picks - the floor's mean the reference's (within 3 %,
 //     as one pick's), its flicker frame to frame under 0.75 x one pick's;
 //   - disocclusion: the camera swapped between two views every frame (history across the other view): within 2 %;
+//   - (round U0 COLOUR) the grey card: the room, a neutral sun and sky, grey surfaces - the indirect light's channels within
+//     1 % of each other (ReSTIR GI with the radiance cache, and the reference);
 //   - no estimate NaN or infinite; the validation layer silent; the passes' device time printed.
 //   thug2_vulkan_restir_gi_check [--device N] [--display N] [--no-validation]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
@@ -1596,6 +1598,53 @@ void check_device(render::Gpu& gpu, Tally* tally)
                                       p.mean, g.mean, percent(p.mean, g.mean)));
         }
         for (SceneMesh& mesh : painted) {
+            release_mesh(gpu, &mesh);
+        }
+    }
+
+    // 7. (round U0 COLOUR) the grey card: the room lit through its roof by a neutral sun and sky, every surface a neutral
+    // grey - the indirect light (ReSTIR GI's reservoirs, their reuse and the radiance cache's further bounces) neutral too:
+    // each channel's mean within 1 % of the others', ReSTIR's and the reference's alike. A route that converted one
+    // channel differently (a transfer, a weight, a tint) would show here as a hue.
+    text::print("the grey card (the room, a neutral sun and sky, neutral grey surfaces - every bounce neutral):\n");
+    {
+        std::array<SceneMesh, 1> room{};
+        const bool built = make_mesh(gpu, room_triangles(), false, &room.at(0));
+        tally->check(built, "the grey room made");
+        if (built) {
+            Lighting neutral;
+            neutral.lamps.clear();
+            neutral.sky = {0.3F, 0.3F, 0.3F};
+            neutral.sun_light = {1.0F, 1.0F, 1.0F};
+            neutral.sun_toward = {0.2F, 0.95F, 0.15F};
+            neutral.albedo = 0.5F;
+            RunPlan grey_plan = plan;
+            grey_plan.camera = [](int /*frame*/) { return kEyeRoom; };
+            grey_plan.settle = 64;
+            const std::span<const SceneMesh> scene(room);
+            const Region all = every_pixel();
+            const Answer r = reference_gi(gpu, targets, scene, kEyeRoom, neutral, all, kReferenceBatches, &read);
+            const Answer g = restir_gi(gpu, targets, scene, neutral, grey_plan, all, &read);
+            not_finite += r.not_finite + g.not_finite;
+            const auto channel_spread = [&all](const Answer& answer, std::array<double, 3>* means) {
+                for (int ch = 0; ch < 3; ++ch) {
+                    core::at(*means, static_cast<std::size_t>(ch)) = region_mean(answer.pixels, all, ch);
+                }
+                const double most = std::max({means->at(0), means->at(1), means->at(2)});
+                const double least = std::min({means->at(0), means->at(1), means->at(2)});
+                return most > 0.0 ? (most - least) / most : 1.0;
+            };
+            std::array<double, 3> got{};
+            std::array<double, 3> want{};
+            const double spread_got = channel_spread(g, &got);
+            const double spread_want = channel_spread(r, &want);
+            tally->check(read && spread_got <= 0.01 && spread_want <= 0.01,
+                         text::format("the grey card's indirect light r / g / b: ReSTIR GI %.5f / %.5f / %.5f (spread %.3f %%), "
+                                      "the reference %.5f / %.5f / %.5f (%.3f %%; each within 1 %%)",
+                                      got[0], got[1], got[2], 100.0 * spread_got, want[0], want[1], want[2],
+                                      100.0 * spread_want));
+        }
+        for (SceneMesh& mesh : room) {
             release_mesh(gpu, &mesh);
         }
     }
