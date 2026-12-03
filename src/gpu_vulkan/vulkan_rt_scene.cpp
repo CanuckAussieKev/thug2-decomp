@@ -44,6 +44,7 @@
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
+#include "gpu_vulkan/vulkan_layer_tiles.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_path_reference.h"
 #include "gpu_vulkan/vulkan_restir_di.h"
@@ -4361,6 +4362,7 @@ void release_ray_tracing(Backend& state)
     release_surface_light(state);
     uninstall_front_layer(); // (round FL)
     release_front_layer(state);
+    release_layer_tiles(state); // (round U1 LAYERS: layer 0's tile list)
     uninstall_denoiser(); // (round DENOISE)
     release_denoiser(state);
     uninstall_path_reference(); // (path tracing, stage 1)

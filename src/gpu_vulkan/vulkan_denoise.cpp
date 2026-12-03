@@ -21,6 +21,8 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_frames.h"
+#include "gpu_vulkan/vulkan_front_layer.h"
+#include "gpu_vulkan/vulkan_layer_tiles.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_motion.h"
@@ -83,8 +85,9 @@ struct DenoiseBlock {
     std::array<uint32_t, 4> guide{};       // xy the guides' device address, z this frame's stamp
     std::array<float, 4> tune{};           // x the luminance sigma, y / z the pre-pass's radii, w the independent frames
     std::array<float, 4> prev_forward{};   // (round DENOISE2) xyz the last view's forward; w 1: the view's motion bound
+    std::array<uint32_t, 4> tiles{};       // (round U1 LAYERS) xy the layer's tile list (vulkan_layer_tiles.h), z the layer
 };
-static_assert(sizeof(DenoiseBlock) == (3 * 64) + (7 * 16), "the shader's block (std140)");
+static_assert(sizeof(DenoiseBlock) == (3 * 64) + (8 * 16), "the shader's block (std140)");
 
 constexpr const char* kHistoryGlsl = R"(
 // (round DENOISE - vulkan_denoise.h denoise_history_glsl) The temporal stage every denoiser here shares (the front layer's
@@ -155,6 +158,7 @@ layout(std140, set = 0, binding = 0) uniform DenoiseBlock {
     uvec4 guide;
     vec4 tune;
     vec4 prev_forward;
+    uvec4 tiles;
 } pass;
 layout(push_constant) uniform Iteration { ivec4 it; }; // x the taps' step (pixels), y 1: the last pass
 layout(set = 0, binding = 1, r32f) uniform readonly image2D u_depth;
@@ -332,10 +336,11 @@ float specular_power(float rough) { return SPECULAR_NORMAL_POWER / max(rough * r
 constexpr const char* kFireflyGlsl = R"(
 void main()
 {
-    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+    ivec2 local; // (round U1 LAYERS: the layer's tiles - vulkan_layer_tiles.h)
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
+    ivec2 p = pass.rect.xy + local;
     Px c = pixel_at(p);
     imageStore(geometry_now, p, c.valid ? uvec4(floatBitsToUint(c.z), geometry_word(c.n, c.rough), 0u, 0u) : uvec4(0u));
     vec3 d = good3(imageLoad(io_diffuse, p).rgb);
@@ -389,10 +394,11 @@ uint hash(uint x)
 }
 void main()
 {
-    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+    ivec2 local; // (round U1 LAYERS: the layer's tiles - vulkan_layer_tiles.h)
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
+    ivec2 p = pass.rect.xy + local;
     vec4 d4;
     vec4 s4;
     work_of(imageLoad(work_from, p), d4, s4);
@@ -522,10 +528,11 @@ vec4 advance(bool had, vec3 now, vec3 slow, float frames, vec3 fast, float momen
 }
 void main()
 {
-    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+    ivec2 local; // (round U1 LAYERS: the layer's tiles - vulkan_layer_tiles.h)
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
+    ivec2 p = pass.rect.xy + local;
     vec4 d4;
     vec4 s4;
     work_of(imageLoad(work_from, p), d4, s4);
@@ -594,10 +601,11 @@ void main()
 constexpr const char* kVarianceGlsl = R"(
 void main()
 {
-    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+    ivec2 local; // (round U1 LAYERS: the layer's tiles - vulkan_layer_tiles.h)
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
+    ivec2 p = pass.rect.xy + local;
     vec4 d;
     vec4 s;
     work_of(imageLoad(work_from, p), d, s);
@@ -646,10 +654,11 @@ void main()
 constexpr const char* kAtrousGlsl = R"(
 void main()
 {
-    ivec2 p = pass.rect.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), pass.rect.zw))) {
+    ivec2 local; // (round U1 LAYERS: the layer's tiles - vulkan_layer_tiles.h)
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
         return;
     }
+    ivec2 p = pass.rect.xy + local;
     bool last = it.y != 0;
     uvec4 own = imageLoad(work_from, p);
     vec4 d;
@@ -747,6 +756,7 @@ std::string shader_source(Pass which)
     const std::string boiling = "@BOILING@";
     common.replace(common.find(boiling), boiling.size(), std::to_string(kRestirBoilingStrength));
     source += common;
+    source += layer_tiles_glsl(); // (round U1 LAYERS: each pass over a layer's tiles)
     source += denoise_history_glsl();
     switch (which) {
     case Pass::kFirefly: source += kFireflyGlsl; break;
@@ -758,12 +768,8 @@ std::string shader_source(Pass which)
     return source;
 }
 
-struct DenoiseState {
-    VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
-    VkPipelineLayout layout = VK_NULL_HANDLE;
-    std::array<VkPipeline, kPasses> pipelines{};
-    bool failed = false;
-    DenoiseMode mode = DenoiseMode::kSettings;
+// (round U1 LAYERS) A layer's guides, histories and images (0 the opaque surfaces, 1 the front layer).
+struct DenoiseLayer {
     // the guides ReSTIR GI writes (a uvec4 a pixel of the view)
     DeviceBuffer guides;
     uint64_t guide_serial = 0; // (the frame whose GI pass was given the guides)
@@ -781,8 +787,19 @@ struct DenoiseState {
     std::array<float, 16> prev_to_world{};
     std::array<float, 4> prev_eye{};
     std::array<float, 3> prev_forward{};
-    bool began_motion = false; // (round DENOISE2) this view's motion begun by the listener (no upscaler took it)
     float prev_exposure = 0.0F;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+struct DenoiseState {
+    VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::array<VkPipeline, kPasses> pipelines{};
+    bool failed = false;
+    DenoiseMode mode = DenoiseMode::kSettings;
+    std::array<DenoiseLayer, 2> layers{};
+    bool began_motion = false; // (round DENOISE2) this view's motion begun by the listener (no upscaler took it)
     uint64_t passes = 0;
     uint64_t last_frame = 0;
     uint32_t width = 0;
@@ -907,7 +924,9 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
                                .extent = extent,
                                .levels = 1,
                                .samples = VK_SAMPLE_COUNT_1_BIT,
-                               .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                               // (round U1 LAYERS: cleared too - layer 1's geometry each frame)
+                               .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                .alpha_one = false};
     if (!state.memory.create_image(request, image)) {
         *image = Image{};
@@ -923,7 +942,10 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
 // its neighbours - an error correlated over frames and patches, longer than Ray Reconstruction's own history takes in: it
 // kept it as low-frequency blotches that move (Barcelona's floor at night, a still camera: 16 x 16 blocks' temporal
 // deviation p99 2.6 luma against ours' 1.0). Our temporal stage (64 frames with the anti-lag) averages it out first.
-bool wanted(Backend& state)
+// (Round U1 LAYERS) Layer 1 - the front layer - always (the setting's rr aside): Ray Reconstruction is given it in the
+// colour with its material over the guides, but its light reaches RR as one frame's ReSTIR samples otherwise - before, the
+// front layer had its own history and filter whatever the setting (round U6 removes `rr` without ours).
+bool wanted(Backend& state, uint32_t layer)
 {
     const DenoiseState& own = denoise_state();
     if (own.failed || !state.context.ray_tracing_enabled()) {
@@ -932,7 +954,7 @@ bool wanted(Backend& state)
     if (own.mode != DenoiseMode::kSettings) {
         return own.mode == DenoiseMode::kOn;
     }
-    return upscale_settings_locked().denoiser != Denoiser::kRr;
+    return layer == 1 || upscale_settings_locked().denoiser != Denoiser::kRr;
 }
 
 Image* colour_image_of(Surface* surface)
@@ -959,7 +981,7 @@ void begin_denoise_motion(Backend& state, const rt::ViewDrawn& view)
 {
     DenoiseState& own = denoise_state();
     own.began_motion = false;
-    if (state.motion.active || !wanted(state) || upscale_settings_locked().upscaler != Upscaler::kOff) {
+    if (state.motion.active || !wanted(state, 0) || upscale_settings_locked().upscaler != Upscaler::kOff) {
         return;
     }
     const Image* const colour = colour_image_of(core::at(state.targets, 0));
@@ -1047,15 +1069,17 @@ void release_denoiser(Backend& state)
             vkDestroyDescriptorSetLayout(device, own.set_layout, nullptr);
         }
     }
-    for (std::array<Image, 2>* pair : {&own.diffuse, &own.specular, &own.geometry, &own.work}) {
-        for (Image& image : *pair) {
-            if (image.image != VK_NULL_HANDLE) {
-                state.memory.destroy_image(&image);
+    for (DenoiseLayer& layer : own.layers) {
+        for (std::array<Image, 2>* pair : {&layer.diffuse, &layer.specular, &layer.geometry, &layer.work}) {
+            for (Image& image : *pair) {
+                if (image.image != VK_NULL_HANDLE) {
+                    state.memory.destroy_image(&image);
+                }
             }
         }
-    }
-    if (own.guides.buffer != VK_NULL_HANDLE) {
-        state.memory.destroy_buffer(&own.guides);
+        if (layer.guides.buffer != VK_NULL_HANDLE) {
+            state.memory.destroy_buffer(&layer.guides);
+        }
     }
     const DenoiseMode mode = own.mode;
     const uint64_t passes = own.passes;
@@ -1064,10 +1088,10 @@ void release_denoiser(Backend& state)
     own.passes = passes;
 }
 
-DenoiseGuide denoise_guide_for_view(Backend& state, uint32_t width, uint32_t height)
+DenoiseGuide denoise_guide_for_view(Backend& state, uint32_t width, uint32_t height, uint32_t layer)
 {
-    DenoiseState& own = denoise_state();
-    if (width == 0 || height == 0 || !wanted(state)) {
+    DenoiseLayer& own = core::at(denoise_state().layers, layer);
+    if (width == 0 || height == 0 || !wanted(state, layer)) {
         return {};
     }
     const VkDeviceSize bytes = kGuideBytes * width * height;
@@ -1089,29 +1113,27 @@ DenoiseGuide denoise_guide_for_view(Backend& state, uint32_t width, uint32_t hei
     return {.address = vkGetBufferDeviceAddress(state.context.device(), &info), .stamp = own.stamp};
 }
 
-bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
+namespace {
+
+// (round U1 LAYERS) One layer's passes: its inputs (layer 0 the view's, layer 1 the front layer's), its tiles, its guides
+// (ReSTIR GI's this frame), the view's motion (layer 0 alone - the prepass's draws wrote it). False: none recorded.
+bool record_layer(Backend& state, const rt::ViewDrawn& view, std::size_t k, const SurfaceInputs& inputs, Image* hit,
+                  const LayerTiles& tiles, Image* motion_image)
 {
-    DenoiseState& own = denoise_state();
+    DenoiseState& shared = denoise_state();
+    DenoiseLayer& own = core::at(shared.layers, k);
     const uint64_t serial = state.frames.serial();
-    if (own.failed || own.guide_serial != serial || own.guides.buffer == VK_NULL_HANDLE) {
+    if (own.guide_serial != serial || own.guides.buffer == VK_NULL_HANDLE) {
+        own.before = false;
         return false;
     }
     own.guide_serial = 0; // (one pass for the guides GI wrote)
-    const SurfaceInputs* const inputs = surface_inputs(state);
-    Image* const hit = restir_gi_specular_hit(state);
-    if (inputs == nullptr || inputs->depth == nullptr || inputs->lamps == nullptr || inputs->lamps_on == nullptr ||
-        inputs->specular == nullptr || hit == nullptr) {
+    if (inputs.depth == nullptr || inputs.lamps == nullptr || inputs.lamps_on == nullptr || inputs.specular == nullptr ||
+        hit == nullptr || tiles.buffer == VK_NULL_HANDLE) {
+        own.before = false;
         return false;
     }
-    std::string error;
-    if (!ensure_pipelines(state, &error)) {
-        own.failed = true;
-        if (first_report(state, kReportPipeline)) {
-            get_log("denoiser: its passes couldn't be made (%s) - the light inputs go to the shading undenoised", error.c_str());
-        }
-        return false;
-    }
-    const Extent extent{.width = inputs->lamps->extent.width, .height = inputs->lamps->extent.height};
+    const Extent extent{.width = inputs.lamps->extent.width, .height = inputs.lamps->extent.height};
     std::array<uint32_t, 4> rect = view.rect;
     core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
     core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
@@ -1128,11 +1150,11 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
         return false;
     }
     bool made = true;
-    for (std::size_t k = 0; k < 2 && made; ++k) {
-        made = ensure_image(state, &core::at(own.diffuse, k), VK_FORMAT_R32G32B32A32_UINT, extent) &&
-               ensure_image(state, &core::at(own.specular, k), VK_FORMAT_R32G32B32A32_UINT, extent) &&
-               ensure_image(state, &core::at(own.geometry, k), VK_FORMAT_R32G32_UINT, extent) &&
-               ensure_image(state, &core::at(own.work, k), VK_FORMAT_R32G32B32A32_UINT, extent);
+    for (std::size_t h = 0; h < 2 && made; ++h) {
+        made = ensure_image(state, &core::at(own.diffuse, h), VK_FORMAT_R32G32B32A32_UINT, extent) &&
+               ensure_image(state, &core::at(own.specular, h), VK_FORMAT_R32G32B32A32_UINT, extent) &&
+               ensure_image(state, &core::at(own.geometry, h), VK_FORMAT_R32G32_UINT, extent) &&
+               ensure_image(state, &core::at(own.work, h), VK_FORMAT_R32G32B32A32_UINT, extent);
     }
     if (!made) {
         if (first_report(state, kReportImages)) {
@@ -1162,16 +1184,10 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
         block.guide = {static_cast<uint32_t>(address & 0xFFFFFFFFULL), static_cast<uint32_t>(address >> 32U), own.stamp, 0U};
     }
     block.tune = {kLuminanceSigma, kPreRadiusDiffuse, kPreRadiusSpecular, kIndependentFrames};
-    // (round DENOISE2) the view's motion - its depth prepass wrote it for the surfaces the inputs are made for: a moving
-    // object's pixels found where they were (vulkan_motion.h; begun by the upscaler, or by this listener without one)
-    const MotionVectors& motion = state.motion;
-    Image* const motion_image = motion.active && motion.frame == state.frame && motion.image.image != VK_NULL_HANDLE &&
-                                        motion.image.extent.width == extent.width &&
-                                        motion.image.extent.height == extent.height
-                                    ? &state.motion.image
-                                    : nullptr;
     block.prev_forward = {core::at(own.prev_forward, 0), core::at(own.prev_forward, 1), core::at(own.prev_forward, 2),
                           motion_image != nullptr ? 1.0F : 0.0F};
+    block.tiles = {static_cast<uint32_t>(tiles.address & 0xFFFFFFFFULL), static_cast<uint32_t>(tiles.address >> 32U),
+                   static_cast<uint32_t>(k), 0U};
     std::array<uint8_t, sizeof(DenoiseBlock)> block_bytes{};
     std::memcpy(block_bytes.data(), &block, sizeof(block));
     const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
@@ -1181,10 +1197,10 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     VkCommandBuffer commands = outside_pass(state);
     const std::size_t now = own.now;
     const std::size_t before = now ^ 1U;
-    std::vector<Image*> images{inputs->depth,
-                               inputs->lamps,
-                               inputs->lamps_on,
-                               inputs->specular,
+    std::vector<Image*> images{inputs.depth,
+                               inputs.lamps,
+                               inputs.lamps_on,
+                               inputs.specular,
                                hit,
                                &core::at(own.diffuse, now),
                                &core::at(own.specular, now),
@@ -1200,26 +1216,38 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     for (Image* image : images) {
         Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
+    if (k == 1) {
+        // (round U1 LAYERS) layer 1's geometry none this frame but its tiles' (the passes run over those alone; a tap or a
+        // history pixel in another tile is no surface - not an older frame's)
+        const VkClearColorValue none{};
+        const VkImageSubresourceRange range{.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                            .baseMipLevel = 0,
+                                            .levelCount = 1,
+                                            .baseArrayLayer = 0,
+                                            .layerCount = 1};
+        vkCmdClearColorImage(commands, core::at(own.geometry, now).image, VK_IMAGE_LAYOUT_GENERAL, &none, 1, &range);
+    }
     // (ReSTIR GI's writes - the inputs and the guides, through their address - before the passes read them)
     const VkMemoryBarrier ready{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                 .pNext = nullptr,
                                 .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                                 .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
-                                                 VK_ACCESS_UNIFORM_READ_BIT};
-    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &ready,
-                         0, nullptr, 0, nullptr);
+                                                 VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT};
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &ready, 0,
+                         nullptr, 0, nullptr);
     const VkDescriptorBufferInfo block_info{.buffer = block_span->buffer, .offset = block_span->offset,
                                             .range = sizeof(DenoiseBlock)};
     const auto image_info = [](const Image* image) {
         return VkDescriptorImageInfo{.sampler = VK_NULL_HANDLE, .imageView = image->view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     };
     // (no motion: the lamps input in its place - an image of its format, never read: prev_forward.w 0)
-    const VkDescriptorImageInfo motion_info = image_info(motion_image != nullptr ? motion_image : inputs->lamps);
+    const VkDescriptorImageInfo motion_info = image_info(motion_image != nullptr ? motion_image : inputs.lamps);
     // the bindings 1 - 11 for every pass; 12 and 13 (the work images from, to) per pass
-    std::array<VkDescriptorImageInfo, 11> fixed{image_info(inputs->depth),
-                                                image_info(inputs->lamps),
-                                                image_info(inputs->specular),
-                                                image_info(inputs->lamps_on),
+    std::array<VkDescriptorImageInfo, 11> fixed{image_info(inputs.depth),
+                                                image_info(inputs.lamps),
+                                                image_info(inputs.specular),
+                                                image_info(inputs.lamps_on),
                                                 image_info(hit),
                                                 image_info(&core::at(own.diffuse, now)),
                                                 image_info(&core::at(own.specular, now)),
@@ -1231,27 +1259,28 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
         std::array<VkDescriptorImageInfo, 2> moving{image_info(&core::at(own.work, from)),
                                                     image_info(&core::at(own.work, to))};
         std::array<VkWriteDescriptorSet, kBindingCount> writes{};
-        for (uint32_t k = 0; k < kBindingCount; ++k) {
-            VkWriteDescriptorSet& one = core::at(writes, k);
+        for (uint32_t b = 0; b < kBindingCount; ++b) {
+            VkWriteDescriptorSet& one = core::at(writes, b);
             one.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            one.dstBinding = k;
+            one.dstBinding = b;
             one.descriptorCount = 1;
-            one.descriptorType = binding_type(k);
-            if (k == kBindingBlock) {
+            one.descriptorType = binding_type(b);
+            if (b == kBindingBlock) {
                 one.pBufferInfo = &block_info;
-            } else if (k == kBindingMotion) {
+            } else if (b == kBindingMotion) {
                 one.pImageInfo = &motion_info;
-            } else if (k < kBindingWorkFrom) {
-                one.pImageInfo = &core::at(fixed, k - 1);
+            } else if (b < kBindingWorkFrom) {
+                one.pImageInfo = &core::at(fixed, b - 1);
             } else {
-                one.pImageInfo = &core::at(moving, k - kBindingWorkFrom);
+                one.pImageInfo = &core::at(moving, b - kBindingWorkFrom);
             }
         }
         const std::array<int32_t, 4> constants{step, last ? 1 : 0, 0, 0};
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.pipelines, static_cast<std::size_t>(which)));
-        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0, kBindingCount, writes.data());
-        vkCmdPushConstants(commands, own.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants.data());
-        vkCmdDispatch(commands, (width + kGroupSide - 1) / kGroupSide, (height + kGroupSide - 1) / kGroupSide, 1);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          core::at(shared.pipelines, static_cast<std::size_t>(which)));
+        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, shared.layout, 0, kBindingCount, writes.data());
+        vkCmdPushConstants(commands, shared.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants.data());
+        dispatch_layer(commands, tiles);
         const VkMemoryBarrier between{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                       .pNext = nullptr,
                                       .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
@@ -1269,9 +1298,9 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     {
         const FrameStep step(state.frames, commands, gpu_markers::section::kDenoiseFilter);
         std::size_t from = 0;
-        for (uint32_t k = 0; k < kDenoiseIterations; ++k) {
-            const bool last = k + 1 == kDenoiseIterations;
-            run(Pass::kAtrous, from, from ^ 1U, static_cast<int32_t>(1U << k), last);
+        for (uint32_t i = 0; i < kDenoiseIterations; ++i) {
+            const bool last = i + 1 == kDenoiseIterations;
+            run(Pass::kAtrous, from, from ^ 1U, static_cast<int32_t>(1U << i), last);
             from ^= 1U;
         }
     }
@@ -1298,20 +1327,75 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     own.now = before;
     own.width = width;
     own.height = height;
-    own.last_frame = serial;
+    return true;
+}
+
+} // namespace
+
+bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
+{
+    DenoiseState& own = denoise_state();
+    if (own.failed) {
+        return false;
+    }
+    std::string error;
+    if (!ensure_pipelines(state, &error)) {
+        own.failed = true;
+        if (first_report(state, kReportPipeline)) {
+            get_log("denoiser: its passes couldn't be made (%s) - the light inputs go to the shading undenoised", error.c_str());
+        }
+        return false;
+    }
+    // (round U1 LAYERS) layer 0 (the view's inputs, every tile, the view's motion) and layer 1 (the front layer's, its
+    // tiles) - one denoiser, the same passes
+    bool zero = false;
+    const SurfaceInputs* const inputs = surface_inputs(state);
+    if (inputs != nullptr && inputs->lamps != nullptr) {
+        LayerTiles tiles;
+        const uint32_t left = std::min(core::at(view.rect, 0), inputs->lamps->extent.width);
+        const uint32_t top = std::min(core::at(view.rect, 1), inputs->lamps->extent.height);
+        const uint32_t width = std::min(core::at(view.rect, 2), inputs->lamps->extent.width - left);
+        const uint32_t height = std::min(core::at(view.rect, 3), inputs->lamps->extent.height - top);
+        // (round DENOISE2) the view's motion - its depth prepass wrote it for the surfaces the inputs are made for: a
+        // moving object's pixels found where they were (vulkan_motion.h; begun by the upscaler, or by this listener)
+        const MotionVectors& motion = state.motion;
+        Image* const motion_image = motion.active && motion.frame == state.frame && motion.image.image != VK_NULL_HANDLE &&
+                                            motion.image.extent.width == inputs->lamps->extent.width &&
+                                            motion.image.extent.height == inputs->lamps->extent.height
+                                        ? &state.motion.image
+                                        : nullptr;
+        zero = all_tiles(state, width, height, &tiles) &&
+               record_layer(state, view, 0, *inputs, restir_gi_specular_hit(state, 0), tiles, motion_image);
+    } else {
+        core::at(own.layers, 0).before = false;
+    }
+    LayerOne one;
+    if (front_layer_one(state, &one)) {
+        (void)record_layer(state, view, 1, one.inputs, restir_gi_specular_hit(state, 1), one.tiles, nullptr);
+    } else {
+        core::at(own.layers, 1).before = false;
+    }
+    // (the counts and the sidecar's name are layer 0's: which denoiser the view's surfaces have)
+    if (!zero) {
+        return false;
+    }
+    own.width = core::at(own.layers, 0).width;
+    own.height = core::at(own.layers, 0).height;
+    own.last_frame = state.frames.serial();
     ++own.passes;
     if (first_report(state, kReportFirst)) {
         get_log("denoiser: ReSTIR's light denoised by our own (ReLAX: pre-pass, temporal accumulation up to %.0f frames with "
-                "the anti-lag, %u a-trous passes) - %ux%u",
-                static_cast<double>(kDenoiseSlowFrames), kDenoiseIterations, width, height);
+                "the anti-lag, %u a-trous passes) - %ux%u, on both layers (the opaque surfaces and the front layer)",
+                static_cast<double>(kDenoiseSlowFrames), kDenoiseIterations, own.width, own.height);
     }
     return true;
 }
 
 void forget_denoise_history_locked()
 {
-    DenoiseState& own = denoise_state();
-    own.before = false;
+    for (DenoiseLayer& layer : denoise_state().layers) {
+        layer.before = false;
+    }
 }
 
 void set_denoise_mode(DenoiseMode mode)
@@ -1319,7 +1403,9 @@ void set_denoise_mode(DenoiseMode mode)
     const std::scoped_lock lock(backend().mutex);
     DenoiseState& own = denoise_state();
     own.mode = mode;
-    own.before = false;
+    for (DenoiseLayer& layer : own.layers) {
+        layer.before = false;
+    }
 }
 
 DenoiseStats denoise_stats()

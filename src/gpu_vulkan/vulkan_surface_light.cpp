@@ -59,7 +59,7 @@ constexpr uint32_t kBlendSourceAlpha = 5;  // D3DBLEND_SRCALPHA
 constexpr uint32_t kBlendInverseAlpha = 6; // D3DBLEND_INVSRCALPHA
 constexpr uint32_t kBlendOpAdd = 1;        // D3DBLENDOP_ADD
 constexpr uint32_t kGroupSide = 8;
-constexpr uint32_t kBeginBindings = 14;
+constexpr uint32_t kBeginBindings = 17;
 constexpr std::size_t kMostKept = 16384; // (a view's world draws: a few hundred; past this, drawn as they come)
 
 // The inputs begun: the prepass's depth copied (read as the depth surface's), the visibility "not traced", nothing
@@ -76,10 +76,13 @@ layout(set = 0, binding = 6, rgba32ui) uniform writeonly uimage2D o_guides;
 layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D o_specular;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D o_layer;
 layout(set = 0, binding = 9, r32f) uniform writeonly image2D o_front_depth;
-layout(set = 0, binding = 10, rgba16f) uniform writeonly image2D o_front_light;
+layout(set = 0, binding = 10, rgba16f) uniform writeonly image2D o_front_lamps; // (round U1 LAYERS: layer 1's inputs)
 layout(set = 0, binding = 11, rgba16f) uniform writeonly image2D o_front_sun;
 layout(set = 0, binding = 12, rgba16f) uniform writeonly image2D o_front_reflect;
 layout(set = 0, binding = 13, rgba16f) uniform writeonly image2D o_front_behind;
+layout(set = 0, binding = 14, rgba16f) uniform writeonly image2D o_front_lamps_on;
+layout(set = 0, binding = 15, rgba16f) uniform writeonly image2D o_front_specular;
+layout(set = 0, binding = 16, rgba16f) uniform writeonly image2D o_front_visibility;
 layout(push_constant) uniform Pass { ivec4 rect; } pc;
 void main()
 {
@@ -97,7 +100,10 @@ void main()
     imageStore(o_guides, p, uvec4(0u));
     imageStore(o_specular, p, vec4(0.0));
     imageStore(o_front_depth, p, vec4(1.0, 0.0, 0.0, 0.0)); // (round FL: no front layer until its pass finds one)
-    imageStore(o_front_light, p, vec4(0.0));
+    imageStore(o_front_lamps, p, vec4(0.0));
+    imageStore(o_front_lamps_on, p, vec4(0.0));
+    imageStore(o_front_specular, p, vec4(0.0));
+    imageStore(o_front_visibility, p, vec4(-1.0, 0.0, 1.0, 0.0));
     imageStore(o_front_sun, p, vec4(0.0));
     imageStore(o_front_reflect, p, vec4(0.0));
     imageStore(o_front_behind, p, vec4(0.0));
@@ -230,11 +236,12 @@ struct LightState {
     // the layer's depth, light and the disc's light - two of each, this view's and the last lit one's (its history)
     Surface front;
     std::array<Image, 2> front_depth;
-    std::array<Image, 2> front_light;
-    // (round SQUARES2) the layer's light as its frames accumulate it, before the spatial filter (ront_light is the
-    // filtered light the draws read) - the history's; (round STILL) its slow and fast histories packed (RGBA32UI:
-    // vulkan_front_layer.cpp accum_words)
-    std::array<Image, 2> front_accum;
+    // (round U1 LAYERS) layer 1's light inputs - ReSTIR DI's, ReSTIR GI's and the denoiser's, as the view's own (the
+    // lamps input is what the draws read: binding kLightFrontBinding)
+    Image front_lamps;
+    Image front_lamps_on;
+    Image front_specular;
+    Image front_visibility;
     std::array<Image, 2> front_sun;
     std::array<Image, 2> front_reflect; // (round LW)
     std::array<Image, 2> front_behind;  // (round SHEETS)
@@ -564,7 +571,7 @@ std::array<Image*, kLightInputCount> input_images()
     LightState& own = light_state();
     const std::size_t now = own.front_now;
     return {&own.visibility, &own.lamps,   &own.lamps_on, &own.depth_copy, &own.decals, &own.guides, &own.specular,
-            &own.layer_material, &core::at(own.front_depth, now), &core::at(own.front_light, now),
+            &own.layer_material, &core::at(own.front_depth, now), &own.front_lamps,
             &core::at(own.front_sun, now), &core::at(own.front_reflect, now), &core::at(own.front_behind, now)};
 }
 
@@ -727,16 +734,17 @@ bool make_inputs(Backend& state)
     for (std::size_t k = 0; k < 2 && front_made; ++k) {
         front_made = ensure_image(state, &core::at(own.front_depth, k), VK_FORMAT_R32_SFLOAT, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
-                     ensure_image(state, &core::at(own.front_light, k), kHdrFormat, extent,
-                                  kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
-                     ensure_image(state, &core::at(own.front_accum, k), VK_FORMAT_R32G32B32A32_UINT, extent,
-                                  kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_sun, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_reflect, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
                      ensure_image(state, &core::at(own.front_behind, k), kHdrFormat, extent,
                                   kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    }
+    // (round U1 LAYERS) layer 1's light inputs (the view's own inputs' formats)
+    for (Image* image : {&own.front_lamps, &own.front_lamps_on, &own.front_specular, &own.front_visibility}) {
+        front_made = front_made && ensure_image(state, image, kHdrFormat, extent,
+                                                kUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     }
     if (!front_made) {
         own.failed = true;
@@ -1622,6 +1630,9 @@ bool begin_inputs(Backend& state)
     for (Image* image : input_images()) {
         Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
     }
+    for (Image* image : {&own.front_lamps_on, &own.front_specular, &own.front_visibility}) {
+        Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.begin);
     const VkDescriptorImageInfo depth_info{
         .sampler = own.sampler, .imageView = depth->view, .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
@@ -1636,10 +1647,13 @@ bool begin_inputs(Backend& state)
         {.sampler = VK_NULL_HANDLE, .imageView = own.specular.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = own.layer_material.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = core::at(own.front_depth, now).view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-        {.sampler = VK_NULL_HANDLE, .imageView = core::at(own.front_light, now).view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.sampler = VK_NULL_HANDLE, .imageView = own.front_lamps.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = core::at(own.front_sun, now).view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = core::at(own.front_reflect, now).view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = core::at(own.front_behind, now).view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.sampler = VK_NULL_HANDLE, .imageView = own.front_lamps_on.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.sampler = VK_NULL_HANDLE, .imageView = own.front_specular.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.sampler = VK_NULL_HANDLE, .imageView = own.front_visibility.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
     }};
     std::array<VkWriteDescriptorSet, kBeginBindings> writes{};
     for (uint32_t binding = 0; binding < kBeginBindings; ++binding) {
@@ -1664,6 +1678,9 @@ bool begin_inputs(Backend& state)
     state.bound = BoundState{};
     const uint64_t serial = state.frames.serial();
     for (Image* image : input_images()) {
+        image->used = serial;
+    }
+    for (Image* image : {&own.front_lamps_on, &own.front_specular, &own.front_visibility}) {
         image->used = serial;
     }
     depth->used = serial;
@@ -1862,10 +1879,10 @@ void release_surface_light(Backend& state)
                          &own.front.image,
                          &own.front_depth.front(),
                          &own.front_depth.back(),
-                         &own.front_light.front(),
-                         &own.front_light.back(),
-                         &own.front_accum.front(),
-                         &own.front_accum.back(),
+                         &own.front_lamps,
+                         &own.front_lamps_on,
+                         &own.front_specular,
+                         &own.front_visibility,
                          &own.front_sun.front(),
                          &own.front_sun.back(),
                          &own.front_reflect.front(),
@@ -2345,8 +2362,7 @@ bool surface_light_front_prepass(Backend& state, FrontLayerImages* out)
     out->drawn = &own.front.image;
     out->opaque = own.inputs.depth;
     out->depth = {&core::at(own.front_depth, now), &core::at(own.front_depth, before)};
-    out->light = {&core::at(own.front_light, now), &core::at(own.front_light, before)};
-    out->accum = {&core::at(own.front_accum, now), &core::at(own.front_accum, before)};
+    out->light = &own.front_lamps;
     out->sun = {&core::at(own.front_sun, now), &core::at(own.front_sun, before)};
     out->reflect = {&core::at(own.front_reflect, now), &core::at(own.front_reflect, before)};
     out->behind = {&core::at(own.front_behind, now), &core::at(own.front_behind, before)};
@@ -2369,11 +2385,26 @@ bool surface_light_front_images(FrontLayerImages* out)
     out->drawn = &own.front.image;
     out->opaque = &own.depth_copy;
     out->depth = {&core::at(own.front_depth, now), &core::at(own.front_depth, before)};
-    out->light = {&core::at(own.front_light, now), &core::at(own.front_light, before)};
+    out->light = &own.front_lamps;
     out->sun = {&core::at(own.front_sun, now), &core::at(own.front_sun, before)};
     out->reflect = {&core::at(own.front_reflect, now), &core::at(own.front_reflect, before)};
     out->behind = {&core::at(own.front_behind, now), &core::at(own.front_behind, before)};
     out->history = own.front_lit;
+    return true;
+}
+
+bool surface_light_layer_one_inputs(SurfaceInputs* out)
+{
+    LightState& own = light_state();
+    *out = {};
+    if (own.phase != Phase::kInputs || !own.front_on || own.front_lamps.image == VK_NULL_HANDLE) {
+        return false;
+    }
+    *out = {.visibility = &own.front_visibility,
+            .lamps = &own.front_lamps,
+            .lamps_on = &own.front_lamps_on,
+            .depth = &core::at(own.front_depth, own.front_now),
+            .specular = &own.front_specular};
     return true;
 }
 

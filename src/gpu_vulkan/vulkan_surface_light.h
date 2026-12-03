@@ -174,11 +174,9 @@ struct FrontLayerImages {
     Image* drawn = nullptr;
     Image* opaque = nullptr;
     std::array<Image*, 2> depth{};
-    std::array<Image*, 2> light{};
-    // (round SQUARES2) the light as the frames accumulate it (round STILL: RGBA32UI - its slow and fast histories, the
-    // frames, packed: vulkan_front_layer.cpp accum_words) - the history; `light` is it after
-    // the layer's spatial filter, what the draws read
-    std::array<Image*, 2> accum{};
+    // (round U1 LAYERS) layer 1's lamps input - ReSTIR's light, denoised: what the draws read (a white diffuser's
+    // radiance, pre-exposed)
+    Image* light = nullptr;
     std::array<Image*, 2> sun{};
     std::array<Image*, 2> reflect{}; // (round LW) what its rest surface mirrors
     std::array<Image*, 2> behind{};  // (round SHEETS) what its rest surface lets through from behind it
@@ -195,6 +193,9 @@ void surface_light_front_lit();
 // (the checks) The last view's front layer images (false: none made yet) and its lamps input (null: none), as its passes
 // left them. The caller holds the lock.
 [[nodiscard]] bool surface_light_front_images(FrontLayerImages* out);
+// (round U1 LAYERS) Layer 1's light inputs while the view's are made (its depth this view's front layer depth; lamps,
+// lamps_on, specular, visibility) - false outside them or where the view has no front layer.
+bool surface_light_layer_one_inputs(SurfaceInputs* out);
 [[nodiscard]] Image* surface_light_lamps_input();
 
 // A buffer destroyed: kept draws that name it forget it (vulkan_cel_draw.h cel_forget_buffer_locked's twin).

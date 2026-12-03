@@ -78,7 +78,8 @@ struct DenoiseGuide {
     uint64_t address = 0;
     uint32_t stamp = 0;
 };
-[[nodiscard]] DenoiseGuide denoise_guide_for_view(Backend& state, uint32_t width, uint32_t height);
+// (round U1 LAYERS) `layer`: 0 the opaque surfaces', 1 the front layer's (vulkan_front_layer.h) - each its own guides.
+[[nodiscard]] DenoiseGuide denoise_guide_for_view(Backend& state, uint32_t width, uint32_t height, uint32_t layer = 0);
 
 // The passes for the view being drawn (the listener's work; the checks call it). False: nothing denoised (no guide this
 // frame - ReSTIR GI didn't light the view, or the denoiser isn't chosen). The caller holds the lock.

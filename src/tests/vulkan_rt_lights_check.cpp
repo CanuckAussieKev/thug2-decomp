@@ -4427,7 +4427,7 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
         const std::size_t bytes = static_cast<std::size_t>(kTargetWidth) * kTargetHeight * 8;
         if (read && front != nullptr) {
             front->resize(bytes);
-            read = state.memory.read_image_level(images.light.front(), 0, front);
+            read = state.memory.read_image_level(images.light, 0, front);
         }
         if (read && lamps != nullptr) {
             lamps->resize(bytes);
@@ -4777,42 +4777,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               "bounce (traced on past the radiance cache's miss) - %d pixels, %.4f x the floor's integral "
                               "(mean %.4g)",
                               card_pixels, card_ratio, card_pixels > 0 ? card_want / card_pixels : 0.0));
-    // (round SKIN2 - round PERF's writes) the card stands in the air: no surface's path ever meets its points, so their
-    // radiance cache cells are the layer's own update paths' alone (SHaRC's: a miss's traced bounce added to its point's
-    // cell, and each tile's in turn). After the card's frames every point of it has its cell claimed and trusted (as an
-    // opaque surface's after CACHE_TRUSTED_FRAMES) - before round PERF none was ever written (each layer pixel a miss
-    // every frame, its bounce traced again).
-    {
-        std::vector<uint8_t> entries;
-        vk::FrameLightList list;
-        bool read = false;
-        {
-            vk::Backend& state = vk::backend();
-            const std::scoped_lock lock(state.mutex);
-            read = vk::restir_gi_read_cache(state, &entries, &list);
-        }
-        constexpr double kCellStep = 4.0;
-        constexpr uint32_t kTrustedSamples = 32; // (vulkan_light_list.cpp CACHE_TRUSTED_SAMPLES / _FRAMES)
-        constexpr uint32_t kTrustedFrames = 16;
-        int points = 0;
-        int trusted = 0;
-        int claimed = 0;
-        for (double x = core::at(kCard, 0) + kFrontMargin; read && x <= core::at(kCard, 1) - kFrontMargin; x += kCellStep) {
-            for (double y = core::at(kCard, 2) + kFrontMargin; y <= core::at(kCard, 3) - kFrontMargin; y += kCellStep) {
-                CacheCell cell = cache_cell_at(entries, list, Vec3{x, y, kCardZ}, Vec3{0.0, 0.0, 1.0});
-                if (!cell.found) {
-                    cell = cache_cell_at(entries, list, Vec3{x, y, kCardZ}, Vec3{0.0, 0.0, -1.0});
-                }
-                ++points;
-                claimed += cell.found ? 1 : 0;
-                trusted += cell.found && (cell.samples >= kTrustedSamples || cell.frames >= kTrustedFrames) ? 1 : 0;
-            }
-        }
-        tally->check(read && list.cache_on && points > 20 && trusted == points,
-                     text::format("  (round SKIN2) the card's points in the radiance cache - written by the front layer's "
-                                  "update paths alone (round PERF): %d points, %d cells claimed, %d trusted",
-                                  points, claimed, trusted));
-    }
+    // (round U1 LAYERS) round SKIN2's case on the card's radiance cache cells - written by the front layer's own update
+    // paths - is gone with those paths: layer 1 is ReSTIR GI's, whose cache is updated from layer 0's surfaces; a point
+    // in the air ends no path, so its cells are never read.
     // (round VEIL - ff_shaders.cpp kSurfaceLampsGlsl) Without ReSTIR GI there is no front layer: the pane's fragments are
     // neither the inputs' surface (the floor is) nor a layer's, and took no lamp light at all. They sample the local lights
     // themselves (ReSTIR DI's grid and pool, one inline shadow ray). A pane low beside the box, the lamp across the box
@@ -4966,6 +4933,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         // (round BIND: more - the frames' last kAveraged colours too, the one-sample estimates averaged)
         constexpr int kAveraged = 16;
         std::vector<std::vector<uint8_t>> both_frames;
+        // (round U1 LAYERS) the low pane's frames as the front layer averaged too: layer 1's light is ReSTIR's one frame
+        // estimate where the denoiser is off (these cases' mode) - its own 64-frame history was the deleted front layer's
+        std::vector<std::vector<uint8_t>> low_frames;
         const auto frames = [&](const std::array<double, 5>* pane, const std::array<double, 5>* over, std::vector<uint8_t>* out,
                                 std::vector<std::vector<uint8_t>>* more = nullptr) {
             for (int k = 0; ok && k < kFrontFrames; ++k) {
@@ -4982,7 +4952,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         int missed = 0; // (round BIND: the low pane's points without a trusted cell after its frames behind the high one)
         int cell_points = 0;
         if (!miss) {
-            frames(&kLowPane, nullptr, &low_only); // (first: the low pane the front layer - its cells written)
+            frames(&kLowPane, nullptr, &low_only, &low_frames); // (first: the low pane the front layer - its cells written)
         }
         frames(&kLowPane, &kHighPane, &both, miss || passes ? &both_frames : nullptr);
         if (miss) {
@@ -5005,7 +4975,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         frames(&kHighPane, nullptr, &high_only);
         frames(nullptr, nullptr, &neither);
         if (miss) {
-            frames(&kLowPane, nullptr, &low_only); // (last: as the front layer it writes its cells)
+            frames(&kLowPane, nullptr, &low_only, &low_frames); // (last: as the front layer)
         }
         const Solid& box = core::at(kScene, 1);
         double behind_sum = 0.0;
@@ -5046,15 +5016,26 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                 const double behind = ((both_light - luma_of(linear_pixel_at(high_only, x, y))) /
                                        (1.0 - kFrontGlassAlpha)) +
                                       (kFrontGlassAlpha * floor);
-                const double front = luma_of(linear_pixel_at(low_only, x, y)) - ((1.0 - kFrontGlassAlpha) * floor);
+                double low_light = 0.0;
+                for (const std::vector<uint8_t>& one : low_frames) {
+                    low_light += luma_of(linear_pixel_at(one, x, y)) / static_cast<double>(low_frames.size());
+                }
+                const double front = low_light - ((1.0 - kFrontGlassAlpha) * floor);
                 behind_sum += behind;
                 front_sum += front;
                 ++pixels;
             }
         }
         const double depth_ratio = front_sum > 0.0 ? behind_sum / front_sum : 0.0;
-        tally->check(ok && pixels > 300 && std::abs(depth_ratio - 1.0) <= kDepthTolerance &&
-                         (!miss || (cell_points > 20 && missed == cell_points)),
+        // (round U1 LAYERS) `miss`: the forward pass's one sample (round SQUARES' named compromise for a layer behind the
+        // front one - round U3 replaces it) ends one vertex past the radiance cache's miss (light_bounce_glsl's hit, lit
+        // there); layer 1 is ReSTIR GI's now, whose path goes on past a miss (continue_path) - more of the further bounces
+        // (the deleted front layer's bounce ended as the forward pass's: 0.93 here). Below layer 1's by at most
+        // `kDepthTolerance` + its further bounces' share (kMissFurtherShare), never above it by more than the tolerance.
+        constexpr double kMissFurtherShare = 0.05;
+        const bool depth_ok = miss ? depth_ratio >= 1.0 - kDepthTolerance - kMissFurtherShare && depth_ratio <= 1.0 + kDepthTolerance
+                                   : std::abs(depth_ratio - 1.0) <= kDepthTolerance;
+        tally->check(ok && pixels > 300 && depth_ok && (!miss || (cell_points > 20 && missed == cell_points)),
                      text::format("  %s: its light %.4f x its light as the front layer at the same %d pixels (its colour's "
                                   "mean %.4f there)%s",
                                   what, depth_ratio, pixels, pixels > 0 ? front_sum / (pixels * kFrontGlassAlpha) : 0.0,
