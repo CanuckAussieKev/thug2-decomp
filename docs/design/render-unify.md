@@ -471,6 +471,8 @@ every removed setting (the Options screen loses rows, defaults change).
 
 **Every light from a fixture (round LAMPS3, docs/design/vulkan.md "Round LAMPS3"; relit data v31).** No new light kind: the same emitting triangles. A lamp's own triangles are found on the level file's triangles (smoothed meshes' lamps had none), drawn-lit is one piece of evidence (unshaded, indoor luminaires, a pool under a pane), every card for one fixture sums onto it (pools add, the rest the largest; lamps on one head join), the energy against the bake's evidence is in the bake's log.
 
+**Evidence from the light itself (round LAMPS4, docs/design/vulkan.md "Round LAMPS4"; relit data v32).** No renderer change: the realtime picture at Training's hall (trq) was half the reference's because the reference saw a wall's graffiti emit at 40 000 lm - a lamp only by LAMPS3's indoor-luminaire rule, which named no evidence of light. Deleted: that rule (a candidate the bake calls dark is dark indoors too). A light off when the original was baked takes no fitting the bake drew lit (daylight's look); the found emitters cluster in the order of what they are (the bake gives the same lamps every run); the bake's log lists where its lamp light is unexplained.
+
 Order: U0 beside U1; then U2 (the user's current complaint), U3, U4, U5, U6. U1 is the largest; it can be split in
 two (layer-1 G-buffer + DI first, then GI + denoiser) if it does not fit a round.
 

@@ -1624,10 +1624,29 @@ void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::Reli
     // no light, a dark candidate - the lamp missing?)
     std::vector<const Place*> order;
     double unexplained_all = 0.0;
+    double near_lamp = 0.0; // (the unexplained light within a listed lamp's reach - lighting or not)
     for (const auto& [key, place] : places) {
         order.push_back(&place);
         unexplained_all += place.unexplained;
+        if (!(place.weight > 0.0)) {
+            continue;
+        }
+        const rt::Vec3 at{static_cast<float>(core::at(place.at, 0) / place.weight),
+                          static_cast<float>(core::at(place.at, 1) / place.weight),
+                          static_cast<float>(core::at(place.at, 2) / place.weight)};
+        for (const rt::RelitLamp& lamp : lamps) {
+            const rt::Vec3 d = rt::minus(lamp.position, at);
+            if (rt::dot(d, d) <= lamp.reach * lamp.reach) {
+                near_lamp += place.unexplained;
+                break;
+            }
+        }
     }
+    get_log("relit bake: the bake's lamp light ours lacks - %.4g over %zu places of %.0f units; %.1f %% of it within a listed "
+            "lamp's reach (lighting or not), the rest where the list has no lamp (the fit's residual, or a lamp no evidence "
+            "names); the %zu places holding most of it below",
+            unexplained_all, places.size(), static_cast<double>(kPlaceCell),
+            unexplained_all > 0.0 ? 100.0 * near_lamp / unexplained_all : 0.0, std::min(places.size(), std::size_t{12}));
     constexpr std::size_t kPlacesShown = 12;
     const std::size_t shown = std::min(order.size(), kPlacesShown);
     std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(shown), order.end(),
