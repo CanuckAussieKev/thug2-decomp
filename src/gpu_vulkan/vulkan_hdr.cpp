@@ -22,17 +22,21 @@
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
 #include "engine/gfx/level_cover.h"
+#include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sky.h"
+#include "engine/gfx/rt_white_balance.h"
 #include "engine/sys/frame_blend.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
+#include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_upscale.h"
+#include "gpu_vulkan/vulkan_view_matrix.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -46,6 +50,7 @@ constexpr uint64_t kReportFirstPass = 0x48445203U;
 constexpr uint64_t kReportCopy = 0x48445204U;
 constexpr uint64_t kReportMeter = 0x48445205U;
 constexpr uint64_t kReportLocal = 0x48445206U;
+constexpr uint64_t kReportWhite = 0x48445207U;
 
 constexpr float kLargest = 65504.0F;         // the largest 16-bit float
 constexpr float kBeyondWhite = 2.0F * kLargest; // (an infinity read back)
@@ -295,6 +300,16 @@ vec3 graded(vec3 c)
 vec3 tone(vec3 c, vec2 p)
 {
     c = finite3(c) * exposure_factor();
+    // (round U0b) the camera's white balance (the white meter's CAT16 matrix for the slot - identity where it is off),
+    // in linear light before the curve
+    if (pc.meter.y > 0.5 && pc.night.y <= 0.0) {
+        int slot = int(pc.meter.x);
+        if (u_meter.slots[4 * METER_SLOTS + slot].w > 0.5) {
+            c = max(vec3(dot(u_meter.slots[5 * METER_SLOTS + slot].xyz, c), dot(u_meter.slots[6 * METER_SLOTS + slot].xyz, c),
+                         dot(u_meter.slots[7 * METER_SLOTS + slot].xyz, c)),
+                    vec3(0.0));
+        }
+    }
     // (round EX) local exposure, on the exposed light
     if (pc.night.z > 0.5) {
         c *= local_factor(p, dot(c, kLuma));
@@ -491,6 +506,130 @@ void main()
 }
 )";
 
+// (round U0b LIGHT COLOUR) The camera's white meter (engine/gfx/rt_white_balance.h; vulkan_hdr.h "White balance"): one
+// group of METER_SIDE x METER_SIDE invocations, each METER_EACH x METER_EACH samples of the view's light inputs, each
+// sample the light a white diffuser at the visible surface gets - the sun's per N.L (its normal from the depth: the
+// nearer neighbour along x and along y, toward the eye) x its traced visibility (none where it wasn't traced: the
+// shading gives no direct sun there either - a sunless bake's level by day), plus the lamps input (ReSTIR DI's lamps
+// and ReSTIR GI's sky and bounce, denoised) - where the inputs hold all of it (a surface the prepass kept, the indirect
+// light ReSTIR GI's: visibility.b 0); summed with the meter's centre weight. The first invocation turns the sum into the target temperature
+// on the Planckian locus, moves the adapted one toward it and writes the slot's CAT16 matrix for the curve's pass.
+constexpr const char* kWhiteMeterBody = R"(
+layout(local_size_x = METER_SIDE, local_size_y = METER_SIDE) in;
+layout(set = 0, binding = 0) uniform sampler2D u_lamps;
+layout(set = 0, binding = 1) uniform sampler2D u_visibility;
+layout(set = 0, binding = 2) uniform sampler2D u_depth;
+layout(std430, set = 0, binding = 3) buffer Meter { vec4 slots[]; } u_meter;
+layout(push_constant) uniform White {
+    vec4 rect;   // the view in the inputs' pixels: x, y, width, height
+    vec4 sun;    // rgb: the sun's (or moon's) light per N.L, pre-exposed (the shading's); w: 1 a sun
+    vec4 toward; // xyz: toward the sun (the world); w: the seconds since the slot's last pass (0: start at the target)
+    vec4 misc;   // x: the slot; y: 1 auto white balance on; z: 1 the view's inputs were shaded this frame
+    mat4 pixel_to_world;
+} pc;
+shared vec4 s_sum[METER_SIDE * METER_SIDE];
+shared uint s_left_out[3]; // (the readout's: samples with no inputs or the sky; the indirect light not GI's; the sun not
+                           // traced - counted with the lamps input alone, as the shading lights them)
+
+vec3 world_at(ivec2 p, float z)
+{
+    vec4 w = pc.pixel_to_world * vec4(vec2(p) + 0.5, z, 1.0);
+    return w.xyz / w.w;
+}
+
+// The light a white diffuser at pixel p gets (rgb) and 1, or 0 where the inputs don't hold all of it.
+vec4 incident(ivec2 p)
+{
+    vec4 vis = texelFetch(u_visibility, p, 0);
+    float z = texelFetch(u_depth, p, 0).r;
+    if (!(z < 1.0)) {
+        atomicAdd(s_left_out[0], 1u);
+        return vec4(0.0);
+    }
+    if (vis.b > 1.0e-4) {
+        atomicAdd(s_left_out[1], 1u);
+        return vec4(0.0);
+    }
+    vec3 light = max(texelFetch(u_lamps, p, 0).rgb, vec3(0.0));
+    if (pc.sun.w > 0.5 && vis.r < 0.0) {
+        atomicAdd(s_left_out[2], 1u); // (the sun not traced there: the shading gives it no direct sun either)
+    }
+    if (pc.sun.w > 0.5 && vis.r >= 0.0) {
+        ivec2 lo = ivec2(pc.rect.xy);
+        ivec2 hi = lo + ivec2(pc.rect.zw) - 1;
+        vec3 here = world_at(p, z);
+        ivec2 px = ivec2(min(p.x + 1, hi.x), p.y);
+        ivec2 nx = ivec2(max(p.x - 1, lo.x), p.y);
+        ivec2 py = ivec2(p.x, min(p.y + 1, hi.y));
+        ivec2 ny = ivec2(p.x, max(p.y - 1, lo.y));
+        float zpx = texelFetch(u_depth, px, 0).r;
+        float znx = texelFetch(u_depth, nx, 0).r;
+        float zpy = texelFetch(u_depth, py, 0).r;
+        float zny = texelFetch(u_depth, ny, 0).r;
+        vec3 ax = abs(zpx - z) <= abs(znx - z) ? world_at(px, zpx) - here : here - world_at(nx, znx);
+        vec3 ay = abs(zpy - z) <= abs(zny - z) ? world_at(py, zpy) - here : here - world_at(ny, zny);
+        vec3 n = cross(ax, ay);
+        float len = length(n);
+        if (len > 0.0) {
+            n /= len;
+            vec3 eye = world_at(p, 0.0) - here;
+            n = dot(n, eye) < 0.0 ? -n : n;
+            light += pc.sun.rgb * (clamp(vis.r, 0.0, 1.0) * max(dot(n, pc.toward.xyz), 0.0));
+        }
+    }
+    bvec3 good = greaterThanEqual(light, vec3(0.0)); // (not a number fails it)
+    vec3 safe = vec3(good.x ? min(light.r, 65504.0) : 0.0, good.y ? min(light.g, 65504.0) : 0.0,
+                     good.z ? min(light.b, 65504.0) : 0.0);
+    return vec4(safe, 1.0);
+}
+
+void main()
+{
+    uint id = gl_LocalInvocationIndex;
+    if (id < 3u) {
+        s_left_out[id] = 0u;
+    }
+    barrier();
+    float grid = float(METER_SIDE * METER_EACH);
+    vec4 sum = vec4(0.0);
+    if (pc.misc.z > 0.5) {
+        for (int j = 0; j < METER_EACH; ++j) {
+            for (int i = 0; i < METER_EACH; ++i) {
+                uvec2 at = gl_LocalInvocationID.xy * uint(METER_EACH) + uvec2(i, j);
+                vec2 uv = (vec2(at) + 0.5) / grid;
+                ivec2 p = ivec2(pc.rect.xy) + ivec2(uv * pc.rect.zw);
+                vec2 d = uv - 0.5;
+                float w = exp(-dot(d, d) / (2.0 * METER_CENTRE * METER_CENTRE));
+                sum += incident(p) * w;
+            }
+        }
+    }
+    s_sum[id] = sum;
+    barrier();
+    for (uint half_count = uint(METER_SIDE * METER_SIDE) / 2u; half_count > 0u; half_count >>= 1u) {
+        if (id < half_count) {
+            s_sum[id] += s_sum[id + half_count];
+        }
+        barrier();
+    }
+    if (id == 0u) {
+        int slot = int(pc.misc.x);
+        vec4 state = u_meter.slots[4 * METER_SLOTS + slot];
+        // (a slot the meter starts again - a new view, a cut: no white from before)
+        float was = pc.toward.w > 0.0 && state.w > 0.5 ? state.x : 0.0;
+        float target = s_sum[0].w > 0.0 ? awb_target_kelvin(s_sum[0].rgb) : 0.0;
+        float now = target > 0.0 ? awb_adapt(was, target, pc.toward.w) : was;
+        bool on = pc.misc.y > 0.5 && now > 0.0;
+        u_meter.slots[4 * METER_SLOTS + slot] = vec4(now, target, s_sum[0].w, on ? 1.0 : 0.0);
+        mat3 m = on ? awb_rgb_matrix(now) : mat3(1.0);
+        // (the rows: out = row . in; their w the samples left out - the readout's)
+        u_meter.slots[5 * METER_SLOTS + slot] = vec4(m[0][0], m[1][0], m[2][0], float(s_left_out[0]));
+        u_meter.slots[6 * METER_SLOTS + slot] = vec4(m[0][1], m[1][1], m[2][1], float(s_left_out[1]));
+        u_meter.slots[7 * METER_SLOTS + slot] = vec4(m[0][2], m[1][2], m[2][2], float(s_left_out[2]));
+    }
+}
+)";
+
 // (round EX) The local exposure's grid (vulkan_hdr.h "Local exposure"; local_exposure_reference is its twin): a group
 // per tile, LOCAL_GROUP x LOCAL_GROUP invocations each a square of its pixels (sample 0 of a multisampled copy), their
 // exposed log2 luminance counted into the tile's slices (fixed point); the cells and the tile's whole written.
@@ -648,6 +787,17 @@ struct HdrState {
     // (the grid's cells, made larger when a viewport needs more)
     std::array<VkPipeline, 4> local_pipelines{};
     DeviceBuffer local_buffer;
+    // (round U0b LIGHT COLOUR) the white meter: its layouts and pipeline (its own bindings - the view's light inputs);
+    // the meter's buffer cleared once when made (the curve's pass reads the white balance's band before any white meter
+    // wrote it: 0 - off)
+    VkDescriptorSetLayout white_set_layout = VK_NULL_HANDLE;
+    VkPipelineLayout white_layout = VK_NULL_HANDLE;
+    VkPipeline white_pipeline = VK_NULL_HANDLE;
+    bool white_failed = false;
+    bool meter_fresh = false;
+    Image white_blank; // (a 1 x 1 single-sampled image bound where a view has no light inputs - not read then)
+    uint64_t white_passes = 0;    // (the white meter's passes, and those over a view's light inputs)
+    uint64_t white_estimated = 0;
     // (round S2) the meter's readout: its buffer copied each pass into memory the processor reads (a frame or two
     // behind), logged while the pre-exposure changes and for kReadoutSeconds after (log_readout)
     DeviceBuffer meter_read;
@@ -1269,6 +1419,9 @@ bool ensure_local_buffer(Backend& state, std::size_t vec2s)
                                       &own.local_buffer);
 }
 
+// The meter's buffer's bands of kMeterSlots vec4s (round U0b: 4 -> 8, the white balance's four).
+constexpr std::size_t kMeterBands = 8;
+
 // The meter's buffer (kMeterSlots vec4s; device memory - written and read only by the passes, read back by the check).
 bool ensure_meter_buffer(Backend& state)
 {
@@ -1279,9 +1432,13 @@ bool ensure_meter_buffer(Backend& state)
     constexpr std::size_t kSlotBytes = 4 * sizeof(float);
     own.meter_slots = {};
     // (the slots, then each slot's readout - round S2 -, then each slot's luminance percentiles, then - round EX - each
-    // slot's key and window)
-    constexpr auto kBytes = static_cast<VkDeviceSize>(4 * kMeterSlots * kSlotBytes);
-    return state.memory.create_buffer(kBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    // slot's key and window; round U0b: each slot's white balance - the adapted and target temperatures, the estimate's
+    // weight, on - and its matrix's three rows)
+    constexpr auto kBytes = static_cast<VkDeviceSize>(kMeterBands * kMeterSlots * kSlotBytes);
+    own.meter_fresh = true;
+    return state.memory.create_buffer(kBytes,
+                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                          VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                       BufferPlace::kDevice, &own.meter_buffer) &&
            state.memory.create_buffer(kBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack,
                                       &own.meter_read);
@@ -1312,9 +1469,9 @@ std::size_t meter_slot_of(const std::array<uint32_t, 4>& rect, const Extent& tar
     return oldest;
 }
 
-// The meter recorded over the viewport's copy (in SHADER_READ_ONLY): its slot moved toward the view's target, ready for
-// the curve's pass (a barrier from its write to the fragment shader's read).
-void record_meter(VkCommandBuffer commands, VkPipeline pipeline, std::size_t slot_index, PassConstants* constants)
+// The seconds since the slot's last pass into the constants (constants->meter: the slot, metered, the seconds - 0: start
+// at the target -, the most stops) - the meter's and the white meter's.
+void time_meter_slot(std::size_t slot_index, PassConstants* constants)
 {
     HdrState& own = hdr();
     MeterSlot& slot = core::at(own.meter_slots, slot_index);
@@ -1350,6 +1507,13 @@ void record_meter(VkCommandBuffer commands, VkPipeline pipeline, std::size_t slo
     slot.last_pass = now;
     constants->meter = {static_cast<float>(slot_index), 1.0F, static_cast<float>(seconds),
                         own.settings.exposure_adapt > 0.0F ? kMeterMostStops : 0.0F};
+}
+
+// The meter recorded over the viewport's copy (in SHADER_READ_ONLY): its slot moved toward the view's target, ready for
+// the curve's pass (a barrier from its write to the fragment shader's read). time_meter_slot first.
+void record_meter(VkCommandBuffer commands, VkPipeline pipeline, const PassConstants* constants)
+{
+    HdrState& own = hdr();
     const VkBufferMemoryBarrier before{.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
                                        .pNext = nullptr,
                                        .srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
@@ -1516,6 +1680,20 @@ void log_readout(Backend& state, std::size_t slot_index, float pre)
             static_cast<double>(core::at(values, 15)), static_cast<double>(core::at(values, 12)),
             static_cast<double>(kMeterKey), static_cast<double>(core::at(values, 12) / kMeterKey),
             own.settings.local_exposure ? "on" : "off");
+    // (round U0b) the camera's white balance: its adapted and target temperatures, the estimate's weight
+    std::array<float, 4 * kVec4> white{};
+    for (std::size_t band = 0; band < 4; ++band) {
+        std::memcpy(&core::at(white, band * kVec4),
+                    mapped.subspan((((4 + band) * kMeterSlots) + slot_index) * slot_bytes, slot_bytes).data(), slot_bytes);
+    }
+    get_log("vulkan: rt_hdr: white balance %s: adapted %.0f K, target %.0f K (the light on the visible surfaces; weight "
+            "%.3g; samples left out: %.0f the sky (no surface), %.0f the indirect light not ReSTIR GI's; %.0f with the sun "
+            "not traced); %llu white meter passes, %llu over the light inputs",
+            !own.settings.white_balance ? "off (daylight)" : core::at(white, 3) > 0.5F ? "auto" : "auto - no estimate yet",
+            static_cast<double>(core::at(white, 0)), static_cast<double>(core::at(white, 1)),
+            static_cast<double>(core::at(white, 2)), static_cast<double>(core::at(white, 7)),
+            static_cast<double>(core::at(white, 11)), static_cast<double>(core::at(white, 15)),
+            static_cast<unsigned long long>(own.white_passes), static_cast<unsigned long long>(own.white_estimated));
 }
 
 // An image like `like` (format, size, samples) for `usage`, made again when any of them changed.
@@ -2409,6 +2587,197 @@ void copy_view(VkCommandBuffer commands, Image* colour, const std::array<uint32_
 
 } // namespace
 
+// (round U0b LIGHT COLOUR) The white meter's push constants (kWhiteMeterBody's).
+struct WhiteConstants {
+    std::array<float, 4> rect{};
+    std::array<float, 4> sun{};
+    std::array<float, 4> toward{};
+    std::array<float, 4> misc{};
+    std::array<float, 16> pixel_to_world{};
+};
+static_assert(sizeof(WhiteConstants) == kPassConstantBytes, "the white meter's push-constant block");
+
+// The white meter's pipeline (made on first use; its own layout: the light inputs and the meter's buffer, pushed).
+VkPipeline white_pipeline(Backend& state, std::string* error)
+{
+    HdrState& own = hdr();
+    if (own.white_pipeline != VK_NULL_HANDLE || own.white_failed) {
+        return own.white_pipeline;
+    }
+    if (!ensure_layouts(state, error)) { // (the sampler)
+        own.white_failed = true;
+        return VK_NULL_HANDLE;
+    }
+    const VkDevice device = state.context.device();
+    const auto sampled = [](uint32_t binding) {
+        return VkDescriptorSetLayoutBinding{.binding = binding,
+                                            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                            .descriptorCount = 1,
+                                            .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                            .pImmutableSamplers = nullptr};
+    };
+    const std::array<VkDescriptorSetLayoutBinding, 4> bindings{{sampled(0), sampled(1), sampled(2),
+                                                                {.binding = 3,
+                                                                 .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                                 .descriptorCount = 1,
+                                                                 .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                                 .pImmutableSamplers = nullptr}}};
+    const VkDescriptorSetLayoutCreateInfo set_info{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                   .pNext = nullptr,
+                                                   .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                                   .bindingCount = static_cast<uint32_t>(bindings.size()),
+                                                   .pBindings = bindings.data()};
+    const VkPushConstantRange range{.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .offset = 0, .size = sizeof(WhiteConstants)};
+    if (vkCreateDescriptorSetLayout(device, &set_info, nullptr, &own.white_set_layout) != VK_SUCCESS) {
+        own.white_set_layout = VK_NULL_HANDLE;
+        own.white_failed = true;
+        *error = "the white meter's descriptor layout";
+        return VK_NULL_HANDLE;
+    }
+    const VkPipelineLayoutCreateInfo layout_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                                 .pNext = nullptr,
+                                                 .flags = 0,
+                                                 .setLayoutCount = 1,
+                                                 .pSetLayouts = &own.white_set_layout,
+                                                 .pushConstantRangeCount = 1,
+                                                 .pPushConstantRanges = &range};
+    if (vkCreatePipelineLayout(device, &layout_info, nullptr, &own.white_layout) != VK_SUCCESS) {
+        own.white_layout = VK_NULL_HANDLE;
+        own.white_failed = true;
+        *error = "the white meter's pipeline layout";
+        return VK_NULL_HANDLE;
+    }
+    std::string source = "#version 450\n";
+    source += pass_defines();
+    source += std::string("#define AWB_LEAST_KELVIN ") + glsl_real(rt::kAwbLeastKelvin) + "\n";
+    source += std::string("#define AWB_MOST_KELVIN ") + glsl_real(rt::kAwbMostKelvin) + "\n";
+    source += std::string("#define AWB_SECONDS ") + glsl_real(rt::kAwbSeconds) + "\n";
+    source += rt::kWhiteBalanceGlsl;
+    source += kWhiteMeterBody;
+    const VkShaderModule module = make_module(device, ShaderStage::kCompute, source, error);
+    if (module == VK_NULL_HANDLE) {
+        own.white_failed = true;
+        return VK_NULL_HANDLE;
+    }
+    const VkComputePipelineCreateInfo info{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                           .pNext = nullptr,
+                                           .flags = 0,
+                                           .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                     .pNext = nullptr,
+                                                     .flags = 0,
+                                                     .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                     .module = module,
+                                                     .pName = "main",
+                                                     .pSpecializationInfo = nullptr},
+                                           .layout = own.white_layout,
+                                           .basePipelineHandle = VK_NULL_HANDLE,
+                                           .basePipelineIndex = -1};
+    const VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &own.white_pipeline);
+    vkDestroyShaderModule(device, module, nullptr);
+    if (result != VK_SUCCESS) {
+        own.white_pipeline = VK_NULL_HANDLE;
+        own.white_failed = true;
+        *error = "vkCreateComputePipelines failed";
+    }
+    return own.white_pipeline;
+}
+
+// (round U0b LIGHT COLOUR) The white meter over the view's light inputs (where it was shaded with them this frame), its
+// slot's white balance written for the curve's pass; before the meter (its barrier orders the buffer's writes, its copy
+// takes the band to the readout). False: not recorded (the curve's pass then reads the band as the last pass left it).
+bool record_white_meter(Backend& state, VkCommandBuffer commands, const rt::ViewDrawn& view, const PassConstants& timing)
+{
+    HdrState& own = hdr();
+    std::string error;
+    const VkPipeline pipeline = white_pipeline(state, &error);
+    if (pipeline == VK_NULL_HANDLE) {
+        if (first_report(state, kReportWhite)) {
+            get_log("vulkan: rt_hdr: the white meter couldn't be made (%s) - the white balance stays daylight's",
+                    error.c_str());
+        }
+        return false;
+    }
+    SurfaceInputs inputs;
+    const bool shaded = surface_inputs_shaded(state, view.rect, &inputs);
+    WhiteConstants constants;
+    constants.rect = {static_cast<float>(core::at(view.rect, 0)), static_cast<float>(core::at(view.rect, 1)),
+                      static_cast<float>(core::at(view.rect, 2)), static_cast<float>(core::at(view.rect, 3))};
+    const rt::CelWorld world = rt::cel_world();
+    const float pre = rt::frame_pre_exposure();
+    const bool sun = world.relit && (std::get<0>(world.sun) > 0.0F || std::get<1>(world.sun) > 0.0F ||
+                                     std::get<2>(world.sun) > 0.0F);
+    constants.sun = {std::get<0>(world.sun) * pre, std::get<1>(world.sun) * pre, std::get<2>(world.sun) * pre,
+                     sun ? 1.0F : 0.0F};
+    constants.toward = {std::get<0>(world.toward), std::get<1>(world.toward), std::get<2>(world.toward),
+                        core::at(timing.meter, 2)};
+    view_matrix::Matrix to_world{};
+    const bool placed = view_matrix::pixel_to_world(view, &to_world);
+    constants.pixel_to_world = view_matrix::column_major(to_world);
+    constants.misc = {core::at(timing.meter, 0), own.settings.white_balance ? 1.0F : 0.0F,
+                      shaded && placed ? 1.0F : 0.0F, 0.0F};
+    // (the inputs to read: the view's own where it was shaded, else a blank image - not read: misc.z 0)
+    if (!(shaded && placed)) {
+        Image like;
+        like.format = kHdrFormat;
+        like.extent = {1, 1};
+        if (!ensure_image_like(state, &own.white_blank, like, VK_IMAGE_USAGE_SAMPLED_BIT)) {
+            return false;
+        }
+    }
+    Image* const lamps = shaded && placed ? inputs.lamps : &own.white_blank;
+    Image* const visibility = shaded && placed ? inputs.visibility : &own.white_blank;
+    Image* const depth = shaded && placed ? inputs.depth : &own.white_blank;
+    for (Image* image : {lamps, visibility, depth}) {
+        Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
+    const VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL;
+    const std::array<VkDescriptorImageInfo, 3> images{{{.sampler = own.sampler, .imageView = lamps->view, .imageLayout = layout},
+                                                       {.sampler = own.sampler, .imageView = visibility->view, .imageLayout = layout},
+                                                       {.sampler = own.sampler, .imageView = depth->view, .imageLayout = layout}}};
+    const VkDescriptorBufferInfo buffer{.buffer = own.meter_buffer.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
+    std::array<VkWriteDescriptorSet, 4> writes{};
+    for (std::size_t k = 0; k < writes.size(); ++k) {
+        VkWriteDescriptorSet& write = core::at(writes, k);
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstBinding = static_cast<uint32_t>(k);
+        write.descriptorCount = 1;
+        write.descriptorType = k < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        if (k < 3) {
+            write.pImageInfo = &core::at(images, k);
+        } else {
+            write.pBufferInfo = &buffer;
+        }
+    }
+    const VkBufferMemoryBarrier before{.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+                                       .pNext = nullptr,
+                                       .srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                                                        VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                                       .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                                       .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                       .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                       .buffer = own.meter_buffer.buffer,
+                                       .offset = 0,
+                                       .size = VK_WHOLE_SIZE};
+    vkCmdPipelineBarrier(commands,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &before, 0, nullptr);
+    vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.white_layout, 0,
+                              static_cast<uint32_t>(writes.size()), writes.data());
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdPushConstants(commands, own.white_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(WhiteConstants), &constants);
+    vkCmdDispatch(commands, 1, 1, 1);
+    ++own.white_passes;
+    own.white_estimated += shaded && placed ? 1 : 0;
+    return true;
+}
+
+WhiteMeterStats white_meter_stats()
+{
+    const HdrState& own = hdr();
+    return {.passes = own.white_passes, .estimated = own.white_estimated, .failed = own.white_failed};
+}
+
 bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
 {
     HdrState& own = hdr();
@@ -2467,10 +2836,6 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
     constants.shape = {tone.knee, tone.room, tone.aces_scale, 1.0F};
     VkCommandBuffer commands = outside_pass(state);
     copy_view(commands, colour, {left, top, width, height});
-    PassBindings bindings;
-    bindings.fill(own);
-    vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
-                              static_cast<uint32_t>(bindings.writes.size()), bindings.writes.data());
     const std::size_t slot = meter_slot_of(shown, colour->extent);
     own.last_slot = static_cast<int>(slot);
     // (round LS2) the covered frames' passes noted for exposure_settled: the readout is one of theirs once the frame of
@@ -2484,7 +2849,19 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
     own.cover_metering = covered;
     follow_camera(state, slot);
     log_readout(state, slot, core::at(constants.night, 0));
-    record_meter(commands, meter, slot, &constants);
+    if (own.meter_fresh) {
+        // (round U0b: made now - its bands 0 until a pass writes them; the white balance's band then reads "off")
+        vkCmdFillBuffer(commands, own.meter_buffer.buffer, 0, VK_WHOLE_SIZE, 0U);
+        own.meter_fresh = false;
+    }
+    time_meter_slot(slot, &constants);
+    (void)record_white_meter(state, commands, view, constants); // (round U0b: the camera's white balance)
+    // (the meter's bindings pushed after the white meter's own: a push with another layout disturbs them)
+    PassBindings bindings;
+    bindings.fill(own);
+    vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
+                              static_cast<uint32_t>(bindings.writes.size()), bindings.writes.data());
+    record_meter(commands, meter, &constants);
     if (colour->layout != colour->resting) {
         Memory::transition(commands, colour, colour->resting);
     }
@@ -2722,6 +3099,15 @@ void release_hdr(Backend& state)
         if (own.vertex != VK_NULL_HANDLE) {
             vkDestroyShaderModule(device, own.vertex, nullptr);
         }
+        if (own.white_pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, own.white_pipeline, nullptr);
+        }
+        if (own.white_layout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device, own.white_layout, nullptr);
+        }
+        if (own.white_set_layout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(device, own.white_set_layout, nullptr);
+        }
         if (own.layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device, own.layout, nullptr);
         }
@@ -2735,6 +3121,7 @@ void release_hdr(Backend& state)
     if (state.memory.ready()) {
         state.memory.destroy_image(&own.copy);
         state.memory.destroy_image(&own.resolved);
+        state.memory.destroy_image(&own.white_blank);
         state.memory.destroy_buffer(&own.lut_buffer);
         state.memory.destroy_buffer(&own.meter_buffer);
         state.memory.destroy_buffer(&own.meter_read);
@@ -2746,6 +3133,10 @@ void release_hdr(Backend& state)
     own.layout = VK_NULL_HANDLE;
     own.set_layout = VK_NULL_HANDLE;
     own.sampler = VK_NULL_HANDLE;
+    own.white_pipeline = VK_NULL_HANDLE;
+    own.white_layout = VK_NULL_HANDLE;
+    own.white_set_layout = VK_NULL_HANDLE;
+    own.white_failed = false;
     own.lut_changed = true;
     own.failed = false;
 }

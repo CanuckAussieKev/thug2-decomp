@@ -3885,6 +3885,258 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
     relit_lamp_light(meshes, light, links, lamps, shown);
 }
 
+std::vector<RelitLampEvidence> relit_lamp_evidence(std::span<const RelitMesh> meshes,
+                                                    std::span<const RelitVertices> light, const RelitLampLinks& links,
+                                                    std::span<const RelitLamp> lamps, const RelitModel& model,
+                                                    std::span<const RelitLampTold> told, LampEvidenceReport* report)
+{
+    std::vector<RelitLampEvidence> out(lamps.size());
+    LampEvidenceReport own_report;
+    LampEvidenceReport& counted = report != nullptr ? *report : own_report;
+    counted = {};
+    if (!model.valid || lamps.empty()) {
+        return out;
+    }
+    // (the model's direct light: its sun and sky. Its bounce is light the level's own sources sent - reflected, it carries
+    // their colour: where lamps light a surface their share of the light there takes the bounce with it, as the bake's
+    // colour shows it. A hall lit only by lamps - Training's, a sunless bake - has its lamps' light mostly in the fit's
+    // bounce term, which left their own levels under the noise and no evidence)
+    RelitModel direct = model;
+    direct.lamps = {};
+    direct.bounce = {};
+    direct.floor = {};
+    const float tint = model.level_tint > 0.0F ? model.level_tint : 1.0F;
+    // which lamps the bake can hold the light of: on at its time (the game's switch, its own photocell), not a surface
+    // of another lighting state, not an unconfirmed candidate
+    const auto verdict_of = [&told](std::size_t li) {
+        return li < told.size() ? core::at(told, li) : RelitLampTold::kNoEdges;
+    };
+    std::vector<uint8_t> in_bake(lamps.size(), 0);
+    std::vector<double> level(lamps.size(), 0.0); // (each lamp's light in the bake's colours, luma x its link weight)
+    for (std::size_t li = 0; li < lamps.size(); ++li) {
+        const RelitLamp& lamp = core::at(lamps, li);
+        const RelitLampTold verdict = verdict_of(li);
+        const bool unseen = (lamp.game_light != 0U && !(lamp.game_on > 0.0F)) || lamp.other_state;
+        const bool lit = !unseen && verdict != RelitLampTold::kOffInBake && (lamp.solved || !candidate_kind(lamp.kind));
+        core::at(in_bake, li) = lit ? 1 : 0;
+        if (lit && lamp.solved) {
+            core::at(level, li) = static_cast<double>(luma(lamp.light));
+        }
+    }
+    struct Seen {
+        Rgbf hue{};        // the bake's colour over its luma
+        Rgbf model_part{}; // the model's light's share of it, in its own hue (share x hue)
+        float weight = 0.0F;
+        float target = 0.0F; // (the lamps' luma there the level's light leaves: the bake's over the tint, less the model's)
+        Rgbf left{};         // (... and that light's colour, each channel at least 0: a pool's)
+        uint32_t first = 0;  // (its lamps in `terms`)
+        uint32_t count = 0;
+    };
+    struct Term {
+        uint32_t lamp = 0;
+        float weight = 0.0F; // its link's
+        float share = 0.0F;  // its share of the light there (set once the levels are known)
+    };
+    std::vector<Seen> seen;
+    std::vector<Term> terms;
+    const std::size_t count = std::min({meshes.size(), light.size(), links.size()});
+    for (std::size_t mi = 0; mi < count; ++mi) {
+        const RelitMesh& mesh = core::at(meshes, mi);
+        const RelitVertices& vertices = core::at(light, mi);
+        const std::size_t vertex_count = std::min(vertices.size(), mesh.colours.size());
+        for (std::size_t vi = 0; vi < vertex_count; ++vi) {
+            const RelitVertex& vertex = core::at(vertices, vi);
+            const uint32_t argb = core::at(mesh.colours, vi);
+            if (!vertex.used || !relit_baked_vertex(mesh, vi) || relit_clamped_colour(argb)) {
+                continue; // (a colour at the bake's clamp has lost its hue)
+            }
+            const Rgbf colour = colour_light(argb);
+            const float shown = luma(colour);
+            if (shown < kBlackLight) {
+                continue;
+            }
+            Seen at;
+            at.first = static_cast<uint32_t>(terms.size());
+            for (const RelitLampLink& link : links_of(links, mi, static_cast<uint32_t>(vi))) {
+                if (link.lamp < lamps.size() && core::at(in_bake, link.lamp) != 0 && link.weight > 0.0F) {
+                    terms.push_back({.lamp = link.lamp, .weight = link.weight});
+                }
+            }
+            at.count = static_cast<uint32_t>(terms.size()) - at.first;
+            if (at.count == 0) {
+                continue;
+            }
+            const Rgbf model_there = model_light(direct, direct.sun, vertex, direct.toward);
+            const float model_luma = std::max(luma(model_there), 0.0F);
+            at.hue = scaled(colour, 1.0F / shown);
+            at.model_part = model_luma > 0.0F ? model_there : Rgbf{}; // (its light: over the whole once that is known)
+            at.weight = shown; // (a bright colour's hue is told to more of its bytes' steps)
+            at.target = (shown / tint) - model_luma;
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                core::at(at.left, ch) = std::max(0.0F, (core::at(colour, ch) / tint) - core::at(model_there, ch));
+            }
+            seen.push_back(at);
+        }
+    }
+    // (1) each lamp lit in the bake: its light's level (luma) where it shines, the bounce it sends with it - the bake's
+    // colour over the level's tint less the model's sun and sky, by non-negative least squares over the vertices
+    // (projected Gauss-Seidel; a lamp its edges told starts at its solve - the edges told its own light, not the light it
+    // bounces - and one they didn't at none)
+    std::vector<std::vector<uint32_t>> lamp_terms(lamps.size()); // (each lamp's terms: seen index, term index)
+    std::vector<std::vector<uint32_t>> lamp_seen(lamps.size());
+    for (uint32_t si = 0; si < seen.size(); ++si) {
+        const Seen& at = core::at(seen, si);
+        for (uint32_t k = 0; k < at.count; ++k) {
+            const Term& term = core::at(terms, at.first + k);
+            core::at(lamp_terms, term.lamp).push_back(at.first + k);
+            core::at(lamp_seen, term.lamp).push_back(si);
+        }
+    }
+    {
+        std::vector<double> left(seen.size(), 0.0); // (the target less every lamp's light at its level)
+        for (std::size_t si = 0; si < seen.size(); ++si) {
+            const Seen& at = core::at(seen, si);
+            double lamps_there = 0.0;
+            for (uint32_t k = 0; k < at.count; ++k) {
+                const Term& term = core::at(terms, at.first + k);
+                lamps_there += static_cast<double>(term.weight) * core::at(level, term.lamp);
+            }
+            core::at(left, si) = static_cast<double>(at.target) - lamps_there;
+        }
+        for (int sweep = 0; sweep < kLampEvidenceSweeps; ++sweep) {
+            for (std::size_t li = 0; li < lamps.size(); ++li) {
+                if (core::at(in_bake, li) == 0) {
+                    continue;
+                }
+                double numerator = 0.0;
+                double denominator = 0.0;
+                const std::vector<uint32_t>& mine = core::at(lamp_terms, li);
+                const std::vector<uint32_t>& where = core::at(lamp_seen, li);
+                const double was = core::at(level, li);
+                for (std::size_t k = 0; k < mine.size(); ++k) {
+                    const double w = core::at(terms, core::at(mine, k)).weight;
+                    numerator += w * (core::at(left, core::at(where, k)) + (w * was));
+                    denominator += w * w;
+                }
+                const double now = denominator > 0.0 ? std::max(0.0, numerator / denominator) : 0.0;
+                for (std::size_t k = 0; k < mine.size(); ++k) {
+                    const double w = core::at(terms, core::at(mine, k)).weight;
+                    core::at(left, core::at(where, k)) -= w * (now - was);
+                }
+                core::at(level, li) = now;
+            }
+        }
+    }
+    // (2) each source's share of the light at each vertex: the model's and each lamp's light there over their sum
+    for (Seen& at : seen) {
+        double whole = static_cast<double>(luma(at.model_part));
+        for (uint32_t k = 0; k < at.count; ++k) {
+            const Term& term = core::at(terms, at.first + k);
+            whole += static_cast<double>(term.weight) * core::at(level, term.lamp);
+        }
+        if (!(whole > 0.0)) {
+            at.weight = 0.0F;
+            continue;
+        }
+        at.model_part = scaled(at.model_part, static_cast<float>(1.0 / whole)); // (share x hue)
+        for (uint32_t k = 0; k < at.count; ++k) {
+            Term& term = core::at(terms, at.first + k);
+            term.share = static_cast<float>(static_cast<double>(term.weight) * core::at(level, term.lamp) / whole);
+        }
+    }
+    // (3) the hues: a vertex's colour over its luma is the share-weighted mix of its lights' hues (each light's colour
+    // over its luma - the surface's tint, a scale, divides out), so the lamps' hues are the least-squares solution of
+    // those mixes over every vertex, each weighted by its luma - one system for the level, the lamps that overlap
+    // separated by where each is more or less of the light (projected Gauss-Seidel, every channel at once)
+    std::vector<Rgbf> hue(lamps.size(), Rgbf{1.0F, 1.0F, 1.0F});
+    std::vector<Rgbf> residual(seen.size());
+    for (std::size_t si = 0; si < seen.size(); ++si) {
+        const Seen& at = core::at(seen, si);
+        Rgbf r = minus(at.hue, at.model_part);
+        for (uint32_t k = 0; k < at.count; ++k) {
+            const Term& term = core::at(terms, at.first + k);
+            r = minus(r, scaled(core::at(hue, term.lamp), term.share));
+        }
+        core::at(residual, si) = r;
+    }
+    std::vector<double> strength(lamps.size(), 0.0); // (sum of its shares: the vertices' worth it is all the light at)
+    for (std::size_t li = 0; li < lamps.size(); ++li) {
+        const std::vector<uint32_t>& mine = core::at(lamp_terms, li);
+        const std::vector<uint32_t>& where = core::at(lamp_seen, li);
+        for (std::size_t k = 0; k < mine.size(); ++k) {
+            if (core::at(seen, core::at(where, k)).weight > 0.0F) {
+                core::at(strength, li) += core::at(terms, core::at(mine, k)).share;
+            }
+        }
+    }
+    for (int sweep = 0; sweep < kLampEvidenceSweeps; ++sweep) {
+        for (std::size_t li = 0; li < lamps.size(); ++li) {
+            if (core::at(strength, li) < static_cast<double>(kLampEvidenceVertices)) {
+                continue;
+            }
+            const std::vector<uint32_t>& mine = core::at(lamp_terms, li);
+            const std::vector<uint32_t>& where = core::at(lamp_seen, li);
+            const Rgbf was = core::at(hue, li);
+            std::array<double, 3> numerator{};
+            double denominator = 0.0;
+            for (std::size_t k = 0; k < mine.size(); ++k) {
+                const Seen& at = core::at(seen, core::at(where, k));
+                const double s = core::at(terms, core::at(mine, k)).share;
+                const double w = at.weight;
+                const Rgbf& r = core::at(residual, core::at(where, k));
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    core::at(numerator, ch) +=
+                        w * s * (static_cast<double>(core::at(r, ch)) + (s * static_cast<double>(core::at(was, ch))));
+                }
+                denominator += w * s * s;
+            }
+            if (!(denominator > 0.0)) {
+                continue;
+            }
+            Rgbf now{};
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                core::at(now, ch) = static_cast<float>(std::max(0.0, core::at(numerator, ch) / denominator));
+            }
+            for (std::size_t k = 0; k < mine.size(); ++k) {
+                const float s = core::at(terms, core::at(mine, k)).share;
+                Rgbf& r = core::at(residual, core::at(where, k));
+                r = minus(r, scaled(minus(now, was), s));
+            }
+            core::at(hue, li) = now;
+        }
+    }
+    for (std::size_t li = 0; li < lamps.size(); ++li) {
+        const bool evident = core::at(strength, li) >= static_cast<double>(kLampEvidenceVertices) &&
+                             luma(core::at(hue, li)) > 0.0F;
+        if (evident) {
+            core::at(out, li) = {.hue = core::at(hue, li), .vertices = static_cast<float>(core::at(strength, li))};
+            ++counted.told;
+            continue;
+        }
+        if (core::at(in_bake, li) == 0) {
+            ++counted.not_in_bake;
+            continue;
+        }
+        // (4) lit in the bake, but its share of the light nowhere enough to tell its hue from its neighbours' (the level
+        // solve gave its pool's light to them): its pool's light as the bake shows it - what is left of the bake's colour
+        // after the model's sun and sky, weighted by where it would shine (its links' geometry)
+        const std::vector<uint32_t>& mine = core::at(lamp_terms, li);
+        const std::vector<uint32_t>& where = core::at(lamp_seen, li);
+        Rgbf pool{};
+        for (std::size_t k = 0; k < mine.size(); ++k) {
+            pool = plus(pool, scaled(core::at(seen, core::at(where, k)).left, core::at(terms, core::at(mine, k)).weight));
+        }
+        if (mine.size() >= static_cast<std::size_t>(kLampEvidenceVertices) && luma(pool) > 0.0F) {
+            core::at(out, li) = {.hue = scaled(pool, 1.0F / luma(pool)), .vertices = kLampEvidenceVertices};
+            ++counted.by_pool;
+        } else {
+            ++counted.too_little;
+        }
+    }
+    counted.vertices = seen.size();
+    return out;
+}
+
 std::vector<RelitLamp> find_pool_lamps(std::span<const RelitMesh> meshes, std::span<const RelitVertices> light,
                                        const RelitLampLinks& links, std::span<const RelitLamp> lamps,
                                        const RelitModel& model, RayTracing& tracer, PoolSearch* report)
@@ -4318,22 +4570,10 @@ Rgbf hue_of(const Rgbf& colour)
     return y > 0.0F ? scaled(colour, 1.0F / y) : Rgbf{1.0F, 1.0F, 1.0F};
 }
 
-// (round U0 COLOUR - rt_relit.h kWhiteLightLeastKelvin) A white light's colour temperature (0: not one - dark, a coloured
-// light's, or outside a white light's range).
-float white_kelvin(const Rgbf& colour)
+// A colour's photometric luminance (Rec. 709 - hue_of's).
+float luminance_of(const Rgbf& colour)
 {
-    if (!(luma(colour) > 0.0F) || saturated_colour(colour)) {
-        return 0.0F;
-    }
-    const float kelvin = colour_kelvin(colour);
-    return kelvin >= kWhiteLightLeastKelvin && kelvin <= kWhiteLightMostKelvin ? kelvin : 0.0F;
-}
-
-// A light of colour's luminance as a black body's at kelvin (on the Planckian locus).
-Rgbf on_locus(const Rgbf& colour, float kelvin)
-{
-    const float y = (0.2126F * std::get<0>(colour)) + (0.7152F * std::get<1>(colour)) + (0.0722F * std::get<2>(colour));
-    return scaled(hue_of(blackbody_colour(kelvin)), y);
+    return (0.2126F * std::get<0>(colour)) + (0.7152F * std::get<1>(colour)) + (0.0722F * std::get<2>(colour));
 }
 
 } // namespace
@@ -4380,7 +4620,8 @@ bool glow_marks(std::span<const RelitLamp> lamps, std::span<const float> areas, 
 } // namespace
 
 LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const RelitLampTold> told,
-                                  std::span<const float> areas, std::span<const Rgbf> own_colours, double unit_lux)
+                                  std::span<const float> areas, std::span<const Rgbf> own_colours, double unit_lux,
+                                  std::span<const RelitLampEvidence> evidence)
 {
     LampModelCounts counts;
     const auto verdict_of = [&told](std::size_t li) {
@@ -4428,31 +4669,39 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             counts.exposure = std::exp(centre);
         }
     }
-    // (round U0 COLOUR) each kind's white-light temperature as the level's solved lamps measured it (rt_relit.h
-    // kWhiteLightLeastKelvin): the median of theirs, kLeastExposureLamps at least
-    {
-        std::array<std::vector<float>, kLampFixtures> temperatures;
-        for (std::size_t li = 0; li < lamps.size(); ++li) {
-            const RelitLamp& lamp = core::at(lamps, li);
-            const float kelvin = verdict_of(li) == RelitLampTold::kSolved ? white_kelvin(lamp.light) : 0.0F;
-            if (kelvin > 0.0F) {
-                core::at(temperatures, static_cast<std::size_t>(fixture_for(lamp, lamp.light))).push_back(kelvin);
-            }
+    // (round U0b LIGHT COLOUR - rt_relit.h RelitLampEvidence) a lamp's colour, one rule for every lamp: a coloured light
+    // (its authored colour off the Planckian locus - a sign's, a neon's, a coloured light node's) keeps its authored
+    // colour; a white light is a black body's at its evidence's colour temperature (the bake's light where it shines),
+    // without evidence at its authored colour's where the level defines the light (a point light, a light node), else at
+    // its fixture's nominal - held to a white light's range. The colour's hue (Rec. 709 luminance 1) and where it came
+    // from.
+    enum class ColourFrom : uint8_t { kEvidence, kAuthored, kFixture, kColoured };
+    struct LampColour {
+        Rgbf hue{1.0F, 1.0F, 1.0F};
+        ColourFrom from = ColourFrom::kFixture;
+    };
+    const auto colour_of = [&evidence](std::size_t li, const RelitLamp& lamp, const Rgbf& own, LampFixture fixture) {
+        LampColour out;
+        if (luma(own) > 0.0F && saturated_colour(own)) {
+            out.hue = hue_of(own);
+            out.from = ColourFrom::kColoured;
+            return out;
         }
-        for (std::size_t fi = 0; fi < temperatures.size(); ++fi) {
-            std::vector<float>& kind = core::at(temperatures, fi);
-            core::at(counts.kelvin_lamps, fi) = kind.size();
-            if (kind.size() >= kLeastExposureLamps) {
-                std::ranges::sort(kind);
-                const std::size_t half = kind.size() / 2;
-                core::at(counts.kelvin_by_fixture, fi) =
-                    kind.size() % 2 == 0 ? static_cast<float>(kHalf) * (core::at(kind, half - 1) + core::at(kind, half)) : core::at(kind, half);
-            }
+        float kelvin = 0.0F;
+        if (li < evidence.size() && core::at(evidence, li).vertices >= kLampEvidenceVertices) {
+            kelvin = colour_kelvin(core::at(evidence, li).hue);
+            out.from = ColourFrom::kEvidence;
         }
-    }
-    const auto kind_kelvin = [&counts](LampFixture fixture) {
-        const float measured = core::at(counts.kelvin_by_fixture, static_cast<std::size_t>(fixture));
-        return measured > 0.0F ? measured : fixture_values(fixture).kelvin;
+        if (!(kelvin > 0.0F) && lamp.kind == EmitterKind::kPoint && luma(own) > 0.0F) {
+            kelvin = colour_kelvin(own);
+            out.from = ColourFrom::kAuthored;
+        }
+        if (!(kelvin > 0.0F)) {
+            kelvin = fixture_values(fixture).kelvin;
+            out.from = ColourFrom::kFixture;
+        }
+        out.hue = hue_of(blackbody_colour(std::clamp(kelvin, kWhiteLightLeastKelvin, kWhiteLightMostKelvin)));
+        return out;
     };
     for (std::size_t li = 0; li < lamps.size(); ++li) {
         RelitLamp& lamp = core::at(lamps, li);
@@ -4470,7 +4719,13 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             lamp.light = scaled(lamp.light, 1.0F / lamp.game_on);
         }
         relit_lamp_photometry(&lamp, unit_lux);
-        const Rgbf evidence_colour = lamp.solved && luma(lamp.light) > 0.0F ? lamp.light : own;
+        // (its kind told by its colour too - a sodium street light's from a white one's: round U0b, the bake's evidence of
+        // its light where it has some, else its solve's or its own)
+        const bool evident = li < evidence.size() && core::at(evidence, li).vertices >= kLampEvidenceVertices &&
+                             !saturated_colour(own);
+        const Rgbf evidence_colour = evident                                    ? core::at(evidence, li).hue
+                                     : lamp.solved && luma(lamp.light) > 0.0F ? lamp.light
+                                                                              : own;
         const LampFixture fixture = fixture_for(lamp, evidence_colour);
         const FixtureValues& values = fixture_values(fixture);
         const LampFixtures fixtures = lamp_fixtures(lamp, fixture, area);
@@ -4575,14 +4830,12 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             // a sparse or short row).
             glow_row = true;
         }
-        if (source == RelitLampSource::kSolved && !saturated_colour(lamp.light)) {
-            // (round U0 COLOUR) a white lamp the bake told: a black body's light at its measured temperature (the
-            // solve's channels' error off the locus taken out), or its kind's where the measure is no white light's
-            const float measured = white_kelvin(lamp.light);
-            const float kelvin = measured > 0.0F ? measured : kind_kelvin(fixture);
-            if (kelvin > 0.0F) {
-                lamp.light = on_locus(lamp.light, kelvin);
-            }
+        // (round U0b LIGHT COLOUR) its colour by the one rule (colour_of above), its luminance kept - the solve's or its
+        // own surface's (a told lamp's per-channel solve no longer gives its hue: the evidence of every vertex it lights
+        // does)
+        const LampColour colour = colour_of(li, lamp, own, fixture);
+        if (!model && luma(lamp.light) > 0.0F) {
+            lamp.light = scaled(colour.hue, luminance_of(lamp.light));
         }
         if (model) {
             // Phi = pi L A (or, with no luminous area of a fixture's, its kind's typical fixture's), in its colour: a
@@ -4611,14 +4864,8 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                 lumens > static_cast<double>(values.most_lumens) * fixtures.count) {
                 lumens = static_cast<double>(values.lumens) * fixtures.count;
             }
-            // (round U0 COLOUR - rt_relit.h kWhiteLightLeastKelvin) its colour: a light the level defines keeps its own
-            // (a point light, the game's light node: the artists' light), so does a coloured light (a sign's, a neon's -
-            // its colour is its glass's or gas's); a white light's is its kind's temperature as the level's bake measured
-            // it, not its drawn surface's (paint of a source brighter than white)
-            const bool own_light = luma(own) > 0.0F && (lamp.kind == EmitterKind::kPoint || saturated_colour(own));
-            const float kelvin = kind_kelvin(fixture);
-            const Rgbf hue = kelvin <= 0.0F || own_light ? hue_of(own) : hue_of(blackbody_colour(kelvin));
-            lamp.light = scaled(hue, relit_lamp_intensity_for(lamp, lumens, unit_lux));
+            // (round U0b LIGHT COLOUR - rt_relit.h RelitLampEvidence) in its colour by the one rule
+            lamp.light = scaled(colour.hue, relit_lamp_intensity_for(lamp, lumens, unit_lux));
             lamp.luminance = values.luminance;
             if (source == RelitLampSource::kGameLight && area > 0.0F &&
                 (lamp.kind == EmitterKind::kTextured || lamp.kind == EmitterKind::kSelfLit)) {
@@ -4634,6 +4881,12 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
         relit_lamp_photometry(&lamp, unit_lux);
         core::at(counts.by_source, static_cast<std::size_t>(source)) += 1;
         core::at(counts.by_fixture, static_cast<std::size_t>(fixture)) += luma(lamp.light) > 0.0F ? 1 : 0;
+        if (luma(lamp.light) > 0.0F) {
+            counts.white_by_evidence += colour.from == ColourFrom::kEvidence ? 1 : 0;
+            counts.white_by_authored += colour.from == ColourFrom::kAuthored ? 1 : 0;
+            counts.white_by_fixture += colour.from == ColourFrom::kFixture ? 1 : 0;
+            counts.coloured += colour.from == ColourFrom::kColoured ? 1 : 0;
+        }
     }
     return counts;
 }

@@ -104,9 +104,13 @@ void set_hdr_lut(GradeLut lut);
 
 // (round L - a camera, not an eye: the user, 2026-11-17) What is shown is what a camera records: no rod vision (no
 // scotopic desaturation, no Purkinje blue - round S's eye step is gone), its colours the sensor's at every light level.
-// White balance: a fixed daylight white (D65 - the frame's linear Rec. 709 primaries' own white, as a camera set to
-// "daylight"): no adaptation - moonlight (red 1.17 / blue 0.73 of the sun's: rt_daylight.h moon_irradiance) records
-// slightly warm, sodium lamps orange, as a daylight-balanced sensor shows them.
+// White balance (round U0b LIGHT COLOUR - the user's choice, 2026-12-03; round L had a fixed daylight white): the
+// camera's auto white balance (engine/gfx/rt_white_balance.h) - the white meter (record_meter_pass, before the meter)
+// estimates the colour of the light falling on the visible surfaces from the view's light inputs, puts it on the
+// Planckian locus within a camera's range, adapts to it over time, and the curve's pass applies CAT16 from that black
+// body to D65 on the exposed linear light. rt_white_balance=0: the fixed daylight white (D65 - the frame's linear
+// Rec. 709 primaries' own white, as a camera set to "daylight"): moonlight (red 1.17 / blue 0.73 of the sun's:
+// rt_daylight.h moon_irradiance) records slightly warm, sodium lamps orange.
 // The curve on the processor (the pass's reference): an RGB colour of the target -> what the pass writes.
 [[nodiscard]] std::array<float, 3> tone_map_reference(const ToneParameters& parameters, const GradeLut* lut,
                                                       std::array<float, 3> colour);
@@ -316,6 +320,13 @@ bool record_tone_map_pass(Backend& state, const rt::ViewDrawn& view);
 // rt_exposure_adapt=0); its tone-mapping pass then reads that slot. The caller holds the lock. False: not metered.
 bool record_meter_pass(Backend& state, const rt::ViewDrawn& view);
 [[nodiscard]] uint64_t tone_map_passes();
+// (round U0b LIGHT COLOUR) The white meter's passes, those over a view's light inputs, and whether its pipeline failed.
+struct WhiteMeterStats {
+    uint64_t passes = 0;
+    uint64_t estimated = 0;
+    bool failed = false;
+};
+[[nodiscard]] WhiteMeterStats white_meter_stats();
 
 // A level of a kHdrFormat image read back as B8G8R8A8 (each channel clamped to 0 - 1 and rounded to the nearest of 255
 // steps, as the present's blit converts) - the back buffer's read-backs, whose surface says A8R8G8B8. The caller holds

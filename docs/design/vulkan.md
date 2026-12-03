@@ -2990,7 +2990,8 @@ is a camera's: the reflected-light meter (ISO 2720, K 12.5) with the scene key t
 within a real camera's range - EV100 -4.1 (f/1.4, 1/30 s, ISO 102 400) to 21 (f/16, 1/8000 s, ISO 100) (`kCameraLeastEv100`,
 `kCameraMostEv100`, `camera_stops_range`). A full moon's night is shown about 4.4 stops darker than a day, in full colour
 as a sensor records it; a starless overcast night is beyond the camera's least EV and recorded darker. White balance is a
-fixed daylight (D65) white - moonlight records slightly warm, sodium lamps orange. The readout logs the camera's EV100.
+fixed daylight (D65) white - moonlight records slightly warm, sodium lamps orange (round U0b: the camera's auto white balance,
+`rt_white_balance`). The readout logs the camera's EV100.
 `rt_exposure` stays the player's exposure compensation.
 
 ### Round light cards: cards laid on surfaces, one owner for a blended surface's lamps, no cap on the lamps
@@ -4620,6 +4621,115 @@ fixture, temperature, flux, r / g / b shares, its kind's black body, and the flu
 
 **The checks**: rt_relit 119 (the white-lamp cases new), restir 27, restir_gi 40, rt_lights 147, hdr 125, rt_check 75,
 rt_reflections 152, upscale 22, water 56, pbr 78, style 132, options 7484. The ff shader generator is unchanged.
+
+### Round U0b LIGHT COLOUR: one rule for a lamp's colour, the camera's auto white balance
+
+U0 made a white lamp's light a black body's, but by two rules: a lamp the bake told kept its measured temperature, one it
+couldn't tell took the level's median of its kind (Training's high-bays 4 887 K: the hall too warm - its floor's red
+share 0.466 against Direct3D 9's 0.380). The user: one rule. Two parts, one rule each.
+
+**The lamps (rt_relit.h RelitLampEvidence, relit_lamp_evidence; relit data v28 - rebake).** Every lamp's colour comes
+from the bake's own light where it shines. The bake's colour at a vertex is the mix of the lights there, each light's hue
+(its colour over its luma) weighted by its share of the light: colour / luma = sum(share x hue) - the surface's tint, a
+scale, divides out. So:
+1. each lamp lit in the bake gets its light's level where it shines by non-negative least squares over the vertices (the
+   bake's colour over the level's tint, less the model's sun and sky; a lamp its edges told starts at its solve). The
+   model's bounce is light the level's own sources sent: where lamps light a surface it goes with their shares (a
+   lamp-lit hall's light is mostly the fit's bounce term - Training's high-bays had no level of their own without it);
+2. the shares at each vertex follow (the model's sun and sky, each lamp's level x its link's geometry, over their sum);
+3. the lamps' hues are the least-squares solution of every vertex's mix at once, weighted by the vertex's luma
+   (projected Gauss-Seidel, kLampEvidenceSweeps): **where lamps overlap each one is told apart by the vertices where it
+   is more or less of the light** - one system for the level, not one lamp at a time;
+4. a lamp lit in the bake whose shares add to under kLampEvidenceVertices (the level solve gave its pool's light to its
+   neighbours) takes its pool's light as the bake shows it: the bake's colour less the model's sun and sky, over the
+   vertices its links reach, weighted by their geometry.
+Left out: vertices at the bake's clamp (a channel cut off: its hue lost), dark ones. No evidence: a lamp off at the
+bake's time (its photocell, the game's switch, a surface of another lighting state), an unconfirmed candidate.
+
+Its use (relit_lamp_models, colour_of): a coloured light (its authored colour - a sign's card, a neon's, a coloured light
+node's - off the locus by more than kLightDuv) keeps its authored colour; a white light is a black body's at its
+evidence's colour temperature, held to ANSI C78.377's white range (kWhiteLightLeastKelvin - kWhiteLightMostKelvin);
+without evidence, a light the level defines (a point light, a light node: the artists' light) at its authored colour's
+temperature, a found emitter at its fixture's nominal one - never a drawn surface's colour. Solved or modelled, the same
+rule; the per-channel solve no longer gives a hue (its error was U0's cause), no level medians. The fixture a lamp is
+taken for (sodium or white street light by colour temperature) reads the same evidence.
+
+`thug2_vulkan_rt_relit_check` case 6c: two overlapping ceiling lamps (3 000 K told by its edges, 5 600 K not) come back
+within 1.1 and 0.6 mired with neutral paint and the bounce where the light lands; reported, not checked: a warm-painted
+floor (26 / 32 mired - a surface's own tint is in the bake's hue) and a bounce spread evenly over the hall (the lamps' mix
+everywhere, which their shares give to each in part: 50 / 57 mired toward each other). The bake logs each lamp's
+evidence ("lamp N's colour evidence") and the counts.
+
+**The camera (engine/gfx/rt_white_balance.h; vulkan_hdr.cpp the white meter; `rt_white_balance`, default 1).** Round L's
+fixed daylight white balance is replaced by the camera's auto white balance (the user's choice):
+- **What it balances to**: the colour of the light falling on the visible surfaces, from the lighting itself - each
+  sample the light a white diffuser at the visible surface gets: the sun's (or moon's) per N.L (the normal from the depth,
+  the nearer neighbour along each axis) x its traced visibility (none where it wasn't traced - a sunless bake's level by
+  day - as the shading gives none there), plus the lamps input (ReSTIR DI's lamps, ReSTIR GI's sky and bounce, denoised),
+  where the inputs hold all of it (a surface the prepass kept, the indirect light ReSTIR GI's). 64 x 64 samples
+  with the exposure meter's centre weight, summed as light (each part counts by its luminance). Not grey world on the
+  picture: albedos are not in it, so authored colours keep theirs.
+- **On the Planckian locus**: the sum's correlated colour temperature (McCamy's), its Duv dropped - the black-body prior
+  of a camera's AWB. A green sign's light moves the white along the locus only by its CCT: the green stays green.
+- **Within a camera's range**, kAwbLeastKelvin 2 700 - kAwbMostKelvin 10 000 K: low-pressure sodium stays orange.
+- **Over time** as a camera's: exponential in mired, kAwbSeconds = 2 s to 1 - 1/e; a new view, a lighting cut or a camera
+  cut starts at its target (the exposure's rule). Read from the denoised light: a still camera's white is still.
+- **The correction**: CIE CAT16 (CAM16's cone space, von Kries, full adaptation - a camera adapts fully) from the black
+  body at the adapted temperature to D65, applied in the curve's pass to the exposed linear light before local exposure
+  and the tone curve (the slot's matrix rows: the meter buffer's bands 4 - 7).
+- **Where it doesn't run**: `rt_white_balance=0` (the fixed daylight white, as round L); the camera set by hand (`pt
+  ref`: the reference and the realtime frame compared pixel by pixel) or `rt_exposure_adapt=0` (no meter); a view the
+  ray-traced lighting doesn't light (the original look; the passes tier, whose ambient is the light store's - its estimate
+  holds still, from daylight's identity).
+- **Named compromise**: the locus is the Planckian one throughout (one locus for the lamps and the camera); daylight's
+  own white sits 0.003 Duv above it, so a daylit view balanced to its CCT keeps that slight green (D65 white comes out
+  0.326 / 0.346 / 0.328 at 6 504 K). Cameras that balance tint too (two-axis AWB) would remove it - and a coloured
+  light's cast with it.
+- **Cost**: one 16 x 16 dispatch over 64 x 64 samples (five texel reads each) a view, beside the meter's; the curve's pass
+  three dot products a pixel.
+
+`thug2_vulkan_hdr_check` "(round U0b)": a grey card under 2 700 - 10 000 K comes out neutral within 0.0024 of each
+share; sodium (1 800 K) stays warm (0.606 / 0.271 / 0.122); a green sign among white lights stays green
+(0.076 / 0.641 / 0.282); adaptation 0.632 of the way after 2 s, monotonic, no overshoot; the white meter made and run
+with the meter.
+
+**Measured** (C:\Games\THUG2-3, relit data v28 for TR / BA / AU / BO, 1280 x 720, the `scene_bias` spots `tru`, `ban`, `au`,
+`p1`; each pose's realtime and 512-spp reference, then the camera back on auto: a picture after 15 s, another 5 s later,
+one with `rt_white_balance 0`; Direct3D 9 at the same poses; `colour_balance.ts` linear r / g / b shares of the frame
+below the HUD (0, 100, 1280, 620) and Training's floor (0, 420, 540, 300); the pictures decoded with 2.2):
+
+| View | Direct3D 9 | U0 (v27, daylight WB) | daylight WB (v28) | auto WB (v28) | its white | realtime / reference light (linear) |
+|---|---|---|---|---|---|---|
+| TR floor, night | 0.380 / 0.350 / 0.270 | 0.466 / 0.316 / 0.218 | 0.465 / 0.313 / 0.222 | **0.410 / 0.326 / 0.264** | 5 600 K | 0.438 / 0.318 / 0.244 - 0.438 / 0.318 / 0.244 |
+| TR, night | 0.361 / 0.357 / 0.282 | - | 0.431 / 0.314 / 0.256 | **0.372 / 0.325 / 0.303** | 5 600 K | 0.407 / 0.320 / 0.274 - 0.406 / 0.320 / 0.274 |
+| TR, its own time | 0.361 / 0.357 / 0.282 | - | 0.430 / 0.313 / 0.257 | **0.371 / 0.325 / 0.304** | 4 940 - 5 050 K | 0.407 / 0.319 / 0.274 - 0.407 / 0.320 / 0.274 |
+| BA, night | (its day only) | - | 0.350 / 0.450 / 0.199 | **0.328 / 0.464 / 0.208** | 6 060 K | 0.234 / 0.580 / 0.186 - 0.231 / 0.581 / 0.188 |
+| BA, its own time (day) | 0.402 / 0.377 / 0.221 | - | 0.432 / 0.343 / 0.225 | **0.390 / 0.354 / 0.257** | (5 810 K at noon) | 0.429 / 0.341 / 0.230 - 0.426 / 0.341 / 0.233 |
+| AU, night | - | - | 0.460 / 0.315 / 0.224 | **0.361 / 0.325 / 0.314** | 4 760 K | 0.444 / 0.319 / 0.237 - 0.448 / 0.316 / 0.236 |
+| AU, its own time | 0.354 / 0.352 / 0.294 | - | 0.360 / 0.330 / 0.311 | **0.333 / 0.339 / 0.328** | - | 0.359 / 0.329 / 0.312 - 0.357 / 0.329 / 0.314 |
+| BO p1, night | - | - | 0.551 / 0.262 / 0.188 | **0.455 / 0.275 / 0.271** | 4 780 K | 0.525 / 0.271 / 0.205 - 0.539 / 0.264 / 0.197 |
+| BO p1, its own time | 0.433 / 0.315 / 0.251 | - | 0.412 / 0.315 / 0.273 | **0.387 / 0.321 / 0.292** | - | 0.446 / 0.300 / 0.254 - 0.448 / 0.300 / 0.253 |
+
+- **The lamps.** Training's floor light from its lamps (flux / d^2-weighted at the user's spot, `--lamps --near`) 0.300 /
+  0.353 / 0.347 before U0 (the cards' cyan), 0.466 / 0.316 / 0.218 with U0's level median, 0.385 / 0.326 / 0.289 now; its
+  high-bays read 4 300 - 6 700 K from the bake (U0: all 4 887 K), 52 white lamps by evidence, 3 by the fixture's
+  nominal (no light of theirs in the bake), 13 coloured. Training's floor at its own camera white is now 0.03 redder and
+  0.024 less green than Direct3D 9's: the bake's own light there is +0.009 Duv green of the locus (U0) and the textures
+  lean red; a white lamp is on the locus.
+- **The camera.** Lamp-lit views move toward Direct3D 9's balance (Training's floor red share 0.465 -> 0.410 against
+  0.380); Barcelona's green signs stay green (0.464 green share; the white 6 060 K along the locus); by day the camera
+  balances the sun and sky to neutral, where the fixed daylight white kept a ~5 800 K sun slightly warm: by day the
+  pictures are a little cooler than Direct3D 9's (blue share +0.03 - 0.04 at BA, AU, BO) - what a camera's AWB does
+  under the sun (the original's art painted its sunlight warm).
+- **Still camera**: the two auto pictures 5 s apart differ by at most 0.004 of a share (BO p1, the rest 0.001); the
+  readout's target moves +-30 K frame to frame at a still Training view, the adapted white +-2 K. Adaptation:
+  hdr_check (1 - 1/e of the way in mired after 2 s, no overshoot); a level load, a cut or a camera cut starts at the
+  target.
+- **Realtime against the reference**: the light (before the camera) within 0.003 of every share at TR, BA, AU and
+  within 0.014 at BO p1's night; `scene_bias` mean ratios at the levels' own times TR 0.938 - 0.941, BA 0.982, AU 1.002,
+  BO p1 0.934 (the lamps' colours enter both sides alike; the camera is not in the comparison - manual there).
+
+**The checks**: rt_relit (6c and the colour rule's cases), hdr ("(round U0b)"), options (`rt_white_balance`); the others unchanged - see the round's record. The ff shader generator is unchanged. **Relit data v28: the lead rebakes every level.**
 
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 

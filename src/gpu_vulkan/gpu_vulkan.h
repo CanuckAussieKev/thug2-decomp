@@ -155,7 +155,7 @@ void set_rt_reflection_settings(const RtReflectionSettings& settings);
 [[nodiscard]] RtReflectionSettings rt_reflection_settings();
 
 // NOT ORIGINAL - the linear frame, its exposure, tone mapping and colour grading (vulkan_hdr.h, docs/design/vulkan.md
-// "HDR" and "A linear, scene-referred frame"): [Graphics] rt_exposure, rt_exposure_adapt, rt_local_exposure, rt_tonemap,
+// "HDR" and "A linear, scene-referred frame"): [Graphics] rt_exposure, rt_exposure_adapt, rt_local_exposure, rt_white_balance, rt_tonemap,
 // rt_saturation, rt_contrast, rt_white_point, rt_grade_lut. Independent of ray tracing. `on` (the game: always - round F; rt_hdr
 // retired): the world is drawn into 16-bit float targets in linear light and brought to the display's 0 - 1 by one
 // pass before the 2D; false (a check's): the 8-bit display-referred frame, nothing changed. Read when the device is made
@@ -178,6 +178,9 @@ struct HdrSettings {
     // (round EX) local exposure (vulkan_hdr.h "Local exposure"): the view's large-scale contrast compressed about the
     // camera's middle grey through a bilateral grid, so lit and dark parts each keep their detail; false: off
     bool local_exposure = true;
+    // (round U0b LIGHT COLOUR) the camera's auto white balance (vulkan_hdr.h, engine/gfx/rt_white_balance.h): balanced to
+    // the light falling on the visible surfaces, along the Planckian locus; false: a fixed daylight (D65) white
+    bool white_balance = true;
     std::string grade_lut;  // a 3D LUT (.cube) applied last; empty: none (a path, as given)
 };
 void set_hdr_settings(const HdrSettings& settings);

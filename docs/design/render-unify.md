@@ -240,6 +240,25 @@ by their solved median, shown by a daylight-balanced camera, where the original'
 display white (6 570 K). Two follow-ups for the user to decide: a modelled lamp's colour from the bake's light where it
 shines (local, the pool's), and whether the camera should keep a fixed daylight white balance.
 
+### 2.4 One rule for a lamp's colour, the camera's white balance (round U0b LIGHT COLOUR, 2026-12-03)
+
+Both follow-ups decided (the user: no half-and-half; the camera auto-balanced). docs/design/vulkan.md "Round U0b LIGHT
+COLOUR" has the whole; in short:
+- **Lamps (relit data v28):** every lamp's colour from the bake's light where it shines (rt_relit.h RelitLampEvidence):
+  each vertex's colour over its luma is the share-weighted mix of its lights' hues, the lamps' hues the least-squares
+  solution of all the mixes at once (overlapping lamps told apart by where each is more or less of the light; a lamp
+  lit in the bake but never told apart takes its pool's light). A white light is the black body at that temperature
+  (ANSI C78.377's range), a coloured light keeps its authored colour; with no evidence (off at the bake's time) a light
+  node its authored temperature, a found emitter its fixture's nominal one. No per-channel hue, no level median, no card
+  colour. Conversion added to 2.1's list: none - the lamps' light is still linear Rec. 709 in the global unit.
+- **Camera:** the conversion list gains one step after the exposure: CIE CAT16 from the black body at the adapted
+  temperature to D65 (linear Rec. 709, before local exposure and the tone curve). The temperature is the camera's AWB
+  estimate of the light falling on the visible surfaces (the sun per N.L x its visibility + the lamps input - no albedo:
+  not grey world), its CCT on the Planckian locus, 2 700 - 10 000 K, adapted over 2 s. Identity under the manual camera
+  (the reference comparisons in 2.3 are unaffected) and with `rt_white_balance=0`.
+
+**Measured** (round U0b, v28, 1280 x 720, below the HUD; auto white balance against Direct3D 9): Training at night 0.372 / 0.325 / 0.303 (D3D9 0.361 / 0.357 / 0.282; U0's daylight-balanced 0.431 / 0.314 / 0.256), its floor 0.410 / 0.326 / 0.264 (0.380 / 0.350 / 0.270; U0 0.466 / 0.316 / 0.218); Barcelona at night 0.328 / 0.464 / 0.208 (the green kept), by day 0.390 / 0.354 / 0.257 (0.402 / 0.377 / 0.221 - by day the camera balances the sun to neutral: a little cooler than the original's warm-painted sunlight). The light itself (before the camera) is the reference's within 0.003 of every share at TR, BA, AU (0.014 at BO's night spot). The whole table in vulkan.md.
+
 ---
 
 ## 3. The target: one path

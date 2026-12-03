@@ -1639,6 +1639,30 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
                     search.seeds, static_cast<double>(rt::kRelitLampHigh), search.pools, search.mounted, told_pools,
                     model.lamps_solved, model.lamps_by_level, ms_since(pooling));
         }
+        // (round U0b LIGHT COLOUR) each lamp's colour from the bake's light where it shines (rt_relit.h
+        // RelitLampEvidence) - in the bake's own colours, before the decomposition and the unit
+        rt::LampEvidenceReport evidence_report;
+        const std::vector<rt::RelitLampEvidence> evidence =
+            rt::relit_lamp_evidence(meshes, light, links, lamps, model, told, &evidence_report);
+        get_log("relit bake: the lamps' colours from the bake's light where they shine - %zu lamps told apart (over %zu of "
+                "the bake's vertices), %zu by their pool's light, %zu lit in the bake reaching none of it, %zu not in the "
+                "bake",
+                evidence_report.told, evidence_report.vertices, evidence_report.by_pool, evidence_report.too_little,
+                evidence_report.not_in_bake);
+        for (std::size_t li = 0; li < lamps.size() && li < evidence.size() && li < told.size(); ++li) {
+            const rt::RelitLampEvidence& seen = core::at(evidence, li);
+            const rt::RelitLamp& lamp = core::at(lamps, li);
+            if (rt::candidate_kind(lamp.kind) && !lamp.solved) {
+                continue; // (an unconfirmed candidate: no lamp)
+            }
+            get_log("relit bake: lamp %zu's colour evidence - told %u, %s, %.1f vertices' worth, %.0f K (r / g / b per luma "
+                    "%.3f %.3f %.3f)",
+                    li, static_cast<unsigned>(core::at(told, li)), lamp.solved ? "solved" : "not solved",
+                    static_cast<double>(seen.vertices),
+                    seen.vertices > 0.0F ? static_cast<double>(rt::colour_kelvin(seen.hue)) : 0.0,
+                    static_cast<double>(std::get<0>(seen.hue)), static_cast<double>(std::get<1>(seen.hue)),
+                    static_cast<double>(std::get<2>(seen.hue)));
+        }
         {
             // (reported, the first candidates: what each lights and what the bake told of it)
             std::vector<std::size_t> reach(lamps.size(), 0);
@@ -1758,8 +1782,11 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         const std::vector<float> areas = lamp_areas(lamps.size());
         const std::vector<rt::RelitLamp> as_solved(lamps.begin(), lamps.end());
         const rt::LampModelCounts modelled =
-            rt::relit_lamp_models(lamps, told, areas, own_colours, rt::unit_illuminance());
+            rt::relit_lamp_models(lamps, told, areas, own_colours, rt::unit_illuminance(), evidence);
         model.lamp_exposure = static_cast<float>(modelled.exposure);
+        get_log("relit bake: the lamps' colours - white by the bake's evidence %zu, by an authored light's colour %zu, by "
+                "the fixture's nominal temperature %zu; coloured (authored) %zu",
+                modelled.white_by_evidence, modelled.white_by_authored, modelled.white_by_fixture, modelled.coloured);
         log_told_lamps(as_solved, lamps, told, areas, links, light, rt::unit_illuminance());
         if (model.valid) {
             rt::relit_lamp_light(meshes, light, links, lamps);

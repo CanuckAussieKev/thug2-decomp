@@ -54,11 +54,13 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/lamp_fixtures.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sky.h"
+#include "engine/gfx/rt_white_balance.h"
 #include "engine/sys/frame_blend.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -2049,6 +2051,91 @@ void check_grey_card(Tally* tally)
                                                worst));
 }
 
+// (round U0b LIGHT COLOUR - engine/gfx/rt_white_balance.h) The camera's auto white balance, on the processor (the white
+// meter's twins): a grey card under a white lamp's light comes out neutral once the camera has adapted to that light
+// (2 700 - 10 000 K); under low-pressure sodium (1 800 K - past the camera's range) it stays warm; a green sign's light
+// (Barcelona's, Duv +0.06) moves the white only along the locus - the green stays green; the adaptation is exponential in
+// mired with no overshoot; the black body at D65's temperature is near the identity.
+void check_white_balance(Tally* tally)
+{
+    namespace rt = render::rt;
+    const auto shares = [](const rt::AwbRgb& c) {
+        const float sum = c[0] + c[1] + c[2];
+        return sum > 0.0F ? rt::AwbRgb{c[0] / sum, c[1] / sum, c[2] / sum} : rt::AwbRgb{};
+    };
+    const auto light_at = [](float kelvin) {
+        const std::array<float, 3> light = rt::blackbody_colour(kelvin);
+        return rt::AwbRgb{light[0], light[1], light[2]};
+    };
+    const auto balanced = [&light_at](float kelvin) {
+        const rt::AwbRgb light = light_at(kelvin);
+        const rt::AwbRgb grey{0.18F * light[0], 0.18F * light[1], 0.18F * light[2]}; // (an 18 % grey card under it)
+        return rt::awb_apply(rt::awb_matrix(rt::awb_target_kelvin(light)), grey);
+    };
+    float worst = 0.0F;
+    for (const float kelvin : {2700.0F, 3000.0F, 4000.0F, 5000.0F, 6504.0F, 8000.0F, 10000.0F}) {
+        const rt::AwbRgb s = shares(balanced(kelvin));
+        constexpr float kThird = 1.0F / 3.0F;
+        worst = std::max({worst, std::abs(s[0] - kThird), std::abs(s[1] - kThird), std::abs(s[2] - kThird)});
+    }
+    tally->check(worst <= 0.003F,
+                 text::format("(round U0b) a grey card under a white lamp's light (2 700 - 10 000 K), the camera adapted "
+                              "to that light: neutral - each channel's share within %.4f of a third (0.003: McCamy's CCT "
+                              "against Kim's locus)",
+                              static_cast<double>(worst)));
+    {
+        const rt::AwbRgb sodium = shares(balanced(1800.0F));
+        tally->check(rt::awb_target_kelvin(light_at(1800.0F)) == rt::kAwbLeastKelvin && sodium[0] > sodium[2] + 0.1F,
+                     text::format("(round U0b) low-pressure sodium (1 800 K, past the camera's %.0f K): balanced to the "
+                                  "range's end - a grey card stays warm, %.3f / %.3f / %.3f",
+                                  static_cast<double>(rt::kAwbLeastKelvin), static_cast<double>(sodium[0]),
+                                  static_cast<double>(sodium[1]), static_cast<double>(sodium[2])));
+    }
+    {
+        // a grey wall lit by Barcelona's green sign light (0.16 / 0.62 / 0.22) and a white street light (4 000 K): the
+        // camera balances along the locus only
+        const rt::AwbRgb street = light_at(4000.0F);
+        const rt::AwbRgb green{0.32F, 1.24F, 0.44F};
+        const rt::AwbRgb mixed{green[0] + street[0], green[1] + street[1], green[2] + street[2]};
+        const float target = rt::awb_target_kelvin(mixed);
+        const rt::AwbRgb lit_by_sign = shares(rt::awb_apply(rt::awb_matrix(target), green));
+        tally->check(target > 0.0F && lit_by_sign[1] > 0.5F,
+                     text::format("(round U0b) a green sign's light among white: the white set to %.0f K along the "
+                                  "locus, the sign's light still green - %.3f / %.3f / %.3f (its own 0.16 / 0.62 / 0.22)",
+                                  static_cast<double>(target), static_cast<double>(lit_by_sign[0]),
+                                  static_cast<double>(lit_by_sign[1]), static_cast<double>(lit_by_sign[2])));
+    }
+    {
+        // from daylight toward a 3 000 K hall: 1 - 1/e of the way (in mired) after kAwbSeconds, frame by frame never past
+        // it; a start (0) at the target
+        const float start = rt::kAwbDisplayKelvin;
+        const float after = rt::awb_adapt(start, 3000.0F, rt::kAwbSeconds);
+        const double moved = ((1.0e6 / after) - (1.0e6 / start)) / ((1.0e6 / 3000.0) - (1.0e6 / start));
+        float k = start;
+        bool monotonic = true;
+        constexpr int kFrames = 600;
+        for (int frame = 0; frame < kFrames; ++frame) {
+            const float next = rt::awb_adapt(k, 3000.0F, 1.0F / 60.0F);
+            monotonic = monotonic && next <= k && next >= 3000.0F;
+            k = next;
+        }
+        tally->check(std::abs(moved - (1.0 - std::exp(-1.0))) < 1e-3 && monotonic &&
+                         rt::awb_adapt(0.0F, 3000.0F, 0.5F) == 3000.0F,
+                     text::format("(round U0b) the white adapts like a camera's: %.3f of the way (in mired) after %.1f s "
+                                  "(1 - 1/e), frame by frame toward it with no overshoot (%.0f K after 10 s)",
+                                  moved, static_cast<double>(rt::kAwbSeconds), static_cast<double>(k)));
+    }
+    {
+        // D65's own white (r = g = b) with the camera at D65's temperature on the locus: D65 sits 0.003 Duv above the
+        // Planckian locus, so it comes out a little green (the camera corrects along the locus only)
+        const rt::AwbRgb s = shares(rt::awb_apply(rt::awb_matrix(rt::kAwbDisplayKelvin), {1.0F, 1.0F, 1.0F}));
+        tally->check(std::abs(s[0] - s[2]) < 0.02F && s[1] < 0.35F,
+                     text::format("(round U0b) daylight's white (D65) with the camera at 6 504 K on the locus: %.4f / %.4f / "
+                                  "%.4f (D65's 0.003 Duv above the locus left)",
+                                  static_cast<double>(s[0]), static_cast<double>(s[1]), static_cast<double>(s[2])));
+    }
+}
+
 void check_cube_files(Tally* tally)
 {
     text::print(".cube files:\n");
@@ -2187,6 +2274,15 @@ int run(const Options& options, SDL_Window* window)
     check_identity(gpu, vk::kHdrWhitePoint, values, &tally);
     check_skips(gpu, values, &tally);
     check_meter(gpu, values, &tally);
+    {
+        // (round U0b) the white meter made and run with the meter (no light inputs here: its estimate holds still)
+        const vk::WhiteMeterStats white = vk::white_meter_stats();
+        tally.check(!white.failed && white.passes > 0 && white.estimated == 0,
+                    text::format("(round U0b) the white meter's pipeline made and run with the meter: %llu passes, %llu "
+                                 "over light inputs (none in this check)",
+                                 static_cast<unsigned long long>(white.passes),
+                                 static_cast<unsigned long long>(white.estimated)));
+    }
     check_camera(gpu, &tally);
     check_night_key(gpu, &tally);
     check_meter_source(gpu, &tally);
@@ -2196,6 +2292,7 @@ int run(const Options& options, SDL_Window* window)
     check_linear_blend(gpu, &tally);
     check_cube_files(&tally);
     check_grey_card(&tally);
+    check_white_balance(&tally);
     measure_cost(gpu);
     vk::set_hdr_settings({});
     vk::gpu_context().shutdown();
