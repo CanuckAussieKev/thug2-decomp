@@ -116,7 +116,13 @@ constexpr uint32_t kInitialCandidates = 8;
 // targets (no ray a neighbour) the pass is one light ray a pixel. (Round DI2) Two, with 8 initial candidates (above).
 constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
-constexpr uint32_t kHistoryCap = 20;
+// (round U1 LAYERS) The temporal reuse's history: at most 2 x a frame's candidates (RTXDI's maxHistoryLength - its default
+// 20 - set to 2). With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
+// spatial neighbours) is an error correlated over 20 frames and a patch of pixels: the denoiser can't average it out and
+// shows it as patches drifting with the camera held. Measured (BA's net and floor, the camera held, native ours, 100
+// frames; 64 x 64 blocks' temporal std): the net 0.105 - 0.123 -> 0.048 (as layer 1 the old front layer's cap - 8 x its 2
+// candidates - gave 0.047), the opaque floor 0.148 - 0.239 -> 0.104 - 0.112. Unbiased either way (RIS's weights).
+constexpr uint32_t kHistoryCap = 2;
 constexpr float kSpatialRadius = 24.0F;
 constexpr float kNormalAgreement = 0.9F;
 constexpr float kPlaneShare = 0.02F;
