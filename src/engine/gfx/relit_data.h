@@ -122,8 +122,12 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // of the bake's own light where it shines (rt_relit.h RelitLampEvidence: overlapping lamps separated by a least-squares
 // solve of every vertex's mix), told by its edges or not; no level medians (U0's for the lamps the bake couldn't tell -
 // Training's hall too warm). Older files are not read.
-inline constexpr uint32_t kRelitDataVersion = 28;
-inline constexpr uint32_t kRelitDataOldestRead = 28;
+// v29 (round LAMPS): each found emitter triangle's lamp renumbered after the pool cards leave the list (rt_relit.h
+// PoolCards::moved_to) - before, every lamp after a card that left took the next lamp's triangles: its luminous area,
+// its emitting surface, its emissive triangles (Barcelona: most of its lamps' surfaces 1 - 556 m from their light).
+// Older files are not read.
+inline constexpr uint32_t kRelitDataVersion = 29;
+inline constexpr uint32_t kRelitDataOldestRead = 29;
 inline constexpr const char* kRelitDataFolder = "thug2-decomp-relit";
 // A level's data matches it when its meshes holding at least this share of the world's vertices are found in it (the
 // rest - a script's mesh made later - keep their bake); under it the data is out of date.

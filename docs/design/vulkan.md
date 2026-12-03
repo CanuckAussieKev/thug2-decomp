@@ -4877,6 +4877,37 @@ tolerance with that named (U3 replaces R7). restir 27, restir_gi 40, rt_check 75
 56, pbr 78, hdr 131, options 7517 / 0. ff_shader_check --light (RRLAYER's ff change - U1 changes no ff text): 607 876
 shaders, 0 failed; the early depth test in 276 908, 0 wrong; 650 882 pipelines, 0 refused.
 
+### Round LAMPS (step 1): which 3D objects are lamps - the inventory, and the bake's lamp numbers after the pool cards
+
+**The inventory** (`[debug] lamp_inventory=1`, render_pc/lamp_inventory.h; the table: tools/game/lamp_inventory.ts). One
+rule, no per-object list: each lamp of the level's relit data with its emitting surface (the triangles whose corners are
+all its emitting vertices - the surface the bake confirmed -, else the candidate triangles it was found from: a light
+card's, a self-lit or lamp-texel surface), the objects that surface is on (sector, material, first texture, light card),
+the surface's measured shape (tube / flat / bulb from its spread's three lengths), size and area, how far the light is
+from it, its light node (name, place, colour, reach, brightness now), the bake's verdict, fixture, colour, CCT, flux, a
+confidence (a point each for an authored light node, a confirmed surface - half for a candidate one - and the bake's own
+measure; one off for a light away from its surface) and flags where the rule may misread (a sign / neon / lit window by
+its fixture, a surface over 4 m^2, a light card the only surface, the light away from its surface). Classes: a lamp
+(surface + light), a glow with no light, a light with no fixture (with the nearest surface), a dark light; the light
+nodes the data doesn't list. Written as thug2-decomp-lamps\<scene>.json once the level's matched meshes hold still for a
+second. The debug view draws every lamp's surface outline over the frame - and over photo mode's clean picture (an
+extension may say `draws_over_clean_picture`: a debug view of the picture asked for by its setting): green / yellow /
+orange a lamp by confidence, magenta a glow with no light, a red cross a light with no fixture, grey a dark light, a cyan
+line from a surface to its light where they are apart. Drawn through everything (no depth test).
+
+**The bake's lamp numbers** (relit data v29). `mount_pool_cards` takes the pool cards that are another lamp's pool or
+have no fitting out of the lamp list - after the found emitters' triangles were numbered by the list before
+(`LevelEmitters::triangle_emitter`). The bake read those numbers in the shortened list: every lamp after a card that left
+took the next lamp's triangles - its luminous area (the model's flux), its emitting vertices and its emissive triangles.
+The inventory showed it: Barcelona's lamps' surfaces sat 1 - 556 m (median 82 m) from their own lights, the shift growing 1 - 13
+lamps along the list (412 of 720 "away"); Training lost few cards early in its list (its shift 0). Now `PoolCards::moved_to`
+says where each lamp went and the bake reads every triangle's lamp through it (relit_bake.cpp `triangle_lamp`); a card that
+left keeps no triangles. Barcelona rebaked: 420 of its surfaces at their own light (the rest neighbours within a few
+lamps by the check's nearest-light measure), 51 lights away from their surface - all of them pool cards mounted at the
+fitting over them (50 of them; the card is the pool, the fitting over it). With their own triangles some lamps' modelled
+flux changes - Barcelona's brightest is now a 40 m^2 lamp-texel triangle of a backdrop solved as a tube at 201 162 lm
+(the "sky" case the inventory flags; step 2's). Rebake every level.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

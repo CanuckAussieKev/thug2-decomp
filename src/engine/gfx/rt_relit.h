@@ -835,6 +835,11 @@ struct PoolCards {
     std::size_t mounted = 0; // ... mounted at the surface over them
     std::size_t theirs = 0;  // ... another lamp's pools (left the list)
     std::size_t unlit = 0;   // ... with no fitting within their cone (left the list)
+    // (round LAMPS) where each lamp of the list as it was went: its index in the list now, kNoEmitter where it left.
+    // Whatever numbers the lamps by the list before (the found emitters' triangles - LevelEmitters::triangle_emitter)
+    // reads its lamp through this: before, the bake read the old numbers in the new list - every surface after a card
+    // that left was the next lamp's (Barcelona's: 7 - 13 lamps on, its lamps' surfaces 1 - 556 m from their lights).
+    std::vector<uint32_t> moved_to;
 };
 PoolCards mount_pool_cards(std::vector<RelitLamp>* lamps, RayTracing& tracer);
 [[nodiscard]] bool pool_card_lamp(const RelitLamp& lamp);

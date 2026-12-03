@@ -3081,6 +3081,14 @@ void check_pool_cards(Tally* tally)
                                                        .intensity = 1.0F, .reach = 1500.0F, .core = card.core,
                                                        .shape = rt::EmitterShape::kPanel});
     const rt::PoolCards cards = rt::mount_pool_cards(&lamps, cpu);
+    // (round LAMPS) where each went - what the found triangles' lamp numbers are read through (relit_bake.cpp
+    // triangle_lamp): the hall's card stays first, the open card leaves, the street's card is second, the lit card
+    // leaves, the game's light is third
+    const std::vector<uint32_t> moved{0U, rt::kNoEmitter, 1U, rt::kNoEmitter, 2U};
+    tally->check(cards.moved_to == moved,
+                 text::format("pool cards: each lamp's place in the list after (%zu given): the found triangles' lamps "
+                              "renumbered with the list",
+                              cards.moved_to.size()));
     const bool listed = lamps.size() == 3 && rt::x_of(lamps.at(0).position) == kSide * 0.5F &&
                         rt::x_of(lamps.at(1).position) > kPost - 1.0F && lamps.at(2).game_light == kGameLight;
     if (!listed) {
