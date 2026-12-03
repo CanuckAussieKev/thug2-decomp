@@ -668,7 +668,8 @@ enum class RelitLampTold : uint8_t {
 // else its kind's colour temperature. A solved lamp whose surface luminance (its flux / (pi A)) is outside its kind's
 // range falls back to the model. `told`: solve_relit_lamps' verdicts. A candidate (a bright surface or texture) gets the
 // model only off in the bake and only as a luminaire - not a sign, a window or a saturated colour, and outdoors (an
-// indoor light is on in every bake: the bake shows whether it lights). Each lamp's source, fixture, area and luminance
+// indoor light is on in every bake: the bake shows whether it lights - round LAMPS4 took back LAMPS3's indoor
+// luminaire with no other evidence: it lit paint). Each lamp's source, fixture, area and luminance
 // set; its photometry made (relit_lamp_photometry).
 // (Round L, the College acceptance case) A glow the bake didn't tell no longer shines by its own surface's displayed
 // radiance over its whole card (A3's lower bound): sch's magenta card at the origin, core 172 units, gave 46 million lm

@@ -478,6 +478,29 @@ void check_sources(Tally* tally)
                                   static_cast<double>(big.size), static_cast<double>(big.core),
                                   static_cast<double>(big.reach)));
     }
+    // (round LAMPS4) the clusters don't depend on the triangles' order: three heads 0.6 join apart in a row - given the
+    // middle one first it seeded one cluster of all three, given in a row two (the world's meshes come in the frame's draw
+    // order: the same bake found 214 or 215 candidates)
+    {
+        constexpr double kStep = 0.6 * static_cast<double>(rt::kEmitterJoin);
+        std::vector<rt::EmitterTriangle> row;
+        for (const double x : {0.0, kStep, 2.0 * kStep}) {
+            add_quad(&row, {x, 300.0, 0.0}, {4.0, 0.0, 0.0}, {0.0, 4.0, 0.0}, rt::EmitterKind::kTextured, kOrange);
+        }
+        std::vector<rt::EmitterTriangle> middle_first{row.at(2), row.at(3), row.at(0), row.at(1), row.at(4), row.at(5)};
+        std::vector<uint32_t> owner_row;
+        std::vector<uint32_t> owner_middle;
+        const std::vector<rt::Emitter> in_row = rt::cluster_emitters(row, &owner_row);
+        const std::vector<rt::Emitter> in_middle = rt::cluster_emitters(middle_first, &owner_middle);
+        const bool same = in_row.size() == in_middle.size() &&
+                          std::ranges::equal(in_row, in_middle, [](const rt::Emitter& a, const rt::Emitter& b) {
+                              return a.position == b.position && a.intensity == b.intensity;
+                          }) &&
+                          owner_row.at(0) == owner_middle.at(2) && owner_row.at(2) == owner_middle.at(0) &&
+                          owner_row.at(4) == owner_middle.at(4);
+        tally->check(same, text::format("the same triangles in another order make the same lights (%zu and %zu)",
+                                        in_row.size(), in_middle.size()));
+    }
     // a pool of light on the ground (flat, facing up): a glow is lifted by its core; a self-lit one is left out
     std::vector<rt::EmitterTriangle> pool;
     add_quad(&pool, {-40.0, 0.0, -40.0}, {80.0, 0.0, 0.0}, {0.0, 0.0, 80.0}, rt::EmitterKind::kGlow, kOrange);
