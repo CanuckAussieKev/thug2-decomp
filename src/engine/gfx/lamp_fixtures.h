@@ -126,6 +126,9 @@ struct FixtureEvidence {
     std::array<float, 3> colour{};         // its light's colour (linear; any scale)
     bool indoors = false;                  // roofed: its surfaces see no sky (an interior light)
     float mount = 0.0F;                    // (round indoor lamps) its height above the floors it lights (m; 0: unknown)
+    // (round LAMPS3) a pool of light was drawn on the floor under it (a pool card in its cone): it lights downward - a
+    // lantern's pane, not a sign on a wall, whatever way its lamp texels face
+    bool pool = false;
 };
 inline constexpr float kHighBayMount = 7.62F; // (25 ft: [T] above)
 // A colour's correlated colour temperature (McCamy's cubic over linear sRGB; 0: too far from a light's or dark) and

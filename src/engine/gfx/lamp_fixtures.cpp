@@ -123,7 +123,7 @@ LampFixture fixture_of(const FixtureEvidence& evidence)
     if (saturated_colour(evidence.colour)) {
         return panel ? LampFixture::kSign : LampFixture::kNeon;
     }
-    if (panel && std::abs(evidence.axis[1]) < kVerticalPanel) {
+    if (panel && std::abs(evidence.axis[1]) < kVerticalPanel && !evidence.pool) {
         return LampFixture::kSign;
     }
     if (evidence.indoors && evidence.mount >= kHighBayMount) {

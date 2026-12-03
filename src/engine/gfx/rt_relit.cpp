@@ -2870,20 +2870,19 @@ std::vector<FittingTriangle> lit_fitting_triangles(std::span<const RelitMesh> me
 {
     std::vector<FittingTriangle> out;
     const double most = lit_fitting_area(lamp.lumens);
-    const auto full_bright = [](uint32_t colour) {
-        return std::max({colour & 0xFFU, (colour >> 8U) & 0xFFU, (colour >> 16U) & 0xFFU}) >= kFullBrightByte;
+    const auto bright_of = [](uint32_t colour) {
+        return std::max({colour & 0xFFU, (colour >> 8U) & 0xFFU, (colour >> 16U) & 0xFFU});
     };
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const RelitMesh& mesh = core::at(meshes, mi);
         if ((mi < skipped.size() && core::at(skipped, mi) != 0) || mesh.colours.size() < mesh.positions.size()) {
             continue;
         }
-        // (round LAMPS2) every corner full-bright and at the lamp's height, the triangle's middle in the column - a
-        // fitting's long tube runs past a pool's footprint
+        // (round LAMPS2) every corner at the lamp's height, the triangle's middle in the column - a fitting's long tube
+        // runs past a pool's footprint; (round LAMPS3) how bright the original drew it kept, not required
         const auto at_height = [&](uint32_t vertex) {
             const Vec3& at = core::at(mesh.positions, vertex);
-            return full_bright(core::at(mesh.colours, vertex)) &&
-                   std::abs(y_of(at) - y_of(lamp.position)) <= lamp.size + lamp.core;
+            return std::abs(y_of(at) - y_of(lamp.position)) <= lamp.size + lamp.core;
         };
         for (const auto& [one, two, three] : mesh.triangles) {
             if (one >= mesh.positions.size() || two >= mesh.positions.size() || three >= mesh.positions.size() ||
@@ -2911,10 +2910,34 @@ std::vector<FittingTriangle> lit_fitting_triangles(std::span<const RelitMesh> me
             out.push_back({.mesh = mi,
                            .triangle = {one, two, three},
                            .distance = static_cast<double>(dot(apart, apart)),
-                           .area = 0.5 * static_cast<double>(twice)});
+                           .area = 0.5 * static_cast<double>(twice),
+                           .bright = std::min({bright_of(core::at(mesh.colours, one)), bright_of(core::at(mesh.colours, two)),
+                                               bright_of(core::at(mesh.colours, three))})});
         }
     }
     return out;
+}
+
+std::vector<FittingTriangle> relit_fitting_head(std::vector<FittingTriangle> region, double luminous)
+{
+    const bool drawn_lit =
+        std::ranges::any_of(region, [](const FittingTriangle& each) { return each.bright >= kFullBrightByte; });
+    if (drawn_lit) {
+        std::erase_if(region, [](const FittingTriangle& each) { return each.bright < kFullBrightByte; });
+        std::ranges::sort(region, {}, &FittingTriangle::distance);
+    } else {
+        std::ranges::sort(region, [](const FittingTriangle& a, const FittingTriangle& b) {
+            return a.bright != b.bright ? a.bright > b.bright : a.distance < b.distance;
+        });
+    }
+    double taken = 0.0;
+    std::size_t kept = 0;
+    while (kept < region.size() && (kept == 0 || taken < luminous)) {
+        taken += core::at(region, kept).area;
+        ++kept;
+    }
+    region.resize(kept);
+    return region;
 }
 
 std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<uint32_t>* moved_to)
@@ -4162,7 +4185,7 @@ bool pool_card_lamp(const RelitLamp& lamp)
 
 bool unconfirmed_candidate(const RelitLamp& lamp)
 {
-    return candidate_kind(lamp.kind) && !lamp.marked;
+    return candidate_kind(lamp.kind) && !lamp.marked && !lamp.drawn_lit;
 }
 
 FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBounds& bounds,
@@ -4201,10 +4224,29 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             fixtures.push_back(li);
         }
     }
+    // (round LAMPS3) a fixture's nearest point to a place: a line's along its length (a troffer row's tubes run past a
+    // pool or a card at its end - its middle may be far outside the card's extent or the pool's cone), else its centre
+    const auto nearest_point = [](const RelitLamp& fixture, const Vec3& from) {
+        if (fixture.shape != EmitterShape::kLine || !(fixture.half_length > 0.0F)) {
+            return fixture.position;
+        }
+        const float along = std::clamp(dot(minus(from, fixture.position), fixture.axis), -fixture.half_length,
+                                       fixture.half_length);
+        return plus(fixture.position, scaled(fixture.axis, along));
+    };
+    // (round LAMPS3 - rule 2: all the evidence of one light on its fixture) a pool card is its fixture's light on one
+    // patch of floor: the pools under one fixture add (pools); any other card is the light seen at the lamp - its glare,
+    // the same light again: the largest (glare), never added
     const auto mark = [&](std::size_t fixture, const RelitLamp& card) {
         RelitLamp& lamp = core::at(list, fixture);
         result.fixtures_marked += lamp.marked ? 0 : 1;
         lamp.marked = true;
+        if (pool_card_lamp(card)) {
+            lamp.pools.push_back(card.card_area);
+            lamp.pools.insert(lamp.pools.end(), card.pools.begin(), card.pools.end());
+        } else {
+            lamp.glare = std::max({lamp.glare, card.card_area, card.glare});
+        }
         lamp.reach = std::max(lamp.reach, card.reach);
         if (luma(card.light) > 0.0F && saturated_colour(card.light) && !saturated_colour(lamp.light)) {
             lamp.light = scaled(card.light, luma(lamp.light) / luma(card.light)); // (a neon's or a sign's glow: its colour)
@@ -4230,7 +4272,7 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
         const Vec3 origin = plus(minus(card.position, Vec3{0.0F, card.core, 0.0F}), Vec3{0.0F, kRelitOffset, 0.0F});
         for (const std::size_t fi : fixtures) {
             const RelitLamp& fixture = core::at(list, fi);
-            const Vec3 to = minus(fixture.position, origin);
+            const Vec3 to = minus(nearest_point(fixture, origin), origin);
             const float distance = std::sqrt(dot(to, to));
             if (!(distance > 0.0F) || y_of(to) < kPoolLeastMount || y_of(to) < least_up * distance) {
                 continue;
@@ -4251,20 +4293,26 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
     // the fittings the original drew lit (every corner at full brightness - lit_fitting_triangles' rule), not a card's,
     // their luminous faces facing down (a fitting lights what is under it; a face up at full brightness is as likely the
     // bake's sunlight at its clamp): their triangles' middles
-    std::vector<Vec3> lit;
+    // (round LAMPS3 - drawn-lit is evidence, not a gate) every face toward the floor, with how bright the original drew
+    // it (its corners' darkest brightest byte): a pool's fitting is the one drawn lit (full-bright) most nearly straight
+    // over it, else the one drawn brightest in its cone
+    struct Face {
+        Vec3 middle{};
+        uint32_t bright = 0;
+    };
+    std::vector<Face> lit;
     const float facing = relit_facing(meshes);
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const RelitMesh& mesh = core::at(meshes, mi);
         if ((mi < cards.size() && core::at(cards, mi) != 0) || mesh.colours.size() < mesh.positions.size()) {
             continue;
         }
-        const auto full_bright = [&mesh](uint32_t vertex) {
+        const auto bright_of = [&mesh](uint32_t vertex) {
             const uint32_t colour = core::at(mesh.colours, vertex);
-            return std::max({colour & 0xFFU, (colour >> 8U) & 0xFFU, (colour >> 16U) & 0xFFU}) >= kFullBrightByte;
+            return std::max({colour & 0xFFU, (colour >> 8U) & 0xFFU, (colour >> 16U) & 0xFFU});
         };
         for (const auto& [one, two, three] : mesh.triangles) {
-            if (one >= mesh.positions.size() || two >= mesh.positions.size() || three >= mesh.positions.size() ||
-                !full_bright(one) || !full_bright(two) || !full_bright(three)) {
+            if (one >= mesh.positions.size() || two >= mesh.positions.size() || three >= mesh.positions.size()) {
                 continue;
             }
             const Vec3 n = cross(minus(core::at(mesh.positions, two), core::at(mesh.positions, one)),
@@ -4272,9 +4320,10 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             const float length = std::sqrt(dot(n, n));
             const float down = -facing * y_of(n);
             if (length > 0.0F && (down >= kVerticalPanel * length || (mesh.two_sided && std::abs(down) >= kVerticalPanel * length))) {
-                lit.push_back(scaled(plus(plus(core::at(mesh.positions, one), core::at(mesh.positions, two)),
-                                          core::at(mesh.positions, three)),
-                                     1.0F / 3.0F));
+                lit.push_back({.middle = scaled(plus(plus(core::at(mesh.positions, one), core::at(mesh.positions, two)),
+                                                     core::at(mesh.positions, three)),
+                                                1.0F / 3.0F),
+                               .bright = std::min({bright_of(one), bright_of(two), bright_of(three)})});
             }
         }
     }
@@ -4313,19 +4362,25 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             const Vec3 origin = plus(minus(card.position, Vec3{0.0F, card.core, 0.0F}), Vec3{0.0F, kRelitOffset, 0.0F});
             float best_up = -1.0F;
             float best_distance = 0.0F;
+            uint32_t best_bright = 0;
             Vec3 fitting{};
-            for (const Vec3& at : lit) {
-                const Vec3 to = minus(at, origin);
+            for (const Face& face : lit) {
+                const Vec3 to = minus(face.middle, origin);
                 const float distance = std::sqrt(dot(to, to));
                 if (!(distance > 0.0F) || y_of(to) < kPoolLeastMount || y_of(to) < least_up * distance) {
                     continue;
                 }
+                // (drawn lit - full-bright - first, else the brighter; of equal brightness the straighter, then the nearer)
+                const uint32_t bright = std::min(face.bright, static_cast<uint32_t>(kFullBrightByte));
                 const float up = y_of(to) / distance;
                 constexpr float kAsStraight = 1e-3F; // (two fittings as straight over it: the nearer)
-                if (up > best_up + kAsStraight || (std::abs(up - best_up) <= kAsStraight && distance < best_distance)) {
+                if (best_up < 0.0F || bright > best_bright ||
+                    (bright == best_bright &&
+                     (up > best_up + kAsStraight || (std::abs(up - best_up) <= kAsStraight && distance < best_distance)))) {
                     best_up = up;
                     best_distance = distance;
-                    fitting = at;
+                    best_bright = bright;
+                    fitting = face.middle;
                 }
             }
             if (best_up <= 0.0F) {
@@ -4343,6 +4398,7 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             card.shape = over ? EmitterShape::kPanel : EmitterShape::kPoint;
             card.axis = over ? toward : Vec3{0.0F, 1.0F, 0.0F};
             card.on_fitting = true;
+            card.pools.push_back(card.card_area); // (its own pool: the flux it brings to the fitting it shares)
             core::at(on_fitting, li) = 1;
             ++result.pools_on_surfaces;
         }
@@ -4358,9 +4414,9 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
         float nearest_distance = 0.0F;
         for (const std::size_t fi : fixtures) {
             const RelitLamp& fixture = core::at(list, fi);
-            const Vec3 apart = minus(fixture.position, card.position);
+            const Vec3 apart = minus(nearest_point(fixture, card.position), card.position);
             const float distance = std::sqrt(dot(apart, apart));
-            const float reach = card.core + card.half_length + fixture.core + fixture.half_length;
+            const float reach = card.core + card.half_length + fixture.core;
             if (distance <= reach && (nearest == list.size() || distance < nearest_distance)) {
                 nearest = fi;
                 nearest_distance = distance;
@@ -4400,7 +4456,11 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
         }
         float nearest = node.reach;
         const Vec3* fitting = nullptr;
-        for (const Vec3& at : lit) {
+        for (const Face& face : lit) {
+            if (face.bright < kFullBrightByte) {
+                continue; // (a node is put on a fitting drawn lit only: its own place is authored)
+            }
+            const Vec3& at = face.middle;
             const Vec3 apart = minus(at, node.position);
             const float distance = std::sqrt(dot(apart, apart));
             if (distance <= nearest) {
@@ -4413,6 +4473,14 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             node.position = minus(*fitting, Vec3{0.0F, kRelitOffset, 0.0F}); // (just under its face)
             node.on_fitting = true;
             ++result.nodes_on_fittings;
+        } else {
+            // (round LAMPS3 - every light from a fixture) none drawn lit: its head the geometry the original drew brightest
+            // at its authored place, within its own core (relit_bake.cpp emitting_vertices - relit_fitting_head); with
+            // none there it stays a small light at that place
+            node.node_at = node.position;
+            node.on_fitting = true;
+            node.head_at_core = true;
+            ++result.nodes_at_core;
         }
     }
     return result;
@@ -4514,6 +4582,8 @@ const char* relit_lamp_source_name(RelitLampSource source)
         return "not a fixture's size";
     case RelitLampSource::kGameLight:
         return "the game's light - model";
+    case RelitLampSource::kJoined:
+        return "joined to its fixture's lamp";
     }
     return "?";
 }
@@ -4609,7 +4679,8 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                            .axis = {x_of(lamp.axis), y_of(lamp.axis), z_of(lamp.axis)},
                            .colour = colour,
                            .indoors = lamp.switch_sky >= 0.5F * kLampAlwaysOn,
-                           .mount = lamp.mount * kMetresPerUnit});
+                           .mount = lamp.mount * kMetresPerUnit,
+                           .pool = !lamp.pools.empty()});
     };
     // the art's lamp exposure, from the lamps the bake told (rt_relit.h kLeastExposureLamps)
     {
@@ -4641,6 +4712,9 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                 centre = kHalf * (centre + below);
             }
             counts.exposure = std::exp(centre);
+            std::ranges::sort(logs);
+            counts.exposure_low = std::exp(core::at(logs, (logs.size() - 1) / 4));
+            counts.exposure_high = std::exp(core::at(logs, ((logs.size() - 1) * 3) / 4));
         }
     }
     // (round U0b LIGHT COLOUR - rt_relit.h RelitLampEvidence) a lamp's colour, one rule for every lamp: a coloured light
@@ -4720,7 +4794,10 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
         // poster, a decal or a picture of a window - paint, whatever its bright texels or the bake's light near it say.
         // Its misses: a lit sign the artists shaded by hand, a poster drawn full-bright; a scene light (engine/gfx/
         // scene_lights.cpp) adding enough to a poster's vertices to reach full brightness.
-        const bool painted = fixture == LampFixture::kSign && lamp.kind == EmitterKind::kTextured && !lamp.unshaded;
+        // (Round LAMPS3) A pool of light drawn under it is no poster's: a pool card it took (RelitLamp::pools) says it
+        // lights the floor (fixture_of: a luminaire, then).
+        const bool painted =
+            fixture == LampFixture::kSign && lamp.kind == EmitterKind::kTextured && !lamp.unshaded && lamp.pools.empty();
         if (painted) {
             source = RelitLampSource::kNotAFixture;
             lamp.light = {};
@@ -4775,8 +4852,9 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             // under the fit's noise (its size untold), a run-off: its kind's model over its luminous core, when that
             // core is a fixture's (or a row of fittings); a saturated core of no fixture's size is still drawn round a lamp
             // (its glare blown out with it - Boston's church lanterns' cards): its kind's typical fixture. A card with no
-            // saturated core (sch's magenta haze) is no lamp
-            if (area > 0.0F) {
+            // saturated core (sch's magenta haze) is no lamp - (round LAMPS3) unless cards drawn for it say so (a fixture
+            // its pools or its glare mark: their light is its)
+            if (area > 0.0F || !lamp.pools.empty() || lamp.glare > 0.0F) {
                 source = verdict == RelitLampTold::kRunOff ? RelitLampSource::kImplausible : RelitLampSource::kModel;
                 model = true;
                 typical = !fixtures.sized;
@@ -4800,6 +4878,14 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                 source = RelitLampSource::kNotAFixture;
                 lamp.light = {};
             }
+        } else if (indoors && fixtures.sized && fixture != LampFixture::kSign && fixture != LampFixture::kNeon) {
+            // (round LAMPS3 - drawn-lit is evidence) an indoor luminaire - its surfaces roofed: on in every bake, whatever
+            // its time of day -, a fitting's size, its lamp texels or its self-lit surface drawn lit: a lamp, its
+            // fixture's model. Indoors the bake's own fit can't tell it: a roofed level's light is mostly its fit's bounce
+            // term (Training's hall: g 2.0 - its lamps' light reflected), so its edges call the hall's troffers dark. Not a
+            // sign or a neon (paint as often as light: they need the original's own statement - drawn unshaded, a card)
+            source = RelitLampSource::kModel;
+            model = true;
         } else {
             lamp.light = {}; // (a bright surface the bake doesn't confirm: no lamp - A3's rule)
         }
@@ -4847,6 +4933,28 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
             if (lumens < static_cast<double>(values.least_lumens) ||
                 lumens > static_cast<double>(values.most_lumens) * fixtures.count) {
                 lumens = static_cast<double>(values.lumens) * fixtures.count;
+            }
+            // (round LAMPS3 - rule 2: every piece of evidence of this light summed onto its fixture) the light cards drawn
+            // for it state its light too, each by the same model over its own luminous core: the pools under it each its
+            // light on one patch of floor (they add), its glare the light seen at the lamp (the same light: never added
+            // to the rest) - the light is the largest statement, so nothing drawn for it is lost and nothing counted twice
+            lamp.pool_lumens = 0.0F;
+            if (!by_reach && (!lamp.pools.empty() || lamp.glare > 0.0F)) {
+                const auto card_lumens = [&values](float card_area) {
+                    const bool one = card_area >= values.least_area && card_area <= values.most_area;
+                    double flux = one ? kPi * static_cast<double>(values.luminance) * static_cast<double>(card_area)
+                                      : static_cast<double>(values.lumens);
+                    if (flux < static_cast<double>(values.least_lumens) || flux > static_cast<double>(values.most_lumens)) {
+                        flux = static_cast<double>(values.lumens);
+                    }
+                    return flux;
+                };
+                double pooled = 0.0;
+                for (const float pool : lamp.pools) {
+                    pooled += card_lumens(pool);
+                }
+                lamp.pool_lumens = static_cast<float>(pooled);
+                lumens = std::max({lumens, pooled, lamp.glare > 0.0F ? card_lumens(lamp.glare) : 0.0});
             }
             // (round U0b LIGHT COLOUR - rt_relit.h RelitLampEvidence) in its colour by the one rule
             lamp.light = scaled(colour.hue, relit_lamp_intensity_for(lamp, lumens, unit_lux));
