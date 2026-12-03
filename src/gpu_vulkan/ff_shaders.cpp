@@ -2700,7 +2700,8 @@ std::string fragment_shader_glsl(const FragmentKey& key)
             add(out, {"    colour.a = 1.0;"});
         }
     }
-    if ((key.light & kLightGuides) != 0U && (key.light & (kLightInputs | kLightShare)) != 0U) {
+    if ((key.light & kLightGuides) != 0U && (key.light & (kLightInputs | kLightShare)) != 0U &&
+        (key.light & kLightFront) == 0U) {
         add(out, {"    light_write_guides();"}); // (round V: once kept)
     }
     if ((key.light & kLightDepthOnly) != 0U && (key.light & kLightFront) != 0U) {
@@ -2737,9 +2738,16 @@ std::string fragment_shader_glsl(const FragmentKey& key)
         add(out, {"    o_motion = vec4((before - now) * vec2(0.5, -0.5), ", water ? "water_moving" : "colour.a",
                   ", max(v_motion_before.w, 0.0));"});
     }
-    // (NOT ORIGINAL - round RX: pre-exposed light past the 16-bit target's range written as its largest finite value -
-    // UE5's scene colour; rt_daylight.h kFrameHalfMost)
-    add(out, {"    o_colour = vec4(min(colour.rgb, vec3(65504.0)), colour.a);\n}"});
+    if ((key.light & kLightGuides) != 0U && (key.light & kLightFront) != 0U) {
+        // (NOT ORIGINAL - round RRLAYER: a see-through surface the front layer lights, drawn again over Ray
+        // Reconstruction's guides - vulkan_surface_light.h surface_light_guide_over: its material's albedo, blended by its
+        // coverage as its light is over the colour; 0.5 where its light model set none - the guides' default)
+        add(out, {"    o_colour = vec4(guide_albedo.x < 0.0 ? vec3(0.5) : clamp(guide_albedo, 0.0, 1.0), colour.a);\n}"});
+    } else {
+        // (NOT ORIGINAL - round RX: pre-exposed light past the 16-bit target's range written as its largest finite value
+        // - UE5's scene colour; rt_daylight.h kFrameHalfMost)
+        add(out, {"    o_colour = vec4(min(colour.rgb, vec3(65504.0)), colour.a);\n}"});
+    }
     // NOT ORIGINAL - (round EQUAL, kDepthLaid: the per-surface shading drawn over its depth prepass's depth, tested
     // EQUAL with no depth write - UE's full depth prepass and its base pass's masked early-Z) the depth test declared
     // before the shader. A discard or an image store (Ray Reconstruction's guides) would otherwise hold it after the

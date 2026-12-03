@@ -27,8 +27,11 @@
 //     bias-current-colour hint - what Ray Reconstruction keeps of small bright lights seen directly. (Round SUBPIX) And
 //     SPLAT: the emitters as the game now gives a lamp smaller than a few pixels (vulkan_restir_di.cpp's splat pass) -
 //     their flux in the transparency layer every frame, a Gaussian of half a pixel round their place in the jittered
-//     frame, the floor under them in the colour.
-//   thug2_vulkan_upscale_check [--device N] [--display N] [--no-validation] [--dlss] [--rr-probe] [--quality ...]
+//     frame, the floor under them in the colour. (Round RRLAYER) A see-through net over the floor, drawn at each frame's
+//     jitter: in the colour with its material in the albedo guide its pixels move within 2 x the floor's alone; --rr-net
+//     prints its deviation, sharpness and mean by route - in the transparency layer as drawn or resolved over the jitter,
+//     in the colour with the albedo guide blended or the floor's, with its reactive share - over a still and a noisy floor.
+//   thug2_vulkan_upscale_check [--device N] [--display N] [--no-validation] [--dlss] [--rr-probe] [--rr-net] [--quality ...]
 //                              [--save <folder>] (the round trip's pictures as .ppm)
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan or no upscaler for it.
 #include <SDL3/SDL.h>
@@ -103,6 +106,7 @@ struct Options {
     bool dlss = false;
     bool grid = false;
     bool rr_probe = false;
+    bool rr_net = false; // (round RRLAYER)
     std::string quality = "quality";
     std::string save;
 };
@@ -119,6 +123,8 @@ Options read_options(std::span<char*> arguments)
             options.dlss = true;
         } else if (argument == "--rr-probe") {
             options.rr_probe = true;
+        } else if (argument == "--rr-net") {
+            options.rr_net = true;
         } else if (argument == "--grid") {
             options.grid = true;
         } else if (argument == "--device" && has_value) {
@@ -1160,7 +1166,23 @@ struct RrResult {
     // be shown if the layer's image were laid over the output whole (its drawn coordinates read as the output's)
     double layer_at = 0.0;
     double layer_ghost = 0.0;
+    // (round RRLAYER) the net's output pixels over the last kRrNetFrames frames: each pixel's temporal standard deviation
+    // of luma (mean, 99th percentile), 16 x 16 blocks' means' (99th percentile), the time-mean picture's sharpness (mean
+    // |Laplacian|) and mean, against the net's true picture at the output's size (its coverage over each output pixel)
+    double net_std = 0.0;
+    double net_std_top = 0.0;
+    double net_block_top = 0.0;
+    double net_sharp = 0.0;
+    double net_mean = 0.0;
+    double net_true_sharp = 0.0;
+    double net_true_mean = 0.0;
 };
+
+// (round RRLAYER) How a see-through net over the floor reaches Ray Reconstruction: not at all; in its transparency layer
+// as the frame drew it (premultiplied, its alpha the coverage - the floor's light alone in the colour); in the colour
+// (the floor x (1 - a) + the net x a) with the guides' albedo blended the same way, or with the floor's; in the
+// transparency layer resolved over the jitter's phases (the coverage every phase gives, averaged - a still layer)
+enum class RrNet : uint8_t { kNone, kLayer, kColourBlended, kColourFloor, kLayerResolved, kColourReactive };
 
 // What Ray Reconstruction is given: a still floor - a checker of albedos lit by `level` x the albedo (its guide the
 // albedo, its normal facing the camera, roughness 1) -, optionally emitters (`emitter`: their value, squares `patch`
@@ -1193,8 +1215,19 @@ struct RrScene {
     // (round NOBIAS2) an emitter smaller than a pixel under the jitter: lit one frame in `sparse` at `sparse` x its value
     // (the same light on average); the output then the mean of the last `sparse` frames
     uint32_t sparse = 1;
+    // (round RRLAYER) a see-through net over the floor (strands kRrNetPitch drawn pixels apart, kRrNetStrand wide, alpha
+    // kRrNetAlpha, albedo kRrNetAlbedo lit as the floor is), its coverage of each drawn pixel taken over the pixel's
+    // footprint where the frame's jitter puts it (a mipmapped texture's), given as RrNet says
+    RrNet net = RrNet::kNone;
+    bool net_scene = false; // (the net's measurement: its frames read, the floor drawn at the jitter - also without a net)
 };
 constexpr std::array<double, 2> kRrLayerAt{0.6, 0.3};
+constexpr double kRrNetPitch = 2.6;
+constexpr double kRrNetStrand = 0.8;
+constexpr float kRrNetAlpha = 0.85F;
+constexpr float kRrNetAlbedo = 0.5F;
+constexpr std::array<double, 4> kRrNetRect{0.15, 0.45, 0.5, 0.9}; // (x0, y0, x1, y1 of the drawn size)
+constexpr int kRrNetFrames = 32;
 
 // kRrFrames frames of Ray Reconstruction on `scene`: the floor's mean luma in and out (pixels more than 3 emitter sizes
 // from every emitter), the middle emitter's centre out.
@@ -1304,6 +1337,55 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
     float scale = 1.0F;
     uint32_t made_frames = 0;
     std::array<float, 2> jitter_now{}; // (round SUBPIX: the frame's jitter, for the splat's place)
+    // (round RRLAYER) the net: whether a point of the drawn plane is on a strand, its coverage of a footprint (4 x 4
+    // points over a square `side` wide from (x, y)), and of drawn pixel (x, y) as this frame draws it (the jitter: pixel
+    // x shows the scene at x + jitter - the splat's convention above) or resolved over the jitter's phases
+    const uint32_t net_phases = render::vulkan::upscale_jitter_phases(1.0F / ratio);
+    const auto on_strand = [](double x, double y) {
+        const double u = x - (kRrNetPitch * std::floor(x / kRrNetPitch));
+        const double v = y - (kRrNetPitch * std::floor(y / kRrNetPitch));
+        return u < kRrNetStrand || v < kRrNetStrand;
+    };
+    const auto net_inside = [&](double x, double y) {
+        return x >= kRrNetRect[0] * width && y >= kRrNetRect[1] * height && x < kRrNetRect[2] * width &&
+               y < kRrNetRect[3] * height;
+    };
+    const auto coverage = [&](double x, double y, double side) {
+        int hits = 0;
+        for (int k = 0; k < 16; ++k) {
+            const double px = x + ((static_cast<double>(k % 4) + 0.5) * side / 4.0);
+            const double py = y + ((static_cast<double>(k / 4) + 0.5) * side / 4.0);
+            hits += net_inside(px, py) && on_strand(px, py) ? 1 : 0;
+        }
+        return static_cast<float>(hits) / 16.0F * kRrNetAlpha;
+    };
+    // the floor's albedo over a footprint (its checker, 4 x 4 points)
+    const auto checker_over = [](double x, double y, double side) {
+        double sum = 0.0;
+        for (int k = 0; k < 16; ++k) {
+            const double px = std::max(0.0, x + ((static_cast<double>(k % 4) + 0.5) * side / 4.0));
+            const double py = std::max(0.0, y + ((static_cast<double>(k / 4) + 0.5) * side / 4.0));
+            const auto cx = static_cast<uint32_t>(px) / kRrChecker;
+            const auto cy = static_cast<uint32_t>(py) / kRrChecker;
+            sum += static_cast<double>(((cx + cy) % 2U) == 0U ? kRrAlbedoDark : kRrAlbedoLight);
+        }
+        return static_cast<float>(sum / 16.0);
+    };
+    const auto net_alpha = [&](uint32_t x, uint32_t y) {
+        if (scene.net == RrNet::kLayerResolved) {
+            float sum = 0.0F;
+            for (uint32_t phase = 0; phase < net_phases; ++phase) {
+                const std::array<float, 2> j = render::vulkan::upscale_jitter(phase, net_phases);
+                sum += coverage(static_cast<double>(x) + static_cast<double>(j[0]), static_cast<double>(y) + static_cast<double>(j[1]), 1.0);
+            }
+            return sum / static_cast<float>(net_phases);
+        }
+        return coverage(static_cast<double>(x) + static_cast<double>(jitter_now[0]),
+                        static_cast<double>(y) + static_cast<double>(jitter_now[1]), 1.0);
+    };
+    if (scene.net_scene) {
+        jitter_now = render::vulkan::upscale_jitter(0, net_phases);
+    }
     const auto make_colour = [&]() {
         const bool lit_now = (made_frames++ % scene.sparse) == 0;
         if (scene.route == 3) {
@@ -1363,6 +1445,40 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
             }
             core::at(colour, (index * 4) + 3) = 1.0F;
         }
+        if (!scene.net_scene) {
+            return;
+        }
+        const float net_light = kRrNetAlbedo * scene.level * scale;
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                const std::size_t index = (static_cast<std::size_t>(y) * width) + x;
+                const float a = scene.net == RrNet::kNone ? 0.0F : net_alpha(x, y);
+                const float floor_flat = (((x / kRrChecker) + (y / kRrChecker)) % 2U) == 0U ? kRrAlbedoDark : kRrAlbedoLight;
+                // (the floor too as this frame draws it: its checker over the pixel's footprint where the jitter puts it)
+                const float floor_albedo = checker_over(static_cast<double>(x) + static_cast<double>(jitter_now[0]),
+                                                        static_cast<double>(y) + static_cast<double>(jitter_now[1]), 1.0);
+                const bool layered = scene.net == RrNet::kLayer || scene.net == RrNet::kLayerResolved;
+                for (std::size_t channel = 0; channel < 3; ++channel) {
+                    float& c = core::at(colour, (index * 4) + channel);
+                    c *= floor_albedo / floor_flat;
+                    if (layered) {
+                        core::at(layer, (static_cast<std::size_t>(y) * layer_width + x) * 4 + channel) = a * net_light;
+                    } else {
+                        c = (c * (1.0F - a)) + (a * net_light);
+                    }
+                    core::at(albedo, (index * 4) + channel) =
+                        scene.net == RrNet::kColourBlended || scene.net == RrNet::kColourReactive
+                            ? (floor_albedo * (1.0F - a)) + (a * kRrNetAlbedo)
+                            : floor_albedo;
+                }
+                if (layered) {
+                    core::at(layer, (static_cast<std::size_t>(y) * layer_width + x) * 4 + 3) = a;
+                }
+                if (scene.net == RrNet::kColourReactive) {
+                    core::at(reactive, index) = std::min(a, 0.9F); // (the colour pass's share: vulkan_upscale.cpp)
+                }
+            }
+        }
     };
     bool ok = true;
     {
@@ -1398,6 +1514,7 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
     }
     std::string why;
     std::vector<float> averaged;
+    std::vector<std::vector<float>> net_frames; // (round RRLAYER: the output of the last kRrNetFrames frames)
     std::unique_ptr<render::vulkan::UpscaleProvider> provider;
     if (ok) {
         const std::scoped_lock lock(state.mutex);
@@ -1423,14 +1540,15 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
                 scale *= scene.drift;
                 make_colour();
                 ok = rr_fill(state, &images.colour, colour);
-            } else if ((scene.noisy || scene.sparse > 1 || scene.route == 3) && frame_index > 0) {
-                if (scene.route == 3) {
+            } else if ((scene.noisy || scene.sparse > 1 || scene.route == 3 || scene.net_scene) && frame_index > 0) {
+                if (scene.route == 3 || scene.net_scene) {
                     jitter_now = render::vulkan::upscale_jitter(static_cast<uint32_t>(frame_index) % phases, phases);
                 }
                 make_colour();
                 ok = rr_fill(state, &images.colour, colour);
-                if (scene.route == 1 || scene.route == 3) {
-                    ok = ok && rr_fill(state, &images.layer, layer);
+                if (scene.route == 1 || scene.route == 3 || scene.net_scene) {
+                    ok = ok && rr_fill(state, &images.layer, layer) && rr_fill(state, &images.albedo, albedo) &&
+                         rr_fill(state, &images.reactive, reactive);
                 }
             }
             state.motion.before = {.known = true, .view = view_floats, .projection = projection_floats};
@@ -1458,6 +1576,14 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
                 frame.commands = commands;
                 ok = provider->evaluate(state, frame, &why);
             }) && ok;
+            if (scene.net_scene && frame_index >= frames - kRrNetFrames) {
+                lock.unlock();
+                std::vector<float> one;
+                if (read_floats(&images.output, 4, &one)) {
+                    net_frames.push_back(std::move(one));
+                }
+                lock.lock();
+            }
             if (scene.sparse > 1 && frame_index >= frames - static_cast<int>(scene.sparse)) {
                 lock.unlock();
                 std::vector<float> one;
@@ -1526,6 +1652,105 @@ RrResult rr_floor(render::vulkan::Backend& state, const RrScene& scene)
             const auto cy = static_cast<std::size_t>((static_cast<double>(corner[1]) + half_patch) / ratio);
             result.patch_out = luma(((cy * kWidth) + cx) * 4);
         }
+    }
+    if (result.ran && net_frames.size() >= 2) {
+        // (round RRLAYER) the net's output pixels (4 output pixels inside its rectangle)
+        const auto x0 = static_cast<uint32_t>(std::ceil(kRrNetRect[0] * width / ratio)) + 4;
+        const auto y0 = static_cast<uint32_t>(std::ceil(kRrNetRect[1] * height / ratio)) + 4;
+        const auto x1 = static_cast<uint32_t>(kRrNetRect[2] * width / ratio) - 4;
+        const auto y1 = static_cast<uint32_t>(kRrNetRect[3] * height / ratio) - 4;
+        const uint32_t w = x1 - x0;
+        const uint32_t h = y1 - y0;
+        const auto count = static_cast<double>(net_frames.size());
+        const auto frame_luma = [](const std::vector<float>& frame, uint32_t x, uint32_t y) {
+            const std::size_t at = ((static_cast<std::size_t>(y) * kWidth) + x) * 4;
+            return (0.2126 * static_cast<double>(core::at(frame, at))) + (0.7152 * static_cast<double>(core::at(frame, at + 1))) +
+                   (0.0722 * static_cast<double>(core::at(frame, at + 2)));
+        };
+        std::vector<double> mean(static_cast<std::size_t>(w) * h, 0.0);
+        std::vector<double> deviation(mean.size(), 0.0);
+        for (uint32_t y = 0; y < h; ++y) {
+            for (uint32_t x = 0; x < w; ++x) {
+                double sum = 0.0;
+                double squares = 0.0;
+                for (const auto& frame : net_frames) {
+                    const double value = frame_luma(frame, x0 + x, y0 + y);
+                    sum += value;
+                    squares += value * value;
+                }
+                const std::size_t at = (static_cast<std::size_t>(y) * w) + x;
+                core::at(mean, at) = sum / count;
+                core::at(deviation, at) = std::sqrt(std::max(0.0, (squares / count) - (core::at(mean, at) * core::at(mean, at))));
+            }
+        }
+        const auto top = [](std::vector<double> values) {
+            std::ranges::sort(values);
+            return values.empty() ? 0.0 : core::at(values, (values.size() * 99) / 100);
+        };
+        double sum = 0.0;
+        for (const double d : deviation) {
+            sum += d;
+        }
+        result.net_std = sum / static_cast<double>(deviation.size());
+        result.net_std_top = top(deviation);
+        std::vector<double> blocks;
+        for (uint32_t by = 0; by + 16 <= h; by += 16) {
+            for (uint32_t bx = 0; bx + 16 <= w; bx += 16) {
+                double block_sum = 0.0;
+                double block_squares = 0.0;
+                for (const auto& frame : net_frames) {
+                    double block = 0.0;
+                    for (uint32_t y = by; y < by + 16; ++y) {
+                        for (uint32_t x = bx; x < bx + 16; ++x) {
+                            block += frame_luma(frame, x0 + x, y0 + y);
+                        }
+                    }
+                    block /= 256.0;
+                    block_sum += block;
+                    block_squares += block * block;
+                }
+                const double block_mean = block_sum / count;
+                blocks.push_back(std::sqrt(std::max(0.0, (block_squares / count) - (block_mean * block_mean))));
+            }
+        }
+        result.net_block_top = top(blocks);
+        // the true picture: the floor (its checker, unjittered as given) under the net's coverage of each output pixel
+        std::vector<double> truth(mean.size(), 0.0);
+        const double net_light = static_cast<double>(kRrNetAlbedo * scene.level);
+        for (uint32_t y = 0; y < h; ++y) {
+            for (uint32_t x = 0; x < w; ++x) {
+                const double dx = static_cast<double>(x0 + x) * static_cast<double>(ratio);
+                const double dy = static_cast<double>(y0 + y) * static_cast<double>(ratio);
+                const double a = static_cast<double>(coverage(dx, dy, static_cast<double>(ratio)));
+                const auto floor_albedo = static_cast<double>(checker_over(dx, dy, static_cast<double>(ratio)));
+                core::at(truth, (static_cast<std::size_t>(y) * w) + x) =
+                    (floor_albedo * static_cast<double>(scene.level) * (1.0 - a)) + (a * net_light);
+            }
+        }
+        const auto sharpness = [w, h](const std::vector<double>& picture) {
+            double total = 0.0;
+            std::size_t n = 0;
+            for (uint32_t y = 1; y + 1 < h; ++y) {
+                for (uint32_t x = 1; x + 1 < w; ++x) {
+                    const std::size_t at = (static_cast<std::size_t>(y) * w) + x;
+                    total += std::abs((4.0 * core::at(picture, at)) - core::at(picture, at - 1) - core::at(picture, at + 1) -
+                                      core::at(picture, at - w) - core::at(picture, at + w));
+                    ++n;
+                }
+            }
+            return n > 0 ? total / static_cast<double>(n) : 0.0;
+        };
+        const auto average = [](const std::vector<double>& picture) {
+            double total = 0.0;
+            for (const double v : picture) {
+                total += v;
+            }
+            return picture.empty() ? 0.0 : total / static_cast<double>(picture.size());
+        };
+        result.net_sharp = sharpness(mean);
+        result.net_mean = average(mean);
+        result.net_true_sharp = sharpness(truth);
+        result.net_true_mean = average(truth);
     }
     {
         const std::scoped_lock lock(state.mutex);
@@ -1621,6 +1846,36 @@ void probe_reconstruction(render::vulkan::Backend& state)
     }
 }
 
+// (--rr-net, round RRLAYER) a see-through net over the floor, still camera, by how it reaches Ray Reconstruction: its
+// pixels' and blocks' temporal deviation, its sharpness and mean against its true picture.
+void probe_net(render::vulkan::Backend& state)
+{
+    struct NetProbe {
+        const char* name;
+        RrNet net;
+        bool noisy;
+    };
+    for (const NetProbe& probe : std::array<NetProbe, 12>{{
+             {"net in the colour, albedo blended, its reactive share", RrNet::kColourReactive, false},
+             {"noisy floor, net in the colour, reactive share", RrNet::kColourReactive, true},
+             {"no net (the floor alone)", RrNet::kNone, false},
+             {"net in the transparency layer, as drawn", RrNet::kLayer, false},
+             {"net in the transparency layer, resolved", RrNet::kLayerResolved, false},
+             {"net in the colour, albedo blended", RrNet::kColourBlended, false},
+             {"net in the colour, the floor's albedo", RrNet::kColourFloor, false},
+             {"noisy floor, no net", RrNet::kNone, true},
+             {"noisy floor, net in the layer, as drawn", RrNet::kLayer, true},
+             {"noisy floor, net in the layer, resolved", RrNet::kLayerResolved, true},
+             {"noisy floor, net in the colour, albedo blended", RrNet::kColourBlended, true},
+             {"noisy floor, net in the colour, floor's albedo", RrNet::kColourFloor, true},
+         }}) {
+        const RrResult result = rr_floor(state, {.level = kRrCameraGrey, .noisy = probe.noisy, .net = probe.net, .net_scene = true});
+        text::print("  net %-48s std %.5f p99 %.5f block p99 %.5f; sharpness %.5f (true %.5f); mean %.5f (true %.5f)%s\n",
+                    probe.name, result.net_std, result.net_std_top, result.net_block_top, result.net_sharp,
+                    result.net_true_sharp, result.net_mean, result.net_true_mean, result.finite ? "" : " (NOT FINITE)");
+    }
+}
+
 // Ray Reconstruction keeps a still lit floor's light at the level the camera's pre-exposure puts it (rt_daylight.h
 // pre_exposure_for: the camera's, round RX) and below it (round LG's night: ~3 stops under; 6) - its input's level alone
 // doesn't cost it light; an emitter written at the 16-bit floats' largest value (what every write past their range
@@ -1681,6 +1936,24 @@ void check_reconstruction_layer(render::vulkan::Backend& state, Tally* tally)
                  text::format("a transparency layer of the drawn size: its square (%.1f) out %.2f at its place, %.3f where "
                               "a whole-image layer would show it again",
                               static_cast<double>(kLayerLight), exact.layer_at, exact.layer_ghost));
+    // (round RRLAYER) a see-through net over the still floor, drawn at each frame's jitter: in the colour with its material
+    // blended into the albedo guide (the game's see-through surfaces now - vulkan_surface_light.h surface_light_guide_over)
+    // its pixels move about as little as the floor's alone (within kRrNetStill x); in the transparency layer (before) Ray
+    // Reconstruction lays it over each output frame without a history - printed, not checked: what the driver's model
+    // does with its layer
+    {
+        constexpr double kRrNetStill = 2.0;
+        const RrResult floor_alone = rr_floor(state, {.net = RrNet::kNone, .net_scene = true});
+        const RrResult in_colour = rr_floor(state, {.net = RrNet::kColourBlended, .net_scene = true});
+        const RrResult in_layer = rr_floor(state, {.net = RrNet::kLayer, .net_scene = true});
+        tally->check(floor_alone.ran && in_colour.ran && in_colour.finite && floor_alone.net_std > 0.0 &&
+                         in_colour.net_std <= kRrNetStill * floor_alone.net_std,
+                     text::format("a still see-through net in the colour, its albedo in the guide: its pixels' deviation "
+                                  "%.5f (99th percentile %.5f) against the floor alone's %.5f (%.5f); in the transparency "
+                                  "layer %.5f (%.5f)",
+                                  in_colour.net_std, in_colour.net_std_top, floor_alone.net_std, floor_alone.net_std_top,
+                                  in_layer.net_std, in_layer.net_std_top));
+    }
     const RrResult whole = rr_floor(state, {.layer_light = kLayerLight, .layer_whole = true});
     tally->check(whole.ran && whole.finite && whole.layer_at < 1.0 && whole.layer_ghost < 1.0,
                  text::format("a transparency layer of the output's size (the view in its top-left) isn't given: out %.3f "
@@ -1762,6 +2035,9 @@ int run(const Options& options, SDL_Window* window)
                 render::vulkan::set_upscale_settings(settings); // (the quality the provider reads)
                 if (options.rr_probe) {
                     probe_reconstruction(render::vulkan::backend());
+                }
+                if (options.rr_net) {
+                    probe_net(render::vulkan::backend());
                 }
                 check_reconstruction_levels(render::vulkan::backend(), &tally);
                 check_reconstruction_layer(render::vulkan::backend(), &tally);

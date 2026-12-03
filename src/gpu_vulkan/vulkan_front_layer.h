@@ -40,7 +40,8 @@
 //      Accumulated over frames (the layer's point taken back through the last view's camera, its depth there within 2 %
 //      of the distance: at most kHistoryFrames, as a moving average - round STILL: with a fast history beside it whose
 //      disagreement beyond its noise starts the slow one again) - Ray Reconstruction denoises the frame, not its
-//      transparency layer, where the see-through surfaces are drawn (NVIDIA's DLSS-RR guide 3.4.10) - and (round
+//      transparency layer, where the see-through surfaces were drawn until round RRLAYER (now in the colour it resolves,
+//      this the stage before it, as ours is for the opaque surfaces under denoiser=auto) - and (round
 //      SQUARES2) filtered in space (SVGF's edge-avoiding a-trous wavelet filter, the layer's own plane its edges): the
 //      layer's own denoiser, the stage Ray Reconstruction is for the opaque surfaces.
 //   3. Its use (ff_shaders.cpp kLightFrontGlsl, water_shader.cpp): a fragment of a key with kLightFront at the layer's

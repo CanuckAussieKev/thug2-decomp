@@ -146,7 +146,9 @@ void set_surface_light_guides_forced(bool forced);
 // adding light: glows, light cones, flares) laid over its surfaces, drawn into it instead of the colour while Ray
 // Reconstruction denoises the view - the colour target's format and size, premultiplied light x the frame's
 // pre-exposure (as the colour) and in alpha how much of what is behind they hide; null when this frame's view drew
-// none. The caller holds the lock.
+// none. (Round RRLAYER) Not the see-through surfaces the front layer lights - glass, nets, grilles: those are drawn in
+// the colour, their material over the guides (surface_light_guide_over); the layer keeps particles and added light. The
+// caller holds the lock.
 [[nodiscard]] Image* surface_light_layer(Backend& state);
 // (the checks) The layer drawn without Ray Reconstruction denoising. The caller holds the lock.
 void set_surface_light_layer_forced(bool forced);
@@ -155,6 +157,15 @@ void set_surface_light_layer_forced(bool forced);
 void set_surface_light_lay_lit_forced(bool forced);
 // (round RG) Whether the draws being recorded are the layer's (the pipeline key's alpha blend - PipelineKey::layer).
 [[nodiscard]] bool surface_light_in_layer();
+// (round RRLAYER) PipelineKey::layer for a blended draw recorded now (vulkan_pipelines.h kLayerOver, kLayerBehind; 0:
+// not into a layer).
+[[nodiscard]] uint8_t surface_light_layer_key();
+// (round RRLAYER) The view's see-through surfaces drawn in the colour under Ray Reconstruction (the front layer's -
+// glass, a net, a grille; not particles nor added light, which stay in its transparency layer): their material over the
+// guides, premultiplied - its rgb the albedo they lay over what is behind them, its alpha their coverage (the colour
+// target's size, RGBA16F) - null when the view drew none. The upscaler's guides are the composite there: albedo x
+// (1 - a) + rgb, the specular albedo x (1 - a) (vulkan_upscale.cpp prepare).
+[[nodiscard]] Image* surface_light_guide_over(Backend& state);
 // (round FL - the front layer, vulkan_front_layer.h; UE5 Lumen's Front Layer Translucency) The view's images for it: the
 // see-through draws' depth (`drawn`: the view's depth format, resting as a depth attachment), the prepass's (`opaque`:
 // SurfaceInputs::depth), and the layer's depth (R32F, 1: none), light and the disc's light (RGBA16F) - [0] this view's
@@ -204,6 +215,7 @@ struct SurfaceLightStats {
     uint64_t layered = 0;   // (round RG) of the shaded, drawn into Ray Reconstruction's transparency layer
     uint64_t front = 0;     // (round FL) see-through draws drawn into the front layer's depth
     uint64_t laid = 0;      // (round DECAL) see-through draws laid into the surfaces' material layers
+    uint64_t guided = 0;    // (round RRLAYER) see-through surfaces drawn again over the guides (surface_light_guide_over)
 };
 [[nodiscard]] SurfaceLightStats surface_light_stats();
 

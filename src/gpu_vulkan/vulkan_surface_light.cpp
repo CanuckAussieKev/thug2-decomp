@@ -214,6 +214,12 @@ struct LightState {
     bool layer_forced = false; // (the checks': drawn without Ray Reconstruction)
     bool in_layer = false;     // its draws being recorded (vulkan_draws.cpp's pipeline key: the layer's alpha blend)
     bool layer_early = false;  // (round EQUAL) ... over the view's laid depth: those writing no depth tested early
+    // (round RRLAYER) the see-through surfaces' material over the guides (front_surface: drawn in the colour Ray
+    // Reconstruction resolves): premultiplied albedo, its alpha their coverage - the colour target's format and size
+    Surface guide_over;
+    uint64_t guide_over_frame = 0; // the frame whose view drew it (0: none)
+    bool in_guides = false;        // its draws being recorded (surface_light_finish: the albedo variant)
+    bool layer_behind = false;     // ... or recorded into the transparency layer as what hides it (kLayerBehind)
     bool lay_lit_forced = false; // (round DECAL, the checks': a lit object's overlays laid as the relit world's are)
     std::vector<DeviceBuffer> kept_buffers; // (kept draws' vertices and indices whose buffers were written again)
     std::unordered_set<VkBuffer> kept_reads; // the buffers the kept draws read now
@@ -358,6 +364,24 @@ bool transparency(const GpuStateBlock& block)
 // (glass, a soft overlay - its light is a surface's, unlike a glow's added light). Lit per pixel and of the light model's
 // world or objects too (surface_light_finish's kLightFront).
 bool see_through(const GpuStateBlock& block) { return blend_of(block) == Blend::kAlpha && !surface_draw(block); }
+
+// (round RRLAYER) Whether a kept draw is a see-through surface the front layer lights - glass, a net, a grille, an
+// overlay in the air: its preparation reads the front layer (kLightFront), not a particle, not rt_water's water. Under
+// Ray Reconstruction it is drawn in the colour Ray Reconstruction resolves, its material laid over the guides
+// (LightState::guide_over), not in RR's transparency layer: RR lays that layer over each output frame as it is given,
+// resampled at the frame's jitter, without a history (thug2_vulkan_upscale_check --rr-net: a still layer moves the
+// output 4.5 x as much as the floor alone, a layer drawn at the jitter 6 x; the same surface in the colour with its
+// material in the albedo guide as little as the floor) - Barcelona's scaffold net moved with the camera held, natively
+// still. The transparency layer keeps what NVIDIA's DLSS-RR transparency layer is for (Streamline's
+// kBufferTypeTransparencyLayer: "particles or other similar transparent effects"): particles and added light - glows,
+// light cones, haze cards, the small emitters' splat.
+bool front_surface(const KeptDraw& draw)
+{
+    const FragmentKey& key = draw.prepared.key.shaders.fragment;
+    return see_through(draw.block) && draw.ready && !draw.particle && !draw.water && (key.light & kLightFront) != 0U &&
+           key.water == 0U;
+}
+bool in_transparency_layer(const KeptDraw& draw) { return transparency(draw.block) && !front_surface(draw); }
 
 // (round DECAL) Whether a draw's stages read an environment map (texture coordinates from the reflection vector - the
 // game's painted reflections).
@@ -894,15 +918,16 @@ void restore_sampled_layouts(Backend& state, const std::vector<KeptDraw>& kept)
 }
 
 // (round RG) The view's transparency layer made (the colour target's format and size) and cleared; false when it
-// couldn't be (the transparencies then stay in the colour, as before).
-bool begin_layer(Backend& state)
+// couldn't be (the transparencies then stay in the colour, as before). (Round RRLAYER) `layer`: that one, or the
+// see-through surfaces' material over the guides (LightState::guide_over) - the same kind of image.
+bool begin_layer(Backend& state, Surface* layer)
 {
     LightState& own = light_state();
     const Image* const colour = image_of_surface(own.target);
     if (colour == nullptr || colour->samples != VK_SAMPLE_COUNT_1_BIT) {
         return false;
     }
-    Image& image = own.layer.image;
+    Image& image = layer->image;
     const Extent extent{.width = colour->extent.width, .height = colour->extent.height};
     constexpr VkImageUsageFlags kLayerUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                               VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -910,8 +935,8 @@ bool begin_layer(Backend& state)
     if (!ensure_image(state, &image, colour->format, extent, kLayerUsage)) {
         return false;
     }
-    own.layer.kind = SurfaceKind::kRenderTarget;
-    own.layer.extent = extent;
+    layer->kind = SurfaceKind::kRenderTarget;
+    layer->extent = extent;
     VkCommandBuffer commands = outside_pass(state);
     Memory::transition(commands, &image, VK_IMAGE_LAYOUT_GENERAL);
     const VkClearColorValue none{};
@@ -1202,17 +1227,21 @@ void draw_kept(Backend& state)
     // or a haze card's light is no surface's lit by the guides' albedo, and denoised as one it was taken for noise
     // (Training's far hall: black blotches with burning edges round the hanging lights and their light shafts). Drawn
     // after every surface, against their whole depth, in their own order - the layer is laid over everything, as Ray
-    // Reconstruction composes it.
+    // Reconstruction composes it. (Round RRLAYER) Not the see-through surfaces the front layer lights (front_surface:
+    // glass, nets, grilles): RR lays its layer over each output frame as given, at the frame's jitter, with no history -
+    // they are drawn in the colour in their place, their material over the guides (guide_over, below).
     // (round SUBPIX) and the listed emitters' splat - their directly seen share the draws leave out (vulkan_restir_di.h
     // restir_splat_into_layer): laid into the layer first, under the transparencies drawn over it
     const bool splat = ray_reconstruction_active() && restir_splat_pending(state);
+    // (round RRLAYER) the see-through surfaces the front layer lights (front_surface) drawn in the colour, in their place
     const bool layered = (ray_reconstruction_active() || own.layer_forced) &&
-                         (splat || std::ranges::any_of(kept, [](const KeptDraw& draw) { return transparency(draw.block); })) &&
-                         begin_layer(state);
+                         (splat || std::ranges::any_of(kept, in_transparency_layer)) && begin_layer(state, &own.layer);
     if (layered && splat) {
         (void)restir_splat_into_layer(state, &own.layer.image);
     }
-    const bool any_recorded = layered || std::ranges::any_of(kept, [&state](const KeptDraw& draw) {
+    const bool any_recorded = layered || ((ray_reconstruction_active() || own.guides_forced) &&
+                                          std::ranges::any_of(kept, front_surface)) ||
+                              std::ranges::any_of(kept, [&state](const KeptDraw& draw) {
                                   return !prepared_now(state, draw);
                               });
     const CelSourceNamed cel_before = any_recorded ? cel_source_now() : CelSourceNamed{};
@@ -1249,7 +1278,7 @@ void draw_kept(Backend& state)
         std::size_t index = 0;
         for (const KeptDraw& draw : kept) {
             const bool before_unlaid = index++ < laid_until;
-            if (layered && transparency(draw.block)) {
+            if (layered && in_transparency_layer(draw)) {
                 continue;
             }
             ++own.stats.shaded;
@@ -1282,6 +1311,34 @@ void draw_kept(Backend& state)
         own.check.pending = true;
         own.check.serial = state.frames.serial();
     }
+    // (round RRLAYER) The see-through surfaces drawn in the colour (front_surface) laid over the guides: recorded again into
+    // guide_over with the transparency layer's "over" blend (PipelineKey::layer: premultiplied, its alpha their coverage),
+    // each fragment's colour its material's albedo (kLightGuides with kLightFront - ff_shaders.cpp): the upscaler's guides
+    // become the composite the colour holds - the surface behind x (1 - coverage) + theirs (vulkan_upscale.cpp prepare) -
+    // as the decals' composite is the surface's (round DECAL), so Ray Reconstruction resolves one surface there.
+    const bool guided = (ray_reconstruction_active() || own.guides_forced) && std::ranges::any_of(kept, front_surface) &&
+                        begin_layer(state, &own.guide_over);
+    if (guided) {
+        Surface* const colour = core::at(state.targets, 0);
+        core::at(state.targets, 0) = &own.guide_over;
+        state.bound = BoundState{};
+        own.in_layer = true;
+        own.in_guides = true;
+        own.layer_early = laid;
+        for (KeptDraw& draw : kept) {
+            if (front_surface(draw)) {
+                ++own.stats.guided;
+                record_again(draw);
+            }
+        }
+        own.in_layer = false;
+        own.in_guides = false;
+        own.layer_early = false;
+        (void)outside_pass(state);
+        core::at(state.targets, 0) = colour;
+        state.bound = BoundState{};
+        own.guide_over_frame = state.frames.serial();
+    }
     if (layered) {
         // into the layer, recorded again for its target (no motion attachment there: what they cover is the layer's
         // alpha, not the reactive mask's) with its alpha blend (vulkan_pipelines.h PipelineKey::layer)
@@ -1291,10 +1348,19 @@ void draw_kept(Backend& state)
         own.in_layer = true;
         own.layer_early = laid; // (round EQUAL: their depth tests before their shaders - surface_light_finish)
         for (KeptDraw& draw : kept) {
-            if (transparency(draw.block)) {
+            if (in_transparency_layer(draw)) {
                 ++own.stats.shaded;
                 ++own.stats.layered;
                 record_again(draw);
+            } else if (front_surface(draw)) {
+                // (round RRLAYER) a see-through surface drawn in the colour hides, by its alpha, what the layer holds
+                // behind it so far (the emitters' splat, a particle drawn before it): kLayerBehind - its albedo variant,
+                // its colour unused
+                own.in_guides = true;
+                own.layer_behind = true;
+                record_again(draw);
+                own.in_guides = false;
+                own.layer_behind = false;
             }
         }
         own.in_layer = false;
@@ -1791,6 +1857,7 @@ void release_surface_light(Backend& state)
                          &own.guides,
                          &own.specular,
                          &own.layer.image,
+                         &own.guide_over.image,
                          &own.prefix_depth,
                          &own.front.image,
                          &own.front_depth.front(),
@@ -2139,13 +2206,19 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
     if (own.front_on && (overlay || particle)) {
         fragment.light = static_cast<uint8_t>(fragment.light | kLightFront);
     }
+    // (round RRLAYER) drawn again over the guides (LightState::guide_over - front_surface): its material's albedo as its
+    // colour (kLightGuides with kLightFront - ff_shaders.cpp), nothing traced for it (its light isn't drawn there)
+    const bool guide_over = own.in_guides && own.front_on && overlay;
+    if (guide_over) {
+        fragment.light = static_cast<uint8_t>(fragment.light | kLightGuides);
+    }
     // (round SKIN2 - ff_shaders.cpp kSurfaceSunGlsl) such an overlay's fragments that are neither the inputs' surface nor
     // the front layer's (a second pane behind the first, a strand card behind another) trace their key light's
     // visibility themselves, through the frame's TLAS - one rule for every see-through fragment lit per pixel. Not
     // where the device can't trace from a fragment shader or no TLAS was built this frame (the fallbacks stand).
     // (round BIND: their rays read the material table - set 2 - as every light ray does)
     // (round GPU2: an alpha blend's alone - ff_shaders.cpp surface_rays_kept traces nothing for a fragment of alpha 0)
-    if (overlay && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
+    if (overlay && !guide_over && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
         state.materials.descriptor_set() != VK_NULL_HANDLE) {
         fragment.surface = static_cast<uint8_t>(fragment.surface | kSurfaceSunTraced);
     }
@@ -2419,6 +2492,21 @@ Image* surface_light_layer(Backend& state)
 }
 
 bool surface_light_in_layer() { return light_state().in_layer; }
+
+uint8_t surface_light_layer_key()
+{
+    const LightState& own = light_state();
+    return !own.in_layer ? 0 : (own.layer_behind ? kLayerBehind : kLayerOver);
+}
+
+Image* surface_light_guide_over(Backend& state)
+{
+    LightState& own = light_state();
+    return own.guide_over_frame != 0 && own.guide_over_frame == state.frames.serial() &&
+                   own.guide_over.image.image != VK_NULL_HANDLE
+               ? &own.guide_over.image
+               : nullptr;
+}
 
 Image* surface_light_guides(Backend& state)
 {

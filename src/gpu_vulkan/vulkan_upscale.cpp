@@ -61,8 +61,8 @@ constexpr uint64_t kLogEvery = 600; // (passes between the log's lines)
 
 constexpr float kTwo = 2.0F;   // (clip space: 2 across; a half angle doubled)
 constexpr float kHalfF = 0.5F;
-constexpr std::size_t kPrepareBindings = 10; // (round V: 6 the surfaces' guides, 7 the albedo, 8 the specular albedo;
-                                             // round RX: 9 the colour)
+constexpr std::size_t kPrepareBindings = 11; // (round V: 6 the surfaces' guides, 7 the albedo, 8 the specular albedo;
+                                             // round RX: 9 the colour; round RRLAYER: 10 the see-through surfaces' material)
 constexpr float kLeastFrameMilliseconds = 0.1F;
 constexpr uint64_t kReportMultisampled = 0x75C0'0001ULL;
 constexpr uint64_t kReportTargets = 0x75C0'0002ULL;
@@ -85,12 +85,16 @@ layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D specular_out;
 // (round RX) the colour the provider is given, made finite: past the 16-bit range its largest value, not a number 0 (the
 // frame's pre-exposure is the camera's - rt_daylight.h kFrameHalfMost - and blended light can still sum past it)
 layout(set = 0, binding = 9, rgba16f) uniform image2D colour_io;
+// (round RRLAYER - vulkan_surface_light.h surface_light_guide_over) the see-through surfaces drawn in the colour: their
+// material over the guides, premultiplied (rgb the albedo they lay, a their coverage)
+layout(set = 0, binding = 10, rgba16f) uniform readonly image2D over_in;
 layout(push_constant) uniform Pass {
     mat4 to_before; // this frame's clip space (jittered) -> the frame before's (Direct3D's row vectors)
     vec4 size;      // the drawn rectangle's width, height; the jitter (pixels)
     vec4 origin;    // its corner in the target; z: 1 - the normals wanted (Ray Reconstruction's guide); w: 1 - the surfaces'
                     // guides read (round V)
     vec4 lens;      // the projection's [0][0], [1][1], [2][2], [3][2]
+    vec4 over;      // (round RRLAYER) x: 1 - over_in read
 } pass;
 
 // A pixel's place in the camera's space (Direct3D's: z forward) from its depth.
@@ -139,6 +143,10 @@ void main()
             normal = -normal;
         }
         float roughness = 1.0;
+        // (round RRLAYER) the see-through surfaces' material laid over what is behind them, as their light is over the
+        // colour: the guides the composite the colour holds (the decals' composite likewise - round DECAL)
+        vec4 over = pass.over.x > 0.5 ? imageLoad(over_in, at) : vec4(0.0);
+        over.a = clamp(over.a, 0.0, 1.0);
         if (pass.origin.w > 0.5) {
             // (round V) a surface's own material where it wrote one: its albedo, specular albedo, roughness, its normal;
             // elsewhere (the sky, a glow) the lit colour as the albedo and the depth's normal, as before
@@ -146,8 +154,8 @@ void main()
             if (g.y != 0u) {
                 vec4 a = unpackUnorm4x8(g.x);
                 vec4 s = unpackUnorm4x8(g.y);
-                imageStore(albedo_out, pixel, vec4(linear_from_display(a.rgb), 1.0));
-                imageStore(specular_out, pixel, vec4(linear_from_display(s.rgb), 1.0));
+                imageStore(albedo_out, pixel, vec4(linear_from_display(a.rgb) * (1.0 - over.a) + over.rgb, 1.0));
+                imageStore(specular_out, pixel, vec4(linear_from_display(s.rgb) * (1.0 - over.a), 1.0));
                 vec2 nz = unpackHalf2x16(g.w);
                 if (nz.y > 0.5) {
                     vec3 own_normal = vec3(unpackHalf2x16(g.z), nz.x);
@@ -160,7 +168,7 @@ void main()
                 // guide left as something else: the lit colour was, light x the pre-exposure - hundreds where a lamp
                 // lit it - which Ray Reconstruction demodulated by), the specular albedo 0 (cleared), roughness 0; the
                 // normal the depth's, as before
-                imageStore(albedo_out, pixel, vec4(0.5, 0.5, 0.5, 1.0));
+                imageStore(albedo_out, pixel, vec4(vec3(0.5) * (1.0 - over.a) + over.rgb, 1.0));
                 roughness = 0.0;
             }
         }
@@ -180,7 +188,9 @@ struct PrepareConstants {
     Float4 size{};
     Float4 origin{};
     Float4 lens{};
+    Float4 over{}; // (round RRLAYER)
 };
+static_assert(sizeof(PrepareConstants) <= 128, "the push constants every device has");
 
 struct UpscaleState {
     UpscaleSettings settings;
@@ -1235,6 +1245,11 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     if (guides != nullptr) {
         Memory::transition(commands, guides, VK_IMAGE_LAYOUT_GENERAL, true);
     }
+    // (round RRLAYER) the see-through surfaces' material over the guides, where the view drew any in the colour
+    Image* const over = guides != nullptr ? surface_light_guide_over(state) : nullptr;
+    if (over != nullptr) {
+        Memory::transition(commands, over, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
     if (own.reconstruct) {
         for (Image* image : {&own.albedo, &own.specular, &own.normals}) {
             Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL);
@@ -1265,6 +1280,7 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
         const std::array<std::array<float, 4>, 4>& lens = view.camera.projection;
         constants.lens = {core::at(core::at(lens, 0), 0), core::at(core::at(lens, 1), 1), core::at(core::at(lens, 2), 2),
                           core::at(core::at(lens, 3), 2)};
+        constants.over = {over != nullptr ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F};
     }
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.prepare);
     const VkDescriptorImageInfo depth_info{
@@ -1290,6 +1306,10 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
          .imageView = guides != nullptr ? own.specular.view : own.motion.view,
          .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
         {.sampler = VK_NULL_HANDLE, .imageView = own.colour.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL}, // (round RX)
+        // (round RRLAYER: the see-through surfaces' material; else the motion's, bound but not read)
+        {.sampler = VK_NULL_HANDLE,
+         .imageView = over != nullptr ? over->view : own.motion.view,
+         .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
     }};
     std::array<VkWriteDescriptorSet, kPrepareBindings> writes{};
     for (uint32_t binding = 0; binding < writes.size(); ++binding) {
