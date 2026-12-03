@@ -85,16 +85,10 @@ constexpr uint32_t kLightFrontBinding = 9;      // RGBA16F: rgb the light list's
                                                 // bounces' (a white diffuser's radiance, pre-exposed); a its history
 constexpr uint32_t kLightFrontSunBinding = 10;  // RGBA16F: rgb the disc's (the sun's or the moon's) on a white diffuser
                                                 // there; a its visibility (0 - 1)
-// (round LW) RGBA16F: rgb what a mirror at the layer's rest surface reflects - the ray along the view reflected about
-// its normal, its hit lit by the light list (or the sky) - pre-exposed; a the hit's distance (65504: the
-// sky; 0: none traced there)
-constexpr uint32_t kLightFrontReflectBinding = 11;
-// (round SHEETS) RGBA16F: rgb what the layer's rest surface lets through from behind it - the view's ray traced on past
-// it, its hit lit by the light list, x what the see-through surfaces it crosses on the way let through (lower water
-// sheets, glass) - pre-exposed; a the hit's distance from the surface, negative where a blended layer lies on the hit
-// (0: none traced there; -65504: traced, nothing met - deep water)
-constexpr uint32_t kLightFrontBehindBinding = 12;
-constexpr uint32_t kLightInputCount = 13;
+// (round U2) RGBA16F: its specular light over its specular albedo - its reflection (ReSTIR DI's lamps' and ReSTIR GI's
+// sample along its material's lobe, denoised; kLightSpecularBinding's twin), pre-exposed
+constexpr uint32_t kLightFrontSpecularBinding = 11;
+constexpr uint32_t kLightInputCount = 12;
 // (NOT ORIGINAL - round BIND) The ray-tracing material table (vulkan_rt_materials.h - its records, samplers and textures)
 // as descriptor set 2: bound for the draws whose fragments trace their own light (kSurfaceSunTraced), so their rays read
 // the materials every other light ray reads - the cut-outs' alpha, the seen-through surfaces' share, a bounce's hit
@@ -194,7 +188,8 @@ struct SurfaceUniforms {
     Float4 sheen{};     // rgb: the sheen's colour (cloth); w: its roughness
     Float4 albedo{};    // (round MATALB) x: the factor the texture's colour takes to be the material's albedo
                         // (SurfaceDraw::albedo_scale); y, z: (round SKIN) a shine mask's coat - its strength and its
-                        // mask passes packed (GpuStateBlock::surface_coat, rt_surface_class.h surface_coat); w: unused
+                        // mask passes packed (GpuStateBlock::surface_coat, rt_surface_class.h surface_coat); w: (round U2)
+                        // the coat's material (rt_surface_class.h in_place_material)
     // (NOT ORIGINAL - round SKIN2) camera space to the world (rows, w the offset - CelUniforms::eye_to_world's twin): set
     // only for a key with kSurfaceSunTraced (its fragments' own sun rays), zero otherwise
     std::array<Float4, 3> eye_to_world{};

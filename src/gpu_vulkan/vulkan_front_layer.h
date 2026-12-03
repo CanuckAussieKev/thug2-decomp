@@ -24,15 +24,17 @@
 //      its depth written into layer 1's depth, and each 8 x 8 tile that holds one into layer 1's tile list
 //      (vulkan_layer_tiles.h).
 //   2. Its light: ReSTIR DI, ReSTIR GI with the radiance cache, and the denoiser - the same passes as layer 0's, dispatched
-//      over layer 1's tiles with layer 1's images bound (front_layer_one): the point from layer 1's depth, its normal from
-//      its neighbours' (ReSTIR DI's depth_surface - a white diffuser: the draw puts its texture on the light), written
-//      into layer 1's light inputs (the lamps input: a white diffuser's radiance, pre-exposed - what the draws read).
+//      over layer 1's tiles with layer 1's images bound (front_layer_one): (round U2) the triangle at layer 1's depth with
+//      its material - glass and water with their F0 and roughness, water's normal its waves' facet - (ReSTIR DI's primary;
+//      a white diffuser from the neighbours' depths where none is traced), written into layer 1's light inputs (the lamps
+//      input: a white diffuser's radiance; the specular input: its reflection over E, denoised with virtual motion).
 //   3. Here, at ViewOrder::kFrontLayer: the disc's visibility and light on layer 1 by one ray toward a point of its cone
-//      (a moving average of 16 frames - round U4 moves the disc into ReSTIR DI), and (round SHEETS / LW) where the layer
-//      faces up its tail - the mirror and the view's ray traced on past the rest surface (round U2 takes these into
-//      layer 1's specular and layer 0 through the medium).
+//      (a moving average of 16 frames - round U4 moves the disc into ReSTIR DI).
 //   4. Its use (ff_shaders.cpp kLightFrontGlsl, water_shader.cpp): a fragment of a key with kLightFront at the layer's
-//      depth takes layer 1's light in place of its light store's (the disc's visibility, the rest as the lamps input).
+//      depth takes layer 1's light in place of its light store's (the disc's visibility, the rest as the lamps input, its
+//      reflection as the specular input). Round U2 removed the tail (round SHEETS / LW: the rest surface's mirror and the
+//      view's ray traced on past it, one light sample a hit and an 8-frame average): layer 1's specular is the mirror, and
+//      what is behind the water is layer 0.
 // Only in a view ReSTIR GI lit; elsewhere - the fallback tier, no ray tracing, a view not lit per surface - nothing
 // changes.
 namespace render::vulkan {
@@ -43,7 +45,7 @@ void install_front_layer();
 void uninstall_front_layer();
 // Its pipelines destroyed (release_ray_tracing: the device idle). The caller holds the lock.
 void release_front_layer(Backend& state);
-// The disc's light and the tail for the view being drawn (the listener's work; the checks call it too). The caller holds
+// The disc's light on layer 1 for the view being drawn (the listener's work; the checks call it too). The caller holds
 // the lock. False: no layer 1 this view (no front layer drawn, no light list this frame, ray tracing off).
 bool record_front_layer_pass(Backend& state, const rt::ViewDrawn& view);
 // (round STILL) Its history started again at the next pass (the caller holds the lock): restart_temporal_state_locked.
@@ -61,7 +63,7 @@ bool front_layer_one(Backend& state, LayerOne* out);
 
 struct FrontLayerStats {
     uint64_t passes = 0;
-    double gpu_ms = 0.0; // (the disc's light and the tail on the device, the mean of the last report; 0: not measured)
+    double gpu_ms = 0.0; // (the disc's light on the device, the mean of the last report; 0: not measured)
     uint32_t width = 0;
     uint32_t height = 0;
 };

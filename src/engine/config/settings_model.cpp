@@ -646,7 +646,7 @@ std::vector<Decl> declarations()
             .need(on("rt_water"))
             .live(E::kWater),
         gfx("rt_water_wind_heading", K::kText, "auto").retire(t::kRetiredWaves),
-        gfx("rt_water_screen_reflections", K::kSwitch, "1").need(on("rt_water")).live(E::kWater),
+        gfx("rt_water_screen_reflections", K::kSwitch, "1").retire(t::kRetiredWaterReflections), // (round U2)
 
         // ===== Sky: the sky and clouds (gpu_vulkan/vulkan_rt_sky_pass.h), the sun, its rays, the bloom and the sky model
         // (vulkan_rt_sun.h, vulkan_rt_sky.h), the fog and haze (vulkan_rt_fog.h)

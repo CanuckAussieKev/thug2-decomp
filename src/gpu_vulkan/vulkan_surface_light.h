@@ -177,9 +177,8 @@ struct FrontLayerImages {
     // (round U1 LAYERS) layer 1's lamps input - ReSTIR's light, denoised: what the draws read (a white diffuser's
     // radiance, pre-exposed)
     Image* light = nullptr;
+    Image* specular = nullptr; // (round U2) layer 1's specular input - its reflection over E, denoised
     std::array<Image*, 2> sun{};
-    std::array<Image*, 2> reflect{}; // (round LW) what its rest surface mirrors
-    std::array<Image*, 2> behind{};  // (round SHEETS) what its rest surface lets through from behind it
     bool history = false;
     uint32_t draws = 0; // (the see-through draws drawn into its depth this view)
 };

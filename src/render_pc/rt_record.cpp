@@ -3510,12 +3510,13 @@ std::array<float, 4> surface_coat(const MeshRef* mesh)
     }
     const State& st = state();
     const auto made = st.materials.find(mesh->material());
-    if (made == st.materials.end() || made->second.material.reflection_class != rt::kReflectGlass) {
-        return {}; // (a coat is only ever glass by its cover on a solid mesh - the common case leaves here)
+    if (made == st.materials.end() || (made->second.material.reflection_class != rt::kReflectGlass &&
+                                       made->second.material.reflection_class != rt::kReflectWater)) {
+        return {}; // (a coat is glass or water - round U2: every in-place class -; the common case leaves here)
     }
     const rt::Material& own = made->second.material;
     const rt::SurfaceCoat coat = rt::surface_coat(own, rt::reflection_class_on(own, surface_class_of(mesh, own)));
-    return {coat.strength, static_cast<float>(coat.masks), 0.0F, 0.0F};
+    return {coat.strength, static_cast<float>(coat.masks), static_cast<float>(coat.material), 0.0F};
 }
 
 void mesh_released(const MeshRef* mesh)

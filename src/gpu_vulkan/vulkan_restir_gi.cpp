@@ -146,9 +146,9 @@ constexpr uint32_t kFlagNoSky = 2048U;
 // (round PANES) a debug view without the disc's direct light (the visibility the shading takes: `lamps`, ... - not `sky`
 // or `sun`)
 constexpr uint32_t kFlagNoSun = 8192U;
-// (round U1 LAYERS) the layer's surfaces are its depth's own (depth_surface - layer 1: a white diffuser; ReSTIR DI's
-// primary pass shares them, this pass's own primary only where DI doesn't run)
-constexpr uint32_t kFlagDepthSurface = 16384U;
+// (round U2) the layer's surfaces are the triangles at its depth (depth_triangle - layer 1's glass and water with their
+// materials; ReSTIR DI's primary pass shares them, this pass's own primary only where DI doesn't run)
+constexpr uint32_t kFlagLayerDepth = 16384U;
 constexpr uint32_t kFlagCacheEnds = 4096U; // (round BUDGET2) paths end at trusted cache cells (RestirGiOverrides::cache_ends)
 // (round WS) The specular reservoir's reuse in the game: OFF. The check measures it unbiased and its estimate's noise
 // halved (the specular alone, a still or orbiting camera), but in the game under Ray Reconstruction (BO at night, the
@@ -357,7 +357,7 @@ const uint FLAG_NO_DIFFUSE = 512u;
 const uint FLAG_NO_SPECULAR = 1024u;
 const uint FLAG_NO_SKY = 2048u;
 const uint FLAG_NO_SUN = 8192u;
-const uint FLAG_DEPTH_SURFACE = 16384u; // (round U1 LAYERS: layer 1 - the depth's own surface)
+const uint FLAG_LAYER_DEPTH = 16384u; // (round U2: layer 1 - the triangle at the layer's depth)
 const uint MOST_SPATIAL = 4u;
 const uint LIGHT_RAYS = 15u;          // world, objects, alpha-tested, drawn apart (round PG) - the reference's rays
 const uint LIGHT_RAYS_ON_OBJECT = 13u; // (an object's pixel: the world's and what is drawn apart - its low-poly body
@@ -597,6 +597,7 @@ Surface primary(ivec2 p)
     vec3 dir;
     float reach;
     float expected = -1.0;
+    bool layer_depth = false;
 #ifdef CHECK
     dir = normalize(world_at(centre, 1.0) - eye);
     reach = 1.0e6;
@@ -612,10 +613,8 @@ Surface primary(ivec2 p)
     }
     dir = (here - eye) / expected;
     reach = expected * 1.05 + 1.0;
-    // (round U1 LAYERS) layer 1: the depth's own surface (ReSTIR DI's primary's rule)
-    if ((pass.counts.w & FLAG_DEPTH_SURFACE) != 0u) {
-        return depth_surface(p, here, dir);
-    }
+    // (round U2) layer 1: the triangle at the layer's depth (ReSTIR DI's primary's rule - depth_triangle below)
+    layer_depth = (pass.counts.w & FLAG_LAYER_DEPTH) != 0u;
 #endif
     uint instance;
     uint primitive;
@@ -629,7 +628,8 @@ Surface primary(ivec2 p)
 #ifndef CHECK
     ray_drawn_least = coverage_least(uvec2(p), pass.cache_cells.y); // (round SKIN: the prepass's threshold here)
 #endif
-    bool found = camera_surface(eye, dir, reach, expected, no_cone(), instance, primitive, id, bary, t, to_world, h) &&
+    bool found = !layer_depth &&
+                 camera_surface(eye, dir, reach, expected, no_cone(), instance, primitive, id, bary, t, to_world, h) &&
                  !h.hidden;
 #ifndef CHECK
     // (round PANES - ReSTIR DI's primary's rule: the triangle the depth's point lies on where the drawn rule disagrees)
@@ -3373,7 +3373,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms =
             k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular | kFlagNoSky : 0U;
-        core::at(b.counts, 3) = flags | terms | (history ? kFlagTemporal : 0U) | (k == 1 ? kFlagDepthSurface : 0U);
+        core::at(b.counts, 3) = flags | terms | (history ? kFlagTemporal : 0U) | (k == 1 ? kFlagLayerDepth : 0U);
         core::at(b.params, 3) = seed ^ (k == 0 ? 0U : 0x4C415931U);
         b.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
                    static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};

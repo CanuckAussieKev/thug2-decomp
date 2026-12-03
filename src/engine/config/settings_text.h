@@ -389,6 +389,8 @@ inline constexpr const char* kRetiredLightSize = "The sun's and moon's real size
 inline constexpr const char* kRetiredSunSource = "The clock's sun is the sun now"; // (round S - README)
 inline constexpr const char* kRetiredMaterials = "Set by the material now"; // (round M, the material table - README)
 inline constexpr const char* kRetiredWaves = "Waves follow the wind and the water now"; // (the physical waves - README)
+// (round U2 - README) the water's reflection is ray traced and denoised with the rest of the light
+inline constexpr const char* kRetiredWaterReflections = "Water reflects by ray tracing now";
 inline constexpr const char* kRetiredCloudSpeed = "Clouds drift with the wind now"; // (round W: the one wind - README)
 inline constexpr const char* kRetiredOneLight = "Set by the level's light now"; // (round O, one light - README)
 inline constexpr const char* kNotAChoice = "Not a choice - the default is used";

@@ -26,6 +26,7 @@
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_surface_class.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -500,8 +501,10 @@ void main()
             }
             // (round SHINE - rt_scene.h kReflectCoat) a shine mask's coat is the surface's own specular lobe (hit_surface_at
             // lays it on the material): in a view ReSTIR GI lit, GI's - no reflection here (without GI: the lacquer's,
-            // in place, as the game's other shines)
-            if (pass.surface.w > 0.5 && material(id).reflection_class == CLASS_COAT) {
+            // in place, as the game's other shines). (Round U2 - render-unify.md U2) So is every in-place class's: glass
+            // and water lay their material the same way (rt_surface_class.h in_place_material), and their reflection is
+            // ReSTIR GI's specular sample denoised with the surface's virtual motion, on layer 0 and layer 1 alike.
+            if (pass.surface.w > 0.5 && reflect_in_place_material(material(id).reflection_class) != REFLECT_IN_PLACE_NONE) {
                 reflectivity = 0.0;
             }
             HitVertices v;
@@ -1152,6 +1155,8 @@ std::string compute_source(const char* body, bool multisampled, bool materials, 
     material_defines("WATER", rt::MaterialKind::kWater);
     material_defines("GLASS", rt::MaterialKind::kGlass);
     material_defines("LACQUER", rt::MaterialKind::kLacquer);
+    // (round U2) which classes reflect in place - GI's wherever it lit the view (rt_surface_class.h in_place_material)
+    source += rt::in_place_materials_glsl("REFLECT_IN_PLACE", "reflect_in_place_material");
     source += rt_lamp_glsl();
     source += rt::brdf::brdf_glsl(); // (round M's light model)
     std::string text = body;

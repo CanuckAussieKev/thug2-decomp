@@ -571,7 +571,6 @@ void read_water(const Resolution& in_effect)
     render::vulkan::WaterSettings water{.on = in_effect.on("rt_water"),
                                         .clarity = in_effect.number("rt_water_clarity", defaults.clarity),
                                         .foam = in_effect.number("rt_water_foam", defaults.foam),
-                                        .screen_reflections = in_effect.on("rt_water_screen_reflections"),
                                         .debug_view = in_effect.on("rt_water_view"),
                                         .geometry = in_effect.on("rt_water_geometry")};
     const std::string& tint = in_effect.value("rt_water_tint");

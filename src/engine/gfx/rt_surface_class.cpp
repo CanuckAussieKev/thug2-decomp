@@ -6,8 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
 
 #include "base/core/checked_index.h"
+#include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_vertex_attributes.h"
 
 namespace render::rt {
@@ -144,12 +148,63 @@ uint32_t reflection_class_on(const Material& material, SurfaceClass surface)
     return material.reflection_class;
 }
 
+uint32_t in_place_material(uint32_t reflection_class)
+{
+    switch (reflection_class) {
+    case kReflectCoat: return kInPlaceLacquer;
+    case kReflectGlass: return kInPlaceGlass;
+    case kReflectWater: return kInPlaceWater;
+    default: break;
+    }
+    return kInPlaceNone;
+}
+
+InPlaceMaterial in_place_material_values(uint32_t in_place)
+{
+    const auto of = [](MaterialKind kind) {
+        return InPlaceMaterial{.f0 = std::get<0>(material_f0(kind)), .roughness = material_values(kind).roughness,
+                               .whole = kind == MaterialKind::kWater};
+    };
+    switch (in_place) {
+    case kInPlaceLacquer: return of(MaterialKind::kLacquer);
+    case kInPlaceGlass: return of(MaterialKind::kGlass);
+    case kInPlaceWater: return of(MaterialKind::kWater);
+    default: break;
+    }
+    return {};
+}
+
+std::string in_place_materials_glsl(std::string_view table, std::string_view function)
+{
+    const std::string name(table);
+    std::string text = "const vec3 " + name + "[" + std::to_string(kInPlaceMaterials) + "] = vec3[" +
+                       std::to_string(kInPlaceMaterials) + "](";
+    for (uint32_t k = 0; k < kInPlaceMaterials; ++k) {
+        const InPlaceMaterial m = in_place_material_values(k);
+        text += std::string(k == 0 ? "" : ", ") + "vec3(" + std::to_string(m.f0) + ", " + std::to_string(m.roughness) + ", " +
+                (m.whole ? "1.0" : "0.0") + ")";
+    }
+    text += ");\nconst uint " + name + "_NONE = " + std::to_string(kInPlaceNone) + "u;\n";
+    text += "uint " + std::string(function) + "(uint reflection_class)\n{\n    return reflection_class == " +
+            std::to_string(kReflectCoat) + "u ? " + std::to_string(kInPlaceLacquer) + "u : (reflection_class == " +
+            std::to_string(kReflectGlass) + "u ? " + std::to_string(kInPlaceGlass) + "u : (reflection_class == " +
+            std::to_string(kReflectWater) + "u ? " + std::to_string(kInPlaceWater) + "u : " + std::to_string(kInPlaceNone) +
+            "u));\n}\n";
+    return text;
+}
+
 SurfaceCoat surface_coat(const Material& material, uint32_t class_on)
 {
-    if (class_on != kReflectCoat) {
+    const uint32_t in_place = in_place_material(class_on);
+    if (in_place == kInPlaceNone) {
         return {};
     }
-    SurfaceCoat coat{.strength = std::clamp(material.reflectivity, 0.0F, 1.0F), .masks = 0};
+    // (round U2: water is water wherever its class is - its whole share, no masks)
+    SurfaceCoat coat{.strength = std::clamp(material.reflectivity, 0.0F, 1.0F), .masks = 0, .material = in_place};
+    if (in_place_material_values(in_place).whole) {
+        coat.strength = 1.0F;
+        return coat;
+    }
     constexpr uint32_t kStages = 4;
     for (std::size_t k = 0; k < material.mask_passes.size(); ++k) {
         const Material::MaskPass& mask = core::at(material.mask_passes, k);
