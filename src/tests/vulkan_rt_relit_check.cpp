@@ -3192,6 +3192,8 @@ void check_game_lights(Tally* tally)
         lamp_at(rt::EmitterKind::kTextured, {3000.0F, 300.0F, 0.0F}, 10.0F, {0.9F, 0.9F, 0.9F}), // a bright texture
     };
     lamps[1].other_state = true;
+    lamps[0].unshaded = true; // (round LAMPS2: a lamp glass drawn lit - its own light, not a poster)
+    lamps[1].unshaded = true;
     lamps[2].game_light = kNightLight;
     lamps[2].reach = 500.0F;
     lamps[3].game_light = kDayLight;
@@ -3222,6 +3224,7 @@ void check_game_lights(Tally* tally)
             lamp_at(rt::EmitterKind::kPoint, {1800.0F, 305.0F, 0.0F}, 50.0F, sodium),
         };
         night[0].shape = rt::EmitterShape::kLine;
+        night[3].unshaded = true; // (the lamp's glass drawn lit)
         night[0].half_length = 500.0F;
         for (std::size_t k = 4; k < night.size(); ++k) {
             night[k].game_light = 0x100U + static_cast<uint32_t>(k);

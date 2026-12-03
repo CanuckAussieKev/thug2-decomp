@@ -1441,22 +1441,15 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         // fixture it was drawn for (the card only its look), each light node on the nearest glowing fixture in its reach
         const rt::PlayBounds bounds = play_bounds();
         const std::size_t lights = rt::frame_record().game_lights.size();
-        const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, bounds, meshes, card_meshes, tracer);
-        // (round LAMPS) the found triangles' lamps renumbered as the list now is
-        std::vector<uint32_t>& triangle_lamps = state().triangle_lamp;
-        triangle_lamps.clear();
         if (const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters(); found != nullptr) {
-            for (const uint32_t emitter : found->triangle_emitter) {
-                triangle_lamps.push_back(emitter < owners.moved_to.size() ? core::at(owners.moved_to, emitter)
-                                                                          : rt::kNoEmitter);
-            }
-            // (rule 2) each lamp's surface drawn unshaded by the original: every triangle of it at full brightness
+            // (rule 2) each lamp's surface drawn unshaded by the original: every triangle of it at full brightness (the
+            // found emitters are the list's first, in its order)
             std::vector<uint8_t> shaded(lamps.size(), 0);
             std::vector<uint8_t> seen(lamps.size(), 0);
             constexpr float kFullBright = static_cast<float>(rt::kFullBrightByte) / 128.0F; // (128: the game's white)
             constexpr float kRounding = 0.99F; // (a byte's rounding in the corners' mean)
-            for (std::size_t ti = 0; ti < found->triangles.size(); ++ti) {
-                const uint32_t lamp = triangle_lamp(ti);
+            for (std::size_t ti = 0; ti < found->triangles.size() && ti < found->triangle_emitter.size(); ++ti) {
+                const uint32_t lamp = core::at(found->triangle_emitter, ti);
                 if (lamp >= lamps.size()) {
                     continue;
                 }
@@ -1468,6 +1461,16 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
             }
             for (std::size_t li = 0; li < lamps.size(); ++li) {
                 core::at(lamps, li).unshaded = core::at(seen, li) != 0 && core::at(shaded, li) == 0;
+            }
+        }
+        const rt::FixtureOwners owners = rt::relit_fixture_owners(&lamps, bounds, meshes, card_meshes, tracer);
+        // (round LAMPS) the found triangles' lamps renumbered as the list now is
+        std::vector<uint32_t>& triangle_lamps = state().triangle_lamp;
+        triangle_lamps.clear();
+        if (const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters(); found != nullptr) {
+            for (const uint32_t emitter : found->triangle_emitter) {
+                triangle_lamps.push_back(emitter < owners.moved_to.size() ? core::at(owners.moved_to, emitter)
+                                                                          : rt::kNoEmitter);
             }
         }
         get_log("relit bake: the lamps from their fixtures - playable bounds %s (%.0f %.0f %.0f - %.0f %.0f %.0f, the "

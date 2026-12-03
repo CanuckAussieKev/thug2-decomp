@@ -588,7 +588,8 @@ struct RelitLamp {
 // one shown in the same lighting state as the light first; (round FG) a light off in the bake - a night's - takes only a
 // surface of another state (its night geometry) or a fixture a light card marked: a shown textured or self-lit
 // surface's brightness is its daylight look, no evidence of that light (it stays a point light at its authored place); an
-// emitter is one light's head at most (a second light at it stays a light of its own). A surface of another state no
+// emitter is one light's head at most (a second light at it stays a light of its own); (round LAMPS2) a texture the bake
+// shaded (RelitLamp::unshaded false, no card's mark) is paint, no light's head. A surface of another state no
 // light takes is no lamp (relit_lamp_models: the game never shows it lit). Returns how many lights became their heads;
 // `moved_to` (when given, one per lamp of the list before): where each went (kNoEmitter: carried by its head).
 std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<uint32_t>* moved_to = nullptr);

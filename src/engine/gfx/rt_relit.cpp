@@ -2944,6 +2944,11 @@ std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<u
             if (off_in_bake && !head.other_state && !head.marked) {
                 continue;
             }
+            // (round LAMPS2 - rule 2) a texture the bake shaded like the surface round it is paint - a poster, a decal -,
+            // never a light's lamp (a sign's own light is drawn unshaded)
+            if (head.kind == EmitterKind::kTextured && !head.unshaded && !head.marked) {
+                continue;
+            }
             const Vec3 apart = minus(head.position, light.position);
             const float distance = std::sqrt(dot(apart, apart));
             // (round LAMPS2 - rule 4: the nearest glowing fixture within the light's reach)
@@ -4709,8 +4714,7 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
         // poster, a decal or a picture of a window - paint, whatever its bright texels or the bake's light near it say.
         // Its misses: a lit sign the artists shaded by hand, a poster drawn full-bright; a scene light (engine/gfx/
         // scene_lights.cpp) adding enough to a poster's vertices to reach full brightness.
-        const bool painted = fixture == LampFixture::kSign && lamp.kind == EmitterKind::kTextured && !lamp.unshaded &&
-                             lamp.game_light == 0U;
+        const bool painted = fixture == LampFixture::kSign && lamp.kind == EmitterKind::kTextured && !lamp.unshaded;
         if (painted) {
             source = RelitLampSource::kNotAFixture;
             lamp.light = {};
