@@ -4955,6 +4955,62 @@ emissive mesh lights; RTXPT samples emissive triangles - the same idea, our own 
   picture (4.74 -> 6.23; the reference's own floor 16.8 -> 21.5). Cost: the device's frame the same within the pairs'
   spread (ba 17.5 / 17.8 -> 17.9 / 17.6 ms, tr 8.5 / 8.4 -> 8.5 / 8.7 ms at 1280 x 720 drawn).
 
+### Round LAMPS3: every light the original has, from a fixture (relit data v31)
+
+LAMPS2's lamps came from their fixtures but lost light: a fixture had to be drawn lit to emit, several pools under one
+troffer counted one, and most of Training's hall troffers had no vertex to emit from. The rules, one each
+(rt_relit.h `relit_fixture_owners`, `relit_fitting_head`, `relit_lamp_models`; relit_bake.cpp `emitting_vertices`,
+`join_lamps`, `lamp_energy`):
+
+- **A lamp's own surface is the level file's.** The found emitters' triangles are the file's strip over its original
+  vertices; the game's geometry passes at load (smoothing) draw the mesh with other triangles and made vertices. The own
+  triangles were looked for among the drawn ones, so every lamp on a smoothed mesh found none - Training's hall troffers
+  (11 000 - 38 000 lm each, the bake's modelled flux) were dark for that alone. Now matched on `baked_triangles`; a made
+  vertex all of whose sources show one lamp shows it too. And a corner is kept from its lamp only where the larger
+  triangle beside it would show the lamp (its emission map has texels that emit there - a facade's other windows); a
+  troffer's housing round its tubes shows nothing of it and keeps no corner.
+- **Drawn-lit is evidence, not a gate.** A candidate is a lamp when the bake tells its light, a card or a node marks it,
+  or (new) the original drew it unshaded where its bake's sun reaches none of it (`RelitLamp::drawn_lit` - the sign rule
+  for every fixture), or it is an indoor luminaire of a fitting's size (its surfaces roofed - on in every bake; the
+  roofed bake's fit holds its lamps' light in its bounce term, g 2.0 at Training, so its edges call the troffers dark).
+  Signs and neon still need the original's own statement. A lamp-texel pane with a pool card under it lights the floor:
+  a lantern's pane, no sign (`FixtureEvidence::pool`) - Barcelona's street lamps by the fountain, painted signs before.
+- **Cards find fixtures by their geometry.** A pool's cone and a card's extent are tested at a line fixture's nearest
+  point (a troffer row's end over a pool, its middle 60 degrees off).
+- **All the evidence of one light sums onto its fixture, nothing twice.** A pool card is its fixture's light on one patch
+  of floor: the pools under one fixture add (`RelitLamp::pools`). Any other card (a halo, its glare), a light node, the
+  fixture's own model and the bake's solve each state the whole light: the largest stands. A lamp whose head is already
+  another's (two pools on one troffer, a node put on a pool's fitting) joins it (`join_lamps`: its flux by the same rule,
+  its switch where the lamp has none; source "joined").
+- **Tried and refused:** a head on the geometry drawn brightest where no fitting is drawn lit - Barcelona's shop-front
+  window frames and its fountain's water lit as lamps (blobs). Heads stay on fittings drawn lit; a card with neither a
+  candidate nor a lit fitting lights nothing, a node with neither stays a small light at its authored place.
+- **The energy measured** (`lamp_energy`, the bake's log): at every bake vertex the bake's light less its fit's sun, sky
+  and floor (and, "direct", less its bounce term too) against our lamps' L and its first bounce, x the fit's bounce
+  coefficient over the art's lamp exposure; the exposure that would make them one against the told lamps' own
+  exposures' quartiles - "within spread" inside them.
+- **Measured** (night, 1920 x 1080, DLSS Quality + RR, 1280 x 720 drawn). Emitted flux (the lamps whose surfaces send
+  it) v29 / v30 / v31: Training 86 / 177 / 585 klm, Barcelona 94 / 305 / 938 klm, Australia 28 / 288 / 302, Boston
+  237 / 257 / 488, New Orleans 812 / 1 288 / 2 045, School 35 / 92 / 137, nj 30 / 245 / 1 154 (every level's modelled
+  flux "in all" 374 - 3 166 klm). Energy against the bake's evidence (direct, ours over the bake's; the exposure that
+  would make it one against the told lamps' quartiles): Training 0.19 (0.00095 in 0.00083 - 0.031: within), New
+  Orleans 4.0 (0.0036 in 0.00024 - 0.0064: within), Boston 0.07 and nj 0.08 (outside: under), Barcelona 0.06 (a
+  daylight bake - its lamps off then, the measure mostly the sun's bounce), Australia and School: lamps off at the
+  bake's time (no evidence). Inventory: Training 35 lamps with a surface (v30 13, v29 48), 4 lights with no fixture
+  (5), 19 dark (5 of them joined pools); Barcelona 57 (37 / 81), 140 light nodes at their places (141). scene_bias
+  (512 spp, sessions b1 v30, a1 / a2 v31, b2 v30): tru 0.963 / 0.964 -> 0.933 / 0.942, tr 0.971 / 0.962 -> 0.941 /
+  0.950, ba 0.993 / 0.996 -> 0.983 / 0.960, ban 0.631 / 0.633 -> 1.131 / 1.132, bas 1.009 / 1.008 -> 1.183 / 1.170; the
+  references' means x 6.1 (tru), 7.5 (tr), 16 (ba), 15 (ban), 3.0 (bas) of v30's. **Seen emitters:** the pixels the
+  reference shows over 20 x its 99th percentile, realtime over reference there: tru 0.92, ba 0.94 - 0.95, bas 0.98 (v30:
+  ba 0.08, bas 0.14) - the rest the 16-bit frame's clamp at Training's tubes (20 pixels at 65504 / pre-exposure); ban's
+  0.007 is the shop front's ground lights behind the planter's plants, which the realtime picture draws and the
+  reference doesn't (clutter: drawn apart) - no emitter radiance error; bas's 1.17 the scaffold net, see-through in the
+  realtime picture and opaque in the reference, with lamps lit behind it now. Moving paths (a pan, one session a side;
+  RMSE in display space): ba against its converged picture 6.85 -> 5.43, against the reference 25.2 -> 22.5 (held 1.01
+  -> 0.95); trq 1.82 -> 4.18 against its converged picture and held 0.84 -> 0.54 of the reference - Training's newly
+  lit troffers seen in that pose: the realtime light there half the reference's (open). Cost (frame_bench, pairs base,
+  after, after, base, device span): ba 17.72 / 17.33 / 17.76 / 17.89 ms, tr 8.51 / 8.47 / 8.43 / 8.54 ms - the same.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
