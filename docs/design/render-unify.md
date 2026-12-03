@@ -1,8 +1,9 @@
 # One lighting and denoising path for every surface (round UNIFY - a design)
 
-Status: **design, not code** (2026-12-03). Nothing here is built yet; the rounds in section 6 carry it out, each mergeable
-and measured on its own. Companion to `docs/design/vulkan.md` (the rounds named here - FL, SQUARES, SQUARES2, STILL,
-DENOISE, FIREFLY, DENOISE2, PT-B, OM, PT4d, BIAS - are its sections).
+Status: **design; U0, U0b and U1 done** (2026-12-03). The rounds in section 6 carry it out, each mergeable and measured
+on its own; U1 (layer 1 on the one path) is in - section 6 says what it changed against the plan. Companion to
+`docs/design/vulkan.md` (the rounds named here - FL, SQUARES, SQUARES2, STILL, DENOISE, FIREFLY, DENOISE2, PT-B, OM, PT4d,
+BIAS, U1 LAYERS - are its sections).
 
 The principle this design serves: **as few alternate code paths as possible - one lighting and one denoising path for
 every surface kind; every branch that remains is a named exception with its reason.** Physically based; a compromise
@@ -421,6 +422,22 @@ motion vectors (DENOISE2's leftover) - in the same round, since the layer passes
   moving with the jitter (DENOISE2 item 5: 1.75 / 0.99 -> at the floor's level); scene_bias within spread; cost within
   +0.5 ms of today's front layer at bas / ba / trg; `rt_lights_check` front-layer light cases (pane 0.99 x, card 0.98 x)
   passing on the new path.
+- **Done (round U1 LAYERS, docs/design/vulkan.md "Round U1 LAYERS").** As planned: layer 1's G-buffer from the front
+  layer's depth prepass (now at ViewOrder 61, before ReSTIR DI) and a classification pass; ReSTIR DI, ReSTIR GI and the
+  denoiser run once a layer, the same pipelines, layer 1 over a compacted tile list; `kLightFront` reads layer 1's
+  denoised lamps input; the front layer's own DI, bounce reservoirs, reuse, boiling filters, history and a-trous gone;
+  RRLAYER taken in; the skater's temporal reuse by motion in ReSTIR DI and GI. Against the plan: (1) compaction by 8 x 8
+  tiles (indirect dispatch), layer 0 through the same list (every tile), and layer 1's surfaces cleared each frame so an
+  unlisted tile is no surface; the per-pixel state is full size, not compacted (~0.87 GB at 1080p - a leftover); (2) not
+  a `SharedPrimary` layer index in the shaders but a set of buffers per layer (the same code); (3) layer 1's primary is
+  the depth's own surface (a white diffuser) - its material's specular waits for U2; (4) ReSTIR DI's history cut to 2 x
+  a frame's candidates for both layers (RTXDI's maxHistoryLength 20 -> 2): the long history's correlated error was the
+  drift on the net and on the opaque floor alike; (5) layer 1 always denoised by ours, `denoiser=rr` included, and ReSTIR
+  DI lights layer 1 in the passes tier too, until U6; (6) particles stay in layer 1 until U3 - under the upscaler's
+  jitter the nearest particle changes per pixel per frame and their light flickers in RR's transparency layer (TR's
+  steam: worse under RR than before, better natively) - U3's volume is the fix; (7) the radiance cache's update paths from
+  layer 1 points dropped (no path reads those cells). The reference no longer draws BA's net opaque at bas (its ratio
+  ~0.96 base and after) - nothing to fix there first.
 
 **U2 - GLASS AND WATER.** Layer 1's reflection is its specular signal: ReSTIR GI's specular sample at the glass / water
 point (the material's roughness; the waves' normal), demodulated by F, denoised with virtual motion on the interface;
