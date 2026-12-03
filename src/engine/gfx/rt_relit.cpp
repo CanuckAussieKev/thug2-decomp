@@ -4439,9 +4439,13 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
         to = to < adopted_to.size() ? core::at(adopted_to, to) : kNoEmitter;
     }
     // ... and a light no candidate took: the nearest fitting drawn lit within its reach - it is put on it (its head that
-    // fitting's lit geometry), its authored place kept should that show nothing
+    // fitting's lit geometry), its authored place kept should that show nothing.
+    // (Round LAMPS4) Only a light on when the original was baked: drawn lit is the light's evidence only where the light
+    // was on (relit_adopt_game_lights' rule for its candidates) - a night's light in a daylight bake finds the day's
+    // full-bright faces, not its lamp: Barcelona's shop-front frame bars (white, facing down) took its street-light nodes
+    // and glowed white with their 3 400 lm on 0.15 - 0.3 m^2. It stays at its authored place.
     for (RelitLamp& node : list) {
-        if (node.kind != EmitterKind::kPoint || node.game_light == 0U) {
+        if (node.kind != EmitterKind::kPoint || node.game_light == 0U || !(node.game_on > 0.0F)) {
             continue;
         }
         float nearest = node.reach;
@@ -4860,16 +4864,15 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
                 source = RelitLampSource::kNotAFixture;
                 lamp.light = {};
             }
-        } else if (indoors && fixtures.sized && fixture != LampFixture::kSign && fixture != LampFixture::kNeon) {
-            // (round LAMPS3 - drawn-lit is evidence) an indoor luminaire - its surfaces roofed: on in every bake, whatever
-            // its time of day -, a fitting's size, its lamp texels or its self-lit surface drawn lit: a lamp, its
-            // fixture's model. Indoors the bake's own fit can't tell it: a roofed level's light is mostly its fit's bounce
-            // term (Training's hall: g 2.0 - its lamps' light reflected), so its edges call the hall's troffers dark. Not a
-            // sign or a neon (paint as often as light: they need the original's own statement - drawn unshaded, a card)
-            source = RelitLampSource::kModel;
-            model = true;
         } else {
-            lamp.light = {}; // (a bright surface the bake doesn't confirm: no lamp - A3's rule)
+            // (a bright surface the bake doesn't confirm: no lamp - A3's rule.) (Round LAMPS4) Indoors too: round LAMPS3
+            // lit every roofed candidate of a fitting's size the bake called dark by its fixture's model - with no
+            // evidence of light at all it lit paint: Training's wall graffiti (19 m^2 triangles, a few white texels)
+            // as 40 000 - 59 000 lm tubes, its half pipe's stripes as 11 000 - 34 000 lm ones, banners' letters;
+            // Barcelona's 46 m^2 frame triangles as 98 000 lm. Training's hall troffers are its light nodes' and cards'
+            // (their heads), and a lamp the bake can't tell is lit by the original's own statement - a card, a node,
+            // its surface drawn lit
+            lamp.light = {};
         }
         if (lamp.kind == EmitterKind::kGlow && lamp.shape == EmitterShape::kLine && fixtures.count > 1.0 && area > 0.0F &&
             !typical) {

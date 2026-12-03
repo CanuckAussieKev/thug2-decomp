@@ -249,6 +249,10 @@ inline constexpr std::size_t kMaxViewLights = 252; // (round A2: 64 bytes a ligh
 // `facing`: the world's winding (+1 when a triangle's (b - a) x (c - a) points out of its front - render_pc's
 // world_facing, rt_relit.h relit_facing's rule): a flat self-lit cluster facing up is a pool of light baked on a floor
 // (no light), one facing down a ceiling's lit panel (a panel light); 0 - unknown: every flat self-lit cluster a pool.
+// (round LAMPS4) The result doesn't depend on the triangles' order: they are joined in the order of what they are (kind,
+// state, corners, colour, ...), not as given. A cluster's seed is its first triangle, so the order decided the clusters -
+// the world's meshes come in the frame's draw order, and the same level's bake found 215 or 214 candidates (Training: 248
+// or 247 lamps) from the same 546 triangles between runs.
 inline constexpr uint32_t kNoEmitter = 0xFFFFFFFFU;
 [[nodiscard]] std::vector<Emitter> cluster_emitters(std::span<const EmitterTriangle> triangles,
                                                     std::vector<uint32_t>* triangle_emitter = nullptr,

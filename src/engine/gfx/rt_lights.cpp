@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -272,7 +273,30 @@ std::vector<Emitter> cluster_emitters(std::span<const EmitterTriangle> triangles
 {
     std::vector<Cluster> clusters;
     std::unordered_map<uint64_t, std::vector<std::size_t>> cells; // a cell's clusters (by their seed's cell)
-    for (std::size_t ti = 0; ti < triangles.size(); ++ti) {
+    // (round LAMPS4) joined in the order of what they are, not as given (the frame's draw order)
+    std::vector<std::size_t> joining(triangles.size());
+    std::iota(joining.begin(), joining.end(), std::size_t{0});
+    const auto content = [](const EmitterTriangle& t) { // (the floats by their bits: a total order, NaN or not)
+        std::array<uint32_t, 18> key{static_cast<uint32_t>(t.kind), t.other_state ? 1U : 0U};
+        std::size_t k = 2;
+        for (const std::array<float, 3>& corner : t.corners) {
+            for (const float value : corner) {
+                core::at(key, k++) = std::bit_cast<uint32_t>(value);
+            }
+        }
+        for (const float value : t.colour) {
+            core::at(key, k++) = std::bit_cast<uint32_t>(value);
+        }
+        core::at(key, k++) = std::bit_cast<uint32_t>(t.lit_share);
+        for (const uint32_t vertex : t.vertices) {
+            core::at(key, k++) = vertex;
+        }
+        return key;
+    };
+    std::ranges::stable_sort(joining, [&triangles, &content](std::size_t one, std::size_t other) {
+        return content(core::at(triangles, one)) < content(core::at(triangles, other));
+    });
+    for (const std::size_t ti : joining) {
         const EmitterTriangle& triangle = core::at(triangles, ti);
         const auto& [a, b, c] = triangle.corners;
         const Vec3 normal = cross(minus(b, a), minus(c, a));

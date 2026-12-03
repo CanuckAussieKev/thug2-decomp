@@ -1539,6 +1539,17 @@ void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::Reli
     double bake_direct = 0.0;
     std::vector<double> ratios;
     std::size_t counted = 0;
+    // (round LAMPS4 - where the bake's lamp light is that ours doesn't explain) the bake's light less ours per cell of
+    // kPlaceCell units, summed, and the cells' place (the vertices' mean): the places a lamp is missing
+    constexpr float kPlaceCell = 160.0F; // (4 m)
+    struct Place {
+        double unexplained = 0.0;
+        double bake = 0.0;
+        double ours = 0.0;
+        std::array<double, 3> at{};
+        double weight = 0.0;
+    };
+    std::unordered_map<uint64_t, Place> places;
     for (std::size_t mi = 0; mi < meshes.size() && mi < light.size(); ++mi) {
         const rt::RelitMesh& mesh = core::at(meshes, mi);
         const rt::RelitVertices& vertices = core::at(light, mi);
@@ -1565,6 +1576,19 @@ void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::Reli
             ours_direct += static_cast<double>(luma(vertex.lamp)) * to_bake;
             if (bake_lamps > 0.0 && ours > 0.0) {
                 ratios.push_back(ours / bake_lamps);
+            }
+            if (vi < mesh.positions.size()) {
+                const rt::Vec3& p = core::at(mesh.positions, vi);
+                const auto cell = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / kPlaceCell)) & 0x1FFFFF); };
+                Place& place = places[(cell(rt::x_of(p)) << 42U) | (cell(rt::y_of(p)) << 21U) | cell(rt::z_of(p))];
+                const double gap = std::max(0.0, bake_lamps - ours);
+                place.unexplained += gap;
+                place.bake += bake_lamps;
+                place.ours += ours;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(place.at, k) += static_cast<double>(core::at(p, k)) * gap;
+                }
+                place.weight += gap;
             }
         }
     }
@@ -1595,6 +1619,76 @@ void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::Reli
             implied >= exposure.exposure_low && implied <= exposure.exposure_high ? "within their spread"
                                                                                 : "outside their spread",
             flux, flux_on, flux > 0.0 && flux_on >= 0.5 * flux ? "evidence" : "mostly off then: no evidence");
+    // (round LAMPS4) the places whose light ours explains least - the most unexplained first, with the lamps nearest them:
+    // the one lighting (the bake's evidence of a lamp there), the nearest of the list that lights nothing (a glow with
+    // no light, a dark candidate - the lamp missing?)
+    std::vector<const Place*> order;
+    double unexplained_all = 0.0;
+    double near_lamp = 0.0; // (the unexplained light within a listed lamp's reach - lighting or not)
+    for (const auto& [key, place] : places) {
+        order.push_back(&place);
+        unexplained_all += place.unexplained;
+        if (!(place.weight > 0.0)) {
+            continue;
+        }
+        const rt::Vec3 at{static_cast<float>(core::at(place.at, 0) / place.weight),
+                          static_cast<float>(core::at(place.at, 1) / place.weight),
+                          static_cast<float>(core::at(place.at, 2) / place.weight)};
+        for (const rt::RelitLamp& lamp : lamps) {
+            const rt::Vec3 d = rt::minus(lamp.position, at);
+            if (rt::dot(d, d) <= lamp.reach * lamp.reach) {
+                near_lamp += place.unexplained;
+                break;
+            }
+        }
+    }
+    get_log("relit bake: the bake's lamp light ours lacks - %.4g over %zu places of %.0f units; %.1f %% of it within a listed "
+            "lamp's reach (lighting or not), the rest where the list has no lamp (the fit's residual, or a lamp no evidence "
+            "names); the %zu places holding most of it below",
+            unexplained_all, places.size(), static_cast<double>(kPlaceCell),
+            unexplained_all > 0.0 ? 100.0 * near_lamp / unexplained_all : 0.0, std::min(places.size(), std::size_t{12}));
+    constexpr std::size_t kPlacesShown = 12;
+    const std::size_t shown = std::min(order.size(), kPlacesShown);
+    std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(shown), order.end(),
+                      [](const Place* a, const Place* b) { return a->unexplained > b->unexplained; });
+    for (std::size_t k = 0; k < shown; ++k) {
+        const Place& place = *core::at(order, k);
+        const rt::Vec3 at = place.weight > 0.0 ? rt::Vec3{static_cast<float>(core::at(place.at, 0) / place.weight),
+                                                          static_cast<float>(core::at(place.at, 1) / place.weight),
+                                                          static_cast<float>(core::at(place.at, 2) / place.weight)}
+                                               : rt::Vec3{};
+        std::size_t lit = lamps.size();
+        std::size_t dark = lamps.size();
+        float lit_apart = 0.0F;
+        float dark_apart = 0.0F;
+        for (std::size_t li = 0; li < lamps.size(); ++li) {
+            const rt::Vec3 d = rt::minus(core::at(lamps, li).position, at);
+            const float apart = std::sqrt(rt::dot(d, d));
+            const bool lights = luma(core::at(lamps, li).light) > 0.0F;
+            std::size_t& best = lights ? lit : dark;
+            float& best_apart = lights ? lit_apart : dark_apart;
+            if (best == lamps.size() || apart < best_apart) {
+                best = li;
+                best_apart = apart;
+            }
+        }
+        const auto lamp_text = [&lamps](std::size_t li, float apart) {
+            if (li >= lamps.size()) {
+                return std::string("none");
+            }
+            const rt::RelitLamp& lamp = core::at(lamps, li);
+            return text::format("%zu (kind %u, %s, %s, %.0f lm%s) %.0f away", li, static_cast<unsigned>(lamp.kind),
+                                rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
+                                rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(lamp.source)),
+                                static_cast<double>(lamp.lumens), lamp.game_light != 0U ? ", the game's light" : "",
+                                static_cast<double>(apart));
+        };
+        get_log("relit bake: unexplained light %zu at %.0f %.0f %.0f - %.1f %% of all the bake's lamp light ours lacks (the "
+                "bake's there %.4g, ours %.4g); the nearest lamp lighting %s; the nearest lighting nothing %s",
+                k + 1, static_cast<double>(rt::x_of(at)), static_cast<double>(rt::y_of(at)), static_cast<double>(rt::z_of(at)),
+                unexplained_all > 0.0 ? 100.0 * place.unexplained / unexplained_all : 0.0, place.bake, place.ours,
+                lamp_text(lit, lit_apart).c_str(), lamp_text(dark, dark_apart).c_str());
+    }
 }
 
 void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& tracer)

@@ -3245,7 +3245,8 @@ void check_lamps3(Tally* tally)
     pooled.pool = true;
     tally->check(rt::fixture_of(pane) == rt::LampFixture::kSign && rt::fixture_of(pooled) != rt::LampFixture::kSign,
                  "a vertical lamp-texel panel is a sign, with a pool drawn under it a luminaire's pane");
-    // (6) an indoor troffer of a fitting's size, told dark: its model lights it; outdoors it stays dark
+    // (6) (round LAMPS4 - was LAMPS3's indoor luminaire) a candidate of a fitting's size the bake calls dark, with no other
+    // evidence: dark indoors as outdoors (bright texels with no light of their own are paint)
     rt::RelitLamp indoor = row;
     indoor.half_length = 60.0F;
     indoor.switch_sky = rt::kLampAlwaysOn;
@@ -3256,9 +3257,39 @@ void check_lamps3(Tally* tally)
     const std::vector<float> tube_areas{0.3F, 0.3F};
     const std::vector<rt::Rgbf> tube_own{row.light, row.light};
     (void)rt::relit_lamp_models(rooms, dark, tube_areas, tube_own, rt::unit_illuminance());
-    tally->check(rooms.at(0).lumens > 0.0F && !(rooms.at(1).lumens > 0.0F),
-                 text::format("an indoor troffer the bake calls dark: %.0f lm (lit by its model); outdoors %.0f lm",
+    tally->check(!(rooms.at(0).lumens > 0.0F) && !(rooms.at(1).lumens > 0.0F),
+                 text::format("a candidate the bake calls dark, no other evidence: indoors %.0f lm, outdoors %.0f lm (none)",
                               static_cast<double>(rooms.at(0).lumens), static_cast<double>(rooms.at(1).lumens)));
+}
+
+// (round LAMPS4 - evidence from the light itself) A light node takes a fitting the bake drew lit only when it was on in
+// the bake: a night's light in a daylight bake stays at its authored place.
+void check_lamps4(Tally* tally)
+{
+    constexpr float kHeight = 400.0F;
+    rt::RelitMesh hall;
+    add_face(&hall, {.corner = {-200.0F, 0.0F, -200.0F}, .across = {400.0F, 0.0F, 0.0F}, .up = {0.0F, 0.0F, 400.0F}}, 4);
+    hall.id = kCpuIds + 12;
+    rt::RelitMesh fitting; // (a panel facing down, drawn full-bright)
+    add_face(&fitting, {.corner = {-20.0F, kHeight, -20.0F}, .across = {0.0F, 0.0F, 40.0F}, .up = {40.0F, 0.0F, 0.0F}}, 1);
+    fitting.id = kCpuIds + 13;
+    fitting.colours.assign(fitting.positions.size(), 0xFF808080U);
+    const std::vector<rt::RelitMesh> meshes{hall, fitting};
+    CpuTracer cpu(meshes);
+    const rt::PlayBounds bounds{.known = true, .low = {-300.0F, -10.0F, -300.0F}, .high = {300.0F, kHeight + 10.0F, 300.0F}};
+    const rt::RelitLamp node{.position = {0.0F, kHeight - 30.0F, 0.0F}, .light = {1.0F, 0.9F, 0.8F}, .core = 10.0F,
+                             .reach = 200.0F, .kind = rt::EmitterKind::kPoint, .game_light = 0x1234U, .game_on = 1.0F};
+    rt::RelitLamp night = node;
+    night.game_on = 0.0F;
+    std::vector<rt::RelitLamp> on{node};
+    std::vector<rt::RelitLamp> off{night};
+    (void)rt::relit_fixture_owners(&on, bounds, meshes, {}, cpu);
+    (void)rt::relit_fixture_owners(&off, bounds, meshes, {}, cpu);
+    tally->check(on.size() == 1 && on.at(0).on_fitting && off.size() == 1 && !off.at(0).on_fitting,
+                 text::format("a light node on in the bake takes the fitting drawn lit over it (%s); one off then stays at "
+                              "its place (%s)",
+                              on.size() == 1 && on.at(0).on_fitting ? "taken" : "not taken",
+                              off.size() == 1 && off.at(0).on_fitting ? "taken" : "kept"));
 }
 
 // (round SL - the game's own lights) A light node's light becomes a lamp from the game's data alone, its head one owner
@@ -3521,6 +3552,7 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     check_fitting_heads(tally);
     check_fixture_owners(tally);
     check_lamps3(tally);
+    check_lamps4(tally);
     check_round_l(tally);
     check_data_bounce(tally);
     check_lamp_solve(tally);

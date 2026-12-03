@@ -139,8 +139,13 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // its nearest point; every light card drawn for one fixture states its light - the pools under it add, its glare is the
 // same light (RelitLamp::pools / glare, relit_bake.cpp join_lamps: lamps whose head is one fixture's join it). Older
 // files are not read.
-inline constexpr uint32_t kRelitDataVersion = 31;
-inline constexpr uint32_t kRelitDataOldestRead = 31;
+// v32 (round LAMPS4 - evidence from the light itself): a candidate the bake calls dark is no lamp indoors either (v31's
+// indoor-luminaire rule lit paint - Training's graffiti and ramp stripes as 11 000 - 59 000 lm tubes, Barcelona's 46 m^2
+// frame triangles at 98 000 lm); a light off at the bake's time takes no fitting the bake drew lit (its look then is
+// daylight's - Barcelona's shop-front frame bars); the found emitters are clustered in the order of what they are, not
+// the frame's draw order (the same bake gave 247 or 248 lamps). Older files are not read.
+inline constexpr uint32_t kRelitDataVersion = 32;
+inline constexpr uint32_t kRelitDataOldestRead = 32;
 inline constexpr const char* kRelitDataFolder = "thug2-decomp-relit";
 // A level's data matches it when its meshes holding at least this share of the world's vertices are found in it (the
 // rest - a script's mesh made later - keep their bake); under it the data is out of date.

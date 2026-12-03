@@ -5011,6 +5011,55 @@ troffer counted one, and most of Training's hall troffers had no vertex to emit 
   lit troffers seen in that pose: the realtime light there half the reference's (open). Cost (frame_bench, pairs base,
   after, after, base, device span): ba 17.72 / 17.33 / 17.76 / 17.89 ms, tr 8.51 / 8.47 / 8.43 / 8.54 ms - the same.
 
+### Round LAMPS4: evidence from the light itself (relit data v32)
+
+LAMPS3 left Training's hall at half the reference's light held still (trq 0.54) and noisier in motion. Measured term by
+term (scene_bias.ts terms trq): the realtime direct light 0.85 of the reference's and its indirect 0.93, but the
+emission the camera sees 0.048 - 55 % of the reference's whole picture was one wall triangle's emission seen directly: a
+19 m^2 graffiti triangle (a few white texels) that LAMPS3's indoor-luminaire rule had made a 39 774 lm "fluorescent tube".
+The reference traced it as an emitter; the realtime picture draws that decal with its own look (the light DI took from it
+lit the wall round it - the soft white patch). Not ReSTIR's light picking, the emitters' radiance or Ray Reconstruction:
+the lamp was wrong. The rules (rt_relit.cpp `relit_lamp_models`, `relit_fixture_owners`; rt_lights.cpp
+`cluster_emitters`):
+
+- **No light without evidence of light.** LAMPS3 lit every roofed candidate of a fitting's size the bake called dark by
+  its fixture's model - no evidence at all: Training's graffiti (19 m^2 triangles at 40 000 - 59 000 lm), its half pipe's
+  stripes (11 000 - 34 000 lm), banners' letters; Barcelona's 46 m^2 frame triangles at 98 000 lm. Deleted: a candidate
+  the bake calls dark is dark indoors as outdoors. Training's hall troffers are lit by their light nodes and cards (their
+  heads); a lamp the bake can't tell needs the original's own statement (a card, a node, its surface drawn lit).
+- **Drawn lit is evidence only when the light was on.** A light node off at the bake's time (a night's light in a daylight
+  bake) took the nearest fitting the bake drew full-bright and facing down - the day's look: Barcelona's shop-front frame
+  bars (white, Plaza Paralela) took its street-light nodes and glowed white with 3 400 lm on 0.15 - 0.3 m^2. Such a light
+  stays at its authored place (the rule `relit_adopt_game_lights` already had for its candidates). Barcelona: 28 nodes on
+  daylight fittings before, none now; Australia 48 (its lamps' heads no longer glow: their light comes from the node's
+  place - to be checked by eye; telling an artist's full-bright lamp from a daylight-white face needs the bake's fit at
+  that face, which is made after the fixtures are found).
+- **The same lamps every bake.** `cluster_emitters` joins triangles to the cluster whose first triangle is near - so the
+  triangles' order decided the clusters, and the world's meshes come in the frame's draw order: Training's bake found 215
+  or 214 candidates from the same 546 triangles (248 / 247 lamps). The triangles are now joined in the order of what they
+  are (kind, state, corners, colour, lit share, vertices). Two v32 bakes of Training: 247 lamps, 214 / 219 candidates both
+  times. (The bake's object meshes still vary by a few between runs - the objects standing at its frame.)
+- **The bake's log says where its lamp light is unexplained** (`lamp_energy`): the bake's light less ours per 4 m cell,
+  the share within a listed lamp's reach, the 12 places holding most of it with the nearest lamp lighting and the nearest
+  lighting nothing.
+- **The 16-bit frame.** Nothing clamps: the frame's light is pre-exposed by the camera (round PX / RX - UE5's and
+  Frostbite's PreExposure) and the brightest pixel of trq's frame is 145 (of 65 504), of tru's 1 382 - the v31 paint lamps
+  (tens of thousands of lm on slivers of lamp texels) were what reached the format's top.
+
+Measured (night, 1920 x 1080, DLSS Quality + RR, 1280 x 720 drawn; v31 -> v32). trq held still against the 512-spp
+reference 0.54 -> 0.98, whole frame 0.425 -> 0.952; in motion (a pan) against the converged picture 4.18 -> 3.62, against
+the reference 10.0 (0.50) -> 7.4 (1.01). scene_bias: tru 0.933 / 0.942 -> 0.934, tr 0.941 / 0.950 -> 0.957, ba 0.983 /
+0.960 -> 1.000, ban 1.131 / 1.132 -> 1.163, bas 1.183 / 1.170 -> 1.124. Barcelona's fountain pan 5.43 -> 5.37.
+Emitted flux from the lamps' surfaces v31 -> v32 (klm): Training 585 -> 349, Barcelona 938 -> 257, Australia 302 -> 35,
+Boston 488 -> 150, New Orleans 2 045 -> 1 989, School 137 -> 74, nj 1 154 -> 48 (the nodes moved off daylight fittings
+light from their places, not counted here). Against the bake's evidence (direct, ours / the bake's): Training 0.19 ->
+0.11, Boston 0.07 -> 0.04, nj 0.08 -> 0.04, New Orleans 4.0 -> 3.3; the others' lamps off at their bake's time. Where
+Boston's and nj's missing light is: no place holds more than 1.5 % of it (4 m cells) - a level-wide residual of the
+daylight fit, not a few dark lamps; their largest cells are objects parked at the world's origin. Training's wall-sign
+haze cards (no saturated core, told dark by the bake) and its four small sign cards with no geometry under them (245 lm
+each) stay dark by the same rule. Cost (frame_bench, device span, pairs base, after, after, base): ba 17.05 / 17.93 /
+17.82 / 17.47 ms, tr 8.43 / 8.57 / 8.60 / 8.45 ms - +0.5 ms at ba (Barcelona's 28 nodes now analytic lights).
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
