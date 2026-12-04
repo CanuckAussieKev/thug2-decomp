@@ -125,7 +125,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
     // keeps it again before anything parses it): the editor mode is read from it as the plugins are loaded
     // (engine/sys/editor_mode.h).
     sys::set_startup_command_line(GetCommandLineA());
-    // NOT ORIGINAL: the relit bake's own settings over the user's ini (render_pc/relit_bake.h: -relit-bake <level>),
+    // NOT ORIGINAL: the relit bake's own settings over the user's ini (render_pc/draft/relit_bake.h: -relit-bake <level>),
     // before anything reads a setting
     if (render::relit_bake::requested()) {
         config::set_overrides(render::relit_bake::overrides());

@@ -30,7 +30,7 @@ bool set_network_game(bool network);
 // true when it changed (the caller puts what moved to use)
 bool set_level_outdoor(bool outdoor);
 
-// (the relit bake - render_pc/relit_bake.h) Values put over the ini's for the whole run (IniValues' "section/key"
+// (the relit bake - render_pc/draft/relit_bake.h) Values put over the ini's for the whole run (IniValues' "section/key"
 // slots): a batch run's own settings, the user's ini left as it is. Set before anything reads a setting.
 void set_overrides(IniValues values);
 

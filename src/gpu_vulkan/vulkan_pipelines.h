@@ -162,7 +162,7 @@ public:
     // (the check programs; the device's default) waits for its pipelines. The game turns it on (Choices
     // background_pipelines): its frames meet the workers' pipelines under the loading screen (pending()) or fall back.
     void set_background_tracing(bool on) { background_tracing_ = on; }
-    // (round HITCH) The level's main scene the frame draws (rt_relit_world.h level_scene; 0: none): the keys the draws
+    // (round HITCH) The level's main scene the frame draws (rt_light_world.h level_scene; 0: none): the keys the draws
     // use are recorded with it, and a new one's recorded keys are handed to the workers.
     void set_scene(uint32_t scene);
     // (round HITCH) The keys handed to the workers and not made yet.

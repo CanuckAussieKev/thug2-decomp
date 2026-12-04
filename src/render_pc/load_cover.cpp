@@ -86,7 +86,7 @@ void loading_frame() { (void)rt_light_world::hold_first_light(true); }
 bool frame_covered()
 {
     Cover& own = cover();
-    // (every frame: the first light's hold runs its own state - rt_relit_world.h)
+    // (every frame: the first light's hold runs its own state - rt_light_world.h)
     const bool light_held = rt_light_world::hold_first_light(false);
     if (!own.covering) {
         gfx::loading_console::level_shown(); // (a hide with nothing to cover: the console ends with it)

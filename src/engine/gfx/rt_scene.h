@@ -394,7 +394,7 @@ public:
             results->push_back(probe(ray));
         }
     }
-    // (added for the relit mode's moving light - render_pc/rt_relit_world.cpp) Many rays traced without a wait: recorded
+    // (added for the relit mode's moving light - render_pc/rt_light_world.cpp) Many rays traced without a wait: recorded
     // into the frame being made, after its TLAS (between begin_frame and the frame's end), and answered once the device
     // has done that frame - a frame or two later. A ticket (0: not possible now - no scene, or one is in flight already:
     // probe_many then, or later); probe_ready gives the answers in order once they are there (true - empty when they were
@@ -690,7 +690,7 @@ struct BakedSun {
     bool street_known = false;
     // (lighting round A2) the search's candidates - its best, then the coarse set's next best apart from it and from
     // each other (rt_sun.h kSunCandidates): toward x, y, z and the score. The relit bake picks the baked sun among them
-    // by its own fit (render_pc/relit_bake.cpp); not kept in the level's data.
+    // by its own fit (render_pc/draft/relit_bake.cpp); not kept in the level's data.
     std::vector<std::array<float, 4>> candidates;
 };
 void set_baked_sun(BakedSun sun);

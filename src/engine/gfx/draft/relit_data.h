@@ -2,7 +2,7 @@
 
 // NOT ORIGINAL - a level's relit data (docs/design/vulkan.md "Relit: the bake taken apart, offline"): the decomposition
 // of the level's baked vertex lighting that the relit mode lights the world from, made offline by the relit bake
-// (render_pc/relit_bake.h - `thug2-decomp.exe -relit-bake <level>`, driven for every level by tools/game/relit_bake.ts)
+// (render_pc/draft/relit_bake.h - `thug2-decomp.exe -relit-bake <level>`, driven for every level by tools/game/relit_bake.ts)
 // and only read by the game: nothing of it is traced or fitted while the game runs.
 //
 // One file a level, thug2-decomp-relit\<the level's main scene checksum, 8 hex>.relit beside the exe:

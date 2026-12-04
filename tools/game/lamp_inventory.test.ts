@@ -1,5 +1,5 @@
 // NOT ORIGINAL - tests of tools/game/lamp_inventory.ts. SAMPLE is an inventory as the game writes it
-// (src/render_pc/lamp_inventory.cpp write_inventory): the format both sides agree on.
+// (src/render_pc/draft/lamp_inventory.cpp write_inventory): the format both sides agree on.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

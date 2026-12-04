@@ -903,7 +903,7 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         counts.rescaled += std::abs(share_scale - 1.0F) > 1.0e-4F ? 1 : 0;
         draft_colour(d, &light);
         counts.kelvin += light.kelvin_given ? 1 : 0;
-        // its brightness: the radiance the data shows it at (rt_relit_world.cpp switch_lamps) - its flux over pi x the
+        // its brightness: the radiance the data shows it at (rt_light_world.cpp switch_lamps) - its flux over pi x the
         // emitting area that gives its luminance, or (no flux or no luminance) the luminance it is shown at
         if (d.luminance > 0.0F && d.lumens > 0.0F) {
             light.flux_lm = d.lumens;

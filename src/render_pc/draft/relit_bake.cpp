@@ -1399,7 +1399,7 @@ void log_open_colours(std::span<const rt::RelitMesh> meshes, std::span<const rt:
             std::get<1>(std::get<1>(b)), std::get<2>(std::get<1>(b)));
 }
 
-// (round light cards - engine/gfx/light_cards.h) The bake's evidence of each surface's light: its vertex colours plus
+// (round light cards - engine/gfx/draft/light_cards.h) The bake's evidence of each surface's light: its vertex colours plus
 // the light of the original's light cards laid on it (a floor's light pool drawn as a card over vertex colours the bake
 // left dark - Training's lower floor); a card itself is no surface - its colours no surface's light (left out of the fit:
 // black).

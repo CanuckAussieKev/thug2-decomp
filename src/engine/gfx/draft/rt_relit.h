@@ -4,7 +4,7 @@
 // level's baked vertex lighting separated from the artists' colours, so the world can be lit again by the ray-traced
 // sun, sky and lamps.
 //
-// The decomposition is made offline, once a level, by the relit bake (render_pc/relit_bake.h: `thug2-decomp.exe
+// The decomposition is made offline, once a level, by the relit bake (render_pc/draft/relit_bake.h: `thug2-decomp.exe
 // -relit-bake <level>`; tools/game/relit_bake.ts for every level) and kept in the level's relit data (relit_data.h);
 // the game only reads it. Of "the analysis" below only the sun's and the bounce's traces run in the game - traced
 // again as the light moves (trace_relit_sun, trace_relit_sky: the real-time half).
@@ -84,7 +84,7 @@ inline constexpr uint32_t kRelitMaxSkyRays = 256;
 inline constexpr uint32_t kRelitSunRays = 4;      // (the game's: the sun traced again as it moves)
 inline constexpr uint32_t kRelitMaxSunRays = 64;
 // (lighting round A2 - the bounce judged by energy) The bounce passes the game makes for each light
-// (render_pc/rt_relit_world.cpp rebounce): each pass reads the colours the last one left, so after n passes the world
+// (render_pc/rt_light_world.cpp rebounce): each pass reads the colours the last one left, so after n passes the world
 // holds up to n + 1 orders of interreflection - the series a path tracer sums (with albedos under 1 the orders past the
 // third add a few percent).
 inline constexpr uint32_t kRelitBouncePasses = 3;
@@ -386,7 +386,7 @@ void relit_derive(const RelitMesh& mesh, RelitVertices* light);
 void trace_relit_light(std::span<const RelitMesh> meshes, std::span<const uint8_t> wanted, const Vec3& toward,
                        const RelitParams& params, RayTracing& tracer, std::vector<RelitVertices>* light,
                        RelitStats* stats);
-// (added for the relit mode's moving light - render_pc/rt_relit_world.cpp) A trace in two halves, so the device's work
+// (added for the relit mode's moving light - render_pc/rt_light_world.cpp) A trace in two halves, so the device's work
 // is never waited for: asked (`ask` not answered: the rays recorded into it, nothing traced, the light left as it is),
 // then - once the tracer has the answers to `requests` (RayTracing::probe_later / probe_ready) in `answers` and
 // `answered` set - the same call again with the same meshes in the same order: the answers taken into the light.
@@ -501,7 +501,7 @@ struct RelitLamp {
     float lumens = 0.0F;
     float kelvin = 0.0F;
     bool solved = false; // its intensity told by the bake's edges (else its own surface's light)
-    // (round L - lamps by physics, engine/gfx/lamp_fixtures.h) where its light comes from (RelitLampSource), its kind of
+    // (round L - lamps by physics, engine/gfx/draft/lamp_fixtures.h) where its light comes from (RelitLampSource), its kind of
     // fixture, its luminous area (m^2: its emissive triangles' lit share) and that surface's luminance (cd/m^2 - its
     // flux / (pi area); what its own surface shows: RelitVertex::emit)
     uint8_t source = 0;

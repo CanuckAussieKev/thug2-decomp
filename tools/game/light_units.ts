@@ -5,7 +5,7 @@
 //
 //   node tools/game/light_units.ts census --game <folder> [--json <file>] [--levels BO,BA,...]
 //     <folder>: a game install (the main one is only read). The lamps and emitting triangles come from the relit data
-//     (thug2-decomp-relit/<scene>.relit - engine/gfx/relit_data.cpp's layout, versions 21 - 24), the fog from the level
+//     (thug2-decomp-relit/<scene>.relit - engine/gfx/draft/relit_data.cpp's layout, versions 21 - 24), the fog from the level
 //     structures and the time of day's states in the decompiled scripts (Data/scripts/game/Levels.ns,
 //     Data/scripts/engine/tod_manager.ns), where the install has them.
 //

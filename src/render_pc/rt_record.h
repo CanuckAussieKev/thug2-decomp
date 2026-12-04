@@ -89,7 +89,7 @@ void release_emission_map(GpuTexture* map);
 // (round FIXTURE) Whether a mesh is a light volume (rt_lights.h light_volume: the cone or pool of light the artists drew
 // under a lamp - its material, its last drawn buffer's vertex colours and its texture's dimmest texel): never a surface
 // for rays (no instance of it, in the record or the relit bake), and hidden while the level is relit
-// (rt_relit_world.h light_card_hidden).
+// (rt_light_world.h light_card_hidden).
 [[nodiscard]] bool light_volume_mesh(const MeshRef* mesh);
 
 // draw_world, before anything is drawn: the record cleared and filled - instances (meshes and materials registered,
@@ -136,10 +136,10 @@ void forget_meshes();
 
 // (the console's `rt probe <x> <y>`) A ray from the first viewport's camera through the point of its picture (0 - 1
 // across and down) traced: what it hits - the instance's kind, its mesh, its material (passes, reflectivity, class) -
-// and the relit world's vertices round the hit (rt_relit_world::describe_near).
+// and the relit world's vertices round the hit (rt_light_world::describe_near).
 [[nodiscard]] std::string describe_screen_point(float across, float down, bool solid);
 // (the light energy audit's census - the console's `rt census`) Every mesh of the loaded scenes by what lights it: the
-// sky's, hidden, not traced, or what the relit mode makes of it (rt_relit_world::census_bucket) - with its material's
+// sky's, hidden, not traced, or what the relit mode makes of it (rt_light_world::census_bucket) - with its material's
 // kind (opaque, cut-out, blended, additive): meshes, vertices and example materials per bucket, a line each.
 [[nodiscard]] std::string world_census();
 // (round P10 - objects relit) The frame's objects by how they are drawn: lit by the game's lights, with their own colours
@@ -150,7 +150,7 @@ void forget_meshes();
 // While one lives, vertex buffer writes are colour-only: the positions are as they were, so no mesh's BLAS is built
 // again - the rule for every write that changes only colours (MeshRef::apply_vertex_colors' colour animations, the relit
 // mode's writes, the scene lights' PcGeom::change_colors). `relit` kTell: the game's own new colours over a buffer the
-// relit mode may own - it is told (rt_relit_world::buffer_written: written again) - unlike the relit mode's own writes
+// relit mode may own - it is told (rt_light_world::buffer_written: written again) - unlike the relit mode's own writes
 // (they must never queue themselves again) and the colour animations (vertices the relit mode leaves alone).
 class ColourWrite {
 public:

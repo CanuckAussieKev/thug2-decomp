@@ -146,7 +146,7 @@ struct State {
     uint64_t settled_key = 0;
     uint64_t fitted_key = 0;
     uint64_t fits = 0;
-    // (the offline relit data) the baked sun the level's data holds (rt_relit_world::new_world), published as the fit
+    // (the offline relit data) the baked sun the level's data holds (rt_light_world::new_world), published as the fit
     rt::BakedSun level_sun;
     uint64_t emitters_key = 0; // (added by the night lighting) the loaded scenes' key the emitters were found for
     uint64_t emitter_sets = 0;
@@ -242,7 +242,7 @@ struct State {
     // (record_world) and the objects' (record_object) - as the last record had it: its mesh, the entries of the meshes' and materials' maps it took (followed without a lookup while no entry
     // has been dropped since - meshes_dropped / materials_dropped count the drops; an entry made moves no other), its
     // light-volume verdict (while the buffer it was read from is the same and no verdict has been dropped -
-    // volumes_dropped) and the relit world's verdict on hiding it (while rt_relit_world::hidden_generation is the same).
+    // volumes_dropped) and the relit world's verdict on hiding it (while rt_light_world::hidden_generation is the same).
     // The record is made with the same calls, in the same order, as without them.
     struct WorldPlace {
         const MeshRef* mesh = nullptr;
@@ -1148,7 +1148,7 @@ void add_instance(const MeshRef* mesh, uint32_t kind, const maths::Mat4& world, 
     rt::Geometry layout;
     const rt::MeshId id =
         skinned ? pose_id(mesh, skin.owner, skin.palette, rt, &layout) : mesh_id(mesh, rt);
-    // (round HEADS) a mesh the relit level hides is in no ray (rt_relit_world.h ray_hidden) - registered all the same:
+    // (round HEADS) a mesh the relit level hides is in no ray (rt_light_world.h ray_hidden) - registered all the same:
     // the relit world keeps its entry, which says it is hidden
     if (id == 0 || rt_light_world::ray_hidden(mesh)) {
         return;
@@ -1517,13 +1517,11 @@ void skin_ahead()
 // vertex's position and its baked colour's brightness.
 class MeshTriangles {
 public:
-    // (`as_drawn`, added by the scene's sun: the colours as the buffer holds them now - the relit ones -, not the bake's)
-    MeshTriangles(const rt::Geometry& geometry, const VertexBufferData& source, uint32_t colour, bool as_drawn)
+    MeshTriangles(const rt::Geometry& geometry, const VertexBufferData& source, uint32_t colour)
         : geometry_(geometry),
           vertices_(source.data(), source.size()),
           colour_(colour),
-          index_bytes_(geometry.indices_32bit ? sizeof(uint32_t) : sizeof(uint16_t)),
-          originals_()
+          index_bytes_(geometry.indices_32bit ? sizeof(uint32_t) : sizeof(uint16_t))
     {
     }
 
@@ -1576,13 +1574,9 @@ public:
     [[nodiscard]] float brightness(uint32_t vertex) const
     {
         std::array<uint8_t, kColourBytes> bgra{};
-        if (vertex < originals_.size()) { // (the relit mode wrote its own colours: the bake's read)
-            std::memcpy(bgra.data(), &core::at(originals_, vertex), bgra.size());
-        } else {
-            std::memcpy(bgra.data(),
-                        vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
-                        bgra.size());
-        }
+        std::memcpy(bgra.data(),
+                    vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
+                    bgra.size());
         return (kLumaBlue * static_cast<float>(std::get<0>(bgra))) + (kLumaGreen * static_cast<float>(std::get<1>(bgra))) +
                (kLumaRed * static_cast<float>(std::get<2>(bgra)));
     }
@@ -1594,13 +1588,9 @@ public:
             return {1.0F, 1.0F, 1.0F};
         }
         std::array<uint8_t, kColourBytes> bgra{};
-        if (vertex < originals_.size()) {
-            std::memcpy(bgra.data(), &core::at(originals_, vertex), bgra.size());
-        } else {
-            std::memcpy(bgra.data(),
-                        vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
-                        bgra.size());
-        }
+        std::memcpy(bgra.data(),
+                    vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
+                    bgra.size());
         return {static_cast<float>(std::get<2>(bgra)) * kPerByteLight, static_cast<float>(std::get<1>(bgra)) * kPerByteLight,
                 static_cast<float>(std::get<0>(bgra)) * kPerByteLight};
     }
@@ -1612,13 +1602,9 @@ public:
             return 1.0F;
         }
         std::array<uint8_t, kColourBytes> bgra{};
-        if (vertex < originals_.size()) {
-            std::memcpy(bgra.data(), &core::at(originals_, vertex), bgra.size());
-        } else {
-            std::memcpy(bgra.data(),
-                        vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
-                        bgra.size());
-        }
+        std::memcpy(bgra.data(),
+                    vertices_.subspan((std::size_t{vertex} * geometry_.vertex_stride) + colour_, bgra.size()).data(),
+                    bgra.size());
         return static_cast<float>(std::get<3>(bgra)) * kPerByteLight;
     }
     // (lighting round A3) The vertex's first texture coordinates, or false (none).
@@ -1658,7 +1644,6 @@ private:
     std::span<const uint8_t> vertices_;
     uint32_t colour_; // the colour's offset in a vertex
     std::size_t index_bytes_;
-    std::span<const uint32_t> originals_; // (the bake's colours where the relit mode has written others; else empty)
 };
 
 // A triangle's corners and its normal turned up; false: no area, or not facing up (or down - turned up) enough.
@@ -1685,7 +1670,7 @@ bool up_triangle(const MeshTriangles& mesh, const std::array<uint32_t, 3>& corne
 
 // A world mesh's triangles as the samplers read them (its copies in memory), or false: none there, a dynamic mesh, or
 // no diffuse colour (unless `colourless`, added by the night lighting: then MeshTriangles::kNoColour - white).
-bool mesh_triangles(const MeshRef* mesh, bool as_drawn, bool colourless, std::vector<MeshTriangles>* out)
+bool mesh_triangles(const MeshRef* mesh, bool colourless, std::vector<MeshTriangles>* out)
 {
     State& st = state();
     {
@@ -1713,18 +1698,18 @@ bool mesh_triangles(const MeshRef* mesh, bool as_drawn, bool colourless, std::ve
             sampled.indices_32bit = false;
             sampled.strip = true;
         }
-        out->emplace_back(sampled, source, colour, as_drawn);
+        out->emplace_back(sampled, source, colour);
     }
     return true;
 }
 
 // The meshes the samples come from: the world's with a copy of their vertices and indices in memory and a diffuse
 // colour.
-std::vector<MeshTriangles> sampled_meshes(bool as_drawn)
+std::vector<MeshTriangles> sampled_meshes()
 {
     std::vector<MeshTriangles> meshes;
     for (const MeshRef* mesh : state().world) {
-        mesh_triangles(mesh, as_drawn, false, &meshes);
+        mesh_triangles(mesh, false, &meshes);
     }
     return meshes;
 }
@@ -1770,11 +1755,10 @@ std::array<float, 2> weights_of(uint32_t point)
 struct SampleCount {
     std::size_t triangles = 0;
     uint32_t points = 1;
-    bool as_drawn = false; // (added by the scene's sun) the relit colours, not the bake's
 };
 std::vector<rt::BakeSample> bake_samples(SampleCount count)
 {
-    const std::vector<MeshTriangles> meshes = sampled_meshes(count.as_drawn);
+    const std::vector<MeshTriangles> meshes = sampled_meshes();
     std::size_t total = 0;
     for (const MeshTriangles& mesh : meshes) {
         total += mesh.count();
@@ -1902,7 +1886,7 @@ std::vector<rt_light_world::WorldMesh> world_meshes()
         }
     }
     // (round P10 - objects relit) the objects drawn with their own colours that stand still, each mesh where it stands -
-    // taken apart and relit as the world's meshes are (rt_relit_world.h WorldMesh::object). A mesh placed more than once
+    // taken apart and relit as the world's meshes are (rt_light_world.h WorldMesh::object). A mesh placed more than once
     // (one model's mesh drawn by two instances, or twice by one) has one set of colours and buffer for several places:
     // its light can't be one store - not placed (object_census counts them)
     std::unordered_map<const MeshRef*, uint32_t> placings;
@@ -1969,7 +1953,7 @@ std::string object_census_detail()
             float most = 0.0F;
             double sum = 0.0;
             uint32_t n = 0;
-            if (mesh_triangles(mesh, false, false, &read)) {
+            if (mesh_triangles(mesh, false, &read)) {
                 const auto found = st.meshes.find(mesh);
                 const uint32_t count = found != st.meshes.end() ? found->second.geometry.vertex_count : 0U;
                 for (uint32_t v = 0; v < count; ++v) {
@@ -2064,7 +2048,7 @@ void new_world_work(rt::RayTracing& rt)
             fit ? ", the baked sun fitted" : " (no baked sun wanted)", st.first_frame_work_ms);
 }
 
-// (added by the relit mode, rt_relit_world.h - placed by the merge after the first frame) The relit mode's work each
+// (added by the relit mode, rt_light_world.h - placed by the merge after the first frame) The relit mode's work each
 // frame, after the new world's: its analysis once the world's structures are settled and its sun fitted, then the
 // writes of the relit colours (or the bake's back when it is turned off).
 void relit_work(rt::RayTracing& /*rt*/)
@@ -2112,13 +2096,13 @@ bool moving_material(const MaterialRef* material)
 
 // (lighting round A3 - the original's light cards) A world mesh drawn additively, its texture still (not water or a
 // moving effect): the halos round lamps, light cones, pools and starbursts the artists drew where light is - the lamps'
-// evidence (glows), never light of their own: the relit level hides them (rt_relit_world.h WorldMesh::glow).
+// evidence (glows), never light of their own: the relit level hides them (rt_light_world.h WorldMesh::glow).
 bool glow_card(const MaterialRef* material) { return rt::light_card(blend_mode(material, 0), moving_material(material)); }
 
 // The level's median triangle brightness (the bake's luma, 128 its white): every n-th triangle of the coloured meshes.
 float median_luma()
 {
-    const std::vector<MeshTriangles> meshes = sampled_meshes(false);
+    const std::vector<MeshTriangles> meshes = sampled_meshes();
     std::size_t total = 0;
     for (const MeshTriangles& mesh : meshes) {
         total += mesh.count();
@@ -2157,7 +2141,7 @@ float world_facing()
     std::array<double, 2> area{};
     for (const MeshRef* drawn : state().world) {
         std::vector<MeshTriangles> read;
-        if (!mesh_triangles(drawn, false, false, &read)) {
+        if (!mesh_triangles(drawn, false, &read)) {
             continue;
         }
         const std::size_t sides = drawn->material() != nullptr && drawn->material()->two_sided() != 0U ? 1 : 0;
@@ -2464,7 +2448,7 @@ void emitter_work()
         blended_read += blended ? 1 : 0;
         const auto mesh_found = st.meshes.find(mesh); // (round relit-misses: the triangles' own mesh)
         std::vector<MeshTriangles> read;
-        if (mesh_found == st.meshes.end() || !mesh_triangles(mesh, false, glow, &read)) {
+        if (mesh_found == st.meshes.end() || !mesh_triangles(mesh, glow, &read)) {
             skipped_unread += 1;
             continue;
         }
@@ -3245,7 +3229,7 @@ std::vector<std::array<float, 3>> emission_texels(std::span<const EmissionTexelQ
         if (made) {
             const MaterialRef* material = mesh->material();
             const auto entry = material != nullptr ? st.materials.find(material) : st.materials.end();
-            read.ok = entry != st.materials.end() && mesh_triangles(mesh, false, true, &read.triangles);
+            read.ok = entry != st.materials.end() && mesh_triangles(mesh, true, &read.triangles);
             if (read.ok) {
                 const TextureLook& look = texture_look(material, &looks);
                 read.look = look.image.empty() ? nullptr : &look;

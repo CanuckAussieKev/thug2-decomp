@@ -1,7 +1,7 @@
 #pragma once
 
 // NOT ORIGINAL - the relit bake (docs/design/vulkan.md "Relit: the bake taken apart, offline"): a level's relit data
-// (engine/gfx/relit_data.h) made by the game itself, in a batch run - `thug2-decomp.exe -relit-bake <level>` (the
+// (engine/gfx/draft/relit_data.h) made by the game itself, in a batch run - `thug2-decomp.exe -relit-bake <level>` (the
 // level's name as -level takes it; tools/game/relit_bake.ts runs it for every level of a game folder). The game starts
 // straight in the level, muted, windowed and behind the user's windows (platform/test_workspace.h batch_run), with its
 // own settings over the user's ini (overrides: the Vulkan renderer with ray tracing, the level's own time of day, the

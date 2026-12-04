@@ -48,7 +48,7 @@ void forget_original(const IndexBufferData* drawn);
 
 // (added by building relief) The made vertices' sources of a relieved mesh (the last `sources.size()` of its
 // `vertex_count`), by its first level of detail's index buffer, kept, copied and forgotten with its original strip: what
-// the relit light's analysis blends their light from (rt_relit_world.cpp, rt_relit.h RelitMesh::sources). Empty: none.
+// the relit light's analysis blends their light from (rt_light_world.cpp, rt_relit.h RelitMesh::sources). Empty: none.
 void remember_sources(const IndexBufferData* drawn, uint32_t vertex_count, std::vector<relief::VertexSource> sources);
 [[nodiscard]] std::span<const relief::VertexSource> sources_of(const IndexBufferData* drawn);
 
@@ -57,7 +57,7 @@ void remember_sources(const IndexBufferData* drawn, uint32_t vertex_count, std::
 // earlier vertices it was made from (smoothing's: original ones; relief's: those of the mesh it relieved) - every made
 // vertex, or none. By its first level of detail's index buffer, kept, copied and forgotten with its original strip.
 // What lets a level's relit data made with other geometry settings be used: the file's vertices are the same, the made
-// ones take their sources' (rt_relit_world.cpp).
+// ones take their sources' (rt_light_world.cpp).
 struct MadeVertices {
     uint32_t original = 0; // the file's own vertices (0: the mesh is the file's)
     std::span<const relief::VertexSource> made;

@@ -374,7 +374,7 @@ void MeshRef::render()
         return;
     }
     // Not original (round EMIT): a light card isn't drawn in a relit view - the lamp's light, the camera's bloom and the
-    // air's scattering are its halo (rt_relit_world.h light_card_hidden). Original behaviour: drawn.
+    // air's scattering are its halo (rt_light_world.h light_card_hidden). Original behaviour: drawn.
     if (rt_light_world::light_card_hidden(this)) {
         return;
     }

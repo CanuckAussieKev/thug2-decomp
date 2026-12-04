@@ -1,11 +1,11 @@
 // NOT ORIGINAL - the relit bake for every level of a game folder (docs/design/vulkan.md "Relit: the bake taken apart,
 // offline"): each level's relit data - its baked lighting taken apart into the artists' colours, the sun's, the sky's,
-// the bounce's and the lamps' light (src/engine/gfx/relit_data.h) - made by the game itself in a batch run per level:
-// `thug2-decomp.exe -relit-bake <level>` (src/render_pc/relit_bake.h) starts straight in the level, muted, windowed and
+// the bounce's and the lamps' light (src/engine/gfx/draft/relit_data.h) - made by the game itself in a batch run per level:
+// `thug2-decomp.exe -relit-bake <level>` (src/render_pc/draft/relit_bake.h) starts straight in the level, muted, windowed and
 // behind the user's windows, with its own settings over the ini (the user's ini isn't changed), writes
-// thug2-decomp-relit\<scene>.relit beside the exe and closes. A level without data keeps the original game's lighting
-// in the game (the relit mode, the time of day and the ray-traced lights out of effect there, the Options screen saying
-// to run this).
+// thug2-decomp-relit\<scene>.relit beside the exe and closes. (Round LD2 - docs/design/lights-data.md: the light files'
+// draft tool - the game lights nothing from this data; a draft run, [debug] lights_draft=1 with tools/game/lights_draft.ts,
+// reads it to draft a level's light file.)
 //
 //   node tools/game/relit_bake.ts --game <folder> [--levels all | a,b,...] [--skip-built] [--minutes 20]
 //   node tools/game/relit_bake.ts --game <folder> --list
@@ -74,7 +74,7 @@ const STATE_HEADER =
     "level\ttod at load\tthe relit fit's sun (share)\tthe bake's sky\tlamps\tindoors / outdoors (floors' sky)\tlamps on at its own time\tbrightest\tevidence";
 export const DATA_FOLDER = "thug2-decomp-relit";
 
-// What a bake's log says (src/render_pc/relit_bake.cpp's "relit bake:" lines).
+// What a bake's log says (src/render_pc/draft/relit_bake.cpp's "relit bake:" lines).
 export interface BakeResult {
     scene: string | null; // the level's scene checksum (8 hex: the data file's name)
     verdict: string | null; // "relit", "relit (no sun in the bake)", "the bake couldn't be taken apart"
@@ -259,7 +259,7 @@ export function parseBakeLog(log: string): BakeResult {
 // the front end, its world levels\mainmenu (scene a94aa09c) - that no level select starts (edit_level.ts leaves it out).
 // `-relit-bake MainMenu` bakes it where it is: the game starts no level (src/game/front_end/start_level.cpp - "start
 // level: Load_MainMenu is the front end's own level") and checks its world as any level's (its load script running, its
-// scene the one Levels.qb's level structure names - src/render_pc/relit_bake.cpp step).
+// scene the one Levels.qb's level structure names - src/render_pc/draft/relit_bake.cpp step).
 export const FRONT_END: Level = { load: "MainMenu", name: "the front end's world", game: "THUG2", installed: true };
 
 // The levels to bake: every installed one and the front end's world, or those named (with or without Load_, any case);

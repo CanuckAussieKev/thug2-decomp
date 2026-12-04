@@ -1,7 +1,7 @@
 #pragma once
 
 // NOT ORIGINAL - (round light cards) the original's light cards that lie on a surface, as the relit bake's evidence of
-// that surface's light. API-neutral: render_pc/rt_record.cpp gathers the cards in the bake, render_pc/relit_bake.cpp puts
+// that surface's light. API-neutral: render_pc/rt_record.cpp gathers the cards in the bake, render_pc/draft/relit_bake.cpp puts
 // their light on the surfaces under them before the fit.
 //
 // A light card (rt_lights.h light_card: a world mesh drawn additively, its texture still) is no surface: it adds its

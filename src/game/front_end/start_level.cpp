@@ -79,7 +79,7 @@ const Request& the_request()
         if (request.level.empty()) {
             request = {.level = option_value(command_line(), "level"), .edit = false};
         }
-        if (request.level.empty()) { // (NOT ORIGINAL - the relit bake: render_pc/relit_bake.h)
+        if (request.level.empty()) { // (NOT ORIGINAL - the relit bake: render_pc/draft/relit_bake.h)
             request = {.level = option_value(command_line(), "relit-bake"), .edit = false};
         }
         if (request.level.empty()) {
@@ -389,7 +389,7 @@ void tick_frame(modules::FrontEnd* front_end)
     }
     start_level_state().done_ = true;
     if (platform::batch_run() && requested_is_front_end()) {
-        // (NOT ORIGINAL - the relit bake of the front end's own world: render_pc/relit_bake.h) the level asked for is the
+        // (NOT ORIGINAL - the relit bake of the front end's own world: render_pc/draft/relit_bake.h) the level asked for is the
         // one the front end runs itself (its skate module's level - Load_MainMenu): up already, nothing to start; the
         // bake checks its world as any level's (its load script running, its scene the one its level structure names)
         get_log("start level: %s is the front end's own level - up already, the menu stays (batch run)", get_requested());

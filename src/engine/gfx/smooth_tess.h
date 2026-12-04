@@ -126,7 +126,7 @@ struct Result {
     std::vector<std::array<float, 3>> flat; // with Options::keep_flat: each new vertex's point on the original surface
     // (round LV) each new vertex's sources: the original vertices its attributes are blended from and their weights
     // (an edge's point two of them, the third weight 0) - what the relit data's light is blended from for it when the
-    // level's data was made without smoothing (rt_relit_world.cpp)
+    // level's data was made without smoothing (rt_light_world.cpp)
     struct Made {
         std::array<uint16_t, 3> from{};
         std::array<float, 3> weight{};

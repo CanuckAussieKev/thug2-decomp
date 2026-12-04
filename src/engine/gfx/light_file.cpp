@@ -26,7 +26,7 @@ constexpr float kPi = 3.14159265358979323846F;
 constexpr int kMostDepth = 16;
 constexpr int kHexBase = 16;
 constexpr std::size_t kHexDigits = 8;
-// (Rec. 709 luma - the light store's: rt_relit_world.cpp switch_lamps)
+// (Rec. 709 luma - the light store's: rt_light_world.cpp switch_lamps)
 constexpr float kLumaRed = 0.2126F;
 constexpr float kLumaGreen = 0.7152F;
 constexpr float kLumaBlue = 0.0722F;

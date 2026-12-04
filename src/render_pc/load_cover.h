@@ -13,7 +13,7 @@
 // the cover lifts on the first frame that is ready.
 //
 // Ready - one rule, read from the renderer's own state each frame (no count of frames, no per-level wait):
-//   - the level's first light: rt_relit_world.h hold_first_light (the clock's light published, the level's own scripts
+//   - the level's first light: rt_light_world.h hold_first_light (the clock's light published, the level's own scripts
 //     for its time of day ended, the level relit for that light - or relighting not in play: ready at once), and
 //   - the frame drew only from what was ready: no pipeline made since the previous frame's cover (Gpu::pipelines_made -
 //     and, round HITCH, none of those the level's last runs drew still being made ahead: Gpu::pipelines_pending -

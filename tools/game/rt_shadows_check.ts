@@ -29,7 +29,7 @@
 //   rt_sky_model - vulkan_rt_sun.h, vulkan_rt_sky.h; the light shafts are the fog's: --effect fog) - all three 0 / 1
 //   together;
 //   the other effects as the workspace's ini and --set have them (the user's look: --set Graphics.rt_shadows=1 ...).
-//   --effect relit (both commands): the relit mode ([Graphics] rt_relit, engine/gfx/rt_relit.h - the bake taken apart
+//   --effect relit (both commands): the relit mode ([Graphics] rt_relit, engine/gfx/draft/rt_relit.h - the bake taken apart
 //   and lit again) - rt_relit 0 / 1, the other effects as the workspace's ini and --set have them; --set reaches the
 //   baseline too (main's build with the same look: `off` must be it).
 //   --effect pbr (both commands): per-pixel lighting and surface maps ([Graphics] rt_pbr, vulkan_surface.h) - rt_pbr

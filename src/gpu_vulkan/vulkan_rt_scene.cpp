@@ -267,6 +267,36 @@ vec4 hit_colour(HitVertices v, vec2 barycentrics)
     return v.colour[0] * (1.0 - barycentrics.x - barycentrics.y) + v.colour[1] * barycentrics.x +
            v.colour[2] * barycentrics.y;
 }
+// The light store at the hit, as stored (the global unit - not x the frame's pre-exposure): the emission,
+// the lamp-texel code when the emission is a lamp drawn in a texture (the flags' blue - rt_lights.h lamp_texel_code; 0:
+// the whole surface emits), whether the mesh is hidden (the flags' alpha 128). False: no store there (none, or an
+// animated vertex). (engine/gfx/light_store.h: kStoreBytes a vertex - the flags, then the emission.)
+bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, out uint texels, out bool hidden)
+{
+    GeometryRecord g = geometry_record(instance);
+    emit = vec3(0.0);
+    texels = 0u;
+    hidden = false;
+    uvec3 corners;
+    if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
+        return false;
+    }
+    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    for (uint k = 0u; k < 3u; ++k) {
+        uint at = corners[k] * 8u; // (light_store.h kStoreBytes)
+        uint flag_word = geometry_word(g.light_address, at);
+        vec4 flags = unpackUnorm4x8(flag_word).zyxw;
+        if (flags.a < 0.25) {
+            return false; // (an animated vertex: the game's colour, no store)
+        }
+        if (flags.a < 0.75) {
+            hidden = true;
+        }
+        texels = max(texels, flag_word & 255u); // (B, G, R, A in memory: blue the low byte)
+        emit += stored_light(geometry_word(g.light_address, at + 4u)) * weights[k];
+    }
+    return true;
+}
 // (the objects' shadows) The lights an object is lit by (rt::ObjectLight, three floats a part in its order).
 struct ObjectLight {
     vec3 ambient;
@@ -3824,36 +3854,6 @@ vec3 hit_albedo_at(uint instance, uint primitive, uint id, vec2 barycentrics, ve
                    vec3 b, vec3 c, HitCone cone)
 {
     return material_albedo(id, hit_texel_at(instance, primitive, id, barycentrics, uv, vertex_alpha, a, b, c, cone));
-}
-// The light store at the hit, as stored (the global unit - not x the frame's pre-exposure): the emission,
-// the lamp-texel code when the emission is a lamp drawn in a texture (the flags' blue - rt_lights.h lamp_texel_code; 0:
-// the whole surface emits), whether the mesh is hidden (the flags' alpha 128). False: no store there (none, or an
-// animated vertex). (engine/gfx/light_store.h: kStoreBytes a vertex - the flags, then the emission.)
-bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, out uint texels, out bool hidden)
-{
-    GeometryRecord g = geometry_record(instance);
-    emit = vec3(0.0);
-    texels = 0u;
-    hidden = false;
-    uvec3 corners;
-    if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
-        return false;
-    }
-    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint at = corners[k] * 8u; // (light_store.h kStoreBytes)
-        uint flag_word = geometry_word(g.light_address, at);
-        vec4 flags = unpackUnorm4x8(flag_word).zyxw;
-        if (flags.a < 0.25) {
-            return false; // (an animated vertex: the game's colour, no store)
-        }
-        if (flags.a < 0.75) {
-            hidden = true;
-        }
-        texels = max(texels, flag_word & 255u); // (B, G, R, A in memory: blue the low byte)
-        emit += stored_light(geometry_word(g.light_address, at + 4u)) * weights[k];
-    }
-    return true;
 }
 vec3 hit_albedo(uint instance, uint primitive, uint id, vec2 barycentrics)
 {

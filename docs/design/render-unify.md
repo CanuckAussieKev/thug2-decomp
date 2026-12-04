@@ -485,6 +485,13 @@ every removed setting (the Options screen loses rows, defaults change).
 
 **What glows is what lights (round LAMPS5, docs/design/vulkan.md "Round LAMPS5"; relit data v33).** No renderer change: the glow and the light already came from one emitter (the store's emission is ReSTIR DI's emitting triangles) - the wrong surfaces were lamps. A surface drawn in a shaded texture is paint for every fixture (no lamp, no light's head, a card near it or not); identical fixtures (one mesh placed again) get one answer - an instance without evidence takes its fixture's, a copy with no lamp is lit as its fixture.
 
+**Round LD2 (docs/design/lights-data.md "As built (round LD2)").** Tier B (passes) is gone with the relit world:
+`direct_light` / `indirect_light` retired, a view lit per surface is ReSTIR DI's and GI's, every ray-traced level is lit
+(no relit data needed - tier A's "the level isn't relit" case gone), the light store is the light file's emission and
+flags. Left for U6: `rt_ao`, `rt_gi` and the lamps pass in the views not lit per surface (cel shading, MSAA), the VEIL
+pane path reachable only when ReSTIR GI fails, grass's layer 0 (E7 - its probe is the open sky's until then), and
+`thug2_vulkan_rt_lights_check`'s per-surface cases (round V, DB, DECAL, CPU2, EQUAL) written for the passes tier.
+
 **Lights as authored data (round LIGHTDATA, docs/design/lights-data.md - a design for the user's approval).** The four shots that started it: every wrong light was an inferred lamp (a chain-link fence quad, a far lamp-texel panel), not a bake term or a leak. Proposed: a per-level light file drafted from LAMPS1-6's rules and corrected by the user in the editor; the renderer reads nothing of the original's bake as light; the passes tier goes with it (U6).
 
 Order: U0 beside U1; then U2 (the user's current complaint), U3, U4, U5, U6. U1 is the largest; it can be split in

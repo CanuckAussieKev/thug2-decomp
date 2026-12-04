@@ -1,4 +1,4 @@
-// NOT ORIGINAL - thug2_vulkan_rt_relit_check.exe: the relit mode's analysis (engine/gfx/rt_relit.h, [Graphics] rt_relit)
+// NOT ORIGINAL - thug2_vulkan_rt_relit_check.exe: the relit mode's analysis (engine/gfx/draft/rt_relit.h, [Graphics] rt_relit)
 // tried on this machine against a level whose bake is known.
 //
 // The level: a ground of 24 x 24 quads, a building and a pillar standing on it (their faces' own vertices, each mesh
@@ -1180,7 +1180,7 @@ void check_moved(const Scene& scene, const rt::RelitModel& model, rt::RayTracing
     tally->check(same, "the clock's scales at 1 (tod=level): every relit colour as without them");
 }
 
-// (added for the relit mode's moving light - render_pc/rt_relit_world.cpp) A trace in its two halves (rt_relit.h
+// (added for the relit mode's moving light - render_pc/rt_light_world.cpp) A trace in its two halves (rt_relit.h
 // RelitAsk): the rays asked inside a frame (RayTracing::probe_later - recorded into it, nothing waited for: not
 // answered in that frame), answered frames later (probe_ready), the answers taken - the light exactly as traced at once.
 // The sun's share toward the moved sun, then the bounce.
@@ -2007,7 +2007,7 @@ void check_made_vertices(const Scene& scene, Tally* tally)
                               static_cast<double>(std::get<1>(blind.sun)), static_cast<double>(blind.sun_needed)));
 }
 
-// --- (the offline relit data - engine/gfx/relit_data.h) the lamps' term, the data file -------------------------------
+// --- (the offline relit data - engine/gfx/draft/relit_data.h) the lamps' term, the data file -------------------------------
 
 // 6. the lamps' term: a lamp the lamps pass would shine, its light traced (trace_relit_lamps) and put into a copy of the
 // level's bake as tint x its true intensity x its geometry; the list gives it another intensity (its found brightness);

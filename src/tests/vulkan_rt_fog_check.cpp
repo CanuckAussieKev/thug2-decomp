@@ -559,7 +559,7 @@ float& published_sky()
     static float sky = kCheckSky;
     return sky;
 }
-// (each frame too - a frame without a relit world clears it: render_pc rt_relit_world.cpp restore_all)
+// (each frame too - a frame without a relit world clears it: render_pc rt_light_world.cpp restore_all)
 void publish_light(const std::array<float, 3>& colour, float sky = kCheckSky)
 {
     published_colour() = colour;

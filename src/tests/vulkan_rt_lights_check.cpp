@@ -298,7 +298,7 @@ void add_quad(std::vector<rt::EmitterTriangle>* out, const Vec3& corner, const V
     out->push_back({.corners = {floats(a), floats(c), floats(d)}, .colour = colour, .material = 7, .kind = kind});
 }
 
-// (round light cards - engine/gfx/light_cards.h) The original's light cards laid on surfaces: a floor (a 4 x 4 grid of
+// (round light cards - engine/gfx/draft/light_cards.h) The original's light cards laid on surfaces: a floor (a 4 x 4 grid of
 // vertices, 400 units across, its texture mid grey) under a card 0.5 units over it lit by the card's light over its texture;
 // the same card 20 units up - no surface's; a card standing up on it - not parallel; a card on a wall whose texture is all
 // saturated (a lamp's luminous core) - none of it on the wall, but all of it on a floor. The colour word with light in it.

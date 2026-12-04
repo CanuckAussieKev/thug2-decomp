@@ -1,9 +1,9 @@
 // NOT ORIGINAL - the levels' light files (round LD1, docs/design/lights-data.md): which surfaces of a level emit, their
 // colour, brightness and switch - data/lights/<scene>.json in the repo, thug2-decomp-lights\<scene>.json beside the game
-// (src/engine/gfx/light_file.h - the format; the game reads it, src/render_pc/rt_relit_world.cpp).
+// (src/engine/gfx/light_file.h - the format; the game reads it, src/render_pc/rt_light_world.cpp).
 //
 //   node tools/game/lights_draft.ts collect --game <folder> [--into data/lights] [--level <scene>=<name>]...
-//     the drafts a game folder made ([debug] lights_draft=1 - src/render_pc/lamp_inventory.h: thug2-decomp-lights-draft\
+//     the drafts a game folder made ([debug] lights_draft=1 - src/render_pc/draft/lamp_inventory.h: thug2-decomp-lights-draft\
 //     <scene>.json once a level with relit data is up) taken into the repo: each copied to <into>/<scene>.json and named in
 //     <into>/index.json (scene -> level: the draft's own "level", else --level's).
 //   node tools/game/lights_draft.ts install --game <folder> [--from data/lights] [--force]
