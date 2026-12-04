@@ -442,8 +442,8 @@ std::vector<Decl> declarations()
             .live(E::kLights),
         // (round LD2: the passes tier deleted - the lamps' direct light is ReSTIR DI's, the indirect light ReSTIR GI's,
         // in every view lit per surface)
-        gfx("direct_light", K::kChoice, "auto").retire(t::kRetiredPassesTier),
-        gfx("indirect_light", K::kChoice, "auto").retire(t::kRetiredPassesTier),
+        gfx("direct_light", K::kText, "auto").retire(t::kRetiredPassesTier),
+        gfx("indirect_light", K::kText, "auto").retire(t::kRetiredPassesTier),
         gfx("rt_lights_max", K::kNumber, "64").need(is_not("rt_lights", {"0"})).live(E::kLights),
         gfx("rt_lights_emissive", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
 
