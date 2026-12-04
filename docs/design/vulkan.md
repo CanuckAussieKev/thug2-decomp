@@ -5162,6 +5162,67 @@ after, after, base; quiet machine): the device's span ba 17.50 / 17.31 / 17.51 /
 layer 1's specular samples and the window glass's GI specular take their place. U1's layer-1 GI cost is not cut this round
 (its per-pixel state still full size - compaction is the leftover). The pictures: `out/u2_ba_user_base_after.png`.
 
+### Round LAMPS5: what glows is what lights, and the same fixture the same answer (relit data v33)
+
+The user's night shots on v32: big blocky white shapes on both walls of Training's half pipe lighting nothing, the
+pendant lighting the wall behind it with a hard edge, one of two identical troffers glowing and its twin dark, a bare
+bulb under a deck a dull blob, Barcelona's harbour boardwalk flooded green with no fixture in view. What the inventory
+(`[debug] lamp_inventory=1`) and the console's `rt probe` said, and the rules (rt_relit.h `painted_surface`,
+`relit_twin_classes`; relit_bake.cpp `twin_fixtures`):
+
+- **Painted surfaces are never lamps.** The half pipe's white patches were lamps 18, 40, 84 and 94 - its painted stripes
+  (lamp texels in a texture the bake shaded like the ramp round them) that the bake's solve "told" (the pendant's
+  pool light falls on them: 1 800 - 6 800 lm, drawn at their full emission on 13 - 18 m^2 of ramp through the
+  stripes' texels - the emission map's texels are the texture's own, hence the square edges), and 37 / 45, which a
+  light card drawn near them marked; the back wall's hard-edged patch was lamp 84's and 45's light. One emitter fed
+  both the glow and the light (the store's emission is ReSTIR DI's emitting triangles) - the error was which surfaces
+  were lamps. Rule (LAMPS2's sign rule, for every fixture now): a surface drawn in a texture is a lamp's, or a light
+  node's head, only where the original drew it unshaded (every triangle at full brightness) or a pool card lies under
+  it; the bake's solve near it and a card drawn near it no longer make paint a lamp. The card exemption for heads is
+  deleted, as is the sign-only condition.
+- **A light node finds its real fixture.** Of Training's two troffers, node afe4d9d8 hung on one (on its fitting drawn
+  lit), node d8e3e94e took a card-marked stripe 6 m under the other as its head; the stripe had no texel to emit, so
+  the light went back to its node and the troffer stayed dark. With paint no head, the node takes the troffer over it.
+- **The same fixture, the same answer.** A fixture is recognised by what it is: its mesh - one object placed more than
+  once is a set of meshes with the same look (material and first texture), the same triangles, vertex colours and
+  shape, moved and turned about the vertical (`relit_twin_classes`, half a unit at every vertex). Each lamp whose head
+  is one such mesh is an instance of its fixture. The fixture's light is the median of its instances with evidence of
+  their own (the bake's solve, the light cards drawn for it), else of all; an instance without evidence (a light node
+  that only knows its reach, a kind's model) takes the fixture's kind, flux and head pattern (source "an identical
+  fixture's evidence"); a copy with no lamp on it - and not a part of a fixture lit already (within a fitting's depth,
+  0.3 m, of a lit mesh: a troffer's tube plane over its housing) - is a lamp at its own place, the fixture's light moved
+  and turned with it, its links traced as the others'. Training: the hall troffers' nodes 5 000 / 12 000 lm by where
+  they hung -> 42 142 lm each (the troffer with pool evidence), one dark troffer and one dark tube row lit; Barcelona:
+  six cable-car tower lamps like the one a pool card marked, one neon copy.
+- **The bulb under the deck** (Training, 10-28-17) is a 4-vertex cut-out quad with a bulb picture, drawn at full
+  brightness. It is no candidate (its texture is all bulb, so no texel stands out from the texture's median; its vertex
+  colours are not 2.5 x the level's median), no node or card is near it and no identical lamp has evidence - by these
+  rules it has none. Left (see the record): the evidence a bare bulb would need is the original drawing it unshaded in a
+  dark place - as a candidate test that would also take every other full-bright surface indoors.
+- **Barcelona's harbour green** is 73 of the level's light nodes (neon fixture by their saturated green or red, 400 units'
+  reach, 6 486 lm each by the reach rule) at their authored places along the pier's wave rails, 6 - 8 m up; no fixture
+  is drawn at them and the bake (an afternoon's) has them off - no evidence of their light at all. Tried and refused:
+  their flux from the game's own statement (the colour a scene light adds to the vertices round it, read with the level's
+  art exposure as a told lamp is) - 30 259 lm each, Barcelona's nodes x 4.6 in all, the flood stronger. Whether a node
+  with neither a fixture nor evidence lights (rule 1 taken strictly: no light without a glowing fixture - Barcelona's 170
+  fixture-less nodes dark) is left for the user.
+- **Photo mode in automation:** `wait <frames>` now runs while the game is held (it counts the held frames drawn), so
+  `console photo at ...;wait 300;screenshot` takes settled pictures with no HUD.
+
+Measured (night, 1920 x 1080, DLSS Quality + RR, 1280 x 720 drawn; base = main + v32, one session each the same day).
+Inventory: Training 22 -> 18 lamps with a surface (6 stripes out, 2 copies in), 3 lights with no fixture (d8e3e94e on
+its troffer now; 5f9c4dac's card-marked sign head is paint); Barcelona 27 lamps, 170 lights with no fixture. Flux from
+the lamps' surfaces: Training 352 -> 546 klm (the twin row and the troffers at their fixture's 42 142 lm), Barcelona
+257 -> 238 klm; direct light against the bake's: Training 0.109 -> 0.087 (the stripes the solve matched to the pendant's
+light gone), Barcelona 0.052 -> 0.049. scene_bias (512 spp) base -> after: tru 0.935 -> 0.928, tr 0.952 -> 0.978 (its
+reference 2.4 x brighter: the twin row lit), trq 0.982 -> 0.975, ba 0.955 -> 0.975, ban 1.147 -> 1.153, bas 1.159 ->
+1.214 (both pictures darker - the scaffold net's see-through difference with less light behind it). In motion (a pan):
+Barcelona 4.38 -> 4.46 against its converged picture (the same); Training's trq 3.03 -> 4.52 / 7.30 (two sessions) - the
+moving frames 7 - 14 % brighter than the converged one, base 1 % (left: a bright emitter entering the view, to be traced
+term by term), held still closer to the reference (6.69 -> 5.63). Cost (frame_bench tr, ba; device span; pairs base,
+after, after, base; 1707 x 960 drawn): tr 14.12 / 13.47 / 13.71 / 13.89 ms, ba 27.64 / 27.56 / 27.44 / 27.82 ms -
+neutral.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

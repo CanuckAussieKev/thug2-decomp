@@ -651,6 +651,8 @@ enum class RelitLampSource : uint8_t {
                       // not told): its fixture's model - its kind from its own colour, shape and place
     kJoined = 7,      // (round LAMPS3) evidence of a light whose fixture another lamp's head already is: its flux summed
                       // onto that lamp (relit_join_lumens), no light of its own
+    kTwin = 8,        // (round LAMPS5) a fixture identical to a lamp with evidence of its light (relit_twin_classes):
+                      // that fixture's light - the same kind, the flux its evidence gives (relit_bake.cpp twin_fixtures)
 };
 [[nodiscard]] const char* relit_lamp_source_name(RelitLampSource source);
 // (round L) What the bake knew of a lamp's light (solve_relit_lamps' verdict, before the model).
@@ -753,7 +755,7 @@ struct LampEvidenceReport {
     std::size_t vertices = 0;    // the bake's vertices that took part
 };
 struct LampModelCounts {
-    std::array<std::size_t, 8> by_source{};
+    std::array<std::size_t, 9> by_source{};
     std::array<std::size_t, kLampFixtures> by_fixture{};
     double exposure = 0.0;         // the art's lamp exposure (physical over solved flux; 0: not told)
     std::size_t exposure_lamps = 0; // the solved lamps it was told from
@@ -897,6 +899,37 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
 // reaches is its statement that the surface is a light - the evidence the sign rule reads, for every fixture (Training's
 // hall troffers, dark in the bake's fit - their light is in its bounce term - lit by it).
 [[nodiscard]] bool unconfirmed_candidate(const RelitLamp& lamp);
+// (round LAMPS5 - what glows is what lights) A surface drawn in a texture is a lamp's only where the original drew it
+// unshaded (RelitLamp::unshaded: every triangle of it at full brightness - its own light, as a lit sign, a lit window or a
+// lamp's lens is drawn) or a pool of light is drawn under it (RelitLamp::pools - a lantern's pane lighting the floor).
+// One the bake shaded like the surface round it is paint - a stripe, a decal, a poster, graffiti -, whatever its bright
+// texels, a light card drawn near it or the bake's light round it say: never a lamp of its own (relit_lamp_models), never
+// a light's head (relit_adopt_game_lights). Round LAMPS2 had the rule for signs and windows alone, and an artists' card
+// excused a head from it: Training's half pipe's white stripes (textured, shaded) were solved by the bake from the
+// pendant's pool round them (1 800 - 6 800 lm drawn full-bright on 13 - 18 m^2 of ramp), and its light node d8e3e94e took
+// a card-marked stripe 6 m under the troffer over it as its head - the stripe had no texel to emit, the light went back to
+// its node and the troffer stayed dark beside its lit twin.
+[[nodiscard]] bool painted_surface(const RelitLamp& lamp);
+// (round LAMPS5 - same fixture, same answer) Identical fixtures: meshes that are one object placed more than once - the
+// same look (`looks`: the material and first texture, 0 unknown - render_pc/rt_record.h mesh_looks), the same triangles
+// over the same vertices with the same colours, and the same shape: each vertex where the other's is, moved and turned
+// about the vertical (kTwinTolerance units, every vertex). A level's sectors hold a fixture's copies as meshes of their
+// own, each at its place (Training's hall troffers: one 24-vertex mesh per fitting), so what a fixture is shows in its
+// mesh, not in where it hangs. Returns each mesh's class (kNoTwin: none other like it); `turns`, when given, each mesh's
+// transform from its class's first mesh (relit_twin_point).
+inline constexpr uint32_t kNoTwin = 0xFFFFFFFFU;
+inline constexpr float kTwinTolerance = 0.5F; // (world units - half an inch: a copy's float rounding)
+struct TwinTransform {
+    Vec3 from_centre{}; // (the class's first mesh's centre - its vertices' mean)
+    Vec3 to_centre{};
+    float cos_turn = 1.0F; // about the vertical (+y)
+    float sin_turn = 0.0F;
+};
+[[nodiscard]] bool relit_twin_transform(const RelitMesh& from, const RelitMesh& to, TwinTransform* out);
+[[nodiscard]] Vec3 relit_twin_point(const TwinTransform& turn, const Vec3& point);
+[[nodiscard]] Vec3 relit_twin_direction(const TwinTransform& turn, const Vec3& direction);
+[[nodiscard]] std::vector<uint32_t> relit_twin_classes(std::span<const RelitMesh> meshes, std::span<const uint64_t> looks,
+                                                       std::vector<TwinTransform>* turns = nullptr);
 // Each vertex's L from its links and the lamps' intensities (building relief's made vertices from their sources) - with
 // all lamps on, or (`on`, one a lamp) each x how much it is on.
 void relit_lamp_light(std::span<const RelitMesh> meshes, std::span<RelitVertices> light, const RelitLampLinks& links,

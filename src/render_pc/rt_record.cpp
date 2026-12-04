@@ -3325,6 +3325,28 @@ std::vector<std::array<float, 3>> emission_texels(std::span<const EmissionTexelQ
     return out;
 }
 
+std::vector<uint64_t> mesh_looks(std::span<const uint32_t> ids)
+{
+    std::vector<uint64_t> out(ids.size(), 0);
+    const State& st = state();
+    std::unordered_map<rt::MeshId, const MeshRef*> by_id;
+    for (const auto& [mesh, entry] : st.meshes) {
+        by_id.emplace(entry.id, mesh);
+    }
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto found = by_id.find(core::at(ids, i));
+        const MaterialRef* material = found != by_id.end() ? found->second->material() : nullptr;
+        if (material == nullptr) {
+            continue;
+        }
+        const TextureImage* texture = core::at(material->textures(), 0);
+        const uint64_t look = (static_cast<uint64_t>(material->checksum()) << 32U) |
+                              static_cast<uint64_t>(texture != nullptr ? texture->checksum : 0U);
+        core::at(out, i) = look == 0 ? 1 : look;
+    }
+    return out;
+}
+
 std::string describe_screen_point(float across, float down, bool solid)
 {
     rt::RayTracing* rt = backend();

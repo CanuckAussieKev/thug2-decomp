@@ -1034,15 +1034,22 @@ void held_tick()
     }
     Runner& runner = get_state();
     poll_file(runner);
-    // (a console command - the demo viewer's own: `viewer play`, `viewer seek`; photo mode's `photo ...` -, an echo or a
-    // screenshot - asked for here, taken as the held frame is drawn: photo mode's pictures: nothing of the game runs)
+    // (round LAMPS5) a `wait <frames>` counts the held frames drawn: photo mode's pictures settle (the renderer's history,
+    // its reservoirs) before a `screenshot` - before, a wait stalled the queue until the game ran again
+    if (runner.active && runner.command.op == Op::kStall) {
+        continue_command(runner, nullptr);
+    }
+    // (a console command - the demo viewer's own: `viewer play`, `viewer seek`; photo mode's `photo ...` -, an echo, a
+    // screenshot or a wait - asked for here, taken as the held frame is drawn: photo mode's pictures: nothing of the game
+    // runs)
     const auto runs_held = [](const std::string& line) {
         const size_t start = line.find_first_not_of(" \t");
         if (start == std::string::npos) {
             return false;
         }
         const std::string_view text = std::string_view(line).substr(start);
-        return text.starts_with("console ") || text.starts_with("echo ") || text.starts_with("screenshot");
+        return text.starts_with("console ") || text.starts_with("echo ") || text.starts_with("screenshot") ||
+               text.starts_with("wait ");
     };
     for (int i = 0; i < kMaxCommandsPerFrame && !runner.active && !runner.queue.empty() &&
                     runs_held(runner.queue.front().text);

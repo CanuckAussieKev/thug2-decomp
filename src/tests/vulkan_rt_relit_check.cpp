@@ -3292,6 +3292,66 @@ void check_lamps4(Tally* tally)
                               off.size() == 1 && off.at(0).on_fitting ? "taken" : "kept"));
 }
 
+// (round LAMPS5 - what glows is what lights) A surface drawn in a shaded texture is paint for every fixture - no lamp,
+// no light's head, a card drawn near it or not; one drawn unshaded or with a pool under it stays a lamp's. Identical
+// fixtures - one mesh placed again, moved and turned - are told apart from a mesh that only looks like it.
+void check_lamps5(Tally* tally)
+{
+    rt::RelitLamp stripe; // (a half pipe's white stripe: lamp texels, shaded like the ramp, a card drawn near it)
+    stripe.kind = rt::EmitterKind::kTextured;
+    stripe.marked = true;
+    stripe.position = {0.0F, 100.0F, 0.0F};
+    stripe.core = 10.0F;
+    rt::RelitLamp lens = stripe; // (a lamp's lens drawn lit)
+    lens.unshaded = true;
+    rt::RelitLamp pane = stripe; // (a lantern's pane with its pool under it)
+    pane.pools = {0.5F};
+    rt::RelitLamp bulb = stripe; // (a self-lit bulb - its own colours bright)
+    bulb.kind = rt::EmitterKind::kSelfLit;
+    tally->check(rt::painted_surface(stripe) && !rt::painted_surface(lens) && !rt::painted_surface(pane) &&
+                     !rt::painted_surface(bulb),
+                 "a shaded texture is paint whatever marks it; drawn unshaded, with a pool under it, or self-lit it is not");
+    rt::RelitLamp node{.position = {0.0F, 120.0F, 0.0F}, .light = {1.0F, 1.0F, 1.0F}, .core = 10.0F, .reach = 300.0F,
+                       .kind = rt::EmitterKind::kPoint, .game_light = 0x5555U, .game_on = 1.0F};
+    std::vector<rt::RelitLamp> paint_only{stripe, node};
+    std::vector<rt::RelitLamp> with_lens{stripe, lens, node};
+    with_lens[1].position = {0.0F, 200.0F, 0.0F}; // (further than the stripe)
+    const std::size_t on_paint = rt::relit_adopt_game_lights(&paint_only);
+    const std::size_t on_lens = rt::relit_adopt_game_lights(&with_lens);
+    tally->check(on_paint == 0 && on_lens == 1 && with_lens[1].game_light == 0x5555U,
+                 text::format("a light node takes no painted stripe as its head (%zu taken), the lens beyond it instead (%s)",
+                              on_paint, with_lens[1].game_light == 0x5555U ? "taken" : "not taken"));
+    // the twins: a fitting, its copy moved and turned a quarter, a mesh of the same counts and colours with a vertex off,
+    // and the fitting again in another colour
+    rt::RelitMesh fitting;
+    add_face(&fitting, {.corner = {0.0F, 300.0F, 0.0F}, .across = {120.0F, 0.0F, 0.0F}, .up = {0.0F, -10.0F, 30.0F}}, 2);
+    fitting.colours.assign(fitting.positions.size(), 0xFF808080U);
+    rt::RelitMesh copy = fitting;
+    const rt::Vec3 shift{500.0F, 0.0F, -200.0F};
+    for (rt::Vec3& at : copy.positions) {
+        at = rt::plus(rt::Vec3{-rt::z_of(at), rt::y_of(at), rt::x_of(at)}, shift); // (a quarter turn about +y, moved)
+    }
+    rt::RelitMesh bent = copy;
+    bent.positions.at(4) = rt::plus(bent.positions.at(4), rt::Vec3{0.0F, 3.0F, 0.0F});
+    rt::RelitMesh grey = fitting;
+    grey.colours.assign(grey.positions.size(), 0xFF404040U);
+    const std::vector<rt::RelitMesh> meshes{fitting, copy, bent, grey};
+    const std::vector<uint64_t> looks{7, 7, 7, 7};
+    std::vector<rt::TwinTransform> turns;
+    const std::vector<uint32_t> classes = rt::relit_twin_classes(meshes, looks, &turns);
+    const rt::Vec3 moved = rt::relit_twin_point(turns.at(1), fitting.positions.at(5));
+    const rt::Vec3 apart = rt::minus(moved, copy.positions.at(5));
+    const std::vector<uint64_t> other_looks{7, 8, 7, 7};
+    const std::vector<uint32_t> other = rt::relit_twin_classes(meshes, other_looks);
+    tally->check(classes.at(0) != rt::kNoTwin && classes.at(0) == classes.at(1) && classes.at(2) == rt::kNoTwin &&
+                     classes.at(3) == rt::kNoTwin && rt::dot(apart, apart) < 0.01F && other.at(1) == rt::kNoTwin,
+                 text::format("identical fixtures: the copy moved and turned is the fitting's twin (classes %u %u), a "
+                              "vertex off or another colour is not (%u %u), another texture is not (%u); a point of the "
+                              "fitting lands on the copy's (%.3f units off)",
+                              classes.at(0), classes.at(1), classes.at(2), classes.at(3), other.at(1),
+                              static_cast<double>(std::sqrt(rt::dot(apart, apart)))));
+}
+
 // (round SL - the game's own lights) A light node's light becomes a lamp from the game's data alone, its head one owner
 // with it; a surface of another state no light takes, and a candidate the bake can't see lit with no light at it, stay
 // dark.
@@ -3553,6 +3613,7 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
     check_fixture_owners(tally);
     check_lamps3(tally);
     check_lamps4(tally);
+    check_lamps5(tally);
     check_round_l(tally);
     check_data_bounce(tally);
     check_lamp_solve(tally);
