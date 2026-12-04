@@ -72,6 +72,15 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_daylight_check PRIVATE thug2_base)
 endif()
 
+# NOT ORIGINAL - thug2_light_file_check.exe: a level's light file (engine/gfx/light_file.h, round LD1) - written and
+# read back, the files it refuses, a light's luminance and radiance (a drafted v34 lamp's against the relit data's),
+# triangles by their centroids, the light cards' hide / show (src/tests/light_file_check.cpp; pure: no game, no device).
+if(TARGET thug2_base)
+    add_executable(thug2_light_file_check light_file_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/light_file.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/lamp_fixtures.cpp")
+    target_link_libraries(thug2_light_file_check PRIVATE thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_brdf_check.exe: round M's light model and material table (engine/gfx/rt_brdf.h,
 # rt_material_table.h) - Fresnel, the white furnace at every roughness, the kinds' values against their sources
 # (src/tests/brdf_check.cpp; pure: no game, no device).

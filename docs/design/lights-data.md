@@ -255,6 +255,35 @@ lights only from the file; the relit data still supplies nothing else at runtime
   (`scene_bias`, a still series' mean); every lamp of the v34 inventory present in the file with the same flux and
   colour (a table); a reconversion of one ported level keeps its file's matches (or reports the stale ones); a hand
   edit of the file changes the light after `lights reload`.
+- **As built (round LD1, 2026-12-04).** `engine/gfx/light_file.h` (the format, its reader and writer, pure;
+  `thug2_light_file_check`), `render_pc/rt_relit_world.cpp` (the file read when the level arrives and on the console's
+  `lights reload`; each world mesh's surfaces matched - sector or object, material, texture, triangles by centroid within
+  2 units; the light store's emission words written from the file's lights; the level's lamps for the lamps pass and
+  the rain from the file; the stale report), `engine/gfx/day_clock.cpp` (the level's own sun), `render_pc/lamp_inventory.cpp`
+  (the draft), `tools/game/lights_draft.ts` (collect, install, table), `data/lights/` (the seven drafts, `index.json`).
+  Which lights a level uses: its file when `thug2-decomp-lights\<scene>.json` is there - then the relit data's lamps
+  light nothing -, else the relit data's (LD2 deletes that path). No setting: the file's presence decides, per level.
+  Where it differs from the plan above:
+  - **The draft is the game's lamp inventory written as a file** (`[debug] lights_draft=1`, any run - not a batch mode
+    of its own): the relit data's v34 lamps as they show light, so the drafts are today's rules exactly. A level's
+    lighting states show different meshes (the night's), so each level is drafted at noon and at night and the two
+    drafts merged by the game (a lamp's surfaces, the union of its triangles).
+  - **A light may have several surfaces** (`"surfaces": [...]`; one is `"surface"`) - one fixture over two sectors, the
+    same lamp's copies.
+  - **`emitting_m2`** beside `flux_lm`: the surface's emitting area as drawn (its triangles x the faces it emits from x
+    its pattern's mean - what the relit bake's photometry divided the flux by). The draft writes the v34 lamp's own
+    (flux / (pi x its luminance)), so a drafted light shows exactly the radiance the relit data showed. The editor (LD3)
+    measures it again when a light's surface, faces or pattern change.
+  - **`faces`** is read and kept, but the renderer still emits from the faces its material draws (two-sided both, else
+    the front - `emitter_sides`, a material flag the shaders read); a light whose faces differ is reported. Per-light
+    faces is LD3's (the troffer that lights the ceiling).
+  - **Cards**: the rule (`light_card_material`, `light_volume_mesh`) still decides first - `hide` adds, `show` keeps a card
+    the rule hides. The draft lists the rule's hides (a material, or a light volume as `sector:material`) for the editor.
+    A card the draft never saw (an object's halo, another state's) still follows the rule.
+  - **Objects** are keyed `"object": true` + material + texture + their triangles' centroids where they stand (no model
+    or node checksum reaches the relit world's meshes); a moved object's light is reported stale.
+  - **`unplaced`**: the relit data's lamps that show light but have no emitting surface in any draft (none in v34's
+    drafts lit anything but through their surface - LAMPS6 - except as listed per level in the round's record).
 
 **LD2 - nothing of the bake as light.** Delete the runtime's relit world (retrace, rebounce, the light stream's light /
 residual / sun words, the light field, unlit object colours), the relit data's runtime reader, the relit shading

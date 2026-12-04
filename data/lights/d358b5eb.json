@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "scene": "d358b5eb",
+  "level": "BA",
+  "sun": { "toward": [-0.322530, 0.882868, 0.341349], "from": "draft: the relit data's baked sun (confidence 0.91)" },
+  "lights": [
+    {
+      "id": "bulb-3",
+      "surface": { "sector": "bc78538f", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 3, "fixture": "bulb", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.1478 }
+    },
+    {
+      "id": "white-street-light-8",
+      "surface": { "sector": "c261322c", "material": "854bdabe", "texture": "ce3bf748", "triangles": [[3813.2, -128.8, -664.8], [3849.8, -129.5, -585.6]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 10000,
+      "emitting_m2": 1.4832,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000740118 },
+      "draft": { "lamp": 8, "fixture": "white street light", "found_as": "glow", "source": "model", "confidence": "low", "score": 0.0, "surface_m2": 0 }
+    },
+    {
+      "id": "fluorescent-tube-14",
+      "surface": { "sector": "f1d4d488", "material": "e53c5b98", "texture": "13697118" },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 12400,
+      "emitting_m2": 1.54647,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "node": "4eeaa063" },
+      "draft": { "lamp": 14, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 11.68, "node": "4eeaa063", "flags": ["large surface 11.7 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "fluorescent-tube-19",
+      "surface": { "sector": "153ce069", "material": "96d298af", "texture": "fbbcbc80", "triangles": [[1805.8, 474.6, -558.3]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 17112.9,
+      "emitting_m2": 0.669073,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.00054689 },
+      "draft": { "lamp": 19, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 8.171, "flags": ["large surface 8.2 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "bulb-24",
+      "surface": { "sector": "87f00d2a", "material": "1036b291", "texture": "1d7db7bc", "triangles": [[7125.0, 461.4, 9908.8], [7131.7, 462.9, 9914.4]] },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 20855,
+      "emitting_m2": 0.0215955,
+      "faces": "both",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000421084 },
+      "draft": { "lamp": 24, "fixture": "bulb", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.06906 }
+    },
+    {
+      "id": "neon-tube-38",
+      "surface": { "object": true, "material": "3fec9306", "texture": "a7ddeef0", "triangles": [[2229.0, 403.5, 2600.1], [2229.8, 400.3, 2604.2], [2231.3, 395.1, 2609.9], [2231.4, 398.6, 2607.3], [2232.6, 391.4, 2613.4], [2233.0, 410.6, 2593.7], [2233.4, 400.3, 2607.8], [2233.6, 405.0, 2602.8], [2234.0, 394.9, 2612.0], [2234.4, 408.0, 2599.6], [2235.6, 413.5, 2588.6], [2236.3, 403.5, 2607.3], [2236.5, 412.0, 2595.0], [2236.9, 398.1, 2611.5], [2237.9, 409.4, 2600.9]] },
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 400,
+      "emitting_m2": 0.0903903,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000392487 },
+      "draft": { "lamp": 38, "fixture": "neon tube", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.2752, "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "neon-tube-40",
+      "surfaces": [
+        { "sector": "4fbe2c8f", "material": "3e2b2379", "texture": "fbbcbc80", "triangles": [[790.6, 573.8, -410.5], [790.6, 593.3, -421.7]] },
+        { "sector": "4fbe2c8f", "material": "ae943efe", "texture": "fd357810", "triangles": [[790.9, 609.0, -364.6], [818.9, 581.7, -500.8]] }
+      ],
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 3408.34,
+      "emitting_m2": 1.87409,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000494417 },
+      "draft": { "lamp": 40, "fixture": "neon tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 13.01, "flags": ["sign / neon / lit window (its fixture)", "large surface 13.0 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "sign-or-lit-window-68",
+      "surface": { "sector": "edbbd7df", "material": "8bdb9030", "texture": "a7f1aac4", "triangles": [[3151.6, 724.4, 244.7]] },
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 18368.1,
+      "emitting_m2": 7.31958,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000586903 },
+      "draft": { "lamp": 68, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 88.4, "flags": ["sign / neon / lit window (its fixture)", "large surface 88.4 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "sign-or-lit-window-81",
+      "surfaces": [
+        { "sector": "3e8a64ba", "material": "1b648da1", "texture": "d77a6c34", "triangles": [[3157.8, 478.3, 251.8], [3164.1, 478.3, 262.8]] },
+        { "sector": "9abce749", "material": "8bdb9030", "texture": "a7f1aac4", "triangles": [[3151.6, 407.6, 241.2]] }
+      ],
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 18368.1,
+      "emitting_m2": 24.185,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000944445 },
+      "draft": { "lamp": 81, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 100.9, "flags": ["sign / neon / lit window (its fixture)", "large surface 100.9 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "fluorescent-tube-122",
+      "surface": { "sector": "54b46ac8", "material": "37e07bb2", "texture": "f54667ec", "triangles": [[3258.9, 786.2, -3896.4], [3260.7, 784.7, -3872.8], [3270.9, 770.1, -3898.3], [3271.6, 768.8, -3856.4], [3275.7, 763.7, -3875.4]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 5775.36,
+      "emitting_m2": 0.00268858,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000687196 },
+      "draft": { "lamp": 122, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 0.5, "surface_m2": 2.758 }
+    },
+    {
+      "id": "white-street-light-144",
+      "surface": { "sector": "153ce069", "material": "96d298af", "texture": "fbbcbc80", "triangles": [[1645.9, 335.5, -558.3], [1735.0, 335.5, -558.3]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 10000,
+      "emitting_m2": 1.5335,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.00072603 },
+      "draft": { "lamp": 144, "fixture": "white street light", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 16.32, "flags": ["large surface 16.3 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "white-street-light-182",
+      "surface": { "sector": "59631b42", "material": "e6c10523", "texture": "9e6a6148", "triangles": [[62.2, 619.3, -919.6]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 20000,
+      "emitting_m2": 0.422476,
+      "faces": "both",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000500367 },
+      "draft": { "lamp": 182, "fixture": "white street light", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 10.64, "flags": ["large surface 10.6 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "white-street-light-229",
+      "surface": { "sector": "bf6e3365", "material": "e6c10523", "texture": "9e6a6148", "triangles": [[61.1, 619.3, 1373.3]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 30000,
+      "emitting_m2": 0.422476,
+      "faces": "both",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000545186 },
+      "draft": { "lamp": 229, "fixture": "white street light", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 10.64, "flags": ["large surface 10.6 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "fluorescent-tube-245",
+      "surfaces": [
+        { "sector": "a0eef119", "material": "1b648da1", "texture": "d77a6c34", "triangles": [[3521.7, 1178.7, -5.2], [3532.2, 1178.7, -180.7]] },
+        { "sector": "c696841c", "material": "8bdb9030", "texture": "a7f1aac4", "triangles": [[3553.1, 1144.4, -201.7]] }
+      ],
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 12400,
+      "emitting_m2": 22.776,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000484877 },
+      "draft": { "lamp": 245, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 46.3, "flags": ["large surface 46.3 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "neon-tube-256",
+      "surface": { "sector": "8889bcb0", "material": "fcdca0c4", "texture": "d77a6c34", "triangles": [[2497.9, 566.2, -554.9], [2514.1, 563.0, -540.5]] },
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 2005.68,
+      "emitting_m2": 3.54874,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000560708 },
+      "draft": { "lamp": 256, "fixture": "neon tube", "found_as": "lamp texels", "source": "solved", "confidence": "medium", "score": 2.0, "surface_m2": 3.173, "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "bulb-296",
+      "surface": { "sector": "54b46ac8", "material": "37e07bb2", "texture": "f54667ec", "triangles": [[2924.7, 786.4, -4128.0], [2934.5, 770.5, -4134.8], [2940.1, 784.5, -4104.4], [2951.2, 764.1, -4114.7], [2959.3, 768.7, -4093.5]] },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 855,
+      "emitting_m2": 0.00229295,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "node": "54c86b87" },
+      "draft": { "lamp": 296, "fixture": "bulb", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 1.5, "surface_m2": 5.055, "node": "54c86b87", "flags": ["large surface 5.1 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "bulb-310",
+      "surface": { "sector": "24de9e47", "material": "37e07bb2", "texture": "f54667ec", "triangles": [[1606.5, 783.4, -4114.5], [1622.9, 814.6, -4106.4], [1626.4, 793.7, -4116.7], [1639.2, 846.7, -4099.6], [1642.8, 825.5, -4109.5], [1649.8, 783.3, -4129.9], [1666.1, 815.3, -4123.0], [1669.6, 794.1, -4133.0], [1692.9, 784.0, -4146.7]] },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 855,
+      "emitting_m2": 0.272115,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "node": "23cf5b11" },
+      "draft": { "lamp": 310, "fixture": "bulb", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 4.577, "node": "23cf5b11", "flags": ["large surface 4.6 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "white-street-light-327",
+      "surface": { "sector": "86d3e41e", "material": "0e5b90b9", "texture": "4ee7c53c", "triangles": [[733.7, 467.2, 72.5]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 14021.6,
+      "emitting_m2": 0.0602847,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000490408 },
+      "draft": { "lamp": 327, "fixture": "white street light", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 1.789 }
+    },
+    {
+      "id": "sign-or-lit-window-367",
+      "surface": { "sector": "4fbe2c8f", "material": "3e2b2379", "texture": "fbbcbc80", "triangles": [[828.4, 573.8, -509.8], [837.4, 593.3, -518.8]] },
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 1300,
+      "emitting_m2": 0.0685739,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000524225 },
+      "draft": { "lamp": 367, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 1.449, "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "white-street-light-407",
+      "surface": { "sector": "f6b91091", "material": "c461cc9e", "texture": "3a9f0134", "triangles": [[691.0, 467.6, 389.4]] },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 10000,
+      "emitting_m2": 0.0715748,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.00047646 },
+      "draft": { "lamp": 407, "fixture": "white street light", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.687 }
+    },
+    {
+      "id": "sign-or-lit-window-411",
+      "surface": { "sector": "2e106379", "material": "9cc3419b", "texture": "531a5290", "triangles": [[2369.0, 208.9, -1317.6]] },
+      "colour": { "rgb": [0.256807, 1, 0.355579] },
+      "flux_lm": 1300,
+      "emitting_m2": 0.0323918,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000520092 },
+      "draft": { "lamp": 411, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.4836, "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "sign-or-lit-window-418",
+      "surface": { "sector": "80443551", "material": "2f13670a", "texture": "96274a24", "triangles": [[2770.2, 14.1, 2078.6], [2774.4, 8.9, 2074.4]] },
+      "colour": { "rgb": [1, 0, 0] },
+      "flux_lm": 16101,
+      "emitting_m2": 0.0136621,
+      "faces": "both",
+      "pattern": "texels",
+      "switch": { "node": "3a041130" },
+      "draft": { "lamp": 418, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 0.1797, "node": "3a041130", "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "bulb-592",
+      "surface": { "sector": "7d97aa16", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 592, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.1491 }
+    },
+    {
+      "id": "bulb-593",
+      "surface": { "sector": "b8adb7ad", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 593, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.1484 }
+    },
+    {
+      "id": "bulb-594",
+      "surface": { "sector": "e3f33fb5", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 594, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.148 }
+    },
+    {
+      "id": "bulb-595",
+      "surface": { "sector": "cfaa873b", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 595, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.148 }
+    },
+    {
+      "id": "bulb-596",
+      "surface": { "sector": "b66ac6e6", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 596, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.148 }
+    },
+    {
+      "id": "bulb-597",
+      "surface": { "sector": "8bba2d3f", "material": "d2a44cb1", "texture": "05157874" },
+      "colour": { "rgb": [1, 0.438292, 0.117287] },
+      "flux_lm": 1710,
+      "emitting_m2": 0.0270613,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000334231 },
+      "draft": { "lamp": 597, "fixture": "bulb", "found_as": "glow", "source": "an identical fixture's evidence", "confidence": "low", "score": 1.0, "surface_m2": 0.1478 }
+    }
+  ],
+  "cards": { "hide": ["03db181b", "0617da76", "06beb555", "17166260", "18c8400d", "1ea02e4b", "1eed3aa3", "1fa58414", "27d1d235", "32983471", "47422385:1396c4d2", "4802805a", "4a18c872:d5201976", "4a39ab6a", "5bfb305d", "6fcf709b", "780fc9e8", "793aa021", "8cb3f324", "8e1f33da", "98da20f6", "99ef493f", "9fb7e4ef", "a5a37c27", "a7c7c93e", "a7d0d1b6", "ab9165cb", "bc841bba", "d809089d:0f08f97e", "dddffaa4", "e3164e62", "e8b0d479", "efdd1060", "f6c62121", "f918034c", "ff65abd8"], "show": [] },
+  "unplaced": [
+    { "id": "neon-tube-598", "at": [-156.9, 338.7, 156.8], "flux_lm": 400, "colour": [3.32e-05, 0.0001293, 4.597e-05] }
+  ],
+  "seals": []
+}

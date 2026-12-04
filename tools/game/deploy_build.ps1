@@ -21,6 +21,8 @@ param(
 # - what File > Import Level runs) goes in beside the exe, whole: -EditorTools <folder> one made already; else
 # out\editor-tools, made (or found up to date) by `node tools/editor_tools.ts` first. Copied only when its bundle.json
 # differs from the one in the game folder. -NoEditorTools: left as it is.
+# The levels' light files (data\lights, round LD1) go into thug2-decomp-lights\ beside the exe (tools/game/lights_draft.ts
+# install: one the user corrected there since its install is kept).
 . (Join-Path $PSScriptRoot 'game_exe.ps1')
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $folder = Resolve-GameFolder $Game
@@ -65,6 +67,12 @@ $stale = @($DeployedFiles | Where-Object { ($copied -notcontains $_) -and (($_ -
 if ($stale.Count) { "left in $folder, built for the other machine: $($stale -join ', ')" }
 $ffmpeg = @('avutil-59.dll', 'avcodec-61.dll', 'avformat-61.dll', 'swscale-8.dll') | Where-Object { $copied -notcontains $_ }
 if ($ffmpeg) { "WARNING: FFmpeg's DLLs missing from the build ($($ffmpeg -join ', ')): the movies and music need them (node tools/ffmpeg/build_ffmpeg.ts --arch $Arch, then build again)" }
+# (round LD1) the levels' light files (data\lights - tools/game/lights_draft.ts install): beside the exe in
+# thug2-decomp-lights\, a file the user changed there since its install kept
+if (Test-Path -LiteralPath (Join-Path $root 'data\lights')) {
+    & node (Join-Path $root 'tools\game\lights_draft.ts') install --game $folder --from (Join-Path $root 'data\lights')
+    if ($LASTEXITCODE -ne 0) { "the light files couldn't be installed (node tools/game/lights_draft.ts install) - the rest deployed" }
+}
 if (-not $NoEditorTools) {
     if (-not $EditorTools) {
         $EditorTools = Join-Path $root 'out\editor-tools'

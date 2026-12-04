@@ -26,9 +26,13 @@
 #include "engine/config/settings_state.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/gfx/engine_geom.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/facade_relief.h"
+#include "engine/gfx/light_file.h"
+#include "engine/gfx/sector.h"
+#include "engine/lists/key_map.h"
 #include "engine/gfx/mesh_records.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_handles.h"
@@ -49,6 +53,8 @@
 #include "platform/frame_profile.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
+#include "render_pc/bitmap_texture.h"
+#include "render_pc/geom.h"
 #include "render_pc/mesh_smoothing.h"
 #include "render_pc/rt_record.h"
 #include "render_pc/sub_mesh.h"
@@ -144,6 +150,12 @@ struct Entry {
     // (round SUBPIX) its emission map (rt_record::emission_map_texture - its texture under its code), a reference held
     // while the entry is, made when its data first gives it emitting vertices (null: it emits nothing)
     GpuTexture* emission_map = nullptr;
+    int emission_code = -1; // (round LD1) ... the code it was made under (a light file reloaded may change it)
+    // (round LD1 - the light file) its vertices the level's light file makes emit (`lamp`: the file's light) and the
+    // file's reading they were matched for (LevelLights::generation; 0: not matched)
+    std::vector<rt::RelitEmitting> file_emitting;
+    uint64_t file_for = 0;
+    uint64_t file_compared = 0; // (... and the reading its emission was compared with the relit data's for)
     rt::RelitMesh input;
     rt::RelitVertices light;
     bool analysed = false;   // its light read from the level's data
@@ -252,6 +264,50 @@ struct LevelData {
     std::unordered_map<uint64_t, std::size_t> by_original; // (round LV: v18 data; a key two meshes share left out)
 };
 
+// (round LD1) A light of the level's light file as the light store shows it, and what of it the world matched.
+struct FileLight {
+    rt::Rgbf radiance{}; // (in the global unit: light_file.h light_radiance)
+    bool texels = false;
+    uint32_t game_light = 0;
+    float switch_sky = 0.0F;
+    // per surface of it: whether a mesh of its key was met, and per listed triangle whether it was found
+    std::vector<uint8_t> surface_met;
+    std::vector<std::vector<uint8_t>> triangle_found;
+    // its matched triangles (world units^2, area-weighted centre) - its emitter record's place and size
+    double area = 0.0;
+    std::array<double, 3> centre_sum{};
+};
+
+// (round LD1) The level's light file (engine/gfx/light_file.h), read when the level arrives and on `lights reload`.
+struct LevelLights {
+    uint32_t level = 0;
+    bool read = false;
+    bool found = false;
+    std::string why;
+    std::string path;
+    rt::LightFile file;
+    rt::LightCardLists cards; // (its cards' lists, quick to ask: light_card_hidden)
+    std::vector<FileLight> lights;
+    // each surface by its key (object or sector, material): (light, surface)
+    std::unordered_map<uint64_t, std::vector<std::pair<uint32_t, uint32_t>>> by_key;
+    uint64_t generation = 0; // a new number at each reading (Entry::file_for)
+    uint64_t reloads_seen = 0;
+    // (the report) its text, the updates since it last changed, whether it was logged
+    std::string report;
+    uint64_t report_since = 0;
+    bool report_logged = false;
+    bool report_due = true; // (something it counts changed since it was made)
+    // (the drafts' check, while the relit data is there too) the light store's emission against the data's own
+    std::size_t compared = 0;  // emitting vertices of either
+    std::size_t same = 0;      // ... the same emission (within kSameEmission)
+    std::size_t only_file = 0; // ... emitting by the file only
+    std::size_t only_data = 0; // ... by the data only
+    float worst = 0.0F;        // the largest relative difference where both emit
+    std::size_t faces_differ = 0; // lights whose faces aren't their material's (round LD3 makes them their own)
+};
+constexpr float kSameEmission = 1.0e-3F;
+constexpr uint64_t kLightsReportUpdates = 120; // (the report logged once it held this many updates)
+
 // (round LV) An entry's mesh in the level's data - its own (found by content) or the one made for its geometry from the
 // data's (found by the file's mesh) - or null.
 const rt::RelitDataMesh* data_of(const LevelData& data, const std::shared_ptr<const rt::RelitDataMesh>& for_geometry,
@@ -287,6 +343,11 @@ struct State {
     uint64_t lighting = 0;
     uint64_t wanted_lighting = 0; // (added by the scene's sun) the lighting the colours are written with now
     LevelData data;
+    LevelLights lights; // (round LD1)
+    // (round LD1) the level's sectors' meshes (sector_of), and the listing they were looked up for
+    std::unordered_map<const MeshRef*, uint32_t> sectors;
+    uint64_t sectors_listing = 0;
+    uint32_t sectors_level = 0;
     Status verdict = Status::kWaiting; // (what the level's data says, the meshes matched: new_world / update)
     uint64_t fits = 0;                 // (the baked suns published - rt_scene.h BakedSun::scene)
     uint64_t field_lighting = 0; // (the one lighting path) the lighting the light field was made for (0: none)
@@ -530,6 +591,297 @@ const LevelData& level_data(uint32_t level)
                 level, path.c_str(), data.why.c_str());
     }
     return data;
+}
+
+// --- the level's light file (round LD1 - engine/gfx/light_file.h) ---------------------------------------------------
+
+constexpr uint32_t kNoLight = 0xFFFFFFFFU;
+constexpr float kPiF = 3.14159265F;
+constexpr double kSquareUnitsPerSquareMetre = 39.37 * 39.37;
+
+// A surface's key: an object's or a sector's mesh of a material.
+uint64_t surface_key(bool object, uint32_t sector, uint32_t material)
+{
+    uint64_t hash = fnv_value(kFnvBasis, static_cast<uint8_t>(object ? 1 : 0));
+    hash = fnv_value(hash, object ? 0U : sector);
+    return fnv_value(hash, material);
+}
+
+// The level's light file, read the first time it is asked for after the level arrives or a reload is asked for.
+LevelLights& level_lights(uint32_t level)
+{
+    State& st = state();
+    LevelLights& lights = st.lights;
+    const uint64_t reloads = rt::light_file_reloads();
+    if (lights.read && lights.level == level && lights.reloads_seen == reloads) {
+        return lights;
+    }
+    const bool again = lights.read && lights.level == level;
+    const uint64_t generation = lights.generation + 1;
+    lights = LevelLights{};
+    lights.level = level;
+    lights.read = true;
+    lights.reloads_seen = reloads;
+    lights.generation = generation;
+    if (level == 0) {
+        return lights;
+    }
+    lights.path = text::format("%s%s\\%s", build_info::executable_directory(), rt::kLightFileFolder,
+                               rt::light_file_name(level).c_str());
+    std::string text;
+    if (!fs::read_text(lights.path, &text)) {
+        lights.why = "none";
+    } else if (!rt::read_light_file(text, &lights.file, &lights.why)) {
+        lights.why = "unreadable: " + lights.why;
+    } else if (lights.file.scene != level) {
+        lights.why = "made for another scene";
+    } else {
+        lights.found = true;
+    }
+    if (!lights.found) {
+        get_log("lights: level %08x - no light file (%s: %s) - %s", level, lights.path.c_str(), lights.why.c_str(),
+                level_data(level).found ? "the relit data's lamps light it (round LD2 removes them: draft its file - "
+                                          "tools/game/lights_draft.ts)"
+                                        : "no lamps, the sun, the moon and the sky only");
+        rt::set_light_file_report(text::format("lights: level %08x - no light file (%s)", level, lights.why.c_str()));
+        return lights;
+    }
+    const float unit_luminance = static_cast<float>(rt::unit_illuminance()) / kPiF;
+    lights.cards = rt::light_card_lists(lights.file);
+    ++st.hidden_generation; // (ray_hidden's verdicts kept by the callers: taken again with the file's cards)
+    lights.lights.resize(lights.file.lights.size());
+    for (std::size_t li = 0; li < lights.file.lights.size(); ++li) {
+        const rt::LightEntry& entry = core::at(lights.file.lights, li);
+        FileLight& light = core::at(lights.lights, li);
+        const std::array<float, 3> radiance = rt::light_radiance(entry, unit_luminance);
+        light.radiance = {radiance[0], radiance[1], radiance[2]};
+        light.texels = entry.pattern == rt::LightPattern::kTexels;
+        light.game_light = rt::light_game_light(entry.on);
+        light.switch_sky = rt::light_switch_sky(entry.on);
+        light.surface_met.assign(entry.surfaces.size(), 0);
+        light.triangle_found.resize(entry.surfaces.size());
+        for (std::size_t si = 0; si < entry.surfaces.size(); ++si) {
+            const rt::LightSurface& surface = core::at(entry.surfaces, si);
+            core::at(light.triangle_found, si).assign(surface.triangles.size(), 0);
+            lights.by_key[surface_key(surface.object, surface.sector, surface.material)].emplace_back(
+                static_cast<uint32_t>(li), static_cast<uint32_t>(si));
+        }
+    }
+    get_log("lights: level %08x - %s %s: %zu lights, %zu cards hidden by it, %zu shown%s%s", level,
+            again ? "read again" : "its light file", lights.path.c_str(), lights.file.lights.size(), lights.file.hide.size(),
+            lights.file.show.size(), lights.file.sun_given ? ", its own sun" : ", no sun of its own",
+            level_data(level).found ? " - the relit data's lamps no longer light it" : "");
+    return lights;
+}
+
+// The world's sectors' meshes (the level's scenes' sector tables) - sector_of's.
+void look_up_sectors(State& st)
+{
+    st.sectors.clear();
+    st.sectors_listing = st.listing;
+    st.sectors_level = st.level;
+    const memory::ListNode* node = engine_parts().scene_list().next();
+    constexpr uint32_t kMostTableBits = 20;
+    for (int guard = 0; node != nullptr && !node->is_head() && guard < kMaxSceneNodes; ++guard) {
+        const auto* scene = static_cast<const WorldScene*>(node->data());
+        node = node->next();
+        if (scene == nullptr || scene->is_sky()) {
+            continue;
+        }
+        const lists::KeyMap* table = scene->sectors();
+        if (table == nullptr || std::cmp_greater(table->bits(), kMostTableBits) || table->buckets() == nullptr) {
+            continue;
+        }
+        const std::span<const lists::KeyMap::Item> buckets(table->buckets(), std::size_t{1} << table->bits());
+        for (const lists::KeyMap::Item& bucket : buckets) {
+            for (const lists::KeyMap::Item* item = &bucket; item != nullptr; item = item->next) {
+                const auto* sector = static_cast<const WorldCell*>(item->value);
+                if (sector == nullptr || !is_pc_geom(sector->geom_handle())) {
+                    continue;
+                }
+                const auto* geom = static_cast<const PcGeom*>(static_cast<const Geom*>(sector->geom_handle()));
+                if (geom->meshes() == nullptr) {
+                    continue;
+                }
+                for (const MeshRef* mesh : geom->mesh_run()) {
+                    st.sectors.emplace(mesh, sector->checksum());
+                }
+            }
+        }
+    }
+}
+
+uint32_t sector_in(State& st, const MeshRef* mesh)
+{
+    if (st.sectors_level != st.level || st.sectors.empty()) {
+        look_up_sectors(st);
+    }
+    auto found = st.sectors.find(mesh);
+    if (found == st.sectors.end() && st.sectors_listing != st.listing) {
+        look_up_sectors(st); // (a mesh a script made since: its sector looked for again, once a listing)
+        found = st.sectors.find(mesh);
+    }
+    return found != st.sectors.end() ? found->second : 0U;
+}
+
+std::array<float, 3> centroid_of(const rt::RelitMesh& mesh, const std::array<uint32_t, 3>& t)
+{
+    std::array<float, 3> c{};
+    for (const uint32_t v : t) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(c, k) += core::at(core::at(mesh.positions, v), k) / 3.0F;
+        }
+    }
+    return c;
+}
+
+bool usable_triangle(const rt::RelitMesh& mesh, const std::array<uint32_t, 3>& t)
+{
+    const std::size_t count = mesh.positions.size();
+    return t[0] < count && t[1] < count && t[2] < count && t[0] != t[1] && t[1] != t[2] && t[0] != t[2];
+}
+
+// An entry's vertices the light file makes emit: the triangles of each surface of its key (every one of its material,
+// or those its centroids name), their corners that light's. Each light's matched area and centre added to.
+void match_entry(State& st, LevelLights& lights, Entry& entry)
+{
+    entry.file_for = lights.generation;
+    lights.report_due = true;
+    entry.file_emitting.clear();
+    if (!lights.found || entry.mesh == nullptr || entry.input.positions.empty()) {
+        return;
+    }
+    const MaterialRef* material = entry.mesh->material();
+    if (material == nullptr) {
+        return;
+    }
+    const bool object = entry.object != nullptr;
+    const uint32_t sector = object ? 0U : sector_in(st, entry.mesh);
+    const auto found = lights.by_key.find(surface_key(object, sector, material->checksum()));
+    if (found == lights.by_key.end()) {
+        return;
+    }
+    const TextureImage* texture = core::at(material->textures(), 0);
+    const uint32_t texture_checksum = texture != nullptr ? texture->checksum : 0U;
+    const rt::RelitMesh& mesh = entry.input;
+    std::vector<std::size_t> usable;
+    std::vector<std::array<float, 3>> centroids;
+    for (std::size_t ti = 0; ti < mesh.triangles.size(); ++ti) {
+        if (usable_triangle(mesh, core::at(mesh.triangles, ti))) {
+            usable.push_back(ti);
+            centroids.push_back(centroid_of(mesh, core::at(mesh.triangles, ti)));
+        }
+    }
+    std::vector<uint32_t> light_of(mesh.positions.size(), kNoLight);
+    const auto take = [&](uint32_t li, std::size_t ui) {
+        const std::array<uint32_t, 3>& t = core::at(mesh.triangles, core::at(usable, ui));
+        for (const uint32_t v : t) {
+            core::at(light_of, v) = li;
+        }
+        const rt::Vec3 n = rt::cross(rt::minus(core::at(mesh.positions, t[1]), core::at(mesh.positions, t[0])),
+                                     rt::minus(core::at(mesh.positions, t[2]), core::at(mesh.positions, t[0])));
+        const double area = 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
+        FileLight& light = core::at(lights.lights, li);
+        light.area += area;
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(light.centre_sum, k) += area * static_cast<double>(core::at(core::at(centroids, ui), k));
+        }
+    };
+    for (const auto& [li, si] : found->second) {
+        const rt::LightSurface& surface = core::at(core::at(lights.file.lights, li).surfaces, si);
+        if (surface.texture != 0U && surface.texture != texture_checksum) {
+            continue;
+        }
+        FileLight& light = core::at(lights.lights, li);
+        core::at(light.surface_met, si) = 1;
+        if (surface.triangles.empty()) {
+            for (std::size_t ui = 0; ui < usable.size(); ++ui) {
+                take(li, ui);
+            }
+            continue;
+        }
+        std::vector<std::size_t> matched;
+        rt::match_light_triangles(surface.triangles, centroids, &matched);
+        for (std::size_t k = 0; k < matched.size(); ++k) {
+            if (core::at(matched, k) != SIZE_MAX) {
+                core::at(core::at(light.triangle_found, si), k) = 1;
+                take(li, core::at(matched, k));
+            }
+        }
+    }
+    for (std::size_t v = 0; v < light_of.size(); ++v) {
+        if (core::at(light_of, v) != kNoLight) {
+            entry.file_emitting.push_back({.vertex = static_cast<uint32_t>(v), .lamp = core::at(light_of, v)});
+        }
+    }
+}
+
+// The report: how many of the file's lights matched the world wholly, the stale ones named (the first few), and the
+// drafts' check against the relit data. Logged once it holds kLightsReportUpdates updates.
+void report_lights(LevelLights& lights)
+{
+    if (!lights.found) {
+        return;
+    }
+    if (!lights.report_due) {
+        if (!lights.report_logged && ++lights.report_since >= kLightsReportUpdates) {
+            lights.report_logged = true;
+            get_log("%s", lights.report.c_str());
+        }
+        return;
+    }
+    lights.report_due = false;
+    std::size_t whole = 0;
+    std::size_t stale = 0;
+    std::string named;
+    for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+        const FileLight& light = core::at(lights.lights, li);
+        std::size_t listed = 0;
+        std::size_t found = 0;
+        std::size_t surfaces_met = 0;
+        for (std::size_t si = 0; si < light.surface_met.size(); ++si) {
+            surfaces_met += core::at(light.surface_met, si);
+            listed += core::at(light.triangle_found, si).size();
+            for (const uint8_t f : core::at(light.triangle_found, si)) {
+                found += f;
+            }
+        }
+        if (surfaces_met == light.surface_met.size() && found == listed) {
+            ++whole;
+            continue;
+        }
+        ++stale;
+        if (stale <= 8) {
+            named += text::format(" %s (%zu of %zu surfaces, %zu of %zu triangles)",
+                                  core::at(lights.file.lights, li).id.c_str(), surfaces_met, light.surface_met.size(),
+                                  found, listed);
+        }
+    }
+    std::string text = text::format("lights: level %08x - %zu of %zu lights match the level", lights.level, whole,
+                                    lights.lights.size());
+    if (stale > 0) {
+        text += text::format("; %zu no longer match (stale - open the editor):%s%s", stale, named.c_str(),
+                             stale > 8 ? " ..." : "");
+    }
+    if (lights.faces_differ > 0) {
+        text += text::format("; %zu emit from their material's faces, not the file's (round LD3)", lights.faces_differ);
+    }
+    if (lights.compared > 0) {
+        text += text::format("; against the relit data's lamps: %zu emitting vertices, %zu the same, %zu the file's only, "
+                             "%zu the data's only, worst difference %.2g",
+                             lights.compared, lights.same, lights.only_file, lights.only_data,
+                             static_cast<double>(lights.worst));
+    }
+    if (text != lights.report) {
+        lights.report = text;
+        lights.report_since = 0;
+        lights.report_logged = false;
+        rt::set_light_file_report(text);
+    }
+    if (!lights.report_logged && ++lights.report_since >= kLightsReportUpdates) {
+        lights.report_logged = true;
+        get_log("%s", text.c_str());
+    }
 }
 
 // --- the meshes ------------------------------------------------------------------------------------------------------
@@ -900,42 +1252,125 @@ uint64_t switch_lamps(const rt::DayLight& day)
                                   ? rt::scaled(lamp.light, lamp.luminance / unit_luminance / y)
                                   : rt::scaled(lamp.light, kLambertian);
     }
+    // (round LD1 - the light file) where the level has one, its lights are the emitting surfaces: each on by its own
+    // switch (the same rule - rt_lights.h lamp_switch), shown at its radiance (light_file.h light_radiance)
+    LevelLights& lights = level_lights(st.level);
+    std::vector<float> file_on;
+    if (lights.found) {
+        file_on.assign(lights.lights.size(), 0.0F);
+        hash = fnv_value(hash, lights.generation);
+        for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+            const FileLight& light = core::at(lights.lights, li);
+            core::at(file_on, li) =
+                std::round(rt::lamp_switch(light.game_light, light.switch_sky, sky_now, open) * kLampSteps) / kLampSteps;
+            hash = fnv_value(hash, core::at(file_on, li));
+        }
+        hash = hash == 0 ? 1 : hash;
+        st.lamps_hash = hash;
+    }
     for (const VertexBufferData* buffer : st.order) {
         Entry& entry = st.entries.at(buffer);
         const rt::RelitDataMesh* found = data_of(data, entry.data_for_geometry, entry.data_mesh);
         if (!entry.analysed || entry.lamps_for == hash || found == nullptr) {
             continue;
         }
+        if (lights.found && entry.file_for != lights.generation) {
+            if (entry.input.positions.empty()) {
+                continue; // (its read lent to a trace: matched when it is back)
+            }
+            match_entry(st, lights, entry);
+        }
         entry.lamps_for = hash;
         const rt::RelitDataMesh& mesh = *found;
         rt::relit_mesh_lamp_light(entry.input, &entry.light, mesh.links, lamps, st.lamps_on);
+        // the surfaces that emit: the light file's, else (no file) the relit data's emitting vertices and lamps
+        const std::span<const rt::RelitEmitting> emitting_vertices =
+            lights.found ? std::span<const rt::RelitEmitting>(entry.file_emitting)
+                         : std::span<const rt::RelitEmitting>(mesh.emitting);
+        const auto drawn_in_texture = [&](uint32_t lamp) {
+            return lights.found ? lamp < lights.lights.size() && core::at(lights.lights, lamp).texels
+                                : lamp < lamps.size() && core::at(lamps, lamp).kind == rt::EmitterKind::kTextured;
+        };
+        const auto shown_now = [&](uint32_t lamp) {
+            if (lights.found) {
+                return lamp < lights.lights.size()
+                           ? rt::scaled(core::at(lights.lights, lamp).radiance, core::at(file_on, lamp))
+                           : rt::Rgbf{};
+            }
+            return lamp < lamps.size() ? rt::scaled(core::at(shown, lamp), core::at(st.lamps_on, lamp)) : rt::Rgbf{};
+        };
         // (round FG - one lamp-texel test) a mesh with a lamp drawn in its texture: its texture's code (the floor the bake
         // told the lamp's texels by; read once a mesh) on every vertex but a surface-lit lamp's own - the draws interpolate
         // the code across a triangle, so a corner that doesn't emit carries it too (its emission 0 either way)
-        const bool textured = std::ranges::any_of(mesh.emitting, [&](const rt::RelitEmitting& emitting) {
-            return emitting.lamp < lamps.size() && core::at(lamps, emitting.lamp).kind == rt::EmitterKind::kTextured;
-        });
+        const bool textured = std::ranges::any_of(
+            emitting_vertices, [&](const rt::RelitEmitting& emitting) { return drawn_in_texture(emitting.lamp); });
         if (textured && entry.lamp_texels < 0) {
             entry.lamp_texels = rt_record::lamp_texel_code_of(entry.mesh);
         }
         const auto code = static_cast<uint8_t>(textured ? entry.lamp_texels : 0);
         // (round SUBPIX - one emission map a mesh) the map its store's emission is drawn through, under the mesh's code
-        if (entry.emission_map == nullptr && !mesh.emitting.empty()) {
+        // (round LD1: made again when a light file read again changed the code)
+        if (entry.emission_map != nullptr && entry.emission_code >= 0 && entry.emission_code != code &&
+            !emitting_vertices.empty()) {
+            rt_record::release_emission_map(entry.emission_map);
+            entry.emission_map = nullptr;
+        }
+        if (entry.emission_map == nullptr && !emitting_vertices.empty()) {
             entry.emission_map = rt_record::emission_map_texture(entry.mesh, code);
+            entry.emission_code = code;
         }
         for (rt::RelitVertex& vertex : entry.light) {
             vertex.emit_texels = code;
+            vertex.emit = {}; // (round LD1: a vertex no light makes emit now - a file read again - shows none)
         }
-        for (const rt::RelitEmitting& emitting : mesh.emitting) {
-            if (emitting.vertex < entry.light.size() && emitting.lamp < lamps.size()) {
+        for (const rt::RelitEmitting& emitting : emitting_vertices) {
+            if (emitting.vertex < entry.light.size()) {
                 rt::RelitVertex& vertex = core::at(entry.light, emitting.vertex);
-                vertex.emit = rt::scaled(core::at(shown, emitting.lamp), core::at(st.lamps_on, emitting.lamp));
-                if (core::at(lamps, emitting.lamp).kind != rt::EmitterKind::kTextured) {
+                vertex.emit = shown_now(emitting.lamp);
+                if (!drawn_in_texture(emitting.lamp)) {
                     vertex.emit_texels = 0;
                 }
             }
         }
+        // (round LD1 - the drafts' check) the emission the file wrote against what the relit data's lamps would have
+        // shown, once a reading
+        if (lights.found && entry.file_compared != lights.generation) {
+            entry.file_compared = lights.generation;
+            lights.report_due = true;
+            std::vector<rt::Rgbf> by_data(entry.light.size(), rt::Rgbf{});
+            for (const rt::RelitEmitting& emitting : mesh.emitting) {
+                if (emitting.vertex < by_data.size() && emitting.lamp < lamps.size()) {
+                    core::at(by_data, emitting.vertex) =
+                        rt::scaled(core::at(shown, emitting.lamp), core::at(st.lamps_on, emitting.lamp));
+                }
+            }
+            for (std::size_t vi = 0; vi < entry.light.size(); ++vi) {
+                const rt::Rgbf& a = core::at(entry.light, vi).emit;
+                const rt::Rgbf& b = core::at(by_data, vi);
+                const float ya = (0.2126F * a[0]) + (0.7152F * a[1]) + (0.0722F * a[2]);
+                const float yb = (0.2126F * b[0]) + (0.7152F * b[1]) + (0.0722F * b[2]);
+                if (!(ya > 0.0F) && !(yb > 0.0F)) {
+                    continue;
+                }
+                ++lights.compared;
+                if (!(yb > 0.0F)) {
+                    ++lights.only_file;
+                    continue;
+                }
+                if (!(ya > 0.0F)) {
+                    ++lights.only_data;
+                    continue;
+                }
+                float worst = 0.0F;
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    worst = std::max(worst, std::abs(core::at(a, ch) - core::at(b, ch)) / std::max(ya, yb));
+                }
+                lights.worst = std::max(lights.worst, worst);
+                lights.same += worst <= kSameEmission ? 1 : 0;
+            }
+        }
     }
+    report_lights(lights);
     return hash;
 }
 // The new entries' light taken from the level's data (nothing traced or fitted: the relit bake made it - relit_data.h):
@@ -982,6 +1417,10 @@ void take_from_data()
             rt::relit_vertex_from_data(core::at(mesh.vertices, vi), clock_lit, &core::at(entry.light, vi));
         }
         entry.analysed = true;
+        // (round LD1) its surfaces of the level's light file, matched while its read is at hand
+        if (LevelLights& lights = level_lights(st.level); lights.found) {
+            match_entry(st, lights, entry);
+        }
         entry.sun_for = data.data.model.toward;
         entry.radius_for = rt::kRelitSunRadiusDegrees;
         entry.bounce_for = data.data.model.toward;
@@ -2000,6 +2439,13 @@ rt::BakedSun new_world(std::span<const WorldMesh> world)
     publish_level_light(st.verdict);
     const LevelData& data = level_data(level);
     rt::BakedSun sun = data.found ? data.data.sun : rt::BakedSun{};
+    // (round LD1) the level's own sun is its light file's where it has one: its direction, or none of its own
+    if (const LevelLights& lights = level_lights(level); lights.found) {
+        sun.found = lights.file.sun_given;
+        if (lights.file.sun_given) {
+            sun.toward = {lights.file.sun_toward[0], lights.file.sun_toward[1], lights.file.sun_toward[2]};
+        }
+    }
     sun.scene = ++st.fits;
     const auto [heading, elevation] = std::array<double, 2>{
         std::atan2(static_cast<double>(rt::x_of(sun.toward)), static_cast<double>(rt::z_of(sun.toward))) * kDegrees,
@@ -2096,6 +2542,54 @@ bool data_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced
         return false;
     }
     out->clear();
+    if (surfaced != nullptr) {
+        surfaced->clear();
+    }
+    // (round LD1 - the light file) the file's lights, each its own surface (sampled as emitting triangles - none is an
+    // analytic light): the record the lamps pass and the rain's drops read - at its matched triangles' centre, a disc of
+    // their area sending its flux
+    if (LevelLights& lights = level_lights(st.level); lights.found) {
+        const double unit_lux = rt::unit_illuminance();
+        for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+            const FileLight& light = core::at(lights.lights, li);
+            const rt::LightEntry& entry = core::at(lights.file.lights, li);
+            const float brightest = std::max({std::get<0>(light.radiance), std::get<1>(light.radiance),
+                                              std::get<2>(light.radiance)});
+            if (!(brightest > 0.0F) || !(light.area > 0.0)) {
+                continue; // (dark, or its surface not met yet)
+            }
+            rt::RelitLamp lamp;
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(lamp.position, k) = static_cast<float>(core::at(light.centre_sum, k) / light.area);
+            }
+            lamp.core = std::max(static_cast<float>(std::sqrt(light.area / kPiF)), rt::kEmitterMinCore);
+            const double area_m2 = light.area / kSquareUnitsPerSquareMetre;
+            const double flux = entry.luminance_nits > 0.0F
+                                    ? static_cast<double>(entry.luminance_nits) * kPiF * area_m2
+                                    : static_cast<double>(entry.flux_lm);
+            const float intensity = rt::relit_lamp_intensity_for(lamp, flux, unit_lux); // (per unit of luma)
+            const std::array<float, 3> hue = rt::light_chromaticity(entry);
+            const float hue_brightest = std::max({hue[0], hue[1], hue[2]});
+            if (!(intensity > 0.0F) || !(hue_brightest > 0.0F)) {
+                continue;
+            }
+            if (surfaced != nullptr) {
+                surfaced->push_back(1);
+            }
+            out->push_back({.position = lamp.position,
+                            .size = std::max(lamp.core, rt::kEmitterMinSize),
+                            .colour = {hue[0] / hue_brightest, hue[1] / hue_brightest, hue[2] / hue_brightest},
+                            .intensity = intensity * hue_brightest,
+                            .reach = 0.0F, // (rt_record: rt::lamp_reach from its light)
+                            .material = 0,
+                            .kind = light.texels ? rt::EmitterKind::kTextured : rt::EmitterKind::kSelfLit,
+                            .core = lamp.core,
+                            .shape = rt::EmitterShape::kPoint,
+                            .switch_sky = light.switch_sky,
+                            .game_light = light.game_light});
+        }
+        return true;
+    }
     // (path tracing, stage 1 - one owner per lamp) the lamps whose own surface emits: their emitting vertices
     std::vector<uint8_t> has_surface(data.data.lamp_list.size(), 0);
     for (const rt::RelitDataMesh& mesh : data.data.meshes) {
@@ -2175,6 +2669,12 @@ const rt::RelitLevelData* inventory_meshes(std::vector<InventoryMesh>* out, std:
     return &data.data;
 }
 
+bool light_file_found()
+{
+    const State& st = state();
+    return st.level != 0 && level_lights(st.level).found;
+}
+
 bool object_lighting(ObjectLighting* out)
 {
     const State& st = state();
@@ -2240,10 +2740,29 @@ bool unlit_object_colour(const std::array<float, 3>& position, std::array<uint8_
     return !same; // (the light there the bake's: drawn as the original draws it)
 }
 
+namespace {
+// (round LD1) A light card's verdict: the rule's (`rule`), over it the level's light file's cards' lists.
+bool card_verdict(const MeshRef* mesh, bool rule)
+{
+    State& st = state();
+    const LevelLights& lights = st.lights;
+    if (!lights.found || lights.level != st.level || rt::light_card_lists_empty(lights.cards)) {
+        return rule;
+    }
+    const MaterialRef* material = mesh->material();
+    if (material == nullptr) {
+        return rule;
+    }
+    const uint32_t checksum = material->checksum();
+    const uint32_t sector = rt::light_card_needs_sector(lights.cards, checksum) ? sector_in(st, mesh) : 0U;
+    return rt::light_card_hidden_in(lights.cards, sector, checksum, rule);
+}
+} // namespace
+
 bool light_card_hidden(const MeshRef* mesh)
 {
     return state().status == Status::kRelit && mesh != nullptr &&
-           (rt_record::light_card_material(mesh->material()) || rt_record::light_volume_mesh(mesh));
+           card_verdict(mesh, rt_record::light_card_material(mesh->material()) || rt_record::light_volume_mesh(mesh));
 }
 
 namespace {
@@ -2277,8 +2796,9 @@ bool ray_hidden(const MeshRef* mesh, bool light_volume, HiddenKept* kept)
     if (st.status != Status::kRelit || mesh == nullptr) {
         return false;
     }
-    if (light_volume || rt_record::light_card_material(mesh->material())) {
-        return true; // (light_card_hidden)
+    // (light_card_hidden's verdict - round LD1: with the light file's cards over the rule)
+    if (card_verdict(mesh, light_volume || rt_record::light_card_material(mesh->material()))) {
+        return true;
     }
     if (kept->generation != st.hidden_generation) {
         kept->hidden = entry_hidden(st, mesh);

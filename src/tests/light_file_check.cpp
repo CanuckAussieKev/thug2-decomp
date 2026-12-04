@@ -1,0 +1,274 @@
+// NOT ORIGINAL - thug2_light_file_check.exe: a level's light file (engine/gfx/light_file.h, round LD1) without the game -
+// written and read back to the same text, every kind of colour, brightness, switch and surface; the files it refuses
+// (no brightness, a bad switch, another version, an object's surface without its triangles); a light's luminance and
+// radiance - a v34 lamp drafted (its flux and its surface's luminance) shows the radiance the relit data showed; the
+// triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
+// over the rule. Exit code 0 when every check passes.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/light_file.h"
+#include "tests/no_error_dialogs.h"
+
+namespace {
+
+namespace rt = render::rt;
+
+int& failures()
+{
+    static int count = 0;
+    return count;
+}
+
+void expect(bool ok, const std::string& what)
+{
+    if (!ok) {
+        ++failures();
+        std::printf("FAIL: %s\n", what.c_str());
+    } else {
+        std::printf("ok: %s\n", what.c_str());
+    }
+}
+
+bool close_to(float a, float b, float relative)
+{
+    return std::abs(a - b) <= relative * std::max({std::abs(a), std::abs(b), 1e-20F});
+}
+
+float luma(const std::array<float, 3>& c) { return (0.2126F * c[0]) + (0.7152F * c[1]) + (0.0722F * c[2]); }
+
+rt::LightFile sample_file()
+{
+    rt::LightFile file;
+    file.scene = 0x4b7e41e2U;
+    file.level = "TR";
+    file.sun_given = true;
+    file.sun_toward = {0.6F, 0.8F, 0.0F};
+    file.sun_from = "draft: the bake's sun fit";
+    rt::LightEntry troffer;
+    troffer.id = "ceiling-panel-3";
+    troffer.surfaces.push_back({.sector = 0xa23778beU, .material = 0x155f0711U, .texture = 0x20f23e10U,
+                                .triangles = {{239.0F, -309.5F, -4069.0F}, {241.2F, -309.5F, -4070.0F}}});
+    troffer.kelvin_given = true;
+    troffer.kelvin = 5400.0F;
+    troffer.flux_lm = 42000.0F;
+    troffer.emitting_m2 = 1.25F;
+    troffer.faces = rt::LightFaces::kFront;
+    troffer.pattern = rt::LightPattern::kTexels;
+    troffer.on = {.kind = rt::LightSwitchKind::kAlways};
+    troffer.draft = "{ \"source\": \"solved\", \"confidence\": \"high\", \"lamp\": 3 }";
+    file.lights.push_back(troffer);
+    rt::LightEntry sign;
+    sign.id = "sign-7";
+    sign.surfaces.push_back({.sector = 0x1ef53cb3U, .material = 0xedc9ca04U});
+    sign.surfaces.push_back({.object = true, .material = 0x00000001U, .texture = 0x00000002U, .triangles = {{1.0F, 2.0F, 3.0F}}});
+    sign.rgb = {0.2F, 1.0F, 0.3F};
+    sign.luminance_nits = 870.0F;
+    sign.faces = rt::LightFaces::kBoth;
+    sign.pattern = rt::LightPattern::kWhole;
+    sign.on = {.kind = rt::LightSwitchKind::kNode, .node = 0x36ed8862U};
+    file.lights.push_back(sign);
+    rt::LightEntry street;
+    street.id = "street";
+    street.surfaces.push_back({.sector = 0x11111111U, .material = 0x22222222U, .texture = 0x33333333U});
+    street.rgb = {1.0F, 0.8F, 0.5F};
+    street.flux_lm = 10000.0F;
+    street.emitting_m2 = 0.05F;
+    street.on = {.kind = rt::LightSwitchKind::kPhotocell, .photocell = 0.000562F};
+    file.lights.push_back(street);
+    rt::LightEntry dusk = street;
+    dusk.id = "dusk";
+    dusk.on = {.kind = rt::LightSwitchKind::kDark};
+    file.lights.push_back(dusk);
+    file.hide = {"7f51d464", "1ef53cb3:edc9ca04"};
+    file.show = {"abcdef01"};
+    file.unplaced = "[{ \"node\": \"00626477\", \"at\": [1, 2, 3] }]";
+    return file;
+}
+
+void round_trip()
+{
+    const rt::LightFile file = sample_file();
+    const std::string text = rt::write_light_file(file);
+    rt::LightFile read;
+    std::string why;
+    const bool ok = rt::read_light_file(text, &read, &why);
+    expect(ok, "a written file reads back (" + why + ")");
+    if (!ok) {
+        return;
+    }
+    expect(rt::write_light_file(read) == text, "written again: the same text");
+    expect(read.scene == file.scene && read.level == "TR", "its scene and level");
+    expect(read.sun_given && close_to(read.sun_toward[0], 0.6F, 1e-4F) && close_to(read.sun_toward[1], 0.8F, 1e-4F),
+           "its sun's direction");
+    expect(read.lights.size() == 4, "its four lights");
+    if (read.lights.size() != 4) {
+        return;
+    }
+    const rt::LightEntry& t = read.lights[0];
+    expect(t.kelvin_given && t.kelvin == 5400.0F && t.flux_lm == 42000.0F && t.emitting_m2 == 1.25F,
+           "a black body's light: its temperature, flux and emitting area");
+    expect(t.surfaces.size() == 1 && t.surfaces[0].triangles.size() == 2 && t.surfaces[0].sector == 0xa23778beU &&
+               t.surfaces[0].texture == 0x20f23e10U,
+           "a surface with its triangles");
+    expect(t.pattern == rt::LightPattern::kTexels && t.faces == rt::LightFaces::kFront &&
+               t.on.kind == rt::LightSwitchKind::kAlways,
+           "texels, front, always");
+    expect(t.draft.find("\"solved\"") != std::string::npos, "the draft's note kept");
+    const rt::LightEntry& s = read.lights[1];
+    expect(s.surfaces.size() == 2 && s.surfaces[1].object && s.surfaces[0].triangles.empty(),
+           "two surfaces: a sector's whole material, an object's triangles");
+    expect(!s.kelvin_given && s.luminance_nits == 870.0F && s.faces == rt::LightFaces::kBoth &&
+               s.pattern == rt::LightPattern::kWhole && s.on.kind == rt::LightSwitchKind::kNode && s.on.node == 0x36ed8862U,
+           "a coloured sign: rgb, its luminance, both faces, the whole surface, a light node's switch");
+    expect(read.lights[2].on.kind == rt::LightSwitchKind::kPhotocell && close_to(read.lights[2].on.photocell, 0.000562F, 1e-5F),
+           "a photocell");
+    expect(read.lights[3].on.kind == rt::LightSwitchKind::kDark, "dark");
+    expect(read.hide.size() == 2 && read.show.size() == 1, "the cards' lists");
+    expect(read.unplaced.find("00626477") != std::string::npos, "the unplaced lights kept");
+    expect(rt::light_file_name(0x4b7e41e2U) == "4b7e41e2.json", "the file's name");
+}
+
+void refused()
+{
+    const auto refuses = [](const std::string& text, const char* what) {
+        rt::LightFile out;
+        std::string why;
+        const bool ok = rt::read_light_file(text, &out, &why);
+        expect(!ok && !why.empty(), std::string("refused: ") + what + " (" + why + ")");
+    };
+    const std::string head = "{ \"version\": 1, \"scene\": \"4b7e41e2\", \"lights\": [ ";
+    const std::string surface = "\"surface\": { \"sector\": \"1\", \"material\": \"2\" }";
+    refuses("{ \"version\": 2, \"scene\": \"4b7e41e2\" }", "another version");
+    refuses("{ \"version\": 1 }", "no scene");
+    refuses(head + "{ " + surface + ", \"colour\": { \"kelvin\": 3000 } } ] }", "no brightness");
+    refuses(head + "{ " + surface + ", \"colour\": { \"kelvin\": 3000 }, \"flux_lm\": 100 } ] }", "a flux without its area");
+    refuses(head + "{ " + surface + ", \"colour\": { \"kelvin\": 3000 }, \"luminance_nits\": 9, \"switch\": \"never\" } ] }",
+            "a bad switch");
+    refuses(head + "{ \"surface\": { \"object\": true, \"material\": \"2\" }, \"colour\": { \"kelvin\": 3000 }, "
+                   "\"luminance_nits\": 9 } ] }",
+            "an object without its triangles");
+    refuses(head + "{ " + surface + ", \"colour\": { \"rgb\": [0, 0, 0] }, \"luminance_nits\": 9 } ] }", "a black colour");
+    refuses(head + "{ \"colour\": { \"kelvin\": 3000 }, \"luminance_nits\": 9 } ] }", "a light without a surface");
+    refuses(head + "{ " + surface + ", \"colour\": { \"kelvin\": 3000 }, \"luminance_nits\": 9, \"faces\": \"up\" } ] }",
+            "bad faces");
+    refuses("{ \"version\": 1, \"scene\": \"4b7e41e2\", ", "a cut file");
+    rt::LightFile empty;
+    expect(rt::read_light_file("{ \"version\": 1, \"scene\": \"00000001\" }", &empty, nullptr) && empty.lights.empty() &&
+               !empty.sun_given,
+           "a level with no lights and no sun of its own");
+}
+
+void brightness()
+{
+    rt::LightEntry light;
+    light.flux_lm = 10000.0F;
+    light.emitting_m2 = 0.5F;
+    light.rgb = {1.0F, 0.5F, 0.25F};
+    const float l = rt::light_luminance(light);
+    expect(close_to(l, 10000.0F / (3.14159265F * 0.5F), 1e-6F), "luminance = flux / (pi x emitting area)");
+    const std::array<float, 3> c = rt::light_chromaticity(light);
+    expect(close_to(luma(c), 1.0F, 1e-5F) && close_to(c[0] / c[1], 2.0F, 1e-5F), "an rgb colour's chromaticity: luma 1, its hue");
+    constexpr float kUnit = 3.0e4F;
+    const std::array<float, 3> r = rt::light_radiance(light, kUnit);
+    expect(close_to(luma(r), l / kUnit, 1e-5F), "radiance: luminance over the unit's");
+    light.luminance_nits = 500.0F;
+    expect(rt::light_luminance(light) == 500.0F, "luminance_nits wins over the flux");
+    light.kelvin_given = true;
+    light.kelvin = 2700.0F;
+    const std::array<float, 3> warm = rt::light_chromaticity(light);
+    const std::array<float, 3> body = rt::blackbody_colour(2700.0F);
+    expect(close_to(luma(warm), 1.0F, 1e-5F) && close_to(warm[0] / warm[2], body[0] / body[2], 1e-5F) && warm[0] > warm[2],
+           "a black body's chromaticity (2 700 K warm)");
+    // a v34 lamp drafted: its light (a colour x intensity), its flux and its surface's luminance - the relit data
+    // showed light x luminance / unit / luma(light); the file's light (its colour the light's hue, the flux, the area
+    // flux / (pi L)) shows the same
+    const std::array<float, 3> v34_light{3.0F, 2.0F, 1.0F};
+    constexpr float kLumens = 25000.0F;
+    constexpr float kLuminance = 12345.0F;
+    const float y = luma(v34_light);
+    const std::array<float, 3> v34_shown{v34_light[0] * kLuminance / kUnit / y, v34_light[1] * kLuminance / kUnit / y,
+                                         v34_light[2] * kLuminance / kUnit / y};
+    rt::LightEntry drafted;
+    drafted.rgb = {1.0F, 2.0F / 3.0F, 1.0F / 3.0F};
+    drafted.flux_lm = kLumens;
+    drafted.emitting_m2 = rt::light_emitting_area(kLumens, kLuminance);
+    const std::array<float, 3> shown = rt::light_radiance(drafted, kUnit);
+    expect(close_to(shown[0], v34_shown[0], 1e-5F) && close_to(shown[1], v34_shown[1], 1e-5F) && close_to(shown[2], v34_shown[2], 1e-5F),
+           "a drafted v34 lamp shows the relit data's radiance");
+    expect(rt::light_emitting_area(100.0F, 0.0F) == 0.0F, "no luminance: no area");
+}
+
+void switches()
+{
+    expect(rt::light_switch_sky({.kind = rt::LightSwitchKind::kAlways}) >= 1.0e30F, "always: the lamps' always-on sky");
+    expect(rt::light_switch_sky({.kind = rt::LightSwitchKind::kDark}) == 0.0F, "dark: the open sky's lamps");
+    expect(rt::light_switch_sky({.kind = rt::LightSwitchKind::kPhotocell, .photocell = 0.25F}) == 0.25F, "a photocell's level");
+    expect(rt::light_game_light({.kind = rt::LightSwitchKind::kNode, .node = 7U}) == 7U &&
+               rt::light_game_light({.kind = rt::LightSwitchKind::kAlways}) == 0U,
+           "a light node's switch is the game's light");
+    rt::LightEntry light;
+    light.faces = rt::LightFaces::kBoth;
+    expect(!rt::light_faces_differ(light, true) && rt::light_faces_differ(light, false), "faces against the material's");
+}
+
+void triangles()
+{
+    const std::vector<std::array<float, 3>> centroids{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 0.0F}, {20.0F, 0.0F, 0.0F}};
+    std::vector<std::size_t> matched;
+    const std::vector<std::array<float, 3>> exact{{10.0F, 0.0F, 0.0F}};
+    rt::match_light_triangles(exact, centroids, &matched);
+    expect(matched.size() == 1 && matched[0] == 2, "a centroid finds its triangle");
+    const std::vector<std::array<float, 3>> close{{20.0F, 1.5F, 0.0F}, {25.0F, 0.0F, 0.0F}};
+    rt::match_light_triangles(close, centroids, &matched);
+    expect(matched[0] == 3 && matched[1] == SIZE_MAX, "within the match distance found, beyond it not");
+    const std::vector<std::array<float, 3>> pair{{0.9F, 0.0F, 0.0F}, {0.1F, 0.0F, 0.0F}};
+    rt::match_light_triangles(pair, centroids, &matched);
+    expect(matched[0] == 1 && matched[1] == 0, "two near centroids each take their own triangle");
+    const std::vector<std::array<float, 3>> twice{{0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}};
+    rt::match_light_triangles(twice, std::vector<std::array<float, 3>>{{0.0F, 0.0F, 0.0F}}, &matched);
+    expect(matched[0] == 0 && matched[1] == SIZE_MAX, "a triangle is taken once (the second listing is stale)");
+}
+
+void cards()
+{
+    rt::LightFile file;
+    file.hide = {rt::light_card_key(0, 0x7f51d464U), rt::light_card_key(0x1ef53cb3U, 0xedc9ca04U)};
+    file.show = {rt::light_card_key(0, 0xabcdef01U)};
+    expect(rt::light_card_key(0, 0x7f51d464U) == "7f51d464" && rt::light_card_key(1, 2) == "00000001:00000002",
+           "the cards' keys");
+    expect(rt::light_card_hidden_by(file, 5, 0x7f51d464U, false), "a listed material hidden everywhere");
+    expect(rt::light_card_hidden_by(file, 0x1ef53cb3U, 0xedc9ca04U, false) &&
+               !rt::light_card_hidden_by(file, 0x1ef53cb4U, 0xedc9ca04U, false),
+           "a sector's volume hidden in that sector only");
+    expect(rt::light_card_hidden_by(file, 9, 9, true) && !rt::light_card_hidden_by(file, 9, 9, false),
+           "the rule's verdict where the file says nothing");
+    expect(!rt::light_card_hidden_by(file, 9, 0xabcdef01U, true), "show keeps a card the rule hides");
+}
+
+} // namespace
+
+int main()
+{
+    tests::no_error_dialogs();
+    round_trip();
+    refused();
+    brightness();
+    switches();
+    triangles();
+    cards();
+    rt::request_light_file_reload();
+    expect(rt::light_file_reloads() == 1, "a reload asked for is counted");
+    std::printf("%s - %d failed\n", failures() == 0 ? "light file check passed" : "light file check FAILED", failures());
+    return failures() == 0 ? 0 : 1;
+}

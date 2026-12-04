@@ -35,6 +35,19 @@ class Extension;
 // low; magenta a glow with no light), a light with no fixture a red cross in a circle, a dark light a grey one, a light
 // away from its surface a cyan line from the surface to it; the near ones labelled with their number, fixture and
 // confidence. The lights themselves are not changed (step 2 of the round).
+//
+// (round LD1 - the light file's draft, docs/design/lights-data.md) [debug] lights_draft=1 (with or without the view):
+// the same inventory written as the level's light file (engine/gfx/light_file.h) - thug2-decomp-lights-draft\<scene>.json
+// beside the exe (never the live thug2-decomp-lights\: a draft overwrites nobody's corrections; tools/game/lights_draft.ts
+// takes it into the repo's data/lights). Every lamp that shows light (a surface the bake confirmed and a light): its
+// surfaces by sector (or object), material and texture - the triangles named by their centroids, or none where the lamp is
+// every triangle of that material in that sector -, its colour (a black body's temperature where its light is one, else
+// its rgb), its flux and its surface's emitting area (flux / (pi x the luminance the data shows it at) - the same radiance),
+// its faces (its material's), its pattern (the lamp texels or the whole surface), its switch (the game's light node, a
+// photocell, always on) and the draft's note (the lamp's number, fixture, how it was found, confidence, flags). The lights
+// with no surface go in `unplaced` (lit nothing in the relit data either), the light cards the rule hides in the cards'
+// `hide`, the data's baked sun as the level's own. A log line ("lights draft: ...") counts what was written and what
+// couldn't be (a surface with no sector, a lamp dark in the data).
 namespace render::lamp_inventory {
 
 ext::Extension& extension();

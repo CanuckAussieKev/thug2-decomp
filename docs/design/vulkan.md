@@ -5263,6 +5263,28 @@ with a surface, 212 glows with no light, 21 dark; Barcelona 27 / 386 / 184 dark.
 main install's settings, 1707 x 960 drawn; device span, pairs base, after, after, base): ba 27.53 / 26.38 / 26.14 / 28.15
 ms (-1.6 ms: Barcelona's analytic nodes gone), tr 13.91 / 13.54 / 13.56 / 13.69 ms.
 
+### Round LD1: the light file (docs/design/lights-data.md)
+
+A level's lights are data: `thug2-decomp-lights\<scene>.json` (`engine/gfx/light_file.h`; the repo's `data/lights`,
+installed by `deploy_build.ps1` - `tools/game/lights_draft.ts install`, a file the user corrected in the game folder
+kept). Where a level has one, the light store's emission words are the file's: each world mesh's surfaces matched by
+sector (or object), material and texture, and by the triangles' centroids where the file names them; each light's
+radiance its chromaticity at flux / (pi x emitting area) (or its luminance), switched by its own rule (always, the open
+sky's lamps, a photocell, a light node - `rt_lights.h lamp_switch`, unchanged); the lamps pass's and the rain's lamp
+records from the file's lights (at their matched triangles); the level's own sun from the file (`day_clock`, the baked
+sun); the cards' `hide` / `show` over the rule. The relit data's lamps light nothing in such a level; without a file
+they still do (LD2 deletes them). Stale entries (a surface met nowhere, a triangle no longer found) are logged
+("lights: ... no longer match") and listed by the console's `lights`; `lights reload` reads the file again.
+
+The drafts: `[debug] lights_draft=1` writes the lamp inventory as a light file (`thug2-decomp-lights-draft\`), the v34
+lamps that show light exactly (their emitting vertices' triangles, their colour, flux and the emitting area that gives
+their luminance), at noon and at night merged (night geometry). `tools/game/lights_draft.ts collect` takes them into
+`data/lights`. While a level has both, the game compares the emission it writes with what the relit data's lamps would
+have written ("against the relit data's lamps: ...") - the drafts' check.
+
+Measured: see the round's record (the lead's notes) - the drafts' counts per level, the emission check, `scene_bias` at
+tr, tru, trq, ba, bas, ban (night, 512 spp) with and without the files, the frame times.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

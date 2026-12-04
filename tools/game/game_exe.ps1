@@ -47,8 +47,9 @@ $DeployedFiles = @($LaunchExeName, 'thug2-decomp.pdb', 'thug2-editor.exe', 'thug
                    'nvngx_dlssg.dll', 'NvLowLatencyVk.dll', 'reflex.license.txt')
 # The folders of ours a lock backs up whole and puts back the same way (removed at release when they weren't there):
 # the level editor's tools (editor-tools\: Node, the level converters - tools/editor_tools.ts). deploy_build.ps1
-# replaces one whole; its bundle.json says what it was made from.
-$DeployedFolders = @('editor-tools')
+# replaces one whole; its bundle.json says what it was made from. (Round LD1) The levels' light files
+# (thug2-decomp-lights\: data\lights installed by tools/game/lights_draft.ts install - the user's corrections kept).
+$DeployedFolders = @('editor-tools', 'thug2-decomp-lights')
 # The lock folder's backup of a deployed file (flat: plugins\x.dll -> plugins__x.dll.backup).
 function Get-BackupName([string]$file) { "$($file -replace '[\\/]', '__').backup" }
 

@@ -144,6 +144,15 @@ struct InventoryMesh {
     bool glow_card = false;
 };
 [[nodiscard]] const rt::RelitLevelData* inventory_meshes(std::vector<InventoryMesh>* out, std::size_t* lent);
+// (round LD1) The level's lights come from its light file: thug2-decomp-lights\<scene>.json beside the exe
+// (engine/gfx/light_file.h). Where the level has one, the emitting surfaces, their light and how they switch are the
+// file's - the relit data's lamps light nothing (its emitting vertices and lamp list are no longer read for the light
+// store's emission, nor for the level's lamps: data_emitters); the file's sun is the level's own sun; its cards' lists
+// over the rule (light_card_hidden). A level without a file keeps the relit data's lamps (round LD2 deletes that path).
+// The file is read when the level arrives and again on the console's `lights reload` (rt::request_light_file_reload);
+// what matched is logged ("lights: ...") once the level holds still, with each entry that matches less than it lists
+// (stale) - and, while the relit data is there too, the emission written against the data's own (the drafts' check).
+[[nodiscard]] bool light_file_found();
 // The baked colours of a buffer the mode has written into (A8R8G8B8, a word a vertex), or empty: it holds its own.
 [[nodiscard]] std::span<const uint32_t> original_colours(const VertexBufferData* buffer);
 // How the skater's and the objects' lights follow the relit world (pc_lights.cpp): while the world is relit by a sun

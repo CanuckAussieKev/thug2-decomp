@@ -16,6 +16,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -31,10 +32,12 @@
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/relit_data.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/sector.h"
 #include "engine/gfx/surface_material.h"
@@ -44,10 +47,12 @@
 #include "engine/ui/ui_backend.h"
 #include "engine/ui/ui_fonts.h"
 #include "platform/platform_config.h"
+#include "platform/process_flags.h"
 #include "platform/run_log.h"
 #include "platform/sdl_window.h"
 #include "render_pc/bitmap_texture.h"
 #include "render_pc/geom.h"
+#include "render_pc/rt_record.h"
 #include "render_pc/rt_relit_world.h"
 #include "render_pc/sub_mesh.h"
 
@@ -539,6 +544,418 @@ void write_inventory(Inventory* inv)
     }
 }
 
+// --- the light file's draft (round LD1) ---
+
+bool draft_on()
+{
+    static build_info::LiveInt setting{"debug", "lights_draft", 0};
+    return setting.on();
+}
+
+constexpr const char* kDraftFolder = "thug2-decomp-lights-draft";
+constexpr float kPiF = 3.14159265F;
+constexpr float kSameHue = 1.0e-3F; // (a light's hue this near a black body's: its temperature written)
+
+float luma709(const std::array<float, 3>& c) { return (0.2126F * c[0]) + (0.7152F * c[1]) + (0.0722F * c[2]); }
+
+// The level's name as the run was started with it (-level <name>), or "".
+std::string started_level()
+{
+    const std::string& line = sys::startup_command_line();
+    constexpr std::array<std::string_view, 2> kFlags{"-level ", "--level "};
+    for (const std::string_view flag : kFlags) {
+        const std::size_t at = line.find(flag);
+        if (at == std::string::npos) {
+            continue;
+        }
+        const std::size_t from = line.find_first_not_of(' ', at + flag.size());
+        if (from == std::string::npos) {
+            return {};
+        }
+        const std::size_t to = line.find_first_of(" \"", from);
+        return line.substr(from, to == std::string::npos ? std::string::npos : to - from);
+    }
+    return {};
+}
+
+std::string draft_id(const Lamp& l)
+{
+    std::string fixture(rt::fixture_name(static_cast<rt::LampFixture>(l.data.fixture)));
+    std::ranges::replace(fixture, ' ', '-');
+    return text::format("%s-%zu", fixture.c_str(), l.index);
+}
+
+std::string draft_note(const Lamp& l)
+{
+    std::string flags;
+    for (const std::string& f : l.flags) {
+        flags += (flags.empty() ? "" : ", ") + json_text(f);
+    }
+    return text::format(
+        "{ \"lamp\": %zu, \"fixture\": %s, \"found_as\": %s, \"source\": %s, \"confidence\": %s, \"score\": %.1f, "
+        "\"surface_m2\": %.4g%s%s }",
+        l.index, json_text(std::string(rt::fixture_name(static_cast<rt::LampFixture>(l.data.fixture)))).c_str(),
+        json_text(kind_name(l.data.kind)).c_str(),
+        json_text(rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(l.data.source))).c_str(),
+        json_text(l.confidence >= kHigh ? "high" : l.confidence >= kMedium ? "medium" : "low").c_str(),
+        static_cast<double>(l.confidence), static_cast<double>(l.area),
+        l.data.game_light != 0U ? text::format(", \"node\": \"%08x\"", l.data.game_light).c_str() : "",
+        flags.empty() ? "" : (", \"flags\": [" + flags + "]").c_str());
+}
+
+// A lamp's colour as the file says it: a black body's temperature where its light's hue is one's, else its rgb.
+void draft_colour(const rt::RelitLamp& d, rt::LightEntry* out)
+{
+    const float y = luma709(d.light);
+    if (d.kelvin >= 1000.0F && d.kelvin <= 25000.0F && y > 0.0F) {
+        const std::array<float, 3> body = rt::blackbody_colour(d.kelvin);
+        const float yb = luma709(body);
+        float worst = 0.0F;
+        for (std::size_t k = 0; k < 3; ++k) {
+            worst = std::max(worst, std::abs((core::at(body, k) / yb) - (core::at(d.light, k) / y)));
+        }
+        if (worst <= kSameHue) {
+            out->kelvin_given = true;
+            out->kelvin = std::round(d.kelvin);
+            // (the temperature rounded to a kelvin: kept only while its hue still is the light's)
+            const std::array<float, 3> rounded = rt::blackbody_colour(out->kelvin);
+            const float yr = luma709(rounded);
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (std::abs((core::at(rounded, k) / yr) - (core::at(d.light, k) / y)) > kSameHue) {
+                    out->kelvin = d.kelvin;
+                }
+            }
+            return;
+        }
+    }
+    const float brightest = std::max({d.light[0], d.light[1], d.light[2]});
+    out->rgb = {d.light[0] / brightest, d.light[1] / brightest, d.light[2] / brightest};
+}
+
+// The lamp of the relit data a drafted light was (its note's "lamp"), or kNone.
+std::size_t lamp_of_note(const std::string& note)
+{
+    constexpr std::string_view kKey = "\"lamp\": ";
+    const std::size_t at = note.find(kKey);
+    if (at == std::string::npos) {
+        return kNone;
+    }
+    std::size_t value = 0;
+    bool any = false;
+    for (std::size_t i = at + kKey.size(); i < note.size() && note.at(i) >= '0' && note.at(i) <= '9'; ++i) {
+        value = (value * 10) + static_cast<std::size_t>(note.at(i) - '0');
+        any = true;
+    }
+    return any ? value : kNone;
+}
+
+// (a level's states show different meshes - its night's lamps) A draft made before at another time of day joined to this
+// one: a lamp's surfaces each draft found, its triangles the union (a surface that is every triangle of its material in
+// one stays so); a lamp only the other found kept whole; its light cards. The number of lamps it added to.
+std::size_t merge_drafts(const rt::LightFile& before, rt::LightFile* now)
+{
+    constexpr float kSamePlace = 0.06F; // (a centroid written to a tenth of a unit)
+    std::size_t merged = 0;
+    for (const rt::LightEntry& old : before.lights) {
+        const std::size_t lamp = lamp_of_note(old.draft);
+        const auto same = std::ranges::find_if(
+            now->lights, [lamp](const rt::LightEntry& e) { return lamp != kNone && lamp_of_note(e.draft) == lamp; });
+        if (same == now->lights.end()) {
+            now->lights.push_back(old);
+            ++merged;
+            continue;
+        }
+        bool added = false;
+        for (const rt::LightSurface& surface : old.surfaces) {
+            const auto match = std::ranges::find_if(same->surfaces, [&surface](const rt::LightSurface& s) {
+                return s.object == surface.object && s.sector == surface.sector && s.material == surface.material &&
+                       s.texture == surface.texture;
+            });
+            if (match == same->surfaces.end()) {
+                same->surfaces.push_back(surface);
+                added = true;
+                continue;
+            }
+            if (match->triangles.empty() || surface.triangles.empty()) {
+                added = added || !match->triangles.empty();
+                match->triangles.clear();
+                continue;
+            }
+            for (const std::array<float, 3>& c : surface.triangles) {
+                const bool known = std::ranges::any_of(match->triangles, [&c](const std::array<float, 3>& t) {
+                    return std::abs(t[0] - c[0]) <= kSamePlace && std::abs(t[1] - c[1]) <= kSamePlace &&
+                           std::abs(t[2] - c[2]) <= kSamePlace;
+                });
+                if (!known) {
+                    match->triangles.push_back(c);
+                    added = true;
+                }
+            }
+            std::ranges::sort(match->triangles);
+        }
+        merged += added ? 1 : 0;
+    }
+    std::ranges::stable_sort(now->lights, [](const rt::LightEntry& a, const rt::LightEntry& b) {
+        return lamp_of_note(a.draft) < lamp_of_note(b.draft);
+    });
+    now->hide.insert(now->hide.end(), before.hide.begin(), before.hide.end());
+    return merged;
+}
+
+struct DraftCounts {
+    std::size_t lights = 0;
+    std::size_t surfaces = 0;
+    std::size_t whole = 0;           // surfaces written without triangles (every triangle of the material)
+    std::size_t triangles = 0;       // centroids written
+    std::size_t kelvin = 0;
+    std::size_t by_node = 0;
+    std::size_t always = 0;
+    std::size_t photocell = 0;
+    std::size_t dark_switch = 0;
+    std::size_t texels = 0;
+    std::size_t dark = 0;            // emitting surfaces the data shows no light on
+    std::size_t unplaced = 0;        // lights with no surface
+    std::size_t unkeyed = 0;         // surfaces with no sector found (left out - reported)
+    std::size_t partly = 0;          // lamps whose surface is triangles only partly theirs (no triangle wholly)
+    std::size_t cards = 0;
+};
+
+// The level's light file drafted from the inventory (lamp_inventory.h, round LD1): written to kDraftFolder.
+void write_draft(const Inventory& inv, std::span<const rt_relit_world::InventoryMesh> meshes, const rt::RelitLevelData& data,
+                 const std::unordered_map<const MeshRef*, uint32_t>& sectors)
+{
+    rt::LightFile file;
+    file.scene = inv.scene;
+    file.level = started_level();
+    if (data.sun.found) {
+        file.sun_given = true;
+        file.sun_toward = {rt::x_of(data.sun.toward), rt::y_of(data.sun.toward), rt::z_of(data.sun.toward)};
+        file.sun_from = text::format("draft: the relit data's baked sun (confidence %.2f)",
+                                     static_cast<double>(data.sun.confidence));
+    }
+    // every usable triangle of each sector's material and texture (a lamp that is all of them is written without its
+    // triangles: "every triangle of that material in that sector")
+    std::map<std::tuple<uint32_t, uint32_t, uint32_t>, std::size_t> totals;
+    for (const rt_relit_world::InventoryMesh& m : meshes) {
+        if (m.object != nullptr || m.mesh == nullptr || m.mesh->material() == nullptr) {
+            continue;
+        }
+        const auto found = sectors.find(m.mesh);
+        const MaterialRef* material = m.mesh->material();
+        const TextureImage* texture = core::at(material->textures(), 0);
+        const auto key = std::make_tuple(found != sectors.end() ? found->second : 0U, material->checksum(),
+                                         texture != nullptr ? texture->checksum : 0U);
+        const std::size_t count = m.read->positions.size();
+        for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+            if (t[0] < count && t[1] < count && t[2] < count && t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+                totals[key] += 1;
+            }
+        }
+    }
+    // each lamp's triangles from the data's emitting vertices: the triangles whose corners are all its own; a lamp with
+    // none (its vertices on triangles it shares - the fence's corners, a node's head on a strip), those with two of their
+    // corners its own, else one - the surface the store showed its light on
+    struct DraftTriangle {
+        std::array<float, 3> centroid{};
+        std::size_t mesh = 0;
+        int corners = 0; // (how many of its corners are the lamp's)
+    };
+    std::vector<std::vector<DraftTriangle>> of_lamp(inv.lamps.size());
+    for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+        const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+        if (m.data == nullptr || m.data->emitting.empty()) {
+            continue;
+        }
+        const std::vector<Vec3>& positions = m.read->positions;
+        std::vector<uint32_t> lamp_of(positions.size(), kNone);
+        for (const rt::RelitEmitting& e : m.data->emitting) {
+            if (e.vertex < lamp_of.size() && e.lamp < of_lamp.size()) {
+                core::at(lamp_of, e.vertex) = e.lamp;
+            }
+        }
+        for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+            const std::size_t count = positions.size();
+            if (t[0] >= count || t[1] >= count || t[2] >= count || t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) {
+                continue;
+            }
+            std::array<float, 3> c{};
+            for (const uint32_t v : t) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(c, k) += core::at(core::at(positions, v), k) / 3.0F;
+                }
+            }
+            std::array<uint32_t, 3> seen{kNone, kNone, kNone};
+            for (std::size_t k = 0; k < 3; ++k) {
+                const uint32_t lamp = core::at(lamp_of, core::at(t, k));
+                if (lamp == kNone || std::ranges::find(seen, lamp) != seen.end()) {
+                    continue;
+                }
+                core::at(seen, k) = lamp;
+                const int corners = static_cast<int>(std::ranges::count(std::array<uint32_t, 3>{core::at(lamp_of, t[0]),
+                                                                                                 core::at(lamp_of, t[1]),
+                                                                                                 core::at(lamp_of, t[2])},
+                                                                        lamp));
+                core::at(of_lamp, lamp).push_back({.centroid = c, .mesh = mi, .corners = corners});
+            }
+        }
+    }
+    const float unit_luminance = static_cast<float>(rt::unit_illuminance()) / kPiF;
+    DraftCounts counts;
+    std::vector<const Lamp*> unplaced;
+    for (const Lamp& l : inv.lamps) {
+        const rt::RelitLamp& d = l.data;
+        const float y = luma709(d.light);
+        std::vector<DraftTriangle>& own = core::at(of_lamp, l.index);
+        if (own.empty()) {
+            // (a light with no surface of its own: the relit data shone it as an analytic light - rt_path.h
+            // analytic_lamps - where it has light; the file's lights are surfaces, so it waits here for one)
+            if (y > 0.0F) {
+                unplaced.push_back(&l);
+            }
+            continue;
+        }
+        if (!(y > 0.0F)) {
+            ++counts.dark; // (its surface emits nothing in the data: a glow with no light)
+            continue;
+        }
+        rt::LightEntry light;
+        light.id = draft_id(l);
+        // its surfaces: its own triangles (all corners its own, else most, else one) grouped by what they are on
+        int least = 3;
+        while (least > 1 && std::ranges::none_of(own, [least](const DraftTriangle& t) { return t.corners >= least; })) {
+            --least;
+        }
+        counts.partly += least < 3 ? 1 : 0;
+        std::map<std::tuple<bool, uint32_t, uint32_t, uint32_t>, std::vector<std::array<float, 3>>> by_object;
+        bool two_sided = false;
+        for (const DraftTriangle& t : own) {
+            if (t.corners < least) {
+                continue;
+            }
+            const rt_relit_world::InventoryMesh& m = core::at(meshes, t.mesh);
+            const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
+            if (material == nullptr) {
+                continue;
+            }
+            const TextureImage* texture = core::at(material->textures(), 0);
+            const auto sector = sectors.find(m.mesh);
+            const bool object = m.object != nullptr;
+            by_object[std::make_tuple(object, object || sector == sectors.end() ? 0U : sector->second,
+                                      material->checksum(), texture != nullptr ? texture->checksum : 0U)]
+                .push_back(t.centroid);
+            two_sided = two_sided || m.read->two_sided;
+        }
+        for (auto& [key, centroids] : by_object) {
+            const auto& [object, sector, material, texture] = key;
+            if (!object && sector == 0U) {
+                ++counts.unkeyed;
+                continue;
+            }
+            rt::LightSurface surface{.object = object, .sector = sector, .material = material, .texture = texture};
+            const auto total = totals.find(std::make_tuple(sector, material, texture));
+            if (!object && total != totals.end() && total->second == centroids.size()) {
+                ++counts.whole;
+            } else {
+                std::ranges::sort(centroids);
+                counts.triangles += centroids.size();
+                surface.triangles = std::move(centroids);
+            }
+            light.surfaces.push_back(std::move(surface));
+        }
+        if (light.surfaces.empty()) {
+            continue;
+        }
+        draft_colour(d, &light);
+        counts.kelvin += light.kelvin_given ? 1 : 0;
+        // its brightness: the radiance the data shows it at (rt_relit_world.cpp switch_lamps) - its flux over pi x the
+        // emitting area that gives its luminance, or (no flux or no luminance) the luminance it is shown at
+        if (d.luminance > 0.0F && d.lumens > 0.0F) {
+            light.flux_lm = d.lumens;
+            light.emitting_m2 = rt::light_emitting_area(d.lumens, d.luminance);
+        } else if (d.luminance > 0.0F) {
+            light.luminance_nits = d.luminance;
+        } else {
+            light.luminance_nits = unit_luminance * y / kPiF; // (the data's light / pi)
+        }
+        light.faces = two_sided ? rt::LightFaces::kBoth : rt::LightFaces::kFront;
+        light.pattern = d.kind == rt::EmitterKind::kTextured ? rt::LightPattern::kTexels : rt::LightPattern::kWhole;
+        counts.texels += light.pattern == rt::LightPattern::kTexels ? 1 : 0;
+        if (d.game_light != 0U) {
+            light.on = {.kind = rt::LightSwitchKind::kNode, .node = d.game_light};
+            ++counts.by_node;
+        } else if (d.switch_sky >= rt::kLampAlwaysOn) {
+            light.on = {.kind = rt::LightSwitchKind::kAlways};
+            ++counts.always;
+        } else if (d.switch_sky > 0.0F) {
+            light.on = {.kind = rt::LightSwitchKind::kPhotocell, .photocell = d.switch_sky};
+            ++counts.photocell;
+        } else {
+            light.on = {.kind = rt::LightSwitchKind::kDark};
+            ++counts.dark_switch;
+        }
+        light.draft = draft_note(l);
+        counts.surfaces += light.surfaces.size();
+        ++counts.lights;
+        file.lights.push_back(std::move(light));
+    }
+    // (a draft made before at another time of day - whose meshes this one doesn't show: the night state's) merged
+    const std::string folder = std::string(build_info::executable_directory()) + kDraftFolder;
+    const std::string path = folder + "\\" + rt::light_file_name(inv.scene);
+    std::size_t merged = 0;
+    {
+        std::string text;
+        rt::LightFile before;
+        if (fs::read_text(path, &text) && rt::read_light_file(text, &before, nullptr) && before.scene == file.scene) {
+            merged = merge_drafts(before, &file);
+        }
+    }
+    // the lights with no surface in any draft
+    std::string listed;
+    for (const Lamp* l : unplaced) {
+        if (std::ranges::any_of(file.lights, [l](const rt::LightEntry& e) { return lamp_of_note(e.draft) == l->index; })) {
+            continue;
+        }
+        ++counts.unplaced;
+        const rt::RelitLamp& d = l->data;
+        listed += text::format("%s{ \"id\": %s, \"at\": %s, \"flux_lm\": %.6g, \"colour\": %s%s }",
+                               listed.empty() ? "\n    " : ",\n    ", json_text(draft_id(*l)).c_str(),
+                               json_vec(d.position).c_str(), static_cast<double>(d.lumens), json_colour(d.light).c_str(),
+                               d.game_light != 0U ? text::format(", \"node\": \"%08x\"", d.game_light).c_str() : "");
+    }
+    if (!listed.empty()) {
+        file.unplaced = "[" + listed + "\n  ]";
+    }
+    // the light cards the rule hides: their materials (a light volume's in its sector)
+    std::set<std::string> hidden;
+    for (const auto& [mesh, sector] : sectors) {
+        if (mesh == nullptr || mesh->material() == nullptr) {
+            continue;
+        }
+        if (rt_record::light_card_material(mesh->material())) {
+            hidden.insert(rt::light_card_key(0, mesh->material()->checksum()));
+        } else if (rt_record::light_volume_mesh(mesh)) {
+            hidden.insert(rt::light_card_key(sector, mesh->material()->checksum()));
+        }
+    }
+    hidden.insert(file.hide.begin(), file.hide.end()); // (with the draft's before)
+    file.hide.assign(hidden.begin(), hidden.end());
+    counts.cards = file.hide.size();
+    fs::disk().make_folders(folder.c_str());
+    const fs::Written written = fs::write_text(path, rt::write_light_file(file));
+    get_log("lights draft: scene %08x (%s) - %zu lights on %zu surfaces (%zu lights on triangles only partly theirs; "
+            "%zu surfaces every triangle of their material, %zu triangles named), %zu by a black body's temperature, "
+            "%zu lamp-texel patterns; switches: %zu light nodes, %zu "
+            "always, %zu photocells, %zu dark; %zu emitting surfaces dark in the data (left out), %zu lights with no "
+            "surface (unplaced), %zu surfaces with no sector (left out), %zu light cards the rule hides; the level's own "
+            "sun %s; %zu lights joined with the draft made before (another time of day) -> %s%s",
+            inv.scene, file.level.empty() ? "level not named" : file.level.c_str(), counts.lights, counts.surfaces,
+            counts.partly,
+            counts.whole, counts.triangles, counts.kelvin, counts.texels, counts.by_node, counts.always, counts.photocell,
+            counts.dark_switch, counts.dark, counts.unplaced, counts.unkeyed, counts.cards,
+            file.sun_given ? "the baked sun" : "none", merged, path.c_str(),
+            written.written && written.closed ? "" : " (NOT WRITTEN)");
+}
+
 // The quantised place of a vertex (a key).
 uint64_t place_key(const Vec3& p)
 {
@@ -726,6 +1143,9 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
         }
     }
     write_inventory(inv.get());
+    if (draft_on()) {
+        write_draft(*inv, meshes, *data, sectors); // (round LD1: the level's light file drafted)
+    }
     std::size_t away = 0;
     for (const Lamp& l : inv->lamps) {
         away += l.away ? 1 : 0;
@@ -743,10 +1163,10 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
 void step()
 {
     State& st = state();
-    if (!on()) {
+    if (!on() && !draft_on()) {
         return;
     }
-    if (!st.listening) {
+    if (!st.listening && on()) {
         rt::add_view_listener(&st.view);
         st.listening = true;
     }
