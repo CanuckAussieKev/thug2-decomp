@@ -2965,9 +2965,10 @@ std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<u
             if (off_in_bake && !head.other_state && !head.marked) {
                 continue;
             }
-            // (round LAMPS2 - rule 2) a texture the bake shaded like the surface round it is paint - a poster, a decal -,
-            // never a light's lamp (a sign's own light is drawn unshaded)
-            if (head.kind == EmitterKind::kTextured && !head.unshaded && !head.marked) {
+            // (round LAMPS2 - rule 2; round LAMPS5 - painted_surface) a texture the bake shaded like the surface round it
+            // is paint - a poster, a decal, a stripe -, never a light's lamp, a card drawn near it or not (a sign's, a
+            // lens's own light is drawn unshaded)
+            if (painted_surface(head)) {
                 continue;
             }
             const Vec3 apart = minus(head.position, light.position);
@@ -4180,6 +4181,148 @@ bool unconfirmed_candidate(const RelitLamp& lamp)
     return candidate_kind(lamp.kind) && !lamp.marked && !lamp.drawn_lit;
 }
 
+bool painted_surface(const RelitLamp& lamp)
+{
+    return lamp.kind == EmitterKind::kTextured && !lamp.unshaded && lamp.pools.empty();
+}
+
+namespace {
+Vec3 mesh_centre(const RelitMesh& mesh)
+{
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    for (const Vec3& at : mesh.positions) {
+        x += static_cast<double>(x_of(at));
+        y += static_cast<double>(y_of(at));
+        z += static_cast<double>(z_of(at));
+    }
+    const double count = static_cast<double>(std::max<std::size_t>(mesh.positions.size(), 1));
+    return {static_cast<float>(x / count), static_cast<float>(y / count), static_cast<float>(z / count)};
+}
+} // namespace
+
+Vec3 relit_twin_direction(const TwinTransform& turn, const Vec3& direction)
+{
+    return {(turn.cos_turn * x_of(direction)) - (turn.sin_turn * z_of(direction)), y_of(direction),
+            (turn.sin_turn * x_of(direction)) + (turn.cos_turn * z_of(direction))};
+}
+
+Vec3 relit_twin_point(const TwinTransform& turn, const Vec3& point)
+{
+    const Vec3 turned = relit_twin_direction(turn, minus(point, turn.from_centre));
+    return {x_of(turn.to_centre) + x_of(turned), y_of(turn.to_centre) + y_of(turned), z_of(turn.to_centre) + z_of(turned)};
+}
+
+bool relit_twin_transform(const RelitMesh& from, const RelitMesh& to, TwinTransform* out)
+{
+    if (from.positions.empty() || from.positions.size() != to.positions.size() || from.triangles != to.triangles ||
+        from.colours != to.colours) {
+        return false;
+    }
+    TwinTransform turn{.from_centre = mesh_centre(from), .to_centre = mesh_centre(to)};
+    // the turn about the vertical: from the vertex furthest from the centre across (any other agrees or it is no copy)
+    std::size_t far = 0;
+    float far_across = -1.0F;
+    for (std::size_t vi = 0; vi < from.positions.size(); ++vi) {
+        const Vec3 d = minus(core::at(from.positions, vi), turn.from_centre);
+        const float across = (x_of(d) * x_of(d)) + (z_of(d) * z_of(d));
+        if (across > far_across) {
+            far_across = across;
+            far = vi;
+        }
+    }
+    if (far_across > kTwinTolerance * kTwinTolerance) {
+        const Vec3 a = minus(core::at(from.positions, far), turn.from_centre);
+        const Vec3 b = minus(core::at(to.positions, far), turn.to_centre);
+        const float angle = std::atan2(z_of(b), x_of(b)) - std::atan2(z_of(a), x_of(a));
+        turn.cos_turn = std::cos(angle);
+        turn.sin_turn = std::sin(angle);
+    }
+    for (std::size_t vi = 0; vi < from.positions.size(); ++vi) {
+        const Vec3 apart = minus(relit_twin_point(turn, core::at(from.positions, vi)), core::at(to.positions, vi));
+        if (dot(apart, apart) > kTwinTolerance * kTwinTolerance) {
+            return false;
+        }
+    }
+    *out = turn;
+    return true;
+}
+
+std::vector<uint32_t> relit_twin_classes(std::span<const RelitMesh> meshes, std::span<const uint64_t> looks,
+                                         std::vector<TwinTransform>* turns)
+{
+    std::vector<uint32_t> classes(meshes.size(), kNoTwin);
+    if (turns != nullptr) {
+        turns->assign(meshes.size(), TwinTransform{});
+    }
+    // (the candidates for one class: the same look, vertex and triangle counts and colours - hashed)
+    std::unordered_map<uint64_t, std::vector<std::size_t>> buckets;
+    for (std::size_t mi = 0; mi < meshes.size() && mi < looks.size(); ++mi) {
+        const RelitMesh& mesh = core::at(meshes, mi);
+        if (core::at(looks, mi) == 0 || mesh.positions.empty()) {
+            continue;
+        }
+        uint64_t key = core::at(looks, mi);
+        const auto mix = [&key](uint64_t value) { key = (key ^ value) * 0x100000001B3ULL; };
+        mix(mesh.positions.size());
+        mix(mesh.triangles.size());
+        for (const uint32_t colour : mesh.colours) {
+            mix(colour);
+        }
+        buckets[key].push_back(mi);
+    }
+    // (in the meshes' order: the same classes whatever the hash map's)
+    std::vector<std::vector<std::size_t>> ordered;
+    ordered.reserve(buckets.size());
+    for (auto& [key, members] : buckets) {
+        if (members.size() > 1) {
+            ordered.push_back(std::move(members));
+        }
+    }
+    std::ranges::sort(ordered, {}, [](const std::vector<std::size_t>& members) { return members.front(); });
+    uint32_t next = 0;
+    for (const std::vector<std::size_t>& members : ordered) {
+        std::vector<std::size_t> firsts; // (each class's first mesh in this bucket)
+        std::vector<uint32_t> ids;
+        for (const std::size_t mi : members) {
+            bool placed = false;
+            for (std::size_t c = 0; c < firsts.size() && !placed; ++c) {
+                TwinTransform turn;
+                if (relit_twin_transform(core::at(meshes, core::at(firsts, c)), core::at(meshes, mi), &turn)) {
+                    core::at(classes, mi) = core::at(ids, c);
+                    if (turns != nullptr) {
+                        core::at(*turns, mi) = turn;
+                    }
+                    placed = true;
+                }
+            }
+            if (!placed) {
+                firsts.push_back(mi);
+                ids.push_back(next++);
+                core::at(classes, mi) = ids.back();
+                if (turns != nullptr) {
+                    const Vec3 centre = mesh_centre(core::at(meshes, mi));
+                    core::at(*turns, mi) = {.from_centre = centre, .to_centre = centre};
+                }
+            }
+        }
+    }
+    // (a class of one is no twin)
+    std::vector<uint32_t> count(next, 0);
+    for (const uint32_t c : classes) {
+        if (c != kNoTwin) {
+            ++core::at(count, c);
+        }
+    }
+    for (uint32_t& c : classes) {
+        if (c != kNoTwin && core::at(count, c) < 2) {
+            c = kNoTwin;
+        }
+    }
+    return classes;
+}
+
 FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBounds& bounds,
                                    std::span<const RelitMesh> meshes, std::span<const uint8_t> cards, RayTracing& tracer)
 {
@@ -4570,6 +4713,8 @@ const char* relit_lamp_source_name(RelitLampSource source)
         return "the game's light - model";
     case RelitLampSource::kJoined:
         return "joined to its fixture's lamp";
+    case RelitLampSource::kTwin:
+        return "an identical fixture's evidence";
     }
     return "?";
 }
@@ -4782,8 +4927,10 @@ LampModelCounts relit_lamp_models(std::span<RelitLamp> lamps, std::span<const Re
         // scene_lights.cpp) adding enough to a poster's vertices to reach full brightness.
         // (Round LAMPS3) A pool of light drawn under it is no poster's: a pool card it took (RelitLamp::pools) says it
         // lights the floor (fixture_of: a luminaire, then).
-        const bool painted =
-            fixture == LampFixture::kSign && lamp.kind == EmitterKind::kTextured && !lamp.unshaded && lamp.pools.empty();
+        // (Round LAMPS5 - painted_surface) For every fixture a texture can draw, not signs alone: a tube, a panel or a
+        // bulb drawn in a shaded texture is paint too, whatever the bake solved round it (Training's half pipe stripes,
+        // told by the pendant's light falling on them) or a card drawn near it.
+        const bool painted = painted_surface(lamp);
         if (painted) {
             source = RelitLampSource::kNotAFixture;
             lamp.light = {};

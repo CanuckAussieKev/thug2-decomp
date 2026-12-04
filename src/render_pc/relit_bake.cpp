@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -786,6 +787,216 @@ void join_lamps(std::span<rt::RelitLamp> lamps, std::span<const uint32_t> joined
             count, moved);
 }
 
+// (round LAMPS5 - same fixture, same answer) A lamp is recognised by what it is: its head's mesh - the fixture object
+// (rt_relit.h relit_twin_classes: one object placed more than once). The evidence of one instance of a fixture is
+// evidence for every identical one in the level:
+//   - a lamp whose head is a fixture's whole mesh (its marks all in that mesh) is that fixture's instance;
+//   - an instance's own evidence of its flux is the bake's measure (solved) or the light cards drawn for it (its pools,
+//     its glare, a card's core); a light node's reach or a fixture's kind is no measure of this fixture's light;
+//   - the fixture's light (named "the fixture's evidence"): the median flux of its instances with evidence of their own
+//     (each its fixture kind and colour), else of all its instances;
+//   - an instance with evidence keeps its own; one without takes the fixture's kind, colour and flux (source kTwin; a light
+//     node's switch stays its own);
+//   - a copy of the fixture with no lamp on it (no head: no node or card found it, the bake couldn't tell it) is a lamp
+//     too: the fixture's light at its place (moved and turned with its mesh), the same marks on its own vertices, its
+//     switch the fixture's (source kTwin).
+// Before, the light depended on which copy a node or card happened to find: Training's hall troffers - one 24-vertex
+// mesh each - lit as a 12 000 lm high-bay where node afe4d9d8 hung, a 5 000 lm "bulb" where d8e3e94e did (its floor
+// nearer), and dark where neither did. Returns the lamps added (their light traced by the caller).
+struct TwinResult {
+    std::size_t first_added = 0;
+    std::size_t added = 0;
+    std::size_t matched = 0;  // instances without evidence given the fixture's light
+    std::size_t fixtures = 0; // fixtures (classes) with a lamp on one of their copies
+};
+TwinResult twin_fixtures(std::span<const rt::RelitMesh> meshes, std::vector<rt::RelitLamp>* lamps,
+                         std::vector<std::vector<rt::RelitEmitting>>* emitting, std::vector<double>* drawn,
+                         std::vector<double>* shown, std::vector<double>* emitted, std::vector<double>* own_found,
+                         double unit_lux)
+{
+    TwinResult result{.first_added = lamps->size()};
+    std::vector<uint32_t> ids;
+    ids.reserve(meshes.size());
+    for (const rt::RelitMesh& mesh : meshes) {
+        ids.push_back(mesh.id);
+    }
+    const std::vector<uint64_t> looks = rt_record::mesh_looks(ids);
+    std::vector<rt::TwinTransform> turns;
+    const std::vector<uint32_t> classes = rt::relit_twin_classes(meshes, looks, &turns);
+    // each lamp's head mesh (all its marks in one mesh; kNoEmitter: none or several)
+    constexpr std::size_t kNoMesh = static_cast<std::size_t>(-1);
+    constexpr std::size_t kSeveral = static_cast<std::size_t>(-2);
+    std::vector<std::size_t> head_mesh(lamps->size(), kNoMesh);
+    std::vector<uint8_t> mesh_lit(meshes.size(), 0);
+    for (std::size_t mi = 0; mi < emitting->size() && mi < meshes.size(); ++mi) {
+        for (const rt::RelitEmitting& mark : core::at(*emitting, mi)) {
+            if (mark.lamp >= lamps->size() || !(luma(core::at(*lamps, mark.lamp).light) > 0.0F)) {
+                continue;
+            }
+            core::at(mesh_lit, mi) = 1;
+            std::size_t& head = core::at(head_mesh, mark.lamp);
+            head = head == kNoMesh || head == mi ? mi : kSeveral;
+        }
+    }
+    struct Fixture {
+        std::vector<uint32_t> instances;
+        std::vector<std::size_t> unlit; // (copies with no lit lamp's mark)
+    };
+    std::map<uint32_t, Fixture> fixtures; // (by class: in its order)
+    for (std::size_t li = 0; li < head_mesh.size(); ++li) {
+        const std::size_t mi = core::at(head_mesh, li);
+        if (mi < meshes.size() && core::at(classes, mi) != rt::kNoTwin) {
+            fixtures[core::at(classes, mi)].instances.push_back(static_cast<uint32_t>(li));
+        }
+    }
+    // (a fixture of several meshes - a troffer's housing and its tubes' plane - is lit when any of them is: a copy whose
+    // box comes within a fitting's depth of a lit mesh's (kPartGap: Training's tube planes hang 5 units over their
+    // housings) is a part of a fixture that has its lamp already)
+    constexpr float kPartGap = 0.3F * 39.37F;
+    std::vector<std::array<float, 6>> boxes(meshes.size(), {1e30F, 1e30F, 1e30F, -1e30F, -1e30F, -1e30F});
+    for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+        std::array<float, 6>& box = core::at(boxes, mi);
+        for (const rt::Vec3& at : core::at(meshes, mi).positions) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(box, k) = std::min(core::at(box, k), core::at(at, k));
+                core::at(box, k + 3) = std::max(core::at(box, k + 3), core::at(at, k));
+            }
+        }
+    }
+    std::vector<std::size_t> lit_meshes;
+    for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+        if (core::at(mesh_lit, mi) != 0) {
+            lit_meshes.push_back(mi);
+        }
+    }
+    const auto meets_lit = [&](std::size_t mi) {
+        const std::array<float, 6>& box = core::at(boxes, mi);
+        return std::ranges::any_of(lit_meshes, [&](std::size_t other) {
+            const std::array<float, 6>& lit = core::at(boxes, other);
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (core::at(box, k) > core::at(lit, k + 3) + kPartGap || core::at(lit, k) > core::at(box, k + 3) + kPartGap) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    };
+    std::size_t part_lit = 0;
+    for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+        const auto found = core::at(classes, mi) != rt::kNoTwin ? fixtures.find(core::at(classes, mi)) : fixtures.end();
+        if (found == fixtures.end() || core::at(mesh_lit, mi) != 0) {
+            continue;
+        }
+        if (meets_lit(mi)) {
+            ++part_lit;
+            continue;
+        }
+        found->second.unlit.push_back(mi);
+    }
+    const auto evidenced = [](const rt::RelitLamp& lamp) {
+        return static_cast<rt::RelitLampSource>(lamp.source) == rt::RelitLampSource::kSolved || !lamp.pools.empty() ||
+               lamp.glare > 0.0F || lamp.card_area > 0.0F;
+    };
+    for (auto& [id, fixture] : fixtures) {
+        ++result.fixtures;
+        std::vector<uint32_t> told;
+        for (const uint32_t li : fixture.instances) {
+            if (evidenced(core::at(*lamps, li))) {
+                told.push_back(li);
+            }
+        }
+        std::vector<uint32_t>& pick = told.empty() ? fixture.instances : told;
+        std::ranges::sort(pick, [&](uint32_t a, uint32_t b) {
+            const float la = core::at(*lamps, a).lumens;
+            const float lb = core::at(*lamps, b).lumens;
+            return la != lb ? la < lb : a < b;
+        });
+        const uint32_t model = core::at(pick, pick.size() / 2); // (the median instance)
+        const rt::RelitLamp fixture_lamp = core::at(*lamps, model);
+        const float fixture_intensity = rt::relit_lamp_intensity_for(fixture_lamp, fixture_lamp.lumens, unit_lux);
+        for (const uint32_t li : fixture.instances) {
+            rt::RelitLamp& lamp = core::at(*lamps, li);
+            if (li == model || evidenced(lamp) || !(fixture_intensity > 0.0F)) {
+                continue;
+            }
+            // (the fixture's colour and flux, sent by this lamp's own shape: its intensity for that flux)
+            lamp.fixture = fixture_lamp.fixture;
+            const float intensity = rt::relit_lamp_intensity_for(lamp, fixture_lamp.lumens, unit_lux);
+            lamp.light = rt::scaled(fixture_lamp.light, intensity / fixture_intensity);
+            lamp.source = static_cast<uint8_t>(rt::RelitLampSource::kTwin);
+            // (and the fixture's head: the same vertices of its own copy glow - a head found by its own flux's area
+            // took more or less of the fitting: one troffer's tubes, its twin's whole housing)
+            const std::size_t own_mesh = core::at(head_mesh, li);
+            const std::size_t model_mesh = core::at(head_mesh, model);
+            if (own_mesh == model_mesh) {
+                continue; // (two lamps on one copy: its head stays)
+            }
+            std::vector<rt::RelitEmitting>& marks = core::at(*emitting, own_mesh);
+            std::erase_if(marks, [li](const rt::RelitEmitting& mark) { return mark.lamp == li; });
+            for (const rt::RelitEmitting& mark : core::at(*emitting, model_mesh)) {
+                if (mark.lamp == model) {
+                    marks.push_back({.vertex = mark.vertex, .lamp = li});
+                }
+            }
+            std::ranges::sort(marks, [](const rt::RelitEmitting& a, const rt::RelitEmitting& b) { return a.vertex < b.vertex; });
+            core::at(*drawn, li) = core::at(*drawn, model);
+            core::at(*shown, li) = core::at(*shown, model);
+            core::at(*emitted, li) = core::at(*emitted, model);
+            core::at(*own_found, li) = core::at(*own_found, model);
+            rt::relit_lamp_photometry(&lamp, unit_lux);
+            ++result.matched;
+        }
+        const std::size_t from = core::at(head_mesh, model);
+        for (const std::size_t to : fixture.unlit) {
+            // (the fixture's lamp moved and turned with its mesh: back to the class's first mesh, then to this copy)
+            const rt::TwinTransform& there = core::at(turns, from);
+            const rt::TwinTransform back{.from_centre = there.to_centre,
+                                         .to_centre = there.from_centre,
+                                         .cos_turn = there.cos_turn,
+                                         .sin_turn = -there.sin_turn};
+            const rt::TwinTransform& here = core::at(turns, to);
+            const auto moved = [&](const rt::Vec3& point) {
+                return rt::relit_twin_point(here, rt::relit_twin_point(back, point));
+            };
+            const auto turned = [&](const rt::Vec3& direction) {
+                return rt::relit_twin_direction(here, rt::relit_twin_direction(back, direction));
+            };
+            rt::RelitLamp copy = fixture_lamp;
+            copy.position = moved(fixture_lamp.position);
+            copy.axis = turned(fixture_lamp.axis);
+            copy.node_at = moved(fixture_lamp.node_at);
+            copy.source = static_cast<uint8_t>(rt::RelitLampSource::kTwin);
+            const auto added = static_cast<uint32_t>(lamps->size());
+            for (const rt::RelitEmitting& mark : core::at(*emitting, from)) {
+                if (mark.lamp == model) {
+                    core::at(*emitting, to).push_back({.vertex = mark.vertex, .lamp = added});
+                }
+            }
+            std::ranges::sort(core::at(*emitting, to), [](const rt::RelitEmitting& a, const rt::RelitEmitting& b) {
+                return a.vertex < b.vertex;
+            });
+            lamps->push_back(copy);
+            drawn->push_back(core::at(*drawn, model));
+            shown->push_back(core::at(*shown, model));
+            emitted->push_back(core::at(*emitted, model));
+            own_found->push_back(core::at(*own_found, model));
+            ++result.added;
+        }
+        if (!fixture.unlit.empty() || fixture.instances.size() > 1) {
+            get_log("relit bake: fixture %u (%zu copies of mesh %zu's) - %zu lamps on it, %zu with evidence of their own; the "
+                    "fixture's light lamp %u's: %s, %.0f lm; %zu copies with no lamp lit by it",
+                    id, fixture.instances.size() + fixture.unlit.size(), from, fixture.instances.size(), told.size(), model,
+                    rt::fixture_name(static_cast<rt::LampFixture>(fixture_lamp.fixture)).data(),
+                    static_cast<double>(fixture_lamp.lumens), fixture.unlit.size());
+        }
+    }
+    get_log("relit bake: identical fixtures (rt_relit.h relit_twin_classes) - %zu fixtures with a lamp on a copy; %zu lamps "
+            "without evidence given their fixture's light, %zu copies with no lamp lit as theirs (%zu copies a part of a "
+            "fixture lit already)",
+            result.fixtures, result.matched, result.added, part_lit);
+    return result;
+}
+
 // (round NOBIAS - one owner, one energy) A lamp whose surface shows it sends its flux from that surface: its luminance
 // is its flux over pi x the area its marked vertices draw (emitting_vertices' `drawn`, x the faces it sends from - round
 // EMIT), whatever its kind's or the
@@ -1099,10 +1310,13 @@ void log_told_lamps(std::span<const rt::RelitLamp> solved, std::span<const rt::R
                                             .c_str()
                 : lamp.other_state ? " - another state's surface"
                                    : "",
-                text::format(" [%s%s%s%s pools %zu (%.0f lm) glare %.2f m^2 card %.2f m^2]", lamp.unshaded ? "unshaded " : "",
-                             lamp.drawn_lit ? "drawn-lit " : "", lamp.marked ? "marked " : "",
-                             lamp.on_fitting ? "on-fitting" : "", lamp.pools.size(), static_cast<double>(lamp.pool_lumens),
-                             static_cast<double>(lamp.glare), static_cast<double>(lamp.card_area))
+                text::format(" [%s%s%s%s pools %zu (%.0f lm) glare %.2f m^2 card %.2f m^2; reach %.0f, light %.4g %.4g %.4g]",
+                             lamp.unshaded ? "unshaded " : "", lamp.drawn_lit ? "drawn-lit " : "",
+                             lamp.marked ? "marked " : "", lamp.on_fitting ? "on-fitting" : "", lamp.pools.size(),
+                             static_cast<double>(lamp.pool_lumens), static_cast<double>(lamp.glare),
+                             static_cast<double>(lamp.card_area), static_cast<double>(lamp.reach),
+                             static_cast<double>(std::get<0>(lamp.light)), static_cast<double>(std::get<1>(lamp.light)),
+                             static_cast<double>(std::get<2>(lamp.light)))
                     .c_str());
     }
     for (std::size_t kind = 0; kind < none.size(); ++kind) {
@@ -2272,6 +2486,43 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         std::vector<std::vector<rt::RelitEmitting>> emitting =
             emitting_vertices(meshes, lamps, mesh_of, &drawn_areas, &shown_areas, &emitted_areas, &own_found, &joined);
         join_lamps(lamps, joined);
+        {
+            // (round LAMPS5) identical fixtures, one answer; the lamps it adds traced as the others were (their links
+            // after the others' at each vertex)
+            const TwinResult twins = twin_fixtures(meshes, &lamps, &emitting, &drawn_areas, &shown_areas, &emitted_areas,
+                                                   &own_found, rt::unit_illuminance());
+            if (twins.added > 0 && model.valid) {
+                std::vector<rt::RelitVertices> scratch = light;
+                rt::RelitLampLinks added_links;
+                rt::RelitStats added_stats;
+                rt::trace_relit_lamps(meshes, {}, std::span<const rt::RelitLamp>(lamps).subspan(twins.first_added), tracer,
+                                      &scratch, &added_stats, &added_links);
+                for (std::size_t mi = 0; mi < links.size() && mi < added_links.size(); ++mi) {
+                    rt::RelitMeshLinks& was = core::at(links, mi);
+                    const rt::RelitMeshLinks& more = core::at(added_links, mi);
+                    if (more.links.empty() || was.first.size() != more.first.size()) {
+                        continue;
+                    }
+                    rt::RelitMeshLinks merged;
+                    merged.first.reserve(was.first.size());
+                    merged.links.reserve(was.links.size() + more.links.size());
+                    for (std::size_t vi = 0; vi + 1 < was.first.size(); ++vi) {
+                        merged.first.push_back(static_cast<uint32_t>(merged.links.size()));
+                        for (uint32_t k = core::at(was.first, vi); k < core::at(was.first, vi + 1); ++k) {
+                            merged.links.push_back(core::at(was.links, k));
+                        }
+                        for (uint32_t k = core::at(more.first, vi); k < core::at(more.first, vi + 1); ++k) {
+                            rt::RelitLampLink link = core::at(more.links, k);
+                            link.lamp += static_cast<uint32_t>(twins.first_added);
+                            merged.links.push_back(link);
+                        }
+                    }
+                    merged.first.push_back(static_cast<uint32_t>(merged.links.size()));
+                    was = std::move(merged);
+                }
+                rt::relit_lamp_light(meshes, light, links, lamps);
+            }
+        }
         const std::vector<uint8_t> dropped = drawn_luminances(lamps, drawn_areas, shown_areas, emitted_areas, own_found);
         for (std::vector<rt::RelitEmitting>& marks : emitting) {
             std::erase_if(marks, [&dropped](const rt::RelitEmitting& mark) {

@@ -149,6 +149,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     it first shows in), `time_s`, `game` (the game's frame), `dt_ms` and the camera's position and direction.
     `screenshot` takes one picture as the screenshot key does (the picture, its sidecar and the folder's work are on a
     worker thread; the log's "screenshot: saved" line).
+    In photo mode (`console photo on`, `console photo at <x> <y> <z> <yaw> <pitch>` - the game held, the HUD and the skater
+    hidden) only `console`, `echo`, `screenshot` and `wait <frames>` run; a wait counts the held frames drawn, so the
+    picture settles before the screenshot (`console photo at ...;wait 300;screenshot`).
     E.g. the user's screenshot spot, still and drifting sideways:
     `-Level foun -Commands "waitfor level foun 150;teleport -4087.3 -390 2386.6 -177.3;camera -4080.9 -293.7 2523.3 -0.044 -0.311 -0.949;wait 60;capture 120 still;camera -4080.9 -293.7 2523.3 -0.044 -0.311 -0.949 0.05 0 0;capture 120 side"`.
   - **One ray, two ways** (ray tracing's check against the game's collision): `rtprobe <x> <y> <z> <dx> <dy> <dz> [max]`

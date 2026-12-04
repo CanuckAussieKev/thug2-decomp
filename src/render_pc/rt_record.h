@@ -75,6 +75,9 @@ struct EmissionTexelQuery {
     bool lamp_texels = false;
 };
 [[nodiscard]] std::vector<std::array<float, 3>> emission_texels(std::span<const EmissionTexelQuery> queries);
+// (round LAMPS5 - a fixture by what it is) Each mesh's look - its material's name and its first texture's (the material
+// high, the texture low) - by its id (rt::MeshId); 0 for a mesh not registered or without a material.
+[[nodiscard]] std::vector<uint64_t> mesh_looks(std::span<const uint32_t> ids);
 // (round SUBPIX) The emission map of `mesh`'s first texture under `code` (engine/gfx/rt_emission_map.h) as a texture of
 // the Gpu's - linear halves, every level of the chain -, made once per texture and code and shared: a reference the
 // caller gives back with release_emission_map. Null when it can't be made.
