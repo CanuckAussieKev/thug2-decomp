@@ -1426,8 +1426,8 @@ bakes their light into the vertex colours round them - no shadows, nothing on th
 lights for a ray-traced pass (`gpu_vulkan/vulkan_rt_lights.h`, the light sources in `engine/gfx/rt_lights.h`).
 `rt_lights=auto` (the default since 2026-11-15) sets the pass up but lights only after dark: with the time of day by
 its lamps' amount (dusk to dawn), without it only in a dark level (the emitters' median brightness below); 0 never.
-- **Sources.** The frame record's point lights (the level's light nodes - `engine/gfx/scene_lights.h` - and any a script
-  makes), and the level's **emitters**, found once a world by `render_pc/rt_record.cpp` (after the structures settle):
+- **Sources.** (Round LAMPS6: no lamp, no light - the frame record's point lights, the level's light nodes and any a
+  script makes, light nothing.) The level's **emitters**, found once a world by `render_pc/rt_record.cpp` (after the structures settle):
   *glows* - world meshes whose first pass blends additively (modes 1, 2: lamp halos, neon tubes, light cones, light
   pools), moving ones (UV wibble, texture animation: water, caustics) left out; and, only in a **dark level** (its
   world's median vertex brightness at most 64 of the white 128), *self-lit* triangles - opaque ones whose dimmest corner
@@ -2631,7 +2631,8 @@ the store's.
 - **Bounce** (`rt_gi`): adds nothing while the level has a light field - the world's and the objects' bounce is the
   store's (one owner); `rt_gi_strength` retired.
 - **Lamps**: on a level relit from its data the lamps pass shines the solved emitters alone
-  (`rt::LevelEmitters::solved`) - the frame record's point lights carry the game's colours.
+  (`rt::LevelEmitters::solved`) - (round LAMPS6) and a level without relit data shines none: the frame record's point
+  lights are no lamps.
 - **Still not done**: the objects' raster shading is still Direct3D's form summed linearly (Lambert per light, the
   specular of the old GGX on the linear lights, added after the program) - round M's per-pixel `brdf_direct` /
   `brdf_ambient` on the same light terms is its work; the probes are per cell from the vertices (a path tracer's
@@ -5223,6 +5224,45 @@ term by term), held still closer to the reference (6.69 -> 5.63). Cost (frame_be
 after, after, base; 1707 x 960 drawn): tr 14.12 / 13.47 / 13.71 / 13.89 ms, ba 27.64 / 27.56 / 27.44 / 27.82 ms -
 neutral.
 
+### Round LAMPS6: no lamp, no light (relit data v34)
+
+The user's rule, every level, always: a light with no lamp object lights nothing. The light list is the fixtures'
+emitting triangles, the sun and the sky.
+
+- **The bake** (relit_bake.cpp `no_fitted_lights`): every lamp whose surface emits nothing is dark - light nodes too.
+  Before, a light node that took no fixture (or whose head showed nothing) kept a small analytic light at its authored
+  place (`RelitLamp::node_at`, deleted). Barcelona's harbour green - 73 neon nodes on the pier's wave rails, 6 - 8 m up,
+  no fixture drawn at them - is gone; so is every other fixture-less node.
+- **The game's own point lights** (the frame record's - the light nodes as the original lights its vertices): no lamps
+  anywhere. Deleted: the fallback that shone them where a level had no relit data (`scene_lighting`, the lamps pass's
+  `ViewLightRequest::points`), the rain's drops lit by them at every level, `rt_light_list.h` `point_emitter`, and the
+  `rt_lights_level` setting. The analytic lamp group stays for the checks' scenes and `pt ref`'s every-lamp-analytic run.
+- **What it costs the night** (the bake's log, "dark (no lamp, no light)"): the light nodes dark and their flux -
+  Australia 60 of 60 (295 klm), Barcelona 168 of 172 (485 klm), Boston 130 of 139 (332 klm), nj 83 of 83 (410 klm), New
+  Orleans 57 of 149 (107 klm), Training 2 of 13 (10 klm). In the daylight bakes a night's light node finds no fixture:
+  it is off in the bake, so its head must be night geometry or a card's mark (round FG), and a lamp head drawn in a
+  texture is shaded in the day (round LAMPS5's paint) - the evidence of where the night's lamps are is not in a
+  daylight bake. Australia's beach street lamps (twin heads with lamp texels underneath, no node or card at them, the
+  bake's solve round them a daylight one) are real fixtures with no evidence; nj has no lamp at night.
+- **The paint rule audited** (the lamps round LAMPS5 darkened, v32 -> v33 bake lists: Australia 20, Boston 10, nj 18,
+  New Orleans 84, School 10): Boston's are under the world (y -3 100: objects parked at the origin) or slivers; nj's
+  "ceiling panels" are the roof's undersides and ceiling triangles (6 - 12 m^2); School's are wall and ceiling triangles
+  with halo cards drawn near; Australia's are the street lamps' heads above - real, but told apart from Training's
+  stripes by no evidence a daylight bake holds (both roofed, shaded, "solved" by the bake round them). The rule stands.
+- **The crash markers**: every view listener's order is named (the denoiser, layer 1's two passes, the camera's meter,
+  `pt ref`'s picture - now `ViewOrder::kPathReference` - and the debug views) and the crash check lists them all.
+
+Measured (night, 1920 x 1080, DLSS Quality + RR, 1280 x 720 drawn; base = main + v33, after = v34, one session each).
+scene_bias (512 spp) base -> after: tru 0.928 -> 0.932, tr 0.962 -> 0.959, trq 0.961 -> 0.952, ba 0.961 -> 0.966, ban
+1.153 -> 1.164, bas 1.207 -> 1.270 (both pictures x 0.7 - the scaffold net's see-through difference with less light
+behind it). Training's trq in a pan (moving against its converged picture): base 2.30 (mean ratio 0.997), 2.03 (0.998)
+and 2.03 (1.004) with LAMPS5's own TR bake; after 2.15 (0.989) - round LAMPS5's 7 - 14 % brightening does not
+reproduce in three base sessions (term by term at base: the lamps' term 1.95 (1.013), the indirect's 1.01 (0.991)).
+Direct light against the bake's: Training 0.087 -> 0.085, Barcelona 0.049 -> 0.021. Inventory after: Training 18 lamps
+with a surface, 212 glows with no light, 21 dark; Barcelona 27 / 386 / 184 dark. Cost (frame_bench tr, ba at night; the
+main install's settings, 1707 x 960 drawn; device span, pairs base, after, after, base): ba 27.53 / 26.38 / 26.14 / 28.15
+ms (-1.6 ms: Barcelona's analytic nodes gone), tr 13.91 / 13.54 / 13.56 / 13.69 ms.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
@@ -7259,7 +7299,7 @@ through the tone curve at that EV. `pt off` ends it.
   whose lamp texels all fall between those points at the most it can send, its corners' emission over its area, so no
   emitting triangle is left out) and the
   analytic lamps (flux from the lamp model's photometry: a point 4 pi^2 I core^2, a panel 2 pi^2 I core^2, a line
-  pi^3 I core h) with the frame record's point lights where the level's lamps aren't solved. One alias table picks a
+  pi^3 I core h; round LAMPS6: in the game none - no lamp, no light). One alias table picks a
   light: the distant group (disc and sky) and the local group evenly, each light by its power within its group (pbrt-v4's
   split of infinite lights against local ones; one table by flux alone needs the distant lights' flux through the
   scene's cross-section, and the level's size then decides between the sun and the lamps). `pt ref <samples> [EV100]
@@ -7418,8 +7458,8 @@ specular input against the reference's direct light, -0.30 %.
   that emits at a corner - one whose few lamp texels the 64 points miss at the most it can send, its corners' emission
   over its area: Boston had 19 such, their lamps' light lost, for a lamp with a surface is its surface's alone) and
   every analytic lamp (the level's lamps
-  without a surface of their own - one owner - and the frame record's point lights where the level's lamps aren't
-  solved), picked by power from an alias table. No view cap, no "most important N": the lamps pass's 64-of-103 cut is
+  without a surface of their own - one owner; round LAMPS6: in the game none, the frame record's point lights no lamps
+  either), picked by power from an alias table. No view cap, no "most important N": the lamps pass's 64-of-103 cut is
   gone. The analytic lamps are uploaded as they are each frame (a moving or switching lamp keeps its place: dark lamps
   stay in the list at intensity 0); the triangles are scanned again when the world's instances, the lighting cut or the
   emission the light store holds change (round PX - `rt_lights.h` store_emission: told by the relit world once every
