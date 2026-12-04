@@ -653,8 +653,13 @@ void check_shine_masks()
     const rt::SurfaceCoat coat = rt::surface_coat(ramp, rt::reflection_class_on(ramp, C::kBlendedOpaque));
     expect(coat.strength == 1.0F && coat.masks == (rt::kMaskClear | (1U << rt::kCoatMaskStageShift)),
            "the raster's coat on the quarter pipe: strength 1, pass 1 where clear");
-    const rt::SurfaceCoat none = rt::surface_coat(ramp, rt::reflection_class_on(ramp, C::kSeenThrough));
-    expect(none.strength == 0.0F && none.masks == 0U, "no coat on a seen-through mesh (glass)");
+    // (round U2) a seen-through mesh's in-place material is glass, by the same masks and strength as the coat
+    const rt::SurfaceCoat glass = rt::surface_coat(ramp, rt::reflection_class_on(ramp, C::kSeenThrough));
+    expect(glass.material == rt::kInPlaceGlass && glass.strength == coat.strength && glass.masks == coat.masks,
+           "a seen-through mesh (glass): the glass in-place material, the coat's strength and masks");
+    const rt::SurfaceCoat wet = rt::surface_coat(water, rt::reflection_class_on(water, C::kBlendedOpaque));
+    expect(wet.material == rt::kInPlaceWater && wet.strength == 1.0F && wet.masks == 0U,
+           "water: its whole share, no masks");
 }
 
 // (round SKIN - rt_coverage.h) A blended surface that writes depth, as the prepass keeps it: without a temporal resolve
