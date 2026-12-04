@@ -339,17 +339,16 @@ void note_store_emission_written();
 [[nodiscard]] uint64_t store_emission();
 
 
-// A view's lights: the frame record's point lights and the level's emitters whose reach touches the frustum of
-// `clip_from_world` (D3D's row-vector view x projection), the most important `max` of them (at most kMaxViewLights).
+// A view's lights: the level's emitters whose reach touches the frustum of `clip_from_world` (D3D's row-vector view x
+// projection), the most important `max` of them (at most kMaxViewLights). (Round LAMPS6 - no lamp, no light: the frame
+// record's point lights are no lamps.)
 struct ViewLightRequest {
     std::array<float, 3> camera{};
     std::array<std::array<float, 4>, 4> view_projection{};
     std::size_t max = 64;
-    bool points = true;          // the frame record's point lights
     bool emitters = true;        // the level's emitters
     float emitter_scale = 1.0F;  // x their intensity
-    float point_scale = 1.0F;    // x the point lights'
-    // (round A3) each emitter x lamp_on(its switch, sky_now, open_lamps); the point lights x open_lamps
+    // (round A3) each emitter x lamp_on(its switch, sky_now, open_lamps)
     float sky_now = 0.0F;
     float open_lamps = 1.0F;
 };

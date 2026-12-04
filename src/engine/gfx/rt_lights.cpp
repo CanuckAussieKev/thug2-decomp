@@ -681,16 +681,8 @@ std::vector<Emitter> select_view_lights(const FrameRecord& record, const LevelEm
         }
         candidates.emplace_back(light_importance(light, request.camera), light);
     };
-    if (request.points) {
-        // (path tracing, stage 2) one rule for a point light - rt_light_list.h point_emitter, the path tracer's too
-        const float scale = request.point_scale * std::clamp(request.open_lamps, 0.0F, 1.0F);
-        for (const Light& light : record.lights) {
-            Emitter lamp;
-            if (lights::point_emitter(light, scale, &lamp)) {
-                consider(lamp);
-            }
-        }
-    }
+    // (round LAMPS6 - no lamp, no light) the level's lamps alone: the frame record's point lights - the game's light
+    // nodes, no fixture known - light nothing (before, where the level had no relit data, and in the rain's drops always)
     if (request.emitters && level != nullptr) {
         for (Emitter light : level->emitters) {
             // (round SL: a game light as bright as the game has it in this record)

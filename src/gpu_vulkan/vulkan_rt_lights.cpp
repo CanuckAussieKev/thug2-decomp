@@ -899,7 +899,6 @@ void set_rt_light_settings(const RtLightSettings& settings)
     RtLightSettings kept = settings;
     kept.strength = std::isfinite(kept.strength) ? std::clamp(kept.strength, 0.0F, kMaxStrength) : 0.0F;
     kept.emissive = std::isfinite(kept.emissive) ? std::clamp(kept.emissive, 0.0F, kMaxScale) : 0.0F;
-    kept.level = std::isfinite(kept.level) ? std::clamp(kept.level, 0.0F, kMaxScale) : 0.0F;
     kept.shadowed = std::clamp(kept.shadowed, 1U, kMostShadowedLights);
     kept.max_lights = std::clamp(kept.max_lights, 1U, static_cast<unsigned>(rt::kMaxViewLights));
     {
@@ -989,11 +988,9 @@ bool record_rt_lights_pass(Backend& state, const rt::ViewDrawn& view)
         }
     }
     request.max = own.settings.max_lights;
-    // (round O - one light: a level relit from its data shines its solved lamps alone; the frame record's point lights
-    // carry the game's colours - the original's look keeps them, where nothing is solved)
-    request.points = own.settings.level > 0.0F && !level->solved;
+    // (round O - one light; round LAMPS6 - no lamp, no light) the level's lamps alone: the frame record's point lights
+    // are no lamps, a level without relit data has none
     request.emitters = own.settings.emissive > 0.0F;
-    request.point_scale = own.settings.level;
     request.emitter_scale = own.settings.emissive;
     own.last_view = rt::select_view_lights(rt::frame_record(), level.get(), request);
     own.last_scale = own.settings.strength * lamps;
@@ -1195,9 +1192,9 @@ bool record_rt_lights_pass(Backend& state, const rt::ViewDrawn& view)
     }
     if (first_report(state, kReportFirstPass)) {
         get_log("vulkan: rt_lights: the first lights pass (%ux%u, %zu lights in view, %u traced a pixel, strength "
-                "%.2f, emissive x%.2f, level lights x%.2f, %s)",
+                "%.2f, emissive x%.2f, %s)",
                 width, height, own.last_view.size(), own.settings.shadowed, static_cast<double>(own.settings.strength),
-                static_cast<double>(own.settings.emissive), static_cast<double>(own.settings.level),
+                static_cast<double>(own.settings.emissive),
                 float_format(colour->format) ? "added" : "screened");
     }
     return true;

@@ -1217,7 +1217,7 @@ void record_linear_frames(Backend& state, const rt::ViewDrawn& view);
 
 class PathListener final : public rt::ViewListener {
 public:
-    [[nodiscard]] int order() const override { return kPathReferenceOrder; }
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kPathReference; }
     void opaque_drawn(const rt::ViewDrawn& /*view*/) override {}
     void world_drawn(const rt::ViewDrawn& view) override
     {
@@ -1794,13 +1794,13 @@ bool build_run_list(Backend& state, PathState& own)
     own.list_text =
         text::format("light list (%s): %u lights - the disc (power %.4g), the sky (%.4g, integral %.4g), %u emitting "
                      "triangles%s (of %u with an area emitting at a corner; %.4g), "
-                     "%u lamps (%u point lights; %.4g); picked %.1f / %.1f / %.1f / %.1f %%; the %u lamps owned by "
+                     "%u lamps (%.4g); picked %.1f / %.1f / %.1f / %.1f %%; the %u lamps owned by "
                      "their surfaces send %.4g by their model",
                      own.weights == rt::lights::LightWeights::kPower ? "by power" : "the kinds evenly", own.list_count,
                      core::at(list.kind_power, 0), core::at(list.kind_power, 1), sky.integral, listed,
                      core::at(words, 0) > kEmitterCapacity ? " (the list full)" : "", core::at(words, 1),
                      core::at(list.kind_power, 2),
-                     static_cast<uint32_t>(set.lamps.size()), own.lighting.points, core::at(list.kind_power, 3),
+                     static_cast<uint32_t>(set.lamps.size()), core::at(list.kind_power, 3),
                      share(0), share(1), share(2), share(3), own.lighting.owned, own.lighting.owned_power);
     return true;
 }
@@ -2443,15 +2443,14 @@ bool record_path_reference_pass(Backend& state, const rt::ViewDrawn& view)
             // reference), every forced-EV whole-scene number of rounds MATALB and EMIT
             own.manual_wanted = true;
             get_log("pt: reference started - %ux%u, %u samples a pixel, EV100 %.2f; sun %.4g %.4g %.4g per N.L toward "
-                    "(%.3f, %.3f, %.3f), radius %.3f degrees%s; sky %s; %u lamps sampled analytically (%u point "
-                    "lights), %u "
+                    "(%.3f, %.3f, %.3f), radius %.3f degrees%s; sky %s; %u lamps sampled analytically, %u "
                     "by their own surfaces; %u instances, %u triangles",
                     own.width, own.height, own.wanted, static_cast<double>(ev),
                     static_cast<double>(core::at(lit.sun_light, 0)), static_cast<double>(core::at(lit.sun_light, 1)),
                     static_cast<double>(core::at(lit.sun_light, 2)), static_cast<double>(core::at(lit.sun_toward, 0)),
                     static_cast<double>(core::at(lit.sun_toward, 1)), static_cast<double>(core::at(lit.sun_toward, 2)),
                     static_cast<double>(lit.sun_radius_degrees), own.cloud_map ? ", the clouds' shadow map on it" : "",
-                    own.sky_text.c_str(), own.lamp_count, lit.points, own.lamps_owned, own.instances, own.triangles);
+                    own.sky_text.c_str(), own.lamp_count, own.lamps_owned, own.instances, own.triangles);
         }
         if (!checking) {
             // (round MEDIUM) the media the paths go through

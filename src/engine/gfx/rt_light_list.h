@@ -27,8 +27,9 @@
 //     the same function): a Lambertian emitter of mean radiance L over area A sends pi A L from each face it emits from
 //     (round EMIT: a one-sided surface its front alone, a two-sided one both - pi A L or 2 pi A L)
 //     (triangle_power; the device's scan measures L at the centroids of kTriangleLattice^2 equal sub-triangles);
-//   - analytic lamps (rt_lights.h's lamp model, those without a surface of their own) and the frame record's point
-//     lights where the level has no solved lamps: flux from their photometry (lamp_power).
+//   - analytic lamps (rt_lights.h's lamp model, those without a surface of their own - the checks' and `pt ref`'s
+//     every-lamp-analytic run; round LAMPS6: in the game no light without a lamp, the frame record's point lights
+//     never): flux from their photometry (lamp_power).
 // The pick: an alias table (Walker 1977, Vose 1991's construction - O(1) a sample), one entry a light: the two groups
 // evenly (those there are - pbrt-v4's BVHLightSampler's split of its infinite lights against its local ones, the sun and
 // the sky taken together as the one distant light they are), each light by its power within its group. One table over
@@ -102,10 +103,6 @@ inline constexpr uint32_t kTriangleLattice = 8;
 // pi I core^2 |cos| (2 pi^2 I core^2); a line (a tube of length 2 h) pi I core h sin of the angle to its axis
 // (pi^3 I core h). The reach's window is left out (the flux before it: a bound).
 [[nodiscard]] double lamp_power(const Emitter& lamp);
-// (one point light rule - rt_lights.cpp select_view_lights reads it too) The frame record's point light as a lamp: its
-// colour's brightest channel its intensity (x `scale`), its radius its reach, point_core its core. False: not a point
-// light, or no light.
-[[nodiscard]] bool point_emitter(const Light& light, float scale, Emitter* out);
 
 enum class LightWeights : uint8_t { kPower = 0, kKindsEvenly = 1 };
 

@@ -3083,13 +3083,12 @@ void check_fixture_owners(Tally* tally)
     tally->check(lit_troffer.marked && lit_troffer.position == troffer.position && lit_troffer.kind == rt::EmitterKind::kTextured &&
                      !rt::unconfirmed_candidate(lit_troffer),
                  "a pool card marks the troffer over it (the troffer lights, unmoved; the card is its look)");
-    tally->check(lit_lens.marked && lit_lens.game_light == kNear && lit_lens.position == lens.position &&
-                     lit_lens.node_at == node.position,
-                 "a halo card marks the lens it was drawn round; the light node takes that lens (its place kept for it)");
+    tally->check(lit_lens.marked && lit_lens.game_light == kNear && lit_lens.position == lens.position,
+                 "a halo card marks the lens it was drawn round; the light node takes that lens");
     tally->check(lamps.at(2).kind == rt::EmitterKind::kGlow && lamps.at(3).kind == rt::EmitterKind::kPoint &&
                      lamps.at(3).position == bare.position && lamps.at(3).game_light == kBare,
                  "a card with no fixture stays (a fitting drawn lit is its head, or nothing); a node with no fixture in "
-                 "its reach stays at its authored place");
+                 "its reach stays where it was authored (no surface: the bake's no_fitted_lights darkens it)");
     tally->check(owners.backdrops == 1 && owners.pool_cards == 2 && owners.pools_on_fixtures == 1 && owners.cards == 2 &&
                      owners.cards_on_fixtures == 1 && owners.nodes_on_fixtures == 1,
                  text::format("the counts: %zu backdrop, %zu of %zu pools and %zu of %zu cards on fixtures",

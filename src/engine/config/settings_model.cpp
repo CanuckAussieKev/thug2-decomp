@@ -476,7 +476,6 @@ std::vector<Decl> declarations()
             .live(E::kGi),
         gfx("rt_lights_max", K::kNumber, "64").need(is_not("rt_lights", {"0"})).live(E::kLights),
         gfx("rt_lights_emissive", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
-        gfx("rt_lights_level", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
 
         // ===== Surfaces: relit levels (engine/gfx/rt_relit.h), per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),

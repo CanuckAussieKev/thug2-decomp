@@ -115,7 +115,7 @@ void set_rt_gi_settings(const RtGiSettings& settings);
 [[nodiscard]] const RtGiSettings& rt_gi_settings_locked();
 
 // NOT ORIGINAL - the night lighting: lamps, glows and lit windows as ray-traced lights (vulkan_rt_lights.h): [Graphics]
-// rt_lights, rt_lights_strength, rt_lights_shadowed, rt_lights_max, rt_lights_emissive, rt_lights_level. Nothing is
+// rt_lights, rt_lights_strength, rt_lights_shadowed, rt_lights_max, rt_lights_emissive. Nothing is
 // drawn differently while `on` is false, or when ray tracing isn't enabled on the device.
 // (path tracing, stage 4) How the lamps' and the emitting surfaces' direct light is made ([Graphics] direct_light):
 // kRestir by ReSTIR DI (vulkan_restir_di.h - every lamp and emitting surface, unbiased, noisy: for Ray Reconstruction to
@@ -134,7 +134,6 @@ struct RtLightSettings {
     unsigned shadowed = 4;              // the brightest lights at a pixel traced for shadows (1 - 8)
     unsigned max_lights = 64;           // lights a view at most (1 - 256), the most important
     float emissive = 1.0F;              // x the emitters' (glows, self-lit surfaces) intensity (0: none)
-    float level = 1.0F;                 // x the level's own point lights' (0: none)
     bool log = false;                   // ([debug] rt_lights_log) the view's lights logged every 600th pass
     RtDirectLight direct = RtDirectLight::kAuto; // (path tracing, stage 4) direct_light
 };

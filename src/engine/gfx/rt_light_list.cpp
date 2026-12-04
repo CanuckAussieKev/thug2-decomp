@@ -15,7 +15,6 @@ namespace render::rt::lights {
 namespace {
 
 constexpr double kPiD = 3.14159265358979323846;
-constexpr float kLeastColour = 1.0e-3F; // (a point light whose brightest channel is under this: none)
 
 double clean(double weight) { return std::isfinite(weight) && weight > 0.0 ? weight : 0.0; }
 
@@ -116,27 +115,6 @@ double lamp_power(const Emitter& lamp)
     return 4.0 * kPiD * kPiD * intensity * core * core;
 }
 
-bool point_emitter(const Light& light, float scale, Emitter* out)
-{
-    if (light.kind != Light::Kind::kPoint || !(light.radius > 0.0F)) {
-        return false;
-    }
-    const float brightest = std::max({std::get<0>(light.colour), std::get<1>(light.colour), std::get<2>(light.colour)});
-    if (!(brightest > kLeastColour) || !std::isfinite(brightest)) {
-        return false;
-    }
-    const float inverse = 1.0F / brightest;
-    *out = Emitter{.position = light.position,
-                   .size = 0.0F,
-                   .colour = {std::get<0>(light.colour) * inverse, std::get<1>(light.colour) * inverse,
-                              std::get<2>(light.colour) * inverse},
-                   .intensity = brightest * scale,
-                   .reach = light.radius,
-                   .material = 0,
-                   .kind = EmitterKind::kPoint,
-                   .core = point_core(light.radius)};
-    return true;
-}
 
 LightList build_light_list(const LightSet& set, LightWeights weights)
 {

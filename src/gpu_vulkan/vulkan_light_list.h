@@ -19,8 +19,8 @@
 // (vulkan_restir_di.h). One lighting state, one lamp record, one scan of the emitting triangles - so the realtime
 // estimator and the yardstick sample the same lights with the same power.
 //   - scene_lighting: the frame's lighting state as the lights see it (the relit world's sun and sky, else the clock's;
-//     the sky-view table; the level's lamps without a surface of their own - rt_path.h analytic_lamps, one owner - and
-//     the frame record's point lights where the level's lamps aren't solved);
+//     the sky-view table; the level's lamps without a surface of their own - rt_path.h analytic_lamps, one owner; round
+//     LAMPS6: in the game none - no lamp, no light: the frame record's point lights are no lamps);
 //   - lamp_record: a lamp as the shaders' LightRecord (vulkan_rt_lights.h rt_lamp_glsl);
 //   - light_instances_glsl / emitter_scan_glsl: an instance's transform and material without a hit, a triangle's place
 //     in the emitters' list, and the scan that measures each emitting triangle's power (2 pi x area x the mean luminance
@@ -41,10 +41,9 @@ struct SceneLighting {
     float table_share = 1.0F;
     bool clouds = false;            // the sky's grid marches the drawn clouds
     RtSkyFrame cloud_frame;         // (their parameters - the sky pass's last)
-    std::vector<rt::Emitter> lamps; // the analytic ones (x their switches) and the frame record's point lights
+    std::vector<rt::Emitter> lamps; // the analytic ones (x their switches)
     uint32_t owned = 0;
     double owned_power = 0.0; // (reported) the owned lamps' flux by their model, as switched now (rt_light_list.h lamp_power)
-    uint32_t points = 0;
     uint64_t cut = 0; // (rt_daylight.h DayLight::cut)
     // (ReSTIR DI; round PX) the emission the world's light store holds (rt_lights.h store_emission): the emitters' scan
     // reads the store, so it is made again when the store's emission was written - not when it was asked for (the lamps'

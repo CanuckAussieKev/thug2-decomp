@@ -572,9 +572,7 @@ struct RelitLamp {
     // (round LAMPS2, the bake's) every triangle of its surface drawn at the original's full brightness (rt_lights.h
     // kFullBrightByte: unshaded by the bake - a lit sign's or a lit window's own light, not a poster the bake shaded)
     bool unshaded = false;
-    // (round LAMPS2, the bake's) the authored place of the light node it carries (relit_adopt_game_lights): where that
-    // light stays, a small light, should this head end with no surface that emits
-    Vec3 node_at{};
+
     // (round LAMPS2, the bake's) a pool card's lamp put on the lit fitting over its pool (relit_fixture_owners): its head
     // is looked for round its place, not in the pool's column
     bool on_fitting = false;
@@ -603,7 +601,7 @@ struct RelitLamp {
 // The head is the nearest such emitter within the light's reach (was: within the head's extent and the light's core),
 // one shown in the same lighting state as the light first; (round FG) a light off in the bake - a night's - takes only a
 // surface of another state (its night geometry) or a fixture a light card marked: a shown textured or self-lit
-// surface's brightness is its daylight look, no evidence of that light (it stays a point light at its authored place); an
+// surface's brightness is its daylight look, no evidence of that light (it keeps no fixture: dark - round LAMPS6); an
 // emitter is one light's head at most (a second light at it stays a light of its own); (round LAMPS2) a texture the bake
 // shaded (RelitLamp::unshaded false, no card's mark) is paint, no light's head. A surface of another state no
 // light takes is no lamp (relit_lamp_models: the game never shows it lit). Returns how many lights became their heads;
@@ -856,8 +854,8 @@ void solve_relit_lamps(std::span<const RelitMesh> meshes, std::span<RelitVertice
 //      lights nothing.
 //   3. LIGHT NODES: each of the game's lights takes the nearest glowing fixture within its reach as its emitter
 //      (relit_adopt_game_lights) - else the nearest fitting drawn lit (full-bright, its face down) within its reach, its
-//      head that fitting's lit geometry; with neither it stays a small light at its authored place (RelitLamp::node_at
-//      keeps that place on the head that took it, for a head that ends with no surface).
+//      head that fitting's lit geometry; with neither it has no fixture (round LAMPS6: no lamp, no light - the bake's
+//      no_fitted_lights darkens every lamp whose surface emits nothing).
 // No lamp is moved: the bake gives a lamp brightness and colour, never a position (round U0b's rule). Replaces the pool
 // cards' mounting (round HAZE / GLOW: a card hung kPoolMount under the surface over it, a fitted panel) and the lamps
 // fitted from the bake's pools (round indoor lamps' find_pool_lamps: a panel hung over a surplus of light).
