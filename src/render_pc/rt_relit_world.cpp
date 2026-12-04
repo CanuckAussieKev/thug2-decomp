@@ -2440,7 +2440,14 @@ rt::BakedSun new_world(std::span<const WorldMesh> world)
     const LevelData& data = level_data(level);
     rt::BakedSun sun = data.found ? data.data.sun : rt::BakedSun{};
     // (round LD1) the level's own sun is its light file's where it has one: its direction, or none of its own
-    if (const LevelLights& lights = level_lights(level); lights.found) {
+    if (LevelLights& lights = level_lights(level); lights.found) {
+        // (the drafts' check counted again for this world - the same level loaded again is compared afresh)
+        lights.compared = lights.same = lights.only_file = lights.only_data = 0;
+        lights.worst = 0.0F;
+        lights.report_due = true;
+        for (auto& [buffer, entry] : st.entries) {
+            entry.file_compared = 0;
+        }
         sun.found = lights.file.sun_given;
         if (lights.file.sun_given) {
             sun.toward = {lights.file.sun_toward[0], lights.file.sun_toward[1], lights.file.sun_toward[2]};

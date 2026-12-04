@@ -274,6 +274,14 @@ lights only from the file; the relit data still supplies nothing else at runtime
     its pattern's mean - what the relit bake's photometry divided the flux by). The draft writes the v34 lamp's own
     (flux / (pi x its luminance)), so a drafted light shows exactly the radiance the relit data showed. The editor (LD3)
     measures it again when a light's surface, faces or pattern change.
+  - **Triangles, not vertices.** The relit data marked a lamp's emitting *vertices*; the light store interpolates a
+    vertex's emission over every triangle it is a corner of. The file names triangles (all their corners emit). A lamp
+    whose vertices make whole triangles of its own is drafted with those (most lamps: the same vertices, the same
+    picture). A lamp with none (its vertices on triangles it shares - Training's fence #164, a corner of one big quad)
+    takes the triangles with two of their corners its own, else one; its emitting area then differs from what the store
+    drew, so the draft scales its luminance by the data's drawn share (area x the corners' share) over the file's - the
+    lamp's flux kept. Before that correction Training's trq spot was 3.2 x brighter with the file (the fence's whole
+    8.9 m^2 quad at the luminance of a third of it).
   - **`faces`** is read and kept, but the renderer still emits from the faces its material draws (two-sided both, else
     the front - `emitter_sides`, a material flag the shaders read); a light whose faces differ is reported. Per-light
     faces is LD3's (the troffer that lights the ceiling).

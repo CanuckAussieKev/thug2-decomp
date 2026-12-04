@@ -717,6 +717,7 @@ struct DraftCounts {
     std::size_t unplaced = 0;        // lights with no surface
     std::size_t unkeyed = 0;         // surfaces with no sector found (left out - reported)
     std::size_t partly = 0;          // lamps whose surface is triangles only partly theirs (no triangle wholly)
+    std::size_t rescaled = 0;        // lights whose luminance was scaled to keep their flux (their drawn area changed)
     std::size_t cards = 0;
 };
 
@@ -759,8 +760,12 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         std::array<float, 3> centroid{};
         std::size_t mesh = 0;
         int corners = 0; // (how many of its corners are the lamp's)
+        std::array<uint32_t, 3> vertices{};
     };
     std::vector<std::vector<DraftTriangle>> of_lamp(inv.lamps.size());
+    // (each lamp's emission as the store drew it: every triangle's area x the share of its corners that show the lamp -
+    // the interpolated emission's mean over it)
+    std::vector<double> drawn_share(inv.lamps.size(), 0.0);
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
         if (m.data == nullptr || m.data->emitting.empty()) {
@@ -795,7 +800,10 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
                                                                                                  core::at(lamp_of, t[1]),
                                                                                                  core::at(lamp_of, t[2])},
                                                                         lamp));
-                core::at(of_lamp, lamp).push_back({.centroid = c, .mesh = mi, .corners = corners});
+                core::at(of_lamp, lamp).push_back({.centroid = c, .mesh = mi, .corners = corners, .vertices = t});
+                core::at(drawn_share, lamp) += triangle_area({core::at(positions, t[0]), core::at(positions, t[1]),
+                                                              core::at(positions, t[2])}) *
+                                               static_cast<double>(corners) / 3.0;
             }
         }
     }
@@ -828,10 +836,12 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         counts.partly += least < 3 ? 1 : 0;
         std::map<std::tuple<bool, uint32_t, uint32_t, uint32_t>, std::vector<std::array<float, 3>>> by_object;
         bool two_sided = false;
+        std::map<std::size_t, std::set<uint32_t>> marked; // (the vertices the file's triangles make emit, per mesh)
         for (const DraftTriangle& t : own) {
             if (t.corners < least) {
                 continue;
             }
+            marked[t.mesh].insert(t.vertices.begin(), t.vertices.end());
             const rt_relit_world::InventoryMesh& m = core::at(meshes, t.mesh);
             const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
             if (material == nullptr) {
@@ -865,17 +875,42 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         if (light.surfaces.empty()) {
             continue;
         }
+        // (flux kept) the store shows a vertex's emission interpolated over every triangle it is a corner of: the file's
+        // triangles make all their corners emit, so where they are not the data's exact vertices (a lamp only partly on
+        // its triangles, or a neighbour sharing a corner) the surface draws another area - its luminance scaled by the
+        // data's drawn share over the file's, the lamp's flux the same
+        double file_share = 0.0;
+        for (const auto& [mi, vertices] : marked) {
+            const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+            const std::vector<Vec3>& positions = m.read->positions;
+            for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+                if (t[0] >= positions.size() || t[1] >= positions.size() || t[2] >= positions.size() || t[0] == t[1] ||
+                    t[1] == t[2] || t[0] == t[2]) {
+                    continue;
+                }
+                const auto in = static_cast<double>(vertices.contains(t[0])) + static_cast<double>(vertices.contains(t[1])) +
+                                static_cast<double>(vertices.contains(t[2]));
+                if (in > 0.0) {
+                    file_share += triangle_area({core::at(positions, t[0]), core::at(positions, t[1]),
+                                                 core::at(positions, t[2])}) *
+                                  in / 3.0;
+                }
+            }
+        }
+        const double data_share = core::at(drawn_share, l.index);
+        const float share_scale = file_share > 0.0 && data_share > 0.0 ? static_cast<float>(data_share / file_share) : 1.0F;
+        counts.rescaled += std::abs(share_scale - 1.0F) > 1.0e-4F ? 1 : 0;
         draft_colour(d, &light);
         counts.kelvin += light.kelvin_given ? 1 : 0;
         // its brightness: the radiance the data shows it at (rt_relit_world.cpp switch_lamps) - its flux over pi x the
         // emitting area that gives its luminance, or (no flux or no luminance) the luminance it is shown at
         if (d.luminance > 0.0F && d.lumens > 0.0F) {
             light.flux_lm = d.lumens;
-            light.emitting_m2 = rt::light_emitting_area(d.lumens, d.luminance);
+            light.emitting_m2 = rt::light_emitting_area(d.lumens, d.luminance * share_scale);
         } else if (d.luminance > 0.0F) {
-            light.luminance_nits = d.luminance;
+            light.luminance_nits = d.luminance * share_scale;
         } else {
-            light.luminance_nits = unit_luminance * y / kPiF; // (the data's light / pi)
+            light.luminance_nits = unit_luminance * y / kPiF * share_scale; // (the data's light / pi)
         }
         light.faces = two_sided ? rt::LightFaces::kBoth : rt::LightFaces::kFront;
         light.pattern = d.kind == rt::EmitterKind::kTextured ? rt::LightPattern::kTexels : rt::LightPattern::kWhole;
@@ -944,14 +979,13 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
     const fs::Written written = fs::write_text(path, rt::write_light_file(file));
     get_log("lights draft: scene %08x (%s) - %zu lights on %zu surfaces (%zu lights on triangles only partly theirs; "
             "%zu surfaces every triangle of their material, %zu triangles named), %zu by a black body's temperature, "
-            "%zu lamp-texel patterns; switches: %zu light nodes, %zu "
+            "%zu luminances scaled to keep the flux, %zu lamp-texel patterns; switches: %zu light nodes, %zu "
             "always, %zu photocells, %zu dark; %zu emitting surfaces dark in the data (left out), %zu lights with no "
             "surface (unplaced), %zu surfaces with no sector (left out), %zu light cards the rule hides; the level's own "
             "sun %s; %zu lights joined with the draft made before (another time of day) -> %s%s",
             inv.scene, file.level.empty() ? "level not named" : file.level.c_str(), counts.lights, counts.surfaces,
-            counts.partly,
-            counts.whole, counts.triangles, counts.kelvin, counts.texels, counts.by_node, counts.always, counts.photocell,
-            counts.dark_switch, counts.dark, counts.unplaced, counts.unkeyed, counts.cards,
+            counts.partly, counts.whole, counts.triangles, counts.kelvin, counts.rescaled, counts.texels, counts.by_node,
+            counts.always, counts.photocell, counts.dark_switch, counts.dark, counts.unplaced, counts.unkeyed, counts.cards,
             file.sun_given ? "the baked sun" : "none", merged, path.c_str(),
             written.written && written.closed ? "" : " (NOT WRITTEN)");
 }
