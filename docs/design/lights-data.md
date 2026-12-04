@@ -1,0 +1,334 @@
+# Lights as authored data (round LIGHTDATA - a design)
+
+Status: **design, for the user's approval** (2026-12-04). No renderer change was made with it. Companion to
+`docs/design/render-unify.md` (the one lighting path) and `docs/design/vulkan.md` (the rounds named here: U0b, LAMPS to
+LAMPS6, U1, U2, MATALB, BIAS).
+
+The decision (the user's): **a level's lights are data** - a light file per level that says which surfaces emit, their
+colour and their brightness - drafted once by a tool from today's rules, then corrected by the user in the game. The
+renderer is plain physics on that data plus the sun, moon and sky of the time of day; it reads nothing of the original's
+vertex lighting as light. This is how a remaster of legacy content works in 2026: RTX Remix keeps the game's legacy
+lights only as a starting point and ships *replacement lights* authored in a layer over the game's assets, keyed by the
+assets' hashes; UE5 and Frostbite levels are lit by placed, authored lights, never by inference at load. LAMPS1-6
+inferred the lights from the bake every time a level loaded; that inference leaves the runtime and becomes the draft tool.
+
+---
+
+## 1. Diagnosis: what lights the user's four shots
+
+Poses: `thug2_2026-12-04_16-14-54` (Training, photo mode) and `16-16-08 / 10 / 12` (Barcelona's cistern, the same pose
+2 s apart), night, full moon, DLSS Quality + Ray Reconstruction, 1920 x 1080 drawn at 1280 x 720, auto white balance.
+Reproduced in a workspace synced to the main install (the same build, the same v34 relit data, the same settings). Each
+term alone with `rt_debug_view` (the exposure held at the whole frame's), each region identified with `rt probe`
+(what the camera ray hits) and `rtprobe` (a ray between two points: visibility from a lit surface to each listed lamp,
+and fans of 96 rays over the whole sphere for openings), the lamps named from the lamp inventory (`[debug]
+lamp_inventory`, `tools/game/lamp_inventory.ts`).
+
+### 1.1 Training (indoors)
+
+| Region | Term that lights it | Source |
+|---|---|---|
+| The bright chain-link rectangle | **emission** (in every term view: it is a surface's own glow) | Lamp **#164**: light node `36ed8862` took one triangle of the chain-link fence (sector `1ef53cb3`, material `EDC9CA04`, texture `9F12FAD0`, a blended see-through quad 3.4 x 1.9 m, 8.9 m^2) as its fixture's head - the wire's bright texels counted as lamp texels. Modelled as a "high-bay" at 25 000 lm, it emits from that triangle through the emission map: the bright wire pattern. |
+| The hard-edged bright patch on the wall behind the fence | **lamps** (ReSTIR DI) | The same lamp #164: an 8.9 m^2 emitter a few units in front of the wall. The patch's edges are the triangle's edges. |
+| The ceiling (the wood planks, 25 m up) | **lamps** (direct); the bounce is ~0 at this exposure | Rays from three ceiling points to every lamp of the level: unoccluded only toward **#164** (the fence, 25 000 lm), **#153** (a 4.7 m^2 lamp-texel strip modelled as a "high-bay line", 25 000 lm, no evidence of its own - `model`) and **#249** (a light node's bulb, 855 lm). The hall's troffers (41 000 - 75 000 lm) are occluded from the ceiling by their own housings. |
+| Moon / sky | 0 (`sun`, `sky` views black) | **Training is sealed**: 288 rays from three points in the hall (the user's camera, `trq`, the hall's middle) over the whole sphere - none escapes to the sky. No leak. |
+| Camera | EV100 3.1 - 3.3, metered 0.36 cd/m^2; white balance 4 360 K | - |
+
+**So nothing in Training's shot is a leak or a bake term: two of the three lights on the ceiling are inferred lamps that
+are not lamps (#164 certainly, #153 most likely).**
+
+### 1.2 Barcelona's cistern (underground)
+
+| Region | Term | Source |
+|---|---|---|
+| The hard white light from the upper left, sharp pillar shadows | **lamps** (ReSTIR DI) | Lamp **#229**: a 10.6 m^2 lamp-texel panel at (61, 619, 1 373), modelled as a "white street light" at 30 000 lm (`model` - no evidence), **~127 m away**, seen from the lit pillar through the cistern's one opening (a fan of 96 rays from the cistern: one escapes, toward +z). A small, distant source through an aperture: hard shadows. |
+| The green on the right pillar and the left pillar's foot | **lamps** | Lamp **#411**: a green "sign or lit window" (1 300 lm) at (2 369, 209, -1 318), ~48 m away through the same opening. |
+| The soft fill on the ceiling and walls | GI (ReSTIR GI) | The bounce of #229 and #411. |
+| Moon / sky | 0 | The opening does not face the moon; no moonlight reaches the pose. |
+| Camera | **EV100 -2.6, +17.8 stops**, metered 0.004 cd/m^2 | The cistern is lit at about 0.1 lux - moonlight's level - and the auto exposure brings it to middle grey. The "strong" white light is ~0.1 lux from a lamp 127 m away, made bright by the camera. |
+
+**The shimmer.** A 60-frame still series at the user's pose (held camera), the green pillar (1160, 400, 280 x 380):
+
+| Series | per-pixel std (display levels) | 16 x 16 block std | mean |
+|---|---|---|---|
+| whole frame, world running | 4.69 | 4.64 | 95.6 |
+| `lamps` alone, world running | 4.86 | 4.72 | 91.5 |
+| `gi` alone | 0.21 | 0.14 | 23.9 |
+| `sky` alone | 0.00 | 0.00 | 0.0 |
+| whole frame, **world frozen** (`console measure on`) | 3.69 | 3.60 | 95.2 |
+| `lamps` alone, world frozen | 5.70 | 5.57 | 97.7 |
+
+The flicker is the lamps term, and it stays with the world frozen: **not physical motion** (no water, no moving
+geometry, nothing in the light changes) but **ReSTIR DI's estimate wandering**. The block std equals the pixel std: the
+error is low-frequency (patches drifting brighter and darker), which Ray Reconstruction keeps as signal. Cause: the
+pillar sees two of the level's 931 emitting triangles, both small, far, and through one narrow opening; ReSTIR DI picks
+its candidates by power and distance from the light grid without knowing visibility, so almost every candidate is
+occluded and the reservoirs that do hold #229 / #411 are few and spread - the temporal and spatial reuse then moves
+them from pixel to pixel frame to frame. The exposure's +17.8 stops makes a few-percent error visible. Fixing the data
+(#229 is no street light) removes most of it here; the estimator's weakness stays for any light seen through a small
+opening (section 6, round LD5).
+
+Pictures (kept, PNG): `out/lightdata/pictures/tr_terms.png` (user's shot | full | lamps | GI | sky | sun),
+`out/lightdata/pictures/ba_terms.png` (user's shot | full | lamps | GI | sky | the cistern's ceiling looked at from
+below), and the single frames beside them.
+
+### 1.3 What this says about the design
+
+None of the four complaints is a bake *light term* reaching the picture: under ReSTIR GI the light store's environment
+(the bake's sky K, bounce B and residual) already has weight 0 (`ff_shaders.cpp`, relit branch, `surface_li.b` = 0
+where GI lit the pixel), and the albedo is the material's, never the bake's tint (round MATALB). **All three wrong lights
+are inferred lamps** - a fence, a strip, a far panel - each a reasonable reading of daylight-baked vertex colours by one
+of LAMPS1-6's rules, and each wrong. That is the case for authored data: no further rule can tell a chain-link quad
+with bright texels from a lit panel in a daylight bake; a person can, in one click.
+
+---
+
+## 2. Inventory: what the runtime takes from the original's lighting today
+
+Line counts of today's source (`src/`). "Draft" = moves to the offline draft tool (it runs once a level, writes a light
+file, is never read by the game). "Delete" = goes when the renderer reads the light file.
+
+| What | Where (lines) | Used at runtime for | Verdict |
+|---|---|---|---|
+| The bake's light model fit: sun / sky / bounce / floor per level, the edges' fit, tints, residual split, object tints | `rt_relit.cpp` 1 - 2 707 (2 707), `rt_relit.h` 1 - 435 (435), most of `relit_bake.cpp`'s fit half | the store's environment (weight 0 under ReSTIR GI), the passes tier, the light field; **not** the albedo (MATALB) | **Delete** (the albedo never needed it) |
+| De-lit albedo (the tint) | the same | nothing - the store's tint word holds 1 (`kRelitStoreTint`) | **Delete** - the brief's "keep the albedo" turns out to be keep nothing: the albedo is texture x the material's calibration already |
+| The lamp inference: candidates, cards, pools, fixtures, nodes' heads, twins, paint rule, energy, colour evidence (U0b), photometry | `rt_relit.cpp` 2 708 - 5 115 (2 408), `rt_relit.h` 436 - 1 000 (565), `relit_bake.cpp` (2 924, its lamp half and the bake driver), `light_cards.cpp/h` (556), `rt_sun.cpp/h` (552 - the bake's sun fit) | which triangles emit, their flux and colour, which cards hide, the level's own sun | **Draft** (its output becomes the file) |
+| Fixture models (kinds, nominal flux, CCT, luminance limits) | `lamp_fixtures.cpp/h` (333) | the model's flux where no evidence | **Draft** + the editor's presets |
+| The relit data file (per-vertex tint, sun, sky, bounce, lamp links, emitting vertices, lamp list) | `relit_data.cpp/h` (903), `thug2-decomp-relit\*.relit` (4.5 - 13.7 MB a level) | everything above | **Delete** (replaced by the light file, ~10 - 100 KB) |
+| The relit world at runtime: per-vertex sun / sky retrace and three bounce passes as the light moves, the light stream (5 words a vertex), the light field (128-unit cells), unlit object colours, first-light hold | `rt_relit_world.cpp/h` (2 941), `rt_light_field.cpp/h` (695), `rt_cel.cpp/h` (530) | the emission word (kept as data), the vertex sun visibility fallback (`v_cel_tint.a`, only where no traced visibility), the environment (weight 0), objects / particles outside ReSTIR GI | **Delete** but for a small writer of the emission word from the file (~200 lines); retrace, rebounce and the field go (their CPU and ray cost with them) |
+| The relit shading branch's environment / residual | `ff_shaders.cpp` (~25 lines: `env = v_cel_light + v_cel_residual`, the vertex sun fallback) | the passes tier only | **Delete** with the passes tier (U6) |
+| Lamp switches (open-sky photocell, interiors always on, game light nodes switched by scripts) | `rt_lights.cpp/h` (1 094; ~250 of it the switch) | on / off per lamp | **Keep** the switch (it reads the clock and the game's node state, not the bake); the rest (game lights as lamp models) **Draft** |
+| Emission maps (a texture's lamp texels, flux kept at every mip) | `rt_emission_map.cpp/h` (250) | a lamp drawn in a texture emits where its texels are bright | **Keep** (the file's `pattern: texels`) |
+| Light list scan (emitting triangles with power) | `vulkan_light_list.cpp` (1 209) | ReSTIR DI / GI / fog | **Keep** (reads the emission the file sets) |
+| Lamp inventory + its overlay | `lamp_inventory.cpp/h` (1 139), `tools/game/lamp_inventory.ts` | debug | **Keep**, turned into the editor's overlay of the file's lights |
+| The original's own lighting (scene lights, time-of-day colours, the D3D9 look) | `scene_lights.cpp` (623), `pc_lights.cpp` (384), `tod_manager` | the original renderer (tier A / E8) | **Keep** - untouched |
+| Check programs for the inference | `vulkan_rt_relit_check.cpp` (3 918) | - | **Draft**'s tests (the lamp rules), the rest deleted |
+
+**Totals:** about **10 500 lines leave the runtime** (fit 3 150, relit world / field / stream 4 150, data format 900,
+shading 25, the inference's runtime readers), about **6 800 move to the draft tool** (inference 5 800, fixture models,
+light cards, the bake's sun), and the runtime **gains ~1 200** (the light file reader and writer ~400, the emission
+writer ~200, the editor's Lights panel ~600, in the level editor plugin). The relit data folder (~75 MB for the seven
+test levels) is replaced by light files of a few KB to ~100 KB each.
+
+---
+
+## 3. The light file
+
+### 3.1 Where
+
+- **In the repo**: `data/lights/<scene>.json` (scene = the level's main scene checksum, 8 hex, as the relit data names
+  it today; `index.json` maps scene to level name). Committed: it holds checksums, numbers and positions - no texture,
+  mesh or text of the game's (the same as a layout file or a THUGPRO register entry).
+- **Beside the game**: `thug2-decomp-lights\<scene>.json`, installed by `deploy_build.ps1` / the install manifest from
+  `data/lights`. The editor saves there; `node tools/game/lights_sync.ts --game <folder>` copies the user's edits back
+  into the repo (a diff the user can read and commit).
+- A level with no file has no lamps (sun, moon and sky only) and the log says so - every shipped level gets a drafted
+  file, so this only happens for a new port before its draft is made.
+
+### 3.2 Keys that survive our own reconversions
+
+A light names its surface by what the level's data calls it, not by memory addresses or vertex order:
+
+- `sector` - the mesh's node checksum (the level file's sector name; the inventory's first column). For a placed
+  object: its model checksum + `instance` (its node's checksum), or `"every"` for all its placements.
+- `material` and `texture` - the material checksum and its first texture's checksum.
+- `triangles` - optional: which of that sector's triangles with that material, given as their **centroids** rounded to
+  1 unit (a fixture is 1 - 20 triangles; the fence's would be one). Absent: every triangle of that material in that
+  sector (the usual case: a lamp's lens or tube has a material of its own).
+- `shape` - optional: a hash of the fixture mesh invariant under a move and a turn about the vertical (today's twin
+  transform, `relit_twin_transform`): lets the editor find "the same fixture" again after a reconversion.
+
+Matching at load: by sector + material + texture; then triangles by centroid within 2 units. An entry that matches
+nothing, or matches fewer triangles than it lists, is **stale**: logged ("lights: 2 of 41 entries in Training no longer
+match the level - open the editor"), drawn in the editor in red, never silently dropped. This is RTX Remix's model
+(replacements keyed by asset hashes, the toolkit flags hashes that no longer appear) with keys that are the level
+format's own names, so a reconversion with the same names keeps its lights; a renamed sector is reported, not lost.
+
+### 3.3 What a light is
+
+An **emissive surface** - the fixture's own triangles - with:
+
+```json
+{
+  "version": 1,
+  "scene": "4b7e41e2",
+  "level": "tr",
+  "sun": { "toward": [-0.752, 0.656, -0.065], "from": "draft: the bake's sun fit" },
+  "lights": [
+    {
+      "id": "hall-troffer-03",
+      "surface": { "sector": "a23778be", "material": "155f0711", "texture": "20f23e10",
+                   "triangles": [[239, -309, -4069]], "shape": "9c1e44a0" },
+      "colour": { "kelvin": 5400 },
+      "flux_lm": 42000,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "draft": { "source": "pool card + identical fixture", "confidence": "medium" }
+    }
+  ],
+  "cards": { "hide": ["7f51d464"] },
+  "seals": []
+}
+```
+
+- `colour`: `{ "kelvin": K }` (a black body, 1 000 - 12 000 K - white lights) or `{ "rgb": [r, g, b] }` (a chromaticity
+  in linear Rec. 709, normalised - signs, neon, coloured lights).
+- **Brightness as luminous flux** (`flux_lm`), the unit a lamp is sold by and UE5 / Frostbite / RTX Remix all offer for
+  local lights; the editor shows the resulting luminance (nits) beside it. The radiance is the flux over pi x the
+  emitting area x the faces that emit x the pattern's mean (today's photometry, `relit_lamp_photometry`, unchanged).
+  `luminance_nits` may be given instead (a screen, a lit sign whose size is what matters).
+- `faces`: `front` / `back` / `both` - which side emits. Today two-sided materials emit both ways, which lit
+  Training's ceiling from hanging panels; a troffer emits down.
+- `pattern`: `texels` (emits where the texture's lamp texels are - the emission map) or `whole` (the surface uniformly).
+- `switch`: `always`, `dark` (on under the open sky's photocell level - today's rule), or `{ "node": "36ed8862" }`
+  (follows the game's light node, which the level's time-of-day scripts turn on and off).
+- **Shaping (a cone, an IES profile): not in version 1.** The light leaves real geometry: a recessed fixture's housing
+  and a street lamp's head already shape it, as an emissive mesh does in RTXPT or UE5's path tracer. Add `shaping` only
+  if a level needs a spot whose original geometry is a flat card (stadium floods); measured first.
+- `draft` is the draft tool's note (why it thinks this is a lamp); the game never reads it; the editor shows it.
+
+**Sun, moon and sky stay physical** from the time of day (rt_daylight: the sun's and moon's irradiance, the sky
+model, clouds) and are not in the file - except the level's **own sun direction** (`sun.toward`), which the clock needs
+to place the level's own day and which today comes from fitting the bake's shading (`rt_sun.h`). It becomes a drafted,
+editable number like the rest.
+
+`cards` lists the original's light cards (additive glows and pools drawn as cards) that are hidden while the level is
+lit by its lights - today a rule decides (`light_card_hidden`); the draft writes the rule's answer, the user can keep a
+glow card the rule hid.
+
+---
+
+## 4. The editor
+
+**In the level editor's ImGui** (the plugin already has picking, an Inspector, an Outliner, saving per level and its
+own free camera), a **Lights** panel; photo mode gets the same panel on a key (`L`), drawn over the picture and left
+out of screenshots, so the user can fix a light while framing a shot. One implementation, two entry points.
+
+- Point at a surface (the camera ray's hit, `rt probe`'s code): the panel shows its light or "no light" and the draft's
+  note ("light node 36ed8862 took this fence as its head - lamp texels").
+- **Glows** on / off. **Colour**: a Kelvin slider (warm 2 700 - daylight 6 500) or a colour picker. **Brightness**: a
+  lumen slider on a log scale with presets (bulb 800, tube 2 500, street light 12 000, high bay 25 000, flood 60 000).
+  **Lights up**: down / up / both. **Shape**: lit parts / whole surface. **On**: always / at night / with the level.
+- **Same lamp everywhere**: every copy of the fixture (the shape hash) highlighted; apply to all.
+- **Lights** list: every light of the level, sorted by brightness or by draft confidence, with a jump-to; stale entries
+  in red. Overlay: the inventory's outlines (green = light, magenta = glows without light, grey = off).
+- **Save** writes `thug2-decomp-lights\<scene>.json`; **Undo** per edit. Every edit applies at once - the light list is
+  rescanned each frame and the emission writer rewrites the touched sector's emission words - and `lights reload` on the
+  console (and saving) reloads the file without restarting the level.
+- Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, LIGHTS UP, SAME LAMP EVERYWHERE, SAVE, UNDO.
+
+---
+
+## 5. Leaks: lamps-only interiors
+
+Measured, not assumed:
+- **Our rays already treat every triangle as two-sided** (`VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR`
+  on every instance, every ray) - the setting RTX Remix ships by default (`rtx.enableCullingInSecondaryRays` off) for
+  geometry that was never watertight. A single-sided wall seen from behind already blocks light.
+- **Training is sealed** (288 rays from three hall points, 0 escapes): its indoor problems were lamps, not leaks.
+- **Barcelona's cistern** has one opening (1 of 96 rays escapes) - a real one; the light that came through it was a
+  wrong lamp and a sign.
+
+So sealing is a tool, not a system: a **leak check** in the editor (the fan of rays from the camera, escaping
+directions drawn as lines, and the fraction printed) and, where it finds a gap that is not an opening in the level's
+design (a missing roof panel the original hid with its bake), a **seal**: a box or quad in the file's `seals` list that
+only light rays see (not drawn, no collision, its own instance mask so the camera, reflections and the skater's
+collision ignore it) - UE5's shadow-only proxy (a mesh with *Visible* off and *Hidden Shadow* on), the practice for
+fixing light leaks through geometry that wasn't built for it. A seal is an authored fix the user can see and remove,
+never inferred.
+
+---
+
+## 6. Rounds
+
+Each round mergeable and measured (the acceptance measures the recent rounds use: `scene_bias` against the 512-spp
+reference, the still series' per-pixel std, `motion_error`, `frame_bench`, the check programs, `npm` checks).
+
+**LD1 - the light file and its reader (no look change).** The format (3), its reader and writer, the stale report; the
+emission writer from the file (sector + material + triangles -> the emission word and the emission map pattern, faces,
+switch); card hiding and the level's own sun from the file. The draft tool: today's bake lamp half, run offline
+(`thug2-decomp.exe -lights-draft <level>`, `tools/game/lights_draft.ts` for many), writes files for the seven test
+levels (TR, BA, AU, BO, nj, NO, sch) from the v34 rules, the `draft` notes filled from the inventory. The game reads
+lights only from the file; the relit data still supplies nothing else at runtime but what LD2 deletes.
+- Accept: at the test spots (tr, tru, trq, ba, bas, ban) the picture equals v34's within the sessions' spread
+  (`scene_bias`, a still series' mean); every lamp of the v34 inventory present in the file with the same flux and
+  colour (a table); a reconversion of one ported level keeps its file's matches (or reports the stale ones); a hand
+  edit of the file changes the light after `lights reload`.
+
+**LD2 - nothing of the bake as light.** Delete the runtime's relit world (retrace, rebounce, the light stream's light /
+residual / sun words, the light field, unlit object colours), the relit data's runtime reader, the relit shading
+environment and the vertex sun fallback; with them the passes tier (render-unify U6) - it is the only reader of the
+environment. Objects, characters and particles are already lit by the inputs (ReSTIR DI / GI, layer 1). Ray tracing no
+longer needs relit data; it needs a light file (or lights nothing but the sun and sky).
+- Accept: no runtime reader of `.relit` (grep); the same pictures as LD1 at the test spots within spread; frame time at
+  `frame_bench` tr / ba equal or lower (the retrace and rebounce gone); the CPU time of a level load lower; options_check
+  with the removed settings' rows; README notes.
+
+**LD3 - the editor.** Section 4, in the level editor plugin and photo mode; the leak check; `lights_sync.ts`.
+- Accept (the user's): turning lamp #164 (the fence) off and #229 off takes under a minute each and survives a reload;
+  a troffer set to "lights up: down" stops lighting Training's ceiling; "same lamp everywhere" finds the hall's
+  troffers; saving writes a readable diff.
+
+**LD4 - the drafts corrected (the user's round, see 7).** The seven test levels gone through by the user; the draft
+rules fixed only where a fault repeats across levels (e.g. "a blended see-through surface is no lamp's head" - the
+fence), then drafts for every level.
+- Accept: the user's sign-off per level; the inventory's "glows, no light" and "lights" counts as the user left them.
+
+**LD5 - lights seen through small openings (the shimmer).** ReSTIR DI's candidates guided by the visibility of the
+last frames' samples - UE5 MegaLights' visible-light hash: per light-grid cell, which lights were found unoccluded
+recently, sampled with a share of the candidates - one path, every light kind, no per-level switch. And the decision in
+section 8 on the exposure's range at night.
+- Accept: BA cistern pillars (the green pillar rect), world frozen, `lamps` per-pixel std 5.7 -> under 1.5 under RR and
+  natively, block std likewise; `scene_bias` within spread at ba / bas / trq; `motion_error` not worse; cost <= +0.3 ms
+  at ba.
+
+**LD6 - only if measured: seals and shaping.** A seal where the leak check finds a design-unintended gap in a corrected
+level; `shaping` if a level's floods need it.
+
+**Order:** LD1 -> LD2 -> LD3 -> LD4 (the user) -> LD5. LD5 is independent of the data and may run beside LD3.
+
+### What gets deleted, in order
+- LD1: the inference's runtime readers (the game no longer runs `relit_adopt_game_lights`, twins, the paint rule...:
+  they run only in the draft tool).
+- LD2: `rt_relit_world` but the emission writer, `rt_light_field`, the light stream's light / residual / sun words,
+  `relit_data` at runtime, the relit settings (`rt_relit`, `rt_relit_sky_rays`, `rt_relit_sun_rays` and the retired
+  rows), the passes tier (U6) - ~10 500 lines.
+- After LD4: the relit bake's fit half (2 700 + 435 lines) - the drafts no longer need it; the draft tool keeps the lamp
+  half until every level has a corrected file, then it is frozen (kept for new ports).
+
+---
+
+## 7. The user's part
+
+1. Approve this design (or change it).
+2. After LD3: open each test level at night (Training, Barcelona, Australia, Boston, New Jersey, New Orleans, School)
+   and once in daylight for interiors; walk the **Lights** list from the brightest down: turn off what is not a lamp
+   (the fence, the far panels), fix colour and brightness by eye, add the lights the draft missed - the daylight bakes
+   hold no evidence of night-only lights (LAMPS6: nj has none, Australia 3, Boston 11), so those are added by hand.
+   Estimate: 30 - 60 minutes a level.
+3. Commit the files (`lights_sync.ts`, then a commit - or hand the diff to the lead).
+
+---
+
+## 8. Risks and open questions
+
+- **Keys after a reconversion**: a converter that renames sectors or merges materials makes entries stale. Mitigated by
+  the stale report and the shape hash; a converter change that renames on purpose regenerates the draft and the editor
+  shows what moved.
+- **Daylight drafts miss night lights**: the user adds them; the draft can propose light nodes with no fixture as
+  "unplaced" entries (today's dark lamps) for the user to attach to a surface.
+- **Moving fixtures** (Barcelona's cable cars, vehicles' lamps): keyed by model + instance, emitting with the object as
+  it moves - the light list already scans moving instances each frame.
+- **Night geometry made by scripts** (meshes created at night): keyed by sector checksum, found when they appear.
+- **Effort**: the editor round is UI work; the user's correction pass is the real cost (7 levels x ~45 min).
+- **Exposure at night (open question for the user)**: the cistern is drawn at +17.8 stops - a camera's auto exposure,
+  not an eye's. Shipping games clamp auto exposure per area (UE5's Min / Max EV100 in post-process volumes) so dark
+  places read dark. Proposal for LD5: a minimum EV100 at night from the scene's average luminance (a dark-adaptation
+  floor, the same for every level), so a place lit at moonlight levels stays dark-looking. Decide: keep the full
+  camera, or a floor.
+- **Losing "what the original meant"**: accepted by the user's decision - the original's vertex colours remain only in
+  the draft tool's evidence and the Direct3D 9 renderer.
+- **Photo-mode term views**: one session's photo-mode `lamps` view at Barcelona came out without lamps #229 / #411
+  right after a level load (not reproduced in the next session, nor with the camera held) - LD3's work in photo mode
+  should check that the lamps' switch state survives photo mode's held frames.
