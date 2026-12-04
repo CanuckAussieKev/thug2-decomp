@@ -5282,8 +5282,18 @@ their luminance), at noon and at night merged (night geometry). `tools/game/ligh
 `data/lights`. While a level has both, the game compares the emission it writes with what the relit data's lamps would
 have written ("against the relit data's lamps: ...") - the drafts' check.
 
-Measured: see the round's record (the lead's notes) - the drafts' counts per level, the emission check, `scene_bias` at
-tr, tru, trq, ba, bas, ban (night, 512 spp) with and without the files, the frame times.
+Drafts (v34): Training 18 lights (538 klm), Barcelona 28 (237 klm), Boston 11, New Orleans 250, School 3, Australia 3,
+nj none; every v34 lamp that shows light is in its file with its flux and colour, but for the few whose surface no
+draft met (Boston 3, the others 1 each - `unplaced`). The emission check: Training 443 of 452 emitting vertices as the
+relit data's, Barcelona 105 of 120 - the rest the lamps only partly on their triangles (the fence #164, a pendant's
+shade), their luminance scaled to keep their flux. Measured (night, 1280 x 720, 512 spp; one session without the
+files, one with, one without again for the spread): `scene_bias` without -> with: tr 0.958 -> 0.954, tru 0.936 ->
+0.932, trq 0.965 -> 0.960, ba 0.882 -> 0.893, bas 1.256 -> 1.252, ban 1.155 -> 1.153 (the repeat without: 0.963,
+0.933, 0.971, 0.911, 1.245, 1.155); the references the same within 0.4 % but trq's (-1.8 %: the pendant's shade over
+the quarter pipe draws its light over its whole triangles - one cell +28 %) and ba's (+0.7 %). Frame time (frame_bench,
+the device's span, file / without / file / without): tr 8.52 / 8.31 / 8.34 / 8.53 ms, ba 16.64 / 16.19 / 16.65 / 16.56
+ms (Barcelona lists 235 emitting triangles against 184: the lamps' triangles whole). A hand edit (the fence's flux 0)
+and `lights reload`: its 4 vertices stop emitting at once.
 
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 

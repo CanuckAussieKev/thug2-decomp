@@ -290,8 +290,11 @@ lights only from the file; the relit data still supplies nothing else at runtime
     A card the draft never saw (an object's halo, another state's) still follows the rule.
   - **Objects** are keyed `"object": true` + material + texture + their triangles' centroids where they stand (no model
     or node checksum reaches the relit world's meshes); a moved object's light is reported stale.
-  - **`unplaced`**: the relit data's lamps that show light but have no emitting surface in any draft (none in v34's
-    drafts lit anything but through their surface - LAMPS6 - except as listed per level in the round's record).
+  - **`unplaced`**: the relit data's lamps that show light but whose surface neither draft met (Boston 3; Training,
+    Barcelona, New Orleans 1 each) - kept for the editor, lighting nothing (the relit data lit them only where their
+    mesh was shown, which neither the noon nor the night draft saw).
+  - **Matching** is by the level data's names, so a reconversion that keeps a level's sector, material and texture names
+    keeps its lights; none of the seven test levels is a port, so LD1 did not run that case.
 
 **LD2 - nothing of the bake as light.** Delete the runtime's relit world (retrace, rebounce, the light stream's light /
 residual / sun words, the light field, unlit object colours), the relit data's runtime reader, the relit shading
