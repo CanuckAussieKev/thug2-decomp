@@ -31,4 +31,8 @@ node_modules/
 /.venv/
 /Game/
 /Data/
+# (round LD1: the repo's own data/lights - the levels' light files; everything else under Data/ stays the game's)
+!/data/
+/data/*
+!/data/lights/
 .DS_Store

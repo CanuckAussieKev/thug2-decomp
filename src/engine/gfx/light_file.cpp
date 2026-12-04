@@ -1,0 +1,875 @@
+// NOT ORIGINAL - a level's light file (round LD1): see light_file.h.
+#include "engine/gfx/light_file.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <mutex>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "base/core/format.h"
+#include "engine/gfx/lamp_fixtures.h"
+
+namespace render::rt {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846F;
+constexpr int kMostDepth = 16;
+constexpr int kHexBase = 16;
+constexpr std::size_t kHexDigits = 8;
+// (Rec. 709 luma - the light store's: rt_relit_world.cpp switch_lamps)
+constexpr float kLumaRed = 0.2126F;
+constexpr float kLumaGreen = 0.7152F;
+constexpr float kLumaBlue = 0.0722F;
+
+// --- a small JSON reader: objects, arrays, strings, numbers, true / false / null ---
+
+struct Json {
+    enum class Kind : uint8_t { kNull, kBool, kNumber, kText, kArray, kObject };
+    Kind kind = Kind::kNull;
+    bool boolean = false;
+    double number = 0.0;
+    std::string text;
+    std::vector<Json> items;
+    std::vector<std::pair<std::string, Json>> members;
+    std::string_view source; // (the value's own text: a note kept as written)
+
+    [[nodiscard]] const Json* member(std::string_view key) const
+    {
+        for (const auto& [name, value] : members) {
+            if (name == key) {
+                return &value;
+            }
+        }
+        return nullptr;
+    }
+};
+
+class Reader {
+public:
+    explicit Reader(std::string_view text) : text_(text) {}
+    bool parse(Json* out)
+    {
+        if (!value(out, 0)) {
+            return false;
+        }
+        space();
+        return at_ == text_.size() || fail("text after the value");
+    }
+    [[nodiscard]] const std::string& error() const { return error_; }
+
+private:
+    bool fail(const char* why)
+    {
+        if (error_.empty()) {
+            error_ = text::format("%s at character %zu", why, at_);
+        }
+        return false;
+    }
+    void space()
+    {
+        while (at_ < text_.size() && (core::at(text_, at_) == ' ' || core::at(text_, at_) == '\t' ||
+                                      core::at(text_, at_) == '\n' || core::at(text_, at_) == '\r')) {
+            ++at_;
+        }
+    }
+    bool word(std::string_view w)
+    {
+        if (text_.substr(at_, w.size()) != w) {
+            return false;
+        }
+        at_ += w.size();
+        return true;
+    }
+    bool string(std::string* out)
+    {
+        ++at_; // (the opening quote)
+        while (at_ < text_.size()) {
+            const char c = core::at(text_, at_++);
+            if (c == '"') {
+                return true;
+            }
+            if (c != '\\') {
+                out->push_back(c);
+                continue;
+            }
+            if (at_ >= text_.size()) {
+                break;
+            }
+            const char escape = core::at(text_, at_++);
+            switch (escape) {
+            case '"':
+            case '\\':
+            case '/':
+                out->push_back(escape);
+                break;
+            case 'n':
+                out->push_back('\n');
+                break;
+            case 't':
+                out->push_back('\t');
+                break;
+            case 'r':
+                out->push_back('\r');
+                break;
+            case 'b':
+            case 'f':
+                out->push_back(' ');
+                break;
+            case 'u':
+                if (at_ + 4 > text_.size()) {
+                    return fail("a short \\u escape");
+                }
+                at_ += 4;
+                out->push_back('?'); // (the file's text is ASCII: checksums, numbers and notes)
+                break;
+            default:
+                return fail("an unknown escape");
+            }
+        }
+        return fail("a string that doesn't end");
+    }
+    bool value(Json* out, int depth)
+    {
+        if (depth > kMostDepth) {
+            return fail("nested too deep");
+        }
+        space();
+        if (at_ >= text_.size()) {
+            return fail("the text ends where a value should be");
+        }
+        const std::size_t start = at_;
+        const char c = core::at(text_, at_);
+        bool ok = false;
+        if (c == '{') {
+            ok = object(out, depth);
+        } else if (c == '[') {
+            ok = array(out, depth);
+        } else if (c == '"') {
+            out->kind = Json::Kind::kText;
+            ok = string(&out->text);
+        } else if (word("true")) {
+            out->kind = Json::Kind::kBool;
+            out->boolean = true;
+            ok = true;
+        } else if (word("false")) {
+            out->kind = Json::Kind::kBool;
+            ok = true;
+        } else if (word("null")) {
+            ok = true;
+        } else {
+            ok = number(out);
+        }
+        out->source = text_.substr(start, at_ - start);
+        return ok;
+    }
+    bool number(Json* out)
+    {
+        const std::size_t start = at_;
+        while (at_ < text_.size()) {
+            const char c = core::at(text_, at_);
+            if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') {
+                ++at_;
+            } else {
+                break;
+            }
+        }
+        if (at_ == start) {
+            return fail("not a value");
+        }
+        const std::string digits(text_.substr(start, at_ - start));
+        char* end = nullptr;
+        out->number = std::strtod(digits.c_str(), &end);
+        if (end == nullptr || *end != '\0' || !std::isfinite(out->number)) {
+            return fail("not a number");
+        }
+        out->kind = Json::Kind::kNumber;
+        return true;
+    }
+    bool object(Json* out, int depth)
+    {
+        out->kind = Json::Kind::kObject;
+        ++at_;
+        space();
+        if (at_ < text_.size() && core::at(text_, at_) == '}') {
+            ++at_;
+            return true;
+        }
+        while (true) {
+            space();
+            if (at_ >= text_.size() || core::at(text_, at_) != '"') {
+                return fail("an object's key isn't a string");
+            }
+            std::string key;
+            if (!string(&key)) {
+                return false;
+            }
+            space();
+            if (at_ >= text_.size() || core::at(text_, at_) != ':') {
+                return fail("no ':' after a key");
+            }
+            ++at_;
+            Json item;
+            if (!value(&item, depth + 1)) {
+                return false;
+            }
+            out->members.emplace_back(std::move(key), std::move(item));
+            space();
+            if (at_ < text_.size() && core::at(text_, at_) == ',') {
+                ++at_;
+                continue;
+            }
+            if (at_ < text_.size() && core::at(text_, at_) == '}') {
+                ++at_;
+                return true;
+            }
+            return fail("no ',' or '}' after an object's member");
+        }
+    }
+    bool array(Json* out, int depth)
+    {
+        out->kind = Json::Kind::kArray;
+        ++at_;
+        space();
+        if (at_ < text_.size() && core::at(text_, at_) == ']') {
+            ++at_;
+            return true;
+        }
+        while (true) {
+            Json item;
+            if (!value(&item, depth + 1)) {
+                return false;
+            }
+            out->items.push_back(std::move(item));
+            space();
+            if (at_ < text_.size() && core::at(text_, at_) == ',') {
+                ++at_;
+                continue;
+            }
+            if (at_ < text_.size() && core::at(text_, at_) == ']') {
+                ++at_;
+                return true;
+            }
+            return fail("no ',' or ']' after an array's item");
+        }
+    }
+
+    std::string_view text_;
+    std::size_t at_ = 0;
+    std::string error_;
+};
+
+// --- reading the file's parts ---
+
+bool hex_of(const Json* value, uint32_t* out)
+{
+    if (value == nullptr || value->kind != Json::Kind::kText || value->text.empty() || value->text.size() > kHexDigits) {
+        return false;
+    }
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(value->text.c_str(), &end, kHexBase);
+    if (end == nullptr || *end != '\0') {
+        return false;
+    }
+    *out = static_cast<uint32_t>(parsed);
+    return true;
+}
+
+bool float_of(const Json* value, float* out)
+{
+    if (value == nullptr || value->kind != Json::Kind::kNumber) {
+        return false;
+    }
+    *out = static_cast<float>(value->number);
+    return true;
+}
+
+bool vec3_of(const Json* value, std::array<float, 3>* out)
+{
+    if (value == nullptr || value->kind != Json::Kind::kArray || value->items.size() != 3) {
+        return false;
+    }
+    for (std::size_t k = 0; k < 3; ++k) {
+        if (!float_of(&core::at(value->items, k), &core::at(*out, k))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool surface_of(const Json& value, LightSurface* out, std::string* why)
+{
+    if (value.kind != Json::Kind::kObject) {
+        *why = "a surface isn't an object";
+        return false;
+    }
+    const Json* object = value.member("object");
+    out->object = object != nullptr && object->kind == Json::Kind::kBool && object->boolean;
+    if (!out->object && !hex_of(value.member("sector"), &out->sector)) {
+        *why = "a surface without its sector (or \"object\": true)";
+        return false;
+    }
+    if (!hex_of(value.member("material"), &out->material)) {
+        *why = "a surface without its material";
+        return false;
+    }
+    if (const Json* texture = value.member("texture"); texture != nullptr && !hex_of(texture, &out->texture)) {
+        *why = "a surface's texture isn't a checksum";
+        return false;
+    }
+    if (const Json* triangles = value.member("triangles"); triangles != nullptr) {
+        if (triangles->kind != Json::Kind::kArray) {
+            *why = "a surface's triangles aren't a list";
+            return false;
+        }
+        for (const Json& t : triangles->items) {
+            std::array<float, 3> centroid{};
+            if (!vec3_of(&t, &centroid)) {
+                *why = "a surface's triangle isn't [x, y, z]";
+                return false;
+            }
+            out->triangles.push_back(centroid);
+        }
+    }
+    if (out->object && out->triangles.empty()) {
+        *why = "an object's surface without its triangles";
+        return false;
+    }
+    return true;
+}
+
+bool switch_of(const Json* value, LightSwitch* out, std::string* why)
+{
+    if (value == nullptr) {
+        out->kind = LightSwitchKind::kAlways;
+        return true;
+    }
+    if (value->kind == Json::Kind::kText) {
+        if (value->text == "always") {
+            out->kind = LightSwitchKind::kAlways;
+            return true;
+        }
+        if (value->text == "dark") {
+            out->kind = LightSwitchKind::kDark;
+            return true;
+        }
+    } else if (value->kind == Json::Kind::kObject) {
+        if (const Json* node = value->member("node"); node != nullptr && hex_of(node, &out->node) && out->node != 0U) {
+            out->kind = LightSwitchKind::kNode;
+            return true;
+        }
+        if (float_of(value->member("photocell"), &out->photocell) && out->photocell > 0.0F) {
+            out->kind = LightSwitchKind::kPhotocell;
+            return true;
+        }
+    }
+    *why = "a switch that isn't \"always\", \"dark\", {\"photocell\": s} or {\"node\": checksum}";
+    return false;
+}
+
+bool light_of(const Json& value, LightEntry* out, std::string* why)
+{
+    if (value.kind != Json::Kind::kObject) {
+        *why = "a light isn't an object";
+        return false;
+    }
+    if (const Json* id = value.member("id"); id != nullptr && id->kind == Json::Kind::kText) {
+        out->id = id->text;
+    }
+    const Json* one = value.member("surface");
+    const Json* many = value.member("surfaces");
+    if (one != nullptr) {
+        LightSurface surface;
+        if (!surface_of(*one, &surface, why)) {
+            return false;
+        }
+        out->surfaces.push_back(std::move(surface));
+    }
+    if (many != nullptr) {
+        if (many->kind != Json::Kind::kArray) {
+            *why = "a light's surfaces aren't a list";
+            return false;
+        }
+        for (const Json& item : many->items) {
+            LightSurface surface;
+            if (!surface_of(item, &surface, why)) {
+                return false;
+            }
+            out->surfaces.push_back(std::move(surface));
+        }
+    }
+    if (out->surfaces.empty()) {
+        *why = "a light without a surface";
+        return false;
+    }
+    const Json* colour = value.member("colour");
+    if (colour == nullptr || colour->kind != Json::Kind::kObject) {
+        *why = "a light without its colour";
+        return false;
+    }
+    if (float_of(colour->member("kelvin"), &out->kelvin)) {
+        out->kelvin_given = true;
+        if (!(out->kelvin >= 1000.0F && out->kelvin <= 25000.0F)) {
+            *why = "a colour temperature outside 1 000 - 25 000 K";
+            return false;
+        }
+    } else if (!vec3_of(colour->member("rgb"), &out->rgb) ||
+               !(std::max({out->rgb[0], out->rgb[1], out->rgb[2]}) > 0.0F) ||
+               std::min({out->rgb[0], out->rgb[1], out->rgb[2]}) < 0.0F) {
+        *why = "a colour that is neither {\"kelvin\": K} nor {\"rgb\": [r, g, b]} (not negative, not black)";
+        return false;
+    }
+    const bool flux = float_of(value.member("flux_lm"), &out->flux_lm);
+    const bool area = float_of(value.member("emitting_m2"), &out->emitting_m2);
+    const bool nits = float_of(value.member("luminance_nits"), &out->luminance_nits);
+    if (!nits && !(flux && area)) {
+        *why = "a light without its brightness (flux_lm with emitting_m2, or luminance_nits)";
+        return false;
+    }
+    if (out->flux_lm < 0.0F || out->emitting_m2 < 0.0F || out->luminance_nits < 0.0F ||
+        (!nits && !(out->emitting_m2 > 0.0F))) {
+        *why = "a light's brightness negative, or its emitting area 0";
+        return false;
+    }
+    if (const Json* faces = value.member("faces"); faces != nullptr) {
+        const std::string& f = faces->text;
+        if (faces->kind != Json::Kind::kText || (f != "front" && f != "back" && f != "both")) {
+            *why = "faces that aren't \"front\", \"back\" or \"both\"";
+            return false;
+        }
+        out->faces = f == "both" ? LightFaces::kBoth : f == "back" ? LightFaces::kBack : LightFaces::kFront;
+    }
+    if (const Json* pattern = value.member("pattern"); pattern != nullptr) {
+        if (pattern->kind != Json::Kind::kText || (pattern->text != "texels" && pattern->text != "whole")) {
+            *why = "a pattern that isn't \"texels\" or \"whole\"";
+            return false;
+        }
+        out->pattern = pattern->text == "texels" ? LightPattern::kTexels : LightPattern::kWhole;
+    }
+    if (!switch_of(value.member("switch"), &out->on, why)) {
+        return false;
+    }
+    if (const Json* draft = value.member("draft"); draft != nullptr) {
+        out->draft = std::string(draft->source);
+    }
+    return true;
+}
+
+bool keys_of(const Json* value, std::vector<std::string>* out)
+{
+    if (value == nullptr) {
+        return true;
+    }
+    if (value->kind != Json::Kind::kArray) {
+        return false;
+    }
+    for (const Json& item : value->items) {
+        if (item.kind != Json::Kind::kText) {
+            return false;
+        }
+        out->push_back(item.text);
+    }
+    return true;
+}
+
+// --- writing ---
+
+std::string hex(uint32_t value) { return text::format("%08x", value); }
+
+std::string number(double value)
+{
+    // (six significant digits: a light's numbers as a person reads them - 0.0001 relative, nothing a picture shows)
+    std::string out = text::format("%.6g", value);
+    return out == "-0" ? "0" : out;
+}
+
+std::string place(const std::array<float, 3>& v) // (a triangle's centroid: a tenth of a unit)
+{
+    return text::format("[%.1f, %.1f, %.1f]", static_cast<double>(v[0]), static_cast<double>(v[1]),
+                        static_cast<double>(v[2]));
+}
+
+std::string direction(const std::array<float, 3>& v)
+{
+    return text::format("[%.6f, %.6f, %.6f]", static_cast<double>(v[0]), static_cast<double>(v[1]),
+                        static_cast<double>(v[2]));
+}
+
+std::string quoted(const std::string& s)
+{
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) < 0x20U) {
+            out += ' ';
+        } else {
+            out += c;
+        }
+    }
+    return out + "\"";
+}
+
+std::string surface_text(const LightSurface& s)
+{
+    std::string out = s.object ? "{ \"object\": true" : "{ \"sector\": \"" + hex(s.sector) + "\"";
+    out += ", \"material\": \"" + hex(s.material) + "\"";
+    if (s.texture != 0U) {
+        out += ", \"texture\": \"" + hex(s.texture) + "\"";
+    }
+    if (!s.triangles.empty()) {
+        out += ", \"triangles\": [";
+        for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+            out += (i == 0 ? "" : ", ") + place(core::at(s.triangles, i));
+        }
+        out += "]";
+    }
+    return out + " }";
+}
+
+std::string switch_text(const LightSwitch& on)
+{
+    switch (on.kind) {
+    case LightSwitchKind::kAlways:
+        return "\"always\"";
+    case LightSwitchKind::kDark:
+        return "\"dark\"";
+    case LightSwitchKind::kPhotocell:
+        return "{ \"photocell\": " + number(on.photocell) + " }";
+    case LightSwitchKind::kNode:
+        return "{ \"node\": \"" + hex(on.node) + "\" }";
+    }
+    return "\"always\"";
+}
+
+std::string keys_text(const std::vector<std::string>& keys)
+{
+    std::string out = "[";
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        out += (i == 0 ? "" : ", ") + quoted(core::at(keys, i));
+    }
+    return out + "]";
+}
+
+float luma(const std::array<float, 3>& c) { return (kLumaRed * c[0]) + (kLumaGreen * c[1]) + (kLumaBlue * c[2]); }
+
+struct Shared {
+    std::atomic<uint64_t> reloads{0};
+    std::mutex mutex;
+    std::string report;
+};
+Shared& shared()
+{
+    static Shared made;
+    return made;
+}
+
+} // namespace
+
+std::string light_file_name(uint32_t scene) { return hex(scene) + ".json"; }
+
+bool read_light_file(std::string_view text, LightFile* out, std::string* why)
+{
+    std::string ignored;
+    std::string& reason = why != nullptr ? *why : ignored;
+    Json root;
+    Reader reader(text);
+    if (!reader.parse(&root)) {
+        reason = reader.error();
+        return false;
+    }
+    if (root.kind != Json::Kind::kObject) {
+        reason = "not a JSON object";
+        return false;
+    }
+    LightFile file;
+    float version = 0.0F;
+    if (!float_of(root.member("version"), &version) || version != static_cast<float>(kLightFileVersion)) {
+        reason = text::format("not a light file of version %u", kLightFileVersion);
+        return false;
+    }
+    if (!hex_of(root.member("scene"), &file.scene)) {
+        reason = "no scene checksum";
+        return false;
+    }
+    if (const Json* level = root.member("level"); level != nullptr && level->kind == Json::Kind::kText) {
+        file.level = level->text;
+    }
+    if (const Json* sun = root.member("sun"); sun != nullptr && sun->kind == Json::Kind::kObject) {
+        std::array<float, 3> toward{};
+        const float length = vec3_of(sun->member("toward"), &toward)
+                                 ? std::sqrt((toward[0] * toward[0]) + (toward[1] * toward[1]) + (toward[2] * toward[2]))
+                                 : 0.0F;
+        if (!(length > 0.0F)) {
+            reason = "a sun without a direction";
+            return false;
+        }
+        file.sun_given = true;
+        file.sun_toward = {toward[0] / length, toward[1] / length, toward[2] / length};
+        if (const Json* from = sun->member("from"); from != nullptr && from->kind == Json::Kind::kText) {
+            file.sun_from = from->text;
+        }
+    }
+    if (const Json* lights = root.member("lights"); lights != nullptr) {
+        if (lights->kind != Json::Kind::kArray) {
+            reason = "the lights aren't a list";
+            return false;
+        }
+        for (std::size_t i = 0; i < lights->items.size(); ++i) {
+            LightEntry light;
+            std::string bad;
+            if (!light_of(core::at(lights->items, i), &light, &bad)) {
+                reason = text::format("light %zu: %s", i, bad.c_str());
+                return false;
+            }
+            file.lights.push_back(std::move(light));
+        }
+    }
+    if (const Json* cards = root.member("cards"); cards != nullptr) {
+        if (cards->kind != Json::Kind::kObject || !keys_of(cards->member("hide"), &file.hide) ||
+            !keys_of(cards->member("show"), &file.show)) {
+            reason = "the cards aren't { \"hide\": [...], \"show\": [...] } of checksums";
+            return false;
+        }
+    }
+    if (const Json* unplaced = root.member("unplaced"); unplaced != nullptr) {
+        file.unplaced = std::string(unplaced->source);
+    }
+    *out = std::move(file);
+    return true;
+}
+
+std::string write_light_file(const LightFile& file)
+{
+    std::string out = "{\n";
+    out += text::format("  \"version\": %u,\n  \"scene\": \"%s\",\n  \"level\": %s,\n", file.version,
+                        hex(file.scene).c_str(), quoted(file.level).c_str());
+    if (file.sun_given) {
+        out += "  \"sun\": { \"toward\": " + direction(file.sun_toward) +
+               (file.sun_from.empty() ? "" : ", \"from\": " + quoted(file.sun_from)) + " },\n";
+    }
+    out += "  \"lights\": [";
+    for (std::size_t i = 0; i < file.lights.size(); ++i) {
+        const LightEntry& l = core::at(file.lights, i);
+        out += i == 0 ? "\n" : ",\n";
+        out += "    {\n      \"id\": " + quoted(l.id) + ",\n";
+        if (l.surfaces.size() == 1) {
+            out += "      \"surface\": " + surface_text(l.surfaces.front()) + ",\n";
+        } else {
+            out += "      \"surfaces\": [\n";
+            for (std::size_t s = 0; s < l.surfaces.size(); ++s) {
+                out += "        " + surface_text(core::at(l.surfaces, s)) + (s + 1 < l.surfaces.size() ? ",\n" : "\n");
+            }
+            out += "      ],\n";
+        }
+        out += l.kelvin_given ? "      \"colour\": { \"kelvin\": " + number(l.kelvin) + " },\n"
+                              : "      \"colour\": { \"rgb\": [" + number(l.rgb[0]) + ", " + number(l.rgb[1]) + ", " +
+                                    number(l.rgb[2]) + "] },\n";
+        if (l.luminance_nits > 0.0F) {
+            out += "      \"luminance_nits\": " + number(l.luminance_nits) + ",\n";
+        } else {
+            out += "      \"flux_lm\": " + number(l.flux_lm) + ",\n      \"emitting_m2\": " + number(l.emitting_m2) + ",\n";
+        }
+        out += std::string("      \"faces\": \"") +
+               (l.faces == LightFaces::kBoth ? "both" : l.faces == LightFaces::kBack ? "back" : "front") + "\",\n";
+        out += std::string("      \"pattern\": \"") + (l.pattern == LightPattern::kTexels ? "texels" : "whole") + "\",\n";
+        out += "      \"switch\": " + switch_text(l.on);
+        if (!l.draft.empty()) {
+            out += ",\n      \"draft\": " + l.draft;
+        }
+        out += "\n    }";
+    }
+    out += file.lights.empty() ? "],\n" : "\n  ],\n";
+    out += "  \"cards\": { \"hide\": " + keys_text(file.hide) + ", \"show\": " + keys_text(file.show) + " },\n";
+    out += "  \"unplaced\": " + (file.unplaced.empty() ? std::string("[]") : file.unplaced) + ",\n";
+    out += "  \"seals\": []\n}\n";
+    return out;
+}
+
+std::array<float, 3> light_chromaticity(const LightEntry& light)
+{
+    const std::array<float, 3> colour = light.kelvin_given ? blackbody_colour(light.kelvin) : light.rgb;
+    const float y = luma(colour);
+    if (!(y > 0.0F)) {
+        return {};
+    }
+    return {colour[0] / y, colour[1] / y, colour[2] / y};
+}
+
+float light_luminance(const LightEntry& light)
+{
+    if (light.luminance_nits > 0.0F) {
+        return light.luminance_nits;
+    }
+    return light.emitting_m2 > 0.0F ? light.flux_lm / (kPi * light.emitting_m2) : 0.0F;
+}
+
+std::array<float, 3> light_radiance(const LightEntry& light, float unit_luminance)
+{
+    const std::array<float, 3> c = light_chromaticity(light);
+    const float scale = unit_luminance > 0.0F ? light_luminance(light) / unit_luminance : 0.0F;
+    return {c[0] * scale, c[1] * scale, c[2] * scale};
+}
+
+float light_emitting_area(float flux_lm, float luminance)
+{
+    return luminance > 0.0F && flux_lm > 0.0F ? flux_lm / (kPi * luminance) : 0.0F;
+}
+
+uint32_t light_game_light(const LightSwitch& on) { return on.kind == LightSwitchKind::kNode ? on.node : 0U; }
+
+float light_switch_sky(const LightSwitch& on)
+{
+    switch (on.kind) {
+    case LightSwitchKind::kAlways:
+        return 1.0e30F; // (rt_lights.h kLampAlwaysOn)
+    case LightSwitchKind::kPhotocell:
+        return on.photocell;
+    case LightSwitchKind::kDark:
+    case LightSwitchKind::kNode:
+        return 0.0F;
+    }
+    return 0.0F;
+}
+
+bool light_faces_differ(const LightEntry& light, bool two_sided)
+{
+    return two_sided ? light.faces != LightFaces::kBoth : light.faces != LightFaces::kFront;
+}
+
+void match_light_triangles(std::span<const std::array<float, 3>> listed, std::span<const std::array<float, 3>> centroids,
+                           std::vector<std::size_t>* matched)
+{
+    matched->assign(listed.size(), SIZE_MAX);
+    std::vector<uint8_t> taken(centroids.size(), 0);
+    constexpr float kMost = kLightTriangleMatch * kLightTriangleMatch;
+    // (the closest pairs first: a listed centroid near two triangles takes the nearer, the other is left for its own)
+    struct Pair {
+        float distance = 0.0F;
+        std::size_t listed = 0;
+        std::size_t triangle = 0;
+    };
+    std::vector<Pair> pairs;
+    for (std::size_t li = 0; li < listed.size(); ++li) {
+        const std::array<float, 3>& a = core::at(listed, li);
+        for (std::size_t ti = 0; ti < centroids.size(); ++ti) {
+            const std::array<float, 3>& b = core::at(centroids, ti);
+            const float dx = a[0] - b[0];
+            const float dy = a[1] - b[1];
+            const float dz = a[2] - b[2];
+            const float d = (dx * dx) + (dy * dy) + (dz * dz);
+            if (d <= kMost) {
+                pairs.push_back({.distance = d, .listed = li, .triangle = ti});
+            }
+        }
+    }
+    std::ranges::stable_sort(pairs, [](const Pair& x, const Pair& y) { return x.distance < y.distance; });
+    for (const Pair& p : pairs) {
+        if (core::at(*matched, p.listed) == SIZE_MAX && core::at(taken, p.triangle) == 0) {
+            core::at(*matched, p.listed) = p.triangle;
+            core::at(taken, p.triangle) = 1;
+        }
+    }
+}
+
+std::string light_card_key(uint32_t sector, uint32_t material)
+{
+    return sector == 0U ? hex(material) : hex(sector) + ":" + hex(material);
+}
+
+LightCardLists light_card_lists(const LightFile& file)
+{
+    LightCardLists out;
+    const auto add = [&out](const std::vector<std::string>& keys, std::vector<uint32_t>* materials,
+                            std::vector<uint64_t>* pairs) {
+        for (const std::string& key : keys) {
+            const std::size_t colon = key.find(':');
+            char* end = nullptr;
+            if (colon == std::string::npos) {
+                const unsigned long material = std::strtoul(key.c_str(), &end, kHexBase);
+                if (end != nullptr && *end == '\0') {
+                    materials->push_back(static_cast<uint32_t>(material));
+                }
+                continue;
+            }
+            const std::string sector_text = key.substr(0, colon);
+            const std::string material_text = key.substr(colon + 1);
+            const unsigned long sector = std::strtoul(sector_text.c_str(), &end, kHexBase);
+            if (end == nullptr || *end != '\0') {
+                continue;
+            }
+            const unsigned long material = std::strtoul(material_text.c_str(), &end, kHexBase);
+            if (end == nullptr || *end != '\0') {
+                continue;
+            }
+            pairs->push_back((static_cast<uint64_t>(sector) << 32U) | static_cast<uint32_t>(material));
+            out.pair_materials.push_back(static_cast<uint32_t>(material));
+        }
+    };
+    add(file.hide, &out.hide_materials, &out.hide_pairs);
+    add(file.show, &out.show_materials, &out.show_pairs);
+    for (std::vector<uint32_t>* v : {&out.hide_materials, &out.show_materials, &out.pair_materials}) {
+        std::ranges::sort(*v);
+    }
+    std::ranges::sort(out.hide_pairs);
+    std::ranges::sort(out.show_pairs);
+    return out;
+}
+
+bool light_card_lists_empty(const LightCardLists& lists)
+{
+    return lists.hide_materials.empty() && lists.show_materials.empty() && lists.pair_materials.empty();
+}
+
+bool light_card_needs_sector(const LightCardLists& lists, uint32_t material)
+{
+    return std::ranges::binary_search(lists.pair_materials, material);
+}
+
+bool light_card_hidden_in(const LightCardLists& lists, uint32_t sector, uint32_t material, bool rule)
+{
+    const uint64_t pair = (static_cast<uint64_t>(sector) << 32U) | material;
+    const bool shown = std::ranges::binary_search(lists.show_materials, material) ||
+                       (sector != 0U && std::ranges::binary_search(lists.show_pairs, pair));
+    if (shown) {
+        return false;
+    }
+    return rule || std::ranges::binary_search(lists.hide_materials, material) ||
+           (sector != 0U && std::ranges::binary_search(lists.hide_pairs, pair));
+}
+
+bool light_card_hidden_by(const LightFile& file, uint32_t sector, uint32_t material, bool rule)
+{
+    return light_card_hidden_in(light_card_lists(file), sector, material, rule);
+}
+
+void request_light_file_reload() { shared().reloads.fetch_add(1); }
+
+uint64_t light_file_reloads() { return shared().reloads.load(); }
+
+void set_light_file_report(std::string report)
+{
+    Shared& s = shared();
+    const std::scoped_lock lock(s.mutex);
+    s.report = std::move(report);
+}
+
+std::string light_file_report()
+{
+    Shared& s = shared();
+    const std::scoped_lock lock(s.mutex);
+    return s.report.empty() ? std::string("lights: no level's light file read yet") : s.report;
+}
+
+} // namespace render::rt

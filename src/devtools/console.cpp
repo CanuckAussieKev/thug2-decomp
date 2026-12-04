@@ -27,6 +27,7 @@
 #include "devtools/photo_mode.h"
 #include "engine/ext/extension.h"
 #include "engine/config/settings_live.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/paint_trails.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_path.h"
@@ -215,6 +216,7 @@ constexpr const char* kHelp = "scripts [text]  the scripts running (names holdin
                               "restart        the skater at the level's next restart (F8)\n"
                               "textures [original | pbrify | seedvr2]  the texture set in use / switched (not saved)\n"
                               "paint [clear]   the paint trails' strokes and drops so far; clear: the paint wiped\n"
+                              "lights [reload] (round LD1) the level's light file: what matched; reload: read it again\n"
                               "set <key> <value>  a setting changed: section/key, [section]key or key;\n"
                               "                checked, written to the ini, put to use - at once, by loading\n"
                               "                the level again (offline), or at the next start (says why)\n"
@@ -602,6 +604,14 @@ std::string run_command(const std::string& line)
     }
     if (command == "restart") {
         return frontend::restart_tester::next_restart(); // (the light energy audit's level walk: F8's next restart)
+    }
+    if (command == "lights") { // (round LD1 - engine/gfx/light_file.h: the level's light file)
+        if (lower(rest) == "reload") {
+            render::rt::request_light_file_reload();
+            get_log("console: lights reload - the level's light file read again");
+            return "lights: read again (the next frame) - `lights` says what matched";
+        }
+        return render::rt::light_file_report();
     }
     if (command == "paint") { // (the paint trails, engine/gfx/paint_trails.h: the same as the script command PaintTrailsClear)
         if (lower(rest) == "clear") {

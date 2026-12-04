@@ -22,6 +22,7 @@
 #include "engine/gfx/game_hooks.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/lens_flare.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/rain.h"
 #include "engine/gfx/relit_data.h"
 #include "engine/gfx/rt_clouds.h"
@@ -131,6 +132,10 @@ struct LevelHead {
     rt::RelitLevelHead head;
     bool north_set = false; // (the level's compass) its north given by its entry
     double north_heading = 0.0;
+    // (round LD1 - engine/gfx/light_file.h) the level's light file: its own sun (or none of its own) is the file's
+    bool light_file = false;
+    bool file_sun = false;
+    std::array<float, 3> file_toward{};
 };
 
 struct Clock {
@@ -238,6 +243,18 @@ void read_level_data(Clock& own)
     const bool read = got > 0 && rt::read_relit_head(std::string_view(bytes.data(), got), &own.data.head);
     const bool stale = read && own.data.head.stale; // (lighting round A: an older relit bake's file - out of date)
     own.data.found = read && !stale && own.data.head.scene == own.level;
+    // (round LD1) the level's light file, as far as the clock needs it: its own sun
+    {
+        const std::string lights_path = text::format("%s%s\\%s", build_info::executable_directory(), rt::kLightFileFolder,
+                                                     rt::light_file_name(own.level).c_str());
+        std::string text;
+        rt::LightFile file;
+        if (fs::read_text(lights_path, &text) && rt::read_light_file(text, &file, nullptr) && file.scene == own.level) {
+            own.data.light_file = true;
+            own.data.file_sun = file.sun_given;
+            own.data.file_toward = file.sun_toward;
+        }
+    }
     if (const rt::RelitLevel* entry = rt::relit_level_entry(own.level); entry != nullptr && entry->north_set) {
         own.data.north_set = true;
         own.data.north_heading = static_cast<double>(entry->north_heading);
@@ -259,7 +276,14 @@ void know_native(Clock& own)
         return;
     }
     rt::NativeInputs in{.state = state_of(own.own_state)};
-    if (own.data.found && own.data.head.sun_found) {
+    if (own.data.light_file) {
+        in.have_sun = own.data.file_sun; // (round LD1: the light file's sun - none of its own: the game's below)
+        in.sun = own.data.file_toward;
+        in.from_bake = in.have_sun;
+        if (!in.have_sun) {
+            in.have_sun = own_game_sun(own, &in.sun);
+        }
+    } else if (own.data.found && own.data.head.sun_found) {
         in.sun = own.data.head.toward;
         in.have_sun = true;
         in.from_bake = true;

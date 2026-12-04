@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "scene": "5bb021ea",
+  "level": "sch",
+  "sun": { "toward": [-0.501536, 0.688353, 0.524053], "from": "draft: the relit data's baked sun (confidence 0.76)" },
+  "lights": [
+    {
+      "id": "sign-or-lit-window-2",
+      "surface": { "sector": "b7d2dd76", "material": "411d8741", "texture": "f691769c", "triangles": [[-803.7, -44.5, 4510.8]] },
+      "colour": { "rgb": [1, 0.1835, 0] },
+      "flux_lm": 20386.5,
+      "emitting_m2": 17.6653,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000530291 },
+      "draft": { "lamp": 2, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 34.76, "flags": ["sign / neon / lit window (its fixture)", "large surface 34.8 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "sign-or-lit-window-3",
+      "surface": { "sector": "b7d2dd76", "material": "411d8741", "texture": "f691769c", "triangles": [[-1269.7, -44.5, 4510.8]] },
+      "colour": { "rgb": [1, 0.1835, 0] },
+      "flux_lm": 1300,
+      "emitting_m2": 37.9885,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": { "photocell": 0.000877007 },
+      "draft": { "lamp": 3, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 69.98, "flags": ["sign / neon / lit window (its fixture)", "large surface 70.0 m2 (window, screen, sky?)"] }
+    },
+    {
+      "id": "sign-or-lit-window-4",
+      "surface": { "sector": "b7d2dd76", "material": "411d8741", "texture": "f691769c", "triangles": [[-656.5, -308.1, 4510.8]] },
+      "colour": { "kelvin": 6753 },
+      "flux_lm": 13383.8,
+      "emitting_m2": 8.98192,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "draft": { "lamp": 4, "fixture": "sign or lit window", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 22.82, "flags": ["sign / neon / lit window (its fixture)", "large surface 22.8 m2 (window, screen, sky?)"] }
+    }
+  ],
+  "cards": { "hide": ["01c8853e", "17486e0c", "5ab60371", "7e39abd2", "e3023cdf"], "show": [] },
+  "unplaced": [],
+  "seals": []
+}

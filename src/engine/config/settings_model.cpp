@@ -1152,6 +1152,8 @@ std::vector<Decl> declarations()
         debug("rt_water_view", K::kSwitch, "0").need(on("rt_water")).live(E::kWater),
         // (round LAMPS - render_pc/lamp_inventory.h: the lamp table and its view over the frame)
         debug("lamp_inventory", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
+        // (round LD1 - render_pc/lamp_inventory.h: the level's light file drafted from the inventory)
+        debug("lights_draft", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
         // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map; the
         // camera effects' part of the renderer draws it)
         debug("rt_debug_view", K::kChoice, "off")

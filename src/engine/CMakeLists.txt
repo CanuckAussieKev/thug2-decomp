@@ -168,6 +168,7 @@ add_library(thug2_engine STATIC
     gfx/lamp_fixtures.cpp
     gfx/rt_white_balance.cpp
     gfx/light_cards.cpp
+    gfx/light_file.cpp
     gfx/light_window.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp

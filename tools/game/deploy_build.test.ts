@@ -103,6 +103,9 @@ test("deploy_build.ps1: a 64-bit build in place of a 32-bit one, under the lock;
         // (the tools folder replaced whole; the same again isn't copied)
         assert.equal(toolsText(), "new");
         assert.match(powershell("deploy_build.ps1", deploy).out, /editor-tools\\ up to date/);
+        // (round LD1: the repo's light files beside the game - tools/game/lights_draft.ts install)
+        assert.match(done.out, /lights: \d+ light files installed/);
+        assert.ok(fs.existsSync(path.join(game, "thug2-decomp-lights", ".installed.json")));
 
         // run_game.ps1 -Arch x86 refuses the 64-bit exe before it starts anything
         const refused = powershell("run_game.ps1", ["-Game", game, "-Arch", "x86", "-Seconds", "1"]);
@@ -118,8 +121,9 @@ test("deploy_build.ps1: a 64-bit build in place of a 32-bit one, under the lock;
         // (the plugin and the launcher it didn't have removed, with the plugins folder it left empty)
         assert.equal(fs.existsSync(path.join(game, "plugins")), false);
         assert.equal(fs.existsSync(path.join(game, launcher)), false);
-        // (the tools folder as it was)
+        // (the tools folder as it was; the light files it didn't have removed)
         assert.equal(toolsText(), "old");
+        assert.equal(fs.existsSync(path.join(game, "thug2-decomp-lights")), false);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

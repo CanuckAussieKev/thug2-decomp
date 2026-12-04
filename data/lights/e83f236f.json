@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "scene": "e83f236f",
+  "level": "nj",
+  "sun": { "toward": [0.449715, 0.764456, 0.461912], "from": "draft: the relit data's baked sun (confidence 0.95)" },
+  "lights": [],
+  "cards": { "hide": ["0edaac6e", "1bbc1af9", "220d1080", "547f0699:8b030768", "9796a8d2", "eca94a94", "f86fb7a9:8b030768"], "show": [] },
+  "unplaced": [],
+  "seals": []
+}

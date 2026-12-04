@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "scene": "e2af3255",
+  "level": "AU",
+  "sun": { "toward": [-0.388776, 0.755245, -0.527691], "from": "draft: the relit data's baked sun (confidence 0.82)" },
+  "lights": [
+    {
+      "id": "sign-or-lit-window-131",
+      "surface": { "sector": "967b72ca", "material": "8b853c23", "texture": "cc9f1aac", "triangles": [[729.8, 14.4, 5778.0]] },
+      "colour": { "rgb": [0.38574, 0.38574, 1] },
+      "flux_lm": 2478.4,
+      "emitting_m2": 0.163546,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": { "photocell": 0.000704906 },
+      "draft": { "lamp": 131, "fixture": "sign or lit window", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.3812, "flags": ["sign / neon / lit window (its fixture)"] }
+    },
+    {
+      "id": "fluorescent-tube-169",
+      "surface": { "sector": "c9350586", "material": "8b62840e", "texture": "3d95739c" },
+      "colour": { "kelvin": 7036 },
+      "flux_lm": 10000,
+      "emitting_m2": 1.32383,
+      "faces": "both",
+      "pattern": "texels",
+      "switch": "always",
+      "draft": { "lamp": 169, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.9706 }
+    },
+    {
+      "id": "fluorescent-tube-170",
+      "surface": { "sector": "9afe1748", "material": "8b62840e", "texture": "3d95739c" },
+      "colour": { "rgb": [1, 0.653019, 0.376956] },
+      "flux_lm": 6200,
+      "emitting_m2": 1.26625,
+      "faces": "both",
+      "pattern": "texels",
+      "switch": { "photocell": 0.00108859 },
+      "draft": { "lamp": 170, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.966 }
+    }
+  ],
+  "cards": { "hide": ["1654b5d9", "16d435c2", "20550c4e", "2d4e9a12", "43142942", "4f13aa84", "620f0cd5", "869f40f3", "88d4efef", "a2e3570b", "a500979a", "b9b79e6a", "d0d86bd6", "d7b5afcf", "df028bc5", "e21341c0"], "show": [] },
+  "unplaced": [],
+  "seals": []
+}

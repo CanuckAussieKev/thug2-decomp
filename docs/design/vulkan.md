@@ -5263,6 +5263,38 @@ with a surface, 212 glows with no light, 21 dark; Barcelona 27 / 386 / 184 dark.
 main install's settings, 1707 x 960 drawn; device span, pairs base, after, after, base): ba 27.53 / 26.38 / 26.14 / 28.15
 ms (-1.6 ms: Barcelona's analytic nodes gone), tr 13.91 / 13.54 / 13.56 / 13.69 ms.
 
+### Round LD1: the light file (docs/design/lights-data.md)
+
+A level's lights are data: `thug2-decomp-lights\<scene>.json` (`engine/gfx/light_file.h`; the repo's `data/lights`,
+installed by `deploy_build.ps1` - `tools/game/lights_draft.ts install`, a file the user corrected in the game folder
+kept). Where a level has one, the light store's emission words are the file's: each world mesh's surfaces matched by
+sector (or object), material and texture, and by the triangles' centroids where the file names them; each light's
+radiance its chromaticity at flux / (pi x emitting area) (or its luminance), switched by its own rule (always, the open
+sky's lamps, a photocell, a light node - `rt_lights.h lamp_switch`, unchanged); the lamps pass's and the rain's lamp
+records from the file's lights (at their matched triangles); the level's own sun from the file (`day_clock`, the baked
+sun); the cards' `hide` / `show` over the rule. The relit data's lamps light nothing in such a level; without a file
+they still do (LD2 deletes them). Stale entries (a surface met nowhere, a triangle no longer found) are logged
+("lights: ... no longer match") and listed by the console's `lights`; `lights reload` reads the file again.
+
+The drafts: `[debug] lights_draft=1` writes the lamp inventory as a light file (`thug2-decomp-lights-draft\`), the v34
+lamps that show light exactly (their emitting vertices' triangles, their colour, flux and the emitting area that gives
+their luminance), at noon and at night merged (night geometry). `tools/game/lights_draft.ts collect` takes them into
+`data/lights`. While a level has both, the game compares the emission it writes with what the relit data's lamps would
+have written ("against the relit data's lamps: ...") - the drafts' check.
+
+Drafts (v34): Training 18 lights (538 klm), Barcelona 28 (237 klm), Boston 11, New Orleans 250, School 3, Australia 3,
+nj none; every v34 lamp that shows light is in its file with its flux and colour, but for the few whose surface no
+draft met (Boston 3, the others 1 each - `unplaced`). The emission check: Training 443 of 452 emitting vertices as the
+relit data's, Barcelona 105 of 120 - the rest the lamps only partly on their triangles (the fence #164, a pendant's
+shade), their luminance scaled to keep their flux. Measured (night, 1280 x 720, 512 spp; one session without the
+files, one with, one without again for the spread): `scene_bias` without -> with: tr 0.958 -> 0.954, tru 0.936 ->
+0.932, trq 0.965 -> 0.960, ba 0.882 -> 0.893, bas 1.256 -> 1.252, ban 1.155 -> 1.153 (the repeat without: 0.963,
+0.933, 0.971, 0.911, 1.245, 1.155); the references the same within 0.4 % but trq's (-1.8 %: the pendant's shade over
+the quarter pipe draws its light over its whole triangles - one cell +28 %) and ba's (+0.7 %). Frame time (frame_bench,
+the device's span, file / without / file / without): tr 8.52 / 8.31 / 8.34 / 8.53 ms, ba 16.64 / 16.19 / 16.65 / 16.56
+ms (Barcelona lists 235 emitting triangles against 184: the lamps' triangles whole). A hand edit (the fence's flux 0)
+and `lights reload`: its 4 vertices stop emitting at once.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
