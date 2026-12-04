@@ -226,7 +226,6 @@ render::vulkan::RtLightSettings make_rt_lights(const Resolution& in_effect)
                                            .shadowed = at_least_one(in_effect, "rt_lights_shadowed", defaults.shadowed),
                                            .max_lights = at_least_one(in_effect, "rt_lights_max", defaults.max_lights),
                                            .emissive = in_effect.number("rt_lights_emissive", defaults.emissive),
-                                           .level = in_effect.number("rt_lights_level", defaults.level),
                                            .log = in_effect.on("rt_lights_log"),
                                            .direct = direct_light_of(in_effect.value("direct_light"))};
 }

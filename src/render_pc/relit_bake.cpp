@@ -964,7 +964,6 @@ TwinResult twin_fixtures(std::span<const rt::RelitMesh> meshes, std::vector<rt::
             rt::RelitLamp copy = fixture_lamp;
             copy.position = moved(fixture_lamp.position);
             copy.axis = turned(fixture_lamp.axis);
-            copy.node_at = moved(fixture_lamp.node_at);
             copy.source = static_cast<uint8_t>(rt::RelitLampSource::kTwin);
             const auto added = static_cast<uint32_t>(lamps->size());
             for (const rt::RelitEmitting& mark : core::at(*emitting, from)) {
@@ -1009,11 +1008,10 @@ TwinResult twin_fixtures(std::span<const rt::RelitMesh> meshes, std::vector<rt::
 // marked area, one face, against the lamp's luminous area - rt_relit.h RelitLamp::area): their surface's corners are
 // mostly shared with other surfaces, so the few triangles left would show the whole flux - School's line at 4 x 10^6
 // cd/m^2, New Orleans' brightest triangle 3.3 x 10^6 after round NOBIAS (a sub-pixel firefly no fixture reaches). Such a
-// lamp keeps its analytic light alone (its marks dropped: data_emitters' `surfaced` follows them - one owner).
+// lamp's marks are dropped: with no surface that emits it lights nothing (no_fitted_lights).
 // (round EMIT2 - flux conserved) L is the flux over pi x `emitted` - the drawn area weighted by the colour as drawn on
 // the texels that emit (emitting_vertices) -, so the surface sends the lamp's flux in its texture's pattern. A lamp whose
-// surface draws no emitting texel (every texel under its lamp-texel floor) can't send it: its analytic light alone, as
-// one shown under half. Reported: the lamps' mean drawn texel (emitted / drawn) - what the luminance was divided by.
+// surface draws no emitting texel (every texel under its lamp-texel floor) can't send it: dark, as one shown under half. Reported: the lamps' mean drawn texel (emitted / drawn) - what the luminance was divided by.
 inline constexpr double kLeastShownShare = 0.5;
 std::vector<uint8_t> drawn_luminances(std::span<rt::RelitLamp> lamps, std::span<const double> drawn,
                                       std::span<const double> shown, std::span<const double> emitted,
@@ -1642,14 +1640,14 @@ void log_bounce_evidence(std::span<const rt::RelitMesh> meshes, std::span<const 
             rt::kRelitLeastBounceEvidence);
 }
 
-// (round LAMPS2 - no fitted lights) A lamp lights from its surface (its emitting vertices: the triangles a path tracer
-// samples - ReSTIR DI's mesh lights) or not at all; the one exception is a light node the artists placed (rule 4), which
-// stays a small light at its authored place when no fixture it took shows it. Every other lamp with no surface that
-// emits - a light card with no fitting drawn lit, a candidate whose surface's corners are all shared, one with no
-// emitting texel - lights nothing: before, each kept an analytic light at its fitted place (a card's centre, a mount
-// over a pool, the middle of a few texels), often inside the geometry round it or a few units off a wall.
-void no_fitted_lights(std::span<rt::RelitLamp> lamps, std::span<const std::vector<rt::RelitEmitting>> emitting,
-                      double unit_lux)
+// (round LAMPS2 - no fitted lights; round LAMPS6 - no lamp, no light, always) A lamp lights from its surface (its
+// emitting vertices: the triangles a path tracer samples - ReSTIR DI's mesh lights) or not at all. Every lamp with no
+// surface that emits lights nothing - a light card with no fitting drawn lit, a candidate whose surface's corners are all
+// shared, one with no emitting texel, and a light node the artists placed with no fixture of its own (none it could take,
+// or a head that shows nothing): the light list is the fixtures' emitting triangles and the sun and sky. Before, a light
+// node kept a small analytic light at its authored place (Barcelona's 73 harbour nodes along the pier's rails, a green
+// flood with no fixture in view), and before round LAMPS2 every other lamp an analytic light at its fitted place.
+void no_fitted_lights(std::span<rt::RelitLamp> lamps, std::span<const std::vector<rt::RelitEmitting>> emitting)
 {
     std::vector<uint8_t> surfaced(lamps.size(), 0);
     for (const std::vector<rt::RelitEmitting>& marks : emitting) {
@@ -1659,51 +1657,31 @@ void no_fitted_lights(std::span<rt::RelitLamp> lamps, std::span<const std::vecto
             }
         }
     }
-    std::size_t authored = 0;
-    std::size_t back_at_node = 0;
-    std::size_t dark = 0;
+    std::size_t nodes = 0;
+    std::size_t others = 0;
+    double node_lumens = 0.0;
+    double other_lumens = 0.0;
     for (std::size_t li = 0; li < lamps.size(); ++li) {
         rt::RelitLamp& lamp = core::at(lamps, li);
         if (core::at(surfaced, li) != 0 || !(luma(lamp.light) > 0.0F)) {
             continue;
         }
-        if (lamp.game_light == 0U) {
-            if (dark < 32) {
-                get_log("relit bake: lamp %zu (%s, kind %u, %s) at %.0f %.0f %.0f - %.0f lm with no surface that emits: dark",
-                        li, rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
-                        static_cast<unsigned>(lamp.kind), rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(lamp.source)),
-                        static_cast<double>(rt::x_of(lamp.position)), static_cast<double>(rt::y_of(lamp.position)),
-                        static_cast<double>(rt::z_of(lamp.position)), static_cast<double>(lamp.lumens));
-            }
-            lamp.light = {};
-            lamp.source = static_cast<uint8_t>(rt::RelitLampSource::kNotAFixture);
-            ++dark;
-            continue;
+        const bool node = lamp.game_light != 0U;
+        if (nodes + others < 32) {
+            get_log("relit bake: lamp %zu (%s%s, kind %u, %s) at %.0f %.0f %.0f - %.0f lm with no surface that emits: dark",
+                    li, node ? "light node, " : "", rt::fixture_name(static_cast<rt::LampFixture>(lamp.fixture)).data(),
+                    static_cast<unsigned>(lamp.kind), rt::relit_lamp_source_name(static_cast<rt::RelitLampSource>(lamp.source)),
+                    static_cast<double>(rt::x_of(lamp.position)), static_cast<double>(rt::y_of(lamp.position)),
+                    static_cast<double>(rt::z_of(lamp.position)), static_cast<double>(lamp.lumens));
         }
-        if (lamp.kind == rt::EmitterKind::kPoint && !lamp.on_fitting) {
-            ++authored;
-            continue;
-        }
-        // (a head that shows nothing: its light node where the artists placed it, a small light of the same flux)
-        const float lumens = lamp.lumens;
-        lamp.position = lamp.node_at;
-        lamp.on_fitting = false;
-        lamp.kind = rt::EmitterKind::kPoint;
-        lamp.shape = rt::EmitterShape::kPoint;
-        lamp.axis = {0.0F, 1.0F, 0.0F};
-        lamp.half_length = 0.0F;
-        lamp.size = 0.0F;
-        lamp.core = rt::point_core(lamp.reach);
-        const float intensity = rt::relit_lamp_intensity_for(lamp, lumens, unit_lux);
-        if (light_luma(lamp.light) > 0.0F && intensity > 0.0F) {
-            lamp.light = rt::scaled(lamp.light, intensity / light_luma(lamp.light));
-        }
-        rt::relit_lamp_photometry(&lamp, unit_lux);
-        ++back_at_node;
+        (node ? node_lumens : other_lumens) += static_cast<double>(lamp.lumens);
+        ++(node ? nodes : others);
+        lamp.light = {};
+        lamp.source = static_cast<uint8_t>(rt::RelitLampSource::kNotAFixture);
     }
-    get_log("relit bake: lamps with no surface that emits - %zu light nodes at their authored place, %zu fixtures' heads "
-            "showing nothing back at their light node's place, %zu others dark (no fitted light)",
-            authored, back_at_node, dark);
+    get_log("relit bake: lamps with no surface that emits, dark (no lamp, no light) - %zu light nodes (%.0f lm), %zu others "
+            "(%.0f lm)",
+            nodes, node_lumens, others, other_lumens);
 }
 
 // (round LAMPS3 - the energy measured) The light the level's lamps add against the bake's evidence of it, per level, in
@@ -2061,7 +2039,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
                 "collision's extent): %zu lamps outside it or reaching no collision face (backdrops, no lamp); %zu pool cards, %zu on the fixture in their "
                 "cone, %zu on the surface in it (their head the fitting drawn lit there, or nothing); %zu other light cards, %zu on the fixture they were drawn round (the cards light nothing: their "
                 "look); %zu fixtures marked; %zu of %zu light nodes (%zu listed) on the nearest fixture in their reach, %zu "
-                "on a fitting drawn lit there, the rest at their authored place",
+                "on a fitting drawn lit there, the rest without a fixture (dark)",
                 bounds.known ? "known" : "unknown", static_cast<double>(rt::x_of(bounds.low)),
                 static_cast<double>(rt::y_of(bounds.low)), static_cast<double>(rt::z_of(bounds.low)),
                 static_cast<double>(rt::x_of(bounds.high)), static_cast<double>(rt::y_of(bounds.high)),
@@ -2529,26 +2507,17 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
                 return mark.lamp < dropped.size() && core::at(dropped, mark.lamp) != 0;
             });
         }
-        no_fitted_lights(lamps, emitting, rt::unit_illuminance());
+        no_fitted_lights(lamps, emitting);
         data.lamp_list = lamps;
-        std::vector<uint8_t> surfaced(lamps.size(), 0); // (round LAMPS2: the lamps whose surface emits)
-        for (const std::vector<rt::RelitEmitting>& marks : emitting) {
-            for (const rt::RelitEmitting& mark : marks) {
-                if (mark.lamp < surfaced.size()) {
-                    core::at(surfaced, mark.lamp) = 1;
-                }
-            }
-        }
+
         if (const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters(); found != nullptr) {
             constexpr float kLambertian = 1.0F / 3.14159265F; // (a Lambertian emitter's radiance: its intensity over pi)
             for (std::size_t ti = 0; ti < found->triangles.size(); ++ti) {
                 const rt::EmitterTriangle& triangle = core::at(found->triangles, ti);
-                // (round LAMPS2) a light card's triangles are no lamp's surface (its look), nor are those of a lamp that
-                // shines from elsewhere (its light node back at its place); a dark candidate keeps its own (a glowing
-                // surface with no light - the inventory shows it)
+                // (round LAMPS2) a light card's triangles are no lamp's surface (its look); a dark candidate keeps its own
+                // (a glowing surface with no light - the inventory shows it)
                 uint32_t lamp = ti < found->triangle_emitter.size() ? triangle_lamp(ti) : rt::kNoEmitter;
-                if (triangle.kind == rt::EmitterKind::kGlow ||
-                    (lamp < surfaced.size() && core::at(surfaced, lamp) == 0 && luma(core::at(lamps, lamp).light) > 0.0F)) {
+                if (triangle.kind == rt::EmitterKind::kGlow) {
                     lamp = rt::kNoEmitter;
                 }
                 rt::RelitEmissive emissive{.lamp = lamp};

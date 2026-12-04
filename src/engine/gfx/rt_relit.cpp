@@ -2992,7 +2992,6 @@ std::size_t relit_adopt_game_lights(std::vector<RelitLamp>* lamps, std::vector<u
         head.game_light = light.game_light;
         head.game_on = head.other_state ? 0.0F : light.game_on;
         head.reach = std::max(head.reach, light.reach);
-        head.node_at = light.position;
         if (!(head.game_on > 0.0F)) {
             head.light = light.light; // (unseen in the bake: its colour the light's, at full brightness)
         }
@@ -4582,11 +4581,11 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
         to = to < adopted_to.size() ? core::at(adopted_to, to) : kNoEmitter;
     }
     // ... and a light no candidate took: the nearest fitting drawn lit within its reach - it is put on it (its head that
-    // fitting's lit geometry), its authored place kept should that show nothing.
+    // fitting's lit geometry) - should that show nothing, the light is dark (no lamp, no light).
     // (Round LAMPS4) Only a light on when the original was baked: drawn lit is the light's evidence only where the light
     // was on (relit_adopt_game_lights' rule for its candidates) - a night's light in a daylight bake finds the day's
     // full-bright faces, not its lamp: Barcelona's shop-front frame bars (white, facing down) took its street-light nodes
-    // and glowed white with their 3 400 lm on 0.15 - 0.3 m^2. It stays at its authored place.
+    // and glowed white with their 3 400 lm on 0.15 - 0.3 m^2. It keeps no fixture (dark - round LAMPS6).
     for (RelitLamp& node : list) {
         if (node.kind != EmitterKind::kPoint || node.game_light == 0U || !(node.game_on > 0.0F)) {
             continue;
@@ -4606,7 +4605,6 @@ FixtureOwners relit_fixture_owners(std::vector<RelitLamp>* lamps, const PlayBoun
             }
         }
         if (fitting != nullptr) {
-            node.node_at = node.position;
             node.position = minus(*fitting, Vec3{0.0F, kRelitOffset, 0.0F}); // (just under its face)
             node.on_fitting = true;
             ++result.nodes_on_fittings;

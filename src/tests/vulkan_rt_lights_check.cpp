@@ -222,6 +222,68 @@ std::array<float, 3> floats(const Vec3& v)
     return {static_cast<float>(x_of(v)), static_cast<float>(y_of(v)), static_cast<float>(z_of(v))};
 }
 
+// (round LAMPS6 - no lamp, no light) The game's frame record point lights (its light nodes) light nothing, so a case's
+// `points` are the level's own analytic lamps (a level without relit data: no surface owns them): the light's colour's
+// brightest channel its intensity, its radius its reach, point_core its core; no switch known - lamp_on's open-sky rule.
+rt::Emitter point_lamp(const rt::Light& light)
+{
+    const float brightest = std::max({std::get<0>(light.colour), std::get<1>(light.colour), std::get<2>(light.colour)});
+    const float inverse = brightest > 0.0F ? 1.0F / brightest : 0.0F;
+    return {.position = light.position,
+            .size = 0.0F,
+            .colour = {std::get<0>(light.colour) * inverse, std::get<1>(light.colour) * inverse,
+                       std::get<2>(light.colour) * inverse},
+            .intensity = brightest,
+            .reach = light.radius,
+            .material = 0,
+            .kind = rt::EmitterKind::kPoint,
+            .core = rt::point_core(light.radius)};
+}
+
+// The level's emitters a case set itself, and the level this file made of them with its points (see use_points).
+struct CaseLamps {
+    std::shared_ptr<const rt::LevelEmitters> made;
+    rt::LevelEmitters base;
+};
+CaseLamps& case_lamps()
+{
+    static CaseLamps lamps;
+    return lamps;
+}
+
+// A frame's `points` as the level's lamps: beside the emitters the case set (none where the level is solved - its
+// solved lamps are its lights), installed when they differ from what is there.
+void use_points(std::span<const rt::Light> points)
+{
+    constexpr float kLeastColour = 1.0e-3F; // (a light whose brightest channel is under this: none)
+    CaseLamps& own = case_lamps();
+    const std::shared_ptr<const rt::LevelEmitters> now = rt::level_emitters();
+    if (now == nullptr || now != own.made) {
+        own.base = now != nullptr ? *now : rt::LevelEmitters{};
+        own.made = nullptr;
+    }
+    rt::LevelEmitters level = own.base;
+    if (!level.solved) {
+        for (const rt::Light& light : points) {
+            const rt::Emitter lamp = point_lamp(light);
+            if (light.kind == rt::Light::Kind::kPoint && light.radius > 0.0F && lamp.intensity > kLeastColour) {
+                level.emitters.push_back(lamp);
+            }
+        }
+    }
+    const std::vector<rt::Emitter>& there = own.made != nullptr ? own.made->emitters : own.base.emitters;
+    const bool same = there.size() == level.emitters.size() &&
+                      std::ranges::equal(there, level.emitters, [](const rt::Emitter& one, const rt::Emitter& other) {
+                          return one.position == other.position && one.colour == other.colour &&
+                                 one.intensity == other.intensity && one.reach == other.reach;
+                      });
+    if (same) {
+        return;
+    }
+    rt::set_level_emitters(std::move(level));
+    own.made = rt::level_emitters();
+}
+
 // --- the light sources on the processor ----------------------------------------------------------------------------
 
 // A quad (two triangles) of an emissive surface: its corner, its two sides.
@@ -701,28 +763,31 @@ void check_sources(Tally* tally)
                      !rt::sphere_in_frustum(request.view_projection, {0.0F, 0.0F, 3000.0F}, 400.0F) &&
                      rt::sphere_in_frustum(request.view_projection, {0.0F, 0.0F, 300.0F}, 400.0F),
                  "the frustum: ahead in, far behind out, a reach over the camera in");
+    // (round LAMPS6 - no lamp, no light) the frame record's point lights (the game's light nodes) are no lamps: only the
+    // level's emitters are a view's lights
     rt::FrameRecord record;
     record.lights.push_back({.kind = rt::Light::Kind::kPoint, .colour = {0.5F, 0.5F, 0.25F},
                              .position = {0.0F, 0.0F, -300.0F}, .radius = 400.0F});
-    record.lights.push_back({.kind = rt::Light::Kind::kPoint, .colour = {1.0F, 1.0F, 1.0F},
-                             .position = {0.0F, 0.0F, 3000.0F}, .radius = 400.0F}); // (behind: out)
     rt::LevelEmitters level;
     level.emitters.push_back({.position = {0.0F, 0.0F, -2000.0F}, .size = 10.0F, .colour = {1.0F, 1.0F, 1.0F},
                               .intensity = 1.0F, .reach = 500.0F, .material = 0, .kind = rt::EmitterKind::kGlow});
+    level.emitters.push_back(point_lamp(record.lights.front()));
+    level.emitters.push_back(point_lamp({.kind = rt::Light::Kind::kPoint, .colour = {1.0F, 1.0F, 1.0F},
+                                         .position = {0.0F, 0.0F, 3000.0F}, .radius = 400.0F})); // (behind: out)
     request.camera = {0.0F, 0.0F, 0.0F};
     request.max = 8;
     std::vector<rt::Emitter> lights = rt::select_view_lights(record, &level, request);
     tally->check(lights.size() == 2 && lights.front().kind == rt::EmitterKind::kPoint &&
                      std::abs(lights.front().intensity - 0.5F) < 1e-6F &&
                      std::abs(lights.front().colour[2] - 0.5F) < 1e-6F,
-                 text::format("the view's lights: the one behind left out, the near point light first (%zu)",
-                              lights.size()));
+                 text::format("the view's lights: the one behind left out, the near lamp first (%zu)", lights.size()));
     request.max = 1;
     lights = rt::select_view_lights(record, &level, request);
+    request.max = 8;
     request.emitters = false;
-    const std::vector<rt::Emitter> points = rt::select_view_lights(record, &level, request);
-    tally->check(lights.size() == 1 && points.size() == 1 && points.front().kind == rt::EmitterKind::kPoint,
-                 "rt_lights_max caps them; the emitters can be left out");
+    const std::vector<rt::Emitter> none = rt::select_view_lights(record, &level, request);
+    tally->check(lights.size() == 1 && none.empty(),
+                 "rt_lights_max caps them; with the emitters left out the record's point light lights nothing");
     // (round SL) the game's own lights switched by the game: a night light the level's scripts turned on shines at the
     // brightness the game gives it whatever the photocell says (noon here), one it never turns on stays dark
     {
@@ -746,7 +811,6 @@ void check_sources(Tally* tally)
         }
         rt::ViewLightRequest noon = request;
         noon.max = 8;
-        noon.points = false;
         noon.emitters = true;
         noon.sky_now = 1.0F; // (far over the photocell's switch)
         noon.open_lamps = 0.0F;
@@ -1310,6 +1374,7 @@ uint64_t draw_frame(render::Gpu& gpu, const Targets& targets, std::span<const Sc
                     std::span<const rt::Light> points, uint64_t frame, bool world = false,
                     const rt::ObjectLight* object_light = nullptr)
 {
+    use_points(points);
     rt::FrameRecord& record = rt::frame_record();
     record = rt::FrameRecord{};
     record.frame = frame;
@@ -4312,6 +4377,7 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
                 std::vector<uint8_t>* guide_over = nullptr, bool particle_under = false)
 {
     using render::GpuRenderState;
+    use_points(points);
     rt::FrameRecord& record = rt::frame_record();
     record = rt::FrameRecord{};
     record.frame = frame;
@@ -4527,8 +4593,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     tally->check(ok && lit > 0, text::format("  the layer lit (%llu passes of %d frames)", static_cast<unsigned long long>(lit),
                                              kFrontFrames));
     // the model's light at a point facing up
-    rt::Emitter lamp;
-    const bool emitter = rt::lights::point_emitter(core::at(points, 0), std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F), &lamp);
+    rt::Emitter lamp = point_lamp(core::at(points, 0));
+    lamp.intensity *= std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F);
+    const bool emitter = lamp.intensity > 0.0F;
     const rt::LampShape shape{.position = lamp.position,
                               .shape = lamp.shape,
                               .axis = lamp.axis,
@@ -4800,10 +4867,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                             k + 1 == kVeilFrames ? &with_pane : nullptr, false, nullptr, nullptr, nullptr, &kVeilPane);
         }
         ok = ok && draw_front(gpu, targets, meshes, veil_points, false, frame++, nullptr, nullptr, &without_pane);
-        rt::Emitter veil_lamp;
-        const bool veil_made = rt::lights::point_emitter(
-            core::at(veil_points, 0), std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F),
-            &veil_lamp);
+        rt::Emitter veil_lamp = point_lamp(core::at(veil_points, 0));
+        veil_lamp.intensity *= std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F);
+        const bool veil_made = veil_lamp.intensity > 0.0F;
         const rt::LampShape veil_shape{.position = veil_lamp.position,
                                        .shape = veil_lamp.shape,
                                        .axis = veil_lamp.axis,

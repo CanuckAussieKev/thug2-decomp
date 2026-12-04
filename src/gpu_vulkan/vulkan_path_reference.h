@@ -59,8 +59,6 @@ namespace render::vulkan {
 
 struct Backend;
 
-inline constexpr int kPathReferenceOrder = 971; // (rt::ViewOrder: after the lens 970, before the tone mapping 972)
-
 // (the check's) The light strategies a run uses: both with MIS (the reference), the lights alone, the BSDF alone.
 enum class PathStrategy : uint8_t { kMis = 0, kLightsOnly = 1, kBsdfOnly = 2 };
 

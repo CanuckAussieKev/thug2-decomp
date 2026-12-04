@@ -273,15 +273,6 @@ SceneLighting scene_lighting(bool every_lamp_analytic, bool keep_dark)
             }
         }
     }
-    if (!level || !level->solved) {
-        for (const rt::Light& light : rt::frame_record().lights) {
-            rt::Emitter lamp;
-            if (rt::lights::point_emitter(light, std::clamp(open, 0.0F, 1.0F), &lamp) && lamp.intensity > 0.0F) {
-                out.lamps.push_back(lamp);
-                ++out.points;
-            }
-        }
-    }
     return out;
 }
 
