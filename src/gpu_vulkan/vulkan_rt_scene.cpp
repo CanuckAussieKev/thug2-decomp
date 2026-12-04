@@ -32,6 +32,7 @@
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_volume_light.h"
 #include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -3315,6 +3316,11 @@ vec3 hit_blend_transmittance(HitBlend b, float cos_theta)
 // kept - a road's painted crosswalk, 0.8 units over the asphalt - was missed: the ray found the asphalt under it, and the
 // light rays from there were shaded by the paint over it, texel by texel as its alpha (dark blotches over the paint).
 const uint RAY_DRAWN = 0x87u; // (kMaskWorld, kMaskObjects, kMaskAlphaTested, kMaskNoShadow - not kMaskAddsLight)
+// (round U2) depth_triangle for layer 1 (a flag above the instance masks' 8 bits, with RAY_DRAWN's kinds): only what the
+// see-through draws' depth holds - a seen-through instance, or water (its material's class: the classification's rule,
+// water_drawn_at - a pool drawn without a see-through class is still water). A shallow pool's bed lies within the depth's
+// match of its water: the nearest triangle alone took the bed for the water - its material, its specular.
+const uint RAY_LAYER_ONE = RAY_DRAWN | 0x100u;
 const uint RAY_INSTANCE_APART = 512u; // (round PG: rt::kDrawnApart - drawn by a pass of its own, never the prepass's)
 const uint RAY_INSTANCE_OBJECT = 32u; // (rt::kObject)
 // (round DECAL) a layer lies on a surface facing as it does: |cos| between the two faces at least this (~25 degrees)
@@ -3496,14 +3502,18 @@ bool depth_triangle(uint mask, vec3 eye, vec3 dir, float expected, out uint inst
     bool found = false;
     rayQueryEXT query;
     // (every triangle a candidate - none confirmed: the window is a few units deep)
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, mask, eye, max(expected - match, 0.0), dir,
+    bool layer_one = (mask & 0x100u) != 0u;
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, mask & 0xFFu, eye, max(expected - match, 0.0), dir,
                           expected + match);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
             continue;
         }
         uint i = rayQueryGetIntersectionInstanceIdEXT(query, false);
-        if ((geometry_record(i).instance_flags & RAY_INSTANCE_APART) != 0u) {
+        uint flags = geometry_record(i).instance_flags;
+        if ((flags & RAY_INSTANCE_APART) != 0u ||
+            (layer_one && (flags & HIT_INSTANCE_TRANSPARENT) == 0u &&
+             material(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)).reflection_class != HIT_CLASS_WATER)) {
             continue;
         }
         float ct = rayQueryGetIntersectionTEXT(query, false);
@@ -3935,12 +3945,11 @@ std::string_view hit_surface_glsl()
                            ";\nconst float HIT_SURFACE_ROUGHNESS = " +
                            std::to_string(rt::material_values(rt::MaterialKind::kPainted).roughness) +
                            ";\nconst float HIT_SURFACE_METAL_F0 = " + std::to_string(kHitMetalF0) +
-                           // (round SHINE) a shine mask's coat: the material table's lacquer (rt_scene.h kReflectCoat)
-                           ";\nconst float HIT_COAT_F0 = " + std::to_string(std::get<0>(rt::material_f0(rt::MaterialKind::kLacquer))) +
-                           ";\nconst float HIT_COAT_ROUGHNESS = " +
-                           std::to_string(rt::material_values(rt::MaterialKind::kLacquer).roughness) +
-                           ";\nconst uint HIT_CLASS_COAT = " + std::to_string(rt::kReflectCoat) +
-                           "u;\nconst uint HIT_MASK_CLEAR = " + std::to_string(rt::kMaskClear) + "u;\n";
+                           ";\nconst uint HIT_MASK_CLEAR = " + std::to_string(rt::kMaskClear) + "u;\n";
+        // (round U2) the in-place classes' materials laid on a surface by its coat share (rt_surface_class.h
+        // in_place_material - the raster's coat takes the same table: round SHINE's lacquer for a shine mask, the
+        // material table's glass and water): F0 and roughness
+        text += rt::in_place_materials_glsl("HIT_IN_PLACE", "hit_in_place_material");
         text += hit_albedo_glsl();     // (round BAKEALB: the albedo, the relit bake's bounce rays' too)
         text += emitter_faces_glsl(); // (round VEIL: the emitters' faces - one copy, the forward pass's lamps read it too)
         text += R"(
@@ -4171,12 +4180,19 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
             s.material = brdf_material(s.base_colour, vec3(surface.f0), r);
         }
     }
-    if (surface.reflection_class == HIT_CLASS_COAT) {
+    uint in_place = hit_in_place_material(surface.reflection_class);
+    if (in_place != HIT_IN_PLACE_NONE) {
         // (round SHINE) a shine mask's coat laid on the material by its share - the layered material's parameters blended
-        // by its coverage, as the DBuffer's layers are (camera_surface): F0 and roughness toward the lacquer's
-        float coat = hit_coat_share(instance, primitive, id, barycentrics, v, a, b, c, cone);
-        s.material.f0 = mix(s.material.f0, vec3(HIT_COAT_F0), coat);
-        s.material.roughness = mix(s.material.roughness, HIT_COAT_ROUGHNESS, coat);
+        // by its coverage, as the DBuffer's layers are (camera_surface): F0 and roughness toward the lacquer's.
+        // (Round U2) Every in-place class the same way - glass and water toward the material table's glass and water -
+        // so their reflection is the surface's own specular lobe: ReSTIR GI's sample and the one denoiser's, on both
+        // layers (ff_shaders.cpp surface_coat_layer is the raster's twin).
+        // Water is water wherever its class is (z 1 - always physical: its own material, not a shine by the game's
+        // environment pass's strength); glass and a coat by their share.
+        vec3 laid = HIT_IN_PLACE[in_place];
+        float coat = laid.z > 0.5 ? 1.0 : hit_coat_share(instance, primitive, id, barycentrics, v, a, b, c, cone);
+        s.material.f0 = mix(s.material.f0, vec3(laid.x), coat);
+        s.material.roughness = mix(s.material.roughness, laid.y, coat);
     }
     return true;
 }

@@ -527,7 +527,6 @@ struct WaterSettings {
     float foam = 1.0F;    // the shoreline foam (0: none - 2)
     bool tint_auto = true;              // rt_water_tint=auto: the water's own colour as the game draws it
     std::array<float, 3> tint = kWaterTint; // rt_water_tint=r,g,b (0 - 1)
-    bool screen_reflections = true; // the reflections marched over the screen (else the sky alone)
     bool debug_view = false;        // [debug] rt_water_view=1: where the reflection was found, in colours
     // rt_water_geometry=1 (the default): the water's surface moved by its swell - its meshes split into a grid as a level
     // loads (render_pc/water_geometry.h; a level loaded while this or rt_water was off stays flat until it loads again)

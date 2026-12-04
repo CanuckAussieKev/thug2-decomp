@@ -474,7 +474,7 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `rt_water_clarity` | 1 | With `rt_water`: how far you can see into the water, times the level's own (0.5 murky, 2 clear) |
 | `rt_water_foam` | 1 | With `rt_water`: how much foam there is where the waves break along the shore and on whitecaps (0 none, up to 2; still water has none) |
 | `rt_water_tint` | auto | With `rt_water`: the water's colour - auto (its own colour as the game draws it) or r,g,b (0-1 each, e.g. 0.1,0.45,0.45) |
-| `rt_water_screen_reflections` | 1 | With `rt_water`: 0 reflects only the sky in the water (a little cheaper) |
+| `rt_water_screen_reflections` | 1 | No longer used: with ray tracing the water reflects what its waves face, traced and denoised with the rest of the light; without, the level's sky |
 | `rt_water_geometry` | 1 | With `rt_water`: the water's surface itself rises and falls with the swell (its meshes are split into a fine grid as a level loads - switched on later, it waits for the next level load; calm water stays flat). 0 keeps the flat sheet, the waves only in its shading |
 | `rt_glass_reflectance` | 0.2 | No longer used: glass reflects as real glass does (4% face-on, a mirror at grazing angles) |
 | `rt_hdr` | 0 | No longer used: on Vulkan the world is always drawn in linear light in floating point - the game's colours turned into light where they are drawn, every effect adding and blending light, nothing clipped - and the camera below (exposure, the tone curve) shows it on the screen once, before the HUD. 0 had clipped the fog's, the sky's and the water's light at white and screened the bounce and the lamps: it changed the lighting, not only the picture. An HDR display's output is to come as a setting of its own |

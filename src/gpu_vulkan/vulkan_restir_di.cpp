@@ -176,9 +176,9 @@ constexpr uint32_t kFlagNoSpecular = 64U;
 // (round PERF6) With frame_profile on: what the passes did each frame (the shaders' di_counts, after the not-finite count
 // and its spare words), read back with the pass's time - a burst of slow passes is logged with them (collect_timing).
 constexpr uint32_t kFlagCount = 128U;
-// (round U1 LAYERS) the layer's surfaces are its depth's own (depth_surface): layer 1 - a white diffuser, the draws put
-// their material on its light (its specular is round U2's)
-constexpr uint32_t kFlagDepthSurface = 256U;
+// (round U2) the layer's surfaces are the triangles at its depth (depth_triangle - layer 1: glass, water, nets with their
+// materials; round U1 LAYERS took the depth's own surface, a white diffuser)
+constexpr uint32_t kFlagLayerDepth = 256U;
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -330,7 +330,7 @@ const uint FLAG_BOILING = 16u;
 const uint FLAG_NO_DIFFUSE = 32u;
 const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
-const uint FLAG_DEPTH_SURFACE = 256u; // (round U1 LAYERS) layer 1: the depth's own surface (depth_surface)
+const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -526,10 +526,11 @@ Surface primary(ivec2 p)
     }
     dir = (here - eye) / expected;
     reach = expected * 1.05 + 1.0;
-    // (round U1 LAYERS) layer 1: the depth's own surface - a white diffuser (its draws put their material on its light)
-    if ((pass.counts.w & FLAG_DEPTH_SURFACE) != 0u) {
-        return shared_primary(p, depth_surface(p, here, dir), false, vec3(0.0), 1.0, PRIMARY_DEPTH);
-    }
+    // (round U2) layer 1: the triangle at the layer's own depth (depth_triangle - the see-through surface the raster drew
+    // there, not the camera ray's drawn rule), its material read as layer 0's is: glass and water with their F0 and
+    // roughness (hit_surface_at's in-place material), so ReSTIR GI's specular sample there is their reflection. Before
+    // (round U1), the depth's own surface - a white diffuser, no specular.
+    bool layer_depth = (pass.counts.w & FLAG_LAYER_DEPTH) != 0u;
 #endif
     uint instance;
     uint primitive;
@@ -572,7 +573,12 @@ Surface primary(ivec2 p)
     mat4x3 lw;
     bool found = false;
     uint reading = READ_HIT;
-    if (!trace_drawn_layered(eye, dir, reach, expected, instance, primitive, id, bary, t, to_world, layered, li, lp, lid, lb,
+    layered = false;
+#ifdef CHECK
+    bool layer_depth = false;
+#endif
+    if (layer_depth ||
+        !trace_drawn_layered(eye, dir, reach, expected, instance, primitive, id, bary, t, to_world, layered, li, lp, lid, lb,
                              lw) ||
         (expected >= 0.0 && abs(t - expected) > 1.0 + 0.02 * expected)) {
         reading = READ_FALLBACK;
@@ -584,7 +590,8 @@ Surface primary(ivec2 p)
         }
 #else
         if (reading == READ_FALLBACK &&
-            !depth_triangle(RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t, to_world)) {
+            !depth_triangle(layer_depth ? RAY_LAYER_ONE : RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t,
+                            to_world)) {
             break;
         }
 #endif
@@ -620,6 +627,12 @@ Surface primary(ivec2 p)
     s.at = h.position;
     s.ng = h.normal;
     s.n = dot(h.shading_normal, -dir) > 0.0 ? h.shading_normal : h.normal;
+    // (round U2) where the surface carries a body's waves (water_surface_normal: its instance's water row), its shading
+    // normal is their facet there - every ray's water (water_surface_facet): GI's specular sample follows the waves
+    vec3 waves;
+    if (water_surface_normal(instance, h.position, waves)) {
+        s.n = water_surface_facet(instance, h.position, h.normal, dir);
+    }
     s.albedo = h.base_colour;
 #ifdef CHECK
     s.f0 = vec3(pass.force.y); // (the check's material)
@@ -1251,8 +1264,12 @@ void main()
                 float facing = max(dot(s.n, exact.dir), 1.0e-4);
                 vec3 incoming = exact.light / facing * through * r.W;
                 vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
-                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 ? vec3(0.0) : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
-                           max(e, vec3(1.0e-4));
+                // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
+                // the lamp there)
+                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
+                               ? vec3(0.0)
+                               : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
+                                     max(e, vec3(1.0e-4));
 #ifdef CHECK
                 // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
                 BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
@@ -3411,7 +3428,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                (check && own.accumulate ? kFlagAccumulate : 0U) |
                                (!check || own.overrides.permutation ? kFlagPermute : 0U) |
                                (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) | terms |
-                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagDepthSurface : 0U);
+                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagLayerDepth : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)

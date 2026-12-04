@@ -360,7 +360,8 @@ struct GpuStateBlock {
     std::array<float, 4> pass_tint{1.0F, 1.0F, 1.0F, 0.0F};
     // NOT ORIGINAL - (round SKIN) a shine mask's coat on the draw's surface (rt_scene.h kReflectCoat - the rays' material
     // has it as a layer: vulkan_rt_scene.cpp hit_surface_at): x its strength (the material's reflectivity; 0 none), y its
-    // mask passes (surface_coat_masks - each pass's texel alpha, or 1 - it, scaling the strength). Set for a mesh's draw by
+    // mask passes (surface_coat_masks - each pass's texel alpha, or 1 - it, scaling the strength), (round U2) z its material
+    // (rt_surface_class.h in_place_material: the lacquer, glass or water - every in-place class). Set for a mesh's draw by
     // render_pc's ray-tracing record (rt_record.h surface_coat), cleared after it.
     std::array<float, 4> surface_coat{};
     GpuVertexShader* vertex_shader{};

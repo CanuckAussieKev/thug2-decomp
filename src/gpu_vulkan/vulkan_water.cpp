@@ -852,7 +852,7 @@ WaterUniforms water_uniforms(const WaterSettings& settings, const WaterView& vie
     // (added by the rain - engine/gfx/rain.h) the drops' rings: their cell at the rate, the share of the rain reaching the body (round W: the air volume's sky)
     const double rate = rain::settings().rate;
     const float rings = body.known && rate > 0.0 ? static_cast<float>(rain::ripples_of(rate).cell) : 0.0F;
-    out.misc = {settings.screen_reflections ? 1.0F : 0.0F, rings, settings.debug_view ? 1.0F : 0.0F,
+    out.misc = {0.0F, rings, settings.debug_view ? 1.0F : 0.0F,
                 body.known ? static_cast<float>(body.sky) : 0.0F};
     if (body.known) {
         const water::SeaWaves& sea = body.waves;
@@ -1141,20 +1141,6 @@ WaterBodyMedium water_body_medium_locked(const Backend& state)
             .clarity = std::max(water::level_water().visibility * settings.clarity, 1.0F),
             .tint_auto = settings.tint_auto,
             .tint = settings.tint};
-}
-
-std::array<double, 3> water_mirror_image(const std::array<double, 3>& surface, const std::array<double, 3>& face,
-                                         const std::array<double, 3>& reflected, double distance)
-{
-    double along = 0.0;
-    for (std::size_t axis = 0; axis < face.size(); ++axis) {
-        along += 2.0 * core::at(reflected, axis) * core::at(face, axis);
-    }
-    std::array<double, 3> out{};
-    for (std::size_t axis = 0; axis < out.size(); ++axis) {
-        core::at(out, axis) = core::at(surface, axis) + ((core::at(reflected, axis) - (along * core::at(face, axis))) * distance);
-    }
-    return out;
 }
 
 bool water_ripples_descriptor_locked(Backend& state, VkDescriptorImageInfo* out)

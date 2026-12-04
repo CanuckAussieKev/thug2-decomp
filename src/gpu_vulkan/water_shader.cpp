@@ -92,14 +92,6 @@ vec3 water_ripples_of(WaterSea sea, vec4 a, vec4 b)
     return vec3(along * slope.x + across * slope.y, a.w * 0.55 + b.w * 0.45);
 }
 
-// Where the calm surface's mirror shows what a ray reflected by the waves at `surface` along `reflected` meets `distance`
-// on: that point mirrored by the rest plane through `surface` (normal `face`) - the flat mirror's image of it (the sky:
-// a far distance). vulkan_water.h water_mirror_image is the processor's twin.
-vec3 water_mirror_image(vec3 surface, vec3 face, vec3 reflected, float distance)
-{
-    return surface + reflect(reflected, face) * distance;
-}
-
 // The waves' normal (world, facing up) from the swell's parts and the ripples' (and the rain's rings') slope.
 vec3 water_wave_normal(vec3 swell, vec2 ripple)
 {
@@ -264,19 +256,6 @@ vec3 water_capture(vec3 d)
     return textureLod(water_sky, (vec2(float(face % 3), float(face / 3)) + uv) / vec2(3.0, 2.0), 0.0).rgb;
 }
 
-// Where camera-space `q` is on the screen (the copy's coordinates) and its depth along the view (clip w); false behind.
-bool water_on_screen(vec4 clip, out vec2 uv, out float edge)
-{
-    if (clip.w <= 1.0e-3) {
-        return false;
-    }
-    vec2 ndc = clip.xy / clip.w;
-    edge = max(abs(ndc.x), abs(ndc.y));
-    vec2 pixel = water.viewport.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * water.viewport.zw;
-    uv = pixel * water.target.xy;
-    return edge < 1.0;
-}
-
 // (round F - a linear frame) What was drawn before the water, as the water's colours are (the game's display-referred
 // ones): the copy of a linear frame holds light - encoded back (ff_shaders.cpp frame_linear / display_from_linear).
 vec3 water_scene_at(vec2 uv)
@@ -288,66 +267,6 @@ vec3 water_scene_at(vec2 uv)
 // (round WAVES) A display-referred colour as the light the water's arithmetic works in: linear light in a linear frame
 // (the path tracer's), the display's values in the original's look.
 vec3 water_light_of(vec3 display) { return frame_linear() ? linear_from_display(display) : display; }
-
-// The sky seen on the screen toward camera-space direction `d` (a point at infinity): its colour where the copy shows
-// the sky there (nothing drawn), weight in w.
-vec4 water_screen_sky(vec3 d)
-{
-    vec2 uv;
-    float edge;
-    if (!water_on_screen(water.projection * vec4(d, 0.0), uv, edge)) {
-        return vec4(0.0);
-    }
-    if (textureLod(water_depth, uv, 0.0).r < kWaterFar) {
-        return vec4(0.0);
-    }
-    return vec4(water_scene_at(uv), 1.0 - smoothstep(0.85, 1.0, edge));
-}
-
-// The reflection found on the screen: a ray from camera-space `origin` along `d` marched over the depth copy in growing
-// steps, the crossing refined by halving; the colour there, weight in w (fading toward the view's edges). None where the
-// ray leaves the view, passes behind something thick or finds nothing.
-vec4 water_screen_trace(vec3 origin, vec3 d)
-{
-    float travel = max(water_view_depth(origin) * 0.015, 6.0);
-    float before = 0.0;
-    for (int i = 0; i < 22; ++i) {
-        vec2 uv;
-        float edge;
-        vec4 clip = water.projection * vec4(origin + d * travel, 1.0);
-        if (!water_on_screen(clip, uv, edge)) {
-            return vec4(0.0);
-        }
-        float scene = textureLod(water_depth, uv, 0.0).r;
-        float ahead = clip.w - scene;
-        if (ahead > 0.0 && scene < kWaterFar) {
-            if (ahead > max((travel - before) * 1.5, 20.0)) {
-                return vec4(0.0); // (passed behind something: what is reflected there is hidden)
-            }
-            float low = before;
-            float high = travel;
-            for (int j = 0; j < 5; ++j) {
-                float middle = 0.5 * (low + high);
-                vec4 at = water.projection * vec4(origin + d * middle, 1.0);
-                vec2 uv_middle;
-                float edge_middle;
-                if (water_on_screen(at, uv_middle, edge_middle) && at.w > textureLod(water_depth, uv_middle, 0.0).r) {
-                    high = middle;
-                } else {
-                    low = middle;
-                }
-            }
-            vec4 hit = water.projection * vec4(origin + d * high, 1.0);
-            if (!water_on_screen(hit, uv, edge)) {
-                return vec4(0.0);
-            }
-            return vec4(water_scene_at(uv), 1.0 - smoothstep(0.8, 1.0, edge));
-        }
-        before = travel;
-        travel *= 1.32;
-    }
-    return vec4(0.0);
-}
 
 // (round DENOISE2) The share of the water's light its surface's motion doesn't carry - the reflection, what is seen
 // through the waves, the glitter: all move with the waves and with what they show, not with the sheet (its body's own
@@ -480,35 +399,10 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
         under = water_light_of(water_scene_at(bent_uv));
         behind = bent;
     }
+    // (round U2 - render-unify.md U2) what is behind is layer 0 as the view's one path lit and denoised it - the frame
+    // drawn before the water (the copy) - through the water's medium. Round SHEETS' traced other side (one light sample a
+    // hit and an 8-frame average, no denoiser: the pool's sparkle) is gone with the front layer's tail.
     bool seen_behind = copied;
-    bool traced_through = false; // (round SHEETS: what is behind traced - the sheet a whole interface)
-#ifdef LIGHT_FRONT
-    // (NOT ORIGINAL - round SHEETS) where the front layer is this water, what is behind it is the layer's traced other
-    // side (vulkan_front_layer.h): the view's ray gone on past the rest surface to what it meets - the path tracer's thin
-    // interface, straight on - lit by the light list, through the see-through surfaces it crossed; its distance from the
-    // surface the path through the water. Not the copy made before the view's first water draw: whatever was drawn after
-    // that copy - a sheet under this one, a slope or the coins lying in the water among the transparencies - is missing
-    // from it (each sheet replaced what was under it). Nothing met: deep water (the body's colour alone).
-    // Where the trace meets the very surface the copy holds there (its depth along the view within the depth's precision
-    // of the copy's, 0.2 % + 0.25 units: the coins a unit over the fountain's floor are not the floor), the copy is
-    // kept: that surface lit by the view's own passes (ReSTIR's - not one light sample a frame), and the refraction's shift - screen space first, the trace where the screen lacks what is behind (as 2026's hybrid
-    // screen / ray-traced translucency and reflections do).
-    vec4 traced_behind = light_front_behind_at(ivec2(gl_FragCoord.xy));
-    if (traced_behind.a != 0.0) {
-        traced_through = true;
-        // (a: the hit's distance - negative where a blended layer lies on it, whose raster draw may come after the copy:
-        // the trace then; -65504: nothing met)
-        bool met = traced_behind.a > -65000.0;
-        bool layer_on_it = traced_behind.a < 0.0 && met;
-        float traced_w = met ? surface_w * (1.0 + abs(traced_behind.a) / dist) : kWaterFar * 10.0;
-        float copy_w = copied ? textureLod(water_depth, gl_FragCoord.xy * water.target.xy, 0.0).r : -1.0;
-        if (layer_on_it || !(copied && abs(traced_w - copy_w) <= 0.002 * copy_w + 0.25)) {
-            under = met ? water_light_of(display_from_linear(max(traced_behind.rgb, vec3(0.0)))) : deep;
-            behind = traced_w;
-            seen_behind = true;
-        }
-    }
-#endif
     float path = max(behind - surface_w, 0.0) * dist / surface_w;
     float depth_down = path * clamp(v.y, 0.0, 1.0);
     vec3 sigma = water_extinction(hue, water.waves.y);
@@ -519,8 +413,11 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     // alpha's (the draw keeps it), so the colour is the body's alone
     refracted = seen_behind ? mix(refracted, body, cover) : body;
 
-    // 2. the reflection along the wave normal: on the screen where the ray finds something, else the sky - as the
-    // screen shows it toward that direction, or as the level's sky was captured
+    // 2. the reflection along the wave normal: the level's sky as it was captured that way - (round U2) or, where layer 1
+    // is this water, its specular light: ReSTIR GI's sample along the waves' facet (ReSTIR DI's primary takes it from
+    // water_surface_facet - every ray's water), lit as every hit is, denoised with the surface's virtual motion - the
+    // reflection of render-unify.md U2. Before, the front layer's tail traced the rest surface's mirror (one light sample a
+    // hit, an 8-frame average) and the screen's march over the frame's copy - two routes no denoiser saw.
     vec3 r = reflect(-v, n_mirror);
     // (round SHEETS) a reflection the facet sends into the water meets the next wave's face and leaves upward - mirrored
     // by the plane, as the path tracer's (before: held at 0.02 over the horizon)
@@ -528,40 +425,12 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
         r = reflect(r, face);
     }
     r = normalize(r);
-    vec3 r_eye = (water.world_to_eye * vec4(r, 0.0)).xyz;
-    vec3 sky = water.sky.w > 0.5 ? water_capture(r) : water.sky.rgb;
-    if (copied) {
-        vec4 screen_sky = water_screen_sky(r_eye);
-        sky = mix(sky, screen_sky.rgb, screen_sky.w);
-    }
-    vec4 found = (copied && water.misc.x > 0.5) ? water_screen_trace(eye, r_eye) : vec4(0.0);
-    vec3 reflected = mix(sky, found.rgb, found.w);
+    vec3 reflected = water.sky.w > 0.5 ? water_capture(r) : water.sky.rgb;
+    float found = 0.0; // (the debug view's: 1 where layer 1's specular light is the reflection)
 #ifdef LIGHT_FRONT
-    // (NOT ORIGINAL - round LW) where the front layer is this water, what its rest surface mirrors - a ray traced from it
-    // and its hit lit by the light list as everything else is (vulkan_front_layer.h): the lamps, the lit walls, the
-    // skater, the sky - not the screen's. The waves move the mirror image by twice their tilt x its distance (the image's
-    // alpha), on the screen: (round WATER) seen where the image is - as far behind the surface along the view as the hit is
-    // in front of it, its depth along the view surface_w x (1 + a / dist) -, so a far hit or the sky (a = 65504) moves by
-    // twice the tilt's angle (2 x tilt x focal x dist / surface_w), not by its distance over the surface's (the sea's sky
-    // read from the view's edge: streaks).
-    // (round WAVES) Where: the point the waves' reflected ray reaches (its hit's distance along it) mirrored by the rest
-    // plane - water_mirror_image -, seen on the screen: the flat mirror's image of that point is what the front layer
-    // traced there. (Before, the image moved by the tilt's part across the screen alone: at a grazing view a wave turned
-    // toward the eye tilts the normal mostly along the view - the mirror image moved by a sixth of its angle at 10
-    // degrees, the reflection near the calm mirror's.)
-    vec4 mirror_here = light_front_reflect_at(ivec2(gl_FragCoord.xy));
-    if (mirror_here.a > 0.0) {
-        ivec2 low = ivec2(water.viewport.xy);
-        ivec2 high = ivec2(water.viewport.xy + water.viewport.zw) - 1;
-        ivec2 image_at = ivec2(gl_FragCoord.xy);
-        vec4 image_clip = water.projection * (water.world_to_eye * vec4(water_mirror_image(world, face, r, mirror_here.a), 1.0));
-        if (image_clip.w > 1.0e-3) {
-            vec2 ndc = image_clip.xy / image_clip.w;
-            image_at = ivec2(floor(water.viewport.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * water.viewport.zw));
-        }
-        vec4 mirror = light_front_reflect_at(clamp(image_at, low, high));
-        reflected = display_from_linear(max((mirror.a > 0.0 ? mirror : mirror_here).rgb, vec3(0.0)));
-        found = vec4(0.0, 0.0, 0.0, 1.0);
+    if (light_front_at) {
+        reflected = display_from_linear(max(light_front_specular_now(), vec3(0.0)));
+        found = 1.0;
     }
 #endif
 
@@ -604,9 +473,9 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     }
     shaded = frame_linear() ? display_from_linear(shaded) : shaded; // (the draw's output: display-referred, decoded after)
     if (water.misc.z > 0.5) {
-        // ([debug] rt_water_view=1) what the reflection found: red the screen's march, green the sky on the screen,
-        // blue the captured sky; the water's depth below in the alpha-less grey of the rest
-        shaded = vec3(found.w, copied ? water_screen_sky(r_eye).w : 0.0, water.sky.w * (1.0 - found.w)) * fresnel * 2.0 +
+        // ([debug] rt_water_view=1) what the reflection found: red layer 1's specular light (round U2), blue the captured
+        // sky; the water's depth below in the alpha-less grey of the rest
+        shaded = vec3(found, 0.0, water.sky.w * (1.0 - found)) * fresnel * 2.0 +
                  vec3(clamp(depth_down / 400.0, 0.0, 1.0)) * 0.25;
     }
     if (any(isnan(shaded)) || any(isinf(shaded))) {
@@ -614,10 +483,14 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     }
     shaded = max(shaded, vec3(0.0));
     // where the game drew any water it is all shaded here (what is behind is in it); where it drew none, still none
-    // (round SHEETS) where what is behind was traced the sheet is the whole interface, as the path tracer meets it -
-    // its coverage the body's share above, the rest what the trace found: nothing of what was drawn under it is kept
-    // (before, alpha x 4 of it replaced and the rest let the frame show - the frame without what was drawn after the copy)
-    alpha = mix(colour.a, traced_through ? 1.0 : (copied ? clamp(colour.a * 4.0, 0.0, 1.0) : colour.a), weight);
+    // (round SHEETS; round U2) where layer 1 is this water the sheet is the whole interface over layer 0 - its coverage
+    // the body's share above, the rest layer 0 through the medium: nothing drawn under it since the copy is kept (a lower
+    // sheet would show its own reflection again through this one's uncovered share - Barcelona's fountain)
+    bool whole_interface = false;
+#ifdef LIGHT_FRONT
+    whole_interface = copied && light_front_at;
+#endif
+    alpha = mix(colour.a, whole_interface ? 1.0 : (copied ? clamp(colour.a * 4.0, 0.0, 1.0) : colour.a), weight);
     return vec4(mix(colour.rgb, shaded, weight), colour.a);
 })";
 

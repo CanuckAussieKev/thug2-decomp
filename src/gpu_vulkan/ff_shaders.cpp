@@ -572,12 +572,12 @@ void light_write_guides()
 // see-through surface (light_front_find: its depth the front layer's, within 1 % of its distance, and not the surface the
 // inputs were made for - that one's own light wins): the light list's light there - all but the disc's, a white
 // diffuser's radiance (light_front_now().rgb) - and the disc's on a white diffuser and its visibility
-// (light_front_sun_now()). Water finds its match along the view itself (its waves move it off the layer's rest depth).
+// (light_front_sun_now()); (round U2) and its specular light (light_front_specular_now()). Water finds its match along
+// the view itself (its waves move it off the layer's rest depth).
 constexpr const char* kLightFrontGlsl = R"(layout(set = 1, binding = 8) uniform sampler2D light_front_depth_map;
 layout(set = 1, binding = 9) uniform sampler2D light_front_map;
 layout(set = 1, binding = 10) uniform sampler2D light_front_sun_map;
-layout(set = 1, binding = 11) uniform sampler2D light_front_reflect_map;
-layout(set = 1, binding = 12) uniform sampler2D light_front_behind_map;
+layout(set = 1, binding = 11) uniform sampler2D light_front_specular_map;
 bool light_front_at = false;
 float light_front_depth() { return texelFetch(light_front_depth_map, ivec2(gl_FragCoord.xy), 0).r; }
 void light_front_find(bool taken)
@@ -594,10 +594,13 @@ void light_front_find_behind()
 }
 vec4 light_front_now() { return light_front_at ? texelFetch(light_front_map, ivec2(gl_FragCoord.xy), 0) : vec4(0.0); }
 vec4 light_front_sun_now() { return light_front_at ? texelFetch(light_front_sun_map, ivec2(gl_FragCoord.xy), 0) : vec4(0.0); }
-// (round LW) what the layer's rest surface mirrors at `pixel` (the water's - its shading moves it by the waves' tilt)
-vec4 light_front_reflect_at(ivec2 pixel) { return light_front_at ? texelFetch(light_front_reflect_map, pixel, 0) : vec4(0.0); }
-// (round SHEETS) what the layer's rest surface lets through from behind it at `pixel` (a: the hit's distance, 0 none)
-vec4 light_front_behind_at(ivec2 pixel) { return light_front_at ? texelFetch(light_front_behind_map, pixel, 0) : vec4(0.0); }
+// (round U2) layer 1's specular light over its specular albedo E - its reflection: ReSTIR DI's lamps' and ReSTIR GI's
+// sample along its material's lobe (glass, water - the waves' facet), denoised with virtual motion (layer 0's
+// light_specular_now's twin)
+vec3 light_front_specular_now()
+{
+    return light_front_at ? texelFetch(light_front_specular_map, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.0);
+}
 )";
 
 // (the inputs' use - a key lit per pixel has them whether it reads the inputs or not)
@@ -1625,11 +1628,20 @@ void surface_coat_layer(std::string& out, const FragmentKey& key, uint32_t sampl
               num(rt::kCoatMaskTexelAlpha), ") == 0) a = clamp(a * 2.0 * v_diffuse.a, 0.0, 1.0);\n",
               "            surface_coat *= kind == ", num(rt::kMaskClear),
               " ? 1.0 - clamp(a, 0.0, 1.0) : clamp(a, 0.0, 1.0);\n"
-              "        }\n"
-              "        surface_m.f0 = mix(surface_m.f0, vec3(",
-              num(std::get<0>(rt::material_f0(rt::MaterialKind::kLacquer))), "), surface_coat);\n"
-              "        surface_m.roughness = mix(surface_m.roughness, ",
-              num(rt::material_values(rt::MaterialKind::kLacquer).roughness), ", surface_coat);\n    }"});
+              "        }\n"});
+    // (round U2) the coat's material its class's (s.albedo.w - rt_surface_class.h in_place_material: the lacquer, the
+    // material table's glass or water), as the rays' hit_surface_at lays it
+    std::string table = "        const vec2 coat_materials[" + num(rt::kInPlaceMaterials) + "] = vec2[" +
+                        num(rt::kInPlaceMaterials) + "](";
+    for (uint32_t k = 0; k < rt::kInPlaceMaterials; ++k) {
+        const rt::InPlaceMaterial m = rt::in_place_material_values(k);
+        table += std::string(k == 0 ? "" : ", ") + "vec2(" + num(m.f0) + ", " + num(m.roughness) + ")";
+    }
+    add(out, {table, ");\n        vec2 coat_material = coat_materials[clamp(int(s.albedo.w + 0.5), 0, ",
+              num(rt::kInPlaceMaterials - 1U),
+              ")];\n"
+              "        surface_m.f0 = mix(surface_m.f0, vec3(coat_material.x), surface_coat);\n"
+              "        surface_m.roughness = mix(surface_m.roughness, coat_material.y, surface_coat);\n    }"});
 }
 
 // (NOT ORIGINAL - round GPU2) Whether a see-through fragment that traces its own light (surface_sun_key) leaves anything
@@ -1738,11 +1750,12 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // (NOT ORIGINAL - round FL: the front layer - a see-through surface lit by the light list as everything else is: its
     // sun's or moon's visibility traced there, the rest of the list's light - sky, emitters, lamps, the further bounces -
     // on its albedo as the lamps input's is; the store's environment has no weight there, as where ReSTIR GI lit a
-    // surface - its specular environment is the reflections pass's for the in-place classes)
+    // surface - (round U2) and its specular light layer 1's: its reflection, as layer 0's is its specular input's)
     const bool front = (key.light & kLightFront) != 0U;
     if (front) {
         add(out, {"    if (light_front_at) {\n        surface_li = vec4(light_front_sun_now().a, 0.0, 0.0, 1.0);\n"
-                  "        surface_lamps = light_front_now().rgb;\n        surface_specular_in = vec3(0.0);\n    }"});
+                  "        surface_lamps = light_front_now().rgb;\n        surface_specular_in = light_front_specular_now();\n"
+                  "    }"});
     }
     // (NOT ORIGINAL - round SKIN2: kSurfaceSunGlsl) where neither the light inputs nor the front layer are this fragment's,
     // its key light's visibility traced here (-1: not traced - the fallbacks stand)
@@ -2006,8 +2019,7 @@ void fragment_declarations(std::string& out, const FragmentKey& key, uint32_t sa
     if ((key.light & kLightFront) != 0U && (key.light & kLightDepthOnly) == 0U) {
         // (NOT ORIGINAL - round FL: the front layer's light - before the water's, which reads it)
         static_assert(kLightInputsSet == 1 && kLightFrontDepthBinding == 8 && kLightFrontBinding == 9 &&
-                          kLightFrontSunBinding == 10 && kLightFrontReflectBinding == 11 &&
-                          kLightFrontBehindBinding == 12,
+                          kLightFrontSunBinding == 10 && kLightFrontSpecularBinding == 11,
                       "kLightFrontGlsl names them");
         add(out, {"#define LIGHT_FRONT"});
         add(out, {kLightFrontGlsl});

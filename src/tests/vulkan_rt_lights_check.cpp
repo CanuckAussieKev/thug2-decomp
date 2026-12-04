@@ -4210,11 +4210,6 @@ constexpr double kFrontLeast = 0.02;    // (pixels compared where the expected l
 constexpr double kFrontMargin = 4.0;    // (units kept off the quads' and the box's edges)
 constexpr double kFrontRatioLow = 0.93;  // the device's light over the model's, its mean over the pixels
 constexpr double kFrontRatioHigh = 1.07;
-// (round SHEETS) the light the layer's other side finds on the floor over the floor's albedo x its lamps input: the hit is
-// lit through its material's whole BSDF (the painted kind's specular lobe too) and the radiance cache's bounce, the input
-// is a white diffuser's (measured 0.98)
-constexpr double kBehindRatioLow = 0.93;
-constexpr double kBehindRatioHigh = 1.07;
 constexpr double kFrontGlassAlpha = 2.0 * 64.0 / 255.0; // (the pane's vertex alpha 0x40: the program's x 2 on v0.a x t0.a)
 // (round FRONT2) the same pane as a particle: vertex alpha 0x40, the pass colour 0.25; (round STILL) its colour 0x60 grey -
 // the particle system's own colour, its albedo with the program's: 4 x 0x60 / 255 x the white texel x 0.25 = 0.376
@@ -4312,7 +4307,7 @@ CacheCell cache_cell_at(const std::vector<uint8_t>& entries, const render::vulka
 bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneMesh> meshes, std::span<const rt::Light> points,
                 bool glass, uint64_t frame, std::vector<uint8_t>* front, std::vector<uint8_t>* lamps,
                 std::vector<uint8_t>* colour = nullptr, bool particle = false, std::vector<uint8_t>* layer = nullptr,
-                std::vector<uint8_t>* behind = nullptr, const std::vector<ColourVertex>* particle_quad = nullptr,
+                std::vector<uint8_t>* front_specular = nullptr, const std::vector<ColourVertex>* particle_quad = nullptr,
                 const std::array<double, 5>* pane = nullptr, const std::array<double, 5>* over_pane = nullptr,
                 std::vector<uint8_t>* guide_over = nullptr, bool particle_under = false)
 {
@@ -4456,9 +4451,9 @@ bool draw_front(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
             lamps->resize(bytes);
             read = state.memory.read_image_level(lamps_image, 0, lamps);
         }
-        if (read && behind != nullptr) { // (round SHEETS: what the layer lets through from behind it)
-            behind->resize(bytes);
-            read = state.memory.read_image_level(images.behind.front(), 0, behind);
+        if (read && front_specular != nullptr) { // (round U2: layer 1's specular input - its reflection over E)
+            front_specular->resize(bytes);
+            read = state.memory.read_image_level(images.specular, 0, front_specular);
         }
     }
     if (colour != nullptr) {
@@ -4521,11 +4516,11 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     std::vector<uint8_t> lamps;
     std::vector<uint8_t> with_glass;
     std::vector<uint8_t> without_glass;
-    std::vector<uint8_t> behind;
+    std::vector<uint8_t> front_specular;
     for (int k = 0; ok && k < kFrontFrames; ++k) {
         const bool last = k + 1 == kFrontFrames;
         ok = draw_front(gpu, targets, meshes, points, true, frame++, last ? &front : nullptr, last ? &lamps : nullptr,
-                        last ? &with_glass : nullptr, false, nullptr, last ? &behind : nullptr);
+                        last ? &with_glass : nullptr, false, nullptr, last ? &front_specular : nullptr);
     }
     ok = ok && draw_front(gpu, targets, meshes, points, false, frame++, nullptr, nullptr, &without_glass);
     const uint64_t lit = vk::front_layer_stats().passes - passes_before;
@@ -4553,10 +4548,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     const Solid& box = core::at(kScene, 1);
     double glass_got = 0.0;
     double glass_want = 0.0;
-    double behind_got = 0.0;  // (round SHEETS) the layer's other side's light, and the floor's there
-    double behind_want = 0.0;
-    int behind_far = 0;       // ... pixels whose traced distance isn't the floor's
-    double behind_worst = 0.0;
     double floor_got = 0.0;
     double floor_want = 0.0;
     int glass_pixels = 0;
@@ -4579,32 +4570,22 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                     continue;
                 }
                 const double layer = luma_of(linear_pixel_at(front, x, y));
-                // (round SHEETS) the pane's other side traced on along the view: the floor under it, its distance from the
-                // pane the view's to the floor, its light the floor's own there - its albedo x the lamps' light on it (the
-                // same pixel's lamps input: the floor is the prepass's surface there)
-                Vec3 floor_at{};
-                if (floor_point(kEye, x, y, 0.0, &floor_at) && std::abs(x_of(floor_at)) < kFloorHalf - kEdgeMargin &&
-                    std::abs(z_of(floor_at)) < kFloorHalf - kEdgeMargin) {
-                    const double expected_travel = length_of(minus(floor_at, at));
-                    const double travel = half_alpha_at(behind, x, y);
-                    behind_worst = std::max(behind_worst, std::abs(travel - expected_travel));
-                    behind_far += std::abs(travel - expected_travel) > 0.01 * expected_travel + 0.5 ? 1 : 0;
-                    behind_got += luma_of(linear_pixel_at(behind, x, y));
-                    behind_want += render::rt::linear_from_display(0.8) * luma_of(linear_pixel_at(lamps, x, y));
-                }
                 glass_got += layer;
                 glass_want += want;
                 ++glass_pixels;
                 // the pane drawn with it: its white albedo's diffuse lobe x the layer's light - (round BIAS) A (1 - E),
-                // E the specular's directional albedo for the painted kind at the pixel's N.V - a quarter over the
-                // floor behind
+                // E the specular's directional albedo for the painted kind at the pixel's N.V - (round U2) and its specular
+                // lobe E x layer 1's specular input (its reflection: the pane's own material on layer 1) - a quarter over
+                // the floor behind
                 const double drawn = luma_of(linear_pixel_at(with_glass, x, y));
                 const double behind = luma_of(linear_pixel_at(without_glass, x, y));
                 const auto pane_nv = static_cast<float>(y_of(normalised(minus(kEye, at))));
                 const rt::brdf::Rgb pane_e = rt::brdf::specular_albedo(
                     rt::material_f0(rt::MaterialKind::kPainted), pane_nv, rt::material_values(rt::MaterialKind::kPainted).roughness);
                 const double expected =
-                    (kFrontGlassAlpha * (1.0 - core::at(pane_e, 1)) * layer) + ((1.0 - kFrontGlassAlpha) * behind);
+                    (kFrontGlassAlpha * (((1.0 - core::at(pane_e, 1)) * layer) +
+                                         (core::at(pane_e, 1) * luma_of(linear_pixel_at(front_specular, x, y))))) +
+                    ((1.0 - kFrontGlassAlpha) * behind);
                 shaded_wrong += std::abs(drawn - expected) > std::max(0.002, 0.03 * expected) ? 1 : 0;
                 continue;
             }
@@ -4631,14 +4612,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         }
     }
     const double glass_ratio = glass_want > 0.0 ? glass_got / glass_want : 0.0;
-    const double behind_ratio = behind_want > 0.0 ? behind_got / behind_want : 0.0;
-    tally->check(ok && glass_pixels > 500 && behind_far == 0,
-                 text::format("  (round SHEETS) the pane's other side traced on along the view: its hit the floor under it at "
-                              "every pixel within the floor - %d of %d off (worst %.3f units)",
-                              behind_far, glass_pixels, behind_worst));
-    tally->check(ok && glass_pixels > 500 && behind_ratio >= kBehindRatioLow && behind_ratio <= kBehindRatioHigh,
-                 text::format("  ... its light the floor's there (its albedo x the lamps' light on it): %.4f x",
-                              behind_ratio));
     const double floor_ratio = floor_want > 0.0 ? floor_got / floor_want : 0.0;
     tally->check(ok && emitter && glass_pixels > 500 && glass_ratio >= kFrontRatioLow && glass_ratio <= kFrontRatioHigh,
                  text::format("  the glass pane (the front layer) under the lamp: %d pixels, its light %.4f x the lamp "
@@ -5248,13 +5221,14 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     const vk::SurfaceLightStats stats_before = vk::surface_light_stats();
     std::vector<uint8_t> glass_colour;
     std::vector<uint8_t> glass_front;
+    std::vector<uint8_t> glass_specular; // (round U2: layer 1's specular input)
     std::vector<uint8_t> glass_over;
     for (int k = 0; ok && k < kFrontFrames; ++k) {
         const bool last = k + 1 == kFrontFrames;
         // (the splat's emitters none: a frame whose layer has nothing drawn into it gives none - read as all clear)
         ok = draw_front(gpu, targets, meshes, points, true, frame++, last ? &glass_front : nullptr, nullptr,
-                        last ? &glass_colour : nullptr, false, nullptr, nullptr, nullptr, nullptr, nullptr,
-                        last ? &glass_over : nullptr);
+                        last ? &glass_colour : nullptr, false, nullptr, last ? &glass_specular : nullptr, nullptr, nullptr,
+                        nullptr, last ? &glass_over : nullptr);
     }
     const vk::SurfaceLightStats stats_after = vk::surface_light_stats();
     {
@@ -5336,11 +5310,13 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
             const double albedo = a > 0.0 ? luma_of(linear_pixel_at(glass_over, x, y)) / a : 0.0;
             over_albedo += albedo;
             over_wrong += std::abs(a - kFrontGlassAlpha) > 0.01 || std::abs(albedo - 1.0) > 0.03 ? 1 : 0;
-            // the colour: the pane as without Ray Reconstruction (its diffuse lobe x the layer's light over the floor)
+            // the colour: the pane as without Ray Reconstruction (its diffuse lobe x the layer's light, round U2 its specular
+            // lobe x layer 1's specular input, over the floor)
             const auto pane_nv = static_cast<float>(y_of(normalised(minus(kEye, at))));
             const rt::brdf::Rgb pane_e = rt::brdf::specular_albedo(
                 rt::material_f0(rt::MaterialKind::kPainted), pane_nv, rt::material_values(rt::MaterialKind::kPainted).roughness);
-            const double expected = (kFrontGlassAlpha * (1.0 - core::at(pane_e, 1)) * luma_of(linear_pixel_at(glass_front, x, y))) +
+            const double expected = (kFrontGlassAlpha * (((1.0 - core::at(pane_e, 1)) * luma_of(linear_pixel_at(glass_front, x, y))) +
+                                                         (core::at(pane_e, 1) * luma_of(linear_pixel_at(glass_specular, x, y))))) +
                                     ((1.0 - kFrontGlassAlpha) * luma_of(linear_pixel_at(glass_behind, x, y)));
             const double drawn = luma_of(linear_pixel_at(glass_colour, x, y));
             over_shaded_wrong += std::abs(drawn - expected) > std::max(0.002, 0.03 * expected) ? 1 : 0;

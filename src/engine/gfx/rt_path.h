@@ -415,6 +415,14 @@ float path_ggx_reflection_pdf(float nv, float nh, float a)
     return path_ggx_g1(nv, a) * brdf_ggx(nh, a) / (4.0 * max(nv, 1.0e-4));
 }
 float path_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// (NOT ORIGINAL - round U2) The light straight from an emitter in a specular lobe this narrow or narrower (perceptual
+// roughness - GGX alpha 0.04) is the lobe's own ray's, not the light sampler's: a light sample can't land in a lobe
+// narrower than the lamp's image (glass, water, a polished floor - the lamps' reflections were missing or speckled), the
+// lobe's ray meets the lamp where the reflection shows it. Each lobe has one owner - multiple importance sampling's weights
+// 1 and 0 chosen by the shading point's roughness (Veach 1997: any weights summing to 1 for each lobe stay unbiased):
+// ReSTIR DI leaves out its lights' specular there, ReSTIR GI's specular sample keeps the emission it meets.
+const float PATH_LOBE_RAY_ROUGHEST = 0.2;
+bool path_lobe_owns_emission(float roughness) { return roughness < PATH_LOBE_RAY_ROUGHEST; }
 float path_specular_probability(BrdfMaterial m, float nv)
 {
     vec3 e = brdf_specular_albedo(m.f0, max(nv, 1.0e-4), m.roughness);

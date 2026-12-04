@@ -756,7 +756,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
     if (tint > 0.0F) {
         gpu.set_pass_tint({tint, tint, tint}, 1U);
     }
-    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), 0.0F, 0.0F}); // (round SKIN)
+    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), static_cast<float>(render::rt::kInPlaceLacquer), 0.0F}); // (round SKIN; round U2: the lacquer's)
     if (test.normals) {
         gpu.set_vertex_format(kFvfPosition | kFvfNormal | kFvfDiffuse | kFvfTex1);
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 2, vertices.data(), sizeof(Vertex));
