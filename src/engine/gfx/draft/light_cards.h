@@ -32,7 +32,7 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/texel_decode.h"
 
 namespace render::rt {

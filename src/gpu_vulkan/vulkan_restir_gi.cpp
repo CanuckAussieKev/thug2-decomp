@@ -2990,10 +2990,8 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
 
 bool restir_gi_chosen(const Backend& state)
 {
-    const RtGiSettings settings = rt_gi_settings_locked();
-    // (round GRIT: auto is ReSTIR with or without Ray Reconstruction - one lighting path, as the direct light's)
-    const bool restir = settings.indirect != RtIndirectLight::kPasses;
-    return restir && !gi_state().failed && state.context.ray_tracing_enabled();
+    // (round GRIT: ReSTIR with or without Ray Reconstruction - one lighting path; round LD2: the passes tier gone)
+    return !gi_state().failed && state.context.ray_tracing_enabled();
 }
 
 bool restir_gi_wanted(Backend& state) { return restir_gi_chosen(state) && surface_inputs(state) != nullptr; }

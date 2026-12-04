@@ -19,7 +19,6 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_daylight.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_sky.h"
 #include "tests/no_error_dialogs.h"
 
@@ -450,172 +449,6 @@ void check_settings()
 
 } // namespace
 
-// (the one lighting path - engine/gfx/rt_light_field.h) The level's light where a thing is: a moonlit street's cell and a
-// lamp-lit corner's give their own ratios (the lamp's light the same at both times, so a thing under it stays lit), a
-// point between the two cells their mix, a point far from both the nearest's, the level's whole all of it; no field: 1.
-void check_light_field()
-{
-    const rt::LightRatio none = rt::light_ratio_at({0.0F, 0.0F, 0.0F});
-    expect(none == rt::LightRatio{}, "no light field: every ratio 1 (the original's look)");
-    auto field = std::make_shared<rt::LightField>();
-    // the street: lit by the sun at the bake (direct 0.5, indirect 0.5), by the moon now (0.05, 0.1)
-    const rt::LightParts street{.direct_now = {0.05F, 0.05F, 0.05F},
-                                .indirect_now = {0.1F, 0.1F, 0.1F},
-                                .direct_own = {0.5F, 0.5F, 0.5F},
-                                .indirect_own = {0.5F, 0.5F, 0.5F},
-                                .local = {}};
-    // the corner: in shade (indirect 0.4 at the bake, 0.08 now) under a lamp (0.6, its own light)
-    const rt::LightParts corner{.direct_now = {},
-                                .indirect_now = {0.08F, 0.08F, 0.08F},
-                                .direct_own = {},
-                                .indirect_own = {0.4F, 0.4F, 0.4F},
-                                .local = {0.6F, 0.6F, 0.6F}};
-    constexpr float kCell = rt::kLightFieldCell;
-    for (int i = 0; i < 4; ++i) {
-        field->add({(0.5F * kCell) + static_cast<float>(i), 10.0F, 0.5F * kCell}, street);
-        field->add({(1.5F * kCell) + static_cast<float>(i), 10.0F, 0.5F * kCell}, corner);
-    }
-    const rt::LightRatio on_street = field->at({0.5F * kCell, 0.5F * kCell, 0.5F * kCell});
-    expect(std::abs(std::get<1>(on_street.whole) - 0.15F) < 1e-4F &&
-               std::abs(std::get<1>(on_street.indirect) - 0.2F) < 1e-4F,
-           "the field on the moonlit street: whole " + number(std::get<1>(on_street.whole)) + " (0.15), indirect " +
-               number(std::get<1>(on_street.indirect)) + " (0.2)");
-    const rt::LightRatio under_lamp = field->at({1.5F * kCell, 0.5F * kCell, 0.5F * kCell});
-    expect(std::abs(std::get<1>(under_lamp.whole) - 0.68F) < 1e-4F,
-           "the field under the lamp: the lamp's own light kept - whole " + number(std::get<1>(under_lamp.whole)) +
-               " (0.68)");
-    expect(std::abs(std::get<1>(under_lamp.indirect) - 0.2F) < 1e-4F,
-           "under the lamp the indirect ratio is the sky's and bounce's alone (the lamp a light of its own) - " +
-               number(std::get<1>(under_lamp.indirect)) + " (0.2)");
-    const rt::LightRatio between = field->at({1.0F * kCell, 0.5F * kCell, 0.5F * kCell});
-    expect(std::get<1>(between.whole) > std::get<1>(on_street.whole) + 0.1F &&
-               std::get<1>(between.whole) < std::get<1>(under_lamp.whole) - 0.1F,
-           "between the two: their mix (" + number(std::get<1>(between.whole)) + ")");
-    const rt::LightRatio far_off = field->at({-2.5F * kCell, 0.5F * kCell, 0.5F * kCell});
-    expect(std::abs(std::get<1>(far_off.whole) - std::get<1>(on_street.whole)) < 1e-4F,
-           "a point with no cell round it: the nearest cells' light (" + number(std::get<1>(far_off.whole)) + ")");
-    const rt::LightRatio whole = field->whole();
-    expect(std::abs(std::get<1>(whole.whole) - ((0.15F + 0.68F) / 2.0F)) < 1e-4F,
-           "the level's whole: every vertex's light (" + number(std::get<1>(whole.whole)) + ")");
-    rt::set_light_field(field);
-    expect(rt::light_ratio_at({0.5F * kCell, 0.5F * kCell, 0.5F * kCell}) == on_street,
-           "the published field answers light_ratio_at");
-    rt::set_light_field(nullptr);
-    // a colour lit: each channel by its ratio, held to a byte, the alpha kept (red low, as the tod manager's)
-    // (round O: the ratio is linear light, the colour display-referred - each byte by the ratio's display factor)
-    const uint32_t lit = rt::scaled_colour(0x80406080U, {0.5F, 1.0F, 4.0F}, true);
-    const auto byte = [](float value, float ratio) {
-        return static_cast<uint32_t>(std::lround(std::min(value * std::pow(ratio, 1.0F / 2.2F), 255.0F)));
-    };
-    const uint32_t want = 0x80000000U | (byte(64.0F, 4.0F) << 16) | (byte(96.0F, 1.0F) << 8) | byte(128.0F, 0.5F);
-    expect(lit == want, "scaled_colour: each channel by its ratio's display factor, held to a byte (" + std::to_string(lit) +
-                            ", " + std::to_string(want) + ")");
-    const uint32_t bright = rt::scaled_colour(0x80406080U, {8.0F, 1.0F, 1.0F}, true);
-    expect((bright & 0xFFU) == 0xFFU, "a ratio past a byte's room: held to 255 (no ratio cap before it)");
-}
-
-// (round O - one light for everything, rt_light_field.h light_at) What a thing standing in the level receives is the light
-// store's light there: the probes fitted over the vertices' normals, the sun, the lamps.
-//  - a grey object and a grey wall at one place get one light: a corner whose walls face +x and -x, a floor facing up,
-//    a ceiling facing down - each with its own sky, bounce and lamps' light (and the sun on the sunlit ones) - an object's
-//    face turned as each surface takes that surface's light within 5% (each part, and the whole with the sun);
-//  - where the vertices don't tell (an open plaza: every vertex facing up), the sky comes from above - a side face
-//    takes half the up face's sky, a face turned down none; the bounce the same from every side;
-//  - the device's lights (DeviceLights) give exactly the probe's light - c0 + k (n . toward) through Direct3D's
-//    clamped lights -, the sun as the key; nothing of the game's lights is an input (device_lights takes the field's
-//    light alone).
-void check_point_light()
-{
-    constexpr float kCell = rt::kLightFieldCell;
-    const rt::FieldPoint kSunToward{0.6F, 0.8F, 0.0F};
-    const rt::FieldRgb kSun{1.2F, 1.1F, 0.9F};
-    struct Surface {
-        rt::FieldPoint normal;
-        float sky = 0.0F;
-        float bounce = 0.0F;
-        float lamps = 0.0F;
-    };
-    const std::array<Surface, 4> surfaces{{{{1.0F, 0.0F, 0.0F}, 0.33F, 0.17F, 0.18F},
-                                           {{-1.0F, 0.0F, 0.0F}, 0.29F, 0.11F, 0.02F},
-                                           {{0.0F, 1.0F, 0.0F}, 0.62F, 0.08F, 0.15F},
-                                           {{0.0F, -1.0F, 0.0F}, 0.00F, 0.20F, 0.05F}}};
-    const auto dot = [](const rt::FieldPoint& a, const rt::FieldPoint& b) {
-        return (std::get<0>(a) * std::get<0>(b)) + (std::get<1>(a) * std::get<1>(b)) + (std::get<2>(a) * std::get<2>(b));
-    };
-    auto field = std::make_shared<rt::LightField>();
-    for (int i = 0; i < 16; ++i) {
-        const float step = static_cast<float>(i) * 6.0F;
-        for (const Surface& surface : surfaces) {
-            const float nl = std::max(0.0F, dot(surface.normal, kSunToward));
-            rt::LightParts parts;
-            for (std::size_t ch = 0; ch < 3; ++ch) {
-                core::at(parts.sky_now, ch) = surface.sky;
-                core::at(parts.indirect_now, ch) = surface.sky + surface.bounce;
-                core::at(parts.direct_now, ch) = core::at(kSun, ch) * nl;
-                core::at(parts.local, ch) = surface.lamps;
-            }
-            parts.normal = surface.normal;
-            field->add({(0.5F * kCell) + step - 45.0F, 20.0F + step, (0.5F * kCell) - step + 45.0F}, parts);
-        }
-    }
-    field->set_sun(kSunToward, kSun);
-    const rt::FieldPoint here{0.5F * kCell, 0.5F * kCell, 0.5F * kCell};
-    const rt::PointLight light = field->light_at(here);
-    expect(light.valid, "a point in the field has a light");
-    float worst = 0.0F;
-    for (const Surface& surface : surfaces) {
-        const float sky = std::get<1>(light.sky.at(surface.normal));
-        const float bounce = std::get<1>(light.bounce.at(surface.normal));
-        const float lamps = std::get<1>(light.lamps.at(surface.normal));
-        const float whole = std::get<1>(light.on(surface.normal, 1.0F, 1.0F));
-        const float wall = surface.sky + surface.bounce + surface.lamps +
-                           (std::get<1>(kSun) * std::max(0.0F, dot(surface.normal, kSunToward)));
-        const auto off = [](float got, float want) { return std::abs(got - want) / std::max(want, 0.05F); };
-        worst = std::max({worst, off(sky, surface.sky), off(bounce, surface.bounce), off(lamps, surface.lamps),
-                          off(whole, wall)});
-        expect(off(sky, surface.sky) < 0.05F && off(bounce, surface.bounce) < 0.05F && off(lamps, surface.lamps) < 0.05F &&
-                   off(whole, wall) < 0.05F,
-               "a grey object's face turned as the wall facing " + number(std::get<0>(surface.normal)) + " " +
-                   number(std::get<1>(surface.normal)) + " gets its light: sky " + number(sky) + " (" +
-                   number(surface.sky) + "), bounce " + number(bounce) + " (" + number(surface.bounce) + "), lamps " +
-                   number(lamps) + " (" + number(surface.lamps) + "), whole " + number(whole) + " (" + number(wall) + ")");
-    }
-    std::printf("daylight_check: the object against the walls - worst part %.4f off\n", static_cast<double>(worst));
-    // the device's lights: the same light through Direct3D's clamped lights
-    const rt::DeviceLights device = rt::device_lights(light, 0.5F);
-    float device_worst = 0.0F;
-    for (const rt::FieldPoint& normal : {rt::FieldPoint{1.0F, 0.0F, 0.0F}, rt::FieldPoint{0.0F, 0.6F, 0.8F},
-                                         rt::FieldPoint{-0.48F, -0.6F, 0.64F}, rt::FieldPoint{0.0F, -1.0F, 0.0F}}) {
-        const rt::FieldRgb want = light.on(normal, 0.25F, 0.5F);
-        const rt::FieldRgb got = device.on(normal, 0.25F);
-        for (std::size_t ch = 0; ch < 3; ++ch) {
-            device_worst = std::max(device_worst, std::abs(core::at(got, ch) - core::at(want, ch)));
-        }
-    }
-    expect(device_worst < 1e-4F + (2.0F * device.lost),
-           "the device's lights give the probe's light and the sun (off by " + number(device_worst) + ", the part across " +
-               "the lobe " + number(device.lost) + ")");
-    // the open plaza: every vertex facing up, the sky 0.8 on them
-    auto plaza = std::make_shared<rt::LightField>();
-    for (int i = 0; i < 16; ++i) {
-        rt::LightParts parts;
-        parts.sky_now = {0.8F, 0.8F, 0.8F};
-        parts.indirect_now = {0.9F, 0.9F, 0.9F};
-        parts.normal = {0.0F, 1.0F, 0.0F};
-        plaza->add({(0.5F * kCell) + static_cast<float>(i), 1.0F, 0.5F * kCell}, parts);
-    }
-    const rt::PointLight open = plaza->light_at(here);
-    const float up = std::get<1>(open.sky.at({0.0F, 1.0F, 0.0F}));
-    const float side = std::get<1>(open.sky.at({1.0F, 0.0F, 0.0F}));
-    const float down = std::get<1>(open.sky.at({0.0F, -1.0F, 0.0F}));
-    const float bounce_side = std::get<1>(open.bounce.at({1.0F, 0.0F, 0.0F}));
-    expect(std::abs(up - 0.8F) < 0.01F && std::abs(side - 0.4F) < 0.01F && down < 0.01F &&
-               std::abs(bounce_side - 0.1F) < 0.01F,
-           "the open plaza: the sky from above - up " + number(up) + " (0.8), a side " + number(side) + " (0.4), down " +
-               number(down) + " (0); the bounce from every side " + number(bounce_side) + " (0.1)");
-    expect(!rt::point_light_at(here).valid, "no field: no light (the game's lights - the original's look)");
-}
-
 // (added by the physical air) The light's unit: a white diffuser under the reference day (the sun 45 degrees up in the
 // clear weather's air) - its direct and sky light per unit of the sun's irradiance, the unit's factor, the zenith's
 // radiance in it and the sky's horizon over its zenith a quarter turn from the sun (a clear sky's about 1.5 - 4).
@@ -692,8 +525,6 @@ int main()
     tests::no_error_dialogs();
     check_unit();
     check_absolute(); // (lighting round A2)
-    check_light_field();
-    check_point_light(); // (round O)
     check_path();
     check_native();
     check_light();

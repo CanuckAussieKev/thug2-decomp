@@ -34,11 +34,9 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/light_sets.h"
 #include "engine/gfx/rt_light_census.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/snow.h"
 #include "engine/gfx/surface_trail.h"
 #include "render_pc/mesh_pass.h"
-#include "render_pc/rt_relit_world.h"
 #include "render_pc/rt_record.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/view_veil.h"
@@ -388,49 +386,18 @@ void Singleton::render(uint32_t draw_bits)
     }
 
     set_last_bones(nullptr);
-    // NOT ORIGINAL (the one lighting path): an unlit instance - its baked vertex colours - lit by the relit level's light
-    // where it stands over the bake's (rt_relit_world.h unlit_object_colour); taken off again on every way out
-    struct Darkened {
-        bool on = false;
-        Darkened(const Darkened&) = delete;
-        Darkened& operator=(const Darkened&) = delete;
-        Darkened(Darkened&&) = delete;
-        Darkened& operator=(Darkened&&) = delete;
-        Darkened() = default;
-        ~Darkened()
-        {
-            if (on) {
-                renderer().set_instance_colour_on(0);
-            }
-        }
-    } darkened;
     if (((flags_ & 2) != 0U) && !scene_unlit(scene_)) {
         refresh_instance_lighting(this);
         change_phase(kStateLighting, 1);
         send_lights();
         rt_record::object_lit(this, lights_sent()); // (not original: the objects' shadows)
-        render::rt::note_light_path(render::rt::light_field() != nullptr ? render::rt::LightPath::kObjectLit
-                                                                         : render::rt::LightPath::kObjectLitOwn);
+        render::rt::note_light_path(one_light_sent().on ? render::rt::LightPath::kObjectLit
+                                                        : render::rt::LightPath::kObjectLitOwn);
     } else {
         change_phase(kStateLighting, 0);
-        std::array<uint8_t, 4> colour{};
-        const maths::Vec4& at = *get_position(this);
-        const std::array<float, 3> place{at.x, at.y, at.z};
-        // (the light energy audit's census: the game's own instance colour set already - not the field's -, the field's
-        // ratio there - 1 at the level's own light: drawn as baked -, or no field)
-        const bool game_colour = renderer().instance_colour_on() != 0U;
-        // (round P10 - objects relit: an object the relit level lists is lit mesh by mesh - its light store, or the
-        // field's ratio where each mesh stands - pc_mesh_render.cpp UnlitWorldColour)
-        const bool listed = rt_relit_world::object_listed(this);
-        if (!game_colour && !listed && rt_relit_world::unlit_object_colour(place, &colour)) {
-            renderer().set_instance_colour_on(1);
-            renderer().set_instance_colour(colour);
-            darkened.on = true;
-        }
-        // (round HEADS) a listed object counted apart, whatever colour the game set: its meshes are the relit level's
-        render::rt::note_light_path(listed                                   ? render::rt::LightPath::kObjectUnlitListed
-                                    : game_colour                            ? render::rt::LightPath::kObjectUnlitGameColour
-                                    : render::rt::light_field() != nullptr ? render::rt::LightPath::kObjectUnlitField
+        // (the light energy audit's census; round LD2: an unlit object keeps its own colours - nothing of a light field
+        // over them; lit per pixel by the light inputs where its view is)
+        render::rt::note_light_path(renderer().instance_colour_on() != 0U ? render::rt::LightPath::kObjectUnlitGameColour
                                                                            : render::rt::LightPath::kObjectUnlitOwn);
     }
     if (bones_on_device(scene_) != 0) {

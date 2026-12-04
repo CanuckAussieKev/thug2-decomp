@@ -65,9 +65,10 @@ add_library(thug2_render_pc STATIC
     water_bodies.cpp
     air_world.cpp
     water_geometry.cpp
-    rt_relit_world.cpp
-    relit_bake.cpp
-    lamp_inventory.cpp
+    rt_light_world.cpp
+    draft/relit_bake.cpp
+    draft/relit_draft_world.cpp
+    draft/lamp_inventory.cpp
     pc_billboards.cpp
     pc_buffers.cpp
     pc_gamma.cpp

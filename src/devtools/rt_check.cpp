@@ -31,7 +31,6 @@
 #include "engine/gfx/rt_checks.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_light_census.h"
-#include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "platform/platform_config.h"
@@ -719,7 +718,7 @@ std::string sun_report()
 }
 
 // (added by the scene's sun) `rt sun source <game | level | x,y,z | heading,elevation>`: rt_sun_source for this run
-// (the ini isn't written), the relit mode turned on for a sun other than the baked one.
+// (the ini isn't written).
 std::string sun_source_command(std::istringstream& in)
 {
     std::string text;
@@ -729,11 +728,6 @@ std::string sun_source_command(std::istringstream& in)
         return "rt sun source <game | level | x,y,z | heading,elevation>";
     }
     rt::set_sun_choice(choice);
-    rt::RelitSettings relit = rt::relit_settings();
-    if (!relit.on && choice.source != rt::SunSource::kLevel) {
-        relit.on = true;
-        rt::set_relit_settings(relit);
-    }
     get_log("rt: sun source %s", text.c_str());
     return "sun source " + text;
 }
@@ -784,7 +778,7 @@ std::string console_command(const std::string& arguments)
     }
     if (verb == "tod") {
         // (added by the time of day - engine/gfx/day_clock.h: tod for this run, the clock running or not; no word: its
-        // state. The relit mode follows only when it is on - [Graphics] tod turns it on, `rt relit on` here)
+        // state)
         rt::TodSettings settings = rt::tod_settings();
         if (file == "cycle") {
             std::string value;
@@ -803,7 +797,7 @@ std::string console_command(const std::string& arguments)
         return render::day_clock::status();
     }
     if (verb == "probe") {
-        // (what the picture shows at a point, 0 - 1 across and down: engine/gfx/rt_relit.h screen_probe)
+        // (what the picture shows at a point, 0 - 1 across and down: engine/gfx/rt_scene.h screen_probe)
         // (round TRAIN: `rt probe solid <across> <down>` - through what is seen through)
         const bool solid = file == "solid";
         std::string first = file;
@@ -814,22 +808,6 @@ std::string console_command(const std::string& arguments)
         float down = 0.5F;
         in >> down;
         return rt::screen_probe(across, down, solid);
-    }
-    if (verb == "relit") {
-        // (the relit mode, engine/gfx/rt_relit.h: on / off; no word: its state)
-        rt::RelitSettings settings = rt::relit_settings();
-        if (file == "on" || file == "off") {
-            settings.on = file == "on";
-        } else if (!file.empty()) {
-            return "rt relit [on | off]";
-        }
-        if (!file.empty()) {
-            rt::set_relit_settings(settings);
-            get_log("rt: relit %s", file.c_str());
-        }
-        const std::string text = rt::relit_status();
-        get_log("rt: %s", text.c_str());
-        return text;
     }
     if (verb == "census") {
         // (the light energy audit, engine/gfx/rt_light_census.h: what lights each mesh of the world, and the ways the
@@ -856,7 +834,7 @@ std::string console_command(const std::string& arguments)
         get_log("%s", text.c_str());
         return text;
     }
-    return "rt summary | rt dump [file] | rt probe <across> <down> | rt census | rt set <key> <value> | rt sun [<x> <y> <z> | off] | rt relit [on | off] | rt tod [<tod> | cycle <on | off>]";
+    return "rt summary | rt dump [file] | rt probe <across> <down> | rt census | rt set <key> <value> | rt sun [<x> <y> <z> | off] | rt tod [<tod> | cycle <on | off>]";
 }
 
 std::string record_json(const rt::FrameRecord& record)

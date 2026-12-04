@@ -143,32 +143,30 @@ constexpr uint32_t kFvfKnownBits = 0xFFFF0FDEU;
 constexpr uint8_t kSurfaceLighting = 0x01; // the light worked out per pixel: v0's colour replaced, a specular term added
 constexpr uint8_t kSurfaceMap = 0x02;      // a surface map bound at kSurfaceMapBinding (normal, roughness, height)
 constexpr uint8_t kSurfaceLit = 0x04;      // lit by the draw's own lights (objects); without: the bake relit by the sun
-// Reserved for the relit mode (another work stream: the bake separated from the artists' tint and relit): its own
-// light in place of the bake's - it keeps kSurfaceLighting's per-pixel normal and specular (vulkan_surface.h).
+// (round LD2) a world draw of the lit level with a light store (engine/gfx/light_store.h): lit by the light inputs, its
+// own emission the store's - it keeps kSurfaceLighting's per-pixel normal and specular (vulkan_surface.h).
 constexpr uint8_t kSurfaceRelit = 0x08;
 // (added by cel shading - [Graphics] rt_cel, engine/gfx/rt_cel.h, vulkan_cel.h) with kSurfaceLighting: the light put in
 // bands per pixel (CelUniforms at kCelUniformsBinding) - the world's vertex colour banded, or with kSurfaceLit the
-// draw's lights; kSurfaceCelStream: the relit world's decomposition read from the cel stream (binding 2, kCelLocation);
-// kSurfaceSunTraced: the sun's visibility traced per pixel (a ray query through kCelSceneBinding - the frame's TLAS); kSurfaceCelHull: the
+// draw's lights (0x20 spare: round LD2 deleted the relit world's banded decomposition); kSurfaceSunTraced: the sun's visibility traced per pixel (a ray query through kCelSceneBinding - the frame's TLAS); kSurfaceCelHull: the
 // draw's outline - an inverted hull, its colour the ink.
 // (NOT ORIGINAL - round SKIN2) kSurfaceSunTraced without kSurfaceCel, on a see-through draw lit per pixel (kSurfaceLit or
 // kSurfaceRelit, with kLightInputs): a fragment that is neither the surface the light inputs were made for nor the front
 // layer's traces its key light's (the sun's or the moon's) visibility itself - ff_shaders.cpp surface_sun_traced.
 constexpr uint8_t kSurfaceCel = 0x10;
-constexpr uint8_t kSurfaceCelStream = 0x20;
 constexpr uint8_t kSurfaceSunTraced = 0x40;
 constexpr uint8_t kSurfaceCelHull = 0x80;
 constexpr uint8_t kSurfaceKnown = kSurfaceLighting | kSurfaceMap | kSurfaceLit | kSurfaceRelit | kSurfaceCel |
-                                  kSurfaceCelStream | kSurfaceSunTraced | kSurfaceCelHull;
+                                  kSurfaceSunTraced | kSurfaceCelHull;
 // VertexKey::surface's bits (1 alone: rt_pbr's inputs, as before cel shading).
 constexpr uint8_t kVertexSurfaceInputs = 0x01;
-constexpr uint8_t kVertexCelStream = 0x02; // the cel stream's three words read and handed on
+constexpr uint8_t kVertexCelStream = 0x02; // the light store's flags and emission read and handed on (light_store.h)
 constexpr uint8_t kVertexCelHull = 0x04;   // the position pushed out along the normal (the outline's hull)
 // (NOT ORIGINAL - [Graphics] rt_water_geometry) the position moved by the water's swell, the move handed on
 // (FragmentKey::water kWaterMoving - water_shader.h)
 constexpr uint8_t kVertexWaterMoving = 0x08;
-// (NOT ORIGINAL - lighting round A, engine/gfx/rt_cel.h) the relit world's light store's colour word read at binding 2
-// (kRelitColourLocation) in place of the vertex colour's rgb - where its alpha says the vertex has one
+// (NOT ORIGINAL - round LD2, engine/gfx/light_store.h) the light store's flags read at binding 2 (kCelFlagsLocation):
+// a mesh the lit level hides drawn as nothing; the vertex colour otherwise the game's
 constexpr uint8_t kVertexRelitColour = 0x10;
 // (NOT ORIGINAL - round V, per-surface lighting: gpu_vulkan/vulkan_surface_light.h; docs/design/vulkan.md "Round V")
 // FragmentKey::light's bits - the byte that was the key's last spare: 0 leaves its bytes and shaders as before.
@@ -271,16 +269,12 @@ constexpr uint8_t kDetailKnown = kDetailMaterial | kDetailRelief | kDetailCharac
 constexpr uint8_t kTrailSnow = 1;
 constexpr uint8_t kTrailPaint = 2;
 constexpr uint8_t kTrailSnowTraced = 4;
-// kTrailSnowTint (with kTrailSnow, a world draw of the relit level - its vertex colour the relit tint x the light): the
-// vertex takes the relit world's stream (kVertexCelStream, the cel shading's binding), so the snow replaces the surface's
-// whole colour - the texture and the tint the vertex colour carries (a road's dark asphalt, a lawn's green, painted lines)
-// - and keeps only the light: the albedo is mixed toward the snow over the tint (word 1 of the stream).
-constexpr uint8_t kTrailSnowTint = 8;
+// (8 spare: round LD2 deleted kTrailSnowTint - the relit tint it divided by was 1 since round MATALB)
 // (NOT ORIGINAL - [Graphics] rain, gpu_vulkan/vulkan_rain.h) kTrailWet: the rain's water on the surface - its albedo
 // darkened where water fills its pores or lies on it, its roughness toward still water's under a film or a puddle, rings
 // on the puddles (WetUniforms at kWetUniformsBinding, the precipitation occlusion map at kWetMapBinding).
 constexpr uint8_t kTrailWet = 16;
-constexpr uint8_t kTrailKnown = kTrailSnow | kTrailPaint | kTrailSnowTraced | kTrailSnowTint | kTrailWet;
+constexpr uint8_t kTrailKnown = kTrailSnow | kTrailPaint | kTrailSnowTraced | kTrailWet;
 // (NOT ORIGINAL - round EQUAL, vulkan_surface_light.h "the depth laid") FragmentKey::depth: kDepthLaid - a draw of the
 // per-surface shading drawn over its own depth prepass's depth (a full depth prepass and a base pass tested EQUAL with
 // no depth write: UE's DDM_AllOpaque prepass with masked materials, its base pass's "masked early-Z"): the depth test

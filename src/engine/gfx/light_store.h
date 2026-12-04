@@ -81,4 +81,28 @@ inline constexpr const char* kLightStoreGlsl =
     "}\n"
     "#endif\n";
 
+// (round LD2 - docs/design/lights-data.md) A world mesh's light store: kStoreWords words a vertex, beside the game's
+// vertex buffer (render_pc/rt_light_world.h writes it, the draws bind it at ff_uniforms.h kCelStreamBinding, the light
+// list and the ray-traced passes read it through the geometry table):
+//   0: the flags (D3DCOLOR): blue not 0 - its emission is a lamp drawn in a texture, shown on the lamp texels alone (the
+//      texture's lamp-texel code, rt_lights.h lamp_texel_code); alpha 255 the vertex has a store, 128 its mesh is hidden
+//      (the bake's shadow drawn as geometry - the draw's colour transparent black), 0 none (a vertex the game animates:
+//      the draw keeps the game's colour);
+//   1: the vertex's own emission - a light of the level's light file shows this radiance (a light word, above).
+// Nothing of the original's bake: no sky, bounce, sun or tint word (round LD2 deleted them with the relit world).
+inline constexpr uint32_t kStoreWords = 2;
+inline constexpr uint32_t kStoreFlagsWord = 0;
+inline constexpr uint32_t kStoreEmitWord = 1;
+inline constexpr uint32_t kStoreBytes = kStoreWords * 4;
+inline constexpr uint32_t kStoreHas = 0xFF000000U;
+inline constexpr uint32_t kStoreHiddenFlags = 0x80000000U;
+using StoreWords = std::array<uint32_t, kStoreWords>;
+inline constexpr StoreWords kStoreNone{0U, 0U};
+inline constexpr StoreWords kStoreHidden{kStoreHiddenFlags, 0U};
+// A vertex with a store: its lamp-texel code (0: its emission shown whole) and its emission (the global unit).
+[[nodiscard]] inline StoreWords store_words(uint32_t texel_code, const std::array<float, 3>& emission)
+{
+    return {kStoreHas | (texel_code & 0xFFU), store_light(emission)};
+}
+
 } // namespace render::rt

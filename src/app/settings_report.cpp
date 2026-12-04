@@ -19,7 +19,7 @@
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/gpu_context.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/texture_sets.h"
 #include "engine/config/settings_model.h"
@@ -255,9 +255,7 @@ void add_running(Fields* out)
                          static_cast<double>(core::at(scale.jitter, 1))));
     }
     add("sun source", sun_source_name(render::rt::sun_choice().source));
-    const config::Resolved& relit = config::running().at("rt_relit");
-    add("rt_relit", std::string(on_off(render::rt::relit_settings().on)) +
-                        (relit.forced && relit.in_effect ? " (" + relit.reason + ")" : std::string()));
+    add("lights", render::rt::light_file_report()); // (round LD2: the level's light file - engine/gfx/light_file.h)
     add("texture set", render::texture_sets::active());
 }
 

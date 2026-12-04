@@ -19,7 +19,6 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -58,7 +57,6 @@ constexpr uint64_t kReportIndirect = 0x00000100U; // (added to a key: the indire
 constexpr float kMinRadius = 1.0F;
 constexpr float kMaxRadius = 1000.0F;
 constexpr float kPerMille = 1000.0F; // (round O: the direct light's share in the trace's integer constants)
-static_assert(kRtAoRadius == rt::kLightFieldCell, "round O: the occlusion reaches one light field cell");
 // The indirect light's.
 constexpr float kMaxGiDistance = 5000.0F;
 // the bounce rays (and the surface's own): world, objects, alpha-tested, (round PG) drawn apart (kMaskDrawnApart)
@@ -266,32 +264,6 @@ uint rays_mask(vec3 here, vec3 to_camera, float distance, inout vec3 normal)
     return mask & ~OBJECTS_MASK;
 }
 
-// (added by the light energy audit - docs/design/vulkan.md "Each light counted once") Whether the pixel shows the relit
-// world: a ray from the camera through it against the world ends where the depth does on a mesh with a light stream
-// (vulkan_rt_scene.h hit_world_light). Its sky's light was traced per vertex (relit's K - the occlusion the level's sky
-// light has there) and its bounce too (relit's B): neither is added again here.
-bool relit_world_light(vec3 here, vec3 to_camera, float distance, out WorldLight w)
-{
-    w = NO_WORLD_LIGHT;
-    rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT, 0x05u, pc.camera.xyz, 0.0,
-                          -to_camera / max(distance, 1e-6), distance * 1.02 + 2.0);
-    while (rayQueryProceedEXT(query)) {
-    }
-    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT ||
-        abs(rayQueryGetIntersectionTEXT(query, true) - distance) > 2.0 + 0.02 * distance) {
-        return false;
-    }
-    return hit_world_light(rayQueryGetIntersectionInstanceIdEXT(query, true),
-                           rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
-                           rayQueryGetIntersectionBarycentricsEXT(query, true), w);
-}
-bool relit_world_pixel(vec3 here, vec3 to_camera, float distance)
-{
-    WorldLight w;
-    return relit_world_light(here, to_camera, distance, w);
-}
-
 // The rays' directions: the hemisphere around `normal` (an orthonormal basis without a branch on the normal's
 // direction), cosine-weighted, ray i of `rays` this frame - a 2D R2 sequence advanced by the frame's index, turned per
 // pixel by a hash of its place in the viewport.
@@ -383,9 +355,6 @@ void main()
     if (pc.extra.w == 0) {
         hits *= indirect_share(origin, normal, mask); // (round O: the indirect light's share alone)
     } // (round V - vulkan_surface_light.h: else the occlusion itself - the surface's shading takes it on its indirect light)
-    if (relit_world_pixel(here, to_camera, distance)) {
-        hits = 0.0; // (the light energy audit: the relit world's occlusion is its sky term's - relit owns it)
-    }
     imageStore(o_out, local, vec4(hits / float(rays), 0.0, 0.0, 0.0));
     imageStore(o_guide, local, uvec4(floatBitsToUint(here), pack_normal(normal)));
 }
@@ -493,22 +462,15 @@ vec3 incoming(vec3 origin, vec3 direction, float travelled, uint mask)
                              rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
                              rayQueryGetIntersectionBarycentricsEXT(query, true),
                              rayQueryGetIntersectionObjectToWorldEXT(query, true), lights.shape.x * t, -direction, n);
-    // (lighting round A) a hit on the relit world: its surface is the light store's (the texture's colour x its tint,
-    // none of the bake's light) lit by the same lighting state - the store's sun and sky, and its lamps' light
-    WorldLight hit;
-    bool relit = hit_world_light(rayQueryGetIntersectionInstanceIdEXT(query, true),
-                                 rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
-                                 rayQueryGetIntersectionBarycentricsEXT(query, true), hit);
-    vec3 light = relit ? hit.sky : lights.ambient.rgb;
-    vec3 sun = relit ? hit.sun : lights.sun.rgb;
+    // (round LD2) the hit lit by the lighting state - its sky and sun; nothing of a light store
+    vec3 light = lights.ambient.rgb;
+    vec3 sun = lights.sun.rgb;
     float facing = dot(n, lights.to_sun.xyz);
     if (lights.to_sun.w > 0.0 && facing > 0.0) {
         vec3 point = origin + direction * t;
         light += sun * facing * sun_seen(point + n * start_offset(travelled + t));
     }
-    // (lighting round A2: the store's light is linear - only the texel, in albedo, decoded; round MATALB: no tint - the
-    // albedo is the material's)
-    return (relit ? albedo * (light + hit.lamps) : albedo * light) * through;
+    return albedo * light * through;
 }
 
 // The pixel's own albedo (a 1 when found, else 0).
@@ -559,12 +521,6 @@ void main()
     vec3 origin = here + normal * start_offset(distance);
     float footprint = length(world_at(p + ivec2(1, 0), d) - here);
     vec4 albedo = surface_albedo(here, distance, footprint);
-    if (albedo.a > 0.0 && relit_world_pixel(here, to_camera, distance)) {
-        // (the light energy audit; lighting round A: measured - this pass in place of relit's per-vertex bounce took a
-        // Boston view to 0.56 of the bake's light, relit's own bounce 1.1: the relit world's bounce stays relit's, the
-        // one owner; this pass lights the rest - the objects - from the light store's surfaces)
-        albedo = vec4(0.0);
-    }
     Hemisphere h = hemisphere_of(normal, local);
     uint rays = uint(pc.params.y);
     vec3 sum = vec3(0.0);
@@ -1986,15 +1942,6 @@ bool record_effect(Backend& state, EffectsState& own, const rt::ViewDrawn& view)
     }
     const bool rgb = is_indirect(own);
     const uint64_t key = rgb ? kReportIndirect : 0U;
-    // (round O - one owner) while the level has a light field, the bounce on the world and on the objects is the light
-    // store's (the relit vertices', the objects' probes - engine/gfx/rt_light_field.h): this pass would add it again
-    if (rgb && rt::light_field() != nullptr) {
-        if (first_report(state, kReportStoreBounce)) {
-            get_log("vulkan: rt_gi: the level has a light store - its bounce is the store's (the objects' probes); the "
-                    "pass adds nothing");
-        }
-        return false;
-    }
     // (round O) the lighting state's direct share - the occlusion takes the rest's share where an object's lights
     // aren't known (the shadow pass's own share)
     const rt::BakedSun& own_sun = rt::baked_sun();

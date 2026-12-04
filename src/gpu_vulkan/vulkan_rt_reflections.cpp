@@ -20,6 +20,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_brdf.h"
+#include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_light_list.h"
@@ -126,6 +127,9 @@ layout(set = 0, binding = 3, std140) uniform Pass {
     vec4 surface;
     // (round O) xyz toward the sun or the moon (rt_scene.h scene_sun); w its rays' reach (0: none - no direct light)
     vec4 sun;
+    // (round LD2) its light per unit of N.L in the frame's unit (the lit world's - rt_cel.h CelWorld::sun - x the frame's
+    // pre-exposure)
+    vec4 sun_light;
     // (round O) the lamps the lamps pass lit this frame (vulkan_rt_lights.h rt_lamp_glsl - its most important first):
     // x their count; and their light's scale (x: rt_lights_strength x the lamps on)
     uvec4 lamp_count;
@@ -317,16 +321,17 @@ vec3 hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, HitVer
 {
     bool object = (geometry_record(instance).instance_flags & INSTANCE_OBJECT) != 0u;
     float nv = max(dot(n, to_eye), 1.0e-4);
-    WorldLight w;
-    if (!object && hit_world_light(instance, primitive, barycentrics, w)) {
-        // (round MATALB: the material's albedo - material_albedo, no tint; a lamp's emission by the colour as drawn)
+    vec3 emit;
+    uint texels;
+    bool hidden;
+    if (!object && hit_store(instance, primitive, barycentrics, emit, texels, hidden)) {
+        // (round LD2: a world surface with a light store - the sun by the light model x its visibility traced here, its
+        // own emission (a lamp's lens or bulb seen in a reflection at its luminance), the lamps; nothing of the bake)
         vec3 albedo = material_albedo(id, linear_from_display(texel));
         BrdfMaterial m = hit_material(id, v, barycentrics, albedo);
-        float seen = w.n_dot_l > 0.0 ? sun_seen(point, n, travelled) : 0.0;
-        vec3 sun = pass.sun.w > 0.0 ? brdf_direct(m, n, to_eye, pass.sun.xyz, w.sun * seen) : vec3(0.0);
-        // (round L: + the surface's own emission - a lamp's lens or bulb seen in a reflection at its luminance)
-        return brdf_ambient(m, nv, w.ambient, w.ambient) + sun + albedo * w.lamps + linear_from_display(texel) * w.emit +
-               hit_lamps(m, point, n, to_eye);
+        float seen = dot(n, pass.sun.xyz) > 0.0 ? sun_seen(point, n, travelled) : 0.0;
+        vec3 sun = pass.sun.w > 0.0 ? brdf_direct(m, n, to_eye, pass.sun.xyz, pass.sun_light.rgb * seen) : vec3(0.0);
+        return sun + linear_from_display(texel) * emit * GEOMETRY_LIGHT_EXPOSURE + hit_lamps(m, point, n, to_eye);
     }
     ObjectLight l;
     if (object && hit_object_light(instance, l) && l.linear) {
@@ -354,9 +359,11 @@ vec3 hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, HitVer
 // the surface left its own estimate out for the traced one, so a miss must not leave a hole.
 vec3 own_environment(uint instance, uint primitive, vec2 barycentrics, HitVertices v, vec3 n, bool object)
 {
-    WorldLight w;
-    if (!object && hit_world_light(instance, primitive, barycentrics, w)) {
-        return w.ambient;
+    vec3 emit;
+    uint texels;
+    bool hidden;
+    if (!object && hit_store(instance, primitive, barycentrics, emit, texels, hidden)) {
+        return vec3(0.0); // (round LD2: a store holds no environment - the indirect light is ReSTIR GI's)
     }
     ObjectLight l;
     if (object && hit_object_light(instance, l) && l.linear) {
@@ -876,11 +883,12 @@ struct TraceBlock {
     std::array<float, 4> sky_rect{};
     std::array<float, 4> surface{}; // (added for the surface reflections)
     std::array<float, 4> sun{};     // (round O) toward the sun, w its rays' reach (0: none)
+    std::array<float, 4> sun_light{}; // (round LD2) its light per N.L, the frame's unit
     std::array<uint32_t, 4> lamp_count{}; // (round O) the hits' lamps (rt_lamp_glsl's records)
     std::array<float, 4> lamp_scale{};
     std::array<HitLamp, kHitLamps> lamps{};
 };
-constexpr std::size_t kTraceBlockBytes = 464 + (64 * kHitLamps);
+constexpr std::size_t kTraceBlockBytes = 480 + (64 * kHitLamps);
 static_assert(sizeof(TraceBlock) == kTraceBlockBytes, "the shader's Pass block (std140)");
 
 // The bindings of set 0 (push descriptors): 0 the scene, 1 the depth, 2 the reflection written, 3 the pass's block,
@@ -2022,6 +2030,10 @@ TraceBlock trace_block(const Matrix& to_world, const rt::ViewDrawn& view, const 
     const rt::SceneSun sun = rt::scene_sun();
     if (sun.found()) {
         block.sun = {core::at(sun.toward, 0), core::at(sun.toward, 1), core::at(sun.toward, 2), kSunReach};
+        const rt::CelWorld world = rt::cel_world();
+        const float exposure = rt::frame_pre_exposure();
+        block.sun_light = {core::at(world.sun, 0) * exposure, core::at(world.sun, 1) * exposure,
+                           core::at(world.sun, 2) * exposure, 0.0F};
     }
     // (round O) the lamps the lamps pass lit this frame (its order is before this pass's): the hits take their light as
     // the surfaces' own pixels do - the view's most important first, at most kHitLamps

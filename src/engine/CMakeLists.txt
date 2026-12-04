@@ -143,7 +143,6 @@ add_library(thug2_engine STATIC
     gfx/rt_apart.cpp
     gfx/rt_poses.cpp
     gfx/rt_light_census.cpp
-    gfx/rt_light_field.cpp
     gfx/day_clock.cpp
     gfx/level_cover.cpp
     gfx/surface_maps.cpp
@@ -154,8 +153,8 @@ add_library(thug2_engine STATIC
     gfx/rt_sky.cpp
     gfx/rt_sky_match.cpp
     gfx/rt_clouds.cpp
-    gfx/rt_relit.cpp
-    gfx/relit_data.cpp
+    gfx/draft/rt_relit.cpp
+    gfx/draft/relit_data.cpp
     gfx/rt_lights.cpp
     gfx/texel_decode.cpp
     gfx/rt_emission_map.cpp
@@ -165,11 +164,10 @@ add_library(thug2_engine STATIC
     gfx/rain.cpp
     gfx/precip_occlusion.cpp
     gfx/air_volume.cpp
-    gfx/lamp_fixtures.cpp
+    gfx/draft/lamp_fixtures.cpp
     gfx/rt_white_balance.cpp
-    gfx/light_cards.cpp
+    gfx/draft/light_cards.cpp
     gfx/light_file.cpp
-    gfx/light_window.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp
     gfx/scatter.cpp
@@ -382,21 +380,6 @@ add_library(thug2_engine STATIC
 )
 # (the UI fonts, compressed at build time: ui/ui_fonts.cpp includes them)
 target_include_directories(thug2_engine PRIVATE "${CMAKE_BINARY_DIR}/editor_fonts")
-# NOT ORIGINAL - the relit mode's per-level choices (gfx/rt_relit_levels.json) built into the exe as text: gfx/rt_relit.cpp
-# includes the generated rt_relit_levels.h (made again when the JSON changes)
-set(THUG2_RELIT_LEVELS_JSON "${CMAKE_CURRENT_SOURCE_DIR}/gfx/rt_relit_levels.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${THUG2_RELIT_LEVELS_JSON}")
-file(READ "${THUG2_RELIT_LEVELS_JSON}" THUG2_RELIT_LEVELS_TEXT)
-file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/relit_levels/rt_relit_levels.h"
-     CONTENT "#pragma once
-// Generated from src/engine/gfx/rt_relit_levels.json (src/engine/CMakeLists.txt).
-#include <string_view>
-namespace render::rt {
-inline constexpr std::string_view kRelitLevelsJson = R\"json(@THUG2_RELIT_LEVELS_TEXT@)json\";
-} // namespace render::rt
-"
-     @ONLY)
-target_include_directories(thug2_engine PRIVATE "${CMAKE_BINARY_DIR}/relit_levels")
 add_dependencies(thug2_engine editor_fonts)
 # lzham: THUGPRO's compression method (net/net_lzham.cpp); imgui: our UI layers' backend (ui/ui_backend.cpp: the current
 # ImGui context's own part)

@@ -36,7 +36,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 
 namespace render::rt {

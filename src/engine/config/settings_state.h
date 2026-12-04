@@ -23,9 +23,6 @@ void set_capabilities(const Capabilities& caps);
 void set_display_refresh(int hz);
 // The level now (its fog): the rules about a level's facts (the haze: levels without fog). Unknown until set.
 void set_level_facts(const LevelFacts& level);
-// (the offline relit data) What the level now loaded is lit from (render_pc/rt_relit_world.cpp, each new level); true
-// when it changed.
-bool set_level_light(LevelLight light);
 // (added by the time of day's clock) whether the game now is a network session (engine/gfx/day_clock.cpp says, each
 // step it changes); true when it changed.
 bool set_network_game(bool network);

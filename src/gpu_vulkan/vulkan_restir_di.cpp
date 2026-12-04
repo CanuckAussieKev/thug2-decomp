@@ -2640,10 +2640,8 @@ bool wanted(Backend& state)
     if (!settings.on) {
         return false;
     }
-    // (round GRIT: auto is ReSTIR with or without Ray Reconstruction - one lighting path; without it the upscaler's own
-    // temporal accumulation takes the noise. Before, auto fell back to the lamps pass: another light, most lamps unlit)
-    const bool restir = settings.direct != RtDirectLight::kPasses;
-    return restir && surface_inputs(state) != nullptr;
+    // (round GRIT: ReSTIR with or without Ray Reconstruction - one lighting path; round LD2: the lamps pass's tier gone)
+    return surface_inputs(state) != nullptr;
 }
 
 // The local lights kept up for this frame (see restir_local_lights): a finished scan taken into use, a new one recorded when

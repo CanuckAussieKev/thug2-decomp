@@ -1,0 +1,132 @@
+#pragma once
+
+// NOT ORIGINAL - the level's lights in the world the game draws (round LD2, docs/design/lights-data.md): the light file's
+// emitting surfaces written into each world mesh's light store, nothing of the original's bake read as light.
+//
+// A ray-traced level is lit by its light file (engine/gfx/light_file.h - thug2-decomp-lights\<scene>.json beside the exe)
+// and the sun, moon and sky of the lighting state (rt_daylight.h). Each world mesh the game draws - the level's own and
+// the objects standing still where they stand (rt_record's world_meshes) - gets a light store (engine/gfx/light_store.h):
+// two words a vertex, its flags (has a store, hidden, its texture's lamp-texel code) and its own emission. The file's
+// lights are matched with the meshes by what the level's data calls them (the sector, the material, its first texture,
+// the triangles' centroids); each light's vertices emit its radiance while its switch has it on (rt_lights.h
+// lamp_switch: always, the open sky's photocell, the game's light node), through the mesh's emission map where the light
+// is drawn in its texture's lamp texels. The light list (gpu_vulkan/vulkan_light_list.h) scans that emission for ReSTIR DI
+// and GI; the lamps pass, the fog and the rain take the file's lights as emitter records (file_emitters).
+// A level without a file has no lamps - the sun, the moon and the sky only - and the log says so.
+//
+// Hidden from every ray and from the draws: the original's light cards the file's `cards` list hides, and the bake's
+// shadow drawn as geometry (rt_surface_class.h baked_shadow_mesh: a blended mesh whose colours are all black).
+// The file is read when the level arrives and again on the console's `lights reload` (rt::request_light_file_reload);
+// what matched is logged ("lights: ...") once the level holds still, with each entry that matches less than it lists
+// (stale).
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_lights.h"
+#include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_surface_class.h"
+
+namespace render {
+
+struct MeshRef;
+struct VertexBufferData;
+
+namespace rt_light_world {
+
+// A world mesh as rt_record knows it: its id in the RayTracing, its geometry and the buffer it was drawn from.
+struct WorldMesh {
+    const MeshRef* mesh = nullptr;
+    rt::MeshId id = 0;
+    const rt::Geometry* geometry = nullptr;
+    const VertexBufferData* source = nullptr;
+    // its material's first pass blends over what is under it (not additive): with black vertex colours such a mesh adds
+    // no colour of its own - the bake's shadow drawn as geometry (College's court: the fence's shadow lines), hidden
+    bool blended = false;
+    // (round HEADS) how every ray meets it (rt_surface_class.h - add_instance's class): a black blended mesh that covers
+    // what is under it wholly is a surface, not the bake's shadow (baked_shadow_mesh)
+    rt::SurfaceClass surface = rt::SurfaceClass::kOpaque;
+    // (the draft's - render_pc/draft) drawn additively, its texture still (rt_record.cpp glow_card): a light card - the
+    // draft's evidence of a lamp; the game hides it only where the light file says so
+    bool glow = false;
+    // (the draft's) the lamps pass can light it per pixel (vulkan_rt_lights.h kLightsSurfaceMask)
+    bool lit_per_pixel = true;
+    // (round P10) one of the level's objects drawn with its own colours, standing still: its instance's transform
+    // (Direct3D's rows: world = (x, y, z, 1) x it) - read in world space where it stands. Null: the level's own mesh.
+    const void* object = nullptr;
+    std::array<float, 16> to_world{1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
+                                   0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
+};
+
+// A world mesh read from its vertex buffer's copy in memory: its positions in world space (an object's where it
+// stands), its normals where the format has them, its baked colours (the draft's evidence; the runtime reads them only
+// to tell the bake's shadow drawn as geometry), the vertices the game animates, its triangles as the RayTracing numbers
+// them. False: nothing to read (refusal says why).
+struct ReadMesh {
+    std::vector<std::array<float, 3>> positions;
+    std::vector<std::array<float, 3>> normals;
+    std::vector<uint32_t> colours;
+    std::vector<uint8_t> animated;
+    std::vector<std::array<uint32_t, 3>> triangles;
+    bool two_sided = false;
+};
+[[nodiscard]] const char* refusal(const WorldMesh& world);
+bool read_mesh(const WorldMesh& world, ReadMesh* out);
+// (round P10) A mesh read in its object's space put where the object stands (`to_world`, Direct3D's rows): its positions
+// and normals moved, its triangles wound back where the transform mirrors. True: it mirrors.
+bool place_object(const std::array<float, 16>& to_world, ReadMesh* mesh);
+
+// A new world's first frame (rt_record's new_world_work): the world's meshes listed, the level's light file read - and
+// the level's own sun, the file's (found false: none of its own).
+[[nodiscard]] rt::BakedSun new_world(std::span<const WorldMesh> world);
+// Each frame (rt_record's record_frame, after the new world's work): the last frame's world meshes, and whether the
+// world has stood still long enough - their stores made and written.
+void update(std::span<const WorldMesh> world, bool stable);
+// A mesh destroyed / a vertex buffer destroyed (rt_record): whatever was kept for it forgotten.
+void mesh_released(const MeshRef* mesh);
+void buffer_released(const VertexBufferData* buffer);
+// The level's main scene - the first world scene that isn't a sky -, its checksum (0: none).
+[[nodiscard]] uint32_t level_scene();
+// The level's lights as emitter records for the lamps pass, the fog and the rain (each a disc of its matched triangles'
+// area at their centre sending its flux - its own surface emits: `surfaced` 1 a lamp). Empty without a file.
+void file_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced);
+// The level's own time's light without the clock: its own day from its own sun (the light file's) and its time-of-day
+// state now (rt_daylight.h fit_native_day - the day the clock makes), physical, in the global unit.
+[[nodiscard]] rt::DayLight level_own_day(const rt::BakedSun& sun);
+// Whether the level has a light file.
+[[nodiscard]] bool light_file_found();
+// The light store of a buffer (its words a vertex - light_store.h) and the emission map its emission is drawn through;
+// null: none (the draw keeps its vertex colour).
+[[nodiscard]] GpuVertexBuffer* light_store(const VertexBufferData* buffer);
+[[nodiscard]] GpuTexture* emission_map(const VertexBufferData* buffer);
+// Whether `mesh` is a light card the lit level doesn't draw: the light file's `cards` hide it (a material, or a sector's
+// material) and don't show it. The halo the artists drew is the camera's and the air's response to the lamp - drawn, it
+// counted the lamp twice.
+[[nodiscard]] bool light_card_hidden(const MeshRef* mesh);
+// Whether the lit level doesn't show `mesh` to any ray: a hidden light card or the bake's shadow drawn as geometry.
+// rt_record gives it no instance. `kept`: the caller's verdict, taken again only when what it reads has changed.
+struct HiddenKept {
+    bool hidden = false;
+    uint64_t generation = 0; // (0: not taken)
+};
+[[nodiscard]] bool ray_hidden(const MeshRef* mesh);
+[[nodiscard]] bool ray_hidden(const MeshRef* mesh, HiddenKept* kept);
+// (the one lighting path - load readiness) Whether the frame shown should still be the loading screen's picture: while
+// ray tracing lights the level, the clock may light it (rt_daylight.h tod_may_run) and the lighting isn't ready - the
+// clock's light published and the level's own scripts for the state it set ended (day_clock.h light_ready), the stores
+// written for the lamps' switches now - at most kFirstLightMostSeconds. Called once a frame by draw_world (load_cover.h);
+// `loading` true while the loading screen is up.
+inline constexpr double kFirstLightMostSeconds = 10.0;
+[[nodiscard]] bool hold_first_light(bool loading);
+// (the console's `rt probe`, `rt census`) A mesh's store, a world mesh's bucket, the state in a line.
+[[nodiscard]] std::string describe_mesh(rt::MeshId id);
+[[nodiscard]] std::string census_bucket(const WorldMesh& world);
+[[nodiscard]] std::string status_text();
+
+} // namespace rt_light_world
+} // namespace render

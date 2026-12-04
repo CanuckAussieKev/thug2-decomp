@@ -24,12 +24,9 @@
 #include "engine/gfx/lens_flare.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/rain.h"
-#include "engine/gfx/relit_data.h"
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_light_census.h"
-#include "engine/gfx/rt_light_field.h"
-#include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/snow.h"
 #include "engine/gfx/tod_manager.h"
@@ -124,18 +121,15 @@ struct Colouring {
     uint32_t models = 0;
 };
 
-// The level's relit data, as far as the clock needs it (its file's start - relit_data.h read_relit_head): read once
-// when the level arrives.
+// The level's light file, as far as the clock needs it (engine/gfx/light_file.h - its own sun, or none of its own; its
+// compass): read once when the level arrives.
 struct LevelHead {
     bool read = false;
-    bool found = false; // a file of this level's scene
-    rt::RelitLevelHead head;
-    bool north_set = false; // (the level's compass) its north given by its entry
-    double north_heading = 0.0;
-    // (round LD1 - engine/gfx/light_file.h) the level's light file: its own sun (or none of its own) is the file's
     bool light_file = false;
     bool file_sun = false;
     std::array<float, 3> file_toward{};
+    bool north_set = false; // (the level's compass) its north given by its light file
+    double north_heading = 0.0;
 };
 
 struct Clock {
@@ -225,47 +219,21 @@ bool own_game_sun(const Clock& own, rt::DayVec* toward)
     return std::sin(phi) > 0.0;
 }
 
-// The level's relit data read from the start of its file (relit_data.h: its scene, verdict and baked sun), and what it
-// says published to the settings model (whether the time of day has data to light the level by) - the simulation's
-// facts about the level, known when it arrives: the renderer adds whether the data still matches the level's meshes
-// on its first frame (render_pc/rt_relit_world.cpp), which only the relit mode reads. With it the level's north
-// (rt_relit.h relit_level_entry: rt_relit_levels.json's "north", the level's compass) - level data, not the renderer's.
+// The level's light file read (engine/gfx/light_file.h): its own sun and its north (round LD2 - the level's data, not the
+// renderer's: the simulation's facts about the level, known when it arrives).
 void read_level_data(Clock& own)
 {
     own.data = LevelHead{.read = true};
-    const std::string path = text::format("%s%s\\%s", build_info::executable_directory(), rt::kRelitDataFolder,
-                                          rt::relit_data_name(own.level).c_str());
-    std::array<char, rt::kRelitHeadBytes> bytes{};
-    std::size_t got = 0;
-    if (const fs::OwnedStream stream = fs::open_stream(path.c_str(), "rb")) {
-        got = fs::disk().stream_read(stream.get(), bytes.data(), 1, bytes.size());
-    }
-    const bool read = got > 0 && rt::read_relit_head(std::string_view(bytes.data(), got), &own.data.head);
-    const bool stale = read && own.data.head.stale; // (lighting round A: an older relit bake's file - out of date)
-    own.data.found = read && !stale && own.data.head.scene == own.level;
-    // (round LD1) the level's light file, as far as the clock needs it: its own sun
-    {
-        const std::string lights_path = text::format("%s%s\\%s", build_info::executable_directory(), rt::kLightFileFolder,
-                                                     rt::light_file_name(own.level).c_str());
-        std::string text;
-        rt::LightFile file;
-        if (fs::read_text(lights_path, &text) && rt::read_light_file(text, &file, nullptr) && file.scene == own.level) {
-            own.data.light_file = true;
-            own.data.file_sun = file.sun_given;
-            own.data.file_toward = file.sun_toward;
-        }
-    }
-    if (const rt::RelitLevel* entry = rt::relit_level_entry(own.level); entry != nullptr && entry->north_set) {
-        own.data.north_set = true;
-        own.data.north_heading = static_cast<double>(entry->north_heading);
-    }
-    config::LevelLight light = stale ? config::LevelLight::kStale : config::LevelLight::kMissing;
-    if (own.data.found) {
-        light = rt::relit_verdict_relights(own.data.head.verdict) ? config::LevelLight::kBuilt
-                                                                  : config::LevelLight::kNoModel;
-    }
-    if (config::set_level_light(light)) {
-        graphics_options::reload_live("rt_relit"); // (the time of day's settings with it: they read the level's facts)
+    const std::string path = text::format("%s%s\\%s", build_info::executable_directory(), rt::kLightFileFolder,
+                                          rt::light_file_name(own.level).c_str());
+    std::string text;
+    rt::LightFile file;
+    if (fs::read_text(path, &text) && rt::read_light_file(text, &file, nullptr) && file.scene == own.level) {
+        own.data.light_file = true;
+        own.data.file_sun = file.sun_given;
+        own.data.file_toward = file.sun_toward;
+        own.data.north_set = file.north_given;
+        own.data.north_heading = static_cast<double>(file.north_heading);
     }
 }
 
@@ -276,18 +244,11 @@ void know_native(Clock& own)
         return;
     }
     rt::NativeInputs in{.state = state_of(own.own_state)};
-    if (own.data.light_file) {
-        in.have_sun = own.data.file_sun; // (round LD1: the light file's sun - none of its own: the game's below)
-        in.sun = own.data.file_toward;
-        in.from_bake = in.have_sun;
-        if (!in.have_sun) {
-            in.have_sun = own_game_sun(own, &in.sun);
-        }
-    } else if (own.data.found && own.data.head.sun_found) {
-        in.sun = own.data.head.toward;
-        in.have_sun = true;
-        in.from_bake = true;
-    } else {
+    // (round LD1: the light file's sun - none of its own, or no file: the game's)
+    in.have_sun = own.data.light_file && own.data.file_sun;
+    in.sun = own.data.file_toward;
+    in.from_bake = in.have_sun;
+    if (!in.have_sun) {
         in.have_sun = own_game_sun(own, &in.sun);
     }
     in.north_set = own.data.north_set;
@@ -423,7 +384,6 @@ void apply_original(Clock& own, gfx::CtodManager& manager, const rt::DayLight& l
     }
     const bool relit = rt::sun_relight().relights;
     const bool sky_drawn = rt::sky_replacement().on;
-    const rt::LightRatio level_light = rt::level_light_ratio(); // (the one lighting path: the level's whole)
     if (!relit) {
         rt::note_light_path(rt::LightPath::kParticlesWhole); // (the light energy audit's census: one value for every particle)
     }
@@ -435,18 +395,13 @@ void apply_original(Clock& own, gfx::CtodManager& manager, const rt::DayLight& l
         if (!core::at(own.have_params, system) || manager.systems().at(static_cast<std::size_t>(system)).sky) {
             continue;
         }
-        if (relit) {
-            scenery_ratio = {std::get<0>(level_light.whole), std::get<1>(level_light.whole),
-                             std::get<2>(level_light.whole)};
-        } else {
-            const gfx::TodParams now = blended(own, system, blend);
-            const gfx::TodParams& level_own = core::at(core::at(own.params, system), native);
-            const auto ratio = [](int now_level, int own_level) {
-                return static_cast<float>(now_level) / static_cast<float>(std::max(own_level, 1));
-            };
-            scenery_ratio = {ratio(now.lev_red_, level_own.lev_red_), ratio(now.lev_green_, level_own.lev_green_),
-                             ratio(now.lev_blue_, level_own.lev_blue_)};
-        }
+        const gfx::TodParams now = blended(own, system, blend);
+        const gfx::TodParams& level_own = core::at(core::at(own.params, system), native);
+        const auto ratio = [](int now_level, int own_level) {
+            return static_cast<float>(now_level) / static_cast<float>(std::max(own_level, 1));
+        };
+        scenery_ratio = {ratio(now.lev_red_, level_own.lev_red_), ratio(now.lev_green_, level_own.lev_green_),
+                         ratio(now.lev_blue_, level_own.lev_blue_)};
         break;
     }
     for (int system = 0; system < kSystems; ++system) {

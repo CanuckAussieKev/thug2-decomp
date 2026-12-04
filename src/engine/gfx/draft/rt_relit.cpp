@@ -1,5 +1,6 @@
 // NOT ORIGINAL - the relit mode: see rt_relit.h.
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
+#include "engine/gfx/light_file.h"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +20,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "engine/file/disk_files.h"
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_lights.h"
@@ -27,7 +28,6 @@
 #include "engine/gfx/rt_sun.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
-#include "rt_relit_levels.h"
 
 namespace render::rt {
 
@@ -79,17 +79,6 @@ constexpr std::size_t kFacingLeast = 4;    // (facing_calibration) a mesh's vert
 constexpr std::size_t kFacingMeshes = 16;  // meshes showing both sides at least (a median of a few tells little)
 constexpr float kFacingMostFactor = 16.0F; // the sun's factor within 1/this - this
 constexpr int kFacingSteps = 24;
-
-struct SettingsSlot {
-    std::mutex mutex;
-    RelitSettings settings;
-    std::string status = "relit: off";
-};
-SettingsSlot& settings_slot()
-{
-    static SettingsSlot slot;
-    return slot;
-}
 
 [[nodiscard]] Vec3 normalised(const Vec3& vi)
 {
@@ -833,277 +822,7 @@ PairFit pair_direction(std::span<const PairEdge> edges)
     return fit;
 }
 
-// --- a small JSON reader: objects, strings, numbers, true / false / null, arrays skipped -----------------------------
-
-class JsonReader {
-public:
-    explicit JsonReader(std::string_view text) : text_(text) {}
-
-    bool skip_space()
-    {
-        while (at_ < text_.size() && (core::at(text_, at_) == ' ' || core::at(text_, at_) == '\n' ||
-                                      core::at(text_, at_) == '\r' || core::at(text_, at_) == '\t')) {
-            ++at_;
-        }
-        return at_ < text_.size();
-    }
-    bool take(char ch)
-    {
-        if (skip_space() && core::at(text_, at_) == ch) {
-            ++at_;
-            return true;
-        }
-        return false;
-    }
-    [[nodiscard]] bool peek(char ch) { return skip_space() && core::at(text_, at_) == ch; }
-    bool string(std::string* out)
-    {
-        if (!take('"')) {
-            return false;
-        }
-        out->clear();
-        while (at_ < text_.size() && core::at(text_, at_) != '"') {
-            if (core::at(text_, at_) == '\\' && at_ + 1 < text_.size()) {
-                ++at_;
-            }
-            out->push_back(core::at(text_, at_++));
-        }
-        return take('"');
-    }
-    // A value of any kind passed over; `number` / `flag` set when it was one.
-    struct Scalar {
-        bool is_number = false;
-        double number = 0.0;
-        bool is_flag = false;
-        bool flag = false;
-        bool is_text = false; // (added by the scene's sun: "sun": "level")
-        std::string text;
-    };
-    bool value(Scalar* scalar)
-    {
-        *scalar = {};
-        if (!skip_space()) {
-            return false;
-        }
-        const char ch = core::at(text_, at_);
-        if (ch == '"') {
-            scalar->is_text = true;
-            return string(&scalar->text);
-        }
-        if (ch == '{' || ch == '[') {
-            return skip_container();
-        }
-        if (text_.substr(at_).starts_with("true") || text_.substr(at_).starts_with("false")) {
-            scalar->is_flag = true;
-            scalar->flag = ch == 't';
-            at_ += scalar->flag ? std::string_view("true").size() : std::string_view("false").size();
-            return true;
-        }
-        if (text_.substr(at_).starts_with("null")) {
-            at_ += std::string_view("null").size();
-            return true;
-        }
-        const std::size_t start = at_;
-        while (at_ < text_.size() &&
-               (std::string_view("+-.eE0123456789").find(core::at(text_, at_)) != std::string_view::npos)) {
-            ++at_;
-        }
-        if (at_ == start) {
-            return false;
-        }
-        scalar->is_number = true;
-        scalar->number = std::strtod(std::string(text_.substr(start, at_ - start)).c_str(), nullptr);
-        return true;
-    }
-
-private:
-    bool skip_container()
-    {
-        const char open = core::at(text_, at_);
-        const char close = open == '{' ? '}' : ']';
-        ++at_;
-        if (take(close)) {
-            return true;
-        }
-        while (true) {
-            if (open == '{') {
-                std::string key;
-                if (!string(&key) || !take(':')) {
-                    return false;
-                }
-            }
-            Scalar ignored;
-            if (!value(&ignored)) {
-                return false;
-            }
-            if (take(close)) {
-                return true;
-            }
-            if (!take(',')) {
-                return false;
-            }
-        }
-    }
-
-    std::string_view text_;
-    std::size_t at_ = 0;
-};
-
-bool parse_level(JsonReader& reader, RelitLevel* level)
-{
-    if (!reader.take('{')) {
-        return false;
-    }
-    if (reader.take('}')) {
-        return true;
-    }
-    while (true) {
-        std::string key;
-        JsonReader::Scalar scalar;
-        if (!reader.string(&key) || !reader.take(':') || !reader.value(&scalar)) {
-            return false;
-        }
-        if (key == "relit" && scalar.is_flag) {
-            level->off = !scalar.flag;
-        } else if (key == "north" && scalar.is_number && std::isfinite(scalar.number)) {
-            constexpr double kFullTurn = 360.0;
-            level->north_set = true;
-            level->north_heading = static_cast<float>(std::fmod(std::fmod(scalar.number, kFullTurn) + kFullTurn, kFullTurn));
-        }
-        if (reader.take('}')) {
-            return true;
-        }
-        if (!reader.take(',')) {
-            return false;
-        }
-    }
-}
-
 } // namespace
-
-void set_relit_settings(const RelitSettings& settings)
-{
-    RelitSettings kept = settings;
-    kept.sky_rays = std::clamp(kept.sky_rays, 1U, kRelitMaxSkyRays);
-    kept.sun_rays = std::clamp(kept.sun_rays, 1U, kRelitMaxSunRays);
-    SettingsSlot& slot = settings_slot();
-    const std::scoped_lock lock(slot.mutex);
-    slot.settings = kept;
-}
-
-RelitSettings relit_settings()
-{
-    SettingsSlot& slot = settings_slot();
-    const std::scoped_lock lock(slot.mutex);
-    return slot.settings;
-}
-
-void set_relit_status(std::string text)
-{
-    SettingsSlot& slot = settings_slot();
-    const std::scoped_lock lock(slot.mutex);
-    slot.status = std::move(text);
-}
-
-std::string relit_status()
-{
-    SettingsSlot& slot = settings_slot();
-    const std::scoped_lock lock(slot.mutex);
-    return slot.status;
-}
-
-namespace {
-ScreenProbe& screen_probe_slot()
-{
-    static ScreenProbe probe = nullptr;
-    return probe;
-}
-} // namespace
-
-void set_screen_probe(ScreenProbe probe) { screen_probe_slot() = probe; }
-
-std::string screen_probe(float across, float down, bool solid)
-{
-    const ScreenProbe probe = screen_probe_slot();
-    return probe != nullptr ? probe(across, down, solid) : std::string("rt probe: no ray tracing");
-}
-
-bool parse_relit_levels(std::string_view json, std::vector<RelitLevel>* out)
-{
-    JsonReader reader(json);
-    if (!reader.take('{')) {
-        return false;
-    }
-    if (reader.take('}')) {
-        return true;
-    }
-    while (true) {
-        std::string key;
-        if (!reader.string(&key) || !reader.take(':')) {
-            return false;
-        }
-        if (key == "levels" && reader.peek('{')) {
-            reader.take('{');
-            if (!reader.take('}')) {
-                while (true) {
-                    RelitLevel level;
-                    if (!reader.string(&level.name) || !reader.take(':') || !parse_level(reader, &level)) {
-                        return false;
-                    }
-                    out->push_back(std::move(level));
-                    if (reader.take('}')) {
-                        break;
-                    }
-                    if (!reader.take(',')) {
-                        return false;
-                    }
-                }
-            }
-        } else {
-            JsonReader::Scalar ignored;
-            if (!reader.value(&ignored)) {
-                return false;
-            }
-        }
-        if (reader.take('}')) {
-            return true;
-        }
-        if (!reader.take(',')) {
-            return false;
-        }
-    }
-}
-
-std::string_view built_in_relit_levels() { return kRelitLevelsJson; }
-
-const std::vector<RelitLevel>& relit_levels()
-{
-    static const std::vector<RelitLevel> kLevels = [] {
-        std::vector<RelitLevel> levels;
-        if (!parse_relit_levels(built_in_relit_levels(), &levels)) {
-            get_log("rt_relit: the built-in level list isn't valid JSON of its layout");
-        }
-        std::string text;
-        const std::string path = std::string(build_info::executable_directory()) + "thug2-decomp-relit.json";
-        if (fs::read_text(path, &text)) {
-            const bool read = parse_relit_levels(text, &levels);
-            get_log("rt_relit: %s %s", read ? "read" : "couldn't read (not JSON of the layout)", path.c_str());
-        }
-        return levels;
-    }();
-    return kLevels;
-}
-
-const RelitLevel* relit_level_entry(uint32_t scene)
-{
-    const RelitLevel* found = nullptr;
-    for (const RelitLevel& entry : relit_levels()) {
-        if (checksums::hash_from_text(entry.name.c_str()) == scene) {
-            found = &entry;
-        }
-    }
-    return found;
-}
 
 Rgbf colour_light(uint32_t argb)
 {

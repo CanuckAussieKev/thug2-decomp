@@ -77,9 +77,9 @@ void set_rt_shadow_settings(const RtShadowSettings& settings);
 // rt_ao_rays, rt_ao_denoise. Nothing is drawn differently while `on` is false, or when ray tracing isn't enabled on the
 // device. (Round O: the occlusion is a visibility of the indirect light alone - no strength, no per-class factor
 // (rt_ao_strength, rt_ao_characters retired); its reach is what the light field's probes don't resolve - one cell,
-// engine/gfx/rt_light_field.h kLightFieldCell (rt_ao_radius retired): an occluder farther than that is in the probe's
+// the retired light field's cell (rt_ao_radius retired): an occluder farther than that is in the probe's
 // light already, through the store's traced sky.)
-inline constexpr float kRtAoRadius = 128.0F; // (world units: rt_light_field.h kLightFieldCell - checked there)
+inline constexpr float kRtAoRadius = 128.0F; // (world units)
 struct RtAoSettings {
     bool on = false;
     float radius = kRtAoRadius; // how far a ray looks for an occluder (the game's: kRtAoRadius; the checks' own scenes)
@@ -95,19 +95,13 @@ void set_rt_ao_settings(const RtAoSettings& settings);
 // only where the light store doesn't light: while the level has a light field the world's and the objects' bounce is
 // the store's - one owner.)
 inline constexpr float kRtGiDistance = 600.0F; // (rt_gi_distance's default: world units)
-// (path tracing, stage 5) How the indirect light - the sky's and what bounces off the surfaces - and the environment's
-// specular are made in a view lit per surface ([Graphics] indirect_light): kRestir by ReSTIR GI (vulkan_restir_gi.h - the
-// sky sampled with its visibility, one bounce with every light, glossy reflections from the BSDF; noisy: for Ray
-// Reconstruction to denoise), kPasses by the light store's environment term (its sky and bounce) with the occlusion and
-// the reflections passes (the tier without a denoiser); kAuto ReSTIR GI where Ray Reconstruction denoises the frame.
-// Independent of `on` (rt_gi's own pass).
-enum class RtIndirectLight : uint8_t { kAuto = 0, kRestir = 1, kPasses = 2 };
+// (round LD2: a view lit per surface takes its indirect light from ReSTIR GI - vulkan_restir_gi.h; the passes tier and
+// [Graphics] indirect_light are gone. `on` is rt_gi's own pass, for the views not lit per surface.)
 struct RtGiSettings {
     bool on = false;
     float distance = kRtGiDistance; // how far a ray looks for a surface to bounce from (1 - 5000 world units)
     unsigned rays = 2;              // rays per pixel each frame (1 - 16)
     bool denoise = true;            // the temporal and spatial filters (off: each frame's rays as they are)
-    RtIndirectLight indirect = RtIndirectLight::kAuto; // (path tracing, stage 5) indirect_light
 };
 void set_rt_gi_settings(const RtGiSettings& settings);
 [[nodiscard]] RtGiSettings rt_gi_settings();
@@ -117,12 +111,8 @@ void set_rt_gi_settings(const RtGiSettings& settings);
 // NOT ORIGINAL - the night lighting: lamps, glows and lit windows as ray-traced lights (vulkan_rt_lights.h): [Graphics]
 // rt_lights, rt_lights_strength, rt_lights_shadowed, rt_lights_max, rt_lights_emissive. Nothing is
 // drawn differently while `on` is false, or when ray tracing isn't enabled on the device.
-// (path tracing, stage 4) How the lamps' and the emitting surfaces' direct light is made ([Graphics] direct_light):
-// kRestir by ReSTIR DI (vulkan_restir_di.h - every lamp and emitting surface, unbiased, noisy: for Ray Reconstruction to
-// denoise), kPasses by the lamps pass (vulkan_rt_lights.h - the most important rt_lights_max lamps, their brightest
-// rt_lights_shadowed traced: the tier without a denoiser); kAuto ReSTIR where Ray Reconstruction denoises the frame. Either
-// only in a view lit per surface (vulkan_surface_light.h); elsewhere the lamps pass.
-enum class RtDirectLight : uint8_t { kAuto = 0, kRestir = 1, kPasses = 2 };
+// (round LD2: a view lit per surface takes the lamps' and the emitting surfaces' direct light from ReSTIR DI -
+// vulkan_restir_di.h; the passes tier and [Graphics] direct_light are gone; elsewhere the lamps pass.)
 inline constexpr float kRtLightsStrength = 1.0F; // (rt_lights_strength's default: each lamp's own brightness - its light falls off as a pool, rt_lights.h light_falloff)
 struct RtLightSettings {
     bool on = false;
@@ -135,7 +125,6 @@ struct RtLightSettings {
     unsigned max_lights = 64;           // lights a view at most (1 - 256), the most important
     float emissive = 1.0F;              // x the emitters' (glows, self-lit surfaces) intensity (0: none)
     bool log = false;                   // ([debug] rt_lights_log) the view's lights logged every 600th pass
-    RtDirectLight direct = RtDirectLight::kAuto; // (path tracing, stage 4) direct_light
 };
 void set_rt_light_settings(const RtLightSettings& settings);
 [[nodiscard]] RtLightSettings rt_light_settings();

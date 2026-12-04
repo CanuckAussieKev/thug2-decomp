@@ -28,10 +28,9 @@ struct Backend;
 struct Buffer;
 struct DrawCall;
 
-// A draw's cel shading: its surface bits (0: none - the mode off, or a draw it leaves) and the stream to bind.
+// A draw's cel shading: its surface bits (0: none - the mode off, or a draw it leaves).
 struct CelDraw {
     uint8_t flags = 0;
-    Buffer* stream = nullptr; // (kSurfaceCelStream)
     bool hull = false;        // an outline hull drawn after it (kSurfaceLit draws that don't blend)
 };
 [[nodiscard]] CelDraw cel_draw(Backend& state, const GpuStateBlock& block, const ShaderKey& key, const DrawCall& call);

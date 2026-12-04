@@ -38,20 +38,19 @@
 #include "engine/gfx/rt_light_census.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_emission_map.h"
-#include "engine/gfx/relit_data.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_poses.h"
 #include "engine/gfx/scatter.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_vertex_attributes.h"
 #include "engine/gfx/surface_material.h"
 #include "engine/gfx/texture_mapping.h"
-#include "engine/gfx/light_cards.h"
+#include "engine/gfx/draft/light_cards.h"
 #include "engine/gfx/texel_decode.h"
 #include "engine/memory/arena_alloc.h"
 #include "platform/platform_config.h"
@@ -62,9 +61,10 @@
 #include "render_pc/mesh_list.h"
 #include "render_pc/mesh_pass.h"
 #include "render_pc/pc_scene.h"
-#include "render_pc/relit_bake.h"
+#include "render_pc/draft/relit_bake.h"
 #include "render_pc/rt_apart.h"
-#include "render_pc/rt_relit_world.h"
+#include "render_pc/draft/relit_draft_world.h"
+#include "render_pc/rt_light_world.h"
 #include "render_pc/scatter_world.h"
 #include "render_pc/sub_mesh.h"
 #include "render_pc/vertex_buffers.h"
@@ -206,7 +206,6 @@ struct State {
     bool world_passes = false;
     int colour_writes = 0;
     int colour_writes_told = 0; // (of them, the game's own colours the relit mode is told of: ColourWrite::Relit::kTell)
-    bool relit_idle = true; // the relit mode off and told so
     // (the objects' shadows) each lit instance's lights as its last draw sent them (object_lit), and the record's frame
     // then
     struct Lit {
@@ -255,7 +254,7 @@ struct State {
         const VertexBuffer* volume_buffer = nullptr;
         uint64_t volumes = 0;
         bool volume = false;
-        rt_relit_world::HiddenKept hidden;
+        rt_light_world::HiddenKept hidden;
     };
     std::vector<WorldPlace> world_places;
     std::vector<WorldPlace> object_places; // (record_object's, in the order the instances are walked)
@@ -1151,7 +1150,7 @@ void add_instance(const MeshRef* mesh, uint32_t kind, const maths::Mat4& world, 
         skinned ? pose_id(mesh, skin.owner, skin.palette, rt, &layout) : mesh_id(mesh, rt);
     // (round HEADS) a mesh the relit level hides is in no ray (rt_relit_world.h ray_hidden) - registered all the same:
     // the relit world keeps its entry, which says it is hidden
-    if (id == 0 || rt_relit_world::ray_hidden(mesh)) {
+    if (id == 0 || rt_light_world::ray_hidden(mesh)) {
         return;
     }
     const rt::MaterialId material = material_id(mesh->material(), rt);
@@ -1198,7 +1197,7 @@ void check_place(const MeshRef* mesh, const State::WorldPlace& at, bool volume, 
     }
     differing += volume != light_volume_mesh(mesh) ? 1U : 0U;
     if (checked_hidden) {
-        differing += hidden != rt_relit_world::ray_hidden(mesh) ? 1U : 0U;
+        differing += hidden != rt_light_world::ray_hidden(mesh) ? 1U : 0U;
     }
     ++st.world_places_stats.checked;
     st.world_places_stats.differing += differing;
@@ -1207,7 +1206,7 @@ void check_place(const MeshRef* mesh, const State::WorldPlace& at, bool volume, 
 // (round PERSIST) add_instance at a place of the record's walk (the world's, record_world - or the objects', record_object
 // - each kept from frame to frame): the same calls in the same order, its mesh's and material's entries followed from
 // the place while their maps have dropped none since, its light-volume verdict and the relit data's hidden verdict kept
-// while they are the same (light_volume_at, rt_relit_world::HiddenKept).
+// while they are the same (light_volume_at, rt_light_world::HiddenKept).
 void add_instance_at(const MeshRef* mesh, State::WorldPlace* at, uint32_t kind, const maths::Mat4& world,
                      rt::RayTracing& rt, uint32_t light = rt::kNoObjectLight, const Skin& skin = {})
 {
@@ -1237,7 +1236,7 @@ void add_instance_at(const MeshRef* mesh, State::WorldPlace* at, uint32_t kind, 
     if (id == 0) {
         return;
     }
-    const bool hidden = rt_relit_world::ray_hidden(mesh, false, &at->hidden);
+    const bool hidden = rt_light_world::ray_hidden(mesh, &at->hidden);
     if (st.world_places_check) {
         check_place(mesh, *at, false, hidden, true);
     }
@@ -1524,7 +1523,7 @@ public:
           vertices_(source.data(), source.size()),
           colour_(colour),
           index_bytes_(geometry.indices_32bit ? sizeof(uint32_t) : sizeof(uint16_t)),
-          originals_(as_drawn ? std::span<const uint32_t>{} : rt_relit_world::original_colours(&source))
+          originals_()
     {
     }
 
@@ -1859,10 +1858,10 @@ void make_fit(rt::RayTracing& rt)
 // The world meshes recorded this frame as rt_relit_world takes them (their RayTracing ids, geometry and buffers).
 bool glow_card(const MaterialRef* material);
 
-std::vector<rt_relit_world::WorldMesh> world_meshes()
+std::vector<rt_light_world::WorldMesh> world_meshes()
 {
     State& st = state();
-    std::vector<rt_relit_world::WorldMesh> world;
+    std::vector<rt_light_world::WorldMesh> world;
     world.reserve(st.world.size());
     // (round PERSIST) the entries record_world's places took, while neither map has dropped one since (else looked up)
     const bool entries_kept = st.world_entries.size() == st.world.size() &&
@@ -1920,7 +1919,7 @@ std::vector<rt_relit_world::WorldMesh> world_meshes()
         const auto surface = material != nullptr ? st.materials.find(material) : st.materials.end();
         const rt::SurfaceClass kind = surface != st.materials.end() ? surface_class_of(placed.mesh, surface->second.material)
                                                                     : rt::SurfaceClass::kOpaque;
-        rt_relit_world::WorldMesh mesh{.mesh = placed.mesh,
+        rt_light_world::WorldMesh mesh{.mesh = placed.mesh,
                                        .id = found->second.id,
                                        .geometry = &found->second.geometry,
                                        .source = found->second.source,
@@ -2044,7 +2043,7 @@ void new_world_work(rt::RayTracing& rt)
         // (the offline relit data: the level's data read and its meshes matched, what the level is lit by decided -
         // whether the relit mode is on or not: the settings model's level facts - and its baked sun)
         if (!relit_bake::requested()) {
-            st.level_sun = rt_relit_world::new_world(world_meshes());
+            st.level_sun = rt_light_world::new_world(world_meshes());
         }
     }
     if (fit) {
@@ -2068,25 +2067,18 @@ void new_world_work(rt::RayTracing& rt)
 // (added by the relit mode, rt_relit_world.h - placed by the merge after the first frame) The relit mode's work each
 // frame, after the new world's: its analysis once the world's structures are settled and its sun fitted, then the
 // writes of the relit colours (or the bake's back when it is turned off).
-void relit_work(rt::RayTracing& rt)
+void relit_work(rt::RayTracing& /*rt*/)
 {
     State& st = state();
     rt::note_census_frame(); // (the light energy audit's census: the frames its counts are over)
     if (relit_bake::requested()) {
         return; // (the relit bake: the buffers keep the bake - relit_bake.h)
     }
-    if (!rt::relit_settings().on && st.relit_idle) {
-        // (round LS2) nothing relit - no store of the world's light to write toward a lighting's cut: the world shows a
-        // cut's light at once (rt_daylight.h note_cut_shown - as rt_relit_world::update says on its ways out). It said
-        // nothing here before: a cut stayed "settling" its whole kCutMostSeconds with relit off
-        rt::note_cut_shown(rt::day_light().cut);
-        return;
-    }
-    const std::vector<rt_relit_world::WorldMesh> world = world_meshes();
-    const bool ready = !st.world.empty() && st.settled_key == st.scene_key &&
-                       st.fitted_key == st.scene_key;
-    rt_relit_world::update(world, ready, rt);
-    st.relit_idle = !rt::relit_settings().on;
+    const std::vector<rt_light_world::WorldMesh> world = world_meshes();
+    const bool ready = !st.world.empty() && st.settled_key == st.scene_key && st.fitted_key == st.scene_key;
+    rt_light_world::update(world, ready);
+    rt::note_cut_shown(rt::day_light().cut); // (round LD2: the stores hold no light of a lighting - the cut shows at once)
+    relit_draft_world::update(world, ready); // (the draft tool's, while a draft is wanted - nothing otherwise)
 }
 
 // (added by the night lighting - engine/gfx/rt_lights.h) The world's emissive surfaces turned into lights, once a world
@@ -2382,10 +2374,31 @@ void emitter_work()
     found.median_luma = bake ? median_luma() : 0.0F;
     {
         // the level's own time's light (its open sky and its lamps without the clock - rt_lights.h lamp_on)
-        const rt::DayLight own = relit_bake::level_own_day(rt::baked_sun());
+        const rt::DayLight own = rt_light_world::level_own_day(rt::baked_sun());
         found.own_sky = (0.2126F * std::get<0>(own.sky_light)) + (0.7152F * std::get<1>(own.sky_light)) +
                         (0.0722F * std::get<2>(own.sky_light));
         found.own_lamps = own.lamps;
+    }
+    if (!bake) {
+        // (round LD2 - docs/design/lights-data.md) the level's lamps are its light file's, each its own surface (sampled
+        // as emitting triangles - ReSTIR DI's): nothing is looked for in the world's meshes - the glows and the lamp
+        // candidates are the draft tool's evidence (render_pc/draft/relit_bake.h). A level without a file has none.
+        rt_light_world::file_emitters(&found.emitters, &found.surfaced);
+        found.solved = true; // (round O: only the file's lamps shine - not the frame record's point lights)
+        std::size_t by_game = 0;
+        std::size_t always = 0;
+        for (rt::Emitter& lamp : found.emitters) {
+            lamp.reach = rt::lamp_reach(lamp); // (round UNITS: each lamp's reach from its own light)
+            by_game += lamp.game_light != 0U ? 1 : 0;
+            always += lamp.game_light == 0U && lamp.switch_sky >= rt::kLampAlwaysOn ? 1 : 0;
+        }
+        get_log("rt: lights: the light file's %zu lamps - %zu the game's own lights, %zu always on, %zu by the open sky "
+                "(the level's own open sky %.4f, its lamps %.2f) - %.0f ms",
+                found.emitters.size(), by_game, always, found.emitters.size() - by_game - always,
+                static_cast<double>(found.own_sky), static_cast<double>(found.own_lamps),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        rt::set_level_emitters(std::move(found));
+        return;
     }
     const float facing = world_facing();
     std::unordered_map<const void*, TextureLook> textures;
@@ -2419,8 +2432,8 @@ void emitter_work()
             scanned.push_back({.mesh = mesh, .other_state = true});
         }
     }
-    const std::vector<rt_relit_world::WorldMesh> placed_objects = bake ? world_meshes() : std::vector<rt_relit_world::WorldMesh>{};
-    for (const rt_relit_world::WorldMesh& object : placed_objects) {
+    const std::vector<rt_light_world::WorldMesh> placed_objects = bake ? world_meshes() : std::vector<rt_light_world::WorldMesh>{};
+    for (const rt_light_world::WorldMesh& object : placed_objects) {
         if (object.object != nullptr) {
             scanned.push_back({.mesh = object.mesh, .to_world = &object.to_world});
         }
@@ -2571,50 +2584,6 @@ void emitter_work()
                 found.textured_triangles, blended_read, skipped_unread);
     }
     found.emitters = rt::cluster_emitters(triangles, &found.triangle_emitter, facing);
-    // (lighting round A2 - one lamp model) a level relit from its data shines its data's lamps - their intensities
-    // solved from the bake, in the global unit - not the brightness found here (the bake itself finds them)
-    if (!relit_bake::requested()) {
-        std::vector<rt::Emitter> solved;
-        std::vector<uint8_t> surfaced;
-        if (rt_relit_world::data_emitters(&solved, &surfaced)) {
-            found.emitters = std::move(solved);
-            found.surfaced = std::move(surfaced); // (path tracing: the lamps whose own surface emits)
-            found.triangle_emitter.clear();
-            found.solved = true; // (round O: only the solved lamps shine)
-            // (round UNITS) each lamp's reach from its own light (rt_lights.h lamp_reach) - the data's is its size's or
-            // the original's radius, the bake's
-            for (rt::Emitter& lamp : found.emitters) {
-                lamp.reach = rt::lamp_reach(lamp);
-            }
-            // (round PX) who owns each shining lamp and how it switches: its own surface (sampled as emitting triangles)
-            // or analytic; always on (no sky where it lights) or by a photocell, and the photocells' range
-            std::size_t own_surface = 0;
-            std::size_t always = 0;
-            std::size_t photocell = 0;
-            std::size_t by_game = 0;
-            float lowest = 0.0F;
-            float highest = 0.0F;
-            for (std::size_t i = 0; i < found.emitters.size(); ++i) {
-                own_surface += i < found.surfaced.size() && core::at(found.surfaced, i) != 0 ? 1 : 0;
-                const float sky = core::at(found.emitters, i).switch_sky;
-                if (core::at(found.emitters, i).game_light != 0U) {
-                    ++by_game; // (round SL: switched by the game)
-                } else if (sky >= rt::kLampAlwaysOn) {
-                    ++always;
-                } else if (sky > 0.0F) {
-                    lowest = photocell == 0 ? sky : std::min(lowest, sky);
-                    highest = std::max(highest, sky);
-                    ++photocell;
-                }
-            }
-            get_log("rt: lights: the relit data's %zu shining lamps - %zu with a surface of their own (emitting triangles), "
-                    "%zu analytic; %zu the game's own lights (switched by the game), %zu always on, %zu by a photocell (on "
-                    "under an open sky of %.4g - %.4g), %zu by the open sky's lamps",
-                    found.emitters.size(), own_surface, found.emitters.size() - own_surface, by_game, always, photocell,
-                    static_cast<double>(lowest), static_cast<double>(highest),
-                    found.emitters.size() - by_game - always - photocell);
-        }
-    }
     found.triangles = std::move(triangles); // (lighting round A2: a path tracer's emissive triangles - the relit data's)
     if (bake) {
         found.cards = std::move(cards);
@@ -3104,12 +3073,12 @@ std::string world_census()
                 add("not traced (no geometry the rays can read) | " + kind, mesh);
                 continue;
             }
-            const rt_relit_world::WorldMesh world{
+            const rt_light_world::WorldMesh world{
                 .mesh = mesh, .id = found->second.id, .geometry = &found->second.geometry, .source = found->second.source};
-            add(rt_relit_world::census_bucket(world) + " | " + kind, mesh);
+            add(rt_light_world::census_bucket(world) + " | " + kind, mesh);
         }
     }
-    std::string out = "rt census: world: " + rt_relit_world::census_status() + "\n";
+    std::string out = "rt census: world: " + rt_light_world::status_text() + "\n";
     for (const auto& [name, bucket] : buckets) {
         out += text::format("rt census: world mesh %s: %zu meshes, %zu vertices; e.g. materials", name.c_str(),
                             bucket.meshes, bucket.vertices);
@@ -3440,7 +3409,7 @@ std::string describe_screen_point(float across, float down, bool solid)
         break;
     }
     constexpr float kNearby = 96.0F;
-    out += "\n  " + rt_relit_world::describe_mesh(found.mesh);
+    out += "\n  " + rt_light_world::describe_mesh(found.mesh);
     // (what is drawn over it, seen through: the transparent instances alone - masks 0x80 and 0x40, round PT-B's added
     // light - a decal, a glow, an overlay)
     constexpr uint32_t kSeenThroughMask = 0xC0;
@@ -3455,9 +3424,8 @@ std::string describe_screen_point(float across, float down, bool solid)
                 break;
             }
         }
-        out += "\n  " + rt_relit_world::describe_mesh(over.mesh);
+        out += "\n  " + rt_light_world::describe_mesh(over.mesh);
     }
-    out += "\n  " + rt_relit_world::describe_near(point, kNearby);
     // (the direct light's diagnosis: the backend's shadows' light, its casters and the clouds' share here)
     const std::string light = rt->describe_light(point);
     get_log("%s", out.c_str());
@@ -3555,7 +3523,7 @@ void mesh_released(const MeshRef* mesh)
         ++st.meshes_dropped; // (round PERSIST)
     }
     st.poses.release_source(mesh, gpu(), *rt);
-    rt_relit_world::mesh_released(mesh);
+    rt_light_world::mesh_released(mesh);
 }
 
 void material_released(const MaterialRef* material)
@@ -3588,15 +3556,11 @@ void vertex_buffer_written(const VertexBufferData* buffer)
     if (st.colour_writes > 0) { // (colour-only: no BLAS built again - ColourWrite)
         // (round HEADS) what a mesh is doesn't change when the game recolours it (the scene lights' light added to its
         // vertices, a colour cycle): its light-volume verdict is kept
-        if (st.colour_writes_told > 0) {
-            rt_relit_world::buffer_written(buffer); // (the game's own colours over the relit ones)
-        }
         return;
     }
     st.light_volumes.erase(buffer); // (round FIXTURE: so its light-volume verdict - the buffer written whole)
     ++st.volumes_dropped;           // (round PERSIST)
     state().written.insert(buffer);
-    rt_relit_world::buffer_written(buffer); // (the game's own write over the relit colours)
 }
 
 void vertex_buffer_released(const VertexBufferData* buffer)
@@ -3606,7 +3570,7 @@ void vertex_buffer_released(const VertexBufferData* buffer)
     state().light_volumes.erase(buffer); // (round FIXTURE)
     ++state().volumes_dropped;           // (round PERSIST)
     state().light_volumes_told.erase(buffer);
-    rt_relit_world::buffer_released(buffer);
+    rt_light_world::buffer_released(buffer);
 }
 
 void forget_meshes()

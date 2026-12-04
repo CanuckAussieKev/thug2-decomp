@@ -54,7 +54,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"

@@ -22,7 +22,6 @@
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_daylight.h"
-#include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/ui_backend.h"
@@ -185,15 +184,6 @@ render::vulkan::RtAoSettings make_rt_ao(const Resolution& in_effect)
         .denoise = in_effect.on("rt_ao_denoise")};
 }
 
-// NOT ORIGINAL - (path tracing, stage 5) indirect_light: restir, passes, else auto
-render::vulkan::RtIndirectLight indirect_light_of(const std::string& value)
-{
-    if (value == "restir") {
-        return render::vulkan::RtIndirectLight::kRestir;
-    }
-    return value == "passes" ? render::vulkan::RtIndirectLight::kPasses : render::vulkan::RtIndirectLight::kAuto;
-}
-
 // NOT ORIGINAL - one-bounce ray-traced indirect light (gpu_vulkan/vulkan_rt_effects.h)
 render::vulkan::RtGiSettings make_rt_gi(const Resolution& in_effect)
 {
@@ -201,17 +191,7 @@ render::vulkan::RtGiSettings make_rt_gi(const Resolution& in_effect)
     return render::vulkan::RtGiSettings{.on = in_effect.on("rt_gi"),
                                         .distance = in_effect.number("rt_gi_distance", defaults.distance),
                                         .rays = at_least_one(in_effect, "rt_gi_rays", defaults.rays),
-                                        .denoise = in_effect.on("rt_gi_denoise"),
-                                        .indirect = indirect_light_of(in_effect.value("indirect_light"))};
-}
-
-// NOT ORIGINAL - (path tracing, stage 4) direct_light: restir, passes, else auto
-render::vulkan::RtDirectLight direct_light_of(const std::string& value)
-{
-    if (value == "restir") {
-        return render::vulkan::RtDirectLight::kRestir;
-    }
-    return value == "passes" ? render::vulkan::RtDirectLight::kPasses : render::vulkan::RtDirectLight::kAuto;
+                                        .denoise = in_effect.on("rt_gi_denoise")};
 }
 
 // NOT ORIGINAL - the night lighting (gpu_vulkan/vulkan_rt_lights.h): rt_lights=auto, the default, lit only while it is
@@ -226,8 +206,7 @@ render::vulkan::RtLightSettings make_rt_lights(const Resolution& in_effect)
                                            .shadowed = at_least_one(in_effect, "rt_lights_shadowed", defaults.shadowed),
                                            .max_lights = at_least_one(in_effect, "rt_lights_max", defaults.max_lights),
                                            .emissive = in_effect.number("rt_lights_emissive", defaults.emissive),
-                                           .log = in_effect.on("rt_lights_log"),
-                                           .direct = direct_light_of(in_effect.value("direct_light"))};
+                                           .log = in_effect.on("rt_lights_log")};
 }
 
 // NOT ORIGINAL - ray-traced reflections (gpu_vulkan/vulkan_rt_reflections.h)
@@ -317,16 +296,6 @@ render::vulkan::RtSkySettings make_rt_sky(const Resolution& in_effect)
                                          .coverage = cover,
                                          .quality = static_cast<unsigned>(std::max(0, in_effect.integer("rt_cloud_quality", 1))),
                                          .cloud_shadows = in_effect.on("rt_cloud_shadows")};
-}
-
-// NOT ORIGINAL - the relit mode (engine/gfx/rt_relit.h, render_pc/rt_relit_world.h): on when asked for, or when the
-// model forces it (a sun other than the baked one, the time of day's, or a lighting pass needs the level relit); it
-// needs ray tracing and the level's relit data (the level's facts: engine/gfx/relit_data.h)
-void read_rt_relit(const Resolution& in_effect)
-{
-    render::rt::set_relit_settings({.on = in_effect.on("rt_relit"),
-                                    .sky_rays = at_least_one(in_effect, "rt_relit_sky_rays", render::rt::kRelitSkyRays),
-                                    .sun_rays = at_least_one(in_effect, "rt_relit_sun_rays", render::rt::kRelitSunRays)});
 }
 
 // NOT ORIGINAL - frame generation and Reflex (gpu_vulkan/vulkan_framegen.h): DLSS-G / FSR 3 from beside the exe. Read
@@ -661,9 +630,6 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
         break;
     case Effect::kSky:
         render::vulkan::set_rt_sky_settings(make_rt_sky(in_effect));
-        break;
-    case Effect::kRelit:
-        read_rt_relit(in_effect);
         break;
     case Effect::kPbr:
         read_rt_pbr(in_effect);

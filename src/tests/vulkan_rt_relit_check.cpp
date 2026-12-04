@@ -53,14 +53,15 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_store.h"
-#include "engine/gfx/relit_data.h"
+#include "engine/gfx/draft/relit_data.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_light_list.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
@@ -1063,61 +1064,6 @@ void check_bake_sun(const Scene& scene, const rt::RelitModel& model, const std::
                               "than the bake) at %zu of %zu lamp-lit vertices",
                               lamp_dropped, lamp_vertices));
 }
-// 3b. (added by the light energy audit - docs/design/vulkan.md "Each light counted once") Every ray-traced light on at
-// the bake's own time: the level's bake is exact lighting (the processor's), so the relit colour with the passes on must
-// still be the bake. Each vertex as the passes see it through its light stream (rt_cel.h - the processor's twins of
-// the shaders' formulas): the shadows put the pixel's own visibility (the sun's rays from the vertex - its traced S -,
-// the missed sun kept) in place of the one the colour was written with, the occlusion and the bounce leave the stream's
-// pixels to relit, and the lamps (the bake's own lamp, traced) draw only what the residual doesn't hold. For contrast,
-// the passes as they were before (each on top: the shadow's whole strength where the rays are blocked, the occlusion's
-// darkening by the sky the vertex doesn't see, the lamp added) - the doubles this replaced.
-void check_counted_once(const Scene& scene, const rt::RelitModel& model, const std::vector<rt::RelitVertices>& light,
-                        Tally* tally)
-{
-    constexpr float kOnceBytes = 2.0F; // within this many of the bake's bytes, each channel
-    const rt::RelitLighting lighting = lit_by(model, scene.sun);
-    std::size_t total = 0;
-    std::size_t once = 0;
-    std::size_t streams = 0;
-    std::size_t colour_words = 0;
-    std::size_t used = 0;
-    for (std::size_t mesh = 0; mesh < scene.level.meshes.size(); ++mesh) {
-        for (std::size_t vertex = 0; vertex < core::at(light, mesh).size(); ++vertex) {
-            const rt::RelitVertex& found = core::at(core::at(light, mesh), vertex);
-            if (!found.used) {
-                continue;
-            }
-            ++used;
-            const uint32_t relit = drawn_colour(model, found, lighting);
-            const rt::CelWords words = rt::cel_stream_words(model, found, lighting);
-            const rt::StreamParts parts = rt::stream_parts(words);
-            streams += parts.valid ? 1 : 0;
-            colour_words += core::at(words, rt::kCelColourWord) == rt::relit_colour(model, found, lighting) ? 1 : 0;
-            if (luma(core::at(core::at(scene.level.lamps, mesh), vertex)) > 0.0F) {
-                continue; // (the synthetic lamp: not in the list - its light dropped, check_bake_sun)
-            }
-            ++total;
-            // the shadows: the pixel's visibility (its rays: the vertex's traced S) in place of the one written
-            const Rgbf bake = rt::colour_light(core::at(core::at(scene.level.meshes, mesh).colours, vertex));
-            const Rgbf drawn = rt::colour_light(relit);
-            const Rgbf before = rt::stream_light(parts, parts.seen);
-            const Rgbf after = rt::stream_light(parts, std::clamp(found.sun, 0.0F, 1.0F));
-            float worst = 0.0F;
-            for (std::size_t ch = 0; ch < 3; ++ch) {
-                const float factor = core::at(before, ch) > 1e-4F ? core::at(after, ch) / core::at(before, ch) : 1.0F;
-                worst = std::max(worst, std::abs((core::at(drawn, ch) * std::min(factor, 2.0F)) - core::at(bake, ch)) * 128.0F);
-            }
-            once += worst <= kOnceBytes ? 1 : 0;
-        }
-    }
-    tally->check(streams == used, text::format("every used vertex has its light store (%zu of %zu)", streams, used));
-    tally->check(colour_words == used,
-                 text::format("the store's colour word is the relit colour at %zu of %zu vertices", colour_words, used));
-    tally->check(share(once, total) >= kWithinByteShare,
-                 text::format("the shadows' visibility in place of the written one at the bake's time: the bake within "
-                              "%.0f bytes at %zu of %zu vertices",
-                              static_cast<double>(kOnceBytes), once, total));
-}
 struct Agreement {
     std::size_t agree = 0;
     std::size_t count = 0;
@@ -1424,23 +1370,6 @@ void check_sunless(const Scene& scene, const std::vector<rt::RelitVertices>& lig
 }
 
 // 6. the per-level list
-void check_level_list(Tally* tally)
-{
-    std::vector<rt::RelitLevel> levels;
-    const bool built_in = rt::parse_relit_levels(rt::built_in_relit_levels(), &levels);
-    std::vector<rt::RelitLevel> listed;
-    const bool read = rt::parse_relit_levels(
-        R"({"_about": "x \"quoted\"", "levels": {"z_dt": {"relit": false, "why": [1, {"a": 2}]}, "BO": {"strength": 0.4}}})",
-        &listed);
-    // (the retired "strength" read past)
-    const bool right = listed.size() == 2 && listed.front().name == "z_dt" && listed.front().off &&
-                       listed.back().name == "BO" && !listed.back().off;
-    tally->check(built_in && read && right,
-                 text::format("the level list read (built in: %zu levels; a sample's two)", levels.size()));
-    std::vector<rt::RelitLevel> broken;
-    tally->check(!rt::parse_relit_levels(R"({"levels": {"x": })", &broken), "a broken list refused");
-}
-
 // (the night's light, decomposed) A vertex taken from the level's data: under the clock's lighting its bounce starts from
 // none - the data's B is the bake's afternoon light - and only its own light lights it; lit by the level's own light it
 // keeps the data's B. Before, a mesh met after a night's cut showed the afternoon's bounce (Boston: 10^4 - 10^5 x the
@@ -2575,59 +2504,6 @@ void check_round_l(Tally* tally)
                               "stays 0, too bright held at the format's most",
                               100.0 * static_cast<double>(worst)));
     // a pre-exposure change: the same words, the same picture
-    {
-        rt::RelitModel model;
-        model.valid = true;
-        model.bounce = {1.0F, 1.0F, 1.0F};
-        rt::RelitVertex vertex;
-        vertex.used = true;
-        vertex.normal = {0.0F, 1.0F, 0.0F};
-        vertex.sun = 1.0F;
-        vertex.sky = 0.8F;
-        vertex.bounce = {2e-8F, 2e-8F, 2e-8F};
-        vertex.tint = {0.5F, 0.4F, 0.3F};
-        vertex.lamp = {3e-6F, 2e-6F, 1e-6F};
-        const rt::DayRgb moon{1.17e-7F, 1.0e-7F, 0.73e-7F}; // (a full moon's light per N.L, physical, in the unit)
-        const rt::DayRgb sky{2e-8F, 2.2e-8F, 3e-8F};
-        bool same_words = true;
-        bool same_picture = true;
-        std::array<float, 3> first{};
-        for (const float pre : {1.0F, 4096.0F, 65536.0F}) {
-            // (the published state carries its light pre-exposed; relit takes the physical light from it - rt_relit_world
-            // day_scales divides the pre-exposure out)
-            rt::DayRgb sun_pre{};
-            rt::DayRgb sky_pre{};
-            for (std::size_t ch = 0; ch < 3; ++ch) {
-                core::at(sun_pre, ch) = core::at(moon, ch) * pre;
-                core::at(sky_pre, ch) = core::at(sky, ch) * pre;
-            }
-            const rt::RelitLighting lighting{.toward = {0.0F, 1.0F, 0.0F},
-                                             .sun = rt::scaled(sun_pre, 1.0F / pre),
-                                             .sky = rt::scaled(sky_pre, 1.0F / pre),
-                                             .lamps = 1.0F};
-            static rt::CelWords reference{};
-            const rt::CelWords words = rt::cel_stream_words(model, vertex, lighting);
-            if (pre == 1.0F) {
-                reference = words;
-            }
-            same_words = same_words && words == reference;
-            // drawn: the store x the pre-exposure (the draws), shown: over it (the meter divides it out)
-            const std::array<float, 3> stored = rt::stored_light(core::at(words, rt::kCelColourWord));
-            std::array<float, 3> shown{};
-            for (std::size_t ch = 0; ch < 3; ++ch) {
-                core::at(shown, ch) = (core::at(stored, ch) * pre) / pre;
-            }
-            if (pre == 1.0F) {
-                first = shown;
-            }
-            for (std::size_t ch = 0; ch < 3; ++ch) {
-                same_picture = same_picture && std::abs(core::at(shown, ch) - core::at(first, ch)) <= 1e-6F * core::at(first, ch);
-            }
-        }
-        tally->check(same_words && same_picture,
-                     "a pre-exposure change (1 -> 4096 -> 65536) writes the same store - no relight - and shows the same "
-                     "picture");
-    }
     // the lamps by physics
     {
         const auto lamp_at = [](rt::EmitterKind kind, const rt::Rgbf& light) {
@@ -2690,11 +2566,9 @@ void check_round_l(Tally* tally)
         head.normal = {0.0F, -1.0F, 0.0F};
         const float y = (0.2126F * lamps[0].light[0]) + (0.7152F * lamps[0].light[1]) + (0.0722F * lamps[0].light[2]);
         head.emit = rt::scaled(lamps[0].light, lamps[0].luminance / unit_cd / y);
-        rt::RelitModel model;
-        model.valid = true;
-        const rt::CelWords words = rt::cel_stream_words(model, head, {.toward = {0.0F, 1.0F, 0.0F}, .lamps = 1.0F});
+        const rt::StoreWords words = rt::store_words(0U, head.emit);
         const float pre = 2000.0F;
-        const std::array<float, 3> emitted = rt::stored_light(core::at(words, rt::kCelEmitWord));
+        const std::array<float, 3> emitted = rt::stored_light(core::at(words, rt::kStoreEmitWord));
         const float frame_luma = ((0.2126F * emitted[0]) + (0.7152F * emitted[1]) + (0.0722F * emitted[2])) * pre;
         const float cd = frame_luma / pre * unit_cd;
         tally->check(std::abs(cd - hps.luminance) <= 0.01F * hps.luminance && frame_luma < 65504.0F,
@@ -3675,12 +3549,10 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
         check_lamp_evidence(tally); // (round U0b LIGHT COLOUR)
         check_asked(gpu, device, scene, *backend, light, tally); // (added for the relit mode's moving light)
         check_bake_sun(scene, model, light, tally);
-        check_counted_once(scene, model, light, tally); // (added by the light energy audit)
         check_moved(scene, model, *backend, &light, tally);
         check_sunless(scene, light, *backend, tally);
         check_lamp_term(scene, traced_light, *backend, tally); // (the offline relit data)
         check_data_file(scene, model, light, tally);
-        check_level_list(tally);
         if (options.perf) {
             run_perf(gpu, scene, *backend);
             frame(gpu, device, kAfterPerfFrame);

@@ -32,6 +32,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/core/parallel_for.h"
+#include "engine/gfx/light_store.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_markers.h"
 #include "engine/gfx/rt_cel.h"
@@ -791,7 +792,7 @@ bool surface_descriptors_for(Backend& state, const GpuStateBlock& block, const S
     return set_cel_descriptors(state, block, source.flags, out); // (added by cel shading)
 }
 
-// (added by cel shading) The relit world's stream at binding 2, vertex for vertex from its start.
+// (round LD2) The world's light store at binding 2 (light_store.h), vertex for vertex from its start.
 VkBuffer cel_stream_of(Backend& state, uint8_t vertex_surface, Buffer* stream)
 {
     if ((vertex_surface & (kVertexCelStream | kVertexRelitColour)) == 0U || stream == nullptr) {
@@ -805,7 +806,7 @@ void bind_cel_stream(VkCommandBuffer commands, VkBuffer stream_buffer)
         return;
     }
     const VkDeviceSize stream_offset = 0;
-    const VkDeviceSize stream_stride = rt::kCelStreamBytes;
+    const VkDeviceSize stream_stride = rt::kStoreBytes;
     vkCmdBindVertexBuffers2(commands, kCelStreamBinding, 1, &stream_buffer, &stream_offset, nullptr, &stream_stride);
 }
 
@@ -1550,7 +1551,7 @@ Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawC
         // (the positions the frame before: binding 1 - vulkan_motion.h)
         std::tie(out->previous_buffer, out->previous_offset) = previous_vertices(state, call.vertex_buffer, call.vertex_offset);
     }
-    // (added by cel shading; the snow's tint reads the same stream)
+    // (the light store: its flags and emission)
     out->stream = cel_stream_of(state, shaders.vertex.surface, stream_source);
     count_cel_draw(shaders.fragment.surface, out->hull != VK_NULL_HANDLE);
     const uint64_t serial = state.frames.serial();
@@ -1696,7 +1697,7 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
     out->hull = cel_hull_pipeline(state, block, shaders, call.primitive, cel.hull);
     const Prepared prepared =
         finish_prepared(state, block, call, surface, images, detail_sampler,
-                        cel.stream != nullptr ? cel.stream : (out->snow.stream != nullptr ? out->snow.stream : relit), out);
+                        relit, out);
     if (made != nullptr && prepared == Prepared::kDraw && !fallback && out->water.on == false) {
         made->drawn = drawn;
         made->surface_flags = surface.flags;
@@ -1780,7 +1781,7 @@ bool same_prepared(const PreparedDraw& a, const PreparedDraw& b)
                 same_buffer(a.vertex_block, b.vertex_block) && same_buffer(a.fragment_block, b.fragment_block) &&
                 a.motion == b.motion && a.previous_buffer == b.previous_buffer && a.previous_offset == b.previous_offset &&
                 a.stream == b.stream && a.sampled == b.sampled && a.light.on == b.light.on && a.light.set == b.light.set &&
-                a.water.on == b.water.on && a.snow.stream == b.snow.stream && a.paint.on == b.paint.on && a.wet.on == b.wet.on;
+                a.water.on == b.water.on && a.paint.on == b.paint.on && a.wet.on == b.wet.on;
     for (std::size_t stage = 0; stage < kStageCount; ++stage) {
         same = same && same_image_info(core::at(a.images, stage), core::at(b.images, stage));
     }

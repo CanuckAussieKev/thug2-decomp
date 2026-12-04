@@ -422,6 +422,22 @@ void set_sun_relight(const SunRelight& relight)
     slot.relight = relight;
 }
 
+namespace {
+ScreenProbe& screen_probe_slot()
+{
+    static ScreenProbe probe = nullptr;
+    return probe;
+}
+} // namespace
+
+void set_screen_probe(ScreenProbe probe) { screen_probe_slot() = probe; }
+
+std::string screen_probe(float across, float down, bool solid)
+{
+    const ScreenProbe probe = screen_probe_slot();
+    return probe != nullptr ? probe(across, down, solid) : std::string("rt probe: no ray tracing");
+}
+
 SunRelight sun_relight()
 {
     SceneSunSlot& slot = scene_sun_slot();

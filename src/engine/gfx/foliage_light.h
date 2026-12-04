@@ -7,7 +7,6 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_brdf.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_material_table.h"
 
 // NOT ORIGINAL - round W2: thin leaves lit by the one light (docs/design/vulkan.md "Round W2: grass and clutter lit by
@@ -26,6 +25,28 @@
 // light 2 x the integral of that over the hemisphere's cosines. A blade's tip - no leaf area above it - is lit as a flat
 // sheet of its material: exactly what the world's surfaces get from the same light (leaf_radiance with gap 1 facing up
 // = rt_brdf.h's ambient + direct for a flat surface of the material - the check's case).
+namespace render::rt {
+
+// (round LD2 - from the retired light field) A first-order irradiance probe: what a surface facing n receives,
+// c0 + c1 . n per channel (at least 0) - linear light.
+using FieldRgb = std::array<float, 3>;
+using FieldPoint = std::array<float, 3>;
+struct ProbeL1 {
+    FieldRgb c0{};
+    std::array<FieldPoint, 3> c1{}; // per channel
+    [[nodiscard]] FieldRgb at(const FieldPoint& normal) const
+    {
+        FieldRgb out{};
+        for (std::size_t ch = 0; ch < out.size(); ++ch) {
+            const FieldPoint& c = core::at(c1, ch);
+            core::at(out, ch) = std::max(0.0F, core::at(c0, ch) + (c[0] * normal[0]) + (c[1] * normal[1]) + (c[2] * normal[2]));
+        }
+        return out;
+    }
+};
+
+} // namespace render::rt
+
 namespace render::rt::foliage {
 
 inline constexpr float kLeafProjection = 0.5F; // G: a spherical leaf-angle distribution's shadow per leaf area

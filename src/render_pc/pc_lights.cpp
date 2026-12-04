@@ -19,7 +19,8 @@
 #include "base/core/packed_colour.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/light_sets.h"
-#include "engine/gfx/rt_light_field.h"
+#include "engine/gfx/rt_cel.h"
+#include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_lights.h"
 
 namespace render {
@@ -108,29 +109,22 @@ uint32_t find_dynamic_lights(const maths::Vec4* position, uint32_t radius, std::
 
 const OneLightSent& one_light_sent() { return pc_lights_state().one_light_; }
 
-// NOT ORIGINAL - round O (pc_lights.h OneLightSent): the light store's light where the thing stands, as the device's
-// lights (rt_light_field.h device_lights) - the lamps in it only as far as the lamps pass doesn't light them per pixel
-// (rt_lights.h lamps_drawn: one owner).
+// NOT ORIGINAL - round O (pc_lights.h OneLightSent): while ray tracing lights the level, the lighting state's light as the
+// device's lights - the key the sun's or the moon's direct light per unit of N.L (rt_cel.h CelWorld::sun, in the frame's
+// unit), nothing of the game's lights. (Round LD2: no ambient, fill or back from a light field of the bake's light - the
+// indirect light and the lamps are the light inputs' - ReSTIR GI and DI - per pixel.)
 void apply_one_light(const maths::Vec4* position)
 {
     OneLightSent& out = pc_lights_state().one_light_;
     out = {};
-    if (position == nullptr) {
+    const rt::CelWorld world = rt::cel_world();
+    if (position == nullptr || !world.relit) {
         return;
     }
-    const rt::PointLight light = rt::point_light_at({position->x, position->y, position->z});
-    if (!light.valid) {
-        return;
-    }
-    const rt::DeviceLights lights = rt::device_lights(light, 1.0F - rt::lamps_drawn());
+    const float exposure = rt::frame_pre_exposure();
     out = {.on = true,
-           .ambient = lights.ambient,
-           .key = lights.key,
-           .key_direction = lights.key_travel,
-           .fill = lights.fill,
-           .fill_direction = lights.fill_travel,
-           .back = lights.back,
-           .back_direction = lights.back_travel};
+           .key = {world.sun[0] * exposure, world.sun[1] * exposure, world.sun[2] * exposure},
+           .key_direction = {-world.toward[0], -world.toward[1], -world.toward[2]}};
 }
 
 

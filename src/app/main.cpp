@@ -50,7 +50,7 @@
 #include "input_dinput/dinput_source.h"
 #include "engine/gfx/loading_console.h"
 #include "render_pc/loading_console_panel.h"
-#include "render_pc/relit_bake.h"
+#include "render_pc/draft/relit_bake.h"
 #include "engine/config/settings_state.h"
 #include "game/commands/node_hooks.h"
 #include "game/front_end/pad_hooks.h"

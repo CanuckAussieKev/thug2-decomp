@@ -67,8 +67,7 @@ endif()
 if(TARGET thug2_base)
     add_executable(thug2_daylight_check daylight_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_daylight.cpp"
                                         "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_sky.cpp"
-                                        "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_clouds.cpp"
-                                        "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_light_field.cpp")
+                                        "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_clouds.cpp")
     target_link_libraries(thug2_daylight_check PRIVATE thug2_base)
 endif()
 
@@ -77,7 +76,7 @@ endif()
 # triangles by their centroids, the light cards' hide / show (src/tests/light_file_check.cpp; pure: no game, no device).
 if(TARGET thug2_base)
     add_executable(thug2_light_file_check light_file_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/light_file.cpp"
-                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/lamp_fixtures.cpp")
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/draft/lamp_fixtures.cpp")
     target_link_libraries(thug2_light_file_check PRIVATE thug2_base)
 endif()
 

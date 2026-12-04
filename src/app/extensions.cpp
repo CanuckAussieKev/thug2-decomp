@@ -28,7 +28,7 @@
 #include "game/front_end/start_level.h"
 #include "game/rider/paint_brushes.h"
 #include "game/rider/thaw_bmx.h"
-#include "render_pc/lamp_inventory.h"
+#include "render_pc/draft/lamp_inventory.h"
 #include "render_pc/texture_set_reload.h"
 
 namespace app {

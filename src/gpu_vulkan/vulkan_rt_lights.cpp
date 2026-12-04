@@ -213,12 +213,9 @@ const uint OBJECT_FLAG = 32u; // (rt::kObject: the skater, peds, vehicles)
 // The pixel's surface: a ray from the camera finds its triangle (kept where it ends at the depth's point); its albedo -
 // its material's texel at the hit's texture coordinates x the material's colour, at most 1 (the vertex colours, the
 // level's baked light, left out), decoded and calibrated (round MATALB: material_albedo) - in rgb, 1 in a when found; `object` whether it is an object's.
-// (added by the light energy audit) `relit`: the pixel is the relit world's, `world` its light's parts there.
-vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object, out bool relit, out WorldLight world)
+vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object)
 {
     object = false;
-    relit = false;
-    world = NO_WORLD_LIGHT;
     vec3 eye = pc.camera.xyz;
     vec3 view = (here - eye) / max(distance, 1e-6);
     // (round PANES - vulkan_rt_scene.h depth_triangle) the triangle the depth's point lies on, of the pass's kinds (a
@@ -233,7 +230,6 @@ vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object,
         return vec4(0.0);
     }
     object = (geometry_record(instance).instance_flags & OBJECT_FLAG) != 0u;
-    relit = !object && hit_world_light(instance, primitive, bary, world);
     HitVertices v;
     if (!hit_vertices(instance, primitive, v)) {
         return vec4(material_albedo(id, linear_from_display(min(material(id).colour.rgb, vec3(1.0)))), 1.0);
@@ -297,9 +293,7 @@ void main()
     }
     float footprint = length(world_at(p + ivec2(1, 0), d) - here);
     bool object;
-    bool relit;
-    WorldLight world;
-    vec4 albedo = surface_albedo(here, distance, footprint, object, relit, world);
+    vec4 albedo = surface_albedo(here, distance, footprint, object);
     if (!(albedo.a > 0.0)) {
         discard;
     }

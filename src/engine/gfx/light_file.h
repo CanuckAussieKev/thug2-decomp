@@ -2,9 +2,9 @@
 
 // NOT ORIGINAL - a level's lights as authored data (docs/design/lights-data.md, round LD1): one light file a level,
 // which surfaces emit, their colour, their brightness and how they switch - drafted once from today's lamp rules
-// (render_pc/lamp_inventory.h: [debug] lights_draft=1, tools/game/lights_draft.ts), then corrected by hand. The renderer
-// lights the level from this file (render_pc/rt_relit_world.cpp: the emission writer) and reads nothing of the original's
-// vertex lighting as light.
+// (render_pc/draft/lamp_inventory.h: [debug] lights_draft=1, tools/game/lights_draft.ts), then corrected by hand. The
+// renderer lights the level from this file (render_pc/rt_light_world.cpp: the emission writer) and reads nothing of the
+// original's vertex lighting as light.
 //
 // The file: data/lights/<scene>.json in the repo (scene: the level's main scene checksum, 8 hex), installed beside the
 // game as thug2-decomp-lights\<scene>.json. JSON, checksums and numbers only:
@@ -12,6 +12,8 @@
 //   {
 //     "version": 1, "scene": "4b7e41e2", "level": "TR",
 //     "sun": { "toward": [x, y, z], "from": "..." },          (optional: the level's own sun - absent: none of its own)
+//     "north": 105.6,                                          (optional: the world heading of the level's north -
+//                                                               rt_daylight.h NativeInputs; absent: where its sun puts it)
 //     "lights": [
 //       { "id": "high-bay-164",
 //         "surface": { "sector": "1ef53cb3", "material": "edc9ca04", "texture": "9f12fad0",
@@ -103,6 +105,8 @@ struct LightFile {
     bool sun_given = false;
     std::array<float, 3> sun_toward{};
     std::string sun_from;
+    bool north_given = false;   // (round LD2 - the level's compass: degrees round from +z toward +x)
+    float north_heading = 0.0F;
     std::vector<LightEntry> lights;
     std::vector<std::string> hide; // "material" or "sector:material", 8 hex each
     std::vector<std::string> show;
@@ -116,6 +120,13 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why);
 // The file's text (stable: the same file gives the same text - a diff the user can read).
 [[nodiscard]] std::string write_light_file(const LightFile& file);
 
+// A blackbody's colour at `kelvin` as linear sRGB with luma 1 (the Planckian locus by Kim et al. 2002's cubic splines
+// in CIE 1931 xy, 1667 - 25 000 K; Y 1).
+[[nodiscard]] std::array<float, 3> blackbody_colour(float kelvin);
+// (round LD2) A light's emitter record's intensity (per unit of luma - rt_lights.h Emitter): `lumens` sent every way from
+// a point of radius `core` (world units), its light right at that radius in the global unit (`unit_lux` - rt_sky.h
+// unit_illuminance); 0 without one of them.
+[[nodiscard]] float light_point_intensity(double lumens, float core, double unit_lux);
 // A light's colour as linear Rec. 709 with luminance 1 (Rec. 709 luma): a black body's at `kelvin`, else its rgb.
 [[nodiscard]] std::array<float, 3> light_chromaticity(const LightEntry& light);
 // Its surface's luminance (cd/m^2): luminance_nits when given, else flux / (pi x emitting_m2); 0 when neither says.

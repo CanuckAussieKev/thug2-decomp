@@ -25,7 +25,6 @@
 #include "engine/gfx/light_manager.h"
 #include "engine/gfx/particle_sets.h"
 #include "engine/gfx/rt_light_census.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/screen_effects.h"
 #include "engine/lists/key_map.h"
 #include "engine/objects/compositemgr.h"
@@ -1366,8 +1365,8 @@ void CtodManager::colour_group_part(int index, int group, int part, uint32_t lev
                 ftol(part * step), ftol((part + 1) * step));
 }
 
-// NOT ORIGINAL (added by the time of day; the one lighting path) - apply_color's models alone, each lit by the level's
-// light where it stands.
+// NOT ORIGINAL (added by the time of day; the one lighting path) - apply_color's models alone, the level's own colour
+// (ray tracing lights them per pixel).
 void CtodManager::colour_models_by_place(uint32_t color) const
 {
     for (objects::ObjectModule* model = objects::object_hub_slot()->find_first_module_of_kind(kModel); model;
@@ -1375,9 +1374,7 @@ void CtodManager::colour_models_by_place(uint32_t color) const
         objects::GameEntity* entity = model->entity();
         const render::WorldCell* sector = look_up_sector(entity->ident());
         if (!sector || sector->light_group() == kOutdoor) {
-            const maths::Vec4& at = entity->at_point();
-            const render::rt::LightRatio ratio = render::rt::light_ratio_at({at.x, at.y, at.z});
-            set_model_color(model, render::rt::scaled_colour(color, ratio.whole, true));
+            set_model_color(model, color); // (round LD2: the level's own colour - no light field's ratio over it)
             render::rt::note_light_path(render::rt::LightPath::kModelByPlace);
         } else {
             render::rt::note_light_path(render::rt::LightPath::kModelIndoor); // (the light energy audit's census)

@@ -297,11 +297,11 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
     surface.flags = rt::kOpaque | (emitting ? rt::kTwoSided : 0U);
     rt::ray_tracing()->set_material(mesh->material, surface);
     if (emitting) {
-        rt::CelWords words = rt::kCelNoStream;
-        core::at(words, rt::kCelFlagsWord) = rt::kCelHasStream; // (a vertex with the store: no tint, its emission)
-        core::at(words, rt::kCelEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
-        const std::vector<rt::CelWords> stream(vertices, words);
-        const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kCelStreamBytes);
+        rt::StoreWords words = rt::kStoreNone;
+        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas; // (a vertex with the store: no tint, its emission)
+        core::at(words, rt::kStoreEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
+        const std::vector<rt::StoreWords> stream(vertices, words);
+        const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kStoreBytes);
         if (gpu.create_vertex_buffer(stream_bytes, 0, 0, value::kPoolDefault, &mesh->stream) != value::kResultOk ||
             gpu.lock_vertex_buffer(mesh->stream, 0, 0, &data, 0) != value::kResultOk) {
             return false;

@@ -1,5 +1,6 @@
 // NOT ORIGINAL - (round L) lamps by physics: see lamp_fixtures.h.
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
+#include "engine/gfx/light_file.h"
 
 #include <algorithm>
 #include <array>
@@ -143,37 +144,6 @@ LampFixture fixture_of(const FixtureEvidence& evidence)
         return LampFixture::kBulb;
     }
     return LampFixture::kWhiteStreet;
-}
-
-std::array<float, 3> blackbody_colour(float kelvin)
-{
-    const double t = std::clamp(static_cast<double>(kelvin), 1667.0, 25000.0);
-    const double t1 = 1.0 / t;
-    const double t2 = t1 * t1;
-    const double t3 = t2 * t1;
-    // Kim et al. 2002: the Planckian locus in xy
-    const double x = t <= 4000.0 ? (-0.2661239e9 * t3) - (0.2343589e6 * t2) + (0.8776956e3 * t1) + 0.179910
-                                 : (-3.0258469e9 * t3) + (2.1070379e6 * t2) + (0.2226347e3 * t1) + 0.240390;
-    const double x2 = x * x;
-    const double x3 = x2 * x;
-    double y = 0.0;
-    if (t <= 2222.0) {
-        y = (-1.1063814 * x3) - (1.34811020 * x2) + (2.18555832 * x) - 0.20219683;
-    } else if (t <= 4000.0) {
-        y = (-0.9549476 * x3) - (1.37418593 * x2) + (2.09137015 * x) - 0.16748867;
-    } else {
-        y = (3.0817580 * x3) - (5.87338670 * x2) + (3.75112997 * x) - 0.37001483;
-    }
-    const double big_x = x / y;
-    const double big_z = (1.0 - x - y) / y;
-    std::array<float, 3> rgb{static_cast<float>(std::max(0.0, (3.2406 * big_x) - 1.5372 - (0.4986 * big_z))),
-                             static_cast<float>(std::max(0.0, (-0.9689 * big_x) + 1.8758 + (0.0415 * big_z))),
-                             static_cast<float>(std::max(0.0, (0.0557 * big_x) - 0.2040 + (1.0570 * big_z)))};
-    const float luma = luma_of(rgb);
-    for (float& channel : rgb) {
-        channel = luma > 0.0F ? channel / luma : 1.0F;
-    }
-    return rgb;
 }
 
 } // namespace render::rt

@@ -22,6 +22,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/layout_32bit.h"
 #include "engine/file/disk.h"
+#include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_cel.h"
 #include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/ff_shaders.h"
@@ -908,15 +909,15 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         const VertexLayout layout = vertex_layout(key.shaders.vertex.fvf);
         // (the upscaler's motion: binding 1 - the vertices of the frame before, the same layout - its position)
         const bool motion_input = key.shaders.vertex.motion != 0U;
-        // (added by cel shading: the cel stream at binding 2 - three D3DCOLOR words a vertex, rt_cel.h)
+        // (round LD2: the light store at binding 2 - its flags and its emission, light_store.h; the flags alone for a draw
+        // that only asks whether its mesh is hidden)
         const bool cel_words = (key.shaders.vertex.surface & kVertexCelStream) != 0U;
-        // (lighting round A: the relit light store's colour word at the same binding)
         const bool relit_colour = (key.shaders.vertex.surface & kVertexRelitColour) != 0U;
         const bool cel_input = cel_words || relit_colour;
         std::array<VkVertexInputBindingDescription, 3> bindings{{
             {.binding = 0, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
             {.binding = 1, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-            {.binding = kCelStreamBinding, .stride = rt::kCelStreamBytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
+            {.binding = kCelStreamBinding, .stride = rt::kStoreBytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
         }};
         uint32_t binding_count = motion_input ? 2U : 1U;
         if (cel_input) {
@@ -932,31 +933,18 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
             core::at(attributes, attribute_count++) = {
                 .location = kPreviousPositionLocation, .binding = 1, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = 0};
         }
-        // (round L - the physical light store: the light words RGB9E5, read as uint and decoded in the shader; the tint
-        // and the flags D3DCOLORs)
+        // (the emission RGB9E5, read as uint and decoded in the shader; the flags a D3DCOLOR)
         if (cel_words) {
-            for (uint32_t word = 0; word < rt::kCelStreamAttributes; ++word) {
-                core::at(attributes, attribute_count++) = {.location = kCelLocation + word,
-                                                           .binding = kCelStreamBinding,
-                                                           .format = word == 1 ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R32_UINT,
-                                                           .offset = word * 4};
-            }
             core::at(attributes, attribute_count++) = {.location = kCelEmitLocation,
                                                        .binding = kCelStreamBinding,
                                                        .format = VK_FORMAT_R32_UINT,
-                                                       .offset = rt::kCelEmitWord * 4};
-        }
-        if (relit_colour) {
-            core::at(attributes, attribute_count++) = {.location = kRelitColourLocation,
-                                                       .binding = kCelStreamBinding,
-                                                       .format = VK_FORMAT_R32_UINT,
-                                                       .offset = rt::kCelColourWord * 4};
+                                                       .offset = rt::kStoreEmitWord * 4};
         }
         if (cel_input) {
             core::at(attributes, attribute_count++) = {.location = kCelFlagsLocation,
                                                        .binding = kCelStreamBinding,
                                                        .format = VK_FORMAT_B8G8R8A8_UNORM,
-                                                       .offset = rt::kCelFlagsWord * 4};
+                                                       .offset = rt::kStoreFlagsWord * 4};
         }
         const VkPipelineVertexInputStateCreateInfo input{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,

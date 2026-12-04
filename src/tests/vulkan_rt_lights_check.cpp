@@ -65,7 +65,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
-#include "engine/gfx/light_cards.h"
+#include "engine/gfx/draft/light_cards.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_display.h"
@@ -75,7 +75,7 @@
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_daylight.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_volume_light.h"
@@ -1430,8 +1430,7 @@ render::vulkan::RtLightSettings settings_for(bool on, unsigned shadowed)
     settings.on = on;
     settings.strength = kStrength;
     settings.shadowed = shadowed;
-    // (round GRIT: `auto` is ReSTIR DI now, with or without Ray Reconstruction - these cases are the lamps pass's)
-    settings.direct = render::vulkan::RtDirectLight::kPasses;
+    // (round LD2: the lamps pass lights the views not lit per surface - these cases')
     return settings;
 }
 
@@ -2470,58 +2469,9 @@ void run_fog_noise(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally* t
 // (added for the washed-out streets) Many lamps over the floor - 49 bright point lights in a 7 x 7 grid 40 units up, as a
 // lamp-lit street packs them: the pass as the processor's (the sum held under the knee), the knee reached (their raw sum
 // past it), and no floor pixel burnt white - before, their summed light at the default strength washed it out.
-// --- (added by the light energy audit) each light counted once on the relit world ------------------------------------
-// docs/design/vulkan.md "Each light counted once": the floor given a light stream (engine/gfx/rt_cel.h - the relit
-// world's parts: its colour's ambient, the sun's light and the visibility it was written with, the lamps' residual), the
-// ray-traced passes read it (vulkan_rt_scene.h hit_world_light) and replace the parts they own instead of adding to them:
-//   - the shadows: a floor whose colour already holds the box's shadow (seen 0) is left as it is in that shadow - the
-//     traced shadow isn't put on the baked one - and lit where the pixel's own ray sees the sun (up to twice: the blend);
-//     a floor written lit (seen 1) takes the shadow's share of its light, A / (A + S), not the whole strength;
-//   - the lamps: the floor's residual (the bake's lamp) at least the traced lamp's light - nothing added, where the box
-//     (no stream) takes the lamp's light as before.
-
+// (round LD2: the light energy audit's "each light counted once on the relit world" case deleted with the light
+// stream it read; its sun and the floor's pixels serve the per-surface cases below)
 constexpr std::array<double, 3> kStreamSun{1.0, 0.75, 0.4}; // (toward the sun - normalised below)
-constexpr double kStreamAmbient = 0.5; // the floor's sky light (light units: 1 = a colour byte's 128)
-constexpr double kStreamDirect = 0.4;  // the sun's light (the model's a)
-
-// The floor's stream words for every vertex: tint 1, the sun seen `seen`, relit's own lamps' light `lamp` (L, lit
-// whole: the pass not lighting).
-std::vector<rt::CelWords> floor_stream(std::size_t vertices, float seen, float lamp)
-{
-    rt::RelitModel model;
-    model.valid = true;
-    model.sun = {static_cast<float>(kStreamDirect), static_cast<float>(kStreamDirect), static_cast<float>(kStreamDirect)};
-    model.sky = {static_cast<float>(kStreamAmbient), static_cast<float>(kStreamAmbient),
-                 static_cast<float>(kStreamAmbient)};
-    rt::RelitVertex vertex;
-    vertex.normal = {0.0F, 1.0F, 0.0F};
-    vertex.sun = seen;
-    vertex.sky = 1.0F;
-    vertex.tint = {1.0F, 1.0F, 1.0F};
-    vertex.lamp = {lamp, lamp, lamp};
-    vertex.used = true;
-    rt::RelitLighting lighting = rt::relit_own_lighting(model, 1.0F); // (round A2: the light in the global unit)
-    lighting.toward = {0.0F, 1.0F, 0.0F}; // (N.L 1: the floor faces the sun the stream was written for)
-    return std::vector<rt::CelWords>(vertices, rt::cel_stream_words(model, vertex, lighting));
-}
-
-bool set_floor_stream(render::Gpu& gpu, const SceneMesh& floor, std::span<const rt::CelWords> words,
-                      render::GpuVertexBuffer** stream)
-{
-    const auto bytes = static_cast<uint32_t>(words.size() * rt::kCelStreamBytes);
-    void* data = nullptr;
-    if ((*stream == nullptr && gpu.create_vertex_buffer(bytes, 0, 0, value::kPoolDefault, stream) != value::kResultOk) ||
-        gpu.lock_vertex_buffer(*stream, 0, 0, &data, 0) != value::kResultOk) {
-        return false;
-    }
-    std::memcpy(data, words.data(), bytes);
-    if (gpu.unlock_vertex_buffer(*stream) != value::kResultOk) {
-        return false;
-    }
-    rt::ray_tracing()->set_light_stream(floor.id, *stream);
-    return true;
-}
-
 // The floor's pixels well inside the sun's light or the box's shadow (no edge within kClearCut + 1 pixels): their
 // drawn colour and whether they are shadowed.
 struct FloorPixel {
@@ -2594,101 +2544,6 @@ FloorCompared compare_floor(const std::vector<uint8_t>& texels, std::span<const 
         out.shadowed += pixel.shadowed ? 1 : 0;
     }
     return out;
-}
-
-void run_counted_once(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally* tally)
-{
-    text::print("each light counted once on the relit world (the floor's light stream):\n");
-    const SceneMesh& floor = meshes.front();
-    render::GpuVertexBuffer* stream = nullptr;
-    const Vec3 toward = normalised({core::at(kStreamSun, 0), core::at(kStreamSun, 1), core::at(kStreamSun, 2)});
-    const std::array<float, 3> toward_sun = floats(toward);
-    rt::set_sun_override(&toward_sun);
-    render::vulkan::set_rt_light_settings({});
-    render::vulkan::RtShadowSettings shadows;
-    shadows.on = true;
-    shadows.rays = 1;
-    render::vulkan::set_rt_shadow_settings(shadows);
-    const std::vector<FloorPixel> pixels = floor_pixels(toward);
-    // (the stream's bytes: the expected factors from the same rounding the shader reads)
-    const auto light_of = [](double value) { return std::round(value * 128.0) / 128.0; };
-    const double ambient = light_of(kStreamAmbient);
-    const double direct = light_of(kStreamDirect);
-    struct Run {
-        const char* what;
-        float seen;
-        double lit;
-        double shadowed;
-    };
-    const std::array<Run, 2> runs{{
-        {"written in the box's shadow (seen 0): the shadow not put on again, the sunlit floor lit",
-         0.0F, std::min(2.0, (ambient + direct) / ambient), 1.0},
-        {"written in the sun (seen 1): the shadow takes the sun's share", 1.0F, 1.0, ambient / (ambient + direct)},
-    }};
-    for (const Run& run : runs) {
-        const std::vector<rt::CelWords> words = floor_stream(floor.triangles.size(), run.seen, 0.0F);
-        bool ok = set_floor_stream(gpu, floor, words, &stream);
-        Targets targets;
-        std::vector<uint8_t> texels;
-        ok = ok && make_targets(gpu, 0, &targets);
-        if (ok) {
-            draw_frame(gpu, targets, meshes, {}, 1);
-            draw_frame(gpu, targets, meshes, {}, 2); // (the stream's write before the geometry table's frame)
-            ok = read_colour(gpu, targets, &texels);
-        }
-        release_targets(gpu, targets);
-        const FloorCompared got = ok ? compare_floor(texels, pixels, run.lit, run.shadowed) : FloorCompared{};
-        tally->check(ok && got.lit > 1000 && got.shadowed > 300 && got.wrong == 0,
-                     text::format("%s: %d lit and %d shadowed floor pixels, %d wrong (worst %.2f of 255)", run.what,
-                                  got.lit, got.shadowed, got.wrong, got.worst));
-    }
-    render::vulkan::set_rt_shadow_settings({});
-    rt::set_sun_override(nullptr);
-    // (lighting round A) the lamps: lit by their data on the relit floor (its albedo the texture's x the store's tint)
-    // and on the box - no subtraction of a baked residual
-    {
-        render::vulkan::set_rt_light_settings(settings_for(true, 4));
-        rt::set_level_emitters({});
-        const std::array<rt::Light, 1> points{{{.kind = rt::Light::Kind::kPoint,
-                                                .colour = {1.0F, 0.9F, 0.7F},
-                                                .position = floats(kLampAt),
-                                                .radius = static_cast<float>(kLampReach)}}};
-        const std::vector<rt::CelWords> words = floor_stream(floor.triangles.size(), 1.0F, 0.0F);
-        bool ok = set_floor_stream(gpu, floor, words, &stream);
-        Targets targets;
-        std::vector<uint8_t> texels;
-        ok = ok && make_targets(gpu, 0, &targets);
-        if (ok) {
-            draw_frame(gpu, targets, meshes, points, 1);
-            draw_frame(gpu, targets, meshes, points, 2);
-            ok = read_colour(gpu, targets, &texels);
-        }
-        release_targets(gpu, targets);
-        int floor_changed = 0;
-        int box_changed = 0;
-        const View view = view_from(kEye);
-        for (int y = kClearCut; ok && y < kRows - kClearCut; ++y) {
-            for (int x = kClearCut; x < kColumns - kClearCut; ++x) {
-                const Seen seen = seen_at(view, x, y);
-                if (seen.solid == kNoSurface) {
-                    continue;
-                }
-                const Rgb drawn = drawn_colour(core::at(kScene, seen.solid - 1).drawn);
-                const Rgb got = pixel_at(texels, x, y);
-                const bool changed = std::abs(core::at(got, 0) - core::at(drawn, 0)) * kByteRange > kTolerance;
-                floor_changed += seen.solid == 1 && changed ? 1 : 0;
-                box_changed += seen.solid == 2 && changed ? 1 : 0;
-            }
-        }
-        tally->check(ok && floor_changed > 200 && box_changed > 200,
-                     text::format("the lamp over the relit floor: %d floor pixels and %d of the box's lit by it",
-                                  floor_changed, box_changed));
-        render::vulkan::set_rt_light_settings({});
-    }
-    rt::ray_tracing()->set_light_stream(floor.id, nullptr);
-    if (stream != nullptr) {
-        gpu.release_vertex_buffer(stream);
-    }
 }
 
 // --- (round V) the world lit per surface: the inputs read by the surfaces' own shading -------------------------------
@@ -4535,7 +4390,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     namespace vk = render::vulkan;
     text::print("round FL - the front layer (see-through surfaces lit by the light list, Lumen's front layer):\n");
     vk::RtLightSettings lights = settings_for(true, 4);
-    lights.direct = vk::RtDirectLight::kRestir;
     vk::set_rt_light_settings(lights);
     vk::set_rt_shadow_settings({});
     vk::set_hdr_settings({.on = true});
@@ -4566,18 +4420,9 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                             .colour = {1.0F, 0.9F, 0.7F},
                                             .position = floats(kFrontLamp),
                                             .radius = static_cast<float>(kFrontReach)}}};
-    // without ReSTIR GI: no list, no layer lit
-    vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
+    // the frames for the sky's grid and the layer's history, then the layer and the floor's lamps read
     const uint64_t passes_before = vk::front_layer_stats().passes;
     uint64_t frame = 5000;
-    for (int k = 0; ok && k < 3; ++k) {
-        ok = draw_front(gpu, targets, meshes, points, true, frame++, nullptr, nullptr);
-    }
-    tally->check(ok && vk::front_layer_stats().passes == passes_before,
-                 text::format("  indirect_light passes: no front layer lit (%llu passes)",
-                              static_cast<unsigned long long>(vk::front_layer_stats().passes - passes_before)));
-    // with it: the frames for the sky's grid and the layer's history, then the layer and the floor's lamps read
-    vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
     std::vector<uint8_t> front;
     std::vector<uint8_t> lamps;
     std::vector<uint8_t> with_glass;
@@ -4843,128 +4688,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // (round U1 LAYERS) round SKIN2's case on the card's radiance cache cells - written by the front layer's own update
     // paths - is gone with those paths: layer 1 is ReSTIR GI's, whose cache is updated from layer 0's surfaces; a point
     // in the air ends no path, so its cells are never read.
-    // (round VEIL - ff_shaders.cpp kSurfaceLampsGlsl) Without ReSTIR GI there is no front layer: the pane's fragments are
-    // neither the inputs' surface (the floor is) nor a layer's, and took no lamp light at all. They sample the local lights
-    // themselves (ReSTIR DI's grid and pool, one inline shadow ray). A pane low beside the box, the lamp across the box
-    // from it: where the lamp sees the pane's point its light is the lamp model's (as the layer's above), in the box's
-    // shadow none.
-    // (round LEFTOVER) `direct` kPasses: rt_lights' passes tier as well - no ReSTIR DI or GI to make the local group's
-    // pool; the forward pass makes it (vulkan_surface_light.cpp write_forward_lights). Before, no lamp light on the pane.
-    const auto veil_case = [&](vk::RtDirectLight direct, const char* what) {
-        vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
-        vk::RtLightSettings veil_lights = lights;
-        veil_lights.direct = direct;
-        vk::set_rt_light_settings(veil_lights);
-        const std::array<rt::Light, 1> veil_points{{{.kind = rt::Light::Kind::kPoint,
-                                                     .colour = {1.0F, 0.9F, 0.7F},
-                                                     .position = floats(kVeilLamp),
-                                                     .radius = static_cast<float>(kFrontReach)}}};
-        std::vector<uint8_t> with_pane;
-        std::vector<uint8_t> without_pane;
-        constexpr int kVeilFrames = 6;
-        for (int k = 0; ok && k < kVeilFrames; ++k) {
-            ok = draw_front(gpu, targets, meshes, veil_points, true, frame++, nullptr, nullptr,
-                            k + 1 == kVeilFrames ? &with_pane : nullptr, false, nullptr, nullptr, nullptr, &kVeilPane);
-        }
-        ok = ok && draw_front(gpu, targets, meshes, veil_points, false, frame++, nullptr, nullptr, &without_pane);
-        rt::Emitter veil_lamp = point_lamp(core::at(veil_points, 0));
-        veil_lamp.intensity *= std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F);
-        const bool veil_made = veil_lamp.intensity > 0.0F;
-        const rt::LampShape veil_shape{.position = veil_lamp.position,
-                                       .shape = veil_lamp.shape,
-                                       .axis = veil_lamp.axis,
-                                       .half_length = veil_lamp.half_length,
-                                       .core = veil_lamp.core,
-                                       .reach = veil_lamp.reach};
-        const auto veil_model = [&](const Vec3& at) {
-            std::array<float, 3> toward{};
-            return veil_lamp.intensity * rt::lamp_geometry(veil_shape, floats(at), up, &toward) * exposure *
-                   luma_of(Rgb{core::at(veil_lamp.colour, 0), core::at(veil_lamp.colour, 1), core::at(veil_lamp.colour, 2)});
-        };
-        const auto lamp_hidden = [&box](const Vec3& at) {
-            const Vec3 to = minus(kVeilLamp, at);
-            return intersect(box, at, normalised(to)).distance < length_of(to);
-        };
-        double veil_got = 0.0;
-        double veil_want = 0.0;
-        int veil_lit = 0;
-        int veil_dark = 0; // (seen by the lamp, under half its light)
-        int veil_shaded = 0;
-        int veil_shaded_lit = 0; // (in its shadow, over a quarter of the lit pixels' mean light)
-        double veil_brightest_shaded = 0.0;
-        std::vector<double> shaded_light;
-        const auto [vx0, vx1, vz0, vz1] = std::array<double, 4>{core::at(kVeilPane, 1), core::at(kVeilPane, 2),
-                                                                core::at(kVeilPane, 3), core::at(kVeilPane, 4)};
-        for (int y = 0; ok && veil_made && y < kRows; ++y) {
-            for (int x = 0; x < kColumns; ++x) {
-                Vec3 at{};
-                if (!through_quad(x, y, core::at(kVeilPane, 0), vx0, vx1, vz0, vz1) ||
-                    !floor_point(kEye, x, y, core::at(kVeilPane, 0), &at) || x_of(at) < vx0 + kFrontMargin ||
-                    x_of(at) > vx1 - kFrontMargin || z_of(at) < vz0 + kFrontMargin || z_of(at) > vz1 - kFrontMargin) {
-                    continue;
-                }
-                const Vec3 to_eye = minus(kEye, at);
-                if (intersect(box, at, normalised(to_eye)).distance < length_of(to_eye)) {
-                    continue; // (the box in front of the pane here)
-                }
-                const bool shadow = lamp_hidden(at);
-                bool clear = true;
-                for (const Vec3 d : {Vec3{kVeilStep, 0.0, 0.0}, Vec3{-kVeilStep, 0.0, 0.0}, Vec3{0.0, 0.0, kVeilStep},
-                                     Vec3{0.0, 0.0, -kVeilStep}}) {
-                    clear = clear && lamp_hidden(step(at, d, 1.0)) == shadow;
-                }
-                if (!clear) {
-                    continue;
-                }
-                // the pane's own light: what it adds over the floor behind it, over its alpha x its diffuse lobe's share
-                const auto pane_nv = static_cast<float>(y_of(normalised(to_eye)));
-                const rt::brdf::Rgb pane_e = rt::brdf::specular_albedo(
-                    rt::material_f0(rt::MaterialKind::kPainted), pane_nv, rt::material_values(rt::MaterialKind::kPainted).roughness);
-                const double light = (luma_of(linear_pixel_at(with_pane, x, y)) -
-                                      ((1.0 - kFrontGlassAlpha) * luma_of(linear_pixel_at(without_pane, x, y)))) /
-                                     (kFrontGlassAlpha * (1.0 - core::at(pane_e, 1)));
-                if (shadow) {
-                    ++veil_shaded;
-                    shaded_light.push_back(light);
-                    veil_brightest_shaded = std::max(veil_brightest_shaded, light);
-                    continue;
-                }
-                const double want = veil_model(at);
-                if (want < kFrontLeast) {
-                    continue;
-                }
-                veil_got += light;
-                veil_want += want;
-                ++veil_lit;
-                veil_dark += light < 0.5 * want ? 1 : 0;
-            }
-        }
-        const double veil_ratio = veil_want > 0.0 ? veil_got / veil_want : 0.0;
-        const double lit_mean = veil_lit > 0 ? veil_want / veil_lit : 0.0;
-        for (const double light : shaded_light) {
-            veil_shaded_lit += light > 0.25 * lit_mean ? 1 : 0;
-        }
-        tally->check(ok && veil_made && veil_lit > 300 && veil_ratio >= kFrontRatioLow && veil_ratio <= kFrontRatioHigh &&
-                         veil_dark * 100 <= veil_lit,
-                     text::format("  %s: %d pixels the lamp sees, their light %.4f x the lamp model's (%d dark)", what,
-                                  veil_lit, veil_ratio, veil_dark));
-        tally->check(ok && veil_made && veil_shaded > 100 && veil_shaded_lit == 0,
-                     text::format("  ... %d in the box's shadow of the lamp: brightest %.4f (the lit ones' mean %.4f), %d lit",
-                                  veil_shaded, veil_brightest_shaded, lit_mean, veil_shaded_lit));
-        // (round BIND) Each lamp counted once on a relit overlay's fragment there: its environment is the light store's
-        // words 0 + 2 (the sky and bounce, the lamps' light - rt_cel.h), and word 2 is written x (1 - lamps_drawn) -
-        // relit's per-vertex lamps give way wholly to the pass that owns them (render_pc/rt_relit_world.cpp
-        // vertex_lamps). The lamps these fragments trace are ReSTIR DI's picks, made only while that pass owns them: so
-        // the store's lamps are 0 wherever they are traced.
-        tally->check(rt::lamps_drawn() == 1.0F,
-                     text::format("  (round BIND) the lamps traced here are the lamps pass's own (lamps_drawn %.1f): the "
-                                  "light store holds none of their light - counted once",
-                                  static_cast<double>(rt::lamps_drawn())));
-        vk::set_rt_light_settings(lights);
-    };
-    veil_case(vk::RtDirectLight::kRestir,
-              "(round VEIL) a pane without a front layer (ReSTIR GI off) samples the local lights itself");
-    veil_case(vk::RtDirectLight::kPasses, "(round LEFTOVER) ... in rt_lights' passes tier (no ReSTIR DI or GI)");
     // (round DEPTH - ff_shaders.cpp kSurfaceIndirectGlsl) With ReSTIR GI on, a pane seen through another one: its fragments
     // are neither the inputs' surface nor the front layer's (the pane over it is). A pane low over the floor (5 units: past
     // kLayerLift, not a layer of it) beside the box's lamp-lit wall (a fifth of its sky the wall: its bounce), a second
@@ -4977,13 +4700,8 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // points' radiance cache cells never written while it is seen through the high pane (checked), so its bounce is
     // traced on there (light_bounce_glsl traced_bounce - the front layer's rule) where before it took 0
     const auto depth_case = [&](const std::array<double, 5>& kLowPane, const std::array<double, 5>& kHighPane,
-                                const Vec3& lamp_at, bool miss, double kDepthTolerance, const char* what,
-                                bool passes = false) {
-        vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
-        // (round LEFTOVER) `passes`: rt_lights' passes tier (no ReSTIR DI)
-        vk::RtLightSettings depth_lights = lights;
-        depth_lights.direct = passes ? vk::RtDirectLight::kPasses : vk::RtDirectLight::kRestir;
-        vk::set_rt_light_settings(depth_lights);
+                                const Vec3& lamp_at, bool miss, double kDepthTolerance, const char* what) {
+        vk::set_rt_light_settings(lights);
         const std::array<rt::Light, 1> depth_points{{{.kind = rt::Light::Kind::kPoint,
                                                       .colour = {1.0F, 0.9F, 0.7F},
                                                       .position = floats(lamp_at),
@@ -5016,7 +4734,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         if (!miss) {
             frames(&kLowPane, nullptr, &low_only, &low_frames); // (first: the low pane the front layer - its cells written)
         }
-        frames(&kLowPane, &kHighPane, &both, miss || passes ? &both_frames : nullptr);
+        frames(&kLowPane, &kHighPane, &both, miss ? &both_frames : nullptr);
         if (miss) {
             std::vector<uint8_t> entries;
             vk::FrameLightList list;
@@ -5112,18 +4830,11 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // cell of the radiance cache is ever written while it is behind the high pane. Before, 0 there.
     depth_case({20.0, -26.0, -12.0, -40.0, 40.0}, {50.0, -22.0, -6.0, 14.0, 81.0}, Vec3{-60.0, 15.0, 0.0}, true, 0.10,
                "(round BIND) ... the pane in the air, a miss of the radiance cache: its bounce traced on");
-    // (round LEFTOVER) DEPTH's case in rt_lights' passes tier: the lamp's light on the low pane behind the high one the
-    // same as on it as the front layer (the pool ReSTIR GI's: restir_local_lights makes it with the list).
-    depth_case({5.0, -26.0, -12.0, -40.0, 40.0}, {40.0, -23.0, -4.0, 16.0, 84.0}, kVeilLamp, false, 0.08,
-               "(round LEFTOVER) ... in rt_lights' passes tier (no ReSTIR DI)", true);
     // (round DENOISE - vulkan_denoise.h) Our denoiser on ReSTIR DI and GI's light: the floor and the box's wall lit by the
     // lamp (its light and the bounce off the wall), the camera held - each pixel's deviation over 16 frames and the
     // picture's mean, with the light inputs as ReSTIR wrote them and denoised: the noise far lower, the light the same.
     {
-        vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
-        vk::RtLightSettings denoise_lights = lights;
-        denoise_lights.direct = vk::RtDirectLight::kRestir;
-        vk::set_rt_light_settings(denoise_lights);
+        vk::set_rt_light_settings(lights);
         const std::array<rt::Light, 1> denoise_points{{{.kind = rt::Light::Kind::kPoint,
                                                         .colour = {1.0F, 0.9F, 0.7F},
                                                         .position = floats(kVeilLamp),
@@ -5276,7 +4987,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // without a history - a still surface there moved), nothing of it in the transparency layer, and its material laid
     // over the guides by its coverage (the albedo guide then the composite the colour holds)
     // (last in the case: its frames' cache and reservoirs don't change the cases above)
-    vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kRestir});
     vk::set_rt_light_settings(lights);
     {
         vk::Backend& state = vk::backend();
@@ -5400,8 +5110,6 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               "off (albedo %.3f on average)",
                               kFrontGlassAlpha, over_wrong, over_pixels,
                               over_pixels > 0 ? over_albedo / static_cast<double>(over_pixels) : 0.0));
-    vk::set_rt_light_settings(lights);
-    vk::set_rt_gi_settings({.indirect = vk::RtIndirectLight::kPasses});
     vk::set_rt_light_settings({});
     rt::set_level_emitters({});
     gpu.set_render_target(0, nullptr);
@@ -5992,9 +5700,6 @@ int run(const Options& options, SDL_Window* window, Tally* tally)
         return render::vulkan::loader_version() == 0 ? 2 : 1;
     }
     render::Gpu& gpu = render::vulkan::gpu();
-    // (round GRIT: `auto` is ReSTIR GI now, with or without Ray Reconstruction - the cases that name no tier are the
-    // passes')
-    render::vulkan::set_rt_gi_settings({.indirect = render::vulkan::RtIndirectLight::kPasses});
     std::array<SceneMesh, kScene.size()> meshes{};
     bool made = true;
     for (std::size_t i = 0; i < kScene.size(); ++i) {
@@ -6017,7 +5722,6 @@ int run(const Options& options, SDL_Window* window, Tally* tally)
         run_off(gpu, meshes, tally);
         run_time_of_day(gpu, meshes, tally); // (added by the time of day)
         run_many(gpu, meshes, tally);        // (added for the washed-out streets)
-        run_counted_once(gpu, meshes, tally); // (added by the light energy audit)
         run_ao_direct(gpu, meshes, tally);    // (round O)
         run_per_surface(gpu, meshes, tally);  // (round V)
         run_fog_lamp(gpu, meshes, tally);     // (added by the volumetric light)

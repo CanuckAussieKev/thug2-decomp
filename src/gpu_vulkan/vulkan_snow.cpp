@@ -21,7 +21,6 @@
 #include "base/core/format.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/snow.h"
 #include "engine/gfx/rain.h"
@@ -2378,11 +2377,8 @@ void snow_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, 
     // with ray tracing); else the sky map's tops
     const PrecipMap reach = precip_map(state);
     const bool traced = reach.on;
-    // the tint: the relit world's stream for this draw (its vertex colour the tint x the light)
-    Buffer* const stream = relit_stream_of(state, call);
     ShaderKey with_snow = *shaders;
-    with_snow.fragment.trails = static_cast<uint8_t>(with_snow.fragment.trails | kTrailSnow | (traced ? kTrailSnowTraced : 0U) |
-                                                     (stream != nullptr ? kTrailSnowTint : 0U));
+    with_snow.fragment.trails = static_cast<uint8_t>(with_snow.fragment.trails | kTrailSnow | (traced ? kTrailSnowTraced : 0U));
     with_snow = normalised(with_snow);
     if ((with_snow.fragment.trails & kTrailSnow) == 0U) {
         if (first_report(state, kReportUncovered ^ hash_of(shaders->fragment))) { // (each kind of ground draw left once)
@@ -2392,7 +2388,6 @@ void snow_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, 
     }
     out->map_on = (with_snow.fragment.trails & kTrailSnowTraced) != 0U;
     out->map = reach.image;
-    out->stream = (with_snow.fragment.trails & kTrailSnowTint) != 0U ? stream : nullptr;
     own.stats.traced_draws += out->map_on ? 1U : 0U;
     const std::optional<VkDescriptorBufferInfo> uniforms = cover_block(state);
     if (!uniforms) {
