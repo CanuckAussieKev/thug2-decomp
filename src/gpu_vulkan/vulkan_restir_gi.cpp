@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -2725,10 +2726,27 @@ void barrier(VkCommandBuffer commands, VkPipelineStageFlags from, VkAccessFlags 
 constexpr uint64_t kFnvBasis = 1469598103934665603ULL;
 constexpr uint64_t kFnvPrime = 1099511628211ULL;
 uint64_t mix(uint64_t key, uint64_t value) { return (key ^ value) * kFnvPrime; }
-uint64_t mix_floats(uint64_t key, std::span<const float> values)
+
+// (round LD2b) A light's value as the grid's key takes it: its log2 in steps of 1/32 of a stop (~2 %), and a direction's
+// components in steps of 1/1024 (~0.06 degrees). The lit world's sun and sky are the clock's, published every frame
+// (render_pc/rt_light_world.cpp publish_world_light): a running clock moves them by a millionth a frame, and the grid -
+// its alias tables built on the main thread, ~9 ms - was made again every other frame for the same sky (Training at
+// night: the frames drawn 27 a second where they were 38). Remade now when the sky has changed by a step.
+uint64_t mix_light(uint64_t key, std::span<const float> values)
 {
+    constexpr float kStepsAStop = 32.0F;
     for (const float value : values) {
-        key = mix(key, std::bit_cast<uint32_t>(value));
+        const auto step = value > 0.0F && std::isfinite(value) ? static_cast<int32_t>(std::lround(std::log2(value) * kStepsAStop))
+                                                               : std::numeric_limits<int32_t>::min();
+        key = mix(key, static_cast<uint32_t>(step));
+    }
+    return key;
+}
+uint64_t mix_direction(uint64_t key, std::span<const float> values)
+{
+    constexpr float kSteps = 1024.0F;
+    for (const float value : values) {
+        key = mix(key, static_cast<uint32_t>(static_cast<int32_t>(std::lround(value * kSteps))));
     }
     return key;
 }
@@ -2739,16 +2757,16 @@ uint64_t mix_floats(uint64_t key, std::span<const float> values)
 uint64_t sky_key_of(const SceneLighting& lighting)
 {
     uint64_t key = mix(kFnvBasis, lighting.cut);
-    key = mix_floats(key, lighting.sun_toward);
-    key = mix_floats(key, lighting.sun_light);
-    key = mix_floats(key, lighting.sky);
+    key = mix_direction(key, lighting.sun_toward);
+    key = mix_light(key, lighting.sun_light);
+    key = mix_light(key, lighting.sky);
     key = mix(key, lighting.table ? 1U : 0U);
     key = mix(key, lighting.clouds ? 1U : 0U);
     // (round PF) the table's light in the global unit, not its exposure: the camera's exposure moves every frame at night,
     // and the grid was made again every other frame for the same sky (its alias tables built on the main thread - 17 %
     // of its time)
     key = mix(key, std::bit_cast<uint32_t>(lighting.table_share));
-    return mix_floats(key, lighting.table_input.sun);
+    return mix_direction(key, lighting.table_input.sun);
 }
 
 std::size_t sky_cell_count()
@@ -2790,7 +2808,8 @@ bool update_table(Backend& state, GiState& own, const SceneLighting& lighting, c
     std::array<float, 4> disc{};
     const bool has_disc = disc_of(lighting, &sun, &disc);
     uint64_t key = mix(mix(kFnvBasis, local.key), std::bit_cast<uint64_t>(own.sky_integral));
-    key = mix(mix_floats(key, lighting.sun_light), has_disc ? std::bit_cast<uint32_t>(core::at(sun, 3)) : 0U);
+    // (round LD2b: its light by mix_light's steps - the clock's light moves every frame)
+    key = mix(mix_light(key, lighting.sun_light), has_disc ? std::bit_cast<uint32_t>(core::at(sun, 3)) : 0U);
     if (key == own.table_key && own.lights.buffer != VK_NULL_HANDLE) {
         return true;
     }
