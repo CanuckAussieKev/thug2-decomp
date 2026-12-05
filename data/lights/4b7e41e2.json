@@ -2,6 +2,7 @@
   "version": 1,
   "scene": "4b7e41e2",
   "level": "TR",
+  "outside": "none",
   "lights": [
     {
       "id": "high-bay-0",
