@@ -438,7 +438,14 @@ float sky_seen(vec3 at, vec3 d, float rayleigh, float aerosol, ivec2 p, int i)
 // (the distinct shafts - rt_volume_light.h air_map_half) How much of the light reaches `at` by the air's sun map: -1
 // where `at` is outside its square (or there is none) - the light's ray is traced there instead. Its penumbra: the place
 // read moved across the light's disc by the distance from the nearest thing round there that shadows it x the disc's
-// tangent; then the four texels round it, bilinearly - lit where the point lies before their first hit.
+// tangent; then the four texels round it. (Round SKYLEAK) The map answers only where it is sure: lit where the point lies
+// before all four texels' first hits, in shadow where it lies past all four - each by a texel (a surface between two
+// texels' rays lies between their depths; a texel's more covers a curved one); between them - the air within a texel or
+// so of a surface the light meets, a shadow's edge - -1: the light's ray is traced (light_seen), the one exact test.
+// Before, the point was lit within two texels past the first hits (a bias, as a shadow map's receiver takes against its
+// own surface - air has none) and the four read bilinearly: under a roof or a vault that is a single sheet the air
+// along it was lit through it - Training's sealed hall, its daylight in smears along the vaulted ceiling (the shadow
+// map's light leak through thin occluders; ray-traced shadows, which UE5 and RTXDI take for this, have none).
 float map_texel(ivec2 t, ivec2 size) { return imageLoad(u_air_map, clamp(t, ivec2(0), size - ivec2(1))).r; }
 float map_light_seen(vec3 at, ivec2 p, int i)
 {
@@ -474,13 +481,19 @@ float map_light_seen(vec3 at, ivec2 p, int i)
         f += vec2(cos(a), sin(a)) * (sqrt(hash01(p, fog.flags.w, i, 0x77u)) * r);
         b = ivec2(floor(f));
     }
-    vec2 w = f - vec2(b);
-    float bias = 2.0 * texel; // (a slope's texel)
-    float l00 = depth < map_texel(b, size) + bias ? 1.0 : 0.0;
-    float l10 = depth < map_texel(b + ivec2(1, 0), size) + bias ? 1.0 : 0.0;
-    float l01 = depth < map_texel(b + ivec2(0, 1), size) + bias ? 1.0 : 0.0;
-    float l11 = depth < map_texel(b + ivec2(1, 1), size) + bias ? 1.0 : 0.0;
-    return mix(mix(l00, l10, w.x), mix(l01, l11, w.x), w.y) * through;
+    float t00 = map_texel(b, size);
+    float t10 = map_texel(b + ivec2(1, 0), size);
+    float t01 = map_texel(b + ivec2(0, 1), size);
+    float t11 = map_texel(b + ivec2(1, 1), size);
+    float first = min(min(t00, t10), min(t01, t11));
+    float last = max(max(t00, t10), max(t01, t11));
+    if (depth <= first - texel) {
+        return through;
+    }
+    if (depth >= last + texel) {
+        return 0.0;
+    }
+    return -1.0;
 }
 
 // (round WF - path tracing, stage 7) The local lights' light scattered at `at` toward the eye along `direction`: the
@@ -600,6 +613,9 @@ bool history_at(vec3 g, out vec4 a, out vec4 b)
     return true;
 }
 
+// (round SKYLEAK) the share of a pixel's surface distance before it within which a froxel sample's seen test is traced
+const float SEEN_BAND = 0.05;
+
 void main()
 {
     ivec3 f = ivec3(gl_GlobalInvocationID);
@@ -641,6 +657,15 @@ void main()
         ivec2 pixel = clamp(ivec2(floor(through + 0.5)), fog.rect.xy, fog.rect.xy + fog.rect.zw - 1);
         float surface = distance_of(pixel);
         if (surface >= 0.0 && s_at > surface) {
+            continue;
+        }
+        // (round SKYLEAK) ... and the test made exact near the surface: the sample lies along its own ray through the
+        // froxel, the depth's surface along its pixel's (the pixel's centre, the depth drawn with the frame's jitter) - at a
+        // grazing ceiling the two differ by more than the air's thickness there, so a sample just past a roof that is a
+        // single sheet passed as seen and took the sunlit outside's light into the hall's air (Training: blotches along its
+        // vaulted ceiling in daylight). Within SEEN_BAND of the surface the eye's ray to the sample is traced: seen only where
+        // nothing stands between (as the leak check's camera rays find it).
+        if (surface >= 0.0 && s_at > surface * (1.0 - SEEN_BAND) && visible(fog.camera.xyz, direction, s_at) < 0.5) {
             continue;
         }
         ++seen;

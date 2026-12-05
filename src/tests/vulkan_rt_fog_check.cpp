@@ -221,8 +221,12 @@ constexpr double kRoomX = 60000.0;
 constexpr double kRoomHalf = 400.0;
 constexpr double kRoomHigh = 400.0;
 constexpr double kRoomWall = 4.0;
+// (round SKYLEAK) the same room again 4 km on, every face of it a single sheet (no thickness - Training's hall: its roof
+// and walls one layer of triangles), looked at from below its roof: the air's sun map read under a roof with nothing
+// past it lit the air along it (a bias of two texels past the first hit)
+constexpr double kSheetRoomX = 64000.0;
 // the ground, then the wall (z -2 - 2) round a window x -20 - 20, y 60 - 100; then the street's (and its bar)
-const std::array<Solid, 20> kSolids{{
+const std::array<Solid, 26> kSolids{{
     {.low = {-kGroundHalf, 0.0, -kGroundHalf}, .high = {kGroundHalf, 0.0, kGroundHalf}, .colour = 0xFF909090},
     {.low = {-150.0, 0.0, -2.0}, .high = {-20.0, 150.0, 2.0}, .colour = 0xFFA08060},
     {.low = {20.0, 0.0, -2.0}, .high = {150.0, 150.0, 2.0}, .colour = 0xFFA08060},
@@ -249,6 +253,13 @@ const std::array<Solid, 20> kSolids{{
     {.low = {kRoomX - kRoomHalf, 0.0, kRoomHalf}, .high = {kRoomX + kRoomHalf, kRoomHigh, kRoomHalf + kRoomWall}, .colour = 0xFFA08060},
     {.low = {kRoomX - kRoomHalf - kRoomWall, 0.0, -kRoomHalf}, .high = {kRoomX - kRoomHalf, kRoomHigh, kRoomHalf}, .colour = 0xFFA08060},
     {.low = {kRoomX + kRoomHalf, 0.0, -kRoomHalf}, .high = {kRoomX + kRoomHalf + kRoomWall, kRoomHigh, kRoomHalf}, .colour = 0xFFA08060},
+    // (round SKYLEAK) the room of single sheets: floor, roof, the four walls
+    {.low = {kSheetRoomX - kRoomHalf, 0.0, -kRoomHalf}, .high = {kSheetRoomX + kRoomHalf, 0.0, kRoomHalf}, .colour = 0xFF808080},
+    {.low = {kSheetRoomX - kRoomHalf, kRoomHigh, -kRoomHalf}, .high = {kSheetRoomX + kRoomHalf, kRoomHigh, kRoomHalf}, .colour = 0xFF808080},
+    {.low = {kSheetRoomX - kRoomHalf, 0.0, -kRoomHalf}, .high = {kSheetRoomX + kRoomHalf, kRoomHigh, -kRoomHalf}, .colour = 0xFFA08060},
+    {.low = {kSheetRoomX - kRoomHalf, 0.0, kRoomHalf}, .high = {kSheetRoomX + kRoomHalf, kRoomHigh, kRoomHalf}, .colour = 0xFFA08060},
+    {.low = {kSheetRoomX - kRoomHalf, 0.0, -kRoomHalf}, .high = {kSheetRoomX - kRoomHalf, kRoomHigh, kRoomHalf}, .colour = 0xFFA08060},
+    {.low = {kSheetRoomX + kRoomHalf, 0.0, -kRoomHalf}, .high = {kSheetRoomX + kRoomHalf, kRoomHigh, kRoomHalf}, .colour = 0xFFA08060},
 }};
 
 constexpr Vec3 kLightTravels{0.15, -0.45, 1.0}; // (the sun behind the wall, low: the shaft goes down into +z)
@@ -1743,6 +1754,9 @@ void run_replace(render::Gpu& gpu, const Scene& scene, Tally* tally)
 // the bound 0.02 -> 0.002.)
 constexpr uint32_t kRoomScale = 12;
 constexpr double kMostRoomLight = 0.002; // (the room's air's light, a share of the open air's at the same reach)
+// (round SKYLEAK) the room of single sheets: none - its air was 0.00021 of the open air's with the sun map's bias (a
+// share the hall's dark exposure shows as smears along its roof), 0 since
+constexpr double kMostSheetRoomLight = 1.0e-5;
 // The exact integral's mean light over the pixels on the room's outside wall seen from 700 units off it outdoors: the
 // open air's light at the reach the room's case looks across.
 double room_outdoor_light()
@@ -1768,11 +1782,9 @@ double room_outdoor_light()
     return counted > 0 ? sum / counted : 0.0;
 }
 
-void run_room(render::Gpu& gpu, const Scene& scene, Tally* tally)
+void run_room_at(render::Gpu& gpu, const Scene& scene, Tally* tally, const Vec3& eye, const Vec3& at, double most)
 {
-    text::print("a closed room's air (the level's fog replaced; the sun and the sky outside):\n");
-    const Vec3 eye{kRoomX + 120.0, 150.0, 300.0};
-    look_at() = {kRoomX - 60.0, 140.0, -kRoomHalf};
+    look_at() = at;
     march_scale() = kRoomScale; // (the game's froxels: 12 pixels a column at 1280 x 720)
     use_settings(settings_of(false), scene.top.handle);
     Targets targets;
@@ -1811,16 +1823,25 @@ void run_room(render::Gpu& gpu, const Scene& scene, Tally* tally)
             const double outdoors = room_outdoor_light();
             got /= std::max(counted, 1);
             want /= std::max(counted, 1);
-            tally->check(counted > 0 && outdoors > 0.0 && got - want < kMostRoomLight * outdoors,
+            tally->check(counted > 0 && outdoors > 0.0 && got - want < most * outdoors,
                          text::format("the room's air: the pass's light %.5f, the exact %.5f, over %d pixels (the open "
-                                      "air's %.5f: the pass's leak %.4f of it, at most %.3f)",
-                                      got, want, counted, outdoors, outdoors > 0.0 ? (got - want) / outdoors : 0.0,
-                                      kMostRoomLight));
+                                      "air's %.5f: the pass's leak %.6f of it, at most %.6f)",
+                                      got, want, counted, outdoors, outdoors > 0.0 ? (got - want) / outdoors : 0.0, most));
         }
     }
     release_targets(gpu, targets);
     look_at() = kAt;
     march_scale() = 2; // (the others')
+}
+
+void run_room(render::Gpu& gpu, const Scene& scene, Tally* tally)
+{
+    text::print("a closed room's air (the level's fog replaced; the sun and the sky outside):\n");
+    run_room_at(gpu, scene, tally, {kRoomX + 120.0, 150.0, 300.0}, {kRoomX - 60.0, 140.0, -kRoomHalf}, kMostRoomLight);
+    // (round SKYLEAK) the room of single sheets, its roof seen from below - the air along the roof as dark as the rest
+    text::print("a closed room of single sheets, its roof seen from below (Training's hall):\n");
+    run_room_at(gpu, scene, tally, {kSheetRoomX + 120.0, 100.0, 250.0}, {kSheetRoomX - 60.0, kRoomHigh, -kRoomHalf + 100.0},
+                kMostSheetRoomLight);
 }
 
 void run_shafts(render::Gpu& gpu, const Scene& scene, Tally* tally)
