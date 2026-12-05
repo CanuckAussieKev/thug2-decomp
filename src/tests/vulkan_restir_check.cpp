@@ -325,7 +325,9 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
     if (emitting) {
         rt::StoreWords words = rt::kStoreNone;
         // (a vertex with the store: no tint, its emission; a lamp drawn in a texture: blue 255)
-        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas | (lamp_texture != nullptr ? kCelLampTexels : 0U);
+        // (round LD3: its light's faces in the store - both, as the two-sided disc's light was before the round)
+        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas | (rt::kStoreFacesBoth << rt::kStoreFacesShift) |
+                                                (lamp_texture != nullptr ? kCelLampTexels : 0U);
         core::at(words, rt::kStoreEmitWord) = rt::store_light(radiance);
         const std::vector<rt::StoreWords> stream(vertices, words);
         const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kStoreBytes);

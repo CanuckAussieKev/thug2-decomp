@@ -18,6 +18,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
+#include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/day_clock.h"
 #include "engine/gfx/engine_geom.h"
@@ -78,6 +79,8 @@ struct FileLight {
     std::array<float, 3> radiance{}; // (in the global unit: light_file.h light_radiance over drawn_m2)
     std::array<float, 3> chroma{};   // (its colour, luma 1: light_file.h light_chromaticity)
     bool texels = false;
+    uint32_t faces = rt::kStoreFacesFront; // (round LD3: the faces it sends from - light_file.h light_faces_code)
+    double face_count = 1.0;
     uint32_t game_light = 0;
     float switch_sky = 0.0F;
     float on = 0.0F; // how much it is on now (steps of kLampSteps)
@@ -111,7 +114,7 @@ struct LevelLights {
     uint64_t report_since = 0;
     bool report_logged = false;
     bool report_due = true;
-    std::size_t faces_differ = 0; // lights whose faces aren't their material's (round LD3 makes them their own)
+    bool edited = false; // (round LD3) changed in the game since it was read (the Lights mode: not saved)
 };
 
 // A vertex the file makes emit: its light.
@@ -123,7 +126,7 @@ struct Emitting {
 // (round PHOTOMETRY) What an entry gives one light of the file: its matched triangles' area (world units^2) and their
 // area-weighted centre, and the area the light is drawn over in it (m^2): each triangle with a corner of the light, its
 // area x the share of its corners that are the light's (the store interpolates a vertex's emission over its triangles)
-// x the faces it emits from (two-sided: both - vulkan_rt_scene.cpp emitter_sides) x its emission map's mean over it in
+// x the faces it emits from (its light's - vulkan_rt_scene.cpp emitter_faces) x its emission map's mean over it in
 // the light's colour (rt_record::emission_texels: the pattern's share - lamp texels, or the texture's colour).
 struct EntryLight {
     uint32_t light = 0;
@@ -145,8 +148,11 @@ struct Entry {
     int emission_code = -1;
     std::vector<Emitting> emitting; // its vertices the light file makes emit
     std::vector<EntryLight> lit;    // (round PHOTOMETRY) what it gives each light of the file
+    std::vector<uint32_t> lights_in; // (round LD3) the lights it emits for (its store's words: theirs alone)
+    uint64_t key = 0;                // (round LD3) its surface key (surface_key; 0: none - no material)
+    uint64_t wanted = 0;             // (round LD3) what its store should be written for now (its lights' state)
     uint64_t file_for = 0;          // the file's reading they were matched for (LevelLights::generation; 0: not matched)
-    uint64_t written = 0;           // the switches its store was written for (0: not written)
+    uint64_t written = 0;           // the state its store was written for (entry_state; 0: not written)
     uint64_t listed = 0;            // the update that last put it in the order
     GpuVertexBuffer* stream = nullptr; // its light store (light_store.h kStoreWords a vertex)
 };
@@ -165,9 +171,9 @@ struct State {
     uint64_t sectors_listing = 0;
     uint32_t sectors_level = 0;
     uint64_t fits = 0; // (the level's suns published - rt_scene.h BakedSun::scene)
-    uint64_t switches = 0; // the lights' switches now (a hash; written stores carry it)
     bool emission_changed = false;
     rt::CelWorld published; // (the lit world's light last published)
+    uint64_t version = 1;   // (round LD3) moved on whenever what the lights match changes (an edit, a match, a mesh gone)
     std::unordered_map<const MeshRef*, const char*> refused; // (the census: why a world mesh has no store)
 };
 
@@ -198,6 +204,32 @@ uint64_t surface_key(bool object, uint32_t sector, uint32_t material)
     uint64_t hash = fnv_value(kFnvBasis, static_cast<uint8_t>(object ? 1 : 0));
     hash = fnv_value(hash, object ? 0U : sector);
     return fnv_value(hash, material);
+}
+
+// The file's lights as the world uses them (FileLight - nothing matched yet), its surfaces by key, its cards' lists.
+void take_lights(LevelLights& lights)
+{
+    lights.cards = rt::light_card_lists(lights.file);
+    lights.lights.assign(lights.file.lights.size(), FileLight{});
+    lights.by_key.clear();
+    for (std::size_t li = 0; li < lights.file.lights.size(); ++li) {
+        const rt::LightEntry& entry = core::at(lights.file.lights, li);
+        FileLight& light = core::at(lights.lights, li);
+        light.chroma = rt::light_chromaticity(entry);
+        light.texels = entry.pattern == rt::LightPattern::kTexels;
+        light.faces = rt::light_faces_code(entry.faces);
+        light.face_count = rt::light_face_count(entry.faces);
+        light.game_light = rt::light_game_light(entry.on);
+        light.switch_sky = rt::light_switch_sky(entry.on);
+        light.surface_met.assign(entry.surfaces.size(), 0);
+        light.triangle_found.resize(entry.surfaces.size());
+        for (std::size_t si = 0; si < entry.surfaces.size(); ++si) {
+            const rt::LightSurface& surface = core::at(entry.surfaces, si);
+            core::at(light.triangle_found, si).assign(surface.triangles.size(), 0);
+            lights.by_key[surface_key(surface.object, surface.sector, surface.material)].emplace_back(
+                static_cast<uint32_t>(li), static_cast<uint32_t>(si));
+        }
+    }
 }
 
 // The level's light file, read the first time it is asked for after the level arrives or a reload is asked for.
@@ -239,24 +271,7 @@ LevelLights& level_lights(uint32_t level)
         rt::set_light_file_report(text::format("lights: level %08x - no light file (%s) - no lamps", level, lights.why.c_str()));
         return lights;
     }
-    lights.cards = rt::light_card_lists(lights.file);
-    lights.lights.resize(lights.file.lights.size());
-    for (std::size_t li = 0; li < lights.file.lights.size(); ++li) {
-        const rt::LightEntry& entry = core::at(lights.file.lights, li);
-        FileLight& light = core::at(lights.lights, li);
-        light.chroma = rt::light_chromaticity(entry);
-        light.texels = entry.pattern == rt::LightPattern::kTexels;
-        light.game_light = rt::light_game_light(entry.on);
-        light.switch_sky = rt::light_switch_sky(entry.on);
-        light.surface_met.assign(entry.surfaces.size(), 0);
-        light.triangle_found.resize(entry.surfaces.size());
-        for (std::size_t si = 0; si < entry.surfaces.size(); ++si) {
-            const rt::LightSurface& surface = core::at(entry.surfaces, si);
-            core::at(light.triangle_found, si).assign(surface.triangles.size(), 0);
-            lights.by_key[surface_key(surface.object, surface.sector, surface.material)].emplace_back(
-                static_cast<uint32_t>(li), static_cast<uint32_t>(si));
-        }
-    }
+    take_lights(lights);
     get_log("lights: level %08x - %s %s: %zu lights, %zu cards hidden by it, %zu shown%s", level,
             again ? "read again" : "its light file", lights.path.c_str(), lights.file.lights.size(), lights.file.hide.size(),
             lights.file.show.size(), lights.file.sun_given ? ", its own sun" : ", no sun of its own");
@@ -356,7 +371,6 @@ void measure_entry(const LevelLights& lights, Entry& entry, rt::MeshId id, std::
         which.push_back(ti);
     }
     const std::vector<std::array<float, 3>> means = rt_record::emission_texels(queries);
-    const double sides = mesh.two_sided ? 2.0 : 1.0;
     const auto share_of = [&entry](uint32_t li) -> EntryLight& {
         for (EntryLight& lit : entry.lit) {
             if (lit.light == li) {
@@ -377,7 +391,9 @@ void measure_entry(const LevelLights& lights, Entry& entry, rt::MeshId id, std::
             if (li == kNoLight) {
                 continue;
             }
-            const std::array<float, 3>& c = core::at(lights.lights, li).chroma;
+            const FileLight& light = core::at(lights.lights, li);
+            const std::array<float, 3>& c = light.chroma;
+            const double sides = light.face_count; // (round LD3: the faces its light sends from - its own)
             const double pattern = (0.2126 * static_cast<double>(c[0] * map[0])) +
                                    (0.7152 * static_cast<double>(c[1] * map[1])) +
                                    (0.0722 * static_cast<double>(c[2] * map[2]));
@@ -402,9 +418,12 @@ void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
     entry.file_for = lights.generation;
     entry.written = 0;
     lights.report_due = true;
+    ++st.version;
     entry.emitting.clear();
     entry.lit.clear();
-    if (!lights.found || entry.mesh == nullptr || entry.read.positions.empty()) {
+    entry.lights_in.clear();
+    entry.key = 0;
+    if (entry.mesh == nullptr || entry.read.positions.empty()) {
         return;
     }
     const MaterialRef* material = entry.mesh->material();
@@ -413,7 +432,11 @@ void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
     }
     const bool object = entry.object != nullptr;
     const uint32_t sector = object ? 0U : sector_in(st, entry.mesh);
-    const auto found = lights.by_key.find(surface_key(object, sector, material->checksum()));
+    entry.key = surface_key(object, sector, material->checksum());
+    if (!lights.found) {
+        return;
+    }
+    const auto found = lights.by_key.find(entry.key);
     if (found == lights.by_key.end()) {
         return;
     }
@@ -444,9 +467,6 @@ void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
             continue;
         }
         FileLight& light = core::at(lights.lights, li);
-        if (core::at(light.surface_met, si) == 0 && rt::light_faces_differ(light_entry, mesh.two_sided)) {
-            ++lights.faces_differ;
-        }
         core::at(light.surface_met, si) = 1;
         if (surface.triangles.empty()) {
             for (std::size_t ui = 0; ui < usable.size(); ++ui) {
@@ -466,6 +486,9 @@ void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
     for (std::size_t v = 0; v < light_of.size(); ++v) {
         if (core::at(light_of, v) != kNoLight) {
             entry.emitting.push_back({.vertex = static_cast<uint32_t>(v), .light = core::at(light_of, v)});
+            if (std::ranges::find(entry.lights_in, core::at(light_of, v)) == entry.lights_in.end()) {
+                entry.lights_in.push_back(core::at(light_of, v));
+            }
         }
     }
     // (a triangle taken by one light and overwritten at a corner by another: its whole area no longer one light's)
@@ -558,9 +581,6 @@ void report_lights(LevelLights& lights)
             text += text::format("; %zu no longer match (stale - open the editor):%s%s", stale, named.c_str(),
                                  stale > 8 ? " ..." : "");
         }
-        if (lights.faces_differ > 0) {
-            text += text::format("; %zu emit from their material's faces, not the file's (round LD3)", lights.faces_differ);
-        }
         if (text != lights.report) {
             lights.report = text;
             lights.report_since = 0;
@@ -591,6 +611,27 @@ uint64_t switch_lights(LevelLights& lights)
         hash = fnv_value(hash, light.on);
     }
     return hash == 0 ? 1 : hash;
+}
+
+// (round LD3) What an entry's store is written for: 1 without emission (the same words whatever the lights do), else the
+// state of the lights it emits for - each one's switch, radiance and faces (their texels: matched again on a change).
+uint64_t entry_state(const LevelLights& lights, const Entry& entry)
+{
+    if (entry.emitting.empty()) {
+        return 1U;
+    }
+    uint64_t hash = fnv_value(kFnvBasis, lights.generation);
+    for (const uint32_t li : entry.lights_in) {
+        if (li >= lights.lights.size()) {
+            continue;
+        }
+        const FileLight& light = core::at(lights.lights, li);
+        hash = fnv_value(hash, li);
+        hash = fnv_value(hash, light.on);
+        hash = fnv_value(hash, light.radiance);
+        hash = fnv_value(hash, light.faces);
+    }
+    return hash <= 1U ? 2U : hash;
 }
 
 // --- the meshes ------------------------------------------------------------------------------------------------------
@@ -642,6 +683,7 @@ void release_stream(const VertexBufferData* buffer, Entry& entry)
 
 void forget_entry(const VertexBufferData* buffer, Entry& entry)
 {
+    ++state().version;
     release_stream(buffer, entry);
     rt_record::release_emission_map(entry.emission_map);
     entry.emission_map = nullptr;
@@ -766,11 +808,33 @@ bool write_store(const VertexBufferData* buffer, Entry& entry, const LevelLights
     if (gpu().lock_vertex_buffer(entry.stream, 0, 0, &locked, 0) < 0 || locked == nullptr) {
         return false;
     }
+    // (round LD3) the faces each vertex's light sends from - its light's on its own vertices, and on the other corners of
+    // its triangles (a triangle's corners agree: the draws interpolate the code, the rays read it at the corners)
+    std::vector<uint32_t> faces(count, 0U);
+    for (const Emitting& emitting : entry.emitting) {
+        if (emitting.vertex < count) {
+            core::at(faces, emitting.vertex) = core::at(lights.lights, emitting.light).faces;
+        }
+    }
+    if (!entry.emitting.empty()) {
+        const std::vector<uint32_t> own = faces; // (the lights' own vertices' - what the other corners take)
+        for (const std::array<uint32_t, 3>& t : entry.read.triangles) {
+            uint32_t its = 0U;
+            for (const uint32_t v : t) {
+                its = v < count && its == 0U ? core::at(own, v) : its;
+            }
+            for (const uint32_t v : t) {
+                if (v < count && core::at(faces, v) == 0U) {
+                    core::at(faces, v) = its;
+                }
+            }
+        }
+    }
     std::vector<rt::StoreWords> words(count, rt::kStoreNone);
     for (std::size_t vi = 0; vi < count; ++vi) {
         core::at(words, vi) = entry.baked_shadow                   ? rt::kStoreHidden
                               : core::at(entry.read.animated, vi) != 0 ? rt::kStoreNone
-                                                                     : rt::store_words(code, {});
+                                                                     : rt::store_words(code, core::at(faces, vi), {});
     }
     for (const Emitting& emitting : entry.emitting) {
         if (emitting.vertex >= count || entry.baked_shadow || core::at(entry.read.animated, emitting.vertex) != 0) {
@@ -778,7 +842,7 @@ bool write_store(const VertexBufferData* buffer, Entry& entry, const LevelLights
         }
         const FileLight& light = core::at(lights.lights, emitting.light);
         core::at(words, emitting.vertex) =
-            rt::store_words(light.texels ? code : 0U, rt::scaled(light.radiance, light.on));
+            rt::store_words(light.texels ? code : 0U, light.faces, rt::scaled(light.radiance, light.on));
     }
     std::memcpy(locked, words.data(), std::size_t{count} * rt::kStoreBytes);
     gpu().unlock_vertex_buffer(entry.stream);
@@ -1053,14 +1117,15 @@ void update(std::span<const WorldMesh> world, bool stable)
         }
     }
     // (round PHOTOMETRY) the lights' radiance from the areas they are drawn over now - the stores written again when it
-    // changes, as when a switch moves
-    const uint64_t mixed = fnv_value(switch_lights(lights), sum_lights(st, lights));
-    const uint64_t switches = mixed == 0 ? 1 : mixed;
-    st.switches = switches;
+    // changes, as when a switch moves; (round LD3) each store for its own lights' state alone - an edit of one light
+    // rewrites the stores it emits from, no others
+    (void)switch_lights(lights);
+    (void)sum_lights(st, lights);
     for (const VertexBufferData* buffer : st.order) {
         Entry& entry = st.entries.at(buffer);
         // (a store without emission holds the same words whatever the switches: written once)
-        const uint64_t wanted = entry.emitting.empty() ? 1U : switches;
+        entry.wanted = entry_state(lights, entry);
+        const uint64_t wanted = entry.wanted;
         if (entry.written == wanted) {
             continue;
         }
@@ -1266,7 +1331,7 @@ bool hold_first_light(bool loading)
     if (lit_ready) {
         for (const VertexBufferData* buffer : st.order) {
             const Entry& entry = st.entries.at(buffer);
-            lit_ready = lit_ready && entry.written == (entry.emitting.empty() ? 1U : st.switches);
+            lit_ready = lit_ready && entry.written != 0 && entry.written == entry.wanted;
         }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hold.since).count();
@@ -1278,6 +1343,406 @@ bool hold_first_light(bool loading)
         return false;
     }
     return true;
+}
+
+// --- (round LD3) the Lights mode's -----------------------------------------------------------------------------------
+
+namespace {
+
+// Whether an edit changes what a light matches or how it is measured (its surfaces, faces, pattern, colour) - its meshes
+// are matched again - rather than its flux or switch alone (the stores' state: written again).
+bool matched_differently(const rt::LightEntry& a, const rt::LightEntry& b)
+{
+    if (a.faces != b.faces || a.pattern != b.pattern || a.kelvin_given != b.kelvin_given ||
+        (a.kelvin_given ? a.kelvin != b.kelvin : a.rgb != b.rgb) || a.surfaces.size() != b.surfaces.size()) {
+        return true;
+    }
+    for (std::size_t si = 0; si < a.surfaces.size(); ++si) {
+        const rt::LightSurface& x = core::at(a.surfaces, si);
+        const rt::LightSurface& y = core::at(b.surfaces, si);
+        if (x.object != y.object || x.sector != y.sector || x.material != y.material || x.texture != y.texture ||
+            x.triangles != y.triangles) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void add_keys(const rt::LightEntry& light, std::vector<uint64_t>* keys)
+{
+    for (const rt::LightSurface& surface : light.surfaces) {
+        keys->push_back(surface_key(surface.object, surface.sector, surface.material));
+    }
+}
+
+uint32_t texture_of(const MeshRef* mesh)
+{
+    const MaterialRef* material = mesh != nullptr ? mesh->material() : nullptr;
+    const TextureImage* texture = material != nullptr ? core::at(material->textures(), 0) : nullptr;
+    return texture != nullptr ? texture->checksum : 0U;
+}
+
+// Each vertex's light in an entry (kNoLight: none).
+std::vector<uint32_t> vertex_lights(const Entry& entry)
+{
+    std::vector<uint32_t> light_of(entry.read.positions.size(), kNoLight);
+    for (const Emitting& emitting : entry.emitting) {
+        if (emitting.vertex < light_of.size()) {
+            core::at(light_of, emitting.vertex) = emitting.light;
+        }
+    }
+    return light_of;
+}
+
+Triangle triangle_at(const ReadMesh& mesh, const std::array<uint32_t, 3>& t)
+{
+    return {core::at(mesh.positions, t[0]), core::at(mesh.positions, t[1]), core::at(mesh.positions, t[2])};
+}
+
+// The light a triangle is of: its corners' when every one is that light's, else kNoLight (`any`: a corner's is enough).
+uint32_t triangle_light(const std::vector<uint32_t>& light_of, const std::array<uint32_t, 3>& t, bool any)
+{
+    const uint32_t first = core::at(light_of, t[0]);
+    if (!any) {
+        return first != kNoLight && first == core::at(light_of, t[1]) && first == core::at(light_of, t[2]) ? first
+                                                                                                             : kNoLight;
+    }
+    for (const uint32_t v : t) {
+        if (core::at(light_of, v) != kNoLight) {
+            return core::at(light_of, v);
+        }
+    }
+    return kNoLight;
+}
+
+// An entry's pieces: each light's triangles in it (by light - every corner of them its own, as the marks draw it), and
+// the other triangles (a light's neighbours sharing a corner with it among them), joined where they share a
+// corner where they are drawn (positions within kWeld - a mesh's corners are split by their texture coordinates). Each
+// piece its triangles' indices; `light_of_piece` its light (kNoLight: none).
+constexpr float kWeld = 0.05F;
+constexpr std::size_t kMostPieceTriangles = 4096;
+void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pieces, std::vector<uint32_t>* light_of_piece)
+{
+    pieces->clear();
+    light_of_piece->clear();
+    const ReadMesh& mesh = entry.read;
+    const std::vector<uint32_t> light_of = vertex_lights(entry);
+    std::map<uint32_t, std::size_t> by_light;
+    // (the welded corners: a position's cell)
+    std::unordered_map<uint64_t, uint32_t> welded;
+    std::vector<uint32_t> weld_of(mesh.positions.size(), 0);
+    for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+        const std::array<float, 3>& p = core::at(mesh.positions, v);
+        uint64_t key = kFnvBasis;
+        for (const float c : p) {
+            key = fnv_value(key, static_cast<int32_t>(std::lround(c / kWeld)));
+        }
+        core::at(weld_of, v) = welded.try_emplace(key, static_cast<uint32_t>(welded.size())).first->second;
+    }
+    std::vector<uint32_t> parent(welded.size());
+    for (std::size_t i = 0; i < parent.size(); ++i) {
+        core::at(parent, i) = static_cast<uint32_t>(i);
+    }
+    const auto root = [&parent](uint32_t at) {
+        while (core::at(parent, at) != at) {
+            core::at(parent, at) = core::at(parent, core::at(parent, at));
+            at = core::at(parent, at);
+        }
+        return at;
+    };
+    std::vector<std::size_t> loose;
+    for (std::size_t ti = 0; ti < mesh.triangles.size(); ++ti) {
+        const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+        if (!usable_triangle(mesh, t)) {
+            continue;
+        }
+        if (const uint32_t li = triangle_light(light_of, t, false); li != kNoLight) {
+            const auto [at, made] = by_light.try_emplace(li, pieces->size());
+            if (made) {
+                pieces->emplace_back();
+                light_of_piece->push_back(li);
+            }
+            core::at(*pieces, at->second).push_back(ti);
+            continue;
+        }
+        loose.push_back(ti);
+        const uint32_t a = root(core::at(weld_of, t[0]));
+        for (std::size_t k = 1; k < 3; ++k) {
+            const uint32_t b = root(core::at(weld_of, core::at(t, k)));
+            if (a != b) {
+                core::at(parent, b) = a;
+            }
+        }
+    }
+    std::unordered_map<uint32_t, std::size_t> by_root;
+    for (const std::size_t ti : loose) {
+        const uint32_t r = root(core::at(weld_of, core::at(mesh.triangles, ti)[0]));
+        const auto [at, made] = by_root.try_emplace(r, pieces->size());
+        if (made) {
+            pieces->emplace_back();
+            light_of_piece->push_back(kNoLight);
+        }
+        if (core::at(*pieces, at->second).size() < kMostPieceTriangles) {
+            core::at(*pieces, at->second).push_back(ti);
+        }
+    }
+}
+
+void fill_hit(const State& st, const Entry& entry, const std::vector<std::size_t>& piece, uint32_t light, SurfaceHit* out)
+{
+    out->found = true;
+    out->object = entry.object != nullptr;
+    const MaterialRef* material = entry.mesh != nullptr ? entry.mesh->material() : nullptr;
+    out->material = material != nullptr ? material->checksum() : 0U;
+    out->texture = texture_of(entry.mesh);
+    out->sector = 0;
+    if (!out->object) {
+        const auto found = st.sectors.find(entry.mesh);
+        out->sector = found != st.sectors.end() ? found->second : 0U;
+    }
+    out->light = light;
+    out->piece.clear();
+    out->centroids.clear();
+    for (const std::size_t ti : piece) {
+        const std::array<uint32_t, 3>& t = core::at(entry.read.triangles, ti);
+        out->piece.push_back(triangle_at(entry.read, t));
+        std::array<float, 3> c = centroid_of(entry.read, t);
+        for (float& k : c) {
+            k = std::round(k * 10.0F) / 10.0F; // (the file's centroids: a tenth of a unit)
+        }
+        out->centroids.push_back(c);
+    }
+}
+
+} // namespace
+
+FileNow light_file_now()
+{
+    State& st = state();
+    if (st.level == 0) {
+        return {};
+    }
+    LevelLights& lights = level_lights(st.level);
+    return {.file = &lights.file, .found = lights.found, .edited = lights.edited, .path = lights.path};
+}
+
+bool edit_light_file(rt::LightFile file)
+{
+    State& st = state();
+    if (st.level == 0) {
+        return false;
+    }
+    LevelLights& lights = level_lights(st.level);
+    file.scene = st.level;
+    // the lights by id: which keep their match (index now -> index after), which are matched again (their keys)
+    std::unordered_map<std::string, std::size_t> before;
+    for (std::size_t li = 0; li < lights.file.lights.size(); ++li) {
+        before.emplace(core::at(lights.file.lights, li).id, li);
+    }
+    std::vector<uint32_t> moved(lights.file.lights.size(), kNoLight);
+    std::vector<uint8_t> kept(file.lights.size(), 0);
+    std::vector<uint64_t> touched;
+    for (std::size_t ni = 0; ni < file.lights.size(); ++ni) {
+        const rt::LightEntry& now = core::at(file.lights, ni);
+        const auto was = before.find(now.id);
+        if (was == before.end() || !lights.found) {
+            add_keys(now, &touched);
+            continue;
+        }
+        core::at(moved, was->second) = static_cast<uint32_t>(ni);
+        if (matched_differently(core::at(lights.file.lights, was->second), now)) {
+            add_keys(now, &touched);
+            add_keys(core::at(lights.file.lights, was->second), &touched);
+        } else {
+            core::at(kept, ni) = 1;
+        }
+    }
+    for (std::size_t oi = 0; oi < moved.size(); ++oi) {
+        if (core::at(moved, oi) == kNoLight) {
+            add_keys(core::at(lights.file.lights, oi), &touched);
+        }
+    }
+    std::ranges::sort(touched);
+    // the file taken (the same as a reading's, its match kept where it holds)
+    std::vector<FileLight> old = std::move(lights.lights);
+    lights.file = std::move(file);
+    lights.found = true;
+    lights.edited = true;
+    lights.why.clear();
+    take_lights(lights);
+    for (std::size_t oi = 0; oi < moved.size(); ++oi) {
+        const uint32_t ni = core::at(moved, oi);
+        if (ni != kNoLight && core::at(kept, ni) != 0 && oi < old.size()) {
+            FileLight& light = core::at(lights.lights, ni);
+            light.surface_met = core::at(old, oi).surface_met;
+            light.triangle_found = core::at(old, oi).triangle_found;
+        }
+    }
+    for (auto& [buffer, entry] : st.entries) {
+        if (entry.file_for != lights.generation) {
+            continue;
+        }
+        bool again = std::ranges::binary_search(touched, entry.key);
+        const auto remap = [&](uint32_t& li) {
+            li = li < moved.size() ? core::at(moved, li) : kNoLight;
+            again = again || li == kNoLight;
+        };
+        for (Emitting& emitting : entry.emitting) {
+            remap(emitting.light);
+        }
+        for (EntryLight& lit : entry.lit) {
+            remap(lit.light);
+        }
+        for (uint32_t& li : entry.lights_in) {
+            remap(li);
+        }
+        if (again) {
+            entry.file_for = 0; // (matched again at the next update - match_entry, as at a reading)
+        }
+    }
+    lights.report_due = true;
+    ++st.version;
+    ++st.hidden_generation;
+    return true;
+}
+
+std::string save_light_file()
+{
+    State& st = state();
+    if (st.level == 0) {
+        return "no level";
+    }
+    LevelLights& lights = level_lights(st.level);
+    if (!lights.found) {
+        return "no light file to save";
+    }
+    const std::string folder = std::string(build_info::executable_directory()) + rt::kLightFileFolder;
+    fs::disk().make_folders(folder.c_str());
+    const fs::Written written = fs::write_text(lights.path, rt::write_light_file(lights.file));
+    if (!written.written || !written.closed) {
+        get_log("lights: %s not written", lights.path.c_str());
+        return "can't write " + lights.path;
+    }
+    lights.edited = false;
+    get_log("lights: level %08x - its light file saved (%zu lights): %s", lights.level, lights.file.lights.size(),
+            lights.path.c_str());
+    return "";
+}
+
+uint64_t lights_version() { return state().version; }
+
+void light_triangles(std::vector<std::vector<Triangle>>* per_light)
+{
+    State& st = state();
+    per_light->clear();
+    if (st.level == 0) {
+        return;
+    }
+    const LevelLights& lights = level_lights(st.level);
+    per_light->resize(lights.lights.size());
+    for (const auto& [buffer, entry] : st.entries) {
+        if (entry.file_for != lights.generation || entry.emitting.empty()) {
+            continue;
+        }
+        const std::vector<uint32_t> light_of = vertex_lights(entry);
+        for (const std::array<uint32_t, 3>& t : entry.read.triangles) {
+            if (!usable_triangle(entry.read, t)) {
+                continue;
+            }
+            const uint32_t li = triangle_light(light_of, t, false);
+            if (li < per_light->size()) {
+                core::at(*per_light, li).push_back(triangle_at(entry.read, t));
+            }
+        }
+    }
+}
+
+void lights_now(std::vector<LightNow>* out)
+{
+    State& st = state();
+    out->clear();
+    if (st.level == 0) {
+        return;
+    }
+    const LevelLights& lights = level_lights(st.level);
+    for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+        const FileLight& light = core::at(lights.lights, li);
+        bool whole = std::ranges::all_of(light.surface_met, [](uint8_t met) { return met != 0; });
+        for (const std::vector<uint8_t>& found : light.triangle_found) {
+            whole = whole && std::ranges::all_of(found, [](uint8_t f) { return f != 0; });
+        }
+        out->push_back({.stale = !whole,
+                        .on = light.on,
+                        .drawn_m2 = light.drawn_m2,
+                        .luminance = rt::light_luminance(core::at(lights.file.lights, li), light.drawn_m2)});
+    }
+}
+
+bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out)
+{
+    *out = {};
+    State& st = state();
+    for (const auto& [buffer, entry] : st.entries) {
+        const auto id = ids().of.find(buffer);
+        if (id == ids().of.end() || id->second != mesh) {
+            continue;
+        }
+        if (primitive >= entry.read.triangles.size() || !usable_triangle(entry.read, core::at(entry.read.triangles, primitive))) {
+            return false;
+        }
+        if (entry.object == nullptr) {
+            (void)sector_in(st, entry.mesh); // (the sectors looked up)
+        }
+        std::vector<std::vector<std::size_t>> pieces;
+        std::vector<uint32_t> light_of_piece;
+        entry_pieces(entry, &pieces, &light_of_piece);
+        for (std::size_t pi = 0; pi < pieces.size(); ++pi) {
+            if (std::ranges::find(core::at(pieces, pi), std::size_t{primitive}) != core::at(pieces, pi).end()) {
+                fill_hit(st, entry, core::at(pieces, pi), core::at(light_of_piece, pi), out);
+                return true;
+            }
+        }
+        fill_hit(st, entry, {std::size_t{primitive}}, kNoLight, out); // (a piece cut at kMostPieceTriangles)
+        return true;
+    }
+    return false;
+}
+
+void fixture_copies(const SurfaceHit& like, std::vector<SurfaceHit>* out)
+{
+    out->clear();
+    if (!like.found || like.piece.empty()) {
+        return;
+    }
+    State& st = state();
+    const rt::LightShape shape = rt::light_shape(like.piece);
+    for (const auto& [buffer, entry] : st.entries) {
+        const MaterialRef* material = entry.mesh != nullptr ? entry.mesh->material() : nullptr;
+        if (material == nullptr || material->checksum() != like.material || texture_of(entry.mesh) != like.texture) {
+            continue;
+        }
+        if (entry.object == nullptr) {
+            (void)sector_in(st, entry.mesh);
+        }
+        std::vector<std::vector<std::size_t>> pieces;
+        std::vector<uint32_t> light_of_piece;
+        entry_pieces(entry, &pieces, &light_of_piece);
+        for (std::size_t pi = 0; pi < pieces.size(); ++pi) {
+            const std::vector<std::size_t>& piece = core::at(pieces, pi);
+            if (piece.size() != like.piece.size()) {
+                continue;
+            }
+            std::vector<Triangle> triangles;
+            for (const std::size_t ti : piece) {
+                triangles.push_back(triangle_at(entry.read, core::at(entry.read.triangles, ti)));
+            }
+            if (rt::same_light_shape(shape, rt::light_shape(triangles), rt::kLightShapeTolerance)) {
+                SurfaceHit copy;
+                fill_hit(st, entry, piece, core::at(light_of_piece, pi), &copy);
+                out->push_back(std::move(copy));
+            }
+        }
+    }
 }
 
 std::string describe_mesh(rt::MeshId id)

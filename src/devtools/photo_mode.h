@@ -17,6 +17,9 @@ class Extension;
 //   looks (no button needed), the wheel the speed, Shift fast, Ctrl slow; a pad's left stick moves, the right stick
 //   looks, the triggers go up (right) and down (left), the shoulders fast (right) and slow (left). The camera starts
 //   where the game's is.
+//   (round LD3) L: the Lights mode (engine/gfx/lights_mode.h, render_pc/lights_mode.h) - the level's lights outlined,
+//   pointed at and edited with the mouse (the cursor shown; the camera looks while the right button is held), its
+//   panel and marks left out of screenshots; L again or leaving photo mode closes it.
 //
 // The game while it is on: held - the main loop runs no logic frame (no clock, no task, no input read for the game) and
 // draws render-only frames (engine/ext/extension.h LoopPace::render_only: none of the renderer's own steps, the random
@@ -40,6 +43,8 @@ namespace devtools::photo_mode {
 bool is_on();
 // On or off: "" if done, else why not.
 std::string set_on(bool on);
+// (round LD3) The Lights mode opened in photo mode (L) or closed: "" if done, else why not.
+std::string set_lights_mode(bool on);
 // The console's `photo ...`: on | off | at <x> <y> <z> <yaw> <pitch> | status.
 std::string console_command(const std::string& args);
 

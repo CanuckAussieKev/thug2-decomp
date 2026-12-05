@@ -24,6 +24,7 @@
 #include "devtools/free_camera.h"
 #include "engine/ext/extension.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/gfx/lights_mode.h"
 #include "engine/gfx/view_cam.h"
 #include "engine/gfx/view_veil.h"
 #include "engine/gfx/viewport.h"
@@ -80,6 +81,7 @@ struct State {
     bool releasing = false; // off, the keys or buttons that left it still held: the game doesn't read them yet
     bool pad_fast = false;
     bool pad_slow = false;
+    bool looking = false; // (the Lights mode on: the right button held - the camera looks)
 };
 
 State& state()
@@ -178,9 +180,12 @@ void turn_on()
             SDL_GetScancodeName(static_cast<SDL_Scancode>(photo.key)));
 }
 
+void set_lights(bool on);
+
 void turn_off()
 {
     State& photo = state();
+    set_lights(false);
     put_camera_back();
     photo.on = false;
     photo.releasing = true;
@@ -193,6 +198,54 @@ void turn_off()
     get_log("photo mode: off - the free camera was at (%.1f, %.1f, %.1f), yaw %.1f, pitch %.1f; the game carries on",
             static_cast<double>(pose.position.x), static_cast<double>(pose.position.y),
             static_cast<double>(pose.position.z), static_cast<double>(pose.yaw), static_cast<double>(pose.pitch));
+}
+
+// (round LD3) The Lights mode (engine/gfx/lights_mode.h) opened from photo mode: L. While it is on the cursor is shown and
+// points (the mode's panel, what it is on in the world); the camera looks while the right button is held.
+render::lights_mode::Mode* lights_here()
+{
+    render::lights_mode::Mode* lights = render::lights_mode::mode();
+    return lights != nullptr && lights->on() && lights->host() == render::lights_mode::Host::kPhoto ? lights : nullptr;
+}
+
+void set_lights(bool on)
+{
+    render::lights_mode::Mode* lights = render::lights_mode::mode();
+    if (lights == nullptr || (lights_here() != nullptr) == on) {
+        return;
+    }
+    lights->set_on(on, render::lights_mode::Host::kPhoto);
+    State& photo = state();
+    photo.looking = false;
+    input::set_relative_mouse(!on);
+    input::show_cursor(on ? 1 : 0);
+    photo.look_x = 0.0F;
+    photo.look_y = 0.0F;
+}
+
+// A jump the Lights mode asked for (a light picked in its list): the free camera there, looking at it.
+void take_lights_jump()
+{
+    render::lights_mode::Mode* lights = lights_here();
+    std::array<float, 3> eye{};
+    std::array<float, 3> target{};
+    if (lights == nullptr || !lights->take_jump(&eye, &target)) {
+        return;
+    }
+    State& photo = state();
+    constexpr double kDegrees = 180.0 / 3.14159265358979323846;
+    const double dx = static_cast<double>(target[0] - eye[0]);
+    const double dy = static_cast<double>(target[1] - eye[1]);
+    const double dz = static_cast<double>(target[2] - eye[2]);
+    camera_path::Pose& pose = photo.flight.pose;
+    pose.position.x = eye[0];
+    pose.position.y = eye[1];
+    pose.position.z = eye[2];
+    pose.yaw = static_cast<float>(std::atan2(dx, dz) * kDegrees);
+    pose.pitch = std::clamp(static_cast<float>(std::atan2(dy, std::sqrt((dx * dx) + (dz * dz))) * kDegrees),
+                            -camera_path::kMostPitch, camera_path::kMostPitch);
+    photo.flight.velocity = {};
+    photo.placed = true;
 }
 
 bool key_held(input::KeyState keys, int key)
@@ -215,16 +268,28 @@ void handle_event(const input::Event& event)
             }
         } else if (photo.on && event.key == SDL_SCANCODE_ESCAPE) {
             set_on(false);
+        } else if (photo.on && event.key == SDL_SCANCODE_L && (event.modifiers & SDL_KMOD_CTRL) == 0) {
+            set_lights(lights_here() == nullptr);
+        }
+        return;
+    case input::EventType::kMouseButtonDown:
+    case input::EventType::kMouseButtonUp:
+        if (photo.on && event.button == SDL_BUTTON_RIGHT) {
+            const bool down = event.type == input::EventType::kMouseButtonDown;
+            photo.looking = down && lights_here() != nullptr && !lights_here()->panel_has_mouse();
+            if (lights_here() != nullptr) {
+                input::set_relative_mouse(photo.looking); // (the cursor stays where it was while looking)
+            }
         }
         return;
     case input::EventType::kMouseMotion:
-        if (photo.on) {
+        if (photo.on && (lights_here() == nullptr || photo.looking)) {
             photo.look_x += static_cast<float>(event.dx);
             photo.look_y += static_cast<float>(event.dy);
         }
         return;
     case input::EventType::kMouseWheel:
-        if (photo.on) {
+        if (photo.on && (lights_here() == nullptr || !lights_here()->panel_has_mouse())) {
             photo.wheel += static_cast<float>(event.wheel_flipped ? -event.wheel : event.wheel);
         }
         return;
@@ -340,6 +405,7 @@ public:
             set_on(false); // (the level went away under it)
             return false;
         }
+        take_lights_jump();
         step();
         veil_skaters();
         pace->hold = true;
@@ -416,6 +482,18 @@ std::string set_on(bool on)
     } else {
         turn_off();
     }
+    return "";
+}
+
+std::string set_lights_mode(bool on)
+{
+    if (!state().on) {
+        return "photo mode is off";
+    }
+    if (render::lights_mode::mode() == nullptr) {
+        return "no Lights mode";
+    }
+    set_lights(on);
     return "";
 }
 

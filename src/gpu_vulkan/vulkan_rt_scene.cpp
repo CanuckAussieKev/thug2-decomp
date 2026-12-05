@@ -3874,12 +3874,18 @@ std::string_view emitter_faces_glsl()
     // (round VEIL: split out of hit_surface_glsl - it reads no scene table)
     static const std::string made = "const float EMITTER_FRONT_SIGN = " + std::to_string(rt::kFrontFaceSign) + ";\n" + R"(
 // The cosine at an emitting triangle (`across`: (b - a) x (c - a) of its corners in the world, wound as drawn) toward the
-// unit direction `toward` leaving it: |cos| from a two-sided one, its front's cosine (0 behind it) from a one-sided one.
-float emitter_cos(float sides, vec3 across, vec3 toward)
+// unit direction `toward` leaving it, by the faces it sends from (`faces`, emitter_faces: 2 both - |cos|; 1 its front, -1
+// (round LD3) its back - that face's cosine, 0 behind it).
+float emitter_cos(float faces, vec3 across, vec3 toward)
 {
     float l = length(across);
     float c = l > 0.0 ? dot(across, toward) / l : 0.0;
-    return sides > 1.5 ? abs(c) : max(c * EMITTER_FRONT_SIGN, 0.0);
+    return faces > 1.5 ? abs(c) : max(c * EMITTER_FRONT_SIGN * (faces < 0.0 ? -1.0 : 1.0), 0.0);
+}
+// How many faces send (both: 2) - an emitter's power is that x pi A L.
+float emitter_face_count(float faces)
+{
+    return faces > 1.5 ? 2.0 : 1.0;
 }
 )";
     return made;
@@ -3939,15 +3945,25 @@ vec3 store_emission(uint instance, uint id, vec3 emit, vec2 uv, float lod)
     return emit * textureLod(sampler2D(material_textures[nonuniformEXT(slot)], material_samplers[nonuniformEXT(chosen)]), uv,
                              lod).rgb;
 }
-// (round EMIT - an emitter's faces) The faces an emitting triangle of material `id` sends its light from: both (2) when
-// the game draws it two-sided (MATERIAL_TWO_SIDED), else the one face the game draws (1 - its front: (b - a) x (c - a)
-// x EMITTER_FRONT_SIGN, rt_scene.h kFrontFaceSign). Its luminance is the relit bake's flux over the area of the faces
-// it sends from, so its flux is sides x pi x its area x its luminance - one-sided panels (signs, downlights) one face,
-// double-sided cards both, the flux split between them, never doubled. Before, every emitter sent from both faces: the
-// light list's emitting triangles 2 x their lamps' flux.
-float emitter_sides(uint id)
+// (round EMIT - an emitter's faces; round LD3 - its light's own) The faces an emitting triangle (`primitive` of
+// `instance`) sends its light from: its light's (the light file's `faces`, in its light store's flags - light_store.h
+// kStoreFacesShift; its corners agree): 2 both, 1 its front ((b - a) x (c - a) x EMITTER_FRONT_SIGN, rt_scene.h
+// kFrontFaceSign - the face the game draws one-sided), -1 its back; none given - its front. Whatever its material: a
+// troffer drawn two-sided sends down only when its light says so. Its luminance is its light's flux over the area of the
+// faces it sends from (rt_light_world.cpp measure_entry), so its flux is emitter_face_count x pi x its area x its
+// luminance - never doubled. (Round EMIT took the material's sides; before it, every emitter sent from both faces.)
+float emitter_faces(uint instance, uint primitive)
 {
-    return (material(id).flags & MATERIAL_TWO_SIDED) != 0u ? 2.0 : 1.0;
+    GeometryRecord g = geometry_record(instance);
+    uvec3 corners;
+    if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
+        return 1.0;
+    }
+    uint code = 0u;
+    for (uint k = 0u; k < 3u; ++k) {
+        code |= (geometry_word(g.light_address, corners[k] * 8u) >> 8) & 3u; // (light_store.h: the flags' green)
+    }
+    return code == 3u ? 2.0 : (code == 2u ? -1.0 : 1.0);
 }
 // (round PT4b) The light a triangle of the world sends at a point (hit_surface's `emitted` alone - no normals, no
 // material: ReSTIR DI's target evaluates it at every candidate); false where nothing is there (a cut-out texel, a hidden
@@ -4110,8 +4126,9 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
                                          hit_cone_level(instance, primitive, surface.texture_slot, surface.uv_set,
                                                         barycentrics, a, b, c, cone))
                         : vec3(0.0);
-        // (round EMIT) a ray that meets a one-sided emitter from behind sees none of its light (emitter_sides)
-        if (emitter_sides(id) < 1.5 && !(emitter_cos(1.0, across, -direction) > 0.0)) {
+        // (round EMIT) a ray that meets an emitter from a face it doesn't send from sees none of its light
+        // (emitter_faces - round LD3: its light's)
+        if (!(emitter_cos(emitter_faces(instance, primitive), across, -direction) > 0.0)) {
             s.emitted = vec3(0.0);
         }
     } else {

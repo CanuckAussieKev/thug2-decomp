@@ -238,7 +238,7 @@ uint32_t word_of(const Vec3& rgb, float alpha)
 // A channel as the vertex colour carries it (a byte).
 float as_byte(float value) { return std::round(clamp01(value) * kByteMax) / kByteMax; }
 // (round LD2 - engine/gfx/light_store.h) A world vertex's light store: its flags (it has a store), no emission.
-rt::StoreWords store_words() { return rt::store_words(0U, {}); }
+rt::StoreWords store_words() { return rt::store_words(0U, 0U, {}); }
 
 // --- the device's picture ------------------------------------------------------------------------------------------------
 

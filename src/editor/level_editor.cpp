@@ -29,6 +29,7 @@
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_lights.h"
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
@@ -409,6 +410,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     ux8::kickoff();       // (no pie, not walking, not following - level_editor_ux8.h)
     ux9::kickoff();       // (UX9: gap wizard, skateability, ground tool - level_editor_ux9.h)
     faces::kickoff();     // (map3: Faces mode off, nothing selected)
+    lights::kickoff();    // (round LD3: the Lights mode's action - level_editor_lights.h)
     triggers::kickoff();  // (the level's trigger volumes found)
     goal_edit::kickoff(); // (the goals out of play while editing - level_editor_goals.h)
     entities::kickoff();
@@ -617,6 +619,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     thumbs::halt(); // (the Add palette's thumbnails freed)
     ruler::set_armed(false);
     faces::halt();
+    lights::halt();
     carry::disarm();
     triggers::halt();
     goal_edit::halt(); // (the goals put in play again, with their changes)

@@ -31,6 +31,7 @@ add_library(thug2_editor SHARED
     level_editor_view.cpp
     level_editor_walls.cpp
     level_editor_faces.cpp
+    level_editor_lights.cpp
     level_editor_clusters.cpp
     level_editor_cameras.cpp
     level_editor_goals.cpp

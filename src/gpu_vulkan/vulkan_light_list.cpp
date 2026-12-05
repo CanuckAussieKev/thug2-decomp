@@ -53,8 +53,8 @@ uint listed_slot(uint instance, uint primitive)
 // The emitters' scan: one invocation a triangle of the frame's instances (flattened by the instances' first triangles,
 // membership[0 .. instances]). A triangle of an instance with a light store (the world's, and since round P10 an object
 // drawn with its own colours, relit where it stands) - (round BIAS) whatever its class for rays -, whose light store emits
-// at a corner (not hidden, not animated), is listed with its power: (round EMIT) its faces' count (emitter_sides: 1 or
-// 2) x pi x its area x its emission's mean luminance - seen from its front - at the
+// at a corner (not hidden, not animated), is listed with its power: (round EMIT) its faces' count (emitter_faces - round LD3:
+// its light's; 1 or 2) x pi x its area x its emission's mean luminance - seen from its front - at the
 // centroids of its TRIANGLE_LATTICE^2 equal sub-triangles (hit_surface's `emitted`: the store's emit x the texel x the
 // lamp texels). (Round PT4b) Every such triangle is listed: one whose few lamp texels fall between those points (Boston:
 // 109 of 332) measured nothing and was left out - its lamp's light lost, for its lamp is its surface's (rt_path.h
@@ -70,14 +70,14 @@ float emitter_power(uint instance, uint primitive, out float area)
     mat4x3 to_world = instance_transform(instance);
     float sum = 0.0;
     area = 0.0;
-    // (round EMIT) looked at from the face it sends its light from (a one-sided emitter's front - emitter_sides)
+    // (round EMIT) looked at from the face it sends its light from (emitter_faces - round LD3: its light's)
     HitVertices v;
     if (!hit_vertices(instance, primitive, v)) {
         return 0.0;
     }
     vec3 across = cross(to_world * vec4(v.position[1], 1.0) - to_world * vec4(v.position[0], 1.0),
                         to_world * vec4(v.position[2], 1.0) - to_world * vec4(v.position[0], 1.0));
-    float sides = emitter_sides(id);
+    float sides = emitter_face_count(emitter_faces(instance, primitive));
     area = 0.5 * length(across);
     const float n = float(TRIANGLE_LATTICE);
     // (round SUBPIX) each sub-triangle's emission its mean: the emission map read at the level of a sub-triangle's
@@ -157,7 +157,7 @@ void main()
     }
     atomicAdd(emitter_spare, 1u);
     if (!(power > 0.0)) {
-        power = emitter_sides(instance_material(instance)) * PATH_PI * area * path_luma(corners); // (no lamp texel at its
+        power = emitter_face_count(emitter_faces(instance, primitive)) * PATH_PI * area * path_luma(corners); // (no lamp texel at its
         // points: the most it can send)
     }
     if (!(power > 0.0) || isinf(power)) {
@@ -1043,7 +1043,7 @@ struct LightPick {
     vec3 emitted;
     float pdf;     // (0: no light here)
     uint lamp;     // (a lamp's record; LIGHT_PICK_TRIANGLE: a triangle's point)
-    float sides;   // (round EMIT - a triangle's: emitter_sides; n its front, (b - a) x (c - a) x EMITTER_FRONT_SIGN)
+    float sides;   // (round EMIT - a triangle's faces: emitter_faces; n its front, (b - a) x (c - a) x EMITTER_FRONT_SIGN)
 };
 const uint LIGHT_PICK_TRIANGLE = 0xFFFFFFFFu;
 LightPick no_light_pick() { return LightPick(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), 0.0, LIGHT_PICK_TRIANGLE, 2.0); }
@@ -1173,7 +1173,7 @@ LightPick light_pick_at(uint e, uint count, vec2 uv)
         }
         p.y = a * bc.x + b * bc.y + c * bc.z;
         p.n = across / twice * EMITTER_FRONT_SIGN;
-        p.sides = emitter_sides(instance_material(listed.x));
+        p.sides = emitter_faces(listed.x, listed.y);
         p.emitted = emitted;
         p.pdf = entry.pdf / (0.5 * twice);
         return p;

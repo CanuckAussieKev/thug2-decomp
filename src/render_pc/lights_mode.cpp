@@ -1,0 +1,1437 @@
+// NOT ORIGINAL - the Lights mode (lights_mode.h).
+#include "render_pc/lights_mode.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <functional>
+#include <set>
+#include <sstream>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "base/core/format.h"
+#include "base/core/no_destroy.h"
+#include "engine/ext/extension.h"
+#include "engine/gfx/light_file.h"
+#include "engine/gfx/lights_mode.h"
+#include "engine/gfx/rt_scene.h"
+#include "engine/pad_input/input_event.h"
+#include "engine/ui/ui_backend.h"
+#include "engine/ui/ui_fonts.h"
+#include "platform/run_log.h"
+#include "platform/sdl_window.h"
+#include "render_pc/rt_light_world.h"
+
+namespace render::lights_mode {
+
+namespace {
+
+using Vec3 = std::array<float, 3>;
+using rt_light_world::SurfaceHit;
+using rt_light_world::Triangle;
+
+constexpr float kSquareUnitsPerSquareMetre = 39.37F * 39.37F;
+constexpr float kNearW = 1.0F;           // (a segment cut where it passes this near the eye: clip w)
+constexpr float kBaseHeight = 720.0F;    // (the photo host's sizes are for a 720-line window)
+constexpr float kFontPixels = 15.0F;
+constexpr float kMarkFar = 9000.0F;      // (lights further than this aren't outlined: units)
+constexpr float kLabelFar = 1600.0F;     // (... nor labelled)
+constexpr std::size_t kMostLabels = 40;
+constexpr std::size_t kMostUndo = 64;
+constexpr float kJumpBack = 260.0F;      // (a jump puts the eye this far from the light, a little above it)
+constexpr float kJumpUp = 90.0F;
+constexpr float kLeastLumens = 10.0F;
+constexpr float kMostLumens = 200000.0F;
+constexpr float kLeastKelvin = 1800.0F;
+constexpr float kMostKelvin = 10000.0F;
+constexpr float kNewKelvin = 2700.0F;    // (a light tagged: a warm bulb)
+constexpr float kNewLumens = 800.0F;
+constexpr float kUpright = 0.3F;         // (a surface whose front's normal is within this of level is upright: front / back)
+constexpr float kOffNow = 0.01F;         // (a light on less than this is drawn as off)
+
+struct Preset {
+    const char* label;
+    float lumens;
+};
+constexpr std::array<Preset, 5> kPresets{{{.label = "BULB", .lumens = 800.0F},
+                                          {.label = "TUBE", .lumens = 2500.0F},
+                                          {.label = "STREET LIGHT", .lumens = 12000.0F},
+                                          {.label = "HIGH BAY", .lumens = 25000.0F},
+                                          {.label = "FLOOD", .lumens = 60000.0F}}};
+
+// The view the world was last drawn in (its camera and where it is shown).
+struct View {
+    bool valid = false;
+    rt::Camera camera;
+    std::array<uint32_t, 4> output{};
+};
+
+class ViewCopy final : public rt::ViewListener {
+public:
+    void opaque_drawn(const rt::ViewDrawn& /*view*/) override {}
+    void world_drawn(const rt::ViewDrawn& view) override
+    {
+        const std::scoped_lock lock(mutex_);
+        view_.valid = true;
+        view_.camera = view.camera;
+        view_.output = view.output_rect[2] != 0U ? view.output_rect : view.rect;
+    }
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kDebugView; }
+    View get()
+    {
+        const std::scoped_lock lock(mutex_);
+        return view_;
+    }
+
+private:
+    std::mutex mutex_;
+    View view_;
+};
+
+// A light as it is drawn: its outline (the edges only one of its triangles has), its triangles, its centre, its front's
+// mean normal (its triangles' (b - a) x (c - a) x kFrontFaceSign, area-weighted).
+struct Outline {
+    std::vector<std::pair<Vec3, Vec3>> edges;
+    std::vector<Triangle> triangles;
+    Vec3 centre{};
+    Vec3 front{};
+};
+
+struct State {
+    bool on = false;
+    Host host = Host::kEditor;
+    ViewCopy view;
+    bool listening = false;
+    uint32_t level = 0;
+    // (the photo host's own ImGui frame)
+    ImGuiContext* context = nullptr;
+    bool failed = false;
+    float scale = 1.0F;
+    // the lights as drawn, for the version of the world's lights they were made for
+    uint64_t version = 0;
+    std::vector<Outline> outlines;
+    std::vector<rt_light_world::LightNow> now;
+    // the pointer: what it is on (a trace answered a frame or two later), the trace in flight
+    uint64_t ticket = 0;
+    bool hover_valid = false;
+    SurfaceHit hover;
+    rt::MeshId hover_mesh = 0;
+    uint32_t hover_primitive = 0;
+    uint64_t hover_version = 0;
+    // the selection: a surface (its piece) and its light's id ("" none)
+    bool selected_valid = false;
+    SurfaceHit selected;
+    std::string selected_id;
+    std::vector<SurfaceHit> copies;
+    std::vector<rt::LightFile> undo;
+    std::set<std::string> touched; // (the lights edited this session: their emitting_m2 measured again at SAVE)
+    std::string message;
+    bool jump = false;
+    Vec3 jump_eye{};
+    Vec3 jump_target{};
+};
+
+State& state()
+{
+    static core::NoDestroy<State> made;
+    return made.get();
+}
+
+Vec3 minus(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+Vec3 cross(const Vec3& a, const Vec3& b)
+{
+    return {(a[1] * b[2]) - (a[2] * b[1]), (a[2] * b[0]) - (a[0] * b[2]), (a[0] * b[1]) - (a[1] * b[0])};
+}
+float length(const Vec3& a) { return std::sqrt((a[0] * a[0]) + (a[1] * a[1]) + (a[2] * a[2])); }
+
+uint64_t place_key(const Vec3& p)
+{
+    uint64_t key = 14695981039346656037ULL;
+    for (const float c : p) {
+        key = (key ^ static_cast<uint64_t>(static_cast<int64_t>(std::lround(c * 20.0F)))) * 1099511628211ULL;
+    }
+    return key;
+}
+
+Outline outline_of(std::vector<Triangle> triangles)
+{
+    Outline out;
+    std::map<std::pair<uint64_t, uint64_t>, std::pair<int, std::pair<Vec3, Vec3>>> edges;
+    double area = 0.0;
+    std::array<double, 3> centre{};
+    for (const Triangle& t : triangles) {
+        const Vec3 across = cross(minus(t[1], t[0]), minus(t[2], t[0]));
+        const double a = 0.5 * static_cast<double>(length(across));
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(out.front, k) += core::at(across, k) * rt::kFrontFaceSign;
+            core::at(centre, k) += a * (static_cast<double>(t[0][k] + t[1][k] + t[2][k]) / 3.0);
+        }
+        area += a;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec3& p = core::at(t, k);
+            const Vec3& q = core::at(t, (k + 1) % 3);
+            uint64_t kp = place_key(p);
+            uint64_t kq = place_key(q);
+            if (kp > kq) {
+                std::swap(kp, kq);
+            }
+            auto& edge = edges[{kp, kq}];
+            edge.first += 1;
+            edge.second = {p, q};
+        }
+    }
+    for (const auto& [key, edge] : edges) {
+        if (edge.first == 1) {
+            out.edges.push_back(edge.second);
+        }
+    }
+    if (area > 0.0) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(out.centre, k) = static_cast<float>(core::at(centre, k) / area);
+        }
+    } else if (!triangles.empty()) {
+        out.centre = triangles.front()[0];
+    }
+    out.triangles = std::move(triangles);
+    return out;
+}
+
+// The world's lights as drawn, made again when they changed.
+void refresh()
+{
+    State& st = state();
+    const uint32_t level = rt_light_world::level_scene();
+    if (level != st.level) {
+        st.level = level;
+        st.selected_valid = false;
+        st.selected_id.clear();
+        st.copies.clear();
+        st.undo.clear();
+        st.touched.clear();
+        st.hover_valid = false;
+        st.message.clear();
+        st.version = 0;
+    }
+    rt_light_world::lights_now(&st.now);
+    if (st.version == rt_light_world::lights_version()) {
+        return;
+    }
+    st.version = rt_light_world::lights_version();
+    std::vector<std::vector<Triangle>> per_light;
+    rt_light_world::light_triangles(&per_light);
+    st.outlines.clear();
+    for (std::vector<Triangle>& triangles : per_light) {
+        st.outlines.push_back(outline_of(std::move(triangles)));
+    }
+}
+
+// The file now - a copy to edit (an empty one for the level when it has none).
+rt::LightFile file_now()
+{
+    const rt_light_world::FileNow now = rt_light_world::light_file_now();
+    rt::LightFile file = now.file != nullptr ? *now.file : rt::LightFile{};
+    file.scene = state().level;
+    return file;
+}
+
+int light_index(const rt::LightFile& file, const std::string& id)
+{
+    for (std::size_t li = 0; li < file.lights.size(); ++li) {
+        if (core::at(file.lights, li).id == id) {
+            return static_cast<int>(li);
+        }
+    }
+    return -1;
+}
+
+void push_undo(rt::LightFile before)
+{
+    State& st = state();
+    st.undo.push_back(std::move(before));
+    if (st.undo.size() > kMostUndo) {
+        st.undo.erase(st.undo.begin());
+    }
+}
+
+// An edit made (the world lit by it at once - rt_light_world.h edit_light_file).
+void commit(rt::LightFile file)
+{
+    if (!rt_light_world::edit_light_file(std::move(file))) {
+        state().message = "NO LEVEL";
+    }
+}
+
+// Each light's colour as the marks show it (display, its brightest channel 1).
+ImU32 mark_colour(const rt::LightEntry& light, int alpha)
+{
+    const std::array<float, 3> c = rt::light_chromaticity(light);
+    const float most = std::max({c[0], c[1], c[2], 1e-6F});
+    std::array<int, 3> rgb{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        core::at(rgb, k) = static_cast<int>(std::lround(255.0F * std::pow(std::clamp(core::at(c, k) / most, 0.0F, 1.0F),
+                                                                          1.0F / 2.2F)));
+    }
+    return IM_COL32(rgb[0], rgb[1], rgb[2], alpha);
+}
+
+// The world point a ray from the view's camera through (across, down) of its picture heads for.
+bool view_ray(const View& view, float across, float down, Vec3* origin, Vec3* direction)
+{
+    if (!view.valid) {
+        return false;
+    }
+    const auto& m = view.camera.view;
+    const auto& p = view.camera.projection;
+    if (p[0][0] == 0.0F || p[1][1] == 0.0F) {
+        return false;
+    }
+    const float x = ((2.0F * across) - 1.0F) / p[0][0];
+    const float y = (1.0F - (2.0F * down)) / p[1][1];
+    const float ahead = p[2][3] >= 0.0F ? 1.0F : -1.0F;
+    Vec3 d{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto& row = core::at(m, i);
+        core::at(d, i) = (row[2] * ahead) + (row[0] * x) + (row[1] * y);
+    }
+    const float l = length(d);
+    if (!(l > 0.0F)) {
+        return false;
+    }
+    *origin = view.camera.position;
+    *direction = {d[0] / l, d[1] / l, d[2] / l};
+    return true;
+}
+
+rt::ProbeRequest probe_of(const Vec3& origin, const Vec3& direction)
+{
+    // (every instance - a lamp's globe may be a seen-through or light-adding one -, through cut-outs' holes)
+    return {.origin = origin, .direction = direction, .max_distance = 100000.0F, .cull_mask = rt::kAllMasks, .cutouts = true};
+}
+
+// The surface a probe met (false: none, or not one the lights can be on).
+bool hit_of(const rt::ProbeResult& found, SurfaceHit* out)
+{
+    return found.traced && found.hit && rt_light_world::surface_hit(found.mesh, found.primitive, out);
+}
+
+// The draft's note made short (its JSON's punctuation dropped).
+std::string draft_note(const std::string& json)
+{
+    std::string out;
+    for (const char c : json) {
+        if (c == '{' || c == '}' || c == '"' || c == '[' || c == ']') {
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+std::string lumens_text(float lumens) { return text::format("%.0f LM", static_cast<double>(lumens)); }
+
+// --- the selection's edits ---
+
+// The selected light (in `file`), or null.
+rt::LightEntry* selected_light(rt::LightFile* file)
+{
+    const State& st = state();
+    const int at = st.selected_id.empty() ? -1 : light_index(*file, st.selected_id);
+    return at >= 0 ? &core::at(file->lights, static_cast<std::size_t>(at)) : nullptr;
+}
+
+std::string new_id(const rt::LightFile& file)
+{
+    for (int n = 1;; ++n) {
+        std::string id = text::format("tag-%d", n);
+        if (light_index(file, id) < 0) {
+            return id;
+        }
+    }
+}
+
+rt::LightSurface surface_of(const SurfaceHit& hit)
+{
+    rt::LightSurface surface;
+    surface.object = hit.object;
+    surface.sector = hit.object ? 0U : hit.sector;
+    surface.material = hit.material;
+    surface.texture = hit.texture;
+    surface.triangles = hit.centroids;
+    return surface;
+}
+
+// A new light on a surface (GLOWS on): a warm bulb from both faces, always on - it lights what is round it at once.
+rt::LightEntry new_light(const rt::LightFile& file, const SurfaceHit& hit)
+{
+    rt::LightEntry light;
+    light.id = new_id(file);
+    light.surfaces.push_back(surface_of(hit));
+    light.kelvin_given = true;
+    light.kelvin = kNewKelvin;
+    light.flux_lm = kNewLumens;
+    light.faces = rt::LightFaces::kBoth;
+    light.pattern = rt::LightPattern::kWhole;
+    light.on = {.kind = rt::LightSwitchKind::kAlways};
+    double area = 0.0;
+    for (const Triangle& t : hit.piece) {
+        area += 0.5 * static_cast<double>(length(cross(minus(t[1], t[0]), minus(t[2], t[0]))));
+    }
+    light.emitting_m2 = static_cast<float>(2.0 * area / kSquareUnitsPerSquareMetre);
+    return light;
+}
+
+// What a copy of the selected light takes from it (its surfaces its own): its colour, brightness, faces, pattern and -
+// unless it follows a light node of its own - its switch.
+void take_settings(const rt::LightEntry& from, rt::LightEntry* to)
+{
+    to->kelvin_given = from.kelvin_given;
+    to->kelvin = from.kelvin;
+    to->rgb = from.rgb;
+    to->flux_lm = from.flux_lm;
+    to->luminance_nits = from.luminance_nits;
+    to->emitting_m2 = from.emitting_m2;
+    to->faces = from.faces;
+    to->pattern = from.pattern;
+    if (from.on.kind != rt::LightSwitchKind::kNode) {
+        to->on = from.on;
+    } else if (to->on.kind != rt::LightSwitchKind::kNode) {
+        to->on = {.kind = rt::LightSwitchKind::kAlways};
+    }
+}
+
+void select_hit(const SurfaceHit& hit)
+{
+    State& st = state();
+    st.selected_valid = true;
+    st.selected = hit;
+    st.copies.clear();
+    st.selected_id.clear();
+    if (hit.light != rt_light_world::kNoLightHere) {
+        const rt_light_world::FileNow now = rt_light_world::light_file_now();
+        if (now.file != nullptr && hit.light < now.file->lights.size()) {
+            st.selected_id = core::at(now.file->lights, hit.light).id;
+        }
+    }
+}
+
+// A light of the list selected: its triangles as the piece (its first surface's key), the camera sent to it.
+void select_light(const rt::LightFile& file, std::size_t li)
+{
+    State& st = state();
+    const rt::LightEntry& light = core::at(file.lights, li);
+    SurfaceHit hit;
+    hit.found = true;
+    hit.light = static_cast<uint32_t>(li);
+    if (!light.surfaces.empty()) {
+        const rt::LightSurface& surface = light.surfaces.front();
+        hit.object = surface.object;
+        hit.sector = surface.sector;
+        hit.material = surface.material;
+        hit.texture = surface.texture;
+        hit.centroids = surface.triangles;
+    }
+    if (li < st.outlines.size()) {
+        hit.piece = core::at(st.outlines, li).triangles;
+    }
+    st.selected_valid = true;
+    st.selected = std::move(hit);
+    st.selected_id = light.id;
+    st.copies.clear();
+    if (li < st.outlines.size() && !core::at(st.outlines, li).triangles.empty()) {
+        const View view = st.view.get();
+        const Vec3 target = core::at(st.outlines, li).centre;
+        Vec3 back = view.valid ? minus(view.camera.position, target) : Vec3{0.0F, 0.0F, 1.0F};
+        back[1] = 0.0F;
+        const float l = length(back);
+        back = l > 0.0F ? Vec3{back[0] / l, 0.0F, back[2] / l} : Vec3{0.0F, 0.0F, 1.0F};
+        st.jump = true;
+        st.jump_target = target;
+        st.jump_eye = {target[0] + (back[0] * kJumpBack), target[1] + kJumpUp, target[2] + (back[2] * kJumpBack)};
+    }
+}
+
+// --- the operations: the panel's, and the console's (`lights ...` - the automation channel drives the same) ---
+
+// An edit of the selected light (false: none selected); the file before it on the undo list when `undo_step` (a drag
+// takes one step: its first frame's).
+bool edit_selected(const std::function<void(rt::LightEntry*)>& change, bool undo_step)
+{
+    rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    rt::LightEntry* target = selected_light(&file);
+    if (target == nullptr) {
+        return false;
+    }
+    change(target);
+    state().touched.insert(target->id);
+    if (undo_step) {
+        push_undo(std::move(before));
+    }
+    commit(std::move(file));
+    return true;
+}
+
+// GLOWS: on - the selected surface a new light (it lights what is round it at once); off - its light taken out of the
+// file (untagged).
+std::string op_glows(bool on)
+{
+    State& st = state();
+    if (!st.selected_valid) {
+        return "NOTHING SELECTED";
+    }
+    rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    const bool has = selected_light(&file) != nullptr;
+    if (on == has) {
+        return on ? "GLOWS ALREADY" : "NOT A LIGHT";
+    }
+    if (on) {
+        rt::LightEntry made = new_light(file, st.selected);
+        st.selected_id = made.id;
+        st.touched.insert(made.id);
+        file.lights.push_back(std::move(made));
+        st.message = "TAGGED " + st.selected_id;
+    } else {
+        st.message = "UNTAGGED " + st.selected_id;
+        std::erase_if(file.lights, [&st](const rt::LightEntry& l) { return l.id == st.selected_id; });
+        st.selected_id.clear();
+    }
+    st.copies.clear();
+    push_undo(std::move(before));
+    commit(std::move(file));
+    return st.message;
+}
+
+// LIGHTS UP's choices for a light: the faces the first and second choices mean (down / up by its front's normal; front
+// / back on an upright surface).
+struct FaceChoices {
+    rt::LightFaces first = rt::LightFaces::kFront;
+    rt::LightFaces second = rt::LightFaces::kBack;
+    bool upright = false;
+};
+FaceChoices face_choices(int light)
+{
+    const State& st = state();
+    const Vec3 front = light >= 0 && std::cmp_less(light, st.outlines.size())
+                           ? core::at(st.outlines, static_cast<std::size_t>(light)).front
+                           : Vec3{0.0F, 1.0F, 0.0F};
+    const float l = length(front);
+    const float up = l > 0.0F ? front[1] / l : 1.0F;
+    FaceChoices out;
+    out.upright = std::abs(up) < kUpright;
+    out.first = out.upright || up < 0.0F ? rt::LightFaces::kFront : rt::LightFaces::kBack; // (down: the face looking down)
+    out.second = out.first == rt::LightFaces::kFront ? rt::LightFaces::kBack : rt::LightFaces::kFront;
+    return out;
+}
+
+// LIGHTS UP: 0 down (front), 1 up (back), 2 both.
+bool op_faces(int choice)
+{
+    const rt::LightFile file = file_now();
+    const FaceChoices faces = face_choices(light_index(file, state().selected_id));
+    const rt::LightFaces to = choice == 2 ? rt::LightFaces::kBoth : (choice == 0 ? faces.first : faces.second);
+    return edit_selected([to](rt::LightEntry* l) { l->faces = to; }, true);
+}
+
+bool op_lumens(float lumens, bool undo_step)
+{
+    return edit_selected(
+        [lumens](rt::LightEntry* l) {
+            l->flux_lm = std::round(std::clamp(lumens, kLeastLumens, kMostLumens));
+            l->luminance_nits = 0.0F;
+        },
+        undo_step);
+}
+
+bool op_kelvin(float kelvin, bool undo_step)
+{
+    return edit_selected(
+        [kelvin](rt::LightEntry* l) {
+            l->kelvin_given = true;
+            l->kelvin = std::round(std::clamp(kelvin, kLeastKelvin, kMostKelvin) / 50.0F) * 50.0F;
+        },
+        undo_step);
+}
+
+bool op_pattern(bool texels)
+{
+    return edit_selected(
+        [texels](rt::LightEntry* l) { l->pattern = texels ? rt::LightPattern::kTexels : rt::LightPattern::kWhole; }, true);
+}
+
+// ON: 0 always, 1 at night (the open sky's lamps). (WITH THE LEVEL is a light node's: kept, not chosen.)
+bool op_switch(int choice)
+{
+    return edit_selected(
+        [choice](rt::LightEntry* l) {
+            l->on = {.kind = choice == 0 ? rt::LightSwitchKind::kAlways : rt::LightSwitchKind::kDark};
+        },
+        true);
+}
+
+// SAME LAMP EVERYWHERE: the copies of the selected fixture found (and outlined).
+std::size_t op_same()
+{
+    State& st = state();
+    st.copies.clear();
+    if (st.selected_valid) {
+        rt_light_world::fixture_copies(st.selected, &st.copies);
+    }
+    st.message = text::format("%zu FOUND", st.copies.size());
+    return st.copies.size();
+}
+
+// APPLY TO ALL: every copy given the selected light (its own surfaces kept; a copy without a light gets one) - or, the
+// selected one untagged, every copy's light taken out. One undo step.
+std::string op_apply_all()
+{
+    State& st = state();
+    if (st.copies.empty()) {
+        return "NO COPIES - SAME LAMP EVERYWHERE FIRST";
+    }
+    const rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    const int at = st.selected_id.empty() ? -1 : light_index(file, st.selected_id);
+    const bool has_model = at >= 0;
+    const rt::LightEntry model = has_model ? core::at(file.lights, static_cast<std::size_t>(at)) : rt::LightEntry{};
+    std::vector<std::string> gone;
+    std::size_t changed = 0;
+    for (const SurfaceHit& copy : st.copies) {
+        const std::string copy_id = copy.light != rt_light_world::kNoLightHere && copy.light < before.lights.size()
+                                        ? core::at(before.lights, copy.light).id
+                                        : std::string();
+        if (!has_model) {
+            if (!copy_id.empty()) {
+                gone.push_back(copy_id);
+            }
+            continue;
+        }
+        if (!copy_id.empty()) {
+            if (copy_id == model.id) {
+                continue;
+            }
+            if (const int ci = light_index(file, copy_id); ci >= 0) {
+                take_settings(model, &core::at(file.lights, static_cast<std::size_t>(ci)));
+                st.touched.insert(copy_id);
+                ++changed;
+            }
+            continue;
+        }
+        rt::LightEntry made = new_light(file, copy);
+        take_settings(model, &made);
+        st.touched.insert(made.id);
+        file.lights.push_back(std::move(made));
+        ++changed;
+    }
+    std::erase_if(file.lights, [&gone](const rt::LightEntry& l) { return std::ranges::find(gone, l.id) != gone.end(); });
+    push_undo(before);
+    commit(std::move(file));
+    st.message = has_model ? text::format("%zu LAMPS SET", changed) : text::format("%zu LAMPS OFF", gone.size());
+    st.copies.clear();
+    return st.message;
+}
+
+// SAVE: the file written (the lights edited this session with the area they are drawn over as their emitting_m2).
+std::string op_save()
+{
+    State& st = state();
+    const rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    bool measured = false;
+    for (rt::LightEntry& light : file.lights) {
+        const int at = light_index(before, light.id);
+        if (st.touched.contains(light.id) && at >= 0 && std::cmp_less(at, st.now.size())) {
+            const double drawn = core::at(st.now, static_cast<std::size_t>(at)).drawn_m2;
+            const auto rounded = static_cast<float>(std::round(drawn * 10000.0) / 10000.0);
+            if (drawn > 0.0 && rounded != light.emitting_m2) {
+                light.emitting_m2 = rounded;
+                measured = true;
+            }
+        }
+    }
+    if (measured) {
+        commit(std::move(file));
+    }
+    const std::string why = rt_light_world::save_light_file();
+    st.message = why.empty() ? "SAVED" : why;
+    if (why.empty()) {
+        st.touched.clear();
+    }
+    return st.message;
+}
+
+bool undo_last()
+{
+    State& st = state();
+    if (st.undo.empty()) {
+        return false;
+    }
+    rt::LightFile last = std::move(st.undo.back());
+    st.undo.pop_back();
+    commit(std::move(last));
+    st.copies.clear();
+    st.message = "UNDONE";
+    return true;
+}
+
+// --- the marks ---
+
+struct Projector {
+    rt::Camera camera;
+    std::array<float, 4> rect{};
+
+    [[nodiscard]] std::array<float, 4> clip(const Vec3& p) const
+    {
+        std::array<float, 4> eye{};
+        const std::array<float, 4> in{p[0], p[1], p[2], 1.0F};
+        for (std::size_t j = 0; j < 4; ++j) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                core::at(eye, j) += core::at(in, i) * core::at(core::at(camera.view, i), j);
+            }
+        }
+        std::array<float, 4> out{};
+        for (std::size_t j = 0; j < 4; ++j) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                core::at(out, j) += core::at(eye, i) * core::at(core::at(camera.projection, i), j);
+            }
+        }
+        return out;
+    }
+    [[nodiscard]] ImVec2 pixel(const std::array<float, 4>& c) const
+    {
+        return {rect[0] + (((c[0] / c[3]) * 0.5F) + 0.5F) * rect[2], rect[1] + (0.5F - ((c[1] / c[3]) * 0.5F)) * rect[3]};
+    }
+    bool segment(const Vec3& a, const Vec3& b, ImVec2* pa, ImVec2* pb) const
+    {
+        std::array<float, 4> ca = clip(a);
+        std::array<float, 4> cb = clip(b);
+        if (ca[3] < kNearW && cb[3] < kNearW) {
+            return false;
+        }
+        if (ca[3] < kNearW || cb[3] < kNearW) {
+            const float t = (kNearW - ca[3]) / (cb[3] - ca[3]);
+            std::array<float, 4> cut{};
+            for (std::size_t k = 0; k < 4; ++k) {
+                core::at(cut, k) = core::at(ca, k) + (t * (core::at(cb, k) - core::at(ca, k)));
+            }
+            (ca[3] < kNearW ? ca : cb) = cut;
+        }
+        *pa = pixel(ca);
+        *pb = pixel(cb);
+        return true;
+    }
+    bool point(const Vec3& p, ImVec2* at) const
+    {
+        const std::array<float, 4> c = clip(p);
+        if (c[3] < kNearW) {
+            return false;
+        }
+        *at = pixel(c);
+        return true;
+    }
+};
+
+void draw_edges(const Projector& p, ImDrawList* list, const std::vector<std::pair<Vec3, Vec3>>& edges, ImU32 colour,
+                float width)
+{
+    for (const auto& [a, b] : edges) {
+        ImVec2 pa;
+        ImVec2 pb;
+        if (p.segment(a, b, &pa, &pb)) {
+            list->AddLine(pa, pb, colour, width);
+        }
+    }
+}
+
+void draw_fill(const Projector& p, ImDrawList* list, const std::vector<Triangle>& triangles, ImU32 colour)
+{
+    for (const Triangle& t : triangles) {
+        ImVec2 a;
+        ImVec2 b;
+        ImVec2 c;
+        if (p.point(t[0], &a) && p.point(t[1], &b) && p.point(t[2], &c)) {
+            list->AddTriangleFilled(a, b, c, colour);
+        }
+    }
+}
+
+void draw_piece(const Projector& p, ImDrawList* list, const std::vector<Triangle>& piece, ImU32 colour, float width)
+{
+    const Outline outline = outline_of(piece);
+    draw_edges(p, list, outline.edges, colour, width);
+}
+
+void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
+{
+    State& st = state();
+    const View view = st.view.get();
+    if (!view.valid || rect[2] <= 0.0F || rect[3] <= 0.0F) {
+        return;
+    }
+    const rt_light_world::FileNow now = rt_light_world::light_file_now();
+    if (now.file == nullptr) {
+        return;
+    }
+    const Projector p{.camera = view.camera, .rect = rect};
+    list->PushClipRect(ImVec2(rect[0], rect[1]), ImVec2(rect[0] + rect[2], rect[1] + rect[3]), true);
+    const float width = 1.6F * scale;
+    const int selected_at = st.selected_id.empty() ? -1 : light_index(*now.file, st.selected_id);
+    struct Label {
+        float distance;
+        std::size_t light;
+    };
+    std::vector<Label> labels;
+    for (std::size_t li = 0; li < st.outlines.size() && li < now.file->lights.size(); ++li) {
+        const Outline& outline = core::at(st.outlines, li);
+        if (outline.triangles.empty()) {
+            continue;
+        }
+        const float distance = length(minus(outline.centre, view.camera.position));
+        if (distance > kMarkFar) {
+            continue;
+        }
+        const rt::LightEntry& light = core::at(now.file->lights, li);
+        const bool off = li < st.now.size() && core::at(st.now, li).on < kOffNow;
+        const ImU32 edge = off ? IM_COL32(140, 140, 140, 255) : mark_colour(light, 255);
+        draw_fill(p, list, outline.triangles, off ? IM_COL32(140, 140, 140, 60) : mark_colour(light, 70));
+        draw_edges(p, list, outline.edges, edge, std::cmp_equal(selected_at, li) ? width * 2.2F : width);
+        if (distance <= kLabelFar) {
+            labels.push_back({.distance = distance, .light = li});
+        }
+    }
+    for (const SurfaceHit& copy : st.copies) {
+        draw_piece(p, list, copy.piece, IM_COL32(40, 220, 255, 255), width * 1.6F);
+    }
+    if (st.selected_valid) {
+        const std::vector<Triangle>& piece =
+            selected_at >= 0 && std::cmp_less(selected_at, st.outlines.size())
+                ? core::at(st.outlines, static_cast<std::size_t>(selected_at)).triangles
+                : st.selected.piece;
+        draw_piece(p, list, piece, IM_COL32(255, 255, 255, 255), width * 2.4F);
+    }
+    if (st.hover_valid) {
+        draw_piece(p, list, st.hover.piece, IM_COL32(255, 225, 40, 255), width * 1.8F);
+    }
+    std::ranges::sort(labels, [](const Label& a, const Label& b) { return a.distance < b.distance; });
+    for (std::size_t i = 0; i < labels.size() && i < kMostLabels; ++i) {
+        const std::size_t li = core::at(labels, i).light;
+        ImVec2 at;
+        if (p.point(core::at(st.outlines, li).centre, &at)) {
+            const std::string& id = core::at(now.file->lights, li).id;
+            list->AddText(ImVec2(at.x + 1.0F, at.y + 1.0F), IM_COL32(0, 0, 0, 220), id.c_str());
+            list->AddText(at, IM_COL32(255, 255, 255, 255), id.c_str());
+        }
+    }
+    list->PopClipRect();
+}
+
+// --- the panel ---
+
+void heading(const char* text)
+{
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", text);
+}
+
+// A row of choices: the one chosen lit; returns the one clicked (-1 none).
+int choices(const char* id, const std::vector<const char*>& labels, int chosen, const std::vector<bool>& enabled = {})
+{
+    int clicked = -1;
+    ImGui::PushID(id);
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        const bool on = std::cmp_equal(chosen, i);
+        const bool can = enabled.empty() || core::at(enabled, i);
+        ImGui::BeginDisabled(!can);
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        if (ImGui::Button(core::at(labels, i))) {
+            clicked = static_cast<int>(i);
+        }
+        if (on) {
+            ImGui::PopStyleColor();
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+    return clicked;
+}
+
+void light_controls(const rt::LightFile& file, const rt::LightEntry& light)
+{
+    State& st = state();
+    const int at = light_index(file, light.id);
+    const rt_light_world::LightNow now =
+        at >= 0 && std::cmp_less(at, st.now.size()) ? core::at(st.now, static_cast<std::size_t>(at)) : rt_light_world::LightNow{};
+    // COLOUR
+    heading("COLOUR");
+    const int kind = light.kelvin_given ? 0 : 1;
+    if (const int picked = choices("colour", {"KELVIN", "PICK"}, kind); picked >= 0 && picked != kind) {
+        (void)edit_selected(
+            [picked](rt::LightEntry* l) {
+                if (picked == 0) {
+                    l->kelvin = kNewKelvin;
+                    l->kelvin_given = true;
+                } else {
+                    l->rgb = rt::light_chromaticity(*l);
+                    l->kelvin_given = false;
+                }
+            },
+            true);
+    }
+    if (light.kelvin_given) {
+        float kelvin = std::clamp(light.kelvin, kLeastKelvin, kMostKelvin);
+        ImGui::SetNextItemWidth(-1.0F);
+        const bool moved = ImGui::SliderFloat("##kelvin", &kelvin, kLeastKelvin, kMostKelvin, "%.0f K");
+        const bool started = ImGui::IsItemActivated();
+        if (moved) {
+            (void)op_kelvin(kelvin, started);
+        } else if (started) {
+            push_undo(file);
+        }
+        ImGui::TextDisabled("WARM 2700   NEUTRAL 4000   DAYLIGHT 6500");
+    } else {
+        std::array<float, 3> rgb = light.rgb;
+        const float most = std::max({rgb[0], rgb[1], rgb[2], 1e-6F});
+        for (float& c : rgb) {
+            c /= most;
+        }
+        const bool moved = ImGui::ColorEdit3("##rgb", rgb.data(), ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float);
+        const bool started = ImGui::IsItemActivated();
+        if (moved && std::max({rgb[0], rgb[1], rgb[2]}) > 0.0F) {
+            (void)edit_selected([rgb](rt::LightEntry* l) { l->rgb = rgb; }, started);
+        } else if (started) {
+            push_undo(file);
+        }
+    }
+    // BRIGHTNESS
+    heading("BRIGHTNESS");
+    const float shown_lumens = light.luminance_nits > 0.0F
+                                   ? light.luminance_nits * 3.14159265F * static_cast<float>(now.drawn_m2)
+                                   : light.flux_lm;
+    float lumens = std::clamp(shown_lumens, kLeastLumens, kMostLumens);
+    ImGui::SetNextItemWidth(-1.0F);
+    const bool moved = ImGui::SliderFloat("##lumens", &lumens, kLeastLumens, kMostLumens, "%.0f lm",
+                                          ImGuiSliderFlags_Logarithmic);
+    const bool started = ImGui::IsItemActivated();
+    if (moved) {
+        (void)op_lumens(lumens, started);
+    } else if (started) {
+        push_undo(file);
+    }
+    for (std::size_t i = 0; i < kPresets.size(); ++i) {
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton(core::at(kPresets, i).label)) {
+            (void)op_lumens(core::at(kPresets, i).lumens, true);
+        }
+    }
+    ImGui::TextDisabled("%.0f cd/m2 over %.2f m2", static_cast<double>(now.luminance), now.drawn_m2);
+    // LIGHTS UP
+    heading("LIGHTS UP");
+    const FaceChoices faces = face_choices(at);
+    const int face = light.faces == rt::LightFaces::kBoth ? 2 : (light.faces == faces.first ? 0 : 1);
+    const std::vector<const char*> face_labels =
+        faces.upright ? std::vector<const char*>{"FRONT", "BACK", "BOTH"} : std::vector<const char*>{"DOWN", "UP", "BOTH"};
+    if (const int picked = choices("faces", face_labels, face); picked >= 0 && picked != face) {
+        (void)op_faces(picked);
+    }
+    // SHAPE
+    heading("SHAPE");
+    const int pattern = light.pattern == rt::LightPattern::kTexels ? 0 : 1;
+    if (const int picked = choices("shape", {"LIT PARTS", "WHOLE"}, pattern); picked >= 0 && picked != pattern) {
+        (void)op_pattern(picked == 0);
+    }
+    // ON
+    heading("ON");
+    const int switched =
+        light.on.kind == rt::LightSwitchKind::kAlways ? 0 : (light.on.kind == rt::LightSwitchKind::kNode ? 2 : 1);
+    const bool has_node = light.on.kind == rt::LightSwitchKind::kNode;
+    if (const int picked = choices("on", {"ALWAYS", "AT NIGHT", "WITH THE LEVEL"}, switched, {true, true, has_node});
+        picked >= 0 && picked != switched && picked != 2) {
+        (void)op_switch(picked);
+    }
+    if (now.on < kOffNow) {
+        ImGui::TextDisabled("OFF RIGHT NOW");
+    }
+    if (!light.draft.empty()) {
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(0.0F);
+        ImGui::TextDisabled("%s", draft_note(light.draft).c_str());
+        ImGui::PopTextWrapPos();
+    }
+}
+
+void same_lamp()
+{
+    State& st = state();
+    ImGui::Spacing();
+    if (ImGui::Button("SAME LAMP EVERYWHERE")) {
+        (void)op_same();
+    }
+    if (st.copies.empty()) {
+        return;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("APPLY TO ALL")) {
+        (void)op_apply_all();
+        return;
+    }
+    ImGui::TextDisabled("%zu COPIES", st.copies.size());
+}
+
+void lights_list(const rt::LightFile& file)
+{
+    State& st = state();
+    heading("LIGHTS");
+    std::vector<std::size_t> order(file.lights.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        core::at(order, i) = i;
+    }
+    const auto flux_of = [&](std::size_t li) {
+        const rt::LightEntry& l = core::at(file.lights, li);
+        const double drawn = li < st.now.size() ? core::at(st.now, li).drawn_m2 : 0.0;
+        return l.luminance_nits > 0.0F ? static_cast<double>(l.luminance_nits) * 3.14159265 * drawn
+                                       : static_cast<double>(l.flux_lm);
+    };
+    std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return flux_of(a) > flux_of(b); });
+    const float height = ImGui::GetTextLineHeightWithSpacing() * 10.0F;
+    if (ImGui::BeginTable("##lights", 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2(0.0F, height))) {
+        ImGui::TableSetupColumn("##id", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("##lm", ImGuiTableColumnFlags_WidthFixed);
+        for (const std::size_t li : order) {
+            const rt::LightEntry& light = core::at(file.lights, li);
+            const bool stale = li < st.now.size() && core::at(st.now, li).stale;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            if (stale) {
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 80, 80, 255));
+            }
+            ImGui::PushID(static_cast<int>(li));
+            if (ImGui::Selectable(light.id.c_str(), light.id == st.selected_id, ImGuiSelectableFlags_SpanAllColumns)) {
+                select_light(file, li);
+            }
+            ImGui::PopID();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(lumens_text(static_cast<float>(flux_of(li))).c_str());
+            if (stale) {
+                ImGui::PopStyleColor();
+            }
+        }
+        ImGui::EndTable();
+    }
+}
+
+void panel_body()
+{
+    State& st = state();
+    const rt_light_world::FileNow now = rt_light_world::light_file_now();
+    if (now.file == nullptr) {
+        ImGui::TextDisabled("NO LEVEL");
+        return;
+    }
+    const rt::LightFile file = file_now();
+    // what the pointer is on
+    if (st.hover_valid) {
+        if (st.hover.light != rt_light_world::kNoLightHere && st.hover.light < file.lights.size()) {
+            const rt::LightEntry& l = core::at(file.lights, st.hover.light);
+            ImGui::Text("%s  %s", l.id.c_str(), lumens_text(l.flux_lm).c_str());
+            if (!l.draft.empty()) {
+                ImGui::PushTextWrapPos(0.0F);
+                ImGui::TextDisabled("%s", draft_note(l.draft).c_str());
+                ImGui::PopTextWrapPos();
+            }
+        } else {
+            ImGui::Text("NO LIGHT");
+            ImGui::TextDisabled("%s %08x  MATERIAL %08x", st.hover.object ? "OBJECT" : "SECTOR", st.hover.sector,
+                                st.hover.material);
+        }
+    } else {
+        ImGui::TextDisabled("POINT AT A LAMP");
+    }
+    ImGui::Separator();
+    // the selection
+    if (st.selected_valid) {
+        rt::LightFile scratch = file;
+        const rt::LightEntry* light = selected_light(&scratch);
+        bool glows = light != nullptr;
+        ImGui::Text("%s", light != nullptr ? light->id.c_str() : "NOT A LIGHT");
+        if (ImGui::Checkbox("GLOWS", &glows)) {
+            (void)op_glows(glows);
+        } else if (light != nullptr) {
+            light_controls(file, *light);
+        }
+        same_lamp();
+    } else {
+        ImGui::TextDisabled("CLICK A SURFACE");
+    }
+    ImGui::Separator();
+    lights_list(file);
+    ImGui::Separator();
+    if (ImGui::Button("SAVE")) {
+        (void)op_save();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(st.undo.empty());
+    if (ImGui::Button("UNDO")) {
+        (void)undo_last();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", now.edited ? "NOT SAVED" : "");
+    if (!st.message.empty()) {
+        ImGui::TextDisabled("%s", st.message.c_str());
+    }
+}
+
+void the_pointer(float across, float down, bool click);
+
+// The console's `lights <verb> ...` (devtools/console.cpp) - the same operations as the panel's.
+std::string console(const std::string& args)
+{
+    State& st = state();
+    std::istringstream in(args);
+    std::string verb;
+    in >> verb;
+    refresh();
+    const rt::LightFile file = file_now();
+    if (verb == "select") {
+        std::string id;
+        in >> id;
+        const int at = light_index(file, id);
+        if (at < 0) {
+            return "lights: no light " + id;
+        }
+        select_light(file, static_cast<std::size_t>(at));
+        return "lights: selected " + id;
+    }
+    if (verb == "pick") {
+        float across = -1.0F;
+        float down = -1.0F;
+        in >> across >> down;
+        the_pointer(across, down, true);
+        if (!st.selected_valid) {
+            return "lights: nothing there";
+        }
+        return text::format("lights: picked %s (%zu triangles, %s %08x, material %08x)",
+                            st.selected_id.empty() ? "NO LIGHT" : st.selected_id.c_str(), st.selected.piece.size(),
+                            st.selected.object ? "object" : "sector", st.selected.sector, st.selected.material);
+    }
+    if (verb == "glows") {
+        std::string on;
+        in >> on;
+        return "lights: " + op_glows(on != "off");
+    }
+    if (verb == "up") {
+        std::string which;
+        in >> which;
+        const int choice = which == "both" ? 2 : (which == "up" || which == "back" ? 1 : 0);
+        return op_faces(choice) ? "lights: lights up " + which : "lights: no light selected";
+    }
+    if (verb == "lumens") {
+        float lumens = 0.0F;
+        in >> lumens;
+        return op_lumens(lumens, true) ? text::format("lights: %.0f lm", static_cast<double>(lumens))
+                                       : "lights: no light selected";
+    }
+    if (verb == "kelvin") {
+        float kelvin = 0.0F;
+        in >> kelvin;
+        return op_kelvin(kelvin, true) ? text::format("lights: %.0f K", static_cast<double>(kelvin))
+                                       : "lights: no light selected";
+    }
+    if (verb == "same") {
+        return text::format("lights: %zu copies", op_same());
+    }
+    if (verb == "apply") {
+        return "lights: " + op_apply_all();
+    }
+    if (verb == "save") {
+        return "lights: " + op_save();
+    }
+    if (verb == "undo") {
+        return undo_last() ? "lights: undone" : "lights: nothing to undo";
+    }
+    return "lights mode [on | off] | select <id> | pick <across> <down> | glows on | off | up down | up | both | lumens "
+           "<lm> | kelvin <K> | same | apply | save | undo";
+}
+
+// --- the photo host: the mode's own ImGui frame ---
+
+bool begin_context(ImGuiContext** previous)
+{
+    State& st = state();
+    *previous = ImGui::GetCurrentContext();
+    if (st.context == nullptr) {
+        if (st.failed) {
+            return false;
+        }
+        st.context = ImGui::CreateContext();
+        ImGui::SetCurrentContext(st.context);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+        int height = 0;
+        if (SDL_Window* window = sys::sdl_window()) {
+            SDL_GetWindowSize(window, nullptr, &height);
+        }
+        st.scale = std::max(1.0F, static_cast<float>(height) / kBaseHeight);
+        const frontend::ui_fonts::CompressedFont font = frontend::ui_fonts::inter_semi_bold();
+        io.Fonts->AddFontFromMemoryCompressedTTF(font.data, font.size, kFontPixels * st.scale);
+        io.Fonts->Build();
+        ImGui::StyleColorsDark();
+        ImGui::GetStyle().ScaleAllSizes(st.scale);
+        if (!frontend::ui_backend::prepare_all()) {
+            ImGui::DestroyContext(st.context);
+            st.context = nullptr;
+            st.failed = true;
+            ImGui::SetCurrentContext(*previous);
+            get_log("lights mode: ImGui couldn't start on the game's window / device - no panel");
+            return false;
+        }
+    }
+    ImGui::SetCurrentContext(st.context);
+    return true;
+}
+
+class LightsMode final : public Mode {
+public:
+    [[nodiscard]] bool on() const override { return state().on; }
+    [[nodiscard]] Host host() const override { return state().host; }
+    void set_on(bool on, Host host) override
+    {
+        State& st = state();
+        if (!st.listening) {
+            rt::add_view_listener(&st.view);
+            st.listening = true;
+        }
+        if (on == st.on && host == st.host) {
+            return;
+        }
+        if (!on && st.ticket != 0) {
+            if (rt::RayTracing* tracer = rt::ray_tracing(); tracer != nullptr) {
+                tracer->probe_forget(st.ticket);
+            }
+            st.ticket = 0;
+        }
+        st.on = on;
+        st.host = host;
+        st.hover_valid = false;
+        st.version = 0;
+        get_log("lights mode: %s (%s)", on ? "on" : "off", host == Host::kPhoto ? "photo mode" : "the level editor");
+    }
+    void pointer(float across, float down, bool click) override
+    {
+        State& st = state();
+        rt::RayTracing* tracer = rt::ray_tracing();
+        if (!st.on || tracer == nullptr) {
+            return;
+        }
+        if (st.ticket != 0) {
+            std::vector<rt::ProbeResult> answers;
+            if (tracer->probe_ready(st.ticket, &answers)) {
+                st.ticket = 0;
+                const rt::ProbeResult found = answers.empty() ? rt::ProbeResult{} : answers.front();
+                if (!found.traced || !found.hit) {
+                    st.hover_valid = false;
+                } else if (!st.hover_valid || found.mesh != st.hover_mesh || found.primitive != st.hover_primitive ||
+                           st.hover_version != rt_light_world::lights_version()) {
+                    st.hover_valid = hit_of(found, &st.hover);
+                    st.hover_mesh = found.mesh;
+                    st.hover_primitive = found.primitive;
+                    st.hover_version = rt_light_world::lights_version();
+                }
+            }
+        }
+        if (across < 0.0F || across > 1.0F || down < 0.0F || down > 1.0F) {
+            st.hover_valid = false;
+            return;
+        }
+        Vec3 origin{};
+        Vec3 direction{};
+        if (!view_ray(st.view.get(), across, down, &origin, &direction)) {
+            return;
+        }
+        const rt::ProbeRequest ray = probe_of(origin, direction);
+        if (click) {
+            SurfaceHit hit;
+            if (hit_of(tracer->probe(ray), &hit)) {
+                select_hit(hit);
+            } else {
+                st.selected_valid = false;
+                st.selected_id.clear();
+                st.copies.clear();
+            }
+            return;
+        }
+        if (st.ticket == 0) {
+            st.ticket = tracer->probe_later(std::span<const rt::ProbeRequest>(&ray, 1));
+        }
+    }
+    void lights_panel(float scale) override
+    {
+        State& st = state();
+        if (!st.on) {
+            return;
+        }
+        refresh();
+        bool open = true;
+        // (as tall as its content, never taller than the window: past that it scrolls)
+        const float most = std::max(200.0F * scale, ImGui::GetIO().DisplaySize.y - (24.0F * scale));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(360.0F * scale, 0.0F), ImVec2(360.0F * scale, most));
+        if (ImGui::Begin("LIGHTS", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+            panel_body();
+        }
+        ImGui::End();
+        if (!open) {
+            set_on(false, st.host);
+        }
+    }
+    void draw_marks(ImDrawList* list, const std::array<float, 4>& view) override
+    {
+        State& st = state();
+        if (!st.on || list == nullptr) {
+            return;
+        }
+        refresh();
+        marks(list, view, st.host == Host::kPhoto ? st.scale : 1.0F);
+    }
+    bool take_jump(std::array<float, 3>* eye, std::array<float, 3>* target) override
+    {
+        State& st = state();
+        if (!st.jump) {
+            return false;
+        }
+        st.jump = false;
+        *eye = st.jump_eye;
+        *target = st.jump_target;
+        return true;
+    }
+    bool undo() override { return state().on && undo_last(); }
+    std::string command(const std::string& args) override { return console(args); }
+    [[nodiscard]] bool panel_has_mouse() const override
+    {
+        const State& st = state();
+        if (!st.on || st.host != Host::kPhoto || st.context == nullptr) {
+            return false;
+        }
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(st.context);
+        const bool has = ImGui::GetIO().WantCaptureMouse;
+        ImGui::SetCurrentContext(previous);
+        return has;
+    }
+};
+
+LightsMode& the_mode()
+{
+    static core::NoDestroy<LightsMode> made;
+    return made.get();
+}
+
+void the_pointer(float across, float down, bool click) { the_mode().pointer(across, down, click); }
+
+// Photo mode's frame: the marks over the picture, the panel at the right, the pointer the mouse's.
+void draw_photo()
+{
+    State& st = state();
+    if (!st.on || st.host != Host::kPhoto || ext::picture_wanted()) {
+        return;
+    }
+    const View view = st.view.get();
+    ImGuiContext* previous = nullptr;
+    if (!begin_context(&previous)) {
+        return;
+    }
+    frontend::ui_backend::new_frame();
+    ImGui::NewFrame();
+    const ImGuiIO& io = ImGui::GetIO();
+    int back_width = 0;
+    int back_height = 0;
+    frontend::ui_backend::back_buffer_size({.width = &back_width, .height = &back_height});
+    const float sx = back_width > 0 ? io.DisplaySize.x / static_cast<float>(back_width) : 1.0F;
+    const float sy = back_height > 0 ? io.DisplaySize.y / static_cast<float>(back_height) : 1.0F;
+    std::array<float, 4> rect{0.0F, 0.0F, io.DisplaySize.x, io.DisplaySize.y};
+    if (view.valid && view.output[2] != 0U && view.output[3] != 0U) {
+        rect = {static_cast<float>(view.output[0]) * sx, static_cast<float>(view.output[1]) * sy,
+                static_cast<float>(view.output[2]) * sx, static_cast<float>(view.output[3]) * sy};
+    }
+    const ImVec2 mouse = io.MousePos;
+    const bool over_panel = io.WantCaptureMouse;
+    the_mode().pointer(over_panel ? -1.0F : (mouse.x - rect[0]) / rect[2], over_panel ? -1.0F : (mouse.y - rect[1]) / rect[3],
+                       !over_panel && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+    the_mode().draw_marks(ImGui::GetBackgroundDrawList(), rect);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - (12.0F * st.scale), 12.0F * st.scale), ImGuiCond_FirstUseEver,
+                            ImVec2(1.0F, 0.0F));
+    ImGui::SetNextWindowBgAlpha(0.88F);
+    the_mode().lights_panel(st.scale);
+    ImGui::Render();
+    frontend::ui_backend::render();
+    ImGui::SetCurrentContext(previous);
+    ext::note_drawn_over_picture();
+}
+
+void handle_event(const input::Event& event)
+{
+    State& st = state();
+    if (!st.on || st.host != Host::kPhoto || st.context == nullptr) {
+        return;
+    }
+    if (event.type == input::EventType::kKeyDown && !event.repeat && event.key == SDL_SCANCODE_Z &&
+        (event.modifiers & SDL_KMOD_CTRL) != 0) {
+        (void)undo_last();
+        return;
+    }
+    if (event.native != nullptr) {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(st.context);
+        frontend::ui_backend::process_event(event.native);
+        ImGui::SetCurrentContext(previous);
+    }
+}
+
+class LightsModeExtension final : public ext::Extension {
+public:
+    void prepare_input() override { input::add_event_handler(handle_event); }
+    void draw_over_frame() override { draw_photo(); }
+    bool draws_over_clean_picture() override { return state().on && state().host == Host::kPhoto; }
+    void device_lost() override
+    {
+        State& st = state();
+        if (st.context == nullptr) {
+            return;
+        }
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(st.context);
+        frontend::ui_backend::invalidate_context_objects();
+        ImGui::SetCurrentContext(previous);
+    }
+};
+
+} // namespace
+
+ext::Extension& extension()
+{
+    static core::NoDestroy<LightsModeExtension> made;
+    set_mode(&the_mode());
+    return made.get();
+}
+
+} // namespace render::lights_mode

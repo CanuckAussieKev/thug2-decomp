@@ -28,6 +28,7 @@
 #include "engine/ext/extension.h"
 #include "engine/config/settings_live.h"
 #include "engine/gfx/light_file.h"
+#include "engine/gfx/lights_mode.h"
 #include "engine/gfx/paint_trails.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_path.h"
@@ -610,6 +611,21 @@ std::string run_command(const std::string& line)
             render::rt::request_light_file_reload();
             get_log("console: lights reload - the level's light file read again");
             return "lights: read again (the next frame) - `lights` says what matched";
+        }
+        // (round LD3 - the Lights mode, engine/gfx/lights_mode.h: `lights mode on | off` in photo mode, its operations by
+        // name - the automation channel's way to it)
+        std::istringstream words(rest);
+        std::string verb;
+        words >> verb;
+        if (lower(verb) == "mode") {
+            std::string on;
+            words >> on;
+            const std::string why = photo_mode::set_lights_mode(lower(on) != "off");
+            return why.empty() ? "lights mode " + std::string(lower(on) != "off" ? "on" : "off") : "lights mode: " + why;
+        }
+        if (!verb.empty()) {
+            render::lights_mode::Mode* mode = render::lights_mode::mode();
+            return mode != nullptr ? mode->command(rest) : "lights: no Lights mode";
         }
         return render::rt::light_file_report();
     }

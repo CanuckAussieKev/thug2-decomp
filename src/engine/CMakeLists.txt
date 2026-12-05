@@ -168,6 +168,7 @@ add_library(thug2_engine STATIC
     gfx/rt_white_balance.cpp
     gfx/draft/light_cards.cpp
     gfx/light_file.cpp
+    gfx/lights_mode.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp
     gfx/scatter.cpp

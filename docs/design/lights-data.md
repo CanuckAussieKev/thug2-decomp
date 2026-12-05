@@ -379,6 +379,41 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
   a troffer set to "lights up: down" stops lighting Training's ceiling; "same lamp everywhere" finds the hall's
   troffers; saving writes a readable diff.
 
+- **As built (round LD3, 2026-12-05).**
+  - **Faces are the light's own - one rule.** The light store's flags carry a vertex's light's faces (`light_store.h`
+    kStoreFacesShift, the flags' green: 1 front - the face the game draws one-sided -, 2 back, 3 both), written on the
+    light's vertices and on the other corners of its triangles so a triangle's corners agree. Every reader of an
+    emitter's faces takes them from there: the rays (`vulkan_rt_scene.cpp emitter_faces` in hit_surface; the light list's
+    power and picks; ReSTIR DI's candidates, records and splats) and the draws (`ff_shaders.cpp`: the emission shown on
+    gl_FrontFacing against the code). The material's sides decide nothing (`emitter_sides` deleted);
+    `rt_light_world.cpp measure_entry` counts the light's faces. Training's high-bays were drafted `front` = down: they
+    no longer light the ceiling over them (the LD1 / LD2 material rule sent their light both ways); the photometry's drawn
+    areas halve where the material was two-sided, so their luminance doubles, their flux kept.
+  - **The editing path.** `rt_light_world.h edit_light_file`: the edited file replaces the one in memory; the lights
+    whose surfaces, faces, pattern or colour changed are matched again (the world meshes of their keys - match_entry,
+    measure_entry, write_store, as at a reading), the rest keep their match (remapped by id); each store is written for
+    its own lights' state (entry_state), so an edit rewrites only the stores of the lights it touched. `save_light_file`
+    writes `thug2-decomp-lights\<scene>.json` (light_file.cpp's writer: a stable order - an untag is a removed block, a
+    tag an added one at the end, ids `tag-<n>`); `lights reload` reads it again.
+  - **The Lights mode** (`render_pc/lights_mode`, reached through `engine/gfx/lights_mode.h` by the editor's plugin -
+    `editor/level_editor_lights`, View > Lights or L - and by photo mode - L): one implementation. Marks over the view
+    (each light's triangles tinted and outlined in its colour, grey when off now, labels near, through everything);
+    the pointer's hit traced with `probe_later` (rt probe's ray) - the light or NO LIGHT and the draft's note; a click
+    selects (`surface_hit`: the light's triangles in the mesh, or the untagged piece - triangles joined by shared
+    corners). The panel: GLOWS, COLOUR (Kelvin 1 800 - 10 000 or a picked colour), BRIGHTNESS (log 10 - 200 000 lm,
+    BULB / TUBE / STREET LIGHT / HIGH BAY / FLOOD, the luminance and drawn area beside it), LIGHTS UP (DOWN / UP / BOTH by
+    the light's front normal; FRONT / BACK / BOTH on an upright surface), SHAPE (LIT PARTS / WHOLE), ON (ALWAYS, AT NIGHT,
+    WITH THE LEVEL for a light node's), SAME LAMP EVERYWHERE (`fixture_copies`: pieces of the same material and texture
+    whose shape - `light_file.h light_shape`, invariant under a move and a turn about the vertical - matches) and APPLY TO
+    ALL (one undo step), the lights list (brightest first, stale red, a click jumps the camera there), SAVE, UNDO
+    (64 steps). A new light: a 2 700 K bulb, 800 lm, both faces, always on. SAVE measures the edited lights'
+    emitting_m2 again (their drawn area). Photo mode: the cursor shown, the camera looks while the right button is held;
+    the panel and marks are left out of screenshots (`ext::picture_wanted` - the picture waits for a frame without them).
+    The console's `lights select | pick | glows | up | lumens | kelvin | same | apply | save | undo` (and `lights mode on |
+    off` in photo mode) run the panel's operations - the automation channel's way in.
+  - Not in LD3: the leak check and `lights_sync.ts` (follow-ups). SAME LAMP matches whole pieces: a light that is part of
+    a joined piece of its material finds its tagged copies, not untagged parts of pieces.
+
 **LD4 - the drafts corrected (the user's round, see 7).** The seven test levels gone through by the user; the draft
 rules fixed only where a fault repeats across levels (e.g. "a blended see-through surface is no lamp's head" - the
 fence), then drafts for every level.

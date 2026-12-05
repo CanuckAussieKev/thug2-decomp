@@ -42,9 +42,11 @@
 // the file's emitting_m2 says - or luminance_nits when given. emitting_m2 is the draft's (or the editor's) measure of
 // that area, kept for the editor and reported where it differs from the drawn one; before round PHOTOMETRY it set the
 // luminance, and the drafts' lights sent 0.5 - 2 x their flux (the v34 lamps' luminance over another area).
-// `faces`: LD1 reads and keeps it; the renderer emits from the faces its material draws (a two-sided material both, else
-// its front) - a light whose faces differ from its material's is reported (light_faces_differ); round LD3 makes it the
-// light's own. `pattern`: texels - the texture's lamp texels emit (the emission map) - or the whole surface.
+// `faces`: (round LD3) the faces the light sends from - its triangles' front (the face the game draws one-sided: (b - a)
+// x (c - a) x rt_scene.h kFrontFaceSign), their back or both - whatever its material: the light store carries it a vertex
+// (light_store.h kStoreFacesShift) and every reader of an emitter's faces - the draws, the rays, the light list, ReSTIR DI -
+// takes it from there. (LD1 / LD2: the material's sides decided, two-sided both - a troffer lit the ceiling over it.)
+// `pattern`: texels - the texture's lamp texels emit (the emission map) - or the whole surface.
 // `switch`: always on; dark - the open sky's lamps (rt_lights.h lamp_switch with no switch of its own); a photocell at an
 // open sky's light (luma, the global unit - rt_lights.h lamp_on); a light node the level's scripts switch.
 // `cards`: light cards (the original's halos and pools drawn as cards) the rule hides (rt_record light_card_material /
@@ -145,8 +147,25 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why);
 // The switch as rt_lights.h lamp_switch takes it: the game's light (0: none) and the sky switch.
 [[nodiscard]] uint32_t light_game_light(const LightSwitch& on);
 [[nodiscard]] float light_switch_sky(const LightSwitch& on);
-// Whether a light's faces are not the ones its material draws (two-sided: both; else the front).
-[[nodiscard]] bool light_faces_differ(const LightEntry& light, bool two_sided);
+// (round LD3) A light's faces as the light store's code (light_store.h kStoreFacesFront / Back / Both), and how many
+// faces send its light (both: 2).
+[[nodiscard]] uint32_t light_faces_code(LightFaces faces);
+[[nodiscard]] double light_face_count(LightFaces faces);
+
+// (round LD3 - the editor's SAME LAMP EVERYWHERE) A fixture's shape, the same wherever a copy of it stands and however it
+// is turned about the vertical: each triangle's distance from the fixture's centre across (x, z) and its height over it,
+// and its area - each sorted. Two shapes are the same fixture when they have as many triangles and each sorted list
+// agrees within `tolerance` (world units; areas within tolerance x the fixture's size).
+struct LightShape {
+    std::vector<float> across;
+    std::vector<float> height;
+    std::vector<float> area;
+    float size = 0.0F; // (the fixture's largest distance from its centre)
+};
+using LightTriangle = std::array<std::array<float, 3>, 3>;
+[[nodiscard]] LightShape light_shape(std::span<const LightTriangle> triangles);
+[[nodiscard]] bool same_light_shape(const LightShape& a, const LightShape& b, float tolerance);
+inline constexpr float kLightShapeTolerance = 1.0F;
 
 // The triangles of a mesh a surface's listed centroids name: each listed centroid takes the nearest centroid of
 // `centroids` within kLightTriangleMatch not taken by another (index into `centroids`), or none. `matched`: per listed
