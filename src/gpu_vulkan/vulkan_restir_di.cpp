@@ -198,7 +198,7 @@ constexpr uint32_t kGridKeepFrames = 16;
 constexpr uint32_t kVisibleKeep = 8;
 constexpr uint32_t kVisibleBits = 512;
 constexpr uint32_t kVisibleSlots = 16;
-constexpr uint32_t kVisibleInbox = 64; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
+constexpr uint32_t kVisibleInbox = 32; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
 constexpr uint32_t kGuidedCandidates = 2;
 constexpr float kHiddenWeight = 0.0078125F;
 // (a cell's words - kVisibleGlsl: the seen mask, the hidden-and-not-seen mask, its guide table's count, its weights' sum,
@@ -213,7 +213,9 @@ constexpr uint32_t kVisibleRingFrame = (2 * kVisibleMaskWords) + 2; // (a frame'
 constexpr uint32_t kVisibleRingFrames = kVisibleRing + (kVisibleRingFrame * kVisibleKeep);
 constexpr uint32_t kVisibleInboxAt = kVisibleRingFrames + kVisibleKeep;
 constexpr uint32_t kVisibleGuide = kVisibleInboxAt + (2 * kVisibleInbox);
-constexpr uint32_t kVisibleStride = kVisibleGuide + (4 * kVisibleSlots);
+constexpr uint32_t kVisibleMap = kVisibleGuide + (4 * kVisibleSlots); // (the table's lights by a hash: 2 words a slot)
+constexpr uint32_t kVisibleMapSlots = 2 * kVisibleSlots;
+constexpr uint32_t kVisibleStride = kVisibleMap + (2 * kVisibleMapSlots);
 static_assert((1U << (32 - kVisibleShift)) == kVisibleBits && kVisibleSlots + kVisibleInbox <= kCellGroup &&
               kGuidedCandidates < kInitialCandidates);
 // Flags (the block's counts.w)
@@ -1262,9 +1264,14 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
                 cell_density = light_entries[e].pdf;
             }
             if (guided > 0u && k >= guided && evaluate && visible_marked(visible_base(here) + VISIBLE_SEEN, e)) {
-                for (uint j = 0u; j < guide_count; ++j) {
-                    if (visible_words[guide + 4u * j] == e + 1u) {
-                        guide_density = uintBitsToFloat(visible_words[guide + 4u * j + 1u]);
+                // (the table's map: open addressing from the light's hash - a light not there meets an empty slot)
+                uint map = visible_base(here) + VISIBLE_MAP;
+                for (uint j = 0u, at = visible_slot(e) % VISIBLE_MAP_SLOTS; j < VISIBLE_MAP_SLOTS; ++j, at = (at + 1u) % VISIBLE_MAP_SLOTS) {
+                    uint named = visible_words[map + 2u * at];
+                    if (named == e + 1u) {
+                        guide_density = uintBitsToFloat(visible_words[guide + 4u * visible_words[map + 2u * at + 1u] + 1u]);
+                    }
+                    if (named == 0u || named == e + 1u) {
                         break;
                     }
                 }
@@ -1372,8 +1379,11 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
                     if (t_h > 0.0) {
                         uint e = h.entry - 1u;
                         float before = visible_factor_before(then_cell, e);
-                        float then_h = light_point_at(e, h.uv, h.light, then, lp) ? lp.target * before : 0.0;
-                        float share = before == visible_factor(e) ? h.M / (r.M + h.M) : h.M * then_h / (r.M * t_h + h.M * then_h);
+                        float share = h.M / (r.M + h.M);
+                        if (before != visible_factor(e)) {
+                            float then_h = light_point_at(e, h.uv, h.light, then, lp) ? lp.target * before : 0.0;
+                            share = h.M * then_h / (r.M * t_h + h.M * then_h);
+                        }
                         w_h = good(share * t_h * h.W);
                     }
                     float total = w_r + w_h;
@@ -1502,7 +1512,12 @@ void main()
             ++n;
         }
     }
-    // resampled toward this pixel's target
+    // resampled toward this pixel's target - (round LD5) where every taken surface is in one cell the targets are one
+    // function of the light (the same record's factor) and the weights RTXDI's 1 / Z as before; else the balance heuristic
+    bool one_cell = true;
+    for (uint j = 1u; j < n; ++j) {
+        one_cell = one_cell && cell_at[j] == cell_at[0];
+    }
     float total = 0.0;
     float m_sum = 0.0;
     uint chosen = 0xFFFFFFFFu;
@@ -1516,24 +1531,39 @@ void main()
         }
         uint e = taken[k].entry - 1u;
         float t = lp.target * visible_factor(e);
-        // (round LD5) the balance heuristic over the reservoirs' targets (generalised RIS's MIS weights, Lin et al.
-        // 2022): the sample's share M x target of its own surface among every taken surface's - each target by its own
-        // cell's visible lights, as its reservoir was resampled by. No ray (the targets unshadowed, as the reservoirs keep
-        // their samples). Was 1 / Z (RTXDI's basic bias correction - every surface's target taken alike): with the visible
-        // lights' factor a neighbour's sample of a light hidden in its cell and seen in this one came 1 / HIDDEN_WEIGHT too
-        // heavy - the spikes the guide was to take away.
-        float own = 0.0;
-        float shares = 0.0;
-        for (uint j = 0u; j < n; ++j) {
-            LightPoint there;
-            float p = j == 0u ? t
-                              : (light_point_at(e, taken[k].uv, taken[k].light, where[j], there)
-                                     ? there.target * visible_factor_in(cell_at[j], e)
-                                     : 0.0);
-            shares += taken[j].M * p;
-            own = j == k ? taken[j].M * p : own;
+        // (round LD5) Across cells: pairwise MIS (Bitterli 2022; generalised RIS's MIS weights, Lin et al. 2022) - the
+        // pixel's reservoir the canonical one, each neighbour paired with it by the balance heuristic over the two targets
+        // (M x target, each target by its own cell's visible lights, as its reservoir was resampled by; the canonical's
+        // count shared out over the pairs). A partition of 1 for every light: unbiased; no ray (the targets unshadowed,
+        // as the reservoirs keep their samples); a light point a neighbour for its own sample and one for the canonical
+        // sample's (the full balance heuristic took one for every pair: +0.3 ms at BA). 1 / Z takes every surface's
+        // target alike: a neighbour's sample of a light hidden in its cell and seen in this one came back
+        // 1 / HIDDEN_WEIGHT too heavy - the spikes the guide was to take away. Within one cell (the targets one function
+        // of the light) the old weights.
+        float w = 0.0;
+        if (one_cell) {
+            w = good(t * taken[k].W * taken[k].M);
+        } else {
+            float pairs = float(n - 1u);
+            float canonical = taken[0].M * t / pairs;
+            float m = 0.0;
+            if (k == 0u) {
+                for (uint j = 1u; j < n; ++j) {
+                    LightPoint there;
+                    float other = light_point_at(e, taken[k].uv, taken[k].light, where[j], there)
+                                      ? taken[j].M * there.target * visible_factor_in(cell_at[j], e)
+                                      : 0.0;
+                    m += canonical + other > 0.0 ? canonical / (canonical + other) : 0.0;
+                }
+            } else {
+                LightPoint there;
+                float own = light_point_at(e, taken[k].uv, taken[k].light, where[k], there)
+                                ? taken[k].M * there.target * visible_factor_in(cell_at[k], e)
+                                : 0.0;
+                m = own + canonical > 0.0 ? own / (own + canonical) : 0.0;
+            }
+            w = good(m / pairs * t * taken[k].W);
         }
-        float w = shares > 0.0 ? good(own / shares * t * taken[k].W) : 0.0;
         total += w;
         if (w > 0.0 && path_next(rng) * total < w) {
             chosen = k;
@@ -1569,7 +1599,20 @@ void main()
             r.entry = taken[chosen].entry;
             r.uv = taken[chosen].uv;
             r.light = exact.emitted; // (its emission now: a lamp switched off is dropped by its target)
-            r.W = target > 0.0 ? good(total / target) : 0.0;
+            // (one cell: RTXDI's 1 / Z - the samples of every reservoir whose surface has the chosen light's target over
+            // 0 there; else the balance heuristic's weights are whole)
+            float z = 1.0;
+            if (one_cell) {
+                z = 0.0;
+                for (uint k = 0u; k < n; ++k) {
+                    LightPoint toward;
+                    if (k == chosen || k == 0u ||
+                        light_point_at(taken[chosen].entry - 1u, taken[chosen].uv, taken[chosen].light, where[k], toward)) {
+                        z += taken[k].M;
+                    }
+                }
+            }
+            r.W = z > 0.0 && target > 0.0 ? good(total / (z * target)) : 0.0;
         }
         if (seen_at_all(through)) {
             if (r.W > 0.0) {
@@ -1598,7 +1641,9 @@ void main()
         }
     }
     // (round LD5) what the ray found of the chosen light, and what it brought (the pixel's light from it), in the cell's record
-    if (tried && here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u) {
+    // (one pixel of each 2 x 2, in turn over 4 frames: a cell holds hundreds - the record's writes a quarter)
+    uint turn = (uint(local.x) & 1u) + 2u * (uint(local.y) & 1u);
+    if (tried && here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
         float brought = path_luma(lamps);
         visible_record(here, r.entry - 1u, reached, isnan(brought) || isinf(brought) ? 0.0 : brought);
     }
@@ -1746,6 +1791,8 @@ shared uint g_wanted;
 shared uvec2 g_visible[VISIBLE_SLOTS + VISIBLE_INBOX]; // (round LD5) the table's and the inbox's lights: key + 1, what it brought
 shared uint g_masks[2u * VISIBLE_WORDS + 2u]; // (the seen and hidden masks over the ring, then its counts' sums)
 shared float g_weights[VISIBLE_SLOTS];         // (the table lights' cell weights)
+shared uint g_map[VISIBLE_MAP_SLOTS + 1u];       // (the table's map: light + 1 a slot - one longer: its own array type)
+shared uint g_map_place[VISIBLE_MAP_SLOTS + 1u]; // (... and its place in the table)
 void main()
 {
     uint slots = pass.grid_cells.w;
@@ -1968,7 +2015,23 @@ void main()
     if (rank < VISIBLE_SLOTS) {
         g_visible[rank] = mine;
     }
+    if (t < VISIBLE_MAP_SLOTS) {
+        g_map[t] = 0u;
+    }
     barrier();
+    // (the table's lights by a hash for the candidates' lookups - open addressing; its slot the light's place in the table)
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        uint at = visible_slot(g_visible[t].x - 1u) % VISIBLE_MAP_SLOTS;
+        while (atomicCompSwap(g_map[at], 0u, g_visible[t].x) != 0u) {
+            at = (at + 1u) % VISIBLE_MAP_SLOTS;
+        }
+        g_map_place[at] = t;
+    }
+    barrier();
+    if (t < VISIBLE_MAP_SLOTS) {
+        visible_words[vb + VISIBLE_MAP + 2u * t] = g_map[t];
+        visible_words[vb + VISIBLE_MAP + 2u * t + 1u] = g_map_place[t];
+    }
     // (one invocation a mask word, a table light, a ring count: the masks over the ring's last frames, this frame's ring
     // slot emptied for the shading's records)
     uint frame = pass.counts.z;
@@ -2241,7 +2304,8 @@ std::string visible_defines()
     return line("VISIBLE_BINDING", kBindingVisible) + line("VISIBLE_STRIDE", kVisibleStride) +
            line("VISIBLE_SLOTS", kVisibleSlots) + line("VISIBLE_INBOX", kVisibleInbox) + line("VISIBLE_KEEP", kVisibleKeep) + line("VISIBLE_RING", kVisibleRing) +
            line("VISIBLE_RING_FRAMES", kVisibleRingFrames) + line("VISIBLE_INBOX_AT", kVisibleInboxAt) +
-           line("VISIBLE_GUIDE", kVisibleGuide) + line("GUIDED_CANDIDATES", kGuidedCandidates) +
+           line("VISIBLE_GUIDE", kVisibleGuide) + line("VISIBLE_MAP", kVisibleMap) +
+           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) + line("GUIDED_CANDIDATES", kGuidedCandidates) +
            line("VISIBLE_WORDS", kVisibleMaskWords) + line("VISIBLE_SHIFT", kVisibleShift) +
            "const float HIDDEN_WEIGHT = " + text::format("%.9g", static_cast<double>(kHiddenWeight)) + ";\n";
 }
