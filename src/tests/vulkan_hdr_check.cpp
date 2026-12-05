@@ -762,8 +762,19 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
             const float floor_ev = vk::camera_ev100(std::log2(vk::meter_key(moonlit, parameters) / moonlit));
             const float moonlit_ev = vk::camera_ev100(vk::meter_target_stops(moonlit, vk::kMeterMostStops, parameters));
             const float darker_ev = vk::camera_ev100(vk::meter_target_stops(moonlit * 0.1F, vk::kMeterMostStops, parameters));
+            // (round ADAPT) the curve and the floor are one formula: stops(L) = log2(key(L') / L'), L' = max(L, the
+            // moonlit world) - over 1e-6 x to 1e7 x the moonlit world (below the camera's most)
+            float worst_formula = 0.0F;
+            for (float mean = moonlit * 1.0e-6F; mean < moonlit * 1.0e7F; mean *= 1.5F) {
+                const float at = std::max(mean, moonlit);
+                const float formula = std::log2(vk::meter_key(at, parameters) / at);
+                worst_formula = std::max(
+                    worst_formula, std::abs(vk::meter_target_stops(mean, vk::kMeterMostStops, parameters) - formula));
+            }
+            text::print("  one formula with the floor: at most %.3f stops off\n", static_cast<double>(worst_formula));
             tally->check(std::abs(floor_ev - vk::kCameraLeastEv100) < 0.05F && std::abs(moonlit_ev - floor_ev) < 0.05F &&
-                             std::abs(darker_ev - floor_ev) < 0.05F && moon_lux > 0.15 && moon_lux < 0.4,
+                             std::abs(darker_ev - floor_ev) < 0.05F && moon_lux > 0.15 && moon_lux < 0.4 &&
+                             worst_formula < 0.05F,
                          text::format("the camera's least EV100 %.2f: the full moon overhead lights the ground with %.3f lux "
                                       "(an 18%% world %.4f cd/m^2), exposed at EV100 %.2f; a place lit 10 x less no "
                                       "further up (EV100 %.2f)",
@@ -1491,30 +1502,132 @@ float old_key(float mean)
     return vk::kMeterKey * static_cast<float>(key(static_cast<double>(mean)) / key(0.18));
 }
 
-// (round NK) The compensation curve, display-referred (vulkan_hdr.h "The metering"): daylight keeps middle grey with any
-// curve and its exposure as before; a night street with ACES (the default) is shown as bright as the shoulder curve
-// (rt_tonemap 0) showed it before - not ACES's toe ~2 stops darker - and the meter's key is the processor's.
+// (round ADAPT) CIECAM02 as published (CIE 159:2004), written out here apart from vulkan_hdr.cpp's: the
+// luminance-level adaptation factor F_L at the adapting luminance `la` (cd/m^2)
+double cie_adaptation_factor(double la)
+{
+    const double k = 1.0 / ((5.0 * la) + 1.0);
+    const double k4 = std::pow(k, 4.0);
+    return (0.2 * k4 * 5.0 * la) + (0.1 * std::pow(1.0 - k4, 2.0) * std::pow(5.0 * la, 1.0 / 3.0));
+}
+
+// (round ADAPT) CIECAM02's brightness Q of a grey sample at the background's luminance (Y_b 20 of the white, the
+// adapting luminance `la` = L_W Y_b / 100), an average surround (F 1, c 0.69), fully adapted (D 1): the grey's cone signals
+// after CAT02 are (Y, Y, Y), through M_HPE M_CAT02^-1 (M_CAT02's rows sum to 1, so its inverse keeps (1, 1, 1)) each
+// Y x its M_HPE row's sum; then the post-adaptation compression, A, J and Q.
+double cie_brightness(double la)
+{
+    constexpr double kYb = 20.0;
+    constexpr double kYw = 100.0;
+    constexpr double kC = 0.69;
+    const double n = kYb / kYw;
+    const double nbb = 0.725 * std::pow(1.0 / n, 0.2);
+    const double z = 1.48 + std::sqrt(n);
+    const double fl = cie_adaptation_factor(la);
+    constexpr std::array<std::array<double, 3>, 3> kHpe{{{0.38971, 0.68898, -0.07868},
+                                                         {-0.22981, 1.18340, 0.04641},
+                                                         {0.0, 0.0, 1.0}}};
+    constexpr std::array<double, 3> kSum{2.0, 1.0, 1.0 / 20.0};
+    const auto achromatic = [&](double y) {
+        double a = 0.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::array<double, 3>& row = core::at(kHpe, i);
+            const double cone = y * (core::at(row, 0) + core::at(row, 1) + core::at(row, 2));
+            const double p = std::pow(fl * cone / 100.0, 0.42);
+            a += core::at(kSum, i) * ((400.0 * p / (27.13 + p)) + 0.1);
+        }
+        return (a - 0.305) * nbb;
+    };
+    const double white = achromatic(kYw);
+    const double j = 100.0 * std::pow(achromatic(kYb) / white, kC * z);
+    return (4.0 / kC) * std::sqrt(j / 100.0) * (white + 4.0) * std::pow(fl, 0.25);
+}
+
+// (round ADAPT) The compensation curve (vulkan_hdr.h "The metering"): CIECAM02's incomplete adaptation - each metered
+// average shown at its brightness over daylight's share of middle grey's displayed light; daylight keeps middle grey with
+// any curve and a noon's exposure moves under ~0.1 stop; a brighter scene never shown darker; (round NK) a night street
+// shown through the curve in use as the model says, and the meter's key is the processor's.
 void check_night_key(render::Gpu& gpu, Tally* tally)
 {
-    text::print("the compensation curve through the curve in use (round NK):\n");
+    text::print("the compensation curve through the curve in use (rounds NK, ADAPT):\n");
     const vk::ToneParameters aces = vk::tone_parameters({.on = true});
     const vk::ToneParameters shoulder = vk::tone_parameters({.on = true, .tonemap = 0});
-    // daylight: the reference day's average at middle grey exactly; daylight scenes 2 stops either side within 0.06
-    // stops of the key before (Reinhard's a / (1 + a) compresses the brighter keys a little)
-    float worst = 0.0F;
-    for (float stops = -2.0F; stops <= 2.0F; stops += 0.5F) {
-        const float mean = 0.18F * std::exp2(stops);
-        worst = std::max({worst, std::abs(std::log2(vk::meter_key(mean, aces) / old_key(mean))),
-                          std::abs(std::log2(vk::meter_key(mean, shoulder) / old_key(mean)))});
+    const double white_cd = meter_white_cd();
+    // the model: F_L at the CIE's worked examples' adapting luminances (318.31 and 31.83 cd/m^2: 1.16754 and 0.54193),
+    // and the curve's points - the share at each luminance - against this file's own CIECAM02
+    {
+        const bool factors = std::abs(cie_adaptation_factor(318.31) - 1.16754) < 5e-5 &&
+                             std::abs(cie_adaptation_factor(31.83) - 0.54193) < 5e-5 &&
+                             std::abs(vk::adaptation_factor(318.31) - 1.16754) < 5e-5 &&
+                             std::abs(vk::adaptation_factor(31.83) - 0.54193) < 5e-5;
+        double worst = 0.0;
+        std::string points;
+        for (const double cd : {0.004, 0.0176, 0.1, 0.24, 1.0, 3.36, 30.0, 300.0, 2833.0, 4726.0, 20000.0}) {
+            const double model = cie_brightness(cd) / cie_brightness(0.18 * white_cd);
+            const auto curve = static_cast<double>(vk::meter_shown_ratio(static_cast<float>(cd / white_cd)));
+            worst = std::max(worst, std::abs(curve / model - 1.0));
+            points += text::format(" %g: %.4f", cd, curve);
+        }
+        tally->check(factors && worst < 2e-4,
+                     text::format("CIECAM02: F_L %.5f at 318.31 cd/m^2, %.5f at 31.83 (the CIE's worked examples 1.16754, "
+                                  "0.54193); the curve's shares (cd/m^2: share of daylight's displayed grey)%s - at most "
+                                  "%.2g off the model's",
+                                  vk::adaptation_factor(318.31), vk::adaptation_factor(31.83), points.c_str(), worst));
     }
+    // daylight: the reference day's average at middle grey exactly; a noon - the reference day's 18% world with the sun
+    // from 45 degrees up (sin 45: half a stop under) to half a stop over it (brighter ground) - within 0.1 stop of
+    // round NK's curve (Krawczyk's key); daylight further off moves with CIECAM02's brightness (the Stevens effect:
+    // about 0.2 shown stops a stop), printed
+    float worst_noon = 0.0F;
+    for (float stops = -0.5F; stops <= 0.5F; stops += 0.125F) {
+        const float mean = 0.18F * std::exp2(stops);
+        worst_noon = std::max({worst_noon, std::abs(std::log2(vk::meter_key(mean, aces) / old_key(mean))),
+                               std::abs(std::log2(vk::meter_key(mean, shoulder) / old_key(mean)))});
+    }
+    std::string daylight;
+    for (float stops = -2.0F; stops <= 2.0F; stops += 1.0F) {
+        const float mean = 0.18F * std::exp2(stops);
+        daylight += text::format(" %+.0f: %+.3f", static_cast<double>(stops),
+                                 static_cast<double>(std::log2(vk::meter_key(mean, aces) / old_key(mean))));
+    }
+    text::print("  daylight's exposure against round NK's, by stops from the reference day's average:%s\n",
+                daylight.c_str());
     const float day_aces = vk::meter_key(0.18F, aces);
     const float day_shoulder = vk::meter_key(0.18F, shoulder);
     tally->check(std::abs(day_aces - vk::kMeterKey) < 1e-4F && std::abs(day_shoulder - vk::kMeterKey) < 1e-4F &&
-                     worst < 0.06F,
-                 text::format("daylight unchanged: the reference day's key %.5f (ACES) / %.5f (shoulder), daylight "
-                              "scenes +-2 stops at most %.3f stops from the key before",
+                     worst_noon < 0.1F,
+                 text::format("daylight: the reference day's key %.5f (ACES) / %.5f (shoulder); a noon (the reference "
+                              "day's average +-0.5 stop) at most %.3f stops from round NK's key",
                               static_cast<double>(day_aces), static_cast<double>(day_shoulder),
-                              static_cast<double>(worst)));
+                              static_cast<double>(worst_noon)));
+    // monotonic: over 1e-12 - 1e7 of the unit (starlight's floor to a glare) the exposure never rises with the light
+    // and the shown grey (the exposed average through the curve, the floor's clamp included) never falls
+    {
+        float last_stops = std::numeric_limits<float>::infinity();
+        float last_shown = 0.0F;
+        int rises = 0;
+        int falls = 0;
+        int steps = 0;
+        float first = 0.0F;
+        for (float mean = 1.0e-12F; mean < 1.0e7F; mean *= 1.05F) {
+            const float stops = vk::meter_target_stops(mean, vk::kMeterMostStops, aces);
+            const float shown = vk::shown_grey(aces, mean * std::exp2(stops));
+            const bool rose = stops > last_stops + 1e-4F;
+            const bool fell = shown < last_shown * (1.0F - 1e-4F);
+            if ((rose || fell) && rises + falls == 0) {
+                first = mean;
+            }
+            rises += rose ? 1 : 0;
+            falls += fell ? 1 : 0;
+            last_stops = stops;
+            last_shown = shown;
+            ++steps;
+        }
+        tally->check(rises == 0 && falls == 0,
+                     text::format("monotonic over %d steps of 1e-12 - 1e7: the exposure rose %d times, the shown grey "
+                                  "fell %d times (the first at %.3g cd/m^2)",
+                                  steps, rises, falls, static_cast<double>(first) * white_cd));
+    }
     // a night street at the user's Boston spot (metered 0.11 cd/m^2): with ACES shown within 15 % (encoded) of the
     // shoulder curve's picture with the key before (what the night looked like before ACES became the default)
     GpuSurface* target = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);

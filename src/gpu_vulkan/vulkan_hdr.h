@@ -143,16 +143,29 @@ void set_hdr_lut(GradeLut lut);
 //     middle grey - what the tone curve is calibrated for), times the exposure compensation curve keyed by the scene's
 //     luminance (Unreal's "exposure compensation curve" by average EV100 - meter_key: a dim scene is exposed darker than
 //     middle grey, a night stays a night; one curve for every level, from the absolute luminance, no per-level value).
-//     (round NK) The curve is Krawczyk, Myszkowski and Seidel 2005's night model taken as published: their key
-//     a = 1.03 - 2 / (2 + log10(L + 1)) is the key of Reinhard et al. 2002's photographic operator L / (1 + L), which
-//     shows the scene's log average at a / (1 + a) of white - a DISPLAYED brightness. So the average is shown at that
-//     share of daylight's (meter_shown_ratio: a / (1 + a) over its value for an 18% world under the reference day -
-//     0.125 for a 0.1 cd/m^2 street, 1 for daylight) times what the curve in use shows middle grey at, and the key is
-//     the exposed light the curve shows there (shown_grey inverted by halving in stops). Before, the ratio of the keys
-//     themselves (0.078 at that street) scaled the scene light: right for a curve with a linear toe (rt_tonemap=0), but
-//     ACES's toe then showed the street ~4x darker. Daylight's average keeps middle grey 0.18 exactly, whatever the
-//     curve; stops = log2(key / L) within the camera's range (camera_stops_range: the exposure
-//     values its aperture, shutter and sensitivity reach - Unreal's min / max EV100) (meter_target_stops);
+//     (round ADAPT) The curve is the eye's incomplete adaptation as the CIE's colour appearance model gives it -
+//     CIECAM02 (CIE 159:2004; Moroney, Fairchild, Hunt, Li, Luo and Newman 2002): its brightness Q of the metered
+//     average seen by an eye adapted to it (adapted_brightness: the adapting luminance L_A the average, the average the
+//     background's grey Y_b = 20 of a white 5 x L_A, an average surround - c 0.69, N_bb 0.725 (1 / n)^0.2, z 1.48 +
+//     sqrt(n), n = 0.2). Its lightness J of that grey hardly moves with L_A (a grey card looks grey in a dim room too), but
+//     its brightness Q = (4 / c) sqrt(J / 100) (A_w + 4) F_L^0.25 falls with the luminance-level adaptation factor F_L =
+//     0.2 k^4 (5 L_A) + 0.1 (1 - k^4)^2 (5 L_A)^(1/3), k = 1 / (5 L_A + 1) (adaptation_factor) - the eye doesn't make
+//     up the whole of a dim scene's lost light (the Stevens / Hunt effects the model was fitted to). The average is shown
+//     at its brightness over daylight's (meter_shown_ratio: Q(L) / Q of an 18% world under the reference day, 4 726
+//     cd/m^2 - 1 for daylight, 0.90 for a 2 830 cd/m^2 noon, 0.22 for a 3.4 cd/m^2 hall floor, 0.13 for a 0.24 cd/m^2
+//     hall, 0.046 for the full moon's 0.018 cd/m^2 world) times what the curve in use shows middle grey at, and the key is
+//     the exposed light the curve shows there (shown_grey inverted by halving in stops - round NK's display-referred
+//     construction). It replaced (round ADAPT) Krawczyk, Myszkowski and Seidel 2005's key a = 1.03 - 2 / (2 +
+//     log10(L + 1)) through Reinhard's a / (1 + a) (round NK), which flattened below ~1 cd/m^2 (a / (1 + a) -> 0.029, the
+//     share 0.072): a 0.004 cd/m^2 cistern was shown 0.3 stop under a 0.16 cd/m^2 hall, every dim place about alike;
+//     Q keeps falling there (the cistern 2.6 stops under the hall). Ward 1994's contrast-based scale factor (Blackwell's
+//     threshold data) was weighed and left: its foveal cones' thresholds put the full moon's world at 0.8 % of
+//     daylight's grey - black. Daylight's average keeps middle grey 0.18 exactly, whatever the curve; brighter / dimmer
+//     daylight scenes move about 0.2 shown stops a stop (a sunlit snowfield looks brighter than an overcast street);
+//     stops = log2(key / L) within the camera's range (camera_stops_range: the exposure
+//     values its aperture, shutter and sensitivity reach - Unreal's min / max EV100) (meter_target_stops). With the
+//     dark-adaptation floor below that is one formula: stops(L) = log2(key(L') / L'), L' = max(L, the full moon's 18 %
+//     world) - log2(key(L) / L) falls as L rises, so the floor holds the moonlit exposure for anything darker;
 //   - over time as a camera's auto exposure: exponential, kMeterDarkenSeconds toward darker, kMeterBrightenSeconds back
 //     (1 - 1/e of the way; meter_adapt - Unreal's "exponential" adaptation; no overshoot, so no oscillation: the meter
 //     reads the unexposed light, so the exposure never feeds back into what it meters), a new viewport or a lighting cut
@@ -181,7 +194,8 @@ inline constexpr float kMeterCentre = 0.3F;
 // (round PHOTOMETRY - the user's dark-adaptation floor, 2026-12-04: UE5's Min EV100, one value for every level) The least
 // is the exposure the meter gives the brightest natural night - an 18 % world under the full moon overhead (the sky
 // model's: rt_daylight.h moon_irradiance through the clear air, 0.31 lux - 0.018 cd/m^2), shown as the compensation curve
-// shows it: EV100 -0.55 (vulkan_hdr_check works it out from the models and checks this value). A place lit less than
+// shows it: EV100 -0.03 (round ADAPT: through CIECAM02's curve - Krawczyk's had put it at -0.55; vulkan_hdr_check works
+// it out from the models and checks this value). A place lit less than
 // moonlight - a cistern 127 m from its lamp at 0.1 lux - is shown darker than a moonlit field, never brought up past
 // it. Round L's least was a low-light video camera's (f/1.4, 1/30 s, ISO 102 400: -4.1), which lifted that cistern by
 // +17.8 stops. (An eye's own limit - a 7 mm pupil, Bloch's 0.1 s, about ISO 800: EV100 2.9 - was tried: it showed the
@@ -189,7 +203,7 @@ inline constexpr float kMeterCentre = 0.3F;
 // reflected-light calibration's (ISO 2720, K 12.5) -
 // the luminance it puts at kMeterKey, L, is EV100 = log2(L x 100 / K) (camera_ev100). rt_exposure_adapt: on / off (off -
 // a fixed camera at the reference day's exposure); rt_exposure the player's exposure compensation after it.
-inline constexpr float kCameraLeastEv100 = -0.55F;
+inline constexpr float kCameraLeastEv100 = -0.03F;
 inline constexpr float kCameraMostEv100 = 21.0F;
 inline constexpr float kMeterMostStops = 40.0F;
 [[nodiscard]] float camera_ev100(float stops);
@@ -224,8 +238,19 @@ void meter_count(MeterHistogram* histogram, float luminance, float weight);
 // (round NK) A grey of exposed linear light `exposed` as `tone`'s curve shows it (linear display light: contrast and the
 // curve, no saturation, no grade table, no exposure) - the meter's shown_grey.
 [[nodiscard]] float shown_grey(const ToneParameters& tone, float exposed);
-// (round NK) The share of daylight's displayed middle grey a metered average is shown at: Reinhard's a / (1 + a) of
-// Krawczyk's key a for its luminance over the same for the reference day's (1 for daylight's average).
+// (round ADAPT) The compensation curve's model - CIECAM02 (CIE 159:2004), "The metering" above: an average surround's c
+// and the background's share n = Y_b / Y_w = 0.2 - its induction factor N_bb = 0.725 (1 / n)^0.2 and exponent
+// z = 1.48 + sqrt(n).
+inline constexpr double kCamSurround = 0.69;
+inline constexpr double kCamBackground = 20.0;
+inline constexpr double kCamInduction = 1.0003040045593807; // 0.725 x 5^0.2
+inline constexpr double kCamExponent = 1.9272135954999579;  // 1.48 + sqrt(0.2)
+// The luminance-level adaptation factor F_L at the adapting luminance `adapting` (cd/m^2).
+[[nodiscard]] double adaptation_factor(double adapting);
+// The brightness Q of the adapting field's own grey (Y_b) at the adapting luminance `adapting` (cd/m^2).
+[[nodiscard]] double adapted_brightness(double adapting);
+// The share of daylight's displayed middle grey a metered average (linear, the unit) is shown at: adapted_brightness of
+// its luminance over the reference day's 18 % world's (1 for daylight's average).
 [[nodiscard]] float meter_shown_ratio(float mean);
 // The key for a metered average (linear, exposed): the light `tone`'s curve shows at meter_shown_ratio x what it shows
 // kMeterKey at (the compensation curve: log2(key / kMeterKey) stops).

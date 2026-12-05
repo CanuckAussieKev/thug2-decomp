@@ -444,6 +444,9 @@ level; `shaping` if a level's floods need it.
   (thug2_vulkan_restir_check's photometry case: +0.1 % of Lambert's) - there was no absolute scale error; Training's
   hall reads 0.16 cd/m^2 where the view is its upper walls (the troffers hang at 11.6 m in a hall 44 m high and light
   down) and 3.4 cd/m^2 on the floor under them (~35 lux: 538 000 lm over its 11 000 m^2).
+  **Round ADAPT:** the compensation curve is CIECAM02's brightness (vulkan_hdr.h "The metering"; docs/design/vulkan.md
+  "Round ADAPT") - the hall view's average shown at 13 % of a day's grey (Krawczyk's 17 %), the floor re-derived through
+  it at EV100 -0.03 (was -0.55).
 - **Losing "what the original meant"**: accepted by the user's decision - the original's vertex colours remain only in
   the draft tool's evidence and the Direct3D 9 renderer.
 - **Photo-mode term views**: one session's photo-mode `lamps` view at Barcelona came out without lamps #229 / #411

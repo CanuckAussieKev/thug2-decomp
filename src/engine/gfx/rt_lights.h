@@ -376,8 +376,8 @@ struct ViewLightRequest {
 // it no longer shows (Frostbite's influence radius from a threshold, Lagarde and de Rousiers 2014; Unreal's attenuation
 // radius with its windowed falloff - the same (1 - (d / r)^4)^2 window light_falloff applies). The threshold is an
 // illuminance: kLampReachLux, a starlit night's light - about 7 stops under middle grey at round L's least exposure
-// (EV100 -4.1; round PHOTOMETRY's least, the full moon's -0.55, puts it 10 stops under) - so the window's last stretch lies
-// under anything the camera shows. Before, a found emitter reached 12
+// (EV100 -4.1; round PHOTOMETRY's least, the full moon's -0.55 - round ADAPT's -0.03 -, puts it 10 stops under) -
+// so the window's last stretch lies under anything the camera shows. Before, a found emitter reached 12
 // cores (200 - 1500 units) and a light node its original's outer radius, where its light was still ~5 lux (rt_relit.h
 // kGameLightReachLux): at night, metered for ~1 lux, a pool's edge was a sharp circle.
 // The intensity: the light right at the lamp (Emitter::intensity, the global unit) x unit_illuminance x its core's area

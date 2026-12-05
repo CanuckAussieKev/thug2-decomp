@@ -5330,6 +5330,33 @@ relit bake, LAMPS1-6, the fixtures, the light cards and the relit data reader mo
   gives an 18 % world under the full moon overhead (worked out from rt_daylight's moon and the sky model's ground light
   and checked by vulkan_hdr_check).
 
+### Round ADAPT: the compensation curve from CIECAM02 (the eye's incomplete adaptation)
+
+- **The model** (vulkan_hdr.h "The metering"; `adaptation_factor`, `adapted_brightness`, `meter_shown_ratio`, the meter
+  shader's `cam_brightness`): CIECAM02 (CIE 159:2004; Moroney et al. 2002) - the brightness Q of the metered average as
+  an eye adapted to it sees it: the average is the adapting luminance L_A and the background's grey (Y_b 20 of a white
+  5 x L_A), an average surround (c 0.69, N_bb = 0.725 x 5^0.2, z = 1.48 + sqrt 0.2), the grey's cone signals equal.
+  Q = (4 / c) sqrt(J / 100) (A_w + 4) F_L^0.25, F_L = 0.2 k^4 (5 L_A) + 0.1 (1 - k^4)^2 (5 L_A)^(1/3), k = 1 / (5 L_A + 1).
+  The average is shown at Q(L) / Q(4 726 cd/m^2 - the reference day's 18 % world) of daylight's displayed grey, through
+  the curve in use (round NK's construction). Points (share of daylight's grey): 0.004 cd/m^2 0.022, 0.0176 (full moon)
+  0.046, 0.1 0.104, 0.24 (Training's hall view) 0.132, 1 0.174, 3.36 (the hall's floor) 0.222, 30 0.35, 300 0.56,
+  2 833 0.90, 4 726 1, 20 000 1.36. Krawczyk's key (round NK) gave 0.074, 0.081, 0.12, 0.172, 0.34, 0.53, 0.78, 0.93,
+  0.98, 1, 1.02: flat below ~1 cd/m^2 (the cistern 0.3 stop under the hall) and flat in daylight.
+- **The floor**, one formula with the curve: stops(L) = log2(key(L') / L'), L' = max(L, the full moon's 18 % world) -
+  kCameraLeastEv100 re-derived through this curve: -0.55 -> -0.03 (vulkan_hdr_check).
+- **Past the curve's white**: a scene so bright its brightness would be shown over the curve's white is put at the least
+  exposure that shows white (the key search's target capped) - without it the exposure jumped up at ~2e8 cd/m^2.
+- **Weighed and left**: Ward 1994's contrast-based scale factor (Blackwell's threshold data, foveal cones): Training's
+  hall at 6 % of daylight's grey, but the full moon's world at 0.8 % - black (the user had turned down a black moonlit
+  night in round PHOTOMETRY). Ferwerda et al. 1996's threshold model with the rods: the hall 14 %, the moonlit world 12 %
+  - visibility, not brightness: no darker than Krawczyk.
+- **In the game** (THUG2-3, 1280 x 720, before | after; displayed mean of the 8-bit picture): Training's hall view
+  metered 0.24 cd/m^2, +12.66 | +12.49 stops, 54 | 49; outside 0.12, +13.41 | +13.27, 23 | 22; the hall's floor 0.82,
+  +11.42 | +10.83; BA's fountain 0.57 - 0.68, +11.79 | +11.11, 53 | 42; BA's cistern 0.004, EV100 -0.53 | -0.01, 23 | 16;
+  NJ's start 0.001, -0.55 | -0.03, 10 | 6; AU noon 2 810, +0.74 | +0.65, 95 | 92; BO noon (a street in shade) 900,
+  +2.36 | +2.06, 114 | 106; school noon 7 207, -0.60 | -0.52, 84 | 85. Daylight scenes move ~0.2 shown stops a stop
+  (CIECAM02's Stevens effect): the BO street, a fifth of the reference day's light, 0.3 stop darker.
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
