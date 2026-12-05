@@ -336,6 +336,28 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
     self-lit and textured triangles, the light cards' texels) and its sun fit still live in `rt_record.cpp`, run only by
     `-relit-bake`.
 
+- **As built (round LD2b, 2026-12-05) - no baked vertex colour as light anywhere a view is lit per surface.** LD2 left
+  three kinds of world draw taking the original's vertex colour (the bake) as their light once the store's colour word was
+  gone: Barcelona's fountain showed a bright blue caustic pattern and the square beside it went dark. One rule now
+  (`ff_key.h kVertexNeutralColour`, given by `vulkan_surface_light.cpp surface_light_finish`): a draw whose light is the
+  light inputs' takes the game's neutral vertex colour (0.5 - light 1; its alpha kept), so its program makes its material
+  under white light, and its light comes from the inputs:
+  - a world draw with a store lit per pixel (its store's vertices without words - animated ones - lit the same way, no
+    emission: before, their vertex colour was their environment's light);
+  - a filter - a draw that multiplies what is under it (the game's modulate and multiply-colour modes, `filters`; the
+    rays' `kSeenThrough` for the same modes): never lit, its colour a factor on the lit surface under it. Before, a store's
+    filter was lit per pixel without inputs - ~0 at night, the surface under it multiplied towards black;
+  - rt_water's water reading the front layer: its colour the program's under the neutral light, lit by layer 1's light -
+    its own, or where layer 1 is a see-through surface in front of it (the fountain's mist, a sheet above) that surface's
+    (the nearest see-through surface's light, the particles' rule; the lighting volume's job once U3 takes particles out of
+    layer 1); its sun glitter by layer 1's disc visibility. No layer 1 there: no light.
+  The original's vertex colours still reach the picture as light only where a view is not lit per surface (no ray tracing,
+  multisampled targets, a target other than the view's, cel shading - which bands the original's light by design), in a
+  colour lit already that the per-pixel lighting can't take (`kLightShare`: a program reading no stage-0 coordinates,
+  point sprites - their colour x the inputs' shares), rt_water's water in a view without a front layer (ReSTIR GI off),
+  and a surface without a store lit per pixel (unlit objects, billboards - the colour's indirect share x the indirect
+  visibility, which is 0 wherever ReSTIR GI lit the pixel).
+
 **LD3 - the editor.** Section 4, in the level editor plugin and photo mode; the leak check; `lights_sync.ts`.
 - Accept (the user's): turning lamp #164 (the fence) off and #229 off takes under a minute each and survives a reload;
   a troffer set to "lights up: down" stops lighting Training's ceiling; "same lamp everywhere" finds the hall's

@@ -490,7 +490,11 @@ every removed setting (the Options screen loses rows, defaults change).
 (no relit data needed - tier A's "the level isn't relit" case gone), the light store is the light file's emission and
 flags. Left for U6: `rt_ao`, `rt_gi` and the lamps pass in the views not lit per surface (cel shading, MSAA), the VEIL
 pane path reachable only when ReSTIR GI fails, grass's layer 0 (E7 - its probe is the open sky's until then), and
-`thug2_vulkan_rt_lights_check`'s per-surface cases (round V, DB, DECAL, CPU2, EQUAL) written for the passes tier.
+`thug2_vulkan_rt_lights_check`'s per-surface cases (round V, DB, DECAL, CPU2, EQUAL) written for the passes tier - (round
+LD2b) rewritten: their expected pictures worked out from the light inputs read back (ReSTIR DI's and GI's), every frame
+drawn after `restart_light_sequence_locked` (the light passes' histories and random sequences from a fresh start) so two
+renders of one scene are the same to the bit. Round LD2b also lit the last draws that took the original's vertex colour as
+light (lights-data.md "As built (round LD2b)").
 
 **Lights as authored data (round LIGHTDATA, docs/design/lights-data.md - a design for the user's approval).** The four shots that started it: every wrong light was an inferred lamp (a chain-link fence quad, a far lamp-texel panel), not a bake term or a leak. Proposed: a per-level light file drafted from LAMPS1-6's rules and corrected by the user in the editor; the renderer reads nothing of the original's bake as light; the passes tier goes with it (U6).
 
