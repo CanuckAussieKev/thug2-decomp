@@ -351,6 +351,14 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
     its own, or where layer 1 is a see-through surface in front of it (the fountain's mist, a sheet above) that surface's
     (the nearest see-through surface's light, the particles' rule; the lighting volume's job once U3 takes particles out of
     layer 1); its sun glitter by layer 1's disc visibility. No layer 1 there: no light.
+    Such water is never lit by the surface path as well (rt_pbr's surface map had made some of the fountain's sheets lit
+    per pixel without the inputs: black at night under the water shader - the square right of the skater, 0.72 of LD1's).
+  - Cost (LD2's "+1.9 ms at TR"): not the device's - base / after / after / base at Training at night, 2560 x 1440 drawn
+    (DLSS from 67 %), device span 13.85 / 13.62 - 13.86 / 13.58 - 13.67 / 13.65 - 13.99 ms. It was the main thread: since
+    LD2 the lit world's sun and sky are the clock's, published every frame, and a running clock moved them by a millionth a
+    frame - ReSTIR GI's sky grid (its alias tables built on the main thread, ~9 ms) and the light table were made again
+    every other frame (27 frames drawn a second where LD1 drew 38). Their keys now take the light in 1/32-stop steps and
+    the direction in 1/1024 (`vulkan_restir_gi.cpp mix_light`, `mix_direction`).
   The original's vertex colours still reach the picture as light only where a view is not lit per surface (no ray tracing,
   multisampled targets, a target other than the view's, cel shading - which bands the original's light by design), in a
   colour lit already that the per-pixel lighting can't take (`kLightShare`: a program reading no stage-0 coordinates,
