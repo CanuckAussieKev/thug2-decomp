@@ -37,7 +37,14 @@
 //      each sample weighed by its reservoir's share of every reservoir's density for it - each neighbour's target and a
 //      ray from its surface (round PT4c: the generalised balance heuristic, Lin et al. 2022; was 1 / Z, Bitterli et al.
 //      2020's uniform weights - neighbours' outliers kept and spread: boiling patches), a ray from the pixel in its
-//      target; the temporal step keeps 1 / Z (a ray from last frame's surface). Unbiased for a scene that stands still; where the
+//      target; the temporal step keeps 1 / Z (a ray from last frame's surface). (Round BUDGET: no rays for the weights -
+//      Z by the targets alone. Round LD5: the spatial step's weights the balance heuristic over every taken surface's
+//      unshadowed target, the temporal step's 1 / Z but where the visible lights' factor of a light changed since last
+//      frame - there the balance heuristic too.) (Round LD5) The light grid's visible lights: what the shading's ray found
+//      of each pixel's light, kept a cell for 8 frames - a light its cell's rays were blocked from and reached from none
+//      has its target x 1/128, one no ray tried x the share of the cell's rays that reached their light, and 2 of the 8
+//      candidates are drawn from the cell's seen lights that brought the most (MegaLights' visible-light hash -
+//      vulkan_restir_di.cpp kVisibleKeep). Unbiased for a scene that stands still; where the
 //      scene moves, last frame's reservoir was made against last frame's occluders (the stated bias - small, a frame's
 //      worth). The result (the light x its visibility x W) goes into the lamps input (a white diffuser's radiance, the
 //      frame's pre-exposed unit) and on the traced albedo into lamps_on; (round BR) the same sample through the surface's
@@ -73,6 +80,9 @@ struct RestirOverrides {
     // temporal reuse, the boiling filter
     bool permutation = true;
     bool boiling_filter = true;
+    // (round LD5) the light grid's visible lights guide the candidates and targets (vulkan_restir_di.cpp kVisibleKeep) -
+    // false: the unguided estimator, the check's comparison
+    bool guide = true;
     uint32_t seed = 0;
 };
 // (kept as they are: the reservoirs carry on - the lamps may move between frames; forget_restir_history drops them)

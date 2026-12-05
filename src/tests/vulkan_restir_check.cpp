@@ -27,6 +27,9 @@
 //     within 1 % of each other (ReSTIR's and the reference's);
 //   - (round PHOTOMETRY) the absolute scale: a light file's lamp in lumens (the disc) over the floor - the floor's
 //     illuminance in lux (the lamps' light x rt_sky.h unit_illuminance) within 3 % of Lambert's polygon formula;
+//   - (round LD5) a far lamp seen through a hole in a roof, 48 bright lamps hidden over it: the lit floor's mean guided by
+//     the light grid's visible lights and unguided both within 2 % of the exact light (the guide unbiased), each pixel's
+//     variation over the frames at least 2 x lower guided;
 //   - no estimate NaN or infinite; the validation layer silent; the passes' device time printed.
 //   thug2_vulkan_restir_check [--device N] [--display N] [--no-validation]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
@@ -242,6 +245,27 @@ std::vector<Triangle> layer_triangles()
     const double h = kLayerHalf;
     const double y = kLayerLift;
     return {{.corners = {{{-h, y, -h}, {h, y, -h}, {h, y, h}}}}, {.corners = {{{-h, y, -h}, {h, y, h}, {-h, y, h}}}}};
+}
+
+// (round LD5) A roof over the floor at kRoofY (over the camera) with a square hole of kHoleHalf round the y axis: a far lamp
+// high over the hole lights the floor under it through the hole alone (Barcelona's cistern: the far lamps seen through its
+// one opening), the lamps just over the roof light none of the floor seen.
+constexpr double kRoofY = 600.0;
+constexpr double kHoleHalf = 60.0;
+std::vector<Triangle> roof_triangles()
+{
+    const double h = kFloorHalf;
+    const double g = kHoleHalf;
+    const double y = kRoofY;
+    const auto rect = [y](double x0, double z0, double x1, double z1) {
+        return std::array<Triangle, 2>{Triangle{.corners = {{{x0, y, z0}, {x1, y, z0}, {x1, y, z1}}}},
+                                       Triangle{.corners = {{{x0, y, z0}, {x1, y, z1}, {x0, y, z1}}}}};
+    };
+    std::vector<Triangle> out;
+    for (const std::array<Triangle, 2>& two : {rect(-h, g, h, h), rect(-h, -h, h, -g), rect(g, -g, h, g), rect(-h, -g, -g, g)}) {
+        out.insert(out.end(), two.begin(), two.end());
+    }
+    return out;
 }
 
 struct SceneMesh {
@@ -694,6 +718,7 @@ struct RunPlan {
     bool temporal = true;
     bool grid = true; // (round PT4c) the initial candidates from the light grid (false: the list by power)
     bool denoiser = true; // (round PT4d) permutation sampling and the boiling filter (restir_denoiser_glsl)
+    bool guide = true;    // (round LD5) the light grid's visible lights guide the candidates (false: unguided)
     float roughness = kRoughness; // (round BR) every surface's
     std::function<Vec3(int)> camera;
     std::function<bool(int)> counted;
@@ -718,6 +743,7 @@ Answer restir(render::Gpu& gpu, const Targets& targets, std::span<const SceneMes
         overrides.grid = plan.grid;
         overrides.permutation = plan.denoiser;
         overrides.boiling_filter = plan.denoiser;
+        overrides.guide = plan.guide;
         overrides.seed = 977U + (static_cast<uint32_t>(batch) * 104729U);
         overrides.lamps = plan.lamps_at(0);
         overrides.lamps_surfaced.assign(overrides.lamps.size(), 0);
@@ -1417,6 +1443,152 @@ void check_device(render::Gpu& gpu, Tally* tally)
                      text::format("... the mean %.6f (%+.2f %%; without %+.2f %%), exact %.6f", with_grid.mean,
                                   100.0 * (with_grid.mean - exact_mean) / std::max(exact_mean, 1e-12),
                                   100.0 * (correlated.mean - exact_mean) / std::max(exact_mean, 1e-12), exact_mean));
+    }
+
+    // 8. (round LD5) a lamp seen through a small opening: the floor under a roof with a hole, lit only by a far lamp high
+    // over the hole, 48 bright lamps just over the roof hiding it from every candidate's share (their unshadowed light ~200
+    // x the far lamp's). The lit floor's mean over many frames guided by the light grid's visible lights and unguided -
+    // both within 2 % (or 3 standard errors) of the exact light: the guide changes how the light is found, not how much;
+    // each pixel's variation over the frames at least 2 x lower guided.
+    text::print("a far lamp seen through a hole in a roof, 48 bright lamps hidden over it, standing still:\n");
+    {
+        SceneMesh roof;
+        if (make_mesh(gpu, roof_triangles(), false, &roof)) {
+            const std::array<SceneMesh, 2> roofed{core::at(meshes, 0), roof};
+            const Vec3 far_lamp{0.0, 2400.0, 0.0};
+            std::vector<rt::Emitter> opening{lamp_at(far_lamp, 5.0F, 30.0F)};
+            for (int i = 0; i < 48; ++i) {
+                const double angle = 2.0 * kPi * i / 48.0;
+                const double distance = 250.0 + (10.0 * i);
+                opening.push_back(lamp_at({distance * std::cos(angle), kRoofY + 50.0, distance * std::sin(angle)}, 5.0F, 20.0F));
+            }
+            // the floor's point under pixel i, and the lamps' light a white diffuser there gets through the hole (a lamp
+            // is seen where the line to its point crosses the roof's plane inside the hole - `margin` of it)
+            const auto floor_at = [](std::size_t i) {
+                const Vec3 d = pixel_ray(kEyeA, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5);
+                return add(kEyeA, mul(d, -y_of(kEyeA) / y_of(d)));
+            };
+            const auto through_hole = [](const Vec3& p, const std::array<float, 3>& q, double margin) {
+                const double qy = core::at(q, 1);
+                if (!(qy > kRoofY)) {
+                    return true;
+                }
+                const double t = kRoofY / qy;
+                const double x = x_of(p) + (t * (core::at(q, 0) - x_of(p)));
+                const double z = z_of(p) + (t * (core::at(q, 2) - z_of(p)));
+                return std::abs(x) < kHoleHalf * margin && std::abs(z) < kHoleHalf * margin;
+            };
+            const auto light_at = [&opening, &through_hole](const Vec3& p, double margin, bool* far_seen) {
+                const std::array<float, 3> at{static_cast<float>(x_of(p)), 0.0F, static_cast<float>(z_of(p))};
+                double light = 0.0;
+                for (std::size_t k = 0; k < opening.size(); ++k) {
+                    const rt::Emitter& lamp = core::at(opening, k);
+                    const rt::LampShape shape{.position = lamp.position, .shape = lamp.shape, .axis = lamp.axis,
+                                              .half_length = lamp.half_length, .core = lamp.core, .reach = lamp.reach};
+                    std::array<float, 3> toward{};
+                    const float g = rt::lamp_geometry(shape, at, {0.0F, 1.0F, 0.0F}, &toward);
+                    if (g > 0.0F && through_hole(p, toward, margin)) {
+                        light += static_cast<double>(lamp.intensity * g);
+                        if (k == 0 && far_seen != nullptr) {
+                            *far_seen = true;
+                        }
+                    }
+                }
+                return light;
+            };
+            std::vector<uint8_t> lit(static_cast<std::size_t>(kWidth) * kHeight, 0);
+            std::vector<std::size_t> lit_pixels;
+            double exact_lit = 0.0;
+            for (std::size_t i = 0; i < lit.size(); ++i) {
+                const Vec3 d = pixel_ray(kEyeA, static_cast<double>(i % kWidth) + 0.5, static_cast<double>(i / kWidth) + 0.5);
+                if (!(y_of(d) < 0.0)) {
+                    continue;
+                }
+                bool inner = false; // (the far lamp seen through the hole's middle 0.8: no pixel at a shadow's edge)
+                static_cast<void>(light_at(floor_at(i), 0.8, &inner));
+                if (inner) {
+                    core::at(lit, i) = 1;
+                    lit_pixels.push_back(i);
+                    exact_lit += light_at(floor_at(i), 1.0, nullptr);
+                }
+            }
+            exact_lit /= static_cast<double>(std::max<std::size_t>(lit_pixels.size(), 1));
+            struct Seen {
+                double mean = 0.0;
+                double sigma = 0.0;    // the runs' means' standard error
+                double temporal = 0.0; // each pixel's standard deviation over the frames (RMS over the pixels) / the mean
+            };
+            constexpr int kRuns = 4;
+            constexpr int kFrames = 160;
+            const auto run = [&](bool guide) {
+                RunPlan p = plan;
+                p.guide = guide;
+                p.batches = kRuns;
+                p.frames = kFrames;
+                p.settle = 32;
+                p.lamps_at = [&opening](int /*frame*/) { return opening; };
+                std::vector<double> sums(lit_pixels.size(), 0.0);
+                std::vector<double> squares(lit_pixels.size(), 0.0);
+                std::vector<double> run_means;
+                double variance = 0.0;
+                p.each_frame = [&](int frame, const vk::RestirAccumulation& image) {
+                    if (frame == 0) {
+                        run_means.push_back(0.0);
+                        std::fill(sums.begin(), sums.end(), 0.0);
+                        std::fill(squares.begin(), squares.end(), 0.0);
+                    }
+                    double frame_sum = 0.0;
+                    for (std::size_t k = 0; k < lit_pixels.size(); ++k) {
+                        const std::size_t i = core::at(lit_pixels, k);
+                        const double v = i < image.last_light.size() ? core::at(image.last_light, i) : 0.0;
+                        core::at(sums, k) += v;
+                        core::at(squares, k) += v * v;
+                        frame_sum += v;
+                    }
+                    run_means.back() += frame_sum / static_cast<double>(std::max<std::size_t>(lit_pixels.size(), 1)) / kFrames;
+                    if (frame == kFrames - 1) {
+                        for (std::size_t k = 0; k < lit_pixels.size(); ++k) {
+                            const double m = core::at(sums, k) / kFrames;
+                            variance += std::max(0.0, (core::at(squares, k) / kFrames) - (m * m));
+                        }
+                    }
+                };
+                const Answer got = restir(gpu, targets, roofed, p, lit, &read);
+                not_finite += got.not_finite;
+                Seen out;
+                const auto runs = static_cast<double>(std::max<std::size_t>(run_means.size(), 1));
+                for (const double m : run_means) {
+                    out.mean += m / runs;
+                }
+                double spread = 0.0;
+                for (const double m : run_means) {
+                    spread += (m - out.mean) * (m - out.mean);
+                }
+                out.sigma = run_means.size() > 1 ? std::sqrt(spread / (runs - 1.0) / runs) : 0.0;
+                out.temporal = std::sqrt(variance / runs / static_cast<double>(std::max<std::size_t>(lit_pixels.size(), 1))) /
+                               std::max(exact_lit, 1e-12);
+                return out;
+            };
+            const Seen guided = run(true);
+            const Seen unguided = run(false);
+            const auto close_to_exact = [exact_lit](const Seen& seen) {
+                return std::abs(seen.mean - exact_lit) <= std::max(kAgreement * exact_lit, 3.0 * seen.sigma);
+            };
+            tally->check(read && lit_pixels.size() > 100 && close_to_exact(guided) && close_to_exact(unguided),
+                         text::format("the %zu pixels lit through the hole, %d runs of %d frames: guided %.6f +- %.6f (%+.2f %%), "
+                                      "unguided %.6f +- %.6f (%+.2f %%), exact %.6f",
+                                      lit_pixels.size(), kRuns, kFrames, guided.mean, guided.sigma,
+                                      100.0 * (guided.mean - exact_lit) / std::max(exact_lit, 1e-12), unguided.mean,
+                                      unguided.sigma, 100.0 * (unguided.mean - exact_lit) / std::max(exact_lit, 1e-12),
+                                      exact_lit));
+            tally->check(read && guided.temporal > 0.0 && guided.temporal * 2.0 < unguided.temporal,
+                         text::format("... each pixel's variation over the frames / the mean: guided %.3f, unguided %.3f (x %.2f)",
+                                      guided.temporal, unguided.temporal,
+                                      unguided.temporal > 0.0 ? guided.temporal / unguided.temporal : 0.0));
+        } else {
+            tally->check(false, "the roof mesh made");
+        }
+        release_mesh(gpu, &roof);
     }
 
     // (round ALBEDO - round NOBIAS3's layer rule) a cut-out blended layer lying on the floor (the floor's material layer to
