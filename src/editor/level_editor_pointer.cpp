@@ -19,6 +19,7 @@
 #include "editor/level_editor_carry.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_lights.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
@@ -430,6 +431,9 @@ namespace internal {
 void handle_clicks(EditorFrame& editor_frame)
 {
     Mouse& input = editor_frame.input;
+    if (lights::takes_clicks()) {
+        input.left_presses_ = 0; // (round LD3: the Lights mode's - its clicks pick lights, not the editor's selection)
+    }
     const bool shift = editor_frame.shift;
     const bool ctrl = editor_frame.ctrl;
     const bool alt = editor_frame.alt;

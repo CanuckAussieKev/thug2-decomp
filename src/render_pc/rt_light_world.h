@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
@@ -123,6 +124,58 @@ struct HiddenKept {
 // `loading` true while the loading screen is up.
 inline constexpr double kFirstLightMostSeconds = 10.0;
 [[nodiscard]] bool hold_first_light(bool loading);
+// --- (round LD3) the Lights mode's (render_pc/lights_mode.h): the level's light file edited in the game ---------------
+// The file the world is lit by now (as read, or as edited since); null: no level. `found` false: the level has no file
+// (an edit makes one).
+struct FileNow {
+    const rt::LightFile* file = nullptr;
+    bool found = false;
+    bool edited = false; // (changed since it was read or saved)
+    std::string path;    // (where it is read from and saved to: thug2-decomp-lights\<scene>.json beside the exe)
+};
+[[nodiscard]] FileNow light_file_now();
+// The level's file replaced in memory by `file` (an edit - not written to disk): the lights whose surfaces, faces, pattern
+// or colour changed are matched again (the world meshes of their surfaces' keys - the emission writer rewrites those
+// stores at the next update, as at a reading), the others keep their match (their flux or switch is the stores' state:
+// those stores are written again). The same path a reading takes: match_entry, measure_entry, write_store. False: no
+// level.
+bool edit_light_file(rt::LightFile file);
+// The file now written where it is read from; "" when written, else why not. The file then counts as read (not edited).
+[[nodiscard]] std::string save_light_file();
+// A number that moves on whenever what the lights match may have changed (an edit, a reading, a mesh met or gone).
+[[nodiscard]] uint64_t lights_version();
+// A triangle of the world (its corners where it is drawn).
+using Triangle = std::array<std::array<float, 3>, 3>;
+// Each light's triangles where the world matches it now (every corner of them its own), by the file's order.
+void light_triangles(std::vector<std::vector<Triangle>>* per_light);
+// Each light's state now: matched wholly (not stale), on (0 - 1), the area it is drawn over (m^2) and its luminance.
+struct LightNow {
+    bool stale = false;
+    float on = 0.0F;
+    double drawn_m2 = 0.0;
+    float luminance = 0.0F;
+};
+void lights_now(std::vector<LightNow>* out);
+// What a ray hit (`mesh`, `primitive` - rt::ProbeResult's): the world mesh's surface key, the light whose triangle it is
+// (kNoLightHere: none), and the piece of the mesh it belongs to - that light's triangles in the mesh, or (no light) the
+// triangles joined to it (sharing a corner where they are drawn) - with their centroids as the light file names them.
+inline constexpr uint32_t kNoLightHere = 0xFFFFFFFFU;
+struct SurfaceHit {
+    bool found = false;
+    bool object = false;
+    uint32_t sector = 0;
+    uint32_t material = 0;
+    uint32_t texture = 0;
+    uint32_t light = kNoLightHere;
+    std::vector<Triangle> piece;
+    std::vector<std::array<float, 3>> centroids;
+};
+[[nodiscard]] bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out);
+// The copies of a fixture in the world (SAME LAMP EVERYWHERE): every piece of the meshes of `like`'s material and texture
+// - each light's triangles in a mesh, and the pieces of the triangles no light has - whose shape is `like`'s piece's
+// (light_file.h same_light_shape), `like`'s own among them.
+void fixture_copies(const SurfaceHit& like, std::vector<SurfaceHit>* out);
+
 // (the console's `rt probe`, `rt census`) A mesh's store, a world mesh's bucket, the state in a line.
 [[nodiscard]] std::string describe_mesh(rt::MeshId id);
 [[nodiscard]] std::string census_bucket(const WorldMesh& world);

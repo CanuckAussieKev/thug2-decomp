@@ -245,8 +245,10 @@ void put_word(std::span<uint8_t> bytes, std::size_t at, uint32_t value)
 }
 
 // A mesh of `triangles` (white, untextured) registered; `emitting`: with a light store whose every vertex emits
-// kDiscRadiance and has no tint.
-bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool emitting, SceneMesh* mesh)
+// kDiscRadiance and has no tint, from `faces` (round LD3 - the light's own faces, light_store.h kStoreFaces*: both
+// unless a case says otherwise).
+bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool emitting, SceneMesh* mesh,
+               uint32_t faces = rt::kStoreFacesBoth)
 {
     const std::size_t vertices = triangles.size() * 3;
     std::vector<uint8_t> bytes(vertices * kStride);
@@ -298,7 +300,8 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
     rt::ray_tracing()->set_material(mesh->material, surface);
     if (emitting) {
         rt::StoreWords words = rt::kStoreNone;
-        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas; // (a vertex with the store: no tint, its emission)
+        // (a vertex with the store: no tint, its faces, its emission)
+        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas | (faces << rt::kStoreFacesShift);
         core::at(words, rt::kStoreEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
         const std::vector<rt::StoreWords> stream(vertices, words);
         const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kStoreBytes);
@@ -1393,9 +1396,10 @@ void check_device(render::Gpu& gpu, Tally* tally)
             tally->check(false, "the object's disc made");
         }
         release_mesh(gpu, &object_disc);
-        // (round EMIT - an emitter's faces) the disc drawn one-sided: wound with its front up, away from the floor
-        // (rt::kFrontFaceSign - the disc as made), it sends nothing down; turned over, its front facing the floor, it
-        // sends the floor what the two-sided disc does (its luminance from the one face)
+        // (round EMIT - an emitter's faces; round LD3: the light's own, its store's - whatever its material) the disc
+        // sending from its front: wound with its front up, away from the floor (rt::kFrontFaceSign - the disc as made), it
+        // sends nothing down; turned over, its front facing the floor, it sends the floor what the disc sending both ways
+        // does (its luminance from the one face). Its material is drawn one-sided either way.
         constexpr uint32_t kOneSidedSeed = 0xE3171000U;
         for (const bool facing : {false, true}) {
             std::vector<Triangle> one_sided = disc_triangles();
@@ -1405,7 +1409,7 @@ void check_device(render::Gpu& gpu, Tally* tally)
                 }
             }
             SceneMesh disc;
-            if (!make_mesh(gpu, one_sided, true, &disc)) {
+            if (!make_mesh(gpu, one_sided, true, &disc, rt::kStoreFacesFront)) {
                 tally->check(false, "the one-sided disc made");
                 continue;
             }
@@ -1424,6 +1428,28 @@ void check_device(render::Gpu& gpu, Tally* tally)
                                       facing ? "facing the floor" : "up", lit.mean, lit.sigma,
                                       facing ? "its front sends: as two-sided" : "its back sends none", got.mean));
             release_mesh(gpu, &disc);
+        }
+        // (round LD3) the same disc, its front up, its light store saying its back sends (the light file's "back" - a
+        // troffer whose drawn face is up, set to light down): it sends the floor what the disc sending both ways does,
+        // whatever its material draws
+        {
+            SceneMesh disc;
+            if (make_mesh(gpu, disc_triangles(), true, &disc, rt::kStoreFacesBack)) {
+                rt::Material surface;
+                surface.colour = {1.0F, 1.0F, 1.0F, 1.0F};
+                surface.flags = rt::kOpaque;
+                rt::ray_tracing()->set_material(disc.material, surface);
+                const std::array<SceneMesh, 2> with_disc{meshes.front(), disc};
+                const Measured lit = run_batches(gpu, targets, with_disc, eye, overrides, 2, kOneSidedSeed + 2U, &read);
+                not_finite += lit.not_finite;
+                tally->check(read && within(lit.mean, lit.sigma, got.mean, got.sigma),
+                             text::format("the disc's light from its back (its front up, drawn one-sided): the floor's "
+                                          "direct light %.5f +- %.5f (as both ways: %.5f)",
+                                          lit.mean, lit.sigma, got.mean));
+                release_mesh(gpu, &disc);
+            } else {
+                tally->check(false, "the back-sending disc made");
+            }
         }
     }
 

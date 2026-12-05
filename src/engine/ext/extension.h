@@ -244,6 +244,14 @@ void held_frame();
 bool draws_2d();
 // True when any extension hides everything over the frame (hides_overlays).
 bool overlays_hidden();
+// (added by the Lights mode - render_pc/lights_mode.h) A picture is wanted (the screenshot key's): what pictures leave
+// out - the Lights mode's panel and marks over photo mode's picture - isn't drawn until it is taken. An overlay that was
+// drawn says so each frame (note_drawn_over_picture); the picture waits for a frame without one (take_drawn_over_picture:
+// whether one was drawn since the last ask).
+void want_picture(bool wanted);
+bool picture_wanted();
+void note_drawn_over_picture();
+bool take_drawn_over_picture();
 void device_lost();
 void before_screen_layout();
 bool uses_front_end_overlay();

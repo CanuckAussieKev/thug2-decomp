@@ -2566,7 +2566,7 @@ void check_round_l(Tally* tally)
         head.normal = {0.0F, -1.0F, 0.0F};
         const float y = (0.2126F * lamps[0].light[0]) + (0.7152F * lamps[0].light[1]) + (0.0722F * lamps[0].light[2]);
         head.emit = rt::scaled(lamps[0].light, lamps[0].luminance / unit_cd / y);
-        const rt::StoreWords words = rt::store_words(0U, head.emit);
+        const rt::StoreWords words = rt::store_words(0U, rt::kStoreFacesFront, head.emit);
         const float pre = 2000.0F;
         const std::array<float, 3> emitted = rt::stored_light(core::at(words, rt::kStoreEmitWord));
         const float frame_luma = ((0.2126F * emitted[0]) + (0.7152F * emitted[1]) + (0.0722F * emitted[2])) * pre;

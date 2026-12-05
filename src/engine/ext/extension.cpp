@@ -223,6 +223,26 @@ bool draws_2d()
     return true;
 }
 
+namespace {
+struct PictureState {
+    bool wanted = false;
+    bool drawn_over = false;
+};
+PictureState& picture_state()
+{
+    static PictureState made;
+    return made;
+}
+} // namespace
+
+void want_picture(bool wanted) { picture_state().wanted = wanted; }
+
+bool picture_wanted() { return picture_state().wanted; }
+
+void note_drawn_over_picture() { picture_state().drawn_over = true; }
+
+bool take_drawn_over_picture() { return std::exchange(picture_state().drawn_over, false); }
+
 bool overlays_hidden()
 {
     for (Extension* extension : registered()) {

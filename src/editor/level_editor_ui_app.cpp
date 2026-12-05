@@ -17,6 +17,7 @@
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_scene_tools.h"
+#include "editor/level_editor_lights.h"
 #include "editor/level_editor_split.h"
 #include "editor/level_editor_ui.h"
 #include "editor/level_editor_ui_layout.h"
@@ -404,6 +405,8 @@ void scene_panel(const Overlay* overlay, SceneOverlayFonts fonts)
                         from.y + (static_cast<float>(drawn.height) * to_window.y));
         list->AddImage(static_cast<ImTextureID>(texture), from, to);
     }
+    // (round LD3: the Lights mode's marks over the frame - level_editor_lights.h)
+    lights::draw_marks(list, {state.rect.x, state.rect.y, state.rect.width, state.rect.height});
     // (each view's overlay in it, the views' corner menus - level_editor_split.h; none in play)
     bool on_controls = false;
     if (overlay) {

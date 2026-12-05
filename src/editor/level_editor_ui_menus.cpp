@@ -128,7 +128,7 @@ void view_menu(const ShapeMesh& model, std::vector<Request>* requests)
         overlays::overlay_items(model, requests);
         ImGui::EndMenu();
     }
-    get_items({"collision", "faces", "occlusion"});
+    get_items({"collision", "faces", "occlusion", "lights"});
     ImGui::Separator();
     get_items({"content_browser", "browser"});
     gizmo_lines::behind_menu(); // (level_editor_gizmo_lines.h)

@@ -17,6 +17,7 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
+#include "engine/gfx/light_store.h"
 
 namespace render::rt {
 
@@ -798,9 +799,83 @@ float light_switch_sky(const LightSwitch& on)
     return 0.0F;
 }
 
-bool light_faces_differ(const LightEntry& light, bool two_sided)
+uint32_t light_faces_code(LightFaces faces)
 {
-    return two_sided ? light.faces != LightFaces::kBoth : light.faces != LightFaces::kFront;
+    switch (faces) {
+    case LightFaces::kFront:
+        return kStoreFacesFront;
+    case LightFaces::kBack:
+        return kStoreFacesBack;
+    case LightFaces::kBoth:
+        return kStoreFacesBoth;
+    }
+    return kStoreFacesFront;
+}
+
+double light_face_count(LightFaces faces) { return faces == LightFaces::kBoth ? 2.0 : 1.0; }
+
+LightShape light_shape(std::span<const LightTriangle> triangles)
+{
+    LightShape shape;
+    if (triangles.empty()) {
+        return shape;
+    }
+    std::array<double, 3> centre{};
+    for (const LightTriangle& t : triangles) {
+        for (const std::array<float, 3>& corner : t) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(centre, k) += static_cast<double>(core::at(corner, k));
+            }
+        }
+    }
+    const double corners = 3.0 * static_cast<double>(triangles.size());
+    for (double& c : centre) {
+        c /= corners;
+    }
+    for (const LightTriangle& t : triangles) {
+        std::array<double, 3> mid{};
+        for (const std::array<float, 3>& corner : t) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(mid, k) += static_cast<double>(core::at(corner, k)) / 3.0;
+            }
+            const double dx = static_cast<double>(corner[0]) - centre[0];
+            const double dy = static_cast<double>(corner[1]) - centre[1];
+            const double dz = static_cast<double>(corner[2]) - centre[2];
+            shape.size = std::max(shape.size, static_cast<float>(std::sqrt((dx * dx) + (dy * dy) + (dz * dz))));
+        }
+        const double dx = mid[0] - centre[0];
+        const double dz = mid[2] - centre[2];
+        shape.across.push_back(static_cast<float>(std::sqrt((dx * dx) + (dz * dz))));
+        shape.height.push_back(static_cast<float>(mid[1] - centre[1]));
+        const std::array<double, 3> e1{static_cast<double>(t[1][0] - t[0][0]), static_cast<double>(t[1][1] - t[0][1]),
+                                       static_cast<double>(t[1][2] - t[0][2])};
+        const std::array<double, 3> e2{static_cast<double>(t[2][0] - t[0][0]), static_cast<double>(t[2][1] - t[0][1]),
+                                       static_cast<double>(t[2][2] - t[0][2])};
+        const double cx = (e1[1] * e2[2]) - (e1[2] * e2[1]);
+        const double cy = (e1[2] * e2[0]) - (e1[0] * e2[2]);
+        const double cz = (e1[0] * e2[1]) - (e1[1] * e2[0]);
+        shape.area.push_back(static_cast<float>(0.5 * std::sqrt((cx * cx) + (cy * cy) + (cz * cz))));
+    }
+    std::ranges::sort(shape.across);
+    std::ranges::sort(shape.height);
+    std::ranges::sort(shape.area);
+    return shape;
+}
+
+bool same_light_shape(const LightShape& a, const LightShape& b, float tolerance)
+{
+    if (a.across.empty() || a.across.size() != b.across.size() || std::abs(a.size - b.size) > tolerance) {
+        return false;
+    }
+    const float area_tolerance = tolerance * std::max(1.0F, std::max(a.size, b.size));
+    for (std::size_t i = 0; i < a.across.size(); ++i) {
+        if (std::abs(core::at(a.across, i) - core::at(b.across, i)) > tolerance ||
+            std::abs(core::at(a.height, i) - core::at(b.height, i)) > tolerance ||
+            std::abs(core::at(a.area, i) - core::at(b.area, i)) > area_tolerance) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void match_light_triangles(std::span<const std::array<float, 3>> listed, std::span<const std::array<float, 3>> centroids,

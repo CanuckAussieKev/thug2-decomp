@@ -29,6 +29,7 @@
 #include "game/rider/paint_brushes.h"
 #include "game/rider/thaw_bmx.h"
 #include "render_pc/draft/lamp_inventory.h"
+#include "render_pc/lights_mode.h"
 #include "render_pc/texture_set_reload.h"
 
 namespace app {
@@ -83,6 +84,8 @@ void register_extensions()
     ext::add(mouse_menus::extension());
     ext::add(frontend::restart_tester::extension());
     ext::add(skater::thaw_bmx::extension());
+    // (round LD3: the Lights mode - its photo-mode frame drawn before the editor's; in the editor the editor draws it)
+    ext::add(render::lights_mode::extension());
     ext::add(editor());
     ext::add(sys::debug_mode::extension());
     ext::add(frontend::begin_level::extension());

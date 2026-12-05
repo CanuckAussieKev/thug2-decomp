@@ -795,6 +795,7 @@ void handle_event(const input::Event& event)
     if (event.type == input::EventType::kKeyDown && !event.repeat &&
         event.key == screenshot_state().key_) {
         screenshot_state().requested_ = true;
+        ext::want_picture(true); // (the Lights mode's panel and marks left out of it)
     }
 }
 
@@ -853,6 +854,8 @@ void prepare_all()
 
 void before_present(bool rendering)
 {
+    // (a picture waits for a frame without what pictures leave out - the Lights mode's panel: ext::picture_wanted)
+    const bool drawn_over = ext::take_drawn_over_picture();
     // Not original either - a frame series (start_series), also with the key off.
     tick_series(rendering);
     if ((screenshot_state().key_ == 0) && !screenshot_state().requested_ && !screenshot_job().job_ &&
@@ -880,9 +883,10 @@ void before_present(bool rendering)
         }
     }
     // (one at a time: a press while the last is still being written waits for it)
-    if (rendering && screenshot_state().requested_ && !screenshot_job().job_ && !notice_in_the_way()) {
+    if (rendering && screenshot_state().requested_ && !screenshot_job().job_ && !notice_in_the_way() && !drawn_over) {
         screenshot_job().notice_waits_ = 0;
         screenshot_state().requested_ = false;
+        ext::want_picture(false);
         get_take();
         screenshot_state().event_note_.clear();
     }
@@ -951,6 +955,7 @@ bool request_event_shot(const std::string& note)
     }
     screenshot_state().event_note_ = note;
     screenshot_state().requested_ = true;
+    ext::want_picture(true); // (the Lights mode's panel and marks left out of it)
     return true;
 }
 

@@ -3,7 +3,8 @@
 // (no brightness, a bad switch, another version, an object's surface without its triangles); a light's luminance and
 // radiance - a v34 lamp drafted (its flux and its surface's luminance) shows the radiance the relit data showed; the
 // triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
-// over the rule. Exit code 0 when every check passes.
+// over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE). Exit code 0 when every check
+// passes.
 
 #include <algorithm>
 #include <array>
@@ -223,9 +224,55 @@ void switches()
     expect(rt::light_game_light({.kind = rt::LightSwitchKind::kNode, .node = 7U}) == 7U &&
                rt::light_game_light({.kind = rt::LightSwitchKind::kAlways}) == 0U,
            "a light node's switch is the game's light");
-    rt::LightEntry light;
-    light.faces = rt::LightFaces::kBoth;
-    expect(!rt::light_faces_differ(light, true) && rt::light_faces_differ(light, false), "faces against the material's");
+    // (round LD3) a light's faces are its own: the light store's code and how many faces send
+    expect(rt::light_faces_code(rt::LightFaces::kFront) == 1U && rt::light_faces_code(rt::LightFaces::kBack) == 2U &&
+               rt::light_faces_code(rt::LightFaces::kBoth) == 3U,
+           "faces as the light store's code (front 1, back 2, both 3)");
+    expect(rt::light_face_count(rt::LightFaces::kBoth) == 2.0 && rt::light_face_count(rt::LightFaces::kFront) == 1.0 &&
+               rt::light_face_count(rt::LightFaces::kBack) == 1.0,
+           "both faces send twice the area");
+}
+
+// (round LD3 - SAME LAMP EVERYWHERE) a fixture's shape: the same moved and turned about the vertical, not another fixture
+void shapes()
+{
+    // a lamp head: a square lens (two triangles) and a fin rising beside it
+    const std::vector<rt::LightTriangle> head{
+        {{{0.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 6.0F}}},
+        {{{0.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 6.0F}, {0.0F, 0.0F, 6.0F}}},
+        {{{10.0F, 0.0F, 0.0F}, {12.0F, 12.0F, 0.0F}, {10.0F, 0.0F, 6.0F}}},
+    };
+    const auto placed = [&head](float angle, std::array<float, 3> at) {
+        std::vector<rt::LightTriangle> out = head;
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        for (rt::LightTriangle& t : out) {
+            for (std::array<float, 3>& p : t) {
+                const float x = (p[0] * c) - (p[2] * s);
+                const float z = (p[0] * s) + (p[2] * c);
+                p = {x + at[0], p[1] + at[1], z + at[2]};
+            }
+        }
+        std::reverse(out.begin(), out.end()); // (a copy's triangles in another order)
+        return out;
+    };
+    const rt::LightShape own = rt::light_shape(head);
+    expect(rt::same_light_shape(own, rt::light_shape(placed(1.1F, {500.0F, -40.0F, 2000.0F})), rt::kLightShapeTolerance),
+           "a copy moved and turned about the vertical is the same fixture");
+    std::vector<rt::LightTriangle> taller = head;
+    taller[2][1][1] = 16.0F; // (its fin higher)
+    expect(!rt::same_light_shape(own, rt::light_shape(taller), rt::kLightShapeTolerance), "another fixture isn't");
+    expect(!rt::same_light_shape(own, rt::light_shape(std::vector<rt::LightTriangle>(head.begin(), head.begin() + 2)),
+                                 rt::kLightShapeTolerance),
+           "nor is a part of it");
+    // a copy turned over (upside down: the vertical axis flipped) is another fixture - a lamp hangs one way
+    std::vector<rt::LightTriangle> flipped = head;
+    for (rt::LightTriangle& t : flipped) {
+        for (std::array<float, 3>& p : t) {
+            p[1] = -p[1];
+        }
+    }
+    expect(!rt::same_light_shape(own, rt::light_shape(flipped), rt::kLightShapeTolerance), "nor one turned upside down");
 }
 
 void triangles()
@@ -272,6 +319,7 @@ int main()
     refused();
     brightness();
     switches();
+    shapes();
     triangles();
     cards();
     rt::request_light_file_reload();
