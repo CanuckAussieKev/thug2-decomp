@@ -91,7 +91,7 @@ void pane(const std::array<float, 4>& view, bool hovered, float scale)
     } else {
         mode->pointer(-1.0F, -1.0F, false);
     }
-    mode->panel(scale);
+    mode->lights_panel(scale);
     std::array<float, 3> eye{};
     std::array<float, 3> target{};
     if (mode->take_jump(&eye, &target)) {

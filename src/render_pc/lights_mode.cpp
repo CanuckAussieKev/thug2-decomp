@@ -1285,7 +1285,7 @@ public:
             st.ticket = tracer->probe_later(std::span<const rt::ProbeRequest>(&ray, 1));
         }
     }
-    void panel(float scale) override
+    void lights_panel(float scale) override
     {
         State& st = state();
         if (!st.on) {
@@ -1381,7 +1381,7 @@ void draw_photo()
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - (12.0F * st.scale), 12.0F * st.scale), ImGuiCond_FirstUseEver,
                             ImVec2(1.0F, 0.0F));
     ImGui::SetNextWindowBgAlpha(0.88F);
-    the_mode().panel(st.scale);
+    the_mode().lights_panel(st.scale);
     ImGui::Render();
     frontend::ui_backend::render();
     ImGui::SetCurrentContext(previous);

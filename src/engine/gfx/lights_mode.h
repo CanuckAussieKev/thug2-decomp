@@ -38,7 +38,7 @@ public:
     virtual void pointer(float across, float down, bool click) = 0;
     // (the editor's) The panel - ImGui widgets in the current context, a window of their own - and the marks over the 3D
     // view drawn into `list` (the view's place in ImGui's pixels: x, y, width, height).
-    virtual void panel(float scale) = 0;
+    virtual void lights_panel(float scale) = 0;
     virtual void draw_marks(ImDrawList* list, const std::array<float, 4>& view) = 0;
     // A camera jump the mode asked for (a light picked in its list): where to put the eye and what to look at - taken once.
     virtual bool take_jump(std::array<float, 3>* eye, std::array<float, 3>* target) = 0;
