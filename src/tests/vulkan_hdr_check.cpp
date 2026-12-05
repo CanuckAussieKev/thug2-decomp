@@ -747,6 +747,30 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
                                   static_cast<double>(starlit_ev), static_cast<double>(vk::kCameraLeastEv100),
                                   static_cast<double>(glare_ev), static_cast<double>(vk::kCameraMostEv100),
                                   static_cast<double>(range[0]), static_cast<double>(range[1])));
+        // (round PHOTOMETRY - the dark-adaptation floor) the camera's least EV100 is the exposure the meter gives an 18 %
+        // world under the full moon overhead (rt_daylight.h moon_irradiance through the clear air: the sky model's ground
+        // light at the zenith) - moonlight, the brightest natural night, shown as the meter's curve shows it; a place
+        // lit less (a cistern far from its lamp) not brought up past it
+        {
+            const render::rt::GroundLight overhead =
+                render::rt::ground_light(3.14159265358979 / 2.0, render::rt::aerosol_for(render::rt::Weather::kClear));
+            const render::rt::DayRgb moon = render::rt::moon_irradiance(render::rt::kMoonFullAge);
+            const double moon_lux = render::rt::kSolarIlluminance *
+                                    ((0.2126 * moon[0]) + (0.7152 * moon[1]) + (0.0722 * moon[2])) *
+                                    (overhead.direct + overhead.sky);
+            const auto moonlit = static_cast<float>(0.18 * moon_lux / render::rt::unit_illuminance());
+            const float floor_ev = vk::camera_ev100(std::log2(vk::meter_key(moonlit, parameters) / moonlit));
+            const float moonlit_ev = vk::camera_ev100(vk::meter_target_stops(moonlit, vk::kMeterMostStops, parameters));
+            const float darker_ev = vk::camera_ev100(vk::meter_target_stops(moonlit * 0.1F, vk::kMeterMostStops, parameters));
+            tally->check(std::abs(floor_ev - vk::kCameraLeastEv100) < 0.05F && std::abs(moonlit_ev - floor_ev) < 0.05F &&
+                             std::abs(darker_ev - floor_ev) < 0.05F && moon_lux > 0.15 && moon_lux < 0.4,
+                         text::format("the camera's least EV100 %.2f: the full moon overhead lights the ground with %.3f lux "
+                                      "(an 18%% world %.4f cd/m^2), exposed at EV100 %.2f; a place lit 10 x less no "
+                                      "further up (EV100 %.2f)",
+                                      static_cast<double>(vk::kCameraLeastEv100), moon_lux,
+                                      static_cast<double>(moonlit) * render::rt::unit_illuminance() / 3.14159265358979,
+                                      static_cast<double>(floor_ev), static_cast<double>(darker_ev)));
+        }
         // every exposure the meter picks is within the camera's EV range
         bool in_range = true;
         for (float mean = 1.0e-12F; mean < 1.0e7F; mean *= 3.0F) {
@@ -1523,16 +1547,30 @@ void check_night_key(render::Gpu& gpu, Tally* tally)
         const std::array<float, 3> aces_shown = vk::tone_map_reference(aces, nullptr, {before_key, before_key, before_key});
         const float aces_before = core::at(aces_shown, 0);
         const float shoulder_now = vk::meter_key(mean, shoulder);
-        tally->check(filled && seen.ran && std::abs(seen.reading.key - key) < 5e-3F * key &&
-                         std::abs(seen.shown - before) < 0.15F * before && seen.shown > 1.3F * aces_before,
+        // (round PHOTOMETRY) a street lit less than the full moon's world (0.018 cd/m^2) is exposed at the camera's
+        // least EV100 - the dark-adaptation floor -, not up to the curve's key: shown as that exposure shows it, darker
+        const float target_stops = vk::meter_target_stops(mean, vk::kMeterMostStops, aces);
+        const bool floored = target_stops < std::log2(key / mean) - 1e-3F;
+        // (the local exposure on, as the pass: its factor on an even field off the key - local_exposure_reference)
+        const std::vector<float> local =
+            vk::local_exposure_reference(kWidth, kHeight, std::vector<float>(pixels, mean * std::exp2(target_stops)), key);
+        const float exposed = mean * std::exp2(target_stops) * (local.empty() ? 1.0F : local.front());
+        const std::array<float, 3> floor_picture = vk::tone_map_reference(aces, nullptr, {exposed, exposed, exposed});
+        const float floor_shown = core::at(floor_picture, 0);
+        const bool shown_right = floored ? std::abs(seen.shown - floor_shown) < 0.05F * floor_shown + (1.0F / kByteSteps) &&
+                                               floor_shown < before
+                                         : std::abs(seen.shown - before) < 0.15F * before && seen.shown > 1.3F * aces_before;
+        tally->check(filled && seen.ran && std::abs(seen.reading.key - key) < 5e-3F * key && shown_right,
                      text::format("a night street at %.3g cd/m^2 with ACES: key %.4f (the processor's %.4f; %.2f stops "
-                                  "under middle grey), shown %.0f of 255 - the shoulder curve with the key before %.0f, "
+                                  "under middle grey), shown %.0f of 255 - %s%.0f; the shoulder curve with the key before %.0f, "
                                   "ACES with the key before %.0f; the shoulder curve's key now %.4f (before %.4f)",
                                   static_cast<double>(mean * white), static_cast<double>(seen.reading.key),
                                   static_cast<double>(key), static_cast<double>(std::log2(vk::kMeterKey / key)),
-                                  static_cast<double>(seen.shown * kByteSteps), static_cast<double>(before * kByteSteps),
-                                  static_cast<double>(aces_before * kByteSteps), static_cast<double>(shoulder_now),
-                                  static_cast<double>(before_key)));
+                                  static_cast<double>(seen.shown * kByteSteps),
+                                  floored ? "under the moonlit floor (the camera's least EV100), as it exposes it " : "the key's ",
+                                  static_cast<double>((floored ? floor_shown : before) * kByteSteps),
+                                  static_cast<double>(before * kByteSteps), static_cast<double>(aces_before * kByteSteps),
+                                  static_cast<double>(shoulder_now), static_cast<double>(before_key)));
     }
     render::rt::set_day_light({});
     vk::set_hdr_settings({});

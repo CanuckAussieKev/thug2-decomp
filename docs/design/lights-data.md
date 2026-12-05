@@ -274,6 +274,14 @@ lights only from the file; the relit data still supplies nothing else at runtime
     its pattern's mean - what the relit bake's photometry divided the flux by). The draft writes the v34 lamp's own
     (flux / (pi x its luminance)), so a drafted light shows exactly the radiance the relit data showed. The editor (LD3)
     measures it again when a light's surface, faces or pattern change.
+    **Round PHOTOMETRY:** the game no longer takes the luminance from it. Where a light is matched the renderer measures
+    the area it is drawn over (`rt_light_world.cpp` measure_entry / sum_lights: each triangle with a corner of the light
+    - its area x the share of its corners that are the light's, as the store interpolates a vertex's emission - x the
+    faces it emits from x its emission map's mean over it in the light's colour) and shows flux_lm / (pi x that) - the
+    world sends the file's lumens. The drafts' emitting_m2 was the v34 lamp's area, not the one the store draws: Training's
+    troffers sent half their flux (one face drawn, two counted), the fence #164 1.4 x, Training as a whole 0.69 x its
+    538 000 lm. emitting_m2 stays in the file (the draft's / editor's number); the log's `lights: photometry` lines give
+    each light's drawn area against it.
   - **Triangles, not vertices.** The relit data marked a lamp's emitting *vertices*; the light store interpolates a
     vertex's emission over every triangle it is a corner of. The file names triangles (all their corners emit). A lamp
     whose vertices make whole triangles of its own is drafted with those (most lamps: the same vertices, the same
@@ -428,6 +436,14 @@ level; `shaping` if a level's floods need it.
   places read dark. Proposal for LD5: a minimum EV100 at night from the scene's average luminance (a dark-adaptation
   floor, the same for every level), so a place lit at moonlight levels stays dark-looking. Decide: keep the full
   camera, or a floor.
+  **Decided and built (round PHOTOMETRY):** a floor, the same for every level - the camera's least EV100 is the
+  exposure the meter gives an 18 % world under the full moon overhead (-0.55: moonlight, the brightest natural night,
+  shown as the compensation curve shows it; a place lit less is shown darker, never brought up past it - the cistern,
+  metered at EV100 -2.6 before, ~2 stops darker: worked out, not measured) - and a metering mask (the sky and the void
+  beyond the level don't move the exposure). The chain lumens -> cd/m^2 was checked end to end
+  (thug2_vulkan_restir_check's photometry case: +0.1 % of Lambert's) - there was no absolute scale error; Training's
+  hall reads 0.16 cd/m^2 where the view is its upper walls (the troffers hang at 11.6 m in a hall 44 m high and light
+  down) and 3.4 cd/m^2 on the floor under them (~35 lux: 538 000 lm over its 11 000 m^2).
 - **Losing "what the original meant"**: accepted by the user's decision - the original's vertex colours remain only in
   the draft tool's evidence and the Direct3D 9 renderer.
 - **Photo-mode term views**: one session's photo-mode `lamps` view at Barcelona came out without lamps #229 / #411

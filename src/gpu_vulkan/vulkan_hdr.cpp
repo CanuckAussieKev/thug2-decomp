@@ -356,6 +356,14 @@ shared float s_negative[METER_SIDE * METER_SIDE];
 // the histogram: each bin's weight and its samples' weighted places inside it (fixed point)
 shared uint s_weight[METER_BINS];
 shared uint s_offset[METER_BINS];
+shared uint s_masked; // (round PHOTOMETRY: the centre-weighted surface share of the samples, fixed point)
+
+// (round PHOTOMETRY) A sample's share of surface (the white meter's metering mask for this view).
+float mask_at(uvec2 at)
+{
+    uint index = at.y * uint(METER_SIDE * METER_EACH) + at.x;
+    return u_meter.slots[METER_MASK_BASE + int(index / 4u)][index % 4u];
+}
 
 // The luminance (cd/m^2) a share `wanted` of the histogram's weight is under (its bin's middle).
 float percentile(float wanted)
@@ -377,8 +385,26 @@ void main()
         s_weight[b] = 0u;
         s_offset[b] = 0u;
     }
+    if (id == 0u) {
+        s_masked = 0u;
+    }
     barrier();
     float grid = float(METER_SIDE * METER_EACH);
+    // (round PHOTOMETRY - the metering mask, as UE5's exposure metering mask and HDRP's mask metering mode weight the
+    // histogram) the samples weighted by their share of surface: the sky and the void beyond the level (no surface) don't
+    // move the exposure - a frame mostly black void or night sky is exposed for what stands in it. A frame with no
+    // surface at all (the sky alone) is metered whole.
+    float masked = 0.0;
+    for (int j = 0; j < METER_EACH; ++j) {
+        for (int i = 0; i < METER_EACH; ++i) {
+            uvec2 at = gl_LocalInvocationID.xy * uint(METER_EACH) + uvec2(i, j);
+            vec2 d = (vec2(at) + 0.5) / grid - 0.5;
+            masked += exp(-dot(d, d) / (2.0 * METER_CENTRE * METER_CENTRE)) * mask_at(at);
+        }
+    }
+    atomicAdd(s_masked, uint(masked * METER_WEIGHT_SCALE + 0.5));
+    barrier();
+    bool use_mask = s_masked > 0u;
     float over = 0.0;
     float negative = 0.0;
     float brightest = 0.0;
@@ -417,7 +443,7 @@ void main()
             int bin = min(int(place), METER_BINS - 1);
             float within = clamp(place - float(bin), 0.0, 1.0 - 1.0 / METER_OFFSET_SCALE);
             vec2 d = uv - 0.5;
-            float w = exp(-dot(d, d) / (2.0 * METER_CENTRE * METER_CENTRE));
+            float w = exp(-dot(d, d) / (2.0 * METER_CENTRE * METER_CENTRE)) * (use_mask ? mask_at(at) : 1.0);
             uint weight = uint(w * METER_WEIGHT_SCALE + 0.5);
             atomicAdd(s_weight[bin], weight);
             atomicAdd(s_offset[bin], uint(within * METER_OFFSET_SCALE) * weight);
@@ -603,6 +629,29 @@ void main()
                 sum += incident(p) * w;
             }
         }
+    }
+    // (round PHOTOMETRY) the metering mask: each of the meter's samples (its METER_TAPS x METER_TAPS taps, meter_tap_place's)
+    // its share of taps that see a surface - the depth not the clear: the sky and the void beyond the level are none -
+    // for the meter of this view (1 everywhere where the inputs weren't shaded: no depth to tell by)
+    for (int j = 0; j < METER_EACH; ++j) {
+        vec4 shares = vec4(1.0);
+        for (int i = 0; i < METER_EACH; ++i) {
+            uvec2 at = gl_LocalInvocationID.xy * uint(METER_EACH) + uvec2(i, j);
+            if (pc.misc.z > 0.5) {
+                float seen = 0.0;
+                for (int b = 0; b < METER_TAPS; ++b) {
+                    for (int a = 0; a < METER_TAPS; ++a) {
+                        vec2 tap = (vec2(at * uint(METER_TAPS) + uvec2(a, b)) + 0.5) / (grid * float(METER_TAPS));
+                        ivec2 p = ivec2(pc.rect.xy) + ivec2(tap * pc.rect.zw);
+                        seen += texelFetch(u_depth, p, 0).r < 1.0 ? 1.0 : 0.0;
+                    }
+                }
+                shares[i] = seen / float(METER_TAPS * METER_TAPS);
+            }
+        }
+        uint index = (gl_LocalInvocationID.y * uint(METER_EACH) + uint(j)) * uint(METER_SIDE * METER_EACH) +
+                     gl_LocalInvocationID.x * uint(METER_EACH);
+        u_meter.slots[METER_MASK_BASE + int(index / 4u)] = shares;
     }
     s_sum[id] = sum;
     barrier();
@@ -1258,6 +1307,12 @@ void copy_barrier(VkCommandBuffer commands, Image* copy, VkImageLayout layout)
 // log10(L + 1)), L the absolute luminance - linear 1 the white diffuser under the reference day: the sun's illuminance
 // at the top over the unit's factor - rt_sky.h sky_exposure) and daylight's average (an 18% world under that day)
 constexpr double kDaylightAverage = 0.18;
+// The meter's buffer's bands of kMeterSlots vec4s (round U0b: 4 -> 8, the white balance's four), then (round PHOTOMETRY)
+// the metering mask: kMeterGrid x kMeterGrid floats (4 a vec4) - each meter sample's share of surface, written by the
+// white meter, read by the meter of the same view right after it.
+constexpr std::size_t kMeterBands = 8;
+constexpr std::size_t kMeterMaskVec4s = static_cast<std::size_t>(kMeterGrid) * kMeterGrid / 4;
+static_assert(kMeterEach == 4, "the white meter writes a sample row's mask as one vec4");
 double meter_white() { return kSolarIlluminance / rt::sky_exposure(); }
 // (round L) the camera's EV100 at 0 stops: the luminance (cd/m^2) the factor 1 puts at kMeterKey, x 100 / K (12.5)
 double camera_ev_at_zero() { return std::log2(static_cast<double>(kMeterKey) * meter_white() * (100.0 / 12.5)); }
@@ -1306,6 +1361,7 @@ std::string pass_defines()
     define("CAMERA_MOST_STOPS", glsl_real(std::get<1>(camera)));
     define("CAMERA_EV_AT_ZERO", glsl_real(static_cast<float>(camera_ev_at_zero())));
     define("METER_SLOTS", std::to_string(kMeterSlots));
+    define("METER_MASK_BASE", std::to_string(kMeterBands * kMeterSlots));
     define("METER_BINS", std::to_string(kMeterBins));
     define("METER_BINS_PER_STOP", std::to_string(kMeterBinsPerStop));
     define("METER_LOWEST_STOP", std::to_string(kMeterLowestStop));
@@ -1419,9 +1475,6 @@ bool ensure_local_buffer(Backend& state, std::size_t vec2s)
                                       &own.local_buffer);
 }
 
-// The meter's buffer's bands of kMeterSlots vec4s (round U0b: 4 -> 8, the white balance's four).
-constexpr std::size_t kMeterBands = 8;
-
 // The meter's buffer (kMeterSlots vec4s; device memory - written and read only by the passes, read back by the check).
 bool ensure_meter_buffer(Backend& state)
 {
@@ -1434,7 +1487,7 @@ bool ensure_meter_buffer(Backend& state)
     // (the slots, then each slot's readout - round S2 -, then each slot's luminance percentiles, then - round EX - each
     // slot's key and window; round U0b: each slot's white balance - the adapted and target temperatures, the estimate's
     // weight, on - and its matrix's three rows)
-    constexpr auto kBytes = static_cast<VkDeviceSize>(kMeterBands * kMeterSlots * kSlotBytes);
+    constexpr auto kBytes = static_cast<VkDeviceSize>(((kMeterBands * kMeterSlots) + kMeterMaskVec4s) * kSlotBytes);
     own.meter_fresh = true;
     return state.memory.create_buffer(kBytes,
                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |

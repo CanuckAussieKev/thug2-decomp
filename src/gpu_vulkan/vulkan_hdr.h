@@ -128,9 +128,13 @@ void set_hdr_lut(GradeLut lut);
 //     cd/m^2 - rt_exposure, the player's compensation, is not metered), counted in a histogram of its log2 (kMeterBins
 //     bins of 1 / kMeterBinsPerStop stop from 2^kMeterLowestStop cd/m^2 - the floor bin takes anything darker) with a
 //     centre weight (meter_weight: a Gaussian kMeterCentre of the viewport wide - Unity HDRP's "centre weighted" metering
-//     mode; Unreal's metering mask does the same with a texture). Each bin keeps its weight and the weighted offsets of
-//     its samples inside it (fixed point: kMeterWeightScale, kMeterOffsetScale), so the average is exact, not the bins'
-//     middles;
+//     mode; Unreal's metering mask does the same with a texture) and (round PHOTOMETRY) a metering mask: each sample's
+//     share of surface - its taps whose depth isn't the clear, the white meter's count from the view's depth - so the
+//     sky and the void beyond the level don't move the exposure (a frame of black void from outside a building was
+//     metered at the void, 0.03 cd/m^2, and lifted +15 stops; Unreal's Exposure Metering Mask and HDRP's Mask metering
+//     mode weight the histogram the same way); a frame with no surface in it (the sky alone) is metered whole. Each bin
+//     keeps its weight and the weighted offsets of its samples inside it (fixed point: kMeterWeightScale,
+//     kMeterOffsetScale), so the average is exact, not the bins' middles;
 //   - the average: the weighted mean of the log2 luminance between the kMeterLowPercent and kMeterHighPercent of the
 //     histogram's weight (Unreal's AutoExposureLowPercent / HighPercent defaults, 10 and 90 - the darkest and brightest
 //     tenths, a black corner or a lamp's bulbs, don't move the exposure; a part of the view brighter than a tenth does);
@@ -172,14 +176,20 @@ inline constexpr float kMeterWeightScale = 256.0F;  // (a sample's weight in the
 inline constexpr float kMeterOffsetScale = 1024.0F; // (a sample's place inside its bin, fixed point)
 inline constexpr double kSolarIlluminance = rt::kSolarIlluminance; // (lux: the unit's calibration - rt_sky.h)
 inline constexpr float kMeterCentre = 0.3F;
-// (round L) the camera's range - the exposure values (EV100 = log2(N^2 / t) - log2(S / 100)) its settings reach: from
-// kCameraLeastEv100 - f/1.4, 1/30 s (a 30 fps frame's longest shutter), ISO 102 400 (a low-light video camera's top native
-// sensitivity, e.g. Sony's alpha 7S III): log2(1.96 x 30) - log2(1024) = -4.1 - to kCameraMostEv100 - f/16, 1/8000 s,
-// ISO 100: log2(256 x 8000) = 21.0. A scene darker than the least is recorded darker (the meter can't open further), one
-// brighter than the most brighter. The EV a factor stands at: the reflected-light calibration's (ISO 2720, K 12.5) -
+// (round L) the camera's range - the exposure values (EV100 = log2(N^2 / t) - log2(S / 100)) its settings reach - from
+// kCameraLeastEv100 to kCameraMostEv100 - f/16, 1/8000 s, ISO 100: log2(256 x 8000) = 21.0.
+// (round PHOTOMETRY - the user's dark-adaptation floor, 2026-12-04: UE5's Min EV100, one value for every level) The least
+// is the exposure the meter gives the brightest natural night - an 18 % world under the full moon overhead (the sky
+// model's: rt_daylight.h moon_irradiance through the clear air, 0.31 lux - 0.018 cd/m^2), shown as the compensation curve
+// shows it: EV100 -0.55 (vulkan_hdr_check works it out from the models and checks this value). A place lit less than
+// moonlight - a cistern 127 m from its lamp at 0.1 lux - is shown darker than a moonlit field, never brought up past
+// it. Round L's least was a low-light video camera's (f/1.4, 1/30 s, ISO 102 400: -4.1), which lifted that cistern by
+// +17.8 stops. (An eye's own limit - a 7 mm pupil, Bloch's 0.1 s, about ISO 800: EV100 2.9 - was tried: it showed the
+// full moon's night black.) A view brighter than the most is recorded brighter. The EV a factor stands at: the
+// reflected-light calibration's (ISO 2720, K 12.5) -
 // the luminance it puts at kMeterKey, L, is EV100 = log2(L x 100 / K) (camera_ev100). rt_exposure_adapt: on / off (off -
 // a fixed camera at the reference day's exposure); rt_exposure the player's exposure compensation after it.
-inline constexpr float kCameraLeastEv100 = -4.1F;
+inline constexpr float kCameraLeastEv100 = -0.55F;
 inline constexpr float kCameraMostEv100 = 21.0F;
 inline constexpr float kMeterMostStops = 40.0F;
 [[nodiscard]] float camera_ev100(float stops);
