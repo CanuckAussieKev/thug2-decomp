@@ -232,6 +232,30 @@ float shown_grey(float x)
 {
     return linear_from_display(curve_on_display(vec3(display_from_linear(x))).g);
 }
+
+// (round ADAPT) CIECAM02's achromatic response A to a grey of relative luminance y (the white 100) at the luminance-level
+// adaptation factor fl - the post-adaptation compression of the three cone signals, equal for a grey (cam_brightness's
+// twin: vulkan_hdr.cpp cam_achromatic)
+float cam_achromatic(float fl, float y)
+{
+    float x = pow(fl * y / 100.0, 0.42);
+    float response = 400.0 * x / (x + 27.13) + 0.1;
+    return (3.05 * response - 0.305) * CAM_NBB;
+}
+
+// (round ADAPT) CIECAM02's brightness Q of the adapting field's own grey (the background, Y_b = 20 of the white) at the
+// adapting luminance la cd/m^2, the white 5 x la, an average surround (vulkan_hdr.h "The metering")
+float cam_brightness(float la)
+{
+    float l5 = 5.0 * max(la, 0.0);
+    float k = 1.0 / (l5 + 1.0);
+    float k4 = k * k * k * k;
+    float fl = 0.2 * k4 * l5 + 0.1 * (1.0 - k4) * (1.0 - k4) * pow(l5, 1.0 / 3.0);
+    float white = cam_achromatic(fl, 100.0);
+    float grey = cam_achromatic(fl, CAM_BACKGROUND);
+    float j = 100.0 * pow(max(grey, 0.0) / max(white, 1e-30), CAM_C * CAM_Z);
+    return (4.0 / CAM_C) * sqrt(j / 100.0) * (white + 4.0) * pow(fl, 0.25);
+}
 )";
 
 // The fragment shader (vulkan_hdr.h's curve; tone_map_reference is its twin): reads the viewport's copy, writes the
@@ -493,11 +517,13 @@ void main()
         // range its settings reach (CAMERA_LEAST_STOPS - CAMERA_MOST_STOPS)
         float mean = metered / METER_WHITE;
         float seen = max(mean, 1e-30);
-        // the key: middle grey x the compensation curve (round NK - vulkan_hdr.h "The metering": Krawczyk's key for the
-        // absolute luminance in Reinhard's photographic operator, a / (1 + a) shown, over daylight's - the displayed
-        // grey that share of middle grey's through the curve in use, inverted by halving in stops)
-        float adapted = 1.03 - 2.0 / (2.0 + log(seen * METER_WHITE + 1.0) / log(10.0));
-        float wanted = shown_grey(METER_KEY) * (adapted / (1.0 + adapted)) / METER_DAY_SHOWN;
+        // the key: middle grey x the compensation curve (round ADAPT - vulkan_hdr.h "The metering": the eye's incomplete
+        // adaptation as CIECAM02 gives it - the brightness Q of the metered average for its luminance over daylight's -
+        // the displayed grey that share of middle grey's through the curve in use, inverted by halving in stops)
+        // (a scene brighter than the curve can show - its brightness past the curve's white - is put at the least
+        // exposure that shows white: the search below finds the least light shown at `wanted`)
+        float wanted = min(shown_grey(METER_KEY) * cam_brightness(seen * METER_WHITE) / METER_DAY_BRIGHTNESS,
+                           shown_grey(exp2(KEY_MOST_STOP)));
         float key_low = KEY_LEAST_STOP;
         float key_high = KEY_MOST_STOP;
         for (int i = 0; i < KEY_HALVINGS; ++i) {
@@ -1303,9 +1329,9 @@ void copy_barrier(VkCommandBuffer commands, Image* copy, VkImageLayout layout)
     copy->layout = layout;
 }
 
-// (added by the physical air) the eye's adaptation (Krawczyk, Myszkowski and Seidel 2005: the key 1.03 - 2 / (2 +
-// log10(L + 1)), L the absolute luminance - linear 1 the white diffuser under the reference day: the sun's illuminance
-// at the top over the unit's factor - rt_sky.h sky_exposure) and daylight's average (an 18% world under that day)
+// Daylight's average: an 18% world under the reference day (linear 1 the white diffuser under it: the sun's illuminance
+// at the top over the unit's factor - rt_sky.h sky_exposure) - the compensation curve's anchor (round ADAPT: its
+// brightness is the one middle grey is shown at)
 constexpr double kDaylightAverage = 0.18;
 // The meter's buffer's bands of kMeterSlots vec4s (round U0b: 4 -> 8, the white balance's four), then (round PHOTOMETRY)
 // the metering mask: kMeterGrid x kMeterGrid floats (4 a vec4) - each meter sample's share of surface, written by the
@@ -1316,13 +1342,15 @@ static_assert(kMeterEach == 4, "the white meter writes a sample row's mask as on
 double meter_white() { return kSolarIlluminance / rt::sky_exposure(); }
 // (round L) the camera's EV100 at 0 stops: the luminance (cd/m^2) the factor 1 puts at kMeterKey, x 100 / K (12.5)
 double camera_ev_at_zero() { return std::log2(static_cast<double>(kMeterKey) * meter_white() * (100.0 / 12.5)); }
-double adaptation_at(double mean)
+// (round ADAPT) CIECAM02's achromatic response A to a grey of relative luminance y (the white 100) at the luminance-level
+// adaptation factor fl: each cone signal's post-adaptation compression 400 x / (x + 27.13) + 0.1, x = (fl y / 100)^0.42
+// - equal for a grey -, summed 2 : 1 : 1/20 less 0.305, times N_bb (the shader's cam_achromatic)
+double cam_achromatic(double fl, double y)
 {
-    return 1.03 - (2.0 / (2.0 + std::log10((std::max(mean, 0.0) * meter_white()) + 1.0)));
+    const double x = std::pow(fl * y / 100.0, 0.42);
+    const double response = (400.0 * x / (x + 27.13)) + 0.1;
+    return ((3.05 * response) - 0.305) * kCamInduction;
 }
-// (round NK) Reinhard, Stark, Shirley and Ferwerda 2002's photographic operator, L / (1 + L), on a key: the share of white
-// it shows the scene's log average at - the operator Krawczyk's key was made for
-double reinhard_shown(double key) { return key / (1.0 + key); }
 // (round NK) the key's search (meter_key, the meter's twin): 2^kKeyLeastStop - 2^kKeyMostStop of exposed light, halved
 // kKeyHalvings times (48 stops / 2^40: far under a float's step)
 constexpr float kKeyLeastStop = -40.0F;
@@ -1352,7 +1380,11 @@ std::string pass_defines()
     define("METER_TAPS", std::to_string(kMeterTaps));
     define("METER_KEY", glsl_real(kMeterKey));
     define("METER_WHITE", glsl_real(static_cast<float>(meter_white())));
-    define("METER_DAY_SHOWN", glsl_real(static_cast<float>(reinhard_shown(adaptation_at(kDaylightAverage)))));
+    define("METER_DAY_BRIGHTNESS", glsl_real(static_cast<float>(adapted_brightness(kDaylightAverage * meter_white()))));
+    define("CAM_C", glsl_real(static_cast<float>(kCamSurround)));
+    define("CAM_Z", glsl_real(static_cast<float>(kCamExponent)));
+    define("CAM_NBB", glsl_real(static_cast<float>(kCamInduction)));
+    define("CAM_BACKGROUND", glsl_real(static_cast<float>(kCamBackground)));
     define("KEY_LEAST_STOP", glsl_real(kKeyLeastStop));
     define("KEY_MOST_STOP", glsl_real(kKeyMostStop));
     define("KEY_HALVINGS", std::to_string(kKeyHalvings));
@@ -2373,15 +2405,38 @@ float shown_grey(const ToneParameters& tone, float exposed)
     return rt::linear_from_display(core::at(shown, 1));
 }
 
+double adaptation_factor(double adapting)
+{
+    const double l5 = 5.0 * std::max(adapting, 0.0);
+    const double k = 1.0 / (l5 + 1.0);
+    const double k4 = k * k * k * k;
+    return (0.2 * k4 * l5) + (0.1 * (1.0 - k4) * (1.0 - k4) * std::cbrt(l5));
+}
+
+double adapted_brightness(double adapting)
+{
+    const double fl = adaptation_factor(adapting);
+    const double white = cam_achromatic(fl, 100.0);
+    const double grey = cam_achromatic(fl, kCamBackground);
+    if (!(white > 0.0)) {
+        return 0.0;
+    }
+    const double lightness = 100.0 * std::pow(std::max(grey, 0.0) / white, kCamSurround * kCamExponent);
+    return (4.0 / kCamSurround) * std::sqrt(lightness / 100.0) * (white + 4.0) * std::pow(fl, 0.25);
+}
+
 float meter_shown_ratio(float mean)
 {
-    return static_cast<float>(reinhard_shown(adaptation_at(static_cast<double>(mean))) /
-                              reinhard_shown(adaptation_at(kDaylightAverage)));
+    const double white = meter_white();
+    return static_cast<float>(adapted_brightness(std::max(static_cast<double>(mean), 0.0) * white) /
+                              adapted_brightness(kDaylightAverage * white));
 }
 
 float meter_key(float mean, const ToneParameters& tone)
 {
-    const float wanted = shown_grey(tone, kMeterKey) * meter_shown_ratio(mean);
+    // (round ADAPT: past the curve's white, the least exposure that shows white - the shader's)
+    const float wanted = std::min(shown_grey(tone, kMeterKey) * meter_shown_ratio(mean),
+                                  shown_grey(tone, std::exp2(kKeyMostStop)));
     float low = kKeyLeastStop;
     float high = kKeyMostStop;
     for (int i = 0; i < kKeyHalvings; ++i) {
