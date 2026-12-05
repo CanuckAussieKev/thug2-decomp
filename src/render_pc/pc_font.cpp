@@ -133,7 +133,7 @@ void PcText::update_priority()
 {
     text->change_rank(rank());
     if (z_enabled()) {
-        text->set_z(static_cast<float>(static_cast<double>(std::bit_cast<uint32_t>(layer())) * (1.0 / kLayerScale)));
+        text->set_z(static_cast<float>(static_cast<double>(std::bit_cast<uint32_t>(layer())) * kLayerScale));
     } else {
         text->set_z(0.0F);
     }
