@@ -86,7 +86,8 @@ constexpr uint32_t kBindingGridPicks = 23;   // (round DO) the light grid's pick
 constexpr uint32_t kBindingSplat = 24;       // (round SUBPIX) the emitters' splat: 4 words a pixel (rgb float bits)
 constexpr uint32_t kBindingLayer = 25;       // (round SUBPIX) Ray Reconstruction's transparency layer (rgba16f)
 constexpr uint32_t kBindingMotion = 26;      // (round U1 LAYERS) the view's motion (vulkan_motion.h: rgba16f)
-constexpr uint32_t kBindingCount = 27;
+constexpr uint32_t kBindingVisible = 27;     // (round LD5) the light grid's visible lights (kVisibleStride words a cell)
+constexpr uint32_t kBindingCount = 28;
 constexpr uint32_t kMaterialSet = 1;
 
 constexpr uint32_t kGroupSide = 8;
@@ -164,6 +165,59 @@ constexpr uint32_t kGridCells = kGridAcross * kGridUp * kGridAcross;
 constexpr uint32_t kGridHeaderPicks = 2;
 constexpr uint32_t kGridStateWord = 2 * (kGridHeaderPicks + (kGridCells * kLightGridPicks));
 constexpr uint32_t kGridKeepFrames = 16;
+// (round LD5) The light grid's visible lights - UE5 MegaLights' visible-light hash (Narkowicz and Costa, "MegaLights:
+// stochastic direct lighting in Unreal Engine 5", SIGGRAPH 2025 Advances in Real-Time Rendering), kept a cell of the grid
+// here instead of a screen tile: what the shading's one light ray (PASS_SPATIAL) found of each pixel's light in the last
+// kVisibleKeep frames, a cell. Two uses, both unbiased (kRestirBody visible_*):
+//   - membership hashes of kVisibleBits bits (a bit an entry by its hash - false positives only), a frame each in a ring
+//     of kVisibleKeep: the lights a ray reached (seen) and the lights a ray was blocked from (hidden), and how many rays
+//     did each. The resampling target is the unshadowed light's x its expected visibility from the cell: 1 for a light
+//     seen lately, kHiddenWeight for one hidden lately and seen by no ray of the cell (MegaLights' guide by history: a
+//     light hidden lately is sampled less), and for a light nothing is known of the share of the cell's rays that reached
+//     their light (at least kHiddenWeight) - in the open (the check's 32 lamps standing still) about 1: a dim lamp only
+//     rarely chosen isn't weighed down while it lights the cell (weighed down as a hidden one, its samples rarer and
+//     heavier: x 50 the per-frame error); in a cellar lit through a gap about kHiddenWeight: the hundreds of lights no ray
+//     has tried yet don't outweigh the one seen. Any target over 0 wherever the light can bring something keeps RIS
+//     unbiased (the contribution weight is 1 / the sample's density, not the target's);
+//   - a guide table of the kVisibleSlots seen lights that brought the most lately (PASS_CELLS: last frame's table, each
+//     light's light halved, and an inbox of kVisibleInbox slots - by a hash of the light - where the shading's rays leave
+//     their brightest find of the frame): the lights a pixel finds rarely and then brightly, the spikes, first. Its density
+//     the cell's own weights over its lights (cell_weight - not what they brought: a density that follows the estimates it
+//     makes feeds back on itself: the check's 32 lamps standing still x 5.5 the per-frame error). kGuidedCandidates of a
+//     pixel's initial candidates are drawn from it, the rest from the cell's slots as before; each candidate weighed by the
+//     balance heuristic over both (Veach and Guibas 1995's multiple importance sampling of a fixed count from each
+//     technique - generalised RIS's MIS weights, Lin et al. 2022), so the share drawn from the table is a defensive mixture
+//     (Hesterberg 1995): the cell's own density everywhere, the seen lights' added.
+// A light seen through a small opening (Barcelona's cistern: far emitters through one gap among the level's 931) is found
+// by a candidate a few times in a thousand per pixel without them, and when found loses the reservoir to the occluded
+// lights' larger unshadowed targets: the pixels' light came in rare spikes that the reuse held for frames. The table finds
+// it; the hidden lights' smaller targets let it keep the reservoir. Measured (out/round-ld5.md): the cistern's `lamps`
+// view, world frozen, 300 frames - each pixel's deviation under Ray Reconstruction 1.76 -> 0.89, natively 0.90 -> 0.50.
+// kHiddenWeight and kGuidedCandidates by the check's hole in a roof (vulkan_restir_check): 1/8 left the lit floor's
+// variation x 0.39 of the unguided, 1/32 x 0.21, 1/128 x 0.10.
+constexpr uint32_t kVisibleKeep = 8;
+constexpr uint32_t kVisibleBits = 512;
+constexpr uint32_t kVisibleSlots = 16;
+constexpr uint32_t kVisibleInbox = 32; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
+constexpr uint32_t kGuidedCandidates = 2;
+constexpr float kHiddenWeight = 0.0078125F;
+// (a cell's words - kVisibleGlsl: the seen mask, the hidden-and-not-seen mask, its guide table's count, its weights' sum,
+// the share of its rays that reached their light and that share the frame before, the hidden mask as it was the frame
+// before; the ring a frame the seen and the hidden masks and the rays that reached and were blocked, and the ring's frames
+// kVisibleKeep; the inbox 2 a slot - key + 1, what it brought -; the guide table 4 an entry - key + 1, its density in the
+// table, the running sum, what it brought)
+constexpr uint32_t kVisibleMaskWords = kVisibleBits / 32;
+constexpr uint32_t kVisibleRing = (3 * kVisibleMaskWords) + 4;
+constexpr uint32_t kVisibleShift = 23; // (a key's bit: the top 9 bits of its hash - kVisibleBits)
+constexpr uint32_t kVisibleRingFrame = (2 * kVisibleMaskWords) + 2; // (a frame's seen and hidden masks, its rays' counts)
+constexpr uint32_t kVisibleRingFrames = kVisibleRing + (kVisibleRingFrame * kVisibleKeep);
+constexpr uint32_t kVisibleInboxAt = kVisibleRingFrames + kVisibleKeep;
+constexpr uint32_t kVisibleGuide = kVisibleInboxAt + (2 * kVisibleInbox);
+constexpr uint32_t kVisibleMap = kVisibleGuide + (4 * kVisibleSlots); // (the table's lights by a hash: 2 words a slot)
+constexpr uint32_t kVisibleMapSlots = 2 * kVisibleSlots;
+constexpr uint32_t kVisibleStride = kVisibleMap + (2 * kVisibleMapSlots);
+static_assert((1U << (32 - kVisibleShift)) == kVisibleBits && kVisibleSlots + kVisibleInbox <= kCellGroup &&
+              kGuidedCandidates < kInitialCandidates);
 // Flags (the block's counts.w)
 constexpr uint32_t kFlagTemporal = 1U;
 constexpr uint32_t kFlagSpatial = 2U;
@@ -179,6 +233,8 @@ constexpr uint32_t kFlagCount = 128U;
 // (round U2) the layer's surfaces are the triangles at its depth (depth_triangle - layer 1: glass, water, nets with their
 // materials; round U1 LAYERS took the depth's own surface, a white diffuser)
 constexpr uint32_t kFlagLayerDepth = 256U;
+// (round LD5) the visible lights guide the candidates and targets (kVisibleKeep; off only in the check's comparison)
+constexpr uint32_t kFlagGuide = 512U;
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -300,6 +356,85 @@ const uvec2 sky_alias[1] = uvec2[1](uvec2(0u)); // (the light list's sky isn't s
 #define LIST_CAPACITY pass.list.x
 )";
 
+// (round LD5) The light grid's visible lights (kVisibleKeep): a cell's words, the hashes, the membership test and the
+// target's factor - read by the candidates and the reuse, written by the shading's light ray (PASS_SPATIAL) and the cells
+// pass (PASS_CELLS: the mask and the guide table).
+constexpr const char* kVisibleGlsl = R"(
+layout(std430, set = 0, binding = VISIBLE_BINDING) buffer Visible { uint visible_words[]; };
+uint visible_base(uint cell) { return cell * VISIBLE_STRIDE; }
+// (round LD5) What the record names - a light's key - is its entry. A key a triangle's part (its presampled points'
+// strata) was tried: 64 x the keys hashed into the masks filled them - a seen light's untried parts then shared bits with
+// the hidden lights' and were weighed down with them (BA's cistern: the input's mean 0.55 x, its spread up).
+// (a key's bit in the masks and its inbox slot: two hashes - Fibonacci hashing's multipliers)
+uint visible_bit(uint key) { return (key * 0x9E3779B1u) >> VISIBLE_SHIFT; }
+uint visible_slot(uint key) { return ((key * 0x85EBCA77u) >> 16u) % VISIBLE_INBOX; }
+// (a mask: its VISIBLE_WORDS words from `at`)
+bool visible_marked(uint at, uint key)
+{
+    uint bit = visible_bit(key);
+    return (visible_words[at + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
+}
+const uint VISIBLE_SEEN = 0u;                         // (the cell's masks: the keys seen lately ...)
+const uint VISIBLE_HIDDEN = VISIBLE_WORDS;            // (... and those hidden lately and not seen)
+const uint VISIBLE_COUNT = 2u * VISIBLE_WORDS;        // (its guide table's entries)
+const uint VISIBLE_TOTAL = VISIBLE_COUNT + 1u;        // (the cell's weights' sum this frame - its slots' W's numerator)
+const uint VISIBLE_SHARE = VISIBLE_COUNT + 2u;        // (the share of the cell's rays that reached their light lately)
+const uint VISIBLE_SHARE_BEFORE = VISIBLE_COUNT + 3u; // (... as it was the frame before)
+const uint VISIBLE_HIDDEN_BEFORE = VISIBLE_COUNT + 4u; // (the hidden mask as it was the frame before: last frame's targets')
+// (a ring frame's words: the seen mask, the hidden mask, the rays that reached, those blocked)
+const uint VISIBLE_FRAME = 2u * VISIBLE_WORDS + 2u;
+const uint VISIBLE_REACHED = 2u * VISIBLE_WORDS;
+// (round LD5: the cells pass's and the candidates') A cell's box for its weights: the cell widened by half a cell each way
+// (its index on each axis less the grid's shift, modulo the cells across)
+void cell_box(uint cell, out vec3 low, out vec3 high)
+{
+    uvec3 c = uvec3(cell % pass.grid_cells.x, cell / (pass.grid_cells.x * pass.grid_cells.z),
+                    (cell / pass.grid_cells.x) % pass.grid_cells.z);
+    c = (c + pass.grid_cells.xyz - pass.grid_shift.xyz) % pass.grid_cells.xyz;
+    low = pass.grid.xyz + (vec3(c) - 0.5) * pass.grid.w;
+    high = low + 2.0 * pass.grid.w;
+}
+// (round NOISE2) How much of the cell's light entry `e` is expected to bring - the cell's sampling weight (ReGIR's target
+// for the cell; the slots' distribution is this over its sum). It needs to be above 0 wherever a point of the box can get
+// light from the entry (the estimate stays unbiased: the slots' weight is 1 / their probability), and close to the
+// light's share there for the estimate to be good. A light tree's cluster importance (Conty Estevez and Kulla 2018,
+// "Importance sampling of many lights with adaptive tree splitting"): the light's power over the squared distance from
+// the box's centre plus a cell's side squared (the box's points spread round it) - in the light's unit at the receiver
+// (light_point's `light`: a triangle's L A / (pi d^2) face-on, a lamp's colour x its falloff). Before, the most the entry
+// could bring to
+// the box's nearest point: a tiny bright triangle inside or next to the box (a sign's letter, a lit window's pane) then
+// weighed its full radiance, as much as a street lamp lighting the whole cell - with the cells drawn by that weight, the
+// cell's slots went to the letters and the lamp lighting the street got a few.
+float cell_weight(uint e, vec3 low, vec3 high)
+{
+    vec4 place = bounds[2u * e];
+    vec4 numbers = bounds[2u * e + 1u];
+    uint kind = uint(numbers.w + 0.5);
+    if (kind == 0u) {
+        return 0.0;
+    }
+    vec3 centre = 0.5 * (low + high);
+    float side = 0.5 * (high.x - low.x); // (the box is two cells wide)
+    float d = max(length(place.xyz - centre) - place.w, 0.0);
+    float d2 = d * d + side * side;
+    if (kind == 1u) {
+        return numbers.x / d2;
+    }
+    // a lamp: none where its reach ends before the box's nearest point (the lamp model's window: it brings nothing there)
+    float core = numbers.y;
+    float reach = numbers.z;
+    float nearest = max(length(place.xyz - clamp(place.xyz, low, high)) - place.w, 0.0);
+    if (!(core > 0.0) || !(reach > 0.0) || !(nearest < reach)) {
+        return 0.0;
+    }
+    float x = nearest / reach;
+    float window = 1.0 - x * x * x * x;
+    float falloff = kind == 3u ? core / sqrt(d2 + core * core) : core * core / (core * core + d2);
+    return numbers.x * falloff * window * window;
+}
+
+)";
+
 // The two passes (PASS_TEMPORAL: the surface, the initial candidates, the temporal reuse; PASS_SPATIAL: the spatial
 // reuse and the result). CHECK: the check's variant - the surface from camera rays, the result accumulated.
 constexpr const char* kRestirBody = R"(
@@ -331,6 +466,7 @@ const uint FLAG_NO_DIFFUSE = 32u;
 const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
 const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
+const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -936,6 +1072,102 @@ uint grid_cell_of(vec3 p)
     g_miss_unmade = state.x == pass.counts.z ? 0u : 1u;
     return state.x == pass.counts.z ? cell : NO_CELL;
 }
+// (round LD5) The cell holding a point if it was made this frame - read only (no mark, no count): the shading's cell
+uint grid_cell_made(vec3 p)
+{
+    if (pass.grid_cells.w == 0u) {
+        return NO_CELL;
+    }
+    vec3 at = floor((p - pass.grid.xyz) / pass.grid.w);
+    if (any(lessThan(at, vec3(0.0))) || any(greaterThanEqual(at, vec3(pass.grid_cells.xyz)))) {
+        return NO_CELL;
+    }
+    uvec3 c = (uvec3(at) + pass.grid_shift.xyz) % pass.grid_cells.xyz;
+    uint cell = (c.y * pass.grid_cells.z + c.z) * pass.grid_cells.x + c.x;
+    return grid_words[GRID_STATE_WORD + cell].x == pass.counts.z ? cell : NO_CELL;
+}
+
+// (round LD5 - kVisibleKeep) A pixel's resampling target is the unshadowed light's x its expected visibility from its
+// point's cell: HIDDEN_WEIGHT for a light the cell's rays were blocked from lately and reached from none (MegaLights' guide
+// by history), 1 for one reached, the share of the cell's rays that reached their light for one not tried: one function of
+// the light for every resampling step of the pixel this frame (g_visible_cell, set once a pass). A neighbour's or last frame's target is
+// its own cell's record (visible_factor_in) - last frame's as it was then (visible_factor_before).
+uint g_visible_cell = NO_CELL; // (NO_CELL: no guide)
+void visible_use(uint cell)
+{
+    g_visible_cell = (pass.counts.w & FLAG_GUIDE) != 0u ? cell : NO_CELL;
+}
+float visible_factor_in(uint cell, uint key)
+{
+    if (cell == NO_CELL) {
+        return 1.0;
+    }
+    uint b = visible_base(cell);
+    if (visible_marked(b + VISIBLE_HIDDEN, key)) {
+        return HIDDEN_WEIGHT;
+    }
+    return visible_marked(b + VISIBLE_SEEN, key) ? 1.0 : max(HIDDEN_WEIGHT, uintBitsToFloat(visible_words[b + VISIBLE_SHARE]));
+}
+float visible_factor(uint key) { return visible_factor_in(g_visible_cell, key); }
+// (the factor by the cell's record as it was the frame before - the cells pass keeps it: last frame's targets)
+float visible_factor_before(uint cell, uint key)
+{
+    if (cell == NO_CELL) {
+        return 1.0;
+    }
+    uint b = visible_base(cell);
+    if (visible_marked(b + VISIBLE_HIDDEN_BEFORE, key)) {
+        return HIDDEN_WEIGHT;
+    }
+    return visible_marked(b + VISIBLE_SEEN, key) ? 1.0 : max(HIDDEN_WEIGHT, uintBitsToFloat(visible_words[b + VISIBLE_SHARE_BEFORE]));
+}
+#ifdef PASS_SPATIAL
+// What the pixel's ray found of its light, put in its cell's record for this frame: its bit in this frame's seen or hidden
+// mask of the ring (the reads first: most pixels of a cell find what another already put there), the ray counted, and a
+// light it reached with what it brought in the inbox
+void visible_record(uint cell, uint key, bool seen, float brought)
+{
+    uint b = visible_base(cell);
+    uint frame = pass.counts.z;
+    uint bit = visible_bit(key);
+    uint ring = b + VISIBLE_RING + VISIBLE_FRAME * (frame % VISIBLE_KEEP);
+    uint word = ring + (seen ? 0u : VISIBLE_WORDS) + (bit >> 5u);
+    uint flag = 1u << (bit & 31u);
+    if ((visible_words[word] & flag) == 0u) {
+        atomicOr(visible_words[word], flag);
+    }
+    // the rays counted (a subgroup's at once where its pixels share the cell)
+    uint reached = seen ? 1u : 0u;
+    if (subgroupAllEqual(cell)) {
+        uint reached_all = subgroupAdd(reached);
+        uint blocked_all = subgroupAdd(1u - reached);
+        if (subgroupElect()) {
+            if (reached_all != 0u) {
+                atomicAdd(visible_words[ring + VISIBLE_REACHED], reached_all);
+            }
+            if (blocked_all != 0u) {
+                atomicAdd(visible_words[ring + VISIBLE_REACHED + 1u], blocked_all);
+            }
+        }
+    } else {
+        atomicAdd(visible_words[ring + VISIBLE_REACHED + 1u - reached], 1u);
+    }
+    if (!seen) {
+        return;
+    }
+    // its inbox slot keeps this frame's brightest find (the cells pass takes it into the table): the lights a pixel finds
+    // rarely and then brightly - the spikes - first (a race between pixels leaves one of them, perhaps one's key with the
+    // other's light: a hint, no weight depends on it)
+    if (!(brought > 0.0)) {
+        return;
+    }
+    uint slot = b + VISIBLE_INBOX_AT + 2u * visible_slot(key);
+    if (brought > uintBitsToFloat(visible_words[slot + 1u])) {
+        visible_words[slot] = key + 1u;
+        visible_words[slot + 1u] = floatBitsToUint(brought);
+    }
+}
+#endif
 
 // A reservoir: its sample (the list's entry + 1 - 0: none -, the point on it), its weight W (the unbiased contribution
 // weight: 1 / the sample's effective pdf) and its sample count M.
@@ -976,6 +1208,24 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
     vec3 picked_light = vec3(0.0);
     float wsum = 0.0;
     float chosen = 0.0;
+    // (round LD5 - kVisibleKeep) the visible lights of the cell holding the pixel's point (not moved: what its own
+    // neighbourhood's rays found): the target's factor, and GUIDED_CANDIDATES of the candidates drawn from its guide table
+    // where it has one (the rest as before - the slots of the moved point's cell, or the list by power); every candidate
+    // then weighed by the balance heuristic over both: candidates / (the others' count x their density + the table's count
+    // x the table's), each density of the entry (a triangle's point is drawn alike by both: its area cancels)
+    uint here = grid_cell_made(s.at);
+    visible_use(here);
+    uint guide = here != NO_CELL ? visible_base(here) + VISIBLE_GUIDE : 0u;
+    uint guide_count = g_visible_cell != NO_CELL ? visible_words[visible_base(here) + VISIBLE_COUNT] : 0u;
+    uint guided = guide_count > 0u ? min(GUIDED_CANDIDATES, candidates - 1u) : 0u;
+    // (the slots' cell's box and weights' sum - an entry's density there its weight over the sum, as the slots' W says)
+    vec3 low = vec3(0.0);
+    vec3 high = vec3(0.0);
+    float cell_total = 0.0;
+    if (guided > 0u && cell != NO_CELL) {
+        cell_box(cell, low, high);
+        cell_total = uintBitsToFloat(visible_words[visible_base(cell) + VISIBLE_TOTAL]);
+    }
     for (uint k = 0u; k < candidates; ++k) {
         float u = path_next(rng);
         vec2 uv = kept_uv(vec2(path_next(rng), path_next(rng)));
@@ -983,38 +1233,75 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
         bool evaluate = false;
         uint e = 0u;
         float slot_weight = 1.0; // (x the list's pdf of the entry: the slot's weight over the list's)
+        float cell_density = 0.0;  // (round LD5) the entry's density in the cell's slots (1 / their W) ...
+        float guide_density = 0.0; // ... and in the guide table
         if (count != 0u) {
-            if (cell != NO_CELL) {
+            if (k < guided) {
+                // the table's entry whose running sum passes u
+                uint j = 0u;
+                while (j + 1u < guide_count && uintBitsToFloat(visible_words[guide + 4u * j + 2u]) <= u) {
+                    ++j;
+                }
+                uint named = visible_words[guide + 4u * j];
+                if (named != 0u && named <= count) {
+                    e = named - 1u;
+                    cell_density = cell != NO_CELL ? (cell_total > 0.0 ? cell_weight(e, low, high) / cell_total : 0.0)
+                                                   : light_entries[e].pdf;
+                    guide_density = uintBitsToFloat(visible_words[guide + 4u * j + 1u]);
+                    evaluate = true;
+                }
+            } else if (cell != NO_CELL) {
                 uvec2 slot = cells[cell * pass.grid_cells.w + min(uint(u * float(pass.grid_cells.w)), pass.grid_cells.w - 1u)];
                 if (slot.x != 0u) {
                     e = slot.x - 1u;
                     slot_weight = uintBitsToFloat(slot.y) * light_entries[e].pdf;
                     evaluate = true;
+                    cell_density = 1.0 / uintBitsToFloat(slot.y);
                 }
             } else {
                 e = light_pick(u, count);
                 evaluate = true;
+                cell_density = light_entries[e].pdf;
+            }
+            if (guided > 0u && k >= guided && evaluate && visible_marked(visible_base(here) + VISIBLE_SEEN, e)) {
+                // (the table's map: open addressing from the light's hash - a light not there meets an empty slot)
+                uint map = visible_base(here) + VISIBLE_MAP;
+                for (uint j = 0u, at = visible_slot(e) % VISIBLE_MAP_SLOTS; j < VISIBLE_MAP_SLOTS; ++j, at = (at + 1u) % VISIBLE_MAP_SLOTS) {
+                    uint named = visible_words[map + 2u * at];
+                    if (named == e + 1u) {
+                        guide_density = uintBitsToFloat(visible_words[guide + 4u * visible_words[map + 2u * at + 1u] + 1u]);
+                    }
+                    if (named == 0u || named == e + 1u) {
+                        break;
+                    }
+                }
             }
         }
         // (round BUDGET) a triangle's point one of its presampled ones (PASS_BOUNDS: each drawn uniformly on it, as the
         // point here was - the same pdf), its emission found there once for every pixel
         vec3 emitted = vec3(0.0);
         if (evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
-            vec4 point = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
-            uv = unpackUnorm2x16(floatBitsToUint(point.x));
-            emitted = point.yzw;
+            vec4 presampled = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
+            uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            emitted = presampled.yzw;
         }
         LightPoint lp;
         bool got = evaluate && light_point_at(e, uv, emitted, s, lp);
         g_candidates += got ? 1u : 0u;
         if (got && lp.pdf > 0.0) {
-            float w = good(lp.target / lp.pdf * slot_weight);
+            float target = lp.target * visible_factor(e);
+            // (round LD5 - with a guide table: the balance heuristic's weight, candidates / the sum over both techniques
+            // of count x density, in place of the one technique's 1 / density; the list's pdf over lp.pdf is the triangle's
+            // area, the point's density on it the same for both)
+            float w = guided == 0u ? good(target / lp.pdf * slot_weight)
+                                   : good(target / lp.pdf * light_entries[e].pdf * float(candidates) /
+                                          (float(candidates - guided) * cell_density + float(guided) * guide_density));
             wsum += w;
             if (w > 0.0 && pick * wsum < w) {
                 picked = e + 1u;
                 picked_uv = uv;
                 picked_light = lp.emitted;
-                chosen = lp.target;
+                chosen = target;
             }
         }
     }
@@ -1069,33 +1356,52 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
                     Reservoir h = reservoir_of(res_b[2u * j], res_b[2u * j + 1u]);
                     h.M = min(h.M, cap);
                     LightPoint lp;
-                    float t_h = h.entry > 0u && h.W > 0.0 && light_point_at(h.entry - 1u, h.uv, h.light, s, lp) ? lp.target : 0.0;
-                    float w_r = chosen * r.W * r.M;
-                    float w_h = good(t_h * h.W * h.M);
+                    float t_h = h.entry > 0u && h.W > 0.0 && light_point_at(h.entry - 1u, h.uv, h.light, s, lp)
+                                    ? lp.target * visible_factor(h.entry - 1u) // (round LD5: the candidates' target)
+                                    : 0.0;
+                    // Each sample's MIS weight over the two reservoirs (generalised RIS, Lin et al. 2022): RTXDI's basic
+                    // bias correction - its count M over the counts of the reservoirs whose target is over 0 there (1 / Z) -,
+                    // but (round LD5) where the visible lights' factor of its light differs between last frame's record of
+                    // last frame's surface's cell and this one's (a light hidden then and seen now) the balance heuristic
+                    // over the two targets: that reservoir's sample was drawn by the smaller target and 1 / Z would take it
+                    // back 1 / HIDDEN_WEIGHT too heavy. Either is a partition of 1 for each light: unbiased.
+                    uint then_cell = (pass.counts.w & FLAG_GUIDE) != 0u ? grid_cell_made(then.at) : NO_CELL;
+                    float w_r = 0.0;
+                    if (r.entry > 0u && chosen > 0.0) {
+                        uint e = r.entry - 1u;
+                        bool reach = light_point_at(e, r.uv, r.light, then, lp);
+                        float before = visible_factor_before(then_cell, e);
+                        float share = before == visible_factor(e) ? r.M / (r.M + (reach ? h.M : 0.0))
+                                                                  : r.M * chosen / (r.M * chosen + (reach ? h.M * lp.target * before : 0.0));
+                        w_r = good(share * chosen * r.W);
+                    }
+                    float w_h = 0.0;
+                    if (t_h > 0.0) {
+                        uint e = h.entry - 1u;
+                        float before = visible_factor_before(then_cell, e);
+                        float share = h.M / (r.M + h.M);
+                        if (before != visible_factor(e)) {
+                            float then_h = light_point_at(e, h.uv, h.light, then, lp) ? lp.target * before : 0.0;
+                            share = h.M * then_h / (r.M * t_h + h.M * then_h);
+                        }
+                        w_h = good(share * t_h * h.W);
+                    }
                     float total = w_r + w_h;
                     Reservoir out_r = no_reservoir(r.M + h.M);
                     if (total > 0.0) {
-                        float z = 0.0;
                         float target = 0.0;
                         if (path_next(rng) * total < w_h) {
-                            // last frame's sample: this pixel's candidates could have made it (its target here is over 0)
                             out_r.entry = h.entry;
                             out_r.uv = h.uv;
                             out_r.light = h.light;
                             target = t_h;
-                            z = h.M + r.M;
                         } else {
-                            // this frame's: last frame's surface could have made it where its target there is over 0
                             out_r.entry = r.entry;
                             out_r.uv = r.uv;
                             out_r.light = r.light;
                             target = chosen;
-                            z = r.M;
-                            if (light_point_at(r.entry - 1u, r.uv, r.light, then, lp)) {
-                                z += h.M;
-                            }
                         }
-                        out_r.W = z > 0.0 && target > 0.0 ? good(total / (z * target)) : 0.0;
+                        out_r.W = target > 0.0 ? good(total / target) : 0.0;
                         kept_target = target;
                     }
                     r = out_r;
@@ -1170,12 +1476,18 @@ void main()
         return;
     }
     uint rng = path_sequence_start(uint(local.x), uint(local.y), pass.counts.z ^ 0x9E3779B9u, pass.params.w + 1u);
+    // (round LD5) the cell of the pixel's point: its visible lights shape this step's target, and its record takes the light
+    // the pixel's ray finds
+    uint here = grid_cell_made(s.at);
+    visible_use(here);
     // the pixel's reservoir and its neighbours' that are the same surface
     Reservoir taken[MOST_SPATIAL + 1u];
     Surface where[MOST_SPATIAL + 1u];
+    uint cell_at[MOST_SPATIAL + 1u]; // (round LD5: each surface's cell - its visible lights)
     uint n = 1u;
     taken[0] = reservoir_of(res_a[2u * i], res_a[2u * i + 1u]);
     where[0] = s;
+    cell_at[0] = g_visible_cell;
     if ((pass.counts.w & FLAG_SPATIAL) != 0u) {
         // (round NOISE) RTXDI's disocclusion boost: a pixel without history (its reservoir no more than this frame's
         // candidates - newly revealed, beside a moving skater) takes MOST_SPATIAL neighbours, not one: its first frames
@@ -1196,10 +1508,16 @@ void main()
             taken[n] = reservoir_of(res_a[2u * j], res_a[2u * j + 1u]);
             taken[n].M = min(taken[n].M, cap);
             where[n] = other;
+            cell_at[n] = (pass.counts.w & FLAG_GUIDE) != 0u ? grid_cell_made(other.at) : NO_CELL;
             ++n;
         }
     }
-    // resampled toward this pixel's target
+    // resampled toward this pixel's target - (round LD5) where every taken surface is in one cell the targets are one
+    // function of the light (the same record's factor) and the weights RTXDI's 1 / Z as before; else the balance heuristic
+    bool one_cell = true;
+    for (uint j = 1u; j < n; ++j) {
+        one_cell = one_cell && cell_at[j] == cell_at[0];
+    }
     float total = 0.0;
     float m_sum = 0.0;
     uint chosen = 0xFFFFFFFFu;
@@ -1211,22 +1529,57 @@ void main()
         if (taken[k].entry == 0u || !(taken[k].W > 0.0) || !light_point_at(taken[k].entry - 1u, taken[k].uv, taken[k].light, s, lp)) {
             continue;
         }
-        float w = good(lp.target * taken[k].W * taken[k].M);
+        uint e = taken[k].entry - 1u;
+        float t = lp.target * visible_factor(e);
+        // (round LD5) Across cells: pairwise MIS (Bitterli 2022; generalised RIS's MIS weights, Lin et al. 2022) - the
+        // pixel's reservoir the canonical one, each neighbour paired with it by the balance heuristic over the two targets
+        // (M x target, each target by its own cell's visible lights, as its reservoir was resampled by; the canonical's
+        // count shared out over the pairs). A partition of 1 for every light: unbiased; no ray (the targets unshadowed,
+        // as the reservoirs keep their samples); a light point a neighbour for its own sample and one for the canonical
+        // sample's (the full balance heuristic took one for every pair: +0.3 ms at BA). 1 / Z takes every surface's
+        // target alike: a neighbour's sample of a light hidden in its cell and seen in this one came back
+        // 1 / HIDDEN_WEIGHT too heavy - the spikes the guide was to take away. Within one cell (the targets one function
+        // of the light) the old weights.
+        float w = 0.0;
+        if (one_cell) {
+            w = good(t * taken[k].W * taken[k].M);
+        } else {
+            float pairs = float(n - 1u);
+            float canonical = taken[0].M * t / pairs;
+            float m = 0.0;
+            if (k == 0u) {
+                for (uint j = 1u; j < n; ++j) {
+                    LightPoint there;
+                    float other = light_point_at(e, taken[k].uv, taken[k].light, where[j], there)
+                                      ? taken[j].M * there.target * visible_factor_in(cell_at[j], e)
+                                      : 0.0;
+                    m += canonical + other > 0.0 ? canonical / (canonical + other) : 0.0;
+                }
+            } else {
+                LightPoint there;
+                float own = light_point_at(e, taken[k].uv, taken[k].light, where[k], there)
+                                ? taken[k].M * there.target * visible_factor_in(cell_at[k], e)
+                                : 0.0;
+                m = own + canonical > 0.0 ? own / (own + canonical) : 0.0;
+            }
+            w = good(m / pairs * t * taken[k].W);
+        }
         total += w;
         if (w > 0.0 && path_next(rng) * total < w) {
             chosen = k;
-            target = lp.target;
+            target = t;
             chosen_point = lp;
         }
     }
     Reservoir r = no_reservoir(min(m_sum, cap));
+    bool tried = false;   // (round LD5) the pixel's ray traced toward its chosen light ...
+    bool reached = false; // ... and reached it
     vec3 lamps = vec3(0.0);
     vec3 specular = vec3(0.0);
     vec3 full = vec3(0.0);
     if (chosen != 0xFFFFFFFFu) {
-        // (round BUDGET) Z by the targets alone (RTXDI's basic bias correction): the samples of every reservoir whose
-        // surface has the chosen light's target over 0 there (its prepared record) - no ray a neighbour. Then the one
-        // light ray of the pixel: the chosen sample seen from here, shaded with what gets through.
+        // (round LD5: the balance heuristic above - was round BUDGET's Z by the targets alone) The one light ray of the
+        // pixel: the chosen sample seen from here, shaded with what gets through.
         // (round NOISE) The reservoir keeps its sample whether it is seen or not (RTXDI's discardInvisibleSamples off -
         // its default): its weight is the unshadowed target's, the one the reuse resamples by, and only so is the
         // estimate unbiased. Dropping a sample this surface doesn't see (its W 0) while keeping its M - round BUDGET's
@@ -1236,21 +1589,29 @@ void main()
         // light sat 25 - 40 % low and whole lights came and went over seconds (Barcelona's fountain: ReSTIR DI 0.59 of the
         // reference's local direct light, kept 0.77 - its opaque surfaces 0.66 - 0.86 -> 0.93 - 0.98). Reset to M 0
         // instead it was ~1.5 x too bright (the history then holds only seen samples).
-        float z = 0.0;
-        for (uint k = 0u; k < n; ++k) {
-            LightPoint toward;
-            if (k == chosen || k == 0u || light_point_at(taken[chosen].entry - 1u, taken[chosen].uv, taken[chosen].light, where[k], toward)) {
-                z += taken[k].M;
-            }
-        }
         LightPoint exact;
         bool shown = light_point(taken[chosen].entry - 1u, taken[chosen].uv, s, exact); // (its own light: the texel's)
         vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);
+        tried = shown;
+        reached = seen_at_all(through);
         count_ray(chosen_point.reach);
         if (shown) {
             r.entry = taken[chosen].entry;
             r.uv = taken[chosen].uv;
             r.light = exact.emitted; // (its emission now: a lamp switched off is dropped by its target)
+            // (one cell: RTXDI's 1 / Z - the samples of every reservoir whose surface has the chosen light's target over
+            // 0 there; else the balance heuristic's weights are whole)
+            float z = 1.0;
+            if (one_cell) {
+                z = 0.0;
+                for (uint k = 0u; k < n; ++k) {
+                    LightPoint toward;
+                    if (k == chosen || k == 0u ||
+                        light_point_at(taken[chosen].entry - 1u, taken[chosen].uv, taken[chosen].light, where[k], toward)) {
+                        z += taken[k].M;
+                    }
+                }
+            }
             r.W = z > 0.0 && target > 0.0 ? good(total / (z * target)) : 0.0;
         }
         if (seen_at_all(through)) {
@@ -1278,6 +1639,13 @@ void main()
 #endif
             }
         }
+    }
+    // (round LD5) what the ray found of the chosen light, and what it brought (the pixel's light from it), in the cell's record
+    // (one pixel of each 2 x 2, in turn over 4 frames: a cell holds hundreds - the record's writes a quarter)
+    uint turn = (uint(local.x) & 1u) + 2u * (uint(local.y) & 1u);
+    if (tried && here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
+        float brought = path_luma(lamps);
+        visible_record(here, r.entry - 1u, reached, isnan(brought) || isinf(brought) ? 0.0 : brought);
     }
     if (any(isnan(lamps)) || any(isinf(lamps)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
         any(isinf(full))) {
@@ -1403,45 +1771,6 @@ void main()
 layout(local_size_x = CELL_GROUP) in;
 layout(std430, set = 0, binding = 18) buffer Counters { uint bad_samples; uint counter_spare[3]; uint di_counts[DI_COUNTS]; };
 const uint FLAG_COUNT = 128u;
-// (round NOISE2) How much of the cell's light entry `e` is expected to bring - the cell's sampling weight (ReGIR's target
-// for the cell; the slots' distribution is this over its sum). It needs to be above 0 wherever a point of the box can get
-// light from the entry (the estimate stays unbiased: the slots' weight is 1 / their probability), and close to the
-// light's share there for the estimate to be good. A light tree's cluster importance (Conty Estevez and Kulla 2018,
-// "Importance sampling of many lights with adaptive tree splitting"): the light's power over the squared distance from
-// the box's centre plus a cell's side squared (the box's points spread round it) - in the light's unit at the receiver
-// (light_point's `light`: a triangle's L A / (pi d^2) face-on, a lamp's colour x its falloff). Before, the most the entry
-// could bring to
-// the box's nearest point: a tiny bright triangle inside or next to the box (a sign's letter, a lit window's pane) then
-// weighed its full radiance, as much as a street lamp lighting the whole cell - with the cells drawn by that weight, the
-// cell's slots went to the letters and the lamp lighting the street got a few.
-float cell_weight(uint e, vec3 low, vec3 high)
-{
-    vec4 place = bounds[2u * e];
-    vec4 numbers = bounds[2u * e + 1u];
-    uint kind = uint(numbers.w + 0.5);
-    if (kind == 0u) {
-        return 0.0;
-    }
-    vec3 centre = 0.5 * (low + high);
-    float side = 0.5 * (high.x - low.x); // (the box is two cells wide)
-    float d = max(length(place.xyz - centre) - place.w, 0.0);
-    float d2 = d * d + side * side;
-    if (kind == 1u) {
-        return numbers.x / d2;
-    }
-    // a lamp: none where its reach ends before the box's nearest point (the lamp model's window: it brings nothing there)
-    float core = numbers.y;
-    float reach = numbers.z;
-    float nearest = max(length(place.xyz - clamp(place.xyz, low, high)) - place.w, 0.0);
-    if (!(core > 0.0) || !(reach > 0.0) || !(nearest < reach)) {
-        return 0.0;
-    }
-    float x = nearest / reach;
-    float window = 1.0 - x * x * x * x;
-    float falloff = kind == 3u ? core / sqrt(d2 + core * core) : core * core / (core * core + d2);
-    return numbers.x * falloff * window * window;
-}
-
 // (round NOISE2) One workgroup a cell. The cell's slots are drawn from the cell's own distribution - every entry's weight
 // over their sum (cell_weight; the cell's exact CDF, as a many-lights light grid samples each cell's lights - UE5's
 // MegaLights) - by systematic resampling: one random offset for the cell, slot k the entry under (k + offset) / slots of
@@ -1459,6 +1788,11 @@ float cell_weight(uint e, vec3 low, vec3 high)
 shared float g_prefix[CELL_CACHE];
 shared float g_block[CELL_BLOCKS + 1u];
 shared uint g_wanted;
+shared uvec2 g_visible[VISIBLE_SLOTS + VISIBLE_INBOX]; // (round LD5) the table's and the inbox's lights: key + 1, what it brought
+shared uint g_masks[2u * VISIBLE_WORDS + 2u]; // (the seen and hidden masks over the ring, then its counts' sums)
+shared float g_weights[VISIBLE_SLOTS];         // (the table lights' cell weights)
+shared uint g_map[VISIBLE_MAP_SLOTS + 1u];       // (the table's map: light + 1 a slot - one longer: its own array type)
+shared uint g_map_place[VISIBLE_MAP_SLOTS + 1u]; // (... and its place in the table)
 void main()
 {
     uint slots = pass.grid_cells.w;
@@ -1489,12 +1823,9 @@ void main()
         return;
     }
     // (the cell's place: its index on each axis less the shift, modulo the cells across)
-    uvec3 c = uvec3(cell % pass.grid_cells.x, cell / (pass.grid_cells.x * pass.grid_cells.z),
-                    (cell / pass.grid_cells.x) % pass.grid_cells.z);
-    c = (c + pass.grid_cells.xyz - pass.grid_shift.xyz) % pass.grid_cells.xyz;
-    float side = pass.grid.w;
-    vec3 low = pass.grid.xyz + (vec3(c) - 0.5) * side;
-    vec3 high = low + 2.0 * side;
+    vec3 low;
+    vec3 high;
+    cell_box(cell, low, high);
     uint count = pass.counts.x;
     uint rounds = (count + CELL_CACHE - 1u) / CELL_CACHE;
     uint blocks = min(gl_NumSubgroups, CELL_BLOCKS);
@@ -1619,6 +1950,154 @@ void main()
             }
             light_pool_write(2u + cell * LIGHT_GRID_PICKS + k / stride, p);
         }
+    }
+    // (round LD5 - kVisibleKeep) The cell's guide table for this frame's candidates: last frame's table (what each light
+    // brought halved - a light no ray finds again fades out in a few frames) and the inbox's finds (last frame's: the
+    // light a pixel's ray reached and what it brought), a light in both at the more of the two; the VISIBLE_SLOTS that
+    // brought the most kept (each candidate's rank among them, one invocation a candidate), each with a cell weight over
+    // 0 (a light the cell's slots could draw: the table's lights are the others' too), the inbox emptied. Then (one
+    // invocation) the masks, this frame's ring slot emptied for the shading's records, and the table's densities: each
+    // light at its share of the cell's weights over the table's lights.
+    uint vb = visible_base(cell);
+    uint kept_count = visible_words[vb + VISIBLE_COUNT];
+    if (t < VISIBLE_SLOTS + VISIBLE_INBOX) {
+        uint named = 0u;
+        float brought = 0.0;
+        if (t < VISIBLE_SLOTS) {
+            uint at = vb + VISIBLE_GUIDE + 4u * t;
+            named = t < kept_count ? visible_words[at] : 0u;
+            brought = 0.5 * uintBitsToFloat(visible_words[at + 3u]);
+        } else {
+            uint at = vb + VISIBLE_INBOX_AT + 2u * (t - VISIBLE_SLOTS);
+            named = visible_words[at];
+            brought = uintBitsToFloat(visible_words[at + 1u]);
+            visible_words[at] = 0u;
+            visible_words[at + 1u] = 0u;
+        }
+        bool usable = named != 0u && named <= count && brought > 0.0 && !isinf(brought) && total > 0.0 &&
+                      cell_weight(named - 1u, low, high) > 0.0;
+        g_visible[t] = uvec2(usable ? named : 0u, floatBitsToUint(usable ? brought : 0.0));
+    }
+    barrier();
+    // (a light in last frame's table found again: its inbox slot's find taken into its table entry)
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        uint inbox = VISIBLE_SLOTS + visible_slot(g_visible[t].x - 1u);
+        if (g_visible[inbox].x == g_visible[t].x) {
+            g_visible[t].y = floatBitsToUint(max(uintBitsToFloat(g_visible[t].y), uintBitsToFloat(g_visible[inbox].y)));
+        }
+    }
+    barrier();
+    if (t >= VISIBLE_SLOTS && t < VISIBLE_SLOTS + VISIBLE_INBOX && g_visible[t].x != 0u) {
+        for (uint j = 0u; j < VISIBLE_SLOTS; ++j) {
+            if (g_visible[j].x == g_visible[t].x) {
+                g_visible[t].x = 0u;
+                break;
+            }
+        }
+    }
+    barrier();
+    uint rank = VISIBLE_SLOTS;
+    uvec2 mine = uvec2(0u);
+    if (t < VISIBLE_SLOTS + VISIBLE_INBOX && g_visible[t].x != 0u) {
+        mine = g_visible[t];
+        float b_t = uintBitsToFloat(mine.y);
+        rank = 0u;
+        for (uint u = 0u; u < VISIBLE_SLOTS + VISIBLE_INBOX && rank < VISIBLE_SLOTS; ++u) {
+            float b_u = uintBitsToFloat(g_visible[u].y);
+            rank += g_visible[u].x != 0u && (b_u > b_t || (b_u == b_t && u < t)) ? 1u : 0u;
+        }
+    }
+    barrier();
+    if (t < VISIBLE_SLOTS) {
+        g_visible[t] = uvec2(0u);
+    }
+    barrier();
+    if (rank < VISIBLE_SLOTS) {
+        g_visible[rank] = mine;
+    }
+    if (t < VISIBLE_MAP_SLOTS) {
+        g_map[t] = 0u;
+    }
+    barrier();
+    // (the table's lights by a hash for the candidates' lookups - open addressing; its slot the light's place in the table)
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        uint at = visible_slot(g_visible[t].x - 1u) % VISIBLE_MAP_SLOTS;
+        while (atomicCompSwap(g_map[at], 0u, g_visible[t].x) != 0u) {
+            at = (at + 1u) % VISIBLE_MAP_SLOTS;
+        }
+        g_map_place[at] = t;
+    }
+    barrier();
+    if (t < VISIBLE_MAP_SLOTS) {
+        visible_words[vb + VISIBLE_MAP + 2u * t] = g_map[t];
+        visible_words[vb + VISIBLE_MAP + 2u * t + 1u] = g_map_place[t];
+    }
+    // (one invocation a mask word, a table light, a ring count: the masks over the ring's last frames, this frame's ring
+    // slot emptied for the shading's records)
+    uint frame = pass.counts.z;
+    if (t < 2u * VISIBLE_WORDS + 2u) {
+        uint mask = 0u;
+        float tally = 0.0;
+        for (uint r = 0u; r < VISIBLE_KEEP; ++r) {
+            uint age = frame - visible_words[vb + VISIBLE_RING_FRAMES + r];
+            if (age >= 1u && age < VISIBLE_KEEP) {
+                uint word = visible_words[vb + VISIBLE_RING + VISIBLE_FRAME * r + t];
+                mask |= word;
+                tally += float(word);
+            }
+        }
+        g_masks[t] = t < 2u * VISIBLE_WORDS ? mask : floatBitsToUint(tally);
+        visible_words[vb + VISIBLE_RING + VISIBLE_FRAME * (frame % VISIBLE_KEEP) + t] = 0u;
+    }
+    // (the table's lights: each its cell weight, its bit in the seen mask)
+    float weight = 0.0;
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        weight = cell_weight(g_visible[t].x - 1u, low, high);
+        g_weights[t] = weight;
+    } else if (t < VISIBLE_SLOTS) {
+        g_weights[t] = 0.0;
+    }
+    barrier();
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        uint bit = visible_bit(g_visible[t].x - 1u);
+        atomicOr(g_masks[bit >> 5u], 1u << (bit & 31u));
+    }
+    barrier();
+    if (t < VISIBLE_WORDS) {
+        visible_words[vb + VISIBLE_HIDDEN_BEFORE + t] = visible_words[vb + VISIBLE_HIDDEN + t];
+        visible_words[vb + VISIBLE_SEEN + t] = g_masks[t];
+        visible_words[vb + VISIBLE_HIDDEN + t] = g_masks[VISIBLE_WORDS + t] & ~g_masks[t];
+    }
+    if (t == 0u) {
+        uint b = vb;
+        visible_words[b + VISIBLE_RING_FRAMES + frame % VISIBLE_KEEP] = frame;
+        float reached = uintBitsToFloat(g_masks[2u * VISIBLE_WORDS]);
+        float blocked = uintBitsToFloat(g_masks[2u * VISIBLE_WORDS + 1u]);
+        float sum = 0.0;
+        for (uint j = 0u; j < VISIBLE_SLOTS; ++j) {
+            sum += g_weights[j];
+        }
+        // (the brightest first, ranked: the table's entries in order, none between; each kept with what it brought)
+        uint n = 0u;
+        float run = 0.0;
+        for (uint j = 0u; j < VISIBLE_SLOTS && sum > 0.0; ++j) {
+            uint named = g_visible[j].x;
+            if (named == 0u) {
+                continue;
+            }
+            float share = g_weights[j] / sum;
+            run += share;
+            uint at = b + VISIBLE_GUIDE + 4u * n;
+            visible_words[at] = named;
+            visible_words[at + 1u] = floatBitsToUint(share);
+            visible_words[at + 2u] = floatBitsToUint(run);
+            visible_words[at + 3u] = g_visible[j].y;
+            ++n;
+        }
+        visible_words[b + VISIBLE_COUNT] = n;
+        visible_words[b + VISIBLE_TOTAL] = floatBitsToUint(total);
+        visible_words[b + VISIBLE_SHARE_BEFORE] = visible_words[b + VISIBLE_SHARE];
+        visible_words[b + VISIBLE_SHARE] = floatBitsToUint(reached + blocked > 0.0 ? reached / (reached + blocked) : 1.0);
     }
 }
 #endif
@@ -1816,6 +2295,21 @@ void main()
 
 enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd };
 
+// (round LD5) The visible lights' numbers for the shaders (kVisibleKeep).
+std::string visible_defines()
+{
+    const auto line = [](const char* name, uint32_t value) {
+        return "#define " + std::string(name) + " " + std::to_string(value) + "u\n";
+    };
+    return line("VISIBLE_BINDING", kBindingVisible) + line("VISIBLE_STRIDE", kVisibleStride) +
+           line("VISIBLE_SLOTS", kVisibleSlots) + line("VISIBLE_INBOX", kVisibleInbox) + line("VISIBLE_KEEP", kVisibleKeep) + line("VISIBLE_RING", kVisibleRing) +
+           line("VISIBLE_RING_FRAMES", kVisibleRingFrames) + line("VISIBLE_INBOX_AT", kVisibleInboxAt) +
+           line("VISIBLE_GUIDE", kVisibleGuide) + line("VISIBLE_MAP", kVisibleMap) +
+           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) + line("GUIDED_CANDIDATES", kGuidedCandidates) +
+           line("VISIBLE_WORDS", kVisibleMaskWords) + line("VISIBLE_SHIFT", kVisibleShift) +
+           "const float HIDDEN_WEIGHT = " + text::format("%.9g", static_cast<double>(kHiddenWeight)) + ";\n";
+}
+
 std::string shader_source(Shader which, bool check)
 {
     std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n";
@@ -1887,6 +2381,8 @@ std::string shader_source(Shader which, bool check)
             source += "layout(std430, set = 0, binding = " + std::to_string(kBindingGridPicks) +
                       ") buffer LightPool { uvec4 light_pool[]; };\n";
             source += local_light_glsl();
+            source += visible_defines();
+            source += kVisibleGlsl;
         }
         source += kGridBody;
     } else {
@@ -1894,7 +2390,10 @@ std::string shader_source(Shader which, bool check)
         source += "#define GRID_STATE_WORD " + std::to_string(kGridStateWord) + "u\nlayout(std430, set = 0, binding = " +
                   std::to_string(kBindingGridPicks) + ") buffer GridWords { uvec4 grid_words[]; };\n";
         source += "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n#extension GL_EXT_scalar_block_layout : require\n";
+        source += "#extension GL_KHR_shader_subgroup_vote : require\n"; // (round LD5: visible_record's counts)
         source += layer_tiles_glsl(); // (round U1 LAYERS: the passes over a layer's tiles)
+        source += visible_defines();  // (round LD5)
+        source += kVisibleGlsl;
         source += kRestirBody;
     }
     return source;
@@ -2072,6 +2571,9 @@ struct RestirState {
     DeviceBuffer bounds;
     DeviceBuffer cells;
     DeviceBuffer grid_picks;     // (round DO) the grid's picks for the list's other readers
+    DeviceBuffer visible;        // (round LD5) the grid's visible lights (kVisibleStride words a cell)
+    uint64_t visible_layout = 0; // ... the entries they name (layout_key); emptied when it changes or the history is forgotten
+    bool visible_empty = false;
     uint64_t grid_serial = 0;    // the submission the grid (and its picks) were last made in
     uint64_t grid_table = 0;     // ... and the table they were made from
     bool failed = false;
@@ -2938,6 +3440,7 @@ void forget_restir_history_locked()
     for (DiLayer& layer : restir_state().layers) {
         layer.history = false;
     }
+    restir_state().visible_empty = false; // (round LD5: the visible lights are history too)
 }
 
 void restart_restir_sequence_locked()
@@ -3155,6 +3658,12 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                 ensure_buffer(state, &own.grid_picks,
                               ((static_cast<VkDeviceSize>(kGridStateWord) + kGridCells) * 4 * sizeof(uint32_t)),
                               storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
+    // (round LD5) the visible lights: emptied when made, when the entries change names and when the history is forgotten
+    if (made && own.visible.buffer == VK_NULL_HANDLE) {
+        own.visible_empty = false;
+    }
+    made = made && ensure_buffer(state, &own.visible, static_cast<VkDeviceSize>(kGridCells) * kVisibleStride * sizeof(uint32_t),
+                                 storage, BufferPlace::kDevice);
     const std::array<bool, 2> lit{layer_zero, layer_one};
     for (std::size_t k = 0; k < own.layers.size() && made; ++k) {
         if (!core::at(lit, k)) {
@@ -3278,6 +3787,11 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (splatting) {
         vkCmdFillBuffer(commands, own.splat.buffer, 0, VK_WHOLE_SIZE, 0); // (round SUBPIX)
     }
+    if (!own.visible_empty || own.visible_layout != own.layout_key) {
+        vkCmdFillBuffer(commands, own.visible.buffer, 0, VK_WHOLE_SIZE, 0); // (round LD5)
+        own.visible_empty = true;
+        own.visible_layout = own.layout_key;
+    }
     if (layer_one) {
         // (round U1 LAYERS) layer 1's surfaces this frame none but its tiles' (the passes run over those alone; a
         // neighbour or a history pixel in another tile is no surface - not an older frame's)
@@ -3320,7 +3834,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const VkDescriptorBufferInfo splat_info = whole(own.splat);
     // A layer's bindings pushed (its block, buffers and images).
     const auto bind = [&](const RingSpan& block_span, const DiLayer& layer, const SurfaceInputs* layer_inputs, bool motion) {
-        const std::array<VkDescriptorBufferInfo, 16> buffers{
+        const std::array<VkDescriptorBufferInfo, 17> buffers{
             VkDescriptorBufferInfo{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes},
             VkDescriptorBufferInfo{.buffer = block_span.buffer, .offset = block_span.offset, .range = sizeof(RestirBlock)},
             whole(own.lights),
@@ -3336,13 +3850,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             whole(own.counters),
             whole(own.bounds),
             whole(own.cells),
-            whole(own.grid_picks)};
-        constexpr std::array<uint32_t, 16> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
+            whole(own.grid_picks),
+            whole(own.visible)};
+        constexpr std::array<uint32_t, 17> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
                                                            kBindingEmitters,    kBindingLamps,      kBindingReservoirsA,
                                                            kBindingReservoirsB, kBindingNowAt,      kBindingNowMore,
                                                            kBindingBeforeAt,    kBindingBeforeMore, kBindingSums,
                                                            kBindingCounters,    kBindingBounds,     kBindingCells,
-                                                           kBindingGridPicks};
+                                                           kBindingGridPicks,   kBindingVisible};
         std::array<VkDescriptorImageInfo, 5> images{};
         if (layer_inputs != nullptr) {
             const auto info = [](const Image* image) {
@@ -3436,7 +3951,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                (check && own.accumulate ? kFlagAccumulate : 0U) |
                                (!check || own.overrides.permutation ? kFlagPermute : 0U) |
                                (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) | terms |
-                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagLayerDepth : 0U);
+                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagLayerDepth : 0U) |
+                               (!check || own.overrides.guide ? kFlagGuide : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
@@ -3652,7 +4168,7 @@ void release_restir_di(Backend& state)
     for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &core::at(own.slots, 0),
                                  &core::at(own.slots, 1),
                                  &own.read_back, &own.lights, &own.lamps,
-                                 &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.light_pool, &own.timing.counts, &own.splat}) {
+                                 &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.visible, &own.light_pool, &own.timing.counts, &own.splat}) {
         state.memory.destroy_buffer(buffer);
     }
     for (DiLayer& layer : own.layers) {
