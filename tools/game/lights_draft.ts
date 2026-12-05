@@ -70,7 +70,8 @@ export function surfacesOf(light: Light): LightSurface[] {
     return light.surface ? [light.surface] : (light.surfaces ?? []);
 }
 
-// A light's surface luminance (cd/m^2): light_file.h light_luminance.
+// A light's surface luminance (cd/m^2) as the file states it: light_file.h light_luminance over the file's emitting_m2
+// (the game draws flux_lm over the area it measures - the `lights: photometry` log lines say where the two differ).
 export function luminanceOf(light: Light): number {
     if (light.luminance_nits !== undefined && light.luminance_nits > 0) return light.luminance_nits;
     return light.emitting_m2 && light.flux_lm ? light.flux_lm / (Math.PI * light.emitting_m2) : 0;

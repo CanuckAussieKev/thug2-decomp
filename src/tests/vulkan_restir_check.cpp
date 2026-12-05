@@ -25,6 +25,8 @@
 //     and what the running average still varies by lower than without; the mean within 2 % of the exact light;
 //   - (round U0 COLOUR) the grey card: the still scene's white lamps and disc on grey surfaces - the direct light's channels
 //     within 1 % of each other (ReSTIR's and the reference's);
+//   - (round PHOTOMETRY) the absolute scale: a light file's lamp in lumens (the disc) over the floor - the floor's
+//     illuminance in lux (the lamps' light x rt_sky.h unit_illuminance) within 3 % of Lambert's polygon formula;
 //   - no estimate NaN or infinite; the validation layer silent; the passes' device time printed.
 //   thug2_vulkan_restir_check [--device N] [--display N] [--no-validation]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
@@ -53,6 +55,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/light_file.h"
 #include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_cel.h"
@@ -60,6 +63,7 @@
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -262,7 +266,8 @@ void put_word(std::span<uint8_t> bytes, std::size_t at, uint32_t value)
 // `emitting`: with a light store whose every vertex emits kDiscRadiance and has no tint - with `lamp_texture`, a lamp
 // drawn in a texture (the store's flag: the emission shown on its lamp texels alone - light_store.h the flags' blue).
 bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool emitting, SceneMesh* mesh,
-               render::GpuTexture* lamp_texture = nullptr, double uv_per_unit = 0.0)
+               render::GpuTexture* lamp_texture = nullptr, double uv_per_unit = 0.0,
+               const std::array<float, 3>& radiance = {kDiscRadiance, kDiscRadiance, kDiscRadiance})
 {
     const std::size_t vertices = triangles.size() * 3;
     std::vector<uint8_t> bytes(vertices * kStride);
@@ -321,7 +326,7 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
         rt::StoreWords words = rt::kStoreNone;
         // (a vertex with the store: no tint, its emission; a lamp drawn in a texture: blue 255)
         core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas | (lamp_texture != nullptr ? kCelLampTexels : 0U);
-        core::at(words, rt::kStoreEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
+        core::at(words, rt::kStoreEmitWord) = rt::store_light(radiance);
         const std::vector<rt::StoreWords> stream(vertices, words);
         const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kStoreBytes);
         if (gpu.create_vertex_buffer(stream_bytes, 0, 0, value::kPoolDefault, &mesh->stream) != value::kResultOk ||
@@ -1464,6 +1469,129 @@ void check_device(render::Gpu& gpu, Tally* tally)
     release_targets(gpu, targets);
 }
 
+// (round PHOTOMETRY) The white diffuser's light (E / pi, the light's unit) a level point `at` gets from a Lambertian
+// polygon of radiance 1 over it (its corners `polygon`, any winding), facing up: Lambert's polygon formula, E = (L / 2)
+// sum over the edges of the angle each subtends x the up component of its plane's normal.
+double polygon_diffuser(const Vec3& at, std::span<const Vec3> polygon)
+{
+    double sum = 0.0;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const Vec3 a = unit(sub(core::at(polygon, i), at));
+        const Vec3 b = unit(sub(core::at(polygon, (i + 1) % polygon.size()), at));
+        const double angle = std::acos(std::clamp(dot(a, b), -1.0, 1.0));
+        sum += angle * y_of(unit(cross(a, b)));
+    }
+    return std::abs(sum) / 2.0 / kPi;
+}
+
+// (round PHOTOMETRY) The absolute light scale, end to end: a lamp of the level's light file (engine/gfx/light_file.h)
+// given in lumens over its emitting area - the disc, its two faces, a white emission map - written into a light store as
+// rt_light_world does (light_radiance over the unit's luminance, store_light), lit by ReSTIR DI (the lamps' light: a
+// white diffuser's, what the game's inputs carry - RestirAccumulation::last_light), against the illuminance worked out
+// on the processor: the lamp's luminance flux / (pi x area x faces) through Lambert's polygon formula, in lux - the
+// light's unit x rt_sky.h unit_illuminance, the same factor the meter turns the frame into cd/m^2 with (vulkan_hdr.cpp
+// meter_white: unit_illuminance / pi a unit of radiance). A grey card (18 %) there: 0.18 E / pi cd/m^2.
+void check_photometry(render::Gpu& gpu, Tally* tally)
+{
+    text::print("photometry (a light file's lamp in lumens over a floor, the illuminance in lux against Lambert's):\n");
+    constexpr double kMetresPerUnit = 0.0254; // (the world's units are inches)
+    constexpr double kFlux = 2.0e6;          // (lm: a bank of stadium floods - the disc is 6 m across)
+    const std::vector<Triangle> disc = disc_triangles();
+    double area_m2 = 0.0;
+    for (const Triangle& t : disc) {
+        const Vec3 n = cross(sub(core::at(t.corners, 1), core::at(t.corners, 0)),
+                             sub(core::at(t.corners, 2), core::at(t.corners, 0)));
+        area_m2 += 0.5 * std::sqrt(dot(n, n)) * kMetresPerUnit * kMetresPerUnit;
+    }
+    rt::LightEntry entry;
+    entry.rgb = {1.0F, 1.0F, 1.0F};
+    entry.flux_lm = static_cast<float>(kFlux);
+    entry.emitting_m2 = static_cast<float>(area_m2 * 2.0); // (as drawn: two faces, a white map - the pattern's mean 1)
+    const double unit_lux = rt::unit_illuminance();
+    const std::array<float, 3> radiance =
+        rt::light_radiance(entry, entry.emitting_m2, static_cast<float>(unit_lux / kPi));
+    const double luminance = static_cast<double>(rt::light_luminance(entry, entry.emitting_m2));
+    Targets targets;
+    std::array<SceneMesh, 2> meshes{};
+    const bool made = make_targets(gpu, &targets) && make_mesh(gpu, floor_triangles(), false, &meshes.at(0)) &&
+                      make_mesh(gpu, disc, true, &meshes.at(1), nullptr, 0.0, radiance);
+    tally->check(made, "the scene made (a floor; the disc - a light file's lamp - in a light store)");
+    if (!made) {
+        for (SceneMesh& mesh : meshes) {
+            release_mesh(gpu, &mesh);
+        }
+        release_targets(gpu, targets);
+        return;
+    }
+    // the floor seen under the disc and round it: a block of pixels about the view's centre (the eye kEyeA looks at the
+    // disc's foot; its rays there pass the disc's rim)
+    std::vector<Vec3> polygon;
+    for (int i = 0; i < kDiscSides; ++i) {
+        const double a = 2.0 * kPi * i / kDiscSides;
+        polygon.push_back({kDiscRadius * std::cos(a), kDiscHeight, kDiscRadius * std::sin(a)});
+    }
+    constexpr int kBlock = 6;
+    std::vector<std::size_t> pixels;
+    std::vector<double> expected; // (the white diffuser's light per pixel, the unit)
+    for (int dy = -kBlock; dy <= kBlock; ++dy) {
+        for (int dx = -kBlock; dx <= kBlock; ++dx) {
+            const uint32_t x = (kWidth / 2) + static_cast<uint32_t>(dx);
+            const uint32_t y = (kHeight / 2) + static_cast<uint32_t>(dy);
+            const Vec3 d = pixel_ray(kEyeA, x + 0.5, y + 0.5);
+            if (!(y_of(d) < 0.0) || sees_disc(kEyeA, x, y)) {
+                continue;
+            }
+            const Vec3 at = add(kEyeA, mul(d, -y_of(kEyeA) / y_of(d)));
+            pixels.push_back((static_cast<std::size_t>(y) * kWidth) + x);
+            expected.push_back(polygon_diffuser(at, polygon) * luma({core::at(radiance, 0), core::at(radiance, 1),
+                                                                     core::at(radiance, 2)}));
+        }
+    }
+    std::vector<double> sums(pixels.size(), 0.0);
+    int frames = 0;
+    RunPlan plan;
+    plan.batches = 2;
+    plan.frames = 256;
+    plan.camera = [](int /*frame*/) { return kEyeA; };
+    plan.counted = [](int /*frame*/) { return true; };
+    plan.lamps_at = [](int /*frame*/) { return std::vector<rt::Emitter>{}; };
+    plan.each_frame = [&](int /*frame*/, const vk::RestirAccumulation& image) {
+        for (std::size_t i = 0; i < pixels.size(); ++i) {
+            if (core::at(pixels, i) < image.last_light.size()) {
+                core::at(sums, i) += static_cast<double>(core::at(image.last_light, core::at(pixels, i)));
+            }
+        }
+        ++frames;
+    };
+    bool read = true;
+    const std::span<const SceneMesh> everything(meshes);
+    (void)restir(gpu, targets, everything, plan, region_of(kEyeA), &read);
+    double got = 0.0;
+    double want = 0.0;
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        got += core::at(sums, i) / std::max(frames, 1);
+        want += core::at(expected, i);
+    }
+    got /= static_cast<double>(std::max<std::size_t>(pixels.size(), 1));
+    want /= static_cast<double>(std::max<std::size_t>(pixels.size(), 1));
+    const double lux_got = got * unit_lux;
+    const double lux_want = want * unit_lux;
+    const double height_m = kDiscHeight * kMetresPerUnit;
+    text::print("  the lamp: %.0f lm over %.2f m^2 x 2 faces - %.0f cd/m^2, %.4g in the light's unit (1 = %.0f cd/m^2); "
+                "%.2f m over the floor\n",
+                kFlux, area_m2, luminance, luma({core::at(radiance, 0), core::at(radiance, 1), core::at(radiance, 2)}),
+                unit_lux / kPi, height_m);
+    tally->check(read && frames > 0 && !pixels.empty() && std::abs(lux_got - lux_want) <= 0.03 * lux_want,
+                 text::format("the floor under it (%zu pixels, %d frames): %.1f lux, Lambert's %.1f lux (%+.2f %%; within "
+                              "3 %%) - a grey card there %.2f cd/m^2",
+                              pixels.size(), frames, lux_got, lux_want, 100.0 * (lux_got - lux_want) / std::max(lux_want, 1e-12),
+                              0.18 * lux_got / kPi));
+    for (SceneMesh& mesh : meshes) {
+        release_mesh(gpu, &mesh);
+    }
+    release_targets(gpu, targets);
+}
+
 int window_position(int display)
 {
     int displays = 0;
@@ -1534,6 +1662,7 @@ int run(const Options& options, SDL_Window* window)
         return vk::loader_version() == 0 ? 2 : 1;
     }
     check_device(vk::gpu(), &tally);
+    check_photometry(vk::gpu(), &tally);
     vk::set_path_overrides({});
     vk::set_restir_overrides({});
     {

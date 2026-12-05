@@ -75,7 +75,8 @@ enum class Status : uint8_t {
 
 // A light of the level's light file as the light store shows it, and what of it the world matched.
 struct FileLight {
-    std::array<float, 3> radiance{}; // (in the global unit: light_file.h light_radiance)
+    std::array<float, 3> radiance{}; // (in the global unit: light_file.h light_radiance over drawn_m2)
+    std::array<float, 3> chroma{};   // (its colour, luma 1: light_file.h light_chromaticity)
     bool texels = false;
     uint32_t game_light = 0;
     float switch_sky = 0.0F;
@@ -83,9 +84,12 @@ struct FileLight {
     // per surface of it: whether a mesh of its key was met, and per listed triangle whether it was found
     std::vector<uint8_t> surface_met;
     std::vector<std::vector<uint8_t>> triangle_found;
-    // its matched triangles (world units^2, area-weighted centre) - its emitter record's place and size
+    // (summed over the entries each update - sum_lights) its matched triangles (world units^2, area-weighted centre) -
+    // its emitter record's place and size - and (round PHOTOMETRY) the area it is drawn over (m^2: its luminance's,
+    // light_file.h light_radiance)
     double area = 0.0;
     std::array<double, 3> centre_sum{};
+    double drawn_m2 = 0.0;
 };
 
 // The level's light file (engine/gfx/light_file.h), read when the level arrives and on `lights reload`.
@@ -116,6 +120,18 @@ struct Emitting {
     uint32_t light = 0;
 };
 
+// (round PHOTOMETRY) What an entry gives one light of the file: its matched triangles' area (world units^2) and their
+// area-weighted centre, and the area the light is drawn over in it (m^2): each triangle with a corner of the light, its
+// area x the share of its corners that are the light's (the store interpolates a vertex's emission over its triangles)
+// x the faces it emits from (two-sided: both - vulkan_rt_scene.cpp emitter_sides) x its emission map's mean over it in
+// the light's colour (rt_record::emission_texels: the pattern's share - lamp texels, or the texture's colour).
+struct EntryLight {
+    uint32_t light = 0;
+    double area = 0.0;
+    std::array<double, 3> centre_sum{};
+    double drawn_m2 = 0.0;
+};
+
 struct Entry {
     const MeshRef* mesh = nullptr;
     const void* object = nullptr; // (round P10) an object's mesh and where it stood when it was read
@@ -128,6 +144,7 @@ struct Entry {
     GpuTexture* emission_map = nullptr;
     int emission_code = -1;
     std::vector<Emitting> emitting; // its vertices the light file makes emit
+    std::vector<EntryLight> lit;    // (round PHOTOMETRY) what it gives each light of the file
     uint64_t file_for = 0;          // the file's reading they were matched for (LevelLights::generation; 0: not matched)
     uint64_t written = 0;           // the switches its store was written for (0: not written)
     uint64_t listed = 0;            // the update that last put it in the order
@@ -222,13 +239,12 @@ LevelLights& level_lights(uint32_t level)
         rt::set_light_file_report(text::format("lights: level %08x - no light file (%s) - no lamps", level, lights.why.c_str()));
         return lights;
     }
-    const float unit_luminance = static_cast<float>(rt::unit_illuminance()) / kPiF;
     lights.cards = rt::light_card_lists(lights.file);
     lights.lights.resize(lights.file.lights.size());
     for (std::size_t li = 0; li < lights.file.lights.size(); ++li) {
         const rt::LightEntry& entry = core::at(lights.file.lights, li);
         FileLight& light = core::at(lights.lights, li);
-        light.radiance = rt::light_radiance(entry, unit_luminance);
+        light.chroma = rt::light_chromaticity(entry);
         light.texels = entry.pattern == rt::LightPattern::kTexels;
         light.game_light = rt::light_game_light(entry.on);
         light.switch_sky = rt::light_switch_sky(entry.on);
@@ -314,14 +330,80 @@ bool usable_triangle(const ReadMesh& mesh, const std::array<uint32_t, 3>& t)
     return t[0] < count && t[1] < count && t[2] < count && t[0] != t[1] && t[1] != t[2] && t[0] != t[2];
 }
 
+// (round PHOTOMETRY) An entry's share of each light it emits for (EntryLight's): its triangles with a corner of a light,
+// their emission map's mean read once (rt_record::emission_texels - `id` the mesh's, 0: none to read, white).
+void measure_entry(const LevelLights& lights, Entry& entry, rt::MeshId id, std::span<const uint8_t> taken)
+{
+    const ReadMesh& mesh = entry.read;
+    std::vector<uint32_t> light_of(mesh.positions.size(), kNoLight);
+    for (const Emitting& emitting : entry.emitting) {
+        if (core::at(entry.read.animated, emitting.vertex) == 0) { // (an animated vertex keeps the game's colour)
+            core::at(light_of, emitting.vertex) = emitting.light;
+        }
+    }
+    const auto light_at = [&](uint32_t v) { return v < light_of.size() ? core::at(light_of, v) : kNoLight; };
+    std::vector<rt_record::EmissionTexelQuery> queries;
+    std::vector<std::size_t> which;
+    for (std::size_t ti = 0; ti < mesh.triangles.size(); ++ti) {
+        const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+        if (std::ranges::none_of(t, [&](uint32_t v) { return light_at(v) != kNoLight; })) {
+            continue;
+        }
+        const bool texels = std::ranges::any_of(t, [&](uint32_t v) {
+            return light_at(v) != kNoLight && core::at(lights.lights, light_at(v)).texels;
+        });
+        queries.push_back({.mesh = id, .corner = t, .lamp_texels = texels});
+        which.push_back(ti);
+    }
+    const std::vector<std::array<float, 3>> means = rt_record::emission_texels(queries);
+    const double sides = mesh.two_sided ? 2.0 : 1.0;
+    const auto share_of = [&entry](uint32_t li) -> EntryLight& {
+        for (EntryLight& lit : entry.lit) {
+            if (lit.light == li) {
+                return lit;
+            }
+        }
+        return entry.lit.emplace_back(EntryLight{.light = li});
+    };
+    for (std::size_t q = 0; q < which.size(); ++q) {
+        const std::size_t ti = core::at(which, q);
+        const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+        const rt::Vec3 n = rt::cross(rt::minus(core::at(mesh.positions, t[1]), core::at(mesh.positions, t[0])),
+                                     rt::minus(core::at(mesh.positions, t[2]), core::at(mesh.positions, t[0])));
+        const double area = 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
+        const std::array<float, 3> map = q < means.size() ? core::at(means, q) : std::array<float, 3>{1.0F, 1.0F, 1.0F};
+        for (const uint32_t v : t) {
+            const uint32_t li = light_at(v);
+            if (li == kNoLight) {
+                continue;
+            }
+            const std::array<float, 3>& c = core::at(lights.lights, li).chroma;
+            const double pattern = (0.2126 * static_cast<double>(c[0] * map[0])) +
+                                   (0.7152 * static_cast<double>(c[1] * map[1])) +
+                                   (0.0722 * static_cast<double>(c[2] * map[2]));
+            share_of(li).drawn_m2 += area / kSquareUnitsPerSquareMetre * sides * pattern / 3.0;
+        }
+        // (the light's matched triangles - every corner its own - for its emitter record)
+        if (ti < taken.size() && core::at(taken, ti) != 0) {
+            EntryLight& lit = share_of(light_at(t[0]));
+            lit.area += area;
+            const std::array<float, 3> centre = centroid_of(mesh, t);
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(lit.centre_sum, k) += area * static_cast<double>(core::at(centre, k));
+            }
+        }
+    }
+}
+
 // An entry's vertices the light file makes emit: the triangles of each surface of its key (every one of its material,
-// or those its centroids name), their corners that light's. Each light's matched area and centre added to.
-void match_entry(State& st, LevelLights& lights, Entry& entry)
+// or those its centroids name), their corners that light's; then its share of each light (measure_entry).
+void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
 {
     entry.file_for = lights.generation;
     entry.written = 0;
     lights.report_due = true;
     entry.emitting.clear();
+    entry.lit.clear();
     if (!lights.found || entry.mesh == nullptr || entry.read.positions.empty()) {
         return;
     }
@@ -347,19 +429,13 @@ void match_entry(State& st, LevelLights& lights, Entry& entry)
         }
     }
     std::vector<uint32_t> light_of(mesh.positions.size(), kNoLight);
+    std::vector<uint8_t> taken(mesh.triangles.size(), 0);
     const auto take = [&](uint32_t li, std::size_t ui) {
         const std::array<uint32_t, 3>& t = core::at(mesh.triangles, core::at(usable, ui));
         for (const uint32_t v : t) {
             core::at(light_of, v) = li;
         }
-        const rt::Vec3 n = rt::cross(rt::minus(core::at(mesh.positions, t[1]), core::at(mesh.positions, t[0])),
-                                     rt::minus(core::at(mesh.positions, t[2]), core::at(mesh.positions, t[0])));
-        const double area = 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
-        FileLight& light = core::at(lights.lights, li);
-        light.area += area;
-        for (std::size_t k = 0; k < 3; ++k) {
-            core::at(light.centre_sum, k) += area * static_cast<double>(core::at(core::at(centroids, ui), k));
-        }
+        core::at(taken, core::at(usable, ui)) = 1;
     };
     for (const auto& [li, si] : found->second) {
         const rt::LightEntry& light_entry = core::at(lights.file.lights, li);
@@ -392,6 +468,53 @@ void match_entry(State& st, LevelLights& lights, Entry& entry)
             entry.emitting.push_back({.vertex = static_cast<uint32_t>(v), .light = core::at(light_of, v)});
         }
     }
+    // (a triangle taken by one light and overwritten at a corner by another: its whole area no longer one light's)
+    for (std::size_t ti = 0; ti < taken.size(); ++ti) {
+        const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+        if (core::at(taken, ti) != 0 && !(core::at(light_of, t[0]) == core::at(light_of, t[1]) &&
+                                          core::at(light_of, t[1]) == core::at(light_of, t[2]))) {
+            core::at(taken, ti) = 0;
+        }
+    }
+    if (!entry.emitting.empty() && !entry.baked_shadow) {
+        measure_entry(lights, entry, id, taken);
+    }
+}
+
+// (round PHOTOMETRY) Each light's matched area, centre and drawn area summed over the entries now, and its radiance: its
+// flux over pi x the area it is drawn over (light_file.h light_radiance) - the world sends the file's flux_lm. The hash
+// of the radiances (the stores are written again when one changes - a mesh that came or went).
+uint64_t sum_lights(State& st, LevelLights& lights)
+{
+    for (FileLight& light : lights.lights) {
+        light.area = 0.0;
+        light.centre_sum = {};
+        light.drawn_m2 = 0.0;
+    }
+    for (const auto& [buffer, entry] : st.entries) {
+        if (entry.file_for != lights.generation) {
+            continue;
+        }
+        for (const EntryLight& lit : entry.lit) {
+            if (lit.light >= lights.lights.size()) {
+                continue;
+            }
+            FileLight& light = core::at(lights.lights, lit.light);
+            light.area += lit.area;
+            light.drawn_m2 += lit.drawn_m2;
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(light.centre_sum, k) += core::at(lit.centre_sum, k);
+            }
+        }
+    }
+    const float unit_luminance = static_cast<float>(rt::unit_illuminance()) / kPiF;
+    uint64_t hash = kFnvBasis;
+    for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+        FileLight& light = core::at(lights.lights, li);
+        light.radiance = rt::light_radiance(core::at(lights.file.lights, li), light.drawn_m2, unit_luminance);
+        hash = fnv_value(hash, light.radiance);
+    }
+    return hash;
 }
 
 // The report: how many of the file's lights matched the world wholly, the stale ones named (the first few). Logged once
@@ -664,6 +787,34 @@ bool write_store(const VertexBufferData* buffer, Entry& entry, const LevelLights
     return true;
 }
 
+// (round PHOTOMETRY) Each light's photometry logged once its report is (the level steady): its flux, the area it is drawn
+// over (sum_lights) against the file's emitting_m2, the luminance that gives - a light whose drawn area isn't its file's
+// emitting_m2 shows another luminance than the file states, its flux the file's.
+void log_photometry(const LevelLights& lights)
+{
+    double flux = 0.0;
+    std::size_t differ = 0;
+    for (std::size_t li = 0; li < lights.lights.size(); ++li) {
+        const rt::LightEntry& entry = core::at(lights.file.lights, li);
+        const FileLight& light = core::at(lights.lights, li);
+        const double ratio = entry.emitting_m2 > 0.0F ? light.drawn_m2 / static_cast<double>(entry.emitting_m2) : 0.0;
+        const bool off = entry.luminance_nits <= 0.0F && std::abs(std::log2(std::max(ratio, 1e-9))) > 0.05;
+        differ += off ? 1 : 0;
+        flux += entry.luminance_nits > 0.0F ? static_cast<double>(entry.luminance_nits) * kPiF * light.drawn_m2
+                                            : static_cast<double>(entry.flux_lm);
+        get_log("lights: photometry %s: %.0f lm drawn over %.3g m^2 (the file's emitting_m2 %.3g: x %.3g) - %.0f cd/m^2%s",
+                entry.id.c_str(),
+                entry.luminance_nits > 0.0F ? static_cast<double>(entry.luminance_nits) * kPiF * light.drawn_m2
+                                            : static_cast<double>(entry.flux_lm),
+                light.drawn_m2, static_cast<double>(entry.emitting_m2), ratio,
+                static_cast<double>(rt::light_luminance(entry, light.drawn_m2)),
+                entry.luminance_nits > 0.0F ? " (luminance_nits given)" : "");
+    }
+    get_log("lights: photometry - %zu lights, %.0f lm when all on; %zu drawn over another area than their emitting_m2 "
+            "(their luminance the flux's over the drawn area)",
+            lights.lights.size(), flux, differ);
+}
+
 // The lit world's light published (rt_cel.h CelWorld - what the draws' sun and the light list read): the lighting state's
 // sun and sky in the global unit (physical - the frame's pre-exposure divided out): the clock's, else the level's own
 // time's (rt_daylight.h fit_native_day from the level's own sun).
@@ -849,9 +1000,11 @@ rt::BakedSun new_world(std::span<const WorldMesh> world)
     for (const VertexBufferData* buffer : st.order) {
         Entry& entry = st.entries.at(buffer);
         if (entry.file_for != lights.generation) {
-            match_entry(st, lights, entry);
+            const auto id = ids().of.find(buffer);
+            match_entry(st, lights, entry, id != ids().of.end() ? id->second : 0);
         }
     }
+    (void)sum_lights(st, lights); // (the lights' areas and radiance for file_emitters)
     rt::BakedSun sun;
     if (lights.found && lights.file.sun_given) {
         sun.found = true;
@@ -892,13 +1045,20 @@ void update(std::span<const WorldMesh> world, bool stable)
     rt::set_sun_relight({.relights = true});
     publish_world_light();
     LevelLights& lights = level_lights(st.level);
-    const uint64_t switches = switch_lights(lights);
-    st.switches = switches;
     for (const VertexBufferData* buffer : st.order) {
         Entry& entry = st.entries.at(buffer);
         if (entry.file_for != lights.generation) {
-            match_entry(st, lights, entry);
+            const auto id = ids().of.find(buffer);
+            match_entry(st, lights, entry, id != ids().of.end() ? id->second : 0);
         }
+    }
+    // (round PHOTOMETRY) the lights' radiance from the areas they are drawn over now - the stores written again when it
+    // changes, as when a switch moves
+    const uint64_t mixed = fnv_value(switch_lights(lights), sum_lights(st, lights));
+    const uint64_t switches = mixed == 0 ? 1 : mixed;
+    st.switches = switches;
+    for (const VertexBufferData* buffer : st.order) {
+        Entry& entry = st.entries.at(buffer);
         // (a store without emission holds the same words whatever the switches: written once)
         const uint64_t wanted = entry.emitting.empty() ? 1U : switches;
         if (entry.written == wanted) {
@@ -913,7 +1073,11 @@ void update(std::span<const WorldMesh> world, bool stable)
         st.emission_changed = false;
         rt::note_store_emission_written(); // (round PX: the emitters' scan reads it)
     }
+    const bool logged = lights.report_logged;
     report_lights(lights);
+    if (!logged && lights.report_logged) {
+        log_photometry(lights);
+    }
     rt::note_sun_used(rt::SunUser::kRelit, true, st.published.toward);
 }
 
