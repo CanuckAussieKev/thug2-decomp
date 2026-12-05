@@ -109,15 +109,16 @@ struct Outline {
     Vec3 front{};
 };
 
-// (round LD4b - the leak check, lights-data.md 5) A fan of rays from a camera: how many escape the level (hit nothing - the
-// sun, the moon and the sky light what they reach), and where they went - the escaping rays drawn as lines in the marks.
+// (round LD4b - the leak check, lights-data.md 5) What the outside reaches: a fan of rays from a camera - over the sphere and
+// through every cell of the picture - and from each point the picture shows, rays toward the light (the sun or the moon) and
+// the open sky. A ray that hits nothing has escaped the level. The escaping rays are kept as segments, drawn in the marks.
 struct Leaks {
     bool valid = false;
-    Vec3 origin{};
-    std::vector<Vec3> escaping;            // (a sample of the escaping directions, to draw)
-    std::size_t rays = 0;                  // all the rays of the fan
-    std::size_t escaped = 0;
-    std::size_t view_rays = 0;             // (the share of them through the picture)
+    Vec3 origin{};                            // (where the fan was cast from)
+    std::vector<std::pair<Vec3, Vec3>> lines; // (a sample of the escaping rays: from, to - to draw)
+    std::size_t rays = 0;                     // the fan: the sphere's and the picture's
+    std::size_t escaped = 0;                  // ... of them out of the level
+    std::size_t view_rays = 0;                // the picture's
     std::size_t view_escaped = 0;
     std::string text;
 };
@@ -734,30 +735,40 @@ std::string op_outside(bool lit)
     return st.message;
 }
 
-// LEAK CHECK (design 5): a fan of rays from the camera - over the whole sphere and through every pixel-cell of the picture
-// (a thin crack in view is hit by the picture's rays, not by a sphere's few) - and the share that escape the level: they hit
-// nothing, so the sun and the sky light whatever they reach. Cut-outs count as what they are (a grate's holes let a ray
-// through). The escaping directions are kept to be drawn.
+// LEAK CHECK (design 5): a fan of rays from the camera - over the whole sphere and through every cell of a dense grid over
+// the picture (a thin crack in view is hit by the picture's rays, not by a sphere's few) - and the share that escape the
+// level: they hit nothing opaque (what stops light: kLeakBlockers), so the sun and the sky light whatever they reach.
+// Cut-outs count as what they are: a grate's holes let a ray through. A gap is placed in the world by the surfaces the
+// escaping rays' neighbours hit; the escaping rays are kept to be drawn.
+constexpr uint32_t kLeakBlockers = 0x01; // (the opaque level geometry - the TLAS's instance mask the shadows and the sun use;
+                                         // glass and halo cards don't stop light, so they don't seal a hall)
 constexpr std::size_t kLeakSphereRays = 16384;
-constexpr std::size_t kLeakViewColumns = 384;
-constexpr std::size_t kLeakViewRows = 216;
-constexpr std::size_t kLeakDrawn = 320;      // (the escaping rays drawn: at most this many lines)
-constexpr float kLeakLine = 700.0F;          // (a drawn line's length: units)
-constexpr float kLeakClusterCos = 0.9976F;   // (escaping directions within 4 degrees are one opening)
+constexpr std::size_t kLeakViewColumns = 768;
+constexpr std::size_t kLeakViewRows = 432;
+constexpr std::size_t kLeakPlaced = 512;  // (the escaping rays whose gap is placed: at most this many)
+constexpr std::size_t kLeakDrawn = 360;   // (the escaping rays drawn: at most this many lines)
+constexpr float kLeakLine = 900.0F;       // (a drawn line's length: units)
+constexpr float kLeakCell = 120.0F;       // (gaps within a cell this wide are one place)
 
-std::string leak_text(const Leaks& leaks, const std::vector<std::pair<Vec3, std::size_t>>& clusters)
+rt::ProbeRequest leak_ray(const Vec3& origin, const Vec3& direction)
 {
-    std::string out = text::format("LEAKS %zu OF %zu RAYS (%.3f%%), %zu OF %zu IN VIEW (%.3f%%)", leaks.escaped, leaks.rays,
-                                   100.0 * static_cast<double>(leaks.escaped) / static_cast<double>(std::max<std::size_t>(leaks.rays, 1)),
-                                   leaks.view_escaped, leaks.view_rays,
-                                   100.0 * static_cast<double>(leaks.view_escaped) /
-                                       static_cast<double>(std::max<std::size_t>(leaks.view_rays, 1)));
-    constexpr double kDegrees = 180.0 / 3.14159265358979323846;
-    for (std::size_t i = 0; i < clusters.size() && i < 6; ++i) {
-        const Vec3& d = core::at(clusters, i).first;
-        out += text::format("; %zu rays toward heading %.0f, elevation %.0f", core::at(clusters, i).second,
-                            std::atan2(static_cast<double>(d[0]), static_cast<double>(d[2])) * kDegrees,
-                            std::asin(std::clamp(static_cast<double>(d[1]), -1.0, 1.0)) * kDegrees);
+    rt::ProbeRequest ray = probe_of(origin, direction);
+    ray.cull_mask = kLeakBlockers;
+    return ray;
+}
+
+std::string leak_text(const Leaks& leaks, const std::vector<std::pair<Vec3, std::size_t>>& places)
+{
+    const auto percent = [](std::size_t part, std::size_t all) {
+        return 100.0 * static_cast<double>(part) / static_cast<double>(std::max<std::size_t>(all, 1));
+    };
+    std::string out = text::format("%zu OF %zu RAYS ESCAPE (%.3f%%), %zu OF %zu IN VIEW (%.3f%%)", leaks.escaped, leaks.rays,
+                                   percent(leaks.escaped, leaks.rays), leaks.view_escaped, leaks.view_rays,
+                                   percent(leaks.view_escaped, leaks.view_rays));
+    for (std::size_t i = 0; i < places.size() && i < 4; ++i) {
+        const Vec3& c = core::at(places, i).first;
+        out += text::format("; %zu RAYS AT (%.0f, %.0f, %.0f)", core::at(places, i).second, static_cast<double>(c[0]),
+                            static_cast<double>(c[1]), static_cast<double>(c[2]));
     }
     return out;
 }
@@ -772,70 +783,120 @@ std::string op_leaks()
         return st.message;
     }
     constexpr double kGolden = 2.39996322972865332; // (the golden angle: a Fibonacci sphere)
+    const Vec3 origin = view.camera.position;
     std::vector<rt::ProbeRequest> rays;
     rays.reserve(kLeakSphereRays + (kLeakViewColumns * kLeakViewRows));
-    const Vec3 origin = view.camera.position;
     for (std::size_t i = 0; i < kLeakSphereRays; ++i) {
         const double y = 1.0 - ((2.0 * (static_cast<double>(i) + 0.5)) / static_cast<double>(kLeakSphereRays));
         const double r = std::sqrt(std::max(0.0, 1.0 - (y * y)));
         const double a = kGolden * static_cast<double>(i);
-        rays.push_back(probe_of(origin, {static_cast<float>(r * std::cos(a)), static_cast<float>(y), static_cast<float>(r * std::sin(a))}));
+        rays.push_back(leak_ray(origin, {static_cast<float>(r * std::cos(a)), static_cast<float>(y), static_cast<float>(r * std::sin(a))}));
     }
-    std::size_t view_rays = 0;
+    // the picture's grid: each cell's ray (or none), by its place in the grid
+    std::vector<std::size_t> grid(kLeakViewColumns * kLeakViewRows, SIZE_MAX);
     for (std::size_t row = 0; row < kLeakViewRows; ++row) {
         for (std::size_t column = 0; column < kLeakViewColumns; ++column) {
             Vec3 from{};
             Vec3 toward{};
             if (view_ray(view, (static_cast<float>(column) + 0.5F) / static_cast<float>(kLeakViewColumns),
                          (static_cast<float>(row) + 0.5F) / static_cast<float>(kLeakViewRows), &from, &toward)) {
-                rays.push_back(probe_of(from, toward));
-                ++view_rays;
+                core::at(grid, (row * kLeakViewColumns) + column) = rays.size();
+                rays.push_back(leak_ray(from, toward));
             }
         }
     }
     std::vector<rt::ProbeResult> answers;
     tracer->probe_many(rays, &answers);
+    if (answers.size() != rays.size()) {
+        st.message = "THE RAYS WERE NOT TRACED";
+        return st.message;
+    }
+    const auto escapes = [&](std::size_t i) { return core::at(answers, i).traced && !core::at(answers, i).hit; };
     Leaks leaks;
-    leaks.origin = origin;
     leaks.rays = rays.size();
-    leaks.view_rays = view_rays;
-    std::vector<Vec3> all;
-    for (std::size_t i = 0; i < rays.size() && i < answers.size(); ++i) {
-        const rt::ProbeResult& found = core::at(answers, i);
-        if (!found.traced || found.hit) {
+    leaks.view_rays = kLeakViewColumns * kLeakViewRows;
+    std::vector<std::pair<Vec3, Vec3>> all;
+    std::vector<std::size_t> out_rays;
+    for (std::size_t i = 0; i < rays.size(); ++i) {
+        if (!escapes(i)) {
             continue;
         }
         ++leaks.escaped;
         if (i >= kLeakSphereRays) {
             ++leaks.view_escaped;
         }
-        all.push_back(core::at(rays, i).direction);
+        out_rays.push_back(i);
+        const Vec3& d = core::at(rays, i).direction;
+        all.emplace_back(origin, Vec3{origin[0] + (d[0] * kLeakLine), origin[1] + (d[1] * kLeakLine), origin[2] + (d[2] * kLeakLine)});
     }
-    // the openings: escaping directions within 4 degrees of one another, the biggest first
-    std::vector<std::pair<Vec3, std::size_t>> clusters;
-    for (const Vec3& d : all) {
-        bool joined = false;
-        for (auto& [centre, count] : clusters) {
-            if ((centre[0] * d[0]) + (centre[1] * d[1]) + (centre[2] * d[2]) >= kLeakClusterCos) {
-                ++count;
-                joined = true;
-                break;
+    // where the gaps are: a ring of rays a third of a degree round an escaping ray hits the surfaces the gap is in - their
+    // mean is the gap's place (a sample of the escaping rays - at most kLeakPlaced)
+    std::map<std::array<int, 3>, std::pair<Vec3, std::size_t>> cells; // (cells of kLeakCell)
+    {
+        constexpr std::size_t kRing = 8;
+        constexpr double kPi = 3.14159265358979323846;
+        constexpr double kRingAngle = 0.35 * kPi / 180.0;
+        std::vector<rt::ProbeRequest> ring;
+        const std::size_t step = std::max<std::size_t>(1, out_rays.size() / kLeakPlaced);
+        for (std::size_t oi = 0; oi < out_rays.size(); oi += step) {
+            const Vec3& d = core::at(rays, core::at(out_rays, oi)).direction;
+            const Vec3 up = std::abs(d[1]) < 0.9F ? Vec3{0.0F, 1.0F, 0.0F} : Vec3{1.0F, 0.0F, 0.0F};
+            Vec3 u = cross(up, d);
+            const float ul = length(u);
+            u = {u[0] / ul, u[1] / ul, u[2] / ul};
+            const Vec3 v = cross(d, u);
+            for (std::size_t k = 0; k < kRing; ++k) {
+                const double t = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(kRing);
+                const auto cu = static_cast<float>(std::cos(t) * std::sin(kRingAngle));
+                const auto cv = static_cast<float>(std::sin(t) * std::sin(kRingAngle));
+                const Vec3 dir{d[0] + (u[0] * cu) + (v[0] * cv), d[1] + (u[1] * cu) + (v[1] * cv), d[2] + (u[2] * cu) + (v[2] * cv)};
+                const float l = length(dir);
+                ring.push_back(leak_ray(origin, {dir[0] / l, dir[1] / l, dir[2] / l}));
             }
         }
-        if (!joined) {
-            clusters.emplace_back(d, 1);
+        std::vector<rt::ProbeResult> ring_answers;
+        tracer->probe_many(ring, &ring_answers);
+        for (std::size_t g = 0; (g + 1) * kRing <= ring.size() && (g + 1) * kRing <= ring_answers.size(); ++g) {
+            Vec3 sum{};
+            float n = 0.0F;
+            for (std::size_t k = 0; k < kRing; ++k) {
+                const rt::ProbeResult& found = core::at(ring_answers, (g * kRing) + k);
+                if (!found.traced || !found.hit) {
+                    continue;
+                }
+                const rt::ProbeRequest& ray = core::at(ring, (g * kRing) + k);
+                for (std::size_t c = 0; c < 3; ++c) {
+                    core::at(sum, c) += core::at(ray.origin, c) + (core::at(ray.direction, c) * found.distance);
+                }
+                n += 1.0F;
+            }
+            if (n > 0.0F) {
+                const Vec3 at{sum[0] / n, sum[1] / n, sum[2] / n};
+                auto& cell = cells[{static_cast<int>(std::floor(at[0] / kLeakCell)), static_cast<int>(std::floor(at[1] / kLeakCell)),
+                                    static_cast<int>(std::floor(at[2] / kLeakCell))}];
+                for (std::size_t c = 0; c < 3; ++c) {
+                    core::at(cell.first, c) += core::at(at, c);
+                }
+                ++cell.second;
+            }
         }
     }
-    std::ranges::stable_sort(clusters, [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::vector<std::pair<Vec3, std::size_t>> places;
+    for (const auto& [key, cell] : cells) {
+        const auto n = static_cast<float>(cell.second);
+        places.emplace_back(Vec3{cell.first[0] / n, cell.first[1] / n, cell.first[2] / n}, cell.second);
+    }
+    std::ranges::stable_sort(places, [](const auto& a, const auto& b) { return a.second > b.second; });
+    leaks.origin = origin;
     const std::size_t stride = std::max<std::size_t>(1, all.size() / kLeakDrawn);
     for (std::size_t i = 0; i < all.size(); i += stride) {
-        leaks.escaping.push_back(core::at(all, i));
+        leaks.lines.push_back(core::at(all, i));
     }
     leaks.valid = true;
-    leaks.text = leak_text(leaks, clusters);
+    leaks.text = leak_text(leaks, places);
     st.leaks = std::move(leaks);
     st.message = st.leaks.text;
-    get_log("lights mode: %s", st.leaks.text.c_str());
+    get_log("lights mode: LEAKS: %s", st.leaks.text.c_str());
     return st.leaks.text;
 }
 
@@ -982,13 +1043,12 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
         draw_piece(p, list, copy.piece, IM_COL32(40, 220, 255, 255), width * 1.6F);
     }
     if (st.leaks.valid) {
-        for (const Vec3& d : st.leaks.escaping) {
+        for (const auto& [from, to] : st.leaks.lines) {
             ImVec2 pa;
             ImVec2 pb;
-            if (p.segment(st.leaks.origin, {st.leaks.origin[0] + (d[0] * kLeakLine), st.leaks.origin[1] + (d[1] * kLeakLine),
-                                            st.leaks.origin[2] + (d[2] * kLeakLine)},
-                          &pa, &pb)) {
-                list->AddLine(pa, pb, IM_COL32(255, 70, 30, 200), width);
+            if (p.segment(from, to, &pa, &pb)) {
+                list->AddLine(pa, pb, IM_COL32(255, 70, 30, 220), width);
+                list->AddCircleFilled(pb, width * 1.6F, IM_COL32(255, 70, 30, 255)); // (seen from where it was cast, a line is a dot)
             }
         }
     }

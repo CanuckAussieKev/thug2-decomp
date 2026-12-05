@@ -258,11 +258,19 @@ none (`rt_scene.cpp`), and the sky passes' exposure is 0 (the atmosphere's table
 disc). Lamps are lit as before. The Lights panel's OUTSIDE LIGHT toggle writes it (console `lights outside on|off`).
 
 **Leak check.** The panel's LEAK CHECK (console `lights leaks`): from the camera a fan of 16 384 rays over the sphere and
-one through each cell of a 384 x 216 grid over the picture (a thin crack in view is hit by the picture's rays, not by a
-sphere's few); cut-outs count as what they are, so a grate's holes let a ray through. The panel prints the rays that
-escape - hit nothing - as a count and a fraction, whole and in view, with the biggest openings by heading and elevation
-(escaping directions within 4 degrees are one), and draws a sample of the escaping rays as orange lines from where the
-check was made. Seals (a light-only blocker in `seals`) are the follow-up.
+one through each cell of a 768 x 432 grid over the picture; cut-outs count as what they are (a grate's holes let a ray
+through) and only the opaque level geometry stops a ray (instance mask 0x01 - what the shadows and the sun use: glass and
+halo cards don't seal a hall). The panel prints how many rays escape - hit nothing - whole and in view, as counts and
+fractions, and where the gaps are (a ring of rays a third of a degree round an escaping ray hits the surfaces the gap is in:
+their mean, in 120-unit cells, the biggest first), and draws a sample of the escaping rays as orange lines (and dots) from
+where the check was made - move the camera and the lines run through the gap. Measured at Training (afternoon, the user's
+three poses, 348 160 rays): 84 of 348 160 (0.024 %, all from the sphere's fan, none through the picture) at the crack's
+pose, 1 at the grate's, 2 at the ceiling lamp's. **The user's wall-foot crack and grate are not escapes**: no ray from the
+camera - nor a ray from a seen point toward the sun or six toward the open sky (tried, 331 776 points, 0 reach it) - gets
+out past them; the ceiling (y 984) is solid world geometry. Their glow is the lighting's: with `"outside": "none"` it is
+gone (the sun, the moon and the sky light nothing). The check finds real openings; a hall whose light comes through no
+opening a ray can find needs the renderer's light paths looked at, not a seal. Seals (a light-only blocker in `seals`) are
+the follow-up.
 
 ---
 

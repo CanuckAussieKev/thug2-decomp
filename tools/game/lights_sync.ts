@@ -87,7 +87,8 @@ export function syncFile(
     const game = readLightFile(gameText);
     if (base === repoText) {
         const marked = markHandEdits(game, baseFile);
-        const text = writeLightFile(marked);
+        // (a game file the editor saved already carries its marks: taken as it is, in the game's own layout)
+        const text = JSON.stringify(marked) === JSON.stringify(game) ? gameText : writeLightFile(marked);
         return {
             name,
             state: "game ahead",
@@ -97,7 +98,7 @@ export function syncFile(
     }
     const merged = threeWay(baseFile, readLightFile(repoText), game);
     if (merged.conflicts.length) return { name, state: "conflict", note: merged.conflicts.join("; ") };
-    const text = writeLightFile(merged.file);
+    const text = JSON.stringify(merged.file) === JSON.stringify(game) ? gameText : writeLightFile(merged.file);
     if (structure(text) === structure(repoText)) return { name, state: "same", note: "already pulled" };
     return {
         name,
