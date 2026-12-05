@@ -35,9 +35,13 @@
 // every triangle of that material in that sector. An entry that matches fewer triangles than it lists, or nothing, is
 // stale: reported (light_file_report), never dropped silently.
 //
-// The light's radiance: its colour's chromaticity at the luminance flux_lm / (pi x emitting_m2) - emitting_m2 the
-// surface's emitting area as drawn (its triangles' area x the faces it emits from x its pattern's mean - the draft
-// measures it, as the relit bake's photometry did) - or luminance_nits when given.
+// The light's radiance: its colour's chromaticity at the luminance flux_lm / (pi x the area it is drawn over) - (round
+// PHOTOMETRY) that area measured where the light is matched (render_pc/rt_light_world.cpp: its triangles' area x the
+// share of their corners that are the light's - the store interpolates a vertex's emission over its triangles - x the
+// faces they emit from x their emission map's mean over each - the pattern's share), so the world sends flux_lm whatever
+// the file's emitting_m2 says - or luminance_nits when given. emitting_m2 is the draft's (or the editor's) measure of
+// that area, kept for the editor and reported where it differs from the drawn one; before round PHOTOMETRY it set the
+// luminance, and the drafts' lights sent 0.5 - 2 x their flux (the v34 lamps' luminance over another area).
 // `faces`: LD1 reads and keeps it; the renderer emits from the faces its material draws (a two-sided material both, else
 // its front) - a light whose faces differ from its material's is reported (light_faces_differ); round LD3 makes it the
 // light's own. `pattern`: texels - the texture's lamp texels emit (the emission map) - or the whole surface.
@@ -129,11 +133,12 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why);
 [[nodiscard]] float light_point_intensity(double lumens, float core, double unit_lux);
 // A light's colour as linear Rec. 709 with luminance 1 (Rec. 709 luma): a black body's at `kelvin`, else its rgb.
 [[nodiscard]] std::array<float, 3> light_chromaticity(const LightEntry& light);
-// Its surface's luminance (cd/m^2): luminance_nits when given, else flux / (pi x emitting_m2); 0 when neither says.
-[[nodiscard]] float light_luminance(const LightEntry& light);
-// Its radiance in the global unit (rt_relit_world's light store): the chromaticity x luminance over `unit_luminance`
-// (the luminance of a white diffuser under the unit's illuminance - unit_illuminance / pi).
-[[nodiscard]] std::array<float, 3> light_radiance(const LightEntry& light, float unit_luminance);
+// Its surface's luminance (cd/m^2) drawn over `drawn_m2` (the emitting area as drawn - the faces and the pattern's mean
+// in it, as above): luminance_nits when given, else flux / (pi x drawn_m2); 0 when neither says or nothing is drawn.
+[[nodiscard]] float light_luminance(const LightEntry& light, double drawn_m2);
+// Its radiance in the global unit (rt_light_world's light store): the chromaticity x light_luminance over
+// `unit_luminance` (the luminance of a white diffuser under the unit's illuminance - unit_illuminance / pi).
+[[nodiscard]] std::array<float, 3> light_radiance(const LightEntry& light, double drawn_m2, float unit_luminance);
 // (the draft's) The emitting area (m^2) a surface sending `flux_lm` at `luminance` (cd/m^2) has: flux / (pi L); 0
 // without a luminance.
 [[nodiscard]] float light_emitting_area(float flux_lm, float luminance);

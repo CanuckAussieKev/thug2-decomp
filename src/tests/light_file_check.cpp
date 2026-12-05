@@ -174,24 +174,28 @@ void brightness()
     light.flux_lm = 10000.0F;
     light.emitting_m2 = 0.5F;
     light.rgb = {1.0F, 0.5F, 0.25F};
-    const float l = rt::light_luminance(light);
-    expect(close_to(l, 10000.0F / (3.14159265F * 0.5F), 1e-6F), "luminance = flux / (pi x emitting area)");
+    // (round PHOTOMETRY) the luminance over the area the light is drawn over (the renderer's measure), not the file's
+    // emitting_m2: the flux is what the world sends
+    constexpr double kDrawn = 2.0;
+    const float l = rt::light_luminance(light, kDrawn);
+    expect(close_to(l, 10000.0F / (3.14159265F * 2.0F), 1e-6F), "luminance = flux / (pi x the area drawn), whatever emitting_m2 says");
+    expect(rt::light_luminance(light, 0.0) == 0.0F, "nothing drawn: no luminance");
     const std::array<float, 3> c = rt::light_chromaticity(light);
     expect(close_to(luma(c), 1.0F, 1e-5F) && close_to(c[0] / c[1], 2.0F, 1e-5F), "an rgb colour's chromaticity: luma 1, its hue");
     constexpr float kUnit = 3.0e4F;
-    const std::array<float, 3> r = rt::light_radiance(light, kUnit);
+    const std::array<float, 3> r = rt::light_radiance(light, kDrawn, kUnit);
     expect(close_to(luma(r), l / kUnit, 1e-5F), "radiance: luminance over the unit's");
     light.luminance_nits = 500.0F;
-    expect(rt::light_luminance(light) == 500.0F, "luminance_nits wins over the flux");
+    expect(rt::light_luminance(light, kDrawn) == 500.0F, "luminance_nits wins over the flux");
     light.kelvin_given = true;
     light.kelvin = 2700.0F;
     const std::array<float, 3> warm = rt::light_chromaticity(light);
     const std::array<float, 3> body = rt::blackbody_colour(2700.0F);
     expect(close_to(luma(warm), 1.0F, 1e-5F) && close_to(warm[0] / warm[2], body[0] / body[2], 1e-5F) && warm[0] > warm[2],
            "a black body's chromaticity (2 700 K warm)");
-    // a v34 lamp drafted: its light (a colour x intensity), its flux and its surface's luminance - the relit data
-    // showed light x luminance / unit / luma(light); the file's light (its colour the light's hue, the flux, the area
-    // flux / (pi L)) shows the same
+    // a v34 lamp drafted: its light (a colour x intensity), its flux and its surface's luminance - the file's light (its
+    // colour the light's hue, the flux, emitting_m2 flux / (pi L)) drawn over that area shows the relit data's radiance
+    // (light x luminance / unit / luma(light)); drawn over another area its flux is kept, not its luminance
     const std::array<float, 3> v34_light{3.0F, 2.0F, 1.0F};
     constexpr float kLumens = 25000.0F;
     constexpr float kLuminance = 12345.0F;
@@ -202,9 +206,12 @@ void brightness()
     drafted.rgb = {1.0F, 2.0F / 3.0F, 1.0F / 3.0F};
     drafted.flux_lm = kLumens;
     drafted.emitting_m2 = rt::light_emitting_area(kLumens, kLuminance);
-    const std::array<float, 3> shown = rt::light_radiance(drafted, kUnit);
+    const std::array<float, 3> shown = rt::light_radiance(drafted, drafted.emitting_m2, kUnit);
     expect(close_to(shown[0], v34_shown[0], 1e-5F) && close_to(shown[1], v34_shown[1], 1e-5F) && close_to(shown[2], v34_shown[2], 1e-5F),
-           "a drafted v34 lamp shows the relit data's radiance");
+           "a drafted v34 lamp drawn over its emitting_m2 shows the relit data's radiance");
+    const std::array<float, 3> wider = rt::light_radiance(drafted, 2.0 * drafted.emitting_m2, kUnit);
+    expect(close_to(wider[0], 0.5F * shown[0], 1e-5F) && close_to(wider[2], 0.5F * shown[2], 1e-5F),
+           "drawn over twice its emitting_m2: half the radiance - the flux kept");
     expect(rt::light_emitting_area(100.0F, 0.0F) == 0.0F, "no luminance: no area");
 }
 

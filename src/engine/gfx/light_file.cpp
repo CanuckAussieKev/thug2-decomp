@@ -761,18 +761,19 @@ std::array<float, 3> light_chromaticity(const LightEntry& light)
     return {colour[0] / y, colour[1] / y, colour[2] / y};
 }
 
-float light_luminance(const LightEntry& light)
+float light_luminance(const LightEntry& light, double drawn_m2)
 {
     if (light.luminance_nits > 0.0F) {
         return light.luminance_nits;
     }
-    return light.emitting_m2 > 0.0F ? light.flux_lm / (kPi * light.emitting_m2) : 0.0F;
+    return drawn_m2 > 0.0 ? static_cast<float>(static_cast<double>(light.flux_lm) / (static_cast<double>(kPi) * drawn_m2))
+                          : 0.0F;
 }
 
-std::array<float, 3> light_radiance(const LightEntry& light, float unit_luminance)
+std::array<float, 3> light_radiance(const LightEntry& light, double drawn_m2, float unit_luminance)
 {
     const std::array<float, 3> c = light_chromaticity(light);
-    const float scale = unit_luminance > 0.0F ? light_luminance(light) / unit_luminance : 0.0F;
+    const float scale = unit_luminance > 0.0F ? light_luminance(light, drawn_m2) / unit_luminance : 0.0F;
     return {c[0] * scale, c[1] * scale, c[2] * scale};
 }
 

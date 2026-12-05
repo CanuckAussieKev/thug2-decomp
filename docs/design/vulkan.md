@@ -5310,6 +5310,26 @@ come), tod_manager's models keep the level's colour. `rt_relit`, `rt_relit_sky_r
 relit bake, LAMPS1-6, the fixtures, the light cards and the relit data reader moved to `engine/gfx/draft` /
 `render_pc/draft` - the draft tool's (`-relit-bake`, `[debug] lights_draft` / `lamp_inventory`).
 
+### Round PHOTOMETRY: the absolute light scale and a camera that the void doesn't fool
+
+- **The chain, checked.** lumens -> the light store's radiance (light_file.h light_radiance over the unit's luminance,
+  rt_sky.h unit_illuminance / pi, 26 254 cd/m^2) -> ReSTIR DI -> lux (the light's unit x unit_illuminance, the factor the
+  meter turns the frame into cd/m^2 with): `thug2_vulkan_restir_check`'s photometry case - a 2 000 000 lm disc 7.6 m
+  over a floor, 4 578 lux measured against Lambert's polygon formula's 4 573 (+0.1 %). No unit error. In the game,
+  Training's floor under its troffers measures 3.4 cd/m^2 - the troffers' ~35 lux x the floor's albedo; the 0.16 cd/m^2
+  the user's hall view metered is the hall's upper walls (44 m high, the lamps 11.6 m up and pointing down).
+- **The flux honoured** (docs/design/lights-data.md, emitting_m2): a light's luminance is its flux over the area it
+  is drawn over, measured where it is matched (`rt_light_world.cpp` measure_entry, sum_lights - the corners' share, the
+  faces, the emission map's mean), not the file's emitting_m2 - the drafts' lights had sent 0.5 - 1.4 x their lumens.
+  The radiances' hash joins the switches': a mesh that comes or goes rewrites the stores.
+- **The metering mask** (vulkan_hdr.h "The metering"): the white meter counts each meter sample's taps that see a
+  surface (the depth not the clear) into a band after the meter's slots; the meter weights its histogram by it - the
+  sky and the void don't move the exposure (Unreal's Exposure Metering Mask, HDRP's Mask metering mode); a frame with
+  no surface is metered whole. Training from outside the building: metered 0.035 -> 0.138 cd/m^2, EV100 0.36 -> 1.96.
+- **The dark-adaptation floor**: kCameraLeastEv100 -4.1 (a low-light video camera's) -> -0.55, the exposure the meter
+  gives an 18 % world under the full moon overhead (worked out from rt_daylight's moon and the sky model's ground light
+  and checked by vulkan_hdr_check).
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`
