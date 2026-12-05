@@ -1617,9 +1617,9 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
     paint_key(state, block, &shaders, &out->paint);
     // NOT ORIGINAL - the rain's wet ground on the same draws ([Graphics] rain, vulkan_rain.h; nothing with it off)
     rain_key(state, block, call, &shaders, &out->wet);
-    // NOT ORIGINAL - (lighting round A) a world draw of the relit level: its colour is the relit light store's (the stream's
-    // colour word, rt_cel.h - the surface's tint x its light), read in place of the vertex colour, its alpha the game's.
-    // The game's vertex buffers are never written by relit.
+    // NOT ORIGINAL - (round LD2) a world draw of the lit level: its light store's flags (a mesh the lit level hides drawn as
+    // nothing) and emission; (round LD2b) where the draw takes its light from the light inputs, surface_light_finish
+    // gives it the neutral vertex colour (kVertexNeutralColour). The game's vertex buffers are never written.
     // NOT ORIGINAL - round V: a kept draw's key: the relit world and the lit objects lit per pixel
     if (light_role == SurfaceDrawRole::kShaded) {
         surface_light_force(block, relit_colour_stream(state, call, shaders.vertex) != nullptr, &shaders);

@@ -4210,6 +4210,27 @@ void restart_temporal_state_locked(Backend& state)
     upscale_reset_history_locked();
 }
 
+namespace {
+uint64_t& light_sequence_base()
+{
+    static uint64_t base = 0;
+    return base;
+}
+} // namespace
+
+void restart_light_sequence_locked(Backend& state)
+{
+    restart_temporal_state_locked(state);
+    restart_restir_sequence_locked();
+    restart_restir_gi_sequence_locked();
+    light_sequence_base() = state.frames.serial();
+}
+
+uint32_t light_sequence_frame(const Backend& state)
+{
+    return static_cast<uint32_t>(state.frames.serial() - light_sequence_base());
+}
+
 void create_ray_tracing(Backend& state)
 {
     Scene& made = scene();

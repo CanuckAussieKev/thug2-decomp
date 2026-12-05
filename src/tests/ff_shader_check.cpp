@@ -366,6 +366,9 @@ void add_surface_keys(ff_check::KeySets& sets)
                 if (sets.fragment.insert(relit.fragment).second) {
                     ++added;
                 }
+                // (round LD2b) and shaded with the light inputs: the vertex colour's rgb the game's neutral 0.5
+                relit.vertex.surface = static_cast<uint8_t>(relit.vertex.surface | render::vulkan::kVertexNeutralColour);
+                sets.vertex.insert(relit.vertex);
             }
         }
     }
@@ -483,6 +486,14 @@ void add_water_keys(ff_check::KeySets& sets)
             vertices += sets.vertex.insert(key.vertex).second ? 1U : 0U;
             fragments += sets.fragment.insert(key.fragment).second ? 1U : 0U;
             sets.pairs.push_back(key);
+            // (round FL / LD2b) as a view lit per surface draws it: lit by the front layer (kLightFront), its vertex colour
+            // the game's neutral (kVertexNeutralColour)
+            ShaderKey front = key;
+            front.fragment.light = kLightFront;
+            front.vertex.surface = static_cast<uint8_t>(front.vertex.surface | kVertexNeutralColour);
+            vertices += sets.vertex.insert(front.vertex).second ? 1U : 0U;
+            fragments += sets.fragment.insert(front.fragment).second ? 1U : 0U;
+            sets.pairs.push_back(front);
         }
     }
     text::print("water: %u fragment keys and %u vertex keys shaded as water (flat or moving) added\n", static_cast<unsigned>(fragments),

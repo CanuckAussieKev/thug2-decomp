@@ -166,8 +166,16 @@ constexpr uint8_t kVertexCelHull = 0x04;   // the position pushed out along the 
 // (FragmentKey::water kWaterMoving - water_shader.h)
 constexpr uint8_t kVertexWaterMoving = 0x08;
 // (NOT ORIGINAL - round LD2, engine/gfx/light_store.h) the light store's flags read at binding 2 (kCelFlagsLocation):
-// a mesh the lit level hides drawn as nothing; the vertex colour otherwise the game's
+// a mesh the lit level hides drawn as nothing; the vertex colour otherwise the game's (kVertexNeutralColour: not light)
 constexpr uint8_t kVertexRelitColour = 0x10;
+// (NOT ORIGINAL - round LD2b, docs/design/lights-data.md "LD2b") a draw shaded with the light inputs whose colour is
+// never the vertex's light: its vertex colour's rgb - the original's bake on a world mesh - replaced by the game's
+// neutral 0.5 (light 1 under the doubled programs), its alpha kept. Set by record_draw (vulkan_draws.cpp
+// light_from_inputs) on a store draw lit per pixel, a filter (a draw multiplying what is under it) and rt_water's water
+// reading the front layer.
+constexpr uint8_t kVertexNeutralColour = 0x20;
+// The bits that hand nothing on to the fragment half (the vertex colour's own source).
+constexpr uint8_t kVertexColourBits = kVertexRelitColour | kVertexNeutralColour;
 // (NOT ORIGINAL - round V, per-surface lighting: gpu_vulkan/vulkan_surface_light.h; docs/design/vulkan.md "Round V")
 // FragmentKey::light's bits - the byte that was the key's last spare: 0 leaves its bytes and shaders as before.
 // kLightInputs: the surface's light inputs read at its pixel (kLightVisibilityBinding - kLightDepthBinding) where the

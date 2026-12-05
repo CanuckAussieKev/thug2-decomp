@@ -361,6 +361,15 @@ bool transparency(const GpuStateBlock& block)
            block.render_state(GpuRenderState::kBlendOp) == kBlendOpAdd;
 }
 
+// (NOT ORIGINAL - round LD2b) Whether a draw is a filter on what is under it: its blend takes none of its own colour
+// as light - zero x its colour + what is there x its colour or its alpha (the game's modulate and multiply-colour modes,
+// render_pc/render_state.cpp; rt_surface_class.cpp's kSeenThrough for the same modes: the rays' transmittance). Its
+// colour is a factor on the lit surface under it: never lit itself.
+bool filters(const GpuStateBlock& block)
+{
+    return blend_of(block) == Blend::kOther && block.render_state(GpuRenderState::kSrcBlend) == kBlendZero;
+}
+
 // (round FL) Whether a draw is a see-through surface the front layer may hold: blended by its alpha, writing no depth
 // (glass, a soft overlay - its light is a surface's, unlike a glow's added light). Lit per pixel and of the light model's
 // world or objects too (surface_light_finish's kLightFront).
@@ -700,12 +709,13 @@ bool make_inputs(Backend& state)
     const Extent extent{.width = colour->extent.width, .height = colour->extent.height};
     if (!ensure_image(state, &own.depth_copy, VK_FORMAT_R32_SFLOAT, extent,
                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) ||
-        !ensure_image(state, &own.visibility, kHdrFormat, extent, kUsage) ||
+        // (round LD2b: read back too - thug2_vulkan_rt_lights_check works its expected pictures out from the inputs)
+        !ensure_image(state, &own.visibility, kHdrFormat, extent, kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
         // (round BIAS: written by a clear too - thug2_vulkan_rt_lights_check sets the lamps input to a known light)
         !ensure_image(state, &own.lamps, kHdrFormat, extent,
                       kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-        !ensure_image(state, &own.lamps_on, kHdrFormat, extent, kUsage) ||
-        !ensure_image(state, &own.specular, kHdrFormat, extent, kUsage) ||
+        !ensure_image(state, &own.lamps_on, kHdrFormat, extent, kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+        !ensure_image(state, &own.specular, kHdrFormat, extent, kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
         !ensure_image(state, &own.decals, kHdrFormat, extent,
                       kUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
         !ensure_image(state, &own.layer_material, kHdrFormat, extent,
@@ -1508,7 +1518,7 @@ void write_forward_lights(Backend& state, VkCommandBuffer commands)
     std::copy(lights.pool.begin(), lights.pool.end(), words.begin());
     std::copy(lights.grid.begin(), lights.grid.end(), words.begin() + 4);
     std::copy(lights.lamps.begin(), lights.lamps.end(), words.begin() + 8);
-    core::at(words, 12) = static_cast<uint32_t>(state.frames.serial());
+    core::at(words, 12) = light_sequence_frame(state); // (round LD2b: the light passes' sequence)
     core::at(words, 13) = std::bit_cast<uint32_t>(rt::frame_pre_exposure());
     // (round DEPTH) ReSTIR GI's list as it lit this view: the sky and the radiance cache - the indirect light the rest of
     // the view has, for the fragments that read neither the inputs nor the front layer (ff_shaders.cpp kSurfaceIndirectGlsl)
@@ -2111,6 +2121,13 @@ void surface_light_force(const GpuStateBlock& block, bool relit, ShaderKey* shad
     if (fragment.surface != 0 || fragment.water != 0U || fvf_pre_transformed(shaders->vertex.fvf)) {
         return; // (lit per pixel already, water, or not a 3D draw)
     }
+    // (round LD2b) a filter multiplies the lit surface under it: its colour a factor, never lit (surface_light_finish
+    // gives it the neutral vertex colour). Before, a store's filter was lit per pixel without the inputs - the sun's
+    // light at no visibility, no lamps: ~0 at night, the surface under it multiplied to black (Barcelona's square by the
+    // fountain 0.72 of LD1's).
+    if (filters(block)) {
+        return;
+    }
     const VertexKey& vertex = shaders->vertex;
     if (relit) {
         fragment.surface = kSurfaceLighting; // (record_draw adds kSurfaceRelit with the store's words)
@@ -2143,6 +2160,14 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
         fvf_pre_transformed(shaders->vertex.fvf) || (fragment.surface & (kSurfaceCel | kSurfaceCelHull)) != 0U) {
         return;
     }
+    // (NOT ORIGINAL - round LD2b: nothing of the original's bake as light, docs/design/lights-data.md "LD2b") The draws
+    // whose light is the light inputs' - a world draw with a light store lit per pixel, a filter (its colour a factor on
+    // the lit surface under it), rt_water's water lit by the front layer (below) - take the game's neutral vertex colour
+    // (kVertexNeutralColour): on a world mesh the vertex colour is the original's bake.
+    const auto neutral = [shaders] { shaders->vertex.surface = static_cast<uint8_t>(shaders->vertex.surface | kVertexNeutralColour); };
+    if (filters(block) || ((shaders->vertex.surface & kVertexRelitColour) != 0U && (fragment.surface & kSurfaceLighting) != 0U)) {
+        neutral();
+    }
     // (round EQUAL) a transparency drawn into Ray Reconstruction's transparency layer after a view shaded over its laid
     // depth, writing no depth: its depth test declared before its shader (kDepthLaid - exact for a draw that writes no
     // depth), so its fragments behind the view's surfaces (a light shaft, a glow, a haze card behind a wall) aren't
@@ -2157,6 +2182,7 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
             fragment.light = kLightFront;
             out->on = true;
             out->set = own.view_set;
+            neutral(); // (round LD2b: its colour lit by layer 1's light - water_shader.cpp)
         }
         return;
     }

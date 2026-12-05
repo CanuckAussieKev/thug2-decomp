@@ -143,7 +143,7 @@ void vertex_declarations(std::string& out, const VertexKey& key)
         add(out, {"layout(location = ", num(kMotionNowVarying), ") out vec4 v_motion_now;"});
         add(out, {"layout(location = ", num(kMotionBeforeVarying), ") out vec4 v_motion_before;"});
     }
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         add(out, {kSurfaceVaryingsOut});
     }
     // (round LD2) the store's emission is RGB9E5 (uint: engine/gfx/light_store.h), its flags a D3DCOLOR
@@ -280,16 +280,24 @@ std::string source_colour(ColourSource source, const char* material)
 void vertex_lighting(std::string& out, const VertexKey& key)
 {
     add(out, {"    vec4 diffuse_in = ", (key.fvf & kFvfDiffuse) != 0U ? "a_diffuse" : "vec4(1.0)", ";"});
+    if ((key.surface & kVertexNeutralColour) != 0U) {
+        // (NOT ORIGINAL - round LD2b: nothing of the original's bake as light) a draw that takes its light from the light
+        // inputs - lit per pixel, a filter on the lit surface under it, rt_water's water lit by the front layer -: the
+        // vertex colour's rgb (on a world mesh the bake) is no light; the game's neutral 0.5 (light 1) in its place, so
+        // the program makes the material under white light. Its alpha (coverage, the game's fades) kept.
+        add(out, {"    diffuse_in.rgb = vec3(0.5);"});
+    }
     if ((key.surface & kVertexRelitColour) != 0U) {
         // (NOT ORIGINAL - round LD2) a mesh the lit level hides - the bake's shadow drawn as geometry: its store's flags'
-        // alpha 128 - nothing drawn; otherwise the game's colour (nothing of a store replaces it)
+        // alpha 128 - nothing drawn; otherwise the game's colour (nothing of a store replaces it - kVertexNeutralColour
+        // above where it is no light)
         add(out, {"    if (a_cel_flags.a > 0.25 && a_cel_flags.a < 0.75) {\n        diffuse_in = vec4(0.0);\n    }"});
     }
     add(out, {"    vec4 specular_in = ", (key.fvf & kFvfSpecular) != 0U ? "a_specular" : "vec4(0.0)", ";"});
     if (!key.lighting || fvf_pre_transformed(key.fvf)) {
         // Unlit: the vertex's colours (a missing diffuse is opaque white, a missing specular black).
         add(out, {"    v_diffuse = diffuse_in;\n    v_specular = specular_in;"});
-        if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+        if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
             add(out, {"    v_surface_base = vec4(0.0);\n    v_surface_cd = diffuse_in;"}); // (NOT ORIGINAL - rt_pbr)
         }
         return;
@@ -324,7 +332,7 @@ void vertex_lighting(std::string& out, const VertexKey& key)
               "    if (one_light) {\n"
               "        v_diffuse = vec4(display_from_linear(linear_from_display(ce.rgb) + linear_from_display(cd.rgb) * "
               "(lit_ambient + lit_diffuse)), clamp(cd.a, 0.0, 1.0));\n    }"});
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         // (NOT ORIGINAL - rt_pbr) the formula's parts that don't depend on the normal, for the fragment shader to finish
         // (round O: with the one light, linear light and w -1 - one_light_v0)
         // (round ALBEDO: with the one light the ambient is light on the albedo alone - Cd is no albedo, surface_finish)
@@ -1738,18 +1746,15 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // the reflections pass, which sees the surface and not its decals, takes over; the layered material weighs the rest)
     std::string layer_m;
     std::string layer_lit;
-    std::string layer_m_inner;
     if (inputs) {
         add(out, {"    vec4 surface_decals = light_decals_now();\n    vec4 surface_layer = light_layer_now();"});
         layer_m = decal_layer_onto("surface_m", "    ");
         layer_lit = decal_layer_onto("surface_lit", "    ");
-        layer_m_inner = decal_layer_onto("surface_m", "        ");
         if ((key.light & kLightLayerWrite) != 0U) {
             // (round DECAL: a layer being laid - its material where the decals' layers would be laid over a surface's,
             // its albedo final there: what it writes over the decals' inputs - layer_write_out)
             layer_m = "    layer_write_m = surface_m;\n";
             layer_lit = "    layer_write_m = surface_lit;\n";
-            layer_m_inner = "        layer_write_m = surface_m;\n";
         }
     }
     // (round BIAS) The lamps input - a white diffuser's light (ReSTIR DI's lamps, ReSTIR GI's diffuse, the front layer's)
@@ -1812,22 +1817,16 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
             relief ? std::string("textureGrad(emission_map, relief_uv, relief_dx, relief_dy).rgb")
                    : (has_stage(sampled, 0) ? "texture(emission_map, " + coord_of(key, 0) + ").rgb"
                                             : std::string("textureLod(emission_map, vec2(0.5), 0.0).rgb"));
-        add(out, {"    const float surface_word = 255.0 / 128.0;\n"
-                  "    if (v_cel_flags.a > 0.5) {\n"
-                  "        vec3 surface_emission = ", emission_at, " * emission_kept;\n",
-                  layer_m_inner,
-                  "        if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
-                  "            surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
+        // (round LD2b) A vertex without a store's words (an animated one - the light file's emission can't follow it) is lit
+        // the same way and emits nothing. Before, its vertex colour - the original's bake - was its environment's light.
+        add(out, {layer_m,
+                  "    if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
+                  "        surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
                   "light_seen(surface_li, max(surface_traced, 0.0))",
-                  relief ? " * relief_shadow" : "", ");\n        }\n"
-                  "        surface_out += v_cel_emit.rgb * surface_emission;\n"
-                  "        surface_out += brdf_ambient(surface_m, surface_nv, surface_lamps, vec3(0.0));\n"
-                  "    } else {\n",
-                  layer_m_inner,
-                  "        vec3 light = linear_from_display(v_diffuse.rgb * surface_word) * surface_tint_light;\n",
-                  // (round FL: on the front layer the vertex's light has no share - the disc's light by the light model, as
-                  // with a store; round CENSUS: wherever the sun's visibility was traced - no_store_light)
-                  no_store_light("light", "        ", inputs, relief), "    }"});
+                  relief ? " * relief_shadow" : "", ");\n    }\n"
+                  "    if (v_cel_flags.a > 0.5) {\n"
+                  "        surface_out += v_cel_emit.rgb * ", emission_at, " * emission_kept;\n    }\n"
+                  "    surface_out += brdf_ambient(surface_m, surface_nv, surface_lamps, vec3(0.0));"});
     } else {
         // the bake: its light (the vertex colour doubled, display-referred) as the environment's (round V: its light not
         // separated - taken by shares, light_share; round CENSUS: where the sun was traced, no_store_light)
@@ -2534,7 +2533,7 @@ std::string vertex_shader_glsl(const VertexKey& key)
     vertex_position(out, key);
     vertex_normal(out, key);
     vertex_lighting(out, key);
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         add(out, {"    v_surface_normal = normal;\n    v_surface_eye = eye.xyz;"}); // (NOT ORIGINAL - rt_pbr)
     }
     if ((key.surface & kVertexCelStream) != 0U) { // (the store handed on)

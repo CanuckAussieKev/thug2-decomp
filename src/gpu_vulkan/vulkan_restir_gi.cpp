@@ -3050,6 +3050,11 @@ void restart_restir_gi_sequence()
 {
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
+    restart_restir_gi_sequence_locked();
+}
+
+void restart_restir_gi_sequence_locked()
+{
     gi_state().frames = 0;
     for (GiLayer& layer : gi_state().layers) {
         layer.history = false;

@@ -313,6 +313,13 @@ void release_ray_tracing(Backend& state);
 // history - started again, as at a fresh start: a new world (settle), a lighting cut, the display made again (a
 // setting changed while the game runs - vulkan_gpu_context.cpp reset). The caller holds the lock.
 void restart_temporal_state_locked(Backend& state);
+// (round LD2b - the checks') The same, and the light passes' random sequences started again - ReSTIR DI's and GI's frame
+// counts and pool seed, the radiance cache, light_sequence_frame -: the frames drawn next take the random numbers of a
+// fresh start, so two renders of one scene, each after it, are the same to the bit. The caller holds the lock.
+void restart_light_sequence_locked(Backend& state);
+// The frame's number in the light passes' sequence (the frame serial since the last restart_light_sequence_locked; the
+// serial itself until one): what a pass seeds its per-frame random numbers with in place of the serial.
+[[nodiscard]] uint32_t light_sequence_frame(const Backend& state);
 // (round GF) One of the Gpu's buffers destroyed (vulkan_gpu.cpp destroy_buffer; the caller holds the lock): the meshes
 // built from it and the light streams given as it are forgotten now (logged - their owners release them first), so no
 // later frame takes another buffer made at the same address for it.

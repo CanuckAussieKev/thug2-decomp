@@ -77,6 +77,7 @@
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_volume_light.h"
 #include "gpu_vulkan/gpu_vulkan.h"
@@ -91,6 +92,7 @@
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_rt_fog.h"
 #include "gpu_vulkan/vulkan_rt_lights.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "platform/run_log.h"
@@ -2773,6 +2775,95 @@ struct TexturedVertex {
 };
 constexpr uint32_t kFvfColourTexture = 0x142; // XYZ | DIFFUSE | TEX1
 
+// (round LD2b) The light passes' histories and random sequences started again (vulkan_rt_scene.h
+// restart_light_sequence_locked): the frame drawn next is lit as at a fresh start - ReSTIR DI's and GI's first frame,
+// their sequences from their start, the radiance cache empty - so two frames of one scene, each drawn after it, are the
+// same to the bit (the per-surface cases compare frames drawn in other orders, with other draws over the surface, or
+// recorded in other ways). Before round LD2b their light was the passes tier's - deterministic, no history.
+bool& restart_before_frame()
+{
+    static bool restart = true;
+    return restart;
+}
+void restart_light()
+{
+    if (!restart_before_frame()) {
+        return;
+    }
+    render::vulkan::Backend& state = render::vulkan::backend();
+    const std::scoped_lock lock(state.mutex);
+    render::vulkan::restart_light_sequence_locked(state);
+}
+
+// (round LD2b) The light inputs a frame's surfaces were shaded with, read back (RGBA16F each, the target's size; empty
+// where the view had none): layer 0's - the visibility (the sun's traced visibility, -1 not traced; the direct share; the
+// indirect light's visibility, 0 where ReSTIR GI lit the pixel), the lamps input (a white diffuser's light: ReSTIR DI's
+// lamps and GI's diffuse), the lamps on the traced albedo, the specular input (GI's specular light over E) - and layer 1's
+// (the front layer: its light, its disc's light and visibility, its specular). What the per-surface cases' expected
+// pictures are worked out from: the light model on the surface's material with these inputs.
+struct InputsRead {
+    std::vector<uint8_t> visibility;
+    std::vector<uint8_t> lamps;
+    std::vector<uint8_t> lamps_on;
+    std::vector<uint8_t> specular;
+    std::vector<uint8_t> front_light;
+    std::vector<uint8_t> front_sun;
+    std::vector<uint8_t> front_specular;
+};
+// Set by a case before drawing a frame whose inputs it wants (draw_per_surface / draw_layers read them into it).
+InputsRead*& inputs_wanted()
+{
+    static InputsRead* wanted = nullptr;
+    return wanted;
+}
+// Read into inputs_wanted() (nothing where it is null): after the frame's shading, before its colour is read.
+bool read_inputs()
+{
+    InputsRead* const out = inputs_wanted();
+    if (out == nullptr) {
+        return true;
+    }
+    render::vulkan::Backend& state = render::vulkan::backend();
+    const std::scoped_lock lock(state.mutex);
+    const render::vulkan::SurfaceInputs inputs = render::vulkan::surface_input_images(state);
+    render::vulkan::FrontLayerImages front;
+    const bool front_made = render::vulkan::surface_light_front_images(&front);
+    if (!render::vulkan::finish_work(state)) {
+        return false;
+    }
+    const std::size_t bytes = static_cast<std::size_t>(kTargetWidth) * kTargetHeight * 8;
+    bool read = true;
+    const auto take = [&](render::vulkan::Image* image, std::vector<uint8_t>* into) {
+        into->clear();
+        if (image != nullptr && read) {
+            into->resize(bytes);
+            read = state.memory.read_image_level(image, 0, into);
+        }
+    };
+    take(inputs.visibility, &out->visibility);
+    take(inputs.lamps, &out->lamps);
+    take(inputs.lamps_on, &out->lamps_on);
+    take(inputs.specular, &out->specular);
+    take(front_made ? front.light : nullptr, &out->front_light);
+    take(front_made ? core::at(front.sun, 0) : nullptr, &out->front_sun);
+    take(front_made ? front.specular : nullptr, &out->front_specular);
+    return read;
+}
+// An RGBA16F image's pixel (all four channels; zeros where the image wasn't read).
+std::array<double, 4> rgba_at(const std::vector<uint8_t>& texels, int x, int y)
+{
+    std::array<double, 4> out{};
+    const std::size_t at = ((static_cast<std::size_t>(y) * kTargetWidth) + static_cast<std::size_t>(x)) * 8;
+    if (at + 8 > texels.size()) {
+        return out;
+    }
+    for (std::size_t c = 0; c < out.size(); ++c) {
+        core::at(out, c) =
+            half_to_double(static_cast<uint16_t>(core::at(texels, at + (2 * c)) | (core::at(texels, at + (2 * c) + 1) << 8U)));
+    }
+    return out;
+}
+
 // A frame of the view lit per surface: the floor (blended first pass) before or after the box, and what is over it.
 bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const SceneMesh> meshes, bool floor_first,
                       Over over, uint64_t frame, std::vector<uint8_t>* texels, std::vector<uint8_t>* guides = nullptr,
@@ -2780,6 +2871,7 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
                       const Vec3* pane_sun = nullptr)
 {
     using render::GpuRenderState;
+    restart_light(); // (round LD2b)
     rt::FrameRecord& record = rt::frame_record();
     record = rt::FrameRecord{};
     record.frame = frame;
@@ -3017,6 +3109,7 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         }
         read = read && copied;
     }
+    read = read && read_inputs(); // (round LD2b)
     read = read && render::vulkan::read_surface(targets.colour, texels); // (after the guides: it ends the frame's work)
     gpu.end_scene();
     gpu.present();
@@ -3087,10 +3180,14 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         render::vulkan::set_surface_light_guides_forced(true);
     }
     uint64_t frame = 1;
+    std::array<InputsRead, 2> orders_in; // (round LD2b: the light inputs of the floor first, the box first)
     for (int pass = 0; ok && pass < 2; ++pass) { // (the second time round: the TLAS of the frame before built)
-        ok = draw_per_surface(gpu, targets, meshes, true, Over::kNothing, frame++, &core::at(shots, 0)) &&
-             draw_per_surface(gpu, targets, meshes, false, Over::kNothing, frame++, &core::at(shots, 1)) &&
-             draw_per_surface(gpu, targets, meshes, false, Over::kGlass, frame++, &core::at(shots, 2), &guides) &&
+        inputs_wanted() = &core::at(orders_in, 0);
+        ok = draw_per_surface(gpu, targets, meshes, true, Over::kNothing, frame++, &core::at(shots, 0));
+        inputs_wanted() = &core::at(orders_in, 1);
+        ok = ok && draw_per_surface(gpu, targets, meshes, false, Over::kNothing, frame++, &core::at(shots, 1));
+        inputs_wanted() = nullptr;
+        ok = ok && draw_per_surface(gpu, targets, meshes, false, Over::kGlass, frame++, &core::at(shots, 2), &guides) &&
              draw_per_surface(gpu, targets, meshes, false, Over::kGlow, frame++, &core::at(shots, 3)) &&
              draw_per_surface(gpu, targets, meshes, false, Over::kLitGlow, frame++, &lit_glow_shot, &lit_glow_guides);
     }
@@ -3108,10 +3205,17 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               static_cast<unsigned long long>(after.shaded - before.shaded)));
     const Rgb floor_light = linear_of(core::at(kScene, 0).drawn);
     // order and the shadow
+    // (round LD2b - the passes tier gone: the light inputs are ReSTIR DI's and GI's) The floor's colour lit already takes
+    // the inputs as its shading reads them (ff_shaders.cpp kLightShare): its colour x the direct share x the sun's traced
+    // visibility + its colour x the indirect share x the indirect visibility (0 where ReSTIR GI lit the pixel) + the lamps
+    // on the traced albedo (DI's lamps, GI's diffuse) - worked out from the inputs read back from each frame. The box's
+    // shadow is the sun's visibility: 0 in it, 1 out of it (one ray). Before, the passes tier's inputs: the colour x
+    // (1 - the direct share) in the shadow, x 1 in the sun.
     int lit = 0;
     int shadowed = 0;
     int wrong = 0;
     int differ = 0;
+    int shadow_wrong = 0;
     double worst = 0.0;
     for (const FloorPixel& pixel : pixels) {
         if (!ok) {
@@ -3119,22 +3223,33 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         }
         const Rgb first = linear_pixel_at(core::at(shots, 0), pixel.x, pixel.y);
         const Rgb second = linear_pixel_at(core::at(shots, 1), pixel.x, pixel.y);
-        const double factor = pixel.shadowed ? 1.0 - kShareDirect : 1.0;
         bool bad = false;
+        for (std::size_t order = 0; order < orders_in.size(); ++order) {
+            const InputsRead& in = core::at(orders_in, order);
+            const std::array<double, 4> li = rgba_at(in.visibility, pixel.x, pixel.y);
+            const std::array<double, 4> on = rgba_at(in.lamps_on, pixel.x, pixel.y);
+            const double seen = core::at(li, 0) >= 0.0 ? core::at(li, 0) : 1.0;
+            const double share = (core::at(li, 1) * seen) + ((1.0 - core::at(li, 1)) * core::at(li, 2));
+            shadow_wrong += std::abs(core::at(li, 0) - (pixel.shadowed ? 0.0 : 1.0)) > 1e-3 ? 1 : 0;
+            const Rgb& got = order == 0 ? first : second;
+            for (std::size_t c = 0; c < 3; ++c) {
+                const double want = (core::at(floor_light, c) * share) + core::at(on, c);
+                const double error = std::abs(core::at(got, c) - want);
+                worst = std::max(worst, error);
+                bad = bad || error > std::max(kLinearTolerance, 0.005 * want);
+            }
+        }
         for (std::size_t c = 0; c < 3; ++c) {
-            const double want = core::at(floor_light, c) * factor;
-            const double error = std::max(std::abs(core::at(first, c) - want), std::abs(core::at(second, c) - want));
-            worst = std::max(worst, error);
-            bad = bad || error > kLinearTolerance;
             differ += std::abs(core::at(first, c) - core::at(second, c)) > 1e-4 ? 1 : 0;
         }
         wrong += bad ? 1 : 0;
         (pixel.shadowed ? shadowed : lit) += 1;
     }
-    tally->check(ok && lit > 1000 && shadowed > 300 && wrong == 0 && differ == 0,
+    tally->check(ok && lit > 1000 && shadowed > 300 && wrong == 0 && differ == 0 && shadow_wrong == 0,
                  text::format("the floor drawn blended before and after the box: %d lit and %d shadowed pixels, %d off "
-                              "the light model (worst %.4f), %d channels differing between the orders",
-                              lit, shadowed, wrong, worst, differ));
+                              "the light model with its inputs (worst %.4f), %d where the sun's visibility isn't the box's "
+                              "shadow, %d channels differing between the orders",
+                              lit, shadowed, wrong, worst, shadow_wrong, differ));
     // the mark lit with the floor: its albedo x kMark, in the sun and in the shadow alike (before round V the decals
     // multiplied the colour after the light - the same for a diffuse floor; the check is that the mark reaches the
     // surface's shading through its inputs)
@@ -3271,7 +3386,8 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         bool bad = marked == 0U;
         for (std::size_t c = 0; c < 3; ++c) {
             const double encoded = static_cast<double>((albedo >> (8U * c)) & 0xFFU) / kByteRange;
-            const double error = std::abs(rt::linear_from_display(encoded) - core::at(under, c));
+            // (round LD2b: the guide's 8 bits hold the colour up to 1 - a lamp's light on the floor may pass it)
+            const double error = std::abs(rt::linear_from_display(encoded) - std::min(core::at(under, c), 1.0));
             guide_worst = std::max(guide_worst, error);
             bad = bad || error > 0.01;
         }
@@ -3374,7 +3490,8 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     // (round CENSUS - the bake ratio retired) The floor as an unlit surface without a light store (its own colours: two
     // vertex colours - the bake's light, 3 x apart): lit per pixel as the rays see it - its material (the texel x the
     // pass colour under the neutral light) lit by the sun's traced visibility on the light model, the colour keeping only
-    // its indirect share x the indirect visibility (1 here: no occlusion, no GI). So in the sun its light differs from
+    // its indirect share x the indirect visibility (round LD2b: 0 where ReSTIR GI lit the pixel - GI's diffuse in the lamps
+    // input and its specular input in its place; the expectation from the inputs read back). So in the sun its light differs from
     // the shadow's by the light model's sun alone, whatever the vertex colour. Before, the colour was taken by shares:
     // its direct share (the bake x the field's ratio) stood for the sun - 3 x apart between the two colours.
     {
@@ -3395,16 +3512,20 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         for (const auto& [vertex_colour, untextured] : std::array<std::pair<uint32_t, bool>, 4>{
                  {{0xFF404040U, false}, {0xFFC0C0C0U, false}, {0xFF404040U, true}, {0xFFC0C0C0U, true}}}) {
             std::vector<uint8_t> shot;
+            InputsRead in;
             bool drew = ok;
             for (int pass = 0; drew && pass < 2; ++pass) {
+                inputs_wanted() = &in;
                 drew = draw_per_surface(gpu, targets, meshes, true, Over::kNothing, frame++, &shot, nullptr, nullptr,
                                         vertex_colour, untextured);
+                inputs_wanted() = nullptr;
             }
             const float bake = static_cast<float>(
                 rt::linear_from_display(2.0 * static_cast<double>(vertex_colour & 0xFFU) / 255.0));
             int sunlit = 0;
             int shaded = 0;
             int off_model = 0;
+            int shadow_wrong = 0;
             double worst_share = 0.0;
             for (const FloorPixel& pixel : pixels) {
                 if (!drew) {
@@ -3415,14 +3536,33 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                                       static_cast<float>(y_of(kEye) - y_of(seen.point)),
                                                       static_cast<float>(z_of(kEye) - z_of(seen.point))});
                 const float nv = std::max(brdf::dot(floor_up, v), brdf::kLeastCosine);
-                const brdf::Rgb kept = brdf::ambient(m, nv, {bake, bake, bake}, {bake, bake, bake});
-                const float sun = pixel.shadowed ? 0.0F : exposure;
+                // (round LD2b) with the inputs read back: the colour's share of the indirect light (1 - the direct
+                // share) x the indirect visibility - 0 where ReSTIR GI lit the pixel -, the lamps input (DI's lamps, GI's
+                // diffuse) on the diffuse lobe, the sun x its traced visibility, GI's specular input on E
+                const std::array<double, 4> li = rgba_at(in.visibility, pixel.x, pixel.y);
+                const std::array<double, 4> lamps_in = rgba_at(in.lamps, pixel.x, pixel.y);
+                const std::array<double, 4> specular_in = rgba_at(in.specular, pixel.x, pixel.y);
+                const double visible = core::at(li, 0) >= 0.0 ? core::at(li, 0) : 1.0;
+                const auto weight = static_cast<float>(core::at(li, 0) >= 0.0
+                                                           ? (1.0 - core::at(li, 1)) * core::at(li, 2)
+                                                           : (core::at(li, 1) * visible) + ((1.0 - core::at(li, 1)) * core::at(li, 2)));
+                const brdf::Rgb kept = brdf::ambient(m, nv, {bake * weight, bake * weight, bake * weight},
+                                                     {bake * weight, bake * weight, bake * weight});
+                const brdf::Rgb lamps = brdf::ambient(
+                    m, nv,
+                    {static_cast<float>(core::at(lamps_in, 0)), static_cast<float>(core::at(lamps_in, 1)),
+                     static_cast<float>(core::at(lamps_in, 2))},
+                    {0.0F, 0.0F, 0.0F});
+                const brdf::Rgb e = brdf::specular_albedo(m.f0, nv, m.roughness);
+                const auto sun = static_cast<float>(core::at(li, 0) >= 0.0 ? exposure * core::at(li, 0) : 0.0);
                 const brdf::Rgb direct = brdf::direct(m, floor_up, v, l, {sun, sun, sun});
+                shadow_wrong += std::abs(core::at(li, 0) - (pixel.shadowed ? 0.0 : 1.0)) > 1e-3 ? 1 : 0;
                 const Rgb got = linear_pixel_at(shot, pixel.x, pixel.y);
                 bool bad = false;
                 for (std::size_t c = 0; c < 3; ++c) {
-                    const double want = (static_cast<double>(core::at(kept, c)) * (1.0 - kShareDirect)) +
-                                        static_cast<double>(core::at(direct, c));
+                    const double want = static_cast<double>(core::at(kept, c)) + static_cast<double>(core::at(lamps, c)) +
+                                        static_cast<double>(core::at(direct, c)) +
+                                        (static_cast<double>(core::at(e, c)) * core::at(specular_in, c));
                     const double error = std::abs(core::at(got, c) - want);
                     worst_share = std::max(worst_share, error / std::max(want, 1e-3));
                     bad = bad || error > kLinearTolerance + (0.02 * want);
@@ -3430,12 +3570,14 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                 off_model += bad ? 1 : 0;
                 (pixel.shadowed ? shaded : sunlit) += 1;
             }
-            tally->check(drew && sunlit > 1000 && shaded > 300 && off_model == 0,
+            tally->check(drew && sunlit > 1000 && shaded > 300 && off_model == 0 && shadow_wrong == 0,
                          text::format("a surface without a light store (its own colours 0x%02X%s) lit by the rays' light: "
-                                      "%d sunlit and %d shadowed pixels, %d off the light model (the sun on its material, "
-                                      "its colour's indirect share; worst %.1f %%)",
+                                      "%d sunlit and %d shadowed pixels, %d off the light model with its inputs (the sun "
+                                      "on its material, the lamps and GI's diffuse and specular, its colour's indirect "
+                                      "share x the indirect visibility; worst %.1f %%), %d where the sun's visibility "
+                                      "isn't the box's shadow",
                                       vertex_colour & 0xFFU, untextured ? ", untextured" : "", sunlit, shaded, off_model,
-                                      100.0 * worst_share));
+                                      100.0 * worst_share, shadow_wrong));
         }
     }
     // (round SKIN2 - ff_shaders.cpp kSurfaceSunGlsl) A lit object's see-through pane (its fragments neither the surface
@@ -3453,10 +3595,19 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                bool shadowed = true) {
         const std::span<const SceneMesh> drawn = scene.empty() ? meshes : scene;
         std::vector<uint8_t> pane;
+        InputsRead in;
         bool drew = ok;
-        for (int pass = 0; drew && pass < 2; ++pass) { // (the second time round: the TLAS of the frame before built)
+        // (round LD2b) the light sequence started again at the first frame, then the frames drawn on with their history:
+        // layer 1's disc visibility is a moving average of one-ray frames (vulkan_front_layer.cpp
+        // SUN_FRAMES: 16) - the pane's visibility read once it has them all
+        constexpr int kPaneFrames = 24;
+        for (int pass = 0; drew && pass < kPaneFrames; ++pass) { // (the TLAS of the frame before built from the second)
+            inputs_wanted() = &in;
+            restart_before_frame() = pass == 0;
             drew = draw_per_surface(gpu, targets, drawn, true, Over::kLitPane, frame++, &pane, nullptr, nullptr, 0, false,
                                     &toward);
+            restart_before_frame() = true;
+            inputs_wanted() = nullptr;
         }
         const Solid& box = core::at(kScene, 1);
         const auto in_shadow = [&box, &toward](const Vec3& at) {
@@ -3484,22 +3635,54 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                      Vec3{0.0, 0.0, -kPaneStep}}) {
                     clear = clear && in_shadow(step(at, d, 1.0)) == shadow;
                 }
+                // (round LD2b) ... and the disc's rim agrees: layer 1's disc ray goes to a point of the sun's cone (its
+                // penumbra - at a low sun several units wide along the shadow's far edge), where the passes tier's ray went
+                // to its centre
+                {
+                    const Vec3 side = normalised(cross(toward, {0.0, 1.0, 0.0}));
+                    const Vec3 lift = normalised(cross(side, toward));
+                    for (int k = 0; clear && k < 8; ++k) {
+                        const double turn = static_cast<double>(k) * std::numbers::pi / 4.0;
+                        const Vec3 rim = normalised(step(step(toward, side, std::cos(turn) * rt::kSunAngularRadius), lift,
+                                                         std::sin(turn) * rt::kSunAngularRadius));
+                        clear = (intersect(box, step(at, {0.0, 1.0, 0.0}, 0.5), rim).distance < kNoHit) == shadow;
+                    }
+                    // ... and a unit above and below the pane: layer 1's point is its depth's (R32F) - at this distance
+                    // a fraction of a unit off along the view, which a sun 13.5 degrees up moves the shadow's far edge by
+                    // 4 x (the old bug this case keeps out moved it by 8 units)
+                    for (const double dy : {-1.0, 1.0}) {
+                        clear = clear && in_shadow(step(at, {0.0, 1.0, 0.0}, dy)) == shadow;
+                    }
+                }
                 if (!clear) {
                     continue;
                 }
+                // (round LD2b - ReSTIR GI lights the view) The pane is the view's front layer (layer 1): its key light's
+                // visibility the layer's disc ray (front_sun's alpha), the rest of its light layer 1's - GI's indirect
+                // light too, so a pane in the box's shadow is no longer black: what holds it to the shadow is the
+                // visibility (0 in the shadow, 1 out of it) and its light in the shadow at most the layer's light and
+                // specular without the sun's (a white diffuser's: a pane's albedo and E at most 1). Before, the
+                // passes tier lit nothing but the key light there.
                 const double light = luma_of(linear_pixel_at(pane, x, y));
+                const std::array<double, 4> front_sun = rgba_at(in.front_sun, x, y);
+                const double seen = core::at(front_sun, 3);
+                const std::array<double, 4> layer = rgba_at(in.front_light, x, y);
+                const std::array<double, 4> layer_specular = rgba_at(in.front_specular, x, y);
+                const double without_sun = luma_of({core::at(layer, 0), core::at(layer, 1), core::at(layer, 2)}) +
+                                           luma_of({core::at(layer_specular, 0), core::at(layer_specular, 1),
+                                                    core::at(layer_specular, 2)});
                 if (shadow && !shadowed) { // (round BIND: the cut-out's holes - lit as in the open)
                     ++shaded;
                     brightest_shaded = std::max(brightest_shaded, light);
-                    shaded_lit += light < 0.02 ? 1 : 0; // (here: the dark ones)
+                    shaded_lit += seen < 0.5 || light < 0.02 ? 1 : 0; // (here: the dark ones)
                 } else if (shadow) {
                     ++shaded;
                     brightest_shaded = std::max(brightest_shaded, light);
-                    shaded_lit += light > kLinearTolerance ? 1 : 0;
+                    shaded_lit += seen > 0.5 || light > without_sun + kLinearTolerance ? 1 : 0;
                 } else {
                     ++sunlit;
                     darkest_lit = std::min(darkest_lit, light);
-                    sunlit_dark += light < 0.02 ? 1 : 0;
+                    sunlit_dark += seen < 0.5 || light < 0.02 ? 1 : 0;
                 }
             }
         }
@@ -3659,6 +3842,7 @@ bool draw_layers(render::Gpu& gpu, const Targets& targets, std::span<const Scene
                  std::vector<uint8_t>* guides, std::vector<uint8_t>* layer = nullptr)
 {
     using render::GpuRenderState;
+    restart_light(); // (round LD2b)
     rt::FrameRecord& record = rt::frame_record();
     record = rt::FrameRecord{};
     record.frame = frame;
@@ -3743,6 +3927,7 @@ bool draw_layers(render::Gpu& gpu, const Targets& targets, std::span<const Scene
             }
         }
     }
+    read = read && read_inputs(); // (round LD2b)
     read = read && render::vulkan::read_surface(targets.colour, texels);
     gpu.end_scene();
     gpu.present();
@@ -3796,9 +3981,15 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
     rt::add_view_listener(&mark);
     mark.albedo = {kOilLinear, kOilLinear, kOilLinear, 0.0F};
     mark.layer = {kOilRoughness, oil_f0, 0.0F, 0.0F};
+    // (round LD2b: each frame's light inputs read back - the light model's expectation is the inputs')
+    InputsRead oil_in;
+    InputsRead rough_in;
+    inputs_wanted() = &oil_in;
     ok = ok && draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kNone, frame++, &oil, &oil_guides);
     mark.layer = {kRoughLayer, oil_f0, 0.0F, 0.0F};
+    inputs_wanted() = &rough_in;
     ok = ok && draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kNone, frame++, &rough, nullptr);
+    inputs_wanted() = nullptr;
     // (round BIAS) the lamps input on oil: none, then kLampsIn
     std::vector<uint8_t> oil_unlit;
     std::vector<uint8_t> oil_lamps;
@@ -3811,15 +4002,23 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
     mark.lamps = {0.0F, 0.0F, 0.0F, -1.0F};
     mark.albedo = {0.0F, 0.0F, 0.0F, kMark};
     mark.layer = {0.0F, 0.0F, 0.0F, 1.0F};
-    ok = ok && draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kNone, frame++, &floor_marked, nullptr) &&
-         draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kPainted, frame++, &painted_marked, nullptr);
+    InputsRead floor_in;
+    InputsRead painted_in;
+    std::vector<uint8_t> floor_guides;
+    std::vector<uint8_t> painted_guides;
+    inputs_wanted() = &floor_in;
+    ok = ok && draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kNone, frame++, &floor_marked,
+                           &floor_guides);
+    inputs_wanted() = &painted_in;
+    ok = ok && draw_layers(gpu, targets, meshes, lit_glow_draw().texture, checker, Paint::kPainted, frame++, &painted_marked,
+                           &painted_guides);
+    inputs_wanted() = nullptr;
     rt::remove_view_listener(&mark);
     scene_eye() = kEye;
     tally->check(ok && mark.marked == 6, text::format("the layers' frames drawn and read (%d marked)", mark.marked));
     // the oil film: the light model's for oil alone at each floor pixel
     int oil_pixels = 0;
     int oil_wrong = 0;
-    int darker = 0;
     int glossier = 0;
     int guide_wrong = 0;
     double oil_worst = 0.0;
@@ -3830,7 +4029,6 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
                                           .roughness = kOilRoughness};
     rt::brdf::Material rough_material = oil_material;
     rough_material.roughness = kRoughLayer;
-    constexpr rt::brdf::Rgb kEven{1.0F, 1.0F, 1.0F};
     for (int y = 0; ok && y < kRows; ++y) {
         for (int x = 0; x < kColumns; ++x) {
             Vec3 at{};
@@ -3841,11 +4039,29 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
             }
             const Vec3 toward_eye = normalised(minus(kLayerEye, at));
             const auto n_dot_v = static_cast<float>(y_of(toward_eye));
-            const rt::brdf::Rgb want = rt::brdf::ambient(oil_material, n_dot_v, kEven, kEven);
-            const rt::brdf::Rgb want_rough = rt::brdf::ambient(rough_material, n_dot_v, kEven, kEven);
+            // (round LD2b) the light the inputs hold at the pixel (the passes tier's even environment of 1 is gone): the
+            // ambient 1 x the indirect visibility (0 where ReSTIR GI lit the pixel) on both lobes, the lamps input
+            // (DI's lamps, GI's diffuse) on the diffuse, GI's specular input on E
+            const auto light_of = [x, y](const InputsRead& in, rt::brdf::Rgb* diffuse, rt::brdf::Rgb* specular) {
+                const std::array<double, 4> li = rgba_at(in.visibility, x, y);
+                const double b = core::at(li, 2);
+                const std::array<double, 4> lamps_in = rgba_at(in.lamps, x, y);
+                const std::array<double, 4> specular_in = rgba_at(in.specular, x, y);
+                for (std::size_t c = 0; c < 3; ++c) {
+                    core::at(*diffuse, c) = static_cast<float>(b + core::at(lamps_in, c));
+                    core::at(*specular, c) = static_cast<float>(b + core::at(specular_in, c));
+                }
+            };
+            rt::brdf::Rgb diffuse{};
+            rt::brdf::Rgb specular{};
+            light_of(oil_in, &diffuse, &specular);
+            rt::brdf::Rgb rough_diffuse{};
+            rt::brdf::Rgb rough_specular{};
+            light_of(rough_in, &rough_diffuse, &rough_specular);
+            const rt::brdf::Rgb want = rt::brdf::ambient(oil_material, n_dot_v, diffuse, specular);
+            const rt::brdf::Rgb want_rough = rt::brdf::ambient(rough_material, n_dot_v, rough_diffuse, rough_specular);
             const Rgb got = linear_pixel_at(oil, x, y);
             const Rgb got_rough = linear_pixel_at(rough, x, y);
-            const Rgb was = linear_pixel_at(bare, x, y);
             bool bad = false;
             for (std::size_t c = 0; c < 3; ++c) {
                 const double error = std::abs(core::at(got, c) - core::at(want, c));
@@ -3856,8 +4072,16 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
             }
             ++oil_pixels;
             oil_wrong += bad ? 1 : 0;
-            darker += luma_of(got) < luma_of(was) ? 1 : 0;
-            glossier += luma_of(got) > luma_of(got_rough) ? 1 : 0;
+            // (round LD2b) Oil against the rough layer of its colour, under the same inputs (the decals are laid after
+            // the inputs are made - they are the surface's light, not its material): oil - rough = (E_oil - E_rough) x
+            // (S - A D), so oil is the brighter exactly where the specular input S outweighs its albedo's share of the
+            // diffuse light A D. Before, under the passes tier's even environment (S = D = 1): always. The bare floor
+            // (`was`): darker under that environment; under GI's light the comparison depends on the floor's own
+            // material - not a claim of the model any more (the oil's light is checked above, pixel by pixel).
+            const double d = luma_of({core::at(diffuse, 0), core::at(diffuse, 1), core::at(diffuse, 2)});
+            const double s = luma_of({core::at(specular, 0), core::at(specular, 1), core::at(specular, 2)});
+            const double margin = s - (static_cast<double>(kOilLinear) * d);
+            glossier += std::abs(margin) < 0.02 * s || (luma_of(got) > luma_of(got_rough)) == (margin > 0.0) ? 1 : 0;
             const rt::brdf::Rgb e_oil = rt::brdf::specular_albedo(oil_material.f0, n_dot_v, kOilRoughness);
             const rt::brdf::Rgb e_rough = rt::brdf::specular_albedo(rough_material.f0, n_dot_v, kRoughLayer);
             specular_oil += core::at(e_oil, 0);
@@ -3876,10 +4100,11 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
                  text::format("an oil film is a layer of oil's material, not a multiply of the lit colour: %d floor pixels, %d "
                               "off the light model for oil (and for a rough layer of its colour) - worst %.4f",
                               oil_pixels, oil_wrong, oil_worst));
-    tally->check(ok && darker == oil_pixels && glossier == oil_pixels && specular_oil > specular_rough,
-                 text::format("... darker than the bare floor at %d of %d pixels, more light than the rough layer at %d (its "
-                              "specular's directional albedo %.4f against %.4f, the mean over the floor)",
-                              darker, oil_pixels, glossier, specular_oil / pixels, specular_rough / pixels));
+    tally->check(ok && glossier == oil_pixels && specular_oil > specular_rough,
+                 text::format("... against the rough layer of its colour: brighter exactly where the specular input "
+                              "outweighs its albedo's share of the diffuse light, at %d of %d pixels (its specular's "
+                              "directional albedo %.4f against %.4f, the mean over the floor)",
+                              glossier, oil_pixels, specular_oil / pixels, specular_rough / pixels));
     tally->check(ok && oil_pixels > 1000 && guide_wrong == 0,
                  text::format("Ray Reconstruction's albedo guide carries the oil's colour and roughness: %d pixels, %d wrong",
                               oil_pixels, guide_wrong));
@@ -3927,13 +4152,38 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
             if (!floor_point(kLayerEye, x, y, kPaintLift, &at) || std::abs(x_of(at)) > inner || std::abs(z_of(at)) > inner) {
                 continue;
             }
+            // (round LD2b) The paint is one surface with the floor: its material the floor's (the same albedo and specular
+            // albedo in Ray Reconstruction's guides - the decals' darkening on both) and its light the light model's with
+            // that material and its own inputs - the paint's pixels the prepass kept are ReSTIR GI's points 0.8 units up,
+            // their samples their own, so the frames match the model each, not each other to the pixel. Before, under
+            // the passes tier's inputs, painted == the floor alone.
             const Rgb floor_only = linear_pixel_at(floor_marked, x, y);
             const Rgb painted = linear_pixel_at(painted_marked, x, y);
+            const std::size_t g = ((static_cast<std::size_t>(y) * kTargetWidth) + static_cast<std::size_t>(x)) * 16;
             bool bad = false;
-            for (std::size_t c = 0; c < 3; ++c) {
-                const double error = std::abs(core::at(painted, c) - core::at(floor_only, c));
-                paint_worst = std::max(paint_worst, error);
-                bad = bad || error > std::max(kLayerTolerance, 0.02 * core::at(floor_only, c));
+            for (int which = 0; which < 2; ++which) {
+                const std::vector<uint8_t>& guide = which == 0 ? floor_guides : painted_guides;
+                const InputsRead& in = which == 0 ? floor_in : painted_in;
+                const Rgb& got = which == 0 ? floor_only : painted;
+                uint32_t albedo_word = 0;
+                uint32_t specular_word = 0;
+                std::memcpy(&albedo_word, &core::at(guide, g), sizeof(albedo_word));
+                std::memcpy(&specular_word, &core::at(guide, g + 4), sizeof(specular_word));
+                uint32_t floor_word = 0;
+                std::memcpy(&floor_word, &core::at(floor_guides, g), sizeof(floor_word));
+                bad = bad || (albedo_word & 0xFFFFFFU) != (floor_word & 0xFFFFFFU); // (the paint's material the floor's)
+                const std::array<double, 4> li = rgba_at(in.visibility, x, y);
+                const double b = core::at(li, 2);
+                const std::array<double, 4> lamps_in = rgba_at(in.lamps, x, y);
+                const std::array<double, 4> specular_in = rgba_at(in.specular, x, y);
+                for (std::size_t c = 0; c < 3; ++c) {
+                    const double a = rt::linear_from_display(static_cast<double>((albedo_word >> (8U * c)) & 0xFFU) / kByteRange);
+                    const double e = rt::linear_from_display(static_cast<double>((specular_word >> (8U * c)) & 0xFFU) / kByteRange);
+                    const double want = (a * (1.0 - e) * (b + core::at(lamps_in, c))) + (e * (b + core::at(specular_in, c)));
+                    const double error = std::abs(core::at(got, c) - want);
+                    paint_worst = std::max(paint_worst, error);
+                    bad = bad || error > std::max(kLayerTolerance, 0.03 * want);
+                }
             }
             ++paint_pixels;
             paint_wrong += bad ? 1 : 0;
@@ -3941,7 +4191,8 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
     }
     tally->check(ok && paint_pixels > 1000 && paint_wrong == 0,
                  text::format("a layer painted %.1f units over the floor is lit as the floor at a grazing view (the "
-                              "checker's alpha either side of one half): %d pixels, %d off the floor alone (worst %.4f)",
+                              "checker's alpha either side of one half): %d pixels, %d not the floor's material or off the "
+                              "light model with its inputs (worst %.4f)",
                               kPaintLift, paint_pixels, paint_wrong, paint_worst));
     {
         render::vulkan::Backend& state = render::vulkan::backend();
