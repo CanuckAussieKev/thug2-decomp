@@ -445,6 +445,29 @@ void check_settings()
     rt::set_day_light({});
     expect(same == serial && rt::day_light().serial == serial + 1 && !rt::day_light().on,
            "the published light numbered when it changes, not otherwise");
+    // (round LD4b) a sealed interior: the sun, the moon, the sky and the stars light nothing while the level's file says
+    // so - whenever the clock publishes, and the moment it is said - the lamps' switch and the clock's time untouched
+    rt::DayLight bright{.on = true, .hours = 12.0, .lamps = 0.5F};
+    bright.sun_light = {2.0F, 2.0F, 2.0F};
+    bright.sky_light = {0.5F, 0.5F, 0.5F};
+    bright.night_sky = {0.1F, 0.1F, 0.1F};
+    bright.stars = 1.0F;
+    bright.moon_disc = 1.0F;
+    rt::set_day_light(bright);
+    expect(rt::day_light().sun_light[0] == 2.0F && !rt::outside_none() && rt::sky_pre_exposure() == rt::frame_pre_exposure(),
+           "outside lights the level by default");
+    rt::set_outside_none(true);
+    rt::DayLight sealed = rt::day_light();
+    expect(rt::outside_none() && sealed.sun_light[0] == 0.0F && sealed.sky_light[1] == 0.0F && sealed.night_sky[2] == 0.0F &&
+               sealed.stars == 0.0F && sealed.moon_disc == 0.0F && sealed.lamps == 0.5F && sealed.hours == 12.0 &&
+               rt::sky_pre_exposure() == 0.0F,
+           "outside none: no sun, sky, night sky, stars or moon; the lamps' switch and the time kept; the sky's exposure 0");
+    rt::set_day_light(bright);
+    expect(rt::day_light().sun_light[0] == 0.0F, "outside none: the clock's next publication stays stripped");
+    rt::set_outside_none(false);
+    expect(rt::day_light().sun_light[0] == 2.0F && rt::day_light().sky_light[0] == 0.5F,
+           "outside lights the level again: the clock's light as it was published");
+    rt::set_day_light({});
 }
 
 } // namespace

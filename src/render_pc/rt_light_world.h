@@ -134,7 +134,7 @@ struct FileNow {
     std::string path;    // (where it is read from and saved to: thug2-decomp-lights\<scene>.json beside the exe)
 };
 [[nodiscard]] FileNow light_file_now();
-// The level's file replaced in memory by `file` (an edit - not written to disk): the lights whose surfaces, faces, pattern
+// The level's file replaced in memory by `file` (an edit - the Lights mode then saves it at once, round LD4b): the lights whose surfaces, faces, pattern
 // or colour changed are matched again (the world meshes of their surfaces' keys - the emission writer rewrites those
 // stores at the next update, as at a reading), the others keep their match (their flux or switch is the stores' state:
 // those stores are written again). The same path a reading takes: match_entry, measure_entry, write_store. False: no

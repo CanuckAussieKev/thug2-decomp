@@ -397,6 +397,13 @@ SunInputs scene_inputs(const SceneSunSlot& slot)
     const DayLight clock = day_light(); // (added by the time of day)
     in.clock_set = clock.on;
     in.clock_toward = clock.light;
+    if (outside_none()) {
+        // (round LD4b: a sealed interior's light file - nothing outside lights it: no sun of any origin)
+        in.override_set = false;
+        in.choice = {};
+        in.baked_found = false;
+        in.clock_set = false;
+    }
     return in;
 }
 } // namespace

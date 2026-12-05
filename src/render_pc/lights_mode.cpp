@@ -109,6 +109,20 @@ struct Outline {
     Vec3 front{};
 };
 
+// (round LD4b - the leak check, lights-data.md 5) What the outside reaches: a fan of rays from a camera - over the sphere and
+// through every cell of the picture - and from each point the picture shows, rays toward the light (the sun or the moon) and
+// the open sky. A ray that hits nothing has escaped the level. The escaping rays are kept as segments, drawn in the marks.
+struct Leaks {
+    bool valid = false;
+    Vec3 origin{};                            // (where the fan was cast from)
+    std::vector<std::pair<Vec3, Vec3>> lines; // (a sample of the escaping rays: from, to - to draw)
+    std::size_t rays = 0;                     // the fan: the sphere's and the picture's
+    std::size_t escaped = 0;                  // ... of them out of the level
+    std::size_t view_rays = 0;                // the picture's
+    std::size_t view_escaped = 0;
+    std::string text;
+};
+
 struct State {
     bool on = false;
     Host host = Host::kEditor;
@@ -138,6 +152,7 @@ struct State {
     std::vector<rt::LightFile> undo;
     std::set<std::string> touched; // (the lights edited this session: their emitting_m2 measured again at SAVE)
     std::string message;
+    Leaks leaks;
     bool jump = false;
     Vec3 jump_eye{};
     Vec3 jump_target{};
@@ -208,6 +223,8 @@ Outline outline_of(std::vector<Triangle> triangles)
     return out;
 }
 
+void measure_touched();
+
 // The world's lights as drawn, made again when they changed.
 void refresh()
 {
@@ -222,9 +239,11 @@ void refresh()
         st.touched.clear();
         st.hover_valid = false;
         st.message.clear();
+        st.leaks = Leaks{};
         st.version = 0;
     }
     rt_light_world::lights_now(&st.now);
+    measure_touched();
     if (st.version == rt_light_world::lights_version()) {
         return;
     }
@@ -265,11 +284,43 @@ void push_undo(rt::LightFile before)
     }
 }
 
-// An edit made (the world lit by it at once - rt_light_world.h edit_light_file).
+// An edit made: the world lit by it at once (rt_light_world.h edit_light_file) and the file written at once (round LD4b:
+// hand edits are permanent level data - nothing the editor changed lives only in memory, a reload can't drop it).
 void commit(rt::LightFile file)
 {
     if (!rt_light_world::edit_light_file(std::move(file))) {
         state().message = "NO LEVEL";
+        return;
+    }
+    if (const std::string why = rt_light_world::save_light_file(); !why.empty()) {
+        state().message = "NOT SAVED - " + why;
+    }
+}
+
+// The lights edited this session carry the area they are drawn over as their emitting_m2 (the editor's measure, kept in
+// the file): written once the world has matched the edit - the file saved again with it.
+void measure_touched()
+{
+    State& st = state();
+    if (st.touched.empty() || st.now.empty()) {
+        return;
+    }
+    rt::LightFile file = file_now();
+    bool changed = false;
+    for (rt::LightEntry& light : file.lights) {
+        const int at = light_index(file, light.id);
+        if (!st.touched.contains(light.id) || at < 0 || std::cmp_greater_equal(at, st.now.size())) {
+            continue;
+        }
+        const double drawn = core::at(st.now, static_cast<std::size_t>(at)).drawn_m2;
+        const auto rounded = static_cast<float>(std::round(drawn * 10000.0) / 10000.0);
+        if (drawn > 0.0 && rounded != light.emitting_m2 && light.luminance_nits <= 0.0F) {
+            light.emitting_m2 = rounded;
+            changed = true;
+        }
+    }
+    if (changed) {
+        commit(std::move(file));
     }
 }
 
@@ -384,6 +435,7 @@ rt::LightEntry new_light(const rt::LightFile& file, const SurfaceHit& hit)
     light.faces = rt::LightFaces::kBoth;
     light.pattern = rt::LightPattern::kWhole;
     light.on = {.kind = rt::LightSwitchKind::kAlways};
+    light.by_hand = true;
     double area = 0.0;
     for (const Triangle& t : hit.piece) {
         area += 0.5 * static_cast<double>(length(cross(minus(t[1], t[0]), minus(t[2], t[0]))));
@@ -404,6 +456,8 @@ void take_settings(const rt::LightEntry& from, rt::LightEntry* to)
     to->emitting_m2 = from.emitting_m2;
     to->faces = from.faces;
     to->pattern = from.pattern;
+    to->by_hand = true;
+    to->off = from.off;
     if (from.on.kind != rt::LightSwitchKind::kNode) {
         to->on = from.on;
     } else if (to->on.kind != rt::LightSwitchKind::kNode) {
@@ -475,6 +529,7 @@ bool edit_selected(const std::function<void(rt::LightEntry*)>& change, bool undo
         return false;
     }
     change(target);
+    target->by_hand = true;
     state().touched.insert(target->id);
     if (undo_step) {
         push_undo(std::move(before));
@@ -483,8 +538,8 @@ bool edit_selected(const std::function<void(rt::LightEntry*)>& change, bool undo
     return true;
 }
 
-// GLOWS: on - the selected surface a new light (it lights what is round it at once); off - its light taken out of the
-// file (untagged).
+// GLOWS: on - the selected surface a new light (it lights what is round it at once), or its switched-off light on again;
+// off - its light switched off, kept in the file as a hand mark (a redraft can't bring the lamp back).
 std::string op_glows(bool on)
 {
     State& st = state();
@@ -493,20 +548,26 @@ std::string op_glows(bool on)
     }
     rt::LightFile before = file_now();
     rt::LightFile file = before;
-    const bool has = selected_light(&file) != nullptr;
-    if (on == has) {
+    rt::LightEntry* has = selected_light(&file);
+    const bool glowing = has != nullptr && !has->off;
+    if (on == glowing) {
         return on ? "GLOWS ALREADY" : "NOT A LIGHT";
     }
-    if (on) {
+    if (on && has != nullptr) {
+        has->off = false;
+        has->by_hand = true;
+        st.touched.insert(has->id);
+        st.message = "ON " + has->id;
+    } else if (on) {
         rt::LightEntry made = new_light(file, st.selected);
         st.selected_id = made.id;
         st.touched.insert(made.id);
         file.lights.push_back(std::move(made));
         st.message = "TAGGED " + st.selected_id;
     } else {
-        st.message = "UNTAGGED " + st.selected_id;
-        std::erase_if(file.lights, [&st](const rt::LightEntry& l) { return l.id == st.selected_id; });
-        st.selected_id.clear();
+        has->off = true;
+        has->by_hand = true;
+        st.message = "OFF " + has->id;
     }
     st.copies.clear();
     push_undo(std::move(before));
@@ -635,7 +696,12 @@ std::string op_apply_all()
         file.lights.push_back(std::move(made));
         ++changed;
     }
-    std::erase_if(file.lights, [&gone](const rt::LightEntry& l) { return std::ranges::find(gone, l.id) != gone.end(); });
+    for (rt::LightEntry& light : file.lights) {
+        if (std::ranges::find(gone, light.id) != gone.end()) {
+            light.off = true; // (kept as a hand mark: not deleted, so a redraft can't bring the lamp back)
+            light.by_hand = true;
+        }
+    }
     push_undo(before);
     commit(std::move(file));
     st.message = has_model ? text::format("%zu LAMPS SET", changed) : text::format("%zu LAMPS OFF", gone.size());
@@ -643,33 +709,195 @@ std::string op_apply_all()
     return st.message;
 }
 
-// SAVE: the file written (the lights edited this session with the area they are drawn over as their emitting_m2).
+// SAVE: the file written again (every edit is written as it is made - this only writes it once more).
 std::string op_save()
 {
     State& st = state();
-    const rt::LightFile before = file_now();
+    const std::string why = rt_light_world::save_light_file();
+    st.message = why.empty() ? "SAVED" : why;
+    return st.message;
+}
+
+// OUTSIDE LIGHT: whether the sun, the moon and the sky light the level (the file's `"outside": "none"` when they don't - a
+// sealed interior). Written at once like every edit.
+std::string op_outside(bool lit)
+{
+    State& st = state();
+    rt::LightFile before = file_now();
+    if (before.outside_none == !lit) {
+        return lit ? "OUTSIDE ALREADY LIGHTS IT" : "OUTSIDE ALREADY OFF";
+    }
     rt::LightFile file = before;
-    bool measured = false;
-    for (rt::LightEntry& light : file.lights) {
-        const int at = light_index(before, light.id);
-        if (st.touched.contains(light.id) && at >= 0 && std::cmp_less(at, st.now.size())) {
-            const double drawn = core::at(st.now, static_cast<std::size_t>(at)).drawn_m2;
-            const auto rounded = static_cast<float>(std::round(drawn * 10000.0) / 10000.0);
-            if (drawn > 0.0 && rounded != light.emitting_m2) {
-                light.emitting_m2 = rounded;
-                measured = true;
+    file.outside_none = !lit;
+    push_undo(std::move(before));
+    commit(std::move(file));
+    st.message = lit ? "OUTSIDE LIGHT ON" : "OUTSIDE LIGHT OFF";
+    return st.message;
+}
+
+// LEAK CHECK (design 5): a fan of rays from the camera - over the whole sphere and through every cell of a dense grid over
+// the picture (a thin crack in view is hit by the picture's rays, not by a sphere's few) - and the share that escape the
+// level: they hit nothing opaque (what stops light: kLeakBlockers), so the sun and the sky light whatever they reach.
+// Cut-outs count as what they are: a grate's holes let a ray through. A gap is placed in the world by the surfaces the
+// escaping rays' neighbours hit; the escaping rays are kept to be drawn.
+constexpr uint32_t kLeakBlockers = 0x01; // (the opaque level geometry - the TLAS's instance mask the shadows and the sun use;
+                                         // glass and halo cards don't stop light, so they don't seal a hall)
+constexpr std::size_t kLeakSphereRays = 16384;
+constexpr std::size_t kLeakViewColumns = 768;
+constexpr std::size_t kLeakViewRows = 432;
+constexpr std::size_t kLeakPlaced = 512;  // (the escaping rays whose gap is placed: at most this many)
+constexpr std::size_t kLeakDrawn = 360;   // (the escaping rays drawn: at most this many lines)
+constexpr float kLeakLine = 900.0F;       // (a drawn line's length: units)
+constexpr float kLeakCell = 120.0F;       // (gaps within a cell this wide are one place)
+
+rt::ProbeRequest leak_ray(const Vec3& origin, const Vec3& direction)
+{
+    rt::ProbeRequest ray = probe_of(origin, direction);
+    ray.cull_mask = kLeakBlockers;
+    return ray;
+}
+
+std::string leak_text(const Leaks& leaks, const std::vector<std::pair<Vec3, std::size_t>>& places)
+{
+    const auto percent = [](std::size_t part, std::size_t all) {
+        return 100.0 * static_cast<double>(part) / static_cast<double>(std::max<std::size_t>(all, 1));
+    };
+    std::string out = text::format("%zu OF %zu RAYS ESCAPE (%.3f%%), %zu OF %zu IN VIEW (%.3f%%)", leaks.escaped, leaks.rays,
+                                   percent(leaks.escaped, leaks.rays), leaks.view_escaped, leaks.view_rays,
+                                   percent(leaks.view_escaped, leaks.view_rays));
+    for (std::size_t i = 0; i < places.size() && i < 4; ++i) {
+        const Vec3& c = core::at(places, i).first;
+        out += text::format("; %zu RAYS AT (%.0f, %.0f, %.0f)", core::at(places, i).second, static_cast<double>(c[0]),
+                            static_cast<double>(c[1]), static_cast<double>(c[2]));
+    }
+    return out;
+}
+
+std::string op_leaks()
+{
+    State& st = state();
+    rt::RayTracing* tracer = rt::ray_tracing();
+    const View view = st.view.get();
+    if (tracer == nullptr || !view.valid) {
+        st.message = "NO VIEW TO CHECK FROM";
+        return st.message;
+    }
+    constexpr double kGolden = 2.39996322972865332; // (the golden angle: a Fibonacci sphere)
+    const Vec3 origin = view.camera.position;
+    std::vector<rt::ProbeRequest> rays;
+    rays.reserve(kLeakSphereRays + (kLeakViewColumns * kLeakViewRows));
+    for (std::size_t i = 0; i < kLeakSphereRays; ++i) {
+        const double y = 1.0 - ((2.0 * (static_cast<double>(i) + 0.5)) / static_cast<double>(kLeakSphereRays));
+        const double r = std::sqrt(std::max(0.0, 1.0 - (y * y)));
+        const double a = kGolden * static_cast<double>(i);
+        rays.push_back(leak_ray(origin, {static_cast<float>(r * std::cos(a)), static_cast<float>(y), static_cast<float>(r * std::sin(a))}));
+    }
+    // the picture's grid: each cell's ray (or none), by its place in the grid
+    std::vector<std::size_t> grid(kLeakViewColumns * kLeakViewRows, SIZE_MAX);
+    for (std::size_t row = 0; row < kLeakViewRows; ++row) {
+        for (std::size_t column = 0; column < kLeakViewColumns; ++column) {
+            Vec3 from{};
+            Vec3 toward{};
+            if (view_ray(view, (static_cast<float>(column) + 0.5F) / static_cast<float>(kLeakViewColumns),
+                         (static_cast<float>(row) + 0.5F) / static_cast<float>(kLeakViewRows), &from, &toward)) {
+                core::at(grid, (row * kLeakViewColumns) + column) = rays.size();
+                rays.push_back(leak_ray(from, toward));
             }
         }
     }
-    if (measured) {
-        commit(std::move(file));
+    std::vector<rt::ProbeResult> answers;
+    tracer->probe_many(rays, &answers);
+    if (answers.size() != rays.size()) {
+        st.message = "THE RAYS WERE NOT TRACED";
+        return st.message;
     }
-    const std::string why = rt_light_world::save_light_file();
-    st.message = why.empty() ? "SAVED" : why;
-    if (why.empty()) {
-        st.touched.clear();
+    const auto escapes = [&](std::size_t i) { return core::at(answers, i).traced && !core::at(answers, i).hit; };
+    Leaks leaks;
+    leaks.rays = rays.size();
+    leaks.view_rays = kLeakViewColumns * kLeakViewRows;
+    std::vector<std::pair<Vec3, Vec3>> all;
+    std::vector<std::size_t> out_rays;
+    for (std::size_t i = 0; i < rays.size(); ++i) {
+        if (!escapes(i)) {
+            continue;
+        }
+        ++leaks.escaped;
+        if (i >= kLeakSphereRays) {
+            ++leaks.view_escaped;
+        }
+        out_rays.push_back(i);
+        const Vec3& d = core::at(rays, i).direction;
+        all.emplace_back(origin, Vec3{origin[0] + (d[0] * kLeakLine), origin[1] + (d[1] * kLeakLine), origin[2] + (d[2] * kLeakLine)});
     }
-    return st.message;
+    // where the gaps are: a ring of rays a third of a degree round an escaping ray hits the surfaces the gap is in - their
+    // mean is the gap's place (a sample of the escaping rays - at most kLeakPlaced)
+    std::map<std::array<int, 3>, std::pair<Vec3, std::size_t>> cells; // (cells of kLeakCell)
+    {
+        constexpr std::size_t kRing = 8;
+        constexpr double kPi = 3.14159265358979323846;
+        constexpr double kRingAngle = 0.35 * kPi / 180.0;
+        std::vector<rt::ProbeRequest> ring;
+        const std::size_t step = std::max<std::size_t>(1, out_rays.size() / kLeakPlaced);
+        for (std::size_t oi = 0; oi < out_rays.size(); oi += step) {
+            const Vec3& d = core::at(rays, core::at(out_rays, oi)).direction;
+            const Vec3 up = std::abs(d[1]) < 0.9F ? Vec3{0.0F, 1.0F, 0.0F} : Vec3{1.0F, 0.0F, 0.0F};
+            Vec3 u = cross(up, d);
+            const float ul = length(u);
+            u = {u[0] / ul, u[1] / ul, u[2] / ul};
+            const Vec3 v = cross(d, u);
+            for (std::size_t k = 0; k < kRing; ++k) {
+                const double t = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(kRing);
+                const auto cu = static_cast<float>(std::cos(t) * std::sin(kRingAngle));
+                const auto cv = static_cast<float>(std::sin(t) * std::sin(kRingAngle));
+                const Vec3 dir{d[0] + (u[0] * cu) + (v[0] * cv), d[1] + (u[1] * cu) + (v[1] * cv), d[2] + (u[2] * cu) + (v[2] * cv)};
+                const float l = length(dir);
+                ring.push_back(leak_ray(origin, {dir[0] / l, dir[1] / l, dir[2] / l}));
+            }
+        }
+        std::vector<rt::ProbeResult> ring_answers;
+        tracer->probe_many(ring, &ring_answers);
+        for (std::size_t g = 0; (g + 1) * kRing <= ring.size() && (g + 1) * kRing <= ring_answers.size(); ++g) {
+            Vec3 sum{};
+            float n = 0.0F;
+            for (std::size_t k = 0; k < kRing; ++k) {
+                const rt::ProbeResult& found = core::at(ring_answers, (g * kRing) + k);
+                if (!found.traced || !found.hit) {
+                    continue;
+                }
+                const rt::ProbeRequest& ray = core::at(ring, (g * kRing) + k);
+                for (std::size_t c = 0; c < 3; ++c) {
+                    core::at(sum, c) += core::at(ray.origin, c) + (core::at(ray.direction, c) * found.distance);
+                }
+                n += 1.0F;
+            }
+            if (n > 0.0F) {
+                const Vec3 at{sum[0] / n, sum[1] / n, sum[2] / n};
+                auto& cell = cells[{static_cast<int>(std::floor(at[0] / kLeakCell)), static_cast<int>(std::floor(at[1] / kLeakCell)),
+                                    static_cast<int>(std::floor(at[2] / kLeakCell))}];
+                for (std::size_t c = 0; c < 3; ++c) {
+                    core::at(cell.first, c) += core::at(at, c);
+                }
+                ++cell.second;
+            }
+        }
+    }
+    std::vector<std::pair<Vec3, std::size_t>> places;
+    for (const auto& [key, cell] : cells) {
+        const auto n = static_cast<float>(cell.second);
+        places.emplace_back(Vec3{cell.first[0] / n, cell.first[1] / n, cell.first[2] / n}, cell.second);
+    }
+    std::ranges::stable_sort(places, [](const auto& a, const auto& b) { return a.second > b.second; });
+    leaks.origin = origin;
+    const std::size_t stride = std::max<std::size_t>(1, all.size() / kLeakDrawn);
+    for (std::size_t i = 0; i < all.size(); i += stride) {
+        leaks.lines.push_back(core::at(all, i));
+    }
+    leaks.valid = true;
+    leaks.text = leak_text(leaks, places);
+    st.leaks = std::move(leaks);
+    st.message = st.leaks.text;
+    get_log("lights mode: LEAKS: %s", st.leaks.text.c_str());
+    return st.leaks.text;
 }
 
 bool undo_last()
@@ -803,7 +1031,7 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
             continue;
         }
         const rt::LightEntry& light = core::at(now.file->lights, li);
-        const bool off = li < st.now.size() && core::at(st.now, li).on < kOffNow;
+        const bool off = light.off || (li < st.now.size() && core::at(st.now, li).on < kOffNow);
         const ImU32 edge = off ? IM_COL32(140, 140, 140, 255) : mark_colour(light, 255);
         draw_fill(p, list, outline.triangles, off ? IM_COL32(140, 140, 140, 60) : mark_colour(light, 70));
         draw_edges(p, list, outline.edges, edge, std::cmp_equal(selected_at, li) ? width * 2.2F : width);
@@ -813,6 +1041,16 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
     }
     for (const SurfaceHit& copy : st.copies) {
         draw_piece(p, list, copy.piece, IM_COL32(40, 220, 255, 255), width * 1.6F);
+    }
+    if (st.leaks.valid) {
+        for (const auto& [from, to] : st.leaks.lines) {
+            ImVec2 pa;
+            ImVec2 pb;
+            if (p.segment(from, to, &pa, &pb)) {
+                list->AddLine(pa, pb, IM_COL32(255, 70, 30, 220), width);
+                list->AddCircleFilled(pb, width * 1.6F, IM_COL32(255, 70, 30, 255)); // (seen from where it was cast, a line is a dot)
+            }
+        }
     }
     if (st.selected_valid) {
         const std::vector<Triangle>& piece =
@@ -1072,6 +1310,7 @@ void panel_body()
         const rt::LightEntry* light = selected_light(&scratch);
         bool glows = light != nullptr;
         ImGui::Text("%s", light != nullptr ? light->id.c_str() : "NOT A LIGHT");
+        glows = light != nullptr && !light->off;
         if (ImGui::Checkbox("GLOWS", &glows)) {
             (void)op_glows(glows);
         } else if (light != nullptr) {
@@ -1084,17 +1323,27 @@ void panel_body()
     ImGui::Separator();
     lights_list(file);
     ImGui::Separator();
-    if (ImGui::Button("SAVE")) {
-        (void)op_save();
+    bool outside = !file.outside_none;
+    if (ImGui::Checkbox("OUTSIDE LIGHT", &outside)) {
+        (void)op_outside(outside);
     }
     ImGui::SameLine();
+    if (ImGui::Button("LEAK CHECK")) {
+        (void)op_leaks();
+    }
+    if (st.leaks.valid) {
+        ImGui::PushTextWrapPos(0.0F);
+        ImGui::TextDisabled("%s", st.leaks.text.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::Separator();
     ImGui::BeginDisabled(st.undo.empty());
     if (ImGui::Button("UNDO")) {
         (void)undo_last();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", now.edited ? "NOT SAVED" : "");
+    ImGui::TextDisabled("%s", now.edited ? "NOT SAVED" : "SAVED AS YOU GO");
     if (!st.message.empty()) {
         ImGui::TextDisabled("%s", st.message.c_str());
     }
@@ -1165,11 +1414,19 @@ std::string console(const std::string& args)
     if (verb == "save") {
         return "lights: " + op_save();
     }
+    if (verb == "outside") {
+        std::string which;
+        in >> which;
+        return "lights: " + op_outside(which == "on");
+    }
+    if (verb == "leaks") {
+        return "lights: " + op_leaks();
+    }
     if (verb == "undo") {
         return undo_last() ? "lights: undone" : "lights: nothing to undo";
     }
     return "lights mode [on | off] | select <id> | pick <across> <down> | glows on | off | up down | up | both | lumens "
-           "<lm> | kelvin <K> | same | apply | save | undo";
+           "<lm> | kelvin <K> | same | apply | save | outside on | off | leaks | undo";
 }
 
 // --- the photo host: the mode's own ImGui frame ---

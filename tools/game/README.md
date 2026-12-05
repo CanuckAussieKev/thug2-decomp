@@ -7,6 +7,13 @@ install (C:\Games\THUG2-1 ... THUG2-4, made by make_workspace.ps1), not the inst
 game at the top works too; tools/game/game_exe.ps1's Resolve-GameFolder - the
 TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/install.ts).
 
+- `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
+  folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
+  against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed
+  in the game is taken with its changes marked `"by": "hand"`; a file changed on both sides merges per light (hand wins)
+  or stops with a report; a second pull changes nothing. `status` says which files differ and which way. Hand-marked
+  lights (and a file's `"outside": "none"`) are never replaced by a draft, a collect, an install (`--force` too) or a
+  pull - `light_merge.ts`.
 - `make_workspace.ps1 -Number <n>` - makes or refreshes C:\Games\THUG2-<n> as a mirror of the main install (1280x720
   window, allow_multiple_instances=1, debug_collision=0). Refuses while its lock is held or a game runs. Refresh a
   workspace before giving it to a new agent, so it starts from main.

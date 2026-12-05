@@ -216,7 +216,61 @@ out of screenshots, so the user can fix a light while framing a shot. One implem
 - **Save** writes `thug2-decomp-lights\<scene>.json`; **Undo** per edit. Every edit applies at once - the light list is
   rescanned each frame and the emission writer rewrites the touched sector's emission words - and `lights reload` on the
   console (and saving) reloads the file without restarting the level.
-- Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, LIGHTS UP, SAME LAMP EVERYWHERE, SAVE, UNDO.
+- Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, LIGHTS UP, SAME LAMP EVERYWHERE, OUTSIDE LIGHT, LEAK CHECK, UNDO.
+
+### 4.1 Where hand edits live and how they ship (round LD4b)
+
+A hand lighting edit is permanent level data, not a draft's guess. The rules:
+
+- **Written at once.** Every editor edit (both entry points - one implementation) is written to
+  `thug2-decomp-lights\<scene>.json` the moment it is made; UNDO steps back and writes again. Nothing lives only in memory,
+  so a level reload or a restart can't drop an edit (the panel says SAVED AS YOU GO; `lights save` writes once more).
+  The editor's `emitting_m2` measure (the area a touched light is drawn over) is written a frame or two later, once the
+  world has matched the edit.
+- **Marked.** A light the editor creates or changes carries `"by": "hand"`. GLOWS off doesn't delete a light: it stays in
+  the file as `"off": true` (matched and picked as before, grey in the marks, sending nothing - `light_luminance` is 0),
+  so no redraft can bring the lamp back. The level's `"outside": "none"` (below) is hand data too.
+- **The repo's `data/lights` is the source of truth.** Installs (`lights_draft.ts install`, which `deploy_build.ps1` runs)
+  put it beside a game; a file the game folder changed since its install is kept ("changed in the game" - the editor
+  saved there), and `--force` still merges the game file's hand lights and `outside` into what it installs - it never
+  takes a hand edit away. Each install also keeps the installed text in `thug2-decomp-lights\.installed\` (the base).
+- **Sync.** `node tools/game/lights_sync.ts status|pull --game <folder>` brings a game folder's saved files back into
+  `data/lights`, three-way against that base: a file changed in the game only is taken - its changed lights marked
+  `"by": "hand"`, and a light the old editor deleted comes back as a hand-marked `off` light (files saved before LD4b carry
+  no marks); a file changed on both sides is merged per light (the hand light wins, the game's `outside` wins) or, where
+  both changed a light that isn't a hand edit, reported and left. A second pull changes nothing (the merge is compared
+  by structure, not text). The lead runs it on the user's install and commits the result.
+- **Redrafts.** `lights_draft.ts collect` merges a fresh draft around the repo file's hand lights (`light_merge.ts`): a
+  draft light with a hand light's id, or sharing triangles with it, is dropped for it (the hand light takes its place);
+  hand lights the draft doesn't touch are kept at the end; the repo's `outside` stays. The "full redraft at the end" is the
+  same collect - it can't replace or remove a hand edit.
+- **The installer** (THUG2-DECOMP's: the player picks their THUG2 folder, everything is converted) is not built yet. It
+  applies `data/lights` after converting, as an install with the game folder fresh: the files copy as they are, hand
+  lights included - they are part of the level's data, never regenerated from the player's files.
+
+**Outside off (`"outside": "none"`).** A sealed interior - a windowless hall: the sun, the moon, the stars and the sky
+light nothing in this level, and a ray that escapes it sees black. The practice is a UE5 / HDRP interior with no
+directional light and no sky light (UE5: the Directional Light and Sky Light removed from the level; HDRP: the sky's
+exposure and the sun off in the volume). One path, no per-level branch: the level's file says it, the clock's published
+light has the sun, the moon and the sky's light stripped (`rt_daylight.h set_outside_none` - everything reads
+`day_light()`), the lit world's sun and sky are zero (`rt_light_world.cpp publish_world_light`), the scene sun resolves to
+none (`rt_scene.cpp`), and the sky passes' exposure is 0 (the atmosphere's table, the drawn sky, the clouds, the sun's
+disc). Lamps are lit as before. The Lights panel's OUTSIDE LIGHT toggle writes it (console `lights outside on|off`).
+
+**Leak check.** The panel's LEAK CHECK (console `lights leaks`): from the camera a fan of 16 384 rays over the sphere and
+one through each cell of a 768 x 432 grid over the picture; cut-outs count as what they are (a grate's holes let a ray
+through) and only the opaque level geometry stops a ray (instance mask 0x01 - what the shadows and the sun use: glass and
+halo cards don't seal a hall). The panel prints how many rays escape - hit nothing - whole and in view, as counts and
+fractions, and where the gaps are (a ring of rays a third of a degree round an escaping ray hits the surfaces the gap is in:
+their mean, in 120-unit cells, the biggest first), and draws a sample of the escaping rays as orange lines (and dots) from
+where the check was made - move the camera and the lines run through the gap. Measured at Training (afternoon, the user's
+three poses, 348 160 rays): 84 of 348 160 (0.024 %, all from the sphere's fan, none through the picture) at the crack's
+pose, 1 at the grate's, 2 at the ceiling lamp's. **The user's wall-foot crack and grate are not escapes**: no ray from the
+camera - nor a ray from a seen point toward the sun or six toward the open sky (tried, 331 776 points, 0 reach it) - gets
+out past them; the ceiling (y 984) is solid world geometry. Their glow is the lighting's: with `"outside": "none"` it is
+gone (the sun, the moon and the sky light nothing). The check finds real openings; a hall whose light comes through no
+opening a ray can find needs the renderer's light paths looked at, not a seal. Seals (a light-only blocker in `seals`) are
+the follow-up.
 
 ---
 
@@ -473,7 +527,7 @@ level; `shaping` if a level's floods need it.
    (the fence, the far panels), fix colour and brightness by eye, add the lights the draft missed - the daylight bakes
    hold no evidence of night-only lights (LAMPS6: nj has none, Australia 3, Boston 11), so those are added by hand.
    Estimate: 30 - 60 minutes a level.
-3. Commit the files (`lights_sync.ts`, then a commit - or hand the diff to the lead).
+3. Commit the files (`lights_sync.ts pull`, then a commit - or hand the diff to the lead; 4.1).
 
 ---
 

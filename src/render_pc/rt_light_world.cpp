@@ -882,6 +882,13 @@ void log_photometry(const LevelLights& lights)
 // The lit world's light published (rt_cel.h CelWorld - what the draws' sun and the light list read): the lighting state's
 // sun and sky in the global unit (physical - the frame's pre-exposure divided out): the clock's, else the level's own
 // time's (rt_daylight.h fit_native_day from the level's own sun).
+// (round LD4b) Whether the level's light file seals its interior (`"outside": "none"`): the sun, the moon and the sky
+// light nothing. Told to the clock's published light (rt_daylight.h set_outside_none) as it changes.
+bool lights_say_outside_none(const State& st)
+{
+    return st.lights.found && st.lights.file.outside_none;
+}
+
 void publish_world_light()
 {
     State& st = state();
@@ -891,10 +898,11 @@ void publish_world_light()
         day = level_own_day(rt::baked_sun());
         exposure = 1.0F;
     }
+    const bool sealed = lights_say_outside_none(st);
     const rt::CelWorld world{.relit = true,
-                             .sun = rt::scaled(day.sun_light, 1.0F / exposure),
+                             .sun = sealed ? rt::DayRgb{} : rt::scaled(day.sun_light, 1.0F / exposure),
                              .toward = {std::get<0>(day.light), std::get<1>(day.light), std::get<2>(day.light)},
-                             .sky = rt::scaled(day.sky_light, 1.0F / exposure)};
+                             .sky = sealed ? rt::DayRgb{} : rt::scaled(day.sky_light, 1.0F / exposure)};
     if (!st.published.relit || st.published.sun != world.sun || st.published.toward != world.toward ||
         st.published.sky != world.sky) {
         st.published = world;
@@ -1107,6 +1115,7 @@ void update(std::span<const WorldMesh> world, bool stable)
                 st.level, st.order.size());
     }
     rt::set_sun_relight({.relights = true});
+    rt::set_outside_none(lights_say_outside_none(st));
     publish_world_light();
     LevelLights& lights = level_lights(st.level);
     for (const VertexBufferData* buffer : st.order) {
@@ -1568,6 +1577,7 @@ bool edit_light_file(rt::LightFile file)
     lights.file = std::move(file);
     lights.found = true;
     lights.edited = true;
+    rt::set_outside_none(lights.file.outside_none); // (round LD4b: the toggle is seen at once, as the lights are)
     lights.why.clear();
     take_lights(lights);
     for (std::size_t oi = 0; oi < moved.size(); ++oi) {

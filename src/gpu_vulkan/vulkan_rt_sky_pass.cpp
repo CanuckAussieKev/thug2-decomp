@@ -1509,7 +1509,7 @@ bool ensure_level(const std::array<float, 3>& drawn)
     own.level.atmosphere.moon = day.on ? day.moon : std::array<float, 3>{0.0F, 1.0F, 0.0F};
     own.level.atmosphere.moon_light = moon_sky ? day.moon_top : std::array<float, 3>{};
     own.level.atmosphere.aerosol = rt::aerosol(); // (added by the physical air: the weather's)
-    own.level.atmosphere.exposure = rt::frame_pre_exposure(); // (round S)
+    own.level.atmosphere.exposure = rt::sky_pre_exposure(); // (round S; round LD4b: 0 - a sealed interior)
     return true;
 }
 
@@ -1579,7 +1579,7 @@ SkyBlock block_for(const rt::ViewDrawn& view, const Recording& recording, const 
         const double grazing = -std::sqrt(1.0 - ((rt::kGroundRadius / layer) * (rt::kGroundRadius / layer)));
         through_light = rise < grazing ? rt::Rgb{} : rt::transmittance_to_top({.radius = layer, .cosine = rise}, 64);
     }
-    const double sun_scale = rt::sky_exposure() * kCloudSunScale;
+    const double sun_scale = (rt::outside_none() ? 0.0 : 1.0) * rt::sky_exposure() * kCloudSunScale;
     std::array<float, 3> sun_light{};
     for (std::size_t channel = 0; channel < 3; ++channel) {
         core::at(sun_light, channel) = static_cast<float>(core::at(through_light, channel) * sun_scale *
@@ -1595,7 +1595,7 @@ SkyBlock block_for(const rt::ViewDrawn& view, const Recording& recording, const 
     block.cloud_light = {core::at(to_light, 0), core::at(to_light, 1), core::at(to_light, 2), 1.0F};
     // (added by the physical air) the sun's disc in the sky while rt_sun draws a sun: the real one, its radiance the
     // atmosphere's transmitted sun (rt_sky.h sun_disc_radiance - 0 under the horizon)
-    if (sun_settings_held().sun) {
+    if (sun_settings_held().sun && !rt::outside_none()) {
         const rt::Rgb disc =
             rt::sun_disc_radiance(std::asin(std::clamp(static_cast<double>(core::at(sun, 1)), -1.0, 1.0)));
         const auto pre = static_cast<double>(rt::frame_pre_exposure()); // (round S)
