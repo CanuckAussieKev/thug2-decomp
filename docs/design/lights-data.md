@@ -292,6 +292,30 @@ collision ignore it) - UE5's shadow-only proxy (a mesh with *Visible* off and *H
 fixing light leaks through geometry that wasn't built for it. A seal is an authored fix the user can see and remove,
 never inferred.
 
+### 5.1 Leaks the renderer made (round SKYLEAK)
+
+Training in daylight showed light the leak check couldn't find (it has no geometric opening on those paths): a white
+glow along a wall's foot, a grate's holes bright, smears along the hall's vaulted roof - all gone at night and with
+`outside: none`. Term by term (`rt_debug_view`), three mechanisms, each fixed where it lives:
+- **The crack: the sky under the horizon.** `sky` showed the glow, `sun` didn't - GI's samples that saw the sky. A fan of
+  rays from the glowing wall point (`rtprobe`) escaped only downward: through a sub-unit gap between a ramp's deck and
+  the wall, into nothing under the level, where the sky's grid gave the atmosphere table's lower half (the horizon's
+  haze giving way to the model's far ground - bright at noon). Under the horizon a ray that leaves the world meets the
+  ground the level stands on, so the lighting's sky (the grid every miss and every sky sample reads -
+  `vulkan_light_list.cpp kSkyGridGlsl`) is black there - UE5's sky light with *Lower Hemisphere Is Solid Color* (black),
+  as our even sky always was. The drawn sky keeps its haze (the far world seen past the level's edge). Round HEADS met
+  the same light coming up through Training's pit.
+- **The roof: the air's sun map.** `fog` showed the smears, and they moved with `rt sun`. The froxels read the air's sun
+  map (rays traced down the light's way, a texel each) with a two-texel bias and bilinear weights: under a roof that is a
+  single sheet of triangles the air along it was lit through it - a shadow map's leak through thin occluders. The map
+  now answers only where it is sure (before or past all four texels' first hits by a texel); in between the light's
+  ray is traced (`vulkan_rt_fog.cpp map_light_seen`). And a froxel sample within 5 % of its pixel's surface is kept only
+  if the eye's ray reaches it (a sample just past the roof had passed the depth test - the depth's pixel is not the
+  sample's ray).
+- **The grate:** behind it a closed box; with the crack fixed its holes read the same at noon and at night (`gi` view,
+  `rt tod night`): what remains is the hall's lamps' bounce, not daylight.
+`rt_fog_check` holds a room of single sheets seen from under its roof: its air 0 (0.00021 of the open air's before).
+
 ---
 
 ## 6. Rounds

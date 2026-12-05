@@ -208,9 +208,15 @@ void main()
     radiance = table * pass.sky_table.w;
 #endif
 #else
-    radiance = dir.y > 0.0 ? pass.sky.rgb : vec3(0.0);
+    radiance = pass.sky.rgb;
 #endif
-    if (any(isnan(radiance)) || any(isinf(radiance))) {
+    // (round SKYLEAK) Under the horizon a ray that leaves the world meets the ground the level stands on, not the sky: no
+    // light (UE5's sky light with its lower hemisphere a solid black, the planet's ground blocking it - as the even sky
+    // here always was). The table's own lower half - the horizon's haze giving way to the model's far ground - is the
+    // drawn sky's (the far world seen past the level's edge), not light: a ray that left a sealed hall downward through a
+    // crack under a wall's foot (Training: rays under a ramp's deck, into nothing) took it - a white glow along the crack
+    // in daylight.
+    if (!(dir.y > 0.0) || any(isnan(radiance)) || any(isinf(radiance))) {
         radiance = vec3(0.0);
     }
     sky_cells[c.y * SKY_WIDTH + c.x] = vec4(radiance, 0.0);
