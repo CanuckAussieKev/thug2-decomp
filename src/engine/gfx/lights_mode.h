@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 
 #include "base/core/api.h"
 
@@ -43,6 +44,9 @@ public:
     virtual bool take_jump(std::array<float, 3>* eye, std::array<float, 3>* target) = 0;
     // Undo the last edit (the hosts' Ctrl+Z while the mode is on). False: nothing to undo.
     virtual bool undo() = 0;
+    // The console's `lights <verb> ...` - the panel's operations by name (select <id>, pick <across> <down>, glows on |
+    // off, up down | up | both, lumens <lm>, kelvin <K>, same, apply, save, undo): what was done, a line.
+    virtual std::string command(const std::string& args) = 0;
     // (photo mode's) Whether the mode's panel has the mouse now (the camera doesn't look then).
     [[nodiscard]] virtual bool panel_has_mouse() const = 0;
 };

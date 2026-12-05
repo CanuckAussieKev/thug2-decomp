@@ -43,6 +43,8 @@ namespace devtools::photo_mode {
 bool is_on();
 // On or off: "" if done, else why not.
 std::string set_on(bool on);
+// (round LD3) The Lights mode opened in photo mode (L) or closed: "" if done, else why not.
+std::string set_lights_mode(bool on);
 // The console's `photo ...`: on | off | at <x> <y> <z> <yaw> <pitch> | status.
 std::string console_command(const std::string& args);
 

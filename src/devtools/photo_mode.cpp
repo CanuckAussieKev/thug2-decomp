@@ -485,6 +485,18 @@ std::string set_on(bool on)
     return "";
 }
 
+std::string set_lights_mode(bool on)
+{
+    if (!state().on) {
+        return "photo mode is off";
+    }
+    if (render::lights_mode::mode() == nullptr) {
+        return "no Lights mode";
+    }
+    set_lights(on);
+    return "";
+}
+
 std::string console_command(const std::string& args)
 {
     std::istringstream in(args);

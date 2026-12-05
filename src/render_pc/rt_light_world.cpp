@@ -1415,7 +1415,8 @@ uint32_t triangle_light(const std::vector<uint32_t>& light_of, const std::array<
     return kNoLight;
 }
 
-// An entry's pieces: each light's triangles in it (by light), and the triangles no light has, joined where they share a
+// An entry's pieces: each light's triangles in it (by light - every corner of them its own, as the marks draw it), and
+// the other triangles (a light's neighbours sharing a corner with it among them), joined where they share a
 // corner where they are drawn (positions within kWeld - a mesh's corners are split by their texture coordinates). Each
 // piece its triangles' indices; `light_of_piece` its light (kNoLight: none).
 constexpr float kWeld = 0.05F;
@@ -1455,7 +1456,7 @@ void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pie
         if (!usable_triangle(mesh, t)) {
             continue;
         }
-        if (const uint32_t li = triangle_light(light_of, t, true); li != kNoLight) {
+        if (const uint32_t li = triangle_light(light_of, t, false); li != kNoLight) {
             const auto [at, made] = by_light.try_emplace(li, pieces->size());
             if (made) {
                 pieces->emplace_back();
