@@ -196,7 +196,7 @@ void move_cameras()
                                  .ahead = -pad_axis(kPadLeftY),
                                  .rise = core::at(view.pad, kPadRightTrigger) - core::at(view.pad, kPadLeftTrigger),
                                  .look_yaw = look_x * kLookDegreesPerPixel,
-                                 .look_pitch = -look_y * kLookDegreesPerPixel,
+                                 .look_pitch = look_y * kLookDegreesPerPixel, // (as photo mode's)
                                  .turn_yaw_rate = pad_axis(kPadRightX) * kPadLookDegrees,
                                  .turn_pitch_rate = -pad_axis(kPadRightY) * kPadLookDegrees,
                                  .wheel = wheel};

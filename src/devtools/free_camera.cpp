@@ -52,7 +52,9 @@ void fly(Flight* flight, const Steer& steer, float dt)
     const float glide = follow(flight->smoothing, dt);
     flight->yaw_rate += (steer.turn_yaw_rate - flight->yaw_rate) * glide;
     flight->pitch_rate += (steer.turn_pitch_rate - flight->pitch_rate) * glide;
-    pose.yaw += steer.look_yaw + (flight->yaw_rate * dt);
+    // (a pose's yaw turns +z towards +x, which is to the LEFT of a view along +z - camera_path::rows_of: a turn to the
+    // right lowers it, as the level editor's get_look does)
+    pose.yaw -= steer.look_yaw + (flight->yaw_rate * dt);
     pose.pitch = std::clamp(pose.pitch + steer.look_pitch + (flight->pitch_rate * dt), -camera_path::kMostPitch,
                             camera_path::kMostPitch);
     if (pose.yaw > kHalfTurn) {

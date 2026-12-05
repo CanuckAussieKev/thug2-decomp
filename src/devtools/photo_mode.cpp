@@ -343,7 +343,7 @@ void step()
         .ahead = -pad_axis(kPadLeftY) * factor,
         .rise = (core::at(photo.pad, kPadRightTrigger) - core::at(photo.pad, kPadLeftTrigger)) * factor,
         .look_yaw = photo.look_x * kLookDegreesPerPixel,
-        .look_pitch = -photo.look_y * kLookDegreesPerPixel,
+        .look_pitch = photo.look_y * kLookDegreesPerPixel, // (both axes turned round at the user's word, 2026-12-06)
         .turn_yaw_rate = pad_axis(kPadRightX) * kPadLookDegrees,
         .turn_pitch_rate = -pad_axis(kPadRightY) * kPadLookDegrees,
         .wheel = photo.wheel,
