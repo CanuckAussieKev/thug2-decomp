@@ -2,6 +2,7 @@
   "version": 1,
   "scene": "5bb021ea",
   "level": "sch",
+  "north": 105.6,
   "sun": { "toward": [-0.501536, 0.688353, 0.524053], "from": "draft: the relit data's baked sun (confidence 0.76)" },
   "lights": [
     {

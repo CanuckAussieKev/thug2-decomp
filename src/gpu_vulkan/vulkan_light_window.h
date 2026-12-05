@@ -5,15 +5,13 @@
 #include <volk.h>
 
 #include "engine/gfx/rt_brdf.h"
-#include "engine/gfx/rt_light_field.h"
+#include "engine/gfx/foliage_light.h"
 
-// NOT ORIGINAL - round W2: the light store round the camera on the device (engine/gfx/light_window.h; docs/design/
-// vulkan.md "Round W2: grass and clutter lit by the one light") - one first-order probe a cell of the published light
-// field (the sky's, the bounce's and the lamps' light a surface facing n receives), one RGBA16F 2D image (the three
-// channels' planes and the layers stacked), filled on a worker when the camera has moved an eighth of the window from its
-// centre or the field changed, copied up when ready. The passes that draw things the level's vertices don't carry - the
-// grass, the clutter - read a point's light through light_window_glsl. Until a window is up (or without a field) the
-// probe at the camera (the field's, or the clock's open sky) stands for every place: SheetLighting's `fallback`.
+// NOT ORIGINAL - round W2: the light the sheets (the grass, the clutter - the things the level's vertices don't carry)
+// are lit by, read through light_window_glsl. (Round LD2: the window of the light field's probes round the camera is gone
+// with the light field - the bake's light - so every place takes the open sky's probe: the lit world's sky light, the
+// clock's, else the reference day's - SheetLighting's `fallback` - and the direct light of the lighting state. The
+// grass's own indirect light per place is render-unify's E7 - layer 0.)
 namespace render::vulkan {
 
 struct Backend;

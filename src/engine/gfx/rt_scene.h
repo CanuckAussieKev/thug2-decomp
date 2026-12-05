@@ -394,7 +394,7 @@ public:
             results->push_back(probe(ray));
         }
     }
-    // (added for the relit mode's moving light - render_pc/rt_relit_world.cpp) Many rays traced without a wait: recorded
+    // (added for the relit mode's moving light - render_pc/rt_light_world.cpp) Many rays traced without a wait: recorded
     // into the frame being made, after its TLAS (between begin_frame and the frame's end), and answered once the device
     // has done that frame - a frame or two later. A ticket (0: not possible now - no scene, or one is in flight already:
     // probe_many then, or later); probe_ready gives the answers in order once they are there (true - empty when they were
@@ -690,7 +690,7 @@ struct BakedSun {
     bool street_known = false;
     // (lighting round A2) the search's candidates - its best, then the coarse set's next best apart from it and from
     // each other (rt_sun.h kSunCandidates): toward x, y, z and the score. The relit bake picks the baked sun among them
-    // by its own fit (render_pc/relit_bake.cpp); not kept in the level's data.
+    // by its own fit (render_pc/draft/relit_bake.cpp); not kept in the level's data.
     std::vector<std::array<float, 4>> candidates;
 };
 void set_baked_sun(BakedSun sun);
@@ -756,6 +756,13 @@ SunChoice sun_choice();
 struct SunRelight {
     bool relights = false;         // the level is relit (a model found, not opted out): another sun can light it
 };
+// (the console's `rt probe <across> <down>` - devtools reaches render_pc through it) What the picture shows at a point:
+// render_pc/rt_record.h describe_screen_point, set by render_pc while ray tracing records frames; none: a line saying so.
+// (round TRAIN) `solid`: the first surface that isn't seen through or adding light (the one under a light cone or a
+// sheet - `rt probe solid <across> <down>`).
+using ScreenProbe = std::string (*)(float across, float down, bool solid);
+void set_screen_probe(ScreenProbe probe);
+[[nodiscard]] std::string screen_probe(float across, float down, bool solid = false);
 void set_sun_relight(const SunRelight& relight);
 SunRelight sun_relight();
 enum class SunOrigin : uint8_t {

@@ -154,7 +154,7 @@ void normalise_fragment(FragmentKey& key, bool points)
                      ? static_cast<uint8_t>(key.trails & kTrailKnown)
                      : 0;
     if ((key.trails & kTrailSnow) == 0U) {
-        key.trails = static_cast<uint8_t>(key.trails & ~(kTrailSnowTraced | kTrailSnowTint)); // (the snow's own ways)
+        key.trails = static_cast<uint8_t>(key.trails & ~kTrailSnowTraced); // (the snow's own ways)
     }
     if (key.program == PixelProgram::kMaterial) {
         const uint32_t passes = key.material_passes;
@@ -426,17 +426,10 @@ ShaderKey normalised(const ShaderKey& key)
         // (round SKIN2) the traced sun kept on a see-through draw lit per pixel that reads the light inputs
         const bool traced = (surface & kSurfaceLighting) != 0U && (surface & (kSurfaceLit | kSurfaceRelit)) != 0U &&
                             (result.fragment.light & kLightInputs) != 0U && (result.fragment.light & kLightDepthOnly) == 0U;
-        surface = static_cast<uint8_t>(surface & ~(kSurfaceCelStream | kSurfaceCelHull | (traced ? 0U : kSurfaceSunTraced)));
+        surface = static_cast<uint8_t>(surface & ~(kSurfaceCelHull | (traced ? 0U : kSurfaceSunTraced)));
     }
     if ((result.vertex.fvf & kFvfNormal) == 0U) {
         surface = static_cast<uint8_t>(surface & ~kSurfaceCelHull);
-    }
-    if ((surface & kSurfaceLit) != 0U) {
-        surface = static_cast<uint8_t>(surface & ~kSurfaceCelStream);
-    }
-    // (NOT ORIGINAL - the snow's tint: the relit world's draws alone, as the cel stream's - not one lit by the lights)
-    if ((surface & kSurfaceLit) != 0U || result.vertex.lighting) {
-        result.fragment.trails = static_cast<uint8_t>(result.fragment.trails & ~kTrailSnowTint);
     }
     // (NOT ORIGINAL - rt_detail / rt_delight) the detail layer only on a surface-mapped draw lit per pixel, never in bands
     if ((surface & kSurfaceMap) == 0U || (surface & kSurfaceCel) != 0U) {
@@ -457,9 +450,6 @@ ShaderKey normalised(const ShaderKey& key)
     }
     result.vertex.surface =
         surface != 0 || result.fragment.water != 0U || result.fragment.trails != 0U ? kVertexSurfaceInputs : 0;
-    if ((surface & kSurfaceCelStream) != 0U || (result.fragment.trails & kTrailSnowTint) != 0U) {
-        result.vertex.surface = static_cast<uint8_t>(result.vertex.surface | kVertexCelStream);
-    }
     if ((surface & kSurfaceCelHull) != 0U) {
         result.vertex.surface = static_cast<uint8_t>(result.vertex.surface | kVertexCelHull);
     }
@@ -604,7 +594,6 @@ std::string describe(const FragmentKey& key)
     }
     text += (key.trails & kTrailSnow) != 0U ? " snow" : "";   // (NOT ORIGINAL - [Graphics] snow)
     text += (key.trails & kTrailSnowTraced) != 0U ? "-traced" : "";
-    text += (key.trails & kTrailSnowTint) != 0U ? "-tint" : "";
     text += (key.trails & kTrailPaint) != 0U ? " paint" : ""; // (NOT ORIGINAL - [Graphics] paint_trails)
     text += (key.trails & kTrailWet) != 0U ? " wet" : "";     // (NOT ORIGINAL - [Graphics] rain)
     text += (key.light & kLightInputs) != 0U ? " light-inputs" : ""; // (NOT ORIGINAL - round V)

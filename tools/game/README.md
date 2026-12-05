@@ -293,7 +293,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   logs show "rt_tessellation: on" and a "meshes smoothed" line, the `off` ones neither; the levels' smoothing totals and
   the frame times reported.
   `--effect relit` (both commands): the relit mode (`[Graphics] rt_relit` - the level lit again from its relit data,
-  engine/gfx/rt_relit.h; the data made first by relit_bake.ts below) - 0 / 1 with `ray_tracing=1`, the other effects as the ini and --set have them; `--set` reaches
+  engine/gfx/draft/rt_relit.h; the data made first by relit_bake.ts below) - 0 / 1 with `ray_tracing=1`, the other effects as the ini and --set have them; `--set` reaches
   the baseline too (main's build with the same look: `off` must be it). `--expect drawn`: the mean luma change at most
   20 and the mean (signed) within 6 levels, at most 0.1% turned black and 0.5% white; a level whose bake shows no sun
   changed at most 0.1%; the `on` logs show "rt_relit: ... meshes written" (or "the bake shows no sun"), the `off` ones
@@ -539,7 +539,7 @@ renderer's build with ray tracing (a ray tracing GPU, the 64-bit game). Nothing 
 
 **The archive** (relit_archive.ts): the bake is deterministic, so each finished bake is also kept in
 `thug2-decomp-relit\archive\v<data version>\<level>-<inputs>.relit` (+ `.json` with the scene, report line and state row,
-+ `.log`). The version is `kRelitDataVersion` read from src/engine/gfx/relit_data.h of the checkout (`--data-version N`
++ `.log`). The version is `kRelitDataVersion` read from src/engine/gfx/draft/relit_data.h of the checkout (`--data-version N`
 when the exe was built elsewhere); the inputs are a hash of every file under `levels\<level>\` in `Data` and in
 `thug2-decomp-data` (names, sizes, contents - not dates). A level whose version and inputs match an archived bake is
 **restored** (its data, log, report line) instead of launching the game - the output says `restored from the archive` or

@@ -56,7 +56,8 @@
 #include "engine/gfx/foliage_light.h"
 #include "engine/gfx/grass.h"
 #include "engine/gfx/rt_brdf.h"
-#include "engine/gfx/rt_light_field.h"
+#include "engine/gfx/foliage_light.h"
+#include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/wind.h"
@@ -945,52 +946,15 @@ void check_light(render::Gpu& gpu, Tally* tally)
     const grass::Field field = grass::make_field(faces, 1.0F);
     vk::grass_sink().set_field(std::make_shared<grass::Field>(field));
     vk::grass_sink().set_pushers({});
-    // the light store: in every cell over the ground surfaces facing up and four ways - the sky's light S (1 + n.y) / 2,
-    // the bounce even, a little lamp light
-    auto store = std::make_shared<rt::LightField>();
-    constexpr float kCell = rt::kLightFieldCell;
-    constexpr std::array<rt::FieldPoint, 6> kNormals{{{0.0F, 1.0F, 0.0F},
-                                                      {1.0F, 0.0F, 0.0F},
-                                                      {-1.0F, 0.0F, 0.0F},
-                                                      {0.0F, 0.0F, 1.0F},
-                                                      {0.0F, 0.0F, -1.0F},
-                                                      {0.0F, -1.0F, 0.0F}}};
-    const rt::FieldRgb sky{0.55F, 0.62F, 0.78F};
-    const rt::FieldRgb bounce{0.12F, 0.13F, 0.1F};
-    for (float x = -kGroundSide; x <= kGroundSide; x += kCell) {
-        for (float z = kGroundNear - kGroundSide; z <= kGroundFar; z += kCell) {
-            for (const rt::FieldPoint& n : kNormals) {
-                rt::LightParts parts;
-                parts.normal = n;
-                for (std::size_t ch = 0; ch < 3; ++ch) {
-                    core::at(parts.sky_now, ch) = core::at(sky, ch) * (1.0F + std::get<1>(n)) * kHalf;
-                    core::at(parts.indirect_now, ch) = core::at(parts.sky_now, ch) + core::at(bounce, ch);
-                    core::at(parts.indirect_own, ch) = core::at(parts.indirect_now, ch);
-                }
-                store->add({x + (kCell * kHalf), kCell * kHalf, z + (kCell * kHalf)}, parts);
-            }
-        }
-    }
+    // (round LD2) the lit world's light (rt_cel.h CelWorld - the light field's window is gone with the bake's light): the
+    // sky's light S on an open level surface - every blade's probe the open sky's, S (1 + n.y) / 2 - and the sun
     const std::array<float, 3> toward = [] {
         const float length = std::sqrt((0.4F * 0.4F) + (0.7F * 0.7F) + (0.6F * 0.6F));
         return std::array<float, 3>{-0.4F / length, 0.7F / length, -0.6F / length};
     }();
     const rt::FieldRgb sun{2.6F, 2.45F, 2.2F};
-    store->set_sun(toward, sun);
-    rt::set_light_field(store);
-    // the window made on a worker: frames until it is on the device
-    bool window = false;
-    constexpr int kMostFrames = 1200; // (30 s)
-    const auto began = std::chrono::steady_clock::now();
-    for (int frame = 0; frame < kMostFrames && !window; ++frame) {
-        run_frames(gpu, targets, view, 1);
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        vk::Backend& state = vk::backend();
-        const std::scoped_lock lock(state.mutex);
-        window = vk::light_window_on();
-    }
-    text::print("  the window on the device after %.2f s\n",
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
+    const rt::FieldRgb sky{0.55F, 0.62F, 0.78F};
+    rt::set_cel_world({.relit = true, .sun = sun, .toward = toward, .sky = sky});
     run_frames(gpu, targets, view, kLearningPasses);
     std::vector<vk::GrassLightRead> got;
     {
@@ -998,8 +962,7 @@ void check_light(render::Gpu& gpu, Tally* tally)
         const std::scoped_lock lock(state.mutex);
         vk::read_grass_colours(state, &got);
     }
-    tally->check(window && got.size() == field.blades.size(),
-                 text::format("the light window on the device and the blades' light read back (%zu)", got.size()));
+    tally->check(got.size() == field.blades.size(), text::format("the blades' light read back (%zu)", got.size()));
     const vk::GrassView shape_view = vk::grass_view(kDefaults, view, kHeight);
     double worst = 0.0;
     int compared = 0;
@@ -1017,7 +980,7 @@ void check_light(render::Gpu& gpu, Tally* tally)
                           (0.25F * shape.root[1]) + (0.5F * shape.control[1]) + (0.25F * shape.tip[1]),
                           (0.25F * shape.root[2]) + (0.5F * shape.control[2]) + (0.25F * shape.tip[2])};
         vk::GrassLight light;
-        light.probe = store->light_at(middle).indirect(1.0F);
+        light.probe = vk::fallback_probe({middle[0], middle[1], middle[2]});
         light.toward = toward;
         light.sun = sun;
         light.seen = read.seen;
@@ -1041,7 +1004,7 @@ void check_light(render::Gpu& gpu, Tally* tally)
     tally->check(sunlit > 0 && root_luma < tip_luma,
                  text::format("in the sun the roots darker than the tips under the canopy (green %.4f vs %.4f on average)",
                               root_luma / std::max(sunlit, 1), tip_luma / std::max(sunlit, 1)));
-    rt::set_light_field(nullptr);
+    rt::set_cel_world({});
     release(gpu, targets);
 }
 

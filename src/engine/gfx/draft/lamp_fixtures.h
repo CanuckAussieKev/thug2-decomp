@@ -147,8 +147,6 @@ inline constexpr float kVerticalPanel = 0.5F; // a panel whose normal's |y| is u
 inline constexpr float kSodiumKelvin = 2500.0F;
 inline constexpr float kFilamentKelvin = 3500.0F;
 [[nodiscard]] LampFixture fixture_of(const FixtureEvidence& evidence);
-// A blackbody's colour at `kelvin` as linear sRGB with luma 1 (the Planckian locus by Kim et al. 2002's cubic splines
-// in CIE 1931 xy, 1667 - 25 000 K; Y 1).
-[[nodiscard]] std::array<float, 3> blackbody_colour(float kelvin);
+// (blackbody_colour: engine/gfx/light_file.h - a light file's colour)
 
 } // namespace render::rt

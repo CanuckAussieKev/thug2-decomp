@@ -4,7 +4,7 @@
 // level's baked vertex lighting separated from the artists' colours, so the world can be lit again by the ray-traced
 // sun, sky and lamps.
 //
-// The decomposition is made offline, once a level, by the relit bake (render_pc/relit_bake.h: `thug2-decomp.exe
+// The decomposition is made offline, once a level, by the relit bake (render_pc/draft/relit_bake.h: `thug2-decomp.exe
 // -relit-bake <level>`; tools/game/relit_bake.ts for every level) and kept in the level's relit data (relit_data.h);
 // the game only reads it. Of "the analysis" below only the sun's and the bounce's traces run in the game - traced
 // again as the light moves (trace_relit_sun, trace_relit_sky: the real-time half).
@@ -70,7 +70,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
@@ -84,7 +84,7 @@ inline constexpr uint32_t kRelitMaxSkyRays = 256;
 inline constexpr uint32_t kRelitSunRays = 4;      // (the game's: the sun traced again as it moves)
 inline constexpr uint32_t kRelitMaxSunRays = 64;
 // (lighting round A2 - the bounce judged by energy) The bounce passes the game makes for each light
-// (render_pc/rt_relit_world.cpp rebounce): each pass reads the colours the last one left, so after n passes the world
+// (render_pc/rt_light_world.cpp rebounce): each pass reads the colours the last one left, so after n passes the world
 // holds up to n + 1 orders of interreflection - the series a path tracer sums (with albedos under 1 the orders past the
 // third add a few percent).
 inline constexpr uint32_t kRelitBouncePasses = 3;
@@ -132,48 +132,6 @@ inline constexpr float kRelitLocalLeastWeight = 0.5F;
 inline constexpr float kRelitLocalOver = 1.25F;
 inline constexpr float kRelitPerByte = 1.0F / 128.0F; // a colour byte as light: 128 is 1 (the passes double it)
 inline constexpr float kRelitMaxValue = 255.0F / 128.0F;
-
-struct RelitSettings {
-    bool on = false;
-    // (changed by the scene's sun: the sun the world is relit by is rt_scene.h relit_target_sun - [Graphics]
-    // rt_sun_source, every effect's; rt_relit_sun is retired)
-    // the rays the game traces again as the light moves (the bake's own: kRelitBake*, kept in the level's data)
-    uint32_t sky_rays = kRelitSkyRays;
-    uint32_t sun_rays = kRelitSunRays;
-};
-void set_relit_settings(const RelitSettings& settings);
-[[nodiscard]] RelitSettings relit_settings();
-// The mode's state in a line (render_pc/rt_relit_world sets it; the console's `rt relit` prints it).
-void set_relit_status(std::string text);
-[[nodiscard]] std::string relit_status();
-// (the console's `rt probe <across> <down>` - devtools reaches render_pc through it) What the picture shows at a point:
-// render_pc/rt_record.h describe_screen_point, set by render_pc while ray tracing records frames; none: a line saying so.
-// (round TRAIN) `solid`: the first surface that isn't seen through or adding light (the one under a light cone or a
-// sheet - `rt probe solid <across> <down>`).
-using ScreenProbe = std::string (*)(float across, float down, bool solid);
-void set_screen_probe(ScreenProbe probe);
-[[nodiscard]] std::string screen_probe(float across, float down, bool solid = false);
-
-// --- per-level choices (rt_relit_levels.json, built in; thug2-decomp-relit.json beside the exe adds to it) -----------
-struct RelitLevel {
-    std::string name;       // the level's scene, as LoadScene names it (z_dt, BO, foun...)
-    bool off = false;       // "relit": false - the level keeps its bake
-    // (added by the level's compass) "north": the world heading (degrees, round from +z toward +x) of the level's north -
-    // the time of day's sun path turned by it (rt_daylight.h NativeInputs::north); not set: north follows the bake's sun
-    bool north_set = false;
-    float north_heading = 0.0F;
-};
-// The levels a document lists: {"levels": {"<name>": {"relit": false, "sun": "level"}, ...}} (other keys - the retired
-// "strength" among them - ignored; "sun": "game" - the default - undoes a "level" listed before).
-// False when it isn't such a document (`out` keeps what was read before the error).
-bool parse_relit_levels(std::string_view json, std::vector<RelitLevel>* out);
-// The built-in list (src/engine/gfx/rt_relit_levels.json).
-[[nodiscard]] std::string_view built_in_relit_levels();
-// The list in use: the built-in one, then thug2-decomp-relit.json beside the exe - read once, at the first ask (the
-// time of day's clock asks when a level arrives - its north -, render_pc's relit mode for the rest).
-[[nodiscard]] const std::vector<RelitLevel>& relit_levels();
-// A level's entry (its scene's checksum: the last entry naming it wins), or null.
-[[nodiscard]] const RelitLevel* relit_level_entry(uint32_t scene);
 
 // --- the analysis (the relit bake's, offline; the sun's and the bounce's traces also the game's real-time half) ------
 
@@ -428,7 +386,7 @@ void relit_derive(const RelitMesh& mesh, RelitVertices* light);
 void trace_relit_light(std::span<const RelitMesh> meshes, std::span<const uint8_t> wanted, const Vec3& toward,
                        const RelitParams& params, RayTracing& tracer, std::vector<RelitVertices>* light,
                        RelitStats* stats);
-// (added for the relit mode's moving light - render_pc/rt_relit_world.cpp) A trace in two halves, so the device's work
+// (added for the relit mode's moving light - render_pc/rt_light_world.cpp) A trace in two halves, so the device's work
 // is never waited for: asked (`ask` not answered: the rays recorded into it, nothing traced, the light left as it is),
 // then - once the tracer has the answers to `requests` (RayTracing::probe_later / probe_ready) in `answers` and
 // `answered` set - the same call again with the same meshes in the same order: the answers taken into the light.
@@ -543,7 +501,7 @@ struct RelitLamp {
     float lumens = 0.0F;
     float kelvin = 0.0F;
     bool solved = false; // its intensity told by the bake's edges (else its own surface's light)
-    // (round L - lamps by physics, engine/gfx/lamp_fixtures.h) where its light comes from (RelitLampSource), its kind of
+    // (round L - lamps by physics, engine/gfx/draft/lamp_fixtures.h) where its light comes from (RelitLampSource), its kind of
     // fixture, its luminous area (m^2: its emissive triangles' lit share) and that surface's luminance (cd/m^2 - its
     // flux / (pi area); what its own surface shows: RelitVertex::emit)
     uint8_t source = 0;

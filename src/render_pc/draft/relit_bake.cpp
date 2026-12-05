@@ -1,5 +1,6 @@
 // NOT ORIGINAL - the relit bake: see relit_bake.h.
-#include "render_pc/relit_bake.h"
+#include "render_pc/draft/relit_bake.h"
+#include "render_pc/draft/relit_draft_world.h"
 
 #include <algorithm>
 #include <array>
@@ -27,13 +28,13 @@
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/game_hooks.h"
-#include "engine/gfx/lamp_fixtures.h"
-#include "engine/gfx/light_cards.h"
-#include "engine/gfx/relit_data.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
+#include "engine/gfx/draft/light_cards.h"
+#include "engine/gfx/draft/relit_data.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_lights.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_sun.h"
@@ -121,7 +122,7 @@ std::string load_name(uint32_t load)
 }
 
 // The scene the level whose load script is `load` names: its level structure's level= (levels.qb's Level_<x>, and the
-// ported levels' that make_menu_level adds the same way) - the scene its world is (rt_relit_world::level_scene). 0 when
+// ported levels' that make_menu_level adds the same way) - the scene its world is (rt_light_world::level_scene). 0 when
 // no level structure names one.
 uint32_t named_scene(uint32_t load)
 {
@@ -234,12 +235,6 @@ rt::TodState own_state()
     return state;
 }
 
-rt::DayLight own_day_light(const rt::BakedSun& sun)
-{
-    const rt::NativeDay native = rt::fit_native_day(
-        {.sun = sun.toward, .have_sun = sun.found, .from_bake = sun.found, .state = own_state()});
-    return rt::day_light_at(native, native.hours);
-}
 
 // (lighting round A3) How much each lamp is on at the level's own time: by its own switch against the level's own open
 // sky (rt_lights.h lamp_on - the photocell's rule, no "dark level").
@@ -645,7 +640,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
         const rt::RelitMesh& mesh = core::at(meshes, mi);
         const auto& own_triangles = core::at(own, mi);
         // (round SUBPIX - one emission map a mesh) the store carries the mesh's lamp-texel code when any of its marks is a
-        // lamp drawn in its texture (rt_relit_world.cpp: the code the mesh's emission map is made with) - every triangle
+        // lamp drawn in its texture (rt_light_world.cpp: the code the mesh's emission map is made with) - every triangle
         // of the mesh is read through that map
         const bool textured = std::ranges::any_of(mesh_marks, [&](const auto& mark) {
             return mark.second < lamps.size() && core::at(lamps, mark.second).kind == rt::EmitterKind::kTextured;
@@ -1404,7 +1399,7 @@ void log_open_colours(std::span<const rt::RelitMesh> meshes, std::span<const rt:
             std::get<1>(std::get<1>(b)), std::get<2>(std::get<1>(b)));
 }
 
-// (round light cards - engine/gfx/light_cards.h) The bake's evidence of each surface's light: its vertex colours plus
+// (round light cards - engine/gfx/draft/light_cards.h) The bake's evidence of each surface's light: its vertex colours plus
 // the light of the original's light cards laid on it (a floor's light pool drawn as a card over vertex colours the bake
 // left dark - Training's lower floor); a card itself is no surface - its colours no surface's light (left out of the fit:
 // black).
@@ -1883,13 +1878,13 @@ void lamp_energy(std::span<const rt::RelitMesh> meshes, std::span<const rt::Reli
     }
 }
 
-void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& tracer)
+void bake(std::span<const rt_light_world::WorldMesh> world, rt::RayTracing& tracer)
 {
     const auto start = std::chrono::steady_clock::now();
     const auto ms_since = [](std::chrono::steady_clock::time_point from) {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     };
-    const uint32_t scene = rt_relit_world::level_scene();
+    const uint32_t scene = rt_light_world::level_scene();
     rt::RelitLevelData data;
     data.scene = scene;
     data.sun = rt::baked_sun();
@@ -1897,13 +1892,13 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
     data.sky_rays = rt::kRelitBakeSkyRays;
     data.sun_rays = rt::kRelitBakeSunRays;
     // the world's meshes, one each by content, in the order of their content's hash
-    std::vector<rt_relit_world::BakeMesh> read;
+    std::vector<relit_draft_world::BakeMesh> read;
     std::unordered_map<uint64_t, std::size_t> seen;
     std::size_t refused = 0;
     std::unordered_map<rt::MeshId, uint64_t> content_of; // (every world mesh's content - its copies' too)
-    for (const rt_relit_world::WorldMesh& mesh : world) {
-        rt_relit_world::BakeMesh one;
-        if (!rt_relit_world::read_world_mesh(mesh, &one)) {
+    for (const rt_light_world::WorldMesh& mesh : world) {
+        relit_draft_world::BakeMesh one;
+        if (!relit_draft_world::read_world_mesh(mesh, &one)) {
             ++refused;
             continue;
         }
@@ -1915,11 +1910,11 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
     // (round P10 - objects relit) the level's meshes first, its objects drawn with their own colours after them: the
     // light model is the level's bake - fitted over its own meshes (fit_count) -, the objects taken apart by it with the
     // rest (their lamps, tints, emission)
-    std::ranges::sort(read, [](const rt_relit_world::BakeMesh& a, const rt_relit_world::BakeMesh& b) {
+    std::ranges::sort(read, [](const relit_draft_world::BakeMesh& a, const relit_draft_world::BakeMesh& b) {
         return a.object != b.object ? !a.object : a.content < b.content;
     });
     const auto fit_count = static_cast<std::size_t>(
-        std::ranges::count_if(read, [](const rt_relit_world::BakeMesh& mesh) { return !mesh.object; }));
+        std::ranges::count_if(read, [](const relit_draft_world::BakeMesh& mesh) { return !mesh.object; }));
     {
         const std::string census = rt_record::object_census(true);
         std::size_t from = 0;
@@ -1944,7 +1939,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
     std::vector<uint64_t> object_models; // (round P10) each object's model (0: the level's own mesh)
     std::vector<std::pair<uint32_t, uint32_t>> card_given;
     std::size_t vertices = 0;
-    for (rt_relit_world::BakeMesh& mesh : read) {
+    for (relit_draft_world::BakeMesh& mesh : read) {
         contents.push_back(mesh.content);
         vertices += mesh.mesh.positions.size();
         meshes.push_back(std::move(mesh.mesh));
@@ -2092,7 +2087,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
                 sun.toward = *toward;
                 sun.found = true;
             }
-            const rt::DayLight day = own_day_light(sun);
+            const rt::DayLight day = rt_light_world::level_own_day(sun);
             return rt::RelitLightColours{.sun = day.sun_light, .sky = day.sky_light};
         };
         rt::RelitModel model = rt::fit_relit_model(fitted_part(meshes), fitted_part(light), up,
@@ -2251,7 +2246,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         }
         std::vector<rt::RelitLampTold> told;
         {
-            const rt::DayLight bake_day = own_day_light(data.sun);
+            const rt::DayLight bake_day = rt_light_world::level_own_day(data.sun);
             const rt::BakeTime bake_time{.unit_lux = rt::unit_illuminance(),
                                          .sky = light_luma(bake_day.sky_light),
                                          .lamps = bake_day.lamps};
@@ -2364,7 +2359,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         // the bounce's energy balance (rt_relit.h relit_to_unit: the same rule for every bake), then the level's own
         // light the physical sun's and sky's at its own time of day (rt_daylight.h - none from the sun in a sunless
         // bake); the bake's own daylight over the physical one reported
-        const rt::DayLight own_day = own_day_light(data.sun);
+        const rt::DayLight own_day = rt_light_world::level_own_day(data.sun);
         if (model.valid) {
             bake_units = model; // (round LAMPS3: the fit in the bake's own colours, for the energy's measure)
             bake_bounce.resize(light.size());
@@ -2764,7 +2759,7 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
         const std::shared_ptr<const rt::LevelEmitters> found = rt::level_emitters();
         // (round A3 - no "dark level": the lamps by the bake's light and their own daylight) the lamps the bake shows
         // lit, those whose surfaces see no sky (on whenever), those on at the level's own time; the candidates found
-        const rt::DayLight own_day = own_day_light(data.sun);
+        const rt::DayLight own_day = rt_light_world::level_own_day(data.sun);
         const std::vector<float> on = own_lamps_on(data.lamp_list, own_day);
         std::size_t shining = 0;
         std::size_t always = 0;
@@ -2801,7 +2796,6 @@ void bake(std::span<const rt_relit_world::WorldMesh> world, rt::RayTracing& trac
 
 bool requested() { return platform::batch_run(); }
 
-rt::DayLight level_own_day(const rt::BakedSun& sun) { return own_day_light(sun); }
 
 std::string level_name()
 {
@@ -2854,7 +2848,7 @@ config::IniValues overrides()
     return values;
 }
 
-void step(std::span<const rt_relit_world::WorldMesh> world, bool ready, uint64_t scene_key, rt::RayTracing& tracer)
+void step(std::span<const rt_light_world::WorldMesh> world, bool ready, uint64_t scene_key, rt::RayTracing& tracer)
 {
     State& st = state();
     if (st.done) {
@@ -2887,7 +2881,7 @@ void step(std::span<const rt_relit_world::WorldMesh> world, bool ready, uint64_t
                 load_name(load).c_str(), waited, st.named_scene, kSteadyFrames);
     }
     const bool emitters = rt::level_emitters() != nullptr && rt::level_emitters()->serial != 0;
-    if (!ready || world.empty() || !emitters || rt_relit_world::level_scene() == 0) {
+    if (!ready || world.empty() || !emitters || rt_light_world::level_scene() == 0) {
         st.steady = 0;
         if (waited > kLevelWaitSeconds) {
             get_log("relit bake: FAILED - %s came up but its world wasn't ready after %.0f s - nothing written",
@@ -2898,7 +2892,7 @@ void step(std::span<const rt_relit_world::WorldMesh> world, bool ready, uint64_t
     }
     // (the world is the level's own - the scene its level structure names -, never another scene's data under its name:
     // a world of another scene, the menu's still up as the level begins to load, is waited past)
-    const uint32_t scene = rt_relit_world::level_scene();
+    const uint32_t scene = rt_light_world::level_scene();
     if (const uint32_t named = st.named_scene; named != 0 && scene != named) {
         st.steady = 0;
         if (waited > kLevelWaitSeconds) {

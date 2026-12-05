@@ -150,10 +150,6 @@ bool tod_levels_set(const Reader& reader)
     }
     return false;
 }
-// (the offline relit data) The level can be relit - `cap` of its facts - or ray tracing is off (the original's own time
-// of day then: tod_manager.h).
-Cond level_lit_or_no_rt(Cap cap) { return any({negate(on("ray_tracing")), has(cap)}); }
-
 Cond tod_runs()
 {
     return any({is_not("tod", {"level"}), is("tod_cycle", {"on"}), computed(&tod_levels_set, {"tod_levels"})});
@@ -354,8 +350,6 @@ std::vector<Decl> declarations()
             .pick({c("level", t::kOptSunLevel), c("dawn", t::kTodDawn), c("morning", t::kTodMorning), c("noon", t::kTodNoon),
                    c("afternoon", t::kTodAfternoon), c("dusk", t::kTodDusk), c("night", t::kTodNight)})
             .open()
-            .need(level_lit_or_no_rt(Cap::kLevelLightData), t::kLevelLightNotBuilt)
-            .need(level_lit_or_no_rt(Cap::kLevelTakenApart), t::kLevelNotTakenApart)
             .off("level")
             .live(E::kTimeOfDay),
         gfx("tod_cycle", K::kChoice, "off")
@@ -363,8 +357,6 @@ std::vector<Decl> declarations()
             .pick({c("off", t::kOff), c("on", t::kOn)})
             .alias("0", "off")
             .alias("1", "on")
-            .need(level_lit_or_no_rt(Cap::kLevelLightData), t::kLevelLightNotBuilt)
-            .need(level_lit_or_no_rt(Cap::kLevelTakenApart), t::kLevelNotTakenApart)
             .off("off")
             .live(E::kTimeOfDay),
         gfx("tod_cycle_minutes", K::kNumber, "24")
@@ -380,16 +372,11 @@ std::vector<Decl> declarations()
             .need(tod_runs(), t::kNeedsTimeOfDay)
             .live(E::kTimeOfDay),
         gfx("tod_levels", K::kText, "")
-            .need(level_lit_or_no_rt(Cap::kLevelLightData), t::kLevelLightNotBuilt)
-            .need(level_lit_or_no_rt(Cap::kLevelTakenApart), t::kLevelNotTakenApart)
             .off("")
             .live(E::kTimeOfDay),
-        // (the offline relit data: a ray-traced light replaces its own part of the relit level's light - never stacks
-        // on a bake; each light counted once - so the lighting passes need the level relit, and turn it on)
         gfx("rt_shadows", K::kSwitch, "0")
             .tab(G::kLighting, t::kOptShadows, t::kOptShadowsHelp)
             .need(ray_tracing())
-            .need(on("rt_relit"))
             .live(E::kShadows),
         // (lighting round A - one shadow model: the sun's visibility at every lit pixel, never a blend or a darkening
         // over the bake - its strength, the sky test and the bake's agreement retired)
@@ -404,7 +391,7 @@ std::vector<Decl> declarations()
         gfx("rt_shadow_match_bake", K::kSwitch, "1").retire(t::kOneShadowModel),
         gfx("rt_shadow_covered", K::kSwitch, "0").retire(t::kOneShadowModel),
         gfx("rt_shadow_sky_rays", K::kNumber, "5").retire(t::kOneShadowModel),
-        gfx("rt_ao", K::kSwitch, "0").tab(G::kLighting, t::kOptAo, t::kOptAoHelp).need(ray_tracing()).need(on("rt_relit")).live(E::kAo),
+        gfx("rt_ao", K::kSwitch, "0").tab(G::kLighting, t::kOptAo, t::kOptAoHelp).need(ray_tracing()).live(E::kAo),
         // (round O: occlusion is the indirect light's visibility - no strength; its reach one light field cell)
         gfx("rt_ao_strength", K::kNumber, "0.6").retire(t::kRetiredOneLight),
         gfx("rt_ao_radius", K::kNumber, "48").retire(t::kRetiredOneLight),
@@ -419,13 +406,11 @@ std::vector<Decl> declarations()
             .need(on("rt_ao"))
             .need(negate(on("ray_reconstruction")), t::kRayReconstructionDenoises)
             .live(E::kAo),
-        // (lighting round A: the bounce light per pixel again - on the objects and characters, its rays' hits read
-        // the relit level's light store; the relit world's own bounce stays relit's - one owner. Like the other passes
-        // it needs the level relit and turns it on.)
+        // (lighting round A: the bounce light per pixel in a view not lit per surface - cel shading, MSAA; round LD2:
+        // its hits lit by the lighting state - no light store read)
         gfx("rt_gi", K::kSwitch, "0")
             .tab(G::kLighting, t::kOptGi, t::kOptGiHelp)
             .need(ray_tracing())
-            .need(on("rt_relit"))
             .live(E::kGi),
         gfx("rt_gi_strength", K::kNumber, "1").retire(t::kRetiredOneLight), // (round O: the bounce added whole)
         gfx("rt_gi_rays", K::kNumber, "4")
@@ -443,7 +428,6 @@ std::vector<Decl> declarations()
             .tab(G::kLighting, t::kOptLights, t::kOptLightsHelp)
             .pick({c("0", t::kOff), c("auto", t::kAuto), c("1", t::kOn)})
             .need(ray_tracing())
-            .need(on("rt_relit"))
             .off("0")
             .live(E::kLights),
         gfx("rt_lights_strength", K::kNumber, "1")
@@ -456,49 +440,21 @@ std::vector<Decl> declarations()
             .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8")})
             .need(is_not("rt_lights", {"0"}))
             .live(E::kLights),
-        // (path tracing, stage 4 - gpu_vulkan/vulkan_restir_di.h) how the lamps' direct light is made: ReSTIR DI (every
-        // lamp and lit surface, noisy - Ray Reconstruction's to clean), or the lamps pass (the nearest lamps); auto:
-        // ReSTIR (round GRIT: with or without Ray Reconstruction)
-        gfx("direct_light", K::kChoice, "auto")
-            .tab(G::kLighting, t::kOptDirectLight, t::kOptDirectLightHelp)
-            .pick({c("auto", t::kAuto), c("restir", "ReSTIR"), c("passes", t::kOptDirectLightPasses)})
-            .need(is_not("rt_lights", {"0"}))
-            .live(E::kLights),
-        // (path tracing, stage 5 - gpu_vulkan/vulkan_restir_gi.h) how the indirect light and the environment's reflections
-        // are made: ReSTIR GI (the sky and one bounce of every light traced, noisy - Ray Reconstruction's to clean), or the
-        // relit store's sky and bounce with the occlusion and reflections passes; auto: ReSTIR (round GRIT: with or
-        // without Ray Reconstruction)
-        gfx("indirect_light", K::kChoice, "auto")
-            .tab(G::kLighting, t::kOptIndirectLight, t::kOptIndirectLightHelp)
-            .pick({c("auto", t::kAuto), c("restir", "ReSTIR"), c("passes", t::kOptDirectLightPasses)})
-            .need(ray_tracing())
-            .need(on("rt_relit"))
-            .live(E::kGi),
+        // (round LD2: the passes tier deleted - the lamps' direct light is ReSTIR DI's, the indirect light ReSTIR GI's,
+        // in every view lit per surface)
+        gfx("direct_light", K::kText, "auto").retire(t::kRetiredPassesTier),
+        gfx("indirect_light", K::kText, "auto").retire(t::kRetiredPassesTier),
         gfx("rt_lights_max", K::kNumber, "64").need(is_not("rt_lights", {"0"})).live(E::kLights),
         gfx("rt_lights_emissive", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
 
-        // ===== Surfaces: relit levels (engine/gfx/rt_relit.h), per-pixel lighting and the surface maps
+        // ===== Surfaces: per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
         // grass (vulkan_grass.h), decals and clutter (vulkan_scatter.h), water (vulkan_water.h)
-        // (the offline relit data: the level's decomposition built by tools/game/relit_bake.ts - without it, or for a
-        // level whose bake has no sunlight, the level keeps the original game's lighting)
-        gfx("rt_relit", K::kSwitch, "0")
-            .tab(G::kSurfaces, t::kOptRelit, t::kOptRelitHelp)
-            .need(ray_tracing())
-            .need(has(Cap::kLevelLightData))
-            .need(has(Cap::kLevelLightCurrent))
-            .need(has(Cap::kLevelTakenApart))
-            .off("0")
-            .live(E::kRelit),
-        // (lighting round A: relit is the surfaces' colours lit physically - never blended with the bake, and nothing of
-        // the bake's light kept as a residual)
-        gfx("rt_relit_strength", K::kNumber, "1").retire(t::kRelitPhysical),
-        gfx("rt_relit_residual", K::kSwitch, "1").retire(t::kRelitPhysical),
-        // (the offline relit data: made once by the relit bake - the tints' detail and the cache are the bake's)
-        gfx("rt_relit_detail", K::kNumber, "1").retire(t::kRetired),
-        gfx("rt_relit_sky_rays", K::kNumber, "24").need(on("rt_relit")).live(E::kRelit),
-        gfx("rt_relit_sun_rays", K::kNumber, "4").need(on("rt_relit")).live(E::kRelit),
-        gfx("rt_relit_cache", K::kSwitch, "1").retire(t::kRetired),
+        // (round LD2 - docs/design/lights-data.md: nothing of the original's bake lights a ray-traced level - every level
+        // is lit by its light file's lamps and the sun, moon and sky; the relit mode and its rays are gone)
+        gfx("rt_relit", K::kSwitch, "0").retire(t::kRetiredLightFile),
+        gfx("rt_relit_sky_rays", K::kNumber, "24").retire(t::kRetiredLightFile),
+        gfx("rt_relit_sun_rays", K::kNumber, "4").retire(t::kRetiredLightFile),
         gfx("rt_pbr", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptPbr, t::kOptPbrHelp)
             .need(vulkan(), t::kNeedsVulkan)
@@ -692,7 +648,6 @@ std::vector<Decl> declarations()
         gfx("rt_fog_god_rays", K::kSwitch, "1")
             .tab(G::kSky, t::kOptGodRays, t::kOptGodRaysHelp)
             .need(on("rt_fog"))
-            .need(on("rt_relit"))
             .live(E::kFog),
         gfx("rt_fog_quality", K::kNumber, "1")
             .tab(G::kSky, t::kOptShaftQuality)
@@ -1150,9 +1105,9 @@ std::vector<Decl> declarations()
         debug("particles", K::kSwitch, "1").live(O::kSelf), // (round HAZE: 0 - drawn and traced neither)
         debug("rt_lights_log", K::kSwitch, "0").need(is_not("rt_lights", {"0"})).live(E::kLights),
         debug("rt_water_view", K::kSwitch, "0").need(on("rt_water")).live(E::kWater),
-        // (round LAMPS - render_pc/lamp_inventory.h: the lamp table and its view over the frame)
+        // (round LAMPS - render_pc/draft/lamp_inventory.h: the lamp table and its view over the frame)
         debug("lamp_inventory", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
-        // (round LD1 - render_pc/lamp_inventory.h: the level's light file drafted from the inventory)
+        // (round LD1 - render_pc/draft/lamp_inventory.h: the level's light file drafted from the inventory)
         debug("lights_draft", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
         // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map; the
         // camera effects' part of the renderer draws it)
@@ -1222,8 +1177,8 @@ const std::vector<Setting>& settings()
 const std::vector<Force>& forces()
 {
     // (frame generation makes its frames from the upscaler's motion vectors and depth: with none asked for, the upscaler
-    // runs at native resolution - DLAA / FSR's anti-aliasing; DLSS-G needs Reflex running; a sun other than the baked one,
-    // or the clock's, needs the level relit by it; THUGPRO's lobbies speak its messages)
+    // runs at native resolution - DLAA / FSR's anti-aliasing; DLSS-G needs Reflex running; THUGPRO's lobbies speak its
+    // messages)
     static const std::vector<Force> kForces = {
         {.key = "upscaler",
          .value = "auto",
@@ -1234,13 +1189,6 @@ const std::vector<Force>& forces()
          .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
          .reason = t::kNativeForFrameGeneration},
         {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
-        {.key = "rt_relit", .value = "1", .when = tod_runs(), .reason = t::kOnForTimeOfDay},
-        // (the offline relit data: the lighting passes replace their own part of the relit level's light)
-        {.key = "rt_relit",
-         .value = "1",
-         .when = any({asked_is("rt_shadows", {"1"}), asked_is("rt_ao", {"1"}), asked_is("rt_lights", {"1", "auto"}),
-                      asked_is("rt_gi", {"1"})}),
-         .reason = t::kOnForLighting},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };
     return kForces;
@@ -1280,14 +1228,14 @@ const std::vector<PresetValue>& preset_values(int choice)
     // (rt_gi back with lighting round A - the bounce light per pixel from the relit light store - on in Ultra. High's
     // light shafts were the screen-space rays, rt_shafts, until the volumetric light: they are the fog pass's now -
     // rt_fog on in High)
-    constexpr std::array kKeys = {"ray_tracing", "rt_shadows", "rt_ao",     "rt_reflections", "rt_relit",
-                                  "rt_pbr",      "rt_fog",     "rt_sky",    "rt_sky_model",   "rt_clouds",
-                                  "rt_sun",      "rt_bloom",   "rt_tessellation", "rt_gi"};
-    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0", "0", "0",
+    constexpr std::array kKeys = {"ray_tracing", "rt_shadows",   "rt_ao",     "rt_reflections", "rt_pbr",
+                                  "rt_fog",      "rt_sky",       "rt_sky_model", "rt_clouds",   "rt_sun",
+                                  "rt_bloom",    "rt_tessellation", "rt_gi"};
+    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0", "0",
                                                                  "0", "0", "0", "0", "0", "0"};
-    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "0", "1", "1",
+    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "1", "1",
                                                              "1", "0", "1", "1", "1", "0"};
-    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1", "1", "1",
+    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1", "1",
                                                               "1", "1", "1", "1", "1", "1"};
     const auto list = [&kKeys](const std::array<const char*, kKeys.size()>& values) {
         std::vector<PresetValue> made;

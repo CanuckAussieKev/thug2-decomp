@@ -29,7 +29,7 @@
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/rt_light_census.h"
 #include "render_pc/rt_apart.h"
-#include "render_pc/rt_relit_world.h"
+#include "render_pc/rt_light_world.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/screen_2d.h"
@@ -180,10 +180,9 @@ void draw_billboard_mesh(MeshRef* mesh, const std::array<float, 3>& y_axis, cons
     }
     // Not original (round HEADS - one rule for every drawn mesh): a billboard that is a light card or a light volume -
     // a lamp's halo the artists turned toward the camera - isn't drawn in a relit view, as a mesh drawn in place isn't
-    // (MeshRef::render, rt_relit_world.h light_card_hidden). Drawn, Training's pendant kept its halo - its baked colour
-    // x the light field's ratio there (the bake was dark round it: x 6 700) - over the lamp's own light: the realtime
-    // pendant 3 x the reference's. Original behaviour: drawn.
-    if (rt_relit_world::light_card_hidden(mesh)) {
+    // (MeshRef::render, rt_light_world.h light_card_hidden - the light file's cards). Drawn, Training's pendant kept its
+    // halo over the lamp's own light: the realtime pendant 3 x the reference's. Original behaviour: drawn.
+    if (rt_light_world::light_card_hidden(mesh)) {
         return;
     }
     if (view_setup().distance_clipping() && view_setup().fog_setting()) { // (fog: its start a quarter back)
@@ -198,32 +197,9 @@ void draw_billboard_mesh(MeshRef* mesh, const std::array<float, 3>& y_axis, cons
     } else {
         toggle_fog(false);
     }
-    // Not original (round relit-misses - every mesh drawn in a relit view lit by the light now): a billboard - the level's
-    // cards turned toward the camera each frame on the processor, never in the ray-traced scene or the relit data - drawn
-    // with its baked colours times the light field's ratio at its pivot, as the unlit objects are (pc_instance.cpp,
-    // rt_relit_world.h unlit_object_colour): through the instance colour, the mesh's own colour (flag 4) multiplied in,
-    // put back after the draw. Original behaviour: its baked colours as they are (and with no field here still).
-    bool field_lit = false;
-    {
-        std::array<uint8_t, 4> colour{};
-        const auto& at = mesh->billboard()->pivot;
-        if (renderer().instance_colour_on() == 0U &&
-            rt_relit_world::unlit_object_colour({core::at(at, 0), core::at(at, 1), core::at(at, 2)}, &colour)) {
-            if ((mesh->flags() & 4) != 0U) {
-                for (std::size_t ch = 0; ch < 3; ++ch) {
-                    const float factor = 2.0F * core::at(mesh->color(), ch); // (as set_pixel_shader_colored takes it)
-                    core::at(colour, ch) = static_cast<uint8_t>(
-                        std::clamp(static_cast<float>(core::at(colour, ch)) * factor, 0.0F, kByteMost));
-                }
-            }
-            renderer().set_instance_colour(colour);
-            renderer().set_instance_colour_on(1);
-            field_lit = true;
-        }
-        rt::note_light_path(field_lit ? rt::LightPath::kBillboardField : rt::LightPath::kBillboardOwn);
-    }
+    rt::note_light_path(rt::LightPath::kBillboardOwn); // (round LD2: its own colours - no light field over them)
     if (renderer().shaders_available()) {
-        if (field_lit || (mesh->flags() & 4) != 0U) {
+        if ((mesh->flags() & 4) != 0U) {
             mesh->set_pixel_shader_colored();
         } else {
             set_pixel_shader(mesh->pixel_shader(), nullptr);
@@ -322,9 +298,6 @@ void draw_billboard_mesh(MeshRef* mesh, const std::array<float, 3>& y_axis, cons
             mesh->material()->submit_pass(pass, ((mesh->flags() & 4) != 0U) ? mesh->color().data() : nullptr);
             gpu().draw_indexed(type, 0, 0, mesh->vertex_count(), 0, primitives);
         }
-    }
-    if (field_lit) {
-        renderer().set_instance_colour_on(0); // (not original: the field's colour taken off again)
     }
     gpu().set_vertex_format(format);
     gpu().set_stream_source(0, stream, 0, stream_stride); // (the offset not put back, as the original)

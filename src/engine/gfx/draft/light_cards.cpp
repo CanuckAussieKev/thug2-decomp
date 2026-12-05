@@ -1,5 +1,5 @@
 // NOT ORIGINAL - the light cards lying on surfaces: see light_cards.h.
-#include "engine/gfx/light_cards.h"
+#include "engine/gfx/draft/light_cards.h"
 
 #include <algorithm>
 #include <array>

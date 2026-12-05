@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
 #include "tests/no_error_dialogs.h"
 

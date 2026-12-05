@@ -117,6 +117,7 @@ void forget_restir_gi_history();
 void forget_restir_gi_history_locked();
 // (round OM - the checks') The passes' frame count started again too: a run's random numbers the same from its start.
 void restart_restir_gi_sequence();
+void restart_restir_gi_sequence_locked(); // (the same with the backend's lock held)
 // (round OM - the checks') The local lights' next-event picks from the presampled pool (true, the default) or from the
 // list itself (as before).
 void set_restir_gi_pool(bool on);

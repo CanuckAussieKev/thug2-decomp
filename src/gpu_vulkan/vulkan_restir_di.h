@@ -80,6 +80,9 @@ void set_restir_overrides(const RestirOverrides& overrides);
 void forget_restir_history();
 // (round STILL) The same with the backend's lock held (restart_temporal_state_locked).
 void forget_restir_history_locked();
+// (round LD2b - the checks': restart_light_sequence_locked) The history dropped and the passes' frame count and the
+// pool's seed started again: the next frames' random numbers those of a fresh start. The caller holds the lock.
+void restart_restir_sequence_locked();
 // Whether the check's frames are added to the sums (the frames between, e.g. another camera's, still reuse).
 void set_restir_accumulate(bool on);
 

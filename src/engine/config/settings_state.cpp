@@ -115,17 +115,6 @@ bool set_network_game(bool network)
     return true;
 }
 
-bool set_level_light(LevelLight light)
-{
-    if (settings_state().level.light == light) {
-        return false;
-    }
-    settings_state().level.light = light;
-    if (settings_state().started) {
-        refresh_running();
-    }
-    return true;
-}
 
 void set_overrides(IniValues values)
 {

@@ -1,5 +1,5 @@
 // NOT ORIGINAL - a level's relit data: see relit_data.h.
-#include "engine/gfx/relit_data.h"
+#include "engine/gfx/draft/relit_data.h"
 
 #include <algorithm>
 #include <array>

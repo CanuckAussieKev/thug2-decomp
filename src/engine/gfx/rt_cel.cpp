@@ -17,7 +17,6 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/light_store.h"
-#include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_sun.h"
 
 namespace render::rt {
@@ -200,77 +199,6 @@ CelWorld cel_world()
     return slot().world;
 }
 
-CelWords cel_stream_words(const RelitModel& model, const RelitVertex& vertex, const RelitLighting& lighting)
-{
-    if (!model.valid || !vertex.used) {
-        return kCelNoStream;
-    }
-    // (the relit level's light as it lights the vertex: rt_relit.h relit_parts - the lighting state's terms in; round L:
-    // physical light, stored as it is - engine/gfx/light_store.h)
-    const RelitParts parts = relit_parts(model, vertex, lighting);
-    const float length = std::sqrt(dot(lighting.toward, lighting.toward));
-    const float n_dot_l = length > 0.0F ? std::max(0.0F, dot(vertex.normal, lighting.toward) / length) : 0.0F;
-    const float seen = std::clamp(vertex.sun, 0.0F, 1.0F);
-    // the lamps' light on the surface (L x the lamps on), the direct light's colour and strength, the sky's part
-    std::array<float, 3> lamps{};
-    std::array<float, 3> sun{};
-    std::array<float, 3> sky{};
-    for (std::size_t ch = 0; ch < sun.size(); ++ch) {
-        core::at(lamps, ch) = core::at(parts.lamps, ch);
-        core::at(sun, ch) = core::at(lighting.sun, ch);
-        core::at(sky, ch) = core::at(lighting.sky, ch) * vertex.sky;
-    }
-    const uint32_t flags = kCelHasStream | (to_byte(n_dot_l, kMaxByte) << kRedShift) |
-                           (to_byte(std::clamp(vertex.sky, 0.0F, 1.0F), kMaxByte) << kGreenShift) |
-                           static_cast<uint32_t>(vertex.emit_texels); // (round FG: the lamp texels' coded test)
-    // (round MATALB) word 1's colour the neutral 1: the albedo is the material's (rt_material_table.h
-    // material_albedo_scale), never the bake's tint - the original's colours over its light model, its art's fill light as
-    // much as any colour
-    return {store_light(parts.indirect), word(kRelitStoreTint, kRelitTintPerByte, seen), store_light(lamps), store_light(sun),
-            store_light(sky),
-            // (a lamp drawn in a texture shows its emission on its lamp texels alone - the surface draws mask it; the
-            // colour word, with no texels to mask by, leaves it out)
-            vertex.emit_texels != 0 ? store_light(relit_received(model, vertex, lighting)) : relit_colour(model, vertex, lighting),
-            flags, store_light(vertex.emit)};
-}
-
-StreamParts stream_parts(const CelWords& words)
-{
-    StreamParts out;
-    const auto rgb = [](uint32_t value) {
-        return std::array<float, 3>{static_cast<float>((value >> kRedShift) & kByteMask) / kRelitTintPerByte,
-                                    static_cast<float>((value >> kGreenShift) & kByteMask) / kRelitTintPerByte,
-                                    static_cast<float>(value & kByteMask) / kRelitTintPerByte};
-    };
-    const auto byte_of = [](uint32_t value, int shift) { return static_cast<float>((value >> shift) & kByteMask) / kMaxByte; };
-    const uint32_t flags = std::get<kCelFlagsWord>(words);
-    out.ambient = stored_light(std::get<0>(words));
-    out.tint = rgb(std::get<1>(words));
-    out.seen = byte_of(std::get<1>(words), kAlphaShift);
-    out.lamps = stored_light(std::get<2>(words));
-    out.sun = stored_light(std::get<3>(words));
-    out.sky = stored_light(std::get<4>(words));
-    out.colour = stored_light(std::get<kCelColourWord>(words));
-    out.emit = stored_light(std::get<kCelEmitWord>(words));
-    out.n_dot_l = byte_of(flags, kRedShift);
-    out.sky_share = byte_of(flags, kGreenShift);
-    const float state = byte_of(flags, kAlphaShift);
-    out.valid = state > 0.75F;
-    out.hidden = !out.valid && state > 0.25F;
-    return out;
-}
-
-std::array<float, 3> stream_light(const StreamParts& parts, float seen)
-{
-    std::array<float, 3> out{};
-    for (std::size_t ch = 0; ch < out.size(); ++ch) {
-        core::at(out, ch) = (core::at(parts.tint, ch) *
-                             (core::at(parts.ambient, ch) + (core::at(parts.sun, ch) * parts.n_dot_l * seen))) +
-                            core::at(parts.lamps, ch) + core::at(parts.emit, ch);
-    }
-    return out;
-}
-
 float cel_round(float steps, CelEdge edge)
 {
     const float whole = std::floor(steps);
@@ -298,24 +226,6 @@ float cel_log_factor(float value, CelEdge edge, float stops)
 }
 
 float cel_bake_stops(uint32_t bands) { return kBakeStopsSpan / static_cast<float>(clamped_bands(bands) - 1); }
-
-std::array<float, 3> cel_world_light(const CelSettings& settings, const std::array<float, 3>& sun,
-                                     const CelStreamPixel& pixel, float visible, CelEdge edge)
-{
-    const float lit = pixel.n_dot_l * visible;
-    const float band = cel_sun_band(lit, edge, settings.bands);
-    const float ambient_factor = cel_log_factor(luma(pixel.ambient), edge, kCelAmbientStops);
-    const float residual_luma = luma(pixel.residual);
-    const float residual_factor =
-        residual_luma > kLeastLuma ? cel_round(residual_luma / kCelResidualStep, edge) * kCelResidualStep / residual_luma : 0.0F;
-    std::array<float, 3> out{};
-    for (std::size_t ch = 0; ch < out.size(); ++ch) {
-        const float shade = core::at(settings.shadow_colour, ch) + ((1.0F - core::at(settings.shadow_colour, ch)) * band);
-        const float light = (core::at(pixel.ambient, ch) * ambient_factor * shade) + (core::at(sun, ch) * band);
-        core::at(out, ch) = (core::at(pixel.tint, ch) * light) + (core::at(pixel.residual, ch) * residual_factor);
-    }
-    return out;
-}
 
 std::array<float, 3> cel_bake_light(const CelSettings& settings, const std::array<float, 3>& bake, CelEdge edge)
 {

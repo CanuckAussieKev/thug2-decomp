@@ -298,6 +298,36 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     // the texture's mean colour (its smallest level) - the water's own colour - says whether it looks like water at all
     vec3 mean = textureLod(t0_map, uv, 16.0).rgb;
     float weight = smoothstep(0.82, 0.94, face.y) * water_hue_weight(mean);
+#ifdef LIGHT_FRONT
+    // (NOT ORIGINAL - round FL: the front layer, ff_shaders.cpp kLightFrontGlsl) where this water is the view's nearest
+    // see-through surface (the layer's depth along the view within the waves' reach of the fragment's - the layer holds
+    // the rest surface), its light is the light list's there - the disc's and the rest's on a white diffuser -, its
+    // specular light layer 1's
+    // (round POOL) compared as depths, as every other key's match is (light_front_find - one rule, the draw's own depth
+    // against the layer's): the reach 1 % of the distance or the waves' (eye units over the distance), a share of what
+    // is left of the depth, (1 - z) falling as 1 / distance
+    // (round LD2b - nothing of the original's bake as light) The water's colour is the program's under the game's
+    // neutral light (VertexKey kVertexNeutralColour: the vertex colour's rgb 0.5), lit here by layer 1's light - this
+    // water's, or where layer 1 is a see-through surface in front of it (a cloud of the fountain's mist, a sheet above)
+    // that surface's: the nearest see-through surface's light, the rule the particles read it by (light_front_find_behind;
+    // the lighting volume's job once particles leave layer 1 - render-unify.md E1 / E3). No layer 1 there: no light.
+    // Before, the water away from layer 1 took the vertex colour - the original's bake (Barcelona's fountain under its
+    // mist: a bright blue caustic pattern).
+    bool front_found = false;
+    {
+        float front_z = light_front_depth();
+        if (front_z < 1.0) {
+            float reach = max(0.01, (2.0 * water.sea.x + 1.0) / max(water_view_depth(eye), 1.0e-3));
+            float slack = max(1.0e-6, (1.0 - front_z) * reach);
+            light_front_at = abs(gl_FragCoord.z - front_z) <= slack;
+            front_found = gl_FragCoord.z >= front_z - slack;
+        }
+    }
+    ivec2 front_pixel = ivec2(gl_FragCoord.xy);
+    vec4 front_sun = front_found ? texelFetch(light_front_sun_map, front_pixel, 0) : vec4(0.0);
+    vec3 front_light = front_found ? max(texelFetch(light_front_map, front_pixel, 0).rgb + front_sun.rgb, vec3(0.0)) : vec3(0.0);
+    colour.rgb = display_from_linear(linear_from_display(colour.rgb) * front_light);
+#endif
 
     // 1. the waves' normal
     float t = water.time.x;
@@ -327,20 +357,8 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     // to its texel (the bake's and the pass colours' tints: a level's painted shallows keep their colour)
     vec3 own = mean * clamp(colour.rgb / max(texel.rgb, vec3(0.02)), vec3(0.0), vec3(4.0));
 #ifdef LIGHT_FRONT
-    // (NOT ORIGINAL - round FL: the front layer, ff_shaders.cpp kLightFrontGlsl) where this water is the view's nearest
-    // see-through surface (the layer's depth along the view within the waves' reach of the fragment's - the layer holds
-    // the rest surface), its light is the light list's there - the disc's and the rest's on a white diffuser - not the
-    // vertex's: the body's colour is the texture's mean lit by it
-    float front_z = light_front_depth();
-    if (front_z < 1.0) {
-        // (round POOL) compared as depths, as every other key's match is (light_front_find - one rule, the draw's own
-        // depth against the layer's): the reach 1 % of the distance or the waves' (eye units over the distance), a share
-        // of what is left of the depth, (1 - z) falling as 1 / distance
-        float reach = max(0.01, (2.0 * water.sea.x + 1.0) / max(water_view_depth(eye), 1.0e-3));
-        light_front_at = abs(gl_FragCoord.z - front_z) <= max(1.0e-6, (1.0 - front_z) * reach);
-    }
-    if (light_front_at) {
-        vec3 front_light = max(light_front_now().rgb + light_front_sun_now().rgb, vec3(0.0));
+    // (the body's colour: the texture's mean lit by layer 1's light - front_light above)
+    if (front_found) {
         own = display_from_linear(linear_from_display(mean) * front_light);
         gain = clamp(water_luma(own) / max(water_luma(mean), 0.02), 0.0, 4.0);
     }
@@ -369,9 +387,8 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
     float cover = water.target.w > 0.5 ? clamp(colour.a, 0.0, 1.0) : 1.0;
     vec3 body = water_light_of(colour.rgb);
 #ifdef LIGHT_FRONT
-    if (light_front_at) {
-        body = water_light_of(display_from_linear(linear_from_display(clamp(albedo, 0.0, 1.0)) *
-                                                  max(light_front_now().rgb + light_front_sun_now().rgb, vec3(0.0))));
+    if (front_found) {
+        body = water_light_of(display_from_linear(linear_from_display(clamp(albedo, 0.0, 1.0)) * front_light));
     }
 #endif
 
@@ -442,11 +459,11 @@ vec4 water_shade(vec4 colour, vec4 texel, vec2 uv, inout float alpha, vec3 albed
         vec3 h = normalize(l + v);
         float nh = max(dot(n, h), 0.0);
         float f = kWaterF0 + (1.0 - kWaterF0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-        float sunlit = smoothstep(0.3, 0.6, water_luma(v_diffuse.rgb * 2.0)) * smoothstep(0.0, 0.05, l.y);
 #ifdef LIGHT_FRONT
-        if (light_front_at) {
-            sunlit = light_front_sun_now().a * smoothstep(0.0, 0.05, l.y); // (round FL: the disc's visibility traced there)
-        }
+        // (round FL: the disc's visibility traced at layer 1 - round LD2b: wherever its light is this water's)
+        float sunlit = front_sun.a * smoothstep(0.0, 0.05, l.y);
+#else
+        float sunlit = smoothstep(0.3, 0.6, water_luma(v_diffuse.rgb * 2.0)) * smoothstep(0.0, 0.05, l.y);
 #endif
         float spec = 190.0 * pow(nh, 1500.0) * f * max(dot(n, l), 0.0);
         glitter = water.sun_colour.rgb * min(spec, water.sun_colour.w) * sunlit;

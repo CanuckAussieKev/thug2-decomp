@@ -366,6 +366,9 @@ void add_surface_keys(ff_check::KeySets& sets)
                 if (sets.fragment.insert(relit.fragment).second) {
                     ++added;
                 }
+                // (round LD2b) and shaded with the light inputs: the vertex colour's rgb the game's neutral 0.5
+                relit.vertex.surface = static_cast<uint8_t>(relit.vertex.surface | render::vulkan::kVertexNeutralColour);
+                sets.vertex.insert(relit.vertex);
             }
         }
     }
@@ -443,8 +446,7 @@ void add_cel_keys(ff_check::KeySets& sets)
     for (const ShaderKey& pair : pairs) {
         for (const uint8_t bits :
              {static_cast<uint8_t>(kSurfaceLighting | kSurfaceCel), static_cast<uint8_t>(kSurfaceLighting | kSurfaceCel | kSurfaceLit),
-              static_cast<uint8_t>(kSurfaceLighting | kSurfaceCel | kSurfaceLit | kSurfaceCelHull),
-              static_cast<uint8_t>(kSurfaceLighting | kSurfaceCel | kSurfaceCelStream)}) {
+              static_cast<uint8_t>(kSurfaceLighting | kSurfaceCel | kSurfaceLit | kSurfaceCelHull)}) {
             ShaderKey key = pair;
             key.fragment.surface = bits;
             key = normalised(key);
@@ -484,6 +486,14 @@ void add_water_keys(ff_check::KeySets& sets)
             vertices += sets.vertex.insert(key.vertex).second ? 1U : 0U;
             fragments += sets.fragment.insert(key.fragment).second ? 1U : 0U;
             sets.pairs.push_back(key);
+            // (round FL / LD2b) as a view lit per surface draws it: lit by the front layer (kLightFront), its vertex colour
+            // the game's neutral (kVertexNeutralColour)
+            ShaderKey front = key;
+            front.fragment.light = kLightFront;
+            front.vertex.surface = static_cast<uint8_t>(front.vertex.surface | kVertexNeutralColour);
+            vertices += sets.vertex.insert(front.vertex).second ? 1U : 0U;
+            fragments += sets.fragment.insert(front.fragment).second ? 1U : 0U;
+            sets.pairs.push_back(front);
         }
     }
     text::print("water: %u fragment keys and %u vertex keys shaded as water (flat or moving) added\n", static_cast<unsigned>(fragments),
@@ -497,13 +507,12 @@ void add_trail_keys(ff_check::KeySets& sets)
     const std::vector<ShaderKey> pairs = sets.pairs;
     std::size_t fragments = 0;
     for (const ShaderKey& pair : pairs) {
-        // (the snow's alone, traced, over the relit tint; the paint; all of them)
+        // (the snow's alone, traced; the paint; all of them)
         constexpr uint8_t kSnowTraced = kTrailSnow | kTrailSnowTraced;
-        constexpr uint8_t kSnowTint = kTrailSnow | kTrailSnowTint;
         constexpr uint8_t kSnowPaint = kTrailSnow | kTrailPaint;
         // (NOT ORIGINAL - the rain's wet ground: alone and with the paint)
         constexpr uint8_t kWetPaint = kTrailWet | kTrailPaint;
-        for (const uint8_t trails : {kTrailSnow, kSnowTraced, kSnowTint, kTrailPaint, kSnowPaint, kTrailWet, kWetPaint, kTrailKnown}) {
+        for (const uint8_t trails : {kTrailSnow, kSnowTraced, kTrailPaint, kSnowPaint, kTrailWet, kWetPaint, kTrailKnown}) {
             ShaderKey key = pair;
             key.fragment.trails = trails;
             key = normalised(key);

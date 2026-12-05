@@ -17,7 +17,6 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
-#include "engine/gfx/lamp_fixtures.h"
 
 namespace render::rt {
 
@@ -27,7 +26,7 @@ constexpr float kPi = 3.14159265358979323846F;
 constexpr int kMostDepth = 16;
 constexpr int kHexBase = 16;
 constexpr std::size_t kHexDigits = 8;
-// (Rec. 709 luma - the light store's: rt_relit_world.cpp switch_lamps)
+// (Rec. 709 luma - the light store's: rt_light_world.cpp switch_lamps)
 constexpr float kLumaRed = 0.2126F;
 constexpr float kLumaGreen = 0.7152F;
 constexpr float kLumaBlue = 0.0722F;
@@ -621,6 +620,14 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
             file.sun_from = from->text;
         }
     }
+    // (round LD2 - the level's compass, before rt_relit_levels.json's "north")
+    if (const Json* north = root.member("north"); north != nullptr) {
+        if (!float_of(north, &file.north_heading)) {
+            reason = "a north that isn't a heading";
+            return false;
+        }
+        file.north_given = true;
+    }
     if (const Json* lights = root.member("lights"); lights != nullptr) {
         if (lights->kind != Json::Kind::kArray) {
             reason = "the lights aren't a list";
@@ -650,6 +657,50 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
     return true;
 }
 
+std::array<float, 3> blackbody_colour(float kelvin)
+{
+    const double t = std::clamp(static_cast<double>(kelvin), 1667.0, 25000.0);
+    const double t1 = 1.0 / t;
+    const double t2 = t1 * t1;
+    const double t3 = t2 * t1;
+    // Kim et al. 2002: the Planckian locus in xy
+    const double x = t <= 4000.0 ? (-0.2661239e9 * t3) - (0.2343589e6 * t2) + (0.8776956e3 * t1) + 0.179910
+                                 : (-3.0258469e9 * t3) + (2.1070379e6 * t2) + (0.2226347e3 * t1) + 0.240390;
+    const double x2 = x * x;
+    const double x3 = x2 * x;
+    double y = 0.0;
+    if (t <= 2222.0) {
+        y = (-1.1063814 * x3) - (1.34811020 * x2) + (2.18555832 * x) - 0.20219683;
+    } else if (t <= 4000.0) {
+        y = (-0.9549476 * x3) - (1.37418593 * x2) + (2.09137015 * x) - 0.16748867;
+    } else {
+        y = (3.0817580 * x3) - (5.87338670 * x2) + (3.75112997 * x) - 0.37001483;
+    }
+    const double big_x = x / y;
+    const double big_z = (1.0 - x - y) / y;
+    std::array<float, 3> rgb{static_cast<float>(std::max(0.0, (3.2406 * big_x) - 1.5372 - (0.4986 * big_z))),
+                             static_cast<float>(std::max(0.0, (-0.9689 * big_x) + 1.8758 + (0.0415 * big_z))),
+                             static_cast<float>(std::max(0.0, (0.0557 * big_x) - 0.2040 + (1.0570 * big_z)))};
+    const float luma = (0.2126F * rgb[0]) + (0.7152F * rgb[1]) + (0.0722F * rgb[2]);
+    for (float& channel : rgb) {
+        channel = luma > 0.0F ? channel / luma : 1.0F;
+    }
+    return rgb;
+}
+
+float light_point_intensity(double lumens, float core, double unit_lux)
+{
+    constexpr double kMetresPerUnit = 1.0 / 39.37; // (the world's units are inches)
+    constexpr double kPi = 3.14159265358979323846;
+    const double radius = static_cast<double>(core) * kMetresPerUnit;
+    if (!(radius > 0.0) || !(unit_lux > 0.0) || !(lumens > 0.0)) {
+        return 0.0F;
+    }
+    // (lumens -> candela of a point sending them every way -> its light right at the core's radius, in the unit)
+    const double candela = lumens / (4.0 * kPi);
+    return static_cast<float>(candela / (unit_lux * radius * radius));
+}
+
 std::string write_light_file(const LightFile& file)
 {
     std::string out = "{\n";
@@ -658,6 +709,9 @@ std::string write_light_file(const LightFile& file)
     if (file.sun_given) {
         out += "  \"sun\": { \"toward\": " + direction(file.sun_toward) +
                (file.sun_from.empty() ? "" : ", \"from\": " + quoted(file.sun_from)) + " },\n";
+    }
+    if (file.north_given) {
+        out += "  \"north\": " + number(file.north_heading) + ",\n";
     }
     out += "  \"lights\": [";
     for (std::size_t i = 0; i < file.lights.size(); ++i) {

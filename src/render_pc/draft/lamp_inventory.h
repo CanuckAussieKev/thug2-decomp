@@ -11,7 +11,7 @@ class Extension;
 // by one rule from the evidence the relit data and the game hold - no per-object or per-level list.
 //
 // A lamp is its fixture's object(s), its emitting surface and its light. For each of the relit data's lamps
-// (engine/gfx/relit_data.h lamp_list - what the bake found: glows, self-lit and textured surfaces, pools and the level's
+// (engine/gfx/draft/relit_data.h lamp_list - what the bake found: glows, self-lit and textured surfaces, pools and the level's
 // light nodes, a node and its head made one by relit_adopt_game_lights):
 //   - its emitting surface: the world triangles whose corners are all its emitting vertices (the data's: the surface the
 //     bake confirmed - drawn with the lamp's light), else the candidate triangles it was found from (the data's emissive

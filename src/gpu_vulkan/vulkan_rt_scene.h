@@ -109,7 +109,7 @@ struct GeometryRecord {
     uint32_t instance_flags = 0;  // the instance's rt::InstanceFlag
     uint32_t normal_offset = 0;   // (added for the skater's smooth shading) three floats (with kGeometryNormal)
     // (added by the light energy audit) the mesh's light stream (rt::RayTracing::set_light_stream: rt_cel.h's words,
-    // kCelStreamBytes a vertex from its start - with kGeometryLight)
+    // kStoreBytes a vertex from its start - with kGeometryLight; engine/gfx/light_store.h)
     std::array<uint32_t, 2> light_address{};
     // (the one lighting path - the objects' shadows) its object's lights (rt::ObjectLight: kObjectLightFloats floats,
     // the frame's own buffer - with kGeometryObjectLight)
@@ -180,14 +180,6 @@ inline constexpr uint32_t kGeometryUvSetsMask = 0xF;
 //        hit (a material's pass n reads set n); a set the mesh hasn't: set 0 (no coordinates at all: (0, 0))
 //   bool hit_normal(uint instance, uint primitive, vec2 barycentrics, out vec3 normal) - (added for the skater's smooth
 //        shading) the vertex normals blended at the hit, the object's (not normalised); false when the mesh has none
-//   struct WorldLight { vec3 ambient; float n_dot_l; vec3 tint; float seen; vec3 lamps; vec3 sun; vec3 sky;
-//        float sky_share; vec3 emit; };
-//   bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out WorldLight w) - (added by the light
-//        energy audit) the relit world's light stream blended at the hit, in the frame's unit (round L: the store's
-//        physical light x the table's GEOMETRY_LIGHT_EXPOSURE - GeometryFrame, round PACE); false when the mesh has none or a corner has no stream (an
-//        animated vertex, a hidden mesh). `emit` the surface's own emission (radiance x the texel)
-//   vec3 world_light_with(WorldLight w, float seen, vec3 sky) - the light a vertex colour of that stream shows with the
-//        sun's visibility `seen` and the sky's part `sky`: tint x (bounce + sky + sun x N.L x seen) + lamps + emit
 //   struct ObjectLight { vec3 ambient; vec3 key; vec3 key_direction; vec3 fill; vec3 fill_direction; vec3 local;
 //        vec3 local_direction; bool linear; } - (round O) `linear`: the light store's linear light in the global unit
 //        (render_pc/pc_lights.h OneLightSent), else the game's display-referred lights
@@ -321,6 +313,13 @@ void release_ray_tracing(Backend& state);
 // history - started again, as at a fresh start: a new world (settle), a lighting cut, the display made again (a
 // setting changed while the game runs - vulkan_gpu_context.cpp reset). The caller holds the lock.
 void restart_temporal_state_locked(Backend& state);
+// (round LD2b - the checks') The same, and the light passes' random sequences started again - ReSTIR DI's and GI's frame
+// counts and pool seed, the radiance cache, light_sequence_frame -: the frames drawn next take the random numbers of a
+// fresh start, so two renders of one scene, each after it, are the same to the bit. The caller holds the lock.
+void restart_light_sequence_locked(Backend& state);
+// The frame's number in the light passes' sequence (the frame serial since the last restart_light_sequence_locked; the
+// serial itself until one): what a pass seeds its per-frame random numbers with in place of the serial.
+[[nodiscard]] uint32_t light_sequence_frame(const Backend& state);
 // (round GF) One of the Gpu's buffers destroyed (vulkan_gpu.cpp destroy_buffer; the caller holds the lock): the meshes
 // built from it and the light streams given as it are forgotten now (logged - their owners release them first), so no
 // later frame takes another buffer made at the same address for it.

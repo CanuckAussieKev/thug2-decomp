@@ -28,7 +28,7 @@
 #include "game/front_end/start_level.h"
 #include "game/rider/paint_brushes.h"
 #include "game/rider/thaw_bmx.h"
-#include "render_pc/lamp_inventory.h"
+#include "render_pc/draft/lamp_inventory.h"
 #include "render_pc/texture_set_reload.h"
 
 namespace app {
@@ -98,7 +98,7 @@ void register_extensions()
     ext::add(devtools::photo_mode::extension());
     ext::add(frontend::new_frontend::extension());
     // (the lamp inventory's view over the frame and photo mode's picture, before the screenshot: in its pictures -
-    // render_pc/lamp_inventory.h)
+    // render_pc/draft/lamp_inventory.h)
     ext::add(render::lamp_inventory::extension());
     // (the texture set switch after the front end and automation: one they asked for is made in the same frame)
     render::texture_sets::set_reloader(&render::reload_dictionary);

@@ -112,7 +112,7 @@ constexpr float kF0 = 0.04F;
 constexpr float kAlbedo = 0.7F;
 constexpr double kPi = 3.14159265358979323846;
 constexpr uint32_t kFirstRow = 40; // the region compared: these rows down to the bottom, every column
-// (rt_cel.h word 6's blue: the emission on the lamp texels alone - round FG: the bake's test coded, rt_lights.h
+// (light_store.h the flags' blue: the emission on the lamp texels alone - round FG: the bake's test coded, rt_lights.h
 // lamp_texel_code; the white texels on black pass any floor up to their luminance, the texture's median is black)
 const uint32_t kCelLampTexels = rt::lamp_texel_code(0.0F, false);
 // (round PT4b) the lamp texture: kLampTextureSide^2 texels, white on every kLampTexelEvery-th row and column, black
@@ -260,7 +260,7 @@ void put_word(std::span<uint8_t> bytes, std::size_t at, uint32_t value)
 
 // A mesh of `triangles` (white; untextured, or `lamp_texture`'s texels at uv = x, z over the disc's square) registered;
 // `emitting`: with a light store whose every vertex emits kDiscRadiance and has no tint - with `lamp_texture`, a lamp
-// drawn in a texture (the store's flag: the emission shown on its lamp texels alone - rt_cel.h word 6's blue).
+// drawn in a texture (the store's flag: the emission shown on its lamp texels alone - light_store.h the flags' blue).
 bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool emitting, SceneMesh* mesh,
                render::GpuTexture* lamp_texture = nullptr, double uv_per_unit = 0.0)
 {
@@ -318,12 +318,12 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
     surface.filter = value::kFilterPoint;
     rt::ray_tracing()->set_material(mesh->material, surface);
     if (emitting) {
-        rt::CelWords words = rt::kCelNoStream;
+        rt::StoreWords words = rt::kStoreNone;
         // (a vertex with the store: no tint, its emission; a lamp drawn in a texture: blue 255)
-        core::at(words, rt::kCelFlagsWord) = rt::kCelHasStream | (lamp_texture != nullptr ? kCelLampTexels : 0U);
-        core::at(words, rt::kCelEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
-        const std::vector<rt::CelWords> stream(vertices, words);
-        const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kCelStreamBytes);
+        core::at(words, rt::kStoreFlagsWord) = rt::kStoreHas | (lamp_texture != nullptr ? kCelLampTexels : 0U);
+        core::at(words, rt::kStoreEmitWord) = rt::store_light({kDiscRadiance, kDiscRadiance, kDiscRadiance});
+        const std::vector<rt::StoreWords> stream(vertices, words);
+        const auto stream_bytes = static_cast<uint32_t>(stream.size() * rt::kStoreBytes);
         if (gpu.create_vertex_buffer(stream_bytes, 0, 0, value::kPoolDefault, &mesh->stream) != value::kResultOk ||
             gpu.lock_vertex_buffer(mesh->stream, 0, 0, &data, 0) != value::kResultOk) {
             return false;

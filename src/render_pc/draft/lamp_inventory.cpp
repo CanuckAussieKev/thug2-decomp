@@ -1,5 +1,5 @@
 // NOT ORIGINAL - the lamp inventory and its debug view (see lamp_inventory.h).
-#include "render_pc/lamp_inventory.h"
+#include "render_pc/draft/lamp_inventory.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -31,11 +31,11 @@
 #include "engine/gfx/engine_geom.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_scene.h"
-#include "engine/gfx/lamp_fixtures.h"
+#include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
-#include "engine/gfx/relit_data.h"
+#include "engine/gfx/draft/relit_data.h"
 #include "engine/gfx/rt_lights.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sky.h"
 #include "engine/gfx/rt_sun.h"
@@ -53,7 +53,8 @@
 #include "render_pc/bitmap_texture.h"
 #include "render_pc/geom.h"
 #include "render_pc/rt_record.h"
-#include "render_pc/rt_relit_world.h"
+#include "render_pc/draft/relit_draft_world.h"
+#include "render_pc/rt_light_world.h"
 #include "render_pc/sub_mesh.h"
 
 namespace render::lamp_inventory {
@@ -128,7 +129,7 @@ const char* shape_name(rt::EmitterShape shape)
 // What a surface of the inventory is on.
 struct SurfaceObject {
     uint32_t sector = 0;   // the sector's name (0: an object's mesh, or none found)
-    bool object = false;   // an object drawn where it stands (rt_relit_world::InventoryMesh::object)
+    bool object = false;   // an object drawn where it stands (relit_draft_world::InventoryMesh::object)
     uint32_t material = 0; // the material's name
     uint32_t texture = 0;  // its first texture's
     uint32_t blend = 0;    // its first pass's blend mode
@@ -722,7 +723,7 @@ struct DraftCounts {
 };
 
 // The level's light file drafted from the inventory (lamp_inventory.h, round LD1): written to kDraftFolder.
-void write_draft(const Inventory& inv, std::span<const rt_relit_world::InventoryMesh> meshes, const rt::RelitLevelData& data,
+void write_draft(const Inventory& inv, std::span<const relit_draft_world::InventoryMesh> meshes, const rt::RelitLevelData& data,
                  const std::unordered_map<const MeshRef*, uint32_t>& sectors)
 {
     rt::LightFile file;
@@ -737,7 +738,7 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
     // every usable triangle of each sector's material and texture (a lamp that is all of them is written without its
     // triangles: "every triangle of that material in that sector")
     std::map<std::tuple<uint32_t, uint32_t, uint32_t>, std::size_t> totals;
-    for (const rt_relit_world::InventoryMesh& m : meshes) {
+    for (const relit_draft_world::InventoryMesh& m : meshes) {
         if (m.object != nullptr || m.mesh == nullptr || m.mesh->material() == nullptr) {
             continue;
         }
@@ -767,7 +768,7 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
     // the interpolated emission's mean over it)
     std::vector<double> drawn_share(inv.lamps.size(), 0.0);
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
-        const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+        const relit_draft_world::InventoryMesh& m = core::at(meshes, mi);
         if (m.data == nullptr || m.data->emitting.empty()) {
             continue;
         }
@@ -842,7 +843,7 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
                 continue;
             }
             marked[t.mesh].insert(t.vertices.begin(), t.vertices.end());
-            const rt_relit_world::InventoryMesh& m = core::at(meshes, t.mesh);
+            const relit_draft_world::InventoryMesh& m = core::at(meshes, t.mesh);
             const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
             if (material == nullptr) {
                 continue;
@@ -881,7 +882,7 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         // data's drawn share over the file's, the lamp's flux the same
         double file_share = 0.0;
         for (const auto& [mi, vertices] : marked) {
-            const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+            const relit_draft_world::InventoryMesh& m = core::at(meshes, mi);
             const std::vector<Vec3>& positions = m.read->positions;
             for (const std::array<uint32_t, 3>& t : m.read->triangles) {
                 if (t[0] >= positions.size() || t[1] >= positions.size() || t[2] >= positions.size() || t[0] == t[1] ||
@@ -902,7 +903,7 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         counts.rescaled += std::abs(share_scale - 1.0F) > 1.0e-4F ? 1 : 0;
         draft_colour(d, &light);
         counts.kelvin += light.kelvin_given ? 1 : 0;
-        // its brightness: the radiance the data shows it at (rt_relit_world.cpp switch_lamps) - its flux over pi x the
+        // its brightness: the radiance the data shows it at (rt_light_world.cpp switch_lamps) - its flux over pi x the
         // emitting area that gives its luminance, or (no flux or no luminance) the luminance it is shown at
         if (d.luminance > 0.0F && d.lumens > 0.0F) {
             light.flux_lm = d.lumens;
@@ -942,6 +943,8 @@ void write_draft(const Inventory& inv, std::span<const rt_relit_world::Inventory
         rt::LightFile before;
         if (fs::read_text(path, &text) && rt::read_light_file(text, &before, nullptr) && before.scene == file.scene) {
             merged = merge_drafts(before, &file);
+            file.north_given = before.north_given; // (round LD2: the level's compass, the user's - kept)
+            file.north_heading = before.north_heading;
         }
     }
     // the lights with no surface in any draft
@@ -999,9 +1002,9 @@ uint64_t place_key(const Vec3& p)
 
 std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_ok)
 {
-    std::vector<rt_relit_world::InventoryMesh> meshes;
+    std::vector<relit_draft_world::InventoryMesh> meshes;
     std::size_t lent = 0;
-    const rt::RelitLevelData* data = rt_relit_world::inventory_meshes(&meshes, &lent);
+    const rt::RelitLevelData* data = relit_draft_world::inventory_meshes(&meshes);
     if (data == nullptr || (lent > 0 && !partial_ok)) {
         return nullptr;
     }
@@ -1018,7 +1021,7 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
     }
     // each lamp's objects, by what they are on
     std::vector<std::map<SurfaceObject, std::size_t>> object_of(count);
-    const auto object_index = [&](std::size_t lamp, const rt_relit_world::InventoryMesh& m) {
+    const auto object_index = [&](std::size_t lamp, const relit_draft_world::InventoryMesh& m) {
         SurfaceObject key;
         const auto found = sectors.find(m.mesh);
         key.sector = found != sectors.end() ? found->second : 0U;
@@ -1042,7 +1045,7 @@ std::shared_ptr<Inventory> build(uint32_t scene, uint64_t serial, bool partial_o
     // 1. the emitting surfaces: the triangles whose corners are all one lamp's emitting vertices
     std::unordered_map<uint64_t, std::size_t> mesh_at; // (a vertex's place -> its mesh, for the candidates below)
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
-        const rt_relit_world::InventoryMesh& m = core::at(meshes, mi);
+        const relit_draft_world::InventoryMesh& m = core::at(meshes, mi);
         const std::vector<Vec3>& positions = m.read->positions;
         for (const Vec3& p : positions) {
             mesh_at.emplace(place_key(p), mi);
@@ -1204,7 +1207,7 @@ void step()
         rt::add_view_listener(&st.view);
         st.listening = true;
     }
-    const uint32_t scene = rt_relit_world::level_scene();
+    const uint32_t scene = rt_light_world::level_scene();
     const std::shared_ptr<const rt::LevelEmitters> emitters = rt::level_emitters();
     const uint64_t serial = emitters != nullptr ? emitters->serial : 0U;
     if (scene == 0U || serial == 0U) {
@@ -1223,9 +1226,9 @@ void step()
     // (the level's scripts show their meshes over its first frames: the inventory waits for the matched meshes to hold
     // still kSteadyFrames frames)
     {
-        std::vector<rt_relit_world::InventoryMesh> meshes;
+        std::vector<relit_draft_world::InventoryMesh> meshes;
         std::size_t lent = 0;
-        const bool data = rt_relit_world::inventory_meshes(&meshes, &lent) != nullptr;
+        const bool data = relit_draft_world::inventory_meshes(&meshes) != nullptr;
         const std::size_t now = data ? meshes.size() + lent : 0U;
         st.steady = now == st.meshes ? st.steady + 1 : 0;
         st.meshes = now;

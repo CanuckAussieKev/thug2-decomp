@@ -19,7 +19,6 @@
 #include "base/core/format.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -166,36 +165,6 @@ float blocked_by(uint mask, vec3 origin, vec3 face, vec3 direction)
 #endif
 }
 
-#ifdef ALPHA_TESTED
-// (added by the light energy audit - docs/design/vulkan.md "Each light counted once") The relit world's light at the
-// pixel: a ray from the camera through it against the world (its cut-outs by their alpha) ends where the depth does on
-// a mesh with a light stream. Its colour was written with the sun's visibility traced per vertex (`seen`); the pass then
-// puts the pixel's own visibility in its place - not on top of it.
-bool world_light_here(vec3 to_camera, float distance, out WorldLight w)
-{
-    w = NO_WORLD_LIGHT;
-    rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, 0x05u, pc.camera.xyz, 0.0,
-                          -to_camera / max(distance, 1e-6), distance * 1.02 + 2.0);
-    while (rayQueryProceedEXT(query)) {
-        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
-            cutout_kept(rayQueryGetIntersectionInstanceIdEXT(query, false),
-                        rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
-                        rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
-                        rayQueryGetIntersectionBarycentricsEXT(query, false))) {
-            rayQueryConfirmIntersectionEXT(query);
-        }
-    }
-    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT ||
-        rayQueryGetIntersectionTEXT(query, true) < distance - (2.0 + 0.02 * distance)) {
-        return false;
-    }
-    return hit_world_light(rayQueryGetIntersectionInstanceIdEXT(query, true),
-                           rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
-                           rayQueryGetIntersectionBarycentricsEXT(query, true), w);
-}
-#endif
-
 // (added for the skater's shadow) Whether the pixel shows an object - a ray from the camera through it against the
 // objects alone ends where the depth does. (the one lighting path - the objects' shadows) With its object's lights
 // (vulkan_rt_scene.h hit_object_light: the game's lights it was drawn with) `lit` is true, `all` the light it takes
@@ -319,18 +288,6 @@ void main()
     // light's share (for a colour lit already), the indirect light's visibility left for the occlusion, made here
     o_factor = vec4(visible, pc.to_light.w, 1.0, 1.0);
     return;
-#endif
-#ifdef ALPHA_TESTED
-    WorldLight w;
-    if (!object_pixel && world_light_here(to_camera, distance, w)) {
-        vec3 before = world_light_with(w, w.seen, w.sky);
-        vec3 after = world_light_with(w, visible, w.sky);
-        vec3 factor = mix(vec3(1.0), after / max(before, vec3(1e-4)), greaterThan(before, vec3(1e-4)));
-        // (lighting round A2: the light store holds linear light in the unit - its ratio is the linear factor itself;
-        // up to twice brighter)
-        o_factor = vec4(clamp(factor, 0.0, 2.0), 1.0);
-        return;
-    }
 #endif
     if (object_lit) {
         // (the one lighting path - the objects' shadows) an object's pixel loses only what its key light - the direct

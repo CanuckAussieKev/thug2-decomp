@@ -25,7 +25,6 @@
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_path.h"
-#include "engine/gfx/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "gpu_vulkan/ff_key.h"
@@ -39,14 +38,6 @@
 namespace render::vulkan {
 
 namespace {
-
-// (round BAKEALB) The light store's tint word as a GLSL factor: a byte's worth of tint (rt_relit.h kRelitTintPerByte)
-// times 255 - unpackUnorm's 0 - 1 to the tint.
-const std::string& tint_per_unorm()
-{
-    static const std::string made = "(255.0 / " + std::to_string(rt::kRelitTintPerByte) + ")";
-    return made;
-}
 
 constexpr uint8_t kAlphaFlagBit = 1U;
 
@@ -83,14 +74,14 @@ constexpr const char* kSurfaceVaryingsIn =
 
 // (added by cel shading - vulkan_cel.h, engine/gfx/rt_cel.h) The cel stream's words handed on (13 - 15, after the
 // motion's), and the block both halves read (ff_uniforms.h CelUniforms).
-// (round L - the physical light store, engine/gfx/light_store.h) v_cel_light and v_cel_residual carry light x the
+// (round LD2 - the light store, engine/gfx/light_store.h: its flags and emission only) v_cel_flags the store's flags
+// (alpha: has a store), v_cel_emit its emission x the frame's pre-exposure (rgb) and the lamp-texel code (a). Before:
+// (round L - the physical light store) v_cel_light and v_cel_residual carried light x the
 // frame's pre-exposure (the frame's unit) - no longer bytes x 128; v_cel_emit the vertex's own emission likewise (its w 1:
 // shown only on its texture's lamp texels - a lamp drawn in a texture)
-constexpr const char* kCelVaryingsOut = "layout(location = 13) out vec4 v_cel_light;\nlayout(location = 14) out vec4 "
-                                        "v_cel_tint;\nlayout(location = 15) out vec4 v_cel_residual;\n"
+constexpr const char* kCelVaryingsOut = "layout(location = 13) out vec4 v_cel_flags;\n"
                                         "layout(location = 16) out vec4 v_cel_emit;";
-constexpr const char* kCelVaryingsIn = "layout(location = 13) in vec4 v_cel_light;\nlayout(location = 14) in vec4 "
-                                       "v_cel_tint;\nlayout(location = 15) in vec4 v_cel_residual;\n"
+constexpr const char* kCelVaryingsIn = "layout(location = 13) in vec4 v_cel_flags;\n"
                                        "layout(location = 16) in vec4 v_cel_emit;";
 constexpr const char* kCelBlock = R"(layout(set = 0, binding = 8, std140) uniform CelUniforms {
     vec4 bands;
@@ -152,19 +143,13 @@ void vertex_declarations(std::string& out, const VertexKey& key)
         add(out, {"layout(location = ", num(kMotionNowVarying), ") out vec4 v_motion_now;"});
         add(out, {"layout(location = ", num(kMotionBeforeVarying), ") out vec4 v_motion_before;"});
     }
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         add(out, {kSurfaceVaryingsOut});
     }
-    // (round L) the light words are RGB9E5 (uint: engine/gfx/light_store.h), the tint and the flags D3DCOLORs
-    if ((key.surface & kVertexCelStream) != 0U) { // (added by cel shading)
-        add(out, {"layout(location = ", num(kCelLocation), ") in uint a_cel0;"});
-        add(out, {"layout(location = ", num(kCelLocation + 1), ") in vec4 a_cel1;"});
-        add(out, {"layout(location = ", num(kCelLocation + 2), ") in uint a_cel2;"});
+    // (round LD2) the store's emission is RGB9E5 (uint: engine/gfx/light_store.h), its flags a D3DCOLOR
+    if ((key.surface & kVertexCelStream) != 0U) {
         add(out, {"layout(location = ", num(kCelEmitLocation), ") in uint a_cel_emit;"});
         add(out, {kCelVaryingsOut});
-    }
-    if ((key.surface & kVertexRelitColour) != 0U) { // (NOT ORIGINAL - lighting round A: the relit light store)
-        add(out, {"layout(location = ", num(kRelitColourLocation), ") in uint a_relit;"});
     }
     if ((key.surface & (kVertexCelStream | kVertexRelitColour)) != 0U) {
         add(out, {"layout(location = ", num(kCelFlagsLocation), ") in vec4 a_cel_flags;"});
@@ -295,22 +280,24 @@ std::string source_colour(ColourSource source, const char* material)
 void vertex_lighting(std::string& out, const VertexKey& key)
 {
     add(out, {"    vec4 diffuse_in = ", (key.fvf & kFvfDiffuse) != 0U ? "a_diffuse" : "vec4(1.0)", ";"});
+    if ((key.surface & kVertexNeutralColour) != 0U) {
+        // (NOT ORIGINAL - round LD2b: nothing of the original's bake as light) a draw that takes its light from the light
+        // inputs - lit per pixel, a filter on the lit surface under it, rt_water's water lit by the front layer -: the
+        // vertex colour's rgb (on a world mesh the bake) is no light; the game's neutral 0.5 (light 1) in its place, so
+        // the program makes the material under white light. Its alpha (coverage, the game's fades) kept.
+        add(out, {"    diffuse_in.rgb = vec3(0.5);"});
+    }
     if ((key.surface & kVertexRelitColour) != 0U) {
-        // (NOT ORIGINAL - lighting round A) the relit light store's colour in place of the vertex colour's (its alpha 1
-        // where the vertex has one; the game's alpha kept)
-        // (a mesh relit hides - the bake's shadow drawn as geometry: alpha 128 - nothing drawn)
-        // (round L: its light physical, x the frame's pre-exposure here - u.light_store.x -, encoded as the colour word
-        // was: display-referred, 128 of 255 the game's white; not held at 2)
-        add(out, {"    if (a_cel_flags.a > 0.75) {\n"
-                  "        diffuse_in.rgb = display_from_linear(stored_light(a_relit) * u.light_store.x) * (128.0 / 255.0);\n"
-                  "    } else if (a_cel_flags.a > 0.25) {\n"
-                  "        diffuse_in = vec4(0.0);\n    }"});
+        // (NOT ORIGINAL - round LD2) a mesh the lit level hides - the bake's shadow drawn as geometry: its store's flags'
+        // alpha 128 - nothing drawn; otherwise the game's colour (nothing of a store replaces it - kVertexNeutralColour
+        // above where it is no light)
+        add(out, {"    if (a_cel_flags.a > 0.25 && a_cel_flags.a < 0.75) {\n        diffuse_in = vec4(0.0);\n    }"});
     }
     add(out, {"    vec4 specular_in = ", (key.fvf & kFvfSpecular) != 0U ? "a_specular" : "vec4(0.0)", ";"});
     if (!key.lighting || fvf_pre_transformed(key.fvf)) {
         // Unlit: the vertex's colours (a missing diffuse is opaque white, a missing specular black).
         add(out, {"    v_diffuse = diffuse_in;\n    v_specular = specular_in;"});
-        if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+        if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
             add(out, {"    v_surface_base = vec4(0.0);\n    v_surface_cd = diffuse_in;"}); // (NOT ORIGINAL - rt_pbr)
         }
         return;
@@ -345,7 +332,7 @@ void vertex_lighting(std::string& out, const VertexKey& key)
               "    if (one_light) {\n"
               "        v_diffuse = vec4(display_from_linear(linear_from_display(ce.rgb) + linear_from_display(cd.rgb) * "
               "(lit_ambient + lit_diffuse)), clamp(cd.a, 0.0, 1.0));\n    }"});
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         // (NOT ORIGINAL - rt_pbr) the formula's parts that don't depend on the normal, for the fragment shader to finish
         // (round O: with the one light, linear light and w -1 - one_light_v0)
         // (round ALBEDO: with the one light the ambient is light on the albedo alone - Cd is no albedo, surface_finish)
@@ -630,11 +617,10 @@ float light_share(vec4 l) { return l.g * light_seen(l, 1.0) + (1.0 - l.g) * l.b;
 //       kSurfaceLit (objects, characters): each of the draw's lights, its colour decoded to linear light, through
 //         brdf_direct (hair: brdf_hair_direct along the strands); the parts of Direct3D 9's formula that don't depend
 //         on the normal (Ce + Ca (Ga + sum La)) as the ambient light;
-//       kSurfaceRelit (the relit world - its light store's words, rt_cel.h): the sun (sun_light per N.L toward sun.xyz,
-//         x the vertex's visibility - the shadows pass replaces it per pixel - x the relief's own shadow, only above the
-//         surface's own plane) through brdf_direct with the bent normal; the sky's, the bounce's and the lamps' light as
-//         an environment through brdf_ambient, its irradiance on the bent normal that of an even hemisphere round the
-//         surface's own normal, (1 + N'.N) / 2;
+//       kSurfaceRelit (the lit world - its light store: engine/gfx/light_store.h): the sun (sun_light per N.L toward
+//         sun.xyz, x its visibility traced at the pixel - x the relief's own shadow, only above the surface's own plane)
+//         through brdf_direct with the bent normal, the lamps' and the indirect light from the light inputs, its own
+//         emission (round LD2: nothing of the bake's light);
 //       the world without the store (the bake): the vertex colour decoded as the environment's light, the same way;
 //     the environment's specular is the light store's estimate, faded out where the reflections pass traces it (a
 //     texel smoother than params.y: vulkan_rt_reflections.h kReflectionRoughest - the pass's reflection fades in there);
@@ -667,13 +653,9 @@ vec4 one_light_v0(vec4 base, vec4 cd, vec3 light)
 // --- (added by cel shading - [Graphics] rt_cel) the light in bands -----------------------------------------------------
 // (vulkan_cel.h; engine/gfx/rt_cel.h has the formulas and their twins on the processor) A key with kSurfaceCel puts
 // its light in bands where surface_lighting builds surface_v0:
-//   - the world, with the cel stream (kSurfaceCelStream: the relit decomposition - ambient a, N.L, tint t, the sun's
-//     share, residual r): q = the sun's light N.L x the visibility in bands (c.bands.x steps, crisp - the edge one
-//     pixel wide from the derivatives -, the visibility a ray query toward the sun with kSurfaceSunTraced, else the
-//     vertex's share), then t x (a in whole stops x mix(shadow colour, 1, q) + the sun's light x q) + r in steps;
-//     a pixel whose stream is missing (an animated vertex) is banded as the bake;
-//   - the world without it: the bake's luminance in steps of c.bands.w stops, its hue kept, the shadow colour over
-//     the dark steps;
+//   - the world: the bake's luminance in steps of c.bands.w stops, its hue kept, the shadow colour over the dark steps
+//     (round LD2: the relit stream it banded with the lit level is gone - cel shading is a look over the original's
+//     light);
 //   - lit draws (kSurfaceLit): each light's N.L in bands (the key light's - the first - times the visibility), the
 //     shadow colour on the ambient where the key light is off, a rim band where 1 - N.V passes c.sun_light.w;
 //   - the hull (kSurfaceCelHull): no lighting - the draw's own colour turned into ink after the program.
@@ -1039,9 +1021,6 @@ void surface_traced_declarations(std::string& out)
 void cel_declarations(std::string& out, const FragmentKey& key)
 {
     add(out, {kCelBlock});
-    if ((key.surface & kSurfaceCelStream) != 0U) {
-        add(out, {kCelVaryingsIn});
-    }
     add(out, {kCelFunctions});
     if ((key.surface & kSurfaceSunTraced) != 0U) {
         // (round LEFTOVER) the sun ray from where every ray from a surface starts (local_light_offset off the point along
@@ -1081,33 +1060,12 @@ void cel_lighting(std::string& out, const FragmentKey& key)
                   "max(surface_v0.g, surface_v0.b))));"});
         return;
     }
-    // the bake banded (also the stream's fallback)
+    // the bake banded (round LD2: the world's only way - the relit stream is gone)
     add(out, {"    vec3 cel_bake = v_diffuse.rgb * 2.0;\n    float cel_by = cel_luma(cel_bake);\n"
               "    float cel_bt = log2(max(cel_by, 1.0e-4)) / c.bands.w;\n"
               "    float cel_bq = exp2(cel_round(cel_bt, cel_width(cel_bt)) * c.bands.w);\n"
               "    vec3 cel_out = cel_by > 0.001 ? cel_bake * (cel_bq / cel_by) * mix(vec3(1.0), c.shadow.rgb, 1.0 - "
               "smoothstep(c.outline.w, c.limits.x, cel_bq)) : cel_bake;"});
-    if ((key.surface & kSurfaceCelStream) != 0U) {
-        add(out, {"    vec3 cel_amb = v_cel_light.rgb;\n    float cel_ndl = v_cel_light.a;\n"
-                  "    vec3 cel_tint = v_cel_tint.rgb;\n    vec3 cel_res = v_cel_residual.rgb + v_cel_emit.rgb;\n"
-                  "    float cel_vis = v_cel_tint.a;"});
-        if (shadow) {
-            add(out, {"    cel_vis = 1.0;\n"
-                      "    if (c.sun_world.w > 0.5 && cel_ndl * c.bands.x + c.bands.y > 0.3) cel_vis = cel_visible(surface_eye, "
-                      "surface_face, 0x01u);"});
-        }
-        add(out, {"    float cel_st = clamp(cel_ndl * cel_vis, 0.0, 1.0) * c.bands.x + c.bands.y;\n"
-                  "    float cel_q = clamp(cel_round(cel_st, cel_width(cel_st)) / c.bands.x, 0.0, 1.0);\n"
-                  "    float cel_ay = cel_luma(cel_amb);\n"
-                  "    float cel_at = log2(max(cel_ay, 1.0e-4)) / c.ray.w;\n"
-                  "    float cel_aq = cel_ay > 0.001 ? exp2(cel_round(cel_at, cel_width(cel_at)) * c.ray.w) / cel_ay : 1.0;\n"
-                  "    float cel_ry = cel_luma(cel_res);\n    float cel_rt = cel_ry / c.flatten.z;\n"
-                  "    float cel_rq = cel_ry > 0.001 ? cel_round(cel_rt, cel_width(cel_rt)) * c.flatten.z / cel_ry : 0.0;\n"
-                  "    vec3 cel_shade = mix(c.shadow.rgb, vec3(1.0), cel_q);\n"
-                  "    vec3 cel_relit = cel_tint * (cel_amb * cel_aq * cel_shade + c.sun_light.rgb * cel_q) + cel_res * "
-                  "cel_rq;\n"
-                  "    if (v_cel_residual.a > 0.5) cel_out = cel_relit;"});
-    }
     add(out, {"    vec4 surface_v0 = vec4(clamp(cel_out * 0.5, 0.0, 1.0), v_diffuse.a);"});
 }
 
@@ -1391,14 +1349,9 @@ void trail_main(std::string& out, const FragmentKey& key)
 // (NOT ORIGINAL - the surface trails) An albedo (`target`: its rgb) covered: the snow over the surface, the paint over both.
 void trail_albedo(std::string& out, const FragmentKey& key, const char* target, const char* indent, const char* own = nullptr)
 {
-    // the snow's colour over what else colours the surface besides `target`: `own` (a pass colour), the relit tint
+    // the snow's colour over what else colours the surface besides `target`: `own` (a pass colour)
     const std::string snow_colour = own != nullptr ? std::string("(snow.albedo.rgb / ") + own + ")" : std::string("snow.albedo.rgb");
-    if ((key.trails & kTrailSnowTint) != 0U) {
-        // (the relit tint the vertex colour carries replaced too: the snow over it, where the vertex has the stream -
-        // word 2's alpha; the stream's tint decoded by the vertex stage)
-        add(out, {indent, target, " = mix(", target, ", v_cel_residual.a > 0.5 ? ", snow_colour, " / max(v_cel_tint.rgb, "
-                  "vec3(0.04)) : ", snow_colour, ", snow_amount);"});
-    } else if ((key.trails & kTrailSnow) != 0U) {
+    if ((key.trails & kTrailSnow) != 0U) {
         add(out, {indent, target, " = mix(", target, ", ", snow_colour, ", snow_amount);"});
     }
     if ((key.trails & kTrailPaint) != 0U) {
@@ -1480,8 +1433,8 @@ void surface_declarations(std::string& out, const FragmentKey& key)
         // material set - the light list's one light ray, a cache miss traced on)
         surface_traced_declarations(out);
     }
-    if ((key.surface & kSurfaceRelit) != 0U && (key.surface & kSurfaceCel) == 0U && (key.trails & kTrailSnowTint) == 0U) {
-        add(out, {kCelVaryingsIn}); // (round M: the relit world's light store, its words 0 - 2)
+    if ((key.surface & kSurfaceRelit) != 0U && (key.surface & kSurfaceCel) == 0U) {
+        add(out, {kCelVaryingsIn}); // (round M: the world's light store - round LD2: its flags and emission)
     }
     if (key.detail != 0U) {
         detail_declarations(out, key); // (NOT ORIGINAL - rt_detail / rt_delight)
@@ -1793,18 +1746,15 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // the reflections pass, which sees the surface and not its decals, takes over; the layered material weighs the rest)
     std::string layer_m;
     std::string layer_lit;
-    std::string layer_m_inner;
     if (inputs) {
         add(out, {"    vec4 surface_decals = light_decals_now();\n    vec4 surface_layer = light_layer_now();"});
         layer_m = decal_layer_onto("surface_m", "    ");
         layer_lit = decal_layer_onto("surface_lit", "    ");
-        layer_m_inner = decal_layer_onto("surface_m", "        ");
         if ((key.light & kLightLayerWrite) != 0U) {
             // (round DECAL: a layer being laid - its material where the decals' layers would be laid over a surface's,
             // its albedo final there: what it writes over the decals' inputs - layer_write_out)
             layer_m = "    layer_write_m = surface_m;\n";
             layer_lit = "    layer_write_m = surface_lit;\n";
-            layer_m_inner = "        layer_write_m = surface_m;\n";
         }
     }
     // (round BIAS) The lamps input - a white diffuser's light (ReSTIR DI's lamps, ReSTIR GI's diffuse, the front layer's)
@@ -1856,38 +1806,27 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         add(out, {"        surface_out += brdf_direct(surface_lit, surface_n, surface_v, l, light);\n    }"});
     } else if ((key.surface & kSurfaceRelit) != 0U) {
         const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U;
-        // (round L: v_cel_light / v_cel_residual / v_cel_emit are light in the frame's unit - the store's physical light x
-        // the frame's pre-exposure; round MATALB: the store's tint not read - the albedo is the material's. The vertex's own emission - a lamp's lens, bulb or
-        // panel at its luminance - added as it is (x the texel's colour: the lamp's texture), on the lamp texels alone for
-        // a lamp drawn in a texture: their brightest channel at least rt_lights.h kTexelBright, the bake's own test)
-        // (round SUBPIX - one emission map) the store's emission drawn through the mesh's emission map (engine/gfx/
-        // rt_emission_map.h: its lamp texels' linear colour, each level the mean of the emission - flux kept at every
-        // mip), sampled where stage 0's texture is and as it is (its sampler, the raster's level). Before, the lamp-texel
-        // test ran on the filtered texel: a footprint holding lamp texels among darker ones emitted nothing.
+        // (round LD2 - docs/design/lights-data.md: nothing of the original's bake as light) a world surface with a store is
+        // lit by the light inputs alone - the sun's or the moon's direct light by the light model x its visibility traced
+        // here (none where it wasn't: the store holds no vertex visibility), the lamps' light (ReSTIR DI), the indirect
+        // light (ReSTIR GI, after) - and shows its own emission, the light file's: its radiance in the frame's unit
+        // (v_cel_emit - the store's x the frame's pre-exposure), x the texel's colour through the mesh's emission map
+        // (round SUBPIX: engine/gfx/rt_emission_map.h - its lamp texels' linear colour, the flux kept at every mip),
+        // sampled where stage 0's texture is and as it is.
         const std::string emission_at =
             relief ? std::string("textureGrad(emission_map, relief_uv, relief_dx, relief_dy).rgb")
                    : (has_stage(sampled, 0) ? "texture(emission_map, " + coord_of(key, 0) + ").rgb"
                                             : std::string("textureLod(emission_map, vec2(0.5), 0.0).rgb"));
-        add(out, {"    const float surface_word = 255.0 / 128.0;\n"
-                  "    if (v_cel_residual.a > 0.5) {\n"
-                  "        vec3 surface_emission = ", emission_at, " * emission_kept;\n",
-                  layer_m_inner,
-                  // (round MATALB: the store's light alone - the material's albedo is surface_m's, no tint on it)
-                  "        vec3 env = v_cel_light.rgb + v_cel_residual.rgb;\n"
-                  "        surface_out = brdf_ambient(surface_m, surface_nv, env * surface_hemi * surface_li.b, env * surface_env * "
-                  "(surface_spec_w >= 0.0 ? surface_spec_w : surface_li.b));\n"
-                  "        if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
-                  "            surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
-                  "light_seen(surface_li, surface_traced >= 0.0 ? surface_traced : v_cel_tint.a)",
-                  relief ? " * relief_shadow" : "", ");\n        }\n"
-                  "        surface_out += v_cel_emit.rgb * surface_emission;\n"
-                  "        surface_out += brdf_ambient(surface_m, surface_nv, surface_lamps, vec3(0.0));\n"
-                  "    } else {\n",
-                  layer_m_inner,
-                  "        vec3 light = linear_from_display(v_diffuse.rgb * surface_word) * surface_tint_light;\n",
-                  // (round FL: on the front layer the vertex's light has no share - the disc's light by the light model, as
-                  // with a store; round CENSUS: wherever the sun's visibility was traced - no_store_light)
-                  no_store_light("light", "        ", inputs, relief), "    }"});
+        // (round LD2b) A vertex without a store's words (an animated one - the light file's emission can't follow it) is lit
+        // the same way and emits nothing. Before, its vertex colour - the original's bake - was its environment's light.
+        add(out, {layer_m,
+                  "    if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
+                  "        surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
+                  "light_seen(surface_li, max(surface_traced, 0.0))",
+                  relief ? " * relief_shadow" : "", ");\n    }\n"
+                  "    if (v_cel_flags.a > 0.5) {\n"
+                  "        surface_out += v_cel_emit.rgb * ", emission_at, " * emission_kept;\n    }\n"
+                  "    surface_out += brdf_ambient(surface_m, surface_nv, surface_lamps, vec3(0.0));"});
     } else {
         // the bake: its light (the vertex colour doubled, display-referred) as the environment's (round V: its light not
         // separated - taken by shares, light_share; round CENSUS: where the sun was traced, no_store_light)
@@ -2049,9 +1988,6 @@ void fragment_declarations(std::string& out, const FragmentKey& key, uint32_t sa
                               num(precip::kMapSize)});
                     add(out, {precip::reached_glsl()});
                 }
-            }
-            if ((key.trails & kTrailSnowTint) != 0U && (key.surface & kSurfaceCelStream) == 0U) {
-                add(out, {kCelVaryingsIn}); // (the relit world's stream: its tint)
             }
             add(out, {kSnowBlock});
         }
@@ -2592,22 +2528,17 @@ std::string vertex_shader_glsl(const VertexKey& key)
     vertex_declarations(out, key);
     if (key.lighting && !fvf_pre_transformed(key.fvf)) {
         out += rt::kDisplayTransferGlsl; // (NOT ORIGINAL - round O: the one light encoded once - vertex_lighting)
-    } else if ((key.surface & kVertexRelitColour) != 0U) {
-        out += rt::kDisplayTransferGlsl; // (NOT ORIGINAL - round L: the store's light encoded as the colour word)
     }
     add(out, {"void main()\n{"});
     vertex_position(out, key);
     vertex_normal(out, key);
     vertex_lighting(out, key);
-    if ((key.surface & ~kVertexRelitColour) != 0) { // (the relit colour alone hands nothing on)
+    if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
         add(out, {"    v_surface_normal = normal;\n    v_surface_eye = eye.xyz;"}); // (NOT ORIGINAL - rt_pbr)
     }
-    if ((key.surface & kVertexCelStream) != 0U) { // (added by cel shading: the stream handed on)
-        // (round L: the light words decoded and x the frame's pre-exposure - the one place the draws apply it)
-        // (round BAKEALB: the tint word decoded once - its bytes x rt_relit.h kRelitTintPerByte; the sun's share in alpha)
-        add(out, {"    v_cel_light = vec4(stored_light(a_cel0) * u.light_store.x, a_cel_flags.r);\n    v_cel_tint = vec4(a_cel1.rgb * ",
-                  tint_per_unorm(), ", a_cel1.a);\n"
-                  "    v_cel_residual = vec4(stored_light(a_cel2) * u.light_store.x, a_cel_flags.a > 0.75 ? 1.0 : 0.0);\n"
+    if ((key.surface & kVertexCelStream) != 0U) { // (the store handed on)
+        // (round L: the emission decoded and x the frame's pre-exposure - the one place the draws apply it)
+        add(out, {"    v_cel_flags = vec4(a_cel_flags.rgb, a_cel_flags.a > 0.75 ? 1.0 : 0.0);\n"
                   "    v_cel_emit = vec4(stored_light(a_cel_emit) * u.light_store.x, a_cel_flags.b);"});
     }
     if ((key.surface & kVertexCelHull) != 0U) {

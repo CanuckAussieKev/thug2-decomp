@@ -19,7 +19,7 @@
 #include "render_pc/loading_bar.h"
 #include "render_pc/loading_console_panel.h"
 #include "render_pc/loading_screen.h"
-#include "render_pc/rt_relit_world.h"
+#include "render_pc/rt_light_world.h"
 
 namespace render::load_cover {
 
@@ -81,13 +81,13 @@ void screen_hidden()
     level_cover::set_covered(true); // (the main loop holds the simulation from its next loop - level_cover.h)
 }
 
-void loading_frame() { (void)rt_relit_world::hold_first_light(true); }
+void loading_frame() { (void)rt_light_world::hold_first_light(true); }
 
 bool frame_covered()
 {
     Cover& own = cover();
-    // (every frame: the first light's hold runs its own state - rt_relit_world.h)
-    const bool light_held = rt_relit_world::hold_first_light(false);
+    // (every frame: the first light's hold runs its own state - rt_light_world.h)
+    const bool light_held = rt_light_world::hold_first_light(false);
     if (!own.covering) {
         gfx::loading_console::level_shown(); // (a hide with nothing to cover: the console ends with it)
         return false;

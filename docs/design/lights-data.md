@@ -305,6 +305,67 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
   `frame_bench` tr / ba equal or lower (the retrace and rebounce gone); the CPU time of a level load lower; options_check
   with the removed settings' rows; README notes.
 
+- **As built (round LD2, 2026-12-04).** One runtime path: `render_pc/rt_light_world.h` (it replaces
+  `rt_relit_world`). Every world mesh the game draws - the level's own and the objects standing still - gets a light
+  store of two words a vertex (`engine/gfx/light_store.h`: the flags - has a store, hidden, the lamp-texel code - and
+  the emission); the light file's surfaces are matched as in LD1, each light's vertices emit its radiance while its
+  switch has it on, and nothing else is in the store. The level is lit whenever ray tracing records it - no relit data,
+  no verdict, no "level keeps the original's lighting": the lit world's sun and sky (`rt_cel.h CelWorld`) are the
+  clock's, else the level's own day's (`rt_light_world::level_own_day` - `rt_daylight.h fit_native_day` from the light
+  file's sun, physical); the lamps pass's, fog's and rain's lamp records are the file's lights; a level without a file
+  has no lamps (logged). Hidden from rays and draws: the file's `cards` (the rule - `light_card_material`,
+  `light_volume_mesh` - only drafts them now) and the bake's shadow drawn as geometry. The level's compass moved from
+  `rt_relit_levels.json` to the light file (`"north"`; School's 105.6).
+  - Deleted from the runtime: the relit world (per-vertex sun / sky retrace, the three bounce passes, the light stream's
+    light / tint / lamps / sun / sky / colour words, write pacing, the first-light hold on a relight), the light field
+    and its window (grass and clutter now take the open sky's probe - render-unify's E7 gives them layer 0), the unlit
+    objects' and billboards' field ratio, the objects' one light's ambient / fill / back (the key - the sun or moon - is
+    the lit world's; their indirect light is ReSTIR GI's), cel shading's banding of the relit decomposition (cel shading
+    bands the original's colours), the snow's relit-tint key, the shading branch's store environment and vertex sun
+    visibility (`ff_shaders.cpp`: a store surface is the sun by its traced visibility + the lamps + ReSTIR GI + its
+    emission), `hit_world_light` (the reflections pass's world hits: the sun, the emission, the lamps), the relit
+    settings and status, the console's `rt relit`, the levels' relit facts in the settings model.
+  - The passes tier is gone: `direct_light` and `indirect_light` retired with `rt_relit`, `rt_relit_sky_rays`,
+    `rt_relit_sun_rays` (README rows say so; the Options screen had no rows for them). A view lit per surface is ReSTIR
+    DI's and GI's; `rt_ao`, `rt_gi` and the lamps pass remain for the views that aren't (cel shading, MSAA) - their
+    store reads gone.
+  - Moved to the draft tool (`engine/gfx/draft/`: `rt_relit` - the fit and LAMPS1-6 -, `relit_data`, `lamp_fixtures`,
+    `light_cards`; `render_pc/draft/`: `relit_bake`, `lamp_inventory`, `relit_draft_world` - the relit data matched with
+    the world). Nothing in a game run reads `thug2-decomp-relit\` but `[debug] lights_draft` / `lamp_inventory` (the
+    draft's two settings) - `relit_draft_world.h draft_wanted`. The bake's own scan for lamp candidates (glows,
+    self-lit and textured triangles, the light cards' texels) and its sun fit still live in `rt_record.cpp`, run only by
+    `-relit-bake`.
+
+- **As built (round LD2b, 2026-12-05) - no baked vertex colour as light anywhere a view is lit per surface.** LD2 left
+  three kinds of world draw taking the original's vertex colour (the bake) as their light once the store's colour word was
+  gone: Barcelona's fountain showed a bright blue caustic pattern and the square beside it went dark. One rule now
+  (`ff_key.h kVertexNeutralColour`, given by `vulkan_surface_light.cpp surface_light_finish`): a draw whose light is the
+  light inputs' takes the game's neutral vertex colour (0.5 - light 1; its alpha kept), so its program makes its material
+  under white light, and its light comes from the inputs:
+  - a world draw with a store lit per pixel (its store's vertices without words - animated ones - lit the same way, no
+    emission: before, their vertex colour was their environment's light);
+  - a filter - a draw that multiplies what is under it (the game's modulate and multiply-colour modes, `filters`; the
+    rays' `kSeenThrough` for the same modes): never lit, its colour a factor on the lit surface under it. Before, a store's
+    filter was lit per pixel without inputs - ~0 at night, the surface under it multiplied towards black;
+  - rt_water's water reading the front layer: its colour the program's under the neutral light, lit by layer 1's light -
+    its own, or where layer 1 is a see-through surface in front of it (the fountain's mist, a sheet above) that surface's
+    (the nearest see-through surface's light, the particles' rule; the lighting volume's job once U3 takes particles out of
+    layer 1); its sun glitter by layer 1's disc visibility. No layer 1 there: no light.
+    Such water is never lit by the surface path as well (rt_pbr's surface map had made some of the fountain's sheets lit
+    per pixel without the inputs: black at night under the water shader - the square right of the skater, 0.72 of LD1's).
+  - Cost (LD2's "+1.9 ms at TR"): not the device's - base / after / after / base at Training at night, 2560 x 1440 drawn
+    (DLSS from 67 %), device span 13.85 / 13.62 - 13.86 / 13.58 - 13.67 / 13.65 - 13.99 ms. It was the main thread: since
+    LD2 the lit world's sun and sky are the clock's, published every frame, and a running clock moved them by a millionth a
+    frame - ReSTIR GI's sky grid (its alias tables built on the main thread, ~9 ms) and the light table were made again
+    every other frame (27 frames drawn a second where LD1 drew 38). Their keys now take the light in 1/32-stop steps and
+    the direction in 1/1024 (`vulkan_restir_gi.cpp mix_light`, `mix_direction`).
+  The original's vertex colours still reach the picture as light only where a view is not lit per surface (no ray tracing,
+  multisampled targets, a target other than the view's, cel shading - which bands the original's light by design), in a
+  colour lit already that the per-pixel lighting can't take (`kLightShare`: a program reading no stage-0 coordinates,
+  point sprites - their colour x the inputs' shares), rt_water's water in a view without a front layer (ReSTIR GI off),
+  and a surface without a store lit per pixel (unlit objects, billboards - the colour's indirect share x the indirect
+  visibility, which is 0 wherever ReSTIR GI lit the pixel).
+
 **LD3 - the editor.** Section 4, in the level editor plugin and photo mode; the leak check; `lights_sync.ts`.
 - Accept (the user's): turning lamp #164 (the fence) off and #229 off takes under a minute each and survives a reload;
   a troffer set to "lights up: down" stops lighting Training's ceiling; "same lamp everywhere" finds the hall's

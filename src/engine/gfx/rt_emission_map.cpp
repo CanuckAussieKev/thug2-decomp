@@ -9,7 +9,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/gpu.h"
-#include "engine/gfx/relit_data.h"
+#include "engine/gfx/draft/relit_data.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_lights.h"
 

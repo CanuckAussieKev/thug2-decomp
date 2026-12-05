@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "engine/gfx/grass.h"
-#include "engine/gfx/rt_light_field.h"
+#include "engine/gfx/foliage_light.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/wind.h"
 #include "gpu_vulkan/gpu_vulkan.h"

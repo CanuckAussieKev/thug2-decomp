@@ -112,7 +112,6 @@ struct SnowDescriptors {
     VkDescriptorImageInfo sky{};
     bool map_on = false;          // (round W - kTrailSnowTraced: the precipitation occlusion map at kWetMapBinding)
     VkDescriptorImageInfo map{};
-    Buffer* stream = nullptr; // (kTrailSnowTint: the relit world's stream, bound as the cel shading's)
 };
 // The draw's key with the snow's cover where it takes it (snow on, the sky map on the device, a draw render_pc marked as
 // the ground, one of the per-pixel lighting's programs, not water), and its descriptors. The caller holds the lock.

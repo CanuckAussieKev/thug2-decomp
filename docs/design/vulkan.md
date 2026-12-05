@@ -5295,6 +5295,21 @@ the device's span, file / without / file / without): tr 8.52 / 8.31 / 8.34 / 8.5
 ms (Barcelona lists 235 emitting triangles against 184: the lamps' triangles whole). A hand edit (the fence's flux 0)
 and `lights reload`: its 4 vertices stop emitting at once.
 
+### Round LD2: nothing of the bake as light (docs/design/lights-data.md "As built (round LD2)")
+
+The relit world, its light field and the passes tier are gone. A ray-traced level is lit by its light file and the
+sun, moon and sky of the lighting state, every level the same way: `render_pc/rt_light_world.h` gives every world mesh
+the game draws a light store of two words a vertex (`light_store.h`: flags, emission) - the file's lights matched,
+switched and written, nothing else -; the shading branch of a store surface (`ff_shaders.cpp`) is the sun by the light
+model x its visibility traced at the pixel, the lamps (ReSTIR DI), the indirect light (ReSTIR GI) and its emission - no
+store environment, no vertex sun visibility; `hit_world_light` gave way to `hit_store` (the emission and the flags) in
+the geometry GLSL. Without the light field the objects' one light is the key alone (their indirect light is GI's), the
+unlit objects and billboards keep their own colours, grass and clutter take the open sky's probe (render-unify E7 to
+come), tod_manager's models keep the level's colour. `rt_relit`, `rt_relit_sky_rays`, `rt_relit_sun_rays`,
+`direct_light` and `indirect_light` are retired; the relit levels list's north is the light file's `"north"`. The
+relit bake, LAMPS1-6, the fixtures, the light cards and the relit data reader moved to `engine/gfx/draft` /
+`render_pc/draft` - the draft tool's (`-relit-bake`, `[debug] lights_draft` / `lamp_inventory`).
+
 ### Frame generation and Reflex (`frame_generation`, `reflex`)
 
 Frames made between the drawn ones from their motion, the HUD kept out of them - `src/gpu_vulkan/vulkan_framegen*.cpp`

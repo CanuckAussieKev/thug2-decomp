@@ -1,5 +1,5 @@
 // NOT ORIGINAL - the relit bake's archive (tools/game/relit_bake.ts): a bake is deterministic - the same level files and
-// the same relit data version (src/engine/gfx/relit_data.h kRelitDataVersion) make the same .relit - so each bake's
+// the same relit data version (src/engine/gfx/draft/relit_data.h kRelitDataVersion) make the same .relit - so each bake's
 // results are kept as a versioned set, and a level whose inputs are unchanged is restored instead of baked again.
 //
 //   <game>\thug2-decomp-relit\archive\v<version>\<level>-<inputs>.relit   the data file (<scene>.relit as the game wrote it)
@@ -39,7 +39,7 @@ export interface ArchiveEntry {
 // The data version this checkout's game is built with: kRelitDataVersion in the source (the tool is run from the checkout
 // the exe was built from; `--data-version` overrides when it isn't).
 export function currentDataVersion(
-    header = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../src/engine/gfx/relit_data.h"),
+    header = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../src/engine/gfx/draft/relit_data.h"),
 ): number | null {
     if (!fs.existsSync(header)) return null;
     const m = /kRelitDataVersion\s*=\s*(\d+)/.exec(fs.readFileSync(header, "utf8"));

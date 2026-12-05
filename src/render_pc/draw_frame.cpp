@@ -26,7 +26,7 @@
 #include "engine/ext/extension.h"
 #include "engine/objects/movie_manager.h"
 #include "render_pc/load_cover.h"
-#include "render_pc/rt_relit_world.h"
+#include "render_pc/rt_light_world.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/maths/mat4.h"
 #include "engine/gfx/view_cam.h"
@@ -798,7 +798,7 @@ rt::ViewDrawn view_drawn(int index)
     // blur, the level, the distance along the view to what the camera follows)
     view.menu = current_level() == 0 || objects::simulation_halted() || ext::game_owner() != nullptr;
     view.game_blur = effects_state().screen_blur() != 0;
-    view.level = rt_relit_world::level_scene();
+    view.level = rt_light_world::level_scene();
     if (std::array<float, 3> focus{}; rt::focus_point(&focus)) {
         const auto& v = view.camera.view;
         view.focus_distance = (core::at(focus, 0) * core::at(core::at(v, 0), 2)) +
@@ -1357,7 +1357,7 @@ void draw_world()
     renderer().count_frame(); // frames rendered
     // Not original - (round HITCH) the level's scene to the device: the pipelines its draws use recorded with it, and
     // those its last runs used made ahead (vulkan_pipelines.h) - from its first frame under the loading screen.
-    gpu().pipeline_scene(rt_relit_world::level_scene());
+    gpu().pipeline_scene(rt_light_world::level_scene());
     if (!engine_parts().loading_screen_up()) { // (nothing while the device is lost)
         // Not original - the game view (engine/gfx/game_view.h; the level editor's Scene panel): the frame drawn into
         // the picture asked for, at its size, instead of the window.

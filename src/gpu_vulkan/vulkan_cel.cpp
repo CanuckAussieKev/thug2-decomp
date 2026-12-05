@@ -719,7 +719,7 @@ Buffer* relit_colour_stream(Backend& state, const DrawCall& call, const VertexKe
     if (vertex.lighting || fvf_pre_transformed(vertex.fvf) || (vertex.fvf & kFvfDiffuse) == 0U || vertex.points) {
         return nullptr;
     }
-    // (the colour word's attribute location - kRelitColourLocation - within the device's)
+    // (the store's attribute locations within the device's)
     static const bool fits = [&state]() {
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(state.context.physical_device(), &properties);
@@ -760,17 +760,8 @@ CelDraw cel_draw(Backend& state, const GpuStateBlock& block, const ShaderKey& ke
         draw.hull = settings.outline_width > 0.0F && (block.render_state(GpuRenderState::kAlphaBlendEnable) == 0 ||
                                                        block.render_state(GpuRenderState::kAlphaTestEnable) != 0);
         traced = true;
-    } else {
-        const SourceState& source = cel().source;
-        if (source.vertices != nullptr && source.stream != nullptr && !source.vertices->versions.empty() &&
-            !source.stream->versions.empty() &&
-            core::at(source.vertices->versions, source.vertices->current).memory.buffer == call.vertex_buffer &&
-            source.offset == call.vertex_offset && frame_view(state).world.relit) {
-            draw.flags = static_cast<uint8_t>(draw.flags | kSurfaceCelStream);
-            draw.stream = source.stream;
-            traced = true;
-        }
     }
+    // (round LD2: the world's draws band the original's colours - the relit stream they banded is gone)
     if (traced && cel_owns_shadows(state)) {
         std::array<float, 3> toward{};
         if (sun_toward(frame_view(state), &toward)) {
@@ -788,8 +779,6 @@ void count_cel_draw(uint8_t flags, bool hull)
     }
     if ((flags & kSurfaceLit) != 0U) {
         ++counts.lit;
-    } else if ((flags & kSurfaceCelStream) != 0U) {
-        ++counts.world_stream;
     } else {
         ++counts.world_bake;
     }

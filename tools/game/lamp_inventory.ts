@@ -1,5 +1,5 @@
 // NOT ORIGINAL - the lamp inventory's table (round LAMPS): which of a level's 3D objects are lamps, as the game's
-// [debug] lamp_inventory=1 lists them (src/render_pc/lamp_inventory.h - the rule and the evidence) in
+// [debug] lamp_inventory=1 lists them (src/render_pc/draft/lamp_inventory.h - the rule and the evidence) in
 // thug2-decomp-lamps\<scene>.json beside the exe once a level with relit data is up.
 //
 //   node tools/game/lamp_inventory.ts <file.json>... [--out <folder>] [--level <name>]

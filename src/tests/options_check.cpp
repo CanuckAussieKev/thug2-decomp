@@ -475,7 +475,7 @@ void check_presets()
         expect(options::preset_of(text) == choice,
                std::string("the ") + core::at(spec.choices, choice).label + " preset recognised once written");
         const std::string changed =
-            options::ini_set(text, {.section = "Graphics", .key = "rt_relit"}, options::preset_of(text) == 3 ? "0" : "1");
+            options::ini_set(text, {.section = "Graphics", .key = "rt_clouds"}, options::preset_of(text) == 3 ? "0" : "1");
         expect(options::preset_of(changed) != choice, std::string("the ") + core::at(spec.choices, choice).label + " preset left by a change");
     }
     // (Ultra on an RTX 50: every effect it sets in effect)
@@ -738,70 +738,31 @@ void check_needs()
     }
     expect(toggled > 150 && held < 15,
            "the needs on other settings toggled (" + std::to_string(toggled) + ", " + std::to_string(held) + " held)");
-    // (the ones held above: the relit mode's knobs follow it - out of effect with it off and nothing forcing it)
-    const config::Resolution relit_off = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_relit", "0"}, {"rt_lights", "0"}});
-    for (const char* key : {"rt_relit_sky_rays", "rt_relit_sun_rays"}) {
-        expect(!relit_off.at(key).in_effect, std::string(key) + " out of effect with the relit mode off");
-    }
 }
 
-// (the offline relit data - engine/gfx/relit_data.h) The level's relit data: without it, with data made from other
-// meshes, or with a bake that has no sunlight, the level keeps the original game's lighting - relit and the lighting
-// passes out of effect, the reason naming the build step; the time of day (with ray tracing) too without data or
-// sunlight - what the level's file says, known when the level arrives (engine/gfx/day_clock.cpp) - but not for data
-// made from other meshes, which the renderer finds on the level's first frame: the simulation's clock never waits on
-// the drawing. A level with data as asked; no level known yet: as asked. The lighting passes turn relit on.
-void check_level_light()
+// (round LD2 - docs/design/lights-data.md) The relit mode and the passes tier are gone: rt_relit, its rays, direct_light
+// and indirect_light are retired (never in effect, the row says why); ray tracing alone lets the lighting passes and the
+// time of day run - nothing forces a mode on.
+void check_light_file_tier()
 {
-    const Ini asked = {{"ray_tracing", "1"}, {"rt_relit", "0"},  {"rt_shadows", "1"}, {"rt_ao", "1"},
-                       {"rt_lights", "auto"}, {"tod", "night"}, {"tod_cycle", "on"}, {"rt_fog", "1"}};
-    const auto level_with = [&asked](config::LevelLight light) {
-        config::Inputs inputs = inputs_of(rtx50(), asked);
-        inputs.level = {.known = true, .light = light};
-        return config::resolve(inputs);
-    };
-    const config::Resolution built = level_with(config::LevelLight::kBuilt);
-    expect(built.on("rt_relit") && built.at("rt_relit").forced && built.on("rt_shadows") && built.on("rt_ao") &&
-               built.value("tod") == "night" && built.value("rt_lights") == "auto",
-           "a level with relit data: relit (turned on), shadows, occlusion, lamps and the time of day as asked");
-    const config::Resolution unknown = config::resolve(inputs_of(rtx50(), asked));
-    expect(unknown.on("rt_relit") && unknown.on("rt_shadows") && unknown.value("tod") == "night",
-           "no level known yet: as asked");
-    const struct {
-        config::LevelLight light;
-        const char* reason;
-        const char* what;
-    } kept[] = {{config::LevelLight::kMissing, t::kLevelLightNotBuilt, "no relit data"},
-                {config::LevelLight::kStale, t::kLevelLightOutOfDate, "relit data made from other meshes"},
-                {config::LevelLight::kNoModel, t::kLevelNotTakenApart, "a bake with no sunlight"}};
-    for (const auto& each : kept) {
-        const config::Resolution level = level_with(each.light);
-        expect(!level.on("rt_relit") && level.at("rt_relit").reason == each.reason,
-               std::string(each.what) + ": relit out of effect - " + level.at("rt_relit").reason);
-        if (each.light == config::LevelLight::kStale) {
-            expect(level.value("tod") == "night" && level.on("tod_cycle") && level.at("tod_cycle_minutes").in_effect,
-                   std::string(each.what) + ": the time of day as asked (the original's states - relit out)");
-        } else {
-            expect(level.value("tod") == "level" && level.at("tod").reason == each.reason,
-                   std::string(each.what) + ": the time of day out of effect (the level's own) - " + level.at("tod").reason);
-            expect(!level.at("tod_cycle_minutes").in_effect, std::string(each.what) + ": tod_cycle_minutes out of effect");
-        }
-        for (const char* pass : {"rt_shadows", "rt_ao", "rt_lights"}) {
-            expect(!level.at(pass).in_effect, std::string(each.what) + ": " + pass + " out of effect (no pass on a bake)");
-        }
-        // (changed by the physical air: the weather is the sky's aerosol too - in effect whatever the level's lighting)
-        expect(level.on("rt_fog") && level.at("rt_fog_air").in_effect,
-               std::string(each.what) + ": the fog on, the weather in effect");
-        expect(level.at("rt_shadows").reason == each.reason,
-               std::string(each.what) + ": the shadows say why at the root - " + level.at("rt_shadows").reason);
-        expect(std::string(each.reason).find("relit_bake") != std::string::npos ||
-                   each.light == config::LevelLight::kNoModel,
-               std::string(each.what) + ": the reason names the build step");
+    const config::Resolution old = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_relit", "1"}, {"rt_relit_sky_rays", "24"},
+                                                     {"rt_relit_sun_rays", "4"}, {"direct_light", "passes"},
+                                                     {"indirect_light", "passes"}});
+    for (const char* key : {"rt_relit", "rt_relit_sky_rays", "rt_relit_sun_rays"}) {
+        expect(!old.at(key).in_effect && old.at(key).reason == t::kRetiredLightFile, std::string(key) + ": retired - light files");
     }
-    // without ray tracing the time of day is the original's own (tod_manager) - the level's data doesn't matter
-    config::Inputs no_rt = inputs_of(rtx50(), {{"ray_tracing", "0"}, {"tod", "dusk"}});
-    no_rt.level = {.known = true, .light = config::LevelLight::kMissing};
-    expect(config::resolve(no_rt).value("tod") == "dusk", "ray tracing off: the time of day without relit data");
+    for (const char* key : {"direct_light", "indirect_light"}) {
+        expect(!old.at(key).in_effect && old.at(key).reason == t::kRetiredPassesTier, std::string(key) + ": retired - the passes tier");
+    }
+    const config::Resolution lit = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_shadows", "1"}, {"rt_ao", "1"}, {"rt_gi", "1"},
+                                                     {"rt_lights", "auto"}, {"tod", "night"}, {"tod_cycle", "on"},
+                                                     {"rt_fog", "1"}, {"rt_fog_god_rays", "1"}});
+    expect(lit.on("rt_shadows") && lit.on("rt_ao") && lit.on("rt_gi") && lit.value("rt_lights") == "auto" &&
+               lit.value("tod") == "night" && lit.on("tod_cycle") && lit.on("rt_fog_god_rays"),
+           "ray tracing alone: the lighting passes, the lamps, the time of day and the god rays as asked");
+    const config::Resolution no_rt = resolve(rtx50(), {{"ray_tracing", "0"}, {"rt_shadows", "1"}, {"tod", "night"}});
+    expect(!no_rt.on("rt_shadows") && no_rt.value("tod") == "night",
+           "without ray tracing: no lighting pass; the time of day the original's states (tod_manager.h)");
 }
 
 // (the time of day's clock - engine/gfx/day_clock.h) A network session: the time of day stays in effect, limited to its
@@ -811,7 +772,7 @@ void check_network_limit()
 {
     const Ini asked = {{"ray_tracing", "1"}, {"tod", "dusk"}, {"tod_cycle", "on"}};
     config::Inputs online = inputs_of(rtx50(), asked);
-    online.level = {.known = true, .light = config::LevelLight::kBuilt, .network = true};
+    online.level = {.known = true, .network = true};
     const config::Resolution limited = config::resolve(online);
     for (const char* key : {"tod", "tod_cycle"}) {
         expect(limited.at(key).in_effect && limited.at(key).limits.size() == 1 &&
@@ -823,7 +784,7 @@ void check_network_limit()
     const config::Resolution offline = config::resolve(online);
     expect(offline.at("tod").limits.empty() && offline.limited.empty(), "offline: no limit");
     config::Inputs idle = inputs_of(rtx50(), {{"ray_tracing", "1"}});
-    idle.level = {.known = true, .light = config::LevelLight::kBuilt, .network = true};
+    idle.level = {.known = true, .network = true};
     expect(config::resolve(idle).limited.empty(), "online with the level's own time (tod=level, no cycle): no limit");
 }
 
@@ -837,9 +798,7 @@ void check_capabilities()
         const config::Setting& setting = core::at(all, i);
         for (const config::Need& need : setting.needs) {
             if (need.cond.op != config::Cond::Op::kHas || need.cond.cap == config::Cap::kLevelWithoutFog ||
-                need.cond.cap == config::Cap::kLevelOutdoor || need.cond.cap == config::Cap::kLevelLightData ||
-                need.cond.cap == config::Cap::kLevelLightCurrent ||
-                need.cond.cap == config::Cap::kLevelTakenApart) { // (the level's facts: own cases below)
+                need.cond.cap == config::Cap::kLevelOutdoor) { // (the level's facts: own cases below)
                 continue;
             }
             ++taken;
@@ -900,32 +859,23 @@ void check_capabilities()
     // (the offline relit data) the draw-time de-lighting, the bounce pass, the in-game analysis's knobs retired - never
     // in effect, "No longer used" / relit's own bounce
     const config::Resolution asked_retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_pbr", "1"}, {"rt_delight", "1"},
-                                                              {"rt_gi", "1"}, {"rt_relit", "1"}, {"rt_relit_detail", "0.5"},
-                                                              {"rt_relit_cache", "0"}});
-    for (const char* key : {"rt_delight", "rt_delight_strength", "rt_relit_detail", "rt_relit_cache"}) {
+                                                              {"rt_gi", "1"}});
+    for (const char* key : {"rt_delight", "rt_delight_strength"}) {
         expect(!asked_retired.at(key).in_effect && !asked_retired.at(key).reason.empty(),
                std::string(key) + ": retired (" + asked_retired.at(key).reason + ")");
     }
     // (lighting round A) the bounce light per pixel back - from the relit light store, relit on with it; one shadow
     // model (strength, the sky test, the bake's agreement retired); relit as the surfaces' colours lit (its blend with
     // the bake and its residual retired)
-    expect(asked_retired.at("rt_gi").in_effect && asked_retired.at("rt_relit").in_effect,
-           "rt_gi: in effect again on a relit level (the bounce light per pixel)");
-    const config::Resolution gi_alone = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_gi", "1"}});
-    expect(gi_alone.at("rt_relit").in_effect, "rt_gi turns rt_relit on (it replaces relit's own bounce)");
+    expect(asked_retired.at("rt_gi").in_effect, "rt_gi: in effect (the bounce light per pixel in a view not lit per surface)");
     const config::Resolution old_keys =
         resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_relit", "1"}, {"rt_shadows", "1"}, {"rt_shadow_strength", "0.5"},
-                          {"rt_shadow_match_bake", "1"}, {"rt_shadow_covered", "0"}, {"rt_shadow_sky_rays", "5"},
-                          {"rt_relit_strength", "0.5"}, {"rt_relit_residual", "1"}});
+                          {"rt_shadow_match_bake", "1"}, {"rt_shadow_covered", "0"}, {"rt_shadow_sky_rays", "5"}});
     for (const char* key : {"rt_shadow_strength", "rt_shadow_match_bake", "rt_shadow_covered", "rt_shadow_sky_rays"}) {
         expect(!old_keys.at(key).in_effect && old_keys.at(key).reason == t::kOneShadowModel,
                std::string(key) + ": retired - one shadow model");
     }
-    for (const char* key : {"rt_relit_strength", "rt_relit_residual"}) {
-        expect(!old_keys.at(key).in_effect && old_keys.at(key).reason == t::kRelitPhysical,
-               std::string(key) + ": retired - relit lit physically");
-    }
-    check_level_light();
+    check_light_file_tier();
     check_network_limit();
 }
 
@@ -934,10 +884,10 @@ void check_machines()
 {
     const Ini ini = {{"ray_tracing", "1"}, {"rt_shadows", "1"},     {"rt_shadow_rays", "4"},     {"rt_ao", "1"},
                      {"upscaler", "dlss"}, {"frame_generation", "4x"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
-                     {"msaa", "4"},        {"grass", "1"},          {"rt_relit", "1"},             {"texture_set", "seedvr2"}};
+                     {"msaa", "4"},        {"grass", "1"},          {"texture_set", "seedvr2"}};
     // RTX 50: everything as asked; DLSS-G makes 4x, Reflex on with it
     const config::Resolution r50 = resolve(rtx50(), ini);
-    expect(r50.on("rt_shadows") && r50.on("rt_relit") && r50.on("rt_pbr"), "RTX 50: the effects on");
+    expect(r50.on("rt_shadows") && r50.on("rt_pbr"), "RTX 50: the effects on");
     expect(r50.value("frame_generation") == "4x" && r50.value("upscaler") == "dlss", "RTX 50: 4x frame generation over DLSS");
     expect(r50.on("ray_reconstruction"), "RTX 50: Ray Reconstruction in effect");
     expect(r50.value("reflex") == "on" && r50.at("reflex").forced && r50.at("reflex").reason == t::kOnForFrameGeneration,
@@ -945,15 +895,8 @@ void check_machines()
     expect(!r50.at("msaa").in_effect && r50.value("msaa") == "0" && r50.at("msaa").reason == t::kOffWhileUpscaling,
            "RTX 50: msaa off while upscaling");
     expect(!r50.on("rt_ao_denoise") || !r50.on("rt_ao"), "RTX 50: no AO denoiser while Ray Reconstruction cleans it up");
-    {
-        Ini unrelit = ini;
-        std::erase_if(unrelit, [](const auto& each) { return each.first == "rt_relit"; });
-        const config::Resolution plain = resolve(rtx50(), unrelit);
-        expect(plain.on("rt_relit") && plain.at("rt_relit").forced && plain.at("rt_relit").reason == t::kOnForLighting,
-               "RTX 50 without relit asked: the lighting passes turn it on (none on a bake)");
-        expect(!plain.on("rt_ao_denoise") && plain.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
-               "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
-    }
+    expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
+           "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
     expect(r50.value("texture_set") == "original" && r50.at("texture_set").reason == t::kNotInstalled,
            "a texture set that isn't installed: the original");
     expect(r50.on("grass"), "RTX 50: grass");
@@ -972,12 +915,12 @@ void check_machines()
     expect(!ramd.on("reflex") && !ramd.at("reflex").forced, "AMD: no Reflex");
     expect(!ramd.on("ray_reconstruction") && ramd.at("ray_reconstruction").reason == t::kNeedsDlss,
            "AMD: no Ray Reconstruction - it needs DLSS");
-    expect(ramd.on("rt_shadows") && ramd.on("rt_relit"), "AMD: ray tracing works");
+    expect(ramd.on("rt_shadows"), "AMD: ray tracing works");
     expect(ramd.on("rt_ao_denoise"), "AMD: the occlusion's own denoiser");
     // no ray tracing GPU: every ray-traced effect out, with the root reason
     const config::Resolution nort = resolve(no_rt_gpu(), ini);
     expect(!nort.on("ray_tracing") && nort.at("ray_tracing").reason == t::kNeedsRayGpu, "no RT GPU: ray tracing out");
-    for (const char* key : {"rt_shadows", "rt_ao", "rt_relit"}) {
+    for (const char* key : {"rt_shadows", "rt_ao"}) {
         expect(!nort.at(key).in_effect && nort.at(key).reason == t::kNeedsRayGpu,
                std::string("no RT GPU: ") + key + " out - " + nort.at(key).reason);
     }
@@ -1025,27 +968,19 @@ void check_forces_and_conflicts()
            "DLSS-G asked on AMD: FSR's");
     const config::Resolution no_fg = resolve(rtx50(), {{"frame_generation_provider", "dlss"}});
     expect(!no_fg.at("frame_generation_provider").in_effect, "a provider without frame generation: out of effect");
-    // the relit mode: forced on by the time of day; its knobs in effect with it
     const config::Resolution tod = resolve(rtx50(), {{"ray_tracing", "1"}, {"tod", "night"}});
-    expect(tod.on("rt_relit") && tod.at("rt_relit").reason == t::kOnForTimeOfDay, "tod=night: relit on");
-    expect(tod.at("rt_relit_sky_rays").in_effect, "relit forced on: its rays in effect");
     // (round S) the moon's phase: in effect with the clock
     expect(tod.at("tod_moon").in_effect && tod.value("tod_moon") == "full", "tod_moon: full by default, with the clock");
     expect(!resolve(rtx50(), {}).at("tod_moon").in_effect, "tod_moon: out of effect without the clock");
     const config::Resolution cycle = resolve(rtx50(), {{"ray_tracing", "1"}, {"tod_cycle", "on"}});
-    expect(cycle.on("rt_relit") && cycle.at("tod_cycle_minutes").in_effect, "the day cycle: relit on, its length in effect");
-    const config::Resolution levels = resolve(rtx50(), {{"ray_tracing", "1"}, {"tod_levels", "NO:night,AU:level"}});
-    expect(levels.on("rt_relit"), "tod_levels with a time: relit on");
-    const config::Resolution level_only = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_lights", "0"}, {"tod_levels", "AU:level"}});
-    expect(!level_only.on("rt_relit"), "tod_levels with the levels' own: relit as asked (off)");
+    expect(cycle.at("tod_cycle_minutes").in_effect, "the day cycle: its length in effect");
     const config::Resolution tod_nort = resolve(no_rt_gpu(), {{"ray_tracing", "1"}, {"tod", "night"}});
-    expect(!tod_nort.on("rt_relit") && tod_nort.at("rt_relit").reason == t::kNeedsRayGpu, "tod without RT: relit asked, out");
     expect(!tod_nort.at("tod_cycle_minutes").in_effect, "no day cycle: its length out of effect");
     // (round S) rt_sun_source and rt_shadow_softness retired: the clock's sun is the sun; the shadows' cone the light's own
     const config::Resolution retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_sun_source", "game"},
                                                          {"rt_shadow_softness", "2"}, {"tod", "dusk"}});
     expect(!retired.at("rt_sun_source").in_effect && !retired.at("rt_shadow_softness").in_effect &&
-               retired.at("tod").conflicts.empty() && retired.on("rt_relit"),
+               retired.at("tod").conflicts.empty(),
            "rt_sun_source / rt_shadow_softness retired: the clock's sun, the light's own size");
     // THUGPRO's lobbies speak its messages
     const config::Resolution thugpro = resolve(rtx50(), {{"Miscellaneous/OnlineGameName", "thugpro"}});
@@ -1066,10 +1001,10 @@ void check_forces_and_conflicts()
     // the haze, its air and the sky model; smooth curves' strength; the grade under an art style with its own
     // (changed by the physical air) the weather: clear by default; the ini's old numbers and "cinematic" as its steps;
     // the sky's aerosol too - in effect with the real sky or the sky model alone
-    const config::Resolution air = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_relit", "1"}});
+    const config::Resolution air = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}});
     expect(air.value("rt_fog_air") == "clear" && air.at("rt_fog_air").in_effect, "the weather: clear");
     const config::Resolution air_two =
-        resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_relit", "1"}, {"rt_fog_air", "2"}});
+        resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_air", "2"}});
     expect(air_two.value("rt_fog_air") == "misty", "rt_fog_air=2: misty");
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_air", "cinematic"}}).value("rt_fog_air") ==
                "hazy",
@@ -1078,12 +1013,9 @@ void check_forces_and_conflicts()
            "the weather with the real sky alone: in effect");
     expect(!resolve(rtx50(), {{"rt_fog_air", "hazy"}}).at("rt_fog_air").in_effect,
            "the weather without the fog or a sky: out");
-    const config::Resolution air_unrelit =
-        resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_relit", "0"}, {"rt_lights", "0"}});
-    // (added by the god rays) on by default with the fog and the relit level; on or off (an older ini's strong: on);
-    // out without relit
+    // (added by the god rays) on by default with the fog; on or off (an older ini's strong: on)
     expect(air.value("rt_fog_god_rays") == "1" && air.at("rt_fog_god_rays").in_effect, "the god rays: on by default");
-    expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_relit", "1"}, {"rt_fog_god_rays", "2"}})
+    expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_god_rays", "2"}})
                    .value("rt_fog_god_rays") == "1",
            "rt_fog_god_rays=2 (an older ini's strong): on");
     // (retired by the physical air: the knobs that tuned the light toward a look)
@@ -1095,8 +1027,7 @@ void check_forces_and_conflicts()
                     .in_effect,
                std::string(retired) + " is retired (physical)");
     }
-    expect(!air_unrelit.at("rt_fog_god_rays").in_effect, "the god rays need relit lighting");
-    expect(!resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_relit", "1"}}).at("rt_fog_god_rays").in_effect,
+    expect(!resolve(rtx50(), {{"ray_tracing", "1"}}).at("rt_fog_god_rays").in_effect,
            "the god rays need rt_fog");
     // (added by the low sun's glare; round S: the eye - on / off) the auto exposure on by default - (round F) on Vulkan
     // whatever rt_hdr says

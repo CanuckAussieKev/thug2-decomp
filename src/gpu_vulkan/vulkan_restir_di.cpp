@@ -2640,10 +2640,8 @@ bool wanted(Backend& state)
     if (!settings.on) {
         return false;
     }
-    // (round GRIT: auto is ReSTIR with or without Ray Reconstruction - one lighting path; without it the upscaler's own
-    // temporal accumulation takes the noise. Before, auto fell back to the lamps pass: another light, most lamps unlit)
-    const bool restir = settings.direct != RtDirectLight::kPasses;
-    return restir && surface_inputs(state) != nullptr;
+    // (round GRIT: ReSTIR with or without Ray Reconstruction - one lighting path; round LD2: the lamps pass's tier gone)
+    return surface_inputs(state) != nullptr;
 }
 
 // The local lights kept up for this frame (see restir_local_lights): a finished scan taken into use, a new one recorded when
@@ -2742,7 +2740,7 @@ bool keep_light_pool(Backend& state, RestirState& own, VkCommandBuffer commands,
     RestirBlock block;
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), 0U, 0U};
-    block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(state.frames.serial()), 0U};
+    block.counts = {own.entries, own.lamp_count, light_sequence_frame(state), 0U};
     block.params = {0U, 0U, 0U, ++own.pool_seed * kPoolSeedStep};
     std::array<uint8_t, sizeof(RestirBlock)> bytes{};
     std::memcpy(bytes.data(), &block, sizeof(block));
@@ -2939,6 +2937,15 @@ void forget_restir_history_locked()
     for (DiLayer& layer : restir_state().layers) {
         layer.history = false;
     }
+}
+
+void restart_restir_sequence_locked()
+{
+    forget_restir_history_locked();
+    RestirState& own = restir_state();
+    own.frames = 0;
+    own.pool_seed = 0;
+    own.pool_serial = 0; // (the pool made again at the next frame, from the sequence's start)
 }
 
 void set_restir_accumulate(bool on)

@@ -3,15 +3,10 @@
 //
 // Quads are drawn through render::Gpu with the game's single-texture material shader (kTextureVertexX4, a white texture:
 // the output is the light, 2 x v0) into a 16-bit float target and read back:
-//   - the processor's twins (rt_cel.h): the shadow colour's text, the sun's bands, the stream's words;
-//   - bands of a lit gradient (the relit world's stream: N.L from 0 at the left to 1 at the right) with 2, 3 and 4 bands:
-//     every pixel away from an edge the twin's value, the row's plateaus as many as the bands, each edge at most two
-//     pixels wide, the shadow band tinted by the shadow colour (its blue over red the colour's);
+//   - the processor's twins (rt_cel.h): the shadow colour's text, the sun's bands;
 //   - the bake banded (no stream): a vertex-colour gradient in steps of the bake's stops, the twin's value;
 //   - lit by a light (an object): N.L across the quad in bands, then the rim band where the normal turns from the eye;
-//   - hard shadows (a device with ray tracing; this check's own acceleration structures): a ground lit from the stream
-//     whose vertices say "no sun" (their share 0) - the sun's visibility traced per pixel instead -, an occluder above it:
-//     every pixel lit or in the shadow band as the processor's ray says, nothing between but along the edge;
+//   (round LD2: the relit world's stream - its bands and its traced shadows - deleted with the relit world)
 //   - outlines: a lit cube's inverted hull (ink round its silhouette, none further out, its faces unchanged) and the
 //     world's lines from the depth (on a box's edge, none inside it or on the sky);
 //   - flatter textures: a checkerboard's contrast lower with rt_cel_flatten;
@@ -49,7 +44,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_cel.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -242,25 +237,8 @@ uint32_t word_of(const Vec3& rgb, float alpha)
 }
 // A channel as the vertex colour carries it (a byte).
 float as_byte(float value) { return std::round(clamp01(value) * kByteMax) / kByteMax; }
-// (round L - the light store's layout, rt_cel.h) A vertex's stream: the ambient and the residual as light - each channel
-// a byte's value doubled, as the twins read them (the 8-bit store's light x 128 of 255) - in RGB9E5 words, the tint and
-// its share a D3DCOLOR, N.L and the stream's flag in the flags word.
-// (round BAKEALB) A tint as the cases give it - a byte's value doubled, as the light - held in the stream's tint word (a byte
-// x rt_relit.h kRelitTintPerByte): the tint the device reads back
-float stream_tint(float value) { return std::round(as_byte(value) * kTwo * rt::kRelitTintPerByte) / rt::kRelitTintPerByte; }
-rt::CelWords cel_words(const Vec3& ambient, float n_dot_l, const Vec3& tint, float share, const Vec3& residual)
-{
-    const auto light = [](const Vec3& value) {
-        return rt::store_light({as_byte(core::at(value, 0)) * 2.0F, as_byte(core::at(value, 1)) * 2.0F,
-                                as_byte(core::at(value, 2)) * 2.0F});
-    };
-    const auto byte = [](float value) { return static_cast<uint32_t>(std::lround(clamp01(value) * kByteMax)); };
-    const uint32_t flags = rt::kCelHasStream | (byte(n_dot_l) << kRedShift);
-    const float tint_byte = rt::kRelitTintPerByte / kByteMax; // (word_of's 0 - 1 a byte)
-    const Vec3 stored{stream_tint(core::at(tint, 0)) * tint_byte, stream_tint(core::at(tint, 1)) * tint_byte,
-                      stream_tint(core::at(tint, 2)) * tint_byte};
-    return {light(ambient), word_of(stored, share), light(residual), 0U, 0U, 0U, flags, 0U};
-}
+// (round LD2 - engine/gfx/light_store.h) A world vertex's light store: its flags (it has a store), no emission.
+rt::StoreWords store_words() { return rt::store_words(0U, {}); }
 
 // --- the device's picture ------------------------------------------------------------------------------------------------
 
@@ -429,7 +407,7 @@ GpuVertexBuffer* buffer_of(render::Gpu& gpu, std::span<const std::byte> bytes)
     return buffer;
 }
 
-Drawn draw_triangles(render::Gpu& gpu, std::span<const Vertex> vertices, std::span<const rt::CelWords> stream)
+Drawn draw_triangles(render::Gpu& gpu, std::span<const Vertex> vertices, std::span<const rt::StoreWords> stream)
 {
     Drawn drawn;
     drawn.vertices = buffer_of(gpu, std::as_bytes(vertices));
@@ -459,7 +437,7 @@ void release(render::Gpu& gpu, const Drawn& drawn)
 void check_source_forgets_buffers(render::Gpu& gpu, Tally* tally)
 {
     const std::array<Vertex, 3> vertices{};
-    const std::array<rt::CelWords, 3> words{};
+    const std::array<rt::StoreWords, 3> words{};
     for (const bool vertices_first : {true, false}) {
         GpuVertexBuffer* drawn = buffer_of(gpu, std::as_bytes(std::span(vertices)));
         GpuVertexBuffer* stream = buffer_of(gpu, std::as_bytes(std::span(words)));
@@ -480,13 +458,13 @@ void check_source_forgets_buffers(render::Gpu& gpu, Tally* tally)
 struct Corners {
     std::array<uint32_t, 4> colour{};
     std::array<Vec3, 4> normal{};
-    std::array<rt::CelWords, 4> stream{};
+    std::array<rt::StoreWords, 4> stream{};
     std::array<std::array<float, 2>, 4> uv{};
 };
 constexpr std::array<std::size_t, 6> kQuadOrder{0, 1, 2, 0, 2, 3};
 
 std::vector<Vertex> quad_vertices(float x0, float x1, float y0, float y1, float z, const Corners& corners,
-                                  std::vector<rt::CelWords>* stream)
+                                  std::vector<rt::StoreWords>* stream)
 {
     const std::array<Vec3, 4> at{{{x0, y1, z}, {x1, y1, z}, {x1, y0, z}, {x0, y0, z}}};
     std::vector<Vertex> vertices;
@@ -581,50 +559,6 @@ void check_twins(Tally* tally)
         levels_ok = levels_ok && seen.size() == bands && seen.front() == 0.0F && seen.back() == 1.0F;
     }
     tally->check(levels_ok, "the sun's bands: exactly `bands` levels from 0 to 1 (2, 3, 4)");
-    // the stream's words: a known vertex - its parts and the bytes they make (light x 128, shares x 255)
-    constexpr Vec3 kModelSky{0.4F, 0.4F, 0.5F};
-    constexpr Vec3 kModelBounce{0.5F, 0.5F, 0.5F};
-    constexpr float kVertexShare = 0.5F;
-    constexpr float kVertexSky = 0.5F;
-    constexpr Vec3 kVertexBounce{0.2F, 0.2F, 0.2F};
-    constexpr Vec3 kVertexTint{1.5F, 1.0F, 0.5F};
-    constexpr Vec3 kVertexResidual{0.25F, 0.0F, 0.0F};
-    constexpr uint32_t kFull = 255;
-    // (lighting round A2: the bounce's coefficient 1 - B is radiance in the light's unit)
-    // (round MATALB: the store's tint word the neutral 1 whatever the bake's tint - rt_relit.h kRelitStoreTint x
-    // kRelitTintPerByte; the lamps' word L alone, not x the tint)
-    constexpr uint32_t kTintRed = 64;
-    constexpr uint32_t kShareByte = 128;  // (0.5)
-    constexpr uint32_t kByteBits = 0xFFU;
-    rt::RelitModel model;
-    model.valid = true;
-    model.sun = {1.0F, 1.0F, 1.0F};
-    model.sky = kModelSky;
-    model.bounce = kModelBounce;
-    rt::RelitVertex vertex;
-    vertex.used = true;
-    vertex.normal = {0.0F, 1.0F, 0.0F};
-    vertex.sun = kVertexShare;
-    vertex.sky = kVertexSky;
-    vertex.bounce = kVertexBounce;
-    vertex.tint = kVertexTint;
-    vertex.lamp = kVertexResidual; // (lighting round A: the lamps' light L - word 2 holds it on the surface)
-    const rt::CelWords words =
-        rt::cel_stream_words(model, vertex, {.toward = {0.0F, 1.0F, 0.0F}, .sun = model.sun, .sky = model.sky, .lamps = 1.0F});
-    const auto channel = [](uint32_t word, uint32_t shift) { return (word >> shift) & kByteBits; };
-    // (round L: the light words physical light - RGB9E5, read back within its 9 bits -, the tint a byte x 64, N.L and the
-    // flag in the flags word)
-    const rt::StreamParts parts = rt::stream_parts(words);
-    const auto close_to = [](float got, float want) { return std::abs(got - want) <= 0.004F * std::max(want, 0.1F); };
-    const bool words_ok =
-                          close_to(std::get<0>(parts.ambient), 0.4F) && close_to(std::get<2>(parts.ambient), 0.45F) &&
-                          channel(std::get<1>(words), kRedShift) == kTintRed &&
-                          channel(std::get<1>(words), kAlphaShift) == kShareByte &&
-                          close_to(std::get<0>(parts.lamps), 0.25F) && parts.n_dot_l == 1.0F && parts.valid &&
-                          channel(std::get<rt::kCelFlagsWord>(words), kAlphaShift) == kFull;
-    vertex.used = false;
-    const bool unused = rt::cel_stream_words(model, vertex, {}) == rt::kCelNoStream;
-    tally->check(words_ok && unused, "the stream's words: ambient, N.L, tint, share, residual, the flag; an unused vertex none");
 }
 
 // --- the cases ------------------------------------------------------------------------------------------------------------
@@ -683,77 +617,6 @@ Plateaus plateaus_of(const Picture& picture, uint32_t row, uint32_t first, uint3
         value = now;
     }
     return out;
-}
-
-void check_stream_bands(render::Gpu& gpu, const Scene& scene, uint32_t bands, Tally* tally)
-{
-    const rt::CelSettings settings = settings_with(bands);
-    vk::set_cel_settings(settings);
-    rt::set_cel_world({.relit = true, .sun = kSun, .toward = {0.0F, 1.0F, 0.0F}});
-    Corners corners;
-    for (std::size_t corner = 0; corner < 4; ++corner) {
-        const bool right = corner == 1 || corner == 2;
-        corners.colour.at(corner) = kGreyVertex;
-        corners.normal.at(corner) = {0.0F, 0.0F, -1.0F};
-        corners.stream.at(corner) =
-            cel_words(scale(kAmbient, kMid), right ? 1.0F : 0.0F, {kMid, kMid, kMid}, 1.0F, {0.0F, 0.0F, 0.0F});
-    }
-    std::vector<rt::CelWords> stream;
-    const std::vector<Vertex> vertices = quad_vertices(-kQuadHalf, kQuadHalf, -kQuadHalf, kQuadHalf, kQuadZ, corners, &stream);
-    begin(gpu, scene);
-    set_state(gpu, scene.shader, scene.white, nullptr);
-    const Drawn drawn = draw_triangles(gpu, vertices, stream);
-    const Picture picture = finish(gpu, scene);
-    release(gpu, drawn);
-    if (!picture.read) {
-        tally->check(false, "bands: read back");
-        return;
-    }
-    // the twin per pixel, away from the band's edges
-    const float ambient_light = as_byte(kMid * kQuadAmbient) * kTwo;
-    const Vec3 ambient = {ambient_light, ambient_light, ambient_light};
-    std::size_t judged = 0;
-    std::size_t within = 0;
-    float worst = 0.0F;
-    const auto steps = static_cast<float>(bands - 1);
-    for (uint32_t py = 0; py < kSize; py += 2) {
-        for (uint32_t px = 0; px < kSize; ++px) {
-            const float along = across({.column = px, .row = py}, kQuad);
-            if (along < 0.0F) {
-                continue;
-            }
-            const float band_t = (along * steps) + rt::kCelBandBias;
-            const float part = band_t - std::floor(band_t);
-            constexpr float kEdgeShare = 0.04F; // (of a step: pixels this near an edge left out)
-            if (std::abs(part - kMid) < kEdgeShare * steps) {
-                continue;
-            }
-            const float tint = stream_tint(kMid);
-            const rt::CelStreamPixel pixel{.ambient = ambient, .n_dot_l = along, .tint = {tint, tint, tint}, .share = 1.0F, .residual = {}};
-            const std::array<float, 3> want = rt::cel_world_light(settings, kSun, pixel, 1.0F, {});
-            const Vec3& got = picture.at(px, py);
-            float difference = 0.0F;
-            for (std::size_t channel = 0; channel < 3; ++channel) {
-                difference = std::max(difference, std::abs(core::at(got, channel) - clamp01(core::at(want, channel))));
-            }
-            ++judged;
-            within += difference <= kTolerance ? 1U : 0U;
-            worst = std::max(worst, difference);
-        }
-    }
-    const Plateaus row = plateaus_of(picture, kSize / 2, kInsideFirst, kInsideLast);
-    tally->check(judged > kLeastJudged && within == judged,
-                 text::format("%u bands: %zu pixels the twin's (worst %.4f)", bands, judged, static_cast<double>(worst)));
-    tally->check(row.values.size() == bands && row.widest_edge <= 2,
-                 text::format("%u bands: %zu plateaus along a row, each edge %d pixel%s wide at most", bands, row.values.size(),
-                              row.widest_edge, row.widest_edge == 1 ? "" : "s"));
-    // the shadow band's tint: its blue over red the shadow colour's
-    const Vec3& dark = picture.at(kInsideFirst, kSize / 2);
-    const float ratio = core::at(dark, 2) / std::max(core::at(dark, 0), kLeastLuma);
-    const float want_ratio = std::get<2>(settings.shadow_colour) / std::get<0>(settings.shadow_colour);
-    tally->check(std::abs(ratio - want_ratio) < kRatioTolerance * want_ratio && picture.finite,
-                 text::format("%u bands: the shadow band tinted (blue / red %.3f, the colour's %.3f); every pixel finite", bands,
-                              static_cast<double>(ratio), static_cast<double>(want_ratio)));
 }
 
 void check_bake_bands(render::Gpu& gpu, const Scene& scene, Tally* tally)
@@ -1207,68 +1070,6 @@ ShadowTally count_shadow_pixels(const Picture& picture, const std::array<float, 
     return out;
 }
 
-void check_shadows(render::Gpu& gpu, const Scene& scene, Tally* tally)
-{
-    vk::Backend& state = vk::backend();
-    if (!state.context.ray_tracing_enabled()) {
-        text::print("  (no ray tracing on this device: the traced shadows not checked)\n");
-        return;
-    }
-    Traced traced;
-    bool made = false;
-    {
-        const std::scoped_lock lock(state.mutex);
-        made = make_traced(state, &traced);
-        vk::cel_set_scene_locked(made ? traced.top : VK_NULL_HANDLE);
-    }
-    tally->check(made, "hard shadows: the occluder's acceleration structures made");
-    if (!made) {
-        return;
-    }
-    const rt::CelSettings settings = settings_with(3);
-    vk::set_cel_settings(settings);
-    rt::set_cel_world({.relit = true, .sun = kSun, .toward = kSunToward});
-    // the ground: N.L 1 everywhere, its vertices' own share of the sun 0 - only the traced visibility lights it
-    const std::array<Vec3, 4> at{{{core::at(kGroundX, 0), kGroundY, core::at(kGroundZ, 1)},
-                                  {core::at(kGroundX, 1), kGroundY, core::at(kGroundZ, 1)},
-                                  {core::at(kGroundX, 1), kGroundY, core::at(kGroundZ, 0)},
-                                  {core::at(kGroundX, 0), kGroundY, core::at(kGroundZ, 0)}}};
-    std::vector<Vertex> vertices;
-    std::vector<rt::CelWords> stream;
-    for (const std::size_t corner : kQuadOrder) {
-        vertices.push_back({.position = core::at(at, corner), .normal = {0.0F, 1.0F, 0.0F}, .colour = kGreyVertex, .uv = {}});
-        stream.push_back(cel_words(scale(kAmbient, kMid), 1.0F, {kMid, kMid, kMid}, 0.0F, {}));
-    }
-    begin(gpu, scene);
-    set_state(gpu, scene.shader, scene.white, nullptr);
-    const uint64_t shadowed_before = vk::cel_counts().shadowed;
-    const Drawn drawn = draw_triangles(gpu, vertices, stream);
-    const Picture picture = finish(gpu, scene);
-    release(gpu, drawn);
-    const bool traced_draw = vk::cel_counts().shadowed > shadowed_before;
-    const float ambient_light = as_byte(kMid * kQuadAmbient) * kTwo;
-    const Vec3 ambient{ambient_light, ambient_light, ambient_light};
-    const float tint = stream_tint(kMid);
-    const rt::CelStreamPixel pixel{.ambient = ambient, .n_dot_l = 1.0F, .tint = {tint, tint, tint}, .share = 0.0F, .residual = {}};
-    const std::array<float, 3> lit_colour = rt::cel_world_light(settings, kSun, pixel, 1.0F, {});
-    const std::array<float, 3> shadow_colour = rt::cel_world_light(settings, kSun, pixel, 0.0F, {});
-    const ShadowTally counted = count_shadow_pixels(picture, lit_colour, shadow_colour);
-    const std::size_t judged = counted.judged;
-    const std::size_t right = counted.right;
-    const std::size_t in_shadow = counted.in_shadow;
-    const std::size_t between = counted.between;
-    const std::size_t edge_pixels = counted.edge;
-    tally->check(traced_draw && judged > kLeastJudged && in_shadow > kLeastShadowed && right == judged && between == 0 && picture.finite,
-                 text::format("hard shadows: %zu ground pixels (%zu in the occluder's shadow) lit or in the shadow band as the "
-                              "processor's ray says (%zu right), none between; %zu edge pixels left out",
-                              judged, in_shadow, right, edge_pixels));
-    {
-        const std::scoped_lock lock(state.mutex);
-        vk::cel_set_scene_locked(VK_NULL_HANDLE);
-        release_traced(state, &traced);
-    }
-}
-
 // --- outlines ------------------------------------------------------------------------------------------------------------
 
 // A cube's placing: its half side, its centre's depth, its turn about y.
@@ -1662,11 +1463,11 @@ void measure_cost(render::Gpu& gpu, render::GpuPixelShader* shader, GpuTexture* 
             vk::cel_set_scene_locked(mode.traced ? traced.top : VK_NULL_HANDLE);
         }
         Corners corners;
-        std::vector<rt::CelWords> stream;
+        std::vector<rt::StoreWords> stream;
         for (std::size_t corner = 0; corner < 4; ++corner) {
             corners.colour.at(corner) = kGreyVertex;
             corners.normal.at(corner) = kTiltedNormal;
-            corners.stream.at(corner) = cel_words(scale(kAmbient, kMid), 1.0F, {kMid, kMid, kMid}, 0.0F, {});
+            corners.stream.at(corner) = store_words();
         }
         const std::vector<Vertex> vertices =
             quad_vertices(-400.0F, 400.0F, -400.0F, 400.0F, 120.0F, corners, mode.lit ? nullptr : &stream);
@@ -1829,12 +1630,8 @@ int run(const Options& options, SDL_Window* window)
         GpuTexture* checker = checker_texture(gpu);
         const Picture before_any = draw_textured(gpu, scene, checker, rt::CelSettings{});
         gpu.release_texture(checker);
-        for (uint32_t bands = rt::kCelLeastBands; bands <= rt::kCelMostBands; ++bands) {
-            check_stream_bands(gpu, scene, bands, &tally);
-        }
         check_bake_bands(gpu, scene, &tally);
         check_lit(gpu, scene, &tally);
-        check_shadows(gpu, scene, &tally);
         check_hull(gpu, scene, &tally);
         check_world_lines(gpu, scene, &tally);
         check_flatten_and_off(gpu, scene, before_any, &tally);

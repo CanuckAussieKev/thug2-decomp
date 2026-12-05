@@ -30,7 +30,7 @@
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_material_table.h"
-#include "engine/gfx/rt_relit.h"
+#include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_volume_light.h"
@@ -267,55 +267,35 @@ vec4 hit_colour(HitVertices v, vec2 barycentrics)
     return v.colour[0] * (1.0 - barycentrics.x - barycentrics.y) + v.colour[1] * barycentrics.x +
            v.colour[2] * barycentrics.y;
 }
-// (added by the light energy audit) The relit world's light store (engine/gfx/rt_cel.h: eight words a vertex - round L:
-// its light words RGB9E5, physical light in the global unit, x the frame's pre-exposure here - the table's
-// GEOMETRY_LIGHT_EXPOSURE, one value a frame) blended at a hit - how a hit's surface is lit, in the frame's unit (round
-// MATALB: its albedo is its material's - material_albedo -, the store holds light alone).
-struct WorldLight {
-    vec3 ambient;   // the sky's and the bounce's light
-    float n_dot_l;
-    float seen;     // the sun's visibility the colour was written with
-    vec3 lamps;     // the lamps' light on it (L x the lamps on - relit's per-vertex share)
-    vec3 sun;       // the direct light's colour and strength
-    vec3 sky;       // the sky's part of `ambient`
-    float sky_share; // the vertex's K
-    vec3 emit;      // (round L) its own emission (a lamp's lit surface: radiance, not x the tint)
-};
-const WorldLight NO_WORLD_LIGHT = WorldLight(vec3(0.0), 0.0, 0.0, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, vec3(0.0));
-bool hit_world_light(uint instance, uint primitive, vec2 barycentrics, out WorldLight w)
+// The light store at the hit, as stored (the global unit - not x the frame's pre-exposure): the emission,
+// the lamp-texel code when the emission is a lamp drawn in a texture (the flags' blue - rt_lights.h lamp_texel_code; 0:
+// the whole surface emits), whether the mesh is hidden (the flags' alpha 128). False: no store there (none, or an
+// animated vertex). (engine/gfx/light_store.h: kStoreBytes a vertex - the flags, then the emission.)
+bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, out uint texels, out bool hidden)
 {
     GeometryRecord g = geometry_record(instance);
-    w = NO_WORLD_LIGHT;
+    emit = vec3(0.0);
+    texels = 0u;
+    hidden = false;
     uvec3 corners;
     if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
         return false;
     }
     float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
-    // (read before the loop's `s`: the forward pass's THUG2_GEOMETRY_ADDRESS names its own block `s`)
-    float light_exposure = GEOMETRY_LIGHT_EXPOSURE;
     for (uint k = 0u; k < 3u; ++k) {
-        uint at = corners[k] * 32u; // (rt_cel.h kCelStreamBytes)
-        vec4 flags = unpackUnorm4x8(geometry_word(g.light_address, at + 24u)).zyxw; // (B, G, R, A in memory)
-        if (flags.a < 0.75) {
-            return false; // (a vertex the game animates: its colour isn't relit's - or a hidden mesh)
+        uint at = corners[k] * 8u; // (light_store.h kStoreBytes)
+        uint flag_word = geometry_word(g.light_address, at);
+        vec4 flags = unpackUnorm4x8(flag_word).zyxw;
+        if (flags.a < 0.25) {
+            return false; // (an animated vertex: the game's colour, no store)
         }
-        vec4 w1 = unpackUnorm4x8(geometry_word(g.light_address, at + 4u)).zyxw;
-        float s = weights[k];
-        float e = s * light_exposure;
-        w.ambient += stored_light(geometry_word(g.light_address, at)) * e;
-        w.n_dot_l += flags.r * s;
-        w.seen += w1.a * s;
-        w.lamps += stored_light(geometry_word(g.light_address, at + 8u)) * e;
-        w.sun += stored_light(geometry_word(g.light_address, at + 12u)) * e;
-        w.sky += stored_light(geometry_word(g.light_address, at + 16u)) * e;
-        w.sky_share += flags.g * s;
-        w.emit += stored_light(geometry_word(g.light_address, at + 28u)) * e;
+        if (flags.a < 0.75) {
+            hidden = true;
+        }
+        texels = max(texels, flag_word & 255u); // (B, G, R, A in memory: blue the low byte)
+        emit += stored_light(geometry_word(g.light_address, at + 4u)) * weights[k];
     }
     return true;
-}
-vec3 world_light_with(WorldLight w, float seen, vec3 sky)
-{
-    return max(w.ambient - w.sky, vec3(0.0)) + sky + w.sun * (w.n_dot_l * seen) + w.lamps + w.emit;
 }
 // (the objects' shadows) The lights an object is lit by (rt::ObjectLight, three floats a part in its order).
 struct ObjectLight {
@@ -1819,7 +1799,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         row.triangles = static_cast<uint32_t>(std::min<VkDeviceSize>(row.triangles, held));
     }
     row.instance_flags = given.flags;
-    // (added by the light energy audit) the relit world's light stream, read by the passes that light a pixel again
+    // (round LD2) the world's light store (light_store.h: its flags and emission), read by the light list and the passes
     const auto stream = made.light_streams.find(given.mesh);
     if (stream != made.light_streams.end()) {
         Buffer* const light = live_buffer(state, object(stream->second));
@@ -1828,7 +1808,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
             hold(light_version);
             named(2, light);
             row.light_address = address_words(address_of(made.device, light_version.memory));
-            row.light_vertices = static_cast<uint32_t>(light_version.memory.bytes / rt::kCelStreamBytes);
+            row.light_vertices = static_cast<uint32_t>(light_version.memory.bytes / rt::kStoreBytes);
             row.flags |= kGeometryLight;
             // (round SUBPIX) the emission map its store's emission is read through (its slot taken when it was given)
             if (const auto map = made.emission_maps.find(given.mesh); map != made.emission_maps.end()) {
@@ -3875,36 +3855,6 @@ vec3 hit_albedo_at(uint instance, uint primitive, uint id, vec2 barycentrics, ve
 {
     return material_albedo(id, hit_texel_at(instance, primitive, id, barycentrics, uv, vertex_alpha, a, b, c, cone));
 }
-// The light store at the hit, as stored (the global unit - not x the frame's pre-exposure): the emission,
-// the lamp-texel code when the emission is a lamp drawn in a texture (word 6's blue - rt_lights.h lamp_texel_code; 0:
-// the whole surface emits), whether the mesh is hidden (word 6's alpha 128). False: no store there (none, or an animated
-// vertex).
-bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, out uint texels, out bool hidden)
-{
-    GeometryRecord g = geometry_record(instance);
-    emit = vec3(0.0);
-    texels = 0u;
-    hidden = false;
-    uvec3 corners;
-    if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
-        return false;
-    }
-    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint at = corners[k] * 32u; // (rt_cel.h kCelStreamBytes)
-        uint flag_word = geometry_word(g.light_address, at + 24u);
-        vec4 flags = unpackUnorm4x8(flag_word).zyxw;
-        if (flags.a < 0.25) {
-            return false; // (an animated vertex: the game's colour, no store)
-        }
-        if (flags.a < 0.75) {
-            hidden = true;
-        }
-        texels = max(texels, flag_word & 255u); // (B, G, R, A in memory: blue the low byte)
-        emit += stored_light(geometry_word(g.light_address, at + 28u)) * weights[k];
-    }
-    return true;
-}
 vec3 hit_albedo(uint instance, uint primitive, uint id, vec2 barycentrics)
 {
     HitVertices v;
@@ -4258,6 +4208,27 @@ void restart_temporal_state_locked(Backend& state)
     forget_front_layer_history_locked();
     forget_denoise_history_locked(); // (round DENOISE)
     upscale_reset_history_locked();
+}
+
+namespace {
+uint64_t& light_sequence_base()
+{
+    static uint64_t base = 0;
+    return base;
+}
+} // namespace
+
+void restart_light_sequence_locked(Backend& state)
+{
+    restart_temporal_state_locked(state);
+    restart_restir_sequence_locked();
+    restart_restir_gi_sequence_locked();
+    light_sequence_base() = state.frames.serial();
+}
+
+uint32_t light_sequence_frame(const Backend& state)
+{
+    return static_cast<uint32_t>(state.frames.serial() - light_sequence_base());
 }
 
 void create_ray_tracing(Backend& state)

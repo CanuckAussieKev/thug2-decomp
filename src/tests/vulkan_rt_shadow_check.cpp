@@ -50,7 +50,6 @@
 #include "engine/gfx/facade_relief.h"
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/rt_daylight.h"
-#include "engine/gfx/rt_light_field.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/smooth_tess.h"
 #include "gpu_vulkan/gpu_vulkan.h"
