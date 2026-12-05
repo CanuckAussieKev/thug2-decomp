@@ -426,6 +426,22 @@ section 8 on the exposure's range at night.
 - Accept: BA cistern pillars (the green pillar rect), world frozen, `lamps` per-pixel std 5.7 -> under 1.5 under RR and
   natively, block std likewise; `scene_bias` within spread at ba / bas / trq; `motion_error` not worse; cost <= +0.3 ms
   at ba.
+- **As built (round LD5, 2026-12-05).** `gpu_vulkan/vulkan_restir_di.cpp` (kVisibleKeep, kVisibleGlsl, the cells pass,
+  the candidates, the reuse). MegaLights' visible-light hash kept a cell of ReSTIR DI's light grid (128 units), not a
+  screen tile: what each pixel's shading ray found of its chosen light - reached or blocked - is kept 8 frames (512-bit
+  masks of the lights reached and of those blocked, the rays' counts, an inbox of each frame's brightest finds), and the
+  cells pass makes from it a guide table (the 16 seen lights that brought the most, its density the cell's own weights
+  over them). One path for every light the list holds - a light file's emitting triangles, any emitter, the analytic
+  lamps; the sun's and moon's disc are not ReSTIR DI's. No setting, no per-level number.
+  - The target: the unshadowed light's x its expected visibility from the cell - 1 seen lately, 1/128 blocked lately and
+    seen by no ray of the cell, the cell's share of rays that reached their light for a light no ray tried.
+  - The candidates: 2 of 8 from the guide table, 6 from the cell's slots; each weighed by the balance heuristic over both
+    (a fixed count from each technique) - a defensive mixture: unbiased.
+  - The reuse: the spatial step's weights the balance heuristic over the taken surfaces' targets (each by its own cell's
+    record; was 1 / Z), the temporal step's 1 / Z but for a light whose factor changed since last frame.
+  - Check: `thug2_vulkan_restir_check` "a far lamp seen through a hole in a roof" (48 bright lamps hidden over it): guided
+    and unguided within 2 % of the exact light; each pixel's variation x 0.10 of the unguided.
+  - Measured in the game: the round's record (the cistern, a grille at Training, scene_bias, motion_error, frame_bench).
 
 **LD6 - only if measured: seals and shaping.** A seal where the leak check finds a design-unintended gap in a corrected
 level; `shaping` if a level's floods need it.

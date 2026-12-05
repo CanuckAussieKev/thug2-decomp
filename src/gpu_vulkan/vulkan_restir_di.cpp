@@ -183,7 +183,7 @@ constexpr uint32_t kGridKeepFrames = 16;
 //     light's light halved, and an inbox of kVisibleInbox slots - by a hash of the light - where the shading's rays leave
 //     their brightest find of the frame): the lights a pixel finds rarely and then brightly, the spikes, first. Its density
 //     the cell's own weights over its lights (cell_weight - not what they brought: a density that follows the estimates it
-//     makes feeds back on itself, the check's 32 lamps standing still x 10 the per-frame error). kGuidedCandidates of a
+//     makes feeds back on itself: the check's 32 lamps standing still x 5.5 the per-frame error). kGuidedCandidates of a
 //     pixel's initial candidates are drawn from it, the rest from the cell's slots as before; each candidate weighed by the
 //     balance heuristic over both (Veach and Guibas 1995's multiple importance sampling of a fixed count from each
 //     technique - generalised RIS's MIS weights, Lin et al. 2022), so the share drawn from the table is a defensive mixture
@@ -1744,6 +1744,8 @@ shared float g_prefix[CELL_CACHE];
 shared float g_block[CELL_BLOCKS + 1u];
 shared uint g_wanted;
 shared uvec2 g_visible[VISIBLE_SLOTS + VISIBLE_INBOX]; // (round LD5) the table's and the inbox's lights: key + 1, what it brought
+shared uint g_masks[2u * VISIBLE_WORDS + 2u]; // (the seen and hidden masks over the ring, then its counts' sums)
+shared float g_weights[VISIBLE_SLOTS];         // (the table lights' cell weights)
 void main()
 {
     uint slots = pass.grid_cells.w;
@@ -1967,35 +1969,50 @@ void main()
         g_visible[rank] = mine;
     }
     barrier();
-    if (t == 0u) {
-        uint b = visible_base(cell);
-        uint frame = pass.counts.z;
-        // (the seen mask, then the hidden one - one array: glslang gives a uint[16] the layout of the counters' block)
-        uint masks[2u * VISIBLE_WORDS];
-        for (uint i = 0u; i < 2u * VISIBLE_WORDS; ++i) {
-            masks[i] = 0u;
-        }
-        float reached = 0.0;
-        float blocked = 0.0;
+    // (one invocation a mask word, a table light, a ring count: the masks over the ring's last frames, this frame's ring
+    // slot emptied for the shading's records)
+    uint frame = pass.counts.z;
+    if (t < 2u * VISIBLE_WORDS + 2u) {
+        uint mask = 0u;
+        float tally = 0.0;
         for (uint r = 0u; r < VISIBLE_KEEP; ++r) {
-            uint age = frame - visible_words[b + VISIBLE_RING_FRAMES + r];
+            uint age = frame - visible_words[vb + VISIBLE_RING_FRAMES + r];
             if (age >= 1u && age < VISIBLE_KEEP) {
-                uint at = b + VISIBLE_RING + VISIBLE_FRAME * r;
-                for (uint i = 0u; i < 2u * VISIBLE_WORDS; ++i) {
-                    masks[i] |= visible_words[at + i];
-                }
-                reached += float(visible_words[at + VISIBLE_REACHED]);
-                blocked += float(visible_words[at + VISIBLE_REACHED + 1u]);
+                uint word = visible_words[vb + VISIBLE_RING + VISIBLE_FRAME * r + t];
+                mask |= word;
+                tally += float(word);
             }
         }
-        uint now = b + VISIBLE_RING + VISIBLE_FRAME * (frame % VISIBLE_KEEP);
-        for (uint i = 0u; i < VISIBLE_FRAME; ++i) {
-            visible_words[now + i] = 0u;
-        }
+        g_masks[t] = t < 2u * VISIBLE_WORDS ? mask : floatBitsToUint(tally);
+        visible_words[vb + VISIBLE_RING + VISIBLE_FRAME * (frame % VISIBLE_KEEP) + t] = 0u;
+    }
+    // (the table's lights: each its cell weight, its bit in the seen mask)
+    float weight = 0.0;
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        weight = cell_weight(g_visible[t].x - 1u, low, high);
+        g_weights[t] = weight;
+    } else if (t < VISIBLE_SLOTS) {
+        g_weights[t] = 0.0;
+    }
+    barrier();
+    if (t < VISIBLE_SLOTS && g_visible[t].x != 0u) {
+        uint bit = visible_bit(g_visible[t].x - 1u);
+        atomicOr(g_masks[bit >> 5u], 1u << (bit & 31u));
+    }
+    barrier();
+    if (t < VISIBLE_WORDS) {
+        visible_words[vb + VISIBLE_HIDDEN_BEFORE + t] = visible_words[vb + VISIBLE_HIDDEN + t];
+        visible_words[vb + VISIBLE_SEEN + t] = g_masks[t];
+        visible_words[vb + VISIBLE_HIDDEN + t] = g_masks[VISIBLE_WORDS + t] & ~g_masks[t];
+    }
+    if (t == 0u) {
+        uint b = vb;
         visible_words[b + VISIBLE_RING_FRAMES + frame % VISIBLE_KEEP] = frame;
+        float reached = uintBitsToFloat(g_masks[2u * VISIBLE_WORDS]);
+        float blocked = uintBitsToFloat(g_masks[2u * VISIBLE_WORDS + 1u]);
         float sum = 0.0;
         for (uint j = 0u; j < VISIBLE_SLOTS; ++j) {
-            sum += g_visible[j].x != 0u ? cell_weight(g_visible[j].x - 1u, low, high) : 0.0;
+            sum += g_weights[j];
         }
         // (the brightest first, ranked: the table's entries in order, none between; each kept with what it brought)
         uint n = 0u;
@@ -2005,21 +2022,14 @@ void main()
             if (named == 0u) {
                 continue;
             }
-            float share = cell_weight(named - 1u, low, high) / sum;
+            float share = g_weights[j] / sum;
             run += share;
             uint at = b + VISIBLE_GUIDE + 4u * n;
             visible_words[at] = named;
             visible_words[at + 1u] = floatBitsToUint(share);
             visible_words[at + 2u] = floatBitsToUint(run);
             visible_words[at + 3u] = g_visible[j].y;
-            uint bit = visible_bit(named - 1u);
-            masks[bit >> 5u] |= 1u << (bit & 31u);
             ++n;
-        }
-        for (uint i = 0u; i < VISIBLE_WORDS; ++i) {
-            visible_words[b + VISIBLE_HIDDEN_BEFORE + i] = visible_words[b + VISIBLE_HIDDEN + i];
-            visible_words[b + VISIBLE_SEEN + i] = masks[i];
-            visible_words[b + VISIBLE_HIDDEN + i] = masks[VISIBLE_WORDS + i] & ~masks[i];
         }
         visible_words[b + VISIBLE_COUNT] = n;
         visible_words[b + VISIBLE_TOTAL] = floatBitsToUint(total);
