@@ -441,7 +441,13 @@ section 8 on the exposure's range at night.
     record; was 1 / Z), the temporal step's 1 / Z but for a light whose factor changed since last frame.
   - Check: `thug2_vulkan_restir_check` "a far lamp seen through a hole in a roof" (48 bright lamps hidden over it): guided
     and unguided within 2 % of the exact light; each pixel's variation x 0.10 of the unguided.
-  - Measured in the game: the round's record (the cistern, a grille at Training, scene_bias, motion_error, frame_bench).
+  - The reuse's weights across cells: pairwise MIS (Bitterli 2022 - the pixel's reservoir canonical, each neighbour paired
+    with it by the balance heuristic); within one cell 1 / Z as before.
+  - Measured (BA cistern, the green pillar, world frozen, 300 frames, display luma): per-pixel std under Ray
+    Reconstruction 1.78 / 1.74 -> 0.89 (block 1.71 / 1.65 -> 0.78), natively 0.87 / 0.93 -> 0.50 (block 0.78 / 0.85 ->
+    0.43). The brief's 5.7 was before round ADAPT's exposure and the light files. scene_bias within spread (ba 0.922 ->
+    0.914 over three runs each; bas, trq within 0.01); motion_error not worse (BO p1's turn 6.30 -> 6.21 moving, 3.54 ->
+    3.27 30 frames after); cost +0.35 ms of device time at BA night, 2560 x 1440 (over the +0.3 asked).
 
 **LD6 - only if measured: seals and shaping.** A seal where the leak check finds a design-unintended gap in a corrected
 level; `shaping` if a level's floods need it.

@@ -192,7 +192,7 @@ constexpr uint32_t kGridKeepFrames = 16;
 // by a candidate a few times in a thousand per pixel without them, and when found loses the reservoir to the occluded
 // lights' larger unshadowed targets: the pixels' light came in rare spikes that the reuse held for frames. The table finds
 // it; the hidden lights' smaller targets let it keep the reservoir. Measured (out/round-ld5.md): the cistern's `lamps`
-// view, world frozen, 300 frames - each pixel's deviation under Ray Reconstruction 1.76 -> 1.01, natively 0.90 -> 0.46.
+// view, world frozen, 300 frames - each pixel's deviation under Ray Reconstruction 1.76 -> 0.89, natively 0.90 -> 0.50.
 // kHiddenWeight and kGuidedCandidates by the check's hole in a roof (vulkan_restir_check): 1/8 left the lit floor's
 // variation x 0.39 of the unguided, 1/32 x 0.21, 1/128 x 0.10.
 constexpr uint32_t kVisibleKeep = 8;
