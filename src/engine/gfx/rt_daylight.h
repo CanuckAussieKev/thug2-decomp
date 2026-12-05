@@ -363,5 +363,13 @@ struct CloudLight {
 // first frame). A new serial each time it changes.
 void set_day_light(const DayLight& light);
 [[nodiscard]] DayLight day_light();
+// (round LD4b - a light file's `"outside": "none"`) A sealed interior: the sun, the moon, the stars and the sky light
+// nothing - day_light() has their light and the sky's gone (the clock's published light stripped of them: one place every
+// consumer reads), and the sky pass draws black where a ray escapes (outside_none). UE5 / HDRP's interior with no
+// directional light and no sky light. Set by the level's light file (render_pc/rt_light_world.cpp) as the level changes.
+void set_outside_none(bool none);
+[[nodiscard]] bool outside_none();
+// The exposure the sky's own light is made under: the frame's pre-exposure, 0 where the outside is gone (outside_none).
+[[nodiscard]] float sky_pre_exposure();
 
 } // namespace render::rt

@@ -221,6 +221,9 @@ struct Published {
     TodSettings settings;
     uint64_t settings_serial = 0;
     DayLight light;
+    DayLight raw;                  // (round LD4b) the clock's light as it was given (light: stripped when outside_none)
+    bool outside_none = false;     // (round LD4b) the level's light file says nothing outside lights it
+    std::atomic<bool> outside_answer{false};
     uint64_t cut_shown = 0;                        // (round S2) note_cut_shown's
     float frame_pre = 1.0F;                        // (round PX) the frame's pre-exposure (set_day_light's latch)
     std::chrono::steady_clock::time_point cut_came; // when the light's cut changed
@@ -233,6 +236,24 @@ Published& published()
 {
     static Published slot;
     return slot;
+}
+
+// (round LD4b) The light with the outside gone: no direct light, no sky light, no moon, no stars (the lamps' switch and the
+// pre-exposure stay the clock's).
+void strip_outside(DayLight* light)
+{
+    light->direct = 0.0F;
+    light->light_colour = {};
+    light->sky = {};
+    light->bounce = {};
+    light->sun_light = {};
+    light->sky_light = {};
+    light->night_sky = {};
+    light->moon_top = {};
+    light->moon_radiance = {};
+    light->stars = 0.0F;
+    light->moon_disc = 0.0F;
+    light->illuminance_lux = 0.0F;
 }
 
 bool same_light(const DayLight& a, const DayLight& b)
@@ -867,18 +888,47 @@ void set_day_light(const DayLight& light)
     Published& slot = published();
     const std::scoped_lock lock(slot.mutex);
     slot.frame_pre = light.on && std::isfinite(light.pre_exposure) && light.pre_exposure > 0.0F ? light.pre_exposure : 1.0F;
-    if (same_light(light, slot.light)) {
+    slot.raw = light;
+    DayLight used = light;
+    if (slot.outside_none) {
+        strip_outside(&used);
+    }
+    if (same_light(used, slot.light)) {
         slot.keep_answer();
         return;
     }
     const uint64_t serial = slot.light.serial + 1;
-    if (light.cut != slot.light.cut) {
+    if (used.cut != slot.light.cut) {
         slot.cut_came = std::chrono::steady_clock::now();
     }
-    slot.light = light;
+    slot.light = used;
     slot.light.serial = serial;
     slot.keep_answer();
 }
+
+void set_outside_none(bool none)
+{
+    Published& slot = published();
+    const std::scoped_lock lock(slot.mutex);
+    if (slot.outside_none == none) {
+        return;
+    }
+    slot.outside_none = none;
+    slot.outside_answer.store(none);
+    DayLight used = slot.raw;
+    if (none) {
+        strip_outside(&used);
+    }
+    used.serial = slot.light.serial + 1;
+    used.cut = slot.light.cut + 1; // (a lighting cut: the world shows the new light at once)
+    slot.cut_came = std::chrono::steady_clock::now();
+    slot.light = used;
+    slot.keep_answer();
+}
+
+bool outside_none() { return published().outside_answer.load(); }
+
+float sky_pre_exposure() { return outside_none() ? 0.0F : frame_pre_exposure(); }
 
 void latch_pre_exposure()
 {

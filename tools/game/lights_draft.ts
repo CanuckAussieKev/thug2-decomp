@@ -5,11 +5,15 @@
 //   node tools/game/lights_draft.ts collect --game <folder> [--into data/lights] [--level <scene>=<name>]...
 //     the drafts a game folder made ([debug] lights_draft=1 - src/render_pc/draft/lamp_inventory.h: thug2-decomp-lights-draft\
 //     <scene>.json once a level with relit data is up) taken into the repo: each copied to <into>/<scene>.json and named in
-//     <into>/index.json (scene -> level: the draft's own "level", else --level's).
+//     <into>/index.json (scene -> level: the draft's own "level", else --level's). Hand edits are permanent level data
+//     (round LD4b: a light with "by": "hand", a hand-switched-off one with "off": true, a file's "outside"): a file already
+//     in <into> keeps every hand light - a draft light the same id or the same triangles is dropped for it.
 //   node tools/game/lights_draft.ts install --game <folder> [--from data/lights] [--force]
 //     the repo's light files put beside a game (<folder>\thug2-decomp-lights\): a file the game folder has from an earlier
 //     install, unchanged since (its .installed.json says what was put there), is replaced; one changed in the game since
-//     (the user's corrections - the editor saves there) is kept and named, unless --force. deploy_build.ps1 runs it.
+//     (the user's corrections - the editor saves there) is kept and named, unless --force (which still never replaces a
+//     hand light of the game folder's file: the install merges around them). deploy_build.ps1 runs it. The installed text
+//     is also kept in <folder>/thug2-decomp-lights/.installed/ - lights_sync.ts's base.
 //   node tools/game/lights_draft.ts table <file.json>... [--out <folder>]
 //     each file's lights as a table (Markdown): its lights by switch, pattern and colour, and each light - its lamp in the
 //     relit data (the draft's note), fixture, flux, emitting area, luminance, colour, switch and surfaces.
@@ -22,6 +26,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { helpFromHeader, isMain, runMain } from "thug2-level-converter-core/lib/cli.ts";
+import { isHand, mergeAroundHand, writeLightFile } from "./light_merge.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -44,6 +49,10 @@ export interface Light {
     faces?: "front" | "back" | "both";
     pattern?: "texels" | "whole";
     switch?: "always" | "dark" | { photocell?: number; node?: string };
+    // (round LD4b) a hand edit - protected: no draft, redraft, collect, install or sync replaces or removes it; off: switched
+    // off by hand (kept in the file, sending nothing - a redraft can't bring the lamp back)
+    by?: "hand";
+    off?: boolean;
     draft?: { lamp?: number; fixture?: string; found_as?: string; source?: string; confidence?: string; node?: string };
 }
 
@@ -52,6 +61,8 @@ export interface LightFile {
     scene: string;
     level: string;
     sun?: { toward: Vec3; from?: string };
+    north?: number;
+    outside?: "none"; // (round LD4b) a sealed interior: the sun, the moon and the sky light nothing
     lights: Light[];
     cards?: { hide: string[]; show: string[] };
     unplaced?: { id: string; at: Vec3; flux_lm: number; node?: string }[];
@@ -174,12 +185,22 @@ export function collect(game: string, into: string, levels: Index): string[] {
         let written = text;
         if (!file.level && level) {
             written = text.replace(/"level": ""/, `"level": ${JSON.stringify(level)}`);
+            file.level = level;
         }
-        fs.writeFileSync(path.join(into, `${file.scene}.json`), written, "utf-8");
+        const target = path.join(into, `${file.scene}.json`);
+        let note = "";
+        if (fs.existsSync(target)) {
+            // (round LD4b) the hand edits already in the repo's file are merged around: never replaced, never removed
+            const merged = mergeAroundHand(readLightFile(fs.readFileSync(target, "utf-8")), file);
+            if (merged.changed) {
+                written = writeLightFile(merged.file);
+                file.lights = merged.file.lights;
+            }
+            note = `, ${merged.kept.length} hand lights kept${merged.dropped.length ? `, ${merged.dropped.length} draft lights dropped for them` : ""}`;
+        }
+        fs.writeFileSync(target, written, "utf-8");
         if (level) index[file.scene] = level;
-        out.push(
-            `${draft} -> ${path.join(into, `${file.scene}.json`)} (${level || "level not named"}: ${file.lights.length} lights)`,
-        );
+        out.push(`${draft} -> ${target} (${level || "level not named"}: ${file.lights.length} lights${note})`);
     }
     fs.writeFileSync(path.join(into, "index.json"), indexText(index), "utf-8");
     return out;
@@ -198,6 +219,15 @@ export interface InstallResult {
     kept: string[]; // changed in the game folder since its install: the user's corrections, left as they are
 }
 
+// (round LD4b) The text a game folder's file `there` becomes when the repo's `text` is installed over it: the repo's, with
+// the game file's hand lights (and outside) merged in - an install never takes a hand edit away.
+export function installedText(there: string, text: string): string {
+    const old = readLightFile(there);
+    if (!old.lights.some(isHand) && old.outside === undefined) return text;
+    const merged = mergeAroundHand(old, readLightFile(text));
+    return merged.changed ? writeLightFile(merged.file) : text;
+}
+
 export function install(from: string, game: string, force = false): InstallResult {
     const target = path.join(gameRoot(game), "thug2-decomp-lights");
     fs.mkdirSync(target, { recursive: true });
@@ -205,16 +235,18 @@ export function install(from: string, game: string, force = false): InstallResul
     const record: Installed = fs.existsSync(recordFile)
         ? (JSON.parse(fs.readFileSync(recordFile, "utf-8")) as Installed)
         : { files: {} };
+    const baseFolder = path.join(target, ".installed");
     const result: InstallResult = { copied: [], same: [], kept: [] };
     const names = fs.existsSync(from) ? fs.readdirSync(from).filter((f) => /^[0-9a-f]{8}\.json$/.test(f)) : [];
     for (const name of names.sort()) {
-        const text = fs.readFileSync(path.join(from, name), "utf-8");
+        let text = fs.readFileSync(path.join(from, name), "utf-8");
         readLightFile(text); // (a broken file is never installed)
         const dest = path.join(target, name);
         if (fs.existsSync(dest)) {
             const there = fs.readFileSync(dest, "utf-8");
             if (there === text) {
                 record.files[name] = hash(text);
+                keepBase(baseFolder, name, text);
                 result.same.push(name);
                 continue;
             }
@@ -223,14 +255,24 @@ export function install(from: string, game: string, force = false): InstallResul
                 result.kept.push(name);
                 continue;
             }
+            text = installedText(there, text);
         }
         fs.writeFileSync(dest, text, "utf-8");
         record.files[name] = hash(text);
+        keepBase(baseFolder, name, text);
         result.copied.push(name);
     }
     fs.writeFileSync(recordFile, `${JSON.stringify(record, null, 2)}\n`, "utf-8");
     return result;
 }
+
+// The text as installed, kept beside the game's files: lights_sync.ts's common base for a three-way merge.
+export function keepBase(folder: string, name: string, text: string): void {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, name), text, "utf-8");
+}
+
+export { hash };
 
 function main(argv: string[]): number {
     const [command, ...rest] = argv;

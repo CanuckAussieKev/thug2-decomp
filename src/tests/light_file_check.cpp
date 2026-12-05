@@ -89,7 +89,10 @@ rt::LightFile sample_file()
     rt::LightEntry dusk = street;
     dusk.id = "dusk";
     dusk.on = {.kind = rt::LightSwitchKind::kDark};
+    dusk.by_hand = true; // (round LD4b: a hand edit, switched off - kept in the file)
+    dusk.off = true;
     file.lights.push_back(dusk);
+    file.outside_none = true;
     file.hide = {"7f51d464", "1ef53cb3:edc9ca04"};
     file.show = {"abcdef01"};
     file.unplaced = "[{ \"node\": \"00626477\", \"at\": [1, 2, 3] }]";
@@ -131,6 +134,20 @@ void round_trip()
     expect(!s.kelvin_given && s.luminance_nits == 870.0F && s.faces == rt::LightFaces::kBoth &&
                s.pattern == rt::LightPattern::kWhole && s.on.kind == rt::LightSwitchKind::kNode && s.on.node == 0x36ed8862U,
            "a coloured sign: rgb, its luminance, both faces, the whole surface, a light node's switch");
+    expect(read.outside_none && !read.lights[0].by_hand && !read.lights[0].off && read.lights[3].by_hand && read.lights[3].off,
+           "round LD4b: outside none, a hand mark and an off light kept");
+    expect(rt::light_luminance(read.lights[3], 2.0) == 0.0F && rt::light_luminance(read.lights[2], 2.0) > 0.0F,
+           "an off light sends nothing, its twin does");
+    {
+        std::string bad;
+        rt::LightFile ignored;
+        expect(!rt::read_light_file("{\"version\":1,\"scene\":\"4b7e41e2\",\"outside\":\"sky\",\"lights\":[]}", &ignored, &bad),
+               "an outside other than none is refused");
+        rt::LightFile plain;
+        expect(rt::read_light_file(rt::write_light_file(sample_file()), &plain, &bad) && plain.outside_none &&
+                   rt::write_light_file(plain).find("\"outside\": \"none\"") != std::string::npos,
+               "outside none is written");
+    }
     expect(read.lights[2].on.kind == rt::LightSwitchKind::kPhotocell && close_to(read.lights[2].on.photocell, 0.000562F, 1e-5F),
            "a photocell");
     expect(read.lights[3].on.kind == rt::LightSwitchKind::kDark, "dark");

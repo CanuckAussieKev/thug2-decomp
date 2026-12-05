@@ -813,7 +813,7 @@ bool update_sky(Backend& state, VkCommandBuffer commands, const std::array<float
                        (core::at(toward, 2) * core::at(own.toward, 2));
     if (own.valid && same >= kSameDirection && own.made_follow == follow &&
         (!follow || own.made_generation == atmosphere.generation) && own.made_aerosol == rt::aerosol() &&
-        own.made_exposure == rt::frame_pre_exposure()) {
+        own.made_exposure == rt::sky_pre_exposure()) {
         return true;
     }
     std::string error;
@@ -848,7 +848,7 @@ bool update_sky(Backend& state, VkCommandBuffer commands, const std::array<float
     TableConstants constants{};
     constants.sun = {static_cast<float>(core::at(model, 0)), static_cast<float>(core::at(model, 1)),
                      static_cast<float>(core::at(model, 2)),
-                     static_cast<float>(rt::sky_exposure() * static_cast<double>(rt::frame_pre_exposure()))};
+                     static_cast<float>(rt::sky_exposure() * static_cast<double>(rt::sky_pre_exposure()))};
     constants.steps = {static_cast<int32_t>(kTableSteps.view), static_cast<int32_t>(kTableSteps.light), 0, 0};
     const rt::Aerosol air = rt::aerosol();
     constants.aerosol = aerosol_constants(air);
@@ -902,7 +902,7 @@ bool update_sky(Backend& state, VkCommandBuffer commands, const std::array<float
     }
     own.toward = toward;
     own.made_aerosol = air;
-    own.made_exposure = rt::frame_pre_exposure();
+    own.made_exposure = rt::sky_pre_exposure();
     own.valid = true;
     own.made_follow = follow;
     own.made_generation = atmosphere.generation;

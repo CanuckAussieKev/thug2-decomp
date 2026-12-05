@@ -459,6 +459,20 @@ bool light_of(const Json& value, LightEntry* out, std::string* why)
     if (!switch_of(value.member("switch"), &out->on, why)) {
         return false;
     }
+    if (const Json* by = value.member("by"); by != nullptr) {
+        if (by->kind != Json::Kind::kText || by->text != "hand") {
+            *why = "a \"by\" that isn't \"hand\"";
+            return false;
+        }
+        out->by_hand = true;
+    }
+    if (const Json* off = value.member("off"); off != nullptr) {
+        if (off->kind != Json::Kind::kBool) {
+            *why = "an \"off\" that isn't true or false";
+            return false;
+        }
+        out->off = off->boolean;
+    }
     if (const Json* draft = value.member("draft"); draft != nullptr) {
         out->draft = std::string(draft->source);
     }
@@ -629,6 +643,13 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
         }
         file.north_given = true;
     }
+    if (const Json* outside = root.member("outside"); outside != nullptr) {
+        if (outside->kind != Json::Kind::kText || outside->text != "none") {
+            reason = "an outside that isn't \"none\"";
+            return false;
+        }
+        file.outside_none = true;
+    }
     if (const Json* lights = root.member("lights"); lights != nullptr) {
         if (lights->kind != Json::Kind::kArray) {
             reason = "the lights aren't a list";
@@ -714,6 +735,9 @@ std::string write_light_file(const LightFile& file)
     if (file.north_given) {
         out += "  \"north\": " + number(file.north_heading) + ",\n";
     }
+    if (file.outside_none) {
+        out += "  \"outside\": \"none\",\n";
+    }
     out += "  \"lights\": [";
     for (std::size_t i = 0; i < file.lights.size(); ++i) {
         const LightEntry& l = core::at(file.lights, i);
@@ -740,6 +764,12 @@ std::string write_light_file(const LightFile& file)
                (l.faces == LightFaces::kBoth ? "both" : l.faces == LightFaces::kBack ? "back" : "front") + "\",\n";
         out += std::string("      \"pattern\": \"") + (l.pattern == LightPattern::kTexels ? "texels" : "whole") + "\",\n";
         out += "      \"switch\": " + switch_text(l.on);
+        if (l.by_hand) {
+            out += ",\n      \"by\": \"hand\"";
+        }
+        if (l.off) {
+            out += ",\n      \"off\": true";
+        }
         if (!l.draft.empty()) {
             out += ",\n      \"draft\": " + l.draft;
         }
@@ -764,6 +794,9 @@ std::array<float, 3> light_chromaticity(const LightEntry& light)
 
 float light_luminance(const LightEntry& light, double drawn_m2)
 {
+    if (light.off) {
+        return 0.0F; // (switched off by hand: matched, picked and kept in the file, sending nothing)
+    }
     if (light.luminance_nits > 0.0F) {
         return light.luminance_nits;
     }

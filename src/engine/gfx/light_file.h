@@ -12,6 +12,7 @@
 //   {
 //     "version": 1, "scene": "4b7e41e2", "level": "TR",
 //     "sun": { "toward": [x, y, z], "from": "..." },          (optional: the level's own sun - absent: none of its own)
+//     "outside": "none",                                       (optional, round LD4b: no sun, moon or sky light in this level)
 //     "north": 105.6,                                          (optional: the world heading of the level's north -
 //                                                               rt_daylight.h NativeInputs; absent: where its sun puts it)
 //     "lights": [
@@ -22,6 +23,7 @@
 //         "flux_lm": 25000, "emitting_m2": 1.25,               (or "luminance_nits": L - a surface whose size matters)
 //         "faces": "front" | "back" | "both", "pattern": "texels" | "whole",
 //         "switch": "always" | "dark" | { "photocell": s } | { "node": "36ed8862" },
+//         "by": "hand", "off": true,                           (optional, round LD4b: a hand edit - protected; switched off)
 //         "draft": { ... } }                                    (the draft's note: the game never reads it)
 //     ],
 //     "cards": { "hide": ["7f51d464", "1ef53cb3:edc9ca04"], "show": [] },
@@ -101,6 +103,12 @@ struct LightEntry {
     LightFaces faces = LightFaces::kFront;
     LightPattern pattern = LightPattern::kWhole;
     LightSwitch on;
+    // (round LD4b) A hand edit: the editor made or changed this light (`"by": "hand"`). Hand lights are permanent level
+    // data - a redraft, a collect, an install and a sync around them never replace or remove one (tools/game/lights_draft.ts).
+    bool by_hand = false;
+    // (round LD4b) `"off": true` - the light is switched off by hand: it stays in the file (matched, picked, shown grey in
+    // the editor) and sends nothing, so a redraft can't bring the drafted lamp back.
+    bool off = false;
     std::string draft; // (the draft's note, kept as its JSON text - the game never reads it)
 };
 
@@ -113,6 +121,9 @@ struct LightFile {
     std::string sun_from;
     bool north_given = false;   // (round LD2 - the level's compass: degrees round from +z toward +x)
     float north_heading = 0.0F;
+    // (round LD4b) `"outside": "none"` - a sealed interior: the sun, the moon and the sky light nothing in this level, and
+    // a ray that escapes it sees black (rt_daylight.h set_outside_none; UE5 / HDRP's interior with no directional or sky light).
+    bool outside_none = false;
     std::vector<LightEntry> lights;
     std::vector<std::string> hide; // "material" or "sector:material", 8 hex each
     std::vector<std::string> show;

@@ -62,8 +62,10 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
   from the very frame it stopped at.
 - Lights - L in photo mode or the level editor (View > Lights): the level's lights outlined in their colour; point at a
   surface to see its light, click to select it, then GLOWS (tag / untag), COLOUR, BRIGHTNESS, LIGHTS UP, SHAPE, ON, SAME
-  LAMP EVERYWHERE and APPLY TO ALL; SAVE writes `thug2-decomp-lights\<scene>.json`, UNDO takes back an edit. Every edit
-  lights the level at once. In photo mode the cursor points and the right mouse button looks; the panel stays out of
+  LAMP EVERYWHERE and APPLY TO ALL; every edit lights the level at once and is written at once to
+  `thug2-decomp-lights\<scene>.json` (marked as a hand edit - redrafts and installs never replace it), UNDO takes back an
+  edit. OUTSIDE LIGHT off seals the level from the sun, moon and sky (a windowless hall); LEAK CHECK sends a fan of rays
+  from the camera and shows where they escape. In photo mode the cursor points and the right mouse button looks; the panel stays out of
   screenshots.
 - [Restart tester](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Restart-Tester) - F8 visits a level's restarts in turn.
 - [Collision events](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Collision-Events) - finds broken collision in converted levels.
