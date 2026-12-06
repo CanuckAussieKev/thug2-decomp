@@ -4094,7 +4094,8 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
         float smooth_length = length(smooth_n);
         if (smooth_length > 1e-12 && !any(isnan(smooth_n))) {
             smooth_n /= smooth_length;
-            s.shading_normal = dot(smooth_n, n) < 0.0 ? -smooth_n : smooth_n;
+            // (round POP - rt_brdf.h shading_normal: a vertex normal far from its face is no smoothing of it)
+            s.shading_normal = brdf_shading_normal(dot(smooth_n, n) < 0.0 ? -smooth_n : smooth_n, n);
         }
     }
     Material surface = material(id);

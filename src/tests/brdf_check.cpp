@@ -325,6 +325,32 @@ void check_table()
            "glass lets light through, not air");
 }
 
+// (round POP) The shading normal: a vertex normal near its face kept, one lying in the surface dropped for the face's,
+// the side kept, continuous where kept.
+void check_shading_normal()
+{
+    const brdf::Vec3 face{-1.0F, 0.0F, 0.0F};
+    auto alike = [](const brdf::Vec3& a, const brdf::Vec3& b) {
+        return std::fabs(a.x - b.x) < 1.0e-5F && std::fabs(a.y - b.y) < 1.0e-5F && std::fabs(a.z - b.z) < 1.0e-5F;
+    };
+    const brdf::Vec3 smooth = brdf::normalise({-1.0F, 0.5F, 0.0F}); // (27 degrees off: a smoothing)
+    expect(alike(brdf::shading_normal(smooth, face), smooth), "a vertex normal 27 degrees from its face is used as it is");
+    const brdf::Vec3 back{-smooth.x, -smooth.y, -smooth.z};
+    expect(alike(brdf::shading_normal(back, face), back), "... on its own side of the face (a drawn back face's)");
+    expect(alike(brdf::shading_normal({0.0F, 1.0F, 0.0F}, face), face) && alike(brdf::shading_normal({0.0F, -0.851F, -0.525F}, face), face),
+           "a vertex normal lying in the surface (Training's grate) gives the face's own");
+    float worst = 0.0F;
+    brdf::Vec3 last = brdf::shading_normal({0.0F, 1.0F, 0.0F}, face);
+    for (int k = 1; k <= 900; ++k) {
+        const float a = static_cast<float>(k) * 0.1F * brdf::kPi / 180.0F; // (0 - 90 degrees from the plane)
+        const brdf::Vec3 n = brdf::shading_normal({-std::sin(a), std::cos(a), 0.0F}, face);
+        worst = std::max(worst, std::sqrt(((n.x - last.x) * (n.x - last.x)) + ((n.y - last.y) * (n.y - last.y))));
+        last = n;
+    }
+    expect(worst < 0.02F, "the shading normal turns smoothly as the vertex normal leaves the plane (largest step " +
+                              std::to_string(worst) + " a 0.1 degree step)");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -341,6 +367,7 @@ int main(int argc, char** argv)
     check_sheen();
     check_hair();
     check_table();
+    check_shading_normal();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
