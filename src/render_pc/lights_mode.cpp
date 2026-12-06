@@ -689,7 +689,7 @@ std::string op_only(const SurfaceHit& hit)
 std::string op_pick(const SurfaceHit& hit, Pick pick)
 {
     State& st = state();
-    if (pick == Pick::kSelect || !st.selected_valid) {
+    if (pick == Pick::kSelect || (!st.selected_valid && pick != Pick::kOnly)) {
         select_hit(hit);
         st.message = st.selected_id.empty() ? text::format("%zu TRIANGLES", st.selected.piece.triangles.size())
                                             : st.selected_id;

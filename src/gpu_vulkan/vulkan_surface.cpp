@@ -376,7 +376,8 @@ SurfaceDraw surface_draw(const GpuStateBlock& block, const ShaderKey& key)
             if (settings.relief && depth > 0.0F && found->second.relief_depth > 0.0F) {
                 draw.detail = static_cast<uint8_t>(draw.detail | kDetailRelief);
                 draw.detail_uniforms.relief = {depth, settings.relief_fade_start,
-                                               std::max(settings.relief_fade_end, settings.relief_fade_start + kLeastFade), 0.0F};
+                                               std::max(settings.relief_fade_end, settings.relief_fade_start + kLeastFade),
+                                               found->second.relief_depth};
             }
             return draw;
         }
