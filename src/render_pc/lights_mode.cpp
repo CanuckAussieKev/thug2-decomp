@@ -642,6 +642,46 @@ void part_remove(SurfacePart* from, const SurfacePart& less)
     *from = std::move(kept);
 }
 
+// ONLY THIS (Alt-click, round LD4d): the part under the click becomes the light's only emitting triangles on that mesh (its
+// other meshes keep theirs) - the light under the click, else the selected one; with no light yet it is a plain select.
+// Practice: Blender's select linked + invert, RTX Remix's emissive mask.
+std::string op_only(const SurfaceHit& hit)
+{
+    State& st = state();
+    if (hit.light != rt_light_world::kNoLightHere) {
+        select_hit(hit);
+    } else if (st.selected_id.empty()) {
+        select_hit(hit);
+        st.message = text::format("%zu TRIANGLES", st.selected.piece.triangles.size());
+        return st.message;
+    }
+    rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    rt::LightEntry* light = selected_light(&file);
+    if (light == nullptr) {
+        select_hit(hit);
+        return st.message;
+    }
+    rt::LightEntry made = *light;
+    std::erase_if(made.surfaces, [&hit](const rt::LightSurface& surface) { return same_surface(surface, hit); });
+    rt::LightSurface surface = surface_of(hit);
+    surface.triangles = hit.piece.centroids;
+    made.surfaces.push_back(std::move(surface));
+    made.by_hand = true;
+    *light = std::move(made);
+    const std::string id = light->id;
+    const int at = light_index(file, id);
+    st.selected = hit;
+    st.selected.light = at >= 0 ? static_cast<uint32_t>(at) : rt_light_world::kNoLightHere;
+    st.selected_id = id;
+    st.touched.insert(id);
+    st.copies.clear();
+    st.message = text::format("ONLY THIS - %zu TRIANGLES", hit.piece.triangles.size());
+    push_undo(std::move(before));
+    commit(std::move(file));
+    return st.message;
+}
+
 // A click with its pick: SELECT takes the part (or the light under it); ADD (Shift) puts the part into the selection - and
 // into its light, saved at once with an undo step; REMOVE (Ctrl) takes it out of both. Practice: Blender's select linked
 // (L, Shift+L to deselect) delimited by sharp edges, and RTX Remix's / UE5's emissive mask - the part of a mesh that emits
@@ -654,6 +694,9 @@ std::string op_pick(const SurfaceHit& hit, Pick pick)
         st.message = st.selected_id.empty() ? text::format("%zu TRIANGLES", st.selected.piece.triangles.size())
                                             : st.selected_id;
         return st.message;
+    }
+    if (pick == Pick::kOnly) {
+        return op_only(hit);
     }
     const bool add = pick == Pick::kAdd;
     if (st.selected_id.empty()) {
@@ -1284,6 +1327,7 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
         const std::vector<Triangle>& piece = whole_light ? st.hover.lit.triangles : st.hover.piece.triangles;
         const ImU32 colour = st.hover_pick == Pick::kAdd      ? IM_COL32(80, 240, 90, 255)
                              : st.hover_pick == Pick::kRemove ? IM_COL32(255, 70, 60, 255)
+                             : st.hover_pick == Pick::kOnly   ? IM_COL32(60, 200, 255, 255)
                                                               : IM_COL32(255, 225, 40, 255);
         draw_fill(p, list, piece, (colour & 0x00FFFFFFU) | (60U << 24U));
         draw_piece(p, list, piece, colour, width * 1.8F);
@@ -1541,7 +1585,7 @@ void panel_body()
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::SliderFloat("##crease", &st.crease, 1.0F, 179.0F, "EDGE ANGLE %.0f");
     ImGui::EndDisabled();
-    ImGui::TextDisabled("SHIFT-CLICK ADD   CTRL-CLICK TAKE OUT");
+    ImGui::TextDisabled("SHIFT-CLICK ADD   CTRL-CLICK TAKE OUT   ALT-CLICK ONLY THIS");
     ImGui::Separator();
     // the selection
     if (st.selected_valid) {
@@ -1615,7 +1659,10 @@ std::string console(const std::string& args)
         float down = -1.0F;
         std::string how;
         in >> across >> down >> how;
-        const Pick pick = how == "add" ? Pick::kAdd : (how == "remove" ? Pick::kRemove : Pick::kSelect);
+        const Pick pick = how == "add"    ? Pick::kAdd
+                           : how == "remove" ? Pick::kRemove
+                           : how == "only"   ? Pick::kOnly
+                                             : Pick::kSelect;
         st.message.clear();
         the_pointer(across, down, true, pick);
         if (!st.selected_valid) {
@@ -1681,7 +1728,7 @@ std::string console(const std::string& args)
     if (verb == "undo") {
         return undo_last() ? "lights: undone" : "lights: nothing to undo";
     }
-    return "lights mode [on | off] | select <id> | pick <across> <down> [add | remove] | angle <degrees> | whole on | off | "
+    return "lights mode [on | off] | select <id> | pick <across> <down> [add | remove | only] | angle <degrees> | whole on | off | "
            "glows on | off | up down | up | inside | outside | both | lumens <lm> | kelvin <K> | same | apply | save | outside "
            "on | off | leaks | undo";
 }
@@ -1891,7 +1938,10 @@ void draw_photo()
     }
     const ImVec2 mouse = io.MousePos;
     const bool over_panel = io.WantCaptureMouse;
-    const Pick pick = io.KeyCtrl ? Pick::kRemove : (io.KeyShift ? Pick::kAdd : Pick::kSelect);
+    const Pick pick = io.KeyCtrl    ? Pick::kRemove
+                      : io.KeyShift ? Pick::kAdd
+                      : io.KeyAlt   ? Pick::kOnly
+                                    : Pick::kSelect;
     the_mode().pointer(over_panel ? -1.0F : (mouse.x - rect[0]) / rect[2], over_panel ? -1.0F : (mouse.y - rect[1]) / rect[3],
                        !over_panel && ImGui::IsMouseClicked(ImGuiMouseButton_Left), pick);
     the_mode().draw_marks(ImGui::GetBackgroundDrawList(), rect);

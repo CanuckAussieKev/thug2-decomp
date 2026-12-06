@@ -22,11 +22,12 @@ enum class Host : uint8_t {
 };
 
 // (round LD4c) What a click does with the part under the pointer: takes it as the selection, adds it to the selection (and
-// its light - Shift), or takes it out (Ctrl). The hover shows what a click would take.
+// its light - Shift), takes it out (Ctrl), or keeps only it (Alt). The hover shows what a click would take.
 enum class Pick : uint8_t {
     kSelect,
     kAdd,
     kRemove,
+    kOnly, // (round LD4d) Alt: the part becomes the light's only emitting part on its mesh
 };
 
 class Mode {
@@ -53,7 +54,7 @@ public:
     // Undo the last edit (the hosts' Ctrl+Z while the mode is on). False: nothing to undo.
     virtual bool undo() = 0;
     // The console's `lights <verb> ...` - the panel's operations by name (select <id>, pick <across> <down> [add |
-    // remove], angle <degrees>, whole on | off, glows on | off, up down | up | inside | outside | both, lumens <lm>,
+    // remove | only], angle <degrees>, whole on | off, glows on | off, up down | up | inside | outside | both, lumens <lm>,
     // kelvin <K>, same, apply, save, undo): what was done, a line.
     virtual std::string command(const std::string& args) = 0;
     // (photo mode's) Whether the mode's panel has the mouse now (the camera doesn't look then).

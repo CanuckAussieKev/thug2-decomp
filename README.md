@@ -64,7 +64,7 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
   surface to see its light, click to select it, then GLOWS (tag / untag), COLOUR, BRIGHTNESS, GLOWS FROM (DOWN / UP,
   FRONT / BACK, or INSIDE / OUTSIDE on a shade or globe), SHAPE, ON, SAME LAMP EVERYWHERE and APPLY TO ALL. A click takes
   the smooth part of a fixture round the pointer (PICK: PART with an EDGE ANGLE, or WHOLE PIECE); Shift-click adds a part
-  to the selection and its light, Ctrl-click takes one out - the highlight shows what a click takes, and SAME LAMP puts
+  to the selection and its light, Ctrl-click takes one out, Alt-click keeps only that part - the highlight shows what a click takes, and SAME LAMP puts
   the same part on every copy of the fixture. Every edit lights the level at once and is written at once to
   `thug2-decomp-lights\<scene>.json` (marked as a hand edit - redrafts and installs never replace it), UNDO takes back an
   edit. OUTSIDE LIGHT off seals the level from the sun, moon and sky (a windowless hall); LEAK CHECK sends a fan of rays
