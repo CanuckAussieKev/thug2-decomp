@@ -216,7 +216,44 @@ out of screenshots, so the user can fix a light while framing a shot. One implem
 - **Save** writes `thug2-decomp-lights\<scene>.json`; **Undo** per edit. Every edit applies at once - the light list is
   rescanned each frame and the emission writer rewrites the touched sector's emission words - and `lights reload` on the
   console (and saving) reloads the file without restarting the level.
-- Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, LIGHTS UP, SAME LAMP EVERYWHERE, OUTSIDE LIGHT, LEAK CHECK, UNDO.
+- Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, GLOWS FROM, PICK, PART, WHOLE PIECE, EDGE ANGLE, SAME
+  LAMP EVERYWHERE, OUTSIDE LIGHT, LEAK CHECK, UNDO.
+
+### 4.2 Part of a fixture (round LD4c)
+
+A fixture is often one mesh: a pendant's shade, its lens and its cap are one joined piece, a street light's head and its
+pole too. The light file already names a light's triangles by their centroids (`surface.triangles`), so any part of a
+piece is data the format holds; the editor picks it.
+
+- **Pick by region.** A click takes the smooth region round the triangle under the pointer: the triangles reached from it
+  across shared edges (two corners at the same place) where the faces turn by at most the EDGE ANGLE (40 degrees by default,
+  1 - 179) - `light_file.h smooth_region`. Practice: Blender's *Select Linked* delimited by sharp edges, the smoothing groups
+  of modelling tools; the emissive mask of RTX Remix / UE5 (the part of a mesh that emits is chosen on the mesh). PICK:
+  WHOLE PIECE takes everything joined (LD3's selection). On a light's triangle a plain click still selects that light.
+- **Shift / Ctrl.** Shift-click adds the region to the selection - and, when the selection is a light, to that light's
+  triangles on that mesh (a surface of its own on another mesh); Ctrl-click takes it out (a surface that named every
+  triangle of its mesh is first spelt out; the last part can't be taken - GLOWS off does that). Each is one edit: saved at
+  once, marked `"by": "hand"`, one UNDO step. The hover shows exactly what a click would take: the light's triangles
+  (yellow, no modifier), the region to add (green) or to take out (red).
+- **GLOWS FROM.** The light's faces (LD3) named by the light's shape: a shell (its faces point out of - or into - its
+  middle more than they point one way: a shade, a globe) gets INSIDE / OUTSIDE / BOTH (inside: the faces turned to its
+  middle); a flat panel DOWN / UP / BOTH; an upright one FRONT / BACK / BOTH.
+- **SAME LAMP EVERYWHERE** matches whole pieces (the fixture the selection is in, `light_shape`) and puts the selected part
+  on each copy by its place in the fixture - `light_file.h map_fixture_part`: the turn about the vertical through the
+  fixtures' centres that lays one copy's triangles on the other's, each part triangle the nearest of the copy's there.
+  APPLY TO ALL gives each copy's light (or a new one) that part and the selected light's settings. A mirrored copy isn't
+  found (no turn lays it).
+- **What a part looks like - one face rule for the draws and the rays.** The draws showed a light's glow on the wrong face:
+  the game culls its clockwise faces and the Vulkan draws take clockwise as their front, so the face a one-sided material
+  shows is Vulkan's *back*, and the emission test (`gl_FrontFacing` = the light's front) put the glow on the face its light
+  doesn't leave (Training's pendant: `faces: back` - light out of the opening - drawn glowing outside; `front` - light out of
+  the outside - drawn dark). Fixed in ff_shaders.cpp; the rays' `emitter_faces` was right. And a surface is drawn from every
+  face its light leaves: a mesh whose light sends from the back of a one-sided material (an open shade lit inside) is
+  drawn from both faces (`rt_light_world.h emits_from_back`, pc_mesh_render.cpp) - the inside the game never showed is
+  where the glow is seen from.
+- Not done: a part's edge shares its corners with the triangles beside it, and the light store is a vertex's (LD2), so a
+  part's light fades across the next triangles' corners (the photometry counts it). Exact edges need a triangle's own
+  emission (the primitive's id in the draws and the rays) - a store change for a later round if parts show it.
 
 ### 4.1 Where hand edits live and how they ship (round LD4b)
 
@@ -478,7 +515,7 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
     (each light's triangles tinted and outlined in its colour, grey when off now, labels near, through everything);
     the pointer's hit traced with `probe_later` (rt probe's ray) - the light or NO LIGHT and the draft's note; a click
     selects (`surface_hit`: the light's triangles in the mesh, or the untagged piece - triangles joined by shared
-    corners). The panel: GLOWS, COLOUR (Kelvin 1 800 - 10 000 or a picked colour), BRIGHTNESS (log 10 - 200 000 lm,
+    corners; round LD4c: the smooth region - 4.2). The panel: GLOWS, COLOUR (Kelvin 1 800 - 10 000 or a picked colour), BRIGHTNESS (log 10 - 200 000 lm,
     BULB / TUBE / STREET LIGHT / HIGH BAY / FLOOD, the luminance and drawn area beside it), LIGHTS UP (DOWN / UP / BOTH by
     the light's front normal; FRONT / BACK / BOTH on an upright surface), SHAPE (LIT PARTS / WHOLE), ON (ALWAYS, AT NIGHT,
     WITH THE LEVEL for a light node's), SAME LAMP EVERYWHERE (`fixture_copies`: pieces of the same material and texture

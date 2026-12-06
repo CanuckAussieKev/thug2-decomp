@@ -910,7 +910,7 @@ std::string op_apply_all()
         add_part(&light, copy, copy.piece);
         light.by_hand = true;
         st.touched.insert(light.id);
-        ++changed;
+        changed += light.id != model.id ? 1U : 0U; // (the selected lamp itself isn't counted as set)
     }
     for (rt::LightEntry& light : file.lights) {
         if (std::ranges::find(gone, light.id) != gone.end()) {
