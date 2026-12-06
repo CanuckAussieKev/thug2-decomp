@@ -3,8 +3,8 @@
 // (no brightness, a bad switch, another version, an object's surface without its triangles); a light's luminance and
 // radiance - a v34 lamp drafted (its flux and its surface's luminance) shows the radiance the relit data showed; the
 // triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
-// over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE). Exit code 0 when every check
-// passes.
+// over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE); (round LD4c) a fixture's smooth
+// regions and its part put on a turned copy. Exit code 0 when every check passes.
 
 #include <algorithm>
 #include <array>
@@ -292,6 +292,71 @@ void shapes()
     expect(!rt::same_light_shape(own, rt::light_shape(flipped), rt::kLightShapeTolerance), "nor one turned upside down");
 }
 
+// (round LD4c - part of a fixture) An open pentagonal shade - five sides of two triangles each, no lens - with a cap on top
+// and a bracket rising from the cap's middle: the smooth region round a side by its edge angle, and the part put on a copy
+// turned about the vertical by its place in the fixture.
+std::vector<rt::LightTriangle> shade()
+{
+    constexpr float kRadius = 10.0F;
+    constexpr float kTall = 20.0F;
+    const auto rim = [](int k, float y) {
+        const float a = (2.0F * 3.14159265F * static_cast<float>(k % 5) / 5.0F) + 0.3F;
+        return std::array<float, 3>{kRadius * std::cos(a), y, kRadius * std::sin(a)};
+    };
+    std::vector<rt::LightTriangle> out;
+    for (int k = 0; k < 5; ++k) { // the sides (0 - 9)
+        out.push_back({{rim(k, 0.0F), rim(k + 1, 0.0F), rim(k + 1, kTall)}});
+        out.push_back({{rim(k, 0.0F), rim(k + 1, kTall), rim(k, kTall)}});
+    }
+    const std::array<float, 3> middle{0.0F, kTall, 0.0F};
+    for (int k = 0; k < 5; ++k) { // the cap (10 - 14)
+        out.push_back({{middle, rim(k + 1, kTall), rim(k, kTall)}});
+    }
+    // the bracket (15, 16): upright on the cap's edge from its middle to the first corner
+    const std::array<float, 3> corner = rim(0, kTall);
+    const std::array<float, 3> high{0.0F, kTall + 10.0F, 0.0F};
+    const std::array<float, 3> corner_high{corner[0], kTall + 10.0F, corner[2]};
+    out.push_back({{middle, corner, corner_high}});
+    out.push_back({{middle, corner_high, high}});
+    return out;
+}
+
+void fixture_parts()
+{
+    const std::vector<rt::LightTriangle> lamp = shade();
+    std::vector<std::size_t> region;
+    rt::smooth_region(lamp, 3, 80.0F, &region);
+    expect(region == std::vector<std::size_t>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+           "an 80 degree edge angle takes the shade's sides (72 degrees apart), not the cap or the bracket (90 degrees)");
+    rt::smooth_region(lamp, 3, 40.0F, &region);
+    expect(region == std::vector<std::size_t>{2, 3}, "a 40 degree edge angle takes the one side");
+    rt::smooth_region(lamp, 12, 40.0F, &region);
+    expect(region == std::vector<std::size_t>{10, 11, 12, 13, 14}, "the flat cap is one region");
+    rt::smooth_region(lamp, 3, rt::kSmoothRegionDegrees * 10.0F, &region);
+    expect(region.size() == lamp.size(), "180 degrees or more: the whole piece");
+    // a copy turned 0.7 radians about the vertical and moved, its triangles listed backwards: the sides found there
+    const float c = std::cos(0.7F);
+    const float s = std::sin(0.7F);
+    const auto turned = [&](const std::array<float, 3>& p) {
+        return std::array<float, 3>{(p[0] * c) + (p[2] * s) + 400.0F, p[1] - 30.0F, (p[2] * c) - (p[0] * s) + 900.0F};
+    };
+    std::vector<rt::LightTriangle> copy;
+    for (auto t = lamp.rbegin(); t != lamp.rend(); ++t) {
+        copy.push_back({{turned((*t)[0]), turned((*t)[1]), turned((*t)[2])}});
+    }
+    const std::vector<std::size_t> sides{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    std::vector<std::size_t> mapped;
+    const bool found = rt::map_fixture_part(lamp, sides, copy, rt::kLightShapeTolerance, &mapped);
+    bool same = found && mapped.size() == sides.size();
+    for (std::size_t i = 0; same && i < mapped.size(); ++i) {
+        same = mapped[i] == lamp.size() - 1 - sides[i]; // (the copy's own of each side triangle)
+    }
+    expect(same, "the part put on a turned copy: the same triangles of it, by their place in the fixture");
+    std::vector<rt::LightTriangle> other = copy;
+    other[0][2][1] += 6.0F; // (its bracket taller: another fixture)
+    expect(!rt::map_fixture_part(lamp, sides, other, rt::kLightShapeTolerance, &mapped), "another fixture takes no part");
+}
+
 void triangles()
 {
     const std::vector<std::array<float, 3>> centroids{
@@ -337,6 +402,7 @@ int main()
     brightness();
     switches();
     shapes();
+    fixture_parts();
     triangles();
     cards();
     rt::request_light_file_reload();

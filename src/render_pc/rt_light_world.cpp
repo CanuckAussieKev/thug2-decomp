@@ -1253,6 +1253,19 @@ GpuVertexBuffer* light_store(const VertexBufferData* buffer)
     return found != st.entries.end() && found->second.written != 0 ? found->second.stream : nullptr;
 }
 
+bool emits_from_back(const VertexBufferData* buffer)
+{
+    const State& st = state();
+    const auto found = st.entries.find(buffer);
+    if (found == st.entries.end() || found->second.written == 0 || found->second.read.two_sided) {
+        return false;
+    }
+    const std::vector<FileLight>& lights = st.lights.lights;
+    return std::ranges::any_of(found->second.lights_in, [&lights](uint32_t li) {
+        return li < lights.size() && (core::at(lights, li).faces & rt::kStoreFacesBack) != 0U;
+    });
+}
+
 GpuTexture* emission_map(const VertexBufferData* buffer)
 {
     const State& st = state();
@@ -1424,27 +1437,22 @@ uint32_t triangle_light(const std::vector<uint32_t>& light_of, const std::array<
     return kNoLight;
 }
 
-// An entry's pieces: each light's triangles in it (by light - every corner of them its own, as the marks draw it), and
-// the other triangles (a light's neighbours sharing a corner with it among them), joined where they share a
-// corner where they are drawn (positions within kWeld - a mesh's corners are split by their texture coordinates). Each
-// piece its triangles' indices; `light_of_piece` its light (kNoLight: none).
-constexpr float kWeld = 0.05F;
+// (round LD4c) An entry's joined pieces - its fixtures: its triangles joined where they share a corner where they are drawn
+// (positions within light_file.h kFixtureWeld - a mesh's corners are split by their texture coordinates), whatever lights
+// they carry. Each piece its triangles' indices, at most kMostPieceTriangles (a big mesh's piece - a floor - cut there).
 constexpr std::size_t kMostPieceTriangles = 4096;
-void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pieces, std::vector<uint32_t>* light_of_piece)
+constexpr float kSameCentroid = 0.15F; // (two centroids the file names alike: a tenth of a unit apart at most)
+void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pieces)
 {
     pieces->clear();
-    light_of_piece->clear();
     const ReadMesh& mesh = entry.read;
-    const std::vector<uint32_t> light_of = vertex_lights(entry);
-    std::map<uint32_t, std::size_t> by_light;
-    // (the welded corners: a position's cell)
     std::unordered_map<uint64_t, uint32_t> welded;
     std::vector<uint32_t> weld_of(mesh.positions.size(), 0);
     for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
         const std::array<float, 3>& p = core::at(mesh.positions, v);
         uint64_t key = kFnvBasis;
         for (const float c : p) {
-            key = fnv_value(key, static_cast<int32_t>(std::lround(c / kWeld)));
+            key = fnv_value(key, static_cast<int32_t>(std::lround(c / rt::kFixtureWeld)));
         }
         core::at(weld_of, v) = welded.try_emplace(key, static_cast<uint32_t>(welded.size())).first->second;
     }
@@ -1459,22 +1467,13 @@ void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pie
         }
         return at;
     };
-    std::vector<std::size_t> loose;
+    std::vector<std::size_t> usable;
     for (std::size_t ti = 0; ti < mesh.triangles.size(); ++ti) {
         const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
         if (!usable_triangle(mesh, t)) {
             continue;
         }
-        if (const uint32_t li = triangle_light(light_of, t, false); li != kNoLight) {
-            const auto [at, made] = by_light.try_emplace(li, pieces->size());
-            if (made) {
-                pieces->emplace_back();
-                light_of_piece->push_back(li);
-            }
-            core::at(*pieces, at->second).push_back(ti);
-            continue;
-        }
-        loose.push_back(ti);
+        usable.push_back(ti);
         const uint32_t a = root(core::at(weld_of, t[0]));
         for (std::size_t k = 1; k < 3; ++k) {
             const uint32_t b = root(core::at(weld_of, core::at(t, k)));
@@ -1484,12 +1483,11 @@ void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pie
         }
     }
     std::unordered_map<uint32_t, std::size_t> by_root;
-    for (const std::size_t ti : loose) {
+    for (const std::size_t ti : usable) {
         const uint32_t r = root(core::at(weld_of, core::at(mesh.triangles, ti)[0]));
         const auto [at, made] = by_root.try_emplace(r, pieces->size());
         if (made) {
             pieces->emplace_back();
-            light_of_piece->push_back(kNoLight);
         }
         if (core::at(*pieces, at->second).size() < kMostPieceTriangles) {
             core::at(*pieces, at->second).push_back(ti);
@@ -1497,30 +1495,46 @@ void entry_pieces(const Entry& entry, std::vector<std::vector<std::size_t>>* pie
     }
 }
 
-void fill_hit(const State& st, const Entry& entry, const std::vector<std::size_t>& piece, uint32_t light, SurfaceHit* out)
+// Triangles of an entry (indices) as the light file names them: where they are drawn, their centroids to a tenth of a unit.
+SurfacePart part_of(const Entry& entry, std::span<const std::size_t> triangles)
+{
+    SurfacePart out;
+    for (const std::size_t ti : triangles) {
+        const std::array<uint32_t, 3>& t = core::at(entry.read.triangles, ti);
+        out.triangles.push_back(triangle_at(entry.read, t));
+        std::array<float, 3> c = centroid_of(entry.read, t);
+        for (float& k : c) {
+            k = std::round(k * 10.0F) / 10.0F; // (the file's centroids: a tenth of a unit)
+        }
+        out.centroids.push_back(c);
+    }
+    return out;
+}
+
+// The hit's surface key (its sector looked up for a level mesh) and `light` with its triangles in the entry (every corner
+// its own - as the marks draw it); kNoLight: none.
+void fill_hit(State& st, const Entry& entry, uint32_t light, SurfaceHit* out)
 {
     out->found = true;
     out->object = entry.object != nullptr;
     const MaterialRef* material = entry.mesh != nullptr ? entry.mesh->material() : nullptr;
     out->material = material != nullptr ? material->checksum() : 0U;
     out->texture = texture_of(entry.mesh);
-    out->sector = 0;
-    if (!out->object) {
-        const auto found = st.sectors.find(entry.mesh);
-        out->sector = found != st.sectors.end() ? found->second : 0U;
-    }
+    out->sector = out->object ? 0U : sector_in(st, entry.mesh);
     out->light = light;
-    out->piece.clear();
-    out->centroids.clear();
-    for (const std::size_t ti : piece) {
-        const std::array<uint32_t, 3>& t = core::at(entry.read.triangles, ti);
-        out->piece.push_back(triangle_at(entry.read, t));
-        std::array<float, 3> c = centroid_of(entry.read, t);
-        for (float& k : c) {
-            k = std::round(k * 10.0F) / 10.0F; // (the file's centroids: a tenth of a unit)
-        }
-        out->centroids.push_back(c);
+    out->lit = {};
+    if (light == kNoLight) {
+        return;
     }
+    const std::vector<uint32_t> light_of = vertex_lights(entry);
+    std::vector<std::size_t> own;
+    for (std::size_t ti = 0; ti < entry.read.triangles.size(); ++ti) {
+        const std::array<uint32_t, 3>& t = core::at(entry.read.triangles, ti);
+        if (usable_triangle(entry.read, t) && triangle_light(light_of, t, false) == light) {
+            own.push_back(ti);
+        }
+    }
+    out->lit = part_of(entry, own);
 }
 
 } // namespace
@@ -1688,7 +1702,7 @@ void lights_now(std::vector<LightNow>* out)
     }
 }
 
-bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out)
+bool surface_hit(rt::MeshId mesh, uint32_t primitive, float crease_degrees, SurfaceHit* out)
 {
     *out = {};
     State& st = state();
@@ -1700,19 +1714,28 @@ bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out)
         if (primitive >= entry.read.triangles.size() || !usable_triangle(entry.read, core::at(entry.read.triangles, primitive))) {
             return false;
         }
-        if (entry.object == nullptr) {
-            (void)sector_in(st, entry.mesh); // (the sectors looked up)
-        }
+        const std::vector<uint32_t> light_of = vertex_lights(entry);
+        fill_hit(st, entry, triangle_light(light_of, core::at(entry.read.triangles, primitive), false), out);
+        // the fixture: the joined piece the hit is in (just the hit where a big mesh's piece was cut short of it)
         std::vector<std::vector<std::size_t>> pieces;
-        std::vector<uint32_t> light_of_piece;
-        entry_pieces(entry, &pieces, &light_of_piece);
-        for (std::size_t pi = 0; pi < pieces.size(); ++pi) {
-            if (std::ranges::find(core::at(pieces, pi), std::size_t{primitive}) != core::at(pieces, pi).end()) {
-                fill_hit(st, entry, core::at(pieces, pi), core::at(light_of_piece, pi), out);
-                return true;
+        entry_pieces(entry, &pieces);
+        std::vector<std::size_t> fixture{std::size_t{primitive}};
+        for (const std::vector<std::size_t>& piece : pieces) {
+            if (std::ranges::find(piece, std::size_t{primitive}) != piece.end()) {
+                fixture = piece;
+                break;
             }
         }
-        fill_hit(st, entry, {std::size_t{primitive}}, kNoLight, out); // (a piece cut at kMostPieceTriangles)
+        out->fixture = part_of(entry, fixture);
+        // the piece: the smooth region round the hit in its fixture
+        const auto seed = static_cast<std::size_t>(std::ranges::find(fixture, std::size_t{primitive}) - fixture.begin());
+        std::vector<std::size_t> region;
+        rt::smooth_region(out->fixture.triangles, seed, crease_degrees, &region);
+        std::vector<std::size_t> taken;
+        for (const std::size_t at : region) {
+            taken.push_back(core::at(fixture, at));
+        }
+        out->piece = part_of(entry, taken);
         return true;
     }
     return false;
@@ -1721,36 +1744,60 @@ bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out)
 void fixture_copies(const SurfaceHit& like, std::vector<SurfaceHit>* out)
 {
     out->clear();
-    if (!like.found || like.piece.empty()) {
+    const SurfacePart& model = like.fixture.triangles.empty() ? like.piece : like.fixture;
+    if (!like.found || model.triangles.empty()) {
         return;
     }
+    // the part: `like`'s piece as triangles of its fixture (the same centroids)
+    std::vector<std::size_t> part;
+    for (const std::array<float, 3>& c : like.piece.centroids) {
+        for (std::size_t i = 0; i < model.centroids.size(); ++i) {
+            const std::array<float, 3>& m = core::at(model.centroids, i);
+            if (std::abs(m[0] - c[0]) <= kSameCentroid && std::abs(m[1] - c[1]) <= kSameCentroid &&
+                std::abs(m[2] - c[2]) <= kSameCentroid) {
+                part.push_back(i);
+                break;
+            }
+        }
+    }
     State& st = state();
-    const rt::LightShape shape = rt::light_shape(like.piece);
+    const rt::LightShape shape = rt::light_shape(model.triangles);
     for (const auto& [buffer, entry] : st.entries) {
         const MaterialRef* material = entry.mesh != nullptr ? entry.mesh->material() : nullptr;
         if (material == nullptr || material->checksum() != like.material || texture_of(entry.mesh) != like.texture) {
             continue;
         }
-        if (entry.object == nullptr) {
-            (void)sector_in(st, entry.mesh);
-        }
         std::vector<std::vector<std::size_t>> pieces;
-        std::vector<uint32_t> light_of_piece;
-        entry_pieces(entry, &pieces, &light_of_piece);
-        for (std::size_t pi = 0; pi < pieces.size(); ++pi) {
-            const std::vector<std::size_t>& piece = core::at(pieces, pi);
-            if (piece.size() != like.piece.size()) {
+        entry_pieces(entry, &pieces);
+        const std::vector<uint32_t> light_of = vertex_lights(entry);
+        for (const std::vector<std::size_t>& piece : pieces) {
+            if (piece.size() != model.triangles.size()) {
                 continue;
             }
-            std::vector<Triangle> triangles;
+            SurfacePart fixture = part_of(entry, piece);
+            if (!rt::same_light_shape(shape, rt::light_shape(fixture.triangles), rt::kLightShapeTolerance)) {
+                continue;
+            }
+            std::vector<std::size_t> mapped;
+            if (!rt::map_fixture_part(model.triangles, part, fixture.triangles, rt::kLightShapeTolerance, &mapped)) {
+                continue;
+            }
+            uint32_t light = kNoLight;
             for (const std::size_t ti : piece) {
-                triangles.push_back(triangle_at(entry.read, core::at(entry.read.triangles, ti)));
+                if (const uint32_t li = triangle_light(light_of, core::at(entry.read.triangles, ti), false); li != kNoLight) {
+                    light = li;
+                    break;
+                }
             }
-            if (rt::same_light_shape(shape, rt::light_shape(triangles), rt::kLightShapeTolerance)) {
-                SurfaceHit copy;
-                fill_hit(st, entry, piece, core::at(light_of_piece, pi), &copy);
-                out->push_back(std::move(copy));
+            SurfaceHit copy;
+            fill_hit(st, entry, light, &copy);
+            std::vector<std::size_t> taken;
+            for (const std::size_t at : mapped) {
+                taken.push_back(core::at(piece, at));
             }
+            copy.piece = part_of(entry, taken);
+            copy.fixture = std::move(fixture);
+            out->push_back(std::move(copy));
         }
     }
 }

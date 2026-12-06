@@ -178,6 +178,23 @@ using LightTriangle = std::array<std::array<float, 3>, 3>;
 [[nodiscard]] bool same_light_shape(const LightShape& a, const LightShape& b, float tolerance);
 inline constexpr float kLightShapeTolerance = 1.0F;
 
+// (round LD4c - the editor's part of a fixture) A fixture's triangles are joined where they share an edge: two corners at
+// the same place (within kFixtureWeld - a mesh's corners are split by their texture coordinates and normals).
+// smooth_region: the triangles reached from `seed` across shared edges where the faces turn by at most `crease_degrees`
+// from one to the next (each face's own normal, (b - a) x (c - a)) - Blender's "select linked" delimited by sharp edges,
+// the smoothing groups of modelling tools. A shade's sides and a lamp's lens turn gently into each other; the lens's rim
+// or the bracket meet them at a sharp edge. 180 or more: every triangle joined to it.
+inline constexpr float kFixtureWeld = 0.05F;
+inline constexpr float kSmoothRegionDegrees = 40.0F;
+void smooth_region(std::span<const LightTriangle> triangles, std::size_t seed, float crease_degrees,
+                   std::vector<std::size_t>* out);
+// A part of one copy of a fixture (`part`: indices into `from`) put on another copy (`to` - same_light_shape as `from`) by
+// its place in the fixture, not in the world: the turn about the vertical through the fixtures' centres that lays
+// `from`'s triangles on `to`'s best, and each part triangle the nearest of `to` there. `out`: indices into `to`. False:
+// no turn lays every triangle within `tolerance` (world units) of one of `to`'s (not the same fixture - or a mirrored one).
+bool map_fixture_part(std::span<const LightTriangle> from, std::span<const std::size_t> part,
+                      std::span<const LightTriangle> to, float tolerance, std::vector<std::size_t>* out);
+
 // The triangles of a mesh a surface's listed centroids name: each listed centroid takes the nearest centroid of
 // `centroids` within kLightTriangleMatch not taken by another (index into `centroids`), or none. `matched`: per listed
 // centroid, the triangle (SIZE_MAX: none).

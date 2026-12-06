@@ -86,10 +86,14 @@ void pane(const std::array<float, 4>& view, bool hovered, float scale)
     }
     if (hovered && view[2] > 0.0F && view[3] > 0.0F) {
         const ImVec2 mouse = ImGui::GetMousePos();
+        const ImGuiIO& io = ImGui::GetIO();
+        const render::lights_mode::Pick pick = io.KeyCtrl    ? render::lights_mode::Pick::kRemove
+                                               : io.KeyShift ? render::lights_mode::Pick::kAdd
+                                                             : render::lights_mode::Pick::kSelect;
         mode->pointer((mouse.x - view[0]) / view[2], (mouse.y - view[1]) / view[3],
-                      ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+                      ImGui::IsMouseClicked(ImGuiMouseButton_Left), pick);
     } else {
-        mode->pointer(-1.0F, -1.0F, false);
+        mode->pointer(-1.0F, -1.0F, false, render::lights_mode::Pick::kSelect);
     }
     mode->lights_panel(scale);
     std::array<float, 3> eye{};

@@ -508,7 +508,17 @@ void MeshRef::render()
         if (std::get<0>(coat) > 0.0F) {
             gpu().set_surface_coat(coat);
         }
+        // (not original - round LD4c) a mesh whose light sends from the back of its one-sided material drawn from both
+        // faces: the glow shown where its light leaves (rt_light_world.h emits_from_back - an open shade lit inside)
+        const bool both_faces = !flat && rt::cel_world().relit && rt_light_world::emits_from_back(vb);
+        const uint32_t cull_before = renderer().cull_mode();
+        if (both_faces) {
+            change_phase(RenderStateId::kCullMode, gpu_value::kCullNone);
+        }
         gpu().draw_indexed(static_cast<GpuPrimitive>(primitive_type_), 0, 0, vertex_count_, 0, primitives);
+        if (both_faces) {
+            change_phase(RenderStateId::kCullMode, cull_before);
+        }
         if (std::get<0>(coat) > 0.0F) {
             gpu().set_surface_coat({});
         }
