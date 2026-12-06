@@ -1820,15 +1820,20 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         // (round LD2b) A vertex without a store's words (an animated one - the light file's emission can't follow it) is lit
         // the same way and emits nothing. Before, its vertex colour - the original's bake - was its environment's light.
         // (Round LD3) Shown only on the faces its light sends from - the store's flags' green (light_store.h
-        // kStoreFacesShift: 1 the front - the face drawn one-sided, gl_FrontFacing -, 2 the back, 3 both; 0 none given: the
-        // front), as the rays' emitter_faces: a panel drawn two-sided whose light sends down shows dark from above.
+        // kStoreFacesShift: 1 the front - the face drawn one-sided, 2 the back, 3 both; 0 none given: the front), as the
+        // rays' emitter_faces: a panel drawn two-sided whose light sends down shows dark from above. (Round LD4c) The face
+        // drawn one-sided is NOT gl_FrontFacing: the game culls its clockwise faces (pc_material.cpp kCullClockwise) and
+        // the draws take clockwise as Vulkan's front (vulkan_draws.cpp: VK_FRONT_FACE_CLOCKWISE, that cull ->
+        // VK_CULL_MODE_FRONT_BIT), so the face kept is Vulkan's back. Before, the test took gl_FrontFacing as the front:
+        // every emitter showed its glow on the face its light doesn't leave (Training's pendant lit outside, its light
+        // leaving through the opening).
         add(out, {layer_m,
                   "    if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
                   "        surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
                   "light_seen(surface_li, max(surface_traced, 0.0))",
                   relief ? " * relief_shadow" : "", ");\n    }\n"
                   "    uint emit_faces = uint(v_cel_flags.g * 255.0 + 0.5);\n"
-                  "    if (v_cel_flags.a > 0.5 && (emit_faces == 3u || gl_FrontFacing == (emit_faces != 2u))) {\n"
+                  "    if (v_cel_flags.a > 0.5 && (emit_faces == 3u || gl_FrontFacing == (emit_faces == 2u))) {\n"
                   "        surface_out += v_cel_emit.rgb * ", emission_at, " * emission_kept;\n    }\n"
                   "    surface_out += brdf_ambient(surface_m, surface_nv, surface_lamps, vec3(0.0));"});
     } else {

@@ -40,6 +40,7 @@ namespace {
 
 using Vec3 = std::array<float, 3>;
 using rt_light_world::SurfaceHit;
+using rt_light_world::SurfacePart;
 using rt_light_world::Triangle;
 
 constexpr float kSquareUnitsPerSquareMetre = 39.37F * 39.37F;
@@ -60,6 +61,10 @@ constexpr float kNewKelvin = 2700.0F;    // (a light tagged: a warm bulb)
 constexpr float kNewLumens = 800.0F;
 constexpr float kUpright = 0.3F;         // (a surface whose front's normal is within this of level is upright: front / back)
 constexpr float kOffNow = 0.01F;         // (a light on less than this is drawn as off)
+constexpr float kSameCentroid = 0.15F;   // (two centroids the file names alike: a tenth of a unit apart at most)
+constexpr float kShell = 0.2F;           // (a light whose faces point out of (or into) its middle more than this, and more than
+                                         // they point one way, is a shell - a shade, a globe: INSIDE / OUTSIDE)
+constexpr float kWholeDegrees = 180.0F;  // (a pick's edge angle that joins everything: the whole piece)
 
 struct Preset {
     const char* label;
@@ -101,12 +106,16 @@ private:
 };
 
 // A light as it is drawn: its outline (the edges only one of its triangles has), its triangles, its centre, its front's
-// mean normal (its triangles' (b - a) x (c - a) x kFrontFaceSign, area-weighted).
+// mean normal (its triangles' (b - a) x (c - a) x kFrontFaceSign, area-weighted), and (round LD4c) how much its fronts
+// face out of its middle: the area-weighted mean of each front's cosine with the way out from the centre (1 a closed
+// shell's fronts all out, -1 all in, 0 a flat panel).
 struct Outline {
     std::vector<std::pair<Vec3, Vec3>> edges;
     std::vector<Triangle> triangles;
     Vec3 centre{};
     Vec3 front{};
+    float area = 0.0F;
+    float outward = 0.0F;
 };
 
 // (round LD4b - the leak check, lights-data.md 5) What the outside reaches: a fan of rays from a camera - over the sphere and
@@ -149,6 +158,12 @@ struct State {
     SurfaceHit selected;
     std::string selected_id;
     std::vector<SurfaceHit> copies;
+    // (round LD4c) how a click takes a part: the smooth region within `crease` degrees, or the whole joined piece; the
+    // hover's pick (what a click would do: its modifier keys)
+    float crease = rt::kSmoothRegionDegrees;
+    bool whole = false;
+    Pick hover_pick = Pick::kSelect;
+    float hover_rule = -1.0F;
     std::vector<rt::LightFile> undo;
     std::set<std::string> touched; // (the lights edited this session: their emitting_m2 measured again at SAVE)
     std::string message;
@@ -219,6 +234,21 @@ Outline outline_of(std::vector<Triangle> triangles)
     } else if (!triangles.empty()) {
         out.centre = triangles.front()[0];
     }
+    out.area = static_cast<float>(area);
+    double outward = 0.0;
+    for (const Triangle& t : triangles) {
+        const Vec3 across = cross(minus(t[1], t[0]), minus(t[2], t[0]));
+        const Vec3 mid{(t[0][0] + t[1][0] + t[2][0]) / 3.0F, (t[0][1] + t[1][1] + t[2][1]) / 3.0F,
+                       (t[0][2] + t[1][2] + t[2][2]) / 3.0F};
+        const Vec3 out_way = minus(mid, out.centre);
+        const float l = length(out_way);
+        if (l > 0.0F) {
+            // (|across| / 2 its area x the cosine: across . out_way / (|across| |out_way|))
+            outward += 0.5 * static_cast<double>(rt::kFrontFaceSign *
+                                                 ((across[0] * out_way[0]) + (across[1] * out_way[1]) + (across[2] * out_way[2])) / l);
+        }
+    }
+    out.outward = area > 0.0 ? static_cast<float>(outward / area) : 0.0F;
     out.triangles = std::move(triangles);
     return out;
 }
@@ -371,10 +401,17 @@ rt::ProbeRequest probe_of(const Vec3& origin, const Vec3& direction)
     return {.origin = origin, .direction = direction, .max_distance = 100000.0F, .cull_mask = rt::kAllMasks, .cutouts = true};
 }
 
+// The edge angle a click takes a part by (the whole piece: everything joined).
+float pick_rule()
+{
+    const State& st = state();
+    return st.whole ? kWholeDegrees : st.crease;
+}
+
 // The surface a probe met (false: none, or not one the lights can be on).
 bool hit_of(const rt::ProbeResult& found, SurfaceHit* out)
 {
-    return found.traced && found.hit && rt_light_world::surface_hit(found.mesh, found.primitive, out);
+    return found.traced && found.hit && rt_light_world::surface_hit(found.mesh, found.primitive, pick_rule(), out);
 }
 
 // The draft's note made short (its JSON's punctuation dropped).
@@ -419,7 +456,7 @@ rt::LightSurface surface_of(const SurfaceHit& hit)
     surface.sector = hit.object ? 0U : hit.sector;
     surface.material = hit.material;
     surface.texture = hit.texture;
-    surface.triangles = hit.centroids;
+    surface.triangles = hit.piece.centroids;
     return surface;
 }
 
@@ -437,7 +474,7 @@ rt::LightEntry new_light(const rt::LightFile& file, const SurfaceHit& hit)
     light.on = {.kind = rt::LightSwitchKind::kAlways};
     light.by_hand = true;
     double area = 0.0;
-    for (const Triangle& t : hit.piece) {
+    for (const Triangle& t : hit.piece.triangles) {
         area += 0.5 * static_cast<double>(length(cross(minus(t[1], t[0]), minus(t[2], t[0]))));
     }
     light.emitting_m2 = static_cast<float>(2.0 * area / kSquareUnitsPerSquareMetre);
@@ -465,6 +502,8 @@ void take_settings(const rt::LightEntry& from, rt::LightEntry* to)
     }
 }
 
+// A click's selection: on a light's triangle, that light (its triangles in the mesh - what its hover showed); elsewhere the
+// part the pick rule takes (round LD4c: the smooth region round the hit, or the whole joined piece).
 void select_hit(const SurfaceHit& hit)
 {
     State& st = state();
@@ -476,6 +515,7 @@ void select_hit(const SurfaceHit& hit)
         const rt_light_world::FileNow now = rt_light_world::light_file_now();
         if (now.file != nullptr && hit.light < now.file->lights.size()) {
             st.selected_id = core::at(now.file->lights, hit.light).id;
+            st.selected.piece = hit.lit;
         }
     }
 }
@@ -494,10 +534,10 @@ void select_light(const rt::LightFile& file, std::size_t li)
         hit.sector = surface.sector;
         hit.material = surface.material;
         hit.texture = surface.texture;
-        hit.centroids = surface.triangles;
+        hit.piece.centroids = surface.triangles;
     }
     if (li < st.outlines.size()) {
-        hit.piece = core::at(st.outlines, li).triangles;
+        hit.piece.triangles = core::at(st.outlines, li).triangles;
     }
     st.selected_valid = true;
     st.selected = std::move(hit);
@@ -514,6 +554,161 @@ void select_light(const rt::LightFile& file, std::size_t li)
         st.jump_target = target;
         st.jump_eye = {target[0] + (back[0] * kJumpBack), target[1] + kJumpUp, target[2] + (back[2] * kJumpBack)};
     }
+}
+
+// --- (round LD4c) part of a fixture: picks that add to the selection and its light, or take out of them ---
+
+bool same_place(const Vec3& a, const Vec3& b)
+{
+    return std::abs(a[0] - b[0]) <= kSameCentroid && std::abs(a[1] - b[1]) <= kSameCentroid &&
+           std::abs(a[2] - b[2]) <= kSameCentroid;
+}
+
+bool listed(const std::vector<Vec3>& in, const Vec3& c)
+{
+    return std::ranges::any_of(in, [&c](const Vec3& p) { return same_place(p, c); });
+}
+
+// A surface of a light the hit's mesh is (its object or sector, material and texture).
+bool same_surface(const rt::LightSurface& surface, const SurfaceHit& hit)
+{
+    return surface.object == hit.object && (hit.object || surface.sector == hit.sector) && surface.material == hit.material &&
+           (surface.texture == 0U || surface.texture == hit.texture);
+}
+
+// The part's triangles added to the light on the hit's mesh (a surface of its own for a mesh it wasn't on). A surface that
+// names no triangles is every triangle of its mesh already.
+void add_part(rt::LightEntry* light, const SurfaceHit& hit, const SurfacePart& part)
+{
+    for (rt::LightSurface& surface : light->surfaces) {
+        if (!same_surface(surface, hit)) {
+            continue;
+        }
+        if (surface.triangles.empty()) {
+            return;
+        }
+        for (const Vec3& c : part.centroids) {
+            if (!listed(surface.triangles, c)) {
+                surface.triangles.push_back(c);
+            }
+        }
+        return;
+    }
+    rt::LightSurface made = surface_of(hit);
+    made.triangles = part.centroids;
+    light->surfaces.push_back(std::move(made));
+}
+
+// The part's triangles taken out of the light on the hit's mesh (`all`: the light's triangles there now - what a surface
+// naming none of them stands for); a surface left with none is dropped. The triangles taken out.
+std::size_t remove_part(rt::LightEntry* light, const SurfaceHit& hit, const SurfacePart& part, const std::vector<Vec3>& all)
+{
+    std::size_t taken = 0;
+    for (auto at = light->surfaces.begin(); at != light->surfaces.end();) {
+        if (!same_surface(*at, hit)) {
+            ++at;
+            continue;
+        }
+        if (at->triangles.empty()) {
+            at->triangles = all;
+        }
+        const std::size_t before = at->triangles.size();
+        std::erase_if(at->triangles, [&part](const Vec3& c) { return listed(part.centroids, c); });
+        taken += before - at->triangles.size();
+        at = at->triangles.empty() ? light->surfaces.erase(at) : at + 1;
+    }
+    return taken;
+}
+
+// The selection's own part grown or cut by another (by the centroids the file names them by).
+void part_add(SurfacePart* into, const SurfacePart& more)
+{
+    for (std::size_t i = 0; i < more.centroids.size() && i < more.triangles.size(); ++i) {
+        if (!listed(into->centroids, core::at(more.centroids, i))) {
+            into->centroids.push_back(core::at(more.centroids, i));
+            into->triangles.push_back(core::at(more.triangles, i));
+        }
+    }
+}
+void part_remove(SurfacePart* from, const SurfacePart& less)
+{
+    SurfacePart kept;
+    for (std::size_t i = 0; i < from->centroids.size() && i < from->triangles.size(); ++i) {
+        if (!listed(less.centroids, core::at(from->centroids, i))) {
+            kept.centroids.push_back(core::at(from->centroids, i));
+            kept.triangles.push_back(core::at(from->triangles, i));
+        }
+    }
+    *from = std::move(kept);
+}
+
+// A click with its pick: SELECT takes the part (or the light under it); ADD (Shift) puts the part into the selection - and
+// into its light, saved at once with an undo step; REMOVE (Ctrl) takes it out of both. Practice: Blender's select linked
+// (L, Shift+L to deselect) delimited by sharp edges, and RTX Remix's / UE5's emissive mask - the part of a mesh that emits
+// is chosen on the mesh, the rest of it stays lit only.
+std::string op_pick(const SurfaceHit& hit, Pick pick)
+{
+    State& st = state();
+    if (pick == Pick::kSelect || !st.selected_valid) {
+        select_hit(hit);
+        st.message = st.selected_id.empty() ? text::format("%zu TRIANGLES", st.selected.piece.triangles.size())
+                                            : st.selected_id;
+        return st.message;
+    }
+    const bool add = pick == Pick::kAdd;
+    if (st.selected_id.empty()) {
+        // (no light yet: the selection's own part, one mesh at a time - a part of another mesh starts again)
+        if (!(hit.object == st.selected.object && hit.sector == st.selected.sector && hit.material == st.selected.material &&
+              hit.texture == st.selected.texture)) {
+            if (add) {
+                select_hit(hit);
+                st.message = "NEW PICK - OTHER SURFACE";
+            }
+            return st.message;
+        }
+        if (add) {
+            part_add(&st.selected.piece, hit.piece);
+        } else {
+            part_remove(&st.selected.piece, hit.piece);
+        }
+        st.copies.clear();
+        st.message = text::format("%zu TRIANGLES", st.selected.piece.triangles.size());
+        return st.message;
+    }
+    rt::LightFile before = file_now();
+    rt::LightFile file = before;
+    rt::LightEntry* light = selected_light(&file);
+    if (light == nullptr) {
+        select_hit(hit);
+        return st.message;
+    }
+    if (add) {
+        add_part(light, hit, hit.piece);
+        part_add(&st.selected.piece, hit.piece);
+        st.message = text::format("ADDED %zu", hit.piece.triangles.size());
+    } else {
+        const int at = light_index(file, light->id);
+        const std::vector<Vec3> all = at >= 0 && std::cmp_equal(hit.light, at) ? hit.lit.centroids : std::vector<Vec3>{};
+        rt::LightEntry cut = *light;
+        const std::size_t taken = remove_part(&cut, hit, hit.piece, all);
+        if (taken == 0) {
+            st.message = "NOT PART OF IT";
+            return st.message;
+        }
+        if (cut.surfaces.empty()) {
+            st.message = "THAT'S ALL OF IT - GLOWS OFF";
+            return st.message;
+        }
+        *light = std::move(cut);
+        part_remove(&st.selected.piece, hit.piece);
+        st.message = text::format("TOOK OUT %zu", taken);
+    }
+    light->by_hand = true;
+    st.touched.insert(light->id);
+    st.copies.clear();
+    push_undo(std::move(before));
+    commit(std::move(file));
+    return st.message;
 }
 
 // --- the operations: the panel's, and the console's (`lights ...` - the automation channel drives the same) ---
@@ -575,29 +770,42 @@ std::string op_glows(bool on)
     return st.message;
 }
 
-// LIGHTS UP's choices for a light: the faces the first and second choices mean (down / up by its front's normal; front
-// / back on an upright surface).
+// GLOWS FROM's choices for a light: the faces the first and second choices mean - (round LD4c) INSIDE / OUTSIDE on a shell
+// (a shade, a globe: its faces point out of - or into - its middle more than they point one way; inside the faces turned to
+// its middle), else DOWN / UP by its front's mean normal, FRONT / BACK on an upright surface.
+enum class FaceWords : uint8_t { kDownUp, kFrontBack, kInsideOutside };
 struct FaceChoices {
     rt::LightFaces first = rt::LightFaces::kFront;
     rt::LightFaces second = rt::LightFaces::kBack;
-    bool upright = false;
+    FaceWords words = FaceWords::kDownUp;
 };
 FaceChoices face_choices(int light)
 {
     const State& st = state();
-    const Vec3 front = light >= 0 && std::cmp_less(light, st.outlines.size())
-                           ? core::at(st.outlines, static_cast<std::size_t>(light)).front
-                           : Vec3{0.0F, 1.0F, 0.0F};
+    const Outline* outline = light >= 0 && std::cmp_less(light, st.outlines.size())
+                                 ? &core::at(st.outlines, static_cast<std::size_t>(light))
+                                 : nullptr;
+    const Vec3 front = outline != nullptr ? outline->front : Vec3{0.0F, 1.0F, 0.0F};
     const float l = length(front);
     const float up = l > 0.0F ? front[1] / l : 1.0F;
+    // (one way: |the fronts' sum| over their area - 1 a flat panel; out: their mean cosine with the way out of the middle)
+    const float one_way = outline != nullptr && outline->area > 0.0F ? l / (2.0F * outline->area) : 1.0F;
+    const float outward = outline != nullptr ? outline->outward : 0.0F;
     FaceChoices out;
-    out.upright = std::abs(up) < kUpright;
-    out.first = out.upright || up < 0.0F ? rt::LightFaces::kFront : rt::LightFaces::kBack; // (down: the face looking down)
+    if (std::abs(outward) > kShell && std::abs(outward) > one_way) {
+        out.words = FaceWords::kInsideOutside;
+        out.first = outward > 0.0F ? rt::LightFaces::kBack : rt::LightFaces::kFront; // (inside: the faces turned in)
+    } else if (std::abs(up) < kUpright) {
+        out.words = FaceWords::kFrontBack;
+        out.first = rt::LightFaces::kFront;
+    } else {
+        out.first = up < 0.0F ? rt::LightFaces::kFront : rt::LightFaces::kBack; // (down: the face looking down)
+    }
     out.second = out.first == rt::LightFaces::kFront ? rt::LightFaces::kBack : rt::LightFaces::kFront;
     return out;
 }
 
-// LIGHTS UP: 0 down (front), 1 up (back), 2 both.
+// GLOWS FROM: 0 down / front / inside, 1 up / back / outside, 2 both.
 bool op_faces(int choice)
 {
     const rt::LightFile file = file_now();
@@ -654,8 +862,10 @@ std::size_t op_same()
     return st.copies.size();
 }
 
-// APPLY TO ALL: every copy given the selected light (its own surfaces kept; a copy without a light gets one) - or, the
-// selected one untagged, every copy's light taken out. One undo step.
+// APPLY TO ALL: every copy given the selected light - (round LD4c) on the same part of it: the copy's light (or a new one)
+// emits from the copy's part (fixture_copies put the selected part on each copy by its place in the fixture), with the
+// selected light's colour, brightness, faces, pattern and switch - or, the selected one untagged, every copy's light
+// switched off. One undo step.
 std::string op_apply_all()
 {
     State& st = state();
@@ -679,21 +889,27 @@ std::string op_apply_all()
             }
             continue;
         }
-        if (!copy_id.empty()) {
-            if (copy_id == model.id) {
-                continue;
-            }
-            if (const int ci = light_index(file, copy_id); ci >= 0) {
-                take_settings(model, &core::at(file.lights, static_cast<std::size_t>(ci)));
-                st.touched.insert(copy_id);
-                ++changed;
-            }
+        if (copy.piece.triangles.empty()) {
             continue;
         }
-        rt::LightEntry made = new_light(file, copy);
-        take_settings(model, &made);
-        st.touched.insert(made.id);
-        file.lights.push_back(std::move(made));
+        const int ci = copy_id.empty() ? -1 : light_index(file, copy_id);
+        if (ci < 0) {
+            rt::LightEntry made = new_light(file, copy);
+            take_settings(model, &made);
+            st.touched.insert(made.id);
+            file.lights.push_back(std::move(made));
+            ++changed;
+            continue;
+        }
+        rt::LightEntry& light = core::at(file.lights, static_cast<std::size_t>(ci));
+        if (light.id != model.id) {
+            take_settings(model, &light);
+        }
+        // (the copy's fixture made the part: its triangles out of the light, the part's in)
+        (void)remove_part(&light, copy, copy.fixture, copy.lit.centroids);
+        add_part(&light, copy, copy.piece);
+        light.by_hand = true;
+        st.touched.insert(light.id);
         ++changed;
     }
     for (rt::LightEntry& light : file.lights) {
@@ -1040,7 +1256,8 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
         }
     }
     for (const SurfaceHit& copy : st.copies) {
-        draw_piece(p, list, copy.piece, IM_COL32(40, 220, 255, 255), width * 1.6F);
+        draw_fill(p, list, copy.piece.triangles, IM_COL32(40, 220, 255, 50));
+        draw_piece(p, list, copy.piece.triangles, IM_COL32(40, 220, 255, 255), width * 1.6F);
     }
     if (st.leaks.valid) {
         for (const auto& [from, to] : st.leaks.lines) {
@@ -1056,11 +1273,20 @@ void marks(ImDrawList* list, const std::array<float, 4>& rect, float scale)
         const std::vector<Triangle>& piece =
             selected_at >= 0 && std::cmp_less(selected_at, st.outlines.size())
                 ? core::at(st.outlines, static_cast<std::size_t>(selected_at)).triangles
-                : st.selected.piece;
+                : st.selected.piece.triangles;
+        draw_fill(p, list, piece, IM_COL32(255, 255, 255, 40));
         draw_piece(p, list, piece, IM_COL32(255, 255, 255, 255), width * 2.4F);
     }
     if (st.hover_valid) {
-        draw_piece(p, list, st.hover.piece, IM_COL32(255, 225, 40, 255), width * 1.8F);
+        // (exactly what a click takes: on a light's triangle with no modifier its light, else the part - yellow to select,
+        // green to add, red to take out)
+        const bool whole_light = st.hover_pick == Pick::kSelect && st.hover.light != rt_light_world::kNoLightHere;
+        const std::vector<Triangle>& piece = whole_light ? st.hover.lit.triangles : st.hover.piece.triangles;
+        const ImU32 colour = st.hover_pick == Pick::kAdd      ? IM_COL32(80, 240, 90, 255)
+                             : st.hover_pick == Pick::kRemove ? IM_COL32(255, 70, 60, 255)
+                                                              : IM_COL32(255, 225, 40, 255);
+        draw_fill(p, list, piece, (colour & 0x00FFFFFFU) | (60U << 24U));
+        draw_piece(p, list, piece, colour, width * 1.8F);
     }
     std::ranges::sort(labels, [](const Label& a, const Label& b) { return a.distance < b.distance; });
     for (std::size_t i = 0; i < labels.size() && i < kMostLabels; ++i) {
@@ -1181,12 +1407,14 @@ void light_controls(const rt::LightFile& file, const rt::LightEntry& light)
         }
     }
     ImGui::TextDisabled("%.0f cd/m2 over %.2f m2", static_cast<double>(now.luminance), now.drawn_m2);
-    // LIGHTS UP
-    heading("LIGHTS UP");
+    // GLOWS FROM
+    heading("GLOWS FROM");
     const FaceChoices faces = face_choices(at);
     const int face = light.faces == rt::LightFaces::kBoth ? 2 : (light.faces == faces.first ? 0 : 1);
     const std::vector<const char*> face_labels =
-        faces.upright ? std::vector<const char*>{"FRONT", "BACK", "BOTH"} : std::vector<const char*>{"DOWN", "UP", "BOTH"};
+        faces.words == FaceWords::kInsideOutside ? std::vector<const char*>{"INSIDE", "OUTSIDE", "BOTH"}
+        : faces.words == FaceWords::kFrontBack   ? std::vector<const char*>{"FRONT", "BACK", "BOTH"}
+                                                 : std::vector<const char*>{"DOWN", "UP", "BOTH"};
     if (const int picked = choices("faces", face_labels, face); picked >= 0 && picked != face) {
         (void)op_faces(picked);
     }
@@ -1304,12 +1532,24 @@ void panel_body()
         ImGui::TextDisabled("POINT AT A LAMP");
     }
     ImGui::Separator();
+    // (round LD4c) how a click takes a part
+    heading("PICK");
+    if (const int picked = choices("pick", {"PART", "WHOLE PIECE"}, st.whole ? 1 : 0); picked >= 0) {
+        st.whole = picked == 1;
+    }
+    ImGui::BeginDisabled(st.whole);
+    ImGui::SetNextItemWidth(-1.0F);
+    ImGui::SliderFloat("##crease", &st.crease, 1.0F, 179.0F, "EDGE ANGLE %.0f");
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("SHIFT-CLICK ADD   CTRL-CLICK TAKE OUT");
+    ImGui::Separator();
     // the selection
     if (st.selected_valid) {
         rt::LightFile scratch = file;
         const rt::LightEntry* light = selected_light(&scratch);
         bool glows = light != nullptr;
-        ImGui::Text("%s", light != nullptr ? light->id.c_str() : "NOT A LIGHT");
+        ImGui::Text("%s", light != nullptr ? light->id.c_str()
+                                           : text::format("NOT A LIGHT - %zu TRIANGLES", st.selected.piece.triangles.size()).c_str());
         glows = light != nullptr && !light->off;
         if (ImGui::Checkbox("GLOWS", &glows)) {
             (void)op_glows(glows);
@@ -1349,7 +1589,7 @@ void panel_body()
     }
 }
 
-void the_pointer(float across, float down, bool click);
+void the_pointer(float across, float down, bool click, Pick pick);
 
 // The console's `lights <verb> ...` (devtools/console.cpp) - the same operations as the panel's.
 std::string console(const std::string& args)
@@ -1373,14 +1613,30 @@ std::string console(const std::string& args)
     if (verb == "pick") {
         float across = -1.0F;
         float down = -1.0F;
-        in >> across >> down;
-        the_pointer(across, down, true);
+        std::string how;
+        in >> across >> down >> how;
+        const Pick pick = how == "add" ? Pick::kAdd : (how == "remove" ? Pick::kRemove : Pick::kSelect);
+        st.message.clear();
+        the_pointer(across, down, true, pick);
         if (!st.selected_valid) {
             return "lights: nothing there";
         }
-        return text::format("lights: picked %s (%zu triangles, %s %08x, material %08x)",
-                            st.selected_id.empty() ? "NO LIGHT" : st.selected_id.c_str(), st.selected.piece.size(),
-                            st.selected.object ? "object" : "sector", st.selected.sector, st.selected.material);
+        return text::format("lights: picked %s (%zu triangles of a %zu-triangle piece, %s %08x, material %08x) %s",
+                            st.selected_id.empty() ? "NO LIGHT" : st.selected_id.c_str(), st.selected.piece.triangles.size(),
+                            st.selected.fixture.triangles.size(), st.selected.object ? "object" : "sector",
+                            st.selected.sector, st.selected.material, st.message.c_str());
+    }
+    if (verb == "angle") {
+        float degrees = rt::kSmoothRegionDegrees;
+        in >> degrees;
+        st.crease = std::clamp(degrees, 1.0F, 179.0F);
+        return text::format("lights: edge angle %.0f", static_cast<double>(st.crease));
+    }
+    if (verb == "whole") {
+        std::string on;
+        in >> on;
+        st.whole = on != "off";
+        return st.whole ? "lights: whole piece" : "lights: part";
     }
     if (verb == "glows") {
         std::string on;
@@ -1390,7 +1646,7 @@ std::string console(const std::string& args)
     if (verb == "up") {
         std::string which;
         in >> which;
-        const int choice = which == "both" ? 2 : (which == "up" || which == "back" ? 1 : 0);
+        const int choice = which == "both" ? 2 : (which == "up" || which == "back" || which == "outside" ? 1 : 0);
         return op_faces(choice) ? "lights: lights up " + which : "lights: no light selected";
     }
     if (verb == "lumens") {
@@ -1425,8 +1681,9 @@ std::string console(const std::string& args)
     if (verb == "undo") {
         return undo_last() ? "lights: undone" : "lights: nothing to undo";
     }
-    return "lights mode [on | off] | select <id> | pick <across> <down> | glows on | off | up down | up | both | lumens "
-           "<lm> | kelvin <K> | same | apply | save | outside on | off | leaks | undo";
+    return "lights mode [on | off] | select <id> | pick <across> <down> [add | remove] | angle <degrees> | whole on | off | "
+           "glows on | off | up down | up | inside | outside | both | lumens <lm> | kelvin <K> | same | apply | save | outside "
+           "on | off | leaks | undo";
 }
 
 // --- the photo host: the mode's own ImGui frame ---
@@ -1494,13 +1751,14 @@ public:
         st.version = 0;
         get_log("lights mode: %s (%s)", on ? "on" : "off", host == Host::kPhoto ? "photo mode" : "the level editor");
     }
-    void pointer(float across, float down, bool click) override
+    void pointer(float across, float down, bool click, Pick pick) override
     {
         State& st = state();
         rt::RayTracing* tracer = rt::ray_tracing();
         if (!st.on || tracer == nullptr) {
             return;
         }
+        st.hover_pick = pick;
         if (st.ticket != 0) {
             std::vector<rt::ProbeResult> answers;
             if (tracer->probe_ready(st.ticket, &answers)) {
@@ -1509,11 +1767,12 @@ public:
                 if (!found.traced || !found.hit) {
                     st.hover_valid = false;
                 } else if (!st.hover_valid || found.mesh != st.hover_mesh || found.primitive != st.hover_primitive ||
-                           st.hover_version != rt_light_world::lights_version()) {
+                           st.hover_version != rt_light_world::lights_version() || st.hover_rule != pick_rule()) {
                     st.hover_valid = hit_of(found, &st.hover);
                     st.hover_mesh = found.mesh;
                     st.hover_primitive = found.primitive;
                     st.hover_version = rt_light_world::lights_version();
+                    st.hover_rule = pick_rule();
                 }
             }
         }
@@ -1530,8 +1789,8 @@ public:
         if (click) {
             SurfaceHit hit;
             if (hit_of(tracer->probe(ray), &hit)) {
-                select_hit(hit);
-            } else {
+                (void)op_pick(hit, pick);
+            } else if (pick == Pick::kSelect) {
                 st.selected_valid = false;
                 st.selected_id.clear();
                 st.copies.clear();
@@ -1603,7 +1862,7 @@ LightsMode& the_mode()
     return made.get();
 }
 
-void the_pointer(float across, float down, bool click) { the_mode().pointer(across, down, click); }
+void the_pointer(float across, float down, bool click, Pick pick) { the_mode().pointer(across, down, click, pick); }
 
 // Photo mode's frame: the marks over the picture, the panel at the right, the pointer the mouse's.
 void draw_photo()
@@ -1632,8 +1891,9 @@ void draw_photo()
     }
     const ImVec2 mouse = io.MousePos;
     const bool over_panel = io.WantCaptureMouse;
+    const Pick pick = io.KeyCtrl ? Pick::kRemove : (io.KeyShift ? Pick::kAdd : Pick::kSelect);
     the_mode().pointer(over_panel ? -1.0F : (mouse.x - rect[0]) / rect[2], over_panel ? -1.0F : (mouse.y - rect[1]) / rect[3],
-                       !over_panel && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+                       !over_panel && ImGui::IsMouseClicked(ImGuiMouseButton_Left), pick);
     the_mode().draw_marks(ImGui::GetBackgroundDrawList(), rect);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - (12.0F * st.scale), 12.0F * st.scale), ImGuiCond_FirstUseEver,
                             ImVec2(1.0F, 0.0F));

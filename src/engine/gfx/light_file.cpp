@@ -8,10 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -906,6 +908,185 @@ bool same_light_shape(const LightShape& a, const LightShape& b, float tolerance)
             std::abs(core::at(a.height, i) - core::at(b.height, i)) > tolerance ||
             std::abs(core::at(a.area, i) - core::at(b.area, i)) > area_tolerance) {
             return false;
+        }
+    }
+    return true;
+}
+
+namespace {
+
+using Point = std::array<float, 3>;
+
+Point triangle_mid(const LightTriangle& t)
+{
+    return {(t[0][0] + t[1][0] + t[2][0]) / 3.0F, (t[0][1] + t[1][1] + t[2][1]) / 3.0F, (t[0][2] + t[1][2] + t[2][2]) / 3.0F};
+}
+
+// The face's unit normal ((b - a) x (c - a)); zero for a triangle with no area.
+Point face_normal(const LightTriangle& t)
+{
+    const Point e1{t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]};
+    const Point e2{t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]};
+    const Point n{(e1[1] * e2[2]) - (e1[2] * e2[1]), (e1[2] * e2[0]) - (e1[0] * e2[2]), (e1[0] * e2[1]) - (e1[1] * e2[0])};
+    const float l = std::sqrt((n[0] * n[0]) + (n[1] * n[1]) + (n[2] * n[2]));
+    return l > 0.0F ? Point{n[0] / l, n[1] / l, n[2] / l} : Point{};
+}
+
+uint64_t weld_key(const Point& p)
+{
+    uint64_t key = 14695981039346656037ULL;
+    for (const float c : p) {
+        key = (key ^ static_cast<uint64_t>(static_cast<int64_t>(std::lround(c / kFixtureWeld)))) * 1099511628211ULL;
+    }
+    return key;
+}
+
+} // namespace
+
+void smooth_region(std::span<const LightTriangle> triangles, std::size_t seed, float crease_degrees,
+                   std::vector<std::size_t>* out)
+{
+    out->clear();
+    if (seed >= triangles.size()) {
+        return;
+    }
+    // the edges: each pair of welded corners, the triangles that have it
+    std::unordered_map<uint64_t, uint32_t> welded;
+    std::vector<std::array<uint32_t, 3>> corners(triangles.size());
+    for (std::size_t ti = 0; ti < triangles.size(); ++ti) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            const uint64_t key = weld_key(core::at(core::at(triangles, ti), k));
+            core::at(core::at(corners, ti), k) =
+                welded.try_emplace(key, static_cast<uint32_t>(welded.size())).first->second;
+        }
+    }
+    std::unordered_map<uint64_t, std::vector<uint32_t>> edges;
+    const auto edge_key = [](uint32_t a, uint32_t b) {
+        return (static_cast<uint64_t>(std::min(a, b)) << 32U) | static_cast<uint64_t>(std::max(a, b));
+    };
+    for (std::size_t ti = 0; ti < triangles.size(); ++ti) {
+        const std::array<uint32_t, 3>& c = core::at(corners, ti);
+        for (std::size_t k = 0; k < 3; ++k) {
+            const uint32_t a = core::at(c, k);
+            const uint32_t b = core::at(c, (k + 1) % 3);
+            if (a != b) {
+                edges[edge_key(a, b)].push_back(static_cast<uint32_t>(ti));
+            }
+        }
+    }
+    const bool everything = !(crease_degrees < 180.0F);
+    const float least_cos = std::cos(std::clamp(crease_degrees, 0.0F, 180.0F) * kPi / 180.0F);
+    std::vector<uint8_t> in(triangles.size(), 0);
+    std::vector<std::size_t> todo{seed};
+    core::at(in, seed) = 1;
+    while (!todo.empty()) {
+        const std::size_t ti = todo.back();
+        todo.pop_back();
+        out->push_back(ti);
+        const Point n = face_normal(core::at(triangles, ti));
+        const std::array<uint32_t, 3>& c = core::at(corners, ti);
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto found = edges.find(edge_key(core::at(c, k), core::at(c, (k + 1) % 3)));
+            if (found == edges.end()) {
+                continue;
+            }
+            for (const uint32_t next : found->second) {
+                if (core::at(in, next) != 0) {
+                    continue;
+                }
+                const Point m = face_normal(core::at(triangles, next));
+                const float turn = (n[0] * m[0]) + (n[1] * m[1]) + (n[2] * m[2]);
+                const bool flat = (n[0] == 0.0F && n[1] == 0.0F && n[2] == 0.0F) || (m[0] == 0.0F && m[1] == 0.0F && m[2] == 0.0F);
+                if (everything || flat || turn >= least_cos) {
+                    core::at(in, next) = 1;
+                    todo.push_back(next);
+                }
+            }
+        }
+    }
+    std::ranges::sort(*out);
+}
+
+bool map_fixture_part(std::span<const LightTriangle> from, std::span<const std::size_t> part,
+                      std::span<const LightTriangle> to, float tolerance, std::vector<std::size_t>* out)
+{
+    out->clear();
+    if (from.empty() || from.size() != to.size()) {
+        return false;
+    }
+    // each fixture's centre (its corners' mean - light_shape's) and its triangles' middles about it
+    const auto about_centre = [](std::span<const LightTriangle> triangles) {
+        std::array<double, 3> centre{};
+        for (const LightTriangle& t : triangles) {
+            for (const Point& corner : t) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(centre, k) += static_cast<double>(core::at(corner, k));
+                }
+            }
+        }
+        std::vector<Point> mids;
+        const double corners = 3.0 * static_cast<double>(triangles.size());
+        for (const LightTriangle& t : triangles) {
+            const Point m = triangle_mid(t);
+            mids.push_back({static_cast<float>(static_cast<double>(m[0]) - (centre[0] / corners)),
+                            static_cast<float>(static_cast<double>(m[1]) - (centre[1] / corners)),
+                            static_cast<float>(static_cast<double>(m[2]) - (centre[2] / corners))});
+        }
+        return mids;
+    };
+    const std::vector<Point> a = about_centre(from);
+    const std::vector<Point> b = about_centre(to);
+    const auto across = [](const Point& p) { return std::sqrt((p[0] * p[0]) + (p[2] * p[2])); };
+    // the turns to try: the triangle furthest from the vertical laid on each of `to`'s at its distance and height
+    std::size_t anchor = 0;
+    for (std::size_t i = 1; i < a.size(); ++i) {
+        if (across(core::at(a, i)) > across(core::at(a, anchor))) {
+            anchor = i;
+        }
+    }
+    const Point& pa = core::at(a, anchor);
+    std::vector<float> turns;
+    if (across(pa) <= tolerance) {
+        turns.push_back(0.0F); // (every triangle on the vertical axis: no turn to find)
+    }
+    for (const Point& pb : b) {
+        if (std::abs(across(pb) - across(pa)) <= tolerance && std::abs(pb[1] - pa[1]) <= tolerance) {
+            turns.push_back(std::atan2(pb[0], pb[2]) - std::atan2(pa[0], pa[2]));
+        }
+    }
+    // each turn: every triangle of `from` turned and its nearest of `to`; the turn whose worst distance is least
+    float best_worst = std::numeric_limits<float>::max();
+    std::vector<std::size_t> best;
+    std::vector<std::size_t> nearest(a.size());
+    for (const float turn : turns) {
+        const float s = std::sin(turn);
+        const float c = std::cos(turn);
+        float worst = 0.0F;
+        for (std::size_t i = 0; i < a.size() && worst <= best_worst; ++i) {
+            const Point& p = core::at(a, i);
+            const Point q{(p[0] * c) + (p[2] * s), p[1], (p[2] * c) - (p[0] * s)};
+            float least = std::numeric_limits<float>::max();
+            for (std::size_t j = 0; j < b.size(); ++j) {
+                const Point& r = core::at(b, j);
+                const float d = ((q[0] - r[0]) * (q[0] - r[0])) + ((q[1] - r[1]) * (q[1] - r[1])) + ((q[2] - r[2]) * (q[2] - r[2]));
+                if (d < least) {
+                    least = d;
+                    core::at(nearest, i) = j;
+                }
+            }
+            worst = std::max(worst, least);
+        }
+        if (worst < best_worst) {
+            best_worst = worst;
+            best = nearest;
+        }
+    }
+    if (best.empty() || best_worst > tolerance * tolerance) {
+        return false;
+    }
+    for (const std::size_t i : part) {
+        if (i < best.size()) {
+            out->push_back(core::at(best, i));
         }
     }
     return true;

@@ -105,6 +105,10 @@ void file_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced
 // null: none (the draw keeps its vertex colour).
 [[nodiscard]] GpuVertexBuffer* light_store(const VertexBufferData* buffer);
 [[nodiscard]] GpuTexture* emission_map(const VertexBufferData* buffer);
+// (round LD4c) Whether a buffer's draws must show its back faces too: a light of its store sends from the back of a mesh
+// whose material is drawn one-sided (an open shade lit inside). A surface is drawn from every face its light leaves - the
+// glow seen where the light comes from; the game's one-sided material hid the inside it never lit.
+[[nodiscard]] bool emits_from_back(const VertexBufferData* buffer);
 // Whether `mesh` is a light card the lit level doesn't draw: the light file's `cards` hide it (a material, or a sector's
 // material) and don't show it. The halo the artists drew is the camera's and the air's response to the lamp - drawn, it
 // counted the lamp twice.
@@ -157,9 +161,16 @@ struct LightNow {
 };
 void lights_now(std::vector<LightNow>* out);
 // What a ray hit (`mesh`, `primitive` - rt::ProbeResult's): the world mesh's surface key, the light whose triangle it is
-// (kNoLightHere: none), and the piece of the mesh it belongs to - that light's triangles in the mesh, or (no light) the
-// triangles joined to it (sharing a corner where they are drawn) - with their centroids as the light file names them.
+// (kNoLightHere: none), and (round LD4c) the parts of the mesh round it, each with its triangles' centroids as the light
+// file names them (a tenth of a unit): `fixture` - the triangles joined to it (sharing a corner where they are drawn: the
+// whole piece - a lamp's shade, bracket and lens); `piece` - the part a click takes: the smooth region round the hit in
+// its fixture (light_file.h smooth_region, `crease_degrees`; 180 or more: the whole fixture); `lit` - the hit light's
+// triangles in this mesh (every corner its own), or (fixture_copies) the light on the copy's fixture.
 inline constexpr uint32_t kNoLightHere = 0xFFFFFFFFU;
+struct SurfacePart {
+    std::vector<Triangle> triangles;
+    std::vector<std::array<float, 3>> centroids;
+};
 struct SurfaceHit {
     bool found = false;
     bool object = false;
@@ -167,13 +178,15 @@ struct SurfaceHit {
     uint32_t material = 0;
     uint32_t texture = 0;
     uint32_t light = kNoLightHere;
-    std::vector<Triangle> piece;
-    std::vector<std::array<float, 3>> centroids;
+    SurfacePart piece;
+    SurfacePart fixture;
+    SurfacePart lit;
 };
-[[nodiscard]] bool surface_hit(rt::MeshId mesh, uint32_t primitive, SurfaceHit* out);
-// The copies of a fixture in the world (SAME LAMP EVERYWHERE): every piece of the meshes of `like`'s material and texture
-// - each light's triangles in a mesh, and the pieces of the triangles no light has - whose shape is `like`'s piece's
-// (light_file.h same_light_shape), `like`'s own among them.
+[[nodiscard]] bool surface_hit(rt::MeshId mesh, uint32_t primitive, float crease_degrees, SurfaceHit* out);
+// The copies of a fixture in the world (SAME LAMP EVERYWHERE): every joined piece of the meshes of `like`'s material and
+// texture whose shape is `like`'s fixture's (light_file.h same_light_shape), `like`'s own among them - each with `like`'s
+// piece put on it by its place in the fixture (map_fixture_part: the same part of every copy, however it is turned), and
+// the light on it (`light`, `lit`: the first light with triangles in the copy's fixture).
 void fixture_copies(const SurfaceHit& like, std::vector<SurfaceHit>* out);
 
 // (the console's `rt probe`, `rt census`) A mesh's store, a world mesh's bucket, the state in a line.
