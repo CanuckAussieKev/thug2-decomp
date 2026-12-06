@@ -89,6 +89,7 @@ void pane(const std::array<float, 4>& view, bool hovered, float scale)
         const ImGuiIO& io = ImGui::GetIO();
         const render::lights_mode::Pick pick = io.KeyCtrl    ? render::lights_mode::Pick::kRemove
                                                : io.KeyShift ? render::lights_mode::Pick::kAdd
+                                               : io.KeyAlt   ? render::lights_mode::Pick::kOnly
                                                              : render::lights_mode::Pick::kSelect;
         mode->pointer((mouse.x - view[0]) / view[2], (mouse.y - view[1]) / view[3],
                       ImGui::IsMouseClicked(ImGuiMouseButton_Left), pick);

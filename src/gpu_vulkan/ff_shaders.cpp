@@ -1092,8 +1092,13 @@ constexpr const char* kDetailBlock = R"(layout(set = 0, binding = 15, std140) un
 // (docs/design/vulkan.md "Surface relief") A key with kDetailRelief (with kSurfaceMap) moves stage 0's coordinates - and
 // the surface map's and the detail's - to where the view ray meets the map's height field (A: 0 the deepest, 1 the top):
 //   - the frame: the gradients of u and v along the surface, gu = (du/dx (dP/dy x N) + du/dy (N x dP/dx)) / det (as the
-//     per-pixel lighting's, the length kept); the depth in the eye's units D = relief.x x w - the material's relief
-//     (rt_material_table.h, millimetres) in world units; the ray r = the eye position normalised, rn = -r.N;
+//     per-pixel lighting's, the length kept); the depth in the eye's units D = min(relief.x, relief.w / t) x w - the
+//     material's relief (rt_material_table.h, millimetres) in world units, but never more than the map's own k texels
+//     (relief.w: the height's full range spans k texels, the shading's normals were made from it) along the way the
+//     texture is densest, t = max(|gu| W, |gv| H) texels a unit (round LD4d: a face whose texture is stretched far more
+//     one way than the other - TR's pendant bays - moved the coordinates by tens of texels and read another part of the
+//     texture, the bricks lost; where relief.x t <= k, as on a texture mapped near its physical size, D is as it was);
+//     the ray r = the eye position normalised, rn = -r.N;
 //     p = (gu.r, gv.r) D / rn: the coordinates' change from the height's top to its bottom along the ray;
 //   - the fade w = (1 - smoothstep(relief.y, relief.z, the map's level of detail)) x smoothstep(0.05, 0.2, rn): D goes
 //     to 0 with it, so the relief flattens smoothly far away and at grazing angles (no step, no swimming);
@@ -1384,8 +1389,8 @@ void relief_march(std::string& out, const FragmentKey& key)
               "        if (w > 0.0 && det != 0.0) {\n"
               "            vec3 gu = (c1 * relief_dx.x + c2 * relief_dy.x) / det;\n"
               "            vec3 gv = (c1 * relief_dx.y + c2 * relief_dy.y) / det;\n"
-              "            float texels = sqrt(length(gu) * size.x * length(gv) * size.y);\n"
-              "            if (texels > 0.0) {\n                float depth = d.relief.x * w;\n"
+              "            float texels = max(length(gu) * size.x, length(gv) * size.y);\n"
+              "            if (texels > 0.0) {\n                float depth = min(d.relief.x, d.relief.w / texels) * w;\n"
               "                vec2 p = vec2(dot(gu, r), dot(gv, r)) * (depth / rn);\n"
               "                int steps = int(mix(32.0, 8.0, rn));\n                float layer = 1.0 / float(steps);\n"
               "                float above = 1.0;\n                float below = 1.0;\n"

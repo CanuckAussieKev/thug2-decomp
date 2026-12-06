@@ -235,6 +235,10 @@ piece is data the format holds; the editor picks it.
   triangle of its mesh is first spelt out; the last part can't be taken - GLOWS off does that). Each is one edit: saved at
   once, marked `"by": "hand"`, one UNDO step. The hover shows exactly what a click would take: the light's triangles
   (yellow, no modifier), the region to add (green) or to take out (red).
+- **Alt: ONLY THIS.** Alt-click makes the clicked part (region or whole piece) the light's only emitting triangles on that
+  mesh (its other meshes keep theirs; Shift-click adds more afterwards). On a surface with no light yet it just selects the
+  part. Same save / `by: hand` / one UNDO step; the hover shows the part in blue; SAME LAMP applies it to the copies.
+  Console `lights pick <across> <down> only`. Practice: Blender's select linked + invert, RTX Remix's emissive mask.
 - **GLOWS FROM.** The light's faces (LD3) named by the light's shape: a shell (its faces point out of - or into - its
   middle more than they point one way: a shade, a globe) gets INSIDE / OUTSIDE / BOTH (inside: the faces turned to its
   middle); a flat panel DOWN / UP / BOTH; an upright one FRONT / BACK / BOTH.

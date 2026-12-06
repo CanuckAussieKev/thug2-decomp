@@ -258,7 +258,8 @@ struct DetailUniforms {
                        // detail sampler's level bias (the upscaler's - vulkan_upscale.h upscale_texture_lod_bias)
     // (added by surface relief - kDetailRelief; zeros without it) x: the relief's depth - the world units the map's
     // height's full range (0 - 1) spans: its material's relief (rt_material_table.h, millimetres); y, z: the map's level of
-    // detail (log2 of its texels a pixel) where the relief starts to fade and where it is gone; w: unused
+    // detail (log2 of its texels a pixel) where the relief starts to fade and where it is gone; w: the map's own k - the texels
+    // its height's full range spans (relief_depth_of_map): the depth never goes past it (round LD4d)
     Float4 relief{};
     // (added for the characters; unused since round M - their materials are SurfaceUniforms' - kept for the layout)
     Float4 character{};
