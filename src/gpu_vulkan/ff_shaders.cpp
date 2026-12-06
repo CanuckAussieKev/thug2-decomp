@@ -1451,8 +1451,10 @@ void surface_lighting(std::string& out, const FragmentKey& key)
               "    vec3 surface_dy = dFdy(surface_eye);\n    vec3 surface_face = cross(surface_dx, surface_dy);\n"
               "    surface_face = dot(surface_face, surface_face) > 0.0 ? normalize(surface_face) : vec3(0.0, 0.0, -1.0);\n"
               "    if (dot(surface_face, surface_eye) > 0.0) surface_face = -surface_face;\n"
-              "    vec3 surface_geo = dot(v_surface_normal, v_surface_normal) > 1.0e-12 ? normalize(v_surface_normal) "
-              ": surface_face;\n"
+              // (round POP - rt_brdf.h shading_normal: a vertex normal far from its face is no smoothing of it - the
+              // face's own there, as the rays' hit_surface takes it)
+              "    vec3 surface_geo = dot(v_surface_normal, v_surface_normal) > 1.0e-12 ? "
+              "brdf_shading_normal(normalize(v_surface_normal), surface_face) : surface_face;\n"
               "    vec3 surface_n = surface_geo;\n    vec3 surface_v = normalize(-surface_eye);\n"
               "    float surface_rough = s.params.z;"});
     if ((key.detail & kDetailSkin) != 0U) {

@@ -188,6 +188,33 @@ struct Vec3 {
     return length > 0.0F ? Vec3{a.x / length, a.y / length, a.z / length} : a;
 }
 
+// (round POP) The normal a surface is shaded by, from its mesh's vertex normal there (interpolated, unit) and its
+// triangle's own (unit): a vertex normal is a smoothing of the faces round its vertex - within kNormalKeptCosine (70
+// degrees) of its face it is used as it is; one at more than kNormalDroppedCosine (85 degrees) from it is no smoothing
+// of that face (a level's exporter wrote normals lying in the surface - Training's grate: up on its lower edge, down on
+// its upper, so the interpolated normal turned through the surface's plane on a line across it and the lamps' light
+// left a dark rod there) and the face's own is taken; between, the two blended. The result keeps the vertex normal's
+// side of the face (a drawn back face's normal stays its own); where the vertex normal is dropped, the face's. The same
+// rule for every surface, drawn or met by a ray (brdf_shading_normal below; vulkan_rt_scene's hit_surface, the drawn
+// surfaces' light in ff_shaders). The standard practice: a shading normal is only trusted near its geometric normal
+// (cf. Keller et al. 2017, "The Iray Light Transport Simulation and Rendering System", the shading normal adapted).
+inline constexpr float kNormalKeptCosine = 0.342F;    // cos 70 degrees
+inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
+[[nodiscard]] inline Vec3 shading_normal(const Vec3& vertex, const Vec3& face)
+{
+    const float cosine = dot(vertex, face);
+    const float side = cosine < 0.0F ? -1.0F : 1.0F;
+    const float x = saturate((std::fabs(cosine) - kNormalDroppedCosine) / (kNormalKeptCosine - kNormalDroppedCosine));
+    const float keep = x * x * (3.0F - (2.0F * x));
+    if (keep <= 0.0F) {
+        return face;
+    }
+    const Vec3 blended{face.x + ((side * vertex.x) - face.x) * keep, face.y + ((side * vertex.y) - face.y) * keep,
+                       face.z + ((side * vertex.z) - face.z) * keep};
+    const Vec3 n = normalise(blended);
+    return Vec3{side * n.x, side * n.y, side * n.z};
+}
+
 // The radiance toward `v` from one directional light (toward `l`, `light` as above) on a surface of normal `n`.
 [[nodiscard]] inline Rgb direct(const Material& m, const Vec3& n, const Vec3& v, const Vec3& l, const Rgb& light)
 {
@@ -371,6 +398,17 @@ vec3 brdf_ambient(BrdfMaterial m, float nv, vec3 diffuse_light, vec3 specular_li
     vec3 e = brdf_specular_albedo(m.f0, max(nv, 1.0e-4), m.roughness);
     float base = 1.0 - clamp(max(m.sheen.r, max(m.sheen.g, m.sheen.b)), 0.0, 1.0);
     return (m.albedo * (1.0 - e) * diffuse_light + e * specular_light) * base;
+}
+vec3 brdf_shading_normal(vec3 vertex_n, vec3 face)
+{
+    float c = dot(vertex_n, face);
+    float side = c < 0.0 ? -1.0 : 1.0;
+    float keep = smoothstep(0.087, 0.342, abs(c));
+    if (keep <= 0.0) {
+        return face;
+    }
+    vec3 n = mix(face, side * vertex_n, keep);
+    return dot(n, n) > 0.0 ? side * normalize(n) : face;
 }
 float brdf_hair_gaussian(float width, float x) { return exp(-0.5 * x * x / (width * width)) / (sqrt(2.0 * BRDF_PI) * width); }
 vec3 brdf_hair_direct(vec3 colour, float roughness, vec3 t, vec3 v, vec3 l, vec3 light)
