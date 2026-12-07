@@ -48,4 +48,24 @@ bool stored_plain(const ImageHeader& header, bool memory);
 // texture's otherwise), padded to 4.
 uint32_t texel_size(const ImageHeader& header, bool plain);
 
+// NOT ORIGINAL - what a loader may make of an image, decided once from its header (render::read_texture_file /
+// load_texture_memory use it; the network's face image rule too - wire/inbound_data.h). The loaders make a texture of
+// the header's width x height at 32 bits a texel and write the texels into its level: an image is loadable only when
+// its format is one they decode (32 or 16 bits a texel, or 8-bit indices into a palette - the original took any other
+// number as "bits a texel" and copied that many past the level) and every byte they write lies inside that level
+// (the original compared texel counts, not bytes).
+constexpr uint32_t kMaxTextureSide = 16384; // (the largest texture the backends make; HD UI images are 4x the game's)
+
+struct ImagePlan {
+    uint32_t bits = 0;        // a texel's (8: a palette index)
+    bool palette = false;     // indices into a palette
+    bool plain = false;       // stored as it is (not swizzled)
+    uint32_t texel_bytes = 0; // the stored texels' bytes (texel_size)
+    uint32_t level_texels = 0; // the texels the level holds (width x height): at most this many are written
+};
+// Whether `bits` / `palette` (decode_format's) are a format the loaders decode.
+bool decodable(uint32_t bits, bool palette);
+// The plan for `header` (`memory`: the memory loader, as stored_plain); false when the loaders must refuse it.
+bool plan_image(const ImageHeader& header, bool memory, ImagePlan* plan);
+
 } // namespace image_format

@@ -61,6 +61,19 @@ endif()
 # headers after each link and fails the build when one is missing (src/app, src/editor). (GCC / MinGW-w64 later:
 # -fstack-protector-strong, -Wl,--dynamicbase,--nxcompat, -Wl,--high-entropy-va on x64; CFG only with LLVM MinGW's
 # -mguard=cf; SAFESEH has no MinGW equivalent.)
+# The C++ library's own bounds checks in every build (round FIX-DATA): std::span / vector / string / array indexing,
+# front / back, subspan and the like stop the program (a fast fail) when out of range, instead of reading or writing
+# past - a last line under the checks of what other players send (wire/inbound_rules.h). MSVC's STL:
+# _MSVC_STL_HARDENING; libstdc++ (GCC / MinGW-w64): _GLIBCXX_ASSERTIONS; libc++: its fast hardening mode. Its cost was
+# measured on the perf scenes (tools/game/frame_bench.ts) when it was turned on. thug2_rtb_check proves it is on.
+option(THUG2_STL_HARDENING "The C++ library's bounds checks in every build" ON)
+if(THUG2_STL_HARDENING)
+    if(MSVC)
+        add_compile_definitions(_MSVC_STL_HARDENING=1)
+    else()
+        add_compile_definitions(_GLIBCXX_ASSERTIONS _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
+    endif()
+endif()
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf>)
     add_link_options(/guard:cf /DYNAMICBASE /NXCOMPAT)

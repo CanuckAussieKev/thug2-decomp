@@ -1,12 +1,14 @@
-// NOT ORIGINAL - thug2_rtb_check.exe (red-team round RT-B): what a peer's data does in the game's handlers, shown
-// offline with the game's own code - no socket, no window, no game data. Each case EXPECTS THE CURRENT (open)
-// behaviour and prints "OPEN:" when it sees it; once a finding is fixed its case fails and is turned round.
-//   1. RT-B-01: a face texture (message 0x7E) whose image header names a texel format wider than 32 bits makes
-//      render::load_texture_memory copy past the texture's locked level (a fake Gpu keeps a guard after it).
-//   2. RT-B-03: an empty / zero face image gives no texture (the precondition of the null read in begin_edit).
-//   3. RT-B-02: a spin-model message's (0x76) sine power is a loop count in objects::bearing, run every draw.
-//   4. RT-B-04 (only with --hang): an animation speed (0x41) of 1e20 never leaves AnimTimeline::next_time.
-//   thug2_rtb_check [--hang]   (exit 0: every open finding still behaves as recorded)
+// NOT ORIGINAL - thug2_rtb_check.exe (red-team round RT-B, turned round by round FIX-DATA): what a peer's data does in
+// the game's own code, offline - no socket, no window, no game data. Each case now expects the FIXED behaviour (the
+// open behaviour it recorded is in each case's text):
+//   1. RT-B-01: a face image whose header names a format the loaders don't decode is refused (image_format::plan_image)
+//      - a fake Gpu keeps a guard after each level; a CAS face and an odd-sized 8-bit image stay inside theirs.
+//   2. RT-B-03: a texture whose image didn't load isn't edited through null (begin_edit / the face massage false, an
+//      overlay without an image draws nothing).
+//   3. RT-B-02 / RT-B-04: what the rules' bounds (0x76 sine power, 0x41 speed - wire/inbound_rules.cpp; their cases
+//      are in thug2_netin_check) cost: a spin at power 32 is microseconds; next_time at speed 16 ends.
+//   4. The STL's hardening is on: a span read past its end stops the program (a child run with --span-past).
+//   thug2_rtb_check   (exit 0: every case held)
 
 #include <array>
 #include <atomic>
@@ -16,17 +18,23 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "tests/no_error_dialogs.h"
+#if defined(_WIN32)
+#include <werapi.h>
+#endif
 #include "engine/gfx/anim_controller.h"
 #include "engine/gfx/gpu.h"
 #include "engine/memory/manager.h"
 #include "engine/objects/model_component.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/gfx/face_texture.h"
 #include "render_pc/bitmap_texture.h"
+#include "render_pc/pc_texture.h"
 
 namespace {
 
@@ -214,44 +222,25 @@ std::size_t overwritten_guard(const FakeTexture& texture)
 
 void check_face_image(FakeGpu& gpu_fake)
 {
-    // RT-B-01: 3 x 1 texels (not powers of two: "plain"), format 0x80 -> 16 bytes a texel: 48 bytes copied into 12.
-    {
-        const std::vector<uint8_t> image = face_image(3, 1, 0x80, 3, 1, 0x41);
+    // RT-B-01 (fixed, round FIX-DATA: image_format::plan_image): an image whose format the loaders don't decode
+    // (0x80: "128 bits a texel") is refused - no texture made, nothing written past a level.
+    struct Refused {
+        uint32_t width, height, format;
+        uint16_t image_width, image_height;
+        const char* what;
+    };
+    for (const Refused& refused : {Refused{3, 1, 0x80, 3, 1, "format 0x80, 3x1 (36 bytes past the level before)"},
+                                   Refused{7, 3, 0x2000, 7, 3, "format 0x2000, 7x3 (21 KiB past before)"},
+                                   Refused{4, 4, 0x80, 4, 4, "format 0x80, 4x4 swizzled (192 bytes past before)"},
+                                   Refused{0x10000, 1, 0, 1, 1, "a 65536-texel-wide texture"}}) {
+        const std::vector<uint8_t> image =
+            face_image(refused.width, refused.height, refused.format, refused.image_width, refused.image_height, 0x41);
         gpu_fake.last = nullptr;
-        TextureRef* texture = load_texture_memory(image.data(), image.size());
-        check(texture != nullptr && gpu_fake.last != nullptr, "RT-B-01: the face image loads (a texture made)");
-        if (gpu_fake.last) {
-            const std::size_t past = overwritten_guard(*gpu_fake.last);
-            std::printf("OPEN: RT-B-01 face image format 0x80, 3x1: level %zu bytes, %zu bytes written past it "
-                        "(peer bytes 0x%02X)\n",
-                        gpu_fake.last->level_bytes(), past, gpu_fake.last->bytes[gpu_fake.last->level_bytes()]);
-            check(past == 36, "RT-B-01 (open): 36 bytes past the 12-byte level");
-        }
-    }
-    // The same, larger: 0x2000 bits a texel (1 KiB), 7 x 3 -> 21 KiB copied into 84 bytes (the peer's 0x43E0 bytes,
-    // then zeros).
-    {
-        const std::vector<uint8_t> image = face_image(7, 3, 0x2000, 7, 3, 0x42);
-        gpu_fake.last = nullptr;
-        load_texture_memory(image.data(), image.size());
-        if (gpu_fake.last) {
-            const std::size_t past = overwritten_guard(*gpu_fake.last);
-            std::printf("OPEN: RT-B-01 face image format 0x2000, 7x3: level %zu bytes, %zu bytes written past it\n",
-                        gpu_fake.last->level_bytes(), past);
-            check(past > 0x4000, "RT-B-01 (open): kilobytes past the level");
-        }
-    }
-    // Swizzled (powers of two): 4 x 4 at 0x80 bits -> unswizzle writes 256 bytes into a 64-byte level.
-    {
-        const std::vector<uint8_t> image = face_image(4, 4, 0x80, 4, 4, 0x43);
-        gpu_fake.last = nullptr;
-        load_texture_memory(image.data(), image.size());
-        if (gpu_fake.last) {
-            const std::size_t past = overwritten_guard(*gpu_fake.last);
-            std::printf("OPEN: RT-B-01 face image format 0x80, 4x4 swizzled: level %zu bytes, %zu bytes written past it\n",
-                        gpu_fake.last->level_bytes(), past);
-            check(past > 0, "RT-B-01 (open): the swizzled path writes past the level too");
-        }
+        const TextureRef* texture = load_texture_memory(image.data(), image.size());
+        const bool none = texture == nullptr && gpu_fake.last == nullptr;
+        std::printf("%s: RT-B-01 face image %s: %s\n", none ? "FIXED" : "OPEN", refused.what,
+                    none ? "refused, no texture made" : "loaded");
+        check(none, std::string("RT-B-01: refused - ") + refused.what);
     }
     // Control: a valid 32-bit image writes nothing past its level.
     {
@@ -261,26 +250,64 @@ void check_face_image(FakeGpu& gpu_fake)
         check(gpu_fake.last != nullptr && overwritten_guard(*gpu_fake.last) == 0,
               "control: a 32-bit face image stays inside its level");
     }
-    // RT-B-03: an all-zero image (and one whose image is larger than its texture) gives no texture: replace_face_texture
-    // then hands begin_edit a texture without a TextureRef and it reads through null.
+    // A plain 8-bit image whose texel count isn't a multiple of 4 (the game's own ButtonsNgc is one): the palette's
+    // expansion wrote the padding's texels past the level too (up to 3 x 4 bytes) - now no more than the level holds.
+    {
+        std::vector<uint8_t> image = face_image(3, 1, 0x13, 3, 1, 0x45);
+        image.resize(0x20 + 0x400 + 4, 0x45);
+        gpu_fake.last = nullptr;
+        load_texture_memory(image.data(), image.size());
+        check(gpu_fake.last != nullptr && overwritten_guard(*gpu_fake.last) == 0,
+              "a plain 8-bit 3x1 image's padding stays inside its level");
+    }
+    // The CAS face itself (128 x 128, 8-bit with a palette, swizzled) loads inside its level.
+    {
+        std::vector<uint8_t> image = face_image(128, 128, 0x13, 128, 128, 0x46);
+        gpu_fake.last = nullptr;
+        TextureRef* texture = load_texture_memory(image.data(), image.size());
+        check(texture != nullptr && gpu_fake.last != nullptr && overwritten_guard(*gpu_fake.last) == 0,
+              "a CAS face loads inside its level");
+    }
+    // RT-B-03 (fixed): an all-zero image / one larger than its texture still loads no image (right), and a texture
+    // whose image didn't load is no longer edited through null: begin_edit and the face massage say false, an overlay
+    // without an image draws nothing.
     {
         const std::vector<uint8_t> zero(kFaceImageBytes, 0);
-        const bool none = load_texture_memory(zero.data(), zero.size()) == nullptr;
         const std::vector<uint8_t> larger = face_image(3, 1, 0, 3, 3, 0); // (plain: 9 texels into 3)
-        const bool none_larger = load_texture_memory(larger.data(), larger.size()) == nullptr;
-        if (none && none_larger) {
-            std::printf("OPEN: RT-B-03 a zero / oversized face image gives no texture (null TextureRef to begin_edit)\n");
+        check(load_texture_memory(zero.data(), zero.size()) == nullptr, "RT-B-03: no image for an all-zero face");
+        check(load_texture_memory(larger.data(), larger.size()) == nullptr,
+              "RT-B-03: no image for one larger than its texture");
+        PcTexture broken;
+        broken.load_memory(zero.data(), static_cast<uint32_t>(zero.size()), 0, 0, 0);
+        const bool not_begun = !broken.begin_edit(false, false);
+        gfx::FaceAnchors points{};
+        gfx::fetch_stock_face_anchors(&points);
+        gfx::change_face_anchors(&points);
+        const bool not_massaged = !gfx::massage_face_texture(&broken, &points, 0, false, 0);
+        // a real face edited, an overlay without an image drawn over it: nothing drawn, no null read
+        const std::vector<uint8_t> image = face_image(128, 128, 0x13, 128, 128, 0x47);
+        PcTexture face;
+        face.load_memory(image.data(), static_cast<uint32_t>(image.size()), 0, 0, 0);
+        const bool begun = face.begin_edit(false, false);
+        const bool overlay_skipped = begun && !face.get_overlay(&broken, 0);
+        if (begun) {
+            face.end_edit();
         }
-        check(none, "RT-B-03 (open): no texture for an all-zero face image");
-        check(none_larger, "RT-B-03 (open): no texture for a face image larger than its texture");
+        std::printf("%s: RT-B-03 a face texture without an image: begin_edit %s, massage %s, as an overlay %s\n",
+                    not_begun && not_massaged && overlay_skipped ? "FIXED" : "OPEN", not_begun ? "false" : "began",
+                    not_massaged ? "false" : "ran", overlay_skipped ? "draws nothing" : "drawn");
+        check(not_begun, "RT-B-03: begin_edit of a texture without an image is false");
+        check(not_massaged, "RT-B-03: the face massage of a texture without an image is false");
+        check(begun, "RT-B-03: a CAS face is edited");
+        check(overlay_skipped, "RT-B-03: an overlay without an image draws nothing");
     }
 }
 
-// RT-B-02: the spin's sine power is the number of squarings in objects::bearing (every draw of the model).
+// RT-B-02 (fixed by the rule: 0x76's sine power within -32..32 - netin_check's cases): what that bound costs a draw.
 double seconds_for_power(int power)
 {
     objects::ModelSpin spin{};
-    spin.period_ = 2147483647.0F; // (the message's i32 period, ms: 24 days)
+    spin.period_ = 10000.0F; // (the rule's longest: 10 s)
     spin.outset_ = frame_clock::get_time();
     spin.base_ = 0.0F;
     spin.range_ = 360.0F;
@@ -294,32 +321,55 @@ double seconds_for_power(int power)
 
 void check_spin_power()
 {
-    const double small = seconds_for_power(1 << 22);
-    const double large = seconds_for_power(1 << 25);
-    const double per_step = large / static_cast<double>(1 << 25);
-    const double at_max = per_step * 2147483647.0;
-    std::printf("OPEN: RT-B-02 spin power 2^22: %.3f s, 2^25: %.3f s -> INT_MAX: about %.1f s per spin per draw "
-                "(3 axes x 6 spins a skater)\n",
-                small, large, at_max);
-    check(large > small * 4, "RT-B-02 (open): the cost grows with the power the peer sends");
+    const double at_bound = seconds_for_power(32);
+    std::printf("FIXED: RT-B-02 spin power at the rule's bound (32): %.6f ms a spin (INT_MAX was ~1.2 s - refused now)\n",
+                at_bound * 1000.0);
+    check(at_bound < 0.001, "RT-B-02: a spin at the rule's sine power costs nothing");
 }
 
-// RT-B-04: a speed of 1e20 (0x41's float as sent) in a cycling animation: the wrap loop never ends.
-void check_anim_speed_hang()
+// RT-B-04 (fixed by the rule: 0x41's speed finite and within +-16 - netin_check's cases): next_time at the bound ends.
+void check_anim_speed_bound()
 {
     static std::atomic<bool> done{false};
     std::thread runner([] {
         static gfx::AnimTimeline timeline;
-        timeline.play_anim(0x12345678, 0.0F, 1.0F, gfx::AnimTimeline::kCycle, 0.0F, 1e20F);
-        (void)timeline.next_time();
+        timeline.play_anim(0x12345678, 0.0F, 1.0F, gfx::AnimTimeline::kCycle, 0.0F, 16.0F);
+        for (int frame = 0; frame < 600; ++frame) {
+            (void)timeline.next_time();
+        }
         done = true;
     });
     runner.detach();
-    std::this_thread::sleep_for(std::chrono::seconds(3));
-    if (!done) {
-        std::printf("OPEN: RT-B-04 AnimTimeline::next_time with speed 1e20 still looping after 3 s (hang)\n");
+    for (int wait = 0; wait < 300 && !done; ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(!done, "RT-B-04 (open): the wrap loop doesn't end");
+    std::printf("%s: RT-B-04 AnimTimeline::next_time at the rule's bound (speed 16): %s\n", done ? "FIXED" : "OPEN",
+                done ? "600 frames played" : "still looping after 3 s");
+    check(done, "RT-B-04: next_time at speed 16 ends");
+}
+
+// STL hardening (round FIX-DATA: _MSVC_STL_HARDENING / _GLIBCXX_ASSERTIONS in every build): a span read past its
+// end stops the program (a fast fail) instead of reading past - run in a child (--span-past).
+void span_past()
+{
+#if defined(_WIN32)
+    // (no "stopped working" window for the fast fail: it ends this child only)
+    WerSetFlags(WER_FAULT_REPORTING_NO_UI);
+#endif
+    std::array<int, 4> four{};
+    const std::span<int> span(four);
+    volatile size_t at = 6;
+    std::printf("read %d\n", span.subspan(at, 1)[0]); // (the hardened STL stops here)
+}
+
+void check_stl_hardening(const char* self)
+{
+    const std::string command = std::string("\"\"") + self + "\" --span-past >nul 2>&1\"";
+    const int code = std::system(command.c_str());
+    // (a fast fail ends the child with STATUS_STACK_BUFFER_OVERRUN; a read that went on exits 0)
+    std::printf("%s: STL hardening - a span read past its end: child exit 0x%08X\n", code != 0 ? "ON" : "OFF",
+                static_cast<unsigned>(code));
+    check(code != 0, "STL hardening: std::span::subspan past the end stops the program");
 }
 
 } // namespace
@@ -327,10 +377,10 @@ void check_anim_speed_hang()
 int main(int argc, char** argv)
 {
     tests::no_error_dialogs();
-    bool hang = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--hang") == 0) {
-            hang = true;
+        if (std::strcmp(argv[i], "--span-past") == 0) {
+            span_past();
+            return 0;
         }
     }
     memory::ensure_manager();
@@ -339,9 +389,8 @@ int main(int argc, char** argv)
     install_gpu(gpu_fake);
     check_face_image(gpu_fake);
     check_spin_power();
-    if (hang) {
-        check_anim_speed_hang();
-    }
+    check_anim_speed_bound();
+    check_stl_hardening(argv[0]);
     std::printf("rtb check: %d checks, %d failed\n", g_checks, g_failures);
     std::fflush(stdout);
     std::_Exit(g_failures == 0 ? 0 : 1); // (a hung thread may still be running)

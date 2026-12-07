@@ -26,8 +26,15 @@
 #include "base/core/no_destroy.h"
 #include "engine/gfx/engine_parts.h"
 #include "base/core/checksums.h"
+#include "formats/face_skin_format.h"
 
 namespace gfx {
+
+// NOT ORIGINAL: the face's layout as the network's check reads it (formats/face_skin_format.h)
+static_assert(FaceSkin::kTexelEdge == face_skin_format::kImageBytes && sizeof(FaceAnchors) == face_skin_format::kPointsBytes &&
+              kOverlayNameSize == face_skin_format::kOverlayNameSize &&
+              offsetof(FaceAnchors, has_hsv_) == face_skin_format::kHasColourAt &&
+              offsetof(FaceAnchors, h_) == face_skin_format::kColourAt);
 
 // The stock face's anchor points on the 128 x 128 face picture (pixels).
 constexpr int kStockLeftEyeX = 49;
@@ -107,7 +114,7 @@ render::BitmapTexture* find_texture(uint32_t name) { return render::engine_parts
 // A texture's editing calls (the original calls most through the folded jumps 0x0048D060 [8], 0x0048DE30 [9],
 // 0x0048DEC0 [18], 0x0049F370 [21], 0x0048DEF0 [22], 0x0049F390 [24], 0x0049F3C0 [33], 0x0049F3D0 [34], 0x0049F420
 // [41]).
-void begin_edit(render::BitmapTexture* texture) { texture->begin_edit(false, false); }
+bool begin_edit(render::BitmapTexture* texture) { return texture->begin_edit(false, false); }
 void end_edit(render::BitmapTexture* texture, uint8_t generate_palette)
 {
     texture->write_back(generate_palette, nullptr);
@@ -137,8 +144,17 @@ void draw_over(render::BitmapTexture* texture, render::BitmapTexture* overlay, u
     texture->get_overlay(overlay, generate_palette);
 }
 
-// The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+// The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept. NOT ORIGINAL in form: a value
+// with no 64-bit integer (inf, NaN - a face point on its nose's x divides by zero) gives what the x87 gave, its
+// "integer indefinite" 0x8000000000000000, whose low half is 0 (C++ leaves the conversion undefined).
+int ftol(double value)
+{
+    constexpr double kInt64Range = 9223372036854775808.0; // 2^63
+    if (!(value > -kInt64Range && value < kInt64Range)) {
+        return 0;
+    }
+    return static_cast<int>(static_cast<int64_t>(value));
+}
 
 // strcpy (unbounded, as the original's inlined copies).
 void copy_string(char* to, const char* from) { std::memcpy(to, from, std::strlen(from) + 1); }
@@ -294,8 +310,11 @@ bool massage_face_texture(render::BitmapTexture* texture, const FaceAnchors* poi
 {
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->bottom_up_heap());
-    begin_edit(texture);
+    const bool begun = begin_edit(texture);
     memory::Hub::get_pull()->leave_heap_scope();
+    if (!begun) { // NOT ORIGINAL: a texture whose image didn't load - nothing to massage (false)
+        return false;
+    }
     fit_face_texture(texture, points, use_colour, colour);
     if (points->has_hsv_) {
         shift_hsv(texture, points->h_, points->s_, points->v_);
@@ -323,7 +342,12 @@ void FaceSkin::load_image_file(const char* name, bool full_path)
     text::format_to(path, "%s%s.img.xbx", full_path ? "" : "images\\", name); // "%s.img.xbx" / "images\%s.img.xbx"
     int size = 0; // (uninitialised in the original: a file that can't be loaded copies from null)
     auto* data = static_cast<uint8_t*>(packs::load_file_into(path.data(), &size, nullptr));
-    std::memcpy(image_.data(), data, static_cast<size_t>(size));
+    // NOT ORIGINAL: no more than the image holds, nothing from a file that didn't load (the original copied the whole
+    // file into the 0x4420 bytes, and from null)
+    if (data && size > 0) {
+        const std::size_t taken = std::min<std::size_t>(static_cast<std::size_t>(size), image_.size());
+        core::copy_into(std::span<const uint8_t>(data, taken), std::span<uint8_t>(image_).first(taken));
+    }
     memory::free_malloc(data);
     is_usable_ = true;
 }

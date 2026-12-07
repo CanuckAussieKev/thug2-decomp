@@ -380,6 +380,11 @@ bool PcTexture::copy_from(const BitmapTexture* source_texture)
 bool PcTexture::begin_edit(bool keep_texture, bool keep_copy)
 {
     TextureRef* texture = get_texture();
+    // NOT ORIGINAL: a texture whose image didn't load (a damaged or missing file / face image) has nothing to edit -
+    // not begun, false (the original read its sizes through null)
+    if (!texture || !texture->texture) {
+        return false;
+    }
     const uint32_t width = texture->width;
     const uint32_t height = texture->height;
     auto* edit = static_cast<TextureEdit*>(memory::alloc(sizeof(TextureEdit)));
@@ -880,6 +885,13 @@ bool PcTexture::get_mirror()
 bool PcTexture::get_overlay(BitmapTexture* over_texture, int /*unused*/)
 {
     auto* over = core::down_cast<PcTexture>(over_texture);
+    // NOT ORIGINAL: nothing drawn from an overlay whose image didn't load, onto a texture not being edited, or of
+    // another size than this one (every overlay the game draws is its face's size: the original wrote a larger one
+    // past the edit's pixels and read a missing one through null)
+    if (!over->get_texture() || !over->get_texture()->texture || (flag_bits() & 1) == 0U || !get_edit(this)->pixels ||
+        over->fetch_breadth() != fetch_breadth() || over->fetch_tallness() != fetch_tallness()) {
+        return false;
+    }
     const uint32_t width = over->fetch_breadth();
     const uint32_t height = over->fetch_tallness();
     const std::span<const uint8_t> texels(static_cast<const uint8_t*>(over->get_texture()->get_lock()),

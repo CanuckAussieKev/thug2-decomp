@@ -69,4 +69,33 @@ uint32_t texel_size(const ImageHeader& header, bool plain)
     return (((bits >> 3) * height * width) + 3) & ~3U;
 }
 
+bool decodable(uint32_t bits, bool palette)
+{
+    return palette ? bits == kPalettedBits : (bits == kTrueColourBits || bits == kHighColourBits);
+}
+
+bool plan_image(const ImageHeader& header, bool memory, ImagePlan* plan)
+{
+    *plan = {};
+    decode_format(header.format, &plan->bits, &plan->palette);
+    if (!decodable(plan->bits, plan->palette)) {
+        return false;
+    }
+    if (header.width == 0 || header.height == 0 || header.width > kMaxTextureSide || header.height > kMaxTextureSide) {
+        return false;
+    }
+    plan->plain = stored_plain(header, memory);
+    plan->level_texels = header.width * header.height; // (at most 2^28)
+    // Plain: the image's texels within the texture's (the original's own test, kept); swizzled: the texture's sizes.
+    if (plan->plain && static_cast<uint64_t>(header.image_width) * header.image_height > plan->level_texels) {
+        return false;
+    }
+    plan->texel_bytes = texel_size(header, plan->plain);
+    // What reaches the level: a 32 / 16-bit plain image's bytes as they are; a swizzled one width x height texels of
+    // at most 4 bytes (inside by its sizes); a palette's indices one 4-byte texel each, at most level_texels of them.
+    constexpr uint32_t kLevelTexelBytes = kTrueColourBits / 8;
+    return plan->palette || !plan->plain ||
+           static_cast<uint64_t>(plan->texel_bytes) <= static_cast<uint64_t>(plan->level_texels) * kLevelTexelBytes;
+}
+
 } // namespace image_format
