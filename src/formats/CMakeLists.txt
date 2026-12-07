@@ -7,6 +7,7 @@ add_library(thug2_formats STATIC
     demo_format.cpp
     sha256.cpp
     font_format.cpp
+    face_skin_format.cpp
     image_format.cpp
     lzss_unpack.cpp
     park_map_format.cpp

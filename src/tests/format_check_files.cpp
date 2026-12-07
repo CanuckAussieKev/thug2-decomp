@@ -27,6 +27,7 @@
 #include "formats/bundle_format.h"
 #include "formats/pre_format.h"
 #include "formats/anim_format.h"
+#include "formats/face_skin_format.h"
 #include "formats/font_format.h"
 #include "formats/hd_ui_format.h"
 #include "formats/image_format.h"
@@ -505,6 +506,15 @@ void check_image(const std::string& name, const uint8_t* data, size_t size)
     if (palettized) {
         ++image_stats().palettized;
         check(header.palette_size <= image_format::kPaletteCapacity, name + ": the palette fits the loaders' 0x400");
+    }
+    // every game image is one the loaders take (image_format::plan_image - the format decoded, the bytes inside the
+    // texture's level; HD UI's DXT1 images are loaded by their own path)
+    image_format::ImagePlan plan;
+    check(image_format::plan_image(header, false, &plan) || header.format == hd_ui_format::kFormatDxt1,
+          name + ": a format and size the loaders take");
+    // every face the game has passes the network's face check (formats/face_skin_format.h: what 0x7E may carry)
+    if (name.find("faces") != std::string::npos && size == face_skin_format::kImageBytes) {
+        check(face_skin_format::face_image_ok({data, size}), name + ": a CAS face by the network's face check");
     }
     const bool plain = image_format::stored_plain(header, false);
     if (plain) {

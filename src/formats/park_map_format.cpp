@@ -207,4 +207,53 @@ uint32_t park_map_checksum(std::span<const uint8_t> map)
     return checksums::generate_crc_from_buffer(map.first(kParkMapBytes).subspan(4).data(), static_cast<int>(kParkMapBytes - 4));
 }
 
+ParkMapProblem park_map_problem(std::span<const uint8_t> map, uint32_t piece_names)
+{
+    if (map.size() < kParkMapBytes) {
+        return ParkMapProblem::kTooShort;
+    }
+    util::ByteReader reader(map.first(kParkMapBytes));
+    ParkMapHeader header;
+    if (!read_park_map_header(reader, &header)) {
+        return ParkMapProblem::kTooShort;
+    }
+    if (header.x + header.width > kFloorSize || header.z + header.length > kFloorSize) {
+        return ParkMapProblem::kArea;
+    }
+    for (size_t cell = 0; cell < kParkMapFloorCells; ++cell) {
+        const auto height = static_cast<int8_t>(core::at(map, kParkMapHeaderSize + cell));
+        if (height < -kFloorLevelDepth || height > kFloorLevelMax) {
+            return ParkMapProblem::kFloor;
+        }
+    }
+    // (any version but the current one is read as the older layout - ParkLayout::read_from_compressed_map)
+    const bool current = header.version == kParkMapVersion;
+    const size_t records = (size_t{header.piece_count} * kParkMapPieceSize) +
+                           (size_t{header.gap_count} * (current ? kParkMapGapSize : kOldParkMapGapSize));
+    if (kParkMapRecordsStart + records > kParkMapBytes) {
+        return ParkMapProblem::kCounts;
+    }
+    reader.seek(kParkMapRecordsStart);
+    for (uint32_t i = 0; i < header.piece_count; ++i) {
+        ParkMapPiece piece;
+        read_park_map_piece(reader, &piece);
+        if (piece.name_index >= piece_names) {
+            return ParkMapProblem::kPieceName;
+        }
+        if (piece.x >= kFloorSize || piece.z >= kFloorSize) {
+            return ParkMapProblem::kPieceCell;
+        }
+    }
+    for (uint32_t i = 0; i < header.gap_count; ++i) {
+        ParkMapGap gap;
+        read_park_map_gap(reader, &gap, current);
+        for (const ParkMapGap::End& end : gap.ends) {
+            if (end.x >= kFloorSize || end.z >= kFloorSize) {
+                return ParkMapProblem::kGapCell;
+            }
+        }
+    }
+    return reader.ok() ? ParkMapProblem::kNone : ParkMapProblem::kCounts;
+}
+
 } // namespace park_editing

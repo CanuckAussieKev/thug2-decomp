@@ -103,6 +103,15 @@ bool write_park_map_gap(util::ByteWriter& writer, const ParkMapGap& gap);
 // The map's checksum: the CRC of all of it past the checksum field.
 uint32_t park_map_checksum(std::span<const uint8_t> map);
 
+// NOT ORIGINAL - whether a map is one the park editor can build (ParkLayout::read_compressed_map and what it calls):
+// a whole map; the build area inside the floor; every floor height within the levels a cell can be raised or dug; the
+// pieces and gaps it counts inside the map; each piece's name an index into the editor's piece names (Ed_Save_Map,
+// `piece_names` long) and its cell on the floor; each gap's ends on the floor. A map from another player is checked
+// before it replaces ours (the network's rule for 0x6C - wire/inbound_data.h): the editor indexes its cell arrays and
+// the name list by these (checked indexes there: a bad map ended the game; unchecked in the original).
+enum class ParkMapProblem : uint8_t { kNone, kTooShort, kArea, kFloor, kCounts, kPieceName, kPieceCell, kGapCell };
+ParkMapProblem park_map_problem(std::span<const uint8_t> map, uint32_t piece_names);
+
 // The map as the integer array it is saved as (Park_editor_map: its bytes as little-endian words).
 constexpr uint32_t kParkMapWords = kParkMapBytes / 4;
 // The map's words into `words` (kParkMapWords of them).

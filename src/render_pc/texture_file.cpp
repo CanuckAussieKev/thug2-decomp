@@ -1,6 +1,7 @@
 // Loading an image (the engine's own format: a 32-byte header, a palette for 8-bit images, the texels swizzled -
 // formats/image_format.h) into a texture: see bitmap_texture.h.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -116,15 +117,15 @@ bool is_hd_dxt(const ImageHeader& header)
 }
 uint32_t hd_dxt_size(const ImageHeader& header) { return header.width * header.height / 2; }
 
-// Not original - an image whose texels wouldn't fit the texture made for it: refused (the original read them past
-// the Direct3D surface / its palette buffer). Valid images: the plain texels within the texture's sizes, the
-// palette within 0x400 bytes.
-bool fits_its_texture(const ImageHeader& header, bool palettized, uint32_t palette_size, bool plain)
+// Not original - an image the loaders can't make into its texture is refused (image_format::plan_image: a format they
+// don't decode, or texels that wouldn't fit the texture's level - the original read them past the Direct3D surface /
+// its palette buffer); a palette within 0x400 bytes.
+bool loadable(const ImageHeader& header, bool memory, uint32_t palette_size, image_format::ImagePlan* plan)
 {
-    if (palettized && palette_size > image_format::kPaletteCapacity) {
+    if (!image_format::plan_image(header, memory, plan)) {
         return false;
     }
-    return !plain || static_cast<uint32_t>(header.image_width) * header.image_height <= header.width * header.height;
+    return !plan->palette || palette_size <= image_format::kPaletteCapacity;
 }
 
 } // namespace
@@ -160,16 +161,16 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
         apply_hd_scale(hd, header);
         return hd;
     }
-    uint32_t bits = 0;
-    bool palettized = false;
-    image_format::decode_format(header.format, &bits, &palettized);
     // Not as they are stored: the image is loaded as it is (no swizzling).
-    const bool plain = image_format::stored_plain(header, false);
-    if (!fits_its_texture(header, palettized, header.palette_size, plain)) {
+    image_format::ImagePlan plan;
+    if (!loadable(header, false, header.palette_size, &plan)) {
         debug::printf("%s: the image doesn't fit its texture\n", name);
         file::shut(file);
         return nullptr;
     }
+    const uint32_t bits = plan.bits;
+    const bool palettized = plan.palette;
+    const bool plain = plan.plain;
     gsl::owner<TextureRef*> texture = alloc_pc_texture();
     texture->palette = nullptr;
     std::array<uint8_t, image_format::kPaletteCapacity> palette{};
@@ -183,8 +184,12 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
                           .format = gpu_value::kFormatA8R8G8B8,
                           .pool = gpu_value::kPoolManaged},
                          &texture->texture);
+    if (!texture->texture) { // (not original: a texture the device didn't make - the object stays made and listed)
+        file::shut(file);
+        return nullptr;
+    }
     set_sizes(texture, header, plain);
-    const uint32_t size = image_format::texel_size(header, plain);
+    const uint32_t size = plan.texel_bytes;
     GpuLockedRect locked;
     gpu().lock_texture(texture->texture, 0, &locked, nullptr, 0);
     if (plain && !palettized) {
@@ -200,8 +205,8 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
             texels = palettized ? (indices = memory::alloc(size)) : locked.bits;
             unswizzle(texels, buffer, header.width, header.height, bits >> 3);
         }
-        if (palettized) {
-            expand_palette(locked.bits, texels, size, palette.data());
+        if (palettized) { // (not original: no more texels than the level holds - a plain image's padding was too)
+            expand_palette(locked.bits, texels, std::min(size, plan.level_texels), palette.data());
         }
         free_texel_buffer(buffer, header);
         memory::Hub::dealloc(indices);
@@ -246,15 +251,15 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
         apply_hd_scale(hd, header);
         return hd;
     }
-    uint32_t bits = 0;
-    bool palettized = false;
-    image_format::decode_format(header.format, &bits, &palettized);
-    const bool plain = image_format::stored_plain(header, true);
     // (the memory loader's palette is always 0x400 bytes)
-    if (!fits_its_texture(header, palettized, image_format::kPaletteCapacity, plain) ||
-        (palettized && reader.remaining() < image_format::kPaletteCapacity)) {
+    image_format::ImagePlan plan;
+    if (!loadable(header, true, image_format::kPaletteCapacity, &plan) ||
+        (plan.palette && reader.remaining() < image_format::kPaletteCapacity)) {
         return nullptr;
     }
+    const uint32_t bits = plan.bits;
+    const bool palettized = plan.palette;
+    const bool plain = plan.plain;
     gsl::owner<TextureRef*> texture = alloc_pc_texture();
     texture->palette = nullptr;
     std::array<uint8_t, image_format::kPaletteCapacity> palette{};
@@ -273,7 +278,7 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
     }
     set_sizes(texture, header, plain);
     const uint32_t bytes_per_pixel = bits >> 3;
-    const uint32_t size = image_format::texel_size(header, plain);
+    const uint32_t size = plan.texel_bytes;
     // The texels: as many as there are, the rest zeros.
     auto copy_texels = [&reader, size](void* into) {
         const size_t available = reader.remaining() < size ? reader.remaining() : size;
@@ -295,8 +300,8 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
             texels = palettized ? (indices = memory::alloc(size)) : locked.bits;
             unswizzle(texels, buffer, header.width, header.height, bytes_per_pixel);
         }
-        if (palettized) {
-            expand_palette(locked.bits, texels, size, palette.data());
+        if (palettized) { // (not original: no more texels than the level holds - a plain image's padding was too)
+            expand_palette(locked.bits, texels, std::min(size, plan.level_texels), palette.data());
         }
         free_texel_buffer(buffer, header);
         memory::Hub::dealloc(indices);

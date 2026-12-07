@@ -376,6 +376,10 @@ void check_park_map(const ArrayValue& array, const std::string& what)
     ParkMapHeader header;
     check(read_park_map_header(reader, &header), what + ": park map header");
     check(park_map_checksum(map) == header.checksum, what + ": park map CRC");
+    // the network's check of a received map passes every park the game has (the piece names: all a 10-bit index
+    // reaches - the editor's list isn't loaded here)
+    constexpr uint32_t kAnyPieceName = 1U << 10U;
+    check(park_map_problem(map, kAnyPieceName) == ParkMapProblem::kNone, what + ": a map the park editor builds");
     std::vector<uint8_t> again(kParkMapBytes);
     util::ByteWriter writer(again.data(), again.size());
     write_park_map_header(writer, header);

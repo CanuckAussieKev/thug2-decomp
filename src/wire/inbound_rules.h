@@ -35,6 +35,7 @@ enum class Width : uint8_t {
     kU16,
     kU32,
     kI32,
+    kF32, // (FIX-DATA) a float: lo / hi are floats' bits (frange), and it must be finite
 };
 
 // What a field must be.
@@ -51,6 +52,10 @@ enum class Check : uint8_t {
     kScript,       // a script exists; else dropped
     kGoal,         // a goal exists; else dropped
     kSoundTable,   // a terrain sound table exists; else dropped
+    // (FIX-DATA) a skater the sender may speak for: on the server, the sender's own (a client's messages about its
+    // skater are relayed to every player - one naming another player's skater is dropped); on a client, any skater
+    // in the game (the host relays every player's)
+    kSendersSkater,
 };
 
 struct FieldRule {
@@ -70,6 +75,9 @@ enum class Shape : uint8_t {
     kNames,              // a u32 count at `count_at`, then that many u32 names from `part_at`, at most `part_limit`
     kClientObjectUpdate, // a client's object update (wire/object_updates.h) all inside the message
     kServerObjectUpdate, // the host's object updates
+    // (FIX-DATA - wire/inbound_data.h)
+    kFace,        // a face from `part_at` (formats/face_skin_format.h: the image a CAS face's, the points inside it...)
+    kParkMapData, // a park map (formats/park_map_format.h: its pieces' names and cells, the floor, the area...)
 };
 
 // What must be so besides the bytes (the game's state).
@@ -78,6 +86,7 @@ enum Needs : uint8_t {
     kNeedsSenderPlayer = 1, // the sender is a player of the game (the server's handlers look it up)
     kNeedsLocalPlayer = 2,  // we have a player (a client's handlers change it)
     kNeedsSenderSkater = 4, // the sender is a player with a skater (the server's handlers use it; an observer has none)
+    kNeedsSenderHost = 8,   // (FIX-DATA) the sender is the player who chooses the game (the host options' sender)
 };
 
 constexpr size_t kMaxFields = 4;
@@ -96,6 +105,9 @@ struct MessageRule {
     uint8_t needs = kNeedsNothing;
     uint8_t field_count = 0;
     std::array<FieldRule, kMaxFields> fields{};
+    // (FIX-DATA - wire/inbound_data.h) a run of floats, each finite and within kWorldLimit
+    uint16_t floats_at = 0;
+    uint8_t float_count = 0;
 };
 
 // The rules (one a message id and receiver; ids without one aren't checked here - the transport's own messages,
@@ -121,6 +133,10 @@ struct Lookups {
     bool (*sound_table_exists)(void* user, uint32_t table) = nullptr;
     uint32_t short_names = 0;  // the structures' name lists' lengths (formats/struct_buffer_format.h)
     uint32_t medium_names = 0;
+    // (FIX-DATA)
+    bool (*senders_skater)(void* user, int32_t id) = nullptr; // Check::kSendersSkater
+    bool (*sender_is_host)(void* user) = nullptr;             // kNeedsSenderHost
+    uint32_t park_piece_names = 0; // the park editor's piece names (Ed_Save_Map) a map's pieces index
 };
 
 enum class Action : uint8_t { kPass, kDrop, kLeaveServer };
@@ -146,6 +162,12 @@ enum class Reason : uint8_t {
     kNoLevel,
     kRewroteAnimation, // (passed, changed)
     kRewroteGameMode,
+    // (FIX-DATA)
+    kNotFinite,
+    kNotSendersSkater,
+    kNotHost,
+    kBadFace,
+    kBadParkMap,
 };
 const char* reason_text(Reason reason);
 

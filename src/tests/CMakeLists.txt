@@ -629,3 +629,17 @@ if(TARGET thug2_game)
                           thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()
+
+# NOT ORIGINAL - thug2_rtb_check.exe (red-team round RT-B, turned round by FIX-DATA): what a peer's data does in the
+# handlers' own code, offline - face images read through the game's texture loader into a fake Gpu with a guard after
+# each level, textures without an image edited, the cost of the rules' bounds, and the STL's hardening on. Each case
+# expects the fixed behaviour (src/tests/rtb_check.cpp).
+if(TARGET thug2_game)
+    add_executable(thug2_rtb_check rtb_check.cpp)
+    target_link_libraries(thug2_rtb_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+    if(WIN32)
+        target_link_libraries(thug2_rtb_check PRIVATE wer)
+    endif()
+endif()

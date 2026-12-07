@@ -39,6 +39,7 @@ constexpr uint32_t kHighestId = 0xFF;
 constexpr uint32_t kSkaterAnims = 0x9FE476E2; // THPS6_human (the skater's animation set: THUGPRO's choice too)
 constexpr uint32_t kModeInfo = 0xCA5F7FFB;    // mode_info
 constexpr uint32_t kChecksum = 0x21902065;    // checksum
+constexpr uint32_t kEdSaveMap = 0xBC29F55A;   // Ed_Save_Map (the park editor's piece names by saved index)
 
 bool animation_loaded(uint32_t animation)
 {
@@ -139,6 +140,36 @@ bool sender_has_skater(void* user)
     return player && player->skater();
 }
 
+// (FIX-DATA) A skater the sender may speak for: on the server its own (a client's skater messages are relayed to every
+// player); on a client any in the game (the host relays every player's).
+bool senders_skater(void* user, int32_t id)
+{
+    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
+    Hub* hub = online_hub();
+    const bool to_server = hub && hub->host() && context->receiver_app() == hub->host();
+    if (!to_server) {
+        return skater_exists(user, id);
+    }
+    const PlayerRecord* player = context->sender_conn() ? hub->roster().find_player_by_sender(context->sender_conn()) : nullptr;
+    const objects::GameEntity* skater = player ? player->skater() : nullptr;
+    return skater && std::cmp_equal(skater->ident(), id) && skater_exists(user, id);
+}
+
+// (FIX-DATA) The sender is the player who chooses the game - the host options' sender (handle_host_options).
+bool sender_is_host(void* user)
+{
+    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
+    Hub* hub = online_hub();
+    PlayerRecord* host = hub ? hub->roster().get_host_player() : nullptr;
+    return host && context->sender_conn() && host->conn() == context->sender_conn();
+}
+
+uint32_t park_piece_names()
+{
+    script::Array* names = script::fetch_list(kEdSaveMap);
+    return names ? names->extent() : 0;
+}
+
 bool local_player_exists(void* /*user*/)
 {
     Hub* hub = online_hub();
@@ -204,8 +235,13 @@ int check_received_message(net::InboundMsgCtx* context)
                              .script_exists = script_lookup,
                              .level_exists = level_lookup,
                              .goal_exists = goal_exists,
-                             .sound_table_exists = sound_table_exists};
+                             .sound_table_exists = sound_table_exists,
+                             .senders_skater = senders_skater,
+                             .sender_is_host = sender_is_host};
     script::name_list_sizes(&lookups.short_names, &lookups.medium_names);
+    if (rule->shape == inbound::Shape::kParkMapData) {
+        lookups.park_piece_names = park_piece_names();
+    }
     const inbound::Verdict verdict =
         inbound::check_message(rule, std::span<uint8_t>(context->body(), context->body_size()), lookups);
     if (verdict.reason != inbound::Reason::kNone) {

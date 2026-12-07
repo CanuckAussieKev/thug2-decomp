@@ -184,7 +184,10 @@ void RiderRemoteSync::interpolate()
     SkaterStateHistoryFrame* to = history_frame(past_frames_, entry);
     auto elapsed = static_cast<float>(static_cast<int>(now - history_frame_stamp(from)));
     const int span = static_cast<int>(history_frame_stamp(to) - history_frame_stamp(from));
-    auto fraction = static_cast<float>(static_cast<double>(elapsed) / span);
+    // NOT ORIGINAL: two states with the same time stamp (a client may send one - the server takes a stamp equal to
+    // the last) are played as the later one (the original divided by zero: a NaN / inf fraction, the skater's matrix
+    // and position NaN on every receiver - RT-B-06)
+    auto fraction = span == 0 ? 1.0F : static_cast<float>(static_cast<double>(elapsed) / span);
     maths::Vec4 move = frame_position(to) - frame_position(from);
     last_play_pos_ = play_pos_;
 

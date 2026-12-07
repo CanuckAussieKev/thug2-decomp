@@ -8,7 +8,10 @@
 #include <cstring>
 
 #include "base/core/checked_index.h"
+#include "formats/face_skin_format.h"
+#include "formats/park_map_format.h"
 #include "formats/struct_buffer_format.h"
+#include "wire/inbound_data.h"
 #include "wire/gamenet_messages.h"
 #include "wire/object_updates.h"
 #include "wire/play_messages.h"
@@ -60,6 +63,21 @@ constexpr uint16_t kTagStolenVictimAt = 8;
 constexpr uint16_t kHuntCountAt = 4;
 constexpr uint16_t kStatsTextMax = 0x100;
 constexpr uint16_t kFaceTextureMax = 0x4498; // (the face the server keeps and streams on: at most 0x4499 with the id)
+// (FIX-DATA)
+constexpr uint16_t kFaceMin = face_skin_format::kMinFaceBytes;
+static_assert(kFaceTextureMax == face_skin_format::kMaxFaceBytes);
+constexpr uint16_t kParkMapMin = park_editing::kParkMapBytes;
+constexpr uint16_t kSpinPeriodAt = 0;
+constexpr uint16_t kSpinPowerAt = 4;
+constexpr int32_t kLongestSpinMs = 10000;
+constexpr int32_t kMostSinePower = 32;
+constexpr float kMostAnimSpeed = 16.0F;
+constexpr uint16_t kRanIntoPushAt = 4;
+constexpr uint16_t kProjectileMotionAt = 4; // the position and the velocity
+constexpr uint8_t kProjectileMotionFloats = 8;
+constexpr uint16_t kProjectileScaleAt = 0x30;
+constexpr uint16_t kHuntPositionsAt = 8;
+constexpr uint16_t kPlaceTagEndsAt = 4;
 
 using enum MessageId;
 using enum Receiver;
@@ -71,34 +89,36 @@ using enum Check;
 constexpr auto kRules = std::to_array<MessageRule>({
     // --- a skater's state, relayed (skate_net_relay.cpp handle_skater_messages, on_sparks_msg, handle_skater_channel):
     // the object id must be a skater's - the handlers read the object as one
+    // (FIX-DATA: kSendersSkater - on the server the object must be the sender's own skater: the server relays these
+    // to every player, and one naming another player's skater played on it, RT-B-07)
     {.id = kPlayAnim, .min_size = kPlayAnimSize, .field_count = 2,
-     .fields = {is(1, kI8, kSkater), is(kPlayAnimAnimAt, kU32, kAnimation, kDefaultAnim)}},
-    {.id = kBoardRotated, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kWobbleTarget, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kFlip, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kWobbleDetails, .min_size = 2, .field_count = 1, .fields = {is(1, kI8, kSkater)}},
-    {.id = kLoopType, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kHideGeom, .min_size = kHideGeomSize, .field_count = 1, .fields = {is(kWordObjectAt, kI8, kSkater)}},
-    {.id = kAnimSpeed, .min_size = kAnimSpeedSize, .field_count = 1, .fields = {is(kWordObjectAt, kI8, kSkater)}},
-    {.id = kSpinModel, .min_size = kSpinModelSize, .field_count = 1, .fields = {is(kSpinModelObjectAt, kI8, kSkater)}},
+     .fields = {is(1, kI8, kSendersSkater), is(kPlayAnimAnimAt, kU32, kAnimation, kDefaultAnim)}},
+    {.id = kBoardRotated, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kWobbleTarget, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kFlip, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kWobbleDetails, .min_size = 2, .field_count = 1, .fields = {is(1, kI8, kSendersSkater)}},
+    {.id = kLoopType, .min_size = 2, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kHideGeom, .min_size = kHideGeomSize, .field_count = 1, .fields = {is(kWordObjectAt, kI8, kSendersSkater)}},
+    // (0x41 animation speed, 0x76 spin model: FIX-DATA's block below)
     // (the slot indexes the skater's two item slots; 0x78's params aren't read - THUG2 never filled them, and ours
     // send 0 - so only 0x77's are checked, TP-R8; THUGPRO's own hook checks 0x78's too)
     {.id = kCreateSpecialItem, .min_size = kSpecialItemSize, .field_count = 3,
-     .fields = {is(kSpecialItemParamsAt, kU32, kStructure), is(kItemObjectAt, kI8, kSkater),
+     .fields = {is(kSpecialItemParamsAt, kU32, kStructure), is(kItemObjectAt, kI8, kSendersSkater),
                 range(kItemSlotAt, kI8, 0, kSpecialItemSlots - 1)}},
     {.id = kDestroySpecialItem, .min_size = kSpecialItemSize, .field_count = 2,
-     .fields = {is(kItemObjectAt, kI8, kSkater), range(kItemSlotAt, kI8, 0, kSpecialItemSlots - 1)}},
-    {.id = kCancelSpins, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kSparksOn, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kSparksOff, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
-    {.id = kBoardVehicle, .min_size = kBoardVehicleSize, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
+     .fields = {is(kItemObjectAt, kI8, kSendersSkater), range(kItemSlotAt, kI8, 0, kSpecialItemSlots - 1)}},
+    {.id = kCancelSpins, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kSparksOn, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kSparksOff, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
+    {.id = kBoardVehicle, .min_size = kBoardVehicleSize, .field_count = 1, .fields = {is(0, kI8, kSendersSkater)}},
     {.id = kTerrainSound, .min_size = kTerrainSoundSize, .field_count = 1,
      .fields = {is(kTerrainSoundTableAt, kU8, kSoundTable)}},
     {.id = kTerrainSoundB, .min_size = kTerrainSoundSize, .field_count = 1,
      .fields = {is(kTerrainSoundTableAt, kU8, kSoundTable)}},
     // (a skater hit / run into: the other player's skater is read - state_history.cpp)
     {.id = kHit, .min_size = kHitSize, .field_count = 1, .fields = {is(0, kI8, kPlayer)}},
-    {.id = kRanInto, .min_size = kRanIntoSize, .field_count = 1, .fields = {is(0, kId7, kPlayer)}},
+    {.id = kRanInto, .min_size = kRanIntoSize, .field_count = 1, .fields = {is(0, kId7, kPlayer)},
+     .floats_at = kRanIntoPushAt, .float_count = 4}, // (FIX-DATA: the push)
 
     // --- scripts run by name (the client's handle_run_script_now / on_remote_script_msg; the server relays them)
     {.id = kRunScript, .min_size = kRunScriptHeaderSize, .max_size = kRunScriptMax, .shape = Shape::kStructure,
@@ -128,13 +148,14 @@ constexpr auto kRules = std::to_array<MessageRule>({
     {.id = kCheatsCheck, .receiver = kClient, .min_size = kDigestSize},
     {.id = kDigest, .receiver = kServer, .min_size = kDigestSize, .needs = kNeedsSenderPlayer},
     {.id = kRequestGameData, .receiver = kServer, .min_size = kLevelSwitchSize, .needs = kNeedsSenderPlayer},
-    {.id = kFaceTexture, .receiver = kServer, .max_size = kFaceTextureMax, .needs = kNeedsSenderSkater},
-    {.id = kFaceTexture, .receiver = kClient, .min_size = 1, .max_size = kFaceTextureMax + 1},
+    // (0x7E face texture: FIX-DATA's block below)
     {.id = kRiderReady, .receiver = kServer, .needs = kNeedsSenderSkater},
     // (the server's handlers of a player's scores, graffiti and projectiles read its skater)
     {.id = kLandedScore, .receiver = kServer, .min_size = kPointsSize, .needs = kNeedsSenderSkater},
     {.id = kBestCombo, .receiver = kServer, .min_size = kPointsSize, .needs = kNeedsSenderSkater},
-    {.id = kProjectile, .receiver = kServer, .needs = kNeedsSenderSkater},
+    {.id = kProjectile, .receiver = kServer, .min_size = kProjectileSize, .needs = kNeedsSenderSkater,
+     .field_count = 1, .fields = {frange(kProjectileScaleAt, -kWorldLimit, kWorldLimit)},
+     .floats_at = kProjectileMotionAt, .float_count = kProjectileMotionFloats}, // (FIX-DATA: the numbers)
     {.id = kGraffitiTexture, .receiver = kServer, .needs = kNeedsSenderSkater},
     {.id = kGraffitiPalette, .receiver = kServer, .needs = kNeedsSenderSkater},
     {.id = kObjectUpdates, .receiver = kServer, .shape = Shape::kClientObjectUpdate},
@@ -167,8 +188,10 @@ constexpr auto kRules = std::to_array<MessageRule>({
     {.id = kEliminated, .receiver = kClient, .min_size = kWord, .field_count = 1, .fields = {is(0, kI32, kPlayerOrNone)}},
     {.id = kHuntItemPickedUp, .receiver = kServer, .min_size = kWord, .needs = kNeedsSenderSkater},
     {.id = kHuntPlacements, .receiver = kClient, .min_size = kHuntPlacementsSize, .field_count = 2,
-     .fields = {is(0, kI8, kPlayer), range(kHuntCountAt, kI32, 0, kMostHuntPlacements)}},
-    {.id = kHuntPlacements, .receiver = kServer, .min_size = kHuntPlacementSize, .needs = kNeedsSenderSkater},
+     .fields = {is(0, kI8, kPlayer), range(kHuntCountAt, kI32, 0, kMostHuntPlacements)},
+     .floats_at = kHuntPositionsAt, .float_count = kMostHuntPlacements * 4}, // (FIX-DATA: the positions)
+    {.id = kHuntPlacements, .receiver = kServer, .min_size = kHuntPlacementSize, .needs = kNeedsSenderSkater,
+     .floats_at = 0, .float_count = 4}, // (FIX-DATA: the position)
 
     // --- graffiti and scores: the player's object id indexes the per-player tables (eight)
     {.id = kTrickObjects, .receiver = kServer, .min_size = kTrickObjectsHeaderSize, .shape = Shape::kNames,
@@ -183,10 +206,41 @@ constexpr auto kRules = std::to_array<MessageRule>({
     {.id = kTagStolen, .receiver = kClient, .min_size = kTagStolenSize, .field_count = 2,
      .fields = {is(kTagStolenThiefAt, kI32, kPlayer), is(kTagStolenVictimAt, kI32, kPlayer)}},
     {.id = kPlaceTag, .receiver = kClient, .min_size = kPlaceTagSize, .field_count = 1,
-     .fields = {is(0, kI8, kPlayer)}},
+     .fields = {is(0, kI8, kPlayer)}, .floats_at = kPlaceTagEndsAt, .float_count = 8}, // (FIX-DATA: start, end)
     {.id = kGraffitiPlayer, .receiver = kClient, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kPlayer)}},
     {.id = kGraffitiParts, .receiver = kServer, .min_size = kWord, .needs = kNeedsSenderSkater},
     {.id = kGraffitiParts, .receiver = kClient, .min_size = kWord},
+
+    // --- FIX-DATA: numbers, images, park maps and who may send them (wire/inbound_data.h)
+    // 0x41 animation speed (BlendChannel::set_speed's): every animation speed the game sends fits 0x29's encoding
+    // (x 4096 in 16 bits: below 16); a walker's ladder speed is a ratio near 1. Beyond it AnimTimeline::next_time's
+    // wrap loop never ends (RT-B-04).
+    {.id = kAnimSpeed, .min_size = kAnimSpeedSize, .field_count = 2,
+     .fields = {is(kWordObjectAt, kI8, kSendersSkater), frange(0, -kMostAnimSpeed, kMostAnimSpeed)}},
+    // 0x76 spin model (RotateDisplay's): the scripts' SinePower is 0 or 1 (THUG2's, THUGPRO's); objects::bearing
+    // squares the sine power - 1 times every draw (2^31 for INT_MAX, RT-B-02) - 32 is already past a float's
+    // precision. The period: the longest a sender makes is 3 s (Create-a-Trick's timeline).
+    {.id = kSpinModel, .min_size = kSpinModelSize, .field_count = 3,
+     .fields = {is(kSpinModelObjectAt, kI8, kSendersSkater), range(kSpinPeriodAt, kI32, 0, kLongestSpinMs),
+                range(kSpinPowerAt, kI32, -kMostSinePower, kMostSinePower)}},
+    // 0x7E face texture: the face a CAS face (formats/face_skin_format.h - the image's format and sizes, the points
+    // inside it, the overlay a name under images\; RT-B-01 / -03 and the face points)
+    {.id = kFaceTexture, .receiver = kServer, .min_size = kFaceMin, .max_size = kFaceTextureMax, .shape = Shape::kFace,
+     .needs = kNeedsSenderSkater},
+    {.id = kFaceTexture, .receiver = kClient, .min_size = kFaceMin + 1, .max_size = kFaceTextureMax + 1,
+     .shape = Shape::kFace, .part_at = 1},
+    // 0x6C park map / 0x88 rails: the server takes them only from the player who chooses the game (they come before
+    // its level change 0x62 for the created park - FCFSRequestChangeLevel), and a map only one the editor can build
+    // (RT-B-05); a client takes the map from the server, checked the same.
+    {.id = kParkMap, .receiver = kServer, .min_size = kParkMapMin, .shape = Shape::kParkMapData,
+     .needs = kNeedsSenderHost},
+    {.id = kParkMap, .receiver = kClient, .min_size = kParkMapMin, .shape = Shape::kParkMapData},
+    {.id = kRailsData, .receiver = kServer, .needs = kNeedsSenderHost},
+    // 0x83 projectile / 0x99 place tag: a client's, relayed by the server (the client side's rows above)
+    {.id = kProjectile, .receiver = kClient, .min_size = kProjectileSize, .field_count = 1,
+     .fields = {frange(kProjectileScaleAt, -kWorldLimit, kWorldLimit)}, .floats_at = kProjectileMotionAt,
+     .float_count = kProjectileMotionFloats},
+    {.id = kPlaceTag, .receiver = kServer, .min_size = kPlaceTagSize, .floats_at = kPlaceTagEndsAt, .float_count = 8},
 });
 
 // --- reading the fields ---
@@ -211,6 +265,7 @@ size_t width_bytes(Width width)
         return 2;
     case kU32:
     case kI32:
+    case kF32:
         return 4;
     }
     return 4;
@@ -382,6 +437,16 @@ const char* reason_text(Reason reason)
         return "names an animation that isn't loaded, played as default:";
     case Reason::kRewroteGameMode:
         return "names a game mode we haven't, played as free skate:";
+    case Reason::kNotFinite:
+        return "a number that isn't finite, bits";
+    case Reason::kNotSendersSkater:
+        return "about a skater that isn't the sender's:";
+    case Reason::kNotHost:
+        return "from a player who doesn't choose the game, length";
+    case Reason::kBadFace:
+        return "a face that isn't a CAS face (formats/face_skin_format.h problem)";
+    case Reason::kBadParkMap:
+        return "a park map the editor can't build (park_map_problem)";
     }
     return "?";
 }
@@ -404,6 +469,9 @@ Verdict check_message(const MessageRule* rule, std::span<uint8_t> body, const Lo
         if (field.at + width_bytes(field.width) > size) {
             return drop(Reason::kTooShort, size);
         }
+    }
+    if (rule->floats_at + (size_t{rule->float_count} * 4) > size) { // (FIX-DATA)
+        return drop(Reason::kTooShort, size);
     }
 
     switch (rule->shape) {
@@ -441,6 +509,27 @@ Verdict check_message(const MessageRule* rule, std::span<uint8_t> body, const Lo
         }
         break;
     }
+    case Shape::kFace: { // (FIX-DATA)
+        uint32_t problem = 0;
+        if (const Reason reason = check_face(body, rule->part_at, &problem); reason != Reason::kNone) {
+            return drop(reason, problem);
+        }
+        break;
+    }
+    case Shape::kParkMapData: { // (FIX-DATA)
+        uint32_t problem = 0;
+        if (const Reason reason = check_park_map(body, lookups, &problem); reason != Reason::kNone) {
+            return drop(reason, problem);
+        }
+        break;
+    }
+    }
+    if (rule->float_count != 0) { // (FIX-DATA)
+        uint32_t bits = 0;
+        if (const Reason reason = check_floats(body, rule->floats_at, rule->float_count, &bits);
+            reason != Reason::kNone) {
+            return drop(reason, bits);
+        }
     }
 
     if ((rule->needs & kNeedsSenderPlayer) != 0 && !(lookups.sender_is_player && lookups.sender_is_player(lookups.user))) {
@@ -449,6 +538,10 @@ Verdict check_message(const MessageRule* rule, std::span<uint8_t> body, const Lo
     if ((rule->needs & kNeedsSenderSkater) != 0 &&
         !(lookups.sender_has_skater && lookups.sender_has_skater(lookups.user))) {
         return drop(Reason::kNoSenderSkater, size);
+    }
+    if ((rule->needs & kNeedsSenderHost) != 0 && // (FIX-DATA)
+        !(lookups.sender_is_host && lookups.sender_is_host(lookups.user))) {
+        return drop(Reason::kNotHost, size);
     }
     if ((rule->needs & kNeedsLocalPlayer) != 0 &&
         !(lookups.local_player_exists && lookups.local_player_exists(lookups.user))) {
@@ -463,8 +556,19 @@ Verdict check_message(const MessageRule* rule, std::span<uint8_t> body, const Lo
         void* user = lookups.user;
         switch (field.check) {
         case kRange:
+            if (field.width == kF32) { // (FIX-DATA: a float - finite, within its range)
+                if (const Reason reason = check_float(field, word); reason != Reason::kNone) {
+                    return drop(reason, word);
+                }
+                break;
+            }
             if (value < field.lo || value > field.hi) {
                 return drop(Reason::kOutOfRange, word);
+            }
+            break;
+        case kSendersSkater: // (FIX-DATA)
+            if (!call_id(lookups.senders_skater, user, value)) {
+                return drop(Reason::kNotSendersSkater, word);
             }
             break;
         case kSkater:

@@ -675,9 +675,12 @@ bool RenderModel::replace_face_texture(void* face, const char* source, uint32_t 
     gfx::set_face_overlay(static_cast<BitmapTexture*>(overlay));
     gfx::FaceAnchors parameters{}; // (the face's points read twice, as the original)
     const uint8_t generate_palette = face_texture->get_points(&parameters)->has_hsv_ ? 1 : 0;
-    gfx::massage_face_texture(static_cast<BitmapTexture*>(image), face_texture->get_points(&parameters),
-                              generate_palette, false, kNeutralColour);
-    const bool replaced = replace_texture_with(name, source, texture_hash(image));
+    // NOT ORIGINAL: a face image that didn't load (damaged - or not made, the heap full) replaces nothing (the
+    // original massaged and drew it through null)
+    const bool massaged = image && gfx::massage_face_texture(static_cast<BitmapTexture*>(image),
+                                                              face_texture->get_points(&parameters), generate_palette,
+                                                              false, kNeutralColour);
+    const bool replaced = massaged && replace_texture_with(name, source, texture_hash(image));
     detach_texture(image);
     detach_texture(overlay);
     return replaced;
