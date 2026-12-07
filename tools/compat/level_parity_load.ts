@@ -1,0 +1,529 @@
+// NOT ORIGINAL - the loading half of tools/compat/level_parity.ts: a level as OUR game plays it (the main install: its
+// Data\ and the overlay thug2-decomp-data\, unpacked to .json / .ts) and as THUGPRO's install has it (its .prx
+// archives: data\pre in the user's THUGPRO folder, the stock game's under the THUGPRO game folder). Read only.
+
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import { Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
+import { readCol } from "thug2-level-converter-core/level_port/thug2_col.ts";
+import { moduleGlobals } from "../qbjs/emit_data.ts";
+import { emitTS } from "../qbjs/emit_ts.ts";
+import { readIR } from "../qbjs/reader.ts";
+import {
+    type ColSummary,
+    ck,
+    findNodeArray,
+    type LevelSide,
+    readNodes,
+    type ScriptRec,
+    splitScripts,
+} from "./level_parity_compare.ts";
+
+export interface Roots {
+    ours: string; // the main install's game folder (Data\ and thug2-decomp-data\ in it)
+    thugpro: string; // %LOCALAPPDATA%\THUG Pro (data\pre in it)
+    thugproBase: string; // the game folder THUGPRO runs on (Data\pre: the stock archives)
+}
+
+export function defaultRoots(env: NodeJS.ProcessEnv = process.env): Roots {
+    return {
+        ours: "C:/Games/THUG2/Game",
+        thugpro: path.join(env.LOCALAPPDATA ?? "", "THUG Pro"),
+        thugproBase: "C:/Games/THUGPRO/Game",
+    };
+}
+
+// --- files ------------------------------------------------------------------------------------------------------------
+
+/** A path in `dir` ignoring case (the games' files are found so), or null. */
+export function findCaseless(dir: string, rel: string): string | null {
+    let at = dir;
+    for (const part of rel.split(/[\\/]/).filter(Boolean)) {
+        let next: string | null = null;
+        if (fs.existsSync(path.join(at, part))) next = path.join(at, part);
+        else {
+            let list: string[] = [];
+            try {
+                list = fs.readdirSync(at);
+            } catch {
+                return null;
+            }
+            const hit = list.find((n) => n.toLowerCase() === part.toLowerCase());
+            if (hit) next = path.join(at, hit);
+        }
+        if (!next) return null;
+        at = next;
+    }
+    return at;
+}
+
+const sha = (data: Uint8Array) => createHash("sha1").update(data).digest("hex");
+
+// --- level structures -------------------------------------------------------------------------------------------------
+
+export interface LevelDef {
+    structName: string;
+    loadScript: string; // as spelled
+    strings: Map<string, string>; // key (lower case) -> string value
+    list: Map<string, string[]>; // key (lower case) -> strings of an array
+    names: Map<string, string>; // key (lower case) -> a name's text
+    flags: Set<string>; // unnamed names, lower case
+}
+
+function textOf(names: ReadonlyMap<number, string>, v: QbValue | undefined): string {
+    if (v instanceof Name) return names.get(v.value) ?? `_0x${v.value.toString(16)}`;
+    return typeof v === "string" ? v : "";
+}
+
+export function levelDefs(
+    globals: readonly [Name, QbValue][],
+    names: ReadonlyMap<number, string>,
+): Map<string, LevelDef> {
+    const out = new Map<string, LevelDef>();
+    for (const [key, value] of globals) {
+        const structName = names.get(key.value) ?? "";
+        if (!/^level_/i.test(structName) || !(value instanceof Struct)) continue;
+        const def: LevelDef = {
+            structName,
+            loadScript: "",
+            strings: new Map(),
+            list: new Map(),
+            names: new Map(),
+            flags: new Set(),
+        };
+        for (const [k, v] of value.entries) {
+            if (k === null) {
+                if (v instanceof Name) def.flags.add((names.get(v.value) ?? "").toLowerCase());
+                continue;
+            }
+            const kn = (names.get(k.value) ?? "").toLowerCase();
+            if (typeof v === "string") def.strings.set(kn, v);
+            else if (v instanceof Name) def.names.set(kn, textOf(names, v));
+            else if (Array.isArray(v)) def.list.set(kn, v.filter((x) => typeof x === "string") as string[]);
+        }
+        def.loadScript = def.names.get("load_script") ?? "";
+        if (def.loadScript) out.set(def.loadScript.toLowerCase(), def);
+    }
+    return out;
+}
+
+/** Which qb files a level structure names, in the order the game loads them (particle data is no network matter). */
+export function qbPaths(def: LevelDef): string[] {
+    const out: string[] = [];
+    for (const key of ["qb", "level_qb", "level_sfx_qb"]) {
+        const p = def.strings.get(key);
+        if (p) out.push(p);
+    }
+    for (const p of def.list.get("more_level_qbs") ?? []) if (!/particle_data/i.test(p)) out.push(p);
+    return out;
+}
+
+function levelDirOf(def: LevelDef): string {
+    const q = def.strings.get("qb") ?? "";
+    return q.split("\\")[1] ?? def.strings.get("level") ?? "";
+}
+
+// --- collision summary ------------------------------------------------------------------------------------------------
+
+export function summariseCol(data: Uint8Array, file: string): ColSummary {
+    try {
+        return parseCol(data, file);
+    } catch (e) {
+        return {
+            file,
+            bytes: data.length,
+            digest: sha(data),
+            objects: new Map(),
+            min: [0, 0, 0],
+            max: [0, 0, 0],
+            ground: () => null,
+            unparsed: (e as Error).message.slice(0, 100),
+        };
+    }
+}
+
+function parseCol(data: Uint8Array, file: string): ColSummary {
+    let col: ReturnType<typeof readCol>;
+    try {
+        col = readCol(data, file, [10]);
+    } catch {
+        // (a version-10 header on a file without the reach arrays - THUG1's layout: read as version 9)
+        const copy = Buffer.from(data);
+        copy.writeInt32LE(9, 0);
+        col = readCol(copy, file, [9]);
+    }
+    const objects: ColSummary["objects"] = new Map();
+    const min: [number, number, number] = [Infinity, Infinity, Infinity];
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const o of col.objects) {
+        const h = createHash("sha1");
+        const verts = new Float32Array(o.verts.flat());
+        h.update(new Uint8Array(verts.buffer));
+        h.update(new Uint8Array(new Int32Array(o.faces.flat()).buffer));
+        let trigger = 0;
+        for (const f of o.faces) if (f[0] & 0x0040) trigger++;
+        objects.set(o.checksum, {
+            bbox: o.bbox,
+            faces: o.faces.length,
+            verts: o.verts.length,
+            digest: h.digest("hex"),
+            triggerFaces: trigger,
+            vertices: o.verts,
+            faceList: o.faces,
+        });
+        if (o.faces.length === 0) continue;
+        for (let i = 0; i < 3; i++) {
+            min[i] = Math.min(min[i]!, o.bbox[i]!);
+            max[i] = Math.max(max[i]!, o.bbox[4 + i]!);
+        }
+    }
+    const ground = (px: number, py: number, pz: number): number | null => {
+        let best: number | null = null;
+        for (const o of col.objects) {
+            const b = o.bbox;
+            if (!(b[0]! - 1 <= px && px <= b[4]! + 1 && b[2]! - 1 <= pz && pz <= b[6]! + 1)) continue;
+            const vs = o.verts;
+            for (const f of o.faces) {
+                if (f[0] & 0x0010) continue; // non-collidable
+                const a = vs[f[2]]!;
+                const bb = vs[f[3]]!;
+                const c = vs[f[4]]!;
+                const den = (bb[2]! - c[2]!) * (a[0]! - c[0]!) + (c[0]! - bb[0]!) * (a[2]! - c[2]!);
+                if (Math.abs(den) < 1e-9) continue;
+                const l1 = ((bb[2]! - c[2]!) * (px - c[0]!) + (c[0]! - bb[0]!) * (pz - c[2]!)) / den;
+                const l2 = ((c[2]! - a[2]!) * (px - c[0]!) + (a[0]! - c[0]!) * (pz - c[2]!)) / den;
+                if (l1 < 0 || l2 < 0 || l1 + l2 > 1) continue;
+                const y = l1 * a[1]! + l2 * bb[1]! + (1 - l1 - l2) * c[1]!;
+                if (y <= py + 30 && (best === null || y > best)) best = y;
+            }
+        }
+        return best;
+    };
+    return { file, bytes: data.length, digest: sha(data), objects, min, max, ground };
+}
+
+// --- numeric flags ----------------------------------------------------------------------------------------------------
+
+function intGlobals(globals: Map<number, QbValue>, into: Map<number, number>): void {
+    for (const [k, v] of globals) if (typeof v === "number" && Number.isInteger(v)) into.set(k, v);
+}
+
+/** The level-select entries' flags: load script (lower) -> flag names (lower). */
+function selectFlags(
+    globals: ReadonlyMap<number, QbValue>,
+    names: ReadonlyMap<number, string>,
+): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    for (const value of globals.values()) {
+        if (!Array.isArray(value)) continue;
+        for (const entry of value) {
+            if (!(entry instanceof Struct)) continue;
+            const level = entry.get("level");
+            if (!(level instanceof Name)) continue;
+            const load = (names.get(level.value) ?? "").toLowerCase();
+            if (!load.startsWith("load_")) continue;
+            const flags = out.get(load) ?? new Set<string>();
+            for (const [k, v] of entry.entries)
+                if (k === null && v instanceof Name) flags.add((names.get(v.value) ?? "").toLowerCase());
+            out.set(load, flags);
+        }
+    }
+    return out;
+}
+
+// --- OUR game ---------------------------------------------------------------------------------------------------------
+
+export interface OursCatalogue {
+    defs: Map<string, LevelDef>;
+    selectFlags: Map<string, Set<string>>;
+    flagValues: Map<number, number>;
+    dirs: string[]; // overlay first, then Data
+}
+
+export function readOursCatalogue(root: string): OursCatalogue {
+    const dirs = [path.join(root, "thug2-decomp-data"), path.join(root, "Data")];
+    const find = (rel: string) => {
+        for (const d of dirs) {
+            const f = findCaseless(d, rel);
+            if (f) return f;
+        }
+        return null;
+    };
+    const levels = find("scripts/game/Levels.json");
+    if (!levels) throw new Error(`no scripts/game/Levels.json under ${root}`);
+    const data = dataGlobals(fs.readFileSync(levels, "utf8"));
+    const defs = levelDefs(data.globals, data.names);
+    const select = new Map<string, Set<string>>();
+    const flagValues = new Map<number, number>();
+    for (const d of dirs) {
+        for (const rel of ["scripts/game/menu/gamemenu_levelselect.json"]) {
+            const f = findCaseless(d, rel);
+            if (!f) continue;
+            const g = dataGlobals(fs.readFileSync(f, "utf8"));
+            for (const [k, v] of selectFlags(new Map(g.globals.map(([n, x]) => [n.value, x])), g.names)) {
+                const have = select.get(k) ?? new Set<string>();
+                for (const x of v) have.add(x);
+                select.set(k, have);
+            }
+        }
+        const lf = findCaseless(d, "scripts/game/misc/level_flags.json");
+        if (lf)
+            intGlobals(
+                new Map(dataGlobals(fs.readFileSync(lf, "utf8")).globals.map(([n, x]) => [n.value, x])),
+                flagValues,
+            );
+    }
+    return { defs, selectFlags: select, flagValues, dirs };
+}
+
+function emptySide(label: string, key: string, def: LevelDef): LevelSide {
+    return {
+        label,
+        key,
+        loadScript: def.loadScript,
+        names: new Map(),
+        nodeArrayName: null,
+        nodes: null,
+        scripts: new Map(),
+        globals: new Map(),
+        bigLevel: false,
+        tallLevel: false,
+        levelScripts: ["startup_script", "setup_script", "goals_script"].flatMap((k) => {
+            const n = def.names.get(k);
+            return n ? [ck(n)] : [];
+        }),
+        flagValues: new Map(),
+        col: null,
+        scn: null,
+        sources: [],
+        problems: [],
+    };
+}
+
+function finish(side: LevelSide): LevelSide {
+    const found = findNodeArray(side.globals, side.names);
+    if (found) {
+        side.nodeArrayName = found.name;
+        side.nodes = readNodes(found.array, side.globals);
+    } else side.problems.push("no node array among the level's globals");
+    return side;
+}
+
+export function loadOurs(root: string, cat: OursCatalogue, loadKey: string): LevelSide | null {
+    const def = cat.defs.get(loadKey);
+    if (!def) return null;
+    const side = emptySide("ours", loadKey, def);
+    const select = cat.selectFlags.get(loadKey) ?? new Set<string>();
+    side.bigLevel = def.flags.has("isbiglevel") || select.has("isbiglevel");
+    side.tallLevel = def.flags.has("istalllevel") || select.has("istalllevel");
+    side.flagValues = cat.flagValues;
+    for (const p of qbPaths(def)) {
+        const rel = p.replaceAll("\\", "/").replace(/\.qb$/i, "");
+        let any = false;
+        for (const d of cat.dirs) {
+            const json = findCaseless(d, `${rel}.json`);
+            const ts = findCaseless(d, `${rel}.ts`);
+            if (!json && !ts) continue;
+            any = true;
+            if (json) {
+                const g = dataGlobals(fs.readFileSync(json, "utf8"));
+                for (const [k, v] of g.globals) side.globals.set(k.value, v);
+                for (const [k, v] of g.names) side.names.set(k, v);
+                intGlobals(new Map(g.globals.map(([n, x]) => [n.value, x])), side.flagValues);
+            }
+            if (ts) {
+                for (const [k, v] of splitScripts(fs.readFileSync(ts, "utf8"), path.relative(root, ts)))
+                    side.scripts.set(k, v);
+            }
+            side.sources.push(path.relative(root, ts ?? json!).replaceAll("\\", "/"));
+            break; // the overlay's file shadows Data's
+        }
+        if (!any) side.problems.push(`ours: ${p} is not an unpacked file (no .json / .ts in the overlay or Data)`);
+    }
+    const dir = levelDirOf(def);
+    for (const d of cat.dirs) {
+        const extra =
+            findCaseless(d, `levels/${dir}/${dir}_thugpro.json`) ?? findCaseless(d, `levels/${dir}/${dir}_thugpro.ts`);
+        const named = qbPaths(def).some((p) => /_thugpro\.qb$/i.test(p));
+        if (extra && !named)
+            side.problems.push(
+                `ours: ${path.relative(root, extra).replaceAll("\\", "/")} is in the install but no qb list of the level's structure names it - nothing loads it`,
+            );
+    }
+    for (const [ext, field] of [
+        ["col.xbx", "col"],
+        ["scn.xbx", "scn"],
+    ] as const) {
+        for (const d of cat.dirs) {
+            const f = findCaseless(d, `levels/${dir}/${dir}.${ext}`);
+            if (!f) continue;
+            const data = fs.readFileSync(f);
+            const file = path.relative(root, f).replaceAll("\\", "/");
+            if (field === "col") side.col = summariseCol(data, file);
+            else side.scn = { file, bytes: data.length, digest: sha(data) };
+            break;
+        }
+    }
+    return finish(side);
+}
+
+// --- THUGPRO's install ------------------------------------------------------------------------------------------------
+
+const archives = new Map<string, prx.Archive | null>();
+function archiveAt(file: string): prx.Archive | null {
+    if (!archives.has(file)) {
+        archives.set(file, fs.existsSync(file) ? prx.readArchive(fs.readFileSync(file)) : null);
+    }
+    return archives.get(file) ?? null;
+}
+
+export interface ThugproCatalogue {
+    defs: Map<string, LevelDef>;
+    names: Map<number, string>;
+    selectFlags: Map<string, Set<string>>;
+    flagValues: Map<number, number>;
+    pre: string[]; // archive folders, THUGPRO's first
+}
+
+/** One file (any case, either slash) from the first of `archiveNames` (a name with .pre / .prx) in `pre` that holds it. */
+export function fromArchives(
+    pre: readonly string[],
+    archiveNames: readonly string[],
+    file: string,
+): { data: Buffer; from: string } | null {
+    const want = file.toLowerCase().replaceAll("/", "\\");
+    for (const name of archiveNames) {
+        const prxName = name.replace(/\.pre$/i, ".prx");
+        for (const dir of pre) {
+            const f = findCaseless(dir, prxName);
+            if (!f) continue;
+            const a = archiveAt(f);
+            const e = a?.entries.find((x) => x.name.toLowerCase().replaceAll("/", "\\") === want);
+            if (e) return { data: prx.entryData(e), from: `${path.basename(f)}:${e.name}` };
+        }
+    }
+    return null;
+}
+
+export function readThugproCatalogue(roots: Roots): ThugproCatalogue {
+    const pre = [path.join(roots.thugpro, "data", "pre"), path.join(roots.thugproBase, "Data", "pre")];
+    const get = (file: string) => fromArchives(pre, ["thugpro_qb.prx"], file);
+    const levels = get("qb\\game\\Levels.qb");
+    if (!levels) throw new Error(`no qb\\game\\Levels.qb in ${pre[0]}\\thugpro_qb.prx`);
+    const q = new QbFile(levels.data, "Levels");
+    const defs = levelDefs(q.globals, q.names);
+    const names = new Map(q.names);
+    const flagValues = new Map<number, number>();
+    const select = new Map<string, Set<string>>();
+    for (const file of [
+        "qb\\game\\misc\\level_flags.qb",
+        "qb\\thugpro\\thugpro_globals.qb",
+        "qb\\thugpro\\thugpro_levelselect.qb",
+        "qb\\game\\menu\\gamemenu_levelselect.qb",
+    ]) {
+        const f = get(file);
+        if (!f) continue;
+        const g = new QbFile(f.data, file);
+        for (const [k, v] of g.names) names.set(k, v);
+        intGlobals(new Map(g.globals.map(([n, x]) => [n.value, x])), flagValues);
+        for (const [k, v] of selectFlags(new Map(g.globals.map(([n, x]) => [n.value, x])), g.names)) {
+            const have = select.get(k) ?? new Set<string>();
+            for (const x of v) have.add(x);
+            select.set(k, have);
+        }
+    }
+    return { defs, names, selectFlags: select, flagValues, pre };
+}
+
+export function loadThugpro(cat: ThugproCatalogue, loadKey: string): LevelSide | null {
+    const def = cat.defs.get(loadKey);
+    if (!def) return null;
+    const side = emptySide("thugpro", loadKey, def);
+    const select = cat.selectFlags.get(loadKey) ?? new Set<string>();
+    side.bigLevel = def.flags.has("isbiglevel") || select.has("isbiglevel");
+    side.tallLevel = def.flags.has("istalllevel") || select.has("istalllevel");
+    side.flagValues = cat.flagValues;
+    const dir = levelDirOf(def);
+    const scriptsPre = [
+        def.strings.get("thugpro_prx") ?? "",
+        def.strings.get("pre") ?? "",
+        `${dir}_scripts.prx`,
+        `thugpro_${dir}.prx`,
+    ].filter(Boolean);
+    for (const p of qbPaths(def)) {
+        const f = fromArchives(cat.pre, scriptsPre, p);
+        if (!f) {
+            side.problems.push(`theirs: ${p} is in none of ${scriptsPre.join(", ")}`);
+            continue;
+        }
+        side.sources.push(f.from);
+        let ir: ReturnType<typeof readIR> | null = null;
+        try {
+            ir = readIR(f.data, p);
+            for (const [k, v] of moduleGlobals(ir)) side.globals.set(k, qbValue(v));
+            const ts = emitTS(ir, {}, { data: "x.json" });
+            for (const [k, v] of splitScripts(ts, f.from)) side.scripts.set(k, v as ScriptRec);
+            for (const [k, v] of Object.entries(ir.names ?? {})) side.names.set(Number(k), v);
+        } catch (e) {
+            const why = (e as Error).message.slice(0, 90);
+            try {
+                // (the reader of the TypeScript path stops on a few constructs: the globals come from the plain reader,
+                // the scripts of this file are NOT compared)
+                const qb = new QbFile(f.data, p);
+                for (const [k, v] of qb.globals) if (!side.globals.has(k.value)) side.globals.set(k.value, v);
+                for (const [k, v] of qb.names) side.names.set(k, v);
+                side.problems.push(`theirs: scripts of ${p} not compared (${why})`);
+            } catch (e2) {
+                side.problems.push(
+                    `theirs: ${p} could not be read at all (${why}; ${(e2 as Error).message.slice(0, 50)})`,
+                );
+            }
+        }
+    }
+    for (const [k, v] of cat.names) if (!side.names.has(k)) side.names.set(k, v);
+    for (const [ext, field] of [
+        ["col.xbx", "col"],
+        ["scn.xbx", "scn"],
+    ] as const) {
+        const preKey = field === "col" ? "colpre" : "scnpre";
+        const special = field === "col" ? "thugpro_col_pre" : "thugpro_scn_pre";
+        const candidates = [
+            ...(def.flags.has(special) ? [`${dir}${field}_thugpro.prx`] : []),
+            def.strings.get(preKey) ?? "",
+            `${dir}${field}.prx`,
+        ].filter(Boolean);
+        const f = fromArchives(cat.pre, candidates, `levels\\${dir}\\${dir}.${ext}`);
+        if (!f) {
+            side.problems.push(`theirs: levels\\${dir}\\${dir}.${ext} is in none of ${candidates.join(", ")}`);
+            continue;
+        }
+        side.sources.push(f.from);
+        if (field === "col") side.col = summariseCol(f.data, f.from);
+        else side.scn = { file: f.from, bytes: f.data.length, digest: sha(f.data) };
+    }
+    return finish(side);
+}
+
+// --- the levels both games have ---------------------------------------------------------------------------------------
+
+const NOT_LEVELS = new Set([
+    "load_default",
+    "load_emptydefault",
+    "load_mainmenu",
+    "load_testlevel",
+    "load_test",
+    "load_skprodefault",
+]);
+const THUG2_OWN = ["tr", "bo", "ba", "be", "au", "no", "st", "se", "se2", "sc", "ph", "dj", "la", "ca", "ap"].map(
+    (x) => `load_${x}`,
+);
+
+export function sharedLevels(ours: ReadonlyMap<string, LevelDef>, theirs: ReadonlyMap<string, LevelDef>): string[] {
+    const keys = [...theirs.keys()].filter((k) => ours.has(k) && !NOT_LEVELS.has(k) && !/^load_thug2_/.test(k));
+    const own = THUG2_OWN.filter((k) => keys.includes(k));
+    const rest = keys.filter((k) => !own.includes(k)).sort();
+    return [...own, ...rest];
+}
