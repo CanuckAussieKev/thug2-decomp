@@ -80,7 +80,7 @@ public:
     // An integer array's elements are converted.
     THUG2_API float fetch_float(uint32_t index);
     // The element as the pointer its cell holds, by the array's type (a structure / array / pair / vector
-    // array's element).
+    // array's element). NOT ORIGINAL: null when the array is of another kind (fetch_text: "" unless it holds texts).
     THUG2_API Struct* struct_at(uint32_t index);
     Array* array_at(uint32_t index);
     Pair* pair_at(uint32_t index);

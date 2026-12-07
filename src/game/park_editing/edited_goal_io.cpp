@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <cstring>
 #include <utility>
+#include <algorithm>
 #include <array>
+#include <span>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -18,6 +20,8 @@
 #include "engine/render/probe_ray.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/struct_schema.h"
+#include "wire/received_text.h"
 #include "platform/crt.h"
 #include "base/core/compiler.h"
 #include "base/core/checked_index.h"
@@ -52,6 +56,7 @@ constexpr std::uint32_t kGaps = 0xD76C173EU;                                // G
 constexpr std::uint32_t kGoalDeScription = 0x0C5D7E6BU;                     // goal_deScription
 constexpr std::uint32_t kGoalEditorRefreshGoalObjectPosition = 0x79582240U; // goal_editor_refresh_goal_object_position
 constexpr std::uint32_t kGoalFlags = 0xCC3C4CC4U;                           // goal_flags
+constexpr std::uint32_t kGoalList = 0x38DBE1D0U;                            // GoalList
 constexpr std::uint32_t kGoalId = 0x9982E501U;                              // Goal_Id
 constexpr std::uint32_t kGoalName = 0xBFECC45BU;                            // goal_name
 constexpr std::uint32_t kGoalTetrisKeyCombos = 0x7BE1E689U;                 // goal_tetris_key_combos
@@ -206,10 +211,91 @@ bool EditedGoal::place_point_and_step_back(const maths::Vec4& pos, EditedGoal::P
     return true;
 }
 
+namespace {
+
+using script::QbValueKind;
+using script::schema::Field;
+using script::schema::Shape;
+
+constexpr int32_t kByteMost = 255; // (a field the goal keeps in a byte)
+
+// NOT ORIGINAL (round FIX-TEXT, RT-A-01) - what a goal structure must be for decode_from_struct: the fields it reads,
+// of the kinds the goal writer (encode_to_struct) writes, with the counts and texts its fields hold.
+constexpr std::array kPointFields = {
+    Field{.name = kPos, .kind = QbValueKind::kVector},
+    Field{.name = kHeight, .kind = QbValueKind::kFloat},
+    Field{.name = kAngle, .kind = QbValueKind::kFloat},
+};
+constexpr Shape kPointShape{.fields = kPointFields};
+constexpr std::array kComboSetFields = {
+    Field{.name = kSetIndex, .kind = QbValueKind::kInteger, .lo = 0, .hi = kByteMost},
+    Field{.name = kSpin, .kind = QbValueKind::kInteger},
+    Field{.name = kNumTaps, .kind = QbValueKind::kInteger},
+};
+constexpr Shape kComboSetShape{.fields = kComboSetFields};
+constexpr std::array kGoalFields = {
+    Field{.name = kLevel, .kind = QbValueKind::kName},
+    Field{.name = kLevelGoalIndex, .kind = QbValueKind::kInteger},
+    Field{.name = kGoalType, .kind = QbValueKind::kName},
+    Field{.name = kScore, .kind = QbValueKind::kInteger},
+    Field{.name = kTimeLimit, .kind = QbValueKind::kInteger},
+    Field{.name = kControlType, .kind = QbValueKind::kName},
+    Field{.name = kViewGoalsText, .kind = QbValueKind::kString, .most = kGoalLabelSize - 1},
+    Field{.name = kGoalDeScription, .kind = QbValueKind::kString, .most = kSummaryTextSize - 1},
+    Field{.name = kWinMessage, .kind = QbValueKind::kString, .most = kWinMessageSize - 1},
+    Field{.name = kPedName, .kind = QbValueKind::kString, .most = kPedNameSize - 1},
+    Field{.name = kRequiredTrickName, .kind = QbValueKind::kString, .most = kRequiredTrickSize - 1},
+    Field{.name = kNodePositions,
+          .kind = QbValueKind::kArray,
+          .most = kPathVertexCount,
+          .element = QbValueKind::kStruct,
+          .shape = &kPointShape},
+    Field{.name = kGaps, .kind = QbValueKind::kArray, .most = kMaxGaps, .element = QbValueKind::kInteger, .lo = 0, .hi = kByteMost},
+    Field{.name = kComboSets,
+          .kind = QbValueKind::kArray,
+          .most = kMaxKeyComboSets,
+          .element = QbValueKind::kStruct,
+          .shape = &kComboSetShape},
+    Field{.name = kRaceTotalLaps, .kind = QbValueKind::kInteger},
+    Field{.name = kRacePerCheckpointTime, .kind = QbValueKind::kInteger},
+    Field{.name = kComboSize, .kind = QbValueKind::kInteger},
+    Field{.name = kAccelerationInterval, .kind = QbValueKind::kInteger},
+    Field{.name = kAccelerationPercent, .kind = QbValueKind::kFloat},
+    Field{.name = kTrickTime, .kind = QbValueKind::kInteger},
+    Field{.name = kTimeToStopAddingTricks, .kind = QbValueKind::kInteger},
+    Field{.name = kMaxTricks, .kind = QbValueKind::kInteger},
+    Field{.name = kTricktrisBlockSize, .kind = QbValueKind::kInteger},
+    Field{.name = kTricktrisTotalToWin, .kind = QbValueKind::kInteger},
+};
+constexpr Shape kGoalShape{.fields = kGoalFields};
+constexpr std::array kGoalsFields = {
+    Field{.name = kGoalList,
+          .kind = QbValueKind::kArray,
+          .most = kEditedGoalLimit,
+          .element = QbValueKind::kStruct,
+          .shape = &kGoalShape},
+};
+constexpr Shape kGoalsShape{.fields = kGoalsFields};
+
+// A goal's text as a received text (wire/received_text.h): cut to its field and made safe to show.
+template <std::size_t N>
+void copy_goal_text(std::array<char, N>& field, const char* text, wire::received_text::Limits limits)
+{
+    text::copy_cut(field, text);
+    wire::received_text::normalise(std::span<char>(field), limits);
+}
+
+} // namespace
+
+const script::schema::Shape& received_goals_shape() { return kGoalsShape; }
+
 // 0x004E96D0
 void EditedGoal::decode_from_struct(script::Struct* params)
 {
     init_edited_goal(this);
+    if (!params) {
+        return; // NOT ORIGINAL: no structure (an array element of another kind - Array::struct_at)
+    }
     taken_count_ = true;
     won_ = false;
     uint32_t level = 0;
@@ -226,22 +312,29 @@ void EditedGoal::decode_from_struct(script::Struct* params)
     params->read_hash_value(kControlType, &control_type_, 0);
     const char* empty = ""; // ""
     const char* text = empty;
+    // NOT ORIGINAL: the texts cut to their fields and made safe to show (the original strcpy'd them, unbounded - the
+    // goals come from the host too, 0x87).
     params->fetch_text(kViewGoalsText, &text, 0);
-    text::copy_into(label_, text);
+    copy_goal_text(label_, text, wire::received_text::kName);
     text = empty;
     params->fetch_text(kGoalDeScription, &text, 0);
-    text::copy_into(summary_text_, text);
+    copy_goal_text(summary_text_, text, wire::received_text::kMessage);
     text = empty;
     params->fetch_text(kWinMessage, &text, 0);
-    text::copy_into(win_message_, text);
+    copy_goal_text(win_message_, text, wire::received_text::kMessage);
     text = empty;
     params->fetch_text(kPedName, &text, 0);
-    text::copy_into(ped_name_, text);
+    copy_goal_text(ped_name_, text, wire::received_text::kName);
     script::Array* points = nullptr;
     if (params->fetch_list(kNodePositions, &points, 0)) {
-        vertex_total_ = static_cast<uint8_t>(points->extent());
+        // NOT ORIGINAL: at most the goal's 13 points, and only structures (the original wrote up to 255 points into
+        // its 13).
+        vertex_total_ = static_cast<uint8_t>(std::min<uint32_t>(points->extent(), kPathVertexCount));
         for (uint32_t i = 0; i < vertex_total_; ++i) {
             script::Struct* point = structure_element(points, i);
+            if (!point) {
+                continue;
+            }
             point->fetch_vec(kPos, (&core::at(path_vertices_, i).pos), 0);
             point->fetch_float(kHeight, &core::at(path_vertices_, i).height, 0);
             point->fetch_float(kAngle, &core::at(path_vertices_, i).angle, 0);

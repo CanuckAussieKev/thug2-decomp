@@ -94,6 +94,8 @@ public:
     [[nodiscard]] virtual Peer peer() const = 0;
     // Only asked for THUG2's, THUGPRO's and unknown players (ours have what we have).
     [[nodiscard]] virtual bool has(Domain domain, uint32_t value) const = 0;
+    // Whether its chat is in THUGPRO's layout (chat_layout_thugpro: ours only in the THUGPRO peer mode).
+    [[nodiscard]] virtual bool chat_layout_thugpro() const { return peer() == Peer::kThugpro; }
 };
 
 enum class Outcome : uint8_t { kSend, kChanged, kWithheld };
@@ -104,6 +106,13 @@ struct Verdict {
 };
 // Message `id` with `body` (changed in place when a field is replaced) for `to`.
 Verdict check_message(MessageId id, std::span<uint8_t> body, const Receiver& to);
+// NOT ORIGINAL (round FIX-TEXT, RT-D D-1) - a chat (76) in the receiver's layout made safe for it in place, whatever it
+// is and whoever sent it: the name ended inside its 16 bytes, the text ended inside the message and cut to what the
+// receiver's game sends itself (THUG2: 130 characters, THUGPRO: 127), its escape codes, words and lines as any
+// received text's (wire/received_text.h). THUG2's receiver (0x00532050) sprintfs "\c%d%s\c0 : %s" with the name
+// and the text into 256 bytes on its stack, and shows the line through the text widgets that overflow on a trailing
+// "\m", a 100-byte word or 31 lines: what we relay can't do that to it. Withheld only when too short to be a chat.
+Verdict check_chat(std::span<uint8_t> body, bool thugpro_layout);
 
 // --- the encodings each game reads ---
 

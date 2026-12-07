@@ -254,6 +254,7 @@ add_library(thug2_engine STATIC
     objects/proximity.cpp
     script/preferences.cpp
     script/struct_buffer.cpp
+    script/struct_schema.cpp
     objects/emitter_object.cpp
     objects/node_objects.cpp
     objects/path_manager.cpp

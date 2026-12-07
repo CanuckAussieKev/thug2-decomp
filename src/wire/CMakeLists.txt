@@ -4,6 +4,7 @@ add_library(thug2_wire STATIC
     inbound_rules.cpp
     level_gate.cpp
     outbound_rules.cpp
+    received_text.cpp
     net_wire.cpp
     play_messages.cpp
     skate_net_messages.cpp

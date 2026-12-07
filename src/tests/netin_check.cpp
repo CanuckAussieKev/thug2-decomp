@@ -115,6 +115,7 @@ inbound::Lookups fake_lookups(FakeGame* game)
             .structure_exists = fake_struct,
             .game_mode_exists = fake_mode,
             .script_exists = fake_script,
+            .level_exists = fake_script,
             .goal_exists = fake_goal,
             .sound_table_exists = fake_table,
             .short_names = kShortNames,

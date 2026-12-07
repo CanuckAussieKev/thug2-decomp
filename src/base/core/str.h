@@ -54,10 +54,12 @@ const char* format_with_separators(int value, InLanguage in);
 // Value of one base-32 digit: '0'-'9' -> 0-9, 'A'-'V' / 'a'-'v' -> 10-31, anything else -> 0.
 int hex_digit_value(char digit);
 
-// Copy the next word from `cursor` into `word` (the original's buffer had no limit; one that is too small ends the
-// game with a report) and advance past it. The word ends at (and keeps) the next space.
+// Copy the next word from `cursor` into `word` and advance past it. The word ends at (and keeps) the next space.
 // Escapes: "\_" becomes a space, "\n" ends the line, any other "\x" is copied as-is.
 // Returns 0 for a word, 1 at an end-of-line escape, 2 at the end of the text.
+// NOT ORIGINAL: a word longer than `word` holds (less kWordSpare bytes) is split into words that fit - the original's
+// buffer had no limit.
+constexpr std::size_t kWordSpare = 2;
 int next_word(std::span<char> word, core::CStringCursor& cursor);
 
 // NOT ORIGINAL - the original's inline strcpy: `source` copied into `dest` up to and including its terminator, with

@@ -157,43 +157,68 @@ int hex_digit_value(char digit)
 }
 
 // 0x00402170
+// NOT ORIGINAL: bounded by `word` - the original copied the word with no limit into a 100-byte stack buffer, so a
+// longer word in any text (another player's chat or console line) ran over the stack. A word that would not fit is
+// split: the part that fits is returned as a word (0) without its space, and the next call goes on from there. Two
+// bytes are always left spare (one caller adds a space and a terminator after a word that ends the text). A lone
+// backslash at the end of the text is dropped (the original copied it and the terminator and read on past the text).
 int next_word(std::span<char> word, core::CStringCursor& cursor)
 {
-    core::Cursor<char> out(word);
+    Expects(word.size() >= kWordSpare + 2);
+    const std::size_t room = word.size() - kWordSpare; // the most bytes a word takes, its space included
+    std::size_t length = 0;
+    const auto fits = [&](std::size_t bytes) { return length + bytes <= room; };
+    const auto split = [&] {
+        core::at(word, length) = '\0';
+        return 0;
+    };
     for (;;) {
         const char character = *cursor;
         if (character == '\0') {
-            *out = '\0';
+            core::at(word, length) = '\0';
             return 2;
         }
         if (character == ' ') {
             break;
         }
         if (character == '\\') {
-            ++cursor;
-            const char escaped = *cursor;
-            if (escaped == '_') {
-                *out++ = ' ';
+            const char escaped = cursor[1];
+            if (escaped == '\0') {
                 ++cursor;
-            } else if (escaped == 'n') {
-                ++cursor;
-                *out = '\0';
+                core::at(word, length) = '\0';
+                return 2;
+            }
+            if (escaped == 'n') {
+                cursor += 2;
+                core::at(word, length) = '\0';
                 return 1;
+            }
+            const std::size_t bytes = escaped == '_' ? 1 : 2;
+            if (!fits(bytes)) {
+                return split();
+            }
+            cursor += 2;
+            if (escaped == '_') {
+                core::at(word, length++) = ' ';
             } else {
-                out[0] = '\\';
-                out[1] = escaped;
-                out += 2;
-                ++cursor;
+                core::at(word, length++) = '\\';
+                core::at(word, length++) = escaped;
             }
         } else {
-            *out++ = character;
+            if (!fits(1)) {
+                return split();
+            }
+            core::at(word, length++) = character;
             ++cursor;
         }
     }
     // The terminating space is kept as part of the word.
-    out[0] = *cursor;
+    if (!fits(1)) {
+        return split();
+    }
+    core::at(word, length++) = *cursor;
     ++cursor;
-    out[1] = '\0';
+    core::at(word, length) = '\0';
     return 0;
 }
 

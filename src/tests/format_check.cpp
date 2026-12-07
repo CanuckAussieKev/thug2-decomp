@@ -40,6 +40,7 @@
 #include "tests/format_check_net.h"
 #include "tests/format_check_gate.h"
 #include "tests/format_check_outbound.h"
+#include "tests/format_check_text.h"
 #include "tests/format_check_demo.h"
 #include "tests/format_check_surface.h"
 #include "base/core/ints.h"
@@ -918,6 +919,7 @@ int run_checks(int argc, char** argv)
     failures() += format_check_surface::run();
     failures() += format_check_gate::run();
     failures() += format_check_outbound::run();
+    failures() += format_check_text::run();
     for (int i = 1; i < argc; ++i) {
         const std::filesystem::path path(core::at(std::span(argv, static_cast<size_t>(argc)), i));
         if (std::filesystem::is_directory(path / "pre")) { // a Data folder: its archives and files

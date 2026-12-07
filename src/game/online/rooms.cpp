@@ -12,6 +12,7 @@
 #include "game/online/service.h"
 #include <cstring>
 #include <memory>
+#include <span>
 
 #include "base/core/checksums.h"
 #include "engine/memory/manager.h"
@@ -22,6 +23,7 @@
 #include "game/online/online_identity.h"
 #include "game/online/stats_man.h"
 #include "engine/script/param_struct.h"
+#include "wire/received_text.h"
 #include "platform/code_address.h"
 #include "engine/gfx/render_constants.h"
 #include "engine/assets/resource_registry.h"
@@ -138,6 +140,8 @@ LobbyPlayer* enroll_player(RoomManager* lobby, void* peer, const char* nick, boo
     }
     Expects(player != nullptr); // (out of memory: the original wrote through null)
     text::copy_cut(player->nick_, nick);
+    // NOT ORIGINAL (round FIX-TEXT): a lobby nick is shown - made safe to show once, here (wire/received_text.h)
+    wire::received_text::normalise(std::span<char>(player->nick_), wire::received_text::kName);
     game_spy::peer_get_player_info_no_wait(peer, nick, nullptr, &player->account_); // (the player's profile id)
     if (listed) {
         player->listed_ = true;

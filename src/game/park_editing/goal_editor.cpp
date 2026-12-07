@@ -27,6 +27,8 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include "engine/script/struct_schema.h"
+#include "platform/run_log.h"
 #include "game/skate/skate_module.h"
 #include "platform/crt.h"
 #include "base/core/down_cast.h"
@@ -519,6 +521,14 @@ const uint8_t* ObjectiveAuthoring::read_level_goals_from_buffer(uint32_t level, 
         }
     }
     active_node_ = nullptr;
+    // NOT ORIGINAL (round FIX-TEXT, RT-A-01): the goals are read only when they are what the goal writer writes
+    // (received_goals_shape: the kinds, counts and texts decode_from_struct can hold) - the host sends them (0x87),
+    // and the original used whatever it got: integers as structures, 255 points in 13, texts past their fields.
+    if (const script::schema::Refusal refused = script::schema::check(params, received_goals_shape()); refused.why) {
+        get_log("goals: a goal list refused - %s (%08X)", refused.why, refused.name);
+        script::free_struct(params);
+        return end;
+    }
     script::Array* goals = nullptr;
     params->fetch_list(kGoalListName, &goals, 1);
     uint32_t left = goals ? goals->extent() : 0; // (Not original: none - the original read through null)

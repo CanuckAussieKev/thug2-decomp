@@ -120,6 +120,12 @@ public:
     // NOT ORIGINAL: the level select's name for `level` (a load script), in THUG2's list or the ported levels' -
     // get_map_name's lookup for any level (null if none).
     static const char* level_list_name(uint32_t level);
+    // NOT ORIGINAL (round FIX-TEXT, RT-D D-2): whether `level` may be a network game's level - a load script the level
+    // select lists (THUG2's list or the ported levels'), or the created park. The game runs a network level's checksum
+    // as a script (Skate::enter_stage): a host that named any other script (0x33 / 0x46) - or a first-come-first-
+    // served player's change request to our host (0x62) - ran it on every machine, outside the network's capability
+    // gate. Every path that takes a level from the network asks this, whoever the sender is.
+    static bool is_network_level(uint32_t level);
     // 0x00533F90 (inline here): the server's side of the game (OnServer): flags bit 0.
     [[nodiscard]] bool get_on_server() const { return (flag_bits_ & 1) != 0; }
     // 0x00533F80 (inline here): internet play (flags bit 2), not LAN.

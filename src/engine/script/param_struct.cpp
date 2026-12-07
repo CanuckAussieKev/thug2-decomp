@@ -1378,15 +1378,33 @@ uint32_t Array::fetch_part(uint32_t index) { return cell_at(index).word(); }
 Cell Array::cell_at(uint32_t index) { return extent_ == 1 ? storage_ : core::at(cells(), index); }
 
 // 0x0046CBB0
-const char* Array::fetch_text(uint32_t index) { return cell_at(index).text(); }
+// NOT ORIGINAL: kind-checked - an element of an array that isn't one of texts reads as an empty text. The original
+// handed back whatever the cell held as a char pointer (an integer array's element from another player's structure:
+// any address).
+const char* Array::fetch_text(uint32_t index)
+{
+    if (kind_tag_ != QbValueKind::kString && kind_tag_ != QbValueKind::kInlineText) {
+        return "";
+    }
+    return cell_at(index).text();
+}
 
 // 0x0046CB70
 char* Array::find_inline_text(uint32_t index) { return cell_at(index).text(); }
 
-Struct* Array::struct_at(uint32_t index) { return cell_at(index).structure(); }
-Array* Array::array_at(uint32_t index) { return cell_at(index).array(); }
-Pair* Array::pair_at(uint32_t index) { return cell_at(index).pair(); }
-Vector* Array::vector_at(uint32_t index) { return cell_at(index).vector(); }
+// NOT ORIGINAL: kind-checked - the element of an array of another kind is null (round FIX-TEXT, RT-A-01). The
+// original read the cell as the pointer asked for whatever the array held: GoalList=[0x41414141] in a created-goals
+// message (0x87) handed the goal reader 0x41414141 as a structure.
+Struct* Array::struct_at(uint32_t index)
+{
+    return kind_tag_ == QbValueKind::kStruct || kind_tag_ == QbValueKind::kStructRef ? cell_at(index).structure() : nullptr;
+}
+Array* Array::array_at(uint32_t index)
+{
+    return kind_tag_ == QbValueKind::kArray || kind_tag_ == QbValueKind::kArrayRef ? cell_at(index).array() : nullptr;
+}
+Pair* Array::pair_at(uint32_t index) { return kind_tag_ == QbValueKind::kPair ? cell_at(index).pair() : nullptr; }
+Vector* Array::vector_at(uint32_t index) { return kind_tag_ == QbValueKind::kVector ? cell_at(index).vector() : nullptr; }
 
 // 0x0046CBF0
 float Array::fetch_float(uint32_t index)

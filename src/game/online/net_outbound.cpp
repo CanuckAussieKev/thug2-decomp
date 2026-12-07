@@ -110,6 +110,10 @@ class GameReceiver final : public Receiver {
 public:
     GameReceiver(Peer peer, const level_gate::PeerLevels& levels) : peer_(peer), levels_(levels) {}
     [[nodiscard]] Peer peer() const override { return peer_; }
+    [[nodiscard]] bool chat_layout_thugpro() const override
+    {
+        return outbound::chat_layout_thugpro(peer_, thugpro::peer_mode());
+    }
     [[nodiscard]] bool has(Domain domain, uint32_t value) const override
     {
         switch (domain) {

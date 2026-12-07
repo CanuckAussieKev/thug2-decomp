@@ -65,6 +65,24 @@ const char* Hub::get_map_name(bool park_name) const
     return name;
 }
 
+bool Hub::is_network_level(uint32_t level)
+{
+    if (level == kLoadSk5edGameplay) {
+        return true;
+    }
+    uint32_t entry_level = 0;
+    if (script::Array* levels = script::fetch_list(kLevelSelectMenuLevelInfo); levels && find_level(levels, level, entry_level)) {
+        return true;
+    }
+    for (const char* list : kPortedLevelLists) {
+        entry_level = 0;
+        if (script::Array* levels = script::fetch_list(list); levels && find_level(levels, level, entry_level)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // NOT ORIGINAL (game/online/thugpro_peer.h: the name in a change level message)
 const char* Hub::level_list_name(uint32_t level)
 {

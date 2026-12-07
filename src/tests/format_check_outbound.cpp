@@ -9,12 +9,14 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/core/format.h"
 #include "wire/gamenet_messages.h"
 #include "wire/message_ids.h"
 #include "wire/outbound_rules.h"
+#include "wire/received_text.h"
 
 namespace format_check_outbound {
 
@@ -289,13 +291,13 @@ void check_chat()
     check(online::outbound::convert_chat(std::span(thug2).first(5), false, true, 1, cut) == 0, "chat: too short");
 }
 
-// Round RT-D, finding D-1 (OPEN - this case records the current behaviour, it does not ask for a fix): a chat a THUG2-
-// layout client sends to our host, with its name filling all 16 bytes (no NUL) and a long text, is relayed to THUG2-
-// layout receivers as it is (handle_relay -> net_outbound prepare: no conversion when the layouts agree, and no chat
-// rule in check_message). THUG2's receiver (0x00532050) sprintfs "\c%d%s\c0 : %s" with the name (running on into the
-// text) and the text into 256 bytes on its stack. When D-1 is fixed (a chat rule / normalisation for THUG2 receivers),
-// turn the first check round: the message must leave with its name and text ended inside THUG2's 0x94 bytes.
-void check_chat_relayed_unchanged()
+// Round RT-D, finding D-1 (fixed in round FIX-TEXT): a chat a THUG2-layout client sends to our host, with its name
+// filling all 16 bytes (no NUL) and a long text, used to be relayed to THUG2-layout receivers as it was - THUG2's
+// receiver (0x00532050) sprintfs "\c%d%s\c0 : %s" with the name (running on into the text) and the text into 256 bytes
+// on its stack. Now the outbound check makes every chat safe for its receiver (check_chat): the name ends inside its
+// field, the text inside THUG2's 130 characters, and the line THUG2 would write fits its 256 bytes. The same for the
+// receiver-side text widgets' traps (a trailing "\m", a 100-byte word, 31 line breaks) and THUGPRO's layout.
+void check_chat_relayed_safe()
 {
     std::vector<uint8_t> hostile(1 + online::kChatNameSize, 'N'); // (object id 'N', a name without its NUL)
     hostile.insert(hostile.end(), 600, 'T');
@@ -303,14 +305,47 @@ void check_chat_relayed_unchanged()
     const FakeReceiver thug2(Peer::kThug2);
     std::vector<uint8_t> sent = hostile;
     const Verdict verdict = online::outbound::check_message(MessageId::kChat, sent, thug2);
-    check(verdict.outcome == Outcome::kSend && sent == hostile,
-          "RT-D D-1 (open): an unterminated, oversized THUG2-layout chat goes to a THUG2 player unchanged");
-    // What THUG2's receiver would write: "\c" + id + 2 (up to 3 digits) + the name read on to the text's NUL + "\c0 : "
-    // + the text + NUL.
-    const size_t name_run = std::strlen(reinterpret_cast<const char*>(sent.data() + 1));
+    check(verdict.outcome == Outcome::kChanged && sent != hostile,
+          "RT-D D-1: an unterminated, oversized THUG2-layout chat is made safe for a THUG2 player");
+    // What THUG2's receiver writes: "\c" + id + 2 (up to 4 characters) + the name + "\c0 : " + the text + NUL.
+    const size_t name_run = strnlen(reinterpret_cast<const char*>(sent.data() + 1), online::kChatNameSize);
     const size_t text_run = std::strlen(reinterpret_cast<const char*>(sent.data() + 1 + online::kChatNameSize));
-    const size_t written = 2 + 3 + name_run + 5 + text_run + 1;
-    check(written > 256, "RT-D D-1 (open): THUG2's receiver would write past its 256-byte line");
+    const size_t written = 2 + 4 + name_run + 6 + text_run + 1;
+    check(name_run < online::kChatNameSize && text_run < online::kChatTextSize && written <= 256,
+          "RT-D D-1: THUG2's receiver writes inside its 256-byte line");
+    // The widgets' traps, in THUGPRO's layout too: a trailing "\m", a long word, many line breaks.
+    for (const Peer peer : {Peer::kThug2, Peer::kThugpro, Peer::kOurs}) {
+        const size_t head = peer == Peer::kThugpro ? 5 : 1;
+        std::vector<uint8_t> chat(head + online::kChatNameSize, 0);
+        std::memcpy(chat.data() + head, "Bob\\m", 5);
+        std::string text(70, 'W');
+        for (int i = 0; i < 20; ++i) {
+            text += "\\n";
+        }
+        text += "end\\m";
+        chat.insert(chat.end(), text.begin(), text.end());
+        chat.push_back(0);
+        const FakeReceiver to(peer);
+        online::outbound::check_message(MessageId::kChat, chat, to);
+        const char* name = reinterpret_cast<const char*>(chat.data() + head);
+        const char* line = reinterpret_cast<const char*>(chat.data() + head + online::kChatNameSize);
+        check(std::strcmp(name, "Bob/m") == 0, std::string("chat to ") + online::outbound::peer_name(peer) +
+                                                   ": a name ending \\m made inert");
+        check(wire::received_text::is_normal(line, wire::received_text::kMessage) &&
+                  std::string_view(line).find(std::string(wire::received_text::kMaxWord + 1, 'W')) ==
+                      std::string_view::npos &&
+                  std::string_view(line).ends_with("/m"),
+              std::string("chat to ") + online::outbound::peer_name(peer) + ": the text made safe");
+    }
+    // A chat a player types passes as it is.
+    std::vector<uint8_t> plain(1 + online::kChatNameSize, 0);
+    std::memcpy(plain.data() + 1, "rider", 5);
+    const std::string words = "nice line \\c3 gg";
+    plain.insert(plain.end(), words.begin(), words.end());
+    plain.push_back(0);
+    std::vector<uint8_t> same = plain;
+    check(online::outbound::check_message(MessageId::kChat, same, thug2).outcome == Outcome::kSend && same == plain,
+          "chat: a plain chat goes as it is");
 }
 
 void check_table_file()
@@ -341,7 +376,7 @@ int run()
     check_traffic();
     check_compression();
     check_chat();
-    check_chat_relayed_unchanged();
+    check_chat_relayed_safe();
     check_table_file();
     return failures();
 }

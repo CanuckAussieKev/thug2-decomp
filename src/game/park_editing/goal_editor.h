@@ -23,7 +23,16 @@ class Arena;
 // Create-a-goal: a goal the player made in the goal editor (EditedGoal, a 0x338-byte record) - its level, texts,
 // type, points (the pro, the start, the letters / cone checkpoints) and the type's own settings (time, score, laps,
 // trick settings, key combo sets, gaps) - and how it's read from / written into script structures and placed.
+namespace script::schema {
+struct Shape;
+}
+
 namespace park_editing {
+
+// NOT ORIGINAL - the shape a goal list (a park file's, or the host's 0x87) must have to be read: its goals' fields of
+// the kinds the goal writer writes, at most the points, gaps, key combo sets and characters a goal holds
+// (engine/script/struct_schema.h; round FIX-TEXT, RT-A-01).
+const script::schema::Shape& received_goals_shape();
 
 constexpr std::size_t kGoalLabelSize = 0x32;      // a goal's label text
 constexpr std::size_t kPedNameSize = 0x15;        // the name of the ped a goal talks to
