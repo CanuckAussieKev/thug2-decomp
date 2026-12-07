@@ -6,11 +6,14 @@
 #include <cstdint>
 #include <cstring>
 #include <array>
+#include <span>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/script/param_struct.h"
 #include "formats/byte_stream.h"
+#include "formats/struct_buffer_format.h"
+#include "base/core/dbg.h"
 #include "base/core/ints.h"
 #include "base/core/checksums.h"
 #include "base/core/enum_ops.h"
@@ -27,30 +30,11 @@ constexpr uint32_t kMediumNames = 0x25231F42;
 // What a script component is written as (a name component of this value).
 constexpr uint32_t kScriptPlaceholder = 0xB9C4F664;
 
-// What a component is stored as (the low six bits of its type byte): the component types the buffer holds, and the
-// buffer's own forms of integers and of a zero real.
-enum class StoredType : uint8_t {
-    kInteger = 1,
-    kFloat = 2,
-    kString = 3,
-    kInlineText = 4,
-    kPair = 5,
-    kVector = 6,
-    kStruct = 10,
-    kArray = 12,
-    kName = 13,
-    kSignedByte = 0x0E,
-    kSignedShort = 0x0F,
-    kUnsignedByte = 0x10,
-    kUnsignedShort = 0x11,
-    kZeroInteger = 0x12,
-    kZeroFloat = 0x13,
-};
-// A component's type byte also says how its name is written: an index in the short names (bit 7), in the medium names
-// (bit 6), or the name's checksum following; the rest is the type.
-constexpr uint8_t kShortNameFlag = 0x80;
-constexpr uint8_t kMediumNameFlag = 0x40;
-constexpr uint8_t kTypeBits = 0x3F;
+// What a component is stored as, and how its name is written: formats/struct_buffer_format.h.
+using struct_buffer_format::kMediumNameFlag;
+using struct_buffer_format::kShortNameFlag;
+using struct_buffer_format::kTypeBits;
+using struct_buffer_format::StoredType;
 // What each integer form holds.
 constexpr int kUnsignedByteMax = 0xFF;
 constexpr int kUnsignedShortMax = 0xFFFF;
@@ -447,6 +431,19 @@ uint32_t read_name(util::ByteReader& reader, uint8_t type)
     return reader.u32();
 }
 
+// NOT ORIGINAL - a script pool ran out while reading: the rest of the buffer is not read (the reader is moved to its
+// end), and an array being filled is emptied.
+void finish_out_of_memory(util::ByteReader& reader)
+{
+    debug::printf("structure data: the script pools are full - the rest is not read\n");
+    reader.seek(reader.size());
+}
+void truncate_out_of_memory(Array* array, util::ByteReader& reader)
+{
+    release_array_storage(array); // (the elements not made yet are cleared cells: skipped)
+    finish_out_of_memory(reader);
+}
+
 // A string value in place ("" past the end of the buffer).
 const char* read_text(util::ByteReader& reader)
 {
@@ -499,18 +496,22 @@ void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bo
         }
         case StoredType::kStruct: {
             gsl::owner<Struct*> inner = spawn_param_bag();
-            if (inner) {
-                new (inner) script::Struct;
+            if (!inner) {
+                finish_out_of_memory(reader); // (NOT ORIGINAL: the pool empty - the original used null; the reader
+                break;                        // at the end ends the structure)
             }
+            new (inner) script::Struct;
             decode_structure(inner, reader, depth + 1, true);
             structure->append_struct_ref(name, inner);
             break;
         }
         case StoredType::kArray: {
             gsl::owner<Array*> inner = alloc_script_array();
-            if (inner) {
-                new (inner) script::Array;
+            if (!inner) {
+                finish_out_of_memory(reader);
+                break;
             }
+            new (inner) script::Array;
             decode_array(inner, reader, depth + 1, true);
             structure->append_array_ref(name, inner);
             break;
@@ -583,9 +584,10 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
     case QbValueKind::kPair:
         for (uint32_t i = 0; i < count; ++i) {
             Pair* pair = new_pair();
-            if (pair) {
-                new (pair) script::Pair;
+            if (!pair) {
+                return truncate_out_of_memory(array, reader);
             }
+            new (pair) script::Pair;
             pair->x() = reader.f32();
             pair->y() = reader.f32();
             array->set_pair(i, pair);
@@ -594,9 +596,10 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
     case QbValueKind::kVector:
         for (uint32_t i = 0; i < count; ++i) {
             Vector* vector = alloc_script_vector();
-            if (vector) {
-                new (vector) script::Vector;
+            if (!vector) {
+                return truncate_out_of_memory(array, reader);
             }
+            new (vector) script::Vector;
             vector->x() = reader.f32();
             vector->y() = reader.f32();
             vector->z() = reader.f32();
@@ -606,9 +609,10 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
     case QbValueKind::kStruct:
         for (uint32_t i = 0; i < count; ++i) {
             gsl::owner<Struct*> inner = spawn_param_bag();
-            if (inner) {
-                new (inner) script::Struct;
+            if (!inner) {
+                return truncate_out_of_memory(array, reader);
             }
+            new (inner) script::Struct;
             decode_structure(inner, reader, depth + 1, scoped);
             array->set_cell(i, Cell::of(inner));
         }
@@ -616,9 +620,10 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
     case QbValueKind::kArray:
         for (uint32_t i = 0; i < count; ++i) {
             gsl::owner<Array*> inner = alloc_script_array();
-            if (inner) {
-                new (inner) script::Array;
+            if (!inner) {
+                return truncate_out_of_memory(array, reader);
             }
+            new (inner) script::Array;
             decode_array(inner, reader, depth + 1, scoped);
             array->set_cell(i, Cell::of(inner));
         }
@@ -630,9 +635,49 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
 
 } // namespace
 
+namespace {
+
+// NOT ORIGINAL - the limits a buffer is checked against before it is read: the name lists' lengths (an index past
+// them read past the list) and what one buffer may make (the reader made every array element the count said, past
+// the buffer's end too: a few bytes could empty the script pools, whose allocations were then used unchecked).
+struct_buffer_format::CheckLimits read_limits()
+{
+    struct_buffer_format::CheckLimits limits;
+    name_list_sizes(&limits.short_names, &limits.medium_names);
+    return limits;
+}
+
+// Whether the bytes may be read; a damaged buffer is logged and read as nothing.
+bool readable(std::span<const uint8_t> bytes, bool array)
+{
+    const struct_buffer_format::CheckResult result = array
+        ? struct_buffer_format::check_array_buffer(bytes, read_limits())
+        : struct_buffer_format::check_struct_buffer(bytes, read_limits());
+    if (result == struct_buffer_format::CheckResult::kOk) {
+        return true;
+    }
+    debug::printf("structure data damaged (%s): read as empty\n", struct_buffer_format::result_text(result));
+    return false;
+}
+
+} // namespace
+
+void name_list_sizes(uint32_t* short_names, uint32_t* medium_names)
+{
+    const Array* shorts = fetch_list(kShortNames);
+    const Array* mediums = fetch_list(kMediumNames);
+    *short_names = shorts ? shorts->extent() : 0;
+    *medium_names = mediums ? mediums->extent() : 0;
+}
+
 // 0x0047A0C0
 const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size)
 {
+    // (NOT ORIGINAL: checked first - see readable; damaged data makes an empty structure and is read to its end)
+    if (!readable(std::span<const uint8_t>(buffer, size), false)) {
+        structure->get_clear();
+        return std::span<const uint8_t>(buffer, size).subspan(size).data();
+    }
     util::ByteReader reader(buffer, size);
     decode_structure(structure, reader, 0, false);
     return reader.cursor();
@@ -641,6 +686,10 @@ const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_
 // 0x0047A440
 const uint8_t* read_array_from_buffer(Array* array, const uint8_t* buffer, size_t size)
 {
+    if (!readable(std::span<const uint8_t>(buffer, size), true)) {
+        release_array_storage(array);
+        return std::span<const uint8_t>(buffer, size).subspan(size).data();
+    }
     util::ByteReader reader(buffer, size);
     decode_array(array, reader, 0, false);
     return reader.cursor();

@@ -106,8 +106,29 @@ NoteHandler* Router::append_listener(wire::MessageId id, HandlerSlotValue code, 
 }
 
 // 0x0045A750
+uint8_t* copy_received_body(const void* data, size_t size)
+{
+    auto* copy = static_cast<uint8_t*>(memory::alloc(static_cast<uint32_t>(size + kBodyReadSlack)));
+    if (!copy) {
+        return nullptr;
+    }
+    const std::span<uint8_t> block(copy, size + kBodyReadSlack);
+    if (size != 0) {
+        std::memcpy(block.data(), data, size);
+    }
+    std::memset(block.subspan(size).data(), 0, kBodyReadSlack);
+    return copy;
+}
+
 int Router::dispatch_msg(InboundMsgCtx* context)
 {
+    // NOT ORIGINAL: a message without data (a sequenced one of length 0 has none) reads zeros, not through null.
+    static std::array<uint8_t, kBodyReadSlack> no_data{};
+    if (!context->body()) {
+        no_data.fill(0);
+        context->set_body(no_data.data());
+        context->set_body_size(0);
+    }
     // Not original - what THUGPRO players send that THUG2 hasn't, checked first (TP-R8, net_guards.h): the check the
     // session code installed, if any.
     if (received_message_check() != nullptr) {

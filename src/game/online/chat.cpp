@@ -44,6 +44,7 @@
 #include "base/core/format.h"
 #include "engine/gfx/renderer.h"
 #include "game/online/net_game_state.h"
+#include "game/online/net_outbound.h"
 #include "wire/message_ids.h"
 
 namespace {
@@ -202,7 +203,10 @@ int on_chat_msg(net::InboundMsgCtx* context)
     const char* message = net::wire::text_of(context->body());
     constexpr size_t kLineSize = 256;
     std::array<char, kLineSize> line{};
-    if (thugpro::peer_mode()) {
+    // NOT ORIGINAL: the layout is the sender's game's (TP-R2: THUGPRO's has the machine id first; a host of ours sends
+    // ours in the THUGPRO peer mode's layout, as net_outbound.h does), not just our own mode's.
+    const outbound::Peer sender = outbound::peer_of(context->receiver_app(), context->sender_conn());
+    if (outbound::chat_layout_thugpro(sender, thugpro::peer_mode())) {
         // NOT ORIGINAL - THUGPRO's layout (machine id first); dropped when malformed, as THUGPRO does.
         thugpro::ChatLine chat{};
         if (!thugpro::decode_chat(context->body(), context->body_size(), true, &chat)) {

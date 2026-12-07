@@ -39,6 +39,16 @@ constexpr size_t kInboundMsgCtxSequencesToAckOffset = 0x1C;
 constexpr size_t kInboundMsgCtxNumSequencesToAckOffset = 0x9C;
 constexpr size_t kInboundMsgCtxBytes = 0xA4;
 constexpr size_t kInboundMsgCtxSequencesToAckSize = 32;
+// NOT ORIGINAL - the bytes past a received message's end that may still be read without leaving its buffer. A
+// message in a packet is read from the connection's receive buffer (kConnReceiveBufferSize, room to spare past the
+// packet); one that arrived compressed, sequenced or as a stream is copied into a block of its own, made this much
+// longer (zeros) - some handlers read a fixed window whatever the length (the object updates: 0x400 bytes), as the
+// original did in both cases. The received-message check (net_guards) still drops a message too short for its
+// handlers; this keeps any read that slips past it inside our memory.
+constexpr size_t kBodyReadSlack = 0x408;
+// A received message's data copied into a block of its own (kBodyReadSlack zeros after it); null if the heap is full.
+uint8_t* copy_received_body(const void* data, size_t size);
+
 // What a handler gets (0xA4 bytes, constructor 0x00454A20).
 struct InboundMsgCtx {
     // 0x00454A20 (net_descs.cpp): every field zeroed.

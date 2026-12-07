@@ -11,6 +11,7 @@
 #include "engine/memory/mem.h"
 #include "engine/net/net_app_view.h"
 #include "engine/net/net_compress.h"
+#include "engine/net/net_dispatcher.h"
 namespace net {
 
 namespace {
@@ -34,8 +35,12 @@ uint8_t* copy_data(wire::MessageId* id, uint16_t* length, const void* data, uint
             data = compressed;
         }
     }
-    auto* copy = static_cast<uint8_t*>(memory::alloc(*length));
-    std::memcpy(copy, data, *length);
+    // (NOT ORIGINAL: with kBodyReadSlack zeros after it - a received sequenced message is dispatched from this copy,
+    // net_dispatcher.h; and null when the heap is full, which the original copied into)
+    uint8_t* copy = copy_received_body(data, *length);
+    if (!copy) {
+        *length = 0;
+    }
     if (compressed) {
         release_memory(compressed);
     }

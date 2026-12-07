@@ -233,6 +233,7 @@ add_library(thug2_engine STATIC
     net/net_metrics.cpp
     net/net_compress.cpp
     net/session_query.cpp
+    net/net_expand.cpp
     net/net_lzham.cpp
     net/net_descs.cpp
     net/net_conn.cpp
