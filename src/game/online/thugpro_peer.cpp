@@ -505,7 +505,7 @@ uint32_t get_word(net::InboundMsgCtx* context)
 }
 
 // Server info for `app`'s connection `handle`, before THUG2's start info.
-void send_server_info(net::AppHost* app, int handle)
+void queue_server_info(net::AppHost* app, int handle)
 {
     const HostListing info = host_server_info();
     std::array<uint8_t, kServerInfoSize> bytes{};
@@ -548,35 +548,6 @@ void get_broadcast(Broadcast broadcast)
     manager->host()->put_on_outbox(kHandleBroadcast, &desc);
 }
 
-// NOT ORIGINAL - AppHost::put_on_outbox's filter (net_app.h): what THUGPRO's put_on_outbox hook adds when we host.
-bool filter_outgoing(net::AppHost* app, int handle, net::NetMessageInfo* desc)
-{
-    if (!peer_mode()) {
-        return false;
-    }
-    Hub* manager = online::online_hub();
-    if (!(manager && manager->in_net_game() && manager->get_on_server()) || app != manager->host()) {
-        return false;
-    }
-    if (desc->ident() == MessageId::kSessionBrief) {
-        send_server_info(app, handle);
-        return false;
-    }
-    if (desc->ident() == MessageId::kLevelSwitch && desc->byte_count() == kChangeLevelSize && desc->content()) {
-        std::array<uint8_t, kChangeLevelThugproSize> message{};
-        util::ByteReader reader(desc->content(), desc->byte_count());
-        LevelSwitch change;
-        read_level_switch(reader, &change);
-        extend_change_level(change, change_level_name(change.level, Hub::level_list_name(change.level)), message);
-        net::NetMessageInfo extended = *desc;
-        extended.set_content(message.data());
-        extended.set_byte_count(kChangeLevelThugproSize);
-        app->put_on_outbox(handle, &extended);
-        return true;
-    }
-    return false;
-}
-
 // NOT ORIGINAL - the TOD manager's multiplayer unlock (tod_manager.h): THUGPRO network games.
 bool unlock_time_of_day()
 {
@@ -587,28 +558,12 @@ bool unlock_time_of_day()
     return (manager != nullptr) && manager->in_net_game();
 }
 
-struct Install {
-    Install() noexcept
-    {
-        net::set_enqueue_filter(filter_outgoing);
-        gfx::set_multiplayer_unlock(unlock_time_of_day);
-    }
-};
-
-Install& install()
-{
-    static core::NoDestroy<Install> state;
-    return state.get();
-}
-
 } // namespace
+
+void install() { gfx::set_multiplayer_unlock(unlock_time_of_day); }
 
 const HostListing* received_server_info() { return session().have ? &session().info : nullptr; }
 bool time_of_day_unlocked() { return unlock_time_of_day(); }
-bool filter_outgoing_message(net::AppHost* app, int handle, net::NetMessageInfo* desc)
-{
-    return filter_outgoing(app, handle, desc);
-}
 
 // --- The handlers ---
 
@@ -881,5 +836,7 @@ bool handle_chat_command(const char* text)
     get_say(line.data());
     return true;
 }
+
+void send_server_info(net::AppHost* app, int handle) { queue_server_info(app, handle); }
 
 } // namespace online::thugpro

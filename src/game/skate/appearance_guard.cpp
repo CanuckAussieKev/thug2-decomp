@@ -31,17 +31,20 @@ Catalog& current_catalog()
 }
 
 // The slot's part list: the global array named after it, of structures (null if there's none).
-script::Array* part_list(uint32_t slot)
+script::Array* part_list(const Catalog& catalog, uint32_t slot)
 {
-    script::Array* list = current_catalog().part_list_(slot);
+    script::Array* list = catalog.part_list_(slot);
     if (!list || list->extent() == 0 || list->kind_tag() != script::QbValueKind::kStruct) {
         return nullptr;
     }
     return list;
 }
 
-bool list_has(script::Array* list, uint32_t desc)
+bool list_has(const Catalog& catalog, script::Array* list, uint32_t desc)
 {
+    if (catalog.excluded && catalog.excluded(desc)) {
+        return false;
+    }
     for (uint32_t i = 0; i < list->extent(); ++i) {
         auto* part = list->struct_at(i);
         uint32_t id = 0;
@@ -53,23 +56,25 @@ bool list_has(script::Array* list, uint32_t desc)
 }
 
 // What a slot falls back to (0: nothing fits).
-uint32_t get_fallback(uint32_t slot, script::Array* list)
+uint32_t get_fallback(const Catalog& catalog, uint32_t slot, script::Array* list)
 {
-    if (list_has(list, kNone)) {
+    if (list_has(catalog, list, kNone)) {
         return kNone;
     }
-    if (script::Struct* defaults = current_catalog().defaults()) {
+    if (script::Struct* defaults = catalog.defaults()) {
         script::Struct* part = nullptr;
         uint32_t desc = 0;
         if (defaults->read_sub_struct(slot, &part, 0) && part && part->read_hash_value(kDescId, &desc, 0) &&
-            list_has(list, desc)) {
+            list_has(catalog, list, desc)) {
             return desc;
         }
     }
-    auto* first = list->struct_at(0);
-    uint32_t desc = 0;
-    if (first && first->read_hash_value(kDescId, &desc, 0)) {
-        return desc;
+    for (uint32_t i = 0; i < list->extent(); ++i) {
+        auto* part = list->struct_at(i);
+        uint32_t desc = 0;
+        if (part && part->read_hash_value(kDescId, &desc, 0) && list_has(catalog, list, desc)) {
+            return desc;
+        }
     }
     return 0;
 }
@@ -79,7 +84,9 @@ uint32_t get_fallback(uint32_t slot, script::Array* list)
 const Catalog& game_catalog() { return kGameCatalog; }
 void set_catalog(const Catalog& catalog) { current_catalog() = catalog; }
 
-int sanitise(script::Struct* appearance)
+int sanitise(script::Struct* appearance) { return sanitise(appearance, current_catalog()); }
+
+int sanitise(script::Struct* appearance, const Catalog& catalog)
 {
     if (!appearance) {
         return 0;
@@ -99,13 +106,13 @@ int sanitise(script::Struct* appearance)
         if (!entry->value.structure()->read_hash_value(kDescId, &desc, 0)) {
             continue; // (not a part)
         }
-        script::Array* list = part_list(entry->name);
+        script::Array* list = part_list(catalog, entry->name);
         if (!list) {
             get_log("appearance guard (TP-R9): slot 0x%08X isn't one of ours (part 0x%08X): taken out", entry->name, desc);
             remove.push_back(entry->name);
             continue;
         }
-        if (list_has(list, desc)) {
+        if (list_has(catalog, list, desc)) {
             continue;
         }
         if (entry->name == kBody) {
@@ -113,7 +120,7 @@ int sanitise(script::Struct* appearance)
             reset_body = true;
             break;
         }
-        const uint32_t to = get_fallback(entry->name, list);
+        const uint32_t to = get_fallback(catalog, entry->name, list);
         if (to == 0U) {
             get_log("appearance guard (TP-R9): slot 0x%08X's part 0x%08X isn't one of ours, nothing fits: taken out",
                     entry->name, desc);
@@ -123,7 +130,7 @@ int sanitise(script::Struct* appearance)
         changes.push_back({.part = entry->value.structure(), .slot = entry->name, .from = desc, .to = to});
     }
     if (reset_body) {
-        script::Struct* defaults = current_catalog().defaults();
+        script::Struct* defaults = catalog.defaults();
         appearance->get_clear();
         appearance->append_structure_if_any(defaults);
         return 1;

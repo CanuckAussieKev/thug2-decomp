@@ -30,7 +30,12 @@ int sanitise(script::Struct* appearance);
 struct Catalog {
     script::Array* (*part_list_)(uint32_t slot);
     script::Struct* (*defaults)();
+    // A part the receiving game hasn't although our list has it (null: none) - the outbound check's view of a THUG2
+    // player's lists (game/online/net_outbound.h: THUGPRO's parts TP-R10 added, the overlay's own).
+    bool (*excluded)(uint32_t desc) = nullptr;
 };
+// `appearance` fixed against `catalog` rather than the current one.
+int sanitise(script::Struct* appearance, const Catalog& catalog);
 const Catalog& game_catalog();
 void set_catalog(const Catalog& catalog);
 
