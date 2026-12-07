@@ -8,6 +8,7 @@ import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
+import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { readCol } from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { moduleGlobals } from "../qbjs/emit_data.ts";
 import { emitTS } from "../qbjs/emit_ts.ts";
@@ -243,6 +244,8 @@ export interface OursCatalogue {
     dirs: string[]; // overlay first, then Data
 }
 
+const OUR_FLAG_FILES = ["scripts/game/misc/level_flags.json", "scripts/game/misc/cheats.json"];
+
 export function readOursCatalogue(root: string): OursCatalogue {
     const dirs = [path.join(root, "thug2-decomp-data"), path.join(root, "Data")];
     const find = (rel: string) => {
@@ -269,12 +272,16 @@ export function readOursCatalogue(root: string): OursCatalogue {
                 select.set(k, have);
             }
         }
-        const lf = findCaseless(d, "scripts/game/misc/level_flags.json");
-        if (lf)
-            intGlobals(
-                new Map(dataGlobals(fs.readFileSync(lf, "utf8")).globals.map(([n, x]) => [n.value, x])),
-                flagValues,
-            );
+        // (level_flags: THUG2's level-option flags; cheats: where the overlay defines THUGPRO's host flags - TP-R17,
+        // SERVER_LEVEL_CHANGE_nn_ON and the others - beside the scripts that act on them)
+        for (const rel of OUR_FLAG_FILES) {
+            const lf = findCaseless(d, rel);
+            if (lf)
+                intGlobals(
+                    new Map(dataGlobals(fs.readFileSync(lf, "utf8")).globals.map(([n, x]) => [n.value, x])),
+                    flagValues,
+                );
+        }
     }
     return { defs, selectFlags: select, flagValues, dirs };
 }
@@ -386,6 +393,63 @@ export interface ThugproCatalogue {
     selectFlags: Map<string, Set<string>>;
     flagValues: Map<number, number>;
     pre: string[]; // archive folders, THUGPRO's first
+    globalScripts?: Map<number, ScriptRec>; // filled by thugproGlobalScripts
+}
+
+/**
+ * The scripts of one compiled file, as TypeScript records. A file the reader stops on as a whole is read script by
+ * script: the file with every other script's bytes cut out (the scripts that cannot be read are left out).
+ */
+export function scriptsOfFile(data: Buffer, source: string, from: string): Map<number, ScriptRec> {
+    const read = (bytes: Buffer): Map<number, ScriptRec> =>
+        splitScripts(emitTS(readIR(bytes, source), {}, { data: "x.json" }), from);
+    try {
+        return read(data);
+    } catch {
+        const out = new Map<number, ScriptRec>();
+        const spans = scriptSpans(data);
+        for (const [name, [start, end]] of spans) {
+            const pieces: Buffer[] = [];
+            let at = 0;
+            for (const [other, [s, e]] of [...spans].sort((a, b) => a[1][0] - b[1][0])) {
+                if (other === name) continue;
+                pieces.push(data.subarray(at, s));
+                at = e;
+            }
+            pieces.push(data.subarray(at));
+            try {
+                const one = read(Buffer.concat(pieces)).get(name);
+                if (one && start < end) out.set(name, one);
+            } catch {
+                // (this script is one the reader stops on: not looked up)
+            }
+        }
+        return out;
+    }
+}
+
+/**
+ * The scripts of THUGPRO's always-loaded global qb files (everything in thugpro_qb.prx: thugpro_utils.qb, the net and
+ * server files, the stock game's own files it replaces...), by name - the first file that defines a name wins. The
+ * level files' scripts are not looked up here: a level's own file shadows them (see adoptGlobals).
+ */
+export function thugproGlobalScripts(cat: ThugproCatalogue): Map<number, ScriptRec> {
+    if (cat.globalScripts) return cat.globalScripts;
+    const out = new Map<number, ScriptRec>();
+    cat.globalScripts = out;
+    for (const dir of cat.pre) {
+        const f = findCaseless(dir, "thugpro_qb.prx");
+        const a = f ? archiveAt(f) : null;
+        if (!a) continue;
+        for (const e of a.entries) {
+            if (!/\.qb$/i.test(e.name)) continue;
+            const data = Buffer.from(prx.entryData(e));
+            const from = `${path.basename(f!)}:${e.name}`;
+            for (const [k, v] of scriptsOfFile(data, e.name, from)) if (!out.has(k)) out.set(k, v);
+        }
+        break;
+    }
+    return out;
 }
 
 /** One file (any case, either slash) from the first of `archiveNames` (a name with .pre / .prx) in `pre` that holds it. */
@@ -446,6 +510,7 @@ export function loadThugpro(cat: ThugproCatalogue, loadKey: string): LevelSide |
     side.bigLevel = def.flags.has("isbiglevel") || select.has("isbiglevel");
     side.tallLevel = def.flags.has("istalllevel") || select.has("istalllevel");
     side.flagValues = cat.flagValues;
+    side.globalScripts = thugproGlobalScripts(cat);
     const dir = levelDirOf(def);
     const scriptsPre = [
         def.strings.get("thugpro_prx") ?? "",
