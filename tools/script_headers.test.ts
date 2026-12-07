@@ -59,7 +59,11 @@ test("the interpreter's own header stays inside it; app/ sees only its host", ()
 test("only app/ installs a script runtime", () => {
     const installers = using(/\binstall_host\s*\(/);
     assert.deepEqual(
-        installers.filter((name) => name !== "engine/script/host.h" && name !== "engine/script/host.cpp"),
+        // (a check program may install a runtime that only records launches - no interpreter: tests/netsec_check.cpp)
+        installers.filter(
+            (name) =>
+                name !== "engine/script/host.h" && name !== "engine/script/host.cpp" && !name.startsWith("tests/"),
+        ),
         ["app/main.cpp"],
     );
 });

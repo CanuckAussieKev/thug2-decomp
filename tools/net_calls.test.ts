@@ -87,7 +87,11 @@ test("only app/ installs a transport and picks Winsock's", () => {
     assert.ok(pickers.includes("app/main.cpp"), "app/main.cpp installs the transport");
     const installers = using(/\binstall_transport\s*\(/);
     assert.deepEqual(
-        installers.filter((name) => name !== "engine/net/transport.h" && name !== "engine/net/transport.cpp"),
+        // (a check program may install its own scripted transport - no socket: tests/netsec_check.cpp)
+        installers.filter(
+            (name) =>
+                name !== "engine/net/transport.h" && name !== "engine/net/transport.cpp" && !name.startsWith("tests/"),
+        ),
         ["app/main.cpp"],
     );
 });

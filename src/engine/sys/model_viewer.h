@@ -160,6 +160,10 @@ int on_remote_script_msg(net::InboundMsgCtx* context);
 // 0x00577140: the PC tool's "remove the object" message (0x24): the viewer object deleted (the viewer from the
 // message's first word, like 0x005775A0). Returns 1.
 int handle_remove_viewer_object(net::InboundMsgCtx* context);
+// NOT ORIGINAL (RT-A-05): whether the viewer opens its network port ([debug] viewer_network=1 - never from NotCD alone),
+// and the address it is bound to (127.0.0.1: nothing from another machine reaches it).
+bool viewer_port_allowed();
+const char* viewer_port_address();
 // 0x00576E70 / 0x00576E80 / 0x00576E90: the script commands change_view_mode's, SetMovementVelocity's (400 to start
 // with) and SetRotateVelocity's (120) values. 0x00576EA0: the singleton (0x007CE4A8).
 void change_view_mode(int mode);

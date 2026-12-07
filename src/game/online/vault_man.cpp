@@ -67,6 +67,12 @@ constexpr uint32_t kDownloadFileSize = 0x14000;
 constexpr int kErrorScriptResult = 11; // ghttp's result that runs the error script instead of the fail script
 // The profile that may list the uploads (DownloadDirectoryList).
 constexpr int kUploadsProfile = 0x011B0C16;
+// NOT ORIGINAL (RT-C-19; NETSEC's residual): the vault's service - the start of every vault URL. The original's,
+// http://www.thugonline.com, is gone: whoever holds that name now would serve parks, skaters, goals and tricks to the
+// item readers and receive the players' uploads (with their network id and machine id). So the vault has no service
+// until there is a real one: empty, and every vault request is refused (vault_request_allowed) - the menus show the
+// failure as for an unreachable server, at once.
+constexpr const char* kVaultService = "";
 
 // The list and download scripts (StartList, DownloadFile).
 constexpr uint32_t kFailScript = 0x7335AB7F;
@@ -103,13 +109,41 @@ HANDLE start_thread(LPTHREAD_START_ROUTINE thread, void* param)
     return handle; // (never closed)
 }
 
+// NOT ORIGINAL (RT-C-19): whether `url` is the vault service's (kVaultService - none while it is empty). Every vault
+// request passes here (ghttp_get_ex / ghttp_post_ex below: the lists, the downloads - DownloadFile's URL comes from a
+// script - and the uploads).
+bool vault_request_allowed(const char* url)
+{
+    const size_t service = std::strlen(kVaultService);
+    return service > 0 && url != nullptr && std::strncmp(url, kVaultService, service) == 0 &&
+           (url[service] == '/' || url[service] == '\0');
+}
+// A refused request ends as a failed transfer at once (as on_transfer_done does with a failure): no request made.
+int refuse_vault_request(void* param)
+{
+    if (auto* vault = static_cast<VaultMan*>(param)) {
+        vault->set_fault(0);
+        vault->set_outcome_val(2);
+        vault->set_progress(kProgressComplete);
+    }
+    return -1;
+}
+
 // GameSpy's HTTP SDK (library code, not decompiled; cdecl).
 void ghttp_think() { game_spy::http_think(); }
-void ghttp_cancel_request(int request) { game_spy::http_cancel_request(request); }
+void ghttp_cancel_request(int request)
+{
+    if (request >= 0) { // NOT ORIGINAL: a refused request (-1) is nothing to cancel (the SDK asserts on it)
+        game_spy::http_cancel_request(request);
+    }
+}
 void ghttp_cleanup() { game_spy::http_cleanup(); }
 int ghttp_get_ex(const char* url, const char* headers, char* buffer, uint32_t size, void* post, int throttle,
                  int blocking, const void* progress, const void* completed, void* param)
 {
+    if (!vault_request_allowed(url)) { // NOT ORIGINAL (RT-C-19)
+        return refuse_vault_request(param);
+    }
     return game_spy::http_get_ex(url, headers, buffer, static_cast<int>(size), post, throttle, blocking, progress,
                                  completed, param);
 }
@@ -126,6 +160,10 @@ void ghttp_post_add_file_from_memory(void* post, const char* name, const char* b
 int ghttp_post_ex(const char* url, const char* headers, void* post, int throttle, int blocking, const void* progress,
                   const void* completed, void* param)
 {
+    if (!vault_request_allowed(url)) { // NOT ORIGINAL (RT-C-19)
+        game_spy::http_free_post(post);
+        return refuse_vault_request(param);
+    }
     return game_spy::http_post_ex(url, headers, post, throttle, blocking, progress, completed, param);
 }
 // The GameSpy SDK's strdup (goastrdup, the game's C runtime malloc) and the game runtime's free for it.
@@ -337,7 +375,7 @@ void VaultMan::list_items(VaultCategory* category)
 {
     constexpr size_t kUrlSize = 128;
     std::array<char, kUrlSize> url{};
-    text::format_to(url, "http://www.thugonline.com/%s/%s/dir_list.txt", folder_.data(), category->label().data());
+    text::format_to(url, "%s/%s/%s/dir_list.txt", kVaultService, folder_.data(), category->label().data());
     transfer_ = kItems;
     outcome_val_ = 0;
     start_list(url.data());
@@ -349,7 +387,7 @@ void VaultMan::list_categories()
     transfer_ = kCategories;
     constexpr size_t kUrlSize = 128;
     std::array<char, kUrlSize> url{};
-    text::format_to(url, "http://www.thugonline.com/%s/dir_list.txt", folder_.data());
+    text::format_to(url, "%s/%s/dir_list.txt", kVaultService, folder_.data());
     start_list(url.data());
     outcome_val_ = 0;
     get_logic_tasks()->queue_job(task_.get());
@@ -423,7 +461,7 @@ void VaultMan::read_items(VaultMan* vault)
         std::array<char, kFileSize> file{};
         text_tools::dup_from(file, prop(&rest));
         // (the original makes the URL with sprintf: no limit - a longer one ran on into the label, written next)
-        text::format_to(item->url(), "http://www.thugonline.com/%s/%s/%s", vault->folder_.data(),
+        text::format_to(item->url(), "%s/%s/%s/%s", kVaultService, vault->folder_.data(),
                         vault->category_->label().data(), file.data());
         text_tools::dup_from(item->label(), prop(&rest));
         text_tools::dup_from(item->creator(), prop(&rest));
@@ -475,7 +513,7 @@ void VaultMan::read_uploads(VaultMan* vault)
         VaultItem* item = memory ? memory::construct_in<VaultItem>(memory) : nullptr;
         Expects(item != nullptr);
         prepend(&vault->category_->items(), &item->list_link());
-        text::format_to(item->url(), "http://www.thugonline.com/%s/%s", vault->folder_.data(), line);
+        text::format_to(item->url(), "%s/%s/%s", kVaultService, vault->folder_.data(), line);
         char* rest = line;
         text_tools::dup_from(item->label(), prop(&rest));
         text_tools::dup_from(item->creator(), prop(&rest));
@@ -676,7 +714,10 @@ unsigned long __stdcall VaultMan::upload_thread(void* param)
         ghttp_post_add_string(post, "filetype", file_type);
     }
     ghttp_post_add_string(post, "dblog", "1");
-    vault->req_ = ghttp_post_ex("http://www.thugonline.com/cgi-bin/upload2.pl", nullptr, post, 0, 0,
+    constexpr size_t kUploadUrlSize = 128;
+    std::array<char, kUploadUrlSize> upload_url{};
+    text::format_to(upload_url, "%s/cgi-bin/upload2.pl", kVaultService);
+    vault->req_ = ghttp_post_ex(upload_url.data(), nullptr, post, 0, 0,
                                 code_address(&on_progress),
                                 code_address(&on_transfer_done), vault);
     pop_heap();
@@ -836,7 +877,7 @@ bool download_directory_list(script::Struct* params, script::Context /*context*/
     vault->set_outcome_val(0);
     constexpr size_t kUrlSize = 128;
     std::array<char, kUrlSize> url{};
-    text::format_to(url, "http://www.thugonline.com/%s/uploads.txt", vault->folder().data());
+    text::format_to(url, "%s/%s/uploads.txt", kVaultService, vault->folder().data());
     vault->start_list(url.data());
     get_logic_tasks()->queue_job(vault->task().get());
     pop_heap();

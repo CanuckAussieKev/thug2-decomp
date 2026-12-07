@@ -20,6 +20,7 @@ THUG2_MSVC_WARNING(disable : 4996) // (strcpy / strcat: the original's own copie
 #include "engine/pad_input/sdl_input.h"
 #include "engine/pad_input/input_hub.h" // IWYU pragma: keep - the complete InputHandler type (deleted here)
 #include "platform/gamespy.h"
+#include "game/online/cd_key_checks.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
@@ -616,6 +617,7 @@ void Hub::disconnect_clients()
         net_game_state().set_query_reporting(false);
     }
     game_spy::cd_key_disconnect_all(net::kGameSpyGameId);
+    cd_key_checks::forget_all(); // NOT ORIGINAL (RT-C-02: the SDK ended them all)
     tasks_.keyboard_job()->drop_out();
     tasks_.score_broadcast_job()->drop_out();
     tasks_.level_change_job()->drop_out();

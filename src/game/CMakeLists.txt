@@ -105,6 +105,7 @@ add_library(thug2_game STATIC
     online/buddy_man.cpp
     online/vault_man.cpp
     online/stats_man.cpp
+    online/cd_key_checks.cpp
     online/gamenet_join.cpp
     online/gamenet_manager.cpp
     online/gamenet_commands.cpp

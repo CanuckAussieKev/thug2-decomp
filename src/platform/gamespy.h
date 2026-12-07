@@ -175,6 +175,7 @@ int http_get_ex(const char* url, const char* headers, void* buffer, int size, vo
 int http_post_ex(const char* url, const char* headers, void* post, int throttle, int blocking, HookFn progress,
                  HookFn completed, void* param);
 void* http_new_post();
+void http_free_post(void* post); // (ghttpFreePost; null: nothing)
 int http_post_add_string(void* post, const char* name, const char* value);
 int http_post_add_file_from_memory(void* post, const char* name, const char* buffer, int size, const char* report_name,
                                    const char* content_type);

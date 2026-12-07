@@ -23,6 +23,8 @@
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
 #include "game/online/buddy_man.h"
+#include "game/online/cd_key_checks.h"
+#include "game/online/net_game_state.h"
 #include "game/online/chat.h"
 #include "game/online/gamenet_handlers.h"
 #include "game/online/gamenet_manager.h"
@@ -139,19 +141,12 @@ constexpr int kBottomRank = 0;
 // The player info being made (online::JoinerRecord, player_info.h; flags: 1 local player, 4 observer, 8 pending).
 static_assert(core::layout_32bit(sizeof(JoinerRecord) == kPlayerInfoSize));
 
-// GameSpy CD-key's instance data for client_authorized (12 bytes, operator new).
 // (the join request being sent: the original's is on its stack)
 JoinRequestBlock& join_scratch()
 {
     static core::NoDestroy<JoinRequestBlock> join_scratch;
     return join_scratch.get();
 }
-
-struct AuthInstance {
-    AppHost* app;
-    Hub* manager;
-    Conn* conn;
-};
 
 // The global passwords: the one being typed (12) and the one in use (10; resent with every request).
 std::array<char, kPasswordSize>& join_password()
@@ -620,16 +615,17 @@ int Hub::on_link_established(InboundMsgCtx* context)
     joined->set_transmit_period(static_cast<uint32_t>(kMillisecondsPerSecond / game_config::frame_rate() * 2)); // two frames
     // NOT ORIGINAL: in the THUGPRO peer mode no GameSpy CD-key check (TP-R12): proceed as on a LAN.
     if (manager->in_internet_mode() && !thugpro::peer_mode()) {
-        auto* instance = static_cast<AuthInstance*>(memory::alloc(sizeof(AuthInstance)));
-        if (instance) {
-            std::memset(instance, 0, sizeof(*instance));
+        // NOT ORIGINAL (RT-C-02): the check is known by the connection's number, not by a block holding its pointer
+        // (the original's {app, manager, connection}, read after the joiner may have left) - cd_key_checks.h.
+        if (!cd_key_checks::begin(joined->ident())) {
+            std::array<char, kJoinRefusedSize> refused = {};
+            core::at(refused, 0) = static_cast<char>(core::to_underlying(JoinRefusedReason::kFull));
+            send_refused(context->receiver_app(), joined, refused.data());
+            joined->mark_stale();
+            return net::kResultStop;
         }
-        Expects(instance != nullptr);
-        instance->manager = manager;
-        instance->app = context->receiver_app();
-        instance->conn = joined;
         authenticate_user(static_cast<int>(joined->ident()), context->sender_conn()->remote_ip(), manager->challenge_.data(),
-                          msg->cd_key_response_.data(), instance);
+                          msg->cd_key_response_.data(), nullptr);
         return net::kResultPassOn;
     }
     ProceedInfo proceed{};
@@ -654,19 +650,23 @@ int Hub::on_link_established(InboundMsgCtx* context)
 }
 
 // 0x00536530
-void Hub::client_authorized(int /*gameId*/, int /*local_id*/, int authenticated, char* /*error*/, void* data)
+void Hub::client_authorized(int /*gameId*/, int local_id, int authenticated, char* /*error*/, void* /*data*/)
 {
-    auto* instance = static_cast<AuthInstance*>(data);
-    if (!instance) {
+    // NOT ORIGINAL (RT-C-02): the joined connection looked up by its number (the CD-key SDK's local id) in the host's
+    // App - an answer for a connection that has gone (or a check not waiting) is ignored; the original used the
+    // pointer it had kept, freed when the joiner had left.
+    Hub* manager = net_game_state().online_hub();
+    AppHost* host = manager ? manager->host() : nullptr;
+    Conn* conn = cd_key_checks::conclude(host, static_cast<uint32_t>(local_id), authenticated != 0);
+    if (!conn) {
         return;
     }
     if (authenticated == 0) {
         std::array<char, kJoinRefusedSize> refused = {};
         core::at(refused, 0) = static_cast<char>(core::to_underlying(JoinRefusedReason::kCdKey));
-        send_refused(instance->app, instance->conn, refused.data());
-        instance->conn->mark_stale();
+        send_refused(host, conn, refused.data());
+        conn->mark_stale();
     } else {
-        Hub* manager = instance->manager;
         ProceedInfo proceed{};
         std::memset(&proceed, 0, sizeof(proceed));
         proceed.max_players_ = static_cast<int8_t>(manager->settings().get_player_limit());
@@ -682,9 +682,8 @@ void Hub::client_authorized(int /*gameId*/, int /*local_id*/, int authenticated,
         util::ByteWriter writer(proceed_bytes.data(), sizeof(proceed_bytes));
         write_proceed_info(writer, proceed);
         level_gate::write_host_tail(writer);
-        instance->app->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = instance->conn->remote_ip(), .port = instance->conn->port_no()}, 0);
+        host->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = conn->remote_ip(), .port = conn->port_no()}, 0);
     }
-    memory::Hub::dealloc(instance);
 }
 
 // 0x0052FA10
@@ -697,6 +696,11 @@ int Hub::on_admission_ask_msg(InboundMsgCtx* context)
     util::ByteReader reader(context->body(), context->body_size());
     JoinRequestHeader request{};
     if (!read_join_request(reader, &request)) {
+        return net::kResultConsumed;
+    }
+    // NOT ORIGINAL (RT-C-02 / -14): no join request while the connection's CD-key check waits for the key server (the
+    // original took it before the proceed it answers was even sent).
+    if (cd_key_checks::awaiting(conn->ident())) {
         return net::kResultConsumed;
     }
     JoinRequestHeader* msg = &request;

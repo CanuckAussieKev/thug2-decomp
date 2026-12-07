@@ -225,6 +225,24 @@ if(TARGET thug2_platform AND THUG2_GAMESPY_SDK)
     target_link_libraries(thug2_gamespy_check PRIVATE thug2_platform)
 endif()
 
+# NOT ORIGINAL - thug2_sdk_check.exe (round FIX-SDK): the red team's GameSpy SDK findings as offline cases against the
+# patched SDK (cmake/gamespy_sdk.cmake) - each module's source compiled again with its socket calls renamed to
+# in-memory fakes: no socket is made, nothing resolved or sent (src/tests/sdk_check/).
+if(TARGET gamespy_sdk)
+    add_executable(thug2_sdk_check sdk_check/sdk_check.cpp sdk_check/sdk_check_random.c sdk_check/sdk_check_gstats.c
+                   sdk_check/sdk_check_gcd.c sdk_check/sdk_check_natneg.c sdk_check/sdk_check_ghttp.c
+                   sdk_check/sdk_check_gp.c)
+    target_include_directories(thug2_sdk_check PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(thug2_sdk_check PRIVATE gamespy_sdk)
+    target_compile_definitions(thug2_sdk_check PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+    if(MSVC)
+        # (the SDK's own source is compiled in the .c files: its warnings as for the SDK)
+        set_source_files_properties(sdk_check/sdk_check_random.c sdk_check/sdk_check_gstats.c sdk_check/sdk_check_gcd.c
+                                    sdk_check/sdk_check_natneg.c sdk_check/sdk_check_ghttp.c sdk_check/sdk_check_gp.c
+                                    PROPERTIES COMPILE_OPTIONS "/W0;/utf-8")
+    endif()
+endif()
+
 # NOT ORIGINAL - thug2_vulkan_context_check.exe: the Vulkan backend's context tried on this machine - an SDL window with
 # a Vulkan surface, the instance (validation when installed), the device, the swapchain, frames cleared and presented
 # across a resize, everything released - and what it found printed: the devices, their queue families and the depth

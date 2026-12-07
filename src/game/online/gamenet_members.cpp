@@ -13,6 +13,7 @@
 #include "base/core/checksums.h"
 #include "engine/memory/mem.h"
 #include "platform/gamespy.h"
+#include "game/online/cd_key_checks.h"
 #include "engine/memory/task_list.h"
 #include "base/maths/random.h"
 #include "game/online/buddy_man.h"
@@ -472,6 +473,7 @@ Hub::~Hub()
 {
     // GameSpy shut down (the SDK's), its reporting if it's up.
     game_spy::cd_key_disconnect_all(net::kGameSpyGameId);
+    cd_key_checks::forget_all(); // NOT ORIGINAL (RT-C-02: the SDK ended them all)
     game_spy::cd_key_shutdown();
     if (net_game_state().query_reporting()) {
         game_spy::get_qr2_shutdown(nullptr);

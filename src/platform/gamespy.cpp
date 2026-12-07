@@ -510,6 +510,12 @@ int http_post_ex(const char* url, const char* headers, void* post, int throttle,
                        as<ghttpCompletedCallback>(completed), param);
 }
 void* http_new_post() { return ghttpNewPost(); }
+void http_free_post(void* post)
+{
+    if (post) {
+        ghttpFreePost(static_cast<GHTTPPost>(post));
+    }
+}
 int http_post_add_string(void* post, const char* name, const char* value)
 {
     return static_cast<int>(ghttpPostAddString(static_cast<GHTTPPost>(post), name, value));
