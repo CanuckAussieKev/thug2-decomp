@@ -289,6 +289,30 @@ void check_chat()
     check(online::outbound::convert_chat(std::span(thug2).first(5), false, true, 1, cut) == 0, "chat: too short");
 }
 
+// Round RT-D, finding D-1 (OPEN - this case records the current behaviour, it does not ask for a fix): a chat a THUG2-
+// layout client sends to our host, with its name filling all 16 bytes (no NUL) and a long text, is relayed to THUG2-
+// layout receivers as it is (handle_relay -> net_outbound prepare: no conversion when the layouts agree, and no chat
+// rule in check_message). THUG2's receiver (0x00532050) sprintfs "\c%d%s\c0 : %s" with the name (running on into the
+// text) and the text into 256 bytes on its stack. When D-1 is fixed (a chat rule / normalisation for THUG2 receivers),
+// turn the first check round: the message must leave with its name and text ended inside THUG2's 0x94 bytes.
+void check_chat_relayed_unchanged()
+{
+    std::vector<uint8_t> hostile(1 + online::kChatNameSize, 'N'); // (object id 'N', a name without its NUL)
+    hostile.insert(hostile.end(), 600, 'T');
+    hostile.push_back(0);
+    const FakeReceiver thug2(Peer::kThug2);
+    std::vector<uint8_t> sent = hostile;
+    const Verdict verdict = online::outbound::check_message(MessageId::kChat, sent, thug2);
+    check(verdict.outcome == Outcome::kSend && sent == hostile,
+          "RT-D D-1 (open): an unterminated, oversized THUG2-layout chat goes to a THUG2 player unchanged");
+    // What THUG2's receiver would write: "\c" + id + 2 (up to 3 digits) + the name read on to the text's NUL + "\c0 : "
+    // + the text + NUL.
+    const size_t name_run = std::strlen(reinterpret_cast<const char*>(sent.data() + 1));
+    const size_t text_run = std::strlen(reinterpret_cast<const char*>(sent.data() + 1 + online::kChatNameSize));
+    const size_t written = 2 + 3 + name_run + 5 + text_run + 1;
+    check(written > 256, "RT-D D-1 (open): THUG2's receiver would write past its 256-byte line");
+}
+
 void check_table_file()
 {
     int bad = -1;
@@ -317,6 +341,7 @@ int run()
     check_traffic();
     check_compression();
     check_chat();
+    check_chat_relayed_unchanged();
     check_table_file();
     return failures();
 }
