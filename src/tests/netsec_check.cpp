@@ -11,12 +11,16 @@
 //      array of a kind the writer never writes (a script body, a C function, a reference) is empty, a count past the
 //      buffer is refused, a name index past its list stops the read, and fuzzed buffers never make a value of another
 //      kind - never a script body or a pointer.
+//   4. The file-deletion chain: a 0x48 DeleteMemCardFile with a path outside Save\ through the real handler, a
+//      network-started script asking for it, and the save path rule on its own - the file survives each.
 //   thug2_netsec_check [--fuzz <count>]   (exit 0: all passed)
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <random>
 #include <string>
@@ -34,6 +38,17 @@
 #include "game/online/remote_scripts.h"
 #include "game/online/thugpro_peer.h"
 #include "wire/play_messages.h"
+#include "engine/net/net_dispatcher.h"
+#include "engine/script/context.h"
+#include "engine/script/cscript.h"
+#include "engine/script/names.h"
+#include "engine/sys/game_config.h"
+#include "formats/byte_stream.h"
+#include "game/save_cards/memcard.h"
+#include "game/save_cards/save_files_cfuncs.h"
+#include "game/skate/skate_net.h"
+#include "engine/file/disk.h"
+#include "fs_win32/win32_disk.h"
 
 namespace {
 
@@ -365,6 +380,104 @@ void check_decoder(int fuzz_count)
     check(bad == 0, std::to_string(fuzz_count) + " fuzzed buffers decode to plain values (" + std::to_string(bad) + " didn't)");
 }
 
+// --- 4. the file-deletion chain -----------------------------------------------------------------------------------
+// The chain: a 0x48 naming DeleteMemCardFile (a C function: launch_script ran script, C function and member function
+// symbols alike) with CardFileName = any path -> SaveCard::remove_file -> the disk's remove (DeleteFileA): any file
+// the player's account may delete. Each control alone must stop it; the positive control proves the command really
+// deletes a save.
+
+bool file_exists(const std::filesystem::path& path)
+{
+    std::error_code error;
+    return std::filesystem::exists(path, error);
+}
+
+void make_file(const std::filesystem::path& path)
+{
+    std::ofstream(path, std::ios::binary) << "netsec probe";
+}
+
+// A 0x48 message as the wire carries it - the header, then the parameters as the game writes a string component
+// (type 3, the name's checksum, the text) and the end byte - through the real handler (SkateNet::on_remote_script_msg,
+// 0x0056E380).
+void send_run_script(uint32_t name, uint32_t param, const std::string& text)
+{
+    std::vector<uint8_t> bytes(online::kRunScriptHeaderSize);
+    util::ByteWriter writer(bytes.data(), bytes.size());
+    online::write_run_script(writer, {.name = name, .object_id = 0xFFFFFFFFU});
+    bytes.push_back(kTypeString);
+    put_u32(bytes, param);
+    bytes.insert(bytes.end(), text.begin(), text.end());
+    bytes.push_back(0);
+    bytes.push_back(0);
+    net::InboundMsgCtx context;
+    context.set_body(bytes.data());
+    context.set_body_size(static_cast<uint32_t>(bytes.size()));
+    context.set_type_code(online::MessageId::kRunScript);
+    modules::SkateNet::on_remote_script_msg(&context);
+}
+
+void check_file_deletion()
+{
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / "thug2_netsec_check";
+    std::error_code error;
+    fs::remove_all(folder, error);
+    fs::create_directories(folder / "Save", error);
+    const fs::path previous = fs::current_path();
+    fs::current_path(folder);
+    game_config::hardware() = game_config::kHardwareWin32;
+    save_cards::create_manager(true);
+    const auto commands = std::to_array<script::NativeCommand>(
+        {{.name = "DeleteMemCardFile", .function = &save_cards::delete_mem_card_file}});
+    script::install_script_functions(commands);
+    const uint32_t kDelete = hash("DeleteMemCardFile");
+
+    const fs::path victim = folder / "victim.txt"; // outside Save\, by absolute path
+    make_file(victim);
+    const std::string victim_path = victim.string();
+    for (const int mode : {0, 1}) {
+        online::thugpro::set_peer_mode_override(mode);
+        send_run_script(kDelete, hash("CardFileName"), victim_path);
+        check(file_exists(victim), std::string("a 0x48 DeleteMemCardFile through the real handler leaves the file") +
+                                  (mode ? " (THUGPRO mode)" : ""));
+    }
+    online::thugpro::set_peer_mode_override(-1);
+    {
+        // the capability flag alone: what launch_script / check::command ask (script_qb's gate, net_origin.h) for a
+        // network-started script naming it
+        const script::net_origin::Scope on_behalf(true);
+        check(script::net_origin::refuses(kDelete), "a network-started script can't run DeleteMemCardFile");
+    }
+    // the path rule alone (a local call): nothing outside Save\ is opened or removed
+    for (const std::string& path : {victim_path, std::string("Save/../victim.txt"), std::string(R"(Save\..\victim.txt)"),
+                                    std::string(R"(..\victim.txt)"), std::string("victim.txt"), std::string("Save/sub/x.SKA"),
+                                    std::string("Save/x.SKA:stream"), std::string("Save/.."), std::string("Save/.. "),
+                                    std::string("Save/NUL"), std::string("Save/con.txt"), std::string("C:victim.txt"),
+                                    std::string(R"(\\?\)") + victim_path, std::string("Save/*")}) {
+        check(!save_cards::SaveCard::is_save_path(path.c_str()), "the save path rule refuses " + path);
+        gsl::owner<script::Struct*> params = script::new_struct();
+        params->append_word(hash("CardFileName"), path.c_str());
+        save_cards::delete_mem_card_file(params, script::Context{});
+        script::free_struct(params);
+        check(file_exists(victim), "DeleteMemCardFile CardFileName=" + path + " leaves the file");
+    }
+    for (const char* path : {"Save/Skater.SKA", R"(save\My Park.PRK)", "SAVE/a..b.CAT"}) {
+        check(save_cards::SaveCard::is_save_path(path), std::string("the save path rule allows ") + path);
+    }
+    {
+        // positive control: the command does delete a save of the player's own, called locally
+        make_file(folder / "Save" / "probe.SKA");
+        gsl::owner<script::Struct*> params = script::new_struct();
+        params->append_word(hash("CardFileName"), "Save/probe.SKA");
+        save_cards::delete_mem_card_file(params, script::Context{});
+        script::free_struct(params);
+        check(!file_exists(folder / "Save" / "probe.SKA"), "a local DeleteMemCardFile still deletes a save (control)");
+    }
+    fs::current_path(previous);
+    fs::remove_all(folder, error);
+}
+
 void set_up()
 {
     // (as the game's start-up does: the memory manager and its heaps, the symbol table, the script pools)
@@ -373,6 +486,7 @@ void set_up()
     script::create_symbol_table();
     memory::slot_pool_setup::set_up({.index = 0, .count = memory::sizes::at_hand().hash_items_});
     script::create_script_pools();
+    fs::install_disk(fs::win32::disk()); // (the disk, as app/main.cpp installs it; no script runtime: none runs here)
 }
 
 } // namespace
@@ -390,6 +504,7 @@ int main(int argc, char** argv)
     check_capability_flag();
     check_allowlist();
     check_decoder(fuzz_count);
+    check_file_deletion();
     std::printf("netsec check: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

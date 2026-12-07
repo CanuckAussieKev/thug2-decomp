@@ -83,6 +83,12 @@ public:
     // Open (mode 1 read, 2 write, 3 both - existing files; 4 write a new file; 6 write, created if needed).
     FileLoad* unseal(const char* name, int mode, int unused);
     static bool remove_file(const char* name);
+    // NOT ORIGINAL - the one path rule of the PC's card: a name it opens or removes is a file directly in Save\ -
+    // "Save/" or "Save\" and a plain file name: no other folder, no "..", no drive or absolute path, no alternate
+    // stream (':'), no wildcard, no device name. The original opened and deleted whatever path it was given (the
+    // DeleteMemCardFile command's CardFileName, LoadFromMemoryCard's Name: through a script another player started,
+    // any file the player's account may delete).
+    static bool is_save_path(const char* name);
     // The name as the card uses it (a copy in a shared buffer).
     static const char* convert_filename(const char* name);
     // Free space, in 16 KB blocks (0 without a card).

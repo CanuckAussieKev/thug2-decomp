@@ -585,10 +585,11 @@ endif()
 
 # NOT ORIGINAL - thug2_netsec_check.exe (round NETSEC): what another player's messages may make the game do, offline -
 # the capability flag of network-started scripts, the run / spawn script allowlist, the parameter decoder fuzzed
-# (src/tests/netsec_check.cpp). Links the game's libraries as the exe does, without its window or start-up.
+# (src/tests/netsec_check.cpp). Links the game's libraries as the exe does - not the interpreter (app/ alone): no
+# script runs here, a message refused before one would - without its window or start-up.
 if(TARGET thug2_game)
     add_executable(thug2_netsec_check netsec_check.cpp)
     target_link_libraries(thug2_netsec_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
-                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock thug2_script_qb
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()

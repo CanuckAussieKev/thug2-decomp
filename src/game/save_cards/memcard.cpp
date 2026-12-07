@@ -16,6 +16,7 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "game/save_cards/save_cards_state.h"
+#include "platform/run_log.h"
 
 namespace save_cards {
 
@@ -113,6 +114,9 @@ bool FileLoad::shut() { return fs::disk().close(hdl_); }
 FileLoad* SaveCard::unseal(const char* name, int mode, int /*unused*/)
 {
     fault_ = 0;
+    if (!is_save_path(name)) { // NOT ORIGINAL (memcard.h)
+        return nullptr;
+    }
     // (with '/' turned into '\')
     auto& path = path_buffer();
     const std::string_view text(name);
@@ -158,7 +162,61 @@ FileLoad* SaveCard::unseal(const char* name, int mode, int /*unused*/)
 }
 
 // 0x005BC770
-bool SaveCard::remove_file(const char* name) { return fs::disk().remove(name); }
+bool SaveCard::remove_file(const char* name)
+{
+    if (!is_save_path(name)) { // NOT ORIGINAL (memcard.h)
+        return false;
+    }
+    return fs::disk().remove(name);
+}
+
+// NOT ORIGINAL - see memcard.h.
+bool SaveCard::is_save_path(const char* name)
+{
+    bool fits = name != nullptr;
+    std::string_view file;
+    if (fits) {
+        const std::string_view text(name);
+        constexpr std::string_view kFolder = "save";
+        fits = text.size() > kFolder.size() + 1 && (text[kFolder.size()] == '/' || text[kFolder.size()] == '\\');
+        for (size_t i = 0; fits && i < kFolder.size(); ++i) {
+            fits = (text[i] | 0x20) == kFolder[i]; // (letters only: case-insensitive)
+        }
+        if (fits) {
+            file = text.substr(kFolder.size() + 1);
+        }
+    }
+    // a plain file name: no separator, drive / stream colon, wildcard, quote, redirection or control character
+    for (const char character : file) {
+        const auto byte = static_cast<unsigned char>(character);
+        if (byte < 0x20 || std::string_view("/\\:*?\"<>|").find(character) != std::string_view::npos) {
+            fits = false;
+        }
+    }
+    // not "." / ".." or what Windows trims to them (trailing dots and spaces), and no device name (CON, NUL, COM1...)
+    if (fits && file.find_first_not_of(". ") == std::string_view::npos) {
+        fits = false;
+    }
+    if (fits) {
+        const std::string_view base = file.substr(0, file.find('.'));
+        std::array<char, 5> upper{};
+        if (base.size() == 3 || base.size() == 4) {
+            for (size_t i = 0; i < base.size(); ++i) {
+                core::at(upper, i) = static_cast<char>(base[i] >= 'a' && base[i] <= 'z' ? base[i] - 0x20 : base[i]);
+            }
+            const std::string_view device(upper.data(), base.size());
+            const bool numbered = device.size() == 4 && device[3] >= '0' && device[3] <= '9' &&
+                                  (device.starts_with("COM") || device.starts_with("LPT"));
+            if (numbered || device == "CON" || device == "PRN" || device == "AUX" || device == "NUL") {
+                fits = false;
+            }
+        }
+    }
+    if (!fits) {
+        get_log("save card: refused the path \"%s\" - not a file in Save\\", name ? name : "(none)");
+    }
+    return fits;
+}
 
 // 0x005BC740
 const char* SaveCard::convert_filename(const char* name)

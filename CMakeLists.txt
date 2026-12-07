@@ -57,9 +57,10 @@ endif()
 # Hardening (MSVC; the game talks to other players' machines): every binary of ours with ASLR (/DYNAMICBASE, and a
 # 64-bit build's high-entropy addresses), DEP (/NXCOMPAT), Control Flow Guard (/guard:cf: an indirect call may only
 # land on a function's start) and the stack cookies (/GS, MSVC's default, kept); a 32-bit build's exception handlers
-# registered (/SAFESEH - no hand-written assembly objects here). tools/hardening.test.ts reads the built binaries'
-# headers and fails when one is missing. (GCC / MinGW-w64 later: -fstack-protector-strong, -Wl,--dynamicbase,
-# -Wl,--nxcompat, -Wl,--high-entropy-va, -fcf-protection / -mguard=cf where the toolchain has it.)
+# registered (/SAFESEH - no hand-written assembly objects here). tools/hardening.ts reads the exe's and the plugin's
+# headers after each link and fails the build when one is missing (src/app, src/editor). (GCC / MinGW-w64 later:
+# -fstack-protector-strong, -Wl,--dynamicbase,--nxcompat, -Wl,--high-entropy-va on x64; CFG only with LLVM MinGW's
+# -mguard=cf; SAFESEH has no MinGW equivalent.)
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf>)
     add_link_options(/guard:cf /DYNAMICBASE /NXCOMPAT)
