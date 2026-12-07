@@ -34,6 +34,7 @@
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
 #include "game/save_cards/save_cards_state.h"
+#include "platform/run_log.h"
 #include "base/core/checksums.h"
 #include <gsl/pointers>
 
@@ -172,7 +173,12 @@ void write_global_info(Struct* global)
 void read_save_header(Struct* global, Script* script)
 {
     Struct* options = nullptr;
-    global->read_sub_struct(kOptions, &options, 0);
+    // NOT ORIGINAL (round LANFIX): a save without its global info or options (written by another version or a mod)
+    // keeps the current options - the original read through null
+    if (!global || !global->read_sub_struct(kOptions, &options, 0) || !options) {
+        get_log("save: no options in the loaded save - the current ones kept");
+        return;
+    }
     Struct* split_screen = nullptr;
     options->read_sub_struct(kSplitScreenPreferences, &split_screen, 0);
     split_screen_preferences()->set_preferences(split_screen);
@@ -182,6 +188,10 @@ void read_save_header(Struct* global, Script* script)
 
     Struct* sound = nullptr;
     options->read_sub_struct(kSoundOptions, &sound, 0);
+    const script::StructPtr no_sound = sound ? script::StructPtr() : script::make_struct(); // (NOT ORIGINAL, as above)
+    if (!sound) {
+        sound = no_sound.get();
+    }
     float main_volume = 0.0F;
     if (sound->fetch_float(kMasterGainKey, &main_volume, 0)) {
         sound::AudioMixer::change_master_loudness(main_volume);

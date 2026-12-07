@@ -500,7 +500,7 @@ void describe_listed_file(Struct* entry, SaveCard* card, std::array<char, kSaveD
             if (summary) {
                 summary = new (summary) script::Struct;
             }
-            script::decode_from_bytes(summary, listed_summary, reader.remaining());
+            script::decode_from_bytes(summary, listed_summary, reader.remaining(), script::BufferSource::kSaveFile);
             entry->append_structure_if_any(summary);
             if (summary) {
                 summary->get_clear();

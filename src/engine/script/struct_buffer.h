@@ -14,6 +14,7 @@
 #include "base/core/checksums.h"
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace util {
 class ByteWriter;
@@ -45,12 +46,26 @@ uint32_t measure_buffer_bytes(Struct* structure, uint32_t max_size);
 // 0x0047A0C0: the structure emptied and filled from the buffer's first `size` bytes (structures and arrays made from
 // the script heap); returns the end of what was read. NOT ORIGINAL: the size (the original read on to the end
 // marker); a buffer cut short ends the structure there.
-const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size);
+//
+// NOT ORIGINAL - where the bytes come from decides what they may make (a buffer is checked before it is read: names
+// inside their lists, every value and element inside the bytes, no array of a kind never written, nesting at most
+// 16 deep - formats/struct_buffer_format.h - for every source alike). kPeer (the default: another player's message,
+// and anything that may have come over the network - appearances, created goals, park maps) also bounds how many
+// structures, arrays, pairs and vectors one buffer makes (a peer could otherwise fill the script pools with a few
+// messages). kSaveFile, a save file's summary and contents: no such count - a career save holds thousands (round
+// LANFIX: the count made every played career save unreadable - loaded as empty and then crashed in
+// read_save_header); the pools running out still ends the read cleanly.
+enum class BufferSource : uint8_t { kPeer, kSaveFile };
+const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size,
+                                 BufferSource source = BufferSource::kPeer);
 // The same for a buffer the caller may change: the end as a pointer into it.
-inline uint8_t* decode_from_bytes(Struct* structure, uint8_t* buffer, size_t size)
+inline uint8_t* decode_from_bytes(Struct* structure, uint8_t* buffer, size_t size,
+                                  BufferSource source = BufferSource::kPeer)
 {
-    return mutable_within(buffer, decode_from_bytes(structure, static_cast<const uint8_t*>(buffer), size));
+    return mutable_within(buffer, decode_from_bytes(structure, static_cast<const uint8_t*>(buffer), size, source));
 }
+// NOT ORIGINAL: whether decode_from_bytes reads the bytes (false: it would make an empty structure - damaged data).
+bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source);
 // NOT ORIGINAL: the lengths of the two name lists a buffer's names index (what an index from outside is checked
 // against: formats/struct_buffer_format.h).
 void name_list_sizes(uint32_t* short_names, uint32_t* medium_names);

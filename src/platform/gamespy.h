@@ -75,6 +75,10 @@ void get_msleep(unsigned milliseconds);
 char* game_strdup(const char* text); // goastrdup: freed with free()
 void start_available_check(const char* game_name);
 int available_check_think(); // GSIACResult: 0 waiting, 1 available, 2 unavailable, 3 temporarily unavailable
+// NOT ORIGINAL: the SDK's socket start-up alone (WSAStartup - which the availability check does first; the game's own
+// sockets rely on it). For a start without the check (a loopback LAN test): the SDK then stays "waiting" and its
+// online parts (the CD-key SDK's socket, qr2, NAT negotiation, the stats) refuse to start.
+void start_sockets();
 const char* get_unique_id(); // GOAGetUniqueID
 // The online service's domain (OnlineDomain): the SDK's host names are made from it (online_hosts.cpp).
 void set_online_domain(const char* domain);

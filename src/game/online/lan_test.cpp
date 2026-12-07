@@ -33,7 +33,6 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/online/chat.h"
-#include "game/online/gamenet_commands.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/net_game_state.h"
 #include "platform/process_flags.h"
@@ -173,12 +172,9 @@ void arm(bool hosting)
 // Read at start-up, before any socket is made.
 void read_loopback()
 {
-    bool found = false;
-    option_words(sys::startup_command_line(), "lan-loopback", 0, &found);
-    const std::string loopback_text = from_ini("lan_loopback");
-    if (found || (!loopback_text.empty() && loopback_text != "0")) {
+    if (loopback_requested()) {
         net::AppHost::set_bind_loopback_only(true);
-        get_log("lan test: sockets bind 127.0.0.1 only");
+        get_log("lan test: sockets bind 127.0.0.1 only; the start-up GameSpy availability check was skipped");
     }
 }
 
@@ -256,6 +252,18 @@ void follow_start(Hub* hub)
         }
     }
 }
+
+} // namespace
+
+bool loopback_requested()
+{
+    bool found = false;
+    option_words(sys::startup_command_line(), "lan-loopback", 0, &found);
+    const std::string loopback_text = from_ini("lan_loopback");
+    return found || (!loopback_text.empty() && loopback_text != "0");
+}
+
+namespace {
 
 class LanTestExtension final : public ext::Extension {
 public:
@@ -415,8 +423,12 @@ bool change_level(const std::string& level, std::string* why)
     }
     script::StructPtr params = script::make_struct();
     params->add_component_of_type(name_hash("level"), script::QbValueKind::kName, name_hash(load.c_str()));
+    // (the level select's own path, really_change_level: the server changes the level itself - change_level -, a
+    // first-come-first-served host asks the server - FCFSRequestChangeLevel, which the server takes only from that
+    // player; round LANFIX: the request alone did nothing on the server)
     get_log("lan test: asking for the level %s", load.c_str());
-    return cfunc_fcfs_request_change_level(params.get(), script::Context());
+    script::launch_script(name_hash("really_change_level"), params.get(), nullptr, false, "really_change_level");
+    return true;
 }
 
 void note_chat_line(const char* line)

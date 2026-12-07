@@ -640,19 +640,25 @@ namespace {
 // NOT ORIGINAL - the limits a buffer is checked against before it is read: the name lists' lengths (an index past
 // them read past the list) and what one buffer may make (the reader made every array element the count said, past
 // the buffer's end too: a few bytes could empty the script pools, whose allocations were then used unchecked).
-struct_buffer_format::CheckLimits read_limits()
+// (BufferSource: a save file's buffer has no count limit - struct_buffer.h)
+struct_buffer_format::CheckLimits read_limits(BufferSource source)
 {
     struct_buffer_format::CheckLimits limits;
     name_list_sizes(&limits.short_names, &limits.medium_names);
+    if (source == BufferSource::kSaveFile) {
+        limits.max_containers = UINT32_MAX;
+        limits.max_pairs = UINT32_MAX;
+        limits.max_vectors = UINT32_MAX;
+    }
     return limits;
 }
 
 // Whether the bytes may be read; a damaged buffer is logged and read as nothing.
-bool readable(std::span<const uint8_t> bytes, bool array)
+bool readable(std::span<const uint8_t> bytes, bool array, BufferSource source = BufferSource::kPeer)
 {
     const struct_buffer_format::CheckResult result = array
-        ? struct_buffer_format::check_array_buffer(bytes, read_limits())
-        : struct_buffer_format::check_struct_buffer(bytes, read_limits());
+        ? struct_buffer_format::check_array_buffer(bytes, read_limits(source))
+        : struct_buffer_format::check_struct_buffer(bytes, read_limits(source));
     if (result == struct_buffer_format::CheckResult::kOk) {
         return true;
     }
@@ -671,16 +677,21 @@ void name_list_sizes(uint32_t* short_names, uint32_t* medium_names)
 }
 
 // 0x0047A0C0
-const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size)
+const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size, BufferSource source)
 {
     // (NOT ORIGINAL: checked first - see readable; damaged data makes an empty structure and is read to its end)
-    if (!readable(std::span<const uint8_t>(buffer, size), false)) {
+    if (!readable(std::span<const uint8_t>(buffer, size), false, source)) {
         structure->get_clear();
         return std::span<const uint8_t>(buffer, size).subspan(size).data();
     }
     util::ByteReader reader(buffer, size);
     decode_structure(structure, reader, 0, false);
     return reader.cursor();
+}
+
+bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source)
+{
+    return struct_buffer_format::check_struct_buffer(bytes, read_limits(source)) == struct_buffer_format::CheckResult::kOk;
 }
 
 // 0x0047A440

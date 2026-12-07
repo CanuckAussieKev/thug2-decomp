@@ -201,6 +201,7 @@ void start_available_check(const char* game_name)
     GSIStartAvailableCheck(game_name);
 }
 int available_check_think() { return static_cast<int>(GSIAvailableCheckThink()); }
+void start_sockets() { SocketStartUp(); }
 const char* get_unique_id() { return GOAGetUniqueID(); }
 
 void set_online_domain(const char* domain)

@@ -24,7 +24,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   (or `[network] host_lan=` / `join_lan=` in thug2-decomp.ini) start straight into a LAN game once the main menu is up; the
   automation commands `host_lan`, `join_lan`, `lan_chat <text>`, `lan_level <level>` and `waitfor lan` (src/devtools/automation.h)
   do the same on a running game. LAN only: loopback / private / link-local addresses (default 127.0.0.1); nothing is reported to
-  GameSpy; the commands refuse while the game is online. Exit codes: 0 ok, 1 a step failed, 2 not started, 5 a game in trouble.
+  GameSpy; the commands refuse while the game is online. With `-lan-loopback` (the script's default) every game socket binds
+  127.0.0.1 and the start-up GameSpy availability check is skipped, so nothing leaves the PC. Exit codes: 0 ok, 1 a step failed, 2 not started, 5 a game in trouble.
 - `make_workspace.ps1 -Number <n>` - makes or refreshes C:\Games\THUG2-<n> as a mirror of the main install (1280x720
   window, allow_multiple_instances=1, debug_collision=0). Refuses while its lock is held or a game runs. Refresh a
   workspace before giving it to a new agent, so it starts from main.
