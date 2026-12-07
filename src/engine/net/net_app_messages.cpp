@@ -23,11 +23,10 @@
 #include "engine/net/net_compress.h"
 #include "engine/net/net_conn.h"
 #include "engine/net/net_dispatcher.h"
-#include "engine/net/net_lzham.h"
+#include "engine/net/net_expand.h"
 #include "engine/net/net_messages.h"
 #include "wire/net_wire.h"
 #include "formats/byte_stream.h"
-#include "formats/lzss.h"
 #include "base/core/ints.h"
 #include "base/core/checked_index.h"
 #include "base/core/cursor.h"
@@ -36,13 +35,19 @@ namespace net {
 
 
 namespace {
-// The packed stream's flag byte: refilled every eight items; a match's length nibble; the sequenced header.
-constexpr unsigned kFlagsRefillMarker = 0x100;
-constexpr unsigned kFlagsRefill = 0xFF00;
-constexpr int kMatchLengthMask = 0x0F;
+// The sequenced header.
 constexpr int kSequencedHeaderBytes = 9;
 
 constexpr size_t kMaxStreamStartData = wire::kStreamPieceSize; // the first piece of a stream, in its start message
+
+// NOT ORIGINAL - what one peer may make us hold (the original took any size and any number): a stream's size (the
+// largest the game sends - a park, its goals, an appearance - is well under it), the streams a connection has open at
+// once, and how far past the next expected one a sequenced message may be queued (one lost message leaves a gap
+// that later ones wait behind; a peer could otherwise queue messages that are never dispatched, without end). Past
+// these the message is dropped (a sequenced one not acked: a real peer sends it again).
+constexpr int32_t kMaxStreamBytes = 0x20000;
+constexpr int kMaxOpenStreams = 8;
+constexpr uint32_t kMaxSequencedAhead = 2048;
 
 uint32_t get_timestamp(AppHost* app) { return app->clock(); }
 Router* get_dispatcher(AppHost* app) { return &app->dispatcher(); }
@@ -59,61 +64,6 @@ size_t packet_space_left(Conn* conn)
 util::ByteReader body_reader(const InboundMsgCtx* context) { return {context->body(), context->body_size()}; }
 
 
-// NOT ORIGINAL: the received streams' bounds (a compressed message comes from the network - THUGPRO's players among
-// others, docs/thugpro-online.md section 9). The original decoders read past a stream that ends inside a code, and
-// LZSS writes as much as the stream says: each stream is walked first, and expanded only when it ends exactly at its
-// end (RLE) or expands to exactly `expected` bytes (LZSS) - what the original's own size check then accepts.
-bool rle_stream_fits(std::span<const uint8_t> stream)
-{
-    core::Cursor<const uint8_t> in(stream);
-    int size = static_cast<int>(stream.size());
-    while (size > 0) {
-        const uint8_t code = *in++;
-        --size;
-        const int bytes = code < 0x80 ? code + 1 : 1; // a literal's bytes, or a run's one byte
-        if (bytes > size) {
-            return false;
-        }
-        in += bytes;
-        size -= bytes;
-    }
-    return true;
-}
-bool lzss_stream_fits(std::span<const uint8_t> stream, int expected)
-{
-    core::Cursor<const uint8_t> in(stream);
-    int size = static_cast<int>(stream.size());
-    int expanded = 0;
-    unsigned int flags = 0;
-    for (;;) {
-        flags >>= 1;
-        if ((flags & kFlagsRefillMarker) == 0) {
-            if (size == 0) {
-                return expanded == expected;
-            }
-            flags = *in++ | kFlagsRefill;
-            --size;
-        }
-        if (size == 0) {
-            return expanded == expected;
-        }
-        if ((flags & 1) != 0U) {
-            ++in;
-            --size;
-            ++expanded;
-        } else {
-            if (size < 2) {
-                return false; // the original reads on past the end here
-            }
-            expanded += (in[1] & kMatchLengthMask) + 3;
-            in += 2;
-            size -= 2;
-        }
-        if (expanded > expected) {
-            return false;
-        }
-    }
-}
 
 void free_queued_msg(PendingMsg* msg)
 {
@@ -171,8 +121,16 @@ int dispatch_stream(InboundMsgCtx* context, BulkStreamNode* link, StreamDesc* de
     whole.set_type_code(desc->msg_id());
     whole.set_body_size(desc->extent());
     whole.wire_options() = 0;
-    whole.set_body(static_cast<uint8_t*>(memory::alloc(desc->extent())));
-    std::memcpy(whole.body(), desc->content(), desc->extent());
+    whole.set_body(copy_received_body(desc->content(), static_cast<size_t>(desc->extent())));
+    if (!whole.body()) { // NOT ORIGINAL: the heap full - the stream is dropped (the original copied into null)
+        if (StreamDesc* stream = link->msg_meta()) {
+            destroy_stream_desc(stream);
+            memory::Hub::dealloc(stream);
+        }
+        link->teardown(1);
+        memory::Hub::get_pull()->leave_heap_scope();
+        return kResultConsumed;
+    }
     if (check_checksum && checksums::generate_crc_from_buffer(whole.body(), desc->extent()) != desc->checksum()) {
         whole.wire_options() |= kPacketChecksumMismatch;
     }
@@ -339,39 +297,13 @@ int AppHost::handle_compressed_messages(InboundMsgCtx* context)
     }
     const std::span<const uint8_t> stream = reader.rest();
     auto* data = static_cast<uint8_t*>(memory::alloc(size));
+    if (!data) { // NOT ORIGINAL: the heap full - dropped
+        return kResultConsumed;
+    }
     const int expected_size = size;
-    if (method == 1) {
-        if (!rle_stream_fits(stream) ||
-            rle_decompress(stream, std::span<uint8_t>(data, static_cast<size_t>(size)), &size) != 0 ||
-            expected_size != size) {
-            memory::Hub::dealloc(data);
-            return kResultConsumed;
-        }
-    } else if (method == 2) {
-        if (!lzss_stream_fits(stream, expected_size)) {
-            memory::Hub::dealloc(data);
-            return kResultConsumed;
-        }
-        // (bounded by the header's size: the stream fits it, checked above)
-        size_t unpacked = 0;
-        const bool whole = lzss::unpack(stream.data(), stream.size(), data,
-                                        static_cast<size_t>(expected_size), &unpacked);
-        size = static_cast<int>(unpacked);
-        if (!whole || expected_size != size) {
-            memory::Hub::dealloc(data);
-            return kResultConsumed;
-        }
-    } else if (method == lzham::kMethod) {
-        // NOT ORIGINAL: THUGPRO's LZHAM (TP-R11), expanded into the header's size and no further.
-        size_t expanded = 0;
-        if (!lzham::decompress(stream.data(), stream.size(), data,
-                               static_cast<size_t>(expected_size), &expanded) ||
-            expanded != ints::as_unsigned(expected_size)) {
-            memory::Hub::dealloc(data);
-            return kResultConsumed;
-        }
-    } else {
-        // (The original uses the buffer as it is, not expanded - uninitialised memory dispatched. NOT ORIGINAL: dropped.)
+    // (NOT ORIGINAL: expanded only when the stream is whole and comes to exactly the header's size - net_expand.h;
+    // the original read past a damaged stream and used the buffer unexpanded for an unknown method)
+    if (!expand_compressed(method, stream, std::span<uint8_t>(data, static_cast<size_t>(size)))) {
         memory::Hub::dealloc(data);
         return kResultConsumed;
     }
@@ -387,8 +319,11 @@ int AppHost::handle_compressed_messages(InboundMsgCtx* context)
         memory::Hub::dealloc(data);
         return kResultConsumed;
     }
-    auto* copy = static_cast<uint8_t*>(memory::alloc(length));
-    expanded.bytes(copy, length);
+    auto* copy = copy_received_body(expanded.rest().data(), length); // (NOT ORIGINAL: with kBodyReadSlack zeros)
+    if (!copy) { // NOT ORIGINAL: the heap full - dropped
+        memory::Hub::dealloc(data);
+        return kResultConsumed;
+    }
     inner.set_body(copy);
     inner.set_receiver_app(context->receiver_app());
     inner.wire_options() = context->wire_options();
@@ -412,8 +347,13 @@ int AppHost::on_ordered_msgs(InboundMsgCtx* context)
     }
     const uint32_t sequence = header.sequence;
     const auto group = header.group;
-    if (sequence < core::at(conn->sequence_numbers(), core::to_underlying(group))) {
+    const uint32_t expected = core::at(conn->sequence_numbers(), core::to_underlying(group));
+    if (sequence < expected) {
         return kResultPassOn; // handled already
+    }
+    if (sequence - expected >= kMaxSequencedAhead) { // NOT ORIGINAL: too far ahead (see kMaxSequencedAhead)
+        context->set_acknowledge(false);
+        return kResultConsumed;
     }
 
     memory::Hub* manager = memory::Hub::get_pull();
@@ -425,9 +365,17 @@ int AppHost::on_ordered_msgs(InboundMsgCtx* context)
         memory ? construct_seq_msg(memory, id, length, reader.rest().data(),
                                    group, false)
                : nullptr;
-    void* link_memory = memory::alloc_zeroed(sizeof(OrderedMsgNode));
+    void* link_memory = seq_msg ? memory::alloc_zeroed(sizeof(OrderedMsgNode)) : nullptr;
     OrderedMsgNode* link = link_memory ? construct_msg_seq_link(link_memory, seq_msg) : nullptr;
-    // (a failed allocation crashes here, as in the original)
+    if (!link) { // NOT ORIGINAL: the heap full - dropped, not acked (the original crashed)
+        if (seq_msg) {
+            destroy_queued_msg(seq_msg);
+            memory::Hub::dealloc(seq_msg);
+        }
+        memory::Hub::get_pull()->leave_heap_scope();
+        context->set_acknowledge(false);
+        return kResultConsumed;
+    }
     link->list_link().set_priority(static_cast<int>(sequence));
     link->set_stamp_ms(0);
     link->set_packet_clock(0);
@@ -539,15 +487,17 @@ int AppHost::drain_stream_msgs(InboundMsgCtx* context)
         util::ByteReader reader = body_reader(context);
         wire::StreamStart start;
         // NOT ORIGINAL: a start too short for its fields, or of a negative size, is dropped
-        if (!wire::read_stream_start(reader, &start) || start.total_size < 0) {
+        // (and NOT ORIGINAL either: one past the size or number of streams one peer may have - kMaxStreamBytes)
+        if (!wire::read_stream_start(reader, &start) || start.total_size < 0 || start.total_size > kMaxStreamBytes) {
             memory::Hub::get_pull()->leave_heap_scope();
             return kResultConsumed;
         }
         const int stream_id = start.stream_id;
         lists::Hunt<BulkStreamNode> search;
+        int open = 0;
         for (const BulkStreamNode* link = search.head_element(&context->sender_conn()->received_streams()); link;
              link = search.following_item()) {
-            if (link->msg_meta()->stream_id() == stream_id) { // started already
+            if (link->msg_meta()->stream_id() == stream_id || ++open >= kMaxOpenStreams) { // started already
                 memory::Hub::get_pull()->leave_heap_scope();
                 return kResultConsumed;
             }
@@ -556,14 +506,26 @@ int AppHost::drain_stream_msgs(InboundMsgCtx* context)
         StreamDesc* desc = memory ? construct_stream_desc(memory) : nullptr;
         // (the original copied the description with no limit: 32 bytes and a terminator here, the field's size)
         static_assert(sizeof(desc->desc()) == wire::kStreamDescSize);
-        Expects(desc != nullptr);
+        auto* content = desc ? static_cast<uint8_t*>(memory::alloc(static_cast<uint32_t>(std::max(start.total_size, 1)))) : nullptr;
+        void* link_memory = content ? memory::alloc_zeroed(sizeof(BulkStreamNode)) : nullptr;
+        if (!link_memory) { // NOT ORIGINAL: the heap full - dropped (the original crashed)
+            if (content) {
+                memory::Hub::dealloc(content);
+            }
+            if (desc) {
+                destroy_stream_desc(desc);
+                memory::Hub::dealloc(desc);
+            }
+            memory::Hub::get_pull()->leave_heap_scope();
+            return kResultConsumed;
+        }
         std::memcpy(desc->desc().data(), start.desc.data(), sizeof(desc->desc()));
         core::at(desc->desc(), sizeof(desc->desc()) - 1) = '\0';
         desc->set_extent(start.total_size);
         desc->set_stream_id(start.stream_id);
         desc->set_checksum(start.checksum);
         desc->set_msg_id(start.msg_id);
-        desc->set_content(static_cast<uint8_t*>(memory::alloc(static_cast<uint32_t>(start.total_size))));
+        desc->set_content(content);
         desc->set_succ(desc->content());
         auto size = static_cast<size_t>(start.total_size);
         size = std::min(size, kMaxStreamStartData);
@@ -571,8 +533,7 @@ int AppHost::drain_stream_msgs(InboundMsgCtx* context)
         size = std::min(size, reader.remaining());
         reader.bytes(desc->content(), size);
         desc->set_succ(std::next(desc->succ(), static_cast<std::ptrdiff_t>(size)));
-        void* link_memory = memory::alloc_zeroed(sizeof(BulkStreamNode));
-        BulkStreamNode* link = link_memory ? construct_stream_link(link_memory, desc) : nullptr;
+        BulkStreamNode* link = construct_stream_link(link_memory, desc);
         // at the end of the connection's streams
         memory::ListNode* head = &context->sender_conn()->received_streams();
         link->list_link().set_next(head);

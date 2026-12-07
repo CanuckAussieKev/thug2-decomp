@@ -124,6 +124,9 @@ uint8_t get_terrain_index(uint32_t checksum)
     return item->index;
 }
 
+// NOT ORIGINAL - see the header.
+bool is_sound_table(uint8_t table) { return get_terrain_actions().fetch_entry(table) != nullptr; }
+
 // 0x00444310
 uint32_t get_table_action(uint8_t table)
 {

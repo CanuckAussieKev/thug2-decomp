@@ -1,41 +1,43 @@
-// NOT ORIGINAL - guards on received network messages (THUGPRO players). See net_guards.h.
+// NOT ORIGINAL - every received game message checked against its rule before its handlers run. See net_guards.h.
 
 #include "game/online/net_guards.h"
 
+#include <bit>
 #include <cstdint>
-#include <cstring>
+#include <utility>
 #include <span>
 #include <unordered_set>
 
 #include "base/core/enum_ops.h"
-#include "wire/gamenet_messages.h"
-#include "wire/skater_messages.h"
-#include "engine/net/net_dispatcher.h"
-#include "engine/script/param_struct.h"
-#include "game/skate/skate_net.h"
 #include "engine/gfx/frame_source.h"
+#include "engine/net/net_dispatcher.h"
+#include "engine/objects/entity_hub.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/struct_buffer.h"
+#include "engine/sound/surface_kind.h"
+#include "game/goals/goal_manager.h"
+#include "game/online/gamenet_handler_util.h"
+#include "game/online/net_game_state.h"
+#include "game/rider/special_item.h"
+#include "game/skate/skate_module.h"
+#include "game/skate/skate_net.h"
 #include "platform/run_log.h"
+#include "wire/inbound_rules.h"
 #include "wire/message_ids.h"
 
 namespace online::guards {
 
+static_assert(inbound::kSpecialItemSlots == objects::PickupItemHandler::kItems);
+
 namespace {
 constexpr size_t kLoggedLimit = 4096;
-constexpr int kIdShift = 32;
+constexpr int kIdShift = 40;
+constexpr int kReasonShift = 32;
+constexpr uint32_t kHighestId = 0xFF;
 
-
-constexpr uint32_t kDefaultAnim = 0x1CA1FF20; // default
 constexpr uint32_t kSkaterAnims = 0x9FE476E2; // THPS6_human (the skater's animation set: THUGPRO's choice too)
 constexpr uint32_t kModeInfo = 0xCA5F7FFB;    // mode_info
 constexpr uint32_t kChecksum = 0x21902065;    // checksum
-constexpr uint32_t kNetLobby = 0x1C471C60;    // netlobby
-
-// Where each message keeps what's checked (THUG2's layouts, from the formats: skater_messages.h for 0x29 / 0x77 /
-// 0x78, gamenet_messages.h for 0x33 / 0x34 / 0x46 - the handlers 0x0056A450, 0x0056D810, 0x005313C0, 0x005311F0 /
-// 0x00569560 read them there).
-constexpr uint32_t kAnimOffset = kPlayAnimAnimAt;           // 0x29: looping type, object id, then the animation
-constexpr uint32_t kChangeLevelLevel = kLevelSwitchLevelAt; // 0x46
-constexpr uint32_t kSpecialItemDetails = kSpecialItemParamsAt; // 0x77 / 0x78
 
 bool animation_loaded(uint32_t animation)
 {
@@ -81,25 +83,76 @@ Lookups& current_lookups()
     return lookups;
 }
 
-// Each name logged once (a THUGPRO player can send the same animation many times a second).
-void log_once(net::wire::MessageId message, uint32_t name, const char* what)
+// --- what the rules look up in the game (inbound::Lookups; `user` is the message's context) ---
+
+bool skater_exists(void* /*user*/, int32_t id)
 {
-    static std::unordered_set<uint64_t> logged;
-    const uint8_t id = core::to_underlying(message);
-    if (logged.size() < kLoggedLimit && logged.insert(static_cast<uint64_t>(id) << kIdShift | name).second) {
-        get_log("network guard (THUGPRO, TP-R8): message 0x%02X %s 0x%08X", id, what, name);
-    }
+    // (as the relay handlers find a skater: an object with the id, and the skate module's skater with it)
+    modules::Skate* skate = modules::Skate::sole();
+    return skate && objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(id)) &&
+           skate->get_rider_by_number(static_cast<uint32_t>(id));
 }
 
-uint32_t read32(const net::InboundMsgCtx* context, uint32_t offset)
+bool player_exists(void* /*user*/, int32_t id)
 {
-    uint32_t value = 0;
-    std::memcpy(&value, std::span<const uint8_t>(context->body(), size_t{offset} + 4).last(4).data(), 4);
-    return value;
+    Hub* hub = online_hub();
+    if (!hub || id < 0 || std::cmp_greater(id, kHighestId)) {
+        return false;
+    }
+    const PlayerRecord* player = hub->roster().find_player_slot_by_obj(static_cast<uint16_t>(id));
+    return player && player->skater();
 }
-void write32(net::InboundMsgCtx* context, uint32_t offset, uint32_t value)
+
+bool sender_is_player(void* user)
 {
-    std::memcpy(std::span<uint8_t>(context->body(), size_t{offset} + 4).last(4).data(), &value, 4);
+    Hub* hub = online_hub();
+    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
+    return hub && context->sender_conn() && hub->roster().find_player_by_sender(context->sender_conn());
+}
+
+bool sender_has_skater(void* user)
+{
+    Hub* hub = online_hub();
+    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
+    const PlayerRecord* player =
+        hub && context->sender_conn() ? hub->roster().find_player_by_sender(context->sender_conn()) : nullptr;
+    return player && player->skater();
+}
+
+bool local_player_exists(void* /*user*/)
+{
+    Hub* hub = online_hub();
+    return hub && hub->roster().get_own_player();
+}
+
+bool goal_exists(void* /*user*/, uint32_t name)
+{
+    goals::GoalManager* goals = goals::get_objective_board();
+    return goals && goals->get_goal(name, 0);
+}
+
+bool sound_table_exists(void* /*user*/, uint32_t table)
+{
+    return table <= kHighestId && surface_kind::is_sound_table(static_cast<uint8_t>(table));
+}
+
+bool animation_lookup(void* /*user*/, uint32_t name) { return current_lookups().animation_loaded_(name); }
+bool structure_lookup(void* /*user*/, uint32_t name) { return current_lookups().structure_exists_(name); }
+bool game_mode_lookup(void* /*user*/, uint32_t name) { return current_lookups().game_mode_exists_(name); }
+bool script_lookup(void* /*user*/, uint32_t name) { return current_lookups().script_exists_(name); }
+
+// Each player's message logged once a reason (a player can send the same message many times a second).
+void log_once(const net::InboundMsgCtx* context, const inbound::Verdict& verdict)
+{
+    static std::unordered_set<uint64_t> logged;
+    const uint8_t id = core::to_underlying(context->type_code());
+    const auto peer = std::bit_cast<uintptr_t>(context->sender_conn()); // (only a key)
+    const uint64_t key = (static_cast<uint64_t>(id) << kIdShift) |
+                         (static_cast<uint64_t>(core::to_underlying(verdict.reason)) << kReasonShift) |
+                         static_cast<uint32_t>(peer);
+    if (logged.size() < kLoggedLimit && logged.insert(key).second) {
+        get_log("network guard: message 0x%02X %s 0x%08X", id, inbound::reason_text(verdict.reason), verdict.value);
+    }
 }
 
 constexpr int kDispatch = -1;
@@ -112,84 +165,39 @@ void set_lookups(const Lookups& lookups) { current_lookups() = lookups; }
 
 int check_received_message(net::InboundMsgCtx* context)
 {
-    const auto id = context->type_code();
-    // How many bytes each check reads.
-    uint32_t needed = 0;
-    switch (id) {
-    case MessageId::kPlayAnim:
-        needed = kAnimOffset + 4;
-        break;
-    case MessageId::kCreateSpecialItem:
-    case MessageId::kDestroySpecialItem:
-        needed = kSpecialItemDetails + 4;
-        break;
-    case MessageId::kSessionBrief:
-        needed = kSessionBriefLevelAt + 4;
-        break;
-    case MessageId::kStartGame:
-        needed = kStartGameTypeAt + 4;
-        break;
-    case MessageId::kLevelSwitch:
-        needed = kChangeLevelLevel + 4;
-        break;
-    default:
+    Hub* hub = online_hub();
+    const bool to_server = hub && hub->host() && context->receiver_app() == hub->host();
+    const inbound::MessageRule* rule = inbound::find_rule(context->type_code(), to_server);
+    if (!rule) {
         return kDispatch;
     }
-    if (!context->body() || context->body_size() < needed) {
-        // (not checked - nothing is read past its end -, and left to THUG2's handlers as it is)
-        log_once(id, context->body_size(), "too short to check, passed on unchecked: length");
-        return kDispatch;
+    inbound::Lookups lookups{.user = context,
+                             .skater_exists = skater_exists,
+                             .player_exists = player_exists,
+                             .sender_is_player = sender_is_player,
+                             .sender_has_skater = sender_has_skater,
+                             .local_player_exists = local_player_exists,
+                             .animation_loaded = animation_lookup,
+                             .structure_exists = structure_lookup,
+                             .game_mode_exists = game_mode_lookup,
+                             .script_exists = script_lookup,
+                             .goal_exists = goal_exists,
+                             .sound_table_exists = sound_table_exists};
+    script::name_list_sizes(&lookups.short_names, &lookups.medium_names);
+    const inbound::Verdict verdict =
+        inbound::check_message(rule, std::span<uint8_t>(context->body(), context->body_size()), lookups);
+    if (verdict.reason != inbound::Reason::kNone) {
+        log_once(context, verdict);
     }
-    switch (id) {
-    case MessageId::kPlayAnim: {
-        const uint32_t animation = read32(context, kAnimOffset);
-        if (!current_lookups().animation_loaded_(animation)) {
-            log_once(id, animation, "names an animation that isn't loaded, played as default:");
-            write32(context, kAnimOffset, kDefaultAnim);
-        }
+    switch (verdict.action) {
+    case inbound::Action::kPass:
         return kDispatch;
+    case inbound::Action::kDrop:
+        return kDropped;
+    case inbound::Action::kLeaveServer:
+        return current_lookups().leave_server_(context);
     }
-    case MessageId::kCreateSpecialItem:
-    case MessageId::kDestroySpecialItem: {
-        const uint32_t details = read32(context, kSpecialItemDetails);
-        if (!current_lookups().structure_exists_(details)) {
-            log_once(id, details, "names special item details that don't exist, dropped:");
-            return kDropped;
-        }
-        return kDispatch;
-    }
-    case MessageId::kSessionBrief: {
-        const uint32_t level = read32(context, kSessionBriefLevelAt);
-        if (!current_lookups().script_exists_(level)) {
-            log_once(id, level, "names a level we haven't, leaving the server: load script");
-            return current_lookups().leave_server_(context);
-        }
-        const uint32_t mode = read32(context, kSessionBriefGameTypeAt);
-        if (!current_lookups().game_mode_exists_(mode)) {
-            log_once(id, mode, "names a game mode we haven't, played as free skate:");
-            write32(context, kSessionBriefGameTypeAt, kNetLobby);
-        }
-        return kDispatch;
-    }
-    case MessageId::kStartGame: {
-        const uint32_t mode = read32(context, kStartGameTypeAt);
-        if (!current_lookups().game_mode_exists_(mode)) {
-            log_once(id, mode, "names a game mode we haven't, played as free skate:");
-            write32(context, kStartGameTypeAt, kNetLobby);
-        }
-        return kDispatch;
-    }
-    case MessageId::kLevelSwitch: {
-        const uint32_t level = read32(context, kChangeLevelLevel);
-        if (!current_lookups().script_exists_(level)) {
-            log_once(id, level, "names a level we haven't, leaving the server: load script");
-            return current_lookups().leave_server_(context);
-        }
-        return kDispatch;
-    }
-    default:
-        return kDispatch;
-    }
+    return kDispatch;
 }
 
 } // namespace online::guards

@@ -338,7 +338,10 @@ int on_server_reply_msg(net::InboundMsgCtx* context)
     ram_stats()->enter_heap_scope(ram_stats()->network_heap());
     void* block = memory::alloc_zeroed(sizeof(HostListing));
     HostListing* server = block ? memory::construct_in<HostListing>(block) : nullptr;
-    Expects(server != nullptr);
+    if (!server) { // NOT ORIGINAL: the heap full (replies under many names) - not listed (the original crashed)
+        ram_stats()->leave_heap_scope();
+        return kDone;
+    }
     text::format_to(server->label(), "%s", reply->name.data());
     server->set_remote_ip(context->sender_conn()->remote_ip());
     server->set_ping(static_cast<int>(frame_clock::get_time() - reply->time));

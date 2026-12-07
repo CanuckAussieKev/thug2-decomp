@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <cstring>
 #include <iterator>
 #include <memory>
@@ -265,9 +266,12 @@ int Guest::on_clock_sync_msg(InboundMsgCtx* context)
         return kResultConsumed;
     }
     const auto stamp = net::wire::value_at<uint16_t>(context->body());
-    // (no bounds check: more than 32 timestamps in a packet would overrun the list)
-    core::at(context->sequences_to_ack(), context->num_sequences_to_ack()) = stamp;
-    ++context->num_sequences_to_ack();
+    // (NOT ORIGINAL: a stamp past the list's room is not acked - the original wrote past the list when a packet
+    // held more than 32 timestamps)
+    if (std::cmp_less(context->num_sequences_to_ack(), context->sequences_to_ack().size())) {
+        core::at(context->sequences_to_ack(), context->num_sequences_to_ack()) = stamp;
+        ++context->num_sequences_to_ack();
+    }
     Conn* conn = context->sender_conn();
     uint32_t& newest = conn->last_timestamp_in();
     if (newest == 0) {
