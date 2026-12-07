@@ -81,6 +81,9 @@ export interface LevelSide {
     nodeArrayName: string | null;
     nodes: NodeRec[] | null;
     scripts: Map<number, ScriptRec>;
+    /** Scripts of the side's always-loaded global files (THUGPRO's thugpro_utils.qb ...), by name. A level's own file may
+     * hold a script the other side keeps there: see adoptGlobals. */
+    globalScripts?: Map<number, ScriptRec>;
     globals: Map<number, QbValue>;
     bigLevel: boolean;
     tallLevel: boolean;
@@ -237,7 +240,9 @@ export function scriptRec(body: string, file: string): ScriptRec {
         .filter((l) => !l.trim().startsWith("//"))
         .join("\n")
         .replace(/,\s*([)}\]])/g, "$1")
-        .replace(/(^|[^A-Za-z0-9_$])tr[(]\s*("[^"]*")\s*[)]/g, "$1$2");
+        .replace(/(^|[^A-Za-z0-9_$])tr[(]\s*("[^"]*")\s*[)]/g, "$1$2")
+        // random(k, ...): k numbers the call's place in its module's file (emit_ts.ts randomDoc), not what it draws
+        .replace(/\b(random|random2|randomNoRepeat|randomPermute)(\.twice)?\(\s*\d+\s*,/g, "$1$2(");
     const lines: string[] = [];
     const keys: string[] = [];
     const refs = new Set<number>();
@@ -1201,7 +1206,28 @@ export function sceneCheck(o: LevelSide, t: LevelSide): Check {
 
 // --- one level --------------------------------------------------------------------------------------------------------
 
-export function compareLevel(o: LevelSide, t: LevelSide): Check[] {
+/**
+ * A script one side keeps in its level's file and the other in an always-loaded global file is the same script, found
+ * (not "ours only" / "theirs only"): each side's scripts gain the other's names from its own global files.
+ */
+export function adoptGlobals(o: LevelSide, t: LevelSide): [LevelSide, LevelSide] {
+    const adopt = (side: LevelSide, other: LevelSide): LevelSide => {
+        if (!side.globalScripts || side.globalScripts.size === 0) return side;
+        let scripts: Map<number, ScriptRec> | null = null;
+        for (const name of other.scripts.keys()) {
+            const g = side.globalScripts.get(name);
+            if (g && !side.scripts.has(name)) {
+                scripts ??= new Map(side.scripts);
+                scripts.set(name, g);
+            }
+        }
+        return scripts ? { ...side, scripts } : side;
+    };
+    return [adopt(o, t), adopt(t, o)];
+}
+
+export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
+    const [o, t] = adoptGlobals(o0, t0);
     const checks: Check[] = [];
     if (!o.nodes || !t.nodes) {
         checks.push(

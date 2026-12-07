@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    adoptGlobals,
     type Check,
     ck,
     type LevelSide,
@@ -12,6 +13,7 @@ import {
     splitScripts,
     verdictOf,
 } from "./level_parity_compare.ts";
+import { isOwnOverlayScript } from "./level_parity_load.ts";
 
 function side(label: string, nodes: NodeRec[]): LevelSide {
     return {
@@ -88,4 +90,44 @@ test("restart order matters: swapped slots are a desync, equal lists match", () 
     const swapped = side("thugpro", [restart("B", 100, 0), restart("A", 0, 1)]);
     assert.ok(restartChecks(o, same).every((c) => c.status === "match"));
     assert.ok(restartChecks(o, swapped).some((c) => c.status === "desync" || c.status === "cant-play"));
+});
+
+test("a script kept in the other side's global file is found, not 'ours only'", () => {
+    const src = (body: string) => `script("Helper", function* (p) {
+    ${body}
+});
+`;
+    const own = splitScripts(src("yield* A();"), "level.ts");
+    const glob = splitScripts(src("yield* A();"), "thugpro_utils.qb");
+    const o = side("ours", []);
+    o.scripts = own;
+    const t = side("thugpro", []);
+    t.globalScripts = glob; // the level's file lacks Helper, the always-loaded file has it
+    const [o2, t2] = adoptGlobals(o, t);
+    assert.equal(o2, o);
+    assert.ok(t2.scripts.has(ck("Helper")));
+    assert.deepEqual(t2.scripts.get(ck("Helper"))?.keys, o2.scripts.get(ck("Helper"))?.keys);
+    // a global script the other side does not define is not pulled in (it would show as "theirs only")
+    const u = side("thugpro", []);
+    u.globalScripts = glob;
+    assert.equal(adoptGlobals(side("ours", []), u)[1].scripts.size, 0);
+});
+
+test("the site number of random(k, ...) is where the call sits in its file, not data", () => {
+    const f = (k: number) => `script("S", function* (p) {
+    yield* wait(random(${k}, [7, 8, 9]), N.seconds);
+});
+`;
+    const a = splitScripts(f(20), "a.ts").get(ck("S"));
+    const b = splitScripts(f(1), "b.ts").get(ck("S"));
+    assert.deepEqual(a?.keys, b?.keys);
+    const c = splitScripts(f(1).replace("[7, 8, 9]", "[7, 8]"), "c.ts").get(ck("S"));
+    assert.notDeepEqual(a?.keys, c?.keys);
+});
+
+test("the overlay's own setup wrapper is not a script THUGPRO should have", () => {
+    const rec = (name: string) =>
+        splitScripts(`script("${name}", function* (p) {\n    yield* A();\n});\n`, "x.ts").get(ck(name))!;
+    assert.equal(isOwnOverlayScript(rec("thug2decomp_thugpro_BE_setup")), true);
+    assert.equal(isOwnOverlayScript(rec("BE_Setup")), false);
 });
