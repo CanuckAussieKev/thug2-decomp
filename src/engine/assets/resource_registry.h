@@ -149,4 +149,12 @@ ResourceRegistry* asset_manager();
 frame_loop::Hub* get_main_loop_manager();
 memory::HeapUnique<frame_loop::Hub>& main_loop_manager_owner();
 
+// NOT ORIGINAL - whether animation `checksum` (the set's reference checksum + the name's, as load_anim keys it) was
+// read from our data overlay (or the THUGPRO install TP-R10 reads by reference) rather than the game's own files: an
+// animation THUG2's and THUGPRO's players haven't (THAW's BMX...). The outbound network check
+// (game/online/net_outbound.h) never names one to them.
+bool anim_is_ours(uint32_t checksum);
+// (tests: an animation marked as ours or not)
+void set_anim_ours(uint32_t checksum, bool ours);
+
 } // namespace assets

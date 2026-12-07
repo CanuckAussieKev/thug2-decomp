@@ -39,6 +39,7 @@
 #include "game/online/server_list.h"
 #include "game/online/stats_man.h"
 #include "game/online/level_gate.h"
+#include "game/online/net_outbound.h"
 #include "game/online/thugpro_join.h"
 #include "game/online/thugpro_peer.h"
 #include "formats/byte_stream.h"
@@ -210,9 +211,12 @@ NetMessageInfo new_desc()
 void send_connection_request(net::Guest* client, const ConnectInfo& info, thugpro::ConnectRequest* request)
 {
     NetMessageInfo desc = new_desc();
+    outbound::forget_host(); // NOT ORIGINAL (a new host: not known until its join proceed - net_outbound.h)
     if (thugpro::peer_mode()) {
         desc.set_byte_count(thugpro::make_connect_request(info, request));
-        desc.set_compression(3); // (THUGPRO's LZHAM, as its client sends it - only if smaller)
+        // (THUGPRO's client sends it LZHAM-compressed; the host may be THUG2's, which can't expand that: the outbound
+        // check sends it plain - it fits a packet - net_outbound.h)
+        desc.set_compression(3);
     } else {
         util::ByteWriter writer(request->bytes.data(), sizeof(request->bytes));
         write_connect_info(writer, info);
@@ -810,6 +814,7 @@ int Hub::on_go_ahead_msg(InboundMsgCtx* context)
     set_maximum_players(proceed->max_players_);
     // NOT ORIGINAL: a host of ours (our tail after the 32 bytes) is told our levels first, on the join request's lane
     // (TP-R14, level_gate.h)
+    outbound::note_join_proceed(context->body(), context->body_size(), conn->is_off_machine());
     level_gate::announce_if_ours(as_client(context->receiver_app()), context->body(), context->body_size(),
                                  conn->is_off_machine());
     const char* name = preference_text(manager, kNetworkId);
@@ -849,7 +854,7 @@ int Hub::on_go_ahead_msg(InboundMsgCtx* context)
     desc.set_content(request_bytes.data());
     desc.set_byte_count(static_cast<uint16_t>(writer.position()));
     desc.set_ident(MessageId::kJoinRequest);
-    desc.set_compression(2); // LZSS (in the peer mode it goes as THUGPRO's LZHAM: compress_message)
+    desc.set_compression(2); // LZSS (NOT ORIGINAL: to a THUGPRO host as its LZHAM - the outbound check, net_outbound.h)
     if (context->sender_conn()->is_off_machine()) {
         desc.set_queue(NetMessageInfo::kLaneOrdered);
     }

@@ -21,14 +21,9 @@ int rle_compress(std::span<const uint8_t> input, std::span<uint8_t> output);
 // size, or -1 (*out_size untouched) if it wouldn't fit.
 int rle_decompress(std::span<const uint8_t> input, std::span<uint8_t> output, int* out_size);
 // 0x00454E30: the message (*msg_id, *length, data) compressed with `method` (1 RLE, 2 LZSS - NOT ORIGINAL: 3 LZHAM,
-// THUGPRO's, net_lzham.h; and in the THUGPRO peer mode 2 goes as 3) into a new buffer
+// THUGPRO's, net_lzham.h) into a new buffer
 // (the default heap), *msg_id then 0x12 and *length the new length; null (nothing changed) if it came out no
 // smaller than the data. Debug output gives the sizes.
 uint8_t* compress_message(wire::MessageId* msg_id, uint16_t* length, const void* data, char method);
-
-// NOT ORIGINAL - the question "is the THUGPRO peer mode on?" (compress_message sends LZSS as LZHAM then), answered by
-// the session code, which installs it. Not set: off.
-using PeerModeQuery = bool (*)();
-void set_peer_mode_query(PeerModeQuery query);
 
 } // namespace net

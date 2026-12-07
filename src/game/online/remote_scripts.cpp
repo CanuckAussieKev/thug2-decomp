@@ -39,7 +39,7 @@ constexpr uint32_t kIntArray = kind_bit(QbValueKind::kArray);
 // A line of text a peer may have shown (THUGPRO's own messages are a chat line or a panel message).
 constexpr uint32_t kMostText = 256;
 
-// The 0x48 scripts THUGPRO's release sends (TP-R15): its scripting cfuncs' Script::RunScript(..., true) - its
+// The 0x48 scripts THUGPRO's release sends (TP-R16): its scripting cfuncs' Script::RunScript(..., true) - its
 // Server_ShowMessage / Server_ShowMessageClient (msg), THUGPRO_AutoserverUpdateTimer (time),
 // THUGPRO_AutoserverSetGamesPlayed / SetGamesToPlay (games) - and its Server_RunScript's own list
 // (create_console_message, ScavengerHunt_set_pickup_model and firefight_set_projectile_type, value=) - with the

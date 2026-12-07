@@ -30,15 +30,7 @@ constexpr int kRunCode = 0x80;    // a run of n bytes: 0x80 + n - 2
 constexpr int kMethodRle = 1;
 constexpr int kMethodLzss = 2;
 
-PeerModeQuery& peer_mode_query()
-{
-    static PeerModeQuery query{nullptr};
-    return query;
-}
-
 } // namespace
-
-void set_peer_mode_query(PeerModeQuery query) { peer_mode_query() = query; }
 
 // 0x00454A60
 int rle_compress(std::span<const uint8_t> input, std::span<uint8_t> output)
@@ -164,12 +156,8 @@ int rle_decompress(std::span<const uint8_t> input, std::span<uint8_t> output, in
 // 0x00454E30
 uint8_t* compress_message(wire::MessageId* msg_id, uint16_t* length, const void* data, char method)
 {
-    // NOT ORIGINAL: in the THUGPRO peer mode LZSS goes as THUGPRO's LZHAM. THUGPRO's receivers don't expand LZSS
-    // (its patch over handle_compressed_messages' method test), and its senders turn THUG2's two LZSS messages - the join
-    // request (80) and player create (34) - into LZHAM (TP-R11).
-    if (method == kMethodLzss && peer_mode_query() != nullptr && peer_mode_query()()) {
-        method = static_cast<char>(lzham::kMethod);
-    }
+    // (NOT ORIGINAL: method 3 is THUGPRO's LZHAM - TP-R11. Which method each receiving game gets - LZSS for THUG2's,
+    // LZHAM for THUGPRO's - is the outbound check's choice: game/online/net_outbound.h.)
     // The whole message - id, length, data - is compressed.
     const int size = static_cast<uint16_t>(*length + 3); // (16 bits: wraps for a length of 0xFFFD up)
     int compressed_size = 0;

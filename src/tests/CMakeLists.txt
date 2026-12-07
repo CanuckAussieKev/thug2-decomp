@@ -10,7 +10,8 @@ if(TARGET thug2_wire)
         format_check_files.cpp
         format_check_demo.cpp
         format_check_surface.cpp
-        format_check_gate.cpp)
+        format_check_gate.cpp
+        format_check_outbound.cpp)
     target_link_libraries(thug2_format_check PRIVATE thug2_wire)
 endif()
 

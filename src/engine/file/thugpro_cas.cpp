@@ -77,6 +77,7 @@ struct ThugproCasState {
     // through served_ - the file system's threads read it).
     std::unique_ptr<const std::set<std::string>> served_files_;
     std::atomic<const std::set<std::string>*> served_{nullptr};
+    std::set<uint32_t> added_parts_; // the desc ids appended to our lists (the main thread's)
 };
 
 ThugproCasState& thugpro_cas_state()
@@ -589,6 +590,9 @@ void load_once()
                     part->put_name_key(checksums::Name{0U}, kNoRandom);
                 }
                 target.ours->set_struct(old + static_cast<uint32_t>(k), part);
+                if (uint32_t desc = 0; part->read_hash_value(kDescId, &desc, 0)) {
+                    thugpro_cas_state().added_parts_.insert(desc);
+                }
             }
             ++lists;
         }
@@ -609,5 +613,7 @@ void load_once()
         setting == 1 ? "hidden from our menus" : "offered in our CAS menus too: thugpro_parts=2", skipped,
         static_cast<int>(their_files().size()));
 }
+
+bool is_added_part(uint32_t desc) { return thugpro_cas_state().added_parts_.contains(desc); }
 
 } // namespace objects::thugpro_cas

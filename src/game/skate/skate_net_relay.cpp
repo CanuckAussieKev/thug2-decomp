@@ -22,6 +22,7 @@
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
 #include "base/maths/vec4.h"
+#include "game/online/net_outbound.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
 #include "engine/gfx/engine_geom.h"
@@ -431,6 +432,8 @@ int SkateNet::handle_player_value48(net::InboundMsgCtx* context)
 // 0x0056A000
 int SkateNet::handle_relay(net::InboundMsgCtx* context)
 {
+    // NOT ORIGINAL: the sender's game, for the outbound check (its chat layout and values - net_outbound.h)
+    const online::outbound::RelayOrigin origin(context->sender_conn());
     PlayerSearch search;
     PlayerRecord* sender = by_connection(context->sender_conn());
     if (!sender) {
@@ -485,6 +488,8 @@ int SkateNet::handle_relay(net::InboundMsgCtx* context)
 // 0x0056A170
 int SkateNet::handle_relay_nearby(net::InboundMsgCtx* context)
 {
+    // NOT ORIGINAL: the sender's game, for the outbound check (its chat layout and values - net_outbound.h)
+    const online::outbound::RelayOrigin origin(context->sender_conn());
     PlayerSearch search;
     PlayerRecord* sender = by_connection(context->sender_conn());
     if (!sender) {
@@ -522,6 +527,8 @@ int SkateNet::handle_relay_nearby(net::InboundMsgCtx* context)
 // 0x0056A2D0
 int SkateNet::handle_relay_sequenced(net::InboundMsgCtx* context)
 {
+    // NOT ORIGINAL: the sender's game, for the outbound check (its chat layout and values - net_outbound.h)
+    const online::outbound::RelayOrigin origin(context->sender_conn());
     online::Hub* net = online::online_hub();
     PlayerSearch search;
     PlayerRecord* sender = by_connection(context->sender_conn());

@@ -20,7 +20,7 @@
 //        declared_calls.h). The game sends no object with it (always "none"); the script must be a script.
 //   0x48 (run a script with parameters): THUG2 never sends it (every caller of 0x00475790 passes replicate = 0) - none
 //        admitted from THUG2 peers. THUGPRO's release sends it from its host for a few scripts of its own (its scripting
-//        cfuncs: its server messages, its autoserver's counters, two game-mode settings - TP-R15 in the THUGPRO compat
+//        cfuncs: its server messages, its autoserver's counters, two game-mode settings - TP-R16 in the THUGPRO compat
 //        register): in the THUGPRO peer mode only those, from the host, with no object and only their parameters
 //        (names, kinds, string lengths). THUG2 has none of those scripts but create_console_message: the others aren't
 //        found and do nothing.

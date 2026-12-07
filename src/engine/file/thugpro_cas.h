@@ -41,6 +41,10 @@ void load_once();
 // of one of THUGPRO's added parts, in its install: its full path in `path`.
 bool file_path(const char* relative, std::span<char, file::kOverlayPathSize> path);
 
+// Whether part `desc` (a desc_id) is one of THUGPRO's this load appended to our lists: a part THUG2's players haven't
+// (the outbound network check, game/online/net_outbound.h, never sends one to them).
+bool is_added_part(uint32_t desc);
+
 // --- the pieces (exposed for the self-tests) -------------------------------------------------------------------------
 
 // An archive's (.prx) files named in `names` (lower case, '\'), decompressed; false if it isn't one.
