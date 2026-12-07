@@ -14,6 +14,17 @@ if(TARGET thug2_wire)
     target_link_libraries(thug2_format_check PRIVATE thug2_wire)
 endif()
 
+# NOT ORIGINAL - thug2_netin_check.exe: the received network messages' checks fuzzed offline - every message id through
+# the rules the game checks them with (wire/inbound_rules.h), the decompressors (engine/net/net_expand.cpp, built in
+# here: they use no heap or connection) and the structure checker; no sockets (src/tests/netin_check.cpp). Under
+# AddressSanitizer: configure a build of its own with /fsanitize=address in CMAKE_C_FLAGS / CMAKE_CXX_FLAGS (MSVC x64,
+# not Debug: /RTC can't go with it) and build just this target.
+if(TARGET thug2_wire AND TARGET lzham)
+    add_executable(thug2_netin_check netin_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/net/net_expand.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/net/net_lzham.cpp")
+    target_link_libraries(thug2_netin_check PRIVATE thug2_wire lzham)
+endif()
+
 # NOT ORIGINAL - thug2_video_check.exe: a video the game wrote (a demo saved as a video, -encode-video) read back with
 # the game's own FFmpeg DLLs - codec, size, frame rate, frame count - and frames saved as PNG (src/tests/video_check.cpp).
 if(TARGET thug2_platform)

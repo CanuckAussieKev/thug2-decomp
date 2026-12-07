@@ -51,6 +51,10 @@ inline uint8_t* decode_from_bytes(Struct* structure, uint8_t* buffer, size_t siz
 {
     return mutable_within(buffer, decode_from_bytes(structure, static_cast<const uint8_t*>(buffer), size));
 }
+// NOT ORIGINAL: the lengths of the two name lists a buffer's names index (what an index from outside is checked
+// against: formats/struct_buffer_format.h).
+void name_list_sizes(uint32_t* short_names, uint32_t* medium_names);
+
 // 0x0047A440: the array emptied and filled from the buffer; returns the end.
 const uint8_t* read_array_from_buffer(Array* array, const uint8_t* buffer, size_t size);
 

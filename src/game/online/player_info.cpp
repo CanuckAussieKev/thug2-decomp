@@ -175,7 +175,16 @@ void PlayerRecord::set_face_texture_data(const uint8_t* bytes, uint32_t size)
     memory::Hub* memory = memory::Hub::get_pull();
     memory->enter_heap_scope(memory->net_misc_heap());
     auto id = static_cast<uint8_t>(skater_->ident()); // (the skater's object id)
+    // NOT ORIGINAL: the face kept before is freed (the original leaked it: a player sending its face again and again
+    // filled the heap), and a heap too full for the new one keeps none
+    if (face_texture_data_) {
+        memory::Hub::dealloc(face_texture_data_);
+    }
     face_texture_data_ = static_cast<uint8_t*>(memory::alloc(size + 1));
+    if (!face_texture_data_) {
+        memory::Hub::get_pull()->leave_heap_scope();
+        return;
+    }
     const std::span<uint8_t> face(face_texture_data_, size + 1);
     core::at(face, 0) = id;
     std::memcpy(face.subspan(1).data(), bytes, size);

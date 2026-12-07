@@ -612,11 +612,14 @@ int SkateNet::handle_scores(net::InboundMsgCtx* context)
     for (int i = 0; i < message->count; ++i) {
         const int8_t id = core::at(message->entries, i).id;
         const int value = core::at(message->entries, i).score;
-        objects::Entity* object = objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(static_cast<int>(id)));
-        if (!object) {
+        // (NOT ORIGINAL: the skater with the id - the original took any object with it as a skater; the same object
+        // for a skater's id)
+        objects::Rider* skater = objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(static_cast<int>(id)))
+                                     ? skate->get_rider_by_number(static_cast<uint32_t>(static_cast<int>(id)))
+                                     : nullptr;
+        if (!skater) {
             continue;
         }
-        auto* skater = core::down_cast<objects::Rider>(object);
         modules::PointTally* score = nullptr;
         if (!goals::game_mode()->is_true(kShouldModulateColor) && goals::game_mode()->keeps_move_points()) {
             if (skater->is_local_skater() != 0U) { // (a local skater keeps its own)
@@ -628,7 +631,7 @@ int SkateNet::handle_scores(net::InboundMsgCtx* context)
             if (goals::game_mode()->get_name_key() == kNetFirefight && (skater->is_local_skater() == 0U) &&
                 score->get_total_score() > 0 && value == 0) {
                 // Eliminated.
-                if (PlayerRecord* player = find_player_slot_by_obj(object->ident())) {
+                if (PlayerRecord* player = find_player_slot_by_obj(skater->ident())) {
                     player->mark_eliminated();
                 }
                 script::StructPtr params = script::make_struct();

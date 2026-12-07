@@ -564,8 +564,9 @@ int SkateNet::handle_scavenger_collected(net::InboundMsgCtx* context)
             total += player->num_placed();
         }
         goals::MatchRules* mode = goals::game_mode();
-        const int collected =
-            (mode->is_squad_match() != 0) ? net->get_squad_points(collector->team()) : score_total(score);
+        // (NOT ORIGINAL: a skater without a score counts none - the original read through null)
+        const int own = score ? score_total(score) : 0;
+        const int collected = (mode->is_squad_match() != 0) ? net->get_squad_points(collector->team()) : own;
         net::NetMessageInfo desc;
         std::array<uint8_t, 2> left{};
         if (collected == total) {
@@ -580,7 +581,7 @@ int SkateNet::handle_scavenger_collected(net::InboundMsgCtx* context)
                 }
             }
             goals::Objective* goal = goals::get_objective_board()->get_goal(kScavengerCollectPeriod, 1);
-            if (goal->is_operative()) {
+            if (goal && goal->is_operative()) { // (NOT ORIGINAL: no such goal - read through null)
                 goal->expire();
             }
         } else {
@@ -589,7 +590,7 @@ int SkateNet::handle_scavenger_collected(net::InboundMsgCtx* context)
             if (collected == total - kHuntNearEnd &&
                 !commands::cfunc_in_split_screen_game(nullptr, script::Context())) {
                 count = kHuntNearEnd;
-            } else if (score_total(score) == total - 1 &&
+            } else if (own == total - 1 &&
                        !commands::cfunc_in_split_screen_game(nullptr, script::Context())) {
                 count = 1;
             }
@@ -722,6 +723,9 @@ int SkateNet::handle_graffiti_texture(net::InboundMsgCtx* context)
             player = by_object_id(net_relay_object_id());
         }
         uint32_t parts = 0;
+        if (player && !skater_of(player)) { // NOT ORIGINAL: a player without a skater (read through null)
+            return 4;
+        }
         if (player) {
             parts = reader.u32();
             if (!reader.ok()) { // NOT ORIGINAL: too short - dropped
@@ -785,8 +789,6 @@ int SkateNet::handle_graffiti_texture(net::InboundMsgCtx* context)
 int SkateNet::handle_face_texture(net::InboundMsgCtx* context)
 {
     const online::Hub* net = online::online_hub();
-    void* memory = memory::alloc_zeroed(kFaceSkinBytes);
-    void* texture = memory ? memory::construct_in<gfx::FaceSkin>(memory) : nullptr;
     auto* data = context->body();
     uint32_t size = context->body_size();
     PlayerRecord* player = nullptr;
@@ -803,7 +805,8 @@ int SkateNet::handle_face_texture(net::InboundMsgCtx* context)
         --size;
         player = by_object_id(id);
     }
-    // (quirk kept: the texture is leaked here)
+    // (NOT ORIGINAL: the texture is made once the player and skater are known - the original made it first and leaked
+    // it when there were none, a block of 0x449C bytes a message; and a heap too full for it drops the message)
     if (!player) {
         return 4;
     }
@@ -811,7 +814,11 @@ int SkateNet::handle_face_texture(net::InboundMsgCtx* context)
     if (!skater) {
         return 4;
     }
-    Expects(texture != nullptr);
+    void* memory = memory::alloc_zeroed(kFaceSkinBytes);
+    void* texture = memory ? memory::construct_in<gfx::FaceSkin>(memory) : nullptr;
+    if (!texture) {
+        return 4;
+    }
     static_cast<gfx::FaceSkin*>(texture)->read_from(std::span<const uint8_t>(data, size));
     static_cast<gfx::FaceSkin*>(texture)->mark_usable(true);
     auto* model = skater->fetch_module(kModel);
@@ -823,7 +830,9 @@ int SkateNet::handle_face_texture(net::InboundMsgCtx* context)
         net::AppHost* app = context->receiver_app();
         PlayerRecord* sender = by_connection(context->sender_conn());
         sender->set_face_texture_data(context->body(), context->body_size());
-        for (PlayerRecord* other = search.get_first(true); other; other = search.get_next(true)) {
+        // (NOT ORIGINAL: none kept - the heap full - none streamed)
+        for (PlayerRecord* other = sender->get_face_texture_data() ? search.get_first(true) : nullptr; other;
+             other = search.get_next(true)) {
             if ((other->is_own_player() != 0) || other == sender) {
                 continue;
             }
@@ -926,9 +935,9 @@ int SkateNet::handle_skater_messages(net::InboundMsgCtx* context)
 {
     auto* skate = static_cast<Skate*>(context->content());
     // the object (by the message's object id, read signed) and, for some, the skater too
-    auto object = [&](uint8_t id) {
-        return objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(static_cast<int8_t>(id)));
-    };
+    // (NOT ORIGINAL: only a skater - the original took any object with the id, then read it as a skater; the same
+    // object for a skater's id)
+    auto object = [&](uint8_t id) -> const objects::Entity* { return relayed_skater(skate, id); };
     auto skater = [&](uint8_t id) { return relayed_skater(skate, id); };
     // (the messages: wire/skater_messages.h; NOT ORIGINAL: one too short for its fields is dropped - the
     // original read on past its end)
@@ -1205,7 +1214,7 @@ int SkateNet::handle_place_tag(net::InboundMsgCtx* context)
         return 4;
     }
     PlayerRecord* player = by_object_id(message.object_id);
-    if (!player) {
+    if (!player || !skater_of(player)) { // (NOT ORIGINAL: !skater_of - a player without a skater read through null)
         return 4;
     }
     auto* tagging = core::down_cast<objects::TaggingComponent>(skater_of(player)->fetch_module(kTagging));
@@ -1226,7 +1235,9 @@ int SkateNet::on_sparks_msg(net::InboundMsgCtx* context)
     if (!reader.ok()) { // NOT ORIGINAL: empty - dropped
         return 4;
     }
-    auto* object = core::down_cast<objects::Rider>(objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(id)));
+    // (NOT ORIGINAL: the skater with the id - the original took any object with it as a skater; the same object for
+    // a skater's id)
+    auto* object = static_cast<objects::Rider*>(relayed_skater(static_cast<Skate*>(context->content()), static_cast<uint8_t>(id)));
     if (!object) {
         return 1;
     }
@@ -1385,7 +1396,8 @@ int SkateNet::handle_skater_channel(net::InboundMsgCtx* context)
         return 4;
     }
     const int id = int{static_cast<int8_t>(message.first)};
-    objects::Entity* object = objects::ObjectHubBase::look_up_entity(static_cast<uint32_t>(id));
+    // (NOT ORIGINAL: the skater with the id, as handle_skater_messages - the original took any object with it)
+    objects::Entity* object = relayed_skater(static_cast<Skate*>(context->content()), message.first);
     if (!object) {
         return 1;
     }

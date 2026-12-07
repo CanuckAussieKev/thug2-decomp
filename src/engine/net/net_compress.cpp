@@ -119,47 +119,7 @@ int rle_compress(std::span<const uint8_t> input, std::span<uint8_t> output)
     }
 }
 
-// 0x00454C20
-int rle_decompress(std::span<const uint8_t> input, std::span<uint8_t> output, int* out_size)
-{
-    core::Cursor<const uint8_t> in(input);
-    core::Cursor<uint8_t> out(output);
-    int size = static_cast<int>(input.size());
-    int written = 0;
-    while (size != 0) {
-        const uint8_t code = *in++;
-        --size;
-        if (code < kRunCode) {
-            // code + 1 bytes as they are. (A code longer than what's left reads on past the end, as the
-            // original does: `size` goes below 0 and the loop doesn't stop there.)
-            uint8_t copied = 0;
-            for (bool again = true; again; again = copied <= code) {
-                if (written >= *out_size) {
-                    return -1;
-                }
-                *out++ = *in++;
-                ++written;
-                --size;
-                ++copied;
-            }
-        } else {
-            const int count = (code & 0x7F) + 2;
-            uint8_t copied = 0;
-            for (bool again = true; again; again = std::cmp_less(copied, count)) {
-                if (written >= *out_size) {
-                    return -1;
-                }
-                *out++ = *in;
-                ++written;
-                ++copied;
-            }
-            ++in;
-            --size;
-        }
-    }
-    *out_size = written;
-    return 0;
-}
+// 0x00454C20 rle_decompress: net_expand.cpp (with the received streams' other decoders).
 
 // 0x00454E30
 uint8_t* compress_message(wire::MessageId* msg_id, uint16_t* length, const void* data, char method)

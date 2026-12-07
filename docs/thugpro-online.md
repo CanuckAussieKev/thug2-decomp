@@ -164,6 +164,15 @@ desync. What does cross:
   source.
 - Risk: our net library is equivalent to the original by the self-tests, so it's no worse than THUG2's against
   THUG2; the new risk is only in what we add for THUGPRO (decoders reading untrusted lengths: bound them).
+- Received messages (2026-12): every peer is treated as one that may send anything. Each received game message is
+  checked once, before its handlers, against a rule for its id and receiver (src/wire/inbound_rules.h: sizes, texts,
+  counts, structure bytes, the object updates' bit stream, team / player / skater indexes, names that must exist;
+  applied by src/game/online/net_guards.cpp on every path - packet, compressed, sequenced, stream). Failing ones are
+  dropped and logged once a player and reason. The transport bounds what one peer can make us hold (stream size and
+  count, sequenced messages queued ahead, clock stamps a packet), its decompressors take a stream only when it expands
+  to exactly its header's size (src/engine/net/net_expand.cpp), and script structures from the network are checked
+  before they are read (src/formats/struct_buffer_format.h). `thug2_netin_check` fuzzes all of it offline, also
+  under AddressSanitizer.
 
 ## 10. Anything else
 

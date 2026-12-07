@@ -50,6 +50,9 @@ static_assert(sizeof(SoundInfo) == kSoundInfoBytes && offsetof(SoundInfo, checks
 THUG2_API uint8_t get_terrain_index(uint32_t checksum);
 // 0x00444310: the action (TA_*) of the sound table `table` (an unknown table reads address 8: a crash).
 uint32_t get_table_action(uint8_t table);
+// NOT ORIGINAL: whether `table` is a sound table (get_table_action reads an unknown one through null; a table number
+// from the network is checked with this first - online::guards).
+bool is_sound_table(uint8_t table);
 // 0x00444360: the checksum of the terrain with index `terrain` (0 if there's none).
 uint32_t fetch_surface_key(uint8_t terrain);
 // 0x004443B0: the index of the sound table of type `type` (TABLE_*; 0 if there's none).

@@ -385,6 +385,9 @@ int handle_cd_key_answer(net::InboundMsgCtx* context)
 {
     Hub* manager = manager_of(context);
     const PlayerRecord* player = find_player_by_sender(manager, context->sender_conn());
+    if (!player || !player->skater()) { // NOT ORIGINAL: from no player, or one without a skater (read through null)
+        return kContinue;
+    }
     const uint32_t id = player->skater()->ident(); // its skater's id
     manager->managers().rating_service()->set_player_auth(static_cast<int>(id), net::wire::text_of(context->body()));
     return kContinue;

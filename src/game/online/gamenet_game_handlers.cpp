@@ -376,6 +376,9 @@ int handle_selected_goals(net::InboundMsgCtx* context)
     const uint8_t show = reader.u8();
     for (uint32_t goal = reader.u32(); reader.ok() && (goal != 0U); goal = reader.u32()) {
         goals::Objective* entry = get_goal(goals, goal);
+        if (!entry) { // NOT ORIGINAL: a goal we haven't is skipped (the original read through null)
+            continue;
+        }
         entry->un_beat(); // (the original's vtable +0x74)
         entry->choose_one();
     }
@@ -455,6 +458,11 @@ int handle_goal_completed(net::InboundMsgCtx* context)
     }
     const PlayerRecord* player = find_player_slot_by_obj(manager, msg);
     const PlayerRecord* local = find_own_player_record(manager);
+    // (NOT ORIGINAL: no such player is dropped - the original read through null; the received-message check,
+    // net_guards, drops a message naming no player first)
+    if (!player) {
+        return kContinue;
+    }
     auto* objective = goal;
     objective->set_net_stage_flag(player_team(player)); // (the original's slot 0x70)
     if (!player_skater(player)) {
@@ -469,14 +477,16 @@ int handle_goal_completed(net::InboundMsgCtx* context)
             params->put_int(checksums::Name{kNumGoalsLeft}, total - done);
             get_run(kCompletedGoal, params.get());
         }
-        static_cast<goals::ObjectiveNpc*>(goal->ped())->remove_objective_npc();
+        if (goal->ped()) { // (NOT ORIGINAL: a goal without a pedestrian has none to remove)
+            static_cast<goals::ObjectiveNpc*>(goal->ped())->remove_objective_npc();
+        }
         return kContinue;
     }
     if (current) {
         current->get_top_objective_key();
         goal->get_top_objective_key();
     }
-    if (!is_squad_match() || player_team(local) != player_team(player)) {
+    if (!is_squad_match() || !local || player_team(local) != player_team(player)) { // (NOT ORIGINAL: !local)
         return kContinue;
     }
     // A teammate's: the goal (or the last of its chain) ended here too.
@@ -484,19 +494,23 @@ int handle_goal_completed(net::InboundMsgCtx* context)
     if (next->objective_key_ != 0U) {
         goals::Objective* last = goal;
         while (next && (next->objective_key_ != 0U)) {
-            last = get_goal(goals, next->objective_key_);
+            goals::Objective* following = get_goal(goals, next->objective_key_);
+            if (!following) { // NOT ORIGINAL: a chain naming a goal that doesn't exist ends there (read through null)
+                break;
+            }
+            last = following;
             next = last->sub_nodes();
         }
         last->get_win(); // (slot 0x3C)
-        if (last != current) {
-            Expects(current != nullptr);
+        if (last != current && current) { // (NOT ORIGINAL: no goal engaged - the original read through null)
             current->disengage(false, true); // (slot 0x34)
         }
     } else {
         objective->get_win();
     }
-    Expects(current != nullptr);
-    static_cast<goals::ObjectiveNpc*>(current->ped())->remove_objective_npc();
+    if (current && current->ped()) { // (NOT ORIGINAL: none engaged, or without a pedestrian: none removed)
+        static_cast<goals::ObjectiveNpc*>(current->ped())->remove_objective_npc();
+    }
     objective->mark_won(); // (slot 0x68)
     const int total = static_cast<goals::GoalManager*>(goals)->count_picked_objectives();
     const int done = static_cast<goals::GoalManager*>(goals)->count_objectives_cleared();
@@ -528,7 +542,9 @@ int handle_goal_started(net::InboundMsgCtx* context)
     }
     const char* text = nullptr;
     const PlayerRecord* player = find_player_slot_by_obj(manager, msg);
-    if (player_team(find_own_player_record(manager)) != player_team(player)) {
+    const PlayerRecord* local = find_own_player_record(manager);
+    // (NOT ORIGINAL: no such player, or none of our own, is dropped - the original read through null)
+    if (!player || !local || player_team(local) != player_team(player)) {
         return kContinue;
     }
     goal->get_objective_list_caption(&text);

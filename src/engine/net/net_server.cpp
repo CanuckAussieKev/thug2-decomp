@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <span>
 
 #include "engine/net/net_server.h"
@@ -235,9 +236,13 @@ int HostEnd::on_clock_sync_msg(InboundMsgCtx* context)
     if ((context->wire_options() & kPacketForeign) != 0U) {
         return kResultConsumed;
     }
-    // (no bounds check: more than 32 timestamps in a packet would overrun the list)
-    core::at(context->sequences_to_ack(), context->num_sequences_to_ack()) = net::wire::value_at<uint16_t>(context->body());
-    ++context->num_sequences_to_ack();
+    // (NOT ORIGINAL: a stamp past the list's room is not acked - the original wrote past the list when a packet
+    // held more than 32 timestamps)
+    if (std::cmp_less(context->num_sequences_to_ack(), context->sequences_to_ack().size())) {
+        core::at(context->sequences_to_ack(), context->num_sequences_to_ack()) =
+            net::wire::value_at<uint16_t>(context->body());
+        ++context->num_sequences_to_ack();
+    }
     return kResultPassOn;
 }
 
