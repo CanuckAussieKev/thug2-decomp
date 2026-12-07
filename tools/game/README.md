@@ -14,6 +14,17 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   or stops with a report; a second pull changes nothing. `status` says which files differ and which way. Hand-marked
   lights (and a file's `"outside": "none"`) are never replaced by a draft, a collect, an install (`--force` too) or a
   pull - `light_merge.ts`.
+- `lan_test.ps1 [-Level BO] [-Mode combomambo] [-Address 127.0.0.1] -Steps "host: lan_chat hi | join: lan_chat hello | host: lan_level zoo | both: wait 300"` (steps separated by `|`) -
+  a two-instance LAN test (game/online/lan_test.h): the host in C:\Games\THUG2-1 and the joiner in C:\Games\THUG2-2 (`-HostGame` /
+  `-JoinGame`), both held under the game lock by the caller (`game_lock.ps1 -Action acquire -Owner <you> -Game <folder>`, a build
+  deployed with `deploy_build.ps1 -NoEditorTools`), muted, behind other windows, `allow_multiple_instances=1`. It starts the
+  host (`host_lan`, `waitfor lan`), then the joiner (`join_lan`, `waitfor lan`), runs the `-Steps` in order (`host:` /
+  `join:` / `both:` + an automation command, each waited for) and quits both; their logs, status files and command files go
+  to `out\lan_test` (`-LogDir`). Without the script: `thug2-decomp.exe -host-lan [<level> [<mode>]]` / `-join-lan <address[:port]>`
+  (or `[network] host_lan=` / `join_lan=` in thug2-decomp.ini) start straight into a LAN game once the main menu is up; the
+  automation commands `host_lan`, `join_lan`, `lan_chat <text>`, `lan_level <level>` and `waitfor lan` (src/devtools/automation.h)
+  do the same on a running game. LAN only: loopback / private / link-local addresses (default 127.0.0.1); nothing is reported to
+  GameSpy; the commands refuse while the game is online. Exit codes: 0 ok, 1 a step failed, 2 not started, 5 a game in trouble.
 - `make_workspace.ps1 -Number <n>` - makes or refreshes C:\Games\THUG2-<n> as a mirror of the main install (1280x720
   window, allow_multiple_instances=1, debug_collision=0). Refuses while its lock is held or a game runs. Refresh a
   workspace before giving it to a new agent, so it starts from main.

@@ -81,7 +81,7 @@ std::string describe(const OrderCode& command)
         return "wait " + std::to_string(command.frames);
     case Op::kWaitFor: {
         static const auto kConditions =
-            std::to_array<const char*>({"?", "ready", "frontend", "ingame", "level", "menu", "focus", "fe", "pt"});
+            std::to_array<const char*>({"?", "ready", "frontend", "ingame", "level", "menu", "focus", "fe", "pt", "lan", "lanplayers"});
         std::string text = std::string("waitfor ") + ::core::at(kConditions, static_cast<int>(command.condition));
         if (!command.target.empty()) {
             text += " " + command.target;
@@ -98,6 +98,13 @@ std::string describe(const OrderCode& command)
         return "fe " + command.target;
     case Op::kQuit:
         return "quit";
+    case Op::kLan: {
+        std::string text = command.target;
+        for (const Param& param : command.params) {
+            text += " " + param.text;
+        }
+        return text;
+    }
     case Op::kScreenshot:
         return "screenshot";
     case Op::kClip:

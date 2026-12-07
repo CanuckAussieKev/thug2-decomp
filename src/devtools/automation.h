@@ -105,6 +105,16 @@ class Struct;
 //                                         the same ray through the game's own collision (a collision feeler, movable
 //                                         objects included): "hit <distance> point <x y z> normal <x y z> face <f>
 //                                         object <checksum>" or "miss". In a level only.
+//   host_lan [<level> [<mode>]]           host a LAN game, as -host-lan (game/online/lan_test.h): the menus' host path
+//                                         without the menus, LAN mode, nothing reported to GameSpy; the main menu up
+//   join_lan [<address[:port]>]           join the LAN game at that address (default 127.0.0.1:5153; only a loopback,
+//                                         private or link-local one - anything else is refused)
+//   lan_chat <text>                       a chat line to the other players (in a LAN game only)
+//   lan_level <level>                     the level change the host options ask for (in a LAN game only)
+//   waitfor lan [seconds]                 until the LAN game is up (the host serving / the client joined, the skater there)
+//   waitfor lanplayers <n> [seconds]      until the LAN game has at least n players
+//   (the LAN commands are the only ones that run in a network game besides wait / waitfor / echo / quit - and only in
+//   a LAN one; every other command stays refused while a game is online or a network one)
 //   echo <text>                           logged and shown as the result (a marker for tools)
 //   console <line>                        the developer console's command (console.h), its output logged and the result
 //   screenshot                            a picture as the screenshot key takes it (devtools/screenshot.h: the picture
@@ -185,9 +195,10 @@ enum class Op : uint8_t {
     kTrace,
     kFrontend,
     kRayProbe,      // NOT ORIGINAL (ray tracing, R2): rtprobe
-    kCollisionProbe // colprobe
+    kCollisionProbe, // colprobe
+    kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
 };
-enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference };
+enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };
 
 struct Param {
     enum class Kind : uint8_t { kBitMark, kInteger, kFloat, kChars, kName } kind{};

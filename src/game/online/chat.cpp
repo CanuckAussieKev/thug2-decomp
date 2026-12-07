@@ -1,6 +1,7 @@
 // Contains code from PartyMod (MIT, (c) 2024 PARTYMANX) - see THIRD_PARTY_NOTICES.md (PartyMod's changes in it).
 
 #include "game/online/chat.h"
+#include "game/online/lan_test.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -223,6 +224,7 @@ int on_chat_msg(net::InboundMsgCtx* context)
         text::format_to(line, "\\c%i%s\\c0 : %s", static_cast<int8_t>(chat.color) + 2, chat.name.data(),
                         chat.text.data());
     }
+    lan_test::note_chat_line(line.data()); // (NOT ORIGINAL: a LAN test's log)
     gsl::owner<ParamBag*> params = new_script_struct();
     append_word(params, kText, line.data());
     launch_script(kShowChatScript, params);

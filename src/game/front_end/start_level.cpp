@@ -444,6 +444,27 @@ bool read_in(const char* name, std::string* why)
     return true;
 }
 
+bool level_loadable(const std::string& name, std::string* why)
+{
+    std::string level = name;
+    if (_strnicmp(level.c_str(), "load_", kLoadPrefixLength) != 0) {
+        level = "Load_" + level;
+    }
+    if (!is_script(name_hash(level.c_str()))) {
+        if (why) {
+            *why = level + " isn't a level's load script";
+        }
+        return false;
+    }
+    if (!scene_installed(level.substr(kLoadPrefixLength))) {
+        if (why) {
+            *why = level + ": the level's scene isn't installed";
+        }
+        return false;
+    }
+    return true;
+}
+
 bool read_in_load(uint32_t load, bool edited_copy, std::string* why)
 {
     const char* name = script::look_up_hash_name(load);

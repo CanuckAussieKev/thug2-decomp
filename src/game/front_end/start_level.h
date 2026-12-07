@@ -72,6 +72,9 @@ ext::Extension& extension();
 // why in `why` if given) for an unknown level or one whose scene isn't installed. (Also the automation channel's
 // `level` command - devtools/automation.h.)
 bool read_in(const char* name, std::string* why);
+// NOT ORIGINAL - whether the level `name` (with or without Load_) can be loaded: its load script exists and its scene is
+// installed (what read_in checks, without starting anything; the LAN test's hosting uses it). False - why in `why`.
+bool level_loadable(const std::string& name, std::string* why);
 // NOT ORIGINAL - the same for the level whose load script's checksum is `load` (the level editor's Start page and Open
 // Level: editor/level_editor_shell.h), from the main menu or from a level's pause menu (the game's own change of level:
 // the level select's). `edited_copy`: the level editor's edited copy of it, as the level select's EDITED LEVELS entry

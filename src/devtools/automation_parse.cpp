@@ -35,6 +35,7 @@ constexpr std::size_t kMaxIntegerDigits = 9;
 constexpr std::size_t kMaxNumberTextLength = 10;
 
 constexpr int kMaxWaitSeconds = 3600; // the longest timeout a command takes, in seconds
+constexpr int kMaxLanPlayers = 16;    // waitfor lanplayers: the most players it waits for
 constexpr int kMaxHoldFrames = 3600;
 constexpr int kMaxPressFrames = 600;
 constexpr int kMaxStallFrames = 36000;
@@ -385,6 +386,16 @@ bool parse_waitfor(const CommandWords& words, OrderCode& command, std::string* e
         command.condition = Condition::kFrontEnd;
     } else if (what == "ingame") {
         command.condition = Condition::kInGame;
+    } else if (what == "lan") {
+        command.condition = Condition::kLan;
+    } else if (what == "lanplayers") {
+        command.condition = Condition::kLanPlayers;
+        int players = 0;
+        if (count < 3 || !read_count(::core::at(tokens, 2), 1, kMaxLanPlayers, &players)) {
+            return fail_with(error, "waitfor lanplayers <n> [seconds]");
+        }
+        command.target = ::core::at(tokens, 2);
+        next = 3;
     } else if (what == "pt") {
         command.condition = Condition::kPathReference; // (round MV: the asked reference saved)
     } else if (what == "level" || what == "menu" || what == "focus") {
@@ -609,6 +620,43 @@ bool parse_clip(const CommandWords& words, OrderCode& command, std::string* erro
     return true;
 }
 
+// host_lan [level [mode]] | join_lan [address] | lan_chat <text> | lan_level <level> (game/online/lan_test.h): `target` the
+// verb, `params` one string parameter for each argument.
+bool parse_lan(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kLan;
+    command.target = words.keyword;
+    auto add = [&](const std::string& text) {
+        command.params.push_back({.kind = Param::Kind::kChars, .name = "", .text = text, .integer = 0, .real = 0.0F});
+    };
+    if (words.keyword == "lan_chat") {
+        const std::string text = get_rest(*words.line);
+        if (text.empty()) {
+            return fail_with(error, "lan_chat <text>");
+        }
+        add(text);
+    } else if (words.keyword == "lan_level") {
+        if (tokens.size() != 2 || !is_identifier(::core::at(tokens, 1))) {
+            return fail_with(error, "lan_level <level>");
+        }
+        add(::core::at(tokens, 1));
+    } else if (words.keyword == "join_lan") {
+        if (tokens.size() > 2) {
+            return fail_with(error, "join_lan [<address[:port]>]");
+        }
+        add(tokens.size() == 2 ? ::core::at(tokens, 1) : "");
+    } else {
+        if (tokens.size() > 3 || (tokens.size() > 1 && !is_identifier(::core::at(tokens, 1))) ||
+            (tokens.size() > 2 && !is_identifier(::core::at(tokens, 2)))) {
+            return fail_with(error, "host_lan [<level> [<mode>]]");
+        }
+        add(tokens.size() > 1 ? ::core::at(tokens, 1) : "");
+        add(tokens.size() > 2 ? ::core::at(tokens, 2) : "");
+    }
+    return true;
+}
+
 struct CommandParser {
     const char* keyword;
     bool (*parse)(const CommandWords& words, OrderCode& command, std::string* error);
@@ -637,6 +685,10 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "screenshot", .parse = parse_screenshot},
     {.keyword = "clip", .parse = parse_clip},
     {.keyword = "quit", .parse = parse_quit},
+    {.keyword = "host_lan", .parse = parse_lan},
+    {.keyword = "join_lan", .parse = parse_lan},
+    {.keyword = "lan_chat", .parse = parse_lan},
+    {.keyword = "lan_level", .parse = parse_lan},
 });
 
 } // namespace

@@ -22,6 +22,7 @@
 #include "engine/ui/screen_element.h"
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
+#include "game/online/lan_test.h"
 #include "game/rider/test_view.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_path.h"
@@ -77,6 +78,10 @@ bool condition_holds(const OrderCode& command)
         return (current_load_state() != 0U) && !in_front_end() && skater_present() &&
                !((front_end != nullptr) && front_end->is_paused());
     }
+    case Condition::kLan:
+        return online::lan_test::game_up();
+    case Condition::kLanPlayers:
+        return online::lan_test::game_up() && online::lan_test::player_count() >= std::atoi(command.target.c_str());
     case Condition::kPathReference: {
         // (round MV) the reference `pt ref` asked for is saved
         const render::rt::path::PathReferenceRequest asked = render::rt::path::path_reference_request();
@@ -363,8 +368,9 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
     }
     get_log("automation: %s", runner.text.c_str());
     std::string why = refusal_by_name(command);
+    // (the LAN commands check for themselves: online / a non-LAN network game refuses them - game/online/lan_test.h)
     if (why.empty() && command.op != Op::kStall && command.op != Op::kEcho && command.op != Op::kQuit &&
-        command.op != Op::kWaitFor) {
+        command.op != Op::kWaitFor && command.op != Op::kLan) {
         why = net_refusal();
     }
     if (!why.empty()) {
@@ -395,6 +401,26 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
     case Op::kEcho:
         get_finish(runner, command.target);
         return true;
+    case Op::kLan: {
+        std::string failed;
+        const auto arg = [&](std::size_t i) { return i < command.params.size() ? command.params[i].text : std::string(); };
+        bool done = false;
+        if (command.target == "host_lan") {
+            done = online::lan_test::host_game(arg(0), arg(1), &failed);
+        } else if (command.target == "join_lan") {
+            done = online::lan_test::join_game(arg(0), &failed);
+        } else if (command.target == "lan_chat") {
+            done = online::lan_test::chat(arg(0), &failed);
+        } else {
+            done = online::lan_test::change_level(arg(0), &failed);
+        }
+        if (done) {
+            get_finish(runner, "ok");
+        } else {
+            get_fail(runner, failed, true);
+        }
+        return true;
+    }
     case Op::kConsole: {
         const std::string output = devtools::console::submit(command.target);
         // (a line of the log each: a long answer - `rt census`'s - isn't cut at the log's line width)

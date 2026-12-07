@@ -53,6 +53,7 @@ constexpr size_t kSocketAddressSize = 16; // sockaddr_in's size
 static_assert(sizeof(SocketAddress) == kSocketAddressSize);
 constexpr uint16_t kFamilyIpv4 = 2; // AF_INET
 constexpr uint32_t kAnyAddress = 0;            // INADDR_ANY
+constexpr uint32_t kLoopbackAddress = 0x0100007F; // INADDR_LOOPBACK (127.0.0.1, network order)
 constexpr uint32_t kNoAddress = 0xFFFFFFFF;    // INADDR_NONE: what parse_address answers for text that isn't one
 constexpr uint32_t kBroadcastAddress = 0xFFFFFFFF; // INADDR_BROADCAST (the same bits)
 

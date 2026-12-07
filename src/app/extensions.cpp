@@ -24,6 +24,7 @@
 #include "frontend/mouse_menus.h"
 #include "frontend/new_frontend_extension.h"
 #include "game/commands/career_complete.h"
+#include "game/online/lan_test.h"
 #include "game/online/level_gate.h"
 #include "game/front_end/level_reload.h"
 #include "game/front_end/start_level.h"
@@ -90,6 +91,7 @@ void register_extensions()
     ext::add(editor());
     ext::add(sys::debug_mode::extension());
     ext::add(frontend::begin_level::extension());
+    ext::add(online::lan_test::extension()); // (-host-lan / -join-lan, once the main menu is up)
     ext::add(frontend::level_reload::extension()); // (round CS: a setting read as a level loads, changed while it runs)
     // (the split comparison before the demos: its views after the editor's, its divider and labels drawn before a demo's
     // video takes its picture - devtools/compare_split.h)

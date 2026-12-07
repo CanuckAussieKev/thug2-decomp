@@ -173,6 +173,12 @@ void AppHost::link_duplicate_conns(Conn* first, Conn* second)
     second->set_alias_conn(first);
 }
 
+namespace {
+bool g_bind_loopback_only = false; // (NOT ORIGINAL)
+} // namespace
+void AppHost::set_bind_loopback_only(bool on) { g_bind_loopback_only = on; }
+bool AppHost::bind_loopback_only() { return g_bind_loopback_only; }
+
 // 0x00456BA0
 bool AppHost::get_bind(uint32_t /*address*/, uint16_t port)
 {
@@ -181,6 +187,9 @@ bool AppHost::get_bind(uint32_t /*address*/, uint16_t port)
     // INADDR_ANY already either way.)
     if (supervisor_->get_net_link_kind() != Hub::kConnectionModem) {
         local.ip = kAnyAddress;
+    }
+    if (bind_loopback_only()) {
+        local.ip = kLoopbackAddress; // (NOT ORIGINAL - the LAN test's loopback-only mode)
     }
     if (transport().bind(sock_, local) < 0) {
         if (transport().last_error() != kErrorAddressInUse) {
