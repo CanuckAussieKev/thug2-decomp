@@ -54,11 +54,15 @@ Router* get_dispatcher(AppHost* app) { return &app->dispatcher(); }
 
 void construct_context(InboundMsgCtx* context) { *context = InboundMsgCtx(); }
 
-// NOT ORIGINAL: the room left in the packet being built (the writers checked first that the message fits).
+// NOT ORIGINAL: the room left in the packet being built (the writers checked first that the message fits). Round
+// FIX-LINK: a sealed connection's packets keep the seal's room (AppHost::packet_limit).
 size_t packet_space_left(Conn* conn)
 {
-    return static_cast<size_t>(kMaxPacketSize) - conn->outgoing().used;
+    return AppHost::packet_limit(conn) - conn->outgoing().used;
 }
+
+// NOT ORIGINAL (round FIX-LINK): what a received sequenced message of `length` bytes holds while it waits.
+size_t held_bytes(uint16_t length) { return size_t{length} + sizeof(SeqQueuedMsg) + sizeof(OrderedMsgNode); }
 
 // NOT ORIGINAL: a received message's data.
 util::ByteReader body_reader(const InboundMsgCtx* context) { return {context->body(), context->body_size()}; }
@@ -78,7 +82,7 @@ bool append_message(AppHost* app, Conn* conn, PendingMsg* msg)
 {
     const uint8_t flags = message_flags(app->supervisor(), msg->ident());
     auto size = static_cast<uint16_t>(msg->byte_count() + (((~flags & kMsgNoLength) != 0) ? 3 : 1));
-    if (size + static_cast<int>(conn->outgoing().used) >= static_cast<int>(kMaxPacketSize)) {
+    if (size + static_cast<int>(conn->outgoing().used) >= static_cast<int>(AppHost::packet_limit(conn))) {
         return false;
     }
     util::ByteWriter writer(vacant(conn->outgoing()).first(packet_space_left(conn)));
@@ -98,7 +102,7 @@ bool append_sequenced_message(Conn* conn, OrderedMsgNode* link)
     const SeqQueuedMsg* msg = link->shared_msg();
     const uint16_t length = msg->byte_count();
     auto size = static_cast<uint16_t>(length + kSequencedHeaderBytes);
-    if (size + static_cast<int>(conn->outgoing().used) >= static_cast<int>(kMaxPacketSize)) {
+    if (size + static_cast<int>(conn->outgoing().used) >= static_cast<int>(AppHost::packet_limit(conn))) {
         return false;
     }
     util::ByteWriter writer(vacant(conn->outgoing()).first(packet_space_left(conn)));
@@ -356,10 +360,19 @@ int AppHost::on_ordered_msgs(InboundMsgCtx* context)
         return kResultConsumed;
     }
 
-    memory::Hub* manager = memory::Hub::get_pull();
-    manager->enter_heap_scope(manager->network_heap());
     const auto id = header.id;
     auto length = static_cast<uint16_t>(reader.remaining());
+    // NOT ORIGINAL (round FIX-LINK, RT-C-07): one ahead of its turn is held only within the connection's budget and
+    // the network heap's reserve (AppHost::may_hold) - past them dropped, not acked: a real peer sends it again. (One
+    // whose turn it is now is dispatched this frame.)
+    const size_t held = held_bytes(length);
+    if (sequence != expected && !context->receiver_app()->may_hold(context->sender_conn(), held)) {
+        context->set_acknowledge(false);
+        return kResultConsumed;
+    }
+
+    memory::Hub* manager = memory::Hub::get_pull();
+    manager->enter_heap_scope(manager->network_heap());
     void* memory = memory::alloc(sizeof(SeqQueuedMsg));
     SeqQueuedMsg* seq_msg =
         memory ? construct_seq_msg(memory, id, length, reader.rest().data(),
@@ -391,6 +404,7 @@ int AppHost::on_ordered_msgs(InboundMsgCtx* context)
         link->teardown(1);
         return kResultConsumed;
     }
+    context->sender_conn()->guard().held_ahead += static_cast<uint32_t>(held); // NOT ORIGINAL (see above)
     return kResultPassOn;
 }
 
@@ -488,7 +502,9 @@ int AppHost::drain_stream_msgs(InboundMsgCtx* context)
         wire::StreamStart start;
         // NOT ORIGINAL: a start too short for its fields, or of a negative size, is dropped
         // (and NOT ORIGINAL either: one past the size or number of streams one peer may have - kMaxStreamBytes)
-        if (!wire::read_stream_start(reader, &start) || start.total_size < 0 || start.total_size > kMaxStreamBytes) {
+        // (NOT ORIGINAL, round FIX-LINK: and within the connection's budget and the network heap's reserve - RT-C-07)
+        if (!wire::read_stream_start(reader, &start) || start.total_size < 0 || start.total_size > kMaxStreamBytes ||
+            !context->receiver_app()->may_hold(context->sender_conn(), static_cast<size_t>(start.total_size))) {
             memory::Hub::get_pull()->leave_heap_scope();
             return kResultConsumed;
         }

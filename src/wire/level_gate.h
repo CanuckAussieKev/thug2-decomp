@@ -29,7 +29,9 @@ class ByteWriter;
 // before the join request (game/online/level_gate.h: when the host's join proceed carries our tail).
 //
 // The wire (little-endian; THUG2 and THUGPRO never see either):
-//   79 join proceed + our tail (a host of ours): after THUG2's 32 bytes, u32 kHostTag, u16 kProtocol.
+//   79 join proceed + our tail (a host of ours): after THUG2's 32 bytes, u32 kHostTag, u16 kTailProtocol, then (tail
+//     protocol 2 on - round FIX-LINK) the connection's session token, u64 (wire/link_seal.h): the client seals the
+//     connection with it, and announces its levels only to a host that sent one.
 //   200 level announcement (a client of ours to a host of ours, the ordered lane, before the join request 80):
 //     u8 kProtocol, u8 (0), u16 total levels, u16 the first level's index here, u16 count here, then count x
 //     (u32 load checksum, u32 fingerprint - 0 for THUGPRO's levels). At most kPieceLevels levels a piece (a piece fits
@@ -37,9 +39,10 @@ class ByteWriter;
 namespace online::level_gate {
 
 constexpr uint8_t kAnnouncementId = 200; // (THUG2's ids end at 0x9A, THUGPRO's at 159)
-constexpr uint16_t kProtocol = 1;
+constexpr uint16_t kProtocol = 1;     // (the announcement's)
+constexpr uint16_t kTailProtocol = 2; // (the proceed tail's: 1 tag and protocol, 2 + the session token)
 constexpr uint32_t kHostTag = 0x4754454E; // "NETG" in memory
-constexpr size_t kHostTailSize = 6;
+constexpr size_t kHostTailSize = 14;
 constexpr size_t kPieceHeaderSize = 8;
 constexpr size_t kPieceLevels = 120; // 8 + 960 bytes
 constexpr size_t kPieceMaxSize = kPieceHeaderSize + (kPieceLevels * 8);
@@ -90,9 +93,13 @@ Verdict can_play(const LevelTable& host, uint32_t level, const PeerLevels& peer)
 int first_refused(const LevelTable& host, uint32_t level, std::span<const PeerLevels> peers, Verdict* verdict);
 
 // --- the wire ---
-void write_host_tail(util::ByteWriter& writer);
-// Whether a join proceed (`body`, `size` bytes) comes from a host of ours.
+// Our tail with the connection's session token (never 0).
+void write_host_tail(util::ByteWriter& writer, uint64_t token);
+// Whether a join proceed (`body`, `size` bytes) comes from a host of ours (any tail protocol).
 bool has_host_tail(const uint8_t* body, size_t size);
+// The session token a host of ours gave this connection (tail protocol 2 on): 0 when there's none (THUG2's / THUGPRO's
+// host, or an older host of ours).
+uint64_t host_token(const uint8_t* body, size_t size);
 
 struct AnnouncementPiece {
     uint16_t total = 0;

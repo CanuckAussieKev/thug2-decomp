@@ -25,6 +25,7 @@
 #include "game/online/gamenet_lobby.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_conn.h"
+#include "platform/run_log.h"
 #include "engine/net/net_lists.h"
 #include "game/online/stats_man.h"
 #include "engine/script/preferences.h"
@@ -407,6 +408,30 @@ void Hub::start_game_task(tasks::Task<Hub>* task)
     }
 }
 
+namespace {
+// NOT ORIGINAL (round FIX-LINK; the red team's RT-C-01): a connection the host accepted (a connection request) that hasn't
+// sent its join request within kPreJoinLimit is closed. The original watched players' connections only, so every
+// accepted request that never went on kept a record (and a share of the bandwidth) for the whole session.
+constexpr uint32_t kPreJoinLimit = 20000; // ms (a joiner sends its request at once; a CD-key check takes up to ~6 s)
+void drop_unjoined_links(Hub* manager)
+{
+    net::AppHost* host = manager->host();
+    if (!host) {
+        return;
+    }
+    const uint32_t now = frame_clock::get_time();
+    net::ConnSearch search;
+    for (net::Conn* conn = host->begin_conn_walk(&search); conn; conn = net::AppHost::step_conn_walk(&search)) {
+        if (!conn->is_off_machine() || conn->is_outsider() || !conn->is_sound() ||
+            now - conn->guard().opened_at <= kPreJoinLimit || manager->roster().has_entry_for(conn)) {
+            continue;
+        }
+        get_log("network: connection %d sent no join request in %u s - closed", conn->hdl(), kPreJoinLimit / 1000);
+        conn->mark_stale();
+    }
+}
+} // namespace
+
 // 0x0053EB70
 void Hub::connection_task(tasks::Task<Hub>* task)
 {
@@ -428,6 +453,7 @@ void Hub::connection_task(tasks::Task<Hub>* task)
         }
     }
     if (manager->get_on_server()) { // the players' connections watched
+        drop_unjoined_links(manager);
         PlayerSearch search;
         PlayerRecord* player = start_roster_sweep(manager, &search, true);
         while (player) {

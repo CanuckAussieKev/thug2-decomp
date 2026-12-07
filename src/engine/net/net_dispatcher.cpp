@@ -234,6 +234,18 @@ int Router::invoke_handlers_for_msg(Conn* conn, uint32_t flags)
     return kResultPassOn;
 }
 
+bool Router::runs_for_outsiders(wire::MessageId id)
+{
+    lists::Hunt<NoteHandler> search;
+    for (const NoteHandler* handler = search.head_element(&link_chain(core::to_underlying(id))); handler;
+         handler = search.following_item()) {
+        if ((handler->mode_bits() & kPacketForeign) != 0U) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // 0x0052DAC0
 int handle_nothing(InboundMsgCtx* /*unused*/) { return kResultPassOn; }
 
