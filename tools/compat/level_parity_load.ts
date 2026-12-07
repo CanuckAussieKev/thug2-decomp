@@ -147,14 +147,16 @@ export function summariseCol(data: Uint8Array, file: string): ColSummary {
 }
 
 function parseCol(data: Uint8Array, file: string): ColSummary {
+    // Only the geometry is compared, so the BSP trees are not read: some of THUGPRO's files (alc) have one shared leaf
+    // for every object, past the end of the face indices, which the reader cannot take apart.
     let col: ReturnType<typeof readCol>;
     try {
-        col = readCol(data, file, [10]);
+        col = readCol(data, file, [10], { tree: false });
     } catch {
         // (a version-10 header on a file without the reach arrays - THUG1's layout: read as version 9)
         const copy = Buffer.from(data);
         copy.writeInt32LE(9, 0);
-        col = readCol(copy, file, [9]);
+        col = readCol(copy, file, [9], { tree: false });
     }
     const objects: ColSummary["objects"] = new Map();
     const min: [number, number, number] = [Infinity, Infinity, Infinity];
