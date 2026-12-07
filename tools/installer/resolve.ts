@@ -23,8 +23,7 @@ export interface RawArgs {
     port?: string[] | undefined; // "<game>=<folder>" or "<folder>"
     levels?: string[] | undefined; // "<game>=a,b"
     compat?: string | undefined;
-    hdUi?: string | undefined;
-    anteara?: boolean | undefined;
+    uiUpscale?: boolean | undefined;
     thawBmx?: boolean | undefined;
     noSurfaceMaps?: boolean | undefined;
     noBuildingRelief?: boolean | undefined;
@@ -62,8 +61,6 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
 
     const compat = a.compat ?? "thugpro";
     if (compat !== "thugpro" && compat !== "none") throw new Error("--compat is thugpro or none");
-    const hdUi = Number(a.hdUi ?? "4");
-    if (hdUi !== 0 && hdUi !== 2 && hdUi !== 4) throw new Error("--hd-ui is 0, 2 or 4");
     const textures = (a.textures ?? "none") as TextureModel;
     if (!["none", "pbrify", "seedvr2", "realesrgan"].includes(textures))
         throw new Error("--textures is none, pbrify, seedvr2 or realesrgan");
@@ -134,8 +131,7 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
         ns: a.ns ? path.resolve(a.ns) : null,
         ports,
         compat,
-        hdUi,
-        anteara: !!a.anteara,
+        uiUpscale: !!a.uiUpscale,
         thawBmx: !!a.thawBmx,
         surfaceMaps: !a.noSurfaceMaps,
         buildingRelief: !a.noBuildingRelief,
