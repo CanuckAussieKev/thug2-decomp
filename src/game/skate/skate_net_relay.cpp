@@ -155,6 +155,7 @@ constexpr uint32_t kAll = 0xC4E78E22;                    // ALL
 constexpr uint32_t kOn = 0xF649D637;                     // on
 constexpr uint32_t kCheatFlag = 0xAE94C183;              // cheat_flag
 constexpr uint32_t kClientToggleCheat = 0x3CF9E86D;      // client_toggle_cheat
+constexpr uint32_t kThugproHostFlagChanged = 0xA83E24FD; // thugpro_host_flag_changed (the overlay's)
 constexpr uint32_t kOwnerId = 0x81C39E06;                // owner_id
 constexpr uint32_t kAmmoType = 0x1D1A8B59;               // ammo_type
 constexpr uint32_t kX = 0x7323E97C;                      // x
@@ -1487,7 +1488,12 @@ int SkateNet::handle_skater_channel(net::InboundMsgCtx* context)
 void Skate::leave_server()
 {
     online::Hub* net = online::online_hub();
-    objects::RiderStoryProgress::clear_session_flags(); // NOT ORIGINAL (round TPADD): the session's host flags go with it
+    // NOT ORIGINAL (round TPADD): the session's host flags go with it, and what they changed (the overlay's
+    // thugpro_host_flag_changed: the special meter, the break timer) goes back.
+    objects::RiderStoryProgress::clear_session_flags();
+    if (script::script_exists(kThugproHostFlagChanged)) {
+        script::launch_script(kThugproHostFlagChanged, nullptr, nullptr, false, nullptr);
+    }
     script::launch_script(kPatchCleanup, nullptr, nullptr, false, nullptr);
     script::process_pending_symbols();
     if (net->get_on_server()) {
