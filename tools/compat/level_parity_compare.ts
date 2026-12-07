@@ -81,6 +81,9 @@ export interface LevelSide {
     nodeArrayName: string | null;
     nodes: NodeRec[] | null;
     scripts: Map<number, ScriptRec>;
+    /** Scripts of the side's always-loaded global files (THUGPRO's thugpro_utils.qb ...), by name. A level's own file may
+     * hold a script the other side keeps there: see adoptGlobals. */
+    globalScripts?: Map<number, ScriptRec>;
     globals: Map<number, QbValue>;
     bigLevel: boolean;
     tallLevel: boolean;
@@ -237,7 +240,9 @@ export function scriptRec(body: string, file: string): ScriptRec {
         .filter((l) => !l.trim().startsWith("//"))
         .join("\n")
         .replace(/,\s*([)}\]])/g, "$1")
-        .replace(/(^|[^A-Za-z0-9_$])tr[(]\s*("[^"]*")\s*[)]/g, "$1$2");
+        .replace(/(^|[^A-Za-z0-9_$])tr[(]\s*("[^"]*")\s*[)]/g, "$1$2")
+        // random(k, ...): k numbers the call's place in its module's file (emit_ts.ts randomDoc), not what it draws
+        .replace(/\b(random|random2|randomNoRepeat|randomPermute)(\.twice)?\(\s*\d+\s*,/g, "$1$2(");
     const lines: string[] = [];
     const keys: string[] = [];
     const refs = new Set<number>();
@@ -1201,7 +1206,54 @@ export function sceneCheck(o: LevelSide, t: LevelSide): Check {
 
 // --- one level --------------------------------------------------------------------------------------------------------
 
-export function compareLevel(o: LevelSide, t: LevelSide): Check[] {
+/**
+ * A script one side keeps in its level's file and the other in an always-loaded global file is the same script, found
+ * (not "ours only" / "theirs only"): each side's scripts gain the other's names from its own global files.
+ */
+export function adoptGlobals(o: LevelSide, t: LevelSide): [LevelSide, LevelSide] {
+    const adopt = (side: LevelSide, other: LevelSide): LevelSide => {
+        if (!side.globalScripts || side.globalScripts.size === 0) return side;
+        let scripts: Map<number, ScriptRec> | null = null;
+        for (const name of other.scripts.keys()) {
+            const g = side.globalScripts.get(name);
+            if (g && !side.scripts.has(name)) {
+                scripts ??= new Map(side.scripts);
+                scripts.set(name, g);
+            }
+        }
+        return scripts ? { ...side, scripts } : side;
+    };
+    return [adopt(o, t), adopt(t, o)];
+}
+
+/**
+ * A script of the converters' / overlay's own making that has no counterpart in THUGPRO's files, because THUGPRO's
+ * engine (its game code, not its level scripts) does the work:
+ * - `thug2decomp_thugpro_<L>_setup` (thugpro_apply.ts, THUG2's own levels), `<l>_thugpro_setup` (THAW) and
+ *   `<l>_ported_setup` (THPS3 / THPS4): the level's setup / start-up scripts run from one wrapper, where THUGPRO's
+ *   Levels.qb names them (setup_script, startup_script) and its engine runs both;
+ * - `<l>_thugpro_new` (THPS4 / THUG1): THUGPRO's LevelChanges applied at the start (options off, extra objects);
+ * - `thps4_tp_*`: our implementations of THUGPRO's level-change objects (proximity triggers, televators, jump boosts).
+ * Left out of the script comparison when the other side has no script of that name (the scripts those wrappers run are
+ * compared on both sides; a THUGPRO script that happens to have such a name, THUG2's AU_thugpro_Setup, is compared).
+ */
+export function isOwnOverlayScript(rec: ScriptRec): boolean {
+    const name = /^script\("([^"]*)"/.exec(rec.raw.trimStart())?.[1] ?? "";
+    return /^thug2decomp_|^thps4_tp_|_(?:ported_setup|thugpro_setup|thugpro_new)$/i.test(name);
+}
+
+/** `o` without the converters' own wrappers THUGPRO has nothing like (see isOwnOverlayScript). */
+export function withoutOwnScripts(o: LevelSide, t: LevelSide): LevelSide {
+    const own = [...o.scripts].filter(([k, v]) => isOwnOverlayScript(v) && !t.scripts.has(k));
+    if (own.length === 0) return o;
+    const scripts = new Map(o.scripts);
+    for (const [k] of own) scripts.delete(k);
+    return { ...o, scripts };
+}
+
+export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
+    const [o1, t] = adoptGlobals(o0, t0);
+    const o = withoutOwnScripts(o1, t);
     const checks: Check[] = [];
     if (!o.nodes || !t.nodes) {
         checks.push(
