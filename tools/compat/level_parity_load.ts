@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
-import { Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
 import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { readCol } from "thug2-level-converter-core/level_port/thug2_col.ts";
@@ -315,6 +315,10 @@ function finish(side: LevelSide): LevelSide {
     if (found) {
         side.nodeArrayName = found.name;
         side.nodes = readNodes(found.array, side.globals);
+        for (const n of side.nodes) {
+            const to = side.triggerAlias?.get(n.trigger);
+            if (to !== undefined && /^thug2decomp_career_/i.test(side.names.get(n.trigger) ?? "")) n.trigger = to;
+        }
     } else side.problems.push("no node array among the level's globals");
     return side;
 }
@@ -374,7 +378,70 @@ export function loadOurs(root: string, cat: OursCatalogue, loadKey: string): Lev
             break;
         }
     }
+    // the collision a network game loads: a level with entries scoped to some modes has a second file for them
+    // (thug2_levels/thugpro_apply.ts; the base file is the one the other modes load)
+    for (const suffix of ["_network", "_outside_career"]) {
+        for (const d of cat.dirs) {
+            const f = findCaseless(d, `levels/${dir}/${dir}${suffix}.col.xbx`);
+            if (!f) continue;
+            side.col = summariseCol(fs.readFileSync(f), path.relative(root, f).replaceAll("\\", "/"));
+            break;
+        }
+    }
+    resolveNetworkBranch(side);
     return finish(side);
+}
+
+// Scripts the register scoped to some modes are written as a split (`if GameModeEquals is_career { vanilla } else if
+// is_classic { vanilla } else { THUGPRO's }`, or `if InNetGame { THUGPRO's } else { vanilla }`): a network game takes the
+// branch THUGPRO's players run, so that is the script (and the node's TriggerScript) this side is compared by.
+const SPLIT =
+    /^\s*(?:\} else )?if \(yield\* (?:GameModeEquals\(N\.is_career\)|GameModeEquals\(N\.is_classic\)|InNetGame\(\))\)/i;
+function networkBranch(rec: ScriptRec): string | null | undefined {
+    // undefined: not a split; null: the branch does nothing; else the script the branch calls
+    const lines = rec.raw.split("\n");
+    const first = lines.findIndex((l) => SPLIT.test(l));
+    if (first < 0) return undefined;
+    const text = lines.slice(first).join("\n");
+    const call = (block: string): string | null => /yield\* (\w+)\(all\(p\)\)/.exec(block)?.[1] ?? null;
+    if (/InNetGame\(\)/i.test(lines[first]!)) {
+        const inNet = text.split(/\} else \{/)[0]!;
+        return call(inNet);
+    }
+    const parts = text.split(/\} else \{/);
+    return parts.length > 1 ? call(parts[parts.length - 1]!) : null;
+}
+
+// A script that is only the split: its statements are the `if`s and the calls that pass the caller's params on.
+function splitOnly(rec: ScriptRec): boolean {
+    const body = rec.raw
+        .split("\n")
+        .slice(1, -1)
+        .map((l) => l.trim())
+        .filter((l) => l !== "" && !l.startsWith("//"));
+    return (
+        body.length > 0 &&
+        SPLIT.test(body[0]!) &&
+        body.every((l) => /^(\} else )?if \(yield\* .*\) \{$|^\} else \{$|^\}$|^yield\* \w+\(all\(p\)\);$/.test(l))
+    );
+}
+
+function resolveNetworkBranch(side: LevelSide): void {
+    const alias = new Map<number, number>(); // script (checksum) -> the one a network game runs (0: none)
+    for (const [k, rec] of side.scripts) {
+        if (!splitOnly(rec)) continue;
+        const to = networkBranch(rec);
+        if (to === undefined) continue;
+        alias.set(k, to === null ? 0 : checksum(to));
+    }
+    for (const [k, to] of alias) {
+        const name = side.names.get(k) ?? "";
+        if (/^thug2decomp_career_/i.test(name)) continue; // (a node's dispatcher: resolved below)
+        const target = side.scripts.get(to);
+        if (target) side.scripts.set(k, { ...target });
+        else if (to === 0) side.scripts.delete(k);
+    }
+    side.triggerAlias = alias;
 }
 
 // --- THUGPRO's install ------------------------------------------------------------------------------------------------
