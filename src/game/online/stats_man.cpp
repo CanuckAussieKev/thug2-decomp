@@ -352,7 +352,7 @@ void TopList::fill_sorted_scores(bool ratings)
             line->list_link().set_priority(entry->skill_points());
             line->set_points_held(entry->points_held());
             line->set_skill_points(entry->skill_points());
-            text_tools::dup_from(line->label().data(), entry->label().data());
+            text_tools::dup_from(line->label(), entry->label().data());
             sorted.append_one(line);
         }
     } else {
@@ -371,7 +371,7 @@ void TopList::fill_sorted_scores(bool ratings)
                 line->set_points_held(entry->points_held());
                 line->set_level(level->level());
                 line->set_skill_points(entry->skill_points());
-                text_tools::dup_from(line->label().data(), entry->label().data());
+                text_tools::dup_from(line->label(), entry->label().data());
                 sorted.append_one(line); // (inlined in the original)
             }
         }
@@ -615,7 +615,7 @@ void RankingsManager::read_skill_ratings(char* text)
         if (!token) {
             break;
         }
-        text_tools::dup_from(entry->label().data(), token);
+        text_tools::dup_from(entry->label(), token);
     }
     pop_heap();
 }
@@ -626,7 +626,7 @@ void RankingsManager::parse_top_list(int index, char* text, bool titled)
     TopList& list = core::at(top_lists_, index);
     push_top_down();
     if (titled) {
-        text_tools::dup_from(list.title().data(), text_tools::get_token(text, "\n"));
+        text_tools::dup_from(list.title(), text_tools::get_token(text, "\n"));
         text = nullptr;
     }
     const char* token = text_tools::get_token(text, ":");
@@ -658,7 +658,7 @@ void RankingsManager::parse_top_list(int index, char* text, bool titled)
             if (!token) {
                 break;
             }
-            text_tools::dup_from(entry->label().data(), token);
+            text_tools::dup_from(entry->label(), token);
             token = text_tools::get_token(nullptr, ":");
         }
     }

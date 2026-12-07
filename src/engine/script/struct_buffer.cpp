@@ -398,17 +398,51 @@ uint32_t measure_buffer_bytes(Struct* structure, uint32_t max_size)
 
 namespace {
 
-void decode_structure(Struct* structure, util::ByteReader& reader);
-void decode_array(Array* array, util::ByteReader& reader);
+void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped);
+void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped);
+
+// NOT ORIGINAL - the buffers come from other players too (a run-script message's parameters, appearances, parks,
+// goals): what no buffer the game writes holds is refused, the reader failed there (what follows reads as zeros, as a
+// buffer cut short does) - structures / arrays nested deeper than this (the original recursed without a limit: a deep
+// enough nest ran the stack out), an array of a kind the writer never writes (a script, a C function, a structure or
+// array it doesn't own: elements that would be read as pointers), more elements than bytes left (each takes at least
+// one: the original allocated what the count said), a short / medium name index past its list (the original read
+// past the list's end). And the script heap's scope is entered once for a whole nest (`scoped`: already in it), not
+// once a level: the memory manager's scope stack holds 16 (the original's ran past its end - over the manager's other
+// members - from the 16th nested structure a peer sent).
+constexpr int kMostNesting = 32;
+void stop_reading(util::ByteReader& reader) { reader.skip(reader.remaining() + 1); }
+bool written_array_kind(QbValueKind kind)
+{
+    switch (kind) {
+    case QbValueKind::kNone:
+    case QbValueKind::kInteger:
+    case QbValueKind::kFloat:
+    case QbValueKind::kString:
+    case QbValueKind::kInlineText:
+    case QbValueKind::kPair:
+    case QbValueKind::kVector:
+    case QbValueKind::kStruct:
+    case QbValueKind::kArray:
+    case QbValueKind::kName:
+        return true;
+    default:
+        return false;
+    }
+}
 
 // A component's name after its type byte: an index into one of the two name arrays, or the name itself.
 uint32_t read_name(util::ByteReader& reader, uint8_t type)
 {
-    if ((type & kShortNameFlag) != 0) {
-        return fetch_list(kShortNames)->fetch_part(reader.u8());
-    }
-    if ((type & kMediumNameFlag) != 0) {
-        return fetch_list(kMediumNames)->fetch_part(reader.u16());
+    if ((type & (kShortNameFlag | kMediumNameFlag)) != 0) {
+        const bool short_name = (type & kShortNameFlag) != 0;
+        Array* names = fetch_list(short_name ? kShortNames : kMediumNames);
+        const uint32_t index = short_name ? reader.u8() : reader.u16();
+        if (!names || index >= names->extent()) { // NOT ORIGINAL (above)
+            stop_reading(reader);
+            return 0;
+        }
+        return names->fetch_part(index);
     }
     return reader.u32();
 }
@@ -420,11 +454,17 @@ const char* read_text(util::ByteReader& reader)
     return text ? text : "";
 }
 
-void decode_structure(Struct* structure, util::ByteReader& reader)
+void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped)
 {
     structure->get_clear();
+    if (depth > kMostNesting) { // NOT ORIGINAL (above)
+        stop_reading(reader);
+        return;
+    }
     memory::Hub* manager = memory::Hub::get_pull();
-    manager->enter_heap_scope(manager->script_heap());
+    if (!scoped) {
+        manager->enter_heap_scope(manager->script_heap());
+    }
     // (a buffer cut short reads as zeros: its type byte ends the structure)
     for (uint8_t type = reader.u8(); type != 0; type = reader.u8()) {
         const uint32_t name = read_name(reader, type);
@@ -462,7 +502,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader)
             if (inner) {
                 new (inner) script::Struct;
             }
-            decode_structure(inner, reader);
+            decode_structure(inner, reader, depth + 1, true);
             structure->append_struct_ref(name, inner);
             break;
         }
@@ -471,7 +511,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader)
             if (inner) {
                 new (inner) script::Array;
             }
-            decode_array(inner, reader);
+            decode_array(inner, reader, depth + 1, true);
             structure->append_array_ref(name, inner);
             break;
         }
@@ -499,16 +539,25 @@ void decode_structure(Struct* structure, util::ByteReader& reader)
         }
         // (another type: no value - just the name was read)
     }
-    memory::Hub::get_pull()->leave_heap_scope();
+    if (!scoped) {
+        memory::Hub::get_pull()->leave_heap_scope();
+    }
 }
 
 // (past the end of the buffer every element is still made - zeros, empty strings and structures - so that no
 // element is left null)
-void decode_array(Array* array, util::ByteReader& reader)
+void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped)
 {
     release_array_storage(array);
-    const auto type = static_cast<QbValueKind>(reader.u8());
-    const uint32_t count = reader.u16();
+    auto type = static_cast<QbValueKind>(reader.u8());
+    uint32_t count = reader.u16();
+    // NOT ORIGINAL (above): an empty array of no kind instead
+    if (depth > kMostNesting || !written_array_kind(type) || count > reader.remaining() ||
+        (type == QbValueKind::kNone && count != 0)) {
+        stop_reading(reader);
+        type = QbValueKind::kNone;
+        count = 0;
+    }
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->script_heap());
     array->configure_size_kind(count, type);
@@ -560,7 +609,7 @@ void decode_array(Array* array, util::ByteReader& reader)
             if (inner) {
                 new (inner) script::Struct;
             }
-            decode_structure(inner, reader);
+            decode_structure(inner, reader, depth + 1, scoped);
             array->set_cell(i, Cell::of(inner));
         }
         break;
@@ -570,7 +619,7 @@ void decode_array(Array* array, util::ByteReader& reader)
             if (inner) {
                 new (inner) script::Array;
             }
-            decode_array(inner, reader);
+            decode_array(inner, reader, depth + 1, scoped);
             array->set_cell(i, Cell::of(inner));
         }
         break;
@@ -585,7 +634,7 @@ void decode_array(Array* array, util::ByteReader& reader)
 const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size)
 {
     util::ByteReader reader(buffer, size);
-    decode_structure(structure, reader);
+    decode_structure(structure, reader, 0, false);
     return reader.cursor();
 }
 
@@ -593,7 +642,7 @@ const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_
 const uint8_t* read_array_from_buffer(Array* array, const uint8_t* buffer, size_t size)
 {
     util::ByteReader reader(buffer, size);
-    decode_array(array, reader);
+    decode_array(array, reader, 0, false);
     return reader.cursor();
 }
 

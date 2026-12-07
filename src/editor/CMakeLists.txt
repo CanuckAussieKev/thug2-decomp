@@ -142,7 +142,8 @@ if(THUG2_NODE)
     add_custom_command(TARGET thug2_editor POST_BUILD
         COMMAND "${THUG2_NODE}" "${CMAKE_SOURCE_DIR}/tools/plugin_api.ts" --exe $<TARGET_FILE:thug2>
                 --plugin $<TARGET_FILE:thug2_editor> --imgui $<TARGET_FILE:imgui>
-        COMMENT "Checking the exe's exports against the level editor plugin's imports")
+        COMMAND "${THUG2_NODE}" "${CMAKE_SOURCE_DIR}/tools/hardening.ts" $<TARGET_FILE:thug2_editor>
+        COMMENT "Checking the exe's exports against the level editor plugin's imports, and the plugin's hardening")
 endif()
 # Into the game folder's plugins folder with the exe (THUG2_DEPLOY_DIR: the root CMakeLists.txt).
 if(EXISTS "${THUG2_DEPLOY_DIR}")

@@ -54,6 +54,21 @@ if(MSVC)
                "${CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO}")
     endforeach()
 endif()
+# Hardening (MSVC; the game talks to other players' machines): every binary of ours with ASLR (/DYNAMICBASE, and a
+# 64-bit build's high-entropy addresses), DEP (/NXCOMPAT), Control Flow Guard (/guard:cf: an indirect call may only
+# land on a function's start) and the stack cookies (/GS, MSVC's default, kept); a 32-bit build's exception handlers
+# registered (/SAFESEH - no hand-written assembly objects here). tools/hardening.test.ts reads the built binaries'
+# headers and fails when one is missing. (GCC / MinGW-w64 later: -fstack-protector-strong, -Wl,--dynamicbase,
+# -Wl,--nxcompat, -Wl,--high-entropy-va, -fcf-protection / -mguard=cf where the toolchain has it.)
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf>)
+    add_link_options(/guard:cf /DYNAMICBASE /NXCOMPAT)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        add_link_options(/HIGHENTROPYVA)
+    else()
+        add_link_options(/SAFESEH)
+    endif()
+endif()
 
 set(THUG2_GAME_DIR "C:/Games/THUG2/Game" CACHE PATH
     "The game folder of a THUG2 install (its Data folder) the built exe is copied into, if it exists (an install root steps into its Game folder)")

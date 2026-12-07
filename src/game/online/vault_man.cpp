@@ -202,7 +202,7 @@ int number_field(char** rest)
 {
     constexpr size_t kNumberSize = 128;
     std::array<char, kNumberSize> number{};
-    text_tools::dup_from(number.data(), prop(rest));
+    text_tools::dup_from(number, prop(rest));
     return text::to_int(number.data());
 }
 
@@ -385,7 +385,7 @@ void VaultMan::read_categories(VaultMan* vault)
             VaultCategory* category = memory ? memory::construct_in<VaultCategory>(memory) : nullptr;
             Expects(category != nullptr);
             prepend(&vault->categories_, &category->list_link());
-            text_tools::dup_from(category->label().data(), line);
+            text_tools::dup_from(category->label(), line);
             line = text_tools::get_token(nullptr, "\r\n");
         }
         vault->category_ = static_cast<VaultCategory*>(vault->search_.head_element(&vault->categories_));
@@ -421,14 +421,14 @@ void VaultMan::read_items(VaultMan* vault)
         char* rest = line;
         constexpr size_t kFileSize = 1024;
         std::array<char, kFileSize> file{};
-        text_tools::dup_from(file.data(), prop(&rest));
+        text_tools::dup_from(file, prop(&rest));
         // (the original makes the URL with sprintf: no limit - a longer one ran on into the label, written next)
         text::format_to(item->url(), "http://www.thugonline.com/%s/%s/%s", vault->folder_.data(),
                         vault->category_->label().data(), file.data());
-        text_tools::dup_from(item->label().data(), prop(&rest));
-        text_tools::dup_from(item->creator().data(), prop(&rest));
+        text_tools::dup_from(item->label(), prop(&rest));
+        text_tools::dup_from(item->creator(), prop(&rest));
         if (vault->kind_tag_ == kVaultParks) {
-            text_tools::dup_from(item->extent().data(), prop(&rest));
+            text_tools::dup_from(item->extent(), prop(&rest));
             item->set_num_pieces(number_field(&rest));
             item->set_num_gaps(number_field(&rest));
             item->set_num_goals(number_field(&rest));
@@ -444,8 +444,8 @@ void VaultMan::read_items(VaultMan* vault)
         if (vault->kind_tag_ == kVaultGoals) {
             item->set_num_goals(number_field(&rest));
         }
-        text_tools::dup_from(item->unknowncc().data(), prop(&rest));
-        text_tools::dup_from(item->summary_text().data(), rest);
+        text_tools::dup_from(item->unknowncc(), prop(&rest));
+        text_tools::dup_from(item->summary_text(), rest);
     }
     vault->transfer_ = kNone;
     memory::dealloc(vault->octets_);
@@ -477,11 +477,11 @@ void VaultMan::read_uploads(VaultMan* vault)
         prepend(&vault->category_->items(), &item->list_link());
         text::format_to(item->url(), "http://www.thugonline.com/%s/%s", vault->folder_.data(), line);
         char* rest = line;
-        text_tools::dup_from(item->label().data(), prop(&rest));
-        text_tools::dup_from(item->creator().data(), prop(&rest));
-        text_tools::dup_from(item->extent().data(), prop(&rest));
-        text_tools::dup_from(item->unknowncc().data(), prop(&rest));
-        text_tools::dup_from(item->summary_text().data(), rest);
+        text_tools::dup_from(item->label(), prop(&rest));
+        text_tools::dup_from(item->creator(), prop(&rest));
+        text_tools::dup_from(item->extent(), prop(&rest));
+        text_tools::dup_from(item->unknowncc(), prop(&rest));
+        text_tools::dup_from(item->summary_text(), rest);
     }
     vault->transfer_ = kNone;
     vault->task_->drop_out();
@@ -621,7 +621,7 @@ unsigned long __stdcall VaultMan::upload_thread(void* param)
         buffer = static_cast<char*>(block); // (bytes: the text functions' and GameSpy's char)
         script::emit_into_buffer(vault->content_, static_cast<uint8_t*>(block), size, true, nullptr);
         const uint32_t checksum = checksums::generate_crc_caseless(buffer, static_cast<int>(size));
-        text_tools::dup_from(file_name.data(), vault->source_path_.data());
+        text_tools::dup_from(file_name, vault->source_path_.data());
         return checksum;
     };
     auto add_number = [&](const char* name, int value) {
@@ -778,8 +778,8 @@ bool upload_file(script::Struct* params, script::Context /*context*/)
     const char* file_name = nullptr;
     params->fetch_text("description", &description, 1);
     params->fetch_text("filename", &file_name, 1);
-    text_tools::dup_from(vault->source_path().data(), file_name);
-    text_tools::dup_from(vault->summary_text().data(), description);
+    text_tools::dup_from(vault->source_path(), file_name);
+    text_tools::dup_from(vault->summary_text(), description);
     params->fetch_int_value("score", &vault->points_held(), 0);
     params->fetch_int_value("width", &vault->span(), 0);
     params->fetch_int_value("length", &vault->byte_count(), 0);

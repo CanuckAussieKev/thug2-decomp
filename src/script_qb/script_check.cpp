@@ -35,6 +35,7 @@
 #include "engine/script/qb.h"
 #include "engine/script/token_reader.h"
 #include "engine/script/tokens.h"
+#include "engine/script/net_origin.h"
 #include "engine/sys/stopwatch.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
@@ -1054,6 +1055,11 @@ uint32_t canonical(uint32_t name)
 
 std::optional<bool> command(const Script* script, uint32_t name, uint32_t object, Struct* args)
 {
+    // NOT ORIGINAL - the one gate of every command a script dispatches: refused to another player's script
+    // (net_origin.h)
+    if (net_origin::refuses(name)) {
+        return false;
+    }
     State& s = state();
     if (!active()) {
         return std::nullopt;
@@ -1067,6 +1073,9 @@ std::optional<bool> command(const Script* script, uint32_t name, uint32_t object
 
 std::optional<bool> native_function(const Script* script, NativeFunction function, Struct* args)
 {
+    if (net_origin::refuses(function)) { // NOT ORIGINAL (net_origin.h - as command above)
+        return false;
+    }
     if (!active()) {
         return std::nullopt;
     }

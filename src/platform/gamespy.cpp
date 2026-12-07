@@ -309,6 +309,12 @@ int nat_begin_with_socket(uintptr_t socket, int cookie, int client_index, HookFn
 void nat_think() { NNThink(); }
 void nat_process_data(char* data, int length, void* from)
 {
+    // (NOT ORIGINAL: the SDK reads the magic and the packet type before it checks the length - a shorter packet, from
+    // anyone on the network, isn't passed to it)
+    constexpr int kNatNegHeaderBytes = 8; // the 6-byte magic, the version, the type
+    if (!data || length < kNatNegHeaderBytes) {
+        return;
+    }
     NNProcessData(data, length, static_cast<sockaddr_in*>(from));
 }
 void nat_cancel(int cookie) { NNCancel(cookie); }

@@ -100,6 +100,7 @@ add_library(thug2_game STATIC
     online/transport_hooks.cpp
     online/session_queries.cpp
     online/chat.cpp
+    online/remote_scripts.cpp
     online/stats.cpp
     online/buddy_man.cpp
     online/vault_man.cpp

@@ -41,6 +41,8 @@ THUG2_MSVC_WARNING(disable : 4996) // (strcpy / strcat: the original's own copie
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
 #include "game/online/hub_script_queue.h"
+#include "game/online/remote_scripts.h"
+#include "engine/script/net_origin.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_conn.h"
 #include "engine/gfx/cas_options.h"
@@ -467,6 +469,18 @@ void ScriptQueue::launch_queued_scripts()
     for (auto* queued = data_of<PendingScriptItem>(node); queued;) {
         node = get_next_node(node);
         auto* next = data_of<PendingScriptItem>(node);
+        // NOT ORIGINAL - every queued script came in a spawn-script message: admitted again for the level now
+        // (remote_scripts.h) and run on the peer's behalf (net_origin.h)
+        SpawnScript message;
+        message.name = queued->own_script();
+        message.object_id = queued->entity_key();
+        message.node = queued->list_link();
+        if (!remote_scripts::admit_spawn(message)) {
+            queued->destroy_record(1);
+            queued = next;
+            continue;
+        }
+        const script::net_origin::Scope on_behalf(true);
         script::Script* script = script::spawn_script(queued->own_script(), nullptr, {.node = queued->list_link()});
         objects::Entity* object = objects::EntityHub::look_up_entity(queued->entity_key());
         script->entity().assign_value(object);

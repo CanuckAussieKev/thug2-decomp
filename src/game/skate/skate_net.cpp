@@ -46,6 +46,8 @@
 #include "wire/skate_net_messages.h"
 #include "wire/gamenet_messages.h"
 #include "wire/play_messages.h"
+#include "game/online/remote_scripts.h"
+#include "engine/script/net_origin.h"
 #include "wire/skater_messages.h"
 #include "formats/byte_stream.h"
 #include "engine/assets/resource_registry.h"
@@ -816,10 +818,16 @@ int SkateNet::on_remote_script_msg(net::InboundMsgCtx* context)
     }
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->script_heap());
-    objects::Entity* object = objects::ObjectHubBase::look_up_entity(message.object_id);
     script::StructPtr params = script::make_struct();
     script::decode_from_bytes(params.get(), reader.cursor(), reader.remaining()); // the script reader
-    get_run(message.name, params.get(), object);
+    // NOT ORIGINAL - only a script the protocol sends, with its parameters, and run on the peer's behalf
+    // (remote_scripts.h, net_origin.h); the original ran any script or command named, on any object. (The message
+    // comes from the server: the host.)
+    if (online::remote_scripts::admit_run(message, params.get(), true)) {
+        objects::Entity* object = objects::ObjectHubBase::look_up_entity(message.object_id);
+        const script::net_origin::Scope on_behalf(true);
+        get_run(message.name, params.get(), object);
+    }
     params.reset();
     memory::Hub::get_pull()->leave_heap_scope();
     return 1;
