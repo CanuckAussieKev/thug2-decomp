@@ -234,9 +234,22 @@ constexpr uint32_t kLoadCreatedPark = 0xB664035D; // load_sk5ed_gameplay (the sk
 // The level sector named `name` in any scene (0x0048C510) and its colour: 0x0049E670 cleared, 0x0049E980 read
 // (r, g, b, a; zero without a mesh), the mesh's (+0x14) vtable +0x18 set.
 render::WorldCell* find_sector(uint32_t name) { return render::engine::look_up_sector(name); }
-void clear_sector_color(render::WorldCell* sector) { sector->wipe_tint(); }
+// NOT ORIGINAL: a null sector is tolerated. A trick object may name a node that has no scene sector (a collision-only
+// piece, a climbing ledge): the ports of THUG1's levels keep their TrickObject nodes as THUG1 / THUGPRO have them, and
+// the original reads through the missing sector (0x00588630: THPS3 Airport and THAW Minneapolis crashed loading). Such
+// a trick object has no colour to clear, set or read.
+void clear_sector_color(render::WorldCell* sector)
+{
+    if (sector != nullptr) {
+        sector->wipe_tint();
+    }
+}
 uint32_t* get_sector_color(render::WorldCell* sector, uint32_t* out)
 {
+    if (sector == nullptr) {
+        *out = 0;
+        return out;
+    }
     return sector->fetch_tint(out);
 }
 
@@ -259,6 +272,9 @@ bool TrickSpot::set_graffiti_color(int index) const
     core::at(rgba, 1) = static_cast<uint8_t>(color->fetch_part(1));
     core::at(rgba, 2) = static_cast<uint8_t>(color->fetch_part(2));
     core::at(rgba, 3) = kHalfAlpha;
+    if (sector == nullptr) {
+        return true;
+    }
     if (auto* geom = static_cast<render::Geom*>(sector->geom_handle())) {
         uint32_t packed = 0;
         std::memcpy(&packed, rgba.data(), 4);
