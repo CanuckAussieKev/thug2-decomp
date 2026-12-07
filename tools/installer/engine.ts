@@ -179,6 +179,8 @@ export async function run(
     try {
         const state = p.state;
         state.choices = choices;
+        // (saved at once: a run failing in its first step leaves a folder this installer knows, which the next run may resume)
+        saveState(choices.dest, state);
         const good = new Set<string>();
         let incomplete = false;
         for (const step of p.steps) {

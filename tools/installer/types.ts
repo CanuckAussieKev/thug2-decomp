@@ -17,12 +17,11 @@ export interface Choices {
     payload: string | null; // the build's files (null: no deploy step)
     toolsRoot: string; // the checkout now, a bundle later: tools/, data/lights under it
     manifest: string | null; // the vanilla install's manifest (install_manifest.ts make)
-    strictSource: boolean; // a changed or missing game file is an error, not a warning
+    strictSource: boolean; // a changed game file is an error, not a warning (a missing one the game needs always is)
     ns: string | null; // NeverScript's ns (else NEVERSCRIPT / what the tools find)
     ports: PortChoice[];
     compat: "thugpro" | "none";
-    hdUi: 0 | 2 | 4;
-    anteara: boolean;
+    uiUpscale: boolean; // the menus' art upscaled (4x) by Real-ESRGAN, fetched once into the tools root: needs the network
     thawBmx: boolean;
     surfaceMaps: boolean;
     buildingRelief: boolean;

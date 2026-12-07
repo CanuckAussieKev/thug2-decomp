@@ -14,7 +14,7 @@ import { applyIni, iniHasAll, iniValue, wantedIni } from "./ini.ts";
 import { PAYLOAD_FILES, RETIRED } from "./payload.ts";
 import { resolveChoices, type ToolRun } from "./resolve.ts";
 import { hasState, lock } from "./state.ts";
-import { buildSteps, planKeys } from "./steps.ts";
+import { buildSteps, needed, planKeys, UPSCALER_RELEASE } from "./steps.ts";
 import type { Choices, ProgressEvent } from "./types.ts";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "installer-test-"));
@@ -49,8 +49,16 @@ mk(path.join(g, "thug2-decomp-thps3", "levels.json"), JSON.stringify({ levels: l
     );
     stub(
         "tools/pipeline/menu_level/make_menu_level.ts",
-        `mk(path.join(opt("--game"), "thug2-decomp-data", "made-by-make_menu_level.txt"));
-mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
+        `fs.rmSync(path.join(opt("--game"), "thug2-decomp-data"), { recursive: true, force: true }); // (the real one starts from nothing)
+mk(path.join(opt("--game"), "thug2-decomp-data", "made-by-make_menu_level.txt"));
+mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));
+if (opt("--hd-ui") === "4") mk(path.join(opt("--game"), "thug2-decomp-data", "hd_ui", "x.png"));`,
+    );
+    stub("tools/anteara/anteara.ts", "");
+    // (the network step, faked: makes the unpacked release the real fetch.ts would)
+    stub(
+        "tools/pipeline/hd_textures/fetch.ts",
+        `mk(path.join(${JSON.stringify(root)}, "out", "hd_textures", "${UPSCALER_RELEASE}", "realesrgan-ncnn-vulkan.exe"));`,
     );
     stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "thug2-decomp-backup", "unpacked.json"), "{}");`);
     stub("tools/pbr_maps/pbr_maps.ts", `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.pbr"));`);
@@ -110,8 +118,7 @@ function fixture(over: Partial<Choices> = {}): Fixture {
         ns: null,
         ports: [{ game: "thps3", folder: path.join(base, "thps3"), levels: ["Foun", "Can"] }],
         compat: "thugpro",
-        hdUi: 0,
-        anteara: false,
+        uiUpscale: false,
         thawBmx: false,
         surfaceMaps: true,
         buildingRelief: true,
@@ -180,7 +187,16 @@ test("a fresh run: every step in order, the destination a copy plus our files, t
         iniValue(fs.readFileSync(path.join(root, "thug2-decomp.ini"), "utf-8"), "features", "ts_scripts"),
         "1",
     );
-    assert.ok(!fs.existsSync(path.join(root, "thug2-decomp-data", "anteara")), "Anteara Mod only when chosen");
+    assert.ok(fs.existsSync(path.join(root, "thug2-decomp-data", "anteara")), "Anteara Mod always installed");
+    assert.equal(
+        iniValue(fs.readFileSync(path.join(root, "thug2-decomp.ini"), "utf-8"), "features", "anteara_mod"),
+        null,
+        "no anteara_mod line: the game's default",
+    );
+    assert.equal(iniValue(fs.readFileSync(path.join(root, "thug2-decomp.ini"), "utf-8"), "features", "hd_ui"), "0");
+    const overlayCall = f.calls().find((c) => c.tool === "make_menu_level.ts")!;
+    assert.equal(overlayCall.args[overlayCall.args.indexOf("--hd-ui") + 1], "0", "no network: --hd-ui 0");
+    assert.ok(!f.calls().some((c) => c.tool === "fetch.ts"), "no upscaler fetched by default");
     assert.deepEqual(f.sourceHashes(), sourceBefore);
     assert.deepEqual(statusOf(events, "verify-source").slice(-1), ["done"]);
     // (the port got its levels and the compat arguments)
@@ -199,31 +215,36 @@ test("a second run changes nothing; a changed choice re-runs only what reads it"
     // the lights choice: only that step
     await run({ ...f.choices, lights: false }, () => {}, reserve);
     assert.equal(f.calls().length, n);
-    // the menus' choice: the overlay and what follows it - not the copy, the port or the lights
-    await run({ ...f.choices, anteara: true }, () => {}, reserve);
+    // the UI upscaling: its fetch (network, faked), then the overlay and what follows it - not the copy, the port or the lights
+    await run({ ...f.choices, uiUpscale: true, offline: false }, () => {}, reserve);
     assert.deepEqual(
         f
             .calls()
             .slice(n)
             .map((c) => c.tool),
-        ["make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts"],
+        ["fetch.ts", "make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts"],
     );
-    assert.ok(fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-data", "anteara")), "kept when chosen");
+    const upscaled = f.calls()[n + 1]!;
+    assert.equal(upscaled.args[upscaled.args.indexOf("--hd-ui") + 1], "4");
+    assert.ok(fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-data", "hd_ui")));
     assert.equal(
-        iniValue(
-            fs.readFileSync(path.join(f.choices.dest, "Game", "thug2-decomp.ini"), "utf-8"),
-            "features",
-            "anteara_mod",
-        ),
+        iniValue(fs.readFileSync(path.join(f.choices.dest, "Game", "thug2-decomp.ini"), "utf-8"), "features", "hd_ui"),
         "1",
     );
+    // (and back: no network step, the overlay again without the art; the unpack refreshes)
+    const back = f.calls().length;
+    await run({ ...f.choices, offline: false }, () => {}, reserve);
+    assert.deepEqual(
+        f
+            .calls()
+            .slice(back)
+            .map((c) => c.tool),
+        ["make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts"],
+    );
+    assert.ok(!fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-data", "hd_ui")));
     // another level: the port, then everything after it
     const m = f.calls().length;
-    await run(
-        { ...f.choices, anteara: true, ports: [{ ...f.choices.ports[0]!, levels: ["Foun", "Can", "Rio"] }] },
-        () => {},
-        reserve,
-    );
+    await run({ ...f.choices, ports: [{ ...f.choices.ports[0]!, levels: ["Foun", "Can", "Rio"] }] }, () => {}, reserve);
     assert.deepEqual(f.calls().slice(m)[0]!.tool, "run.ts");
     assert.equal(f.calls().slice(m).length, 5);
 });
@@ -255,8 +276,6 @@ test("killed in the middle of a step: the run resumes, finished steps are not ru
         f.choices.payload!,
         "--tools-root",
         f.choices.toolsRoot,
-        "--hd-ui",
-        "0",
         "--offline",
         "--reserve-gb",
         "0",
@@ -331,12 +350,12 @@ test("disk accounting counts the steps still to run only", async () => {
     assert.equal(after.neededBytes, 0);
     assert.ok(after.rows.filter((r) => r.id !== "verify-source").every((r) => r.state === "up-to-date"));
     const changed = planReport(
-        prepare({ ...f.choices, hdUi: 2 }, () => {}),
+        prepare({ ...f.choices, uiUpscale: true }, () => {}),
         0,
     );
     assert.equal(changed.rows.find((r) => r.id === "copy")!.state, "up-to-date");
     assert.equal(changed.rows.find((r) => r.id === "overlay")!.state, "changed");
-    assert.ok(changed.rows.find((r) => r.id === "overlay")!.estimate > 1e9, "the 2x art needs more room");
+    assert.ok(changed.rows.find((r) => r.id === "overlay")!.estimate > 1e9, "the upscaled art needs more room");
 });
 
 test("the source changing during the run is caught", async () => {
@@ -402,13 +421,18 @@ test("steps: a step's key follows its inputs and its dependencies' keys", () => 
     const keys = (c: Choices): Map<string, string> => new Map(planKeys(buildSteps(c, facts)).map((s) => [s.id, s.key]));
     const a = keys(f.choices);
     assert.deepEqual([...a], [...keys(f.choices)], "deterministic");
-    const b = keys({ ...f.choices, hdUi: 4 });
+    const b = keys({ ...f.choices, uiUpscale: true });
     const differ = [...a.keys()].filter((id) => a.get(id) !== b.get(id));
     assert.deepEqual(differ, ["overlay", "unpack", "surface-maps", "building-relief", "ini"]);
+    assert.ok(![...a.keys()].includes("ui-upscaler") && [...b.keys()].includes("ui-upscaler"));
 });
 
 test("the ini: our keys, the settings over them, nothing else touched", () => {
-    const f = fixture({ hdUi: 4, thawBmx: true, settings: { Graphics: { msaa: "4" }, features: { hd_ui: "0" } } });
+    const f = fixture({
+        uiUpscale: true,
+        thawBmx: true,
+        settings: { Graphics: { msaa: "4" }, features: { hd_ui: "0" } },
+    });
     const wanted = wantedIni(f.choices);
     assert.equal(wanted.features!.hd_ui, "0");
     const text = applyIni("[Graphics]\r\nmsaa=2\r\nvsync=1\r\n", wanted);
@@ -473,7 +497,8 @@ test("the command line's choices: games detected, levels checked", async () => {
     );
     await assert.rejects(resolveChoices({ ...base, levels: ["thps3=Foun"] }, run), /no --port/);
     await assert.rejects(resolveChoices({ ...base, payload: f.choices.source }, run), /no thug2-decomp\.exe/);
-    await assert.rejects(resolveChoices({ ...base, hdUi: "3" }, run), /--hd-ui/);
+    assert.equal((await resolveChoices(base, run)).choices.uiUpscale, false, "off by default");
+    assert.equal((await resolveChoices({ ...base, uiUpscale: true }, run)).choices.uiUpscale, true);
 });
 
 test("the lock keeps a second run out; a dead run's lock is replaced", () => {
@@ -497,4 +522,126 @@ test("manifests: a changed, added or removed file is found", () => {
     fs.rmSync(path.join(dir, "d", "b.txt"));
     put(path.join(dir, "c.txt"), "c");
     assert.deepEqual(diffManifests(m1, buildManifest(dir)), ["changed: a.txt", "removed: d/b.txt", "added: c.txt"]);
+});
+
+// A vanilla manifest made from the fixture's own source, plus what a PartyMod-era install had besides.
+function referenceManifest(
+    f: Fixture,
+    extra: Record<string, { size: number; sha256: string; kind: string }> = {},
+): string {
+    const entries: Record<string, { size: number; sha256: string; kind: string }> = {};
+    for (const [rel, v] of Object.entries(buildManifest(f.choices.source).files)) {
+        if (!rel.startsWith("Game/")) continue;
+        const inside = rel.slice("Game/".length);
+        if (inside.toLowerCase() === "thug2.exe") continue;
+        entries[inside] = { size: v.size, sha256: v.sha256, kind: "game" };
+    }
+    const file = path.join(path.dirname(f.choices.dest), "manifest.json");
+    fs.writeFileSync(file, JSON.stringify({ manifest: { ...entries, ...extra } }));
+    return file;
+}
+
+const ABSENT = { size: 1, sha256: "0".repeat(64) };
+
+test("source check: extra and changed files, an unknown exe and missing files the game doesn't need are warnings", async () => {
+    const f = fixture();
+    const manifest = referenceManifest(f, {
+        "SDL2.dll": { ...ABSENT, kind: "partymod" },
+        "gamecontrollerdb.txt": { ...ABSENT, kind: "partymod" },
+        "binkw32.dll": { ...ABSENT, kind: "game" },
+    });
+    put(path.join(f.choices.source, "Game", "Data", "movies", "demo_1.bik"), "demo");
+    put(path.join(f.choices.source, "Game", "Data", "levels", "x.txt"), "y".repeat(1000)); // changed after the manifest
+    const { events, emit } = collect();
+    assert.equal(await run({ ...f.choices, manifest }, emit, reserve), EXIT.ok);
+    const warnings = events.filter((e) => e.step === "check-source" && e.status === "warn").map((e) => e.message);
+    assert.ok(warnings.some((w) => /THUG2\.exe: an executable this project does not know|THUG2\.exe/.test(w)));
+    assert.ok(warnings.some((w) => w === "changed: Data/levels/x.txt"));
+    assert.ok(warnings.some((w) => w === "extra: Data/movies/demo_1.bik"));
+    assert.ok(warnings.some((w) => w === "missing (not needed): SDL2.dll"));
+    assert.ok(warnings.some((w) => w === "missing (not needed): binkw32.dll"));
+});
+
+test("source check: a missing game data file is an error, without --strict-source too", async () => {
+    const f = fixture();
+    const manifest = referenceManifest(f, { "Data/levels/gone.qb": { ...ABSENT, kind: "game" } });
+    const { events, emit } = collect();
+    assert.equal(await run({ ...f.choices, manifest }, emit, reserve), EXIT.failed);
+    const failed = events.find((e) => e.step === "check-source" && e.status === "failed")!;
+    assert.match(failed.message, /missing: Data\/levels\/gone\.qb/);
+    assert.ok(!fs.existsSync(path.join(f.choices.dest, "Game")), "nothing copied");
+    // (the failed check is made again, not taken for done)
+    assert.equal(await run({ ...f.choices, manifest }, () => {}, reserve), EXIT.failed);
+    // the file is there after all: the next run goes through
+    put(path.join(f.choices.source, "Game", "Data", "levels", "gone.qb"), "q");
+    const again = referenceManifest(f, { "Data/levels/gone.qb": { ...ABSENT, kind: "game" } });
+    assert.equal(
+        await run({ ...f.choices, manifest: again }, () => {}, reserve),
+        EXIT.ok,
+        "its hash differs: only a warning",
+    );
+});
+
+test("source check: --strict-source also makes a changed file an error", async () => {
+    const f = fixture();
+    const manifest = referenceManifest(f);
+    put(path.join(f.choices.source, "Game", "Data", "levels", "x.txt"), "z".repeat(1000));
+    const { events, emit } = collect();
+    assert.equal(await run({ ...f.choices, manifest, strictSource: true }, emit, reserve), EXIT.failed);
+    assert.match(events.find((e) => e.status === "failed")!.message, /changed: Data\/levels\/x\.txt/);
+});
+
+test("source check: what the game needs is kind game under Data, nothing else", () => {
+    assert.equal(needed("Data/pre/qb_scripts.prx", { size: 1, sha256: "", kind: "game" }), true);
+    assert.equal(needed("data/movies/bik/intro.bik", { size: 1, sha256: "", kind: "game" }), true);
+    assert.equal(needed("binkw32.dll", { size: 1, sha256: "", kind: "game" }), false);
+    assert.equal(needed("SDL2.dll", { size: 1, sha256: "", kind: "partymod" }), false);
+    assert.equal(needed("Data/x", { size: 1, sha256: "", kind: "exe" }), false);
+});
+
+test("defaults: surface maps and building relief on, with their opt-outs; the UI upscale off", async () => {
+    const f = fixture();
+    const base = {
+        source: f.choices.source,
+        dest: f.choices.dest,
+        payload: f.choices.payload!,
+        toolsRoot: f.choices.toolsRoot,
+    };
+    const none: ToolRun = async () => "";
+    const d = (await resolveChoices(base, none)).choices;
+    assert.deepEqual([d.surfaceMaps, d.buildingRelief, d.uiUpscale], [true, true, false]);
+    const o = (await resolveChoices({ ...base, noSurfaceMaps: true, noBuildingRelief: true }, none)).choices;
+    assert.deepEqual([o.surfaceMaps, o.buildingRelief], [false, false]);
+    const ids = (c: Choices): string[] =>
+        buildSteps(c, { sourceBytes: 1, archiveBytes: 1, sourceRel: "Game" }).map((s) => s.id);
+    assert.ok(ids(d).includes("surface-maps") && ids(d).includes("building-relief"));
+    assert.ok(!ids(o).includes("surface-maps") && !ids(o).includes("building-relief"));
+});
+
+test("--ui-upscale: the fetch is a network step; offline it is blocked and the overlay waits", async () => {
+    const f = fixture();
+    const { events, emit } = collect();
+    assert.equal(await run({ ...f.choices, uiUpscale: true }, emit, reserve), EXIT.incomplete);
+    assert.deepEqual(statusOf(events, "ui-upscaler"), ["blocked"]);
+    assert.deepEqual(statusOf(events, "overlay"), ["skipped"]);
+    assert.ok(!f.calls().some((c) => c.tool === "fetch.ts" || c.tool === "make_menu_level.ts"));
+    const plan = planReport(
+        prepare({ ...f.choices, uiUpscale: true }, () => {}),
+        0,
+    );
+    assert.equal(plan.rows.find((r) => r.id === "ui-upscaler")!.network, true);
+    assert.equal(plan.rows.find((r) => r.id === "overlay")!.network, false);
+});
+
+test("Anteara Mod: without it in the tools root the overlay step fails", async () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.choices.toolsRoot, "tools", "anteara"), { recursive: true });
+    const { events, emit } = collect();
+    assert.equal(await run(f.choices, emit, reserve), EXIT.failed);
+    assert.match(events.find((e) => e.status === "failed")!.message, /Anteara Mod is missing/);
+});
+
+test("the upscaler's release name is the converters' pinned one", async () => {
+    const core = await import("thug2-level-converter-core/level_port/hd_textures.ts");
+    assert.equal(UPSCALER_RELEASE, core.TOOL_RELEASE);
 });

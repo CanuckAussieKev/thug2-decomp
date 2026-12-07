@@ -1,5 +1,5 @@
 // NOT ORIGINAL - thug2-decomp.ini written from the choices: the keys the install's own steps need ([features] ts_scripts
-// after the unpack, hd_ui, anteara_mod, thaw_bmx) and the settings object the player (or the game's recommendation, a
+// after the unpack, hd_ui, thaw_bmx) and the settings object the player (or the game's recommendation, a
 // later round) gives; the settings win.
 
 import { setIniValue } from "../game/workspace_ini.ts";
@@ -15,8 +15,8 @@ export function wantedIni(c: Choices): IniKeys {
         wanted[section] = s;
     };
     if (c.unpack) put("features", "ts_scripts", "1");
-    if (c.hdUi > 0) put("features", "hd_ui", "1");
-    if (c.anteara) put("features", "anteara_mod", "1");
+    put("features", "hd_ui", c.uiUpscale ? "1" : "0");
+    // (no anteara_mod line: Anteara Mod is always in the overlay and the game's default decides; the player toggles it)
     if (c.thawBmx) put("features", "thaw_bmx", "1");
     for (const [section, keys] of Object.entries(c.settings))
         for (const [k, v] of Object.entries(keys)) put(section, k, v);

@@ -47,6 +47,7 @@ export const ESTIMATE = {
     >,
     overlay: 120e6,
     overlayHd: 1.5e9,
+    upscaler: 120e6, // Real-ESRGAN's release, unpacked, in the tools root (a guess: not measured)
     thawBmx: 40e6,
     surfaceMaps: 400e6,
     buildingRelief: 20e6,
@@ -54,6 +55,13 @@ export const ESTIMATE = {
     unpackFactor: 1.3, // of the Data\pre archives' size
     margin: 1e9,
 };
+
+// The pinned Real-ESRGAN release tools/pipeline/hd_textures/fetch.ts unpacks into <tools root>\out\hd_textures (a test
+// compares both names with the converters' core). The tools root is the install's own tools folder: nothing of it is
+// written into the game folder.
+export const UPSCALER_RELEASE = "realesrgan-ncnn-vulkan-20220424";
+const upscalerExe = (ctx: Ctx): string =>
+    ctx.tool("out", "hd_textures", UPSCALER_RELEASE, "realesrgan-ncnn-vulkan.exe");
 
 const SOURCE_MANIFEST = "source-manifest.json";
 const COPY_LOG = "copied.jsonl";
@@ -102,36 +110,57 @@ function checkSource(c: Choices): Step {
                 previous,
                 onFile: (n, total, rel) => progress(n, total, rel),
             });
-            writeJsonAtomic(sourceManifestFile(ctx), manifest);
             const warn = (message: string): void =>
                 ctx.emit({ step: "check-source", status: "warn", done: null, total: null, message });
-            if (!ctx.choices.manifest) {
-                warn("no manifest given (--manifest): the install is not compared with a vanilla one");
-                return;
-            }
-            const reference = readJson<{ manifest: Record<string, FileEntry> }>(ctx.choices.manifest)?.manifest;
-            if (!reference) throw new Error(`${ctx.choices.manifest}: not an install manifest`);
-            // (paths inside the game folder; what we or the player made - saves, faces, thug2-decomp-* - left out as the check does)
-            const prefix = path.relative(ctx.choices.source, ctx.sourceRoot).split(path.sep).join("/");
-            const scanned = new Map<string, FileEntry>();
-            for (const [rel, f] of Object.entries(manifest.files)) {
-                const inside = prefix ? (rel.startsWith(`${prefix}/`) ? rel.slice(prefix.length + 1) : null) : rel;
-                if (inside === null || skipped(inside.split("/")[0]!)) continue;
-                scanned.set(inside, { size: f.size, sha256: f.sha256, kind: kind(inside) });
-            }
-            const diff = compareToManifest(reference, scanned);
-            for (const [name, f] of diff.exes) {
-                const known = knownExe(f.sha256);
-                if (!known?.[0]) warn(`${name}: ${known ? known[1] : "an executable this project does not know"}`);
-            }
-            const problems = [...diff.changed.map((p) => `changed: ${p}`), ...diff.missing.map((p) => `missing: ${p}`)];
-            const text = `${diff.same} game files identical; ${diff.changed.length} changed, ${diff.missing.length} missing, ${diff.extra.length} extra (mods?)`;
-            if (ctx.choices.strictSource && problems.length)
-                throw new Error(`the install is not a vanilla one: ${text}\n${problems.slice(0, 20).join("\n")}`);
-            warn(text);
-            for (const p of [...problems, ...diff.extra.map((e) => `extra: ${e}`)].slice(0, 10)) warn(p);
+            if (ctx.choices.manifest) compareSource(ctx, manifest, warn);
+            else warn("no manifest given (--manifest): the install is not compared with a vanilla one");
+            // (written last: a failed check is made again, not taken for done)
+            writeJsonAtomic(sourceManifestFile(ctx), manifest);
         },
     };
+}
+
+// What the game needs from the player's install, by the vanilla manifest's evidence: the game's data files (kind "game"
+// under Data\ - the archives, levels, movies, fonts, sounds) and an executable marking the folder. PartyMod's SDL2.dll and
+// gamecontrollerdb.txt (ours ships its own SDL3 and controller db), binkw32.dll (Bink is gone; FFmpeg plays the movies)
+// and anything outside Data\ are not needed; neither are the demo movies (not in the manifest at all).
+export const needed = (rel: string, f: FileEntry): boolean => f.kind === "game" && /^data\//i.test(rel);
+
+// Missing needed files are an error; changed files an error with --strict-source; the rest are warnings.
+function compareSource(ctx: Ctx, manifest: Manifest, warn: (message: string) => void): void {
+    const reference = readJson<{ manifest: Record<string, FileEntry> }>(ctx.choices.manifest!)?.manifest;
+    if (!reference) throw new Error(`${ctx.choices.manifest}: not an install manifest`);
+    // (paths inside the game folder; what we or the player made - saves, faces, thug2-decomp-* - left out as the check does)
+    const prefix = path.relative(ctx.choices.source, ctx.sourceRoot).split(path.sep).join("/");
+    const scanned = new Map<string, FileEntry>();
+    for (const [rel, f] of Object.entries(manifest.files)) {
+        const inside = prefix ? (rel.startsWith(`${prefix}/`) ? rel.slice(prefix.length + 1) : null) : rel;
+        if (inside === null || skipped(inside.split("/")[0]!)) continue;
+        scanned.set(inside, { size: f.size, sha256: f.sha256, kind: kind(inside) });
+    }
+    const diff = compareToManifest(reference, scanned);
+    for (const [name, f] of diff.exes) {
+        const known = knownExe(f.sha256);
+        if (!known?.[0]) warn(`${name}: ${known ? known[1] : "an executable this project does not know"}`);
+    }
+    const missingNeeded = diff.missing.filter((p) => needed(p, reference[p]!));
+    const missingOther = diff.missing.filter((p) => !missingNeeded.includes(p));
+    const text = `${diff.same} game files identical; ${diff.changed.length} changed, ${missingNeeded.length} needed and ${missingOther.length} other files missing, ${diff.extra.length} extra (mods?)`;
+    const errors: string[] = [];
+    if (diff.exes.size === 0) errors.push("no THUG2 executable in the install");
+    errors.push(...missingNeeded.map((p) => `missing: ${p}`));
+    if (ctx.choices.strictSource) errors.push(...diff.changed.map((p) => `changed: ${p}`));
+    if (errors.length)
+        throw new Error(
+            `the install is missing files the game needs${ctx.choices.strictSource ? " or is not a vanilla one" : ""}: ${text}\n${errors.slice(0, 20).join("\n")}`,
+        );
+    warn(text);
+    const notes = [
+        ...diff.changed.map((p) => `changed: ${p}`),
+        ...missingOther.map((p) => `missing (not needed): ${p}`),
+        ...diff.extra.map((e) => `extra: ${e}`),
+    ];
+    for (const p of notes.slice(0, 10)) warn(p);
 }
 
 function copyStep(c: Choices, facts: Facts): Step {
@@ -274,23 +303,44 @@ function thawBmxStep(c: Choices, thaw: PortChoice): Step {
     };
 }
 
+function upscalerStep(): Step {
+    return {
+        id: "ui-upscaler",
+        title: "Fetch the menu art upscaler (Real-ESRGAN, once)",
+        network: true,
+        deps: [],
+        inputs: { release: UPSCALER_RELEASE },
+        estimate: ESTIMATE.upscaler,
+        done: (ctx) => exists(upscalerExe(ctx)),
+        run: (ctx) =>
+            ctx.node("ui-upscaler", ctx.tool("tools", "pipeline", "hd_textures", "fetch.ts"), []).then(() => undefined),
+    };
+}
+
 function overlayStep(c: Choices, deps: string[]): Step {
     return {
         id: "overlay",
-        title: "Make the data overlay (menus, level select, ported levels)",
-        // (the 2x / 4x menu art is made by an AI upscaler the pipeline fetches once)
-        network: c.hdUi > 0,
+        title: "Make the data overlay (menus, level select, ported levels, Anteara Mod)",
+        network: false,
         deps: ["copy", ...deps],
         inputs: {
-            hdUi: c.hdUi,
-            anteara: c.anteara,
+            hdUi: c.uiUpscale ? 4 : 0,
             art: c.ports.filter((p) => LOADING_ART.includes(p.game)).map((p) => [p.game, path.resolve(p.folder)]),
         },
-        estimate: c.hdUi > 0 ? ESTIMATE.overlayHd : ESTIMATE.overlay,
-        done: (ctx) => exists(path.join(ctx.root, "thug2-decomp-data", "made-by-make_menu_level.txt")),
+        estimate: c.uiUpscale ? ESTIMATE.overlayHd : ESTIMATE.overlay,
+        done: (ctx) => {
+            const overlay = path.join(ctx.root, "thug2-decomp-data");
+            return (
+                exists(path.join(overlay, "made-by-make_menu_level.txt")) &&
+                exists(path.join(overlay, "anteara")) &&
+                exists(path.join(overlay, "hd_ui")) === c.uiUpscale
+            );
+        },
         async run(ctx) {
-            const args = ["--game", ctx.root];
-            if (c.hdUi > 0) args.push("--hd-ui", String(c.hdUi));
+            // (make_menu_level adds Anteara Mod only when its repository is beside the pipeline: it is always wanted here)
+            if (!exists(ctx.tool("tools", "anteara", "anteara.ts")))
+                throw new Error(`Anteara Mod is missing from the tools root (${ctx.tool("tools", "anteara")})`);
+            const args = ["--game", ctx.root, "--hd-ui", c.uiUpscale ? "4" : "0"];
             if (c.ns) args.push("--ns", c.ns);
             for (const p of c.ports) if (LOADING_ART.includes(p.game)) args.push(`--${p.game}`, p.folder);
             await ctx.node(
@@ -299,9 +349,6 @@ function overlayStep(c: Choices, deps: string[]): Step {
                 args,
                 nsEnv(ctx),
             );
-            // (make_menu_level adds Anteara Mod whenever it is beside the pipeline: the choice decides if it stays)
-            if (!c.anteara)
-                fs.rmSync(path.join(ctx.root, "thug2-decomp-data", "anteara"), { recursive: true, force: true });
         },
     };
 }
@@ -538,6 +585,10 @@ export function buildSteps(c: Choices, facts: Facts, levelCounts: Record<string,
     if (c.thawBmx && thaw) {
         steps.push(thawBmxStep(c, thaw));
         portIds.push("thaw-bmx");
+    }
+    if (c.uiUpscale) {
+        steps.push(upscalerStep());
+        portIds.push("ui-upscaler");
     }
     steps.push(overlayStep(c, portIds));
     const tail = c.unpack ? "unpack" : "overlay";
