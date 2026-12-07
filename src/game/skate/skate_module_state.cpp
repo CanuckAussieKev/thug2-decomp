@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <array>
 #include <memory>
 
@@ -23,6 +24,8 @@
 #include "engine/gfx/view_cam.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
+#include "game/online/level_gate.h"
+#include "platform/run_log.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_conn.h"
 #include "game/online/player_info.h"
@@ -369,6 +372,13 @@ bool Skate::cfunc_change_level(script::Struct* params, script::Context /*context
     params->read_hash_value(kLevel, &level, 1);
     if (level == kFromSettingsMarker) {
         level = net->settings().get_level_preference();
+    }
+    // NOT ORIGINAL: the online level gate (TP-R14, online/level_gate.h) - hosting, a level not every player can play
+    // isn't changed to: the session's level again.
+    if (const std::string why = online::level_gate::session_refusal(level); !why.empty()) {
+        get_log("online level gate: ChangeLevel to 0x%08X refused (%s) - the session's level 0x%08X again", level,
+                why.c_str(), net->level());
+        level = net->level();
     }
     net->change_arena(level);
     const bool show_warning = params->has_entry_named(kShowWarning);

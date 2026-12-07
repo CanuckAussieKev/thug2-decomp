@@ -812,6 +812,12 @@ bool Menu::selected_locked() const
     return row >= 0 && std::cmp_less(row, get_view()->locked.size()) && core::at(get_view()->locked, row);
 }
 
+std::string Menu::selected_why() const
+{
+    const int row = level_row();
+    return row >= 0 && std::cmp_less(row, get_view()->why.size()) ? core::at(get_view()->why, row) : std::string();
+}
+
 float Menu::row_amount(int row) const
 {
     return row >= 0 && std::cmp_less(row, rows_.size()) ? core::at(rows_, row).get_eased() : 0.0F;

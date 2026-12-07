@@ -216,6 +216,8 @@ std::string default_art(const std::string& item_id);
 struct SectionView {
     std::vector<int> levels;
     std::vector<bool> locked;
+    // NOT ORIGINAL (TP-R14): a network game's level not every player can play - the words why (else empty)
+    std::vector<std::string> why;
 };
 
 class Menu {
@@ -279,6 +281,8 @@ public:
     [[nodiscard]] const SectionView* get_view() const;    // the section's view (null: no sections)
     [[nodiscard]] const StageMap* selected_level() const; // (null: none)
     [[nodiscard]] bool selected_locked() const;
+    // Why the selected level is locked for the network game (empty: not for that).
+    [[nodiscard]] std::string selected_why() const;
     [[nodiscard]] int section_count() const { return static_cast<int>(views_.size()); }
     [[nodiscard]] const Catalogue* payload() const { return catalogue_; }
     // Options: the group shown, its rows (indices into Options::get_specs()) and the selected row (rows.size(): the

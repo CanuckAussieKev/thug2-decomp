@@ -38,6 +38,7 @@
 #include "game/online/player_info.h"
 #include "game/online/server_list.h"
 #include "game/online/stats_man.h"
+#include "game/online/level_gate.h"
 #include "game/online/thugpro_join.h"
 #include "game/online/thugpro_peer.h"
 #include "formats/byte_stream.h"
@@ -288,6 +289,8 @@ constexpr auto kServerHandlers = std::to_array<HandlerEntry>({
     {.id = net::wire::MessageId::kConnectionRequest, .code = &Hub::on_link_established, .flags = kRunForForeign | kRunWhenLate, .manager_data_ = true, .priority = kBottomRank},
     {.id = MessageId::kHuntItemPickedUp, .code = &online::handle_team_object, .flags = 0, .manager_data_ = true, .priority = kTopRank}, // a scavenger-hunt object picked up
     {.id = MessageId::kJoinRequest, .code = &Hub::on_admission_ask_msg, .flags = kRunWhenLate, .manager_data_ = true, .priority = kMidPriority},
+    // NOT ORIGINAL: our clients' level announcement, before their join request (TP-R14, level_gate.h)
+    {.id = static_cast<MessageId>(level_gate::kAnnouncementId), .code = &level_gate::on_announcement_msg, .flags = kRunWhenLate, .manager_data_ = true, .priority = kMidPriority},
     {.id = MessageId::kServerQuery, .code = &online::on_server_query_msg, .flags = kRunForForeign | kRunWhenLate, .manager_data_ = true, .priority = kMidPriority}, // find server
     {.id = MessageId::kDisconnRequest, .code = &online::on_peer_left_msg, .flags = kRunWhenLate, .manager_data_ = true, .priority = kMidPriority},                     // disconnection request
     {.id = MessageId::kObserveRequest, .code = &online::handle_observe_request, .flags = kRunWhenLate, .manager_data_ = true, .priority = kMidPriority},               // observe
@@ -544,6 +547,7 @@ AppHost* Hub::start_host_session(bool local, bool secure)
     if (server) {
         get_logic_tasks()->queue_job(tasks_.host_admit_job().get());
         add_handlers(host_, this, kServerHandlers);
+        level_gate::reset_session(); // NOT ORIGINAL (TP-R14)
         score_synced_at_ = 0;
         awaiting_start_ = false;
         choose_start_points();
@@ -607,6 +611,7 @@ int Hub::on_link_established(InboundMsgCtx* context)
     Conn* joined =
         context->receiver_app()->opened_link({.ip = static_cast<int>(conn->remote_ip()), .port = conn->port_no(), .flags = Conn::kFlagRemote});
     context->set_sender_conn(joined);
+    level_gate::note_connection(joined->hdl(), context->body(), context->body_size()); // NOT ORIGINAL (TP-R14)
     joined->set_link_speed_class(msg->broadband ? Conn::kBandwidthBroadband : Conn::kBandwidthModem);
     joined->set_transmit_period(static_cast<uint32_t>(kMillisecondsPerSecond / game_config::frame_rate() * 2)); // two frames
     // NOT ORIGINAL: in the THUGPRO peer mode no GameSpy CD-key check (TP-R12): proceed as on a LAN.
@@ -634,9 +639,12 @@ int Hub::on_link_established(InboundMsgCtx* context)
     }
     std::strncpy(proceed.server_name_.data(), preference_text(manager, kServerName), kServerNameSize - 1);
     core::at(proceed.server_name_, kServerNameSize - 1) = '\0';
-    std::array<uint8_t, kProceedInfoSize> proceed_bytes{};
+    // NOT ORIGINAL: our tail after THUG2's 32 bytes (a client of ours then announces its levels - TP-R14; THUG2's and
+    // THUGPRO's read their 32 bytes only)
+    std::array<uint8_t, kProceedInfoSize + level_gate::kHostTailSize> proceed_bytes{};
     util::ByteWriter writer(proceed_bytes.data(), sizeof(proceed_bytes));
     write_proceed_info(writer, proceed);
+    level_gate::write_host_tail(writer);
     context->receiver_app()->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = joined->remote_ip(), .port = joined->port_no()}, 0);
     return net::kResultPassOn;
 }
@@ -666,9 +674,10 @@ void Hub::client_authorized(int /*gameId*/, int /*local_id*/, int authenticated,
         }
         std::strncpy(proceed.server_name_.data(), preference_text(manager, kServerName), kServerNameSize - 1);
         core::at(proceed.server_name_, kServerNameSize - 1) = '\0';
-        std::array<uint8_t, kProceedInfoSize> proceed_bytes{};
+        std::array<uint8_t, kProceedInfoSize + level_gate::kHostTailSize> proceed_bytes{}; // (NOT ORIGINAL: our tail - TP-R14)
         util::ByteWriter writer(proceed_bytes.data(), sizeof(proceed_bytes));
         write_proceed_info(writer, proceed);
+        level_gate::write_host_tail(writer);
         instance->app->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = instance->conn->remote_ip(), .port = instance->conn->port_no()}, 0);
     }
     memory::Hub::dealloc(instance);
@@ -688,10 +697,16 @@ int Hub::on_admission_ask_msg(InboundMsgCtx* context)
     }
     JoinRequestHeader* msg = &request;
     JoinRefusedReason reason = JoinRefusedReason::kFull;
-    if (conn->is_off_machine() && !manager->joins_accepted(reason, msg, conn, false, false, false)) {
+    // NOT ORIGINAL: a player who can't play the session's level is refused (TP-R14, level_gate.h) - ours with our own
+    // reasons, THUG2's and THUGPRO's with THUG2's "wrong version".
+    int8_t refusal = 0;
+    const bool accepted = !conn->is_off_machine() || (manager->joins_accepted(reason, msg, conn, false, false, false) &&
+                                                      level_gate::joiner_verdict(conn->hdl(), manager->level(), &refusal) ==
+                                                          level_gate::Verdict::kPlayable);
+    if (!accepted) {
         NetMessageInfo desc = new_desc();
         std::array<char, kJoinRefusedSize> refused = {};
-        core::at(refused, 0) = static_cast<char>(core::to_underlying(reason));
+        core::at(refused, 0) = refusal != 0 ? static_cast<char>(refusal) : static_cast<char>(core::to_underlying(reason));
         desc.set_content(refused.data());
         desc.set_byte_count(kJoinRefusedSize);
         desc.set_ident(MessageId::kJoinRefused);
@@ -793,6 +808,10 @@ int Hub::on_go_ahead_msg(InboundMsgCtx* context)
         }
     }
     set_maximum_players(proceed->max_players_);
+    // NOT ORIGINAL: a host of ours (our tail after the 32 bytes) is told our levels first, on the join request's lane
+    // (TP-R14, level_gate.h)
+    level_gate::announce_if_ours(as_client(context->receiver_app()), context->body(), context->body_size(),
+                                 conn->is_off_machine());
     const char* name = preference_text(manager, kNetworkId);
     JoinRequestBlock* info = &join_scratch(); // (the original's is on its stack: 4 KB)
     std::memset(static_cast<JoinRequestHeader*>(info), 0, sizeof(JoinRequestHeader));
@@ -911,9 +930,12 @@ int Hub::on_turned_away_msg(InboundMsgCtx* context)
         manager->refused_reason_ = kReasonRankHigh;
         break;
     default:
-        // (the wrong version too.) NOT ORIGINAL: THUGPRO's reasons 31-37 in words (TP-R13).
+        // (the wrong version too.) NOT ORIGINAL: THUGPRO's reasons 31-37 in words (TP-R13), and our host's level gate's
+        // 40 / 41 (TP-R14, level_gate.h).
         if (const uint32_t text = thugpro::refused_reason_text(core::to_underlying(reason))) {
             manager->refused_reason_ = text;
+        } else if (const uint32_t gate_text = level_gate::refused_reason_text(core::to_underlying(reason))) {
+            manager->refused_reason_ = gate_text;
         } else {
             manager->refused_reason_ = kReasonDefault;
         }

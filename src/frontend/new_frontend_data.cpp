@@ -19,6 +19,7 @@
 #include "frontend/new_frontend_draw.h"
 #include "frontend/new_frontend_model.h"
 #include "engine/script/cscript.h"
+#include "game/online/level_gate.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/skate_module.h"
 #include "platform/platform_config.h"
@@ -230,8 +231,12 @@ std::vector<SectionView> get_views(bool game_rules)
             if (!unlocked && level.hide_when_locked_ && level.seen_flag_.empty()) {
                 continue;
             }
+            // NOT ORIGINAL: a network game's level not every player in the session can play - locked, with why
+            // (TP-R14, game/online/level_gate.h)
+            std::string why = game_rules ? online::level_gate::session_refusal(name_hash(level.load.c_str())) : "";
             view.levels.push_back(static_cast<int>(i));
-            view.locked.push_back(!unlocked);
+            view.locked.push_back(!unlocked || !why.empty());
+            view.why.push_back(std::move(why));
         }
         views.push_back(std::move(view));
     }
