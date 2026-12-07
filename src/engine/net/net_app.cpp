@@ -224,14 +224,20 @@ AppHost::AppHost(int flags) : dispatcher_app_(this), flag_bits_(static_cast<uint
 }
 
 namespace {
-EnqueueFilter& enqueue_filter()
+// NOT ORIGINAL - set_outbound_check's, and whether its `send` is queueing now (its own put_on_outbox calls go through).
+OutboundCheck& outbound_check()
 {
-    static EnqueueFilter enqueue_filter{nullptr}; // NOT ORIGINAL - set_enqueue_filter's
-    return enqueue_filter;
+    static OutboundCheck outbound_check{};
+    return outbound_check;
+}
+bool& outbound_sending()
+{
+    static bool sending = false;
+    return sending;
 }
 }
 
-void set_enqueue_filter(EnqueueFilter filter) noexcept { enqueue_filter() = filter; }
+void set_outbound_check(OutboundCheck check) noexcept { outbound_check() = check; }
 
 namespace {
 
@@ -268,12 +274,33 @@ void for_each_target(AppHost* app, int handle, Accepts accepts, Queue queue)
 // 0x00457EB0
 void AppHost::put_on_outbox(int handle, NetMessageInfo* desc)
 {
-    // (NOT ORIGINAL: the filter - set_enqueue_filter)
-    if (enqueue_filter() && enqueue_filter()(this, handle, desc)) {
+    auto not_disconnecting = [](Conn* conn) { return (get_standing(conn) & kConnClosing) == 0; };
+    // (NOT ORIGINAL: the outbound check - set_outbound_check: each target handed to it, chosen as below)
+    const OutboundCheck check = outbound_check();
+    if (check.wanted && check.send && !outbound_sending() && check.wanted(this, desc)) {
+        NetMessageInfo each = *desc;
+        if (handle == kHandleBroadcast && desc->queue() == NetMessageInfo::kLaneOrdered) {
+            each.set_rank(desc->queue()); // (the original's broadcast gives the queue number as the priority: below)
+        }
+        auto accepts = [&](Conn* conn) {
+            switch (desc->queue()) {
+            case NetMessageInfo::kLaneNormal:
+                return get_standing(conn) == kConnReady;
+            case NetMessageInfo::kLanePriority:
+            case NetMessageInfo::kLaneOrdered:
+                return not_disconnecting(conn);
+            default:
+                return false;
+            }
+        };
+        for_each_target(this, handle, accepts, [&](Conn* conn) {
+            outbound_sending() = true;
+            check.send(this, conn, &each);
+            outbound_sending() = false;
+        });
         return;
     }
     push_network_heap();
-    auto not_disconnecting = [](Conn* conn) { return (get_standing(conn) & kConnClosing) == 0; };
 
     switch (desc->queue()) {
     case NetMessageInfo::kLaneNormal: {

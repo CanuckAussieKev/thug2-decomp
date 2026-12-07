@@ -402,10 +402,15 @@ private:
     std::array<uint32_t, 2> unknown1f00_{};
 };
 
-// NOT ORIGINAL - a look at every message AppHost::put_on_outbox queues, first (THUGPRO's additions to messages we send:
-// game/online/thugpro_peer.h). The filter may queue other messages itself (through put_on_outbox) and returns true
-// when it has queued this one itself (put_on_outbox then does nothing more). Null (the default): the original.
-using EnqueueFilter = bool (*)(AppHost* app, int handle, NetMessageInfo* desc);
-void set_enqueue_filter(EnqueueFilter filter) noexcept;
+// NOT ORIGINAL - the outbound check: the one place every message we queue for another game passes
+// (game/online/net_outbound.h - what each receiving game handles). AppHost::put_on_outbox asks `wanted` first; for a
+// message it wants, put_on_outbox's own targets (the same connections, by the same rules of the message's lane) are
+// handed to `send` one by one instead of queueing the message: `send` queues its version for that connection (through
+// put_on_outbox, which then queues as the original does) or nothing. Null (the default): the original.
+struct OutboundCheck {
+    bool (*wanted)(AppHost* app, const NetMessageInfo* desc) = nullptr;
+    void (*send)(AppHost* app, Conn* conn, const NetMessageInfo* desc) = nullptr;
+};
+void set_outbound_check(OutboundCheck check) noexcept;
 
 } // namespace net

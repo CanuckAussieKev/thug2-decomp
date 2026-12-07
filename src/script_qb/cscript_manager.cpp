@@ -297,7 +297,7 @@ void send_run_script_message(uint32_t name, Struct* params, objects::Entity* obj
     void* client = fetch_patron(0);
     desc.set_content(data.data());
     desc.set_byte_count(static_cast<uint16_t>(size + online::kRunScriptHeaderSize));
-    desc.set_ident(online::MessageId::kSpawnScript);
+    desc.set_ident(online::MessageId::kRunScript); // (0x48, as the original at 0x004733E7)
     desc.set_queue(NetMessageInfo::kLaneOrdered);
     desc.set_group_id(online::MessageGroup::kGame);
     send_to_host(client, &desc);

@@ -2,6 +2,7 @@
 add_library(thug2_wire STATIC
     gamenet_messages.cpp
     level_gate.cpp
+    outbound_rules.cpp
     net_wire.cpp
     play_messages.cpp
     skate_net_messages.cpp

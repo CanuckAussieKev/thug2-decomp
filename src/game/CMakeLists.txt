@@ -158,6 +158,7 @@ add_library(thug2_game STATIC
     online/thugpro_compat.cpp
     online/net_guards.cpp
     online/level_gate.cpp
+    online/net_outbound.cpp
     online/thugpro_join.cpp
     online/thugpro_peer.cpp
     park/park_cursor.cpp
