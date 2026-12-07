@@ -52,7 +52,6 @@ constexpr int kLineChars = 0x60;
 constexpr int kMaxTexts = 29; // (the original's stack room for an array's strings)
 
 using text::append_unbounded;
-using text::copy_unbounded;
 
 // The line buffers: the pointer table's entries, and the block they are cut from (kLineBuffers lines of kLineChars).
 std::span<char> line_block(char* const* lines) { return {*lines, static_cast<std::size_t>(kLineBuffers) * kLineChars}; }
@@ -60,6 +59,10 @@ std::span<char> line_buffer(char* const* lines, int line)
 {
     return line_block(lines).subspan(static_cast<std::size_t>(line) * kLineChars, kLineChars);
 }
+
+// NOT ORIGINAL: the lines a block makes are at most its line buffers (the original's count could pass them: a tall
+// block, or a growing one given more than 30 lines, wrote past its 30 line buffers).
+int held_lines(int lines) { return lines > kLineBuffers ? kLineBuffers : lines; }
 
 float get_half() { return ::gfx::kHalf; }
 float get_one() { return ::objects::kAnimMoviesOne; }
@@ -118,7 +121,7 @@ void ParagraphWidget::change_typeface(uint32_t font)
     read_string_param(get_font(font), sizing_text(), &measured);
     const float height = measured.height;
     const int line_height = get_truncated(static_cast<double>(height) * internal_scale_);
-    line_capacity_ = get_truncated(level_y()) / line_height;
+    line_capacity_ = held_lines(get_truncated(level_y()) / line_height);
     object_flags() |= kVisibleNow;
 }
 
@@ -131,7 +134,9 @@ void ParagraphWidget::add_words(const char* text)
     int result = 0;
     for (bool again = true; again; again = result != 2) {
         std::array<char, kWordSize> word{};
-        result = text::next_word(word, cursor);
+        // NOT ORIGINAL: a word is at most what a line holds (next_word splits a longer one) - the original's word could
+        // be up to 99 bytes, copied with no limit into a 96-byte line.
+        result = text::next_word(std::span<char>(word).first(static_cast<std::size_t>(kLineChars) + text::kWordSpare - 1), cursor);
         maths::Size measured{.width = 0.0F, .height = 0.0F};
         read_string_param(font, word.data(), &measured);
         float width = measured.width;
@@ -152,7 +157,7 @@ void ParagraphWidget::add_words(const char* text)
             line_length_ = 0;
             line_width_ = 0.0F;
         }
-        copy_unbounded(line_buffer(lines_, line_).subspan(static_cast<std::size_t>(line_length_)).data(), word.data());
+        text::copy_into(line_buffer(lines_, line_).subspan(static_cast<std::size_t>(line_length_)), word.data());
         line_length_ += static_cast<int>(std::strlen(word.data()));
         line_width_ = static_cast<float>(static_cast<double>(width) + line_width_);
         previous = result;
@@ -217,11 +222,17 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
             num_lines_ = 0;
             line_ = 0;
             line_width_ = 0.0F;
-            line_capacity_ = max_lines;
+            line_capacity_ = held_lines(max_lines);
             for (const char* text : texts) {
                 add_words(text);
             }
             rows_filled_ = line_capacity_;
+            if (line_capacity_ < max_lines) {
+                // NOT ORIGINAL: more lines than the block makes (any text with 31 line breaks): the block shows the last
+                // ones, oldest first, and is as tall as they are - the original went on past its 30 line buffers.
+                set_level_y(static_cast<float>(line_height * line_capacity_));
+                first = (num_lines_ + 1) % line_capacity_;
+            }
         } else {
             // the last lines that fit (the lines wrapped round: the oldest kept first)
             first = num_lines_ % line_capacity_;

@@ -332,6 +332,11 @@ void LabelWidget::change_caption(const char* text)
                 *out++ = ' ';
                 continue;
             } else if (in[1] == 'm') {
+                if (in[2] == '\0') {
+                    // NOT ORIGINAL: "\m" ending the text (no glyph after it) is dropped - the original wrote three
+                    // bytes for its two, one past the buffer, and read on past the text's end.
+                    break;
+                }
                 // a button: \b and its glyph (the character after \m taken too)
                 *out++ = '\\';
                 in += 2;

@@ -36,6 +36,7 @@ constexpr std::uint32_t kAccelerationPercent = 0x076F65C8U;          // accelera
 constexpr std::uint32_t kAngle = 0xFF7EBAF6U;                        // Angle
 constexpr std::uint32_t kAngles = 0x9D2D0915U;                       // Angles
 constexpr std::uint32_t kCheckpoint = 0xF0FF0841U;                   // Checkpoint
+constexpr std::uint32_t kCagKeyCombos = 0xDF1451EBU;                 // cag_key_combos
 constexpr std::uint32_t kComboSets = 0x0490F171U;                    // combo_sets
 constexpr std::uint32_t kComboSize = 0x67DD90CAU;                    // combo_size
 constexpr std::uint32_t kCreateCagHelperText = 0xD066A889U;          // create_cag_helper_text
@@ -429,12 +430,23 @@ void EditedGoal::read_key_combo_sets(script::Struct* params)
     if (!params->fetch_list(kComboSets, &sets, 0)) {
         return;
     }
-    num_key_combo_sets_ = static_cast<int>(sets->extent());
-    for (int i = 0; i < num_key_combo_sets_; ++i) {
-        auto* entry = sets->struct_at(static_cast<uint32_t>(i));
-        KeyComboSet& set = core::at(key_combo_sets_, i);
+    // NOT ORIGINAL: at most the goal's sets, each a structure naming a set CAG_KeyCombos has (the original read past
+    // its 10 sets, and write_goal_key_combos indexed CAG_KeyCombos with any byte).
+    script::Array* known = script::fetch_list(kCagKeyCombos);
+    const uint32_t known_sets = known ? known->extent() : 0;
+    num_key_combo_sets_ = 0;
+    for (uint32_t i = 0; i < sets->extent() && num_key_combo_sets_ < kMaxKeyComboSets; ++i) {
+        auto* entry = sets->struct_at(i);
         int value = 0;
+        if (!entry) {
+            continue;
+        }
         entry->fetch_int_value(kSetIndex, &value, 0);
+        if (value < 0 || std::cmp_greater_equal(value, known_sets)) {
+            continue;
+        }
+        KeyComboSet& set = core::at(key_combo_sets_, num_key_combo_sets_++);
+        set = {};
         set.set = static_cast<uint8_t>(value);
         value = 0;
         entry->fetch_int_value(kSpin, &value, 0);
@@ -476,14 +488,15 @@ void EditedGoal::read_specific_params(script::Struct* params)
     case kGoalTypeGap: {
         const char* trick = nullptr;
         if (params->fetch_text(kRequiredTrickName, &trick, 0)) {
-            text::copy_into(required_trick_, trick);
+            text::copy_cut(required_trick_, trick); // NOT ORIGINAL: cut to the field (the original's strcpy wasn't)
         }
         script::Array* gaps = nullptr;
         params->fetch_list(kGaps, &gaps, 0);
         if (!gaps) {
             break;
         }
-        num_gaps_ = static_cast<uint8_t>(gaps->extent());
+        // NOT ORIGINAL: at most the goal's 10 gaps (the original wrote up to 255).
+        num_gaps_ = static_cast<uint8_t>(std::min<uint32_t>(gaps->extent(), kMaxGaps));
         for (int i = 0; std::cmp_less(i, num_gaps_); ++i) {
             core::at(gaps_, i) = static_cast<uint8_t>(gaps->fetch_part(static_cast<uint32_t>(i)));
         }

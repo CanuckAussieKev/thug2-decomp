@@ -204,7 +204,15 @@ Verdict joiner_verdict(int handle, uint32_t level, int8_t* reason)
 std::string session_refusal(uint32_t level)
 {
     Hub* hub = online_hub();
-    if (!hub || !hub->get_on_server() || !hub->in_net_game() || own_table().empty()) {
+    if (!hub || !hub->get_on_server() || !hub->in_net_game()) {
+        return {};
+    }
+    // NOT ORIGINAL (round FIX-TEXT, RT-D D-2): only a level the level select lists (its load script is what every
+    // player's game runs for it) - ChangeLevel and a first-come-first-served player's request alike.
+    if (!Hub::is_network_level(level)) {
+        return "not a level the level select lists";
+    }
+    if (own_table().empty()) {
         return {};
     }
     // Every remote player: in the game (observers too) and still joining.

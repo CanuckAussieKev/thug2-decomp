@@ -9,10 +9,26 @@
 
 #include "formats/byte_stream.h"
 #include "base/core/checked_index.h"
+#include "wire/received_text.h"
 
 namespace online {
 
 constexpr int kHighWordShift = 32; // a 64-bit flag word travels as its low word, then its high word
+
+namespace {
+// NOT ORIGINAL - every text a message carries is made safe as it is read (wire/received_text.h): a name in one line, a
+// message's text in a few.
+template <std::size_t N>
+void name_received(std::array<char, N>& name)
+{
+    wire::received_text::normalise(std::span<char>(name), wire::received_text::kName);
+}
+template <std::size_t N>
+void message_received(std::array<char, N>& text)
+{
+    wire::received_text::normalise(std::span<char>(text), wire::received_text::kMessage);
+}
+} // namespace
 
 bool read_server_info(util::ByteReader& reader, ServerInfo* message)
 {
@@ -32,7 +48,11 @@ bool read_server_info(util::ByteReader& reader, ServerInfo* message)
     message->time = reader.u32();
     for (auto& player : message->players) {
         reader.fixed_string(player.data(), sizeof(player), kServerInfoNameSize);
+        name_received(player);
     }
+    name_received(message->name);
+    name_received(message->level);
+    name_received(message->mode);
     return reader.ok();
 }
 
@@ -183,6 +203,7 @@ bool read_join_request(util::ByteReader& reader, JoinRequestHeader* message)
     message->rating = reader.i32();
     message->drive_scheme_ = reader.i32();
     reader.fixed_string(message->name.data(), sizeof(message->name), kNameSize);
+    name_received(message->name);
     return reader.ok();
 }
 
@@ -202,6 +223,7 @@ bool read_proceed_info(util::ByteReader& reader, ProceedInfo* message)
     message->private_ip_ = reader.u32();
     message->port = reader.i32();
     reader.fixed_string(message->server_name_.data(), sizeof(message->server_name_), kServerNameSize);
+    name_received(message->server_name_);
     message->max_players_ = reader.i8();
     message->broadband = reader.u8() != 0;
     return reader.ok();
@@ -232,6 +254,7 @@ bool read_player_arrived(util::ByteReader& reader, PlayerArrived* message)
     reader.skip(2);
     message->drive_scheme = reader.i32();
     reader.fixed_string(message->name.data(), sizeof(message->name), kNameSize);
+    name_received(message->name);
     return reader.ok();
 }
 
@@ -258,6 +281,8 @@ bool read_hud_notice(util::ByteReader& reader, HudNotice* message)
     message->time = reader.i32();
     reader.fixed_string(message->string1.data(), sizeof(message->string1), kHudNoticeTextSize);
     reader.fixed_string(message->string2.data(), sizeof(message->string2), kHudNoticeTextSize);
+    name_received(message->string1);
+    name_received(message->string2);
     return reader.ok();
 }
 
@@ -312,6 +337,7 @@ bool read_kick_request(util::ByteReader& reader, KickRequest* message)
     message->kick = reader.u8();
     message->index = reader.i8();
     reader.fixed_string(message->name.data(), sizeof(message->name), kNameSize);
+    name_received(message->name);
     return reader.ok();
 }
 
@@ -392,6 +418,8 @@ bool read_chat(util::ByteReader& reader, Chat* message)
         return false;
     }
     read_rest_string(reader, message->text.data(), sizeof(message->text));
+    name_received(message->name);
+    message_received(message->text);
     return reader.ok();
 }
 
@@ -461,7 +489,10 @@ bool read_chat_message(util::ByteReader& reader, ChatMessage* message)
         return false;
     }
     std::memcpy(message->name.data(), name.data(), sizeof(message->name));
-    return read_rest_string(reader, message->text.data(), sizeof(message->text)) && reader.ok();
+    const bool ended = read_rest_string(reader, message->text.data(), sizeof(message->text));
+    online::name_received(message->name);
+    online::message_received(message->text);
+    return ended && reader.ok();
 }
 
 bool write_chat_message(util::ByteWriter& writer, const ChatMessage& message)

@@ -17,6 +17,7 @@
 #include "engine/sound/surface_kind.h"
 #include "game/goals/goal_manager.h"
 #include "game/online/gamenet_handler_util.h"
+#include "game/online/gamenet_manager.h"
 #include "game/online/net_game_state.h"
 #include "game/rider/special_item.h"
 #include "game/skate/skate_module.h"
@@ -45,7 +46,22 @@ bool animation_loaded(uint32_t animation)
     return render::get_anim_data(kSkaterAnims + animation, 0) != nullptr;
 }
 
-bool structure_exists(uint32_t name) { return script::read_sub_struct(name) != nullptr; }
+// NOT ORIGINAL (round FIX-TEXT, RT-A-06): the structure a special item message (0x77) names must be a special item's
+// details - a global structure that declares itself one (Class = GameObject, Type = SpecialItem: every *_details of the
+// game's specialitems.qb, and any a port or THUGPRO adds the same way). Any other global structure (~6,600: particle
+// settings, menus...) became the object's definition, its `name` rewritten in the global for the session.
+constexpr uint32_t kClass = 0x12B4E660;       // Class
+constexpr uint32_t kType = 0x7321A8D6;        // Type
+constexpr uint32_t kGameObject = 0xEF59C100;  // GameObject
+constexpr uint32_t kSpecialItem = 0xF27A294D; // SpecialItem
+bool structure_exists(uint32_t name)
+{
+    script::Struct* details = script::read_sub_struct(name);
+    uint32_t object_class = 0;
+    uint32_t type = 0;
+    return details != nullptr && details->read_hash_value(kClass, &object_class, 0) && object_class == kGameObject &&
+           details->read_hash_value(kType, &type, 0) && type == kSpecialItem;
+}
 
 bool game_mode_exists(uint32_t mode)
 {
@@ -69,6 +85,10 @@ bool script_exists(uint32_t name)
     return (symbol != nullptr) && symbol->type() == script::QbValueKind::kScriptBody;
 }
 
+// NOT ORIGINAL (round FIX-TEXT, RT-D D-2): a level from the network is a level the level select lists (its load
+// script is run as the level), not any script.
+bool level_exists(uint32_t name) { return script_exists(name) && Hub::is_network_level(name); }
+
 int leave_server(net::InboundMsgCtx* context)
 {
     net::InboundMsgCtx moved = *context;
@@ -76,7 +96,7 @@ int leave_server(net::InboundMsgCtx* context)
     return modules::SkateNet::handle_server_removed_you(&moved);
 }
 
-const Lookups kGameLookups = {.animation_loaded_ = animation_loaded, .structure_exists_ = structure_exists, .game_mode_exists_ = game_mode_exists, .script_exists_ = script_exists, .leave_server_ = leave_server};
+const Lookups kGameLookups = {.animation_loaded_ = animation_loaded, .structure_exists_ = structure_exists, .game_mode_exists_ = game_mode_exists, .script_exists_ = script_exists, .level_exists_ = level_exists, .leave_server_ = leave_server};
 Lookups& current_lookups()
 {
     static Lookups lookups{kGameLookups};
@@ -140,6 +160,7 @@ bool animation_lookup(void* /*user*/, uint32_t name) { return current_lookups().
 bool structure_lookup(void* /*user*/, uint32_t name) { return current_lookups().structure_exists_(name); }
 bool game_mode_lookup(void* /*user*/, uint32_t name) { return current_lookups().game_mode_exists_(name); }
 bool script_lookup(void* /*user*/, uint32_t name) { return current_lookups().script_exists_(name); }
+bool level_lookup(void* /*user*/, uint32_t name) { return current_lookups().level_exists_(name); }
 
 // Each player's message logged once a reason (a player can send the same message many times a second).
 void log_once(const net::InboundMsgCtx* context, const inbound::Verdict& verdict)
@@ -181,6 +202,7 @@ int check_received_message(net::InboundMsgCtx* context)
                              .structure_exists = structure_lookup,
                              .game_mode_exists = game_mode_lookup,
                              .script_exists = script_lookup,
+                             .level_exists = level_lookup,
                              .goal_exists = goal_exists,
                              .sound_table_exists = sound_table_exists};
     script::name_list_sizes(&lookups.short_names, &lookups.medium_names);

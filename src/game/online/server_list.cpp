@@ -1,5 +1,6 @@
 // The network manager's server list and the online service's downloads (see server_list.h).
 
+#include "wire/received_text.h"
 #include "game/online/server_list.h"
 #include "game/online/service.h"
 
@@ -254,6 +255,8 @@ void HostListing::enroll_player(const char* name, int rating)
     player->set_skill_points(rating);
     std::strncpy(player->label().data(), name, kLabelLength);
     core::at(player->label(), kLabelLength) = '\0';
+    // NOT ORIGINAL (round FIX-TEXT): a listed server's player names come from another machine - made safe to show
+    wire::received_text::normalise(std::span<char>(player->label()), wire::received_text::kName);
     get_append(&participants_, player);
     ram_stats()->leave_heap_scope();
 }

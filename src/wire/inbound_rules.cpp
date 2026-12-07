@@ -502,7 +502,7 @@ Verdict check_message(const MessageRule* rule, std::span<uint8_t> body, const Lo
             }
             break;
         case kLevel:
-            if (!call(lookups.script_exists, user, word)) {
+            if (!call(lookups.level_exists, user, word)) {
                 return {.action = Action::kLeaveServer, .reason = Reason::kNoLevel, .value = word};
             }
             break;

@@ -11,9 +11,11 @@
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include "wire/gamenet_messages.h"
 #include "wire/play_messages.h"
+#include "wire/received_text.h"
 #include "wire/skater_messages.h"
 
 namespace online::outbound {
@@ -200,6 +202,9 @@ Verdict check_message(MessageId id, std::span<uint8_t> body, const Receiver& to)
     if (!receiver_knows(to.peer(), id)) {
         return {.outcome = Outcome::kWithheld, .why = "a message its game hasn't", .value = static_cast<uint8_t>(id)};
     }
+    if (id == MessageId::kChat) {
+        return check_chat(body, to.chat_layout_thugpro());
+    }
     if (to.peer() == Peer::kOurs) {
         return {};
     }
@@ -258,6 +263,24 @@ bool chat_layout_thugpro(Peer peer, bool peer_mode)
     default:
         return false;
     }
+}
+
+Verdict check_chat(std::span<uint8_t> body, bool thugpro_layout)
+{
+    constexpr size_t kMachineIdSize = 4;
+    const size_t header = (thugpro_layout ? kMachineIdSize : 0) + 1; // (the machine id, the object id)
+    if (body.size() < header + kChatNameSize + 1) {
+        return {.outcome = Outcome::kWithheld, .why = "chat too short to read", .value = static_cast<uint32_t>(body.size())};
+    }
+    const std::vector<uint8_t> before(body.begin(), body.end());
+    wire::received_text::normalise(body.subspan(header, kChatNameSize), wire::received_text::kName);
+    wire::received_text::Limits text = wire::received_text::kMessage;
+    text.max_length = (thugpro_layout ? thugpro::kChatMessageTextSize : kChatTextSize) - 1;
+    wire::received_text::normalise(body.subspan(header + kChatNameSize), text);
+    if (std::ranges::equal(before, body)) {
+        return {};
+    }
+    return {.outcome = Outcome::kChanged, .why = "chat text made safe", .value = 0};
 }
 
 size_t convert_chat(std::span<const uint8_t> in, bool from_thugpro, bool to_thugpro, uint32_t machine_id,

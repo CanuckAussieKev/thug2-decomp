@@ -44,9 +44,10 @@ enum class Check : uint8_t {
     kPlayer,       // a player's skater, by its object id
     kPlayerOrNone, // the same, or negative (none)
     kAnimation,    // a loaded skater animation; else `replacement` is played (TP-R8)
-    kStructure,    // a global structure exists; else dropped
+    kStructure,    // a special item's details structure (NOT ORIGINAL - round FIX-TEXT: Class GameObject, Type
+                   // SpecialItem - not any global structure); else dropped
     kGameMode,     // a game mode in mode_info; else `replacement` (TP-R8)
-    kLevel,        // a level whose load script exists; else the server is left (TP-R8)
+    kLevel,        // a network level (a listed level's load script - round FIX-TEXT, D-2); else the server is left (TP-R8)
     kScript,       // a script exists; else dropped
     kGoal,         // a goal exists; else dropped
     kSoundTable,   // a terrain sound table exists; else dropped
@@ -115,6 +116,7 @@ struct Lookups {
     bool (*structure_exists)(void* user, uint32_t name) = nullptr;
     bool (*game_mode_exists)(void* user, uint32_t name) = nullptr;
     bool (*script_exists)(void* user, uint32_t name) = nullptr;
+    bool (*level_exists)(void* user, uint32_t name) = nullptr; // a network level (Hub::is_network_level)
     bool (*goal_exists)(void* user, uint32_t name) = nullptr;
     bool (*sound_table_exists)(void* user, uint32_t table) = nullptr;
     uint32_t short_names = 0;  // the structures' name lists' lengths (formats/struct_buffer_format.h)

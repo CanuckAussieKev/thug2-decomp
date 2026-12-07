@@ -6,6 +6,7 @@
 #include <cstring>
 #include <array>
 
+#include "wire/received_text.h"
 #include "base/core/checksums.h"
 #include "game/online/service.h"
 #include "platform/gamespy.h"
@@ -133,6 +134,8 @@ void RoomManager::room_message_callback(void* /*unused*/, int /*unused*/, const 
     constexpr size_t kTextSize = 1024;
     std::array<char, kTextSize> text{};
     text::format_to(text, "%s: %s", nick, message);
+    // NOT ORIGINAL (round FIX-TEXT, RT-A-02 / 03 / 04): a lobby line is another player's text - made safe to show
+    wire::received_text::normalise(std::span<char>(text), wire::received_text::kMessage);
     script::StructPtr params = script::make_struct();
     params->append_word(kText, text.data());
     get_run(kCreateConsoleMessage, params.get());

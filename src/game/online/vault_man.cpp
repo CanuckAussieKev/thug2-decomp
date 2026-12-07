@@ -425,8 +425,8 @@ void VaultMan::read_items(VaultMan* vault)
         // (the original makes the URL with sprintf: no limit - a longer one ran on into the label, written next)
         text::format_to(item->url(), "http://www.thugonline.com/%s/%s/%s", vault->folder_.data(),
                         vault->category_->label().data(), file.data());
-        text_tools::dup_from(item->label(), prop(&rest));
-        text_tools::dup_from(item->creator(), prop(&rest));
+        text_tools::shown_from(item->label(), prop(&rest));
+        text_tools::shown_from(item->creator(), prop(&rest));
         if (vault->kind_tag_ == kVaultParks) {
             text_tools::dup_from(item->extent(), prop(&rest));
             item->set_num_pieces(number_field(&rest));
@@ -445,7 +445,7 @@ void VaultMan::read_items(VaultMan* vault)
             item->set_num_goals(number_field(&rest));
         }
         text_tools::dup_from(item->unknowncc(), prop(&rest));
-        text_tools::dup_from(item->summary_text(), rest);
+        text_tools::shown_from(item->summary_text(), rest, wire::received_text::kMessage);
     }
     vault->transfer_ = kNone;
     memory::dealloc(vault->octets_);
@@ -477,11 +477,11 @@ void VaultMan::read_uploads(VaultMan* vault)
         prepend(&vault->category_->items(), &item->list_link());
         text::format_to(item->url(), "http://www.thugonline.com/%s/%s", vault->folder_.data(), line);
         char* rest = line;
-        text_tools::dup_from(item->label(), prop(&rest));
-        text_tools::dup_from(item->creator(), prop(&rest));
+        text_tools::shown_from(item->label(), prop(&rest));
+        text_tools::shown_from(item->creator(), prop(&rest));
         text_tools::dup_from(item->extent(), prop(&rest));
         text_tools::dup_from(item->unknowncc(), prop(&rest));
-        text_tools::dup_from(item->summary_text(), rest);
+        text_tools::shown_from(item->summary_text(), rest, wire::received_text::kMessage);
     }
     vault->transfer_ = kNone;
     vault->task_->drop_out();

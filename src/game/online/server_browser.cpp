@@ -8,6 +8,7 @@
 #include <array>
 #include <gsl/assert>
 
+#include "wire/received_text.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
@@ -130,11 +131,21 @@ int rank_of(int rating)
     return shown > kMaxRank ? kMaxRank : shown;
 }
 
+// NOT ORIGINAL (round FIX-TEXT) - a server's name, level or mode from another machine (GameSpy's list or a LAN reply)
+// made safe to show, once, where it is listed (wire/received_text.h).
+template <std::size_t N>
+void shown_name(std::array<char, N>& field)
+{
+    wire::received_text::normalise(std::span<char>(field), wire::received_text::kName);
+}
+
 // A server's details from GameSpy (the add and update messages alike): level, mode, counts, flags, skill.
 void read_server_keys(HostListing* server, void* sb)
 {
     text::copy_cut(server->level(), game_spy::server_get_string_value(sb, "mapname", "...")); // (string keys)
     text::copy_cut(server->mode_sel(), game_spy::server_get_string_value(sb, "gametype", "..."));
+    shown_name(server->level()); // NOT ORIGINAL (round FIX-TEXT)
+    shown_name(server->mode_sel());
     server->set_num_players(game_spy::server_get_int_value(sb, "numplayers", 1)); // (integer keys)
     server->set_max_players(game_spy::server_get_int_value(sb, "maxplayers", kDefaultServerMaxPlayers));
     server->set_num_observers(game_spy::server_get_int_value(sb, "numobservers", 0));
@@ -401,6 +412,7 @@ void listing_games_callback(const GamesListing& listing)
         server->set_sb_server(sb);
         std::strncpy(server->label().data(), name, kLabelLength);
         core::at(server->label(), kLabelLength) = '\0';
+        shown_name(server->label()); // NOT ORIGINAL (round FIX-TEXT)
         server->set_ping(game_spy::server_get_ping(sb)); // (its ping)
         bool same_network = false;
         if (game_spy::server_direct_connect(sb) != 0) {                        // (it answered directly)
@@ -459,6 +471,7 @@ void listing_games_callback(const GamesListing& listing)
         }
         std::strncpy(server->label().data(), name, kLabelLength);
         core::at(server->label(), kLabelLength) = '\0';
+        shown_name(server->label()); // NOT ORIGINAL (round FIX-TEXT)
         if (server->can_reach()) {
             server->set_ping(game_spy::server_get_ping(sb));
         }

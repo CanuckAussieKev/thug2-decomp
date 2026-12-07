@@ -93,7 +93,10 @@ bool admit_relayed_script(net::InboundMsgCtx* context)
     if (context->type_code() == online::MessageId::kSpawnScript) {
         util::ByteReader reader(context->body(), context->body_size());
         online::SpawnScript message;
-        return online::read_spawn_script(reader, &message) && online::remote_scripts::admit_spawn(message);
+        // NOT ORIGINAL (round FIX-TEXT, RT-A-08): and within the client's budget
+        return online::read_spawn_script(reader, &message) && online::remote_scripts::admit_spawn(message) &&
+               online::remote_scripts::within_spawn_budget(std::bit_cast<uintptr_t>(context->sender_conn()),
+                                                           online::remote_scripts::kClientSpawns);
     }
     return true;
 }
@@ -1336,7 +1339,9 @@ int SkateNet::handle_run_script_now(net::InboundMsgCtx* context)
     }
     // NOT ORIGINAL - only a NetEnabled trigger's or gap's script of the level, run on the peer's behalf
     // (remote_scripts.h, net_origin.h); the original spawned any script or command named
-    if (!online::remote_scripts::admit_spawn(message)) {
+    if (!online::remote_scripts::admit_spawn(message) ||
+        !online::remote_scripts::within_spawn_budget(std::bit_cast<uintptr_t>(context->sender_conn()),
+                                                     online::remote_scripts::kSessionSpawns)) {
         return 4;
     }
     if (!net->cleared_to_start()) {

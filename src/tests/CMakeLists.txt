@@ -11,7 +11,8 @@ if(TARGET thug2_wire)
         format_check_demo.cpp
         format_check_surface.cpp
         format_check_gate.cpp
-        format_check_outbound.cpp)
+        format_check_outbound.cpp
+        format_check_text.cpp)
     target_link_libraries(thug2_format_check PRIVATE thug2_wire)
 endif()
 
@@ -601,6 +602,12 @@ endif()
 if(TARGET thug2_game)
     add_executable(thug2_netsec_check netsec_check.cpp)
     target_link_libraries(thug2_netsec_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+    # NOT ORIGINAL - thug2_rt_a_check.exe (red-team round RT-A): the open findings of what network text and goal
+    # data do to the text elements and the goal reader, each case in a child process (src/tests/rt_a_check.cpp).
+    add_executable(thug2_rt_a_check rt_a_check.cpp)
+    target_link_libraries(thug2_rt_a_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
                           thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()
