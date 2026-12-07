@@ -222,6 +222,7 @@ add_library(thug2_engine STATIC
     render/coll_tests.cpp
     render/coll_tri.cpp
     net/net_dispatcher.cpp
+    net/net_stamps.cpp
     net/net_app_messages.cpp
     net/net_client.cpp
     net/net_server.cpp

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <utility>
 #include <span>
+#include <array>
+#include <optional>
 
 #include "engine/net/net_server.h"
 
@@ -17,6 +19,7 @@
 #include "engine/sys/stopwatch.h"
 #include "engine/net/net_client.h"
 #include "base/core/checked_index.h"
+#include "base/core/span_copy.h"
 #include "wire/net_wire.h"
 #include "engine/net/transport.h"
 
@@ -55,6 +58,10 @@ bool HostEnd::prepare_all()
 }
 
 // 0x0045BBD0
+// NOT ORIGINAL (round FIX-LINK): each datagram is read (decrypted) before anything is made for it - the original made a
+// connection record for any datagram from an unknown address first and read it into the record. A datagram from an
+// unknown address makes a record only when it is worth one (admits_outsider) and there's room (opened_link's counts);
+// one for a connection goes through the session seal (open_datagram).
 void HostEnd::pull_inbound()
 {
     int from_length = sizeof(SocketAddress);
@@ -72,31 +79,36 @@ void HostEnd::pull_inbound()
         }
         inbound_byte_total() += received;
         const int size = ((flag_bits() & kAppSecure) != 0U) ? received - 2 : received;
-        if (Conn* conn = net::find_conn_at_address(this, from.ip, port_of(from.port))) {
-            if ((is_new(conn) || ((flag_bits() & kAppSecure) == 0U)) &&
-                static_cast<int>(conn->incoming().used) + size < static_cast<int>(kConnReceiveBufferSize)) {
-                if (pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)),
-                                  vacant(conn->incoming()))) {
-                    conn->incoming().used += static_cast<size_t>(size);
-                    add_packet_metric(&conn->receive_metrics(), received + kUdpOverheadBytes, get_timestamp(this));
-                    conn->set_last_heard_from(frame_clock::get_time());
-                } else if (auto handler = unknown_packet_sink()) {
-                    // (given the connection's read pointer, not the packet - as in the original)
-                    handler(vacant(conn->incoming()).data(), received, &from);
-                }
+        std::array<uint8_t, kReceiveBufferSize> opened{};
+        const bool readable =
+            pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)), opened);
+        Conn* conn = net::find_conn_at_address(this, from.ip, port_of(from.port));
+        if (!readable) {
+            if (auto handler = unknown_packet_sink()) {
+                // (a connection's: given its read pointer, not the packet - as in the original)
+                handler(conn ? vacant(conn->incoming()).data() : buffer, received, &from);
             }
-        } else if (Conn* fresh = net::opened_link(this, from.ip, port_of(from.port), (Conn::kFlagRemote | Conn::kFlagForeign))) {
-            fresh->set_owner_app(this);
-            if (pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)),
-                              vacant(fresh->incoming()))) {
-                fresh->incoming().used = static_cast<size_t>(size);
+            continue;
+        }
+        const std::span<const uint8_t> packet = std::span<const uint8_t>(opened).first(static_cast<size_t>(size));
+        if (conn) {
+            if (!is_new(conn) && ((flag_bits() & kAppSecure) != 0U)) {
+                continue;
+            }
+            const std::optional<std::span<const uint8_t>> kept = open_datagram(conn, packet);
+            if (!kept || static_cast<int>(conn->incoming().used + kept->size()) >= static_cast<int>(kConnReceiveBufferSize)) {
+                continue;
+            }
+            core::copy_into(*kept, vacant(conn->incoming()));
+            conn->incoming().used += kept->size();
+            add_packet_metric(&conn->receive_metrics(), received + kUdpOverheadBytes, get_timestamp(this));
+            conn->set_last_heard_from(frame_clock::get_time());
+        } else if (admits_outsider(packet)) {
+            if (Conn* fresh = net::opened_link(this, from.ip, port_of(from.port), (Conn::kFlagRemote | Conn::kFlagForeign))) {
+                fresh->set_owner_app(this);
+                core::copy_into(packet, vacant(fresh->incoming()));
+                fresh->incoming().used = packet.size();
                 mark_new_connection(fresh);
-            } else {
-                if (auto handler = unknown_packet_sink()) {
-                    handler(buffer, received, &from);
-                }
-                destroy_conn(fresh);
-                memory::Hub::dealloc(fresh);
             }
         }
     }

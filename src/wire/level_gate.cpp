@@ -163,22 +163,40 @@ int first_refused(const LevelTable& host, uint32_t level, std::span<const PeerLe
     return -1;
 }
 
-void write_host_tail(util::ByteWriter& writer)
+void write_host_tail(util::ByteWriter& writer, uint64_t token)
 {
     writer.u32(kHostTag);
-    writer.u16(kProtocol);
+    writer.u16(kTailProtocol);
+    writer.u32(static_cast<uint32_t>(token));
+    writer.u32(static_cast<uint32_t>(token >> 32U));
 }
 
 bool has_host_tail(const uint8_t* body, size_t size)
 {
-    if (!body || size < kProceedInfoSize + kHostTailSize) {
+    constexpr size_t kFirstTailSize = 6; // (tail protocol 1: the tag and the protocol)
+    if (!body || size < kProceedInfoSize + kFirstTailSize) {
         return false;
     }
     util::ByteReader reader(body, size);
     reader.seek(kProceedInfoSize);
     const uint32_t tag = reader.u32();
     const uint16_t protocol = reader.u16();
-    return reader.ok() && tag == kHostTag && protocol >= kProtocol;
+    return reader.ok() && tag == kHostTag && protocol >= 1;
+}
+
+uint64_t host_token(const uint8_t* body, size_t size)
+{
+    if (!has_host_tail(body, size) || size < kProceedInfoSize + kHostTailSize) {
+        return 0;
+    }
+    util::ByteReader reader(body, size);
+    reader.seek(kProceedInfoSize + 4);
+    if (reader.u16() < kTailProtocol) {
+        return 0;
+    }
+    const uint64_t low = reader.u32();
+    const uint64_t high = reader.u32();
+    return reader.ok() ? (low | (high << 32U)) : 0;
 }
 
 size_t write_piece(util::ByteWriter& writer, std::span<const LevelRecord> levels, size_t first)

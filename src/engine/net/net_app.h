@@ -16,6 +16,7 @@
 #include "engine/net/transport.h"
 #include <gsl/pointers>
 #include <memory>
+#include <optional>
 
 
 // The network library: an App (the base of the Server and the Client) owns its connections (Conn),
@@ -292,8 +293,42 @@ struct AppHost {
         int flags{};
     };
 
-    // 0x004597C0: a new connection to ip:port (null when there are already the maximum).
+    // 0x004597C0: a new connection to ip:port (null when there are already the maximum). NOT ORIGINAL: the maximum is
+    // counted (the original compared a count it never raised): session records (local or remote) up to the peer cap,
+    // kMaxLinksPerAddress of them from one IP address; foreign records (one per unknown sender, for a frame) up to
+    // kMaxOutsiders, kMaxOutsidersPerAddress from one address. Null too when the heap is full (the original's Expects).
     Conn* opened_link(LinkTarget link_target);
+
+    // NOT ORIGINAL (round FIX-LINK; the red team's RT-C-01 / -07) - what peers can make an App hold.
+    static constexpr int kMaxOutsiders = 16;
+    static constexpr int kMaxOutsidersPerAddress = 4;
+    static constexpr int kMaxLinksPerAddress = 8; // (a whole session behind one NAT: THUG2's 8 players)
+    // A connection's received data held at once (above NETIN's largest stream, 0x20000), and what the network heap
+    // keeps free whatever the peers send (its region is ~1.1 MB on the 32-bit build, twice that on x64).
+    static constexpr size_t kConnHoldBudget = 0x28000;
+    static constexpr size_t kNetHeapReserve = sizeof(void*) == 4 ? 0x18000 : 0x30000;
+    // Room for another record of that kind (from `ip`) - see opened_link.
+    bool link_room(uint32_t ip, bool foreign);
+    // Whether a datagram from an address without a connection is worth a record: it walks as messages, and one of them
+    // has a handler that takes foreign packets (a connection request, a server query or its answer...) - the
+    // transport's own clock stamps and acks don't count. (Before, any datagram of 3 bytes made a record.)
+    bool admits_outsider(std::span<const uint8_t> packet);
+    // A received datagram (decrypted) for `conn`, through the session seal (wire/link_seal.h): the bytes to keep (the
+    // seal stripped), or nothing when it's dropped.
+    static std::optional<std::span<const uint8_t>> open_datagram(Conn* conn, std::span<const uint8_t> packet);
+    // Whether a peer may make us hold `bytes` more for `conn` - a sequenced message ahead of its turn, a stream: its
+    // connection's budget (kConnHoldBudget, with the streams it has open) and the network heap's reserve
+    // (kNetHeapReserve: what the records and the messages being handled still need, whatever the peers send).
+    bool may_hold(Conn* conn, size_t bytes);
+    // The room for messages in a packet being built for `conn` (the seal's bytes kept free when it carries one).
+    static size_t packet_limit(const Conn* conn);
+    // The connection at ip:port whose packets carry the session seal (null: none - send as is).
+    Conn* sealed_conn_at(uint32_t ip, uint16_t port);
+    // The host: a new random session token for `conn` (never 0), to send it in the join proceed's tail. The connection
+    // is sealed once its peer sends it back (open_datagram) - a THUG2 / THUGPRO peer never does, and stays as it was.
+    static uint64_t issue_token(Conn* conn);
+    // The client: the token its host gave (0: none - nothing changes); our datagrams to the host carry it from now on.
+    static void arm_seal(Conn* conn, uint64_t token);
 
     // Task callbacks (the task's +0x1C is the app).
     // 0x00456CA0: counts the frame (+0x1410), then handle_incoming (virtual slot 1; a tail jump).

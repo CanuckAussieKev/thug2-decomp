@@ -70,6 +70,7 @@
 #include "base/core/str.h"
 #include "engine/net/net_address.h"
 #include "wire/message_ids.h"
+#include "wire/link_seal.h"
 #include "game/online/online_identity.h"
 
 THUG2_MSVC_WARNING(disable : 4996) // (strcpy / strncpy: the original's own copies into its fixed fields)
@@ -337,6 +338,15 @@ void send_refused(AppHost* app, Conn* conn, const char* data)
     app->deliver_to({.msg_id_ = MessageId::kJoinRefused, .size = kJoinRefusedSize}, data, {.ip = conn->remote_ip(), .port = conn->port_no()}, 0);
 }
 
+// NOT ORIGINAL (round FIX-LINK; the red team's RT-C-09): the host's private address in an internet session's join
+// proceed only for a joiner who may need it - one behind the same router (its address is the host's public one, or a
+// private one). Anyone else gets 0: the original told every joiner the host's private address.
+uint32_t private_address_for(Hub* manager, uint32_t joiner)
+{
+    const bool same_router = joiner == manager->join().get_join_ip() || wire::is_private_address(joiner);
+    return same_router ? manager->join().get_join_private_ip() : 0;
+}
+
 } // namespace
 
 // 0x0052F560
@@ -410,7 +420,9 @@ void Hub::join_server(net::Address address, int index)
         // The host's own client: its connection and the server's know each other.
         Conn* server_conn = host_->opened_link({.ip = static_cast<int>(ip), .port = port, .flags = Conn::kFlagLocal});
         Conn* conn = client->opened_link({.ip = static_cast<int>(ip), .port = port, .flags = Conn::kFlagLocal});
-        net::AppHost::link_duplicate_conns(server_conn, conn);
+        if (server_conn && conn) { // (NOT ORIGINAL: opened_link counts its records now - null when there's no room)
+            net::AppHost::link_duplicate_conns(server_conn, conn);
+        }
     } else {
         as_client(client)->dial_server({.ip = ip, .port = port});
         client->opened_link({.ip = static_cast<int>(ip), .port = port, .flags = Conn::kFlagRemote});
@@ -614,6 +626,17 @@ int Hub::on_link_established(InboundMsgCtx* context)
     }
     Conn* joined =
         context->receiver_app()->opened_link({.ip = static_cast<int>(conn->remote_ip()), .port = conn->port_no(), .flags = Conn::kFlagRemote});
+    if (!joined) {
+        // NOT ORIGINAL (round FIX-LINK, RT-C-01): no room for another connection (the records are counted now - net_app.h
+        // opened_link): refused as full (the original dereferenced null)
+        std::array<char, kJoinRefusedSize> refused = {};
+        core::at(refused, 0) = static_cast<char>(core::to_underlying(JoinRefusedReason::kFull));
+        send_refused(context->receiver_app(), conn, refused.data());
+        return net::kResultStop;
+    }
+    // NOT ORIGINAL (round FIX-LINK): the connection's session token, sent in our proceed tail - our client seals the
+    // connection with it (wire/link_seal.h); THUG2's and THUGPRO's never read the tail
+    const uint64_t token = net::AppHost::issue_token(joined);
     context->set_sender_conn(joined);
     level_gate::note_connection(joined->hdl(), context->body(), context->body_size()); // NOT ORIGINAL (TP-R14)
     joined->set_link_speed_class(msg->broadband ? Conn::kBandwidthBroadband : Conn::kBandwidthModem);
@@ -638,17 +661,17 @@ int Hub::on_link_established(InboundMsgCtx* context)
     proceed.broadband = net->get_net_link_kind() != kConnectionTypeModem;
     if (manager->in_internet_mode()) {
         proceed.port = manager->join_.get_entry_port();
-        proceed.private_ip_ = manager->join_.get_join_private_ip();
+        proceed.private_ip_ = private_address_for(manager, joined->remote_ip()); // (NOT ORIGINAL: RT-C-09)
         proceed.public_ip_ = manager->join_.get_join_ip();
     }
     std::strncpy(proceed.server_name_.data(), preference_text(manager, kServerName), kServerNameSize - 1);
     core::at(proceed.server_name_, kServerNameSize - 1) = '\0';
-    // NOT ORIGINAL: our tail after THUG2's 32 bytes (a client of ours then announces its levels - TP-R14; THUG2's and
-    // THUGPRO's read their 32 bytes only)
+    // NOT ORIGINAL: our tail after THUG2's 32 bytes (a client of ours then seals the connection with its token and
+    // announces its levels - TP-R14, round FIX-LINK; THUG2's and THUGPRO's read their 32 bytes only)
     std::array<uint8_t, kProceedInfoSize + level_gate::kHostTailSize> proceed_bytes{};
     util::ByteWriter writer(proceed_bytes.data(), sizeof(proceed_bytes));
     write_proceed_info(writer, proceed);
-    level_gate::write_host_tail(writer);
+    level_gate::write_host_tail(writer, token);
     context->receiver_app()->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = joined->remote_ip(), .port = joined->port_no()}, 0);
     return net::kResultPassOn;
 }
@@ -673,7 +696,7 @@ void Hub::client_authorized(int /*gameId*/, int /*local_id*/, int authenticated,
         proceed.broadband = true;
         if (manager->in_internet_mode()) {
             proceed.port = manager->join_.get_entry_port();
-            proceed.private_ip_ = manager->join_.get_join_private_ip();
+            proceed.private_ip_ = private_address_for(manager, instance->conn->remote_ip()); // (NOT ORIGINAL: RT-C-09)
             proceed.public_ip_ = manager->join_.get_join_ip();
         }
         std::strncpy(proceed.server_name_.data(), preference_text(manager, kServerName), kServerNameSize - 1);
@@ -681,7 +704,7 @@ void Hub::client_authorized(int /*gameId*/, int /*local_id*/, int authenticated,
         std::array<uint8_t, kProceedInfoSize + level_gate::kHostTailSize> proceed_bytes{}; // (NOT ORIGINAL: our tail - TP-R14)
         util::ByteWriter writer(proceed_bytes.data(), sizeof(proceed_bytes));
         write_proceed_info(writer, proceed);
-        level_gate::write_host_tail(writer);
+        level_gate::write_host_tail(writer, instance->conn->guard().token); // (its session token - round FIX-LINK)
         instance->app->deliver_to({.msg_id_ = MessageId::kJoinProceed, .size = sizeof(proceed_bytes)}, proceed_bytes.data(), {.ip = instance->conn->remote_ip(), .port = instance->conn->port_no()}, 0);
     }
     memory::Hub::dealloc(instance);
@@ -697,6 +720,13 @@ int Hub::on_admission_ask_msg(InboundMsgCtx* context)
     util::ByteReader reader(context->body(), context->body_size());
     JoinRequestHeader request{};
     if (!read_join_request(reader, &request)) {
+        return net::kResultConsumed;
+    }
+    // NOT ORIGINAL (round FIX-LINK; the red team's RT-C-18): one join request a connection - another from a connection
+    // that has a joining player or a player already is ignored (each reserved an object id and made another joining
+    // player for the same connection).
+    if (conn->is_off_machine() && manager->roster().has_entry_for(conn)) {
+        get_log("network: a second join request on connection %d ignored", conn->hdl());
         return net::kResultConsumed;
     }
     JoinRequestHeader* msg = &request;
@@ -815,6 +845,11 @@ int Hub::on_go_ahead_msg(InboundMsgCtx* context)
     // NOT ORIGINAL: a host of ours (our tail after the 32 bytes) is told our levels first, on the join request's lane
     // (TP-R14, level_gate.h)
     outbound::note_join_proceed(context->body(), context->body_size(), conn->is_off_machine());
+    // NOT ORIGINAL (round FIX-LINK): a host of ours gave the connection its session token: our datagrams carry it from
+    // now on (wire/link_seal.h) - a THUG2 / THUGPRO host gives none, and nothing changes
+    if (conn->is_off_machine()) {
+        net::AppHost::arm_seal(conn, level_gate::host_token(context->body(), context->body_size()));
+    }
     level_gate::announce_if_ours(as_client(context->receiver_app()), context->body(), context->body_size(),
                                  conn->is_off_machine());
     const char* name = preference_text(manager, kNetworkId);
