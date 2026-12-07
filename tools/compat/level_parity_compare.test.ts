@@ -6,14 +6,15 @@ import {
     adoptGlobals,
     type Check,
     ck,
+    isOwnOverlayScript,
     type LevelSide,
     lineDiff,
     type NodeRec,
     restartChecks,
     splitScripts,
     verdictOf,
+    withoutOwnScripts,
 } from "./level_parity_compare.ts";
-import { isOwnOverlayScript } from "./level_parity_load.ts";
 
 function side(label: string, nodes: NodeRec[]): LevelSide {
     return {
@@ -133,4 +134,22 @@ test("the overlay's own setup wrapper is not a script THUGPRO should have", () =
         assert.equal(isOwnOverlayScript(rec(own)), true, own);
     assert.equal(isOwnOverlayScript(rec("BE_Setup")), false);
     assert.equal(isOwnOverlayScript(rec("THUGPRO_SafeKill")), false);
+});
+
+test("an own wrapper is dropped only when THUGPRO has no script of that name", () => {
+    const mk = (name: string) =>
+        splitScripts(
+            `script("${name}", function* (p) {
+    yield* A();
+});
+`,
+            "x.ts",
+        );
+    const o = side("ours", []);
+    o.scripts = new Map([...mk("alc_ported_setup"), ...mk("AU_thugpro_Setup")]);
+    const t = side("thugpro", []);
+    t.scripts = mk("AU_thugpro_Setup");
+    const kept = withoutOwnScripts(o, t);
+    assert.equal(kept.scripts.has(ck("alc_ported_setup")), false);
+    assert.equal(kept.scripts.has(ck("AU_thugpro_Setup")), true);
 });
