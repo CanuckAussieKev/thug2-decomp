@@ -174,6 +174,21 @@ desync. What does cross:
   before they are read (src/formats/struct_buffer_format.h). `thug2_netin_check` fuzzes all of it offline, also
   under AddressSanitizer.
 
+- **What we send (TP-R15)**: every message we queue for another game passes one check (AppHost::put_on_outbox ->
+  src/game/online/net_outbound.h; the rules, pure: src/wire/outbound_rules.h), per receiving connection: who it is
+  (ours, THUGPRO's or THUG2's - the level gate's record as host; as a client the host, known from its join proceed;
+  not known yet: treated as THUG2's), and each field that names a value is checked against what that game has. A
+  level, special item or script it hasn't: the message isn't sent to that player; an animation it hasn't: `default`;
+  a game mode not THUG2's: free skate. Only ids its game knows (THUG2's up to 0x9A, THUGPRO's up to 159, 200 to ours).
+  Values only we have: our levels (net_levels.txt), animations read from the data overlay, and the overlay's own
+  structures, scripts and skater parts (its `net_values.txt`, made by the content pipeline's menu_level/net_values.ts);
+  THUGPRO's parts read by reference (TP-R10) are not THUG2's. Appearances to a THUG2 player (player create 34, the join
+  request 80) are made of THUG2's parts. Compression per receiver: LZSS to THUG2, LZHAM to THUGPRO, plain to a game
+  not known yet (when it fits a packet); chat in each receiver's layout, also when the host passes it on. THUGPRO's
+  additions (server info 155 before start info, the level name after change level 70) go to THUGPRO's players only.
+  Each change or held-back message is logged once ("outbound check (TP-R15)"). Cases: thug2_format_check
+  ("outbound network check").
+
 ## 10. Anything else
 
 - **Anti-cheat**: client-side only - the scripts hash and modified flag (item 2), machine-id and IP bans, the

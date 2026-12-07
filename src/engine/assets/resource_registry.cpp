@@ -23,6 +23,10 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include <string_view>
+#include <string>
+#include <unordered_set>
+#include "engine/file/data_overlay.h"
+#include "engine/file/file_load.h"
 
 namespace assets {
 
@@ -273,6 +277,36 @@ void* ResourceRegistry::fetch_or_load_resource(const char* name, ResourceKind ty
     return data;
 }
 
+namespace {
+// NOT ORIGINAL - the animations read from our overlay (anim_is_ours).
+std::unordered_set<uint32_t>& ours_anims()
+{
+    static core::NoDestroy<std::unordered_set<uint32_t>> anims;
+    return anims.get();
+}
+void note_anim_origin(uint32_t checksum, const char* name)
+{
+    std::array<char, file::kOverlayPathSize> path{};
+    const std::string with_extension = std::string(name ? name : "") + ".xbx";
+    if (name && (frontend::data_overlay::get_overlay_path(name, path) ||
+                 frontend::data_overlay::get_overlay_path(with_extension.c_str(), path))) {
+        ours_anims().insert(checksum);
+    } else {
+        ours_anims().erase(checksum);
+    }
+}
+} // namespace
+
+bool anim_is_ours(uint32_t checksum) { return ours_anims().contains(checksum); }
+void set_anim_ours(uint32_t checksum, bool ours)
+{
+    if (ours) {
+        ours_anims().insert(checksum);
+    } else {
+        ours_anims().erase(checksum);
+    }
+}
+
 // 0x00408870
 bool ResourceRegistry::load_anim(const char* name, uint32_t base, uint32_t offset, bool async, bool use_archive)
 {
@@ -283,6 +317,7 @@ bool ResourceRegistry::load_anim(const char* name, uint32_t base, uint32_t offse
     if (asset_exists(checksum)) {
         return false;
     }
+    note_anim_origin(checksum, name); // NOT ORIGINAL (anim_is_ours)
     return fetch_or_load_resource(name, ResourceKind::kAnimation, checksum, 0, async, use_archive, permanent_by_default_, nullptr,
                                   nullptr) != nullptr;
 }

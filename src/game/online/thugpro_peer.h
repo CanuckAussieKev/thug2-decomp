@@ -138,8 +138,11 @@ void tick_frame();
 // is lifted now (this mode, a network game).
 const HostListing* received_server_info();
 bool time_of_day_unlocked();
-// For the tests: AppHost::put_on_outbox's filter (net_app.h) as installed.
-bool filter_outgoing_message(net::AppHost* app, int handle, net::NetMessageInfo* desc);
+// Once at start-up (transport_hooks.cpp): the TOD manager's multiplayer lock lifted in this mode's network games.
+void install();
+// Server info (155) queued for `app`'s connection `handle` - as host, before each start info to a THUGPRO player
+// (and ours): the outbound check (net_outbound.cpp) sends it.
+void send_server_info(net::AppHost* app, int handle);
 
 // What we send as host: server info from our TOD manager's state and the options set with the chat commands.
 HostListing host_server_info();
