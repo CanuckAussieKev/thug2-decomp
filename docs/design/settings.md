@@ -99,3 +99,30 @@ tables with the model, defaults included), and read it through the resolution (`
 `build_info` directly. A live renderer setting names its `Effect`; `app/renderer_choice.cpp` reads that part. Then
 `thug2_options_check`: the model's checks (every rule's key and value exist, no cycle, reasons for compound
 conditions, defaults among the choices) and the rules' checks run on every declaration.
+
+## Recommended settings
+
+`thug2-decomp.exe -recommend-settings <ini> [-json <file>]` (src/app/recommend_settings.cpp) decides the graphics settings
+for the machine it runs on - what an installer offers first. It opens no window and loads nothing of the game: it asks the
+Vulkan device the renderer would pick (the renderer's own probe, `<ini>`'s `vulkan_device`) for its name, vendor, device
+id, memory and ray tracing, and SDL for the display a full-screen window would open on (`WindowDisplay`, `dpi_aware`):
+its native size, refresh rate and modes. The choice is data (src/engine/config/settings_recommend.cpp):
+
+- **The GPU's class** (entry, low, mid, high, top): its name against a table of families (the longest that matches; a
+  laptop's one class lower), else by its memory - conservatively; without ray tracing (or in the 32-bit game) entry;
+  little memory caps the class (under ~4 GB entry, ~8 GB low, ~12 GB mid). The anchor is an RTX 5070 Ti ("high"): Ultra
+  with DLSS Quality and Ray Reconstruction at 2560x1440, near 120 FPS without frame generation.
+- **The output band** by the display's pixels: 1080p (up to 1920x1200), 1440p (up to 3440x1440), 4K.
+- **The plan** (class x band): the preset and the upscaler's quality - e.g. high: Ultra + Quality at 1080p and 1440p,
+  Performance at 4K; entry: Original, no upscaler.
+- **The upscaler** by capability: an RTX DLSS with Ray Reconstruction (the denoiser on auto); any other ray tracing GPU
+  FSR and our denoiser.
+- Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate (60 Hz or less:
+  the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` are never written.
+
+The settings model judges every value: the rows are resolved on the machine - a choice it replaces is taken as it
+replaces it (no Vulkan 1.3: Direct3D 9), a row whose setting isn't in effect there is left out, a preset the machine
+can't run whole steps down - and the finished set is resolved again: each value written must be the effective one
+(else nothing is written, exit code 2). Each row's alternatives are the values the model allows on that machine.
+thug2_options_check checks the tables and fake machines (an RTX 5070 Ti at 1440p, a 4090 at 4K, laptops, AMD, Intel,
+no ray tracing, the 32-bit game, no Vulkan).

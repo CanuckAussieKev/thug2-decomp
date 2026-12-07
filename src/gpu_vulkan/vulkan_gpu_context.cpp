@@ -327,7 +327,10 @@ Usable usable(int device_index)
             .device = std::move(probe.device),
             .problem = std::move(probe.problem),
             .vendor_id = probe.vendor_id,
-            .ray_queries = probe.ray_queries};
+            .ray_queries = probe.ray_queries,
+            .device_id = probe.device_id,
+            .integrated = probe.integrated,
+            .memory_mb = probe.memory_mb};
 }
 
 void configure(const Choices& choices)

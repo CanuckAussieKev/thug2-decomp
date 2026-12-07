@@ -156,6 +156,10 @@ struct DeviceProbe {
     std::string problem; // why not, when not usable
     uint32_t vendor_id = 0;   // its PCI vendor (when one was found)
     bool ray_queries = false; // it has every extension and feature ray tracing needs (ray_tracing_offered)
+    // (round SETTINGS1 - what the settings recommendation reads: engine/config/settings_recommend.h)
+    uint32_t device_id = 0;   // its PCI device id
+    bool integrated = false;  // an integrated GPU (it shares the system's memory)
+    uint64_t memory_mb = 0;   // its largest device-local memory heap, in MiB
 };
 DeviceProbe probe_device(int wanted);
 

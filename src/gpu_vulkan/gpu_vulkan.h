@@ -33,6 +33,9 @@ struct Usable {
     std::string problem; // why not
     uint32_t vendor_id = 0;   // its PCI vendor (0x10DE NVIDIA...)
     bool ray_queries = false; // ray tracing can be enabled on it ([Graphics] ray_tracing)
+    uint32_t device_id = 0;   // (round SETTINGS1) its PCI device id
+    bool integrated = false;  // an integrated GPU
+    uint64_t memory_mb = 0;   // its largest device-local memory heap, in MiB
 };
 Usable usable(int device_index);
 

@@ -64,16 +64,18 @@ bool has_files(const std::string& folder, int depth, std::string_view suffix)
            });
 }
 
-FoundCapabilities find()
+FoundCapabilities find(int device_index)
 {
     FoundCapabilities found;
     config::Capabilities& caps = found.caps;
     constexpr size_t kPointer64 = 8;
     caps.x64 = sizeof(void*) == kPointer64;
 #ifdef THUG2_VULKAN
-    const int index = build_info::get_int(build_info::kGraphics, "vulkan_device", -1);
-    const render::vulkan::Usable usable = render::vulkan::usable(index);
+    const render::vulkan::Usable usable = render::vulkan::usable(device_index);
     found.device = usable.device;
+    found.device_id = usable.device_id;
+    found.integrated = usable.integrated;
+    found.memory_mb = usable.memory_mb;
     found.problem = usable.usable ? std::string() : usable.problem;
     caps.vulkan = usable.usable;
     caps.ray_queries = usable.usable && usable.ray_queries;
@@ -81,6 +83,7 @@ FoundCapabilities find()
     caps.rtx = usable.vendor_id == config::kVendorNvidia ? config::rtx_series(usable.device) : 0;
     caps.gpu = usable.device;
 #else
+    (void)device_index;
     found.problem = "this build was made without the Vulkan library (THUG2_VULKAN)";
 #endif
     const std::string game = build_info::executable_directory();
@@ -109,13 +112,15 @@ FoundCapabilities find()
 
 } // namespace
 
+FoundCapabilities probe_capabilities(int device_index) { return find(device_index); }
+
 const FoundCapabilities& find_capabilities()
 {
     static core::NoDestroy<FoundCapabilities> state;
     static bool made = false;
     if (!made) {
         made = true;
-        state.get() = find();
+        state.get() = find(build_info::get_int(build_info::kGraphics, "vulkan_device", -1));
         config::set_capabilities(state.get().caps);
     }
     return state.get();

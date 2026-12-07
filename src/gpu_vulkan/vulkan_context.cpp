@@ -1214,6 +1214,16 @@ DeviceProbe probe_device(int wanted)
         vkGetPhysicalDeviceProperties(chosen, &properties);
         probe.device = std::data(properties.deviceName);
         probe.vendor_id = properties.vendorID;
+        probe.device_id = properties.deviceID;
+        probe.integrated = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties(chosen, &memory);
+        constexpr uint64_t kMebibyte = 1024ULL * 1024ULL;
+        for (const VkMemoryHeap& heap : std::span(memory.memoryHeaps).first(memory.memoryHeapCount)) {
+            if ((heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0U) {
+                probe.memory_mb = std::max(probe.memory_mb, heap.size / kMebibyte);
+            }
+        }
         if (!draws_api(chosen, api)) {
             probe.problem = "it has no Vulkan 1.3";
         } else if (!dynamic_rendering_offered(chosen)) {

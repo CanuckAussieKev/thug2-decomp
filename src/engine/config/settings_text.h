@@ -417,4 +417,28 @@ inline constexpr const char* kFixedSunStopsClock = "A fixed sun direction overri
 // (limits: a setting in effect only in part)
 inline constexpr const char* kTodLightingOnline = "Online: lighting only - the level stays the same for every player";
 
+// (round SETTINGS1 - the recommended settings: settings_recommend.h; the installer's wizard shows them)
+inline constexpr const char* kRecRenderer = "Vulkan - the ray-traced renderer";
+inline constexpr const char* kRecPresetUltra = "Your GPU runs every effect";
+inline constexpr const char* kRecPresetHigh = "The main ray-traced effects - smooth on your GPU";
+inline constexpr const char* kRecPresetOriginalHeavy = "The game as it looked - ray tracing is too heavy for this GPU";
+inline constexpr const char* kRecPresetOriginalNoRt = "The game as it looked - this machine can't ray trace";
+inline constexpr const char* kRecUpscalerDlss = "DLSS - sharper and faster on RTX";
+inline constexpr const char* kRecUpscalerFsr = "FSR - faster frames on any GPU";
+inline constexpr const char* kRecUpscalerOff = "Not needed - the original look runs fast";
+inline constexpr const char* kRecQualityDlaa = "Full resolution - your GPU has room to spare";
+inline constexpr const char* kRecQualityQuality = "Sharp, with room for high frame rates";
+inline constexpr const char* kRecQualityBalanced = "The best mix of sharpness and speed here";
+inline constexpr const char* kRecQualityPerformance = "Fast at this resolution";
+inline constexpr const char* kRecQualityUltra = "The fastest - for big resolutions";
+inline constexpr const char* kRecRayReconstruction = "Cleaner ray-traced light on RTX";
+inline constexpr const char* kRecDenoiserAuto = "Ray Reconstruction cleans up the light";
+inline constexpr const char* kRecDenoiserOurs = "Our denoiser cleans up the light";
+inline constexpr const char* kRecFrameGenerationOff = "Every frame real - the lowest lag";
+inline constexpr const char* kRecReflex = "Lower input lag";
+inline constexpr const char* kRecMaxFpsRefresh = "Matches your display's refresh rate";
+inline constexpr const char* kRecMaxFpsOriginal = "The original 60 FPS - your display's rate";
+inline constexpr const char* kRecResolution = "Your display's native size";
+inline constexpr const char* kRecFullScreen = "Full screen";
+
 } // namespace config::text
