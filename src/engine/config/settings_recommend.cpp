@@ -40,6 +40,7 @@ constexpr int64_t k1080pPixels = 1920LL * 1200LL;
 constexpr int64_t k1440pPixels = 3440LL * 1440LL;
 
 constexpr int kOriginalFps = 60;
+constexpr int kTargetFps = 120;
 constexpr unsigned kFirstPrintable = 0x20U; // (JSON escapes the control characters below it)
 
 std::string lower(std::string text)
@@ -199,9 +200,16 @@ std::vector<Row> planned(const Machine& machine, const Plan& plan)
     }
     rows.push_back(single("frame_generation", "off", t::kRecFrameGenerationOff));
     rows.push_back(single("reflex", "on", t::kRecReflex));
+    // The frame cap: the display's refresh rate, never past the project's 120 FPS target (the user, 2026-12-07); 60 Hz
+    // and below keep the original's 60.
     const int refresh = machine.caps.refresh_hz;
-    rows.push_back(refresh > kOriginalFps ? single("max_fps", std::to_string(refresh), t::kRecMaxFpsRefresh)
-                                          : single("max_fps", "0", t::kRecMaxFpsOriginal));
+    if (refresh >= kTargetFps) {
+        rows.push_back(single("max_fps", std::to_string(kTargetFps), t::kRecMaxFpsCap));
+    } else if (refresh > kOriginalFps) {
+        rows.push_back(single("max_fps", std::to_string(refresh), t::kRecMaxFpsRefresh));
+    } else {
+        rows.push_back(single("max_fps", "0", t::kRecMaxFpsOriginal));
+    }
     if (machine.display.width > 0 && machine.display.height > 0) {
         Row resolution{.id = kResolutionRow,
                        .value = size_text(machine.display.width, machine.display.height),

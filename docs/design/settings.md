@@ -117,7 +117,7 @@ its native size, refresh rate and modes. The choice is data (src/engine/config/s
   Performance at 4K; entry: Original, no upscaler.
 - **The upscaler** by capability: an RTX DLSS with Ray Reconstruction (the denoiser on auto); any other ray tracing GPU
   FSR and our denoiser.
-- Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate (60 Hz or less:
+- Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
   the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` are never written.
 
 The settings model judges every value: the rows are resolved on the machine - a choice it replaces is taken as it
