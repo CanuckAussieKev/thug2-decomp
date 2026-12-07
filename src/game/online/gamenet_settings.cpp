@@ -12,6 +12,8 @@ THUG2_MSVC_WARNING(disable : 4996) // (strcpy: the original's copies into its fi
 #include "game/online/service.h"
 #include "engine/memory/task_list.h"
 #include "platform/gamespy.h"
+#include "game/online/cd_key_checks.h"
+#include "game/online/online_identity.h"
 #include "game/online/gamenet_handler_util.h"
 #include "game/online/gamenet_lobby.h"
 #include "game/online/gamenet_manager.h"
@@ -401,6 +403,11 @@ void Hub::find_server_at(uint32_t ip)
 // 0x00536640
 void Hub::service_game_spy()
 {
+    // NOT ORIGINAL (RT-C-02): the CD-key checks of connections that have gone are cancelled in the SDK first - it then
+    // never answers for a freed connection (cd_key_checks.h).
+    Hub* hub = net_game_state().online_hub();
+    cd_key_checks::sweep(hub ? hub->host() : nullptr,
+                         [](int conn_ident) { game_spy::cd_key_disconnect_user(net::kGameSpyGameId, conn_ident); });
     game_spy::cd_key_think();
     if (net_game_state().online_active() && net_game_state().online_hub()->in_net_game() &&
         net_game_state().query_reporting()) {

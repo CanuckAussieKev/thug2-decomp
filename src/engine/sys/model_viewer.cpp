@@ -30,6 +30,7 @@
 #include "engine/script/cscript.h"
 #include "engine/script/script_startup.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/net_origin.h"
 #include "engine/script/struct_buffer.h"
 #include "engine/pad_input/input_hub.h"
 #include "engine/sys/debug_mode.h"
@@ -37,6 +38,7 @@
 #include "engine/sys/mlp.h"
 #include "engine/sys/stopwatch.h"
 #include "engine/sys/viewer_object.h"
+#include "platform/platform_config.h"
 #include "engine/objects/movie_manager.h"
 #include "engine/assets/resource_registry.h"
 #include "engine/script/cfuncs_scene.h"
@@ -108,7 +110,16 @@ constexpr uint32_t kSkeletonName = 0x09794932; // skeletonName
 float& movement_velocity() { return model_viewer_state().movement_velocity_; }
 float& rotate_velocity() { return model_viewer_state().rotate_velocity_; }
 uint32_t& last_time() { return model_viewer_state().last_time_; }
-bool debug_checks() { return game_config::from_cd(); }
+// NOT ORIGINAL (RT-A-05): the viewer's network port - a PC tool's: it runs any script or C function it is sent, loads
+// script files and scenes - opens only with [debug] viewer_network=1 (the original opened it whenever the game wasn't
+// started from the CD: the NotCD argument alone), only on 127.0.0.1 (the original: the machine's own address, open to
+// the network), and what it runs runs as a peer's (net_origin: the commands a network message may not reach are refused).
+bool viewer_network_on()
+{
+    static build_info::LiveInt on{"debug", "viewer_network", 0};
+    return on.on();
+}
+constexpr const char* kViewerAddress = "127.0.0.1";
 pad_input::Hub* input_manager() { return pad_input::get_input_manager(); }
 frame_loop::Hub* main_loop_manager() { return assets::get_main_loop_manager(); }
 
@@ -166,6 +177,8 @@ bool& stored_pending_script()
 } // namespace
 
 bool pending_script() { return stored_pending_script(); }
+bool viewer_port_allowed() { return viewer_network_on(); }
+const char* viewer_port_address() { return kViewerAddress; }
 void set_pending_script(bool value) { stored_pending_script() = value; }
 
 // 0x00576CF0
@@ -412,6 +425,7 @@ int handle_add_to_scene(net::InboundMsgCtx* context)
     script::StructPtr params = script::make_struct();
     params->append_word(kScene, script::QbValueKind::kString, message);
     params->append_word(kAdd, script::QbValueKind::kString, net::wire::text_at(context->body(), viewer_message::kSecondTextOffset));
+    const script::net_origin::Scope peer(true); // NOT ORIGINAL (RT-A-05)
     script::launch_script(kAddToScene, params.get(), nullptr, false, nullptr);
     params.reset();
     return 1;
@@ -440,6 +454,7 @@ int on_remote_script_msg(net::InboundMsgCtx* context)
     const std::span<const uint8_t> body(context->body(), context->body_size());
     const size_t skip = std::min<size_t>(4, body.size());
     script::decode_from_bytes(params.get(), body.subspan(skip).data(), body.size() - skip);
+    const script::net_origin::Scope peer(true); // NOT ORIGINAL (RT-A-05)
     script::launch_script(name, params.get(), nullptr, false, nullptr);
     params.reset();
     return 1;
@@ -568,6 +583,7 @@ int handle_reload_scene(net::InboundMsgCtx* context)
     const char* message = net::wire::text_of(context->body());
     script::StructPtr params = script::make_struct();
     params->append_word(kScene, script::QbValueKind::kString, message);
+    const script::net_origin::Scope peer(true); // NOT ORIGINAL (RT-A-05)
     script::launch_script(kReloadScene, params.get(), nullptr, false, nullptr);
     params.reset();
     return 1;
@@ -578,7 +594,7 @@ void Viewer::start_callback()
 {
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->front_end_heap());
-    if (!debug_checks()) {
+    if (net_handler_) { // (NOT ORIGINAL: the port made - viewer_network_on; the original: not from the CD)
         net::Router& dispatcher = net_handler_->dispatcher();
         dispatcher.append_listener(viewer_message::kReloadScene, &handle_reload_scene, 3, nullptr, viewer_message::kListenerPriority);
         dispatcher.append_listener(viewer_message::kNothing, &net::handle_nothing, 3, nullptr, viewer_message::kListenerPriority);
@@ -601,11 +617,11 @@ void Viewer::start_callback()
 // 0x00577F20
 Viewer::Viewer()
 {
-    if (!debug_checks()) {
+    if (viewer_network_on()) { // NOT ORIGINAL (RT-A-05): the original: !from_cd
         net::Hub* net = net::Hub::sole();
         // (the original first calls inet_addr on the address and drops the result: a parse with no effect, left out)
         stubs::return_true();                // (0x005B9760 on the net manager: a check compiled to "true")
-        const int address = static_cast<int>(net::transport().parse_address(net::Hub::fetch_own_address()));
+        const int address = static_cast<int>(net::transport().parse_address(kViewerAddress)); // NOT ORIGINAL: loopback
         net_handler_ = memory::take_unique<net::AppHost>(net->make_server_app(0, "THUG2 Viewer", 4, viewer_message::kViewerPort, {.address = address, .flags = viewer_message::kServerAppFlags}));
     }
     const int controller = script::fetch_int_value(kViewerPadKey);

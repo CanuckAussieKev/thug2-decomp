@@ -757,7 +757,9 @@ void RankingsManager::on_personal_stats(const PersistReply& reply)
             }
             key = text_tools::get_token(nullptr, "\\");
         }
-        if (text::compare_caseless(key, "THUG2HighCombo") == 0) { // (null key: a crash, as in the original)
+        // NOT ORIGINAL (RT-C-11): a reply with no key after the score is ignored (the original compared a null key - a
+        // crash any stats server could cause).
+        if (key && text::compare_caseless(key, "THUG2HighCombo") == 0) {
             if (const char* value = text_tools::get_token(nullptr, "\\")) {
                 core::at(personal.high_combos_, index - 1) = text::to_int(value);
             }

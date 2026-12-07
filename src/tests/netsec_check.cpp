@@ -39,6 +39,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
+#include "game/online/cd_key_checks.h"
 #include "game/online/remote_scripts.h"
 #include "game/online/thugpro_peer.h"
 #include "wire/play_messages.h"
@@ -52,14 +53,94 @@
 #include "engine/memory/mem.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
+#include "engine/script/host.h"
 #include "engine/script/names.h"
 #include "engine/sys/game_config.h"
+#include "engine/sys/model_viewer.h"
 #include "formats/byte_stream.h"
 #include "game/save_cards/memcard.h"
 #include "game/save_cards/save_files_cfuncs.h"
 #include "game/skate/skate_net.h"
 #include "engine/file/disk.h"
 #include "fs_win32/win32_disk.h"
+
+// NOT ORIGINAL - a script runtime that only records what it is asked to launch, and whether the network-origin gate
+// (net_origin.h) is on then (no script runs: section 6's viewer handlers launch into it).
+namespace script::netsec_test {
+
+class RecordingHost final : public Host {
+public:
+    uint32_t launched = 0;
+    bool as_peer = false;
+    bool refused = false;
+    void reset()
+    {
+        launched = 0;
+        as_peer = false;
+        refused = false;
+    }
+
+    Script* spawn_script(uint32_t, Struct*, const SpawnSetup&) override { return nullptr; }
+    void launch_script(uint32_t name, Struct* /*params*/, objects::Entity* /*object*/, bool /*replicate_flag*/,
+                       const char* /*name_string*/) override
+    {
+        launched = name;
+        as_peer = net_origin::active();
+        refused = net_origin::refuses(name);
+    }
+    void run_script_once(uint32_t, Struct*, objects::Entity*, Struct*) override {}
+    bool script_exists(uint32_t) override { return false; }
+    void tick_child_scripts() override {}
+    void kill_all_child_scripts() override {}
+    void kill_spawned_script(Script*) override {}
+    void pause_spawned_scripts(bool) override {}
+    void resume_child_script(Script*) override {}
+    uint32_t get_spawn_id(Script*) override { return {}; }
+    Script* look_up_spawned_script(uint32_t) override { return nullptr; }
+    void send_spawn_script_message(uint32_t, objects::Entity*, int, bool) override {}
+    void stop_scripts_targeting(uint32_t) override {}
+    void stop_scripts_by_tag(uint32_t) override {}
+    void stop_scripts_of_object_and_tag(objects::Entity*, uint32_t, Script*) override {}
+    void end_child_scripts_of_entity_by_name(objects::Entity*, uint32_t, Script*) override {}
+    void stop_all_scripts() override {}
+    void end_scripts_bound_to_entity(objects::Entity*) override {}
+    void stop_scripts_using_object_that_refer_to(objects::Entity*, uint32_t) override {}
+    void delete_finished_scripts() override {}
+    Script* get_running_script() override { return nullptr; }
+    Script* find_script_with_unique_id(uint32_t) override { return nullptr; }
+    Script* newest_script() override { return nullptr; }
+    void component_destroyed_all_scripts(objects::ObjectModule*) override {}
+    void relaunch_scripts_referring_to(uint32_t) override {}
+    void stop_scripts_left_without_code() override {}
+    Script* create() override { return nullptr; }
+    void destroy(Script*) override {}
+    void bind_script(Script*, uint32_t, Struct*, objects::Entity*) override {}
+    void set_script_copy(Script*, ParamScript*, Struct*, objects::Entity*) override {}
+    ScriptOutcome tick_frame(Script*) override { return {}; }
+    void object_destroyed(Script*, objects::Entity*) override {}
+    void run_on_exit_scripts(Script*) override {}
+    void clear_on_exit_scripts(Script*) override {}
+    void set_spawner_file(Script*, Script*) override {}
+    void stop_waiting(Script*) override {}
+    bool is_blocked(Script*, bool) override { return false; }
+    void get_stall(Script*, int) override {}
+    void suspend_until_next_frame(Script*, int) override {}
+    void lull(Script*, int) override {}
+    void wait_real_time(Script*, int) override {}
+    void gate_off(Script*, uint32_t) override {}
+    void set_wait_on_component(Script*, BlockReason, objects::ObjectModule*, uint32_t) override {}
+    void unblock_interrupted_script(Script*) override {}
+    bool receive_event(Script*, objects::Signal*) override { return false; }
+    ScriptOutcome preempt(Script*, uint32_t, Struct*) override { return {}; }
+    void clear_event_handler_group(Script*, uint32_t) override {}
+    int print_event_handler_table(Script*) override { return {}; }
+    void install_event_table(Script*, Array*, bool) override {}
+    void set_event_handler(Script*, uint32_t, uint32_t, uint32_t, bool, Struct*) override {}
+    void clear_event_handler(Script*, uint32_t) override {}
+    void reset_event_handlers_from_table(Script*, Array*, uint32_t) override {}
+};
+
+} // namespace script::netsec_test
 
 namespace {
 
@@ -791,6 +872,90 @@ void check_clock_stamps()
     check(net::stamps::track(newest, run, 3).result == Result::kFresh && newest == 3, "stamps: wrapping round");
 }
 
+// --- 6. round FIX-SDK: the host's CD-key checks and the viewer's port ----------------------------------------------
+// RT-C-02: the CD-key SDK's answer came to a block holding the joined connection's pointer - freed when the joiner had
+// left (a hostile client of any build: join, then leave before the key server answers). Now the check is known by
+// the connection's running number: a gone connection's check is cancelled before the SDK can answer, and a late answer
+// finds nothing. RT-C-14: the join request (0x50) waits for the answer.
+int g_cancelled_checks = 0;
+
+void check_cd_key_checks()
+{
+    static ScriptedTransport scripted;
+    net::install_transport(scripted);
+    memory::Hub* pull = memory::Hub::get_pull();
+    pull->enter_heap_scope(pull->network_heap());
+    constexpr int kAppFlags = 0x01 | 0x04 | 0x10;
+    gsl::owner<net::HostEnd*> server = memory::make_owned<net::HostEnd>(kAppFlags);
+    pull->leave_heap_scope();
+    check(server->prepare_all(), "RT-C-02: the host app starts on the scripted transport");
+    constexpr int kPeerCap = 20;
+    server->set_peer_cap(kPeerCap);
+    net::Conn* leaver = server->opened_link({.ip = 0x0A00000B, .port = 5153, .flags = net::Conn::kFlagRemote});
+    net::Conn* stayer = server->opened_link({.ip = 0x0A00000C, .port = 5153, .flags = net::Conn::kFlagRemote});
+    const uint32_t leaver_id = leaver->ident();
+    const uint32_t stayer_id = stayer->ident();
+    check(online::cd_key_checks::begin(leaver_id) && online::cd_key_checks::begin(stayer_id),
+          "RT-C-02: a CD-key check begun for each joined connection");
+    check(online::cd_key_checks::awaiting(leaver_id),
+          "RT-C-14: a joined connection's join request (0x50) isn't taken while its check waits");
+    server->sever_link(leaver); // (the joiner left - message 0x0B - its connection freed)
+    g_cancelled_checks = 0;
+    const int ended = online::cd_key_checks::sweep(server, [](int /*conn_ident*/) { ++g_cancelled_checks; });
+    check(ended == 1 && g_cancelled_checks == 1,
+          "RT-C-02: the check of the connection that went is cancelled in the CD-key SDK before it can answer");
+    check(online::cd_key_checks::conclude(server, leaver_id, true) == nullptr,
+          "RT-C-02: a late answer for the freed connection finds nothing (no read or write of it)");
+    check(online::cd_key_checks::conclude(server, leaver_id, false) == nullptr,
+          "RT-C-02: a late refusal for the freed connection finds nothing (no mark_stale on freed memory)");
+    check(online::cd_key_checks::conclude(server, stayer_id, true) == stayer,
+          "RT-C-02: the answer for a connection still there reaches it (control)");
+    check(!online::cd_key_checks::awaiting(stayer_id), "RT-C-14: once answered, its join request is taken (control)");
+    check(online::cd_key_checks::conclude(server, stayer_id, true) == nullptr, "RT-C-02: a second answer is ignored");
+    server->sever_link(stayer);
+    check(online::cd_key_checks::sweep(server, [](int /*conn_ident*/) { ++g_cancelled_checks; }) == 1 &&
+              online::cd_key_checks::open_count() == 0,
+          "RT-C-02: a passed check ends with its connection (the key is no longer \"in use\")");
+}
+
+// RT-A-05: the model viewer's port - closed unless [debug] viewer_network=1, on 127.0.0.1 only, and a script it is
+// sent runs as a peer's. The case: the viewer's own handler (modules::on_remote_script_msg) asked to run
+// DeleteMemCardFile on one of the player's saves - which the save path rule allows (Save\) - leaves the save.
+void check_viewer_port()
+{
+    check(!modules::viewer_port_allowed(), "RT-A-05: the viewer's port stays closed without [debug] viewer_network=1");
+    check(std::strcmp(modules::viewer_port_address(), "127.0.0.1") == 0, "RT-A-05: the viewer's port is loopback only");
+    static script::netsec_test::RecordingHost recorder;
+    script::install_host(recorder);
+    const uint32_t kDelete = hash("DeleteMemCardFile");
+    // the remote-script message: the command's name, then a structure (CardFileName = a save)
+    std::vector<uint8_t> bytes;
+    put_u32(bytes, kDelete);
+    bytes.push_back(kTypeString);
+    put_u32(bytes, hash("CardFileName"));
+    const std::string path = "Save/viewer.SKA";
+    bytes.insert(bytes.end(), path.begin(), path.end());
+    bytes.push_back(0);
+    bytes.push_back(0);
+    net::InboundMsgCtx context;
+    context.set_body(bytes.data());
+    context.set_body_size(static_cast<uint32_t>(bytes.size()));
+    modules::on_remote_script_msg(&context);
+    check(recorder.launched == kDelete && recorder.as_peer && recorder.refused,
+          "RT-A-05: a script the viewer's port names runs as a peer's - DeleteMemCardFile is refused to it");
+    std::vector<uint8_t> scene(0x100, 0);
+    std::memcpy(scene.data(), "scene", 5);
+    context.set_body(scene.data());
+    context.set_body_size(static_cast<uint32_t>(scene.size()));
+    recorder.reset();
+    modules::handle_reload_scene(&context);
+    check(recorder.launched != 0 && recorder.as_peer, "RT-A-05: the viewer's ReloadScene runs as a peer's");
+    recorder.reset();
+    modules::handle_add_to_scene(&context);
+    check(recorder.launched != 0 && recorder.as_peer, "RT-A-05: the viewer's AddToScene runs as a peer's");
+    check(!script::net_origin::active(), "RT-A-05: the peer mark ends with the message");
+}
+
 void set_up()
 {
     // (as the game's start-up does: the memory manager and its heaps, the symbol table, the script pools)
@@ -819,6 +984,8 @@ int main(int argc, char** argv)
     check_decoder(fuzz_count);
     check_file_deletion();
     check_connection_cap();
+    check_cd_key_checks();
+    check_viewer_port();
     check_session_seal();
     check_clock_stamps();
     std::printf("netsec check: %d checks, %d failed\n", g_checks, g_failures);
