@@ -1150,10 +1150,18 @@ int SkateNet::handle_player_left(net::InboundMsgCtx* context)
         return 4;
     }
     PlayerRecord* player = net->roster().find_player_slot_by_obj(static_cast<uint16_t>(id));
+    // NOT ORIGINAL: our own player isn't removed by another's message (the server says so with 0x51 / 0x56; the
+    // original freed our own record and skater, still in use), and a player without a skater has none to drop (read
+    // through null)
+    if (player && player->is_own_player() != 0) {
+        return 4;
+    }
     if (player) {
         objects::Rider* skater = player->rider();
         net->evict_player(player, reason);
-        modules::Skate::drop_skater_from_roster(skater);
+        if (skater) {
+            modules::Skate::drop_skater_from_roster(skater);
+        }
     } else {
         // (one still joining)
         online::JoinerRecord* joining = net->roster().fetch_incoming_player_by_obj(static_cast<uint16_t>(id));
