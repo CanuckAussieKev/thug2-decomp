@@ -245,13 +245,18 @@ export interface OursCatalogue {
 }
 
 /**
- * A script of the overlay's own making that has no counterpart in THUGPRO's files because THUGPRO's engine does the
- * work: `thug2decomp_thugpro_<L>_setup` (thugpro_apply.ts) runs the level's setup and then every host option's toggle
- * `off` - THUGPRO's state after loading, which its game code reaches from the level's option list and the host flags.
- * It is left out of the script comparison (the setup script and the toggles it calls are compared on both sides).
+ * A script of the converters' / overlay's own making that has no counterpart in THUGPRO's files, because THUGPRO's
+ * engine (its game code, not its level scripts) does the work:
+ * - `thug2decomp_thugpro_<L>_setup` (thugpro_apply.ts, THUG2's own levels), `<l>_thugpro_setup` (THAW) and
+ *   `<l>_ported_setup` (THPS3 / THPS4): the level's setup / start-up scripts run from one wrapper, where THUGPRO's
+ *   Levels.qb names them (setup_script, startup_script) and its engine runs both;
+ * - `<l>_thugpro_new` (THPS4 / THUG1): THUGPRO's LevelChanges applied at the start (options off, extra objects);
+ * - `thps4_tp_*`: our implementations of THUGPRO's level-change objects (proximity triggers, televators, jump boosts).
+ * Left out of the script comparison (the scripts those wrappers run are compared on both sides).
  */
 export function isOwnOverlayScript(rec: ScriptRec): boolean {
-    return /^script\("thug2decomp_/i.test(rec.raw.trimStart());
+    const name = /^script\("([^"]*)"/.exec(rec.raw.trimStart())?.[1] ?? "";
+    return /^thug2decomp_|^thps4_tp_|_(?:ported_setup|thugpro_setup|thugpro_new)$/i.test(name);
 }
 
 const OUR_FLAG_FILES = ["scripts/game/misc/level_flags.json", "scripts/game/misc/cheats.json"];

@@ -129,5 +129,8 @@ test("the overlay's own setup wrapper is not a script THUGPRO should have", () =
     const rec = (name: string) =>
         splitScripts(`script("${name}", function* (p) {\n    yield* A();\n});\n`, "x.ts").get(ck(name))!;
     assert.equal(isOwnOverlayScript(rec("thug2decomp_thugpro_BE_setup")), true);
+    for (const own of ["alc_ported_setup", "z_sr_thugpro_setup", "hof_thugpro_new", "thps4_tp_proxim"])
+        assert.equal(isOwnOverlayScript(rec(own)), true, own);
     assert.equal(isOwnOverlayScript(rec("BE_Setup")), false);
+    assert.equal(isOwnOverlayScript(rec("THUGPRO_SafeKill")), false);
 });
