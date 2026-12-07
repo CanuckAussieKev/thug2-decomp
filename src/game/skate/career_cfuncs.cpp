@@ -3,6 +3,7 @@
 #include "game/skate/career_cfuncs.h"
 
 #include <cstdint>
+#include <unordered_set>
 
 #include "game/online/gamenet_manager.h"
 #include "engine/objects/entity.h"
@@ -14,6 +15,9 @@
 #include "game/rider/rider.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "game/online/net_game_state.h"
 
 namespace commands {
@@ -222,12 +226,34 @@ bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
     return get_career()->just_got_flag(flag);
 }
 
+namespace {
+// NOT ORIGINAL (round TPADD): flag= as a number; false (logged once a name) when it isn't one.
+bool fetch_global_flag(script::Struct* params, const char* command, int* flag)
+{
+    if (params->fetch_int_value(kFlag, flag, 0)) {
+        return true;
+    }
+    uint32_t name = 0;
+    params->read_hash_value(kFlag, &name, 0);
+    static core::NoDestroy<std::unordered_set<uint32_t>> logged;
+    constexpr size_t kMostLogged = 64;
+    if (logged.get().size() < kMostLogged && logged.get().insert(name).second) {
+        get_log("%s: flag %s is no flag here - nothing changed", command, script::find_checksum_name_or_unknown(name));
+    }
+    return false;
+}
+} // namespace
+
 // 0x005AEED0 / 0x005AEF00 / 0x005AEF30: SetGlobalFlag / UnSetGlobalFlag / GetGlobalFlag flag=<n> - the career's
 // global flag n (the cheats are among them).
+// NOT ORIGINAL (round TPADD): a flag= that isn't a number - a name this game doesn't define (THUGPRO's host flags
+// reach client_toggle_cheat by name) - changes nothing and reads clear; the original went on with flag 0.
 bool cfunc_set_global_flag(script::Struct* params, script::Context /*context*/)
 {
     int flag = 0;
-    params->fetch_int_value(kFlag, &flag, 1);
+    if (!fetch_global_flag(params, "SetGlobalFlag", &flag)) {
+        return true;
+    }
     get_career()->set_global_flag(flag);
     return true;
 }
@@ -235,7 +261,9 @@ bool cfunc_set_global_flag(script::Struct* params, script::Context /*context*/)
 bool cfunc_un_set_global_flag(script::Struct* params, script::Context /*context*/)
 {
     int flag = 0;
-    params->fetch_int_value(kFlag, &flag, 1);
+    if (!fetch_global_flag(params, "UnSetGlobalFlag", &flag)) {
+        return true;
+    }
     get_career()->un_set_global_flag(flag);
     return true;
 }
@@ -243,7 +271,9 @@ bool cfunc_un_set_global_flag(script::Struct* params, script::Context /*context*
 bool cfunc_get_global_flag(script::Struct* params, script::Context /*context*/)
 {
     int flag = 0;
-    params->fetch_int_value(kFlag, &flag, 1);
+    if (!fetch_global_flag(params, "GetGlobalFlag", &flag)) {
+        return false;
+    }
     return get_career()->get_global_flag(flag);
 }
 

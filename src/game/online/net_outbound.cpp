@@ -28,6 +28,7 @@
 #include "game/online/gamenet_manager.h"
 #include "game/online/level_gate.h"
 #include "game/online/net_game_state.h"
+#include "game/online/remote_flags.h"
 #include "game/online/thugpro_peer.h"
 #include "game/skate/appearance_guard.h"
 #include "platform/run_log.h"
@@ -126,6 +127,11 @@ public:
             return script::read_sub_struct(value) != nullptr && !own_values().ours_name(value);
         case Domain::kScript:
             return script::resolve_symbol(value) != nullptr && !own_values().ours_name(value);
+        case Domain::kFlag:
+            // (THUGPRO's host flags are THUGPRO's names; THUG2's players have only the game's own)
+            return (peer_ == Peer::kThugpro && remote_flags::thugpro_flag(value) != nullptr) ||
+                   (script::resolve_symbol(value) != nullptr && !own_values().ours_name(value) &&
+                    remote_flags::thugpro_flag(value) == nullptr);
         case Domain::kGameMode:
             return thug2_game_mode(value);
         default:
@@ -308,6 +314,12 @@ void send(net::AppHost* app, net::Conn* conn, const net::NetMessageInfo* desc)
     if (host && id == MessageId::kSessionBrief &&
         (peer == Peer::kThugpro || (peer == Peer::kOurs && thugpro::peer_mode()))) {
         thugpro::send_server_info(app, conn->hdl());
+    }
+    // NOT ORIGINAL (round TPADD, TP-R17): THUGPRO's host flags (its rules, its tag scoring) before each start info to
+    // THUGPRO's players and ours - THUG2's have none of them.
+    if (host && id == MessageId::kSessionBrief && conn->is_off_machine() &&
+        (peer == Peer::kThugpro || peer == Peer::kOurs)) {
+        thugpro::send_host_flags(app, conn->hdl());
     }
     const level_gate::PeerLevels& levels =
         host && conn->is_off_machine() ? level_gate::peer_levels(conn->hdl()) : levels_of_kind(peer);

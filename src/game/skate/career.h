@@ -46,10 +46,16 @@ public:
     int count_goals(int level);
     int count_total_goals();
     int count_levels_with_goals();
-    // 0x005843A0 / 0x005843D0 / 0x00584400: a global flag set / cleared / asked.
+    // 0x005843A0 / 0x005843D0 / 0x00584400: a global flag set / cleared / asked. NOT ORIGINAL (round TPADD): flags
+    // from kSavedGlobalFlags to kMostGlobalFlag are network-session flags (THUGPRO's host options: 550..605, its tag
+    // scoring 16024) - kept apart from the save's 512 (the original wrote them past its array, over the career's
+    // level and gap lists) and cleared by clear_session_flags; a flag outside both is never set and reads clear.
+    static constexpr int kSavedGlobalFlags = static_cast<int>(kGlobalFlagExtent) * 32;
+    static constexpr int kMostGlobalFlag = 0xFFFF;
     void set_global_flag(int flag);
     void un_set_global_flag(int flag);
     bool get_global_flag(int flag);
+    static void clear_session_flags();
     // 0x00584430 / 0x00584470 / 0x005844C0 / 0x00584500: a level flag, as the goals.
     void set_flag(int flag, int level);
     void un_set_flag(int flag, int level);

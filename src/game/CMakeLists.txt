@@ -102,6 +102,7 @@ add_library(thug2_game STATIC
     online/chat.cpp
     online/lan_test.cpp
     online/lan_text.cpp
+    online/remote_flags.cpp
     online/remote_scripts.cpp
     online/stats.cpp
     online/buddy_man.cpp

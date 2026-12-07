@@ -21,6 +21,9 @@
 #include "engine/net/net_app.h"
 #include "engine/net/net_dispatcher.h"
 #include "game/online/online_identity.h"
+#include "game/online/remote_flags.h"
+#include "game/skate/career_cfuncs.h"
+#include "wire/play_messages.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
@@ -78,6 +81,10 @@ constexpr uint32_t kOff = 0xD443A2BC;               // off
 constexpr uint32_t kLevel = 0x651533EC;             // level
 constexpr uint32_t kPrefix = 0x6C4E7971;            // prefix
 constexpr uint32_t kName = 0xA1DC81F9;              // name
+constexpr uint32_t kFlag = 0x2E0B1465;              // flag
+constexpr uint32_t kGraffMode = 0x9C11209D;         // GraffMode (the overlay's tag-scoring global)
+constexpr uint32_t kTagScoringFlag = 0xAEBBAE47;    // FLAG_TOGGLE_GRAFF_MODE
+constexpr uint32_t kClientToggleCheat = 0x3CF9E86D; // client_toggle_cheat
 constexpr uint32_t kNullScript = 0x0F7E902C;        // NullScript (checked at run time: none, no pro sets)
 constexpr uint32_t kSkater = 0x5B8AB877;            // Skater (the local skater)
 constexpr uint32_t kLoadMainMenu = 0xE92ECAFE;      // load_mainmenu (the skate shop)
@@ -548,6 +555,55 @@ void get_broadcast(Broadcast broadcast)
     manager->host()->put_on_outbox(kHandleBroadcast, &desc);
 }
 
+// NOT ORIGINAL (round TPADD) - a toggle cheat (0x7F) naming `name` on or off to `app`'s connection `handle`
+// (kHandleBroadcast: every player); `first`: on the priority lane, ahead of the start info it goes with.
+void put_toggle(net::AppHost* app, int handle, uint32_t name, bool on, bool first)
+{
+    std::array<uint8_t, kToggleCheatSize> bytes{};
+    util::ByteWriter writer(bytes.data(), sizeof(bytes));
+    write_toggle_cheat(writer, ToggleCheat{.cheat = name, .on = on});
+    net::NetMessageInfo desc;
+    desc.set_ident(MessageId::kToggleCheat);
+    desc.set_byte_count(sizeof(bytes));
+    desc.set_content(bytes.data());
+    if (first) {
+        desc.set_rank(net::NetMessageInfo::kHighestRank);
+        desc.set_queue(net::NetMessageInfo::kLanePriority);
+    } else {
+        desc.set_queue(net::NetMessageInfo::kLaneOrdered);
+    }
+    desc.set_group_id(online::MessageGroup::kGame);
+    app->put_on_outbox(handle, &desc);
+}
+
+// As host in a network game: a host flag to every player (THUGPRO's BroadcastOmnigon cheat_flag=<name>).
+void broadcast_toggle(uint32_t name, bool on)
+{
+    Hub* manager = online::online_hub();
+    if (manager && manager->in_net_game() && manager->get_on_server() && manager->host()) {
+        put_toggle(manager->host(), kHandleBroadcast, name, on, false);
+    }
+}
+
+// Whether the global flag `name` (a script value of the overlay's) is set here; false when it isn't one.
+bool host_flag_on(uint32_t name)
+{
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{kFlag}, name);
+    return commands::cfunc_get_global_flag(params.get(), script::Context());
+}
+
+// A host flag set or cleared here as the players' games do it: the overlay's client_toggle_cheat (its effects too).
+void toggle_here(uint32_t name, bool on)
+{
+    const script::StructPtr params = script::make_struct();
+    if (on) {
+        params->put_name_key(checksums::Name{kOn}, 0);
+    }
+    params->put_name_key(checksums::Name{0xAE94C183U}, name); // cheat_flag
+    script::launch_script(kClientToggleCheat, params.get(), nullptr, false, nullptr);
+}
+
 // NOT ORIGINAL - the TOD manager's multiplayer unlock (tod_manager.h): THUGPRO network games.
 bool unlock_time_of_day()
 {
@@ -762,6 +818,49 @@ void set_sky_state(bool tod, GameEffects& effects, const char* command, int word
     get_say(line.data());
 }
 
+// THUGPRO's name of host flag `index` of `kind` (remote_flags.h).
+uint32_t host_flag_name(remote_flags::Kind kind, int index)
+{
+    for (const remote_flags::HostFlag& flag : remote_flags::thugpro_flags()) {
+        if (flag.kind == kind && flag.index == index) {
+            return flag.name;
+        }
+    }
+    return 0;
+}
+
+// NOT ORIGINAL (round TPADD) - /rule <name> on|off: one of THUGPRO's host rules set here and sent to the players
+// (its host's turn-offs menu: no air shuffle / boost plant / butt slap, the old school special, no revert speed loss,
+// no manual "whoring").
+struct RuleWord {
+    const char* word;
+    uint32_t flag;
+};
+constexpr auto kRuleWords = std::to_array<RuleWord>({
+    {.word = "nowhore", .flag = 0xCB057400},      // SERVER_NO_WHORE
+    {.word = "noairshuffle", .flag = 0x274D3D89}, // SERVER_CHEAT_DISABLE_AIRSHUFFLE
+    {.word = "noboostplant", .flag = 0xD65E22FB}, // SERVER_CHEAT_DISABLE_BOOSTPLANT
+    {.word = "nobuttslap", .flag = 0xC623E36C},   // SERVER_CHEAT_DISABLE_BUTTSLAP
+    {.word = "oldschool", .flag = 0xD72D6375},    // SERVER_CHEAT_OLDSCHOOL_SPECIAL
+    {.word = "norevertloss", .flag = 0x08D2E0D9}, // SERVER_CHEAT_NO_REVERT_SPEED_LOSS
+});
+
+void set_host_rule(int words, const char* first, const char* second)
+{
+    const auto found = std::ranges::find_if(kRuleWords, [&](const RuleWord& r) { return _stricmp(first, r.word) == 0; });
+    bool on = false;
+    if (words < 3 || found == kRuleWords.end() || !on_off(second, &on)) {
+        get_say("\\c4thugpro:\\c0 /rule nowhore|noairshuffle|noboostplant|nobuttslap|oldschool|norevertloss on|off");
+        return;
+    }
+    toggle_here(found->flag, on);
+    broadcast_toggle(found->flag, on);
+    constexpr size_t kLineSize = 96;
+    std::array<char, kLineSize> line{};
+    text::format_to(line, "\\c4thugpro:\\c0 rule %s %s", found->word, on ? "on" : "off");
+    get_say(line.data());
+}
+
 } // namespace
 
 bool handle_chat_command(const char* text)
@@ -793,7 +892,8 @@ bool handle_chat_command(const char* text)
     const bool weather = _stricmp(command.data(), "weather") == 0;
     const bool option = _stricmp(command.data(), "option") == 0;
     const bool pro_set = _stricmp(command.data(), "proset") == 0;
-    if (!tod && !weather && !option && !pro_set) {
+    const bool rule = _stricmp(command.data(), "rule") == 0;
+    if (!tod && !weather && !option && !pro_set && !rule) {
         return false;
     }
     if (client) {
@@ -805,8 +905,13 @@ bool handle_chat_command(const char* text)
         set_sky_state(tod, effects, command.data(), words, first.data(), manager);
         return true;
     }
-    // /option n on|off, /proset n on|off: here now, to the players with the next game's server info (THUGPRO
-    // changes them in a game through its own flag broadcast, which THUG2's scripts don't have).
+    if (rule) {
+        set_host_rule(words, first.data(), second.data());
+        return true;
+    }
+    // /option n on|off, /proset n on|off: here now, to the players with the next game's server info and (NOT
+    // ORIGINAL, round TPADD) at once as THUGPRO's host does - its flag broadcast (0x7F SERVER_LEVEL_CHANGE_0n_ON,
+    // SERVER_PROSETn_GEO_ON / SERVER_G_COMP_GEO_ON), which its clients and ours apply mid-game.
     const int level_number = text::to_int(first.data());
     bool on = false;
     if (words < 3 || level_number < 1 || level_number > kLevelOptionCount || !on_off(second.data(), &on)) {
@@ -824,6 +929,7 @@ bool handle_chat_command(const char* text)
         const bool ran = (prefix != nullptr) && effects.launch_script(checksums::hash_from_text(name.data()), on);
         text::format_to(line, "\\c4thugpro:\\c0 level option %d %s%s", level_number, on ? "on" : "off",
                         ran ? "" : " (this level has no such option)");
+        broadcast_toggle(host_flag_name(remote_flags::Kind::kLevelOption, level_number), on);
     } else {
         host().pro_sets_ = static_cast<uint8_t>(on ? host().pro_sets_ | bit : host().pro_sets_ & ~bit);
         const bool here = pro_set_level(load);
@@ -832,11 +938,64 @@ bool handle_chat_command(const char* text)
         }
         text::format_to(line, "\\c4thugpro:\\c0 pro set %d %s%s", level_number, on ? "on" : "off",
                         here ? "" : " (only THPS4's levels and New York have them)");
+        broadcast_toggle(host_flag_name(remote_flags::Kind::kProSet, level_number - 1), on);
     }
     get_say(line.data());
     return true;
 }
 
 void send_server_info(net::AppHost* app, int handle) { queue_server_info(app, handle); }
+
+bool apply_host_flag(uint32_t name, bool on)
+{
+    const remote_flags::HostFlag* flag = remote_flags::thugpro_flag(name);
+    if (!flag || (flag->kind != remote_flags::Kind::kLevelOption && flag->kind != remote_flags::Kind::kProSet) ||
+        !peer_mode()) {
+        return false;
+    }
+    Hub* manager = online::online_hub();
+    if (!(manager && manager->in_net_game() && !manager->get_on_server())) {
+        return true; // (as THUGPRO's: only a client applies them; the host made them)
+    }
+    // The session's options: the same bits server info carries.
+    uint8_t options = get_level_options(session().info);
+    uint8_t sets = get_pro_sets(session().info);
+    const bool option = flag->kind == remote_flags::Kind::kLevelOption;
+    const auto bit = static_cast<uint8_t>(1U << static_cast<unsigned>(option ? flag->index - 1 : flag->index));
+    uint8_t& field = option ? options : sets;
+    const bool was = (field & bit) != 0;
+    field = static_cast<uint8_t>(on ? field | bit : field & ~bit);
+    session().info.flags = make_flags(options, sets);
+    get_log("thugpro: host flag %s %s", flag->label, on ? "on" : "off");
+    // Applied now when the level is up and its options were applied (else they are with the rest, apply_session).
+    if (was == on || !session().applied || !level_up()) {
+        return true;
+    }
+    GameEffects effects;
+    if (option) {
+        const char* prefix = current_level_prefix();
+        if (prefix) {
+            constexpr size_t kNameSize = 96;
+            std::array<char, kNameSize> script_name{};
+            text::format_to(script_name, "%s_LEVEL_CHANGE_0%d", prefix, flag->index);
+            effects.launch_script(checksums::hash_from_text(script_name.data()), on);
+        }
+    } else if (pro_set_level(manager->level())) {
+        apply_pro_set(flag->index, on, manager->level(), effects);
+    }
+    return true;
+}
+
+void send_host_flags(net::AppHost* app, int handle)
+{
+    for (const remote_flags::HostFlag& flag : remote_flags::thugpro_flags()) {
+        if (flag.kind == remote_flags::Kind::kHostRule || flag.kind == remote_flags::Kind::kAutoServer) {
+            put_toggle(app, handle, flag.name, host_flag_on(flag.name), true);
+        }
+    }
+    const script::SymbolTableEntry* graff = script::resolve_symbol(kGraffMode);
+    const bool tags = graff && graff->type() == script::QbValueKind::kInteger && graff->value().integer() != 0;
+    put_toggle(app, handle, kTagScoringFlag, tags, true);
+}
 
 } // namespace online::thugpro
