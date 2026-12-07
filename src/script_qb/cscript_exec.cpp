@@ -42,6 +42,7 @@
 #include <unordered_map>
 
 #include "base/core/dbg.h"
+#include "base/core/format.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/net/session_query.h"
@@ -56,6 +57,7 @@
 #include "engine/script/params.h"
 #include "engine/script/token_reader.h"
 #include "engine/script/qb.h"
+#include "engine/script/script_errors.h"
 #include "engine/script/tokens.h"
 #include "engine/script/trace_hooks.h"
 #include "engine/script/param_struct.h"
@@ -141,7 +143,16 @@ bool invoke_method_by_name(const MemberFunctionEntry* entry, Struct* params, obj
     if (type == kObjectComponentType || type == kObjectComponentType2) {
         return object_call_member_function(object, entry, params, script);
     }
-    return component_call_member_function(fetch_module(object, type), entry, params, script);
+    objects::ObjectModule* component = fetch_module(object, type);
+    // NOT ORIGINAL - an object without the member function's component (a vehicle command run on the skater, say): the
+    // original calls through the null component - a crash. A logged script error and false instead (script_errors.h).
+    if (!component) {
+        report_script_error(script ? script->script_title() : 0U, entry->callsign_,
+                            text::format("%s on %s, which has no %s component", name_text(entry->callsign_).c_str(),
+                                         name_text(object->ident()).c_str(), name_text(type).c_str()));
+        return false;
+    }
+    return component_call_member_function(component, entry, params, script);
 }
 
 // 0x004731A0
@@ -360,7 +371,14 @@ bool QbScript::run_command_on(uint32_t function, objects::Entity* object)
     if (!symbol && script_title_ == kQuietScriptName) {
         return false;
     }
-    // (anywhere else a missing name's type is read through the null symbol: the original crashes - kept)
+    // NOT ORIGINAL - anywhere else the original reads a missing name's type through the null symbol (a crash: e.g.
+    // `Skater:NoSuchScript`). A logged script error and false instead (script_errors.h).
+    if (!symbol) {
+        report_script_error(script_title_, function,
+                            text::format("%s on %s - no such script or command", name_text(function).c_str(),
+                                         object ? name_text(object->ident()).c_str() : "no object"));
+        return false;
+    }
     switch (symbol->type()) {
     case QbValueKind::kScriptBody: {
         if (!check::decide_call(this, call_depth())) { // NOT ORIGINAL (script_check.h)

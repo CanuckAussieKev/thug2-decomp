@@ -291,7 +291,9 @@ The result is a bool and is only used by `if`. Its branches, in order:
        - a member function: by entry or by name on the object;
        - a C function or any other symbol: false, and **a C function is not run**.
        A missing symbol is false inside script 0xFB11E6CD; anywhere else its type is read through a null
-       pointer **[bug: crash]**.
+       pointer **[bug: crash]**. (The decomp logs a script error and gives false instead, once per script and name -
+       engine/script/script_errors.h; so for a component's member function on an object without that component,
+       0x00472980's null component, and for the screen element commands naming an element that isn't there.)
    - **`07` (`name = value`)**: the target name is re-read from the 4 bytes before the `=` (so `<p> = 1` sets
      `p`), then `pc += 5`, ResolveRandomJumps, then an expression or a single value. A typed result is added to
      **m_args** (replacing an existing one). An empty result (for example a missing `<param>`) is dropped.
