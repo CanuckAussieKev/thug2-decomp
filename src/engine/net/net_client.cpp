@@ -9,6 +9,8 @@
 #include <iterator>
 #include <memory>
 #include <span>
+#include <array>
+#include <optional>
 
 #include "wire/message_ids.h"
 #include "engine/memory/manager.h"
@@ -20,9 +22,11 @@
 #include "engine/net/net_dispatcher.h"
 #include "engine/sys/stopwatch.h"
 #include "base/core/checked_index.h"
+#include "base/core/span_copy.h"
 #include "wire/net_wire.h"
 #include "engine/net/transport.h"
 #include "engine/net/net_address.h"
+#include "engine/net/net_stamps.h"
 
 namespace net {
 
@@ -31,7 +35,6 @@ constexpr uint32_t kLatencyPadding = 100; // ms
 
 constexpr int kAppTaskPriority = -2000;
 
-constexpr int kTimestampWindow = 5000; // timestamps further apart than this have wrapped around
 
 uint32_t& get_timestamp(AppHost* app) { return app->clock(); }
 Router* get_dispatcher(AppHost* app) { return &app->dispatcher(); }
@@ -106,6 +109,8 @@ void Guest::send_to_host(NetMessageInfo* desc)
 }
 
 // 0x0045A300
+// NOT ORIGINAL (round FIX-LINK): as the server's (net_server.cpp) - each datagram read before anything is made for it,
+// a record for an unknown address only when the datagram is worth one, the host's through the session seal.
 void Guest::pull_inbound()
 {
     int from_length = sizeof(SocketAddress);
@@ -128,37 +133,40 @@ void Guest::pull_inbound()
         }
         inbound_byte_total() += received;
         const int size = ((flag_bits() & kAppSecure) != 0U) ? received - 2 : received;
+        std::array<uint8_t, kReceiveBufferSize> opened{};
+        const bool readable =
+            pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)), opened);
         SocketAddress server{};
         std::memcpy(&server, host_sock_addr_.data(), sizeof(server));
-        if (Conn* conn = net::find_conn_at_address(this, server.ip, port_of(server.port))) {
-            if (static_cast<int>(conn->incoming().used) + size < static_cast<int>(kConnReceiveBufferSize)) {
-                const uint32_t time = frame_clock::get_time();
-                if (pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)),
-                                  vacant(conn->incoming()))) {
-                    conn->incoming().used += static_cast<size_t>(size);
-                    add_packet_metric(&conn->receive_metrics(), received + kUdpOverheadBytes, get_timestamp(this));
-                    if (time > conn->last_heard_from()) {
-                        conn->set_last_heard_from(time);
-                    }
-                } else if (auto handler = unknown_packet_sink()) {
+        Conn* conn = net::find_conn_at_address(this, server.ip, port_of(server.port));
+        if (!readable) {
+            if (conn || !linked_up()) {
+                if (auto handler = unknown_packet_sink()) {
                     handler(buffer, received, &from);
                 }
             }
-        } else if (!linked_up()) {
+            continue;
+        }
+        const std::span<const uint8_t> packet = std::span<const uint8_t>(opened).first(static_cast<size_t>(size));
+        if (conn) {
+            const std::optional<std::span<const uint8_t>> kept = open_datagram(conn, packet);
+            if (!kept || static_cast<int>(conn->incoming().used + kept->size()) >= static_cast<int>(kConnReceiveBufferSize)) {
+                continue;
+            }
+            const uint32_t time = frame_clock::get_time();
+            core::copy_into(*kept, vacant(conn->incoming()));
+            conn->incoming().used += kept->size();
+            add_packet_metric(&conn->receive_metrics(), received + kUdpOverheadBytes, get_timestamp(this));
+            if (time > conn->last_heard_from()) {
+                conn->set_last_heard_from(time);
+            }
+        } else if (!linked_up() && admits_outsider(packet)) {
             // from an unknown address
             if (Conn* fresh = net::opened_link(this, from.ip, port_of(from.port), (Conn::kFlagRemote | Conn::kFlagForeign))) {
                 fresh->set_owner_app(this);
-                if (pull_datagram(this, std::span<const uint8_t>(receive_buffer()).first(static_cast<size_t>(received)),
-                                  vacant(fresh->incoming()))) {
-                    fresh->incoming().used = static_cast<size_t>(size);
-                    mark_new_connection(fresh);
-                } else {
-                    if (auto handler = unknown_packet_sink()) {
-                        handler(buffer, received, &from);
-                    }
-                    destroy_conn(fresh);
-                    memory::Hub::dealloc(fresh);
-                }
+                core::copy_into(packet, vacant(fresh->incoming()));
+                fresh->incoming().used = packet.size();
+                mark_new_connection(fresh);
             }
         }
     }
@@ -272,37 +280,29 @@ int Guest::on_clock_sync_msg(InboundMsgCtx* context)
         core::at(context->sequences_to_ack(), context->num_sequences_to_ack()) = stamp;
         ++context->num_sequences_to_ack();
     }
+    // NOT ORIGINAL (round FIX-LINK, RT-C-06): a stamp moves the newest by a bounded step; a jump needs a run of stamps
+    // to confirm it, and a run of late ones is the real clock behind a forged newest (net_stamps.h). The original took
+    // any stamp up to 5000 ahead at once.
     Conn* conn = context->sender_conn();
-    uint32_t& newest = conn->last_timestamp_in();
-    if (newest == 0) {
-        newest = stamp;
-        return kResultPassOn;
-    }
-    const uint32_t timestamp = stamp;
-    bool late = false;
-    if (timestamp < newest) {
-        late = newest - timestamp <= kTimestampWindow; // (else it has wrapped around: newer)
-    } else if (timestamp == newest) {
-        ++context->receiver_app()->repeat_arrivals();
+    AppHost* app = context->receiver_app();
+    const stamps::Outcome outcome = stamps::track(conn->last_timestamp_in(), conn->guard().stamp_run, stamp);
+    switch (outcome.result) {
+    case stamps::Result::kRepeat:
+        ++app->repeat_arrivals();
         return kResultFailed;
-    } else {
-        const uint32_t gap = timestamp - newest;
-        if (gap > 1 && gap <= kTimestampWindow) {
-            context->receiver_app()->skipped_stamps() += static_cast<int>(gap - 1);
-            context->sender_conn()->last_timestamp_in() = stamp;
-            return kResultPassOn;
-        }
-        late = gap > kTimestampWindow; // (so far ahead it has wrapped around: older)
-    }
-    if (late) {
+    case stamps::Result::kLate:
         // it was counted as lost when a newer one came
-        ++context->receiver_app()->stale_arrivals();
-        --context->receiver_app()->skipped_stamps();
+        ++app->stale_arrivals();
+        --app->skipped_stamps();
         context->wire_options() |= kPacketLate;
         return kResultPassOn;
+    case stamps::Result::kFarAhead:
+        return kResultPassOn; // (not late, not the newest)
+    case stamps::Result::kFresh:
+    default:
+        app->skipped_stamps() += static_cast<int>(outcome.skipped);
+        return kResultPassOn;
     }
-    newest = timestamp;
-    return kResultPassOn;
 }
 
 } // namespace net

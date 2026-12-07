@@ -7,6 +7,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,7 @@
 #include "base/core/format.h"
 #include "engine/net/net_address.h"
 #include "engine/net/net_manager.h"
+#include "wire/link_seal.h"
 
 namespace net {
 
@@ -213,12 +215,42 @@ gsl::owner<SeqQueuedMsg*> AppHost::new_queued_msg(wire::MessageId id, uint16_t l
     return memory::construct_in<SeqQueuedMsg>(memory, id, length, data, SeqQueuedMsg::Options{.group = group, .compression = compression});
 }
 
+namespace {
+// NOT ORIGINAL (round FIX-LINK): a packet for a sealed connection, with the seal in front (wire/link_seal.h) - in
+// `sealed`; null when it wouldn't fit a packet (never: the packets being built keep the seal's room, AppHost::
+// packet_limit, and the messages sent straight are small).
+constexpr size_t kLargestPacket = kAppHostScrambledSize - 2; // (what encrypt's buffer holds with the checksum)
+const uint8_t* seal_packet(const Conn* conn, const uint8_t* data, int* length,
+                           std::array<uint8_t, kLargestPacket>& sealed)
+{
+    const size_t size = static_cast<size_t>(*length) + ::wire::link_seal::kSealSize;
+    if (*length < 0 || size > sealed.size()) {
+        return nullptr;
+    }
+    ::wire::link_seal::write_seal(sealed, conn->guard().token);
+    if (*length > 0) {
+        std::memcpy(std::span<uint8_t>(sealed).subspan(::wire::link_seal::kSealSize).data(), data,
+                    static_cast<size_t>(*length));
+    }
+    *length = static_cast<int>(size);
+    return sealed.data();
+}
+} // namespace
+
 // 0x00456E20
 bool AppHost::transmit_to(net::Address address, const uint8_t* data, int length, int flags)
 {
     const auto ip = address.ip;
     const auto port = address.port;
     const SocketAddress to = ipv4(ip, port);
+    // NOT ORIGINAL (round FIX-LINK): to a sealed connection with its seal
+    std::array<uint8_t, kLargestPacket> sealed{};
+    if (const Conn* conn = sealed_conn_at(ip, port)) {
+        data = seal_packet(conn, data, &length, sealed);
+        if (!data) {
+            return false;
+        }
+    }
     int result = 0;
     if ((flag_bits_ & kSecure) != 0U) {
         encrypt(data, scrambled_.data(), length, &length);
@@ -240,6 +272,18 @@ bool AppHost::post_out(const uint8_t* data, int length, int flags)
 {
     if (!linked_up_) {
         return false;
+    }
+    // NOT ORIGINAL (round FIX-LINK): to a sealed host with its seal (a connected socket: the one remote connection)
+    std::array<uint8_t, kLargestPacket> sealed{};
+    lists::Hunt<Conn> search;
+    for (const Conn* conn = search.head_element(&circuits_); conn; conn = search.following_item()) {
+        if (conn->is_off_machine() && conn->guard().sealed_out && conn->guard().token != 0) {
+            data = seal_packet(conn, data, &length, sealed);
+            if (!data) {
+                return false;
+            }
+            break;
+        }
     }
     if ((flag_bits_ & kSecure) != 0U) {
         encrypt(data, scrambled_.data(), length, &length);
@@ -367,6 +411,9 @@ bool AppHost::dispatch_queued_sequenced_messages(Conn* conn)
             context.set_type_code(msg->ident());
             context.set_body_size(msg->byte_count());
             ++core::at(conn->sequence_numbers(), core::to_underlying(group));
+            // NOT ORIGINAL (round FIX-LINK): no longer held for its turn (net_app_messages.cpp on_ordered_msgs)
+            const uint32_t held = static_cast<uint32_t>(msg->byte_count() + sizeof(SeqQueuedMsg) + sizeof(OrderedMsgNode));
+            conn->guard().held_ahead -= std::min(conn->guard().held_ahead, held);
             const int result = DispatchMessage(&dispatcher_, &context);
             if (result == kHandlerKeep) {
                 return true;

@@ -143,6 +143,8 @@ public:
     // 0x0045A830: every message in the connection's read buffer, then the acks they asked for. 1, or 2 (a
     // handler stopped the packet), or 3 (the connection was destroyed).
     int invoke_handlers_for_msg(Conn* conn, uint32_t flags);
+    // NOT ORIGINAL (round FIX-LINK): whether a handler of message `id` takes foreign packets (kPacketForeign).
+    bool runs_for_outsiders(wire::MessageId id);
 };
 
 // NOT ORIGINAL - a check on every received message, run before its handlers (the session code installs it: the

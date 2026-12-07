@@ -253,6 +253,20 @@ PlayerRecord* PlayerRoster::find_player_by_sender(net::Conn* conn)
     return nullptr;
 }
 
+bool PlayerRoster::has_entry_for(net::Conn* conn)
+{
+    if (find_player_by_sender(conn)) {
+        return true;
+    }
+    NewPlayerSearch joining;
+    for (JoinerRecord* player = begin_joiner_walk(&joining); player; player = step_joiner_walk(&joining)) {
+        if (player->conn() == conn) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // 0x0053AEA0
 PlayerRecord* PlayerRoster::find_player_slot_by_obj(uint16_t id)
 {

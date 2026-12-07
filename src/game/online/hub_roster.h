@@ -66,6 +66,9 @@ public:
     int reserve_obj_id_for_player();
     // 0x0053AE10: the player (observers too) of connection `conn`, or null.
     PlayerRecord* find_player_by_sender(net::Conn* conn);
+    // NOT ORIGINAL (round FIX-LINK): whether connection `conn` has a player (observers too) or a joining player - it
+    // has sent its join request.
+    bool has_entry_for(net::Conn* conn);
     // 0x0053AEA0: the player (not an observer) whose skater has object id `id`, or null.
     PlayerRecord* find_player_slot_by_obj(uint16_t id);
 

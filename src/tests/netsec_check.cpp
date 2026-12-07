@@ -13,8 +13,10 @@
 //      kind - never a script body or a pointer.
 //   4. The file-deletion chain: a 0x48 DeleteMemCardFile with a path outside Save\ through the real handler, a
 //      network-started script asking for it, and the save path rule on its own - the file survives each.
-//   5. (round RT-C) The transport: a host fed datagrams from many source ports (a scripted transport, no socket) makes
-//      a connection record for each - the peer cap isn't counted. This case states the CURRENT (open) behaviour.
+//   5. (rounds RT-C, FIX-LINK) The transport (a scripted transport, no socket): what datagrams from unknown addresses
+//      can make a host hold (RT-C-01 - fixed: counted records, per address), the session seal between our games
+//      (RT-C-05 / RT-D-3: forged datagrams dropped, THUG2's / THUGPRO's peers unchanged), the clock stamps (RT-C-06) and
+//      the hold budget (RT-C-07).
 //   thug2_netsec_check [--fuzz <count>]   (exit 0: all passed)
 
 #include <algorithm>
@@ -45,6 +47,8 @@
 #include "engine/net/net_lists.h"
 #include "engine/net/net_server.h"
 #include "engine/net/transport.h"
+#include "engine/net/net_stamps.h"
+#include "wire/link_seal.h"
 #include "engine/memory/mem.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
@@ -485,9 +489,9 @@ void check_file_deletion()
     fs::remove_all(folder, error);
 }
 
-// --- 5. round RT-C: the transport's connections per sender address ----------------------------------------------
-// A transport with no network (transport.h): every socket call succeeds, and receive_from hands out the datagrams
-// queued here, each from its own address, then "nothing waiting".
+// --- 5. rounds RT-C / FIX-LINK: the transport --------------------------------------------------------------------
+// A transport with no network (transport.h): every socket call succeeds, receive_from hands out the datagrams queued
+// here, each from its own address, then "nothing waiting"; what is sent is kept.
 class ScriptedTransport final : public net::Transport {
 public:
     struct Datagram {
@@ -496,6 +500,7 @@ public:
     };
     std::vector<Datagram> queued;
     size_t next = 0;
+    std::vector<std::vector<uint8_t>> sent;
 
     net::SocketId open_datagram() override { return 1; }
     int set_non_blocking(net::SocketId /*socket*/) override { return 0; }
@@ -503,11 +508,15 @@ public:
     int bind(net::SocketId /*socket*/, const net::SocketAddress& /*address*/) override { return 0; }
     int name_of(net::SocketId /*socket*/, net::SocketAddress* /*address*/, int* /*length*/) override { return 0; }
     int connect(net::SocketId /*socket*/, const net::SocketAddress& /*address*/) override { return 0; }
-    int send(net::SocketId /*socket*/, const void* /*data*/, int length, int /*flags*/) override { return length; }
-    int send_to(net::SocketId /*socket*/, const void* /*data*/, int length, int /*flags*/,
-                const net::SocketAddress& /*to*/) override
+    int send(net::SocketId /*socket*/, const void* data, int length, int /*flags*/) override
     {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        sent.emplace_back(bytes, std::next(bytes, length));
         return length;
+    }
+    int send_to(net::SocketId socket, const void* data, int length, int flags, const net::SocketAddress& /*to*/) override
+    {
+        return send(socket, data, length, flags);
     }
     int receive(net::SocketId socket, void* buffer, int size, int flags) override
     {
@@ -537,52 +546,249 @@ public:
     const char* host_name(const net::HostEntry* /*host*/) override { return ""; }
     uint32_t host_first_address(const net::HostEntry* /*host*/) override { return 0; }
 
+    void queue(std::vector<uint8_t> bytes, uint32_t ip, uint16_t port)
+    {
+        queued.push_back({.bytes = std::move(bytes), .from = net::ipv4(ip, port)});
+    }
+
 private:
     int error_ = 0;
 };
 
-int count_connections(net::AppHost* app)
+ScriptedTransport& scripted()
+{
+    static ScriptedTransport transport;
+    return transport;
+}
+
+int count_connections(net::AppHost* app, bool foreign)
 {
     int count = 0;
     net::ConnSearch search;
     for (const net::Conn* conn = app->begin_conn_walk(&search); conn; conn = net::AppHost::step_conn_walk(&search)) {
-        ++count;
+        count += conn->is_outsider() == foreign ? 1 : 0;
     }
     return count;
 }
 
-// RT-C-01 (open - this case EXPECTS THE CURRENT BEHAVIOUR and fails once a cap is added; then flip it): a host makes
-// a connection record (0x3D20 bytes from the network heap) for every datagram from an address it doesn't know, before
-// any message in it is read - the App's peer cap (set_peer_cap: the session's 20) is never reached because nothing
-// counts the open links (AppHost::open_links_ is only ever zeroed, in the original too: 0x004597C0 compares +0x1454
-// and never increments it). One sender with many source ports - no spoofing needed - fills the network heap within a
-// frame; AppHost::opened_link's Expects then ends the game.
-void check_connection_cap()
+constexpr int kPeerCap = 20; // (Hub::make_server_app's max_clients for the game's session: kPeerLimit)
+
+// A host app on the scripted transport, as the game's session makes it (LAN flags: broadcast, latency tests, foreign).
+gsl::owner<net::HostEnd*> make_host()
 {
-    static ScriptedTransport scripted;
-    net::install_transport(scripted);
+    net::install_transport(scripted());
+    scripted().queued.clear();
+    scripted().next = 0;
+    scripted().sent.clear();
     memory::Hub* pull = memory::Hub::get_pull();
     pull->enter_heap_scope(pull->network_heap());
-    constexpr int kAppFlags = 0x01 | 0x04 | 0x10; // broadcast, dynamic resend, foreign (start_host_session's, LAN)
+    constexpr int kAppFlags = 0x01 | 0x04 | 0x10;
     gsl::owner<net::HostEnd*> server = memory::make_owned<net::HostEnd>(kAppFlags);
     pull->leave_heap_scope();
-    check(server->prepare_all(), "RT-C-01: the host app starts on the scripted transport");
-    constexpr int kPeerCap = 20; // (Hub::make_server_app's max_clients for the game's session: kPeerLimit)
+    server->prepare_all();
     server->set_peer_cap(kPeerCap);
+    return server;
+}
+
+void drop_host(gsl::owner<net::HostEnd*> server)
+{
+    server->tear_down_state();
+    delete server;
+}
+
+constexpr uint32_t kAttackerIp = 0x0A00000A; // 10.0.0.10
+
+// RT-C-01 (fixed - this case expected the open behaviour before round FIX-LINK: 60 records for 60 datagrams): a record
+// only for a datagram worth one, and the records counted.
+void check_connection_cap()
+{
+    gsl::owner<net::HostEnd*> server = make_host();
     constexpr int kSenders = 60;
-    constexpr uint32_t kAttackerIp = 0x0A00000A; // one address (10.0.0.10), many source ports
     for (int i = 0; i < kSenders; ++i) {
-        // the smallest datagram the App takes: a latency response with an empty body (any 3 bytes would do)
-        scripted.queued.push_back({.bytes = {0x02, 0x00, 0x00},
-                                   .from = net::ipv4(kAttackerIp, static_cast<uint16_t>(40000 + i))});
+        // the smallest datagram the App took before: a latency response with an empty body - no handler takes it from
+        // an unknown address, so it isn't worth a record now
+        scripted().queue({0x02, 0x00, 0x00}, kAttackerIp, static_cast<uint16_t>(40000 + i));
     }
     server->pull_inbound();
-    const int made = count_connections(server);
-    std::printf("RT-C-01: %d datagrams from %d source ports of one address -> %d connection records (peer cap %d), "
-                "%d bytes of network heap held until the next frame\n",
-                kSenders, kSenders, made, kPeerCap, made * 0x3D20);
-    check(made == kSenders, "RT-C-01 (current behaviour): one connection record per unknown sender, no cap");
-    check(made > kPeerCap, "RT-C-01 (current behaviour): the App's peer cap doesn't bound the records");
+    const int junk = count_connections(server, true);
+    std::printf("RT-C-01: %d datagrams no handler takes from an unknown address -> %d connection records\n", kSenders, junk);
+    check(junk == 0, "RT-C-01: a datagram nothing would read from an unknown address makes no record");
+    drop_host(server);
+
+    // connection requests (0x03: the transport's handler takes them from anyone) from 60 ports of one address
+    server = make_host();
+    for (int i = 0; i < kSenders; ++i) {
+        scripted().queue({0x03, 0x00, 0x00}, kAttackerIp, static_cast<uint16_t>(40000 + i));
+    }
+    server->pull_inbound();
+    const int one_address = count_connections(server, true);
+    std::printf("RT-C-01: %d connection requests from %d ports of one address -> %d records (at most %d an address)\n",
+                kSenders, kSenders, one_address, net::AppHost::kMaxOutsidersPerAddress);
+    check(one_address == net::AppHost::kMaxOutsidersPerAddress, "RT-C-01: one address holds at most 4 foreign records");
+    drop_host(server);
+
+    // ... and from 60 addresses
+    server = make_host();
+    for (int i = 0; i < kSenders; ++i) {
+        scripted().queue({0x03, 0x00, 0x00}, kAttackerIp + (static_cast<uint32_t>(i) << 24U), 40000);
+    }
+    server->pull_inbound();
+    const int many = count_connections(server, true);
+    std::printf("RT-C-01: %d connection requests from %d addresses -> %d records (at most %d), %d bytes of network "
+                "heap\n",
+                kSenders, kSenders, many, net::AppHost::kMaxOutsiders, many * 0x3D20);
+    check(many == net::AppHost::kMaxOutsiders, "RT-C-01: at most 16 foreign records at once");
+    check(many <= kPeerCap, "RT-C-01: the records are bounded");
+
+    // session records (what an accepted join opens): the peer cap, 8 from one address
+    int same = 0;
+    for (int i = 0; i < 12; ++i) {
+        same += server->opened_link({.ip = 0x0B00000A, .port = static_cast<uint16_t>(5154 + i), .flags = net::Conn::kFlagRemote})
+                    ? 1
+                    : 0;
+    }
+    check(same == net::AppHost::kMaxLinksPerAddress, "RT-C-01: at most 8 session records from one address");
+    int others = 0;
+    for (int i = 0; i < 30; ++i) {
+        others += server->opened_link({.ip = 0x0C00000A + (static_cast<int>(i) << 24), .port = 5154, .flags = net::Conn::kFlagRemote})
+                      ? 1
+                      : 0;
+    }
+    check(same + others == kPeerCap && count_connections(server, false) == kPeerCap,
+          "RT-C-01: session records stop at the peer cap (20)");
+    drop_host(server);
+}
+
+// The session seal (RT-C-05 / RT-D-3) through the real receive and send paths.
+void check_session_seal()
+{
+    namespace seal = wire::link_seal;
+    gsl::owner<net::HostEnd*> server = make_host();
+    constexpr uint32_t kPlayerIp = 0x1400000A; // 10.0.0.20
+    constexpr uint16_t kPlayerPort = 5154;
+    constexpr uint32_t kVanillaIp = 0x1500000A; // 10.0.0.21: a THUG2 / THUGPRO player
+    net::Conn* ours = server->opened_link({.ip = kPlayerIp, .port = kPlayerPort, .flags = net::Conn::kFlagRemote});
+    net::Conn* vanilla = server->opened_link({.ip = kVanillaIp, .port = kPlayerPort, .flags = net::Conn::kFlagRemote});
+    check(ours && vanilla, "seal: two session records");
+    if (!ours || !vanilla) {
+        drop_host(server);
+        return;
+    }
+    const uint64_t token = net::AppHost::issue_token(ours);
+    net::AppHost::issue_token(vanilla); // (every accepted joiner is given one; THUG2's / THUGPRO's never send it back)
+    check(token != 0, "seal: a token issued");
+    const std::vector<uint8_t> plain = {0x0B, 0x00, 0x00}; // a disconnection request
+    std::vector<uint8_t> sealed(seal::kSealSize);
+    seal::write_seal(sealed, token);
+    sealed.insert(sealed.end(), plain.begin(), plain.end());
+    std::vector<uint8_t> wrong = sealed;
+    wrong[4] ^= 0x10U;
+    auto feed = [&](const std::vector<uint8_t>& bytes, uint32_t ip) {
+        scripted().queue(bytes, ip, kPlayerPort);
+        server->pull_inbound();
+    };
+    // before the client proves the token: its plain datagrams as before (the proceed is still on its way)
+    feed(plain, kPlayerIp);
+    check(ours->incoming().used == plain.size(), "seal: before it's proved - a plain datagram kept");
+    feed(wrong, kPlayerIp);
+    check(ours->incoming().used == plain.size(), "seal: the wrong token - dropped");
+    feed(sealed, kPlayerIp);
+    check(ours->guard().sealed_in && ours->guard().sealed_out, "seal: the right token - the connection sealed");
+    check(ours->incoming().used == 2 * plain.size(), "seal: the seal stripped - the message after it kept");
+    // a forger with the player's address and port (RT-C-05): a disconnection request, a forged ack...
+    feed(plain, kPlayerIp);
+    feed(wrong, kPlayerIp);
+    check(ours->incoming().used == 2 * plain.size(), "seal: RT-C-05 - forged datagrams on a sealed connection dropped");
+    check(ours->guard().seal_drops == 3, "seal: the drops counted");
+    // a THUG2 / THUGPRO peer: nothing changes, whatever it sends
+    feed(plain, kVanillaIp);
+    feed(plain, kVanillaIp);
+    check(vanilla->incoming().used == 2 * plain.size() && !vanilla->guard().sealed_in,
+          "seal: a THUG2 / THUGPRO peer's datagrams as before");
+    // sending: the sealed connection's datagrams carry the seal; the other's are unchanged
+    scripted().sent.clear();
+    const std::array<uint8_t, 3> message = {0x4C, 0x00, 0x00};
+    server->transmit_to({.ip = kPlayerIp, .port = kPlayerPort}, message.data(), static_cast<int>(message.size()), 0);
+    server->transmit_to({.ip = kVanillaIp, .port = kPlayerPort}, message.data(), static_cast<int>(message.size()), 0);
+    uint64_t carried = 0;
+    check(scripted().sent.size() == 2 && scripted().sent[0].size() == seal::kSealSize + message.size() &&
+              seal::read_seal(scripted().sent[0], &carried) == seal::Opening::kSealed && carried == token,
+          "seal: to the sealed connection - the seal in front");
+    check(scripted().sent.size() == 2 && scripted().sent[1] == std::vector<uint8_t>(message.begin(), message.end()),
+          "seal: to a THUG2 / THUGPRO peer - byte for byte as before");
+    check(net::AppHost::packet_limit(ours) + seal::kSealSize == net::AppHost::packet_limit(vanilla),
+          "seal: a sealed connection's packets keep the seal's room");
+    // the hold budget (RT-C-07): the connection's own, then the heap's reserve
+    check(server->may_hold(ours, 0x400), "budget: a message ahead of its turn held");
+    ours->guard().held_ahead = static_cast<uint32_t>(net::AppHost::kConnHoldBudget - 0x100);
+    check(!server->may_hold(ours, 0x400), "budget: RT-C-07 - past the connection's budget, not held");
+    check(server->may_hold(vanilla, 0x400), "budget: another connection's own budget untouched");
+    memory::Arena* heap = memory::Hub::get_pull()->network_heap();
+    const size_t free_now = heap->largest_free();
+    check(!server->may_hold(vanilla, free_now), "budget: RT-C-07 - never into the network heap's reserve");
+    check(!server->may_hold(ours, free_now), "budget: RT-C-07 - nor for a sealed (ours) connection");
+    ours->guard().held_ahead = 0;
+    // every limit is the same for every kind of peer: the token never raises one (a modified build of ours holds a
+    // valid token too)
+    vanilla->guard().held_ahead = static_cast<uint32_t>(net::AppHost::kConnHoldBudget - 0x100);
+    check(!server->may_hold(vanilla, 0x400), "budget: RT-C-07 - a THUG2 / THUGPRO connection's budget the same");
+    vanilla->guard().held_ahead = 0;
+    int more = 0;
+    for (int i = 0; i < 30; ++i) {
+        net::Conn* extra = server->opened_link({.ip = 0x0D00000A + (i << 24), .port = 5154, .flags = net::Conn::kFlagRemote});
+        if (extra) {
+            ++more;
+            if ((i % 2) == 0) { // half of them sealed, as ours would be
+                const uint64_t extra_token = net::AppHost::issue_token(extra);
+                std::vector<uint8_t> proof(seal::kSealSize);
+                seal::write_seal(proof, extra_token);
+                (void)net::AppHost::open_datagram(extra, proof);
+            }
+        }
+    }
+    check(more + 2 == kPeerCap, "caps: RT-C-01 - sealed and unsealed connections count alike against the peer cap");
+    drop_host(server);
+}
+
+// RT-C-06: the client's clock stamps (net_stamps.h).
+void check_clock_stamps()
+{
+    using net::stamps::Result;
+    uint32_t newest = 0;
+    net::stamps::Run run{};
+    net::stamps::track(newest, run, 100);
+    check(newest == 100, "stamps: the first taken");
+    check(net::stamps::track(newest, run, 101).result == Result::kFresh && newest == 101, "stamps: the next taken");
+    const auto gap = net::stamps::track(newest, run, 110);
+    check(gap.result == Result::kFresh && gap.skipped == 8 && newest == 110, "stamps: a gap after loss taken");
+    check(net::stamps::track(newest, run, 110).result == Result::kRepeat, "stamps: a repeat");
+    check(net::stamps::track(newest, run, 105).result == Result::kLate, "stamps: an older one late");
+    // a forged stamp 4999 ahead (the original took it: ~5000 real packets late after it)
+    check(net::stamps::track(newest, run, 110 + 4999).result == Result::kFarAhead && newest == 110,
+          "stamps: RT-C-06 - a forged stamp far ahead not taken");
+    int late = 0;
+    for (uint16_t stamp = 111; stamp < 141; ++stamp) {
+        late += net::stamps::track(newest, run, stamp).result == Result::kLate ? 1 : 0;
+    }
+    check(late == 0 && newest == 140, "stamps: RT-C-06 - the real packets after it aren't late");
+    // a forged stamp inside the step (a lucky guess): the real clock comes back after a short run
+    check(net::stamps::track(newest, run, 140 + 60).result == Result::kFresh, "stamps: a forged stamp within the step");
+    late = 0;
+    for (uint16_t stamp = 141; stamp < 171; ++stamp) {
+        late += net::stamps::track(newest, run, stamp).result == Result::kLate ? 1 : 0;
+    }
+    check(late < net::stamps::kConfirmRun && newest == 170,
+          "stamps: RT-C-06 - at most 7 real packets late, then the real clock again");
+    // a long real loss: the stamps after it are taken after a short run
+    int far_ahead = 0;
+    for (uint16_t stamp = 470; stamp < 480; ++stamp) {
+        far_ahead += net::stamps::track(newest, run, stamp).result == Result::kFarAhead ? 1 : 0;
+    }
+    check(far_ahead == net::stamps::kConfirmRun - 1 && newest == 479, "stamps: after a long loss the real clock taken");
+    // wrapping round 65535 -> 0
+    newest = 65530;
+    run = {};
+    check(net::stamps::track(newest, run, 3).result == Result::kFresh && newest == 3, "stamps: wrapping round");
 }
 
 void set_up()
@@ -613,6 +819,8 @@ int main(int argc, char** argv)
     check_decoder(fuzz_count);
     check_file_deletion();
     check_connection_cap();
+    check_session_seal();
+    check_clock_stamps();
     std::printf("netsec check: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
