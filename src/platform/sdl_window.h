@@ -5,6 +5,8 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 struct SDL_Window;
 
@@ -49,5 +51,27 @@ ClientSize apply_window_settings();
 // fields) - always on, as SDL 2 had it; SDL 3 starts with it off and Dear ImGui's backend turns it off when its own
 // text field is left. Called before each event pump.
 void keep_text_input();
+
+// NOT ORIGINAL - (round SETTINGS1) the display a full-screen game window opens on, as create_sdl_window finds it -
+// [Graphics] WindowDisplay `window_display` (1 the first...; 0 or one that isn't there: the primary) - with the process
+// made DPI aware as `dpi_aware` asks first ([Graphics] dpi_aware): its desktop size in pixels, its refresh rate, its name
+// and its full-screen modes. SDL's video started for it and stopped again; no window made. Asked before any window is
+// (thug2-decomp.exe -recommend-settings: app/recommend_settings.h).
+struct DisplayMode {
+    int width = 0;
+    int height = 0;
+    float refresh_hz = 0.0F;
+};
+struct DisplayFacts {
+    bool found = false;
+    int number = 0; // 1 the first display, as WindowDisplay counts
+    bool primary = false;
+    std::string name;
+    DisplayMode desktop;             // its desktop mode: the native size (the full-screen window's at ResolutionX = 0)
+    std::vector<DisplayMode> modes;  // its full-screen modes, largest first
+    std::string problem;             // why none was found
+    std::vector<std::string> listed; // every display SDL sees: "1 <name> 2560x1440 165 Hz (primary)"
+};
+DisplayFacts display_facts(int window_display, bool dpi_aware);
 
 } // namespace sys

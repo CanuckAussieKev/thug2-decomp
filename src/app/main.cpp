@@ -25,6 +25,7 @@
 #include "engine/ext/extension.h"
 #include "app/winmain.h"
 #include "app/renderer_choice.h"
+#include "app/recommend_settings.h"
 #include "audio_dsound/dsound_device.h"
 #include "engine/audio/audio_device.h"
 #include "engine/audio/muted_device.h"
@@ -90,6 +91,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
     }
     // NOT ORIGINAL: -clip-frames - the exe as a clip reader (app/clip_frames.h), the same way.
     if (int exit_code = 0; app::run_clip_frames(&exit_code)) {
+        return exit_code;
+    }
+    // NOT ORIGINAL: -recommend-settings - the graphics settings recommended for this machine (app/recommend_settings.h),
+    // the same way.
+    if (int exit_code = 0; app::run_recommend_settings(&exit_code)) {
         return exit_code;
     }
     // NOT ORIGINAL: the debugger output and the run log's error lines behind the base layer's sinks; thug2-decomp.log

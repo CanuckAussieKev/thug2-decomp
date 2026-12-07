@@ -324,6 +324,9 @@ public:
 };
 
 Resolution resolve(const Inputs& inputs);
+// Whether the machine / the level has `cap` (the rules' has(cap)) - (round SETTINGS1) the recommendation's tables read
+// it too (settings_recommend.h).
+bool capable(const Inputs& inputs, Cap cap);
 
 // What a rule's computed test reads: the effective values (resolved as they are asked for), the values as asked and the
 // capabilities.

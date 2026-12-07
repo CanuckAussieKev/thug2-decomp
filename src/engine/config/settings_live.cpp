@@ -55,22 +55,6 @@ std::string trim(const std::string& text)
 std::string name_of(const Setting& setting) { return std::string(setting.section) + "/" + setting.key; }
 
 // The file written by the one writer: a new file moved over the old one (the Options screen's way).
-bool write_file(const std::string& path, const std::string& text)
-{
-    const std::string temporary = path + ".new";
-    fs::OwnedStream file = fs::open_stream(temporary.c_str(), "wb", fs::StreamSharing::kSecure);
-    if (!file) {
-        return false;
-    }
-    bool ok = fs::disk().stream_write(file.get(), text.data(), 1, text.size()) == text.size();
-    ok = fs::disk().stream_flush(file.get()) == 0 && ok;
-    file.reset(); // (closed before it's moved)
-    if (!ok || !fs::disk().replace(temporary.c_str(), path.c_str(), true)) {
-        fs::disk().remove(temporary.c_str());
-        return false;
-    }
-    return true;
-}
 
 const char* outcome_words(Outcome outcome)
 {
@@ -103,6 +87,23 @@ Result reload_level(const Setting& setting)
 }
 
 } // namespace
+
+bool write_file(const std::string& path, const std::string& text)
+{
+    const std::string temporary = path + ".new";
+    fs::OwnedStream file = fs::open_stream(temporary.c_str(), "wb", fs::StreamSharing::kSecure);
+    if (!file) {
+        return false;
+    }
+    bool ok = fs::disk().stream_write(file.get(), text.data(), 1, text.size()) == text.size();
+    ok = fs::disk().stream_flush(file.get()) == 0 && ok;
+    file.reset(); // (closed before it's moved)
+    if (!ok || !fs::disk().replace(temporary.c_str(), path.c_str(), true)) {
+        fs::disk().remove(temporary.c_str());
+        return false;
+    }
+    return true;
+}
 
 void set_applier(Owner owner, Applier apply) { core::at(live_state().appliers, static_cast<size_t>(owner)) = apply; }
 

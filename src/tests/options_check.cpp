@@ -6,7 +6,9 @@
 //     the same default;
 //   - every rule: each need on another setting (broken: the setting out of effect; met: in effect), each capability
 //     (taken away: out of effect), each choice's need and its stand-in, each force and each conflict - and the resolver
-//     on several machines (no ray tracing GPU, the 32-bit game, AMD, an RTX 40, an RTX 50, no Vulkan).
+//     on several machines (no ray tracing GPU, the 32-bit game, AMD, an RTX 40, an RTX 50, no Vulkan);
+//   - (round SETTINGS1) the recommended settings (engine/config/settings_recommend.h): the tables complete, every family
+//     placed in its class, and fake machines -> the values expected, each one the settings model takes as it is.
 // Exit code 0 when everything holds. The README's path: the first argument, else the source tree's.
 
 #include <algorithm>
@@ -33,6 +35,7 @@
 #include "engine/config/ini_text.h"
 #include "engine/config/settings_live.h"
 #include "engine/config/settings_model.h"
+#include "engine/config/settings_recommend.h"
 #include "engine/config/settings_text.h"
 #include "frontend/new_frontend_options.h"
 
@@ -1167,6 +1170,231 @@ int resolve_file(const std::span<char*>& args)
     return EXIT_SUCCESS;
 }
 
+// --- (round SETTINGS1) the recommended settings ---
+
+namespace recommend = config::recommend;
+
+struct FakeMachine {
+    const char* what;
+    recommend::Machine machine;
+    recommend::GpuClass gpu_class;
+    std::vector<std::pair<const char*, const char*>> expected; // row id -> value (null: no such row)
+};
+
+recommend::Machine fake(config::Capabilities caps, const char* gpu, uint64_t memory_mb, int width, int height, int hz)
+{
+    recommend::Machine machine;
+    caps.gpu = gpu;
+    caps.rtx = caps.vendor == config::kVendorNvidia ? config::rtx_series(gpu) : 0;
+    caps.refresh_hz = hz;
+    machine.caps = caps;
+    machine.memory_mb = memory_mb;
+    machine.display = {.width = width, .height = height, .refresh_hz = hz};
+    machine.modes = {{.width = width, .height = height, .refresh_hz = hz}, {.width = 1280, .height = 720, .refresh_hz = 60}};
+    return machine;
+}
+
+const recommend::Row* row_of(const recommend::Recommendation& made, const char* id)
+{
+    const auto found = std::ranges::find(made.rows, std::string(id), &recommend::Row::id);
+    return found == made.rows.end() ? nullptr : &*found;
+}
+
+void check_recommend_tables()
+{
+    using recommend::GpuClass;
+    const std::vector<GpuClass> classes = {GpuClass::kEntry, GpuClass::kLow, GpuClass::kMid, GpuClass::kHigh, GpuClass::kTop};
+    const config::Setting& preset = config::settings().at(static_cast<size_t>(config::find("graphics_preset")));
+    const config::Setting& quality = config::settings().at(static_cast<size_t>(config::find("upscale_quality")));
+    const config::Setting& upscaler = config::settings().at(static_cast<size_t>(config::find("upscaler")));
+    const config::Setting& denoiser = config::settings().at(static_cast<size_t>(config::find("denoiser")));
+    for (const GpuClass gpu_class : classes) {
+        for (const recommend::Output& output : recommend::outputs()) {
+            const auto count = std::ranges::count_if(recommend::plans(), [&](const recommend::Plan& plan) {
+                return plan.gpu_class == gpu_class && std::string(plan.output) == output.id;
+            });
+            expect(count == 1, std::string("recommend: one plan for ") + recommend::class_id(gpu_class) + " at " + output.id);
+        }
+    }
+    for (const recommend::Plan& plan : recommend::plans()) {
+        const std::string what = std::string("recommend: the plan ") + recommend::class_id(plan.gpu_class) + " " + plan.output;
+        expect(config::match_choice(preset, plan.preset) > 0, what + ": its preset is a preset");
+        expect(plan.quality == nullptr || config::match_choice(quality, plan.quality) >= 0, what + ": its quality is a choice");
+        expect((plan.quality == nullptr) == (plan.gpu_class == GpuClass::kEntry), what + ": upscaled unless entry");
+    }
+    for (const recommend::UpscalerPlan& plan : recommend::upscaler_plans()) {
+        expect(config::match_choice(upscaler, plan.upscaler) >= 0 && config::match_choice(denoiser, plan.denoiser) >= 0,
+               std::string("recommend: the upscaler plan ") + plan.upscaler + ": its values are choices");
+    }
+    // every family placed in its own class (a discrete ray tracing GPU with 16 GB, its name as the driver writes it)
+    for (const recommend::GpuFamily& family : recommend::gpu_families()) {
+        std::string name = family.name;
+        expect(std::ranges::none_of(name, [](char ch) { return std::isupper(static_cast<unsigned char>(ch)) != 0; }),
+               std::string("recommend: ") + family.name + " is lower-case");
+        std::ranges::transform(name, name.begin(), [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        config::Capabilities caps = rtx50();
+        caps.vendor = family.vendor;
+        constexpr uint64_t k16Gb = 16384;
+        const recommend::Machine machine = fake(caps, ("Vendor " + name).c_str(), k16Gb, 2560, 1440, 144);
+        expect(recommend::classify(machine).first == family.gpu_class,
+               std::string("recommend: ") + family.name + " -> " + recommend::class_id(family.gpu_class) + " (got " +
+                   recommend::class_id(recommend::classify(machine).first) + ")");
+    }
+}
+
+void check_recommendations()
+{
+    check_recommend_tables();
+    using recommend::GpuClass;
+    constexpr uint64_t k8Gb = 8188;
+    constexpr uint64_t k10Gb = 10240;
+    constexpr uint64_t k12Gb = 12282;
+    constexpr uint64_t k16Gb = 16303;
+    constexpr uint64_t k24Gb = 24564;
+    constexpr uint64_t kWorkstation = 97887;
+    constexpr uint64_t kShared = 2048;
+    const config::Capabilities rtx_amd = amd();
+    const config::Capabilities no_rt = no_rt_gpu();
+    constexpr int kLaptopWidth = 1920;
+    constexpr int kLaptopHeight = 1080;
+    constexpr int kLaptopHz = 60;
+    recommend::Machine integrated = fake(no_rt, "Intel(R) UHD Graphics 630", kShared, kLaptopWidth, kLaptopHeight, kLaptopHz);
+    integrated.integrated = true;
+    // (the installer runs it before the surface maps and the other data are made: judged on the hardware alone)
+    config::Capabilities no_data = rtx50();
+    no_data.surface_maps = false;
+    no_data.material_library = false;
+    no_data.relief_maps = false;
+    no_data.texture_sets = {"original"};
+    const std::vector<FakeMachine> machines = {
+        {.what = "the anchor: an RTX 5070 Ti at 1440p 144 Hz",
+         .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
+         .gpu_class = GpuClass::kHigh,
+         .expected = {{"renderer", "vulkan"}, {"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "quality"},
+                      {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"frame_generation", "off"}, {"reflex", "on"},
+                      {"max_fps", "144"}, {"resolution", "2560x1440"}, {"window", "fullscreen"}}},
+        {.what = "the anchor before the installer made the data (no surface maps): Ultra still",
+         .machine = fake(no_data, "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 165),
+         .gpu_class = GpuClass::kHigh,
+         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "quality"}, {"max_fps", "165"}}},
+        {.what = "an RTX 4090 at 4K 120 Hz",
+         .machine = fake(rtx40(), "NVIDIA GeForce RTX 4090", k24Gb, 3840, 2160, 120),
+         .gpu_class = GpuClass::kTop,
+         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "120"},
+                      {"frame_generation", "off"}}},
+        {.what = "an RTX 5090 at 1080p 240 Hz",
+         .machine = fake(rtx50(), "NVIDIA GeForce RTX 5090", 32607, 1920, 1080, 240),
+         .gpu_class = GpuClass::kTop,
+         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "dlaa"}, {"max_fps", "240"}}},
+        {.what = "an RTX 3080 (10 GB) at 1440p",
+         .machine = fake(rtx40(), "NVIDIA GeForce RTX 3080", k10Gb, 2560, 1440, 165),
+         .gpu_class = GpuClass::kMid,
+         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "balanced"}, {"ray_reconstruction", "1"}}},
+        {.what = "an RTX 3060 at 1080p 60 Hz",
+         .machine = fake(rtx40(), "NVIDIA GeForce RTX 3060", k12Gb, 1920, 1080, 60),
+         .gpu_class = GpuClass::kLow,
+         .expected = {{"graphics_preset", "high"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "0"}}},
+        {.what = "an RTX 4060 laptop at 1080p 165 Hz: one class lower",
+         .machine = fake(rtx40(), "NVIDIA GeForce RTX 4060 Laptop GPU", k8Gb, 1920, 1080, 165),
+         .gpu_class = GpuClass::kEntry,
+         .expected = {{"graphics_preset", "original"}, {"upscaler", "off"}, {"upscale_quality", nullptr},
+                      {"ray_reconstruction", nullptr}, {"denoiser", nullptr}, {"max_fps", "165"}, {"reflex", "on"}}},
+        {.what = "an RTX 5080 with 7 GB (memory caps the class)",
+         .machine = fake(rtx50(), "NVIDIA GeForce RTX 5080", 7000, 2560, 1440, 144),
+         .gpu_class = GpuClass::kLow,
+         .expected = {{"graphics_preset", "high"}, {"upscale_quality", "performance"}}},
+        {.what = "a workstation RTX not in the table (by its memory)",
+         .machine = fake(rtx40(), "NVIDIA RTX PRO 6000 Blackwell Workstation Edition", kWorkstation, 2560, 1440, 60),
+         .gpu_class = GpuClass::kLow,
+         .expected = {{"graphics_preset", "high"}, {"upscaler", "dlss"}, {"upscale_quality", "performance"}}},
+        {.what = "an AMD RX 7900 XTX at 1440p 165 Hz: FSR and our denoiser",
+         .machine = fake(rtx_amd, "AMD Radeon RX 7900 XTX", k24Gb, 2560, 1440, 165),
+         .gpu_class = GpuClass::kLow,
+         .expected = {{"graphics_preset", "high"}, {"upscaler", "fsr"}, {"upscale_quality", "performance"},
+                      {"ray_reconstruction", nullptr}, {"denoiser", "ours"}, {"reflex", nullptr}, {"frame_generation", "off"}}},
+        {.what = "an AMD RX 9070 XT at 4K 60 Hz",
+         .machine = fake(rtx_amd, "AMD Radeon RX 9070 XT", k16Gb, 3840, 2160, 60),
+         .gpu_class = GpuClass::kMid,
+         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "fsr"}, {"upscale_quality", "ultra"}, {"max_fps", "0"}}},
+        {.what = "an unknown ray tracing GPU with 8 GB",
+         .machine = fake(rtx_amd, "Some Future GPU", k8Gb, 1920, 1080, 75),
+         .gpu_class = GpuClass::kEntry,
+         .expected = {{"graphics_preset", "original"}, {"upscaler", "off"}, {"max_fps", "75"}}},
+        {.what = "an integrated GPU without ray tracing",
+         .machine = integrated,
+         .gpu_class = GpuClass::kEntry,
+         .expected = {{"renderer", "vulkan"}, {"graphics_preset", "original"}, {"upscaler", "off"}, {"reflex", nullptr}}},
+        {.what = "the 32-bit game on an RTX 5070 Ti: no ray tracing, no upscalers",
+         .machine = fake(x86_build(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
+         .gpu_class = GpuClass::kEntry,
+         .expected = {{"graphics_preset", "original"}, {"upscaler", nullptr}, {"frame_generation", nullptr}, {"reflex", nullptr},
+                      {"max_fps", "144"}}},
+        {.what = "no Vulkan GPU: the model's Direct3D 9",
+         .machine = fake(no_vulkan(), "", 0, 1920, 1080, 60),
+         .gpu_class = GpuClass::kNone,
+         .expected = {{"renderer", "d3d9"}, {"graphics_preset", "original"}, {"upscaler", nullptr}, {"max_fps", "0"}}},
+    };
+    // an ini with the player's own lines: kept, the decided keys replaced
+    const std::string ini = "; my settings\r\n[Graphics]\r\nupscaler = fsr\r\ntexture_set=pbrify\r\nWindowDisplay=2\r\n"
+                            "[features]\r\nhd_ui=1\r\n";
+    const config::IniValues values = config::ini_values(ini);
+    for (const FakeMachine& each : machines) {
+        const recommend::Recommendation made = recommend::recommend(each.machine, values);
+        const std::string what = std::string("recommend: ") + each.what;
+        expect(made.problem.empty(), what + ": the model takes every value (" + made.problem + ")");
+        expect(made.gpu_class == each.gpu_class, what + ": class " + recommend::class_id(each.gpu_class) + " (got " +
+                                                     recommend::class_id(made.gpu_class) + ", " + made.class_reason + ")");
+        for (const auto& [id, value] : each.expected) {
+            const recommend::Row* row = row_of(made, id);
+            if (value == nullptr) {
+                expect(row == nullptr, what + ": no " + id + " row");
+            } else {
+                expect(row != nullptr && row->value == value,
+                       what + ": " + id + " = " + value + " (got " + (row == nullptr ? "none" : row->value) + ")");
+            }
+        }
+        // every row: a reason, its value among its alternatives (each one the model allows), never the installer's keys
+        config::Inputs inputs{.ini = values, .caps = each.machine.caps, .level = {}};
+        for (const recommend::Row& row : made.rows) {
+            expect(!row.reason.empty() && !row.writes.empty(), what + ": " + row.id + " has a reason and writes");
+            expect(std::ranges::find(row.alternatives, row.value) != row.alternatives.end(),
+                   what + ": " + row.id + "'s value is among its alternatives");
+            const std::set<std::string> distinct(row.alternatives.begin(), row.alternatives.end());
+            expect(distinct.size() == row.alternatives.size(), what + ": " + row.id + "'s alternatives each once");
+            for (const auto& [index, value] : row.writes) {
+                const std::string key = config::settings().at(static_cast<size_t>(index)).key;
+                expect(key != "texture_set" && key != "hd_ui", what + ": " + key + " isn't the installer's");
+                inputs.ini[config::ini_slot(config::settings().at(static_cast<size_t>(index)).section, key.c_str())] = value;
+            }
+        }
+        // written into the ini and read back: each value, the player's other lines kept
+        const std::string written = recommend::ini_with(ini, made);
+        const config::IniValues read = config::ini_values(written);
+        for (const recommend::Row& row : made.rows) {
+            for (const auto& [index, value] : row.writes) {
+                const config::Setting& setting = config::settings().at(static_cast<size_t>(index));
+                const auto found = read.find(config::ini_slot(setting.section, setting.key));
+                expect(found != read.end() && found->second == value, what + ": " + setting.key + " written");
+            }
+        }
+        expect(written.starts_with("; my settings\r\n") && written.find("texture_set=pbrify\r\n") != std::string::npos &&
+                   written.find("WindowDisplay=2\r\n") != std::string::npos && written.find("hd_ui=1\r\n") != std::string::npos,
+               what + ": the player's other lines kept");
+        // the preset written whole: the Options screen reads it back as that preset
+        if (const recommend::Row* preset = row_of(made, "graphics_preset"); preset != nullptr) {
+            const config::Resolution resolution = config::resolve(inputs);
+            const int choice = config::match_choice(config::settings().at(static_cast<size_t>(config::find("graphics_preset"))), preset->value);
+            expect(std::ranges::all_of(config::preset_values(choice), [&](const config::PresetValue& set) {
+                       return resolution.at("Graphics", set.key).asked == set.value;
+                   }),
+                   what + ": the preset's every value written");
+        }
+        const std::string json = recommend::report_json(each.machine, made, "C:\\Games\\thug2-decomp.ini", true);
+        expect(json.find("\"settings\": [") != std::string::npos && json.find("C:\\\\Games") != std::string::npos,
+               what + ": the JSON report");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -1187,6 +1415,7 @@ int main(int argc, char** argv)
     check_machines();
     check_forces_and_conflicts();
     check_live();
+    check_recommendations();
     std::printf("options check: %d checks, %d failed\n", check_state().checked, check_state().failures);
     return check_state().failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

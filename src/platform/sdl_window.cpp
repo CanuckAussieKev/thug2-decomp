@@ -6,9 +6,11 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 #include <SDL3/SDL.h>
 
@@ -39,10 +41,8 @@ constexpr const char* kDpiAwarenessHint = "SDL_WINDOWS_DPI_AWARENESS";
 // agree), and 0 is the desktop's physical size. A window moved to a display of another scale keeps its client size
 // in pixels (SDL keeps it). 0: DPI-unaware, as SDL 2 left the process - Windows scales the window by the display's
 // scale (blurred, and larger than its pixels).
-const char* dpi_awareness()
-{
-    return build_info::fetch_flag(build_info::kGraphics, "dpi_aware", true) ? "permonitorv2" : "unaware";
-}
+const char* dpi_awareness(bool aware) { return aware ? "permonitorv2" : "unaware"; }
+const char* dpi_awareness() { return dpi_awareness(build_info::fetch_flag(build_info::kGraphics, "dpi_aware", true)); }
 
 // NOT ORIGINAL grouping - sdl_window.cpp's state (the original's globals). Made on first use, never destroyed
 // (sdl_window_state()).
@@ -115,9 +115,8 @@ void load_window_settings()
 // that isn't there: centred on the primary one, as before) - the monitor a window is centred on. The workspaces'
 // test games use 2 (tools/game/game_exe.ps1 Set-WorkspaceMuted).
 // The display [Graphics] WindowDisplay names (0: none named, or not there).
-SDL_DisplayID chosen_display()
+SDL_DisplayID chosen_display(int display)
 {
-    const int display = build_info::get_int(build_info::kGraphics, "WindowDisplay", 0);
     int count = 0;
     SDL_DisplayID* displays = SDL_GetDisplays(&count);
     SDL_DisplayID chosen = 0;
@@ -129,6 +128,7 @@ SDL_DisplayID chosen_display()
     SDL_free(displays);
     return chosen;
 }
+SDL_DisplayID chosen_display() { return chosen_display(build_info::get_int(build_info::kGraphics, "WindowDisplay", 0)); }
 
 int window_position()
 {
@@ -322,6 +322,58 @@ ClientSize apply_window_settings()
     sdl_window_state().client_height_ = size.height;
     log_window_size(window);
     return size;
+}
+
+DisplayFacts display_facts(int window_display, bool dpi_aware)
+{
+    DisplayFacts facts;
+    SDL_SetHint(kDpiAwarenessHint, dpi_awareness(dpi_aware));
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        facts.problem = std::string("SDL's video didn't start: ") + SDL_GetError();
+        return facts;
+    }
+    const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    const SDL_DisplayID chosen = chosen_display(window_display);
+    const SDL_DisplayID display = chosen != 0 ? chosen : primary;
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    if (displays != nullptr) {
+        const std::span<const SDL_DisplayID> listed(displays, static_cast<std::size_t>(count));
+        const auto at = std::ranges::find(listed, display);
+        facts.number = at == listed.end() ? 0 : static_cast<int>(at - listed.begin()) + 1;
+        int number = 0;
+        for (const SDL_DisplayID each : listed) {
+            const char* name = SDL_GetDisplayName(each);
+            const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(each);
+            std::string line = std::to_string(++number) + " " + (name != nullptr ? name : "?");
+            if (mode != nullptr) {
+                line += " " + std::to_string(mode->w) + "x" + std::to_string(mode->h) + " " +
+                        std::to_string(std::lround(mode->refresh_rate)) + " Hz";
+            }
+            facts.listed.push_back(line + (each == primary ? " (primary)" : ""));
+        }
+    }
+    SDL_free(displays);
+    const SDL_DisplayMode* desktop = display != 0 ? SDL_GetDesktopDisplayMode(display) : nullptr;
+    if (desktop == nullptr) {
+        facts.problem = std::string("no display found: ") + SDL_GetError();
+    } else {
+        facts.found = true;
+        facts.primary = display == primary;
+        const char* name = SDL_GetDisplayName(display);
+        facts.name = name != nullptr ? name : "";
+        facts.desktop = {.width = desktop->w, .height = desktop->h, .refresh_hz = desktop->refresh_rate};
+        int modes = 0;
+        SDL_DisplayMode** list = SDL_GetFullscreenDisplayModes(display, &modes);
+        if (list != nullptr) {
+            for (const SDL_DisplayMode* mode : std::span(list, static_cast<std::size_t>(modes))) {
+                facts.modes.push_back({.width = mode->w, .height = mode->h, .refresh_hz = mode->refresh_rate});
+            }
+        }
+        SDL_free(static_cast<void*>(list));
+    }
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    return facts;
 }
 
 } // namespace sys

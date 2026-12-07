@@ -842,4 +842,6 @@ std::string check_model()
     return problems;
 }
 
+bool capable(const Inputs& inputs, Cap cap) { return has_cap(inputs, cap); }
+
 } // namespace config

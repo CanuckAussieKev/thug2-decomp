@@ -66,6 +66,9 @@ bool check_value(const Setting& setting, const std::string& value, std::string* 
 // in one write. False when the file couldn't be read or written. (The reads cached by the platform are forgotten:
 // build_info::forget_cached_reads.)
 std::string ini_path();
+// (round SETTINGS1) `text` written to `path` whole: to a new file moved over the old one (the writer's; also
+// -recommend-settings' for another ini: app/recommend_settings.h).
+bool write_file(const std::string& path, const std::string& text);
 struct Write {
     int setting = -1;
     std::string value;
