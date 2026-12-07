@@ -83,6 +83,9 @@ constexpr std::array kRules = {
          field(0, Domain::kScript, Action::kWithhold)),
     rule(MessageId::kSpawnScript, kSpawnScriptSize, "spawn script (SkateNet::handle_run_script_now)",
          field(0, Domain::kScript, Action::kWithhold)),
+    // 0x7F toggle cheat: the receiver's client_toggle_cheat sets the global flag the name resolves to - THUG2's
+    // original set or cleared flag 0 for a name it hasn't (THUGPRO's host flags, our own): only names it has are sent.
+    rule(MessageId::kToggleCheat, kToggleCheatSize, "toggle cheat 0x0056C7E0", field(0, Domain::kFlag, Action::kWithhold)),
 };
 
 constexpr std::array<uint32_t, 13> kThug2GameModes = {
@@ -169,6 +172,8 @@ const char* domain_name(Domain domain)
         return "special item";
     case Domain::kScript:
         return "script";
+    case Domain::kFlag:
+        return "flag";
     default:
         return "game mode";
     }

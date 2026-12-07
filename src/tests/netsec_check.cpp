@@ -13,6 +13,8 @@
 //      kind - never a script body or a pointer.
 //   4. The file-deletion chain: a 0x48 DeleteMemCardFile with a path outside Save\ through the real handler, a
 //      network-started script asking for it, and the save path rule on its own - the file survives each.
+//   2b. (round TPADD) The cheat messages' flags: a cheat or THUGPRO's host flags only - never a career flag, never a
+//      name that isn't a flag here.
 //   5. (rounds RT-C, FIX-LINK) The transport (a scripted transport, no socket): what datagrams from unknown addresses
 //      can make a host hold (RT-C-01 - fixed: counted records, per address), the session seal between our games
 //      (RT-C-05 / RT-D-3: forged datagrams dropped, THUG2's / THUGPRO's peers unchanged), the clock stamps (RT-C-06) and
@@ -40,6 +42,7 @@
 #include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
 #include "game/online/cd_key_checks.h"
+#include "game/online/remote_flags.h"
 #include "game/online/remote_scripts.h"
 #include "game/online/thugpro_peer.h"
 #include "wire/play_messages.h"
@@ -237,6 +240,56 @@ void check_allowlist()
     const online::SpawnScript far_node{.name = hash("anything"), .object_id = 0xFFFFFFFFU, .node = 0x7FFFFFFF,
                                        .permanent = false};
     check(!rs::admit_spawn(far_node), "0x49 naming a node of no level is refused");
+    online::thugpro::set_peer_mode_override(-1);
+}
+
+// --- 2b. (round TPADD) the cheat messages' flags (game/online/remote_flags) ------------------------------------------
+
+void define_int(const char* name, int value)
+{
+    script::SymbolTableEntry* symbol = script::create_symbol(hash(name));
+    symbol->set_type(script::QbValueKind::kInteger);
+    symbol->value().set_integer(value);
+}
+void define_alias(const char* name, const char* of)
+{
+    script::SymbolTableEntry* symbol = script::create_symbol(hash(name));
+    symbol->set_type(script::QbValueKind::kName);
+    symbol->value().set_word(hash(of));
+}
+
+void check_remote_flags()
+{
+    namespace rf = online::remote_flags;
+    // THUG2's cheat flags (global_flags.qb's numbers) and an alias of one (cheats.qb), a career flag, THUGPRO's names.
+    define_int("CHEAT_ON_1", 185);
+    define_int("CHEAT_ON_9", 193);
+    define_int("CHEAT_ON_23", 424);
+    define_alias("CHEAT_MOON", "CHEAT_ON_9");
+    define_int("LEVEL_UNLOCKED_NO", 45);
+    define_int("CAREER_STARTED", 2);
+    define_int("SERVER_NO_WHORE", 561);
+    check(rf::admit(hash("CHEAT_ON_1")) && rf::admit(hash("CHEAT_ON_23")), "0x7F: a cheat flag is admitted");
+    check(rf::admit(hash("CHEAT_MOON")), "0x7F: a cheat's alias is admitted");
+    check(!rf::admit(hash("LEVEL_UNLOCKED_NO")) && !rf::admit(hash("CAREER_STARTED")),
+          "0x7F: a career flag is refused (a host can't unlock or lock our levels)");
+    check(!rf::admit(hash("NO_SUCH_FLAG_NAME")), "0x7F: a name that isn't a flag here is refused (never flag 0)");
+    for (const rf::HostFlag& flag : rf::thugpro_flags()) {
+        check(rf::admit(flag.name) && hash(flag.label) == flag.name,
+              std::string("0x7F: THUGPRO's ") + flag.label + " is admitted (and its checksum is its name's)");
+    }
+    check(rf::thugpro_flag(hash("SERVER_LEVEL_CHANGE_08_ON"))->index == 8 &&
+              rf::thugpro_flag(hash("SERVER_G_COMP_GEO_ON"))->index == 7 &&
+              rf::thugpro_flag(hash("FLAG_TOGGLE_GRAFF_MODE"))->kind == rf::Kind::kTagScoring,
+          "THUGPRO's flags: kinds and indices");
+    // Outside the THUGPRO mode a level option is no session option: the script path (a session flag) takes it.
+    online::thugpro::set_peer_mode_override(0);
+    check(!online::thugpro::apply_host_flag(hash("SERVER_LEVEL_CHANGE_01_ON"), true),
+          "a level option outside THUGPRO's mode goes to the script");
+    online::thugpro::set_peer_mode_override(1);
+    check(online::thugpro::apply_host_flag(hash("SERVER_PROSET3_GEO_ON"), true),
+          "a pro set in THUGPRO's mode is the session's (no script)");
+    check(!online::thugpro::apply_host_flag(hash("SERVER_NO_WHORE"), true), "a host rule goes to the script");
     online::thugpro::set_peer_mode_override(-1);
 }
 
@@ -981,6 +1034,7 @@ int main(int argc, char** argv)
     set_up();
     check_capability_flag();
     check_allowlist();
+    check_remote_flags();
     check_decoder(fuzz_count);
     check_file_deletion();
     check_connection_cap();

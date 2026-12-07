@@ -147,7 +147,18 @@ void send_server_info(net::AppHost* app, int handle);
 // What we send as host: server info from our TOD manager's state and the options set with the chat commands.
 HostListing host_server_info();
 // The chat commands of this mode (chat.cpp passes lines starting with '/'): /tod <state>, /weather <state>,
-// /option <1-8> on|off, /proset <1-8> on|off, /thugpro (the state). True when `text` was one of them.
+// /option <1-8> on|off, /proset <1-8> on|off, /rule <name> on|off, /thugpro (the state). True when `text` was one
+// of them.
 bool handle_chat_command(const char* text);
+
+// NOT ORIGINAL (round TPADD, TP-R17) - THUGPRO's host flags (game/online/remote_flags.h).
+// A client's received 0x7F naming one of its level options or pro sets, in this mode: the session's options changed
+// (the same state server info sets) and, once the level is up, that option's toggle run now - mid-game, as THUGPRO's
+// client_toggle_cheat does. True when the flag was one of those (handled here: no script runs for it).
+bool apply_host_flag(uint32_t name, bool on);
+// As host, before each start info to a THUGPRO player or ours (any mode): our host flags - THUGPRO's host rules and
+// auto-server flags (its Server_BroadcastAllFlags) as our session flags have them, and its tag-scoring flag from
+// the script global GraffMode (its network_start_selected_thugpro) - each a 0x7F to connection `handle`.
+void send_host_flags(net::AppHost* app, int handle);
 
 } // namespace online::thugpro

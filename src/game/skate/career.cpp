@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <bitset>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -18,6 +19,7 @@
 #include "game/skate/game_mode.h"
 #include "game/skate/skate_module.h"
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 #include "game/online/net_game_state.h"
 #include "base/core/checksums.h"
 #include <gsl/pointers>
@@ -140,10 +142,45 @@ int RiderStoryProgress::count_levels_with_goals()
     return count;
 }
 
+namespace {
+// NOT ORIGINAL (round TPADD): the network-session flags (career.h).
+std::bitset<RiderStoryProgress::kMostGlobalFlag + 1>& session_flags()
+{
+    static core::NoDestroy<std::bitset<RiderStoryProgress::kMostGlobalFlag + 1>> flags;
+    return flags.get();
+}
+bool saved_flag(int flag) { return flag >= 0 && flag < RiderStoryProgress::kSavedGlobalFlags; }
+bool session_flag(int flag)
+{
+    return flag >= RiderStoryProgress::kSavedGlobalFlags && flag <= RiderStoryProgress::kMostGlobalFlag;
+}
+} // namespace
+
 // 0x005843A0 / 0x005843D0 / 0x00584400
-void RiderStoryProgress::set_global_flag(int flag) { core::at(global_flags_, get_word(flag)) |= get_bit(flag); }
-void RiderStoryProgress::un_set_global_flag(int flag) { core::at(global_flags_, get_word(flag)) &= ~get_bit(flag); }
-bool RiderStoryProgress::get_global_flag(int flag) { return (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0; }
+void RiderStoryProgress::set_global_flag(int flag)
+{
+    if (saved_flag(flag)) {
+        core::at(global_flags_, get_word(flag)) |= get_bit(flag);
+    } else if (session_flag(flag)) {
+        session_flags().set(static_cast<size_t>(flag));
+    }
+}
+void RiderStoryProgress::un_set_global_flag(int flag)
+{
+    if (saved_flag(flag)) {
+        core::at(global_flags_, get_word(flag)) &= ~get_bit(flag);
+    } else if (session_flag(flag)) {
+        session_flags().reset(static_cast<size_t>(flag));
+    }
+}
+bool RiderStoryProgress::get_global_flag(int flag)
+{
+    if (saved_flag(flag)) {
+        return (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0;
+    }
+    return session_flag(flag) && session_flags().test(static_cast<size_t>(flag));
+}
+void RiderStoryProgress::clear_session_flags() { session_flags().reset(); }
 
 // 0x00584430
 void RiderStoryProgress::set_flag(int flag, int level)

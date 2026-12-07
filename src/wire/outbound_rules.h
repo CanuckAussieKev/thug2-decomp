@@ -51,6 +51,7 @@ enum class Domain : uint8_t {
     kDetails,   // a special item's details structure
     kScript,    // a script (run on the receiver's game)
     kGameMode,  // a network game mode
+    kFlag,      // NOT ORIGINAL (round TPADD): a global flag's name (a cheat, THUGPRO's host flags - remote_flags.h)
 };
 const char* domain_name(Domain domain);
 

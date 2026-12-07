@@ -66,7 +66,9 @@
 #include "wire/skate_net_messages.h"
 #include "wire/skater_messages.h"
 #include "wire/play_messages.h"
+#include "game/online/remote_flags.h"
 #include "game/online/remote_scripts.h"
+#include "game/online/thugpro_peer.h"
 #include "engine/script/net_origin.h"
 #include "engine/gfx/tod_manager.h"
 #include "base/core/down_cast.h"
@@ -1417,9 +1419,14 @@ int SkateNet::on_cheat_state_msg(net::InboundMsgCtx* context)
     online::Cheats message;
     online::read_cheats(reader, &message);
     for (int i = 0; i < message.count; ++i) {
+        // (NOT ORIGINAL, round TPADD: only a cheat or a host flag - online/remote_flags.h)
+        const uint32_t cheat = core::at(message.cheats, i);
+        if (!online::remote_flags::admit(cheat) || online::thugpro::apply_host_flag(cheat, true)) {
+            continue;
+        }
         const script::StructPtr params = script::make_struct();
         params->put_name_key(checksums::Name{kOn}, 0);
-        params->put_name_key(checksums::Name{kCheatFlag}, core::at(message.cheats, i));
+        params->put_name_key(checksums::Name{kCheatFlag}, cheat);
         script::launch_script(kClientToggleCheat, params.get(), nullptr, false, nullptr);
     }
     return 1;
@@ -1432,6 +1439,11 @@ int SkateNet::handle_toggle_cheat(net::InboundMsgCtx* context)
     online::ToggleCheat message;
     if (!online::read_toggle_cheat(reader, &message)) { // NOT ORIGINAL: too short - dropped
         return 4;
+    }
+    // NOT ORIGINAL (round TPADD): only a cheat or a host flag (online/remote_flags.h); THUGPRO's level options and pro
+    // sets go to the THUGPRO peer mode's session (thugpro_peer.h apply_host_flag), not to a script.
+    if (!online::remote_flags::admit(message.cheat) || online::thugpro::apply_host_flag(message.cheat, message.on)) {
+        return 1;
     }
     script::StructPtr params = script::make_struct();
     if (message.on) {
@@ -1475,6 +1487,7 @@ int SkateNet::handle_skater_channel(net::InboundMsgCtx* context)
 void Skate::leave_server()
 {
     online::Hub* net = online::online_hub();
+    objects::RiderStoryProgress::clear_session_flags(); // NOT ORIGINAL (round TPADD): the session's host flags go with it
     script::launch_script(kPatchCleanup, nullptr, nullptr, false, nullptr);
     script::process_pending_symbols();
     if (net->get_on_server()) {
