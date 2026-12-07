@@ -65,6 +65,8 @@
 #include "wire/skate_net_messages.h"
 #include "wire/skater_messages.h"
 #include "wire/play_messages.h"
+#include "game/online/remote_scripts.h"
+#include "engine/script/net_origin.h"
 #include "engine/gfx/tod_manager.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -76,6 +78,26 @@
 namespace modules {
 
 namespace {
+
+// NOT ORIGINAL (handle_relay_sequenced): whether a client's script message may be passed on (remote_scripts.h).
+bool admit_relayed_script(net::InboundMsgCtx* context)
+{
+    if (context->type_code() == online::MessageId::kRunScript) {
+        util::ByteReader reader(context->body(), context->body_size());
+        online::RunScript message;
+        if (!online::read_run_script(reader, &message)) {
+            return false;
+        }
+        return online::remote_scripts::admit_run(message, nullptr, false);
+    }
+    if (context->type_code() == online::MessageId::kSpawnScript) {
+        util::ByteReader reader(context->body(), context->body_size());
+        online::SpawnScript message;
+        return online::read_spawn_script(reader, &message) && online::remote_scripts::admit_spawn(message);
+    }
+    return true;
+}
+
 constexpr std::size_t kRelayBufferBytes = 0x1000;
 constexpr int kScoreSyncMs = 2000;               // how often the points are sent to everyone
 constexpr float kProjectileMaxScale = 10.0F;     // a projectile's limits, past which it is not passed on
@@ -511,6 +533,12 @@ int SkateNet::handle_relay_sequenced(net::InboundMsgCtx* context)
     PlayerSearch search;
     PlayerRecord* sender = by_connection(context->sender_conn());
     if (!sender) {
+        return 4;
+    }
+    // NOT ORIGINAL - a script message is passed on (and kept for joiners) only when it would run here: a client's
+    // run-script (0x48) never - only a host sends one -, a spawn-script (0x49) when admitted (remote_scripts.h). The
+    // original passed on any - our players, THUG2's and THUGPRO's all ran them.
+    if (!admit_relayed_script(context)) {
         return 4;
     }
     for (PlayerRecord* player = search.get_first(true); player; player = search.get_next(true)) {
@@ -1306,12 +1334,18 @@ int SkateNet::handle_run_script_now(net::InboundMsgCtx* context)
     if (!online::read_spawn_script(reader, &message)) { // NOT ORIGINAL: too short - dropped
         return 4;
     }
+    // NOT ORIGINAL - only a NetEnabled trigger's or gap's script of the level, run on the peer's behalf
+    // (remote_scripts.h, net_origin.h); the original spawned any script or command named
+    if (!online::remote_scripts::admit_spawn(message)) {
+        return 4;
+    }
     if (!net->cleared_to_start()) {
         net->script_queue().queue_script(
             {.node = message.node, .object_id_ = message.object_id, .script = message.name});
         return 1;
     }
     objects::Entity* object = objects::ObjectHubBase::look_up_entity(message.object_id);
+    const script::net_origin::Scope on_behalf(true); // (the script made now is the peer's)
     script::Script* script =
         script::spawn_script(message.name, nullptr, {.node = message.node});
     script->entity().assign_value(object);

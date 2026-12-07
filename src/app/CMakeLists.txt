@@ -52,6 +52,14 @@ add_custom_command(TARGET thug2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${sdl3_SOURCE_DIR}/lib/${THUG2_ARCH}/SDL3.dll" "$<TARGET_FILE_DIR:thug2>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${THUG2_CONTROLLER_DB}" "$<TARGET_FILE_DIR:thug2>"
     COMMENT "Copying d3dx9_43.dll, SDL3.dll and gamecontrollerdb.txt next to thug2-decomp.exe")
+# The exe's hardening (ASLR, DEP, CFG, /GS, /SAFESEH on x86 - the root CMakeLists.txt), read from its PE headers after
+# each link: the build fails when one is lost (tools/hardening.ts), when Node is found. MSVC only (GCC: its own flags).
+find_program(THUG2_NODE node)
+if(MSVC AND THUG2_NODE)
+    add_custom_command(TARGET thug2 POST_BUILD
+        COMMAND "${THUG2_NODE}" "${CMAKE_SOURCE_DIR}/tools/hardening.ts" $<TARGET_FILE:thug2>
+        COMMENT "Checking thug2-decomp.exe's hardening flags")
+endif()
 # FFmpeg's DLLs (the FFmpeg movie codec's, when tools/ffmpeg/build_ffmpeg.ts has built them: cmake/ffmpeg.cmake).
 if(THUG2_FFMPEG_DLLS)
     add_custom_command(TARGET thug2 POST_BUILD

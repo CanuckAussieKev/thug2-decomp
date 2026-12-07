@@ -274,7 +274,7 @@ void parse_location(Buddy* buddy, char* location, bool checked)
         name = whole.substr(colon + 1).data();
     }
     Expects(name != nullptr);
-    text_tools::dup_from(buddy->location().data(), name);
+    text_tools::dup_from(buddy->location(), name);
     text_tools::get_token(location, ":"); // "10thug211"
     buddy->set_join_ip(static_cast<uint32_t>(text::to_int(text_tools::get_token(nullptr, ":"))));
     buddy->set_join_private_ip(static_cast<uint32_t>(text::to_int(text_tools::get_token(nullptr, ":"))));
@@ -398,7 +398,7 @@ void FriendsManager::add_buddy(const char* nick, int profile)
 {
     push_bottom_up();
     Buddy* buddy = alloc_friend_entry();
-    text_tools::dup_from(buddy->nick().data(), nick);
+    text_tools::dup_from(buddy->nick(), nick);
     buddy->set_account(profile);
     buddy->set_cur_standing(0);
     buddy->set_pending(true);
@@ -580,7 +580,7 @@ void FriendsManager::on_buddy_status(void* /*unused*/, const void* argument, Fri
             continue;
         }
         buddy->set_cur_standing(status.status);
-        text_tools::dup_from(buddy->status_text().data(), status.status_string_.data());
+        text_tools::dup_from(buddy->status_text(), status.status_string_.data());
         if (buddy->cur_standing() == kStatusPlaying) {
             if (!is_thug2_location(status.location_string_.data())) {
                 pop_heap();
@@ -588,7 +588,7 @@ void FriendsManager::on_buddy_status(void* /*unused*/, const void* argument, Fri
             }
             parse_location(buddy, status.location_string_.data(), true);
         } else {
-            text_tools::dup_from(buddy->location().data(), status.location_string_.data());
+            text_tools::dup_from(buddy->location(), status.location_string_.data());
         }
         if (buddy->pending()) {
             // An answer to our request: a buddy now, kept in the buddy_array preference too.
@@ -632,7 +632,7 @@ void FriendsManager::on_buddy_status(void* /*unused*/, const void* argument, Fri
     Buddy* buddy = alloc_friend_entry();
     buddy->set_account(status.profile);
     buddy->set_cur_standing(status.status);
-    text_tools::dup_from(buddy->status_text().data(), status.status_string_.data());
+    text_tools::dup_from(buddy->status_text(), status.status_string_.data());
     text::format_to(buddy->nick(), "%s", "ProSkater");
     if (buddy->cur_standing() == kStatusPlaying) {
         if (!is_thug2_location(status.location_string_.data())) {
@@ -642,7 +642,7 @@ void FriendsManager::on_buddy_status(void* /*unused*/, const void* argument, Fri
         }
         parse_location(buddy, status.location_string_.data(), false);
     } else {
-        text_tools::dup_from(buddy->location().data(), status.location_string_.data());
+        text_tools::dup_from(buddy->location(), status.location_string_.data());
     }
     get_append(&man->friends_, &buddy->list_link());
     // Its nick, if the buddy_array preference knows the profile.
@@ -655,7 +655,7 @@ void FriendsManager::on_buddy_status(void* /*unused*/, const void* argument, Fri
             if (profile == status.profile) {
                 const char* nick = nullptr;
                 entry->fetch_text("nick", &nick, 1);
-                text_tools::dup_from(buddy->nick().data(), nick);
+                text_tools::dup_from(buddy->nick(), nick);
             }
         }
     }
@@ -679,7 +679,7 @@ void FriendsManager::on_buddy_message(void* /*unused*/, const void* argument, Fr
     if (length == std::strlen(text)) {
         // One line: from a buddy (else dropped). (A nick of 16 or more characters runs into the text, as in the
         // original.)
-        text_tools::dup_from(message->text().data(), text);
+        text_tools::dup_from(message->text(), text);
         Buddy* sender = nullptr;
         lists::Hunt<Buddy> search;
         for (Buddy* buddy = search.head_element(&man->friends_); buddy; buddy = search.following_item()) {
@@ -693,11 +693,11 @@ void FriendsManager::on_buddy_message(void* /*unused*/, const void* argument, Fr
             pop_heap();
             return;
         }
-        text_tools::dup_from(message->nick().data(), sender->nick().data());
+        text_tools::dup_from(message->nick(), sender->nick().data());
     } else {
         // "nick\ntext"
-        text_tools::dup_from(message->nick().data(), text);
-        text_tools::dup_from(message->text().data(), std::next(text, static_cast<std::ptrdiff_t>(std::strlen(text) + 1)));
+        text_tools::dup_from(message->nick(), text);
+        text_tools::dup_from(message->text(), std::next(text, static_cast<std::ptrdiff_t>(std::strlen(text) + 1)));
     }
     script::launch_script(kFlashBuddyMessageIcon, nullptr, nullptr, false, nullptr);
     get_append(&man->messages_, &message->list_link());

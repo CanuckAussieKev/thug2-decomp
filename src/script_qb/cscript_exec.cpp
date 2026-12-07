@@ -61,6 +61,7 @@
 #include "engine/script/tokens.h"
 #include "engine/script/trace_hooks.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/net_origin.h"
 #include "engine/gfx/loading_console.h"
 #include "platform/run_log.h"
 #include "base/core/down_cast.h"
@@ -739,6 +740,9 @@ void QbScript::run_loop_exit(Tokens& pc)
 ScriptOutcome QbScript::tick_frame()
 {
     flag_bits_ &= ~kScriptRunWaitUpdated;
+    // NOT ORIGINAL - a script another player started runs on his behalf: what it calls, spawns or launches is his
+    // too, and the commands it may not run are refused (net_origin.h).
+    const net_origin::Scope on_behalf(network_origin());
     // NOT ORIGINAL - the tokens are read through a cursor over the block of code pc_ is in (tokens.h). pc_ stays the
     // script's place, written back after each token or statement and before anything is called; what is called may
     // move it (a script called or returned to, a Goto, an interrupt, a block of code made or freed): the cursor then
@@ -770,6 +774,13 @@ ScriptOutcome QbScript::tick_frame()
                 get_log("script: %s (object id %08X) has run %u steps in one frame without waiting - a loop that never "
                         "yields (the game hangs here)",
                         find_checksum_name_or_unknown(script_title_), object ? object->ident() : 0U, steps);
+            }
+            // NOT ORIGINAL - one another player started is stopped instead: a peer can't hang the game (net_origin.h)
+            if (network_origin()) {
+                get_log("net: script %s, started by another player, stopped (it never yields)",
+                        find_checksum_name_or_unknown(script_title_));
+                pc_ = nullptr;
+                return ScriptOutcome::kFinished;
             }
         }
         current_script_var() = this;

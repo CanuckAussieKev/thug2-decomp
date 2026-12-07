@@ -35,6 +35,7 @@
 #include "engine/script/load.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include "engine/script/net_origin.h"
 #include "formats/byte_stream.h"
 #include "wire/play_messages.h"
 #include "base/core/checked_index.h"
@@ -129,6 +130,7 @@ void tick_child_scripts()
         }
         if (run && as_qb(script)->tick_frame() == ScriptOutcome::kFinished) {
             if (script->on_finish_script() != 0U) {
+                const net_origin::Scope on_behalf(script->network_origin()); // NOT ORIGINAL (net_origin.h)
                 qb::launch_script(script->on_finish_script(), script->callback_params().get(), script->entity().get_pull(), false,
                               nullptr);
             }
@@ -173,6 +175,9 @@ Script* spawn_script(uint32_t name, Struct* params, const SpawnSetup& setup)
     const bool pause_with_object = setup.pause_with_object_;
     const SymbolTableEntry* symbol = resolve_symbol(name);
     if (symbol && symbol->type() == QbValueKind::kNativeFunc) {
+        if (net_origin::refuses(name)) { // NOT ORIGINAL - not for another player's script (net_origin.h)
+            return nullptr;
+        }
         // A C function is just called, with a temporary script (made on the script heap if not from the pool).
         memory::Hub* manager = memory::Hub::get_pull();
         manager->enter_heap_scope(manager->script_heap());
@@ -239,6 +244,9 @@ void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool 
     if (replicate_flag) {
         send_run_script_message(name, params, object);
     }
+    if (symbol->type() != QbValueKind::kScriptBody && net_origin::refuses(name)) { // NOT ORIGINAL (net_origin.h)
+        return;
+    }
     switch (symbol->type()) {
     case QbValueKind::kNativeMethod:
         // (no check that there is an object)
@@ -281,7 +289,8 @@ void run_script_once(uint32_t name, Struct* params, objects::Entity* object, Str
 // 0x00473350
 void send_run_script_message(uint32_t name, Struct* params, objects::Entity* object)
 {
-    if (!in_net_game()) {
+    // (NOT ORIGINAL: never for a script another player started - his message isn't passed on: net_origin.h)
+    if (!in_net_game() || net_origin::active()) {
         return;
     }
     NetMessageInfo desc;
@@ -306,7 +315,8 @@ void send_run_script_message(uint32_t name, Struct* params, objects::Entity* obj
 // 0x00473420
 void send_spawn_script_message(uint32_t name, objects::Entity* object, int node, bool permanent)
 {
-    if (!in_net_game()) {
+    // (NOT ORIGINAL: never for a script another player started - his message isn't passed on: net_origin.h)
+    if (!in_net_game() || net_origin::active()) {
         return;
     }
     NetMessageInfo desc;

@@ -350,6 +350,7 @@ add_library(thug2_engine STATIC
     script/host.cpp
     script/names.cpp
     script/script_errors.cpp
+    script/net_origin.cpp
     script/token_reader.cpp
     script/tokens.cpp
     script/patched.cpp

@@ -251,6 +251,10 @@ public:
     void set_on_exception_script(uint32_t name) { on_exception_script_ = name; }
     [[nodiscard]] uint32_t get_on_exception_script() const { return on_exception_script_; }
     void set_on_exit_script(uint32_t name) { on_exit_script_ = name; }
+    // NOT ORIGINAL - whether another player's message started it, or something such a script started
+    // (engine/script/net_origin.h: the commands it may not run).
+    [[nodiscard]] bool network_origin() const { return network_origin_ != 0; }
+    void set_network_origin(bool value) { network_origin_ = value ? 1 : 0; }
 
 private:
     // The QB interpreter's view of the record: its operations (script_qb/qb_script.h), which add no fields.
@@ -284,7 +288,8 @@ private:
     objects::SharedRef<objects::Entity> entity_; // +0xBC the object it runs on (+0xC0 / +0xC4 the pointer's links)
     uint32_t script_title_;                      // +0xC8 the script running now (the top level)
     uint8_t spawn_flags_;                        // +0xCC SCRIPT_FLAG_*
-    std::array<uint8_t, 3> unknowncd_;
+    uint8_t network_origin_;                   // +0xCD NOT ORIGINAL (padding there): started by another player (net_origin.h)
+    std::array<uint8_t, 2> unknownce_;
     uint32_t spawner_file_;                    // +0xD0 the .qb file of the script that spawned it (set_spawner_file)
     uint32_t spawn_id_;                        // +0xD4 SpawnScript's id
     uint32_t on_finish_script_;                // +0xD8 run when a spawned script ends

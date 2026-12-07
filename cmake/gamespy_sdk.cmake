@@ -92,6 +92,23 @@ foreach(gp_file IN ITEMS GP/gpiBuddy.c GP/gpiProfile.c)
     thug2_gamespy_replace(${gp_file} "(int)(unsigned long)data" "(int)(intptr_t)data")
 endforeach()
 
+# Security fixes (round NETSEC: what another player or a fake server sends must never write past a buffer):
+# 3. The CD-key SDK's requests to the key server (gcdkey/gcdkeys.c send_uon, send_auth_req) carry a joining player's
+#    response; when one is too long, snprintf cuts the request but returns the length it wanted, and xcode_buf / sendto
+#    / the resend copy then ran that far past the buffer on the stack. The length is now what was written.
+thug2_gamespy_replace(gcdkey/gcdkeys.c
+    [=[outbuf[255] = '\0'; // snprintf doesn't null terminate in some cases
+	xcode_buf(outbuf, len);]=]
+    [=[outbuf[255] = '\0'; // snprintf doesn't null terminate in some cases
+	if (len < 0 || len > 255) len = (int)strlen(outbuf); /* (thug2-decomp: snprintf's wanted length of a cut request) */
+	xcode_buf(outbuf, len);]=])
+thug2_gamespy_replace(gcdkey/gcdkeys.c
+    [=[buf[BUFSIZE-1] = '\0'; // sometimes snprintf doesn't null terminate
+	xcode_buf(buf, len);]=]
+    [=[buf[BUFSIZE-1] = '\0'; // sometimes snprintf doesn't null terminate
+	if (len < 0 || len >= BUFSIZE) len = (int)strlen(buf); /* (thug2-decomp: snprintf's wanted length of a cut request) */
+	xcode_buf(buf, len);]=])
+
 set(_gs "${THUG2_GAMESPY_DIR}")
 add_library(gamespy_sdk STATIC EXCLUDE_FROM_ALL
     # common

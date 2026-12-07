@@ -23,6 +23,7 @@
 #include "engine/script/qb.h"
 #include "engine/script/tokens.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/net_origin.h"
 #include "engine/objects/entity.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
@@ -140,7 +141,12 @@ void QbScript::operator delete(void* script) { script_pools().dealloc(script); }
 QbScript* QbScript::create()
 {
     void* memory = operator new(sizeof(QbScript));
-    return memory ? static_cast<QbScript*>(memory)->make_new() : nullptr;
+    QbScript* script = memory ? static_cast<QbScript*>(memory)->make_new() : nullptr;
+    if (script) {
+        // NOT ORIGINAL - made while code runs on another player's behalf: the script is his too (net_origin.h)
+        script->set_network_origin(net_origin::active());
+    }
+    return script;
 }
 
 void QbScript::destroy(QbScript* script)
