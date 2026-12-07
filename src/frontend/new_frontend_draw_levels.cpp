@@ -508,7 +508,8 @@ void levels_screen(Ctx& ctx, int* visible_rows)
                                         {.amount = slice, .colour = colour});
         std::string kicker = (section ? section->tab : std::string()) + " \xE2\x80\x94 " + pad2(menu.level_row() + 1);
         if (locked) {
-            kicker += std::string(" \xC2\xB7 ") + text_tools::kLocked;
+            const std::string why = menu.selected_why(); // (a network game's: who can't play it - TP-R14)
+            kicker += std::string(" \xC2\xB7 ") + (why.empty() ? std::string(text_tools::kLocked) : why);
         }
         get_kicker(ctx, kicker, {.x = left, .y = name_top - kLevelKickerGap},
                    {.colour = colour, .alpha = 1.0F - slice});

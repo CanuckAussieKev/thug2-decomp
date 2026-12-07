@@ -41,6 +41,7 @@
 #include "frontend/new_frontend_text.h"
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
+#include "game/online/level_gate.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
@@ -752,6 +753,12 @@ void choose_net_level(const std::string& load)
     const StageMap* level =
         place ? &core::at(core::at(new_frontend_state().catalogue_.sections(), place->section).levels, place->level)
               : nullptr;
+    // NOT ORIGINAL (TP-R14): a player who can't play it joined since the list was made - listed again, locked
+    if (const std::string why = online::level_gate::session_refusal(name_hash(load.c_str())); !why.empty()) {
+        get_log("new front end: the network game's level %s refused - %s", load.c_str(), why.c_str());
+        refresh_level_views();
+        return;
+    }
     change_phase(State::kAway);
     new_frontend_state().shown_back_ = 0;
     if (!level || !net_level_select_up()) {

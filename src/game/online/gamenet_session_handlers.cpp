@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <cstdio>
 #include <cstring>
 #include <array>
@@ -17,6 +18,8 @@
 #include "game/online/gamenet_handler_util.h"
 #include "game/online/gamenet_handlers.h"
 #include "game/online/gamenet_manager.h"
+#include "game/online/level_gate.h"
+#include "platform/run_log.h"
 #include "game/online/hub_roster.h"
 #include "wire/gamenet_messages.h"
 #include "formats/byte_stream.h"
@@ -361,6 +364,11 @@ int handle_host_options(net::InboundMsgCtx* context)
         const uint32_t level = reader.u32();
         if (!reader.ok()) {
             return kDone;
+        }
+        // NOT ORIGINAL: a level not every player can play isn't changed to (TP-R14, level_gate.h)
+        if (const std::string why = level_gate::session_refusal(level); !why.empty()) {
+            get_log("online level gate: a player's change to level 0x%08X refused (%s)", level, why.c_str());
+            break;
         }
         script::StructPtr params = script::make_struct();
         params->add_component_of_type(kLevel, script::QbValueKind::kName, level);

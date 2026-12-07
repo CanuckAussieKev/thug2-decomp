@@ -73,6 +73,7 @@ export const ADDED_C_FUNCTIONS = [
     "LevelEditor_PlayCamera",
     "LevelEditor_Start",
     "LevelEditor_Stop",
+    "NetLevelGate",
     "NewFrontend_Item",
     "NewFrontend_Open",
     "PaintTrailsClear",

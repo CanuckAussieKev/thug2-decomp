@@ -1,6 +1,7 @@
 # The network messages: the packet framing and every game message, byte-compatible with the original's peers.
 add_library(thug2_wire STATIC
     gamenet_messages.cpp
+    level_gate.cpp
     net_wire.cpp
     play_messages.cpp
     skate_net_messages.cpp
