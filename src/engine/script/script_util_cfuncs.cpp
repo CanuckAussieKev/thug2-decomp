@@ -19,6 +19,7 @@
 #include "engine/script/cell.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
+#include "engine/script/script_errors.h"
 #include "engine/script/token_reader.h"
 #include "engine/script/qb.h"
 #include "engine/script/script_cfuncs.h"
@@ -672,6 +673,12 @@ bool cfunc_string_to_char_array(Struct* params, Context context)
 {
     const char* string = nullptr;
     params->fetch_text(kString, &string, 1);
+    // NOT ORIGINAL - no string: the original reads through null (strlen) - a logged script error and false instead
+    if (!string) {
+        script::report_script_error(context.script() ? context.script()->script_title() : 0U, kString,
+                                    "StringToCharArray with no string");
+        return false;
+    }
     auto length = static_cast<uint32_t>(std::strlen(string));
     gsl::owner<Array*> characters = script::alloc_script_array();
     if (characters) {

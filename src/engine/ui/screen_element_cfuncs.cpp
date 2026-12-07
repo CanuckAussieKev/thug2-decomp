@@ -30,6 +30,8 @@
 #include "engine/script/host.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "engine/script/script_errors.h"
+#include "base/core/format.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
@@ -92,6 +94,21 @@ bool text_backspace(UiWidget* widget) { return as_label(widget)->backspace(); }
 bool text_block_string(UiWidget* widget, char* out, int size) { return text_block(widget)->fetch_caption(out, size); }
 int text_block_length(UiWidget* widget) { return text_block(widget)->fetch_magnitude(); }
 int get_text_length(UiWidget* widget) { return as_label(widget)->fetch_magnitude(); }
+
+// NOT ORIGINAL - whether a command's element is missing: the commands below read through the null element then (a
+// crash in the original - a menu script morphing an element another script has destroyed). A logged script error
+// (script_errors.h) and the command does nothing.
+bool element_missing(const ElementPtr& element, const char* command, script::Struct* params, script::Context context)
+{
+    if (element) {
+        return false;
+    }
+    uint32_t id = 0;
+    hub()->resolve_id(params, kId, &id);
+    script::report_script_error(context.script() ? context.script()->script_title() : 0U, id,
+                                text::format("%s - no screen element %s", command, script::name_text(id).c_str()));
+    return true;
+}
 
 // A font (0x0048D760, cdecl) and the size of a string in it (0x0048D060, thiscall).
 void* get_font(uint32_t name) { return render::get_font(name); }
@@ -278,6 +295,9 @@ bool cfunc_run_script_on_screen_element(script::Struct* params, script::Context 
     params->read_sub_struct(kCallbackParams, &callback_params, 0);
     const script::SymbolTableEntry* symbol = script::resolve_symbol(name);
     if (symbol && symbol->type() == script::QbValueKind::kNativeMethod) {
+        if (element_missing(element, "RunScriptOnScreenElement", params, context)) { // NOT ORIGINAL
+            return true;
+        }
         element.get_pull()->invoke_method_by_name(name, script_params, context.script());
     } else if (Script* spawned = script::spawn_script(name, script_params, {.callback = callback, .callback_params_ = callback_params})) {
         spawned->entity().assign_value(element.get_pull());
@@ -298,19 +318,25 @@ bool cfunc_set_screen_element_props(script::Struct* params, script::Context /*co
 }
 
 // 0x004AD540 (also called directly)
-bool cfunc_do_screen_element_morph(script::Struct* params, script::Context /*context*/)
+bool cfunc_do_screen_element_morph(script::Struct* params, script::Context context)
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "DoScreenElementMorph", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     element.get_pull()->blend_towards(params);
     return true;
 }
 
 // 0x004AD5C0: the element's focus flag (its event sent) set, or cleared with Off.
-bool cfunc_set_screen_element_lock(script::Struct* params, script::Context /*context*/)
+bool cfunc_set_screen_element_lock(script::Struct* params, script::Context context)
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "SetScreenElementLock", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     element->set_focus_sent(params->has_bare_flag(kOff) ? 0 : 1);
     return true;
 }
@@ -320,6 +346,9 @@ bool cfunc_get_screen_element_dims(script::Struct* params, script::Context conte
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "GetScreenElementDims", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     const int width =
         static_cast<int>(static_cast<int64_t>(static_cast<double>(element->shown().scale_x_) * element->span()));
     const int height =
@@ -376,6 +405,9 @@ bool cfunc_get_screen_element_children(script::Struct* params, script::Context c
         ElementPtr found;
         element.assign_value(frontend::UiTree::fetch_part(&found, id, 1)->get_pull());
     }
+    if (element_missing(element, "GetScreenElementChildren", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     const int count = element->child_total();
     if (count == 0) {
         return false;
@@ -394,10 +426,13 @@ bool cfunc_get_screen_element_children(script::Struct* params, script::Context c
 }
 
 // 0x004AD710
-bool cfunc_text_element_concatenate(script::Struct* params, script::Context /*context*/)
+bool cfunc_text_element_concatenate(script::Struct* params, script::Context context)
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "TextElementConcatenate", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     const char* text = nullptr;
     params->fetch_text(0U, &text, 1);
     if (element->kind_tag() == kTextBlockElement) {
@@ -412,10 +447,13 @@ bool cfunc_text_element_concatenate(script::Struct* params, script::Context /*co
 }
 
 // 0x004AD800
-bool cfunc_text_element_backspace(script::Struct* params, script::Context /*context*/)
+bool cfunc_text_element_backspace(script::Struct* params, script::Context context)
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "TextElementBackspace", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     if (element->kind_tag() == kTextBlockElement) {
         return text_block_backspace(element.get_pull());
     }
@@ -431,6 +469,9 @@ bool cfunc_get_text_element_string(script::Struct* params, script::Context conte
     std::array<char, kCaptionSize> text{};
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "GetTextElementString", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     if (element->kind_tag() == kTextBlockElement) {
         if (text_block_string(element.get_pull(), text.data(), sizeof(text))) {
             context.args()->append_word(kString, text.data());
@@ -448,6 +489,9 @@ bool cfunc_get_text_element_length(script::Struct* params, script::Context conte
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "GetTextElementLength", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     int length = 0;
     if (element->kind_tag() == kTextBlockElement) {
         length = text_block_length(element.get_pull());
@@ -465,6 +509,9 @@ bool cfunc_get_screen_element_position(script::Struct* params, script::Context c
 {
     ElementPtr element;
     hub()->resolve_element(&element, params, kId, true);
+    if (element_missing(element, "GetScreenElementPosition", params, context)) { // NOT ORIGINAL
+        return false;
+    }
     context.args()->insert_pair(checksums::Name{kScreenElementPos}, element->get_top_left());
     return true;
 }

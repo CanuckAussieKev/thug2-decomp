@@ -485,6 +485,8 @@ int NodeTableResource::read_in(const char* name, bool async, bool use_archive, v
                 memory::leave_heap_scope();
                 return 0;
             }
+            // NOT ORIGINAL - logged (a level's or a mod's node array file that isn't there)
+            get_log("node array: %s not found - not loaded", name);
             return -1; // (with the heap context still pushed, as in the original)
         }
         start_reading(this, file_ref(), octets(), size, async);
@@ -508,6 +510,9 @@ bool NodeTableResource::finish_loading(void* buffer, uint32_t size)
     script::free_script_checksum_names();
     script::Array* nodes = script::fetch_list(array_name.data());
     array_name_ = checksums::hash_from_text(array_name.data());
+    if (!nodes) { // NOT ORIGINAL - logged: the file had no node array of its name (offload copes)
+        get_log("node array: %s defines no %s", args_, array_name.data());
+    }
     change_contents(nodes);
     nodes_ = static_cast<script::Array*>(get_data());
     close_file(file_ref());
@@ -521,7 +526,9 @@ bool NodeTableResource::finish_loading(void* buffer, uint32_t size)
 int NodeTableResource::offload()
 {
     auto* nodes = nodes_;
-    for (uint32_t i = 0; i < nodes->extent(); ++i) {
+    // (NOT ORIGINAL: no node array - an unpacked game's file whose TypeScript didn't define one, read_in - has no
+    // objects to kill; the original reads through the null array)
+    for (uint32_t i = 0; nodes && i < nodes->extent(); ++i) {
         uint32_t id = 0;
         nodes->struct_at(i)->read_hash_value(kName, &id, 0); // name
         if (objects::Entity* object = objects::find_object(id)) {
