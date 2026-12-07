@@ -171,6 +171,9 @@ function Set-WorkspaceMuted([string]$folder) {
     $ini = Join-Path $folder 'thug2-decomp.ini'
     $text = if (Test-Path $ini) { [IO.File]::ReadAllText($ini) } else { '' }
     $new = Set-IniValue (Set-IniValue $text 'features' 'mute_audio' '1') 'Graphics' 'WindowDisplay' '2'
+    # ... and never off this PC: [network] lan_loopback=1 binds every game socket to 127.0.0.1 and skips the start-up
+    # GameSpy availability check (src/game/online/lan_test.cpp) - workspace games make no DNS lookup, send nothing out.
+    $new = Set-IniValue $new 'network' 'lan_loopback' '1'
     if ($new -ne $text) { [IO.File]::WriteAllText($ini, $new) }
     # (and the marker that mutes it whatever its ini says - a test's own ini can't unmute it: src/platform/mute_audio.h)
     $marker = Join-Path $folder 'thug2-decomp-always-muted'
