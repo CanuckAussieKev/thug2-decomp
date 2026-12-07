@@ -29,6 +29,7 @@
 #include "engine/gfx/loading_bar_cfuncs.h"
 #include "game/online/gamenet_qr2.h"
 #include "game/online/gamenet_manager.h"
+#include "game/online/lan_test.h"
 #include "game/online/online_identity.h"
 #include "engine/pad_input/device.h"
 #include "platform/run_log.h"
@@ -420,13 +421,19 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
     // called in place of gsi_start_available_check, which the cave then jumps to. PartyMod is part of the game's
     // source here, so nothing is loaded.)
     // (the game name: "thps6pc", or [Miscellaneous] OnlineGameName - game/online/online_identity.h)
-    gsi_start_available_check(net::get_game_name());
-    int available = 0;
-    while ((available = gsi_available_check_think()) == 0) {
-        get_msleep(kAvailableCheckSleepMs);
-    }
-    if (available != 1) {
-        debug::printf("The backend is not available\n");
+    // (NOT ORIGINAL: not for a loopback LAN test - nothing leaves the PC; game/online/lan_test.h. Only its socket
+    // start-up, which the game's own sockets need.)
+    if (online::lan_test::loopback_requested()) {
+        game_spy::start_sockets();
+    } else {
+        gsi_start_available_check(net::get_game_name());
+        int available = 0;
+        while ((available = gsi_available_check_think()) == 0) {
+            get_msleep(kAvailableCheckSleepMs);
+        }
+        if (available != 1) {
+            debug::printf("The backend is not available\n");
+        }
     }
 
     // Originally from PartyMod Fixes: its set-up (thug2-decomp.ini, logging, the patched scripts, the SDL event pump, the online service's

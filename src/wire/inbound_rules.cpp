@@ -207,7 +207,11 @@ constexpr auto kRules = std::to_array<MessageRule>({
      .fields = {is(kTagStolenThiefAt, kI32, kPlayer), is(kTagStolenVictimAt, kI32, kPlayer)}},
     {.id = kPlaceTag, .receiver = kClient, .min_size = kPlaceTagSize, .field_count = 1,
      .fields = {is(0, kI8, kPlayer)}, .floats_at = kPlaceTagEndsAt, .float_count = 8}, // (FIX-DATA: start, end)
-    {.id = kGraffitiPlayer, .receiver = kClient, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kPlayer)}},
+    // (0x96 only names the player the next 0x97 / 0x98 / 0x9A are for - remembered, nothing read through it; those
+    // look the player and its skater up and skip one not there. Round LANFIX: no player check here - a host sends
+    // every player's tag to a joiner before the joiner has those players' skaters, and dropping it aimed the tag
+    // that followed at the previously named player.)
+    {.id = kGraffitiPlayer, .receiver = kClient, .min_size = 1},
     {.id = kGraffitiParts, .receiver = kServer, .min_size = kWord, .needs = kNeedsSenderSkater},
     {.id = kGraffitiParts, .receiver = kClient, .min_size = kWord},
 

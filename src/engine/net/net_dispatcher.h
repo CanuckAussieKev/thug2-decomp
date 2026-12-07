@@ -75,11 +75,17 @@ struct InboundMsgCtx {
     [[nodiscard]] int num_sequences_to_ack() const { return num_sequences_to_ack_; }
     [[nodiscard]] bool acknowledge() const { return acknowledge_; }
     void set_acknowledge(bool value) { acknowledge_ = value; }
+    // NOT ORIGINAL - whether the received-message check took the last message dispatched (dropped it: its handlers
+    // didn't run). A message sent without its length then can't be stepped over (only its handlers know its length):
+    // the rest of the packet is dropped.
+    [[nodiscard]] bool refused() const { return refused_; }
+    void set_refused(bool value) { refused_ = value; }
 
 private:
     uint8_t* body_{nullptr}; // the message (its body_size_ bytes; read through wire/)
     wire::MessageId type_code_{};
-    std::array<uint8_t, 3> spare_slot5_{};
+    bool refused_{false}; // (NOT ORIGINAL: in the original's padding)
+    std::array<uint8_t, 2> spare_slot5_{};
     uint32_t body_size_{0};
     AppHost* receiver_app_{nullptr};
     Conn* sender_conn_{nullptr};

@@ -23,7 +23,10 @@ class Extension;
 // lan_level <level> and the condition `waitfor lan`.
 //
 // -lan-loopback (or [network] lan_loopback=1) makes every socket bind 127.0.0.1 only: two copies on one PC reach each other,
-// nothing else can reach them, and Windows has no firewall question to ask. The test script passes it by default.
+// nothing else can reach them, and Windows has no firewall question to ask. The test script passes it by default. It
+// also skips the start-up GameSpy availability check (round LANFIX: the game looks up <game>.available.<domain> and
+// sends it a datagram at every start - and once it answers, the CD-key SDK opens a socket of its own on every
+// address), so a loopback test sends nothing off this PC.
 //
 // LAN only, never the internet: the network mode is LAN (not internet), the GameSpy reporting is switched off before
 // anything starts, and an address must be a loopback, private (10.x, 172.16-31.x, 192.168.x) or link-local one - the
@@ -40,6 +43,10 @@ bool join_game(const std::string& address, std::string* why);
 bool chat(const std::string& text, std::string* why);
 // The host asks for the level (a LAN game only): the level change the host options' level item makes.
 bool change_level(const std::string& level, std::string* why);
+
+// Whether -lan-loopback / [network] lan_loopback=1 was asked for (read from the command line and the ini; usable
+// before anything else has started - WinMain asks it before the availability check).
+bool loopback_requested();
 
 // A LAN network game is on and its level is up (the lobby's or a level's, the skater there).
 bool game_up();

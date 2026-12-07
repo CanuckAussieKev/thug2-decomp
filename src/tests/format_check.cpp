@@ -35,6 +35,7 @@
 #include "formats/byte_stream.h"
 #include "formats/park_map_format.h"
 #include "formats/save_file_format.h"
+#include "formats/struct_buffer_format.h"
 #include "wire/skate_net_messages.h"
 #include "tests/format_check_files.h"
 #include "tests/format_check_net.h"
@@ -482,6 +483,20 @@ void check_save_file(const std::filesystem::path& path)
         for (uint8_t& byte : contents) {
             byte = static_cast<uint8_t>(byte - save_cards::kSaveFileMask);
         }
+    }
+    // (round LANFIX) the reader's own check passes a save's contents as the game reads a save file - script::
+    // BufferSource::kSaveFile: no count of structures / arrays / pairs / vectors (a played career save holds
+    // thousands; the network's counts refused every one and the load crashed); names, ends, kinds and depth as for
+    // any buffer (the name lists aren't loaded here: their indexes not checked)
+    {
+        struct_buffer_format::CheckLimits save_limits;
+        save_limits.short_names = UINT32_MAX;
+        save_limits.medium_names = UINT32_MAX;
+        save_limits.max_containers = UINT32_MAX;
+        save_limits.max_pairs = UINT32_MAX;
+        save_limits.max_vectors = UINT32_MAX;
+        check(struct_buffer_format::check_struct_buffer(contents, save_limits) == struct_buffer_format::CheckResult::kOk,
+              name + ": contents pass the reader's check as a save file");
     }
     Structure tree;
     const size_t contents_used =

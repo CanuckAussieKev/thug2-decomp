@@ -1158,6 +1158,10 @@ void unit_cases()
     finding("0x4B thief no player", MessageId::kTagStolen, false, with(valid(MessageId::kTagStolen, false), 4, 4, 8), kDrop);
     finding("0x99 tag of no player", MessageId::kPlaceTag, false, with(valid(MessageId::kPlaceTag, false), 0, 1, 7), kDrop);
     finding("0x84 hit by no player", MessageId::kHit, false, with(valid(MessageId::kHit, false), 0, 1, 6), kDrop);
+    // (round LANFIX) 0x96 only names whom the next graffiti messages are for (their handlers look the player up): a
+    // joiner gets it before it has the players' skaters - it passes; 0x9A for one not there is the handler's to skip
+    finding("0x96 graffiti for a player not here yet passes", MessageId::kGraffitiPlayer, false, {7}, kPass);
+    finding("0x96 empty", MessageId::kGraffitiPlayer, false, {}, kDrop);
     finding("0x43 driving bit ignored for the id", MessageId::kRanInto, false, with(valid(MessageId::kRanInto, false), 0, 1, 0x81), kPass);
     finding("0x6E goal of no player", MessageId::kGoalCompleted, false, with(valid(MessageId::kGoalCompleted, false), 0, 1, 5), kDrop);
     finding("0x6E unknown goal", MessageId::kGoalCompleted, false, with(valid(MessageId::kGoalCompleted, false), 4, 4, 0xBAD), kDrop);

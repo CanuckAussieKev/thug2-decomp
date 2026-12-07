@@ -16,6 +16,7 @@
 #include <span>
 #include <gsl/assert>
 
+#include "platform/run_log.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
@@ -862,6 +863,7 @@ int SkateNet::handle_face_texture(net::InboundMsgCtx* context)
     auto* model = skater->fetch_module(kModel);
     core::down_cast<objects::MeshInstanceModule>(model)->mesh_instance()->replace_face_texture(texture,
                                                                                            "CS_NSN_facemap.png", kAll);
+    get_log("network: a face (%u bytes) on skater %u", size, skater->ident()); // (NOT ORIGINAL: one a player and join)
     if (net->get_on_server()) {
         // the server keeps the face and streams it to the others
         PlayerSearch search;

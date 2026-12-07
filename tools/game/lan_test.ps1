@@ -104,10 +104,10 @@ if (-not $NoLoopback) { $HostArgs = @($HostArgs) + '-lan-loopback'; $JoinArgs = 
 # (`powershell -File` passes an array argument as one string: the steps may be separated by '|' - a step's text has no '|')
 $Steps = @($Steps | ForEach-Object { $_ -split '\|' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $levelWords = (@($Level, $Mode) | Where-Object { $_ }) -join ' '
-# Both games start at once and wait for their main menus; then the host is told to host and, the moment its server is up
-# (its level still loading), the joiner to join: a join that comes once the host's level is up crashed the host in
-# put_on_outbox (net_app.cpp: the host's own connection gone after the level load - see the round's record), so the
-# joiner is already waiting at its menu. -WaitHostLevel: the host's level is up before the joiner joins (the crash).
+# Both games start at once and wait for their main menus; then the host is told to host and, -JoinDelay seconds after
+# its server is up, the joiner to join. -WaitHostLevel: the host's level is up before the joiner joins. (Round LANTEST's
+# host crashes at either timing came from the received-message check misreading the object updates and the packet
+# walk that followed - fixed in round LANFIX; a late join, -JoinDelay 45, now plays.)
 Start-LanGame 'host' $HostGame @('waitfor ready 240') $HostArgs | Write-Output
 Start-LanGame 'join' $JoinGame @('waitfor ready 240') $JoinArgs | Write-Output
 foreach ($name in @('host', 'join')) {
@@ -128,9 +128,6 @@ if ($Level -and $WaitHostLevel) {
     $r = Wait-LanGame 'host' $StepSeconds
     $r | Where-Object { $_ -is [string] } | Write-Output
 }
-# (the join's window: LANTEST's runs found the host crash when the join comes at once - a face texture for a skater not
-# there yet (SkateNet::handle_face_texture) - and again when it comes later than ~20 s after the host began, when the host's
-# own connection is gone (put_on_outbox, connection 0). 12 s after the server came up was inside the window each time.)
 if (-not ($Level -and $WaitHostLevel)) { Start-Sleep -Seconds $JoinDelay }
 Add-LanCommand 'join' "join_lan $Address"
 Add-LanCommand 'join' 'waitfor lan 240'

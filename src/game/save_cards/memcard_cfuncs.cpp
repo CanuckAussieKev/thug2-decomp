@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <array>
 #include <span>
+#include <utility>
 
 #include "base/core/dbg.h"
 #include "engine/file/disk.h"
@@ -33,6 +34,7 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "game/save_cards/save_cards_state.h"
+#include "platform/run_log.h"
 #include "base/core/checksums.h"
 
 namespace {
@@ -111,7 +113,15 @@ void freeze_stream(int pause) { audio::freeze_stream(pause); }
 // one back and returns the end of what it read) - the summary and the contents.
 uint8_t* read_structure(script::Struct* into, uint8_t* data, size_t size)
 {
-    return script::decode_from_bytes(into, data, size);
+    return script::decode_from_bytes(into, data, size, script::BufferSource::kSaveFile);
+}
+
+// NOT ORIGINAL (round LANFIX): whether a save's structure can be read whole. A damaged one was read as an empty
+// structure and applied - the options save's empty global info then crashed read_save_header - so the file is refused
+// as the load's other failures are (load_failed) instead.
+bool structure_readable(const uint8_t* data, size_t size)
+{
+    return script::struct_buffer_readable(std::span<const uint8_t>(data, size), script::BufferSource::kSaveFile);
 }
 
 constexpr uint32_t kNoApply = 0x8C6808D4;        // integer parameter: keep the contents in 0x007CECD4 instead
@@ -194,19 +204,28 @@ bool load_save_file(FileLoad* file, const LoadRequest& request)
             // NOT ORIGINAL: a header claiming more bytes than the file has is rejected too (the original
             // then unmasked the NetworkSettings contents past the end of its buffer).
             bad = !reader.ok() || file_header.size > kMaxSaveBytes || file_header.size > size ||
-                  file_header.version != type_version(type);
+                  std::cmp_less(file_header.size, kSaveFileHeaderSize) || file_header.version != type_version(type);
+            // NOT ORIGINAL (round LANFIX): the summary and the contents readable whole, else refused (structure_readable)
+            const auto end = static_cast<size_t>(file_header.size);
+            const std::span<uint8_t> file_bytes(data, static_cast<size_t>(size));
+            bad = bad || !structure_readable(file_bytes.subspan(kSaveFileHeaderSize).data(), end - kSaveFileHeaderSize);
+            uint8_t* rest = nullptr;
+            size_t count = 0;
             if (!bad) {
-                auto end = static_cast<size_t>(file_header.size);
-                const std::span<uint8_t> file_bytes(data, static_cast<size_t>(size));
-                uint8_t* rest =
-                    read_structure(header, file_bytes.subspan(kSaveFileHeaderSize).data(), end - kSaveFileHeaderSize);
+                rest = read_structure(header, file_bytes.subspan(kSaveFileHeaderSize).data(), end - kSaveFileHeaderSize);
                 auto used = static_cast<size_t>(rest - data);
-                const size_t count = used < end ? end - used : 0;
+                count = used < end ? end - used : 0;
                 if (type == kObfuscatedType && count != 0) {
                     for (uint8_t& byte : file_bytes.subspan(used, count)) {
                         byte -= kSaveFileMask;
                     }
                 }
+                bad = !structure_readable(rest, count);
+            }
+            if (bad && reader.ok()) {
+                get_log("save: a save file (type 0x%08X) is damaged or from another version - not loaded", type);
+            }
+            if (!bad) {
                 read_structure(contents, rest, count);
                 if (no_apply == 0) {
                     apply_loaded_contents(type, contents, script, params);

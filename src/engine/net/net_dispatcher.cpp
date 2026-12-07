@@ -131,11 +131,18 @@ int Router::dispatch_msg(InboundMsgCtx* context)
     }
     // Not original - what THUGPRO players send that THUG2 hasn't, checked first (TP-R8, net_guards.h): the check the
     // session code installed, if any.
+    context->set_refused(false);
     if (received_message_check() != nullptr) {
         const int guarded = received_message_check()(context);
         if (guarded >= 0) {
+            context->set_refused(true);
             return guarded;
         }
+    }
+    // NOT ORIGINAL (round LANFIX): an id past the handler lists (0xFF - no message of THUG2's) has no handlers; the
+    // original read a list past its table's end
+    if (core::to_underlying(context->type_code()) >= kNumMessageIds) {
+        return kResultPassOn;
     }
     lists::Hunt<NoteHandler> search;
     const NoteHandler* next = nullptr;
@@ -201,6 +208,12 @@ int Router::invoke_handlers_for_msg(Conn* conn, uint32_t flags)
             // the original read on past the connection's receive buffer)
             const size_t copy = packet.remaining() < kFixedSizeCopy ? packet.remaining() : kFixedSizeCopy;
             std::memcpy(buffer.data(), cursor, copy);
+            // NOT ORIGINAL (round LANFIX): its size until a handler measures it - the bytes it may have (the original
+            // left the previous message's length here; every handler of these messages sets its own before it
+            // returns). The received-message check measures the message within them: with the stale length it
+            // judged the host's every object update (0x23) cut short and dropped it, and the packet's walk, stepping
+            // a length that wasn't the message's, read the bytes after it as further messages.
+            context.set_body_size(static_cast<uint32_t>(copy));
         }
         if (is_outsider(conn)) {
             context.wire_options() |= kPacketForeign;
@@ -212,6 +225,9 @@ int Router::invoke_handlers_for_msg(Conn* conn, uint32_t flags)
         }
         if (result == kResultMsgFreed) {
             return kResultMsgFreed; // (the connection is gone)
+        }
+        if (!has_length && context.refused()) {
+            break; // (NOT ORIGINAL: its end unknown - InboundMsgCtx::refused; the acks below still go)
         }
         if (context.type_code() != wire::MessageId::kSequenced) {
             add_message_metric(metrics, context.type_code(), context.body_size());
@@ -236,6 +252,9 @@ int Router::invoke_handlers_for_msg(Conn* conn, uint32_t flags)
 
 bool Router::runs_for_outsiders(wire::MessageId id)
 {
+    if (core::to_underlying(id) >= kNumMessageIds) {
+        return false; // (no list: dispatch_msg)
+    }
     lists::Hunt<NoteHandler> search;
     for (const NoteHandler* handler = search.head_element(&link_chain(core::to_underlying(id))); handler;
          handler = search.following_item()) {
