@@ -61,6 +61,7 @@
 #include "game/online/net_game_state.h"
 #include "base/core/checksums.h"
 #include "wire/message_ids.h"
+#include "wire/link_seal.h"
 
 namespace {
 // Requests a client sends the host (wire/ has MessageId::kStartRequest 0x60 and MessageId::kKickRequest 0x61 of this family).
@@ -163,6 +164,50 @@ void copy_name(char* dest, const char* source)
 // A goal running (the original's vtable +0xC).
 bool goal_running(goals::Objective* goal) { return goal->is_operative(); }
 
+// NOT ORIGINAL (round FIX-LINK, RT-C-08) - see on_server_query_msg. At most kAnswersPerSecond answers a second in all
+// (a burst of kAnswerBurst), one per kAddressGapMs to one address; one per received datagram (its record's).
+bool query_answer_allowed(net::Conn* conn, bool internet)
+{
+    constexpr uint32_t kAnswersPerSecond = 20;
+    constexpr uint32_t kAnswerBurst = 20;
+    constexpr uint32_t kAddressGapMs = 250;
+    constexpr size_t kRecentAddresses = 16;
+    struct Recent {
+        uint32_t ip = 0;
+        uint32_t at = 0;
+    };
+    static std::array<Recent, kRecentAddresses> recent{};
+    static size_t next_slot = 0;
+    static uint32_t tokens = kAnswerBurst;
+    static uint32_t refilled_at = 0;
+    if (!conn || conn->guard().queries_answered != 0) {
+        return false;
+    }
+    const uint32_t ip = conn->remote_ip();
+    if (internet && !wire::is_private_address(ip)) {
+        return false;
+    }
+    const uint32_t now = frame_clock::get_time();
+    const uint64_t refill = uint64_t{now - refilled_at} * kAnswersPerSecond / kMillisecondsPerSecond;
+    if (refill > 0) {
+        tokens = static_cast<uint32_t>(std::min<uint64_t>(kAnswerBurst, tokens + refill));
+        refilled_at = now;
+    }
+    for (const Recent& entry : recent) {
+        if (entry.ip == ip && entry.at != 0 && now - entry.at < kAddressGapMs) {
+            return false;
+        }
+    }
+    if (tokens == 0) {
+        return false;
+    }
+    --tokens;
+    core::at(recent, next_slot) = {.ip = ip, .at = now == 0 ? 1 : now};
+    next_slot = (next_slot + 1) % kRecentAddresses;
+    conn->guard().queries_answered = 1;
+    return true;
+}
+
 } // namespace
 
 // 0x0052DD40
@@ -174,6 +219,14 @@ int on_server_query_msg(net::InboundMsgCtx* context)
         return kDone;
     }
     Hub* manager = manager_of(context);
+    // NOT ORIGINAL (round FIX-LINK; the red team's RT-C-08): a 15-byte query gets a 227-byte answer, sent to the
+    // query's source address - a reflector for forged sources. So: one answer per datagram (the original answered each
+    // of the ~86 queries one datagram can hold), answers to one address and in all rationed (query_answer_allowed), and
+    // in an internet session none to an address outside the local network (internet players browse through the
+    // master server; the query is the LAN browser's and join-by-address's).
+    if (!query_answer_allowed(context->sender_conn(), manager->in_internet_mode())) {
+        return kDone;
+    }
     const char* server_name = nullptr;
     manager->settings().get_online_settings()->fetch_setting(kServerName)->fetch_text(kUiString, &server_name, 1);
     // (the answer: gamenet_messages.h)
@@ -350,6 +403,13 @@ int handle_host_options(net::InboundMsgCtx* context)
             return kDone;
         }
         if (_stricmp(request.name.data(), player_name(player)) != 0) {
+            return kDone;
+        }
+        // NOT ORIGINAL (round FIX-LINK; the red team's RT-C-05 / -17): a first-come-first-served host kicks or bans
+        // remote players only - never the server's own (its connection is local: evicting it took the server's game
+        // down)
+        if (!player->conn() || !player->conn()->is_off_machine()) {
+            get_log("network: a kick request for the server's own player ignored");
             return kDone;
         }
         objects::Entity* skater = player_skater(player);

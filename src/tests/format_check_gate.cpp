@@ -2,6 +2,7 @@
 
 #include "tests/format_check_gate.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include "base/core/format.h"
 #include "wire/gamenet_messages.h"
 #include "wire/level_gate.h"
+#include "wire/link_seal.h"
 
 namespace format_check_gate {
 
@@ -155,16 +157,27 @@ void check_cases()
 
 void check_host_tail()
 {
+    constexpr uint64_t kToken = 0x0123456789ABCDEFULL;
     online::ProceedInfo proceed{};
     proceed.max_players_ = 8;
     std::array<uint8_t, online::kProceedInfoSize + online::level_gate::kHostTailSize> bytes{};
     util::ByteWriter writer(bytes.data(), bytes.size());
     online::write_proceed_info(writer, proceed);
-    online::level_gate::write_host_tail(writer);
-    check(writer.ok() && writer.position() == bytes.size(), "host tail: 38 bytes");
+    online::level_gate::write_host_tail(writer, kToken);
+    check(writer.ok() && writer.position() == bytes.size(), "host tail: 46 bytes");
     check(online::level_gate::has_host_tail(bytes.data(), bytes.size()), "host tail: read back");
+    check(online::level_gate::host_token(bytes.data(), bytes.size()) == kToken, "host tail: the session token read back");
     check(!online::level_gate::has_host_tail(bytes.data(), online::kProceedInfoSize), "host tail: THUG2's 32 bytes alone");
-    check(!online::level_gate::has_host_tail(bytes.data(), bytes.size() - 1), "host tail: cut short");
+    check(online::level_gate::host_token(bytes.data(), online::kProceedInfoSize) == 0,
+          "host tail: THUG2's / THUGPRO's 32 bytes - no token (our client seals nothing)");
+    check(online::level_gate::host_token(bytes.data(), bytes.size() - 1) == 0, "host tail: token cut short - none");
+    // an older host of ours (tail protocol 1, 6 bytes): ours, but no token - no seal, no announcement (RT-D-4)
+    std::array<uint8_t, online::kProceedInfoSize + 6> first{};
+    std::copy_n(bytes.begin(), first.size(), first.begin());
+    first[online::kProceedInfoSize + 4] = 1;
+    first[online::kProceedInfoSize + 5] = 0;
+    check(online::level_gate::has_host_tail(first.data(), first.size()), "host tail: protocol 1 still a host of ours");
+    check(online::level_gate::host_token(first.data(), first.size()) == 0, "host tail: protocol 1 has no token");
     // THUG2's reader of the proceed reads its 32 bytes as before (what THUG2 and THUGPRO clients do)
     util::ByteReader reader(bytes.data(), bytes.size());
     online::ProceedInfo read{};
@@ -172,6 +185,47 @@ void check_host_tail()
     std::array<uint8_t, online::kProceedInfoSize + online::level_gate::kHostTailSize> other = bytes;
     other[online::kProceedInfoSize] ^= 1U;
     check(!online::level_gate::has_host_tail(other.data(), other.size()), "host tail: another tag");
+    check(online::level_gate::host_token(other.data(), other.size()) == 0, "host tail: another tag - no token");
+}
+
+// Round FIX-LINK: the session seal's wire form and the rule each connection applies (wire/link_seal.h).
+void check_link_seal()
+{
+    namespace seal = wire::link_seal;
+    constexpr uint64_t kToken = 0xFEEDFACECAFEBEEFULL;
+    std::array<uint8_t, seal::kSealSize + 4> packet{};
+    check(seal::write_seal(packet, kToken), "seal: written");
+    packet[seal::kSealSize] = 0x09; // (a clock stamp after it)
+    uint64_t token = 0;
+    check(seal::read_seal(packet, &token) == seal::Opening::kSealed && token == kToken, "seal: read back");
+    check(packet[0] == seal::kSealId && packet[1] == 8 && packet[2] == 0, "seal: framed as message 201 of 8 bytes");
+    check(!seal::write_seal(std::span<uint8_t>(packet).first(seal::kSealSize - 1), kToken), "seal: no room - not written");
+    // a connection without a token (THUG2's and THUGPRO's peers): everything as it is - even a datagram that starts
+    // like a seal (their ids end at 159: never)
+    const std::array<uint8_t, 5> plain = {0x09, 0x01, 0x00, 0x52, 0x00};
+    check(seal::judge(plain, 0, false) == seal::Verdict::kPass, "seal: no token - a THUG2 packet passes");
+    check(seal::judge(packet, 0, false) == seal::Verdict::kPass, "seal: no token - nothing judged");
+    // a connection given a token, not yet proved: plain datagrams pass (an older client of ours, THUG2's, THUGPRO's)
+    check(seal::judge(plain, kToken, false) == seal::Verdict::kPass, "seal: token given, not proved - plain passes");
+    check(seal::judge(packet, kToken, false) == seal::Verdict::kStrip, "seal: the right token - stripped");
+    std::array<uint8_t, seal::kSealSize + 4> forged = packet;
+    forged[5] ^= 0x40U;
+    check(seal::judge(forged, kToken, false) == seal::Verdict::kDrop, "seal: another token - dropped");
+    // a sealed connection: only its token
+    check(seal::judge(plain, kToken, true) == seal::Verdict::kDrop, "seal: sealed - a plain (forged) packet dropped");
+    check(seal::judge(forged, kToken, true) == seal::Verdict::kDrop, "seal: sealed - the wrong token dropped");
+    check(seal::judge(packet, kToken, true) == seal::Verdict::kStrip, "seal: sealed - its token stripped");
+    check(seal::judge(std::span<const uint8_t>(packet).first(seal::kSealSize - 1), kToken, true) == seal::Verdict::kDrop,
+          "seal: sealed - a cut seal dropped");
+    // addresses (network byte order): the LAN's and the internet's
+    auto address = [](uint32_t a, uint32_t b, uint32_t c, uint32_t d) { return a | (b << 8U) | (c << 16U) | (d << 24U); };
+    check(wire::is_private_address(address(192, 168, 1, 20)) && wire::is_private_address(address(10, 0, 0, 1)) &&
+              wire::is_private_address(address(172, 20, 3, 4)) && wire::is_private_address(address(127, 0, 0, 1)) &&
+              wire::is_private_address(address(169, 254, 9, 9)),
+          "addresses: private ones");
+    check(!wire::is_private_address(address(172, 32, 0, 1)) && !wire::is_private_address(address(8, 8, 8, 8)) &&
+              !wire::is_private_address(address(25, 1, 2, 3)) && !wire::is_private_address(address(192, 169, 0, 1)),
+          "addresses: public ones");
 }
 
 void check_announcement()
@@ -244,6 +298,7 @@ int run()
     check_table();
     check_cases();
     check_host_tail();
+    check_link_seal();
     check_announcement();
     return failures();
 }

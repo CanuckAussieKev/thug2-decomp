@@ -15,6 +15,7 @@
 #include "engine/net/net_lists.h"
 #include "engine/net/net_messages.h"
 #include "engine/net/net_metrics.h"
+#include "engine/net/net_stamps.h"
 
 namespace net {
 
@@ -33,6 +34,20 @@ struct PacketBuffer {
 
 // (The local searches over Conn's lists have vtables holding only a destructor that resets it - 0x004559D0 /
 // 0x00455A80, 0x004559E0 / 0x00455AB0, 0x004559F0 / 0x00455AE0, 0x00455A00 / 0x00455B10: not kept.)
+
+// NOT ORIGINAL - what round FIX-LINK keeps for a connection (the red team's RT-C-01, -05, -06, -07; after the
+// original's 0x3D20 bytes): the session seal (wire/link_seal.h), when the record was made, what the peer makes us hold,
+// the clock stamps' run (net_stamps.h).
+struct LinkGuard {
+    uint64_t token = 0;          // the session token (0: none - THUG2's / THUGPRO's peers, or not given yet)
+    bool sealed_in = false;      // the peer proved the token: its datagrams without it are dropped
+    bool sealed_out = false;     // ours to it carry the token
+    uint32_t seal_drops = 0;     // datagrams dropped for the seal
+    uint32_t opened_at = 0;      // when the record was made (ms)
+    uint32_t held_ahead = 0;     // bytes of sequenced messages held until their turn (with their bookkeeping)
+    stamps::Run stamp_run{};     // clock stamps that didn't fit (a client's record of its host)
+    uint8_t queries_answered = 0; // server queries answered from this record (a record lives for its datagrams)
+};
 
 // NetLink::Conn: one end of a connection, as an App keeps it (0x3D20 bytes). Its methods: net_conn.cpp.
 // (Formerly `Conn`, a view of its fields at their offsets.)
@@ -165,6 +180,8 @@ struct Conn {
     [[nodiscard]] uint32_t last_timestamp_in() const { return last_timestamp_in_; }
     uint32_t& timestamp_out() { return timestamp_out_; }
     [[nodiscard]] uint32_t timestamp_out() const { return timestamp_out_; }
+    LinkGuard& guard() { return guard_; }
+    [[nodiscard]] const LinkGuard& guard() const { return guard_; }
 
 private:
     memory::ListNode normal_msgs_{};    // +0x00 links: PendingMsg* at +0x14, send time at +0x18
@@ -206,6 +223,7 @@ private:
     // a broadband link's bandwidth (bytes per second): what a connection starts with
     static constexpr int kBroadbandBandwidth = 400000;
     int link_speed_{kBroadbandBandwidth}; // +0x3D1C bytes per second
+    LinkGuard guard_{};                   // NOT ORIGINAL (round FIX-LINK)
 };
 
 } // namespace net

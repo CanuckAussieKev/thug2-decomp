@@ -139,9 +139,34 @@ int on_announcement_msg(net::InboundMsgCtx* context)
     if (!conn) {
         return net::kResultConsumed;
     }
+    // (round FIX-LINK, the red team's RT-D-3: the player's kind is settled by its join - an announcement only from a
+    // connection that proved our session token (a forger with its address can't make a THUG2 / THUGPRO player "ours"
+    // and lift the outbound check from it), not from THUGPRO's connection request, once, and before the join request)
+    const auto found = peers().find(conn->hdl());
+    Hub* hub = online_hub();
+    const char* refusal = nullptr;
+    if (!conn->guard().sealed_in) {
+        refusal = "the connection hasn't our session token";
+    } else if (found == peers().end()) {
+        refusal = "no connection request on it";
+    } else if (found->second.kind == PeerKind::kThugpro) {
+        refusal = "THUGPRO's connection request";
+    } else if (found->second.complete()) {
+        refusal = "announced already";
+    } else if (hub && hub->roster().has_entry_for(conn)) {
+        refusal = "after the join request";
+    }
+    if (refusal) {
+        static int last_logged = -1; // (one line per connection, not one per message)
+        if (last_logged != conn->hdl()) {
+            last_logged = conn->hdl();
+            get_log("online level gate: a level announcement from connection %d refused (%s)", conn->hdl(), refusal);
+        }
+        return net::kResultConsumed;
+    }
     util::ByteReader reader(context->body(), context->body_size());
     AnnouncementPiece piece;
-    PeerLevels& peer = peers()[conn->hdl()];
+    PeerLevels& peer = found->second;
     if (!read_piece(reader, &piece) || !add_piece(&peer, piece)) {
         get_log("online level gate: a level announcement from connection %d not read (piece at %u)", conn->hdl(),
                 piece.first);
@@ -210,7 +235,9 @@ std::string session_refusal(uint32_t level)
 
 void announce_if_ours(net::Guest* client, const uint8_t* body, uint32_t size, bool off_machine)
 {
-    if (!client || !off_machine || !has_host_tail(body, size)) {
+    // (round FIX-LINK, the red team's RT-D-4: only to a host that gave this connection a session token - a tail of
+    // our protocol 2, not the constant 6 bytes alone; older hosts of ours and anything else hear nothing)
+    if (!client || !off_machine || host_token(body, size) == 0) {
         return;
     }
     const std::vector<LevelRecord> levels = own_table().announced();

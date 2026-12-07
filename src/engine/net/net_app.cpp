@@ -14,6 +14,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <random>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -39,6 +40,8 @@
 #include "base/core/checked_index.h"
 #include "base/core/span_copy.h"
 #include "base/core/format.h"
+#include "platform/run_log.h"
+#include "wire/link_seal.h"
 
 namespace net {
 
@@ -49,7 +52,10 @@ constexpr int kDefaultMaxQueued = 5;
 constexpr unsigned kConnBytes = 0x3D20;
 // (the original's allocations: sizeof on x64 - a connection's block is the original's 0x3D20 bytes, more than the
 // record needs on the 32-bit build, or the record's size where that is bigger)
-static_assert(core::layout_32bit(sizeof(PendingMsg) == kQueuedMsgBytes && sizeof(Conn) <= kConnBytes), "the original allocates this many bytes");
+// (NOT ORIGINAL: plus round FIX-LINK's LinkGuard after the original's fields)
+static_assert(core::layout_32bit(sizeof(PendingMsg) == kQueuedMsgBytes &&
+                                 sizeof(Conn) <= kConnBytes + sizeof(LinkGuard) + alignof(LinkGuard)),
+              "the original allocates this many bytes");
 constexpr unsigned kConnBlockBytes = std::max(kConnBytes, static_cast<unsigned>(sizeof(Conn)));
 
 using memory::ListNode;
@@ -744,19 +750,153 @@ Conn* AppHost::opened_link(LinkTarget link_target)
     const auto flags = link_target.flags;
     Conn* conn = nullptr;
     push_network_heap();
-    if (open_links_ < peer_cap_) {
+    // NOT ORIGINAL: the records counted (the original compared open_links_, which nothing raised, with the cap)
+    if (link_room(static_cast<uint32_t>(ip), (flags & Conn::kFlagForeign) != 0)) {
         void* memory = memory::alloc(kConnBlockBytes);
-        conn = memory ? construct_conn(memory, flags) : nullptr; // (not checked for null)
-        Expects(conn != nullptr);
-        conn->set_remote_ip(static_cast<uint32_t>(ip));
-        conn->set_port_no(port);
-        conn->set_hdl(fetch_unused_slot_id());
-        owner_app(conn) = this;
-        conn->set_last_heard_from(frame_clock::get_time());
-        append_last(&circuits_, &conn->app_node());
+        conn = memory ? construct_conn(memory, flags) : nullptr; // (NOT ORIGINAL: null when the heap is full - the
+                                                                 // original's Expects ended the game)
+        if (conn) {
+            conn->set_remote_ip(static_cast<uint32_t>(ip));
+            conn->set_port_no(port);
+            conn->set_hdl(fetch_unused_slot_id());
+            owner_app(conn) = this;
+            conn->set_last_heard_from(frame_clock::get_time());
+            conn->guard().opened_at = frame_clock::get_time();
+            append_last(&circuits_, &conn->app_node());
+        }
     }
     pop_heap();
     return conn;
+}
+
+// NOT ORIGINAL (round FIX-LINK) - see opened_link.
+bool AppHost::link_room(uint32_t ip, bool foreign)
+{
+    if (peer_cap_ <= 0) {
+        return false; // (as the original: a cap of 0 makes nothing)
+    }
+    int outsiders = 0;
+    int outsiders_here = 0;
+    int links = 0;
+    int links_here = 0;
+    lists::Hunt<Conn> search;
+    for (Conn* conn = search.head_element(&circuits_); conn; conn = search.following_item()) {
+        const bool here = conn->is_off_machine() && conn->remote_ip() == ip;
+        if (conn->is_outsider()) {
+            ++outsiders;
+            outsiders_here += here ? 1 : 0;
+        } else {
+            ++links;
+            links_here += here ? 1 : 0;
+        }
+    }
+    if (foreign) {
+        return outsiders < kMaxOutsiders && outsiders_here < kMaxOutsidersPerAddress;
+    }
+    return links < peer_cap_ && links_here < kMaxLinksPerAddress;
+}
+
+bool AppHost::admits_outsider(std::span<const uint8_t> packet)
+{
+    constexpr size_t kTransportWord = 2; // (a clock stamp's or an ack's body: no length field)
+    util::ByteReader reader(packet);
+    while (reader.remaining() > 0) {
+        const auto id = static_cast<wire::MessageId>(reader.u8());
+        const bool bookkeeping = id == wire::MessageId::kClockStamp || id == wire::MessageId::kAck;
+        if (!bookkeeping && dispatcher_.runs_for_outsiders(id)) {
+            return true;
+        }
+        constexpr char kNoLength = 1; // (the Hub's message flag: net_access_c.h kMsgNoLength)
+        const bool has_length = !supervisor_ || (supervisor_->get_msg_options(id) & kNoLength) == 0;
+        if (has_length) {
+            const uint16_t length = reader.u16();
+            if (!reader.ok() || !reader.skip(length)) {
+                return false;
+            }
+        } else if (!bookkeeping || !reader.skip(kTransportWord)) {
+            return false; // (a message without a length runs to the end: nothing after it to walk)
+        }
+    }
+    return false;
+}
+
+std::optional<std::span<const uint8_t>> AppHost::open_datagram(Conn* conn, std::span<const uint8_t> packet)
+{
+    LinkGuard& guard = conn->guard();
+    switch (::wire::link_seal::judge(packet, guard.token, guard.sealed_in)) {
+    case ::wire::link_seal::Verdict::kStrip:
+        if (!guard.sealed_in) {
+            get_log("network: connection %d sealed - its datagrams carry our session token both ways", conn->hdl());
+        }
+        guard.sealed_in = true;
+        guard.sealed_out = true;
+        return packet.subspan(::wire::link_seal::kSealSize);
+    case ::wire::link_seal::Verdict::kDrop:
+        if (guard.seal_drops++ == 0) {
+            get_log("network: a datagram for connection %d without its session token dropped (forged, or from an "
+                    "earlier session)", conn->hdl());
+        }
+        return std::nullopt;
+    case ::wire::link_seal::Verdict::kPass:
+    default:
+        return packet;
+    }
+}
+
+bool AppHost::may_hold(Conn* conn, size_t bytes)
+{
+    size_t held = conn->guard().held_ahead;
+    lists::Hunt<BulkStreamNode> search;
+    for (BulkStreamNode* link = search.head_element(&conn->received_streams()); link; link = search.following_item()) {
+        held += static_cast<size_t>(std::max(link->msg_meta()->extent(), 0));
+    }
+    if (held + bytes > kConnHoldBudget) {
+        return false;
+    }
+    memory::Arena* heap = ram_stats()->network_heap();
+    return heap && heap->largest_free() >= bytes + kNetHeapReserve;
+}
+
+size_t AppHost::packet_limit(const Conn* conn)
+{
+    constexpr size_t limit = 0x512; // (a packet being built: net_access_c.h kMaxPacketSize)
+    return conn->guard().sealed_out ? limit - ::wire::link_seal::kSealSize : limit;
+}
+
+uint64_t AppHost::issue_token(Conn* conn)
+{
+    // (the operating system's random source: std::random_device is rand_s / BCryptGenRandom on Windows, MSVC and
+    // MinGW alike - not the game's rand())
+    std::random_device random;
+    uint64_t token = 0;
+    while (token == 0) {
+        token = (uint64_t{random()} << 32U) | uint64_t{random()};
+    }
+    conn->guard().token = token;
+    conn->guard().sealed_in = false;
+    conn->guard().sealed_out = false;
+    return token;
+}
+
+void AppHost::arm_seal(Conn* conn, uint64_t token)
+{
+    if (token == 0) {
+        return;
+    }
+    conn->guard().token = token;
+    conn->guard().sealed_out = true;
+    get_log("network: the host gave this connection a session token - our datagrams carry it");
+}
+
+Conn* AppHost::sealed_conn_at(uint32_t ip, uint16_t port)
+{
+    lists::Hunt<Conn> search;
+    for (Conn* conn = search.head_element(&circuits_); conn; conn = search.following_item()) {
+        if (conn->guard().sealed_out && conn->guard().token != 0 && conn->remote_ip() == ip && conn->port_no() == port) {
+            return conn;
+        }
+    }
+    return nullptr;
 }
 
 void AppHost::set_send_task(std::unique_ptr<tasks::SchedulerTask> value) { send_task_ = std::move(value); }
