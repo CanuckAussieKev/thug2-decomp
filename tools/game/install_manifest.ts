@@ -45,15 +45,15 @@ const SKIP = new Set([
 ]);
 const PARTYMOD = new Set(["sdl2.dll", "gamecontrollerdb.txt"]);
 
-type Kind = "exe" | "partymod" | "game";
+export type Kind = "exe" | "partymod" | "game";
 
-interface FileEntry {
+export interface FileEntry {
     size: number;
     sha256: string;
     kind: Kind;
 }
 
-function skipped(top: string): boolean {
+export function skipped(top: string): boolean {
     const low = top.toLowerCase();
     // (a Ghidra project kept in the game folder: its lock files)
     const ghidraLock = LOCAL.ghidraProject ? `${LOCAL.ghidraProject.toLowerCase()}.lock` : null;
@@ -66,7 +66,7 @@ export function gameRoot(folder: string): string {
     return findInstall(folder, "thug2") ?? folder;
 }
 
-function kind(rel: string): Kind {
+export function kind(rel: string): Kind {
     const low = rel.toLowerCase();
     if (EXE_NAMES.has(low)) return "exe";
     return PARTYMOD.has(low) ? "partymod" : "game";
@@ -146,12 +146,18 @@ function make(game: string, out: string): number {
     return 0;
 }
 
-function check(game: string, manifestPath: string, list: number): number {
-    const all = (JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as { manifest: Record<string, FileEntry> })
-        .manifest;
-    const root = gameRoot(game);
-    const scanned = scan(root);
-    // The executables apart: which one this is, by its hash; the rest compared file by file.
+// What differs between a scanned install and a manifest's files (the executables apart: `exes` are the scanned ones; the
+// rest compared file by file without regard to case). The installer's source check (tools/installer) uses it too.
+export interface ManifestDiff {
+    exes: Map<string, FileEntry>;
+    reference: Map<string, FileEntry>;
+    missing: string[];
+    extra: string[];
+    changed: string[];
+    same: number;
+}
+
+export function compareToManifest(all: Record<string, FileEntry>, scanned: Map<string, FileEntry>): ManifestDiff {
     const exes = new Map([...scanned].filter(([, f]) => f.kind === "exe"));
     const files = new Map([...scanned].filter(([, f]) => f.kind !== "exe"));
     const reference = new Map(Object.entries(all).filter(([, f]) => f.kind !== "exe"));
@@ -171,7 +177,21 @@ function check(game: string, manifestPath: string, list: number): number {
         .filter((k) => reference.get(refLower.get(k)!)!.sha256 !== files.get(haveLower.get(k)!)!.sha256)
         .map((k) => refLower.get(k)!)
         .sort(byCodePoint);
-    const same = common.length - changed.length;
+    return { exes, reference, missing, extra, changed, same: common.length - changed.length };
+}
+
+// The known-executables table's line for a hash (null: not a build this project knows).
+export function knownExe(sha: string): [boolean, string] | null {
+    return KNOWN_EXES.get(sha) ?? null;
+}
+
+function check(game: string, manifestPath: string, list: number): number {
+    const all = (JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as { manifest: Record<string, FileEntry> })
+        .manifest;
+    const root = gameRoot(game);
+    const scanned = scan(root);
+    const { exes, reference, missing, extra, changed, same } = compareToManifest(all, scanned);
+    const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
     const byKind = (paths: readonly string[]): string => {
         const counts = new Map<string, number>();
