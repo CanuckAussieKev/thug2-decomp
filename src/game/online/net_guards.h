@@ -13,7 +13,8 @@
 // THUGPRO's DLL handles them in its DispatchMessage hook (the special item and animation checks are its
 // "BUGFIX(MORTEN)"s - idea from Morten1337's thugpro_proxy, written here in our own way):
 //   - 0x29 a skater's primary animation: one that isn't loaded is played as `default` (THUGPRO's choice).
-//   - 0x77 / 0x78 a special item made / destroyed: dropped when its details structure doesn't exist.
+//   - 0x77 a special item made: dropped when its details structure doesn't exist (THUGPRO checks 0x78 too, whose
+//     details THUG2 never filled: not here - the destroy handler doesn't read them).
 //   - 0x33 the start info / 0x34 the game info: a game mode not in mode_info (THUGPRO's race, gold) is played as
 //     free skate (netlobby) - THUG2's apply_match_style would leave the game mode empty.
 //   - 0x33 the start info / 0x46 a change of level: a level whose load script doesn't exist (THUGPRO's own levels)

@@ -18,6 +18,7 @@
 #include "game/goals/goal_manager.h"
 #include "game/online/gamenet_handler_util.h"
 #include "game/online/net_game_state.h"
+#include "game/rider/special_item.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/skate_net.h"
 #include "platform/run_log.h"
@@ -25,6 +26,8 @@
 #include "wire/message_ids.h"
 
 namespace online::guards {
+
+static_assert(inbound::kSpecialItemSlots == objects::PickupItemHandler::kItems);
 
 namespace {
 constexpr size_t kLoggedLimit = 4096;

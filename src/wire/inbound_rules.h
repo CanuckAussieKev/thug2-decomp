@@ -80,6 +80,8 @@ enum Needs : uint8_t {
 };
 
 constexpr size_t kMaxFields = 4;
+// A skater's special item slots (PickupItemHandler::kItems: net_guards.cpp checks they agree).
+constexpr int32_t kSpecialItemSlots = 2;
 
 struct MessageRule {
     MessageId id = MessageId::kNone;

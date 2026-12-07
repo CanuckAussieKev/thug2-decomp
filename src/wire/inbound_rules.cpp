@@ -52,6 +52,7 @@ constexpr uint16_t kPlayerArrivedAppearanceAt = kPlayerArrivedHeaderSize;
 constexpr uint16_t kPlayerArrivedTeamAt = 0x19;
 constexpr uint16_t kSpinModelObjectAt = 12;
 constexpr uint16_t kItemObjectAt = 8;
+constexpr uint16_t kItemSlotAt = 9;
 constexpr uint16_t kWordObjectAt = 4; // 0x3E / 0x41: a word, then the object id
 constexpr uint16_t kTerrainSoundTableAt = 6;
 constexpr uint16_t kTagStolenThiefAt = 4;
@@ -80,10 +81,13 @@ constexpr auto kRules = std::to_array<MessageRule>({
     {.id = kHideGeom, .min_size = kHideGeomSize, .field_count = 1, .fields = {is(kWordObjectAt, kI8, kSkater)}},
     {.id = kAnimSpeed, .min_size = kAnimSpeedSize, .field_count = 1, .fields = {is(kWordObjectAt, kI8, kSkater)}},
     {.id = kSpinModel, .min_size = kSpinModelSize, .field_count = 1, .fields = {is(kSpinModelObjectAt, kI8, kSkater)}},
-    {.id = kCreateSpecialItem, .min_size = kSpecialItemSize, .field_count = 2,
-     .fields = {is(kSpecialItemParamsAt, kU32, kStructure), is(kItemObjectAt, kI8, kSkater)}},
+    // (the slot indexes the skater's two item slots; 0x78's params aren't read - THUG2 never filled them, and ours
+    // send 0 - so only 0x77's are checked, TP-R8; THUGPRO's own hook checks 0x78's too)
+    {.id = kCreateSpecialItem, .min_size = kSpecialItemSize, .field_count = 3,
+     .fields = {is(kSpecialItemParamsAt, kU32, kStructure), is(kItemObjectAt, kI8, kSkater),
+                range(kItemSlotAt, kI8, 0, kSpecialItemSlots - 1)}},
     {.id = kDestroySpecialItem, .min_size = kSpecialItemSize, .field_count = 2,
-     .fields = {is(kSpecialItemParamsAt, kU32, kStructure), is(kItemObjectAt, kI8, kSkater)}},
+     .fields = {is(kItemObjectAt, kI8, kSkater), range(kItemSlotAt, kI8, 0, kSpecialItemSlots - 1)}},
     {.id = kCancelSpins, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
     {.id = kSparksOn, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},
     {.id = kSparksOff, .min_size = 1, .field_count = 1, .fields = {is(0, kI8, kSkater)}},

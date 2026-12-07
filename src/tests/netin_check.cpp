@@ -1015,6 +1015,12 @@ void unit_cases()
     }
     finding("0x77 unknown item details", MessageId::kCreateSpecialItem, false,
             with(valid(MessageId::kCreateSpecialItem, false), 0, 4, 0xBAD), kDrop);
+    finding("0x78 destroy with params 0 (THUG2's) passes", MessageId::kDestroySpecialItem, false,
+            with(valid(MessageId::kDestroySpecialItem, false), 0, 4, 0), kPass);
+    finding("0x78 slot 2 (two slots: core::at past them)", MessageId::kDestroySpecialItem, false,
+            with(valid(MessageId::kDestroySpecialItem, false), 9, 1, 2), kDrop);
+    finding("0x77 slot -1", MessageId::kCreateSpecialItem, false,
+            with(valid(MessageId::kCreateSpecialItem, false), 9, 1, 0xFF), kDrop);
     finding("0x33 unknown level leaves", MessageId::kSessionBrief, false,
             with(valid(MessageId::kSessionBrief, false), online::kSessionBriefLevelAt, 4, 0xBAD), kLeaveServer);
     {
