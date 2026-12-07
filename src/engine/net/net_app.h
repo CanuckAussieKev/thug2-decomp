@@ -206,6 +206,11 @@ struct AppHost {
     // 0x00456BA0: bind the socket to `port` on any address (if it's taken: report, and take any free port), and
     // note the address it got. (`address` isn't used.) False (reported) on failure.
     bool get_bind(uint32_t address, uint16_t port);
+    // NOT ORIGINAL: with this on (the LAN test's -lan-loopback: game/online/lan_test.h) every socket binds 127.0.0.1
+    // only - two games on one PC reach each other, nothing else can reach them, and Windows has no firewall question to
+    // ask for a program that listens on no network address. Off: any address, as the original.
+    static void set_bind_loopback_only(bool on);
+    [[nodiscard]] static bool bind_loopback_only();
     // 0x00456D90: a new SeqQueuedMsg (null if out of memory).
     static gsl::owner<SeqQueuedMsg*> new_queued_msg(wire::MessageId id, uint16_t length, const void* data,
                                                     wire::MessageGroup group, uint8_t compression);

@@ -209,6 +209,11 @@ if(TARGET thug2_fs_win32)
     target_link_libraries(thug2_automation_file_check PRIVATE thug2_fs_win32)
 endif()
 
+# NOT ORIGINAL - thug2_lan_text_check.exe: the LAN test's text parts - the command line's words, which addresses are LAN
+# ones, the game modes' names (src/tests/lan_text_check.cpp).
+add_executable(thug2_lan_text_check lan_text_check.cpp "${PROJECT_SOURCE_DIR}/src/game/online/lan_text.cpp")
+target_include_directories(thug2_lan_text_check PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
 # NOT ORIGINAL - thug2_crash_check.exe: the game's crash report (src/platform/crash.h) caused on purpose, a few calls
 # deep, into thug2-decomp.log next to the check (src/tests/crash_check.cpp; `thug2_crash_check [kind]`).
 if(TARGET thug2_platform)
