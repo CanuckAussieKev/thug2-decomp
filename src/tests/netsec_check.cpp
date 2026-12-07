@@ -13,6 +13,8 @@
 //      kind - never a script body or a pointer.
 //   4. The file-deletion chain: a 0x48 DeleteMemCardFile with a path outside Save\ through the real handler, a
 //      network-started script asking for it, and the save path rule on its own - the file survives each.
+//   5. (round RT-C) The transport: a host fed datagrams from many source ports (a scripted transport, no socket) makes
+//      a connection record for each - the peer cap isn't counted. This case states the CURRENT (open) behaviour.
 //   thug2_netsec_check [--fuzz <count>]   (exit 0: all passed)
 
 #include <algorithm>
@@ -39,6 +41,11 @@
 #include "game/online/thugpro_peer.h"
 #include "wire/play_messages.h"
 #include "engine/net/net_dispatcher.h"
+#include "engine/net/net_conn.h"
+#include "engine/net/net_lists.h"
+#include "engine/net/net_server.h"
+#include "engine/net/transport.h"
+#include "engine/memory/mem.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
@@ -478,6 +485,106 @@ void check_file_deletion()
     fs::remove_all(folder, error);
 }
 
+// --- 5. round RT-C: the transport's connections per sender address ----------------------------------------------
+// A transport with no network (transport.h): every socket call succeeds, and receive_from hands out the datagrams
+// queued here, each from its own address, then "nothing waiting".
+class ScriptedTransport final : public net::Transport {
+public:
+    struct Datagram {
+        std::vector<uint8_t> bytes;
+        net::SocketAddress from;
+    };
+    std::vector<Datagram> queued;
+    size_t next = 0;
+
+    net::SocketId open_datagram() override { return 1; }
+    int set_non_blocking(net::SocketId /*socket*/) override { return 0; }
+    int allow_broadcast(net::SocketId /*socket*/) override { return 0; }
+    int bind(net::SocketId /*socket*/, const net::SocketAddress& /*address*/) override { return 0; }
+    int name_of(net::SocketId /*socket*/, net::SocketAddress* /*address*/, int* /*length*/) override { return 0; }
+    int connect(net::SocketId /*socket*/, const net::SocketAddress& /*address*/) override { return 0; }
+    int send(net::SocketId /*socket*/, const void* /*data*/, int length, int /*flags*/) override { return length; }
+    int send_to(net::SocketId /*socket*/, const void* /*data*/, int length, int /*flags*/,
+                const net::SocketAddress& /*to*/) override
+    {
+        return length;
+    }
+    int receive(net::SocketId socket, void* buffer, int size, int flags) override
+    {
+        net::SocketAddress from{};
+        int length = sizeof(from);
+        return receive_from(socket, buffer, size, flags, &from, &length);
+    }
+    int receive_from(net::SocketId /*socket*/, void* buffer, int size, int /*flags*/, net::SocketAddress* from,
+                     int* from_length) override
+    {
+        if (next >= queued.size()) {
+            error_ = net::kErrorWouldBlock;
+            return net::kSocketError;
+        }
+        const Datagram& datagram = queued[next++];
+        const int length = std::min(size, static_cast<int>(datagram.bytes.size()));
+        std::memcpy(buffer, datagram.bytes.data(), static_cast<size_t>(length));
+        *from = datagram.from;
+        *from_length = sizeof(net::SocketAddress);
+        return length;
+    }
+    int close(net::SocketId /*socket*/) override { return 0; }
+    int last_error() override { return error_; }
+    uint32_t parse_address(const char* /*text*/) override { return 0; }
+    const char* address_text(uint32_t /*address*/) override { return "0.0.0.0"; }
+    const net::HostEntry* find_host(const char* /*name*/) override { return nullptr; }
+    const char* host_name(const net::HostEntry* /*host*/) override { return ""; }
+    uint32_t host_first_address(const net::HostEntry* /*host*/) override { return 0; }
+
+private:
+    int error_ = 0;
+};
+
+int count_connections(net::AppHost* app)
+{
+    int count = 0;
+    net::ConnSearch search;
+    for (const net::Conn* conn = app->begin_conn_walk(&search); conn; conn = net::AppHost::step_conn_walk(&search)) {
+        ++count;
+    }
+    return count;
+}
+
+// RT-C-01 (open - this case EXPECTS THE CURRENT BEHAVIOUR and fails once a cap is added; then flip it): a host makes
+// a connection record (0x3D20 bytes from the network heap) for every datagram from an address it doesn't know, before
+// any message in it is read - the App's peer cap (set_peer_cap: the session's 20) is never reached because nothing
+// counts the open links (AppHost::open_links_ is only ever zeroed, in the original too: 0x004597C0 compares +0x1454
+// and never increments it). One sender with many source ports - no spoofing needed - fills the network heap within a
+// frame; AppHost::opened_link's Expects then ends the game.
+void check_connection_cap()
+{
+    static ScriptedTransport scripted;
+    net::install_transport(scripted);
+    memory::Hub* pull = memory::Hub::get_pull();
+    pull->enter_heap_scope(pull->network_heap());
+    constexpr int kAppFlags = 0x01 | 0x04 | 0x10; // broadcast, dynamic resend, foreign (start_host_session's, LAN)
+    gsl::owner<net::HostEnd*> server = memory::make_owned<net::HostEnd>(kAppFlags);
+    pull->leave_heap_scope();
+    check(server->prepare_all(), "RT-C-01: the host app starts on the scripted transport");
+    constexpr int kPeerCap = 20; // (Hub::make_server_app's max_clients for the game's session: kPeerLimit)
+    server->set_peer_cap(kPeerCap);
+    constexpr int kSenders = 60;
+    constexpr uint32_t kAttackerIp = 0x0A00000A; // one address (10.0.0.10), many source ports
+    for (int i = 0; i < kSenders; ++i) {
+        // the smallest datagram the App takes: a latency response with an empty body (any 3 bytes would do)
+        scripted.queued.push_back({.bytes = {0x02, 0x00, 0x00},
+                                   .from = net::ipv4(kAttackerIp, static_cast<uint16_t>(40000 + i))});
+    }
+    server->pull_inbound();
+    const int made = count_connections(server);
+    std::printf("RT-C-01: %d datagrams from %d source ports of one address -> %d connection records (peer cap %d), "
+                "%d bytes of network heap held until the next frame\n",
+                kSenders, kSenders, made, kPeerCap, made * 0x3D20);
+    check(made == kSenders, "RT-C-01 (current behaviour): one connection record per unknown sender, no cap");
+    check(made > kPeerCap, "RT-C-01 (current behaviour): the App's peer cap doesn't bound the records");
+}
+
 void set_up()
 {
     // (as the game's start-up does: the memory manager and its heaps, the symbol table, the script pools)
@@ -505,6 +612,7 @@ int main(int argc, char** argv)
     check_allowlist();
     check_decoder(fuzz_count);
     check_file_deletion();
+    check_connection_cap();
     std::printf("netsec check: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
