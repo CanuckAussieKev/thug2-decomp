@@ -53,14 +53,14 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Bouncy objects (cones, trash cans, boxes) | Static, no collision | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
 | Collision on moving objects and vehicles | Missing (skater passes through) | Where the original had collision | Original | Where the original had collision |
 | Ride cars locked to a head (Obj_LockToObject) | n/a | Missing: they stay put | Missing | Original: Santa Monica's ferris wheel turns, its cars hang upright (THAW's no_rotate, added to THUG2's lock) and carry their grind rails |
-| Proximity areas (things that appear or switch near you) | Original (watched by generated ghost objects) | Missing: their scripts run once at the start | Original (THUG2 node) | Missing |
+| Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them) | Missing: their scripts run once at the start | Original (THUG2 node) | Missing |
 | Ladders and ledges (hang, climb) | n/a | n/a | Original | Missing (ClimbingNode) |
 | Skitching | n/a | n/a | Original (THUG2's cars) | Missing |
 | Particles (smoke, steam, sparks, fire) | Missing | Missing (emitters left out) | Original where THUG2 has the texture | Converted (those there at the start); THUG2 texture of the same name or a stand-in |
 | Sound effects | Missing | Missing | Mostly original (THUG2 ships THUG1's level sounds; 29 missing) | Missing (glass: HitGlassPane2x, which THUG2 has too) |
 | Ambient sound emitters | Missing | Missing | Original | Missing (Casino's EmitterObjects) |
 | Music, ambient streams | Missing (THUG2's soundtrack plays) | Missing | Missing | Missing |
-| Goals, career, pickups (letters, tapes, stat points) | Missing | Missing | Missing | Missing |
+| Goals, career, pickups (letters, tapes, stat points) | THUGPRO's goal scripts where it has any (TP-70) | THUGPRO's goal scripts (TP-70): generic score goals, Jnk / Sch letters and combos | THUGPRO's goal scripts (TP-70): the goals THUGPRO kept (SD race, SJ competition...) | THUGPRO's goal scripts (TP-70) but those naming its goal peds |
 | Cutscenes, panels, skater-state scripts | Missing | Missing | Missing | Missing |
 | Object variables (Obj_Var*) | Missing | Missing | (THUG2 has them) | (THUG2 has them) |
 | Lighting | Original (THPS3's lights) | Original | Original; LevelLights missing | Stand-in (THUG2's default; THAW's time of day not converted) |
@@ -204,7 +204,7 @@ nodes, run by THUG2's code.
   defaults play.
 
 **Scripts**
-- Goal manager calls (and conditions on them: false), panels, printf, cutscene cameras, MakeSkaterGoto / KillSkater.
+- Goal manager calls (and conditions on them: false - but GoalManager_HasWonGoal, THUG2's own, kept), panels, printf, cutscene cameras, MakeSkaterGoto / KillSkater.
 - THUG1 level / career flags (FetchMarker, SetFlag...).
 - 29 IngestSound calls of sounds THUG2 lacks. Music and voice streams.
 - Classic levels: DuplicateTrigger gap sectors get the trigger script of the node they link to (as THUG1).
@@ -330,7 +330,7 @@ Formats marked "not identified" haven't been looked into yet.
    birds. The biggest job.
 5. **Gameplay gaps.**
    - Collision on THPS3's moving objects, and its bouncy physics.
-   - THPS4's and THAW's proximity areas (THPS3's approach: watcher ghost objects).
+   - THPS4's and THAW's proximity areas (THPS3's and THUG1's approach: THUG2's own ProximNodes).
    - Linked ride cars (Obj_LockToObject: THPS4, THUG1) - kept since translator-fixes; not seen working yet.
    - THAW's ladders, skitching, rail speed-ups (RailAccelerate) and EmitterObjects.
    - Object variables (THPS3, THPS4) mapped to THUG2's tags.
