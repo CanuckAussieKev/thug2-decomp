@@ -35,6 +35,7 @@ constexpr std::size_t kMaxIntegerDigits = 9;
 constexpr std::size_t kMaxNumberTextLength = 10;
 
 constexpr int kMaxWaitSeconds = 3600; // the longest timeout a command takes, in seconds
+constexpr int kMaxLanPlayers = 16;    // waitfor lanplayers: the most players it waits for
 constexpr int kMaxHoldFrames = 3600;
 constexpr int kMaxPressFrames = 600;
 constexpr int kMaxStallFrames = 36000;
@@ -387,6 +388,14 @@ bool parse_waitfor(const CommandWords& words, OrderCode& command, std::string* e
         command.condition = Condition::kInGame;
     } else if (what == "lan") {
         command.condition = Condition::kLan;
+    } else if (what == "lanplayers") {
+        command.condition = Condition::kLanPlayers;
+        int players = 0;
+        if (count < 3 || !read_count(::core::at(tokens, 2), 1, kMaxLanPlayers, &players)) {
+            return fail_with(error, "waitfor lanplayers <n> [seconds]");
+        }
+        command.target = ::core::at(tokens, 2);
+        next = 3;
     } else if (what == "pt") {
         command.condition = Condition::kPathReference; // (round MV: the asked reference saved)
     } else if (what == "level" || what == "menu" || what == "focus") {

@@ -14,7 +14,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   or stops with a report; a second pull changes nothing. `status` says which files differ and which way. Hand-marked
   lights (and a file's `"outside": "none"`) are never replaced by a draft, a collect, an install (`--force` too) or a
   pull - `light_merge.ts`.
-- `lan_test.ps1 [-Level BO] [-Mode combomambo] [-Address 127.0.0.1] -Steps "host: lan_chat hi", "join: lan_chat hello", "host: lan_level zoo", "both: wait 300"` -
+- `lan_test.ps1 [-Level BO] [-Mode combomambo] [-Address 127.0.0.1] -Steps "host: lan_chat hi | join: lan_chat hello | host: lan_level zoo | both: wait 300"` (steps separated by `|`) -
   a two-instance LAN test (game/online/lan_test.h): the host in C:\Games\THUG2-1 and the joiner in C:\Games\THUG2-2 (`-HostGame` /
   `-JoinGame`), both held under the game lock by the caller (`game_lock.ps1 -Action acquire -Owner <you> -Game <folder>`, a build
   deployed with `deploy_build.ps1 -NoEditorTools`), muted, behind other windows, `allow_multiple_instances=1`. It starts the

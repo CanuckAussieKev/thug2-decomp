@@ -80,6 +80,8 @@ bool condition_holds(const OrderCode& command)
     }
     case Condition::kLan:
         return online::lan_test::game_up();
+    case Condition::kLanPlayers:
+        return online::lan_test::game_up() && online::lan_test::player_count() >= std::atoi(command.target.c_str());
     case Condition::kPathReference: {
         // (round MV) the reference `pt ref` asked for is saved
         const render::rt::path::PathReferenceRequest asked = render::rt::path::path_reference_request();
@@ -404,9 +406,9 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         const auto arg = [&](std::size_t i) { return i < command.params.size() ? command.params[i].text : std::string(); };
         bool done = false;
         if (command.target == "host_lan") {
-            done = online::lan_test::host(arg(0), arg(1), &failed);
+            done = online::lan_test::host_game(arg(0), arg(1), &failed);
         } else if (command.target == "join_lan") {
-            done = online::lan_test::join(arg(0), &failed);
+            done = online::lan_test::join_game(arg(0), &failed);
         } else if (command.target == "lan_chat") {
             done = online::lan_test::chat(arg(0), &failed);
         } else {

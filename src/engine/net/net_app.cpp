@@ -2,6 +2,8 @@
 // connection list and the app's tasks.
 
 #include "engine/net/net_app.h"
+#include "platform/run_log.h"
+#include <string>
 #include "base/core/layout_32bit.h"
 #include "wire/message_ids.h"
 #include "base/core/enum_ops.h"
@@ -263,6 +265,14 @@ void for_each_target(AppHost* app, int handle, Accepts accepts, Queue queue)
         }
     } else {
         Conn* conn = app->find_conn_with_id(handle); // (not checked for null)
+        if (conn == nullptr) { // (LANTEST diagnosis: what the connections are when the one asked for isn't there)
+            std::string handles;
+            lists::Hunt<Conn> look;
+            for (Conn* each = look.head_element(&app->circuits()); each; each = look.following_item()) {
+                handles += " " + std::to_string(each->hdl());
+            }
+            get_log("net: put_on_outbox to connection %d - not there; the connections:%s", handle, handles.c_str());
+        }
         if (accepts(conn)) {
             queue(conn);
         }

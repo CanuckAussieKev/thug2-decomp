@@ -112,6 +112,7 @@ class Struct;
 //   lan_chat <text>                       a chat line to the other players (in a LAN game only)
 //   lan_level <level>                     the level change the host options ask for (in a LAN game only)
 //   waitfor lan [seconds]                 until the LAN game is up (the host serving / the client joined, the skater there)
+//   waitfor lanplayers <n> [seconds]      until the LAN game has at least n players
 //   (the LAN commands are the only ones that run in a network game besides wait / waitfor / echo / quit - and only in
 //   a LAN one; every other command stays refused while a game is online or a network one)
 //   echo <text>                           logged and shown as the result (a marker for tools)
@@ -197,7 +198,7 @@ enum class Op : uint8_t {
     kCollisionProbe, // colprobe
     kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
 };
-enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan };
+enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };
 
 struct Param {
     enum class Kind : uint8_t { kBitMark, kInteger, kFloat, kChars, kName } kind{};

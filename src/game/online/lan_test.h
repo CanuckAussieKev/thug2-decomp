@@ -33,9 +33,9 @@ namespace online::lan_test {
 
 // Host a LAN game now (the main menu up): `level` (with or without Load_; "" - the network preferences' own) and `mode`
 // ("" - likewise). False, and why, if it can't be done (no menu, an unknown level or mode, already in a game).
-bool host(const std::string& level, const std::string& mode, std::string* why);
+bool host_game(const std::string& level, const std::string& mode, std::string* why);
 // Join the LAN game at `address` now (the main menu up).
-bool join(const std::string& address, std::string* why);
+bool join_game(const std::string& address, std::string* why);
 // A chat line from the local player to the others (a LAN game only).
 bool chat(const std::string& text, std::string* why);
 // The host asks for the level (a LAN game only): the level change the host options' level item makes.
@@ -43,6 +43,8 @@ bool change_level(const std::string& level, std::string* why);
 
 // A LAN network game is on and its level is up (the lobby's or a level's, the skater there).
 bool game_up();
+// The players in the LAN game (the local ones too; 0 when none is on).
+int player_count();
 // A network game is on and it is a LAN one (not internet).
 bool in_lan_game();
 

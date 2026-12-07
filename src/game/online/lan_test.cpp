@@ -75,6 +75,7 @@ struct State {
     int starting_frames_ = 0;
     bool reported_late_ = false;
     uint32_t logged_level_ = 0;
+    int logged_players_ = -1;
 };
 
 State& state()
@@ -165,6 +166,7 @@ void arm(bool hosting)
     state().starting_frames_ = 0;
     state().reported_late_ = false;
     state().logged_level_ = 0;
+    state().logged_players_ = -1;
 }
 
 // -lan-loopback / [network] lan_loopback=1: every socket on 127.0.0.1 only (no firewall question, nothing off this PC).
@@ -230,7 +232,7 @@ void follow_start(Hub* hub)
     State& st = state();
     if (st.phase_ == Phase::kStarting) {
         ++st.starting_frames_;
-        if (in_lan_game() && hub != nullptr && objects::find_object(kSkater) != nullptr &&
+        if (in_lan_game() && hub != nullptr && hub->cleared_to_start() && objects::find_object(kSkater) != nullptr &&
             (!st.hosting_ || hub->get_on_server())) {
             st.phase_ = Phase::kUp;
             get_log("lan test: %s up - %s", st.hosting_ ? "the host is" : "the client is",
@@ -245,8 +247,12 @@ void follow_start(Hub* hub)
         // (each level the game moves to, once)
         if (const modules::Skate* skate = modules::Skate::sole(); skate != nullptr && skate->level() != st.logged_level_) {
             st.logged_level_ = skate->level();
-            const char* name = script::look_up_hash_name(skate->level());
-            get_log("lan test: level %s", name != nullptr ? name : "(unnamed)");
+            const char* name = Hub::level_list_name(skate->level());
+            get_log("lan test: level %s (0x%08X)", name != nullptr ? name : "?", skate->level());
+        }
+        if (const int players = player_count(); players != st.logged_players_) {
+            st.logged_players_ = players;
+            get_log("lan test: %d player(s) in the game", players);
         }
     }
 }
@@ -270,7 +276,7 @@ public:
                 const Want want = st.want_;
                 st.want_ = Want::kNothing;
                 std::string why;
-                const bool ok = want == Want::kHost ? host(st.level_, st.mode_, &why) : join(st.address_, &why);
+                const bool ok = want == Want::kHost ? host_game(st.level_, st.mode_, &why) : join_game(st.address_, &why);
                 if (!ok) {
                     get_log("lan test: %s refused - %s", want == Want::kHost ? "-host-lan" : "-join-lan", why.c_str());
                 }
@@ -288,9 +294,15 @@ bool in_lan_game()
     return hub != nullptr && hub->in_net_game() && hub->is_local_network_play() != 0 && !hub->in_internet_mode();
 }
 
+int player_count()
+{
+    Hub* hub = online_hub();
+    return in_lan_game() && hub != nullptr ? hub->roster().count_players() : 0;
+}
+
 bool game_up() { return state().phase_ == Phase::kUp && in_lan_game(); }
 
-bool host(const std::string& level, const std::string& mode, std::string* why)
+bool host_game(const std::string& level, const std::string& mode, std::string* why)
 {
     auto fail = [&](const std::string& text) {
         get_log("lan test: host refused - %s", text.c_str());
@@ -334,7 +346,7 @@ bool host(const std::string& level, const std::string& mode, std::string* why)
     return true;
 }
 
-bool join(const std::string& address, std::string* why)
+bool join_game(const std::string& address, std::string* why)
 {
     auto fail = [&](const std::string& text) {
         get_log("lan test: join refused - %s", text.c_str());

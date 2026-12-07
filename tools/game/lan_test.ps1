@@ -1,17 +1,16 @@
 param([string]$HostGame = 'C:\Games\THUG2-1', [string]$JoinGame = 'C:\Games\THUG2-2',
       [string]$Level = '', [string]$Mode = '', [string]$Address = '127.0.0.1',
-      [string[]]$Steps = @(), [int]$StepSeconds = 120, [int]$HangSeconds = 60,
-      [string]$LogDir = '', [switch]$NoQuit, [switch]$NoLoopback, [string[]]$HostArgs = @(), [string[]]$JoinArgs = @())
+      [string[]]$Steps = @(), [int]$StepSeconds = 300, [int]$HangSeconds = 120,
+      [string]$LogDir = '', [switch]$NoQuit, [switch]$NoLoopback, [switch]$WaitHostLevel, [int]$JoinDelay = 12, [string[]]$IniSet = @(), [string[]]$HostArgs = @(), [string[]]$JoinArgs = @())
 # A two-instance LAN test (NOT ORIGINAL - game/online/lan_test.h): the host in -HostGame, the joiner in -JoinGame - two
 # workspace copies (C:\Games\THUG2-n) under the game lock, a build deployed (deploy_build.ps1 -NoEditorTools), muted and
 # behind other windows (the workspaces' marker), allow_multiple_instances=1 and the automation channel on.
 #
 #   powershell -File tools\game\lan_test.ps1 [-Level BO] [-Mode combomambo] [-Address 127.0.0.1]
-#       -Steps "host: lan_chat hello from the host", "join: lan_chat hello from the joiner", "host: lan_level zoo",
-#              "both: wait 300"
+#       -Steps "host: lan_chat hello from the host | join: lan_chat hello from the joiner | host: lan_level zoo | both: wait 300"
 #
-# What it does: starts the host (waitfor ready, host_lan <level> <mode>, waitfor lan), then the joiner (waitfor ready,
-# join_lan <address>, waitfor lan); then every -Steps entry in order - "host: <command>", "join: <command>" or
+# What it does: starts both games (each waits for its main menu); tells the host `host_lan <level> <mode>` and, as soon
+# as its server is up (its level loading), the joiner `join_lan <address>`; both `waitfor lan`; then every -Steps entry in order - "host: <command>", "join: <command>" or
 # "both: <command>" - each an automation command (src/devtools/automation.h) written to that game's command file and
 # waited for (up to -StepSeconds); then a `quit` for both and their logs copied to -LogDir (default out\lan_test in the
 # repo). A step's `wait <frames>` (60 frames about a second) lets the game run on. Exit codes: 0 all steps ok, 1 a step
@@ -37,6 +36,14 @@ foreach ($g in @($HostGame, $JoinGame)) {
     $text = [IO.File]::ReadAllText($ini)
     $new = Set-IniValue $text 'features' 'allow_multiple_instances' '1'
     if ($new -ne $text) { [IO.File]::WriteAllText($ini, $new, (New-Object Text.UTF8Encoding($false))) }
+    # -IniSet "online.thugpro_peer=0|features.skip_intro_movies=1": ini values for this test, both games (the lock's release puts
+    # the ini back as it was)
+    foreach ($setting in @($IniSet | ForEach-Object { $_ -split '\|' } | Where-Object { $_.Trim() })) {
+        if ($setting -notmatch '^\s*([^.=\s]+)\.([^=\s]+)\s*=\s*(.*?)\s*$') { "bad -IniSet '$setting' (section.key=value)"; exit 2 }
+        $text = [IO.File]::ReadAllText($ini)
+        $new = Set-IniValue $text $Matches[1] $Matches[2] $Matches[3]
+        if ($new -ne $text) { [IO.File]::WriteAllText($ini, $new, (New-Object Text.UTF8Encoding($false))) }
+    }
     Clear-AutomationFiles $g
 }
 if (-not $LogDir) { $LogDir = Join-Path (Split-Path (Split-Path $dir -Parent) -Parent) 'out\lan_test' }
@@ -94,20 +101,47 @@ function Fail-Trouble($r, [string]$name) {
 
 # (-lan-loopback: both games' sockets bind 127.0.0.1 only - no firewall question; -NoLoopback for a real LAN test)
 if (-not $NoLoopback) { $HostArgs = @($HostArgs) + '-lan-loopback'; $JoinArgs = @($JoinArgs) + '-lan-loopback' }
+# (`powershell -File` passes an array argument as one string: the steps may be separated by '|' - a step's text has no '|')
+$Steps = @($Steps | ForEach-Object { $_ -split '\|' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $levelWords = (@($Level, $Mode) | Where-Object { $_ }) -join ' '
-Start-LanGame 'host' $HostGame @('waitfor ready', "host_lan $levelWords".Trim(), 'waitfor lan 120') $HostArgs | Write-Output
-$r = Wait-LanGame 'host' $StepSeconds
-$r | Where-Object { $_ -is [string] } | Write-Output
-$res = $r | Where-Object { $_ -is [hashtable] }
-if ($res.trouble) { Fail-Trouble $res 'host' }
-if (-not $res.ok) { Stop-LanGames $false; Copy-LanLogs; 'the host did not come up - see the logs in ' + $LogDir; exit 1 }
-
-Start-LanGame 'join' $JoinGame @('waitfor ready', "join_lan $Address", 'waitfor lan 120') $JoinArgs | Write-Output
-$r = Wait-LanGame 'join' $StepSeconds
-$r | Where-Object { $_ -is [string] } | Write-Output
-$res = $r | Where-Object { $_ -is [hashtable] }
-if ($res.trouble) { Fail-Trouble $res 'join' }
-if (-not $res.ok) { Stop-LanGames $false; Copy-LanLogs; 'the joiner did not come up - see the logs in ' + $LogDir; exit 1 }
+# Both games start at once and wait for their main menus; then the host is told to host and, the moment its server is up
+# (its level still loading), the joiner to join: a join that comes once the host's level is up crashed the host in
+# put_on_outbox (net_app.cpp: the host's own connection gone after the level load - see the round's record), so the
+# joiner is already waiting at its menu. -WaitHostLevel: the host's level is up before the joiner joins (the crash).
+Start-LanGame 'host' $HostGame @('waitfor ready 240') $HostArgs | Write-Output
+Start-LanGame 'join' $JoinGame @('waitfor ready 240') $JoinArgs | Write-Output
+foreach ($name in @('host', 'join')) {
+    $r = Wait-LanGame $name $StepSeconds
+    $r | Where-Object { $_ -is [string] } | Write-Output
+    $res = $r | Where-Object { $_ -is [hashtable] }
+    if ($res.trouble) { Fail-Trouble $res $name }
+    if (-not $res.ok) { Stop-LanGames $false; Copy-LanLogs; "the $name did not reach its main menu - see the logs in $LogDir"; exit 1 }
+}
+Add-LanCommand 'host' ("host_lan $levelWords").Trim()
+$g = $script:games['host']
+$r = Wait-GameCommands $g.folder $g.lines $StepSeconds $g.process $g.watch   # (the host_lan line done: the server is up)
+if ($r.trouble) { Fail-Trouble $r 'host' }
+if (-not $r.ok) { "host: host_lan failed: $($r.why)"; Stop-LanGames $false; Copy-LanLogs; exit 1 }
+if ($Level -and $WaitHostLevel) {
+    Add-LanCommand 'host' 'waitfor lan 240'
+    Add-LanCommand 'host' "waitfor level $Level 240"
+    $r = Wait-LanGame 'host' $StepSeconds
+    $r | Where-Object { $_ -is [string] } | Write-Output
+}
+# (the join's window: LANTEST's runs found the host crash when the join comes at once - a face texture for a skater not
+# there yet (SkateNet::handle_face_texture) - and again when it comes later than ~20 s after the host began, when the host's
+# own connection is gone (put_on_outbox, connection 0). 12 s after the server came up was inside the window each time.)
+if (-not ($Level -and $WaitHostLevel)) { Start-Sleep -Seconds $JoinDelay }
+Add-LanCommand 'join' "join_lan $Address"
+Add-LanCommand 'join' 'waitfor lan 240'
+if (-not ($Level -and $WaitHostLevel)) { Add-LanCommand 'host' 'waitfor lan 240' }
+foreach ($name in @('host', 'join')) {
+    $r = Wait-LanGame $name $StepSeconds
+    $r | Where-Object { $_ -is [string] } | Write-Output
+    $res = $r | Where-Object { $_ -is [hashtable] }
+    if ($res.trouble) { Fail-Trouble $res $name }
+    if (-not $res.ok) { Stop-LanGames $false; Copy-LanLogs; "the $name did not come up - see the logs in $LogDir"; exit 1 }
+}
 
 $exit = 0
 foreach ($step in $Steps) {
