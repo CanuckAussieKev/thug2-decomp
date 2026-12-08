@@ -183,9 +183,10 @@ function parseCol(data: Uint8Array, file: string): ColSummary {
             max[i] = Math.max(max[i]!, o.bbox[4 + i]!);
         }
     }
-    const ground = (px: number, py: number, pz: number): number | null => {
+    const ground = (px: number, py: number, pz: number, only?: (object: number) => boolean): number | null => {
         let best: number | null = null;
         for (const o of col.objects) {
+            if (only && !only(o.checksum)) continue;
             const b = o.bbox;
             if (!(b[0]! - 1 <= px && px <= b[4]! + 1 && b[2]! - 1 <= pz && pz <= b[6]! + 1)) continue;
             const vs = o.verts;
@@ -304,6 +305,7 @@ function emptySide(label: string, key: string, def: LevelDef): LevelSide {
             const n = def.names.get(k);
             return n ? [ck(n)] : [];
         }),
+        goalsScript: def.names.get("goals_script") ? ck(def.names.get("goals_script")!) : 0,
         flagValues: new Map(),
         col: null,
         scn: null,

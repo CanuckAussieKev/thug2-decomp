@@ -26,6 +26,15 @@
 import { expandIncludes } from "thug2-level-converter-core/level_port/nodes.ts";
 import { Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import { nameChecksum } from "thug2-level-converter-core/level_port/qb_data.ts";
+import {
+    type Assume,
+    emptyOps,
+    type NodeOps,
+    nodeOps,
+    PRO_SET_LEVELS,
+    proSetsOff,
+    pruneForNet,
+} from "./level_parity_net.ts";
 
 // --- what a side holds ------------------------------------------------------------------------------------------------
 
@@ -69,8 +78,8 @@ export interface ColSummary {
     >;
     min: [number, number, number];
     max: [number, number, number];
-    /** the highest collidable face under (x, z) at or below y + 30, or null */
-    ground(x: number, y: number, z: number): number | null;
+    /** the highest collidable face under (x, z) at or below y + 30, or null (`only`: the objects to look at) */
+    ground(x: number, y: number, z: number, only?: (object: number) => boolean): number | null;
 }
 
 export interface LevelSide {
@@ -89,11 +98,14 @@ export interface LevelSide {
     bigLevel: boolean;
     tallLevel: boolean;
     levelScripts: number[]; // startup / setup / goals scripts the level structure names
+    goalsScript?: number; // the goals script the level structure names (0 / missing: none)
     flagValues: Map<number, number>; // numeric values of the level-option flag globals this side knows
     col: ColSummary | null;
     scn: { file: string; bytes: number; digest: string } | null;
     sources: string[]; // where each part came from (for the record)
     problems: string[]; // what could not be read
+    /** set for the network view (netView): what exists and runs in a network game; the checks then count only that */
+    world?: NetWorld;
 }
 
 // --- results ----------------------------------------------------------------------------------------------------------
@@ -109,6 +121,8 @@ export interface Check {
     theirs: string;
     consequence: string; // what the players see (desync / cant-play) or why it doesn't matter (benign)
     detail: string[]; // more lines (kept short; the tool prints at most DETAIL_LINES)
+    /** the same item counted as a single-player game has it (everything in the files): informational, never the verdict */
+    single?: { status: Status; ours: string; theirs: string };
 }
 
 export const DETAIL_LINES = 14;
@@ -396,8 +410,12 @@ function check(
 }
 const match = (item: string, what: string): Check => check(item, "match", what, what, "", []);
 
+const byNameCache = new WeakMap<readonly NodeRec[], Map<number, NodeRec>>();
 function byName(nodes: readonly NodeRec[]): Map<number, NodeRec> {
+    const had = byNameCache.get(nodes);
+    if (had) return had;
     const m = new Map<number, NodeRec>();
+    byNameCache.set(nodes, m);
     for (const n of nodes) if (n.name && !m.has(n.name)) m.set(n.name, n);
     return m;
 }
@@ -618,7 +636,9 @@ export function ctfCheck(o: LevelSide, t: LevelSide): Check | null {
 
 export function triggerChecks(o: LevelSide, t: LevelSide): Check[] {
     const out: Check[] = [];
-    const net = (s: LevelSide) => sideNodes(s).filter((n) => n.flags.has(K.NetEnabled) && n.trigger !== 0);
+    // (an AbsentInNetGames node's trigger never runs in a network game: trigger_component.cpp)
+    const net = (s: LevelSide) =>
+        sideNodes(s).filter((n) => n.flags.has(K.NetEnabled) && n.trigger !== 0 && !s.world?.absent.has(n.name));
     const a = net(o);
     const b = net(t);
     const x = byName(sideNodes(o));
@@ -705,8 +725,16 @@ export function triggerChecks(o: LevelSide, t: LevelSide): Check[] {
 
 export function graffitiCheck(o: LevelSide, t: LevelSide): Check | null {
     const item = "graffiti trick objects (TrickObject name -> Cluster)";
+    // In a network game only the trick objects ParseNodeArray registers: LevelGeometry nodes and rails (rail_manager
+    // add_from_node_array), not AbsentInNetGames (node_object_cfuncs.cpp set_up_level_geometry).
     const objs = (s: LevelSide) =>
-        sideNodes(s).filter((n) => n.flags.has(K.TrickObject) || n.struct.get(K.TrickObject) !== undefined);
+        sideNodes(s).filter(
+            (n) =>
+                (n.flags.has(K.TrickObject) || n.struct.get(K.TrickObject) !== undefined) &&
+                (!s.world ||
+                    (!s.world.absent.has(n.name) &&
+                        (n.cls === C.LevelGeometry || n.cls === K.RailNode || n.cls === K.ClimbingNode))),
+        );
     const a = objs(o);
     const b = objs(t);
     if (a.length === 0 && b.length === 0) return null;
@@ -857,12 +885,27 @@ export function nodeSetChecks(o: LevelSide, t: LevelSide): Check[] {
         return out;
     }
     // Which differences touch what a player stands on or rides: rails, climbing, level geometry objects, kill / restart
-    const touching = (names: number[], from: Map<number, NodeRec>) =>
+    // (network view: a rail counts only when it is there in a network game - CreatedAtStart or created, not absent;
+    // restarts always: the spawn walk takes absent ones too)
+    const touching = (names: number[], from: Map<number, NodeRec>, s: LevelSide) =>
         names.filter((h) => {
             const c = from.get(h)!.cls;
-            return c === K.RailNode || c === K.ClimbingNode || c === K.Restart;
+            if (c === K.Restart) return true;
+            return (c === K.RailNode || c === K.ClimbingNode) && (!s.world || onlineState(s, h) !== "off");
         }).length;
-    const sync = touching(ours, x) + touching(theirs, y) + movedRails;
+    const movedCounted = o.world
+        ? [...x].filter(([h, n]) => {
+              const m = y.get(h);
+              return (
+                  m?.pos &&
+                  n.pos &&
+                  dist(m.pos, n.pos) > POS_NEAR &&
+                  (n.cls === K.RailNode || n.cls === K.ClimbingNode) &&
+                  (onlineState(o, h) !== "off" || onlineState(t, h) !== "off")
+              );
+          }).length
+        : movedRails;
+    const sync = touching(ours, x, o) + touching(theirs, y, t) + movedCounted;
     out.push(
         check(
             item,
@@ -878,27 +921,30 @@ export function nodeSetChecks(o: LevelSide, t: LevelSide): Check[] {
     return out;
 }
 
-export function optionChecks(o: LevelSide, t: LevelSide): Check | null {
-    const items = (s: LevelSide) => {
-        const out: { key: string; flags: number[]; scripts: number[] }[] = [];
-        for (const [key, value] of s.globals) {
-            if (!Array.isArray(value) || value.length === 0) continue;
-            if (
-                !value.every(
-                    (v) => v instanceof Struct && v.get("FLAG") !== undefined && v.get("toggle_script") !== undefined,
-                )
+/** A level's host options: each `*_option_items` global's FLAGs and on / off toggle scripts. */
+export function optionItemsOf(s: LevelSide): { key: string; flags: number[]; scripts: number[] }[] {
+    const out: { key: string; flags: number[]; scripts: number[] }[] = [];
+    for (const [key, value] of s.globals) {
+        if (!Array.isArray(value) || value.length === 0) continue;
+        if (
+            !value.every(
+                (v) => v instanceof Struct && v.get("FLAG") !== undefined && v.get("toggle_script") !== undefined,
             )
-                continue;
-            const flags = value.map((v) => nameValue((v as Struct).get("FLAG")));
-            const scripts = value.flatMap((v) => {
-                const ts = (v as Struct).get("toggle_script");
-                if (!(ts instanceof Struct)) return [];
-                return [nameValue(ts.get("on_script")), nameValue(ts.get("off_script"))];
-            });
-            out.push({ key: s.names.get(key) ?? String(key), flags, scripts });
-        }
-        return out;
-    };
+        )
+            continue;
+        const flags = value.map((v) => nameValue((v as Struct).get("FLAG")));
+        const scripts = value.flatMap((v) => {
+            const ts = (v as Struct).get("toggle_script");
+            if (!(ts instanceof Struct)) return [];
+            return [nameValue(ts.get("on_script")), nameValue(ts.get("off_script"))];
+        });
+        out.push({ key: s.names.get(key) ?? String(key), flags, scripts });
+    }
+    return out;
+}
+
+export function optionChecks(o: LevelSide, t: LevelSide): Check | null {
+    const items = optionItemsOf;
     const a = items(o);
     const b = items(t);
     if (a.length === 0 && b.length === 0) return null;
@@ -940,6 +986,134 @@ export function optionChecks(o: LevelSide, t: LevelSide): Check | null {
     );
 }
 
+/** The lines of a and b outside their longest common subsequence (as written): what differs between two scripts. */
+export function changedLines(a: ScriptRec | undefined, b: ScriptRec | undefined): string[] {
+    if (!a || !b) return [...(a?.lines ?? []), ...(b?.lines ?? [])];
+    const x = a.keys;
+    const y = b.keys;
+    if (x.length * y.length > 4_000_000) return [...a.lines, ...b.lines];
+    const table: Uint32Array[] = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i--)
+        for (let j = y.length - 1; j >= 0; j--)
+            table[i]![j] = x[i] === y[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+    const out: string[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < x.length && j < y.length) {
+        if (x[i] === y[j]) {
+            i++;
+            j++;
+        } else if (table[i + 1]![j]! >= table[i]![j + 1]!) out.push(a.lines[i++]!);
+        else out.push(b.lines[j++]!);
+    }
+    while (i < x.length) out.push(a.lines[i++]!);
+    while (j < y.length) out.push(b.lines[j++]!);
+    return out;
+}
+
+/** What a script difference does in a game, from the commands in its changed lines (the most serious one). */
+export type Effect =
+    | "world"
+    | "skater"
+    | "other"
+    | "unread"
+    | "goals"
+    | "gaps / score"
+    | "sound / effects"
+    | "structure";
+export const EFFECT_ORDER: Effect[] = [
+    "world",
+    "skater",
+    "other",
+    "unread",
+    "goals",
+    "gaps / score",
+    "sound / effects",
+    "structure",
+];
+const DESYNC_EFFECTS = new Set<Effect>(["world", "skater", "other"]);
+const EFFECT_RULES: [Effect, RegExp][] = [
+    [
+        "world",
+        /\b(?:Create|Kill|Shatter\w*|THUGPRO_ForceCreate|THUGPRO_SafeKill|SafeKill|ForceCreate|Obj_MoveTo\w*|Obj_Move\w*|Obj_FollowPath\w*|Obj_Rotate\w*|Obj_Rot[XYZ]|Obj_WaitRotate|Obj_SetPosition|Obj_SetOrientation|SetTerrain\w*|Die|Obj_Visible|Obj_Invisible|Obj_ClearGeoms|Obj_EnableCollision|Obj_DisableCollision|Obj_\w*Collision\w*|Hide|Show|SetFlag|UnSetFlag|SetGlobalFlag|UnSetGlobalFlag|Obj_SpawnScript\w*|SpawnScript\w*|RunScriptOnObject|Obj_KillSpawnedScript|KillSpawnedScript)\b/i,
+    ],
+    [
+        "skater",
+        /\b(?:\w*KillSkater\w*|Teleport\w*|ResetSkaters|MakeSkaterGo\w*|SetSpeed|BounceSkater\w*|Skater_\w*|SetSkaterVelocity|OverrideSkaterSpeed|Obj_ApplyImpulse|Vibrate\w*|DoAnim|\w*Exception\w*|SetTrickName|Jump|PauseSkaters|UnPauseSkaters|SetSlomo|StopSkitch|Obj_AllowSkitching|DoCarPlantBoost)\b|N\.Skater\b/i,
+    ],
+    ["goals", /\b(?:GoalManager_\w+|goal_\w+|AddGoal_\w+|StartGoal\w*|\w*_Goal\w*)\b/i],
+    ["gaps / score", /\b(?:StartGap|EndGap|CheckGap|\w*Gap\w*|\w*Score\w*|\w*Points\w*|MoMoney|DuplicateTrigger)\b/i],
+    [
+        "sound / effects",
+        /\b(?:\w*Sound\w*|\w*Stream\w*|\w*Music\w*|\w*Particle\w*|\w*Rumble\w*|\w*Shake\w*|\w*Camera\w*|Obj_PlayAnim|PlayAnim|\w*Anim\w*|printf|\w*Light\w*|\w*TOD\w*|\w*Fog\w*|\w*Texture\w*|\w*Splat\w*|\w*Blur\w*|\w*Message\w*|\w*ScreenElement\w*|\w*Text\w*|SetTags|GetTags|\w*Ped\w*|Obj_Set\w*Color\w*|\w*Emitter\w*|wait|Visible|Invisible|\w*DoFlash|PlayIGCCamScene|igc_\w+|Create3dArrowPointer|Display)\b/i,
+    ],
+];
+// (lines compared without spaces: the tokens are joined by spaces)
+const STRUCTURE =
+    /^(?:\}|\}else\{|\{|\}\);|\);|\)|return;|\]|\],?|\},?|script\(.*|if\(.*\)\{|\}elseif\(.*\)\{|constloop=repeat\(\);|do\{|\}while\(.*)$/;
+const CALL = /yield\*(\w+)\(/g;
+/** Commands that only ask (flags, existence, random, the trigger list): no effect of their own. */
+const QUERY =
+    /^yield\*(?:Get\w*|IsAlive|ObjectExists|GotParam|\w*Exists|Is\w+|In\w+Game|OnServer|ProfileEquals|QueryFlag|IsHost|GameModeEquals|Random\w*|wait|nullscript)\(/i;
+const LEAD = /^(?:if\(|\}elseif\(|while\(|const\w+=|!|\()*/;
+
+/**
+ * What a script difference does in a game, from the commands in its changed lines (the most serious one). A line that
+ * calls another level script is rated by that script's own lines (`resolve`, followed a few calls deep); a line no
+ * rule knows is "other".
+ */
+export function scriptEffect(
+    changed: readonly string[],
+    resolve?: (name: string) => ScriptRec | undefined,
+    seen: Set<string> = new Set(),
+): Effect {
+    let best: Effect = "structure";
+    for (const raw of changed) {
+        // (`yield* on(N.X).Command(...)`: a command run on an object - the command rates it)
+        const squeezed = raw.replace(/\s+/g, "");
+        const l = squeezed.replace(/yield\*on\([^)]*\)\./g, "yield*");
+        // a line that calls nothing (a call's argument lines, else, break...) or only asks something does nothing of
+        // its own: the line with its statement's command rates it
+        if (STRUCTURE.test(l) || !l.includes("yield*") || QUERY.test(l.replace(LEAD, ""))) continue;
+        let e: Effect | null = null;
+        for (const [effect, re] of EFFECT_RULES)
+            if (re.test(squeezed)) {
+                e = effect;
+                break;
+            }
+        if (!e && resolve) {
+            for (const m of l.matchAll(CALL)) {
+                const callee = m[1]!;
+                const rec = seen.size < 8 && !seen.has(callee.toLowerCase()) ? resolve(callee) : undefined;
+                if (!rec) continue;
+                seen.add(callee.toLowerCase());
+                const ce = scriptEffect(rec.lines, resolve, seen);
+                if (!e || EFFECT_ORDER.indexOf(ce) < EFFECT_ORDER.indexOf(e)) e = ce;
+            }
+        }
+        e ??= "other";
+        if (EFFECT_ORDER.indexOf(e) < EFFECT_ORDER.indexOf(best)) best = e;
+    }
+    return best;
+}
+
+/** A side read only part of its level's scripts (a .qb this tool cannot decode: level_parity_load "not compared"). */
+const partlyRead = (s: LevelSide) => s.problems.some((p) => p.includes("not compared"));
+
+/** scriptEffect of one difference; a script one side lacks while that side has an unread script file is "unread":
+ * the script may be in that file, the difference is not known. */
+function rateDiff(o: LevelSide, t: LevelSide, d: ScriptDiff): Effect {
+    const a = o.scripts.get(d.name);
+    const b = t.scripts.get(d.name);
+    if ((!a && partlyRead(o)) || (!b && partlyRead(t))) return "unread";
+    return scriptEffect(changedLines(a, b), resolveIn(o, t));
+}
+
+/** A script by name for scriptEffect: ours' if it has one, else THUGPRO's. */
+function resolveIn(o: LevelSide, t: LevelSide): (name: string) => ScriptRec | undefined {
+    return (name) => o.scripts.get(ck(name)) ?? t.scripts.get(ck(name));
+}
+
 export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
     if (o.scripts.size === 0 || t.scripts.size === 0)
         return [
@@ -955,24 +1129,105 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
     const names = new Set([...o.scripts.keys(), ...t.scripts.keys()]);
     const net = new Set<number>();
     for (const s of [...o.levelScripts, ...t.levelScripts]) net.add(s);
-    const marked = (h: number) => [o, t].some((side) => NET_MARKERS.some((m) => side.scripts.get(h)?.refs.has(m)));
-    for (const h of names) if (marked(h)) net.add(h);
+    if (o.world && t.world) {
+        // network view: what a network game starts (netWorld's roots), followed through the scripts as it runs them;
+        // the goals and what nodes made later run are a second set (goalOnly below)
+        net.clear();
+        for (const w of [o.world, t.world]) for (const r of [...w.roots.start, ...w.roots.triggers]) net.add(r);
+    } else {
+        const marked = (h: number) => [o, t].some((side) => NET_MARKERS.some((m) => side.scripts.get(h)?.refs.has(m)));
+        for (const h of names) if (marked(h)) net.add(h);
+    }
     const reach = closure(net, o.scripts, t.scripts);
+    const goalReach =
+        o.world && t.world
+            ? closure(
+                  [o.world, t.world].flatMap((w) => [...w.roots.goals, ...w.roots.later]),
+                  o.scripts,
+                  t.scripts,
+              )
+            : new Set<number>();
     let same = 0;
     const netDiffs: ScriptDiff[] = [];
+    const goalDiffs: ScriptDiff[] = [];
     const otherDiffs: ScriptDiff[] = [];
     for (const h of names) {
         const d = diffScript(o.scripts.get(h), t.scripts.get(h), h);
         if (d.state === "same") same++;
         else if (reach.has(h)) netDiffs.push(d);
+        else if (goalReach.has(h)) goalDiffs.push(d);
         else otherDiffs.push(d);
     }
     const out: Check[] = [];
+    const scriptName = (side: LevelSide, h: number) => {
+        const rec = side.scripts.get(h);
+        return (rec && /^script\("([^"]*)"/.exec(rec.raw.trimStart())?.[1]) || nm(side, h);
+    };
     const line = (d: ScriptDiff, side: LevelSide) =>
-        `${nm(side, d.name)}: ${d.state}${d.state === "differs" ? ` (-${d.removed} +${d.added}; ${d.first.slice(0, 140)})` : ""}`;
-    const item =
-        "level scripts that run in a network game (startup / setup / goals, anything that asks InNetGame / OnServer, what they call)";
-    if (netDiffs.length === 0) out.push(match(item, `${reach.size} scripts, all the same`));
+        `${scriptName(side, d.name)}: ${d.state}${d.state === "differs" ? ` (-${d.removed} +${d.added}; ${d.first.slice(0, 140)})` : ""}`;
+    if (o.world && netDiffs.length > 0) {
+        // network view: each differing script by what its changed lines do (scriptEffect)
+        const rated = netDiffs
+            .map((d) => ({
+                d,
+                effect: rateDiff(o, t, d),
+            }))
+            .sort((p, q) => EFFECT_ORDER.indexOf(p.effect) - EFFECT_ORDER.indexOf(q.effect));
+        const tally = new Map<Effect, number>();
+        for (const r of rated) tally.set(r.effect, (tally.get(r.effect) ?? 0) + 1);
+        const tallyText = EFFECT_ORDER.filter((e) => tally.has(e))
+            .map((e) => `${tally.get(e)} ${e}`)
+            .join(", ");
+        const serious = rated.some((r) => DESYNC_EFFECTS.has(r.effect));
+        out.push(
+            check(
+                "level scripts that run in a network game (startup / setup / goals, triggers of nodes it has, option toggles, what they call; branches it cannot take left out)",
+                serious ? "desync" : "benign",
+                `${reach.size} scripts reached, ${netDiffs.length} differ`,
+                tallyText,
+                serious
+                    ? "a script a network game runs does something else on the two machines: it makes / kills / moves level pieces, kills or moves the skater, or something this tool cannot rate (other) - the event happens differently on each screen"
+                    : "the differing scripts only change sounds / effects, gap or score handling (each player's own score) or goals (Goal Attack), or are in a file of the other side this tool cannot read (unread: not known): no known difference in the world or the skaters",
+                rated.slice(0, 24).map((r) => `[${r.effect}] ${line(r.d, o.scripts.has(r.d.name) ? o : t)}`),
+            ),
+        );
+    } else if (o.world)
+        out.push(
+            match(
+                "level scripts that run in a network game (startup / setup / goals, triggers of nodes it has, option toggles, what they call; branches it cannot take left out)",
+                `${reach.size} scripts, all the same`,
+            ),
+        );
+    const item = o.world
+        ? "level scripts that run in a network game (startup / setup / goals, triggers of nodes it has, option toggles, what they call; branches it cannot take left out)"
+        : "level scripts that run in a network game (startup / setup / goals, anything that asks InNetGame / OnServer, what they call)";
+    if (o.world) {
+        const item2 =
+            "level scripts a network game runs only in Goal Attack's goals or from nodes a script makes later (the goals script and what it names, those nodes' triggers)";
+        if (goalDiffs.length === 0) out.push(match(item2, `${goalReach.size} scripts, all the same`));
+        else {
+            const rated = goalDiffs
+                .map((d) => ({
+                    d,
+                    effect: rateDiff(o, t, d),
+                }))
+                .sort((p, q) => EFFECT_ORDER.indexOf(p.effect) - EFFECT_ORDER.indexOf(q.effect));
+            const tally = new Map<Effect, number>();
+            for (const r of rated) tally.set(r.effect, (tally.get(r.effect) ?? 0) + 1);
+            out.push(
+                check(
+                    item2,
+                    "benign",
+                    `${goalReach.size} scripts reached, ${goalDiffs.length} differ`,
+                    EFFECT_ORDER.filter((e) => tally.has(e))
+                        .map((e) => `${tally.get(e)} ${e}`)
+                        .join(", "),
+                    "they run only while a goal is played (Goal Attack; the goal list itself is the goals check) or once a script has made their node: what differs is that goal's / event's own course",
+                    rated.slice(0, 16).map((r) => `[${r.effect}] ${line(r.d, o.scripts.has(r.d.name) ? o : t)}`),
+                ),
+            );
+        }
+    } else if (netDiffs.length === 0) out.push(match(item, `${reach.size} scripts, all the same`));
     else
         out.push(
             check(
@@ -984,7 +1239,9 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
                 netDiffs.slice(0, 16).map((d) => line(d, o.scripts.has(d.name) ? o : t)),
             ),
         );
-    const itemAll = "all other level scripts (ambience, peds, cars, goals, sound)";
+    const itemAll = o.world
+        ? "all other level scripts (nothing a network game starts reaches them, or only branches it cannot take differ)"
+        : "all other level scripts (ambience, peds, cars, goals, sound)";
     if (otherDiffs.length === 0) out.push(match(itemAll, `${names.size - reach.size} scripts, all the same`));
     else
         out.push(
@@ -1021,8 +1278,24 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
             "the two collision files differ and this tool's reader could not open one of them, so HOW they differ is NOT ANALYSED: treat as a possible desync (surfaces present on one machine only)",
             [`unreadable: ${o.col.unparsed ?? t.col.unparsed}`],
         );
-    const a = o.col.objects;
-    const b = t.col.objects;
+    // network view: only the objects that are there when a network game starts (colOnline)
+    const online = (s: LevelSide) => {
+        const all = s.col!.objects;
+        if (!s.world) return { kept: all, off: [] as number[], later: [] as number[] };
+        const kept: typeof all = new Map();
+        const off: number[] = [];
+        const later: number[] = [];
+        for (const [h, v] of all) {
+            const state = colOnline(s, h);
+            if (state === "live") kept.set(h, v);
+            else if (v.faces > 0) (state === "later" ? later : off).push(h);
+        }
+        return { kept, off, later };
+    };
+    const ao = online(o);
+    const bo = online(t);
+    const a = ao.kept;
+    const b = bo.kept;
     let only = 0;
     let onlyT = 0;
     let changed = 0;
@@ -1072,6 +1345,16 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     }
     for (const h of b.keys()) if (!a.has(h)) onlyT++;
     if (onlyT) detail.push(`${onlyT} objects only in theirs`);
+    if (o.world) {
+        const names = (s: LevelSide, l: number[]) =>
+            l
+                .slice(0, 4)
+                .map((h) => nm(s, h))
+                .join(" ");
+        detail.push(
+            `not in a network game at the start (AbsentInNetGames, or not created): ours ${ao.off.length + ao.later.length} objects, theirs ${bo.off.length + bo.later.length}; of them a script a network game runs may create later: ours ${ao.later.length}${ao.later.length ? ` (${names(o, ao.later)})` : ""}, theirs ${bo.later.length}${bo.later.length ? ` (${names(t, bo.later)})` : ""}`,
+        );
+    }
     detail.push(
         `changed objects: ${changed} (${shapeChanged} other face / vertex counts); largest vertex move ${maxDelta.toFixed(3)}; faces with other flags ${flagFaces}; with other terrain ${terrainFaces}`,
     );
@@ -1111,7 +1394,18 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     detail.push(
         `world box: ours ${fmtPos(o.col.min)}..${fmtPos(o.col.max)} | theirs ${fmtPos(t.col.min)}..${fmtPos(t.col.max)}`,
     );
-    const text = (s: LevelSide) => `${s.col!.objects.size} objects, ${s.col!.bytes} bytes`;
+    const text = (s: LevelSide) =>
+        s.world
+            ? `${(s === o ? a : b).size} objects in a network game (${s.col!.objects.size} in the file)`
+            : `${s.col!.objects.size} objects, ${s.col!.bytes} bytes`;
+    if (o.world && only + onlyT + changed === 0)
+        return {
+            ...match(
+                item,
+                `${a.size} objects in a network game, the same (the files differ only in objects a network game does not have)`,
+            ),
+            detail,
+        };
     if (shared > 0 && movedShared * 5 > shared)
         return check(
             item,
@@ -1156,7 +1450,12 @@ export function groundChecks(o: LevelSide, t: LevelSide): Check | null {
                     n.restartTypes.includes(K.ctf));
             if (!spawn || !n.pos) continue;
             total++;
-            const g = s.col!.ground(n.pos[0], n.pos[1], n.pos[2]);
+            const g = s.col!.ground(
+                n.pos[0],
+                n.pos[1],
+                n.pos[2],
+                s.world ? (h) => colOnline(s, h) === "live" : undefined,
+            );
             if (g === null || n.pos[1] - g > 200) {
                 badNames[si]!.add(n.name);
                 bad.set(
@@ -1203,6 +1502,462 @@ export function sceneCheck(o: LevelSide, t: LevelSide): Check {
         "what is drawn differs (the scene file is not read by any network message; each machine's collision and nodes decide where things are)",
         [],
     );
+}
+
+// --- the network game -------------------------------------------------------------------------------------------------
+
+const C = {
+    LevelGeometry: ck("LevelGeometry"),
+    LevelObject: ck("LevelObject"),
+    CreatedAtStart: ck("CreatedAtStart"),
+    Pedestrian: ck("Pedestrian"),
+    Vehicle: ck("Vehicle"),
+    GameObject: ck("GameObject"),
+    ParticleObject: ck("ParticleObject"),
+    EmitterObject: ck("EmitterObject"),
+};
+
+/** Node classes whose thing exists only once made (CreatedAtStart or a Create): ParseNodeArray / create_from_node. */
+const MADE = new Set([
+    C.LevelGeometry,
+    C.LevelObject,
+    K.RailNode,
+    K.ClimbingNode,
+    ck("ProximNode"),
+    C.EmitterObject,
+    C.ParticleObject,
+    C.Pedestrian,
+    C.Vehicle,
+    C.GameObject,
+]);
+
+/** What a network game has of one side's level (level_parity_net.ts has the engine rules). */
+export interface NetWorld {
+    absent: Set<number>; // AbsentInNetGames nodes
+    live: Set<number>; // nodes whose object / sector / rail is there when a network game starts
+    later: Set<number>; // nodes a script a network game runs may create afterwards (triggers, option on, goals)
+    /** the scripts a network game starts: at the level's start (setup / startup, option toggles, THUGPRO's RunScript),
+     * the TriggerScripts of the nodes it has, those of nodes made later, the goals script (Goal Attack) */
+    roots: { start: number[]; triggers: number[]; later: number[]; goals: number[] };
+    startToggles: number[]; // option toggles run `off` at the start
+    unresolved: number; // Create / Kill of a name passed in: not followed
+    triggerOverride: Map<number, number>; // THUGPRO's LevelChanges: a node's TriggerScript replaced (0: removed)
+    changeNotes: string[]; // THUGPRO's LevelChanges entries, by what they do
+}
+
+const OFF_STATE: Assume = new Map([
+    ["gotparam:on", false],
+    ["gotparam:off", true],
+]);
+const ON_STATE: Assume = new Map([
+    ["gotparam:on", true],
+    ["gotparam:off", false],
+]);
+
+function scriptNameOf(rec: ScriptRec): string {
+    return /^script\("([^"]*)"/.exec(rec.raw.trimStart())?.[1] ?? "";
+}
+
+/** A side's scripts as a network game runs them: branches it cannot take left out (pruneForNet). */
+const pruned = new WeakMap<ScriptRec, Map<Assume | undefined, ScriptRec>>();
+export function netScripts(s: LevelSide, assume?: Assume): Map<number, ScriptRec> {
+    const out = new Map<number, ScriptRec>();
+    for (const [k, v] of s.scripts) {
+        let byAssume = pruned.get(v);
+        if (!byAssume) {
+            byAssume = new Map();
+            pruned.set(v, byAssume);
+        }
+        let rec = byAssume.get(assume);
+        if (!rec) {
+            const text = pruneForNet(v.raw, assume);
+            rec = text === v.raw ? v : scriptRec(text, v.file);
+            byAssume.set(assume, rec);
+        }
+        out.set(k, rec);
+    }
+    return out;
+}
+
+/** The scripts reached from `roots` in one side's scripts, not entering `stop`. */
+function reachOne(
+    roots: Iterable<number>,
+    scripts: ReadonlyMap<number, ScriptRec>,
+    stop: ReadonlySet<number>,
+): Set<number> {
+    const seen = new Set<number>();
+    const todo = [...roots];
+    while (todo.length) {
+        const h = todo.pop()!;
+        if (seen.has(h) || !scripts.has(h)) continue;
+        seen.add(h);
+        for (const r of scripts.get(h)!.refs) if (scripts.has(r) && !stop.has(r) && !seen.has(r)) todo.push(r);
+    }
+    return seen;
+}
+
+/** Kills then creates of one group of scripts (a node a script both kills and creates ends created). */
+function applyOps(
+    s: LevelSide,
+    live: Set<number>,
+    ops: NodeOps,
+    absent: ReadonlySet<number>,
+    into?: Set<number>,
+): void {
+    const nodes = sideNodes(s);
+    const text = new Map<number, string>();
+    for (const n of nodes) if (n.name) text.set(n.name, (s.names.get(n.name) ?? "").toLowerCase());
+    const has = new Set(text.keys());
+    const prefixed = (p: string) => [...text].filter(([, t]) => t !== "" && t.startsWith(p)).map(([h]) => h);
+    const created = new Set<number>();
+    for (const h of ops.create) if (has.has(h)) created.add(h);
+    for (const p of ops.createPrefix) for (const h of prefixed(p)) created.add(h);
+    if (!into) {
+        for (const h of ops.kill) if (!created.has(h)) live.delete(h);
+        for (const p of ops.killPrefix) for (const h of prefixed(p)) if (!created.has(h)) live.delete(h);
+    }
+    for (const h of created) if (!absent.has(h)) (into ?? live).add(h);
+}
+
+/** What exists and runs in a network game, on one side (ours with its own wrapper scripts: before withoutOwnScripts). */
+export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
+    const nodes = sideNodes(s);
+    const absent = new Set(nodes.filter((n) => n.flags.has(K.AbsentInNetGames)).map((n) => n.name));
+    const live = new Set(
+        nodes.filter((n) => n.flags.has(C.CreatedAtStart) && !n.flags.has(K.AbsentInNetGames)).map((n) => n.name),
+    );
+    const scripts = netScripts(s);
+    const toggles = new Set<number>();
+    const levelChange = new Set<number>();
+    for (const [k, v] of s.scripts) {
+        if (/_level_change_0[1-8]$/i.test(scriptNameOf(v))) {
+            toggles.add(k);
+            levelChange.add(k);
+        }
+    }
+    for (const it of optionItemsOf(s)) for (const h of it.scripts) if (h) toggles.add(h);
+    let unresolved = 0;
+    const opsOf = (names: Iterable<number>, from: ReadonlyMap<number, ScriptRec>): NodeOps => {
+        const ops = emptyOps();
+        for (const h of names) {
+            const rec = from.get(h);
+            if (rec) nodeOps(rec.raw, ops);
+        }
+        unresolved += ops.unresolved;
+        return ops;
+    };
+    // 1. the level's own start: setup / startup / goals scripts and what they call (option toggles apart)
+    const start = reachOne(s.levelScripts, scripts, toggles);
+    applyOps(s, live, opsOf(start, scripts), absent);
+    // 2. the options' default (off) state at the start: THUGPRO every <prefix>_LEVEL_CHANGE_0n (HandleLevelOptionObjects);
+    // ours the toggles its own start calls (thugpro_peer.cpp: only options switched on are run by the engine)
+    const startToggles = thugpro
+        ? [...levelChange]
+        : [...toggles].filter((h) => [...start].some((x) => scripts.get(x)!.refs.has(h)));
+    if (startToggles.length) {
+        const off = netScripts(
+            { ...s, scripts: new Map(startToggles.flatMap((h) => (s.scripts.has(h) ? [[h, s.scripts.get(h)!]] : []))) },
+            OFF_STATE,
+        );
+        const called = reachOne(
+            [...off.values()].flatMap((r) => [...r.refs]),
+            scripts,
+            toggles,
+        );
+        const ops = opsOf(off.keys(), off);
+        const more = opsOf(called, scripts);
+        ops.create = new Set([...ops.create, ...more.create]);
+        ops.kill = new Set([...ops.kill, ...more.kill]);
+        ops.createPrefix.push(...more.createPrefix);
+        ops.killPrefix.push(...more.killPrefix);
+        applyOps(s, live, ops, absent);
+    }
+    // 3. the pro sets off (THPS4's levels and New York, both sides)
+    if (PRO_SET_LEVELS.has(s.key)) {
+        const p = proSetsOff();
+        applyOps(s, live, { ...emptyOps(), killPrefix: p.kill, createPrefix: p.create }, absent);
+    }
+    // 4. THUGPRO's <level>_LevelChanges, run by its GameFlow at every game's start (thugpro_init_dynamic_level_changes,
+    // thugpro_levelchanges_handle_objects - thugpro_dynamic.q). Ours has no such runner: its converters apply them.
+    const triggerOverride = new Map<number, number>();
+    const changeNotes: string[] = [];
+    const runScripts: number[] = [];
+    if (thugpro) levelChanges(s, live, absent, triggerOverride, changeNotes, runScripts);
+    if (runScripts.length) {
+        const ran = reachOne(runScripts, scripts, toggles);
+        applyOps(s, live, opsOf(ran, scripts), absent);
+    }
+    // what may appear later: the triggers of the nodes a network game has, the options switched on, the goals
+    const triggerOf = (n: NodeRec) => triggerOverride.get(n.name) ?? n.trigger;
+    // (a node of a class that is made - sector, rail, object - runs its trigger only while it is there; restarts,
+    // waypoints and other plain nodes whenever they are not absent)
+    const there = nodes.filter((n) => !absent.has(n.name) && (!MADE.has(n.cls) || live.has(n.name)));
+    const triggers = there.map(triggerOf).filter((h) => h !== 0);
+    const later = new Set<number>();
+    const goals = s.goalsScript ? [s.goalsScript] : [];
+    applyOps(s, live, opsOf(reachOne([...triggers, ...goals], scripts, toggles), scripts), absent, later);
+    const on = netScripts(
+        { ...s, scripts: new Map([...toggles].flatMap((h) => (s.scripts.has(h) ? [[h, s.scripts.get(h)!]] : []))) },
+        ON_STATE,
+    );
+    applyOps(s, live, opsOf(on.keys(), on), absent, later);
+    applyOps(
+        s,
+        live,
+        opsOf(
+            reachOne(
+                [...on.values()].flatMap((r) => [...r.refs]),
+                scripts,
+                toggles,
+            ),
+            scripts,
+        ),
+        absent,
+        later,
+    );
+    for (const h of live) later.delete(h);
+    const laterTriggers = nodes
+        .filter((n) => later.has(n.name))
+        .map(triggerOf)
+        .filter((h) => h !== 0);
+    applyOps(s, live, opsOf(reachOne(laterTriggers, scripts, toggles), scripts), absent, later);
+    for (const h of live) later.delete(h);
+    const roots = {
+        start: [...s.levelScripts.filter((h) => h !== s.goalsScript), ...toggles, ...runScripts],
+        triggers,
+        later: laterTriggers,
+        goals,
+    };
+    return { absent, live, later, roots, startToggles, unresolved, triggerOverride, changeNotes };
+}
+
+/** THUGPRO's <level>_LevelChanges entries as a network game's start applies them (all flags off). */
+function levelChanges(
+    s: LevelSide,
+    live: Set<number>,
+    absent: ReadonlySet<number>,
+    triggerOverride: Map<number, number>,
+    notes: string[],
+    runScripts: number[],
+): void {
+    const has = new Set(sideNodes(s).map((n) => n.name));
+    const text = sideNodes(s).map((n) => [n.name, (s.names.get(n.name) ?? "").toLowerCase()] as const);
+    const counts = new Map<string, number>();
+    const note = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    for (const [key, value] of s.globals) {
+        if (!/_levelchanges$/i.test(s.names.get(key) ?? "") || !Array.isArray(value)) continue;
+        for (const e of value) {
+            if (!(e instanceof Struct)) continue;
+            const flag = (f: string) => e.hasFlag(f) || e.get(f) !== undefined;
+            if (flag("FLAG")) {
+                note("skipped: needs a host option (off)");
+                continue;
+            }
+            if (flag("freeskate_only")) {
+                note("skipped: free skate only");
+                continue;
+            }
+            if (flag("date")) {
+                note("skipped: dated (not modelled)");
+                continue;
+            }
+            const one = nameValue(e.get("node"));
+            const list = e.get("nodes");
+            const many = Array.isArray(list) ? list.map((v) => nameValue(v as QbValue)).filter((h) => h !== 0) : [];
+            const targets = one ? [one] : many;
+            if (
+                flag("ProximObject") ||
+                flag("ProximNodeObject") ||
+                flag("SoundEmitter") ||
+                flag("static") ||
+                flag("ammo_pickup")
+            ) {
+                note("THUGPRO-made objects (proxim / sound / static model / pick-up: not nodes)");
+                continue;
+            }
+            if (flag("RunScript")) {
+                const sc = nameValue(e.get("script"));
+                if (sc) runScripts.push(sc);
+                note("RunScript");
+                continue;
+            }
+            if (flag("remove_script") || flag("replace_script")) {
+                const to = flag("replace_script")
+                    ? nameValue(e.get("triggerscript")) || nameValue(e.get("TriggerScript"))
+                    : 0;
+                for (const h of targets) {
+                    if (!has.has(h)) continue;
+                    triggerOverride.set(h, to);
+                    if (!absent.has(h)) live.add(h); // (killed and created again)
+                }
+                note(flag("replace_script") ? "TriggerScript replaced" : "TriggerScript removed");
+                continue;
+            }
+            if (flag("create_prefix_netonly")) {
+                const prefixes = Array.isArray(list)
+                    ? list.filter((v) => typeof v === "string").map((v) => (v as string).toLowerCase())
+                    : [];
+                for (const p of prefixes)
+                    for (const [h, t] of text) if (t?.startsWith(p) && !absent.has(h)) live.add(h);
+                note("created by prefix");
+                continue;
+            }
+            if (flag("create")) {
+                for (const h of targets) if (has.has(h) && !absent.has(h)) live.add(h);
+                note("created");
+                continue;
+            }
+            if (flag("kill")) {
+                for (const h of targets) live.delete(h);
+                note("killed");
+                continue;
+            }
+            if (flag("moveto") || flag("MoveNode")) {
+                note("moved (position not modelled)");
+                continue;
+            }
+            note("other (billboard / texture: drawing only)");
+        }
+    }
+    for (const [k, v] of counts) notes.push(`${v} ${k}`);
+}
+
+/** A node in a network game: there at the start, maybe later, or not at all (absent / never created / no such node). */
+export function onlineState(s: LevelSide, h: number): "live" | "later" | "off" {
+    const w = s.world;
+    if (!w) return "live";
+    if (w.live.has(h)) return "live";
+    if (w.later.has(h)) return "later";
+    return "off";
+}
+
+/** A collision object in a network game: a sector no LevelGeometry / LevelObject node names stays as loaded. */
+export function colOnline(s: LevelSide, h: number): "live" | "later" | "off" {
+    const n = byName(sideNodes(s)).get(h);
+    if (!n || (n.cls !== C.LevelGeometry && n.cls !== C.LevelObject)) return "live";
+    return onlineState(s, h);
+}
+
+const SOLID = new Set([K.RailNode, K.ClimbingNode, C.LevelGeometry, C.LevelObject, C.Vehicle]);
+
+/** Something a skater rides or hits: a rail, a vehicle, or a sector with a collidable face (not 0x10) in the side's
+ * collision file (a glow or a shadow has none: drawing only). */
+function isSolid(s: LevelSide, n: NodeRec): boolean {
+    if (!SOLID.has(n.cls)) return false;
+    if (n.cls !== C.LevelGeometry && n.cls !== C.LevelObject) return true;
+    const o = s.col?.objects.get(n.name);
+    return !!o && o.faceList.some((f) => (f[0]! & 0x10) === 0);
+}
+
+/** The nodes that are there when a network game starts, by name: one side has it, the other not. */
+export function existenceCheck(o: LevelSide, t: LevelSide): Check | null {
+    if (!o.world || !t.world) return null;
+    const item =
+        "what a network game has at the start (objects, sectors, rails: not AbsentInNetGames, CreatedAtStart or created by the level's start)";
+    const x = byName(sideNodes(o));
+    const y = byName(sideNodes(t));
+    const names = new Set([...o.world.live, ...t.world.live]);
+    const solid: string[] = [];
+    const other: string[] = [];
+    const why = (s: LevelSide, h: number, from: Map<number, NodeRec>) => {
+        const n = from.get(h);
+        if (!n) return "no such node";
+        if (s.world!.absent.has(h)) return "AbsentInNetGames";
+        if (s.world!.later.has(h)) return "made later by a script";
+        return n.flags.has(C.CreatedAtStart) ? "killed at the start" : "not CreatedAtStart";
+    };
+    for (const h of names) {
+        const a = o.world.live.has(h);
+        const b = t.world.live.has(h);
+        if (a === b) continue;
+        const n = (a ? x : y).get(h)!;
+        const line = `${nm(a ? o : t, h)} [${nm(a ? o : t, n.cls)}]: ${a ? "ours" : "theirs"} only (${a ? "theirs" : "ours"}: ${why(a ? t : o, h, a ? y : x)})`;
+        (isSolid(a ? o : t, n) ? solid : other).push(line);
+    }
+    const counts = (s: LevelSide) => `${s.world!.live.size} nodes there, ${s.world!.absent.size} AbsentInNetGames`;
+    if (solid.length === 0 && other.length === 0) return match(item, `${o.world.live.size} nodes, the same`);
+    if (solid.length === 0)
+        return check(
+            item,
+            "benign",
+            counts(o),
+            counts(t),
+            `${other.length} pedestrians, particles, emitters, game objects or sectors without collision (glows, shadows) are there on one machine only: each machine runs its own (nothing of them travels), so the players see other props, never another state`,
+            other,
+        );
+    return check(
+        item,
+        "desync",
+        counts(o),
+        counts(t),
+        `${solid.length} rails, vehicles or collidable level geometry / objects are there on one machine only: a skater grinds / rides / hits something the other machine does not have`,
+        [...solid, ...other],
+    );
+}
+
+/** The goals a level adds in a network game (its goals script, as a network game runs it): kind and version. */
+export function netGoals(s: LevelSide): string[] {
+    const root = s.goalsScript ?? 0;
+    if (!root) return [];
+    const scripts = s.world ? s.scripts : netScripts(s); // (a network view's scripts are pruned already)
+    const out: string[] = [];
+    for (const h of reachOne([root], scripts, new Set())) {
+        const raw = scripts.get(h)!.raw;
+        for (const m of raw.matchAll(/(?<![\w.])(AddGoal_\w+|GoalManager_AddGoal)\(/g)) {
+            // the call's arguments, to its closing bracket
+            let depth = 0;
+            let end = m.index + m[0].length - 1;
+            for (; end < raw.length; end++) {
+                if (raw[end] === "(") depth++;
+                else if (raw[end] === ")" && --depth === 0) break;
+            }
+            const args = raw.slice(m.index + m[0].length, end);
+            const name = /\bname:\s*N\.(\w+)/.exec(args)?.[1];
+            const version = /\bversion:\s*(\w+|"[^"]*")/i.exec(args)?.[1];
+            out.push(`${m[1]}${name ? ` ${name}` : ""}${version ? ` v${version}` : ""}`.toLowerCase());
+        }
+    }
+    return out.sort();
+}
+
+export function goalsCheck(o: LevelSide, t: LevelSide): Check | null {
+    const a = netGoals(o);
+    const b = netGoals(t);
+    if (a.length === 0 && b.length === 0) return null;
+    const item = "goals a network game adds (Goal Attack's list: the goals script as a network game runs it)";
+    const count = (l: string[]) => {
+        const m = new Map<string, number>();
+        for (const x of l) m.set(x, (m.get(x) ?? 0) + 1);
+        return m;
+    };
+    const ca = count(a);
+    const cb = count(b);
+    const detail: string[] = [];
+    for (const k of new Set([...ca.keys(), ...cb.keys()])) {
+        const p = ca.get(k) ?? 0;
+        const q = cb.get(k) ?? 0;
+        if (p !== q) detail.push(`${k}: ours ${p}, theirs ${q}`);
+    }
+    if (detail.length === 0) return match(item, `${a.length} goals, the same kinds`);
+    return check(
+        item,
+        "desync",
+        `${a.length} goals`,
+        `${b.length} goals`,
+        "Goal Attack: the host's goal list names goals the other machine does not have (or has more): those goals cannot be played together",
+        detail,
+    );
+}
+
+/** A side for the network view: its scripts as a network game runs them, and its world. */
+export function netView(s: LevelSide, world: NetWorld): LevelSide {
+    const nodes =
+        s.nodes && world.triggerOverride.size
+            ? s.nodes.map((n) =>
+                  world.triggerOverride.has(n.name) ? { ...n, trigger: world.triggerOverride.get(n.name)! } : n,
+              )
+            : s.nodes;
+    return { ...s, nodes, scripts: netScripts(s), world };
 }
 
 // --- one level --------------------------------------------------------------------------------------------------------
@@ -1252,6 +2007,42 @@ export function withoutOwnScripts(o: LevelSide, t: LevelSide): LevelSide {
     return { ...o, scripts };
 }
 
+/** The checks of one view (network when the sides carry a world, else everything in the files), each with its key. */
+function checksOf(o: LevelSide, t: LevelSide): [string, Check][] {
+    const out: [string, Check][] = [];
+    const add = (key: string, c: Check | null) => {
+        if (c) out.push([key, c]);
+    };
+    add("scale", positionScale(o, t));
+    for (const c of restartChecks(o, t)) add(`restart ${c.item}`, c);
+    add("crown", crownCheck(o, t));
+    add("ctf", ctfCheck(o, t));
+    for (const c of triggerChecks(o, t)) add("triggers", c);
+    add("graffiti", graffitiCheck(o, t));
+    add("nodes", o.world ? existenceCheck(o, t) : absentCheck(o, t));
+    for (const c of nodeSetChecks(o, t)) add("node array", c);
+    add("options", optionChecks(o, t));
+    if (o.world) add("goals", goalsCheck(o, t));
+    const scripts = scriptChecks(o, t);
+    for (const c of scripts)
+        add(
+            c.item.startsWith("all other")
+                ? "scripts other"
+                : c.item.includes("Goal Attack")
+                  ? "scripts goals"
+                  : "scripts net",
+            c,
+        );
+    add("collision", collisionCheck(o, t));
+    add("ground", groundChecks(o, t));
+    add("scene", sceneCheck(o, t));
+    return out;
+}
+
+/**
+ * One level: every check as a network game has the level (the verdict), each with the same item counted over
+ * everything in the files (`single`: what a single-player game has - informational).
+ */
 export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
     const [o1, t] = adoptGlobals(o0, t0);
     const o = withoutOwnScripts(o1, t);
@@ -1269,19 +2060,37 @@ export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
         );
         return checks;
     }
-    checks.push(positionScale(o, t));
-    checks.push(...restartChecks(o, t));
-    for (const c of [crownCheck(o, t), ctfCheck(o, t)]) if (c) checks.push(c);
-    checks.push(...triggerChecks(o, t));
-    for (const c of [graffitiCheck(o, t), absentCheck(o, t)]) if (c) checks.push(c);
-    checks.push(...nodeSetChecks(o, t));
-    const options = optionChecks(o, t);
-    if (options) checks.push(options);
-    checks.push(...scriptChecks(o, t));
-    checks.push(collisionCheck(o, t));
-    const ground = groundChecks(o, t);
-    if (ground) checks.push(ground);
-    checks.push(sceneCheck(o, t));
+    const single = new Map(checksOf(o, t));
+    // (ours' world from its own scripts as it runs them - the wrappers withoutOwnScripts leaves out of the comparison)
+    const wo = netWorld(o1, false);
+    const wt = netWorld(t, true);
+    for (const [key, c] of checksOf(netView(o, wo), netView(t, wt))) {
+        const sp = single.get(key);
+        checks.push(sp ? { ...c, single: { status: sp.status, ours: sp.ours, theirs: sp.theirs } } : c);
+    }
+    for (const w of [wo, wt])
+        if (w.unresolved)
+            checks.push(
+                check(
+                    "reading the data",
+                    "benign",
+                    `${w === wo ? "ours" : "theirs"}: ${w.unresolved} Create / Kill calls name their node through a parameter`,
+                    "",
+                    "not followed: what they create or kill is not in the network view",
+                    [],
+                ),
+            );
+    if (wt.changeNotes.length)
+        checks.push(
+            check(
+                "THUGPRO's LevelChanges at a game's start",
+                "benign",
+                "-",
+                wt.changeNotes.join("; "),
+                "applied to THUGPRO's side of the network view where they change what exists or a TriggerScript; moves, billboards and THUGPRO-made objects are not compared",
+                [],
+            ),
+        );
     for (const p of [...o.problems, ...t.problems])
         checks.push(check("reading the data", "benign", p, "", "this part of the comparison is missing", []));
     return checks;
@@ -1302,6 +2111,10 @@ export function reportLevel(key: string, checks: readonly Check[], full: boolean
     for (const c of checks) {
         if (c.status === "match" && !full) {
             lines.push(`  [match]    ${c.item}: ${c.ours}`);
+            if (c.single && c.single.status !== "match")
+                lines.push(
+                    `      single-player view: ${c.single.status} (ours: ${c.single.ours} | theirs: ${c.single.theirs})`,
+                );
             continue;
         }
         lines.push(`  [${MARK[c.status].trim()}] ${c.item}`);
@@ -1312,6 +2125,10 @@ export function reportLevel(key: string, checks: readonly Check[], full: boolean
             for (const d of c.detail.slice(0, DETAIL_LINES)) lines.push(`        - ${d}`);
             if (c.detail.length > DETAIL_LINES) lines.push(`        ... ${c.detail.length - DETAIL_LINES} more`);
         }
+        if (c.single && (c.single.status !== c.status || full))
+            lines.push(
+                `      single-player view: ${c.single.status} (ours: ${c.single.ours} | theirs: ${c.single.theirs})`,
+            );
     }
     return lines.join("\n");
 }
