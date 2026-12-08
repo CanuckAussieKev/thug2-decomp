@@ -1875,7 +1875,11 @@ function levelChanges(
     const counts = new Map<string, number>();
     const note = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
     for (const [key, value] of s.globals) {
-        if (!prefixed(s, s.names.get(key) ?? "", /_levelchanges$/i) || !Array.isArray(value)) continue;
+        // (by its name, or - a file that doesn't spell it - by the checksum the engine looks it up by)
+        const changes =
+            prefixed(s, s.names.get(key) ?? "", /_levelchanges$/i) ||
+            (s.levelPrefix !== undefined && key === ck(`${s.levelPrefix}_LevelChanges`));
+        if (!changes || !Array.isArray(value)) continue;
         for (const e of value) {
             if (!(e instanceof Struct)) continue;
             const flag = (f: string) => e.hasFlag(f) || e.get(f) !== undefined;
