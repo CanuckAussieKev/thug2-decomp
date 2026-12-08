@@ -1,0 +1,224 @@
+[
+ {
+  "level": "nj",
+  "group": "Proset1 quarter pipe + rails",
+  "re": "^Proset1_",
+  "note": "Online: THUGPRO removes them (host option 2 off). Ours kept them; fixed in TPFIX (removed online when the option is off)."
+ },
+ {
+  "level": "ny",
+  "group": "Leave-area zones that don't kill (DontKill)",
+  "re": "^(TRGP_NY_Chase_EG_JP_In_NoEle|NY_JO_Tunnel01|TRGP_NY_77_Roof|NY_Chase_EG_chase01)$",
+  "note": "THUG1 and THUGPRO: riding through does nothing. Ours killed; fixed in TPFIX (every mode)."
+ },
+ {
+  "level": "ny",
+  "group": "Kill zones that kill on both",
+  "re": "(JKU_Leaving0[124]|WaterKill02)$",
+  "note": "Both sides kill here (the audit was wrong about these)."
+ },
+ {
+  "level": "zoo",
+  "group": "Entrance doors (open state)",
+  "re": "^(DoorRotate|BounceDoor|FallenDoor|Damage_boards02)",
+  "note": "THUGPRO creates these at the start: the entrance is open. Ours now too, every mode (TPFIX, TP-74)."
+ },
+ {
+  "level": "zoo",
+  "group": "Entrance boards (closed state)",
+  "re": "^BOARDED_01$",
+  "note": "THUGPRO kills this at the start. Ours now too, every mode."
+ },
+ {
+  "level": "lon",
+  "group": "Garage parked cars",
+  "re": "^TRG_Lon_Car_ParkGarage",
+  "note": "THUGPRO: not there online (only car 01). Ours had all; fixed in TPFIX (absent online, present in single-player)."
+ },
+ {
+  "level": "alc",
+  "group": "Cell-block window wall",
+  "re": "^ac_LockCellblockWindowCollision$",
+  "note": "Invisible wall, 8 solid faces. THUGPRO kills it at the start. Ours: removed online (TPFIX)."
+ },
+ {
+  "level": "alc",
+  "group": "Pool bar",
+  "re": "^on_PillPoolBar01$",
+  "note": "THUGPRO: present online, doesn't move. Ours was absent online; fixed in TPFIX2 (TP-75)."
+ },
+ {
+  "level": "fl",
+  "group": "Warehouse lift, plank, shelf",
+  "re": "^(FL_tz_warehouse_|tz_plank)",
+  "note": "THUGPRO kills these at the start of a network game. Ours: fixed in TPFIX (LevelChanges runner)."
+ },
+ {
+  "level": "sf2",
+  "group": "Embarcadero ball",
+  "re": "^EMB_Ball07$",
+  "note": "THUGPRO: present online, its script emptied. Ours was absent online; fixed in TPFIX2 (TP-75)."
+ },
+ {
+  "level": "ba",
+  "group": "Maremagnum night sign / booth pieces",
+  "re": "^Night[Oo]n_0[17]_SE_Maremagnum_",
+  "note": "THUGPRO creates these at every network start (solid). Ours: fixed in TPFIX2 (BA_LevelChanges by reference)."
+ },
+ {
+  "level": "hh",
+  "group": "Drum collision",
+  "re": "^SE_JO_DrumCol$",
+  "note": "THUGPRO only (34 faces). Not fixed yet."
+ },
+ {
+  "level": "sk5ed",
+  "group": "Garbage / objects",
+  "re": "^(sk6ed_GarbageLA|Object03|Object05)$",
+  "note": "Garbage: ours present online, THUGPRO absent. Object03/05: THUGPRO present, ours absent. Not fixed yet."
+ },
+ {
+  "level": "cnv",
+  "group": "Ferris wheel cars",
+  "re": "^TRG_FerrisCar",
+  "note": "Ours at the start, THUGPRO not. Not fixed yet."
+ },
+ {
+  "level": "cnv",
+  "group": "Teacups",
+  "re": "^TRG_HatterRide_Teacup",
+  "note": "Ours at the start, THUGPRO not. Not fixed yet."
+ },
+ {
+  "level": "foun",
+  "group": "Gen doors",
+  "re": "^GenDoor.*_(Open|Closed)$",
+  "note": "Ours only. Not fixed yet."
+ },
+ {
+  "level": "foun",
+  "group": "THUGPRO collision fixes",
+  "re": "^(SouthDeck_QP01|SouthDeck_QP04|Trench_HP04_Back)_coll",
+  "note": "THUGPRO only. Not fixed yet."
+ },
+ {
+  "level": "rio",
+  "group": "Special box (intact)",
+  "re": "^SpecBox_Norm",
+  "note": "Ours had it intact at the start; THUGPRO broken. Fixed in TPFIX."
+ },
+ {
+  "level": "rio",
+  "group": "Special box (broken)",
+  "re": "^SpecBox_Broken",
+  "note": "THUGPRO at the start; ours now too online."
+ },
+ {
+  "level": "si",
+  "group": "Debris plank rails",
+  "re": "^TRG_Rail_DebrisPlank0[1-4]",
+  "note": "Ours only; fixed in TPFIX (removed online)."
+ },
+ {
+  "level": "sub",
+  "group": "Ours-only collision",
+  "re": "^(Inviso_PicnicCollide01|DISHEND_02|DISHEND_Inviso01|UNBOARDED_01)$",
+  "note": "Ours only. Not fixed yet."
+ },
+ {
+  "level": "sub",
+  "group": "THUGPRO collision fixes",
+  "re": "_collfix$",
+  "note": "THUGPRO only. Not fixed yet."
+ },
+ {
+  "level": "tok",
+  "group": "Mid building 05",
+  "re": "^Tok_Mid_Building05_1",
+  "note": "Ours only (148 faces + rail). Not fixed yet."
+ },
+ {
+  "level": "tok",
+  "group": "Secret building",
+  "re": "^Tok_Secret_Building00_",
+  "note": "THUGPRO only. Not fixed yet."
+ },
+ {
+  "level": "tok",
+  "group": "Ring rails",
+  "re": "^TRG_Ring_",
+  "note": "THUGPRO only. Not fixed yet."
+ },
+ {
+  "level": "vc",
+  "group": "g_sj_34",
+  "re": "^g_sj_34$",
+  "note": "THUGPRO kills it at the start; ours now too online (TPFIX)."
+ },
+ {
+  "level": "vc",
+  "group": "Death trigger",
+  "re": "^trp_death_SJ$",
+  "note": "Ours only. Not fixed yet."
+ },
+ {
+  "level": "z_sm",
+  "group": "Ferris wheel car rails",
+  "re": "^Z_SM_TRG_Veh_FerrisCar.*_StaticRail",
+  "note": "Ours at the start; THUGPRO later by script. Not fixed yet."
+ },
+ {
+  "level": "z_el",
+  "group": "Rails 611-613",
+  "re": "^Z_EL_rail_61[123]$",
+  "note": "Ours only at the start. Not fixed yet."
+ },
+ {
+  "level": "z_ho",
+  "group": "Crane phase 1 collision",
+  "re": "^Z_HO_CranePhase1_Collision$",
+  "note": "THUGPRO only. Not fixed yet."
+ },
+ {
+  "level": "practice",
+  "group": "Door walls",
+  "re": "^(InvisColl01|Object10)$",
+  "note": "THUGPRO keeps the door walls (more faces). Ours: open door (your earlier decision). Online-only split not possible for ports yet."
+ },
+ {
+  "level": "sc",
+  "group": "Skylight trigger walls",
+  "re": "^skylight(02|08|09|001)$",
+  "note": "THUGPRO removed one side. Ours: original everywhere, except Skylight001 THUGPRO's online."
+ },
+ {
+  "level": "sc",
+  "group": "Plank box (removed by Skylight001)",
+  "re": "^Plank_TriggerBox0[12]$",
+  "note": "Box01 is solid; killed when Skylight001 triggers."
+ },
+ {
+  "level": "dj",
+  "group": "Spray trigger + goal valve",
+  "re": "^(Spray_03|Jam_GOAL_Valve03)$",
+  "note": "THUGPRO removed one side of Spray_03; the valve (solid) shatters when it triggers. Ours: THUGPRO's online."
+ },
+ {
+  "level": "ap",
+  "group": "Gate Hop gap triggers",
+  "re": "^TRGP_RailGaping",
+  "note": "THUGPRO removed one side. Ours: original everywhere (gap from both directions)."
+ },
+ {
+  "level": "ap",
+  "group": "Start / mid area strips",
+  "re": "^(StartArea_20|MidArea_dt_01)$",
+  "note": "StartArea_20 is part of a solid strip; THUGPRO's online (TPSCRIPTS item 0)."
+ },
+ {
+  "level": "ap",
+  "group": "Other gap / alarm triggers",
+  "re": "^(TRGP_GrindTheDish0[5-8]|TRGP_Gap_FuckPolice0[12]|AP_Alarm_Sound)",
+  "note": "THUGPRO removed one side. Ours: original everywhere (no online effect)."
+ }
+]

@@ -31,7 +31,7 @@ export interface Roots {
 
 export function defaultRoots(env: NodeJS.ProcessEnv = process.env): Roots {
     return {
-        ours: "C:/Games/THUG2/Game",
+        ours: env.PARITY_OURS ?? "C:/Games/THUG2/Game", // (PARITY_OURS: another game folder as "ours", e.g. the before-state workspace)
         thugpro: path.join(env.LOCALAPPDATA ?? "", "THUG Pro"),
         thugproBase: "C:/Games/THUGPRO/Game",
     };
