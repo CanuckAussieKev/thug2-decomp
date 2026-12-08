@@ -260,7 +260,11 @@ export function readOursCatalogue(root: string): OursCatalogue {
     };
     const levels = find("scripts/game/Levels.json");
     if (!levels) throw new Error(`no scripts/game/Levels.json under ${root}`);
-    const data = dataGlobals(fs.readFileSync(levels, "utf8"));
+    // (a translated string - {"$tr": token} - read as the game reads it: English's text, Data\lang\en.json; the level
+    // structures' `level` is one: "levels.nj" -> "nj")
+    const lang = find("lang/en.json");
+    const texts = lang ? (JSON.parse(fs.readFileSync(lang, "utf8")) as Record<string, string>) : {};
+    const data = dataGlobals(fs.readFileSync(levels, "utf8"), (token) => texts[token]);
     const defs = levelDefs(data.globals, data.names);
     const select = new Map<string, Set<string>>();
     const flagValues = new Map<number, number>();
@@ -301,6 +305,7 @@ function emptySide(label: string, key: string, def: LevelDef): LevelSide {
         globals: new Map(),
         bigLevel: false,
         tallLevel: false,
+        levelPrefix: (def.strings.get("level") ?? "").toLowerCase(),
         levelScripts: ["startup_script", "goals_script", "setup_script"].flatMap((k) => {
             const n = def.names.get(k);
             return n ? [ck(n)] : [];

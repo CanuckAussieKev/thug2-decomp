@@ -98,6 +98,12 @@ export interface LevelSide {
     bigLevel: boolean;
     tallLevel: boolean;
     levelScripts: number[]; // startup / setup / goals scripts the level structure names
+    /** the level structure's `level` (lower case): the prefix both sides' option toggles (`<prefix>_LEVEL_CHANGE_0n`) and
+     * level changes (`<prefix>_LevelChanges`) are found by - THUGPRO's HandleLevelOptionObjects /
+     * thugpro_init_dynamic_level_changes, ours game/online/thugpro_peer.cpp. Missing: any prefix (made-up sides) */
+    levelPrefix?: string;
+    /** level-keyed names moved to the other side's prefix (alignLevelKeyed): old checksum -> new */
+    rekeyed?: ReadonlyMap<number, number>;
     goalsScript?: number; // the goals script the level structure names (0 / missing: none)
     flagValues: Map<number, number>; // numeric values of the level-option flag globals this side knows
     col: ColSummary | null;
@@ -936,7 +942,7 @@ export function optionItemsOf(s: LevelSide): { key: string; flags: number[]; scr
         const scripts = value.flatMap((v) => {
             const ts = (v as Struct).get("toggle_script");
             if (!(ts instanceof Struct)) return [];
-            return [nameValue(ts.get("on_script")), nameValue(ts.get("off_script"))];
+            return [nameValue(ts.get("on_script")), nameValue(ts.get("off_script"))].map((h) => s.rekeyed?.get(h) ?? h);
         });
         out.push({ key: s.names.get(key) ?? String(key), flags, scripts });
     }
@@ -1257,6 +1263,34 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
     return out;
 }
 
+// The faces one object has and the other hasn't (by flags, terrain and corners, in any order or winding). True when
+// there are some and every one is a non-collidable trigger face (0x10 | 0x40): a trigger surface the skater passes
+// through, never one to hit.
+export function onlyTriggerFacesDiffer(
+    x: { vertices: readonly (readonly number[])[]; faceList: readonly (readonly number[])[] },
+    y: { vertices: readonly (readonly number[])[]; faceList: readonly (readonly number[])[] },
+): boolean {
+    const keys = (c: typeof x) => {
+        const out = new Map<string, number>();
+        for (const f of c.faceList) {
+            const corners = [f[2]!, f[3]!, f[4]!].map((i) => (c.vertices[i] ?? []).map((v) => v.toFixed(2)).join(","));
+            const k = `${f[0]}|${f[1]}|${corners.sort().join(";")}`;
+            out.set(k, (out.get(k) ?? 0) + 1);
+        }
+        return out;
+    };
+    const a = keys(x);
+    const b = keys(y);
+    let differ = 0;
+    for (const k of new Set([...a.keys(), ...b.keys()])) {
+        if ((a.get(k) ?? 0) === (b.get(k) ?? 0)) continue;
+        differ++;
+        const flags = Number(k.slice(0, k.indexOf("|")));
+        if ((flags & 0x50) !== 0x50) return false;
+    }
+    return differ > 0;
+}
+
 export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     const item = "collision (the world each machine simulates its skater on)";
     if (!o.col || !t.col)
@@ -1338,6 +1372,11 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     let flagFaces = 0;
     let terrainFaces = 0;
     let shapeChanged = 0;
+    // objects that differ only in non-collidable trigger faces, on nodes that aren't NetEnabled on either side: THUGPRO's
+    // one-sided trigger walls, which the user rated empirically wrong and not physical (2026-12-08: the original's form
+    // is kept, online too - nothing of a local trigger reaches the other machine)
+    const triggerOnly: number[] = [];
+    const netEnabled = (s: LevelSide, h: number) => byName(sideNodes(s)).get(h)?.flags.has(K.NetEnabled) === true;
     let maxDelta = 0;
     const bits = new Map<number, number>(); // face flag bit -> faces that differ in it
     const detail: string[] = [];
@@ -1349,6 +1388,10 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
             continue;
         }
         if (x.digest === y.digest) continue;
+        if (!netEnabled(o, h) && !netEnabled(t, h) && onlyTriggerFacesDiffer(x, y)) {
+            triggerOnly.push(h);
+            continue;
+        }
         changed++;
         if (x.triggerFaces !== y.triggerFaces) triggerChanged++;
         if (x.vertices.length !== y.vertices.length || x.faceList.length !== y.faceList.length) {
@@ -1396,6 +1439,15 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     detail.push(
         `changed objects: ${changed} (${shapeChanged} other face / vertex counts); largest vertex move ${maxDelta.toFixed(3)}; faces with other flags ${flagFaces}; with other terrain ${terrainFaces}`,
     );
+    if (triggerOnly.length)
+        detail.push(
+            `empirically wrong, original kept: ${triggerOnly.length} objects differ only in non-collidable trigger faces, none NetEnabled (${triggerOnly
+                .slice(0, 6)
+                .map((h) => nm(o, h))
+                .join(
+                    ", ",
+                )}${triggerOnly.length > 6 ? " ..." : ""}): what their triggers run stays on the machine that triggers them`,
+        );
     const FLAG_NAMES: Record<number, string> = {
         1: "skatable",
         2: "not skatable",
@@ -1437,6 +1489,15 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
         s.world
             ? `${(s === o ? a : b).size} objects in a network game (${s.col!.objects.size} in the file)`
             : `${s.col!.objects.size} objects, ${s.col!.bytes} bytes`;
+    if (o.world && only + onlyT + changed === 0 && triggerOnly.length)
+        return check(
+            item,
+            "benign",
+            text(o),
+            text(t),
+            `empirically wrong, original kept: ${triggerOnly.length} objects differ only in non-collidable trigger faces (no NetEnabled node): a skater passes through them on both machines, and what a local trigger runs reaches no other player`,
+            detail,
+        );
     if (o.world && only + onlyT + changed === 0)
         return {
             ...match(
@@ -1460,7 +1521,7 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
             "benign",
             text(o),
             text(t),
-            `the files differ only in terrain types (${terrainFaces} faces: footstep and landing sounds), in camera / shadow face flags (${flagFaces} faces) or in vertex rounding (at most ${maxDelta.toFixed(3)} units): every surface is where it is on the other side`,
+            `the files differ only in terrain types (${terrainFaces} faces: footstep and landing sounds), in camera / shadow face flags (${flagFaces} faces) or in vertex rounding (at most ${maxDelta.toFixed(3)} units)${triggerOnly.length ? `, and ${triggerOnly.length} objects only in non-collidable trigger faces (empirically wrong, original kept)` : ""}: every surface is where it is on the other side`,
             detail,
         );
     return check(
@@ -1682,7 +1743,7 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
     const toggles = new Set<number>();
     const levelChange = new Set<number>();
     for (const [k, v] of s.scripts) {
-        if (/_level_change_0[1-8]$/i.test(scriptNameOf(v))) {
+        if (prefixed(s, scriptNameOf(v), /_level_change_0[1-8]$/i)) {
             toggles.add(k);
             levelChange.add(k);
         }
@@ -1794,6 +1855,13 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
 }
 
 /** THUGPRO's <level>_LevelChanges entries as a network game's start applies them (all flags off). */
+// Whether `name` is `<the level's prefix><suffix>` (any prefix when the side has none).
+function prefixed(s: LevelSide, name: string, suffix: RegExp): boolean {
+    const m = suffix.exec(name);
+    if (!m) return false;
+    return s.levelPrefix === undefined || name.slice(0, m.index).toLowerCase() === s.levelPrefix;
+}
+
 function levelChanges(
     s: LevelSide,
     live: Set<number>,
@@ -1807,7 +1875,7 @@ function levelChanges(
     const counts = new Map<string, number>();
     const note = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
     for (const [key, value] of s.globals) {
-        if (!/_levelchanges$/i.test(s.names.get(key) ?? "") || !Array.isArray(value)) continue;
+        if (!prefixed(s, s.names.get(key) ?? "", /_levelchanges$/i) || !Array.isArray(value)) continue;
         for (const e of value) {
             if (!(e instanceof Struct)) continue;
             const flag = (f: string) => e.hasFlag(f) || e.get(f) !== undefined;
@@ -2086,6 +2154,44 @@ export function withoutOwnScripts(o: LevelSide, t: LevelSide): LevelSide {
     return { ...o, scripts };
 }
 
+/**
+ * Level-keyed names under the other side's level prefix: each machine's engine finds a level's option toggles
+ * (`<level>_LEVEL_CHANGE_0n`), host options (`<level>_option_items`) and level changes (`<level>_LevelChanges`) by its
+ * own level structure's `level`, so where the two prefixes differ (a THPS4 port's skate shop is `thps4_skateshop` on
+ * ours, `practice` on THUGPRO's) ours' are compared with theirs' of the same suffix.
+ */
+export function alignLevelKeyed(o: LevelSide, t: LevelSide): LevelSide {
+    const from = o.levelPrefix;
+    const to = t.levelPrefix;
+    const word = /^\w+$/;
+    if (from === undefined || to === undefined || !word.test(from) || !word.test(to) || from === to) return o;
+    const keyed = new RegExp(`^${from}_(LEVEL_CHANGE_0[1-8]|option_items|LevelChanges)$`, "i");
+    const rekeyed = new Map<number, number>();
+    const names = new Map(o.names);
+    const renames: [string, string][] = [];
+    const moved = (name: string): string | null => {
+        const m = keyed.exec(name);
+        if (!m) return null;
+        const theirs = `${to}_${m[1]}`;
+        const spelled = t.names.get(ck(theirs)) ?? theirs;
+        rekeyed.set(ck(name), ck(spelled));
+        names.set(ck(spelled), spelled);
+        renames.push([name, spelled]);
+        return spelled;
+    };
+    for (const name of o.names.values()) moved(name);
+    if (rekeyed.size === 0) return o;
+    const scripts = new Map<number, ScriptRec>();
+    for (const [k, rec] of o.scripts) {
+        let raw = rec.raw;
+        for (const [a, b] of renames) raw = raw.replace(new RegExp(`\\b${a}\\b`, "gi"), b);
+        scripts.set(rekeyed.get(k) ?? k, raw === rec.raw ? rec : scriptRec(raw, rec.file));
+    }
+    const globals = new Map<number, QbValue>();
+    for (const [k, v] of o.globals) globals.set(rekeyed.get(k) ?? k, v);
+    return { ...o, names, scripts, globals, rekeyed, levelPrefix: to };
+}
+
 /** The checks of one view (network when the sides carry a world, else everything in the files), each with its key. */
 function checksOf(o: LevelSide, t: LevelSide): [string, Check][] {
     const out: [string, Check][] = [];
@@ -2123,7 +2229,7 @@ function checksOf(o: LevelSide, t: LevelSide): [string, Check][] {
  * everything in the files (`single`: what a single-player game has - informational).
  */
 export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
-    const [o1, t] = adoptGlobals(o0, t0);
+    const [o1, t] = adoptGlobals(alignLevelKeyed(o0, t0), t0);
     const o = withoutOwnScripts(o1, t);
     const checks: Check[] = [];
     if (!o.nodes || !t.nodes) {

@@ -4,13 +4,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     adoptGlobals,
+    alignLevelKeyed,
     type Check,
     ck,
     isOwnOverlayScript,
     type LevelSide,
     lineDiff,
     type NodeRec,
+    onlyTriggerFacesDiffer,
     restartChecks,
+    scriptRec,
     splitScripts,
     verdictOf,
     withoutOwnScripts,
@@ -152,4 +155,50 @@ test("an own wrapper is dropped only when THUGPRO has no script of that name", (
     const kept = withoutOwnScripts(o, t);
     assert.equal(kept.scripts.has(ck("alc_ported_setup")), false);
     assert.equal(kept.scripts.has(ck("AU_thugpro_Setup")), true);
+});
+
+test("onlyTriggerFacesDiffer: only faces both non-collidable and trigger (0x10 | 0x40) may differ", () => {
+    const vertices = [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+    ];
+    const face = (flags: number, a = 0, b = 1, c = 2) => [flags, 0, a, b, c];
+    const both = { vertices, faceList: [face(0x1), face(0x50), face(0x50, 0, 2, 1)] };
+    // (the back of a two-sided non-collidable trigger face taken out: benign)
+    assert.equal(onlyTriggerFacesDiffer(both, { vertices, faceList: [face(0x1), face(0x50)] }), true);
+    // (a trigger face that collides - 0x40 alone - or a solid face: not)
+    assert.equal(
+        onlyTriggerFacesDiffer(
+            { vertices, faceList: [face(0x40), face(0x40, 0, 2, 1)] },
+            { vertices, faceList: [face(0x40)] },
+        ),
+        false,
+    );
+    assert.equal(onlyTriggerFacesDiffer(both, { vertices, faceList: [face(0x50), face(0x50, 0, 2, 1)] }), false);
+    // (nothing differs: not this rule's to rate)
+    assert.equal(onlyTriggerFacesDiffer(both, both), false);
+});
+
+test("alignLevelKeyed: ours' level-keyed toggles compared under theirs' level prefix", () => {
+    const o = side("ours", []);
+    const t = side("thugpro", []);
+    o.levelPrefix = "thps4_skateshop";
+    t.levelPrefix = "practice";
+    const name = "thps4_skateshop_LEVEL_CHANGE_01";
+    o.names.set(ck(name), name);
+    o.names.set(ck("Other"), "Other");
+    o.scripts.set(
+        ck(name),
+        scriptRec(`script("${name}", function* (p) {\n    yield* Kill({ name: N.Door });\n});`, "x"),
+    );
+    t.names.set(ck("PRACTICE_LEVEL_CHANGE_01"), "PRACTICE_LEVEL_CHANGE_01");
+    const a = alignLevelKeyed(o, t);
+    assert.equal(a.levelPrefix, "practice");
+    assert.ok(a.scripts.has(ck("PRACTICE_LEVEL_CHANGE_01")));
+    assert.ok(!a.scripts.has(ck(name)));
+    assert.match(a.scripts.get(ck("PRACTICE_LEVEL_CHANGE_01"))!.raw, /PRACTICE_LEVEL_CHANGE_01/);
+    // (the same prefix, or none: as it was)
+    assert.equal(alignLevelKeyed(o, { ...t, levelPrefix: "thps4_skateshop" }), o);
+    assert.equal(alignLevelKeyed(o, side("thugpro", [])), o);
 });
