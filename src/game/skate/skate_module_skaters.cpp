@@ -604,6 +604,7 @@ void Skate::reset_level()
     online::Hub* net = online::online_hub();
     tidy_up();
     commands::cfunc_parse_node_array(nullptr, script::Context());
+    count_stage(false); // (NOT ORIGINAL, round TPFIX2: stage_counts)
     run_over_ = false;
     objects::trick_spot_hub()->apply_player_graffiti();
     goals::GoalManager* goals = goals::get_objective_board();

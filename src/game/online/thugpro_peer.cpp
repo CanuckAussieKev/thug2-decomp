@@ -35,7 +35,6 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/skate_net.h"
 #include "platform/platform_config.h"
-#include "engine/sys/stopwatch.h"
 #include "platform/run_log.h"
 #include "engine/gfx/engine_glue.h"
 #include "game/skate/skate_module.h"
@@ -100,8 +99,7 @@ constexpr uint32_t kWeatherRain = 0x48AD7552;       // rain
 constexpr uint32_t kWeatherSnow = 0xC97C5A4C;       // snow (and clear 0x1A4E0EF9 - or anything else: none)
 
 constexpr int kHandleBroadcast = 0xFF;
-constexpr int kSettleFrames = 30;    // frames with the level up before the options are applied
-constexpr uint32_t kLoadGapMs = 400; // a frame this long: a level (re)load ran in it
+constexpr int kSettleFrames = 30; // frames with the level up before the options are applied
 
 int& override()
 {
@@ -476,12 +474,12 @@ const char* current_level_prefix()
 struct Session {
     bool have = false;    // server info (or an update) received
     bool applied = false; // the level's flags (or the received options) applied since the level's last load
-    bool changes_run = false; // the level's <level>_LevelChanges run since its last load (once: run_level_changes)
+    bool changes_run = false; // the level's <level>_LevelChanges run since its last load or reset (once: run_level_changes)
     HostListing info = {.time_of_day_ = gfx::kAfternoon, .weather = kWeatherDefault, .flags = 0};
     uint32_t level = 0; // the network level (load script) and the skater it was applied with
     void* skater = nullptr;
     int settle = 0; // frames the level has been up
-    uint32_t last_time_ = 0;
+    modules::StageCounts seen; // the skate module's stage counts at the last frame (a load / reset since: they differ)
 };
 Session& session()
 {
@@ -507,7 +505,7 @@ bool level_up() { return session().settle >= kSettleFrames; }
 
 void run_level_changes(const char* prefix, uint8_t options, uint8_t sets);
 
-// THUGPRO's start after the level's flags: its level changes, once a load.
+// THUGPRO's start after the level's flags: its level changes, once a load or reset.
 void run_level_changes_once(const char* prefix, uint8_t options, uint8_t sets)
 {
     if (!session().changes_run) {
@@ -996,11 +994,13 @@ int handle_mods_allowed(net::InboundMsgCtx* context)
 void tick_frame()
 {
     Hub* manager = online::online_hub();
+    const modules::StageCounts& counts = modules::stage_counts();
     if (!(manager && manager->in_net_game())) {
         if (session().have) {
             get_log("thugpro: network game over - the host's options dropped");
         }
         session() = Session();
+        session().seen = counts;
         return;
     }
     // A client in this mode takes the host's options (server info); a host, or any player outside this mode, the
@@ -1011,13 +1011,17 @@ void tick_frame()
         session().have = false;
         session().info = Session().info;
     }
-    const uint32_t now = frame_clock::get_time();
-    const bool loaded = session().last_time_ != 0 && now - session().last_time_ > kLoadGapMs;
-    session().last_time_ = now;
+    // What makes the level's start state again: a load (the level's load script - THUGPRO's host clears its options in
+    // load_level, Levels.q) or an in-place reset (a new game in the level loaded: its node array parsed again - THUGPRO's
+    // GameFlow_StartRun runs the options and level changes again then, gameflow.q). Nothing else does: a long frame
+    // (a hitch, the window moved) is neither.
+    const bool loaded = counts.loads != session().seen.loads;
+    const bool reset = loaded || counts.resets != session().seen.resets;
+    session().seen = counts;
     void* skater = objects::find_object(kSkater);
-    if (loaded || !skater || manager->level() == kLoadMainMenu || manager->level() != session().level ||
+    if (reset || !skater || manager->level() == kLoadMainMenu || manager->level() != session().level ||
         skater != session().skater) {
-        if (loaded || manager->level() != session().level || skater != session().skater) {
+        if (reset || manager->level() != session().level || skater != session().skater) {
             session().applied = false;
             session().changes_run = false;
         }

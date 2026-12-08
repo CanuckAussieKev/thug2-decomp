@@ -133,11 +133,12 @@ int handle_update_weather(net::InboundMsgCtx* context);
 int handle_update_level_option(net::InboundMsgCtx* context);
 int handle_mods_allowed(net::InboundMsgCtx* context);
 
-// Once a frame (the front end's input logic), in a network game: once the level is up after each load, the level's
-// flags as THUGPRO's start runs them (apply_level_flags) - a client in this mode with the host's received server
-// info, else ours as host (reset to off at each load, as THUGPRO's host does) or all off -, then once a load the
-// level's <level>_LevelChanges when it loads one (thugpro_peer.cpp run_level_changes); the session's state dropped
-// when the network game ends.
+// Once a frame (the front end's input logic), in a network game: once the level is up after each load or in-place
+// reset (modules::stage_counts - a new game in the level loaded parses its node array again; THUGPRO's GameFlow_StartRun
+// runs its options and level changes at every start), the level's flags as THUGPRO's start runs them
+// (apply_level_flags) - a client in this mode with the host's received server info, else ours as host (cleared at each
+// load only, as THUGPRO's host does in load_level) or all off -, then the level's <level>_LevelChanges when it loads
+// one (thugpro_peer.cpp run_level_changes); the session's state dropped when the network game ends.
 void tick_frame();
 
 // For the tests: the session's received options (null before any), and whether the TOD manager's multiplayer lock

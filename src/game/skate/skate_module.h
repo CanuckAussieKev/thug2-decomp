@@ -337,4 +337,16 @@ private:
 // 0x00567C70: elimiskate's rankings (FillRankingScreen's: by the time each player was knocked out).
 void fill_elimination_ranking();
 
+// NOT ORIGINAL (round TPFIX2) - how often the level's start state was made: `loads` counts the level load scripts
+// Skate::enter_stage launched (each one runs load_level), `resets` the in-place resets (Skate::reset_level: the node array
+// parsed again - a new game in the level already loaded). What follows the start state reads these, never a frame's
+// length (game/online/thugpro_peer.cpp: the host's options cleared at a load, the level's flags run again after either).
+struct StageCounts {
+    uint32_t loads = 0;
+    uint32_t resets = 0;
+};
+const StageCounts& stage_counts();
+// (counted by enter_stage - `load` - and reset_level only)
+void count_stage(bool load);
+
 } // namespace modules

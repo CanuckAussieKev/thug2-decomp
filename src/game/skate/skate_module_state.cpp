@@ -127,7 +127,20 @@ std::unique_ptr<Skate>& stored_skate_module()
     return skate_module.get();
 }
 
+StageCounts& stage_counts_here()
+{
+    static StageCounts counts;
+    return counts;
+}
+
 } // namespace
+
+const StageCounts& stage_counts() { return stage_counts_here(); }
+
+void count_stage(bool load)
+{
+    ++(load ? stage_counts_here().loads : stage_counts_here().resets);
+}
 
 Skate* Skate::sole() { return stored_skate_module().get(); }
 
@@ -299,6 +312,7 @@ void Skate::enter_stage(uint32_t level)
         }
     }
     if (level != kLoadNothing) {
+        count_stage(true); // (NOT ORIGINAL, round TPFIX2: stage_counts)
         script::launch_script(level, nullptr, nullptr, false, nullptr);
     }
     level_launched_ = true;
