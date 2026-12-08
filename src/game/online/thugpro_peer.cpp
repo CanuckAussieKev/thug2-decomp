@@ -23,6 +23,12 @@
 #include "game/online/online_identity.h"
 #include "game/online/remote_flags.h"
 #include "game/skate/career_cfuncs.h"
+#include "game/skate/game_mode.h"
+#include "engine/script/nodes.h"
+#include "engine/objects/object_cfuncs.h"
+#include "game/commands/game_cfuncs.h"
+#include "game/commands/world_cfuncs.h"
+#include <vector>
 #include "wire/play_messages.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
@@ -340,6 +346,23 @@ void apply_server_info(const HostListing& info, const char* level_prefix, uint32
 
 namespace {
 
+// A node command (Kill, Create, AppendNodeParams, CreateFromStructure...) with `params`, run from a spawned NullScript
+// (Kill reads its script's object for some classes: it needs a real script); its result (false: no NullScript).
+bool run_node_command(script::NativeFunction command, script::Struct* params)
+{
+    if (!script::script_exists(kNullScript)) {
+        get_log("thugpro: no NullScript - level objects not changed");
+        return false;
+    }
+    script::Script* script = script::spawn_script(kNullScript, nullptr, {.node = -1});
+    if (!script) {
+        return false;
+    }
+    const bool result = command(params, script::Context(script));
+    script::kill_spawned_script(script);
+    return result;
+}
+
 // The game's side of the effects.
 class GameEffects final : public Effects {
 public:
@@ -420,28 +443,17 @@ private:
         params->get_clear();
         script::delete_struct(params);
     }
-    // The script commands Kill (0x005A5030) and Create (0x005A4FF0) - prefix= or name= - run from a spawned
-    // NullScript (Kill reads its script's object for some classes: it needs a real script).
+    // The script commands Kill (0x005A5030) and Create (0x005A4FF0) - prefix= or name= (run_node_command).
     static void object_command(script::NativeFunction command, uint32_t key, const char* text, uint32_t checksum)
     {
-        if (!script::script_exists(kNullScript)) {
-            get_log("thugpro: no NullScript - pro sets not changed");
-            return;
-        }
-        script::Script* script =
-            script::spawn_script(kNullScript, nullptr, {.node = -1});
-        if (!script) {
-            return;
-        }
         gsl::owner<script::Struct*> params = new_params();
         if (text) {
             params->append_word(key, text);
         } else {
             params->put_name_key(checksums::Name{key}, checksum);
         }
-        command(params, script::Context(script));
+        run_node_command(command, params);
         delete_params(params);
-        script::kill_spawned_script(script);
     }
 };
 
@@ -464,6 +476,7 @@ const char* current_level_prefix()
 struct Session {
     bool have = false;    // server info (or an update) received
     bool applied = false; // the level's flags (or the received options) applied since the level's last load
+    bool changes_run = false; // the level's <level>_LevelChanges run since its last load (once: run_level_changes)
     HostListing info = {.time_of_day_ = gfx::kAfternoon, .weather = kWeatherDefault, .flags = 0};
     uint32_t level = 0; // the network level (load script) and the skater it was applied with
     void* skater = nullptr;
@@ -492,6 +505,17 @@ HostOptions& host()
 
 bool level_up() { return session().settle >= kSettleFrames; }
 
+void run_level_changes(const char* prefix, uint8_t options, uint8_t sets);
+
+// THUGPRO's start after the level's flags: its level changes, once a load.
+void run_level_changes_once(const char* prefix, uint8_t options, uint8_t sets)
+{
+    if (!session().changes_run) {
+        session().changes_run = true;
+        run_level_changes(prefix, options, sets);
+    }
+}
+
 void apply_session()
 {
     GameEffects effects;
@@ -501,6 +525,7 @@ void apply_session()
             prefix ? prefix : "(no level structure)", info.time_of_day_, info.weather, get_level_options(info),
             get_pro_sets(info));
     apply_server_info(info, prefix, online::online_hub()->level(), effects);
+    run_level_changes_once(prefix, get_level_options(info), get_pro_sets(info));
     session().applied = true;
 }
 
@@ -516,6 +541,7 @@ void apply_level_start(bool hosting)
     get_log("thugpro: level start in %s: level options %02X, pro sets %02X", prefix ? prefix : "(no level structure)",
             options, sets);
     apply_level_flags(options, sets, prefix, online::online_hub()->level(), effects);
+    run_level_changes_once(prefix, options, sets);
     session().applied = true;
 }
 
@@ -641,6 +667,237 @@ void toggle_here(uint32_t name, bool on)
     script::launch_script(kClientToggleCheat, params.get(), nullptr, false, nullptr);
 }
 
+// --- THUGPRO's level changes ---------------------------------------------------------------------------------------
+// NOT ORIGINAL (round TPFIX) - a network level's <level>_LevelChanges, when the level has one (THUGPRO's level files of
+// THUG1's levels that our ports load - TPN-THUG1-4: fl, hi, ny, sc2, vc): what each entry changes in the level, as
+// THUGPRO's start applies it in a network game (its GameFlow's thugpro_init_dynamic_level_changes, thugpro_dynamic.q).
+// Applied here: kill / create (name or nodes), create_prefix_netonly, remove_script / replace_script / replace_test (the
+// node's parameters appended, the node made again), RunScript, moveto (the node made a level object at a place, the
+// old one killed unless `clone`). An entry with a FLAG runs only while that host flag is set; freeskate_only and dated
+// entries never run here. Left out: what THUGPRO makes from its own models and scripts (ProximObject /
+// ProximNodeObject / SoundEmitter / static / ammo_pickup / InitModelFromProfile / UVWibble / billboards) and MoveNode
+// (no level with a loaded array has one) - counted in the log.
+
+bool entry_has(script::Struct* entry, const char* key)
+{
+    const uint32_t name = checksums::hash_from_text(key);
+    return entry->has_bare_flag(name) || entry->has_entry_named(name);
+}
+
+uint32_t entry_name(script::Struct* entry, const char* key)
+{
+    uint32_t value = 0;
+    entry->read_hash_value(checksums::hash_from_text(key), &value, 0);
+    return value;
+}
+
+// The entry's nodes: `node`, else the names in `nodes`.
+std::vector<uint32_t> entry_nodes(script::Struct* entry)
+{
+    std::vector<uint32_t> out;
+    if (const uint32_t one = entry_name(entry, "node"); one != 0) {
+        out.push_back(one);
+        return out;
+    }
+    script::Array* list = nullptr;
+    if (entry->fetch_list(checksums::hash_from_text("nodes"), &list, 0) && list &&
+        list->kind_tag() == script::QbValueKind::kName) {
+        for (uint32_t i = 0; i < list->extent(); ++i) {
+            out.push_back(list->fetch_part(i));
+        }
+    }
+    return out;
+}
+
+bool node_alive(uint32_t node)
+{
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{kName}, node);
+    return run_node_command(&commands::cfunc_is_alive, params.get());
+}
+
+void node_by_name(script::NativeFunction command, uint32_t node)
+{
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{kName}, node);
+    run_node_command(command, params.get());
+}
+
+// `node`'s parameters `extra` appended to its node, the node made again (THUGPRO's remove / replace trigger).
+void renew_node(uint32_t node, script::Struct* extra)
+{
+    if (!level_nodes::node_exists(node)) {
+        return;
+    }
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{checksums::hash_from_text("node")}, node);
+    params->put_sub_struct(checksums::hash_from_text("params"), extra);
+    run_node_command(&commands::cfunc_append_node_params, params.get());
+    if (node_alive(node)) {
+        node_by_name(&commands::cfunc_kill, node);
+    }
+    node_by_name(&commands::cfunc_create, node);
+}
+
+// moveto: the node made a level object (with its geometry's collision) displaced by `pos` - or by pos - spos -, the
+// old one killed unless `clone`.
+void move_node_to(script::Struct* entry, uint32_t node)
+{
+    script::VectorValue pos{};
+    script::VectorValue start{};
+    entry->fetch_vec(checksums::hash_from_text("pos"), &pos, 0);
+    if (!entry_has(entry, "relative") && entry->fetch_vec(checksums::hash_from_text("spos"), &start, 0)) {
+        pos.x -= start.x;
+        pos.y -= start.y;
+        pos.z -= start.z;
+    }
+    if (!entry_has(entry, "clone") && node_alive(node)) {
+        node_by_name(&commands::cfunc_kill, node);
+    }
+    const script::StructPtr params = script::make_struct();
+    params->put_vec3(checksums::Name{checksums::hash_from_text("pos")}, pos);
+    params->put_vec3(checksums::Name{checksums::hash_from_text("Angles")}, script::VectorValue{});
+    params->put_name_key(checksums::Name{kName}, node);
+    params->put_name_key(checksums::Name{checksums::hash_from_text("class")}, checksums::hash_from_text("LevelObject"));
+    params->put_name_key(checksums::Name{0U}, checksums::hash_from_text("CreatedAtStart"));
+    params->put_name_key(checksums::Name{checksums::hash_from_text("CollisionMode")},
+                         checksums::hash_from_text("Geometry"));
+    run_node_command(&commands::cfunc_create_from_structure, params.get());
+}
+
+// Whether host flag `flag` is set: a level option / pro set by the start's bits, anything else as a global flag here.
+bool level_change_flag_on(uint32_t flag, uint8_t options, uint8_t sets)
+{
+    if (const remote_flags::HostFlag* host_flag = remote_flags::thugpro_flag(flag)) {
+        if (host_flag->kind == remote_flags::Kind::kLevelOption) {
+            return ((options >> (host_flag->index - 1)) & 1) != 0;
+        }
+        if (host_flag->kind == remote_flags::Kind::kProSet) {
+            return ((sets >> host_flag->index) & 1) != 0;
+        }
+    }
+    return host_flag_on(flag);
+}
+
+struct ChangeCounts {
+    int applied = 0;
+    int skipped = 0;   // a flag not set, free skate only, dated, not in this game mode
+    int left_out = 0;  // THUGPRO-made objects, billboards, MoveNode
+};
+
+void apply_level_change(script::Struct* entry, uint8_t options, uint8_t sets, ChangeCounts& counts)
+{
+    if (entry_has(entry, "FLAG") && !level_change_flag_on(entry_name(entry, "FLAG"), options, sets)) {
+        ++counts.skipped;
+        return;
+    }
+    if (entry_has(entry, "freeskate_only") || entry_has(entry, "date")) {
+        ++counts.skipped;
+        return;
+    }
+    if (entry_has(entry, "not_in_ctf_or_koth")) {
+        const uint32_t mode = goals::game_mode()->get_name_key();
+        if (mode == checksums::hash_from_text("netking") || mode == checksums::hash_from_text("netctf")) {
+            ++counts.skipped;
+            return;
+        }
+    }
+    for (const char* made : {"ProximObject", "ProximNodeObject", "InitModelFromProfile", "SoundEmitter"}) {
+        if (entry_has(entry, made)) {
+            ++counts.left_out;
+            return;
+        }
+    }
+    if (entry_has(entry, "RunScript")) {
+        const uint32_t run = entry_name(entry, "script");
+        if (run != 0 && script::script_exists(run)) {
+            script::launch_script(run, nullptr, nullptr, false, nullptr);
+        }
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "remove_script") || entry_has(entry, "replace_script")) {
+        const script::StructPtr extra = script::make_struct();
+        const uint32_t trigger = entry_has(entry, "replace_script") ? entry_name(entry, "TriggerScript") : 0U;
+        extra->put_name_key(checksums::Name{checksums::hash_from_text("TriggerScript")},
+                            trigger != 0 ? trigger : checksums::hash_from_text("nullscript"));
+        renew_node(entry_name(entry, "node"), extra.get());
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "replace_test")) {
+        const script::StructPtr extra = script::make_struct();
+        extra->merge_structure(entry);
+        extra->erase_module(checksums::hash_from_text("node"));
+        extra->remove_flag(checksums::hash_from_text("replace_test"));
+        renew_node(entry_name(entry, "node"), extra.get());
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "ammo_pickup") || entry_has(entry, "static")) {
+        ++counts.left_out;
+        return;
+    }
+    if (entry_has(entry, "create_prefix_netonly")) {
+        script::Array* list = nullptr;
+        if (entry->fetch_list(checksums::hash_from_text("nodes"), &list, 0) && list &&
+            list->kind_tag() == script::QbValueKind::kString) {
+            for (uint32_t i = 0; i < list->extent(); ++i) {
+                const script::StructPtr params = script::make_struct();
+                params->append_word(kPrefix, list->fetch_text(i));
+                run_node_command(&commands::cfunc_create, params.get());
+            }
+        }
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "create")) {
+        for (const uint32_t node : entry_nodes(entry)) {
+            node_by_name(&commands::cfunc_create, node);
+        }
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "kill")) {
+        for (const uint32_t node : entry_nodes(entry)) {
+            if (level_nodes::node_exists(node) && node_alive(node)) {
+                node_by_name(&commands::cfunc_kill, node);
+            }
+        }
+        ++counts.applied;
+        return;
+    }
+    if (entry_has(entry, "moveto")) {
+        move_node_to(entry, entry_name(entry, "node"));
+        ++counts.applied;
+        return;
+    }
+    ++counts.left_out; // MoveNode, UVWibble, billboards
+}
+
+void run_level_changes(const char* prefix, uint8_t options, uint8_t sets)
+{
+    if (!prefix || *prefix == '\0') {
+        return;
+    }
+    constexpr size_t kNameSize = 96;
+    std::array<char, kNameSize> name{};
+    text::format_to(name, "%s_LevelChanges", prefix);
+    script::Array* changes = script::fetch_list(checksums::hash_from_text(name.data()));
+    if (!changes || changes->kind_tag() != script::QbValueKind::kStruct) {
+        return;
+    }
+    ChangeCounts counts;
+    for (uint32_t i = 0; i < changes->extent(); ++i) {
+        if (script::Struct* entry = changes->struct_at(i)) {
+            apply_level_change(entry, options, sets, counts);
+        }
+    }
+    get_log("thugpro: %s: %d applied, %d skipped (a flag not set, free skate only, dated, game mode), %d left out "
+            "(THUGPRO-made objects, billboards, MoveNode)",
+            name.data(), counts.applied, counts.skipped, counts.left_out);
+}
+
 // NOT ORIGINAL - the TOD manager's multiplayer unlock (tod_manager.h): THUGPRO network games.
 bool unlock_time_of_day()
 {
@@ -762,6 +1019,7 @@ void tick_frame()
         skater != session().skater) {
         if (loaded || manager->level() != session().level || skater != session().skater) {
             session().applied = false;
+            session().changes_run = false;
         }
         if (hosting && (loaded || manager->level() != session().level)) {
             reset_host_flags();

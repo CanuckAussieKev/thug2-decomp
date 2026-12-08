@@ -1737,12 +1737,14 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
         const p = proSetsOff();
         applyOps(s, live, { ...emptyOps(), killPrefix: p.kill, createPrefix: p.create }, absent);
     }
-    // 4. THUGPRO's <level>_LevelChanges, run by its GameFlow at every game's start (thugpro_init_dynamic_level_changes,
-    // thugpro_levelchanges_handle_objects - thugpro_dynamic.q). Ours has no such runner: its converters apply them.
+    // 4. <level>_LevelChanges at a network game's start: THUGPRO's GameFlow (thugpro_init_dynamic_level_changes,
+    // thugpro_levelchanges_handle_objects - thugpro_dynamic.q); ours game/online/thugpro_peer.cpp run_level_changes,
+    // where the level loads such an array (THUGPRO's level files of THUG1's levels, TPN-THUG1-4) - the converters apply
+    // the other levels' as data
     const triggerOverride = new Map<number, number>();
     const changeNotes: string[] = [];
     const runScripts: number[] = [];
-    if (thugpro) levelChanges(s, live, absent, triggerOverride, changeNotes, runScripts);
+    levelChanges(s, live, absent, triggerOverride, changeNotes, runScripts);
     if (runScripts.length) {
         const ran = reachOne(runScripts, scripts, toggles);
         applyOps(s, live, opsOf(ran, scripts), absent);
@@ -2157,12 +2159,12 @@ export function compareLevel(o0: LevelSide, t0: LevelSide): Check[] {
                     [],
                 ),
             );
-    if (wt.changeNotes.length)
+    if (wt.changeNotes.length || wo.changeNotes.length)
         checks.push(
             check(
                 "THUGPRO's LevelChanges at a game's start",
                 "benign",
-                "-",
+                wo.changeNotes.join("; ") || "-",
                 wt.changeNotes.join("; "),
                 "applied to THUGPRO's side of the network view where they change what exists or a TriggerScript; moves, billboards and THUGPRO-made objects are not compared",
                 [],

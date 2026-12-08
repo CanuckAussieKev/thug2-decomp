@@ -258,7 +258,7 @@ test("THUGPRO: a THAW node CreatedFromVariable = a true global is there at the s
     assert.equal(netWorld(absent, true).live.has(ck("Rail_A")), false);
 });
 
-test("THUGPRO: <level>_LevelChanges kill at the start; the ours side keeps the node", () => {
+test("<level>_LevelChanges kill at a network game's start, on both sides (ours: thugpro_peer.cpp run_level_changes)", () => {
     const changes = `script("X_Setup", function* (p) {
 });
 `;
@@ -274,6 +274,9 @@ test("THUGPRO: <level>_LevelChanges kill at the start; the ours side keeps the n
     assert.equal(w.live.has(ck("Plank")), false);
     const o = side("ours", [node("Plank", "LevelGeometry", ["CreatedAtStart"])], changes);
     assert.equal(netWorld(o, false).live.has(ck("Plank")), true);
+    o.globals = t.globals;
+    o.names.set(ck("X_LevelChanges"), "X_LevelChanges");
+    assert.equal(netWorld(o, false).live.has(ck("Plank")), false);
 });
 
 test("collision: an AbsentInNetGames Vehicle with collision geometry does not count online (THPS4 trams)", () => {
