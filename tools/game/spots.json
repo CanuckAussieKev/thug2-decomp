@@ -1,13 +1,1426 @@
 {
-  "_about": "Named lists of standing spots for tools/game/try_spot.ts --list <list>: the level (its load name, as -level takes it), what is there, and the spot (x, y, z, heading in degrees: 0 = +z, 90 = +x). collfix: in front of THUGPRO's collision overlays in the THPS3 ports (TPN-THPS3-1 / -2), from `node tools/pipeline/run.ts thps3_levels/collfix.ts --json`.",
-  "collfix": [
-    { "level": "sub", "name": "SUB_TRamp06_collfix", "at": [-1584, 25.8, -723.9, -90], "note": "trailer-park launch ramp (SUB_TRamp06): skate straight up it" },
-    { "level": "sub", "name": "SUB_TRamp04_collfix", "at": [-2243.7, 26.3, -1198.5, 90], "note": "trailer-park launch ramp (SUB_TRamp04): skate straight up it" },
-    { "level": "sub", "name": "SUB_plywood_08_collfix", "at": [1494.4, 25.7, 2387.3, -91], "note": "construction site's plywood bowl (SUB_plywood_08): ride its transitions and floor" },
-    { "level": "sub", "name": "SUB_HHBYardWall_collfix", "at": [-1803.9, 99.4, 3106.2, 46], "note": "haunted house back yard: the quarter pipe and its deck along the yard wall" },
-    { "level": "sub", "name": "Inviso_PicnicCollide01_collfix", "at": [-3011.9, 142.8, -993.4, 90], "note": "trailer roof: the invisible box around the picnic table" },
-    { "level": "foun", "name": "SouthDeck_QP04_coll", "at": [-3568.4, -202, -959.1, 105], "note": "south deck: where quarter pipe SouthDeck_QP04 runs out into the sloped deck" },
-    { "level": "foun", "name": "SouthDeck_QP01_coll", "at": [-4558.3, -202, -960.3, -104], "note": "south deck: where quarter pipe SouthDeck_QP01 runs out into the sloped deck" },
-    { "level": "foun", "name": "Trench_HP04_Back_coll", "at": [-3929.2, -298, 1690.7, -27], "note": "trench: the bank behind the half pipe, where Trench_HP03_Back meets Trench_HP04_Back" }
-  ]
+    "_about": "Named lists of standing spots for tools/game/try_spot.ts --list <list>: the level (its load name, as -level takes it), what is there, and the spot (x, y, z, heading in degrees: 0 = +z, 90 = +x). collfix: in front of THUGPRO's collision overlays in the THPS3 ports (TPN-THPS3-1 / -2), from `node tools/pipeline/run.ts thps3_levels/collfix.ts --json`. tpdiff: beside each place where THUGPRO and our shared levels differ (notes docs/pending/tp-diff-where.md; tools/compat/level_parity_where.ts).",
+    "collfix": [
+        {
+            "level": "sub",
+            "name": "SUB_TRamp06_collfix",
+            "at": [
+                -1584,
+                25.8,
+                -723.9,
+                -90
+            ],
+            "note": "trailer-park launch ramp (SUB_TRamp06): skate straight up it"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_TRamp04_collfix",
+            "at": [
+                -2243.7,
+                26.3,
+                -1198.5,
+                90
+            ],
+            "note": "trailer-park launch ramp (SUB_TRamp04): skate straight up it"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_plywood_08_collfix",
+            "at": [
+                1494.4,
+                25.7,
+                2387.3,
+                -91
+            ],
+            "note": "construction site's plywood bowl (SUB_plywood_08): ride its transitions and floor"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_HHBYardWall_collfix",
+            "at": [
+                -1803.9,
+                99.4,
+                3106.2,
+                46
+            ],
+            "note": "haunted house back yard: the quarter pipe and its deck along the yard wall"
+        },
+        {
+            "level": "sub",
+            "name": "Inviso_PicnicCollide01_collfix",
+            "at": [
+                -3011.9,
+                142.8,
+                -993.4,
+                90
+            ],
+            "note": "trailer roof: the invisible box around the picnic table"
+        },
+        {
+            "level": "foun",
+            "name": "SouthDeck_QP04_coll",
+            "at": [
+                -3568.4,
+                -202,
+                -959.1,
+                105
+            ],
+            "note": "south deck: where quarter pipe SouthDeck_QP04 runs out into the sloped deck"
+        },
+        {
+            "level": "foun",
+            "name": "SouthDeck_QP01_coll",
+            "at": [
+                -4558.3,
+                -202,
+                -960.3,
+                -104
+            ],
+            "note": "south deck: where quarter pipe SouthDeck_QP01 runs out into the sloped deck"
+        },
+        {
+            "level": "foun",
+            "name": "Trench_HP04_Back_coll",
+            "at": [
+                -3929.2,
+                -298,
+                1690.7,
+                -27
+            ],
+            "note": "trench: the bank behind the half pipe, where Trench_HP03_Back meets Trench_HP04_Back"
+        }
+    ],
+    "tpdiff": [
+        {
+            "level": "nj",
+            "name": "Proset1 quarter pipe + rails",
+            "at": [
+                -4580.2,
+                -36.4,
+                2219.4,
+                90
+            ],
+            "note": "Proset1 quarter pipe + rails: Online: THUGPRO removes them (host option 2 off)"
+        },
+        {
+            "level": "ny",
+            "name": "Leave-area zones that don't kill (DontKill)",
+            "at": [
+                -2233.4,
+                2,
+                -1146.4,
+                180
+            ],
+            "note": "Leave-area zones that don't kill (DontKill): THUG1 and THUGPRO: riding through does nothing"
+        },
+        {
+            "level": "ny",
+            "name": "NY_Chase_EG_chase01",
+            "at": [
+                -1870.2,
+                8.5,
+                -5999.7,
+                22
+            ],
+            "note": "Leave-area zones that don't kill (DontKill): THUG1 and THUGPRO: riding through does nothing"
+        },
+        {
+            "level": "ny",
+            "name": "NY_JO_Tunnel01",
+            "at": [
+                -5923.6,
+                9,
+                -7877.5,
+                -157
+            ],
+            "note": "Leave-area zones that don't kill (DontKill): THUG1 and THUGPRO: riding through does nothing"
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_Chase_EG_JP_In_NoEle",
+            "at": [
+                -4069.1,
+                8.5,
+                -4962.5,
+                67
+            ],
+            "note": "Leave-area zones that don't kill (DontKill): THUG1 and THUGPRO: riding through does nothing"
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_77_Roof",
+            "at": [
+                454.8,
+                8121.8,
+                -5683.8,
+                45
+            ],
+            "note": "Leave-area zones that don't kill (DontKill): THUG1 and THUGPRO: riding through does nothing"
+        },
+        {
+            "level": "ny",
+            "name": "Kill zones that kill on both",
+            "at": [
+                1303.3,
+                -120.2,
+                4316.9,
+                180
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_TL_JKU_Leaving01",
+            "at": [
+                -4371.6,
+                2,
+                -6489.8,
+                180
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_TL_JKU_Leaving02",
+            "at": [
+                -6666.7,
+                2,
+                -6488.9,
+                90
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_WF_JO_WaterKill02",
+            "at": [
+                -3149.2,
+                -120.2,
+                1775.3,
+                180
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_FreewayTunnel_JKU_Leaving04",
+            "at": [
+                -5633.3,
+                323.5,
+                -7722.7,
+                180
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "ny",
+            "name": "TRGP_NY_JKU_Leaving04",
+            "at": [
+                6729.1,
+                -120.2,
+                3112.7,
+                180
+            ],
+            "note": "Kill zones that kill on both: Both sides kill here (the audit was wrong about these)."
+        },
+        {
+            "level": "zoo",
+            "name": "Entrance doors (open state)",
+            "at": [
+                -2398,
+                -321.4,
+                -4301.2,
+                180
+            ],
+            "note": "Entrance doors (open state): THUGPRO creates these at the start: the entrance is open"
+        },
+        {
+            "level": "zoo",
+            "name": "Entrance boards (closed state)",
+            "at": [
+                -2694.5,
+                -312.6,
+                -4831.1,
+                67
+            ],
+            "note": "Entrance boards (closed state): THUGPRO kills this at the start"
+        },
+        {
+            "level": "lon",
+            "name": "Garage parked cars",
+            "at": [
+                2883,
+                -270.5,
+                -513,
+                -45
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage01",
+            "at": [
+                1432.6,
+                -49,
+                -421,
+                135
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage02",
+            "at": [
+                1930.2,
+                -10,
+                -341.7,
+                180
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage05",
+            "at": [
+                2530.4,
+                -36.8,
+                94.4,
+                23
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage06",
+            "at": [
+                2375.9,
+                -36.1,
+                1114.7,
+                -157
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage11",
+            "at": [
+                2288.4,
+                -36.8,
+                431.7,
+                45
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage14",
+            "at": [
+                1443.3,
+                -39.8,
+                354.5,
+                0
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage16",
+            "at": [
+                1443.4,
+                -45.1,
+                36.5,
+                0
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage_Gap01",
+            "at": [
+                2986.7,
+                -263.5,
+                93.5,
+                -90
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage_Gap02",
+            "at": [
+                2358.6,
+                -36.1,
+                1143.1,
+                -90
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage_Gap03",
+            "at": [
+                1443.2,
+                -48.5,
+                -302,
+                0
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "lon",
+            "name": "TRG_Lon_Car_ParkGarage_Gap04",
+            "at": [
+                2768.5,
+                -263.5,
+                -601.4,
+                -90
+            ],
+            "note": "Garage parked cars: THUGPRO: not there online (only car 01)"
+        },
+        {
+            "level": "alc",
+            "name": "Cell-block window wall",
+            "at": [
+                -795.4,
+                -118.3,
+                -1804.4,
+                180
+            ],
+            "note": "Cell-block window wall: Invisible wall, 8 solid faces"
+        },
+        {
+            "level": "alc",
+            "name": "Pool bar",
+            "at": [
+                508.6,
+                -194.6,
+                -5061.9,
+                -112
+            ],
+            "note": "Pool bar: THUGPRO: present online, doesn't move"
+        },
+        {
+            "level": "fl",
+            "name": "Warehouse lift, plank, shelf",
+            "at": [
+                -3905.4,
+                2.3,
+                1457.3,
+                -135
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_box",
+            "at": [
+                -4119.6,
+                2.3,
+                -1088,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_pipe",
+            "at": [
+                -4107,
+                2.3,
+                -1199.9,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_roof",
+            "at": [
+                -4447.4,
+                616.3,
+                -2507.6,
+                -45
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_handle",
+            "at": [
+                -4107.9,
+                2.3,
+                -1177.4,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_ground",
+            "at": [
+                -4259.4,
+                2.3,
+                1791.3,
+                -135
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_lift",
+            "at": [
+                -5494.2,
+                2.3,
+                1809,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_tr",
+            "at": [
+                -5338.5,
+                2.3,
+                1775.5,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_shadow1",
+            "at": [
+                -4991.8,
+                5.7,
+                298.8,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_shadow2",
+            "at": [
+                -5899.2,
+                5.7,
+                271.6,
+                45
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "tz_plank",
+            "at": [
+                -5683.1,
+                2.3,
+                1424.4,
+                180
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "fl",
+            "name": "FL_tz_warehouse_shelf",
+            "at": [
+                -5691.2,
+                5.7,
+                391.9,
+                -113
+            ],
+            "note": "Warehouse lift, plank, shelf: THUGPRO kills these at the start of a network game"
+        },
+        {
+            "level": "sf2",
+            "name": "Embarcadero ball",
+            "at": [
+                691.4,
+                47.4,
+                2655.7,
+                180
+            ],
+            "note": "Embarcadero ball: THUGPRO: present online, its script emptied"
+        },
+        {
+            "level": "ba",
+            "name": "Maremagnum night sign / booth pieces",
+            "at": [
+                8921.4,
+                4.9,
+                10119.8,
+                -157
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "ba",
+            "name": "NightOn_07_SE_Maremagnum_sign_glow",
+            "at": [
+                7875.8,
+                249.9,
+                9186.6,
+                113
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "ba",
+            "name": "Nighton_01_SE_Maremagnum_booth_lights",
+            "at": [
+                8347.6,
+                2.1,
+                9160.6,
+                180
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "ba",
+            "name": "Nighton_01_SE_Maremagnum_booth_glows",
+            "at": [
+                8644.4,
+                155.2,
+                8692.4,
+                -45
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "ba",
+            "name": "NightOn_07_SE_Maremagnum_sign_glow_2",
+            "at": [
+                8340.8,
+                155.2,
+                8899.1,
+                -90
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "ba",
+            "name": "NightOn_07_SE_Maremagnum_sign2_glow",
+            "at": [
+                9635.5,
+                626.1,
+                8395.8,
+                -67
+            ],
+            "note": "Maremagnum night sign / booth pieces: THUGPRO creates these at every network start (solid)"
+        },
+        {
+            "level": "hh",
+            "name": "Drum collision",
+            "at": [
+                -558.3,
+                184.7,
+                287.4,
+                157
+            ],
+            "note": "Drum collision: THUGPRO only (34 faces)"
+        },
+        {
+            "level": "sk5ed",
+            "name": "Garbage / objects",
+            "at": [
+                0,
+                230,
+                -210,
+                0
+            ],
+            "note": "Garbage / objects: Garbage: ours present online, THUGPRO absent"
+        },
+        {
+            "level": "cnv",
+            "name": "Ferris wheel cars",
+            "at": [
+                4710.4,
+                -50.4,
+                -550.9,
+                -90
+            ],
+            "note": "Ferris wheel cars: Ours at the start, THUGPRO not"
+        },
+        {
+            "level": "cnv",
+            "name": "Teacups",
+            "at": [
+                3303.3,
+                -55.6,
+                -142.9,
+                -135
+            ],
+            "note": "Teacups: Ours at the start, THUGPRO not"
+        },
+        {
+            "level": "foun",
+            "name": "Gen doors",
+            "at": [
+                -4060.7,
+                134,
+                4359.1,
+                0
+            ],
+            "note": "Gen doors: Ours only"
+        },
+        {
+            "level": "foun",
+            "name": "THUGPRO collision fixes",
+            "at": [
+                -3355.7,
+                -292,
+                2031.5,
+                -157
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "foun",
+            "name": "SouthDeck_QP01_coll",
+            "at": [
+                -4834.8,
+                -242.5,
+                -648.2,
+                180
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "foun",
+            "name": "SouthDeck_QP04_coll",
+            "at": [
+                -3129.6,
+                -209.6,
+                -681.1,
+                -157
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "foun",
+            "name": "Trench_HP04_Back_coll",
+            "at": [
+                -3878.9,
+                -298,
+                1898.7,
+                -68
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "rio",
+            "name": "Special box (intact)",
+            "at": [
+                -2053.9,
+                -298,
+                1887.7,
+                0
+            ],
+            "note": "Special box (intact): Ours had it intact at the start; THUGPRO broken"
+        },
+        {
+            "level": "rio",
+            "name": "Special box (broken)",
+            "at": [
+                -2321.8,
+                -305.2,
+                1938.4,
+                23
+            ],
+            "note": "Special box (broken): THUGPRO at the start; ours now too online."
+        },
+        {
+            "level": "si",
+            "name": "Debris plank rails",
+            "at": [
+                -1809.6,
+                -79.8,
+                939.5,
+                90
+            ],
+            "note": "Debris plank rails: Ours only; fixed in TPFIX (removed online)."
+        },
+        {
+            "level": "sub",
+            "name": "Ours-only collision",
+            "at": [
+                -1383.5,
+                99.5,
+                2802.3,
+                157
+            ],
+            "note": "Ours-only collision: Ours only"
+        },
+        {
+            "level": "sub",
+            "name": "Inviso_PicnicCollide01",
+            "at": [
+                -2803.1,
+                145.7,
+                -1185.7,
+                0
+            ],
+            "note": "Ours-only collision: Ours only"
+        },
+        {
+            "level": "sub",
+            "name": "UNBOARDED_01",
+            "at": [
+                -2180.7,
+                106.9,
+                1941.7,
+                135
+            ],
+            "note": "Ours-only collision: Ours only"
+        },
+        {
+            "level": "sub",
+            "name": "DISHEND_02",
+            "at": [
+                2116,
+                571.9,
+                -76.3,
+                -135
+            ],
+            "note": "Ours-only collision: Ours only"
+        },
+        {
+            "level": "sub",
+            "name": "DISHEND_Inviso01",
+            "at": [
+                1655.1,
+                473.4,
+                -359.6,
+                67
+            ],
+            "note": "Ours-only collision: Ours only"
+        },
+        {
+            "level": "sub",
+            "name": "THUGPRO collision fixes",
+            "at": [
+                1017.1,
+                4.8,
+                -836.9,
+                -45
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_TRamp06_collfix",
+            "at": [
+                -1918.6,
+                25.4,
+                -331.1,
+                180
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_TRamp04_collfix",
+            "at": [
+                -1968,
+                25.7,
+                -926.1,
+                180
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_plywood_08_collfix",
+            "at": [
+                1877.1,
+                25.7,
+                2627.5,
+                -112
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "sub",
+            "name": "SUB_HHBYardWall_collfix",
+            "at": [
+                -1109.5,
+                101,
+                2058.3,
+                -67
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "sub",
+            "name": "Inviso_PicnicCollide01_collfix",
+            "at": [
+                -2803.1,
+                145.7,
+                -1185.7,
+                0
+            ],
+            "note": "THUGPRO collision fixes: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Mid building 05",
+            "at": [
+                3150,
+                602,
+                3120,
+                -90
+            ],
+            "note": "Mid building 05: Ours only (148 faces + rail)"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Mid_Building05_1",
+            "at": [
+                3150,
+                602,
+                3120,
+                -90
+            ],
+            "note": "Mid building 05: Ours only (148 faces + rail)"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Mid_Building05_1_LedgeEast",
+            "at": [
+                1842.4,
+                1322,
+                3870,
+                180
+            ],
+            "note": "Mid building 05: Ours only (148 faces + rail)"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Mid_Building05_1_WallEast",
+            "at": [
+                1327.9,
+                338,
+                2699.4,
+                45
+            ],
+            "note": "Mid building 05: Ours only (148 faces + rail)"
+        },
+        {
+            "level": "tok",
+            "name": "Secret building",
+            "at": [
+                3040,
+                -118,
+                3820,
+                -135
+            ],
+            "note": "Secret building: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Secret_Building00_1_LedgeEast",
+            "at": [
+                2742.4,
+                602,
+                3120,
+                -90
+            ],
+            "note": "Secret building: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Secret_Building00_2",
+            "at": [
+                3052,
+                -118,
+                3820,
+                -135
+            ],
+            "note": "Secret building: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Secret_Building00_1",
+            "at": [
+                1314.4,
+                338,
+                2742.4,
+                45
+            ],
+            "note": "Secret building: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Tok_Secret_Building00_1_WallEast",
+            "at": [
+                1375.9,
+                341.8,
+                3540.6,
+                135
+            ],
+            "note": "Secret building: THUGPRO only"
+        },
+        {
+            "level": "tok",
+            "name": "Ring rails",
+            "at": [
+                1971.9,
+                752.2,
+                3292.2,
+                -113
+            ],
+            "note": "Ring rails: THUGPRO only"
+        },
+        {
+            "level": "vc",
+            "name": "g_sj_34",
+            "at": [
+                301.9,
+                290,
+                2151.3,
+                180
+            ],
+            "note": "g_sj_34: THUGPRO kills it at the start; ours now too online (TPFIX)."
+        },
+        {
+            "level": "vc",
+            "name": "g_sj_34",
+            "at": [
+                301.9,
+                290,
+                2151.3,
+                180
+            ],
+            "note": "g_sj_34: THUGPRO kills it at the start; ours now too online (TPFIX)."
+        },
+        {
+            "level": "vc",
+            "name": "Death trigger",
+            "at": [
+                685.8,
+                2,
+                1583.2,
+                -157
+            ],
+            "note": "Death trigger: Ours only"
+        },
+        {
+            "level": "z_sm",
+            "name": "Ferris wheel car rails",
+            "at": [
+                -3927.5,
+                -1072.5,
+                611.2,
+                -45
+            ],
+            "note": "Ferris wheel car rails: Ours at the start; THUGPRO later by script"
+        },
+        {
+            "level": "z_el",
+            "name": "Rails 611-613",
+            "at": [
+                832,
+                201.2,
+                -802.8,
+                23
+            ],
+            "note": "Rails 611-613: Ours only at the start"
+        },
+        {
+            "level": "z_ho",
+            "name": "Crane phase 1 collision",
+            "at": [
+                -1517,
+                87,
+                -1369.7,
+                0
+            ],
+            "note": "Crane phase 1 collision: THUGPRO only"
+        },
+        {
+            "level": "practice",
+            "name": "Door walls",
+            "at": [
+                1279.3,
+                1.8,
+                -1784.8,
+                -23
+            ],
+            "note": "Door walls: THUGPRO keeps the door walls (more faces)"
+        },
+        {
+            "level": "practice",
+            "name": "InvisColl01",
+            "at": [
+                1489.6,
+                -2.9,
+                357.1,
+                -135
+            ],
+            "note": "Door walls: THUGPRO keeps the door walls (more faces)"
+        },
+        {
+            "level": "practice",
+            "name": "Object10",
+            "at": [
+                1357,
+                2,
+                -1167.1,
+                -112
+            ],
+            "note": "Door walls: THUGPRO keeps the door walls (more faces)"
+        },
+        {
+            "level": "sc",
+            "name": "Skylight trigger walls",
+            "at": [
+                -1463.2,
+                166.1,
+                -6363,
+                -45
+            ],
+            "note": "Skylight trigger walls: THUGPRO removed one side"
+        },
+        {
+            "level": "sc",
+            "name": "Plank box (removed by Skylight001)",
+            "at": [
+                -2365.8,
+                166.1,
+                -5878.9,
+                45
+            ],
+            "note": "Plank box (removed by Skylight001): Box01 is solid; killed when Skylight001 triggers."
+        },
+        {
+            "level": "dj",
+            "name": "Spray trigger + goal valve",
+            "at": [
+                -803.5,
+                -1628.5,
+                2839.4,
+                90
+            ],
+            "note": "Spray trigger + goal valve: THUGPRO removed one side of Spray_03; the valve (solid) shatters when it triggers"
+        },
+        {
+            "level": "ap",
+            "name": "Gate Hop gap triggers",
+            "at": [
+                688.7,
+                -1240.2,
+                6573.2,
+                -135
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping05",
+            "at": [
+                -208.8,
+                -1252.4,
+                2576.4,
+                -112
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping06",
+            "at": [
+                -272.8,
+                -1043.7,
+                2435.8,
+                -23
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping07",
+            "at": [
+                -1998.4,
+                -1193.7,
+                2583.8,
+                113
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping08",
+            "at": [
+                -2052.5,
+                -1214.9,
+                2533.8,
+                135
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping09",
+            "at": [
+                -1616.2,
+                -1242.5,
+                3622.5,
+                90
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping10",
+            "at": [
+                -1614.2,
+                -1252.4,
+                3470.2,
+                90
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping11",
+            "at": [
+                -1632.6,
+                -1252.4,
+                5967.4,
+                112
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping12",
+            "at": [
+                -1634.6,
+                -1252.4,
+                5950,
+                68
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping13",
+            "at": [
+                -1941.6,
+                -1252.4,
+                6865.2,
+                45
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping14",
+            "at": [
+                -2034.7,
+                -771.9,
+                6985.5,
+                45
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping15",
+            "at": [
+                -244.2,
+                -1043.7,
+                7011.4,
+                -135
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_RailGaping16",
+            "at": [
+                -252.1,
+                -1043.7,
+                7083,
+                -112
+            ],
+            "note": "Gate Hop gap triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "Start / mid area strips",
+            "at": [
+                3816.6,
+                -42.6,
+                -12065.6,
+                0
+            ],
+            "note": "Start / mid area strips: StartArea_20 is part of a solid strip; THUGPRO's online (TPSCRIPTS item 0)."
+        },
+        {
+            "level": "ap",
+            "name": "MidArea_dt_01",
+            "at": [
+                3881.9,
+                -530.4,
+                -1845.7,
+                -157
+            ],
+            "note": "Start / mid area strips: StartArea_20 is part of a solid strip; THUGPRO's online (TPSCRIPTS item 0)."
+        },
+        {
+            "level": "ap",
+            "name": "StartArea_20",
+            "at": [
+                4491.1,
+                838.4,
+                -8741,
+                180
+            ],
+            "note": "Start / mid area strips: StartArea_20 is part of a solid strip; THUGPRO's online (TPSCRIPTS item 0)."
+        },
+        {
+            "level": "ap",
+            "name": "Other gap / alarm triggers",
+            "at": [
+                3562.7,
+                -470.6,
+                -5702.1,
+                0
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_Gap_FuckPolice01",
+            "at": [
+                4269.7,
+                -530.4,
+                3626.2,
+                -157
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_Gap_FuckPolice02",
+            "at": [
+                4270.1,
+                -530.4,
+                3653.8,
+                -157
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_GrindTheDish05",
+            "at": [
+                2810.1,
+                -530.4,
+                -4499.4,
+                68
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_GrindTheDish06",
+            "at": [
+                2538.4,
+                -530.4,
+                -4680.7,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_GrindTheDish07",
+            "at": [
+                3454.8,
+                -530.4,
+                -4694.4,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "TRGP_GrindTheDish08",
+            "at": [
+                3142.6,
+                -530.4,
+                -5210.3,
+                -135
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound",
+            "at": [
+                4290.1,
+                -530.4,
+                3069.5,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound01",
+            "at": [
+                3986.7,
+                -530.4,
+                3082.5,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound02",
+            "at": [
+                3676.7,
+                -530.4,
+                3069.5,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound03",
+            "at": [
+                3135.8,
+                -530.4,
+                -2421.5,
+                180
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound04",
+            "at": [
+                3527.2,
+                -530.4,
+                -2482.6,
+                -158
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        },
+        {
+            "level": "ap",
+            "name": "AP_Alarm_Sound05",
+            "at": [
+                3827.8,
+                -530.4,
+                -2537.2,
+                -158
+            ],
+            "note": "Other gap / alarm triggers: THUGPRO removed one side"
+        }
+    ]
 }
