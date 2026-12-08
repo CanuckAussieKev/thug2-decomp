@@ -210,7 +210,7 @@ test("existence: a rail there online on one side only is a desync; an absent one
     assert.equal(find(absent, "what a network game has")?.status, "match");
 });
 
-test("option toggles run off at THUGPRO's start: what their off branch kills is not there", () => {
+test("option toggles run off at a network game's start: what their off branch kills is not there", () => {
     const toggle = `script("X_LEVEL_CHANGE_01", function* (p) {
     if (yield* GotParam(N.on)) {
         yield* Create({ name: N.Box });
@@ -223,6 +223,10 @@ test("option toggles run off at THUGPRO's start: what their off branch kills is 
     const w = netWorld(t, true);
     assert.equal(w.live.has(ck("Box")), false);
     assert.equal(w.later.has(ck("Box")), true);
+    // ours too: the engine runs every toggle off at a network level's start (thugpro_peer.cpp apply_level_flags)
+    const o = netWorld(side("ours", [node("Box", "LevelObject", ["CreatedAtStart"])], toggle), false);
+    assert.equal(o.live.has(ck("Box")), false);
+    assert.equal(o.later.has(ck("Box")), true);
 });
 
 test("goals: the goals a network game adds, by kind", () => {

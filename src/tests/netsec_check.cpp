@@ -293,6 +293,48 @@ void check_remote_flags()
     online::thugpro::set_peer_mode_override(-1);
 }
 
+// --- 2c. (round TPFIX) the level's flags at a network level's start -------------------------------------------------
+
+// The effects recorded (thugpro_peer.h Effects): each toggle run and each prefix killed / created, in order.
+class RecordedEffects final : public online::thugpro::Effects {
+public:
+    std::vector<std::string> calls;
+    void set_time_of_day(uint32_t state) override { calls.push_back("tod " + std::to_string(state)); }
+    void set_weather(uint32_t weather) override { calls.push_back("weather " + std::to_string(weather)); }
+    bool launch_script(uint32_t script, bool on) override
+    {
+        calls.push_back(std::to_string(script) + (on ? " on" : " off"));
+        return true;
+    }
+    void kill_prefix(const char* prefix) override { calls.push_back(std::string("kill ") + prefix); }
+    void create_prefix(const char* prefix) override { calls.push_back(std::string("create ") + prefix); }
+    void kill_name(uint32_t name) override { calls.push_back("kill name " + std::to_string(name)); }
+};
+
+void check_level_flags()
+{
+    namespace tp = online::thugpro;
+    // THUGPRO's HandleLevelOptionObjects: every <level>_LEVEL_CHANGE_0n run, `on` or `off` by its bit
+    RecordedEffects nj;
+    tp::apply_level_flags(0x02, 0, "nj", hash("Load_nj"), nj);
+    bool all = nj.calls.size() == 8;
+    for (int option = 1; all && option <= 8; ++option) {
+        const std::string name = "nj_LEVEL_CHANGE_0" + std::to_string(option);
+        all = nj.calls[static_cast<size_t>(option - 1)] ==
+              std::to_string(hash(name.c_str())) + (option == 2 ? " on" : " off");
+    }
+    check(all, "level start: every option toggle run, the unset ones `off` (NJ_LEVEL_CHANGE_02 off kills Proset1)");
+    // the pro sets first, in THPS4's levels and New York only
+    RecordedEffects lon;
+    tp::apply_level_flags(0, 0, "lon", hash("Load_lon"), lon);
+    check(lon.calls.size() > 8 && lon.calls.front().rfind("kill ", 0) == 0 &&
+              lon.calls[lon.calls.size() - 8] == std::to_string(hash("lon_LEVEL_CHANGE_01")) + " off",
+          "level start in a THPS4 level: the pro sets (HandleProtrickObjects), then the options");
+    RecordedEffects none;
+    tp::apply_level_flags(0, 0, nullptr, hash("Load_nj"), none);
+    check(none.calls.empty(), "level start with no level structure: nothing run");
+}
+
 // --- 3. the decoder ---------------------------------------------------------------------------------------------------
 
 constexpr uint8_t kTypeInteger = 1;
@@ -1035,6 +1077,7 @@ int main(int argc, char** argv)
     check_capability_flag();
     check_allowlist();
     check_remote_flags();
+    check_level_flags();
     check_decoder(fuzz_count);
     check_file_deletion();
     check_connection_cap();

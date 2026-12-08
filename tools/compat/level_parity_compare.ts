@@ -1703,11 +1703,17 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
     // each one's Create / Kill applied together)
     const start = reachOne(s.levelScripts, scripts, toggles);
     for (const h of s.levelScripts) applyOps(s, live, opsOf(reachOne([h], scripts, toggles), scripts), absent);
-    // 2. the options' default (off) state at the start: THUGPRO every <prefix>_LEVEL_CHANGE_0n (HandleLevelOptionObjects);
-    // ours the toggles its own start calls (thugpro_peer.cpp: only options switched on are run by the engine)
+    // 2. the options' default (off) state at the start, both sides: every <prefix>_LEVEL_CHANGE_0n run `off` - THUGPRO's
+    // HandleLevelOptionObjects, ours game/online/thugpro_peer.cpp apply_level_flags (every network game's level start);
+    // ours also the toggles its own start calls (as before the engine ran them)
     const startToggles = thugpro
         ? [...levelChange]
-        : [...toggles].filter((h) => [...start].some((x) => scripts.get(x)!.refs.has(h)));
+        : [
+              ...new Set([
+                  ...levelChange,
+                  ...[...toggles].filter((h) => [...start].some((x) => scripts.get(x)!.refs.has(h))),
+              ]),
+          ];
     if (startToggles.length) {
         const off = netScripts(
             { ...s, scripts: new Map(startToggles.flatMap((h) => (s.scripts.has(h) ? [[h, s.scripts.get(h)!]] : []))) },

@@ -22,9 +22,9 @@
 //                    mode no network game has (is_career, is_classic, is_singlesession, is_creategoals, is_parkeditor,
 //                    is_freeskate: false; is_net true - gamemodes/gamemode.qb, every net mode has is_net) are resolved;
 //                    any other test keeps both branches.
-//   options          THUGPRO runs every <prefix>_LEVEL_CHANGE_0n with `off` at each game's start (HandleLevelOptionObjects,
-//                    thugpro_server.q - by GameFlow, every mode); ours runs the defaults from the level's own setup
-//                    (game/online/thugpro_peer.cpp apply_server_info: only options switched on are run there).
+//   options          every <prefix>_LEVEL_CHANGE_0n is run `off` at a network game's start on both sides: THUGPRO's
+//                    HandleLevelOptionObjects (thugpro_server.q - by GameFlow, every mode), ours game/online/
+//                    thugpro_peer.cpp apply_level_flags (every network game, from tick_frame once the level is up).
 //   pro sets         THPS4's levels and New York: every Proset1-7 / G_COMP set killed and its NOT set created at the
 //                    start on both sides (THUGPRO's HandleProtrickObjects; ours thugpro_peer.cpp apply_pro_set).
 

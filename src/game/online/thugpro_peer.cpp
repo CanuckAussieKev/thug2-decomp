@@ -309,33 +309,33 @@ void apply_pro_set(int index, bool on, uint32_t level_load, Effects& effects)
     }
 }
 
-void apply_server_info(const HostListing& info, const char* level_prefix, uint32_t level_load, Effects& effects)
+void apply_level_flags(uint8_t options, uint8_t sets, const char* level_prefix, uint32_t level_load, Effects& effects)
 {
-    effects.set_time_of_day(info.time_of_day_);
-    effects.set_weather(info.weather);
-    // The level options: THUGPRO only ever sets its SERVER_LEVEL_CHANGE_0n_ON flags from this message (the level's
-    // own setup sets its default ones), then runs each toggle by its flag - so an option not set here stays as the
-    // level's setup made it (our ports run the defaults in their setup scripts).
-    const uint8_t options = get_level_options(info);
-    if (level_prefix && (*level_prefix != '\0')) {
-        for (int option = 1; option <= kLevelOptionCount; ++option) {
-            if ((options & (1 << (option - 1))) == 0) {
-                continue;
-            }
-            constexpr size_t kNameSize = 96;
-            std::array<char, kNameSize> name{};
-            text::format_to(name, "%s_LEVEL_CHANGE_0%d", level_prefix, option);
-            effects.launch_script(checksums::hash_from_text(name.data()), true);
-        }
-    }
-    // The pro sets: in THUGPRO's THPS4 levels and New York all eight toggled by their flags (THUGPRO's
-    // HandleProtrickObjects at each start).
+    // THUGPRO's level start (its GameFlow, every level but the main menu): HandleProtrickObjects in its THPS4 levels
+    // and New York - every pro set toggled by its flag -, then HandleLevelOptionObjects - every
+    // <level>_LEVEL_CHANGE_0n that exists run `on` or `off` by its flag. An option not set is run `off`: the toggle's
+    // off branch is the level's state in a network game (NJ_LEVEL_CHANGE_02 off kills the Proset1 quarter pipe its
+    // setup made).
     if (pro_set_level(level_load)) {
-        const uint8_t sets = get_pro_sets(info);
         for (int i = 0; i < kProSetCount; ++i) {
             apply_pro_set(i, ((sets >> i) & 1) != 0, level_load, effects);
         }
     }
+    if (level_prefix && (*level_prefix != '\0')) {
+        for (int option = 1; option <= kLevelOptionCount; ++option) {
+            constexpr size_t kNameSize = 96;
+            std::array<char, kNameSize> name{};
+            text::format_to(name, "%s_LEVEL_CHANGE_0%d", level_prefix, option);
+            effects.launch_script(checksums::hash_from_text(name.data()), (options & (1 << (option - 1))) != 0);
+        }
+    }
+}
+
+void apply_server_info(const HostListing& info, const char* level_prefix, uint32_t level_load, Effects& effects)
+{
+    effects.set_time_of_day(info.time_of_day_);
+    effects.set_weather(info.weather);
+    apply_level_flags(get_level_options(info), get_pro_sets(info), level_prefix, level_load, effects);
 }
 
 namespace {
@@ -460,10 +460,10 @@ const char* current_level_prefix()
     return prefix;
 }
 
-// The session's received options (a client of a THUGPRO host).
+// The network game's level and, on a client of a THUGPRO host, the received options.
 struct Session {
     bool have = false;    // server info (or an update) received
-    bool applied = false; // applied since the level's last load
+    bool applied = false; // the level's flags (or the received options) applied since the level's last load
     HostListing info = {.time_of_day_ = gfx::kAfternoon, .weather = kWeatherDefault, .flags = 0};
     uint32_t level = 0; // the network level (load script) and the skater it was applied with
     void* skater = nullptr;
@@ -501,6 +501,21 @@ void apply_session()
             prefix ? prefix : "(no level structure)", info.time_of_day_, info.weather, get_level_options(info),
             get_pro_sets(info));
     apply_server_info(info, prefix, online::online_hub()->level(), effects);
+    session().applied = true;
+}
+
+// A network level's start with no host options received (we host, or the host is not THUGPRO's): the level's flags
+// as THUGPRO's start runs them - our own options as host in this mode (all off after a load: reset_host_flags),
+// else all off.
+void apply_level_start(bool hosting)
+{
+    GameEffects effects;
+    const char* prefix = current_level_prefix();
+    const uint8_t options = hosting ? host().level_options_ : 0;
+    const uint8_t sets = hosting ? host().pro_sets_ : 0;
+    get_log("thugpro: level start in %s: level options %02X, pro sets %02X", prefix ? prefix : "(no level structure)",
+            options, sets);
+    apply_level_flags(options, sets, prefix, online::online_hub()->level(), effects);
     session().applied = true;
 }
 
@@ -583,6 +598,28 @@ void broadcast_toggle(uint32_t name, bool on)
     if (manager && manager->in_net_game() && manager->get_on_server() && manager->host()) {
         put_toggle(manager->host(), kHandleBroadcast, name, on, false);
     }
+}
+
+// As host, at each network level's load: every level option and pro set off, the ones that were on broadcast off -
+// THUGPRO's host does so in load_level (Levels.q: BroadcastOmnigon cheat_flag=SERVER_LEVEL_CHANGE_0n_ON /
+// SERVER_PROSETn_GEO_ON / SERVER_G_COMP_GEO_ON off when InNetGame and OnServer).
+void reset_host_flags()
+{
+    for (const remote_flags::HostFlag& flag : remote_flags::thugpro_flags()) {
+        const bool option = flag.kind == remote_flags::Kind::kLevelOption;
+        if (!option && flag.kind != remote_flags::Kind::kProSet) {
+            continue;
+        }
+        const auto bit = static_cast<uint8_t>(1U << static_cast<unsigned>(option ? flag.index - 1 : flag.index));
+        if (((option ? host().level_options_ : host().pro_sets_) & bit) != 0) {
+            broadcast_toggle(flag.name, false);
+        }
+    }
+    if ((host().level_options_ | host().pro_sets_) != 0) {
+        get_log("thugpro: new network level - the host's level options and pro sets off");
+    }
+    host().level_options_ = 0;
+    host().pro_sets_ = 0;
 }
 
 // Whether the global flag `name` (a script value of the overlay's) is set here; false when it isn't one.
@@ -702,12 +739,20 @@ int handle_mods_allowed(net::InboundMsgCtx* context)
 void tick_frame()
 {
     Hub* manager = online::online_hub();
-    if (!peer_mode() || !(manager && manager->in_net_game() && !manager->get_on_server())) {
+    if (!(manager && manager->in_net_game())) {
         if (session().have) {
             get_log("thugpro: network game over - the host's options dropped");
         }
         session() = Session();
         return;
+    }
+    // A client in this mode takes the host's options (server info); a host, or any player outside this mode, the
+    // level start's own (apply_level_start).
+    const bool client = peer_mode() && !manager->get_on_server();
+    const bool hosting = peer_mode() && manager->get_on_server();
+    if (!client && session().have) {
+        session().have = false;
+        session().info = Session().info;
     }
     const uint32_t now = frame_clock::get_time();
     const bool loaded = session().last_time_ != 0 && now - session().last_time_ > kLoadGapMs;
@@ -717,6 +762,9 @@ void tick_frame()
         skater != session().skater) {
         if (loaded || manager->level() != session().level || skater != session().skater) {
             session().applied = false;
+        }
+        if (hosting && (loaded || manager->level() != session().level)) {
+            reset_host_flags();
         }
         session().level = manager->level();
         session().skater = skater;
@@ -729,8 +777,13 @@ void tick_frame()
         ++session().settle;
         return;
     }
-    if (session().have && !session().applied) {
+    if (session().applied) {
+        return;
+    }
+    if (client && session().have) {
         apply_session();
+    } else {
+        apply_level_start(hosting);
     }
 }
 

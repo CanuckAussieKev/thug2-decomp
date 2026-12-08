@@ -99,10 +99,8 @@ void extend_change_level(const LevelSwitch& level, const char* name, std::span<u
 bool is_time_of_day(uint32_t state);
 
 // What applying server info does, in order (also used by the tests on stand-in hooks): the time of day (THUG2's TOD
-// manager, at once: TODManager_SetTODInstant), the weather (THUG2's rain / snow), each level option set (its
-// <level>_LEVEL_CHANGE_0n script run with `on` - an option not set is left as the level's own setup made it, as
-// THUGPRO only ever sets its flags), and in THPS4's levels and THUG1's New York the pro sets (THUGPRO's
-// toggle_geo_nomenu for each: the set's nodes created, its NOT nodes killed - or the other way round).
+// manager, at once: TODManager_SetTODInstant), the weather (THUG2's rain / snow), then the level's flags
+// (apply_level_flags).
 struct Effects {
     virtual ~Effects() = default;
     virtual void set_time_of_day(uint32_t state) = 0;
@@ -115,6 +113,11 @@ struct Effects {
 // `level_prefix`: the level structure's `level` ("lon", "z_dn"...); `level_load`: its load script's checksum (the pro
 // sets only in THUGPRO's THPS4 / New York levels).
 void apply_server_info(const HostListing& info, const char* level_prefix, uint32_t level_load, Effects& effects);
+// THUGPRO's level start in a network game (also with no host options: all off): in THPS4's levels and THUG1's New
+// York the pro sets (THUGPRO's toggle_geo_nomenu for each: the set's nodes created, its NOT nodes killed - or the
+// other way round), then every <level>_LEVEL_CHANGE_0n the level has run `on` or `off` by its bit of `options`
+// (THUGPRO's HandleLevelOptionObjects: an option not set is run `off`).
+void apply_level_flags(uint8_t options, uint8_t sets, const char* level_prefix, uint32_t level_load, Effects& effects);
 // One pro set (index 0-7: PROSET1..7, then G_COMP) `on` or off - THUGPRO's toggle_geo_nomenu.
 void apply_pro_set(int index, bool on, uint32_t level_load, Effects& effects);
 // Whether `level_load` is one of THUGPRO's THPS4 levels or New York (where its pro-set flags count).
@@ -130,8 +133,10 @@ int handle_update_weather(net::InboundMsgCtx* context);
 int handle_update_level_option(net::InboundMsgCtx* context);
 int handle_mods_allowed(net::InboundMsgCtx* context);
 
-// Once a frame (the front end's input logic): received server info applied once the level is up (every load of the
-// session, as THUGPRO keeps its flags); the session's state dropped when the network game ends.
+// Once a frame (the front end's input logic), in a network game: once the level is up after each load, the level's
+// flags as THUGPRO's start runs them (apply_level_flags) - a client in this mode with the host's received server
+// info, else ours as host (reset to off at each load, as THUGPRO's host does) or all off; the session's state
+// dropped when the network game ends.
 void tick_frame();
 
 // For the tests: the session's received options (null before any), and whether the TOD manager's multiplayer lock
