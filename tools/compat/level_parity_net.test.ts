@@ -3,7 +3,7 @@
 // network game does not have is a match, the same difference in something it has is not.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     type Check,
     type ColSummary,
@@ -104,6 +104,7 @@ test("conditions: a network game's answers, and both branches kept when it does 
     assert.equal(evalCondition("(yield* IsObserving()) && (yield* InNetGame())"), null);
     assert.equal(evalCondition("(yield* GotParam(N.on))", new Map([["gotparam:on", false]])), false);
     assert.equal(evalCondition("yield* GotParam(N.thps3_port_never)"), false);
+    assert.equal(evalCondition("yield* IsCareerMode()"), false);
 });
 
 test("pruning keeps the branch a network game takes", () => {
@@ -235,4 +236,38 @@ test("goals: the goals a network game adds, by kind", () => {
 });
 `;
     assert.deepEqual(netGoals(side("ours", [], goals)), ["addgoal_combo v2"]);
+});
+
+test("THUGPRO: a THAW node CreatedFromVariable = a true global is there at the start (thugpro_handleAdditionalNodeData)", () => {
+    const mk = (variable: string, extra: string[] = []) =>
+        node("Rail_A", "RailNode", extra, {
+            struct: new Struct([[new Name(ck("CreatedFromVariable")), new Name(ck(variable))]]),
+        });
+    const t = side("thugpro", [mk("FLAG_ON"), { ...mk("FLAG_OFF"), label: "Rail_B", name: ck("Rail_B") }]);
+    t.globals.set(ck("FLAG_ON"), 1);
+    t.globals.set(ck("FLAG_OFF"), 0);
+    const w = netWorld(t, true);
+    assert.equal(w.live.has(ck("Rail_A")), true);
+    assert.equal(w.live.has(ck("Rail_B")), false);
+    const absent = side("thugpro", [mk("FLAG_ON", ["AbsentInNetGames"])]);
+    absent.globals.set(ck("FLAG_ON"), 1);
+    assert.equal(netWorld(absent, true).live.has(ck("Rail_A")), false);
+});
+
+test("THUGPRO: <level>_LevelChanges kill at the start; the ours side keeps the node", () => {
+    const changes = `script("X_Setup", function* (p) {
+});
+`;
+    const t = side("thugpro", [node("Plank", "LevelGeometry", ["CreatedAtStart"])], changes);
+    t.globals.set(ck("X_LevelChanges"), [
+        new Struct([
+            [new Name(ck("kill")), 1],
+            [new Name(ck("nodes")), [new Name(ck("Plank"))]],
+        ]),
+    ]);
+    t.names.set(ck("X_LevelChanges"), "X_LevelChanges");
+    const w = netWorld(t, true);
+    assert.equal(w.live.has(ck("Plank")), false);
+    const o = side("ours", [node("Plank", "LevelGeometry", ["CreatedAtStart"])], changes);
+    assert.equal(netWorld(o, false).live.has(ck("Plank")), true);
 });

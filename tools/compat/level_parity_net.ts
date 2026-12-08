@@ -56,6 +56,8 @@ function atom(name: string, args: string, assume?: Assume): Tri {
     const arg = /N\.(\w+)/.exec(args)?.[1]?.toLowerCase() ?? "";
     if (n === "innetgame" || n === "inmultiplayergame") return true;
     if (n === "insplitscreengame") return false;
+    // IsCareerMode: game_mode_is_true(is_career) (game/skate/career_cfuncs.cpp) - never in a network mode
+    if (n === "iscareermode") return false;
     if (n === "gamemodeequals") {
         if (NOT_NET_MODES.has(arg)) return false;
         if (arg === "is_net") return true;

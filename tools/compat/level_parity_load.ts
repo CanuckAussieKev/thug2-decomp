@@ -301,7 +301,7 @@ function emptySide(label: string, key: string, def: LevelDef): LevelSide {
         globals: new Map(),
         bigLevel: false,
         tallLevel: false,
-        levelScripts: ["startup_script", "setup_script", "goals_script"].flatMap((k) => {
+        levelScripts: ["startup_script", "goals_script", "setup_script"].flatMap((k) => {
             const n = def.names.get(k);
             return n ? [ck(n)] : [];
         }),

@@ -1626,6 +1626,19 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
     const live = new Set(
         nodes.filter((n) => n.flags.has(C.CreatedAtStart) && !n.flags.has(K.AbsentInNetGames)).map((n) => n.name),
     );
+    if (thugpro) {
+        // THUGPRO's load_level runs thugpro_handleAdditionalNodeData on every node after ParseNodeArray (Levels.q,
+        // thugpro_dynamic.q): a THAW node with CreatedFromVariable = <a global that is true> and no CreatedFromTOD is
+        // created (THUGPRO_ForceCreate; taken here as a create: an absent node stays out)
+        const cfv = ck("CreatedFromVariable");
+        const tod = ck("CreatedFromTOD");
+        for (const n of nodes) {
+            const v = n.struct.get(cfv);
+            if (!(v instanceof Name) || absent.has(n.name) || n.struct.get(tod) !== undefined) continue;
+            const value = s.globals.get(v.value) ?? s.flagValues.get(v.value);
+            if (typeof value === "number" && value !== 0) live.add(n.name);
+        }
+    }
     const scripts = netScripts(s);
     const toggles = new Set<number>();
     const levelChange = new Set<number>();
@@ -1647,8 +1660,10 @@ export function netWorld(s: LevelSide, thugpro: boolean): NetWorld {
         return ops;
     };
     // 1. the level's own start: setup / startup / goals scripts and what they call (option toggles apart)
+    // (one script after the other as load_level calls them - startup, ParseNodeArray, goals, setup: Levels.qb -,
+    // each one's Create / Kill applied together)
     const start = reachOne(s.levelScripts, scripts, toggles);
-    applyOps(s, live, opsOf(start, scripts), absent);
+    for (const h of s.levelScripts) applyOps(s, live, opsOf(reachOne([h], scripts, toggles), scripts), absent);
     // 2. the options' default (off) state at the start: THUGPRO every <prefix>_LEVEL_CHANGE_0n (HandleLevelOptionObjects);
     // ours the toggles its own start calls (thugpro_peer.cpp: only options switched on are run by the engine)
     const startToggles = thugpro
@@ -1840,6 +1855,9 @@ export function colOnline(s: LevelSide, h: number): "live" | "later" | "off" {
 
 const SOLID = new Set([K.RailNode, K.ClimbingNode, C.LevelGeometry, C.LevelObject, C.Vehicle]);
 
+const TOD_FLAG = ck("CreatedFromTOD");
+const TOD_NAME = /night_?on|night_?off|(?:^|_)tod_/i;
+
 /** Something a skater rides or hits: a rail, a vehicle, or a sector with a collidable face (not 0x10) in the side's
  * collision file (a glow or a shadow has none: drawing only). */
 function isSolid(s: LevelSide, n: NodeRec): boolean {
@@ -1859,6 +1877,9 @@ export function existenceCheck(o: LevelSide, t: LevelSide): Check | null {
     const names = new Set([...o.world.live, ...t.world.live]);
     const solid: string[] = [];
     const other: string[] = [];
+    const tod: string[] = [];
+    const todNode = (n: NodeRec | undefined) =>
+        !!n && (n.struct.get(TOD_FLAG) !== undefined || TOD_NAME.test(nm(o, n.name) || nm(t, n.name)));
     const why = (s: LevelSide, h: number, from: Map<number, NodeRec>) => {
         const n = from.get(h);
         if (!n) return "no such node";
@@ -1872,8 +1893,15 @@ export function existenceCheck(o: LevelSide, t: LevelSide): Check | null {
         if (a === b) continue;
         const n = (a ? x : y).get(h)!;
         const line = `${nm(a ? o : t, h)} [${nm(a ? o : t, n.cls)}]: ${a ? "ours" : "theirs"} only (${a ? "theirs" : "ours"}: ${why(a ? t : o, h, a ? y : x)})`;
-        (isSolid(a ? o : t, n) ? solid : other).push(line);
+        if (todNode(x.get(h)) || todNode(y.get(h))) tod.push(line);
+        else (isSolid(a ? o : t, n) ? solid : other).push(line);
     }
+    if (tod.length)
+        other.push(
+            `${tod.length} time-of-day pieces (CreatedFromTOD / NightOn / NightOff / TOD names) differ at the start: they follow the host's time of day (THUGPRO's thugpro_update_tod, ours' TOD manager), not compared here - e.g. ${tod
+                .slice(0, 3)
+                .join("; ")}`,
+        );
     const counts = (s: LevelSide) => `${s.world!.live.size} nodes there, ${s.world!.absent.size} AbsentInNetGames`;
     if (solid.length === 0 && other.length === 0) return match(item, `${o.world.live.size} nodes, the same`);
     if (solid.length === 0)
