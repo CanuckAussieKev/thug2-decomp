@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
-import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, QbFile, type QbValue, Struct, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
 import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { readCol } from "thug2-level-converter-core/level_port/thug2_col.ts";
@@ -472,6 +472,12 @@ export interface ThugproCatalogue {
     globalScripts?: Map<number, ScriptRec>; // filled by thugproGlobalScripts
 }
 
+/** Where a compiled file's name table (its 0x2B entries) starts: the end of its code. */
+function nameTableAt(data: Buffer): number {
+    for (const [at, type] of tokens(data, true)) if (type === 0x2b) return at;
+    return data.length;
+}
+
 /**
  * The scripts of one compiled file, as TypeScript records. A file the reader stops on as a whole is read script by
  * script: the file with every other script's bytes cut out (the scripts that cannot be read are left out).
@@ -497,7 +503,15 @@ export function scriptsOfFile(data: Buffer, source: string, from: string): Map<n
                 const one = read(Buffer.concat(pieces)).get(name);
                 if (one && start < end) out.set(name, one);
             } catch {
-                // (this script is one the reader stops on: not looked up)
+                // (a global the reader stops on - a random in a global's value - stops every such piece: the script
+                // alone with the file's name table)
+                try {
+                    const table = nameTableAt(data);
+                    const one = read(Buffer.concat([data.subarray(start, end), data.subarray(table)])).get(name);
+                    if (one && start < end) out.set(name, one);
+                } catch {
+                    // (this script is one the reader stops on: not looked up)
+                }
             }
         }
         return out;
@@ -578,6 +592,83 @@ export function readThugproCatalogue(roots: Roots): ThugproCatalogue {
     return { defs, names, selectFlags: select, flagValues, pre };
 }
 
+/**
+ * One of THUGPRO's level .qb files into `side`: its globals, names and scripts. The parts are read apart, so one the
+ * readers stop on costs only itself: a node array the TypeScript path's data reader can't hold (an expression in a
+ * global's value: THAW levels' node arrays) takes the plain reader's globals and keeps the scripts; a file the
+ * TypeScript reader stops on as a whole is read script by script (scriptsOfFile). Scripts the file defines that still
+ * can't be read go in `side.unreadScripts` (only those are "unread" in the comparison); a file whose script list can't
+ * be found sets `side.unreadAll`.
+ */
+export function readThugproFile(side: LevelSide, data: Buffer, p: string, from: string): void {
+    let ir: ReturnType<typeof readIR> | null = null;
+    let why = "";
+    try {
+        ir = readIR(data, p);
+    } catch (e) {
+        why = (e as Error).message.slice(0, 90);
+    }
+    let globalsRead = false;
+    if (ir) {
+        try {
+            for (const [k, v] of moduleGlobals(ir)) side.globals.set(k, qbValue(v));
+            globalsRead = true;
+        } catch (e) {
+            why = (e as Error).message.slice(0, 90);
+        }
+        for (const [k, v] of Object.entries(ir.names ?? {})) side.names.set(Number(k), v);
+    }
+    if (!globalsRead) {
+        try {
+            const qb = new QbFile(data, p);
+            for (const [k, v] of qb.globals) if (!side.globals.has(k.value)) side.globals.set(k.value, v);
+            for (const [k, v] of qb.names) side.names.set(k, v);
+        } catch (e) {
+            side.problems.push(`theirs: globals of ${p} not read (${why}; ${(e as Error).message.slice(0, 50)})`);
+        }
+    }
+    let scripts: Map<number, ScriptRec> | null = null;
+    if (ir) {
+        try {
+            scripts = splitScripts(emitTS(ir, {}, { data: "x.json" }), from);
+        } catch (e) {
+            why = (e as Error).message.slice(0, 90);
+        }
+    }
+    let spans: Map<number, [number, number]> | null = null;
+    try {
+        spans = scriptSpans(data);
+    } catch {
+        spans = null;
+    }
+    if (!scripts) {
+        try {
+            scripts = scriptsOfFile(data, p, from);
+        } catch {
+            scripts = new Map();
+        }
+    }
+    for (const [k, v] of scripts) side.scripts.set(k, v);
+    if (spans === null) {
+        if (scripts.size === 0) {
+            side.unreadAll = true;
+            side.problems.push(`theirs: scripts of ${p} not compared (${why})`);
+        }
+        return;
+    }
+    const missing = [...spans.keys()].filter((k) => !scripts.has(k));
+    if (missing.length) {
+        side.unreadScripts ??= new Set();
+        for (const k of missing) side.unreadScripts.add(k);
+        side.problems.push(
+            `theirs: ${missing.length} of ${spans.size} scripts of ${p} could not be read (${why}): ${missing
+                .slice(0, 6)
+                .map((k) => side.names.get(k) ?? `_0x${k.toString(16)}`)
+                .join(", ")}`,
+        );
+    }
+}
+
 export function loadThugpro(cat: ThugproCatalogue, loadKey: string): LevelSide | null {
     const def = cat.defs.get(loadKey);
     if (!def) return null;
@@ -601,28 +692,7 @@ export function loadThugpro(cat: ThugproCatalogue, loadKey: string): LevelSide |
             continue;
         }
         side.sources.push(f.from);
-        let ir: ReturnType<typeof readIR> | null = null;
-        try {
-            ir = readIR(f.data, p);
-            for (const [k, v] of moduleGlobals(ir)) side.globals.set(k, qbValue(v));
-            const ts = emitTS(ir, {}, { data: "x.json" });
-            for (const [k, v] of splitScripts(ts, f.from)) side.scripts.set(k, v as ScriptRec);
-            for (const [k, v] of Object.entries(ir.names ?? {})) side.names.set(Number(k), v);
-        } catch (e) {
-            const why = (e as Error).message.slice(0, 90);
-            try {
-                // (the reader of the TypeScript path stops on a few constructs: the globals come from the plain reader,
-                // the scripts of this file are NOT compared)
-                const qb = new QbFile(f.data, p);
-                for (const [k, v] of qb.globals) if (!side.globals.has(k.value)) side.globals.set(k.value, v);
-                for (const [k, v] of qb.names) side.names.set(k, v);
-                side.problems.push(`theirs: scripts of ${p} not compared (${why})`);
-            } catch (e2) {
-                side.problems.push(
-                    `theirs: ${p} could not be read at all (${why}; ${(e2 as Error).message.slice(0, 50)})`,
-                );
-            }
-        }
+        readThugproFile(side, f.data, p, f.from);
     }
     for (const [k, v] of cat.names) if (!side.names.has(k)) side.names.set(k, v);
     for (const [ext, field] of [

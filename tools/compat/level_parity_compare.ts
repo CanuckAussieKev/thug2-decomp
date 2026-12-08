@@ -26,6 +26,7 @@
 import { expandIncludes } from "thug2-level-converter-core/level_port/nodes.ts";
 import { Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import { nameChecksum } from "thug2-level-converter-core/level_port/qb_data.ts";
+import { killCanonical } from "./level_parity_equiv.ts";
 import {
     type Assume,
     emptyOps,
@@ -110,6 +111,11 @@ export interface LevelSide {
     scn: { file: string; bytes: number; digest: string } | null;
     sources: string[]; // where each part came from (for the record)
     problems: string[]; // what could not be read
+    /** scripts a level file defines that this tool could not read (level_parity_load readThugproFile): a script the
+     * other side has and this one lacks is "unread" only when its name is here */
+    unreadScripts?: Set<number>;
+    /** a level file whose scripts could not be listed at all: every script this side lacks is "unread" */
+    unreadAll?: boolean;
     /** set for the network view (netView): what exists and runs in a network game; the checks then count only that */
     world?: NetWorld;
 }
@@ -1103,15 +1109,16 @@ export function scriptEffect(
     return best;
 }
 
-/** A side read only part of its level's scripts (a .qb this tool cannot decode: level_parity_load "not compared"). */
-const partlyRead = (s: LevelSide) => s.problems.some((p) => p.includes("not compared"));
+/** A script a side lacks because a file of it could not be read (level_parity_load readThugproFile): the script is
+ * one the file defines but the reader stopped on, or the file's scripts could not be listed at all. */
+const unreadIn = (s: LevelSide, h: number) => s.unreadAll === true || (s.unreadScripts?.has(h) ?? false);
 
 /** scriptEffect of one difference; a script one side lacks while that side has an unread script file is "unread":
  * the script may be in that file, the difference is not known. */
 function rateDiff(o: LevelSide, t: LevelSide, d: ScriptDiff): Effect {
     const a = o.scripts.get(d.name);
     const b = t.scripts.get(d.name);
-    if ((!a && partlyRead(o)) || (!b && partlyRead(t))) return "unread";
+    if ((!a && unreadIn(o, d.name)) || (!b && unreadIn(t, d.name))) return "unread";
     return scriptEffect(changedLines(a, b), resolveIn(o, t));
 }
 
@@ -1157,13 +1164,36 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
     const netDiffs: ScriptDiff[] = [];
     const goalDiffs: ScriptDiff[] = [];
     const otherDiffs: ScriptDiff[] = [];
+    // (scripts that differ only in form - level_parity_equiv's rules - are listed apart; the others are rated by their
+    // canonical form, so a kill written another way is not a difference of its own)
+    const equivalent: ScriptDiff[] = [];
+    const oScripts = new Map(o.scripts);
+    const tScripts = new Map(t.scripts);
+    const findIn = (a: LevelSide, b: LevelSide) => (name: string) =>
+        a.scripts.get(ck(name)) ?? a.globalScripts?.get(ck(name)) ?? b.scripts.get(ck(name));
     for (const h of names) {
-        const d = diffScript(o.scripts.get(h), t.scripts.get(h), h);
+        const d0 = diffScript(o.scripts.get(h), t.scripts.get(h), h);
+        let d = d0;
+        const a = o.scripts.get(h);
+        const b = t.scripts.get(h);
+        if (d0.state === "differs" && a && b && (reach.has(h) || goalReach.has(h))) {
+            const ca = killCanonical(a, o, h, findIn(o, t));
+            const cb = killCanonical(b, t, h, findIn(t, o));
+            d = diffScript(ca, cb, h);
+            if (d.state === "same") {
+                equivalent.push(d0);
+                continue;
+            }
+            oScripts.set(h, ca);
+            tScripts.set(h, cb);
+        }
         if (d.state === "same") same++;
         else if (reach.has(h)) netDiffs.push(d);
         else if (goalReach.has(h)) goalDiffs.push(d);
         else otherDiffs.push(d);
     }
+    const oc: LevelSide = { ...o, scripts: oScripts };
+    const tc: LevelSide = { ...t, scripts: tScripts };
     const out: Check[] = [];
     const scriptName = (side: LevelSide, h: number) => {
         const rec = side.scripts.get(h);
@@ -1176,7 +1206,7 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
         const rated = netDiffs
             .map((d) => ({
                 d,
-                effect: rateDiff(o, t, d),
+                effect: rateDiff(oc, tc, d),
             }))
             .sort((p, q) => EFFECT_ORDER.indexOf(p.effect) - EFFECT_ORDER.indexOf(q.effect));
         const tally = new Map<Effect, number>();
@@ -1215,7 +1245,7 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
             const rated = goalDiffs
                 .map((d) => ({
                     d,
-                    effect: rateDiff(o, t, d),
+                    effect: rateDiff(oc, tc, d),
                 }))
                 .sort((p, q) => EFFECT_ORDER.indexOf(p.effect) - EFFECT_ORDER.indexOf(q.effect));
             const tally = new Map<Effect, number>();
@@ -1243,6 +1273,17 @@ export function scriptChecks(o: LevelSide, t: LevelSide): Check[] {
                 `${netDiffs.length} of them differ`,
                 "the level's own set-up runs different code on the two machines: objects, ambient events, kill / reset rules or game-mode set-up that exist on one machine and not the other",
                 netDiffs.slice(0, 16).map((d) => line(d, o.scripts.has(d.name) ? o : t)),
+            ),
+        );
+    if (o.world && equivalent.length > 0)
+        out.push(
+            check(
+                "level scripts that differ only in form (kills written another way: the same restart, the same kind of kill; THUGPRO's SafeKill / SafeCreate / ForceCreate for Kill / Create)",
+                "benign",
+                `${equivalent.length} scripts`,
+                "the same in what they do",
+                "each kills the skater the same way and puts it back at the same restart on both machines (KillSkater's own choice read from each side's trigger node links), and leaves the same nodes killed / created; only the messages, sounds or the bail animation differ - each machine's own",
+                equivalent.slice(0, 12).map((d) => line(d, o.scripts.has(d.name) ? o : t)),
             ),
         );
     const itemAll = o.world
