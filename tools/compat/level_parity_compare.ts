@@ -1281,16 +1281,51 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     // network view: only the objects that are there when a network game starts (colOnline)
     const online = (s: LevelSide) => {
         const all = s.col!.objects;
-        if (!s.world) return { kept: all, off: [] as number[], later: [] as number[] };
+        if (!s.world)
+            return {
+                kept: all,
+                off: [] as number[],
+                later: [] as number[],
+                ghost: [] as number[],
+                local: [] as number[],
+                tod: [] as number[],
+            };
+        const named = byName(sideNodes(s));
         const kept: typeof all = new Map();
         const off: number[] = [];
         const later: number[] = [];
+        const ghost: number[] = []; // every face non-collidable (0x10: probe_ray / coll_sphere skip them)
+        const local: number[] = []; // no node names it and it lies around the world's origin: a model's own collision
+        const tod: number[] = []; // a time-of-day piece (existenceCheck's TOD rule): follows the host's time of day
         for (const [h, v] of all) {
+            if (v.faces === 0) continue; // (an object without faces: nothing to hit)
+            if (v.faceList.every((f) => (f[0]! & 0x10) !== 0)) {
+                ghost.push(h);
+                continue;
+            }
+            const node = named.get(h);
+            if (node && (node.struct.get(TOD_FLAG) !== undefined || TOD_NAME.test(nm(s, h)))) {
+                tod.push(h);
+                continue;
+            }
+            const box = v.bbox;
+            if (
+                !named.has(h) &&
+                box[0]! <= 0 &&
+                box[4]! >= 0 &&
+                box[1]! <= 0 &&
+                box[5]! >= 0 &&
+                box[2]! <= 0 &&
+                box[6]! >= 0
+            ) {
+                local.push(h);
+                continue;
+            }
             const state = colOnline(s, h);
             if (state === "live") kept.set(h, v);
             else if (v.faces > 0) (state === "later" ? later : off).push(h);
         }
-        return { kept, off, later };
+        return { kept, off, later, ghost, local, tod };
     };
     const ao = online(o);
     const bo = online(t);
@@ -1352,6 +1387,9 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
                 .map((h) => nm(s, h))
                 .join(" ");
         detail.push(
+            `not counted, every face non-collidable (0x10: a trigger or camera surface, nothing to hit): ours ${ao.ghost.length}, theirs ${bo.ghost.length}; time-of-day pieces (NightOn / NightOff / CreatedFromTOD: they follow the host's time of day, not compared): ours ${ao.tod.length}, theirs ${bo.tod.length}; no node names it and it lies around the world's origin (a model's own collision, placed with its object - NOT VERIFIED where): ours ${ao.local.length}, theirs ${bo.local.length}${ao.local.length !== bo.local.length ? ` (${[...ao.local.filter((h) => !bo.local.includes(h)).map((h) => `ours ${nm(o, h)}`), ...bo.local.filter((h) => !ao.local.includes(h)).map((h) => `theirs ${nm(t, h)}`)].slice(0, 6).join(", ")})` : ""}`,
+        );
+        detail.push(
             `not in a network game at the start (AbsentInNetGames, or not created): ours ${ao.off.length + ao.later.length} objects, theirs ${bo.off.length + bo.later.length}; of them a script a network game runs may create later: ours ${ao.later.length}${ao.later.length ? ` (${names(o, ao.later)})` : ""}, theirs ${bo.later.length}${bo.later.length ? ` (${names(t, bo.later)})` : ""}`,
         );
     }
@@ -1388,7 +1426,8 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
         const y = b.get(h);
         if (!y || x.faces === 0) continue;
         shared++;
-        if (x.bbox.some((v, i) => Math.abs(v - y.bbox[i]!) > 1)) movedShared++;
+        // (the same faces and vertices: not moved - the files' boxes may be padded differently)
+        if (x.digest !== y.digest && x.bbox.some((v, i) => Math.abs(v - y.bbox[i]!) > 1)) movedShared++;
     }
     detail.push(`shared objects with faces: ${shared}, of them moved or resized by more than 1 unit: ${movedShared}`);
     detail.push(
@@ -1849,7 +1888,11 @@ export function onlineState(s: LevelSide, h: number): "live" | "later" | "off" {
 /** A collision object in a network game: a sector no LevelGeometry / LevelObject node names stays as loaded. */
 export function colOnline(s: LevelSide, h: number): "live" | "later" | "off" {
     const n = byName(sideNodes(s)).get(h);
-    if (!n || (n.cls !== C.LevelGeometry && n.cls !== C.LevelObject)) return "live";
+    if (!n) return "live";
+    // a node of a class that is made (a sector, a vehicle or object with CollisionMode = Geometry...) has its
+    // collision only while it is there; an absent one never
+    if (s.world?.absent.has(h)) return "off";
+    if (!MADE.has(n.cls)) return "live";
     return onlineState(s, h);
 }
 

@@ -271,3 +271,18 @@ test("THUGPRO: <level>_LevelChanges kill at the start; the ours side keeps the n
     const o = side("ours", [node("Plank", "LevelGeometry", ["CreatedAtStart"])], changes);
     assert.equal(netWorld(o, false).live.has(ck("Plank")), true);
 });
+
+test("collision: an AbsentInNetGames Vehicle with collision geometry does not count online (THPS4 trams)", () => {
+    const nodes = (cls: string) => [
+        node("Floor", "LevelGeometry", ["CreatedAtStart"]),
+        node("Tram", cls, ["CreatedAtStart", "AbsentInNetGames"]),
+    ];
+    const o = side("ours", nodes("LevelObject"));
+    const t = side("thugpro", nodes("Vehicle"));
+    o.col = col([
+        ["Floor", 0],
+        ["Tram", 5],
+    ]);
+    t.col = col([["Floor", 0]]);
+    assert.equal(find(compareLevel(o, t), "collision")?.status, "match");
+});
