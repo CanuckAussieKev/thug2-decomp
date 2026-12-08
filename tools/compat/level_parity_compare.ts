@@ -80,6 +80,7 @@ export interface LevelSide {
     names: Map<number, string>;
     nodeArrayName: string | null;
     nodes: NodeRec[] | null;
+    triggerAlias?: Map<number, number>; // ours: a scoped script / dispatcher -> the one a network game runs (0: none)
     scripts: Map<number, ScriptRec>;
     /** Scripts of the side's always-loaded global files (THUGPRO's thugpro_utils.qb ...), by name. A level's own file may
      * hold a script the other side keeps there: see adoptGlobals. */

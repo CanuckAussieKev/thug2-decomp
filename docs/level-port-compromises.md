@@ -60,7 +60,7 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Sound effects | Missing | Missing | Mostly original (THUG2 ships THUG1's level sounds; 29 missing) | Missing (glass: HitGlassPane2x, which THUG2 has too) |
 | Ambient sound emitters | Missing | Missing | Original | Missing (Casino's EmitterObjects) |
 | Music, ambient streams | Missing (THUG2's soundtrack plays) | Missing | Missing | Missing |
-| Goals, career, pickups (letters, tapes, stat points) | THUGPRO's goal scripts where it has any (TP-70) | THUGPRO's goal scripts (TP-70): generic score goals, Jnk / Sch letters and combos | THUGPRO's goal scripts (TP-70): the goals THUGPRO kept (SD race, SJ competition...) | THUGPRO's goal scripts (TP-70) but those naming its goal peds |
+| Goals, career, pickups (letters, tapes, stat points) | THUGPRO's goal scripts where it has any (TP-73) | THUGPRO's goal scripts (TP-73): generic score goals, Jnk / Sch letters and combos | THUGPRO's goal scripts (TP-73): the goals THUGPRO kept (SD race, SJ competition...) | THUGPRO's goal scripts (TP-73) but those naming its goal peds |
 | Cutscenes, panels, skater-state scripts | Missing | Missing | Missing | Missing |
 | Object variables (Obj_Var*) | Missing | Missing | (THUG2 has them) | (THUG2 has them) |
 | Lighting | Original (THPS3's lights) | Original | Original; LevelLights missing | Stand-in (THUG2's default; THAW's time of day not converted) |
