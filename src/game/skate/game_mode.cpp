@@ -355,7 +355,11 @@ bool MatchRules::apply_match_style(uint32_t type)
         if (net && net->in_net_game()) {
             args_.put_int(checksums::Name{kMaxPlayers}, max_players);
         }
-        ported_career::game_mode_changed(type); // NOT ORIGINAL (round CAREER4): another mode ends a ported career
+        // NOT ORIGINAL (round CAREER4): a mode without is_ported_career ends a ported career (CAREER4b: by the flag -
+        // a career on career's rules, portedcareer, or classic's, portedclassic)
+        int ported = 0;
+        args_.fetch_int_value(checksums::hash_from_text("is_ported_career"), &ported, 0);
+        ported_career::game_mode_changed(ported != 0);
         return true;
     }
     return false;

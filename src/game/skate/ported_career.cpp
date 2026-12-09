@@ -15,11 +15,17 @@
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/objects/path_manager.h"
+#include "engine/script/cell.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
+#include "engine/script/node_manager.h"
+#include "engine/script/node_prefixes.h"
+#include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include <gsl/pointers>
 #include "game/goals/goal_manager.h"
 #include "platform/run_log.h"
 
@@ -29,12 +35,15 @@ namespace {
 
 uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 
-const uint32_t kPortedCareer = name_hash("portedcareer"); // the game mode's name (mode_info's checksum)
 const uint32_t kCareer = name_hash("career");
 const uint32_t kFlag = name_hash("flag");
 const uint32_t kGoalId = name_hash("goal_id");
 const uint32_t kRewardPoints = name_hash("reward_points");
 const uint32_t kGoalWonScript = name_hash("ported_career_goal_won");
+const uint32_t kNodes = name_hash("nodes");
+const uint32_t kName = name_hash("name");
+const uint32_t kPosition = name_hash("position");
+const uint32_t kPos = name_hash("pos");
 // The file's structure.
 const uint32_t kVersion = name_hash("version");
 const uint32_t kGoals = name_hash("goals");
@@ -233,9 +242,9 @@ void goal_won(uint32_t goal_id, int reward_points)
     write_file();
 }
 
-void game_mode_changed(uint32_t type)
+void game_mode_changed(bool ported)
 {
-    if (type != kPortedCareer) {
+    if (!ported) {
         end_active();
     }
 }
@@ -318,6 +327,63 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t global = 0;
+    params->read_hash_value(kNodes, &global, 0);
+    script::Array* source = global != 0U ? script::fetch_list(global) : nullptr;
+    script::Array* nodes = level_nodes::get_node_owner_nodes();
+    level_nodes::NodeManager* manager = level_nodes::node_manager_instance().get();
+    if (state().career == 0U || !source || !nodes || !manager) {
+        get_log("ported career: PortedCareer_AddNodes %08x - no career, nodes or level node array: nothing added", global);
+        return false;
+    }
+    // (the level's node array: the owner's, the last one the node manager has - as AddGoalEditorNodesToLevelNodeArray
+    // finds it, park_editing/goal_editor_nodes.cpp)
+    const uint32_t array_name = manager->get_last_node_array_name();
+    uint32_t count = nodes->extent();
+    std::vector<script::Struct*> added;
+    added.reserve(source->extent());
+    for (uint32_t i = 0; i < source->extent(); ++i) {
+        script::Struct* from = source->struct_at(i);
+        uint32_t name = 0;
+        from->read_hash_value(kName, &name, 0);
+        if (name == 0U || manager->fetch_vertex(name, false)) {
+            get_log("ported career: career node %u (%08x) has no name or the level has one of its name - left out", i,
+                    name);
+            continue;
+        }
+        added.push_back(from);
+    }
+    if (added.empty()) {
+        return true;
+    }
+    if (count == 0U) {
+        nodes->configure_size_kind(static_cast<uint32_t>(added.size()), script::QbValueKind::kStruct);
+    } else {
+        nodes->rescale(count + static_cast<uint32_t>(added.size()));
+    }
+    for (script::Struct* from : added) {
+        gsl::owner<script::Struct*> node = script::new_struct(); // (the node array's from now on)
+        node->append_structure_if_any(from);
+        // (as add_node_array does to a node array's nodes: position= becomes pos= with z negated)
+        script::VectorValue position = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+        if (node->fetch_vec(kPosition, &position, 0)) {
+            node->erase_module(kPosition);
+            node->put_vec3(checksums::Name{kPos}, {.x = position.x, .y = position.y, .z = -position.z});
+        }
+        nodes->set_cell(count, script::Cell::of(node));
+        manager->hash_node_in(checksums::Name{array_name}, count, node);
+        ++count;
+    }
+    // (Create / Kill prefix= look the names up in the array's prefix tables: made again with the new nodes)
+    level_nodes::remove_node_array_prefixes(array_name);
+    level_nodes::add_node_array_prefixes(array_name);
+    objects::PathManager::sole()->number_paths();
+    get_log("ported career: %zu career nodes added to the level's node array (%u nodes now)", added.size(), count);
+    return true;
+}
+
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
@@ -329,6 +395,7 @@ void register_script_functions()
         {.name = "PortedCareer_UnSetFlag", .function = &cfunc_unset_flag},
         {.name = "PortedCareer_GetFlag", .function = &cfunc_get_flag},
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
+        {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
     });
     script::install_script_functions(kFunctions);
 }

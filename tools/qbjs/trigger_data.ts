@@ -80,6 +80,7 @@ export const ADDED_C_FUNCTIONS = [
     "PhotoMode_Item",
     "PhotoMode_Start",
     "PortedCareer_Active",
+    "PortedCareer_AddNodes",
     "PortedCareer_Begin",
     "PortedCareer_End",
     "PortedCareer_GetFlag",

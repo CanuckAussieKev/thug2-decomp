@@ -84,6 +84,7 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_SetFlag", kFiles},
     {"PortedCareer_UnSetFlag", kFiles},
     {"PortedCareer_Reset", kFiles},
+    {"PortedCareer_AddNodes", kMemory},
     // NOT ORIGINAL (round FIX-TEXT, RT-A-07) - state changing commands the name search missed: the career and park
     // state the next save keeps, a forced level change, preferences and input. No script a peer may start (the 0x48 /
     // 0x49 allowlists: create_console_message, the levels' NetEnabled triggers and gap scripts) calls them; `Change`

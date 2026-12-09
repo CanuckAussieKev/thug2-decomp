@@ -31,6 +31,11 @@ class Struct;
 //   PortedCareer_GetFlag flag=<name> - condition: the career's flag is set.
 //   PortedCareer_Reset career=<id>   - that career's file removed (a new career; if it is the active one, its
 //                                      progress cleared too).
+//   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
+//                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
+//                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
+//                                      redone, the paths numbered. Their Links are node names. False (nothing added)
+//                                      unless a career is active.
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -44,8 +49,8 @@ namespace ported_career {
 // A goal of the active career won (its first win, rewarded): the overlay's ported_career_goal_won script run with
 // goal_id / reward_points / career, then the career saved.
 void goal_won(uint32_t goal_id, int reward_points);
-// The game mode changed to `type`: anything but portedcareer ends an active career.
-void game_mode_changed(uint32_t type);
+// The game mode changed: one without is_ported_career (`ported` false) ends an active career.
+void game_mode_changed(bool ported);
 
 bool cfunc_begin(script::Struct* params, script::Context context);      // PortedCareer_Begin
 bool cfunc_end(script::Struct* params, script::Context context);        // PortedCareer_End
@@ -55,6 +60,7 @@ bool cfunc_set_flag(script::Struct* params, script::Context context);   // Porte
 bool cfunc_unset_flag(script::Struct* params, script::Context context); // PortedCareer_UnSetFlag
 bool cfunc_get_flag(script::Struct* params, script::Context context);   // PortedCareer_GetFlag
 bool cfunc_reset(script::Struct* params, script::Context context);      // PortedCareer_Reset
+bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
 
 // Our script commands, registered after the game's own table.
 void register_script_functions();
