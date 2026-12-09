@@ -16,6 +16,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/memory/memory_report.h"
 #include "engine/objects/path_manager.h"
 #include "engine/script/cell.h"
 #include "engine/script/context.h"
@@ -25,6 +26,7 @@
 #include "engine/script/node_prefixes.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
 #include <gsl/pointers>
 #include "game/goals/goal_manager.h"
@@ -328,6 +330,17 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+// A career node made a level node's form, as add_node_array does to a node array's nodes: position= becomes pos= with
+// z negated.
+void as_level_node(script::Struct* node)
+{
+    script::VectorValue position = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+    if (node->fetch_vec(kPosition, &position, 0)) {
+        node->erase_module(kPosition);
+        node->put_vec3(checksums::Name{kPos}, {.x = position.x, .y = position.y, .z = -position.z});
+    }
+}
+
 bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
 {
     uint32_t global = 0;
@@ -358,18 +371,37 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     uint32_t count = nodes->extent();
     std::vector<script::Struct*> added;
     added.reserve(source->extent());
+    uint32_t replaced = 0;
     for (uint32_t i = 0; i < source->extent(); ++i) {
         script::Struct* from = source->struct_at(i);
         uint32_t name = 0;
         from->read_hash_value(kName, &name, 0);
-        if (name == 0U || manager->fetch_vertex(name, false)) {
-            get_log("ported career: career node %u (%08x) has no name or the level has one of its name - left out", i,
-                    name);
+        if (name == 0U) {
+            get_log("ported career: career node %u has no name - left out", i);
+            continue;
+        }
+        // (career-framework R7, CAREER3c: a career node of a name the level has replaces that node in place - the same
+        // structure at the same index, so the hash and the links to and from it stay (links are names once a node array
+        // is loaded: NodeManager::resolve_links). The converter writes such copies only for nodes the career changes -
+        // THPS3's goal peds with their own TriggerScripts in place of free skate's ped AI. Free skate and network games
+        // never load the career .qb.)
+        if (script::Struct* there = manager->fetch_vertex(name, false)) {
+            there->get_clear();
+            there->append_structure_if_any(from);
+            as_level_node(there);
+            ++replaced;
+            get_log("ported career: career node %08x replaces the level's", name);
             continue;
         }
         added.push_back(from);
     }
     if (added.empty()) {
+        if (replaced != 0U) {
+            level_nodes::remove_node_array_prefixes(array_name);
+            level_nodes::add_node_array_prefixes(array_name);
+            objects::PathManager::sole()->number_paths();
+        }
+        get_log("ported career: %u level nodes replaced, none added", replaced);
         return true;
     }
     if (count == 0U) {
@@ -380,12 +412,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     for (script::Struct* from : added) {
         gsl::owner<script::Struct*> node = script::new_struct(); // (the node array's from now on)
         node->append_structure_if_any(from);
-        // (as add_node_array does to a node array's nodes: position= becomes pos= with z negated)
-        script::VectorValue position = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
-        if (node->fetch_vec(kPosition, &position, 0)) {
-            node->erase_module(kPosition);
-            node->put_vec3(checksums::Name{kPos}, {.x = position.x, .y = position.y, .z = -position.z});
-        }
+        as_level_node(node);
         nodes->set_cell(count, script::Cell::of(node));
         manager->hash_node_in(checksums::Name{array_name}, count, node);
         ++count;
@@ -394,7 +421,12 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     level_nodes::remove_node_array_prefixes(array_name);
     level_nodes::add_node_array_prefixes(array_name);
     objects::PathManager::sole()->number_paths();
-    get_log("ported career: %zu career nodes added to the level's node array (%u nodes now)", added.size(), count);
+    get_log("ported career: %zu career nodes added to the level's node array (%u nodes now), %u level nodes replaced",
+            added.size(), count, replaced);
+    // (what the career costs the script pools and heaps, its .qb and nodes loaded: the same lines start_level logs
+    // for a level - tools/game/heap_report.ts reads them)
+    script::log_script_pool_use("in the ported career's level");
+    memory::log_memory_use("in the ported career's level");
     return true;
 }
 
