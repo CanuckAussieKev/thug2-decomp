@@ -26,6 +26,8 @@
 #include "engine/script/cscript.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/names.h"
+#include "base/core/log_sink.h"
 #include "engine/objects/car_physics.h"
 #include "engine/objects/node_components.h"
 #include "engine/objects/entity.h"
@@ -62,6 +64,7 @@ std::span<BodyDynamicsModule::Contact> BodyDynamicsModule::get_contacts() { retu
 namespace {
 constexpr uint32_t kRadius = 0xC48391A5; // Radius
 constexpr uint32_t kRigidBodySounds = 0xB9738EBA; // RigidBodySounds
+constexpr uint32_t kLevelRigidBodySounds = 0x167D01A0; // LevelRigidBodySounds (NOT ORIGINAL: find_sound_type)
 constexpr uint32_t kCollideSound = 0xBF8E0ACE; // CollideSound
 constexpr uint32_t kBounceSound = 0x1FB2F60C; // BounceSound
 constexpr uint32_t kCollideMuteDelay = 0x3818EE47; // CollideMuteDelay
@@ -292,12 +295,51 @@ void BodyDynamicsModule::set_spheres(script::Array* spheres)
     }
 }
 
+// NOT ORIGINAL (round THAWSFX) - the level's table, then the game's (rigidbody_component.h).
+script::Struct* find_sound_type(script::Struct* level_table, script::Struct* game_table, uint32_t type)
+{
+    script::Struct* sounds = nullptr;
+    for (script::Struct* table : {level_table, game_table}) {
+        if (table && table->read_sub_struct(type, &sounds, 0) && sounds) {
+            return sounds;
+        }
+    }
+    return nullptr;
+}
+
+script::Struct* find_sound_type(uint32_t type)
+{
+    return find_sound_type(script::read_sub_struct(kLevelRigidBodySounds), script::read_sub_struct(kRigidBodySounds),
+                           type);
+}
+
 // 0x0042EB10
 void BodyDynamicsModule::set_sounds(uint32_t type)
 {
-    script::Struct* sounds = nullptr;
-    script::read_sub_struct(kRigidBodySounds)->read_sub_struct(type, &sounds, 0); // RigidBodySounds
-    // (no such type: through null, as the original)
+    // Not original: the type looked up in the level's table, then RigidBodySounds (find_sound_type); one neither has
+    // leaves the body without sounds and is logged (the original read the missing entry through null).
+    script::Struct* level_table = script::read_sub_struct(kLevelRigidBodySounds);
+    script::Struct* sounds = find_sound_type(level_table, script::read_sub_struct(kRigidBodySounds), type);
+    if (!sounds) {
+        core::log_error("rigid body: sound type %s in neither LevelRigidBodySounds nor RigidBodySounds - no sounds\n",
+                        script::find_checksum_name_or_unknown(type));
+        return;
+    }
+    if (sounds == find_sound_type(level_table, nullptr, type)) {
+        // (a ported level's own type: which sounds it chose - the log shows the table was read)
+        uint32_t collide = 0;
+        uint32_t bounce = 0;
+        script::Struct* entry = nullptr;
+        if (sounds->read_sub_struct(kCollideSound, &entry, 0) && entry) {
+            entry->read_hash_value(0U, &collide, 0);
+        }
+        if (sounds->read_sub_struct(kBounceSound, &entry, 0) && entry) {
+            entry->read_hash_value(0U, &bounce, 0);
+        }
+        core::log_error("rigid body: sound type %s from the level's table: collide %s, bounce %s\n",
+                        script::find_checksum_name_or_unknown(type), script::find_checksum_name_or_unknown(collide),
+                        script::find_checksum_name_or_unknown(bounce));
+    }
     script::Struct* sound = nullptr;
     if (sounds->has_entry_named(kCollideSound)) { // CollideSound
         sounds->read_sub_struct(kCollideSound, &sound, 1);

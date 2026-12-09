@@ -136,7 +136,8 @@ public:
     void set_spheres(script::Array* spheres);
     // 0x0042EB10: the sounds of `type` (RigidBodySounds' structure): CollideSound / BounceSound (copied), and with a
     // BounceSound its CollideMuteDelay / GlobalCollideMuteDelay / BounceVelocityCallbackThreshold /
-    // BounceVelocityFullSpeed.
+    // BounceVelocityFullSpeed. Not original: the type found by find_sound_type (the level's table, then the game's); one
+    // neither has leaves the body without sounds (logged) - the original read it through null.
     void set_sounds(uint32_t type);
 
     // --- script member functions (the table at 0x00683F28) ---
@@ -382,6 +383,16 @@ void set_rigid_body_pusher_reach(GameEntity* object, float reach);
 bool cfunc_toggle_rigid_body_debug(script::Struct* params, script::Context context);
 
 // (made by the start-up's construct_rigid_body_cache; never destroyed - the game ends with a quick exit)
+
+// NOT ORIGINAL - a rigid body's sound type (its SoundType=) looked up: the structure of `type` in the level's own table
+// `level_table` (LevelRigidBodySounds, a global a ported level's .qb defines with the source game's types - its
+// converter writes it; loaded LevelSpecific, so it goes with the level) first, then in the game's `game_table`
+// (RigidBodySounds, scripts\game\rigidbodysounds.qb); either table may be null. Null when neither has the type (the
+// original's set_sounds read a missing type's entry through null). A game level defines no level table, so its types
+// are the game table's, as in the original.
+script::Struct* find_sound_type(script::Struct* level_table, script::Struct* game_table, uint32_t type);
+// ... with the two globals.
+script::Struct* find_sound_type(uint32_t type);
 
 } // namespace objects
 
