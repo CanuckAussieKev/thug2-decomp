@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
@@ -338,9 +339,22 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         get_log("ported career: PortedCareer_AddNodes %08x - no career, nodes or level node array: nothing added", global);
         return false;
     }
-    // (the level's node array: the owner's, the last one the node manager has - as AddGoalEditorNodesToLevelNodeArray
-    // finds it, park_editing/goal_editor_nodes.cpp)
-    const uint32_t array_name = manager->get_last_node_array_name();
+    // (the level's node array: the owner's - its name is the node manager's entry holding the owner's array. Not the
+    // last array added, as AddGoalEditorNodesToLevelNodeArray takes it (park_editing/goal_editor_nodes.cpp): a ported
+    // level's vehicle models load node arrays of their own after the level's - CAREER4c, College's veh_*.qb - and the
+    // nodes hashed under one of those were looked up past its end)
+    uint32_t array_name = 0;
+    for (uint32_t i = 0; i < manager->num(); ++i) {
+        if (core::at(manager->arrays(), i).node_entries_ == nodes) {
+            array_name = core::at(manager->arrays(), i).label_;
+        }
+    }
+    if (array_name == 0U) {
+        get_log("ported career: PortedCareer_AddNodes %08x - the level's node array isn't the node manager's: nothing "
+                "added",
+                global);
+        return false;
+    }
     uint32_t count = nodes->extent();
     std::vector<script::Struct*> added;
     added.reserve(source->extent());
