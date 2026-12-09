@@ -17,6 +17,7 @@
 #include "engine/script/param_struct.h"
 #include "game/goals/objective.h"
 #include "game/skate/contest.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/rider.h"
 #include "engine/sys/stopwatch.h"
@@ -216,6 +217,11 @@ bool ContestObjective::get_win()
     rewards.reset();
     if (!has_won()) {
         mark_won();
+        // NOT ORIGINAL (round CAREER3e): a competition won in a ported career (THPS3's medals) is the career's
+        // won goal as Objective::get_win's are - ported_career_goal_won (the levels it opens) and the career saved.
+        if (!online::net_game_state().online_hub()->in_net_game() && ported_career::active_career() != 0U) {
+            ported_career::goal_won(get_objective_key(), get_reward_points());
+        }
     }
     return true;
 }

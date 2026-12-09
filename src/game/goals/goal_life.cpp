@@ -461,7 +461,10 @@ void Objective::get_prize_struct(script::Struct* rewards)
 {
     void* manager = objective_board();
     online::Hub* net = online::online_hub();
-    if (!args_->has_bare_flag(kEditedGoal)) {
+    // NOT ORIGINAL (round CAREER3e): in a ported career a won goal's points are the career's rule alone - the
+    // overlay's ported_career_goal_won gives `per_goal` of them (THPS4: one, its CGoal::Win 0x004E6470 -> 0x004E9A10;
+    // THPS3: none), so THUG2's own point is not given there.
+    if (!args_->has_bare_flag(kEditedGoal) && ported_career::active_career() == 0U) {
         show_goal_points(manager);
     }
     rewards->put_name_key(checksums::Name{kNoName}, kRewardsGiven);
