@@ -309,7 +309,15 @@ struct WadEntry {
     uint32_t checksum;
     uint32_t offset;
     uint32_t size;
+    // NOT ORIGINAL - the wad the stream is in: 0 the game's pcm.wad, k a ported game's stream pack (stream_pack_wad)
+    uint32_t pack{0};
 };
+// NOT ORIGINAL - the streams ported levels bring (round THPS4INTRO: THPS4 College's career intro): a stream pack is a
+// pcm.wad + pcm.dat pair of the game's form in a folder of the data overlay's streams folder
+// (thug2-decomp-data\streams\<game>\ - written by a level converter, installed by make_menu_level). init_platform adds
+// every pack's streams to the one index after the game's own; a checksum the game's pcm.dat (or an earlier pack) has
+// keeps that one. The path of pack `pack`'s wad (1 on), or null for the game's own / one there isn't.
+const char* stream_pack_wad(uint32_t pack);
 // 0x004533A0: the index of pcm.wad's entry `checksum` (binary search), -1 if none.
 int find_wad_entry(uint32_t checksum);
 // 0x004533E0: `checksum` if it's a stream in pcm.wad (never for music: 0), else 0.
