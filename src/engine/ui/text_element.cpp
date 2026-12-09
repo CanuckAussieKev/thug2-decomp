@@ -467,11 +467,13 @@ bool LabelWidget::backspace()
     return true;
 }
 
-// 0x004B0620
+// 0x004B0620 (each list a pointer per text object: the original's count * 4 is its 32-bit pointers - on x64 that block
+// was half the list's size, and a blurred text's 17 pointers ran 68 bytes into the front end heap's next block: a
+// won goal's "Complete!" line - SetProps blur_effect - overwrote a sprite made next to it, round PANELCRASH)
 void LabelWidget::make_text_objects(int count, bool only_shadow)
 {
     if (shadow_) {
-        shadows_ = static_cast<void**>(front_end_new(static_cast<unsigned int>(count) * 4));
+        shadows_ = static_cast<void**>(front_end_new(static_cast<unsigned int>(count) * memory::kPointerBytes));
         for (int i = 0; i < count; ++i) {
             gsl::owner<void*> text = new_text_object(); // (the element's)
             object_at(shadows_, count, i) = text;
@@ -479,7 +481,7 @@ void LabelWidget::make_text_objects(int count, bool only_shadow)
     }
     if (!only_shadow) {
         num_ = count;
-        texts_ = static_cast<void**>(front_end_new(static_cast<unsigned int>(count) * 4));
+        texts_ = static_cast<void**>(front_end_new(static_cast<unsigned int>(count) * memory::kPointerBytes));
         for (int i = 0; i < count; ++i) {
             gsl::owner<void*> text = new_text_object(); // (the element's)
             object_at(texts_, count, i) = text;
