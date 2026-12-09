@@ -336,9 +336,9 @@ void BodyDynamicsModule::set_sounds(uint32_t type)
         if (sounds->read_sub_struct(kBounceSound, &entry, 0) && entry) {
             entry->read_hash_value(0U, &bounce, 0);
         }
-        core::log_error("rigid body: sound type %s from the level's table: collide %s, bounce %s\n",
-                        script::find_checksum_name_or_unknown(type), script::find_checksum_name_or_unknown(collide),
-                        script::find_checksum_name_or_unknown(bounce));
+        // (the sounds as checksums: find_checksum_name_or_unknown's text is one buffer, overwritten by the next call)
+        core::log_error("rigid body: sound type %s from the level's table: collide %08X, bounce %08X\n",
+                        script::find_checksum_name_or_unknown(type), collide, bounce);
     }
     script::Struct* sound = nullptr;
     if (sounds->has_entry_named(kCollideSound)) { // CollideSound
