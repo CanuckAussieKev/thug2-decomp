@@ -20,6 +20,7 @@
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/end_run.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/goals/goal_ped.h"
 #include "game/skate/point_tally.h"
 #include "game/online/player_info.h"
@@ -422,6 +423,11 @@ bool Objective::get_win()
                 script::launch_script(kCheckChapterAdvancement, params.get(), nullptr, false, nullptr);
             } else if (skate_calls::game_mode_is_true(kIsClassic)) {
                 career->increment_counter();
+            } else if (ported_career::active_career() != 0U) {
+                // NOT ORIGINAL (round CAREER4): a ported career's goal - its reward is the career's own
+                // (ported_career_goal_won: THPS4's goal point - its CGoal::Win 0x004E6470 calls the reward
+                // function 0x004E9A10, which adds one to both goal point counts), and it is saved.
+                ported_career::goal_won(get_objective_key(), get_reward_points());
             }
         }
     }

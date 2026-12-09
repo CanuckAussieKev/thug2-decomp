@@ -81,6 +81,7 @@ add_library(thug2_game STATIC
     skate/highscores.cpp
     skate/career.cpp
     skate/career_cfuncs.cpp
+    skate/ported_career.cpp
     skate/skater_profile.cpp
     skate/appearance_guard.cpp
     rider/rider.cpp

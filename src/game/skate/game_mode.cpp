@@ -22,6 +22,7 @@
 #include "base/core/all_ones.h"
 #include "base/core/no_destroy.h"
 #include "game/online/net_game_state.h"
+#include "game/skate/ported_career.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
@@ -354,6 +355,7 @@ bool MatchRules::apply_match_style(uint32_t type)
         if (net && net->in_net_game()) {
             args_.put_int(checksums::Name{kMaxPlayers}, max_players);
         }
+        ported_career::game_mode_changed(type); // NOT ORIGINAL (round CAREER4): another mode ends a ported career
         return true;
     }
     return false;

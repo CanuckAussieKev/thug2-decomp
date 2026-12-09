@@ -1,0 +1,336 @@
+// NOT ORIGINAL - the ported careers' engine state (game/skate/ported_career.h).
+
+#include "game/skate/ported_career.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "base/core/checksums.h"
+#include "base/core/format.h"
+#include "base/core/no_destroy.h"
+#include "engine/file/disk.h"
+#include "engine/file/disk_files.h"
+#include "engine/script/context.h"
+#include "engine/script/cscript.h"
+#include "engine/script/names.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/struct_buffer.h"
+#include "game/goals/goal_manager.h"
+#include "platform/run_log.h"
+
+namespace ported_career {
+
+namespace {
+
+uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+const uint32_t kPortedCareer = name_hash("portedcareer"); // the game mode's name (mode_info's checksum)
+const uint32_t kCareer = name_hash("career");
+const uint32_t kFlag = name_hash("flag");
+const uint32_t kGoalId = name_hash("goal_id");
+const uint32_t kRewardPoints = name_hash("reward_points");
+const uint32_t kGoalWonScript = name_hash("ported_career_goal_won");
+// The file's structure.
+const uint32_t kVersion = name_hash("version");
+const uint32_t kGoals = name_hash("goals");
+const uint32_t kPoints = name_hash("goal_points");
+const uint32_t kTotalPoints = name_hash("total_goal_points");
+const uint32_t kBeaten = name_hash("goals_beaten");
+const uint32_t kPro = name_hash("pro");
+const uint32_t kFlags = name_hash("flags");
+constexpr int kFileVersion = 1;
+// The most a career's file may hold (its goals' states: a few hundred small structures).
+constexpr uint32_t kFileBytes = 1U << 20U;
+
+const char* const kFolder = "Save\\thug2-decomp-careers";
+
+// What the goal manager keeps between levels: the progress a career owns.
+struct Progress {
+    script::StructPtr goals = script::make_struct();
+    int points = 0;
+    int total_points = 0;
+    int beaten = 0;
+    bool pro = false;
+};
+
+struct State {
+    uint32_t career = 0;          // the active career, 0: none
+    Progress thug2;               // THUG2's, put aside while a career is active
+    script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
+};
+
+State& state()
+{
+    static core::NoDestroy<State> instance;
+    return instance.get();
+}
+
+std::string file_of(uint32_t career) { return text::format("%s\\%08x.sav", kFolder, career); }
+
+// The goal manager's progress taken into `out` (a copy), or put back from `from`.
+void take(Progress* out)
+{
+    goals::GoalManager* manager = goals::get_objective_board();
+    out->goals->get_clear();
+    out->goals->append_structure_if_any(manager->goal_data());
+    out->points = manager->objective_score();
+    out->total_points = manager->total_goal_points();
+    out->beaten = manager->goals_beaten();
+    out->pro = manager->all_unlocked();
+}
+void put(const Progress& from)
+{
+    goals::GoalManager* manager = goals::get_objective_board();
+    manager->goal_data()->get_clear();
+    manager->goal_data()->append_structure_if_any(from.goals.get());
+    manager->objective_score() = from.points;
+    manager->total_goal_points() = from.total_points;
+    manager->goals_beaten() = from.beaten;
+    manager->set_all_unlocked(from.pro);
+    manager->restore_goal_data(); // (the level's goals, if any, given their states)
+}
+
+// The active career's progress written to its file.
+bool write_file()
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return false;
+    }
+    goals::get_objective_board()->level_unload(); // (the level's goals' states into goal_data - a snapshot)
+    Progress now;
+    take(&now);
+    const script::StructPtr file = script::make_struct();
+    file->put_int(checksums::Name{kVersion}, kFileVersion);
+    file->put_name_key(checksums::Name{kCareer}, s.career);
+    file->put_sub_struct(kGoals, now.goals.get());
+    file->put_int(checksums::Name{kPoints}, now.points);
+    file->put_int(checksums::Name{kTotalPoints}, now.total_points);
+    file->put_int(checksums::Name{kBeaten}, now.beaten);
+    file->put_int(checksums::Name{kPro}, now.pro ? 1 : 0);
+    file->put_sub_struct(kFlags, s.flags.get());
+    std::vector<uint8_t> bytes(kFileBytes);
+    const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
+    if (size == 0U) {
+        get_log("ported career %08x: its progress doesn't fit %u bytes - not saved", s.career, kFileBytes);
+        return false;
+    }
+    fs::disk().make_folders(kFolder);
+    const std::string path = file_of(s.career);
+    const fs::Written written =
+        fs::write_text(path, std::string_view(reinterpret_cast<const char*>(bytes.data()), size));
+    if (!written.written || !written.closed) {
+        get_log("ported career %08x: %s not written", s.career, path.c_str());
+        return false;
+    }
+    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten)", s.career, size, now.points,
+            now.beaten);
+    return true;
+}
+
+// The career's progress read from its file (an empty one when there is none or it can't be read).
+Progress read_file(uint32_t career, script::Struct* flags)
+{
+    Progress progress;
+    flags->get_clear();
+    std::string text;
+    if (!fs::read_text(file_of(career), &text) || text.empty()) {
+        get_log("ported career %08x: no save - a new career", career);
+        return progress;
+    }
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    if (!script::struct_buffer_readable(bytes, script::BufferSource::kSaveFile)) {
+        get_log("ported career %08x: %s can't be read - a new career", career, file_of(career).c_str());
+        return progress;
+    }
+    const script::StructPtr file = script::make_struct();
+    script::decode_from_bytes(file.get(), bytes.data(), bytes.size(), script::BufferSource::kSaveFile);
+    int version = 0;
+    uint32_t saved_career = 0;
+    file->fetch_int_value(kVersion, &version, 0);
+    file->read_hash_value(kCareer, &saved_career, 0);
+    if (version != kFileVersion || saved_career != career) {
+        get_log("ported career %08x: %s is another version or career - a new career", career,
+                file_of(career).c_str());
+        return progress;
+    }
+    script::Struct* goals = nullptr;
+    if (file->read_sub_struct(kGoals, &goals, 0)) {
+        progress.goals->append_structure_if_any(goals);
+    }
+    file->fetch_int_value(kPoints, &progress.points, 0);
+    file->fetch_int_value(kTotalPoints, &progress.total_points, 0);
+    file->fetch_int_value(kBeaten, &progress.beaten, 0);
+    int pro = 0;
+    file->fetch_int_value(kPro, &pro, 0);
+    progress.pro = pro != 0;
+    script::Struct* saved_flags = nullptr;
+    if (file->read_sub_struct(kFlags, &saved_flags, 0)) {
+        flags->append_structure_if_any(saved_flags);
+    }
+    get_log("ported career %08x: loaded (%d goal points, %d goals beaten)", career, progress.points, progress.beaten);
+    return progress;
+}
+
+void end_active()
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return;
+    }
+    write_file();
+    get_log("ported career %08x: ended - THUG2's progress back", s.career);
+    s.career = 0;
+    s.flags->get_clear();
+    // (the level's goals are the career's: dropped as the level change's Cleanup drops them - 0x0059FE50 -, so a later
+    // GoalManager_LevelUnload - skutils' change_level after the game mode changed - can't write their states into
+    // THUG2's)
+    goals::get_objective_board()->disengage_every_objective(false);
+    goals::get_objective_board()->wipe_objectives();
+    put(s.thug2);
+    s.thug2.goals->get_clear();
+}
+
+uint32_t career_param(script::Struct* params)
+{
+    uint32_t career = 0;
+    params->read_hash_value(kCareer, &career, 0);
+    return career;
+}
+uint32_t flag_param(script::Struct* params)
+{
+    uint32_t flag = 0;
+    params->read_hash_value(kFlag, &flag, 0);
+    return flag;
+}
+
+} // namespace
+
+uint32_t active_career() { return state().career; }
+
+script::Struct* thug2_goal_data()
+{
+    State& s = state();
+    return s.career != 0U ? s.thug2.goals.get() : goals::get_objective_board()->goal_data();
+}
+
+void goal_won(uint32_t goal_id, int reward_points)
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return;
+    }
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{kGoalId}, goal_id);
+    params->put_int(checksums::Name{kRewardPoints}, reward_points);
+    params->put_name_key(checksums::Name{kCareer}, s.career);
+    script::launch_script(kGoalWonScript, params.get(), nullptr, false, nullptr);
+    write_file();
+}
+
+void game_mode_changed(uint32_t type)
+{
+    if (type != kPortedCareer) {
+        end_active();
+    }
+}
+
+bool cfunc_begin(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t career = career_param(params);
+    if (career == 0U) {
+        return false;
+    }
+    State& s = state();
+    if (s.career == career) {
+        return true;
+    }
+    end_active();
+    take(&s.thug2);
+    s.career = career;
+    put(read_file(career, s.flags.get()));
+    get_log("ported career %08x: begun - THUG2's progress put aside", career);
+    return true;
+}
+
+bool cfunc_end(script::Struct* /*params*/, script::Context /*context*/)
+{
+    end_active();
+    return true;
+}
+
+bool cfunc_save(script::Struct* /*params*/, script::Context /*context*/) { return write_file(); }
+
+bool cfunc_active(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t career = career_param(params);
+    const uint32_t active = state().career;
+    return active != 0U && (career == 0U || career == active);
+}
+
+bool cfunc_set_flag(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t flag = flag_param(params);
+    if (state().career == 0U || flag == 0U) {
+        return false;
+    }
+    state().flags->put_int(checksums::Name{flag}, 1);
+    write_file();
+    return true;
+}
+
+bool cfunc_unset_flag(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t flag = flag_param(params);
+    if (state().career == 0U || flag == 0U) {
+        return false;
+    }
+    state().flags->erase_module(flag);
+    write_file();
+    return true;
+}
+
+bool cfunc_get_flag(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t flag = flag_param(params);
+    int value = 0;
+    return state().career != 0U && flag != 0U && state().flags->fetch_int_value(flag, &value, 0) && value != 0;
+}
+
+bool cfunc_reset(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t career = career_param(params);
+    if (career == 0U) {
+        return false;
+    }
+    fs::disk().remove(file_of(career).c_str());
+    State& s = state();
+    if (s.career == career) {
+        s.flags->get_clear();
+        put(Progress{});
+    }
+    get_log("ported career %08x: reset", career);
+    return true;
+}
+
+void register_script_functions()
+{
+    static const auto kFunctions = std::to_array<script::NativeCommand>({
+        {.name = "PortedCareer_Begin", .function = &cfunc_begin},
+        {.name = "PortedCareer_End", .function = &cfunc_end},
+        {.name = "PortedCareer_Save", .function = &cfunc_save},
+        {.name = "PortedCareer_Active", .function = &cfunc_active},
+        {.name = "PortedCareer_SetFlag", .function = &cfunc_set_flag},
+        {.name = "PortedCareer_UnSetFlag", .function = &cfunc_unset_flag},
+        {.name = "PortedCareer_GetFlag", .function = &cfunc_get_flag},
+        {.name = "PortedCareer_Reset", .function = &cfunc_reset},
+    });
+    script::install_script_functions(kFunctions);
+}
+
+} // namespace ported_career
