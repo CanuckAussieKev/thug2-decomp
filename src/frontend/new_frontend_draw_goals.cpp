@@ -258,6 +258,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         Style big;
         big.face = Face::kDisplay;
         big.css = kCountSize;
+        big.upper = true; // (the display face has capitals only)
         big.colour = v.goals_won_ > 0 ? Menu::kHouseYellow : kMuted2;
         const float count_top = bar_top - kProgressGap - (kCountSize * kCountLineHeight);
         const std::string won_text = std::to_string(v.goals_won_);
