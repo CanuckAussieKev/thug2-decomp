@@ -12,6 +12,7 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
+#include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
@@ -30,6 +31,9 @@
 #include "engine/script/struct_buffer.h"
 #include <gsl/pointers>
 #include "game/goals/goal_manager.h"
+#include "game/rider/rider.h"
+#include "game/skate/career.h"
+#include "game/skate/skate_module.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -55,7 +59,17 @@ const uint32_t kTotalPoints = name_hash("total_goal_points");
 const uint32_t kBeaten = name_hash("goals_beaten");
 const uint32_t kPro = name_hash("pro");
 const uint32_t kFlags = name_hash("flags");
-constexpr int kFileVersion = 1;
+const uint32_t kStats = name_hash("stats");
+const uint32_t kCareers = name_hash("ported_careers");
+// (version 2, round C3STATS: + stats; a version 1 file is read, its career's stats then the starting ones)
+constexpr int kFileVersion = 2;
+constexpr int kFirstReadVersion = 1;
+// The skater stats a career owns: THUG2's ten (stat_names - classic mode reads them from the career's info, Rider::
+// set_stats_from_profile 0x00580BE0) and the stat points to spend on them (points_available).
+const std::array<uint32_t, 11> kStatNames = {
+    name_hash("air"),          name_hash("run"),          name_hash("ollie"),       name_hash("speed"),
+    name_hash("spin"),         name_hash("switch"),       name_hash("flip_speed"),  name_hash("rail_balance"),
+    name_hash("lip_balance"),  name_hash("manual_balance"), name_hash("points_available")};
 // The most a career's file may hold (its goals' states: a few hundred small structures).
 constexpr uint32_t kFileBytes = 1U << 20U;
 
@@ -68,10 +82,12 @@ struct Progress {
     int total_points = 0;
     int beaten = 0;
     bool pro = false;
+    script::StructPtr stats = script::make_struct(); // the skater stats (kStatNames; empty: none kept)
 };
 
 struct State {
     uint32_t career = 0;          // the active career, 0: none
+    bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     Progress thug2;               // THUG2's, put aside while a career is active
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
 };
@@ -107,6 +123,82 @@ void put(const Progress& from)
     manager->restore_goal_data(); // (the level's goals, if any, given their states)
 }
 
+// The skater stats a career owns: the career's info's (RiderStoryProgress - THUG2's classic stats, saved in THUG2's
+// save with its career, CareerInfo) taken into `out`, or put back from `from` (only the stats it has) and onto the
+// local skater.
+void take_stats(script::Struct* out)
+{
+    objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
+    out->get_clear();
+    for (const uint32_t stat : kStatNames) {
+        out->put_int(checksums::Name{stat}, info->get_info_integer(stat));
+    }
+}
+void put_stats(script::Struct* from)
+{
+    modules::Skate* skate = modules::Skate::sole();
+    objects::RiderStoryProgress* info = skate->career().get();
+    int written = 0;
+    for (const uint32_t stat : kStatNames) {
+        int value = 0;
+        if (from->fetch_int_value(stat, &value, 0)) {
+            info->set_info_integer(stat, value);
+            ++written;
+        }
+    }
+    if (written == 0) {
+        return;
+    }
+    // (as UpdateSkaterStats player=0 - 0x005AFAA0: a classic-rules mode reads them from the career's info)
+    if (auto* skater = core::down_cast<objects::Rider>(skate->get_rider_at(0))) {
+        skater->set_stats_from_profile(modules::Skate::fetch_account(0));
+    }
+}
+
+// The stats as the log shows them: "5 5 5 5 5 5 5 5 5 5, 0 points" (kStatNames' order).
+std::string stats_text(script::Struct* stats)
+{
+    std::string out;
+    for (size_t i = 0; i < kStatNames.size(); ++i) {
+        int value = 0;
+        stats->fetch_int_value(core::at(kStatNames, i), &value, 0);
+        if (i + 1 == kStatNames.size()) {
+            out += ", " + std::to_string(value) + " points";
+        } else {
+            out += (i == 0 ? "" : " ") + std::to_string(value);
+        }
+    }
+    return out;
+}
+
+// The career's entry in the overlay's ported_careers global (make_menu_level), null when it has none.
+script::Struct* career_entry(uint32_t career)
+{
+    script::Array* careers = script::fetch_list(kCareers);
+    for (uint32_t i = 0; careers && i < careers->extent(); ++i) {
+        script::Struct* entry = careers->struct_at(i);
+        uint32_t id = 0;
+        if (entry && entry->read_hash_value(kCareer, &id, 0) && id == career) {
+            return entry;
+        }
+    }
+    return nullptr;
+}
+
+// A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
+// (`out` empty) when the career has none of its own - it plays on THUG2's.
+bool start_stats(uint32_t career, script::Struct* out)
+{
+    out->get_clear();
+    script::Struct* entry = career_entry(career);
+    script::Struct* stats = nullptr;
+    if (!entry || !entry->read_sub_struct(kStats, &stats, 0) || !stats) {
+        return false;
+    }
+    out->append_structure_if_any(stats);
+    return true;
+}
+
 // The active career's progress written to its file.
 bool write_file()
 {
@@ -126,6 +218,10 @@ bool write_file()
     file->put_int(checksums::Name{kBeaten}, now.beaten);
     file->put_int(checksums::Name{kPro}, now.pro ? 1 : 0);
     file->put_sub_struct(kFlags, s.flags.get());
+    if (s.own_stats) {
+        take_stats(now.stats.get());
+        file->put_sub_struct(kStats, now.stats.get());
+    }
     std::vector<uint8_t> bytes(kFileBytes);
     const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
     if (size == 0U) {
@@ -140,8 +236,8 @@ bool write_file()
         get_log("ported career %08x: %s not written", s.career, path.c_str());
         return false;
     }
-    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten)", s.career, size, now.points,
-            now.beaten);
+    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten%s%s)", s.career, size, now.points,
+            now.beaten, s.own_stats ? "; stats " : "", s.own_stats ? stats_text(now.stats.get()).c_str() : "");
     return true;
 }
 
@@ -166,7 +262,7 @@ Progress read_file(uint32_t career, script::Struct* flags)
     uint32_t saved_career = 0;
     file->fetch_int_value(kVersion, &version, 0);
     file->read_hash_value(kCareer, &saved_career, 0);
-    if (version != kFileVersion || saved_career != career) {
+    if (version < kFirstReadVersion || version > kFileVersion || saved_career != career) {
         get_log("ported career %08x: %s is another version or career - a new career", career,
                 file_of(career).c_str());
         return progress;
@@ -185,7 +281,13 @@ Progress read_file(uint32_t career, script::Struct* flags)
     if (file->read_sub_struct(kFlags, &saved_flags, 0)) {
         flags->append_structure_if_any(saved_flags);
     }
-    get_log("ported career %08x: loaded (%d goal points, %d goals beaten)", career, progress.points, progress.beaten);
+    // (none in a version 1 file, or for a career without stats of its own: begin() gives it its starting ones)
+    script::Struct* stats = nullptr;
+    if (file->read_sub_struct(kStats, &stats, 0) && stats) {
+        progress.stats->append_structure_if_any(stats);
+    }
+    get_log("ported career %08x: loaded (version %d, %d goal points, %d goals beaten)", career, version,
+            progress.points, progress.beaten);
     return progress;
 }
 
@@ -206,6 +308,12 @@ void end_active()
     goals::get_objective_board()->wipe_objectives();
     put(s.thug2);
     s.thug2.goals->get_clear();
+    if (s.own_stats) {
+        put_stats(s.thug2.stats.get());
+        get_log("ported career: THUG2's stats back (%s)", stats_text(s.thug2.stats.get()).c_str());
+    }
+    s.own_stats = false;
+    s.thug2.stats->get_clear();
 }
 
 uint32_t career_param(script::Struct* params)
@@ -229,6 +337,23 @@ script::Struct* thug2_goal_data()
 {
     State& s = state();
     return s.career != 0U ? s.thug2.goals.get() : goals::get_objective_board()->goal_data();
+}
+
+script::StructPtr thug2_career_info(script::Struct* info)
+{
+    State& s = state();
+    if (s.career == 0U || !s.own_stats) {
+        return nullptr;
+    }
+    script::StructPtr copy = script::make_struct();
+    copy->append_structure_if_any(info);
+    for (const uint32_t stat : kStatNames) {
+        int value = 0;
+        if (s.thug2.stats->fetch_int_value(stat, &value, 0)) {
+            copy->put_int(checksums::Name{stat}, value);
+        }
+    }
+    return copy;
 }
 
 void goal_won(uint32_t goal_id, int reward_points)
@@ -265,7 +390,21 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     end_active();
     take(&s.thug2);
     s.career = career;
-    put(read_file(career, s.flags.get()));
+    Progress progress = read_file(career, s.flags.get());
+    put(progress);
+    // The career's own stats (round C3STATS): THUG2's put aside, the career's saved ones - or, new (or saved before
+    // careers kept stats), its starting ones - put on the skater.
+    const script::StructPtr start = script::make_struct();
+    s.own_stats = start_stats(career, start.get());
+    if (s.own_stats) {
+        take_stats(s.thug2.stats.get());
+        if (progress.stats->is_vacant()) {
+            progress.stats->append_structure_if_any(start.get());
+        }
+        put_stats(progress.stats.get());
+        get_log("ported career %08x: its stats on the skater (%s), THUG2's put aside (%s)", career,
+                stats_text(progress.stats.get()).c_str(), stats_text(s.thug2.stats.get()).c_str());
+    }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     return true;
 }
@@ -325,6 +464,10 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     if (s.career == career) {
         s.flags->get_clear();
         put(Progress{});
+        const script::StructPtr start = script::make_struct();
+        if (s.own_stats && start_stats(career, start.get())) {
+            put_stats(start.get());
+        }
     }
     get_log("ported career %08x: reset", career);
     return true;

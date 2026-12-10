@@ -17,6 +17,7 @@
 #include "engine/script/context.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
@@ -652,7 +653,9 @@ void RiderStoryProgress::write_to_structure(script::Struct* save)
     career->put_int(checksums::Name{kFlag5eF}, flag_5e_f_);
     career->put_int(checksums::Name{kValue634}, value634_);
     career->put_int(checksums::Name{kMaxValue634}, max_value634_);
-    career->put_sub_struct(kCareerInfoKey, details_);
+    // (NOT ORIGINAL: THUG2's own stats while a ported career has put its own on the skater - ported_career.h)
+    const script::StructPtr thug2_info = ported_career::thug2_career_info(details_);
+    career->put_sub_struct(kCareerInfoKey, thug2_info ? thug2_info.get() : details_);
     save->append_struct_ref(kCareerStructure, career);
 }
 
