@@ -137,6 +137,22 @@ inline constexpr const char* kProgressPoints = "Career points";
 inline constexpr const char* kProgressStatPoints = "Stat points to spend";
 inline constexpr const char* kProgressNone = "No career data.";
 inline constexpr const char* kHintContinue = "A Continue";
+// (a competition's screens - round C3COMP: heat results, final results)
+inline constexpr const char* kCompetitionKicker = "Competition";
+inline constexpr const char* kCompetitionHeat = "Heat";     // "Heat 2 of 3"
+inline constexpr const char* kCompetitionOf = "of";
+inline constexpr const char* kCompetitionFinal = "Final results";
+inline constexpr const char* kCompetitionJudges = "Judges";
+inline constexpr const char* kCompetitionScore = "Run score";
+inline constexpr const char* kCompetitionStandings = "Standings";
+inline constexpr const char* kCompetitionAfterOne = "After 1 heat";
+inline constexpr const char* kCompetitionAfterTwo = "Best 2 heats";
+inline constexpr const char* kCompetitionPlace = "place";    // "3rd place"
+inline constexpr const char* kCompetitionGold = "Gold medal";
+inline constexpr const char* kCompetitionSilver = "Silver medal";
+inline constexpr const char* kCompetitionBronze = "Bronze medal";
+inline constexpr const char* kCompetitionNoMedal = "No medal. Maybe next time.";
+inline constexpr const char* kCompetitionYou = "You";
 inline constexpr const char* kHintPlayGoal = "A Play";
 inline constexpr const char* kHintGoalList = "Left Right List";
 

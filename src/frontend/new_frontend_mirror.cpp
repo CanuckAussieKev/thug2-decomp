@@ -170,6 +170,8 @@ const char* kind_name(Kind kind)
         return "stats";
     case Kind::kGoals:
         return "goals";
+    case Kind::kCompetition:
+        return "competition";
     }
     return "";
 }
@@ -816,6 +818,30 @@ View get_goals(const GoalsRead& read)
         view.goals_total_ = read.total;
     }
     view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
+    return view;
+}
+
+View get_competition(const CompetitionRead& read)
+{
+    View view;
+    view.kind = Kind::kCompetition;
+    view.over_game_ = true;
+    view.title = read.level.empty() ? std::string(text_tools::kCompetitionKicker) : clean_text(read.level);
+    view.comp_heat_ = read.heat;
+    view.comp_judges_ = read.judges;
+    view.comp_points_ = read.points;
+    view.comp_place_ = read.place;
+    view.comp_final_ = read.final;
+    for (const CompetitionRead::Standing& standing : read.standings) {
+        Row row;
+        row.label = clean_text(standing.name);
+        row.value = std::to_string(standing.points);
+        row.player = standing.player;
+        row.focusable = false;
+        row.index = -1;
+        view.rows.push_back(std::move(row));
+    }
+    view.big_name_ = view.title;
     return view;
 }
 
