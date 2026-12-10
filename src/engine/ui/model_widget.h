@@ -119,7 +119,7 @@ void apply_angles(maths::Mat4* matrix, std::span<const float, 3> angles, int ord
 void screen_to_world(const maths::Vec4* centre, maths::Mat4* out, int viewport, maths::Vec2 layout, float z,
                      maths::Vec4* local = nullptr);
 
-// The widescreen front end's rule for Element3d (thug2-decomp.ini [features] widescreen_menus; not in the
+// The widescreen front end's rule for Element3d (not in the
 // original), given the element's model corners in its own frame (scaled, before the camera's orientation), its
 // place in the camera's frame and the tangent of half the camera's horizontal angle: the factor its horizontal
 // scale is multiplied by, 1 when unchanged. See model_widget.cpp.

@@ -445,10 +445,16 @@ bool build_fonts(const FontFiles& files, float scale)
     }
     for (int i = 0; i < kBakeCount; ++i) {
         FaceLayout& face = core::at(stored_faces(), static_cast<int>(core::at(kBakes, i).face));
+        const float em = std::max(4.0F, std::round(core::at(kBakes, i).css * scale));
         if (!face.ok) {
+            // (no file for this face: ImGui's own built-in font at the size - the new front end is always drawn, round
+            // NEWUI; never the original's look for want of a font)
+            ImFontConfig fallback;
+            fallback.SizePixels = em;
+            text::format_to(fallback.Name, "fe %d %.0f built-in", static_cast<int>(core::at(kBakes, i).face), core::at(kBakes, i).css);
+            core::at(new_frontend_draw_state().baked_, i) = {.font = atlas->AddFontDefault(&fallback), .face = core::at(kBakes, i).face, .em_px_ = em};
             continue;
         }
-        const float em = std::max(4.0F, std::round(core::at(kBakes, i).css * scale));
         ImFontConfig config;
         config.FontDataOwnedByAtlas = false;
         const bool big = em > 32.0F;

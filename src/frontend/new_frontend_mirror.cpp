@@ -34,7 +34,6 @@ constexpr float kBrightenFactor = 2.0F;
 uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 
 // The longest list restyled (ours scrolls it; past this the game's own is kept - nothing the game makes is that long).
-constexpr size_t kMaxItems = 400;
 
 ButtonNamer& button_namer()
 {
@@ -244,14 +243,6 @@ bool front_end_menu(uint32_t menu_id)
     return std::ranges::any_of(kMenus, [&](const uint32_t id) { return id == menu_id; });
 }
 
-bool excluded_title(const std::string& clean_title)
-{
-    // (screens whose meaning is a picture, not their list: the gamma test card, the screen's position)
-    static const auto kTitles = std::to_array<const char*>({"GAMMA", "SCREEN SETUP", "SCREEN"});
-    const std::string upper = get_upper(clean_title);
-    return std::ranges::any_of(kTitles, [&](const char* title) { return upper == title; });
-}
-
 namespace {
 
 // A button escape at `escape_at` in a text (\b, \m and their digit): the key's name as the game spells it, between
@@ -452,10 +443,16 @@ void add_item_rows(const MenuRead& read, View& view, bool dialog)
             continue; // (the text block, the spacer, a logo)
         }
         const std::vector<std::string> texts = worded_texts(item);
-        if (texts.empty() && item.display.empty() && item.checkbox < 0) {
-            continue;
+        if (texts.empty() && item.display.empty() && item.checkbox < 0 && (dialog || !item.focusable)) {
+            continue; // (a decoration, a spacer)
         }
         Row row = item_row(read, i, texts);
+        if (row.label.empty()) {
+            // (an item without words - an icon, a 3D model: the words of what it does, else its number in the list)
+            const std::string action = clean_text(item.action);
+            row.label = !action.empty() ? caption(action)
+                                        : std::string(text_tools::kItemNumbered) + " " + std::to_string(i + 1);
+        }
         if (ints::as_signed(i) == read.selected_index_) {
             view.selected = static_cast<int>(view.rows.size());
         }
@@ -497,6 +494,9 @@ void build_pause(const MenuRead& read, View& view)
         std::string label = (*ours != '\0') ? std::string(ours) : std::string();
         for (size_t k = 0; label.empty() && k < item.texts.size(); ++k) {
             label = caption(clean_text(core::at(item.texts, k)));
+        }
+        if (label.empty() && item.focusable) {
+            label = caption(clean_text(item.action)); // (an icon item: the words of what it does)
         }
         if (label.empty()) {
             continue;
@@ -558,6 +558,9 @@ bool front_end_row(const ItemRead& item, size_t item_index, bool classic, Row& r
     }
     for (size_t k = 0; label.empty() && k < item.texts.size(); ++k) {
         label = caption(clean_text(core::at(item.texts, k)));
+    }
+    if (label.empty() && item.focusable) {
+        label = caption(clean_text(item.action)); // (an icon item: the words of what it does)
     }
     if (label.empty()) {
         return false;
@@ -644,31 +647,6 @@ void build_skaters(const MenuRead& read, View& view)
     view.title = text_tools::kTitleSkaters;
 }
 
-// Why a plain list's items leave it original (nullptr: none - every focusable item has words or a checkbox and
-// there is one); `unsettled` set when nothing can be chosen.
-const char* unworded_items(const MenuRead& read, View& view)
-{
-    bool any_focusable = false;
-    for (const ItemRead& item : read.items) {
-        if (!item.focusable) {
-            continue;
-        }
-        any_focusable = true;
-        bool words = false;
-        for (const std::string& text : item.texts) {
-            words = words || !clean_text(text).empty();
-        }
-        if (!words && item.checkbox < 0) {
-            return "an item without words";
-        }
-    }
-    if (!any_focusable) {
-        view.unsettled = true;
-        return "nothing to choose";
-    }
-    return nullptr;
-}
-
 // A colour menu: hue, saturation and value all there - the numbers back from the markers' places.
 void read_colour(const MenuRead& read, View& view)
 {
@@ -687,33 +665,16 @@ void read_colour(const MenuRead& read, View& view)
     }
 }
 
-// A plain list: vertical, ours not over it, no editor, words in every item it can focus, no slider / checkbox.
+// A plain list: its title, every item (in its own words, the words of what it does, else numbered), the screen's other
+// words. Nothing yet while it has no items, or none to show (the original still building it).
 View build_list(const MenuRead& read, const Policy& policy, View& view)
 {
-    auto original = [&view](const char* why) {
-        view.why = why;
-        return view;
-    };
-    if (!policy.lists) {
-        return original("restyle_menus=0");
-    }
-    if (own_menu(read.menu_id_)) {
-        return original("the new front end's own");
-    }
     if (read.items.empty()) {
         view.unsettled = true;
-        return original("no items");
-    }
-    if (read.items.size() > kMaxItems) {
-        return original("too many items");
-    }
-    if (const char* why = unworded_items(read, view)) {
-        return original(why);
+        view.why = "no items yet";
+        return view;
     }
     const std::string title = clean_text(read.title);
-    if (excluded_title(title)) {
-        return original("a screen left original by its title");
-    }
     view.kind = Kind::kLinkChain;
     view.title = title;
     view.horizontal = !read.vertical;
@@ -722,6 +683,7 @@ View build_list(const MenuRead& read, const Policy& policy, View& view)
     if (view.rows.empty()) {
         view.kind = Kind::kNone;
         view.unsettled = true;
+        view.why = "no item to show yet";
         return view;
     }
     for (const std::string& text : read.extra_texts_) {
@@ -752,14 +714,11 @@ View get_build(const MenuRead& read, const Policy& policy)
     static const uint32_t kSkaterMenu = name_hash("select_skater_hmenu");
 
     if (read.in_dialog_) {
-        if (!policy.dialogs) {
-            return view;
-        }
         build_dialog(read, view);
         return view;
     }
     if (read.stats_screen_) {
-        return policy.lists ? stats_view(read) : view;
+        return stats_view(read);
     }
     static const uint32_t kPauseMenu = name_hash("pause_vmenu");
     if (read.menu_id_ == kPauseMenu) {
@@ -771,20 +730,52 @@ View get_build(const MenuRead& read, const Policy& policy)
         return view;
     }
     if (read.keyboard) {
-        if (!policy.lists) {
-            return view;
-        }
         build_keyboard(read, view);
         return view;
     }
     if (read.menu_id_ == kSkaterMenu) {
-        if (!policy.skaters) {
-            return view;
-        }
         build_skaters(read, view);
         return view;
     }
     return build_list(read, policy, view);
+}
+
+View get_generic(const MenuRead& read, const Policy& policy)
+{
+    View view;
+    view.key = read.menu_key_;
+    view.over_game_ = read.in_level_;
+    view.kind = Kind::kLinkChain;
+    view.title = clean_text(read.in_dialog_ ? read.dialog_title_ : read.title);
+    if (view.title.empty()) {
+        view.title = text_tools::kTitleMenu;
+    }
+    view.horizontal = !read.vertical;
+    view.editor = policy.editor;
+    // (every item: a dialog's too, its text as lines)
+    for (size_t i = 0; i < read.items.size(); ++i) {
+        const ItemRead& item = core::at(read.items, i);
+        Row row = item_row(read, i, worded_texts(item));
+        if (row.label.empty()) {
+            if (!item.focusable) {
+                continue;
+            }
+            const std::string action = clean_text(item.action);
+            row.label = !action.empty() ? caption(action)
+                                        : std::string(text_tools::kItemNumbered) + " " + std::to_string(i + 1);
+        }
+        add_row(read, i, std::move(row), view);
+    }
+    for (const std::vector<std::string>* texts : {&read.dialog_lines_, &read.extra_texts_}) {
+        for (const std::string& text : *texts) {
+            const std::string clean = clean_text(text, true);
+            if (!clean.empty() && get_upper(clean) != get_upper(view.title) && view.lines.size() < kMaxViewLines) {
+                view.lines.push_back(clean);
+            }
+        }
+    }
+    view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
+    return view;
 }
 
 void skater_colour(const Hsv& colour, std::span<float, 3> rgb)

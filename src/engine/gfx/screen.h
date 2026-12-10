@@ -33,11 +33,10 @@ THUG2_API uint8_t current_level();
 // this is the 2D menu layout's shape (see get_front_end_widescreen).
 float desired_aspect_ratio();
 
-// thug2-decomp.ini [features] widescreen_menus (default 1): in the front end the 3D scene behind the menus fills
-// the window (widescreen field of view, no pillarbox bars) while the 2D menu layout stays 4:3 and centred. With 0,
-// the front end is pillarboxed 4:3 as in PartyMod. Read from the ini once; self-tests set it for their run.
-bool widescreen_menus();
-// Whether that applies right now: the setting is on and we're in the front end.
+// The widescreen front end (NOT ORIGINAL): in the front end the 3D scene behind the menus fills the window (widescreen
+// field of view, no pillarbox bars) while the 2D menu layout stays 4:3 and centred. Always (PartyMod's pillarboxed 4:3
+// front end, [features] widescreen_menus=0, was removed with the old UI in round NEWUI). Whether it applies right now:
+// we're in the front end.
 bool get_front_end_widescreen();
 // The aspect the 3D view is fitted to: the window's shape when get_front_end_widescreen(), else desired_aspect_ratio().
 float desired_3d_aspect_ratio();

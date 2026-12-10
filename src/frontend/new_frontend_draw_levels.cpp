@@ -325,7 +325,7 @@ void draw_level_column(Ctx& ctx, int* visible_rows, const Section* section, uint
     const char* title = text_tools::kTitleFreeSkate;
     if (menu.levels_purpose() == LevelsFor::kEdit) {
         title = text_tools::kTitleEditLevel;
-    } else if (menu.levels_purpose() == LevelsFor::kFreeze) {
+    } else if (menu.levels_purpose() == LevelsFor::kFreeze || menu.levels_purpose() == LevelsFor::kGame) {
         title = text_tools::kTitleChangeLevel;
     } else if (menu.levels_purpose() == LevelsFor::kNet) {
         title = text_tools::kTitleNetLevel;

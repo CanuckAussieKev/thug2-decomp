@@ -89,13 +89,9 @@ float desired_aspect_ratio()
     return static_cast<float>(shape.width) / static_cast<float>(shape.height);
 }
 
-bool widescreen_menus()
-{
-    static build_info::LiveInt on{"features", "widescreen_menus", 1}; // (round CS: read again after the game writes the settings file - build_info::LiveInt)
-    return on.on();
-}
-
-bool get_front_end_widescreen() { return widescreen_menus() && current_level() == 0; }
+// (always: PartyMod's pillarboxed 4:3 front end - [features] widescreen_menus=0 - was an old-UI mode, removed in round
+// NEWUI)
+bool get_front_end_widescreen() { return current_level() == 0; }
 
 float desired_3d_aspect_ratio()
 {
@@ -108,7 +104,7 @@ float desired_3d_aspect_ratio()
 
 // 0x004A0780. The original stores `aspect` as the screen's aspect (0x00701340). Originally from PartyMod Fixes: the aspect
 // wanted instead (4:3 in the front end, the window's shape in a level); `aspect` is ignored. (The 3D view's
-// aspect: with widescreen_menus the window's shape in the front end too.)
+// aspect: the window's shape in the front end too.)
 void set_screen_aspect_ratio(float /*aspect*/) { view_ratio_slot() = desired_3d_aspect_ratio(); }
 
 // 0x004A0790

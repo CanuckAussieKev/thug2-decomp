@@ -12,8 +12,8 @@ struct FrontEnd;
 // over it (the user's change, 2026-10-25), numbered items in big type with the kinetic selection, the highlighted
 // item's name big on the right with a mono kicker and hints.
 //
-// thug2-decomp.ini [features] new_frontend=1 (default 0: nothing of this runs - no context, no input taken, no file
-// read). "The scripts say WHAT to show, not HOW to show it" (the user, 2026-10-26): every menu is the game's own -
+// Always on (round NEWUI, the user's 2026-12-10 "the old UI should never be used": the [features] new_frontend switch,
+// and with it every path that drew the original's look, removed). "The scripts say WHAT to show, not HOW to show it" (the user, 2026-10-26): every menu is the game's own -
 // what it holds comes from the game's scripts and the overlay's (make_menu_level.ts addNewFrontendMain / Pause /
 // Skateshop: the main menu's Career, Free Skate, Online, Create, Options, Quit; our Career menu; CREATE-A-MODES' LEVEL
 // EDITOR; the pause menu's RESTART, CHANGE LEVEL, OPTIONS; the skate shop's Play Level - each only while
@@ -30,10 +30,12 @@ struct FrontEnd;
 // options' Level in the front end, a network lobby's CHANGE LEVEL), ours comes up over it from its first frame - the
 // same levels, the game's locks always - and a choice does what that select's item does (the network game's level
 // preference set and the host options made again, or the lobby's change of level; CREATED PARK: the game's own park
-// menu); Back is that select's Back. The automation channel's `fe` commands (devtools/automation.h) drive ours.
+// menu); Back is that select's Back. Any other level select the game makes (a story's or classic career's CHANGE LEVEL,
+// one without levels.json) is ours too (LevelsFor::kGame): its levels read from the game's own items - the mode's list
+// and locks -, a choice that item chosen, Back its own back. The automation channel's `fe` commands (devtools/automation.h) drive ours.
 // The levels are data: <overlay>\frontend\levels.json (tools/pipeline/menu_level/frontend_levels.ts, written by
 // make_menu_level.ts from the overlay's sectioned level select - the same sections, lists and load scripts). Without
-// it Free Skate goes on to the original's level select. The last level played: thug2-decomp-frontend.txt next to the ini (the level the game last
+// it the game's own level select comes up - and ours over it (below). The last level played: thug2-decomp-frontend.txt next to the ini (the level the game last
 // loaded that is in the data - whichever menu started it).
 //
 // Drawn with Dear ImGui's draw lists (its own context, its own font atlas: never ImGui's widgets or look), through the
@@ -58,24 +60,26 @@ struct FrontEnd;
 // a stat's blocks steps it) and every list - values as text (Music Level 5, Songs
 // Random), checkboxes On / Off, button tags as the game spells them, a column beside the list paired with its rows (the
 // grab tricks' names), long lists scrolled, horizontal menus stepped with Left / Right; the create modes' editors'
-// lists drawn lighter over their view (the skater, the park). Left as the game draws them: the screens whose meaning
-// is a picture (GAMMA, SCREEN SETUP), the park editor's piece browser (a tool's own UI, not a menu), and online when
-// [frontend] restyle_online=0 (on by default - online is tested by the user by hand, never by a tool).
-// [frontend] restyle_dialogs= / restyle_skater_select= / restyle_menus= (1 each) switch them off one by one;
-// debug_restyle=1 logs the element tree of each screen left as it is. A menu being made (shown, not yet taking the pad
+// lists drawn lighter over their view (the skater, the park). Nothing is left as the game draws it (round NEWUI): an
+// item without words (an icon, a 3D model) gets the words of what it does (its pad_choose handler's text, the level it
+// chooses, its script's name), else its number; and a menu the new front end doesn't know - one that has nothing to show
+// after kFramesUnsettled frames - is the guard's: an ERROR line in the log naming it (with its element tree), and it is
+// drawn with the generic menu (a plain list of whatever it holds). Online too (tested by the user by hand, never by a
+// tool). A menu being made (shown, not yet taking the pad
 // while it animates in) is restyled from its first frame - paused, in the front end, or with a menu's anchor up (a
 // network game's pause menu, made while the game runs on). The game keeps the keyboard and the controllers
 // (its scripts, its selection - ours reads them each frame); the mouse is ours there (owns_mouse). Whenever ours hides
 // the game's elements, a script scaling root_window back is undone the same frame: the game's is never drawn under ours.
 namespace frontend::new_frontend {
 
-// [features] new_frontend (read once).
-bool& is_switched_on();
+// Always on (round NEWUI: the original's look is never shown) - except in the level editor's editor mode
+// (engine/sys/editor_mode.h), where the level editor's window has the screen.
+bool is_switched_on();
 // (round CS) [frontend] respect_locks changed: the level select's lists made again (engine/config/settings_live.h).
 void refresh_level_views();
-// [features] new_frontend as the ini has it (read once): the data overlay's front_end folder - the main menu's scripts
-// the new front end's menus are made with - is searched first. Also in the level editor's editor mode
-// (engine/sys/editor_mode.h), where the new front end itself is off: the same main menu underneath.
+// Always: the data overlay's front_end folder - the main menu's scripts the new front end's menus are made with - is
+// searched first. Also in the level editor's editor mode (engine/sys/editor_mode.h), where the new front end itself is
+// off: the same main menu underneath.
 bool menus_from_overlay();
 
 // os_layer::init_input: listens to SDL's events (nothing when off).

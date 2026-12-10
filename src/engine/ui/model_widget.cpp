@@ -1,4 +1,4 @@
-// The front end's 3D model screen element (Element3d) - and, with thug2-decomp.ini [features] widescreen_menus,
+// The front end's 3D model screen element (Element3d) - and
 // the widescreen front end's rule for the ones spanning the 4:3 menu layout (widescreen_stretch).
 
 #include "engine/ui/model_widget.h"
@@ -454,7 +454,7 @@ void screen_to_world(const maths::Vec4* centre, maths::Mat4* out, int viewport, 
     core::at(out->row, 3).z = place.z + core::at(out->row, 3).z;
 }
 
-// The widescreen front end's rule for Element3d (thug2-decomp.ini [features] widescreen_menus, not in the original).
+// The widescreen front end's rule for Element3d (not in the original).
 //
 // In the widescreen front end the 3D scene fills the window (a wider horizontal angle) while the 2D menu layout
 // stays 4:3 and centred. An Element3d's models are world objects drawn by that 3D pass, so a backdrop made to fill
@@ -667,7 +667,7 @@ void ModelWidget::tick_frame()
         scale.z = static_cast<float>(scale.z * distance);
     }
 
-    // Widescreen front end (widescreen_menus): an element spanning the 4:3 layout is stretched to the window's
+    // Widescreen front end: an element spanning the 4:3 layout is stretched to the window's
     // edges (widescreen_stretch) - only on the layout and facing the camera (the matrix is the camera's orientation),
     // so the element's x is the screen's horizontal.
     if (on_layout && render::get_front_end_widescreen()) {

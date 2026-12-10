@@ -435,7 +435,12 @@ void apply_option(const ActStep& action)
 }
 } // namespace
 
-void refresh_level_views() { menu_state().set_views(get_views(menu_state().levels_purpose() == LevelsFor::kNet)); }
+void refresh_level_views()
+{
+    if (menu_state().levels_purpose() != LevelsFor::kGame) { // (the game's own select: its locks are its items')
+        menu_state().set_views(get_views(menu_state().levels_purpose() == LevelsFor::kNet));
+    }
+}
 
 namespace {
 
@@ -534,10 +539,11 @@ bool dialog_up()
 // level_select_anchor and its level_menu there, neither the created park's menu nor the pre-made parks' list (the
 // game's own, for CREATED PARK), no dialog. The original select stays under ours, hidden, until its own scripts take
 // it down.
-bool net_level_select_up()
+// The game's level select up with nothing over it (any mode): level_select_anchor and its level_menu there, neither the
+// created park's menu nor the pre-made parks' list (the game's own, for CREATED PARK), no dialog.
+bool level_select_screen_up()
 {
-    if (!new_frontend_state().catalogue_ok_ || new_frontend_state().catalogue_.sections().empty() ||
-        (current_load_state() == 0U) || loading_screen_up()) {
+    if ((current_load_state() == 0U) || loading_screen_up()) {
         return false;
     }
     if (!game_screens::get_find(name_hash("level_select_anchor")) || !game_screens::get_find(name_hash("level_menu"))) {
@@ -547,20 +553,117 @@ bool net_level_select_up()
         game_screens::get_find(name_hash("premade_park_menu"))) {
         return false;
     }
+    return !dialog_up();
+}
+
+bool net_level_select_up()
+{
+    if (!new_frontend_state().catalogue_ok_ || new_frontend_state().catalogue_.sections().empty()) {
+        return false;
+    }
     if (script_integer("in_server_options") != 1 && !game_screens::net_session()) {
         return false;
     }
-    return !dialog_up();
+    return level_select_screen_up();
+}
+
+// --- the game's own level select (round NEWUI) ---
+// Any other time the game makes its level select (gamemenu_levelselect.qb's create_level_select_menu - a story's or a
+// classic career's CHANGE LEVEL from the pause menu, the front end's without levels.json, a network game's without
+// it): ours over it from its first frame, its levels read from the game's own items - each sign's pad_choose
+// parameters (level_select_menu_add_item: the level's level_info - text, level -, a locked one's callback
+// level_select_invalid_choice), the classic brackets' columns flattened in order - so the mode's own list and locks are
+// what is shown. A choice is that item chosen (its own pad_choose: level_select_valid_choice and the callback the mode
+// gave it); Back is the select's own back (level_menu's pad_back).
+
+// The level select's items under `element` (its signs; a classic bracket's VMenu holds two): those with a choose
+// handler, in order.
+void collect_level_items(UiWidget* element, std::vector<UiWidget*>* out, int depth)
+{
+    constexpr int kMaxDepth = 3;
+    for (UiWidget* child = first_child(element); child && depth < kMaxDepth; child = get_next(child)) {
+        if (choose_handler(child).params != nullptr) {
+            out->push_back(child);
+        } else if (menu_reading::is_menu(child)) {
+            collect_level_items(child, out, depth + 1);
+        }
+    }
+}
+
+// The game's level select read into game_levels_ (one section, named for the mode). False when it has no levels.
+bool read_game_levels()
+{
+    NewFrontendState& state = new_frontend_state();
+    state.game_levels_ = Catalogue{};
+    state.game_level_items_.clear();
+    std::vector<UiWidget*> items;
+    if (UiWidget* menu = game_screens::get_find(name_hash("level_menu"))) {
+        collect_level_items(menu, &items, 0);
+    }
+    Section section;
+    section.id = "game";
+    const std::string mode = game_screens::active_ruleset_label();
+    section.tab = mode == "classic" ? text_tools::kTitleClassic : (mode == "career" ? text_tools::kTitleStory : text_tools::kLevelsTab);
+    section.title = section.tab;
+    SectionView view;
+    static const uint32_t kInvalidChoice = name_hash("level_select_invalid_choice");
+    for (size_t i = 0; i < items.size(); ++i) {
+        script::Struct* params = choose_handler(core::at(items, i)).params;
+        uint32_t level = 0;
+        params->read_hash_value("level", &level, 0);
+        uint32_t callback = 0;
+        params->read_hash_value("level_callback_script", &callback, 0);
+        const bool locked = callback == kInvalidChoice || !menu_reading::item_focusable(core::at(items, i));
+        StageMap stage;
+        bool known = false;
+        for (const Section& data : state.catalogue_.sections()) {
+            for (const StageMap& listed : data.levels) {
+                if (!known && level != 0 && name_hash(listed.load.c_str()) == level) {
+                    stage = listed;
+                    known = true;
+                }
+            }
+        }
+        const char* text = nullptr;
+        params->fetch_text("text", &text, 0);
+        const std::string words = text ? mirror::clean_text(text) : std::string();
+        if (!known) {
+            const char* load = level != 0 ? script::look_up_hash_name(level) : nullptr;
+            std::array<char, kDecisionKeySize> fallback{};
+            if (level != 0) {
+                text::format_to(fallback, "0x%08X", level);
+            } else {
+                text::format_to(fallback, "item%zu", i);
+            }
+            stage.load = load ? load : fallback.data();
+            stage.name = words;
+        }
+        // (a level the game hides while locked - "??????????", or no words - shows as locked)
+        if (stage.name.empty() || (locked && words.find_first_not_of("? ") == std::string::npos)) {
+            stage.name = text_tools::kLocked;
+        }
+        for (const StageMap& earlier : section.levels) {
+            if (_stricmp(earlier.load.c_str(), stage.load.c_str()) == 0) {
+                stage.load += "#" + std::to_string(i); // (the same level twice: each row its own id)
+            }
+        }
+        view.levels.push_back(static_cast<int>(section.levels.size()));
+        view.locked.push_back(locked);
+        view.why.emplace_back();
+        section.levels.push_back(std::move(stage));
+        state.game_level_items_.push_back(id_of_element(core::at(items, i)));
+    }
+    if (section.levels.empty()) {
+        return false;
+    }
+    state.game_levels_.sections().push_back(std::move(section));
+    state.game_views_ = {std::move(view)};
+    return true;
 }
 
 mirror::Policy mirror_policy()
 {
     mirror::Policy policy;
-    const std::string ini = ini_path();
-    policy.lists = build_info::cached_profile_int(ini.c_str(), "frontend", "restyle_menus", 1) != 0;
-    policy.dialogs = build_info::cached_profile_int(ini.c_str(), "frontend", "restyle_dialogs", 1) != 0;
-    policy.skaters = build_info::cached_profile_int(ini.c_str(), "frontend", "restyle_skater_select", 1) != 0;
-    policy.online = build_info::cached_profile_int(ini.c_str(), "frontend", "restyle_online", 1) != 0;
     const std::string mode = game_screens::active_ruleset_label();
     policy.editor = menu_mirror().left_original_ != nullptr || mode == "parkeditor" || mode == "creategoals" ||
                     script_integer("in_cat_preview_mode") == 1;
@@ -577,20 +680,19 @@ mirror::View mirror_now()
         g_policy_frames = kPolicyFrames;
         mirror::set_button_namer(pad_button_label_for);
     }
-    // (online: restyled too unless [frontend] restyle_online=0 - tested by the user by hand, never by a tool)
-    if ((current_load_state() == 0U) || loading_screen_up() || (game_screens::net_session() && !policy.online) ||
-        (ext::game_owner() != nullptr)) {
+    // (online too - tested by the user by hand, never by a tool)
+    if ((current_load_state() == 0U) || loading_screen_up() || (ext::game_owner() != nullptr)) {
         return {};
     }
-    // (a network game's level select: ours, never restyled as a list)
-    if (net_level_select_up()) {
+    // (the game's level select - a network game's or any other: ours, never restyled as a list)
+    if (level_select_screen_up() && (net_level_select_up() || !new_frontend_state().game_levels_.sections().empty())) {
         return {};
     }
     bool in_dialog = false;
     UiWidget* menu = active_menu(&in_dialog);
     // (none takes the pad yet, paused, in the front end or with a menu's anchor up: the menu being made - restyled from
-    // its first frame, never drawn as the game makes it while it animates in; half a second at most for each menu - one
-    // that still doesn't take the pad belongs to a screen worked some other way, left as the game made it. The anchors
+    // its first frame, never drawn as the game makes it while it animates in; one that still doesn't take the pad after
+    // half a second belongs to a screen worked some other way - restyled all the same (round NEWUI), logged. The anchors
     // - current_menu_anchor, dialog_box_anchor, the game's own "a menu is up" (FrontEnd::tick_frame) - cover the menus
     // made while the game runs on: a network game's pause menu (handle_start_pressed doesn't pause in a network game)
     // and the screens it opens, which were drawn as the game made them until they took the pad - the user's report of
@@ -603,8 +705,10 @@ mirror::View mirror_now()
         UiWidget* coming = active_menu(&in_dialog, true);
         s_coming_frames = coming && coming == s_coming ? s_coming_frames + 1 : 1;
         s_coming = coming;
-        if (s_coming_frames <= kComingAtMost) {
-            menu = coming;
+        menu = coming;
+        if (coming && s_coming_frames == kComingAtMost + 1) {
+            get_log("new front end: the original's menu %08X is shown without taking the pad - restyled all the same",
+                    id_of_element(coming));
         }
     } else {
         s_coming = nullptr;
@@ -619,7 +723,35 @@ mirror::View mirror_now()
         return stats;
     }
     if (!menu) {
-        return {};
+        // The guard for a screen with no menu (round NEWUI): paused or in the front end, a focused element worked by its
+        // own pad handlers (classic mode's VIEW GOALS) - an error in the log, drawn with the generic menu; its own
+        // handlers still get the keys and buttons.
+        UiWidget* screen = (get_paused() || in_front_end()) ? focused_screen() : nullptr;
+        static const UiWidget* s_screen = nullptr;
+        static int s_screen_frames = 0;
+        s_screen_frames = screen && screen == s_screen ? s_screen_frames + 1 : 1;
+        s_screen = screen;
+        if (!screen) {
+            return {};
+        }
+        if (s_screen_frames <= mirror::kFramesUnsettled) {
+            mirror::View settling; // (hidden while it settles: it may be a screen on its way out)
+            settling.unsettled = true;
+            return settling;
+        }
+        mirror::View view = mirror::get_generic(read_screen(screen), policy);
+        view.why = "a screen with no menu";
+        std::array<char, kDecisionKeySize> key{};
+        text::format_to(key, "%08X screen", id_of_element(screen));
+        if (menu_mirror().mirror_logged_ != key.data()) {
+            menu_mirror().mirror_logged_ = key.data();
+            const char* name = script::look_up_hash_name(id_of_element(screen));
+            get_log("new front end: ERROR - an original screen the new front end doesn't know: %08X%s%s%s \"%s\" (a "
+                    "screen with no menu) - drawn with the generic menu",
+                    id_of_element(screen), name ? " (" : "", name ? name : "", name ? ")" : "", view.title.c_str());
+            dump_left_menu(screen, view.why);
+        }
+        return view;
     }
     // A create mode's editor chosen on the restyled CREATE-A-MODES (its item selected when that menu went): its menus
     // are left as they are - until the main menu or CREATE-A-MODES is back.
@@ -635,7 +767,7 @@ mirror::View mirror_now()
         menu_id != name_hash("main_vmenu")) { // (Back to the main menu isn't an editor)
         for (const char* editor : {"menu_cas", "menu_cat", "menu_creategoals", "menu_parked", "menu_cagr"}) {
             if (s_last_item == name_hash(editor)) {
-                get_log("new front end: %s - its menus left as they are", editor);
+                get_log("new front end: %s - its menus restyled lighter over its view", editor);
                 menu_mirror().left_original_ = kEditor;
             }
         }
@@ -652,22 +784,43 @@ mirror::View mirror_now()
     mirror::Policy now = policy;
     now.editor = now.editor || menu_mirror().left_original_ != nullptr;
     const UiWidget* keyboard = in_dialog ? nullptr : keyboard_of(menu);
-    mirror::View view = mirror::get_build(keyboard ? read_keyboard(menu) : read_menu(menu, in_dialog), now);
+    const mirror::MenuRead read = keyboard ? read_keyboard(menu) : read_menu(menu, in_dialog);
+    mirror::View view = mirror::get_build(read, now);
+    // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
+    // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know
+    // - is an error in the log, naming it, and is drawn with the generic menu.
+    static const UiWidget* s_unsettled_menu = nullptr;
+    static int s_unsettled_frames = 0;
+    bool guarded = false;
+    if (view.kind == mirror::Kind::kNone) {
+        s_unsettled_frames = menu == s_unsettled_menu ? s_unsettled_frames + 1 : 1;
+        s_unsettled_menu = menu;
+        if (!view.unsettled || s_unsettled_frames > mirror::kFramesUnsettled) {
+            const std::string why = view.why;
+            view = mirror::get_generic(read, now);
+            view.why = why;
+            guarded = true;
+        }
+    } else {
+        s_unsettled_menu = nullptr;
+    }
     // (each menu's decision logged once)
     std::array<char, kDecisionKeySize> key{};
-    text::format_to(key, "%08X %s %s", id_of_element(menu), mirror::kind_name(view.kind), view.why.c_str());
+    text::format_to(key, "%08X %s %s %d", id_of_element(menu), mirror::kind_name(view.kind), view.why.c_str(),
+                    guarded ? 1 : 0);
     if (menu_mirror().mirror_logged_ != key.data()) {
         menu_mirror().mirror_logged_ = key.data();
-        if (view.kind != mirror::Kind::kNone) {
+        if (guarded) {
+            const char* name = script::look_up_hash_name(id_of_element(menu));
+            get_log("new front end: ERROR - an original screen the new front end doesn't know: menu %08X%s%s%s \"%s\" (%s) - "
+                    "drawn with the generic menu, %zu rows",
+                    id_of_element(menu), name ? " (" : "", name ? name : "", name ? ")" : "", view.title.c_str(),
+                    view.why.empty() ? "not recognised" : view.why.c_str(), view.rows.size());
+            dump_left_menu(menu, view.why);
+        } else if (view.kind != mirror::Kind::kNone) {
             get_log("new front end: restyled - the original's %s (%08X) \"%s\", %zu rows", mirror::kind_name(view.kind),
                     id_of_element(menu), view.title.c_str(), view.rows.size());
-        } else {
-            get_log("new front end: the original's menu %08X left as it is: %s", id_of_element(menu),
-                    view.why.empty() ? "not restyled" : view.why.c_str());
         }
-    }
-    if (view.kind == mirror::Kind::kNone) {
-        dump_left_menu(menu, view.why);
     }
     return view;
 }
@@ -718,20 +871,41 @@ void start_cover(Cover::Over over, const char* why)
     hide_root(true);
 }
 
-// Each frame (tick_frame and before_screen_layout): the game's level select made for a network game asks for ours -
-// once each time it comes up (again after the created park's menu over it went); hidden from that frame on.
+// Each frame (tick_frame and before_screen_layout): the game's level select asks for ours - a network game's (the
+// levels' data, the game's locks) or any other (read from its items: read_game_levels) - once each time it comes up
+// (again after the created park's menu over it went); hidden from that frame on.
 void watch_net_level_select()
 {
     static bool s_was_up = false;
-    const bool up = net_level_select_up();
+    const bool net = net_level_select_up();
+    const bool up = net || level_select_screen_up();
     const bool came_up = up && !s_was_up;
     s_was_up = up;
-    if (!up && new_frontend_state().open_screen_ == Screen::kLevels && new_frontend_state().open_levels_ == LevelsFor::kNet) {
+    if (!up && new_frontend_state().open_screen_ == Screen::kLevels &&
+        (new_frontend_state().open_levels_ == LevelsFor::kNet || new_frontend_state().open_levels_ == LevelsFor::kGame)) {
         new_frontend_state().open_screen_ = Screen::kMain; // (it went before ours could come up)
         new_frontend_state().open_back_ = 0;
     }
+    if (!up) {
+        new_frontend_state().game_levels_ = Catalogue{};
+        new_frontend_state().game_level_items_.clear();
+    }
     if (!came_up || new_frontend_state().state_ == State::kShown || new_frontend_state().state_ == State::kLaunching ||
         new_frontend_state().open_screen_ != Screen::kMain) {
+        return;
+    }
+    if (!net) {
+        if (!read_game_levels()) {
+            get_log("new front end: ERROR - the game's level select has no levels ours can read - drawn with the generic "
+                    "menu");
+            return;
+        }
+        new_frontend_state().open_screen_ = Screen::kLevels;
+        new_frontend_state().open_levels_ = LevelsFor::kGame;
+        new_frontend_state().open_back_ = 0;
+        get_log("new front end: the game's level select (%s, %zu levels) - ours over it",
+                game_screens::active_ruleset_label().c_str(), new_frontend_state().game_level_items_.size());
+        hide_root(true);
         return;
     }
     const bool server_options = script_integer("in_server_options") == 1;
@@ -741,6 +915,33 @@ void watch_net_level_select()
     get_log("new front end: the game's level select for a network game (%s) - ours over it",
             server_options ? "the host options" : "a network game's change of level");
     hide_root(true);
+}
+
+// A level chosen on ours over the game's own level select: that level's item chosen - its own pad_choose, as the
+// player's press on it (level_select_valid_choice, then the callback the mode gave it: a change of level, the created
+// park's menu, a locked one's nothing).
+void choose_game_level(modules::FrontEnd* front_end, const std::string& load)
+{
+    change_phase(State::kAway);
+    new_frontend_state().shown_back_ = 0;
+    const NewFrontendState& state = new_frontend_state();
+    UiWidget* item = nullptr;
+    if (!state.game_levels_.sections().empty()) {
+        const std::vector<StageMap>& levels = state.game_levels_.sections().front().levels;
+        for (size_t i = 0; i < levels.size() && i < state.game_level_items_.size(); ++i) {
+            if (core::at(levels, i).load == load) {
+                item = game_screens::get_find(core::at(state.game_level_items_, i));
+                break;
+            }
+        }
+    }
+    if (!item || !level_select_screen_up()) {
+        get_log("new front end: %s - the game's level select for it is gone; nothing chosen", load.c_str());
+        return;
+    }
+    get_log("new front end: the game's level select - %s chosen (its own item)", load.c_str());
+    game_screens::launch_pad(front_end, modules::FrontEnd::kPadChoose, item);
+    start_cover(Cover::Over::kOurs, "a level chosen on the game's level select");
 }
 
 // A level chosen on ours over a network game's level select: what that select's item does with it
@@ -852,7 +1053,6 @@ void update_cover(float dt)
     now.gameplay = (current_load_state() == 0U) || loading_screen_up() || (ext::game_owner() != nullptr) ||
                    (!in_front_end() && !get_paused() && (active == nullptr));
     now.screen = active;
-    now.left_original_ = (active != nullptr) && !screen_cover().mirror_would_restyle_;
     const char* why = nullptr;
     if (!screen_cover().cover_.tick_frame(now, dt, &why)) {
         get_log("new front end: cover off - %s (%.2f s)", why ? why : "?", screen_cover().cover_.get_instant());
@@ -889,7 +1089,19 @@ void get_show(Anchor anchor)
     }
     menu_mirror().mirror_.get_reset();
     menu_mirror().mirror_hits_.clear();
-    menu_state().get_reset(&new_frontend_state().catalogue_, get_views(levels == LevelsFor::kNet), new_frontend_state().saved_.last_level_, stack, levels);
+    if (levels == LevelsFor::kGame && !new_frontend_state().game_levels_.sections().empty()) {
+        // (the game's own level select: its levels as read, the level played selected)
+        std::string current;
+        for (const StageMap& stage : new_frontend_state().game_levels_.sections().front().levels) {
+            if (current.empty() && name_hash(stage.load.c_str()) == current_load_state()) {
+                current = stage.load;
+            }
+        }
+        menu_state().get_reset(&new_frontend_state().game_levels_, new_frontend_state().game_views_, current, stack, levels);
+    } else {
+        menu_state().get_reset(&new_frontend_state().catalogue_, get_views(levels == LevelsFor::kNet),
+                               new_frontend_state().saved_.last_level_, stack, levels);
+    }
     load_option_values();
     new_frontend_state().skater_name_ = root == Screen::kFreeze ? std::string() : get_skater_name();
     new_frontend_state().hits_.clear();
@@ -901,7 +1113,6 @@ namespace internal {
 
 void run_action(modules::FrontEnd* front_end, const ActStep& action)
 {
-    (void)front_end;
     switch (action.kind) {
     case ActionKind::kNone:
         return;
@@ -938,6 +1149,10 @@ void run_action(modules::FrontEnd* front_end, const ActStep& action)
         std::string why;
         if (action.levels == LevelsFor::kNet) {
             choose_net_level(action.load);
+            return;
+        }
+        if (action.levels == LevelsFor::kGame) {
+            choose_game_level(front_end, action.load);
             return;
         }
         if (action.levels == LevelsFor::kFreeze) {
@@ -1112,19 +1327,15 @@ bool get_refused(Screen screen, const std::string& item)
 
 } // namespace internal
 
-bool& is_switched_on()
+bool is_switched_on()
 {
-    // (never in the editor mode: the level editor's window has the screen, the game's front end is never shown -
-    // engine/sys/editor_mode.h)
-    static bool enabled = menus_from_overlay() && !sys::editor_mode::on();
-    return enabled;
+    // (always - the original's look is never shown, round NEWUI; only not in the editor mode: the level editor's window
+    // has the screen, the game's front end is never shown - engine/sys/editor_mode.h)
+    static const bool kEnabled = !sys::editor_mode::on();
+    return kEnabled;
 }
 
-bool menus_from_overlay()
-{
-    static const bool kSet = config_int("features", "new_frontend", 0) != 0;
-    return kSet;
-}
+bool menus_from_overlay() { return true; }
 
 void prepare_all()
 {
@@ -1132,7 +1343,7 @@ void prepare_all()
         return;
     }
     input::add_event_handler(handle_event);
-    get_log("new front end: on ([features] new_frontend=1)");
+    get_log("new front end: on");
 }
 
 bool showing() { return new_frontend_state().state_ == State::kShown || new_frontend_state().state_ == State::kLaunching; }
@@ -1298,6 +1509,11 @@ void tick_frame(modules::FrontEnd* front_end)
         if (menu_state().levels_purpose() == LevelsFor::kNet) { // (the game's select under ours until its script goes)
             start_cover(Cover::Over::kOurs, "back from a network game's level select");
         }
+        if (menu_state().levels_purpose() == LevelsFor::kGame) {
+            // (the game's own select's Back: its menu's pad_back - level_select_menu_exit, the pause menu again)
+            start_cover(Cover::Over::kOurs, "back from the game's level select");
+            game_screens::launch_pad(front_end, modules::FrontEnd::kPadBack, game_screens::get_find(name_hash("level_menu")));
+        }
         if (new_frontend_state().shown_back_ != 0U) {
             script::spawn_script(new_frontend_state().shown_back_, nullptr);
         }
@@ -1389,7 +1605,9 @@ void before_screen_layout()
     }
     // Decided here, before the screen elements are laid out for this frame's drawing: whatever the scripts made since
     // the last frame (the pause menu, a dialog, the main menu) is hidden before it is ever drawn.
-    const bool net_levels_asked = new_frontend_state().open_screen_ == Screen::kLevels && new_frontend_state().open_levels_ == LevelsFor::kNet;
+    const bool net_levels_asked = new_frontend_state().open_screen_ == Screen::kLevels &&
+                                  (new_frontend_state().open_levels_ == LevelsFor::kNet ||
+                                   new_frontend_state().open_levels_ == LevelsFor::kGame);
     if (new_frontend_state().state_ == State::kShown || menu_mirror().mirror_.get_up() || screen_cover().cover_.get_on() || screen_cover().hold_frames_ > 0 ||
         screen_cover().awaiting_front_end_ || net_levels_asked) {
         hide_root(true);
@@ -1567,15 +1785,8 @@ void blit()
         if (scale != paint::built_scale()) {
             paint::build_fonts(draw_context().fonts_, scale);
             ui_backend::invalidate_context_objects(); // (the font texture made again)
-            if (ImGui::GetIO().Fonts->Fonts.Size == 0) {
-                // (no font at all could be read: nothing can be drawn - off for this run, the original menus back)
-                get_log("new front end: no font could be loaded - off for this run");
-                end_context(previous);
-                hide_root(false);
-                change_phase(State::kIdle);
-                is_switched_on() = false;
-                return;
-            }
+            // (a face that couldn't be read is drawn in ImGui's own built-in font - build_fonts: the original's look
+            // is never brought back for want of a font file)
         }
         ui_backend::new_frame();
         ImGui::NewFrame();

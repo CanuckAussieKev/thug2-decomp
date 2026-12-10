@@ -108,11 +108,11 @@ export function planModules(root: string, only: string[] = []): PlanModule[] {
                 : 2;
         return base * 2 - (origin === patched ? 0 : 1);
     };
-    // (the overlay's own sets - the new front end's, Anteara Mod's - are read before the rest when the ini turns them
-    // on: a version of the file they stand in for)
+    // (the overlay's own sets - the new front end's, always; Anteara Mod's when the ini turns it on - are read before
+    // the rest: a version of the file they stand in for)
     const ini = existsSync(join(root, "thug2-decomp.ini")) ? readFileSync(join(root, "thug2-decomp.ini"), "utf8") : "";
     const on = (key: string) => new RegExp(`^${key}=[1-9]`, "m").test(ini);
-    const sets = { "front_end\\": on("new_frontend"), "anteara\\": on("anteara_mod") };
+    const sets = { "front_end\\": true, "anteara\\": on("anteara_mod") };
     const byName = new Map<string, QbVersion[]>();
     for (let v of qbVersions(root)) {
         const origin = unpatchedOrigin(v.origin);
