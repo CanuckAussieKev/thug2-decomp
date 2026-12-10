@@ -11,7 +11,8 @@
 // Which materials are water (render_pc/water_materials.cpp; [debug] rt_water_materials=1 logs each one once): a
 // material whose passes move - a UV wibble (pass flag 0x1, or a pass's oscillator) or a texture animation (0x800, or the
 // material's animation) - and whose first pass has a texture and isn't added, subtracted or multiplied onto what is
-// behind it (glows, shadows, light pools are drawn so). The backend narrows it per pixel: only surfaces that face up
+// behind it (glows, shadows, light pools are drawn so), and which no light of the level's light file emits from (molten
+// metal, lava - render_pc/rt_light_world.h emitting_material). The backend narrows it per pixel: only surfaces that face up
 // (the sea, a canal, a pool - not a waterfall or a scrolling sign) and whose own texture isn't warm (lava, fire).
 //
 // While no backend wants it (wanted() false - the default, Direct3D 9) render_pc never asks: nothing is classified.

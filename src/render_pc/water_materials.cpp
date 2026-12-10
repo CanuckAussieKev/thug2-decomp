@@ -20,6 +20,7 @@
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
 #include "render_pc/bitmap_texture.h"
+#include "render_pc/rt_light_world.h"
 
 namespace render::water_materials {
 
@@ -136,7 +137,11 @@ bool is_water(const MaterialRef* material)
         return false;
     }
     const TextureImage* first = core::at(material->textures(), 0);
-    return first != nullptr && first->texture != nullptr && moving(material) && drawn_as_surface(material);
+    // (round FOUNLIGHT) a surface the level's light file makes emit is a hot liquid or a light, not water - molten metal
+    // moves and shows its surface as water does, its colour (the original's vertex colours) the warmth the per-pixel hue
+    // test never sees (rt_light_world.h emitting_material)
+    return first != nullptr && first->texture != nullptr && moving(material) && drawn_as_surface(material) &&
+           !rt_light_world::emitting_material(material->checksum());
 }
 
 void note_material(const MaterialRef* material)

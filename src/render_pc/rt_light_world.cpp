@@ -1290,6 +1290,41 @@ bool light_card_hidden(const MeshRef* mesh)
     return rt::light_card_hidden_in(lights.cards, sector, checksum, false);
 }
 
+bool emitting_material(uint32_t material)
+{
+    const uint32_t level = main_scene();
+    if (level == 0 || material == 0) {
+        return false;
+    }
+    const LevelLights& lights = level_lights(level);
+    if (!lights.found) {
+        return false;
+    }
+    // (the file's emitting materials, listed again when another file is read or the file is edited)
+    struct Listed {
+        uint32_t level = 0;
+        uint64_t generation = 0;
+        uint64_t version = 0;
+        std::vector<uint32_t> materials; // (sorted)
+    };
+    static core::NoDestroy<Listed> made;
+    Listed& listed = made.get();
+    const uint64_t version = state().version;
+    if (listed.level != level || listed.generation != lights.generation || listed.version != version) {
+        listed = Listed{.level = level, .generation = lights.generation, .version = version, .materials = {}};
+        for (const rt::LightEntry& light : lights.file.lights) {
+            if (light.off) {
+                continue;
+            }
+            for (const rt::LightSurface& surface : light.surfaces) {
+                listed.materials.push_back(surface.material);
+            }
+        }
+        std::ranges::sort(listed.materials);
+    }
+    return std::ranges::binary_search(listed.materials, material);
+}
+
 namespace {
 // ray_hidden's part the stores decide: the mesh's entry the bake's shadow drawn as geometry.
 bool entry_hidden(const State& st, const MeshRef* mesh)
