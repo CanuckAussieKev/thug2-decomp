@@ -766,14 +766,19 @@ RuleTexture rule_texture(const TextureImage* texture, std::map<const TextureImag
     return made;
 }
 
-// The nearest world triangle straight above (`up`) or below a point, past `from` (world units: the lamp's own fitting
-// passed): its distance, or a negative number for none. Every world mesh's triangles, tested on the processor (a draft's
-// few hundred lamps).
-float vertical_hit(std::span<const relit_draft_world::InventoryMesh> meshes, const Vec3& at, bool up, float from)
+// The nearest world triangle straight above (`up`) or below a point, past `from` (world units) and not of `own` (the
+// lamp's own fitting's material - a pendant's reflector rim under its lamp): its distance, or a negative number for none.
+// Every world mesh's triangles, tested on the processor (a draft's few hundred lamps).
+float vertical_hit(std::span<const relit_draft_world::InventoryMesh> meshes, const Vec3& at, bool up, float from,
+                   uint32_t own)
 {
     float best = -1.0F;
     for (const relit_draft_world::InventoryMesh& m : meshes) {
         if (m.object != nullptr || m.read == nullptr) {
+            continue;
+        }
+        if (const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
+            material != nullptr && material->checksum() == own) {
             continue;
         }
         const std::vector<Vec3>& p = m.read->positions;
@@ -914,6 +919,7 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         constexpr float kOwnFitting = 60.0F; // (world units, 1.5 m: a pendant's reflector over its lamp)
         constexpr float kLeastDrop = 4.0F;   // (world units: the fitting's own lower edge)
         std::map<std::tuple<uint32_t, uint32_t, long>, std::vector<std::pair<std::size_t, float>>> groups;
+        std::map<std::size_t, uint32_t> fitting_material;
         for (const Lamp& l : inv.lamps) {
             const std::vector<DraftTriangle>& own = core::at(of_lamp, l.index);
             if (own.empty() || !(luma709(l.data.light) > 0.0F)) {
@@ -925,13 +931,14 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
                 continue;
             }
             const TextureImage* texture = core::at(material->textures(), 0);
-            const float drop = vertical_hit(meshes, l.centre, false, kLeastDrop);
+            const float drop = vertical_hit(meshes, l.centre, false, kLeastDrop, material->checksum());
             if (drop <= 0.0F) {
                 continue;
             }
             groups[std::make_tuple(material->checksum(), texture != nullptr ? texture->checksum : 0U,
                                    std::lround(l.area * 100.0F))]
                 .emplace_back(l.index, drop * kMetresPerUnit);
+            fitting_material[l.index] = material->checksum();
         }
         for (auto& [key, members] : groups) {
             std::vector<float> drops;
@@ -941,7 +948,8 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
             std::ranges::sort(drops);
             const float median = core::at(drops, drops.size() / 2);
             for (const auto& [index, drop] : members) {
-                const float roof = vertical_hit(meshes, core::at(inv.lamps, index).centre, true, kOwnFitting);
+                const float roof = vertical_hit(meshes, core::at(inv.lamps, index).centre, true, kOwnFitting,
+                                                fitting_material[index]);
                 high_bay_mounts[index] = {.mount = median,
                                           .roofed = roof > 0.0F && roof * kMetresPerUnit <= rt::kRoofReach};
             }
