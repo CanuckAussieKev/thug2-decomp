@@ -30,6 +30,11 @@ bool script_refers_to(const Script* script, uint32_t name);
 THUG2_API void load_qb_data(const char* filename, std::span<uint8_t> data, int unused, int use_qb_names, int temporary);
 // Load and define the .qb file `filename` (the level editor reads the level list scripts again after an import).
 THUG2_API void load_qb(const char* filename, int unused, int temporary);
+// NOT ORIGINAL - load_qb with the file's checksum names kept in the .qb names' table (qb.h find_script_checksum_name)
+// until the next file is read, as a node array's .qb keeps them (load_qb_data's use_qb_names): for a file whose nodes
+// are then added to the level's node array (game/skate/ported_career.h PortedCareer_AddNodes), so that the prefix
+// tables Create / Kill prefix= look up know their names. LoadQB "<file>" KeepNames.
+THUG2_API void load_qb_keeping_names(const char* filename, int unused, int temporary);
 // Remove every symbol defined by the .qb file whose name's checksum is `file_checksum` (nothing for 0), stop the
 // scripts running code that's gone, and unload the file if it's still loaded (pre-compiled ones are).
 void unload_qb(uint32_t file_checksum);

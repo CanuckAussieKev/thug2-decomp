@@ -18,6 +18,7 @@
 #include "engine/sys/mlp.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/script_startup.h"
+#include "engine/script/load.h"
 #include "engine/gfx/engine.h"
 #include "engine/gfx/render_device.h"
 #include "engine/assets/resource_registry.h"
@@ -53,6 +54,7 @@ constexpr uint32_t kFreeMem = 0x06ADEBFC;                 // "free_mem"
 constexpr uint32_t kMinFreeMem = 0xE7FB8DC5;              // "min_free_mem"
 constexpr uint32_t kUpdateDisplayFreeMemory = 0xF1E14224; // "UpdateDisplayFreeMemory"
 constexpr uint32_t kLevelSpecific = 0x6DD1DECF;           // "LevelSpecific"
+constexpr uint32_t kKeepNames = 0xB9768A29;               // "KeepNames" (NOT ORIGINAL)
 constexpr uint32_t kFileName = 0xC3F4169A;                // "FileName"
 constexpr uint32_t kSound = 0x07713C7B;                   // "sound" (the component type)
 constexpr uint32_t kStream = 0x0F1641E3;                  // "stream" (the component type)
@@ -62,7 +64,14 @@ int get_language() { return game_config::get_language(); }
 
 // A .qb file loaded (0x005A5960; `level_specific`: unloaded with the level) / unloaded by its name's checksum
 // (0x005A59B0).
-void load_qb_file(const char* name, bool level_specific) { script::load_qb_file(name, level_specific ? 1 : 0); }
+void load_qb_file(const char* name, bool level_specific, bool keep_names)
+{
+    if (keep_names) { // NOT ORIGINAL - LoadQB's KeepNames (load.h load_qb_keeping_names)
+        script::load_qb_keeping_names(name, level_specific ? 1 : 0, 0);
+        return;
+    }
+    script::load_qb_file(name, level_specific ? 1 : 0);
+}
 void unload_qb_file(uint32_t name) { script::unload_qb_file(name); }
 
 // A screenshot written to `name` (0x0048C100, a jump to 0x004B24E0).
@@ -134,13 +143,16 @@ bool cfunc_test(script::Struct* /*params*/, script::Context /*context*/)
 }
 
 // 0x004493B0: LoadQB "<file>" [LevelSpecific]: the .qb file loaded; LevelSpecific ones are noted in the first free
-// slot of the table (by the name's checksum; all 15 taken: not noted, loaded all the same).
+// slot of the table (by the name's checksum; all 15 taken: not noted, loaded all the same). NOT ORIGINAL: [KeepNames] -
+// the file's checksum names kept until the next file is read (load.h load_qb_keeping_names), for a file whose nodes
+// PortedCareer_AddNodes adds to the level's node array next.
 bool cfunc_load_qb(script::Struct* params, script::Context /*context*/)
 {
     const char* name = nullptr;
     params->fetch_text(0U, &name, 0);
+    const bool keep_names = params->has_bare_flag(kKeepNames);
     if (!params->has_bare_flag(kLevelSpecific)) {
-        load_qb_file(name, false);
+        load_qb_file(name, false, keep_names);
         return true;
     }
     for (uint32_t& file : script::script_state().level_qb_files()) {
@@ -149,7 +161,7 @@ bool cfunc_load_qb(script::Struct* params, script::Context /*context*/)
             break;
         }
     }
-    load_qb_file(name, true);
+    load_qb_file(name, true, keep_names);
     return true;
 }
 
