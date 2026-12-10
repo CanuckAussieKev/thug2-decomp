@@ -450,7 +450,35 @@ namespace {
 bool& keyboard_typing() { return keyboard_on_screen_flag(); }
 bool text_entry() { return text_entry_flag(); }
 bool& in_menu() { return menu_flag(); }
+
+// Whether an element of the screen tree with this id is up and not hidden.
+bool element_shown(uint32_t id)
+{
+    frontend::ElementPtr element;
+    frontend::fetch_part(&element, id);
+    return element && !element->is_concealed();
+}
 } // namespace
+
+// NOT ORIGINAL grouping - the screens InputPort::pull_data (0x005BD200) and get_button_key_name (0x005BCD50) each
+// worked out inline, in one place (see device.h).
+MenuScreens read_menu_screens()
+{
+    MenuScreens screens;
+    const bool menu = game_hooks().menus_active() || in_menu();
+    const bool typing = keyboard_typing();
+    screens.select_skater = element_shown(checksums::hash_from_text("select_skater_hmenu"));
+    screens.piece_menu =
+        !render::engine_parts().quit_requested() && element_shown(checksums::hash_from_text("piece_menu_hmenu"));
+    screens.menu_keys = !screens.piece_menu && menu && !typing;
+    if (render::engine_parts().movie_playing() || objects::objects_shared().cutscene_playing()) {
+        screens.piece_menu = false;
+        screens.menu_keys = false;
+    }
+    return screens;
+}
+
+bool menu_keys_on() { return read_menu_screens().menu_keys; }
 
 // 0x005BDE70
 void key_input(KeyEvent key_event)
@@ -633,33 +661,12 @@ int play_key(int button)
 // 0x005BCD50
 const char* get_button_key_name(int button)
 {
-    const bool menu = game_hooks().menus_active() || in_menu();
+    // The keys a button is on: the menu keys while the keyboard drives the menus (read_menu_screens - the same rule the
+    // keyboard is read by, so a hint names the keys that work), the typing keys while typing, else the bindings.
+    // Original behaviour: the same test inline (menus up or a menu's anchor, not the piece menu, not typing), without
+    // the movie / cutscene part pull_data adds - no hint is on screen then.
     const bool typing = keyboard_typing();
-    bool piece_menu = false;
-    frontend::ElementPtr element;
-    frontend::fetch_part(&element, checksums::hash_from_text("select_skater_hmenu"));
-    if (element) {
-        (void)element->is_concealed(); // (the result isn't used)
-    }
-    {
-        frontend::ElementPtr found;
-        frontend::fetch_part(&found, checksums::hash_from_text("piece_menu_hmenu"));
-        element = found;
-    }
-    if (!render::engine_parts().quit_requested() && element && !element->is_concealed()) {
-        piece_menu = true;
-    }
-    {
-        frontend::ElementPtr found;
-        frontend::fetch_part(&found, checksums::hash_from_text("select_skater_hmenu"));
-        element = found;
-        found.get_release();
-    }
-    if (element) {
-        (void)element->is_concealed(); // (the result isn't used)
-    }
-
-    const bool menu_keys = !piece_menu && menu && !typing;
+    const bool menu_keys = menu_keys_on();
     int code = 0;
     if (menu_keys) {
         code = get_menu_key(button);
@@ -802,39 +809,14 @@ void InputPort::pull_data(int /*unused*/)
     if (render::engine_parts().quit_requested()) {
         return;
     }
-    const bool menu = game_hooks().menus_active() || in_menu();
     const bool typing = keyboard_typing();
-    bool select_skater_shown = false;
-    bool piece_menu_shown = false;
     bool playing = false;
 
-    // Which menus are up (the skater select's horizontal menu is checked before and after the park editor's).
-    frontend::ElementPtr element;
-    frontend::fetch_part(&element, checksums::hash_from_text("select_skater_hmenu"));
-    if (element && !element->is_concealed()) {
-        select_skater_shown = true;
-    }
-    {
-        frontend::ElementPtr found;
-        frontend::fetch_part(&found, checksums::hash_from_text("piece_menu_hmenu"));
-        element = found;
-    }
-    if (!render::engine_parts().quit_requested() && element && !element->is_concealed()) {
-        piece_menu_shown = true;
-    }
-    {
-        frontend::ElementPtr found;
-        frontend::fetch_part(&found, checksums::hash_from_text("select_skater_hmenu"));
-        element = found;
-    }
-    if (element && !element->is_concealed()) {
-        select_skater_shown = true;
-    }
-    bool menu_mode = !piece_menu_shown && menu && !typing;
-    if (render::engine_parts().movie_playing() || objects::objects_shared().cutscene_playing()) {
-        piece_menu_shown = false;
-        menu_mode = false;
-    }
+    // Which menus are up (read_menu_screens: the original's test, inline here).
+    const MenuScreens screens = read_menu_screens();
+    const bool select_skater_shown = screens.select_skater;
+    const bool piece_menu_shown = screens.piece_menu;
+    const bool menu_mode = screens.menu_keys;
 
     // In menus only the port the front end listens to (or port 0, or both on the skater select) reads.
     const int menu_port = get_menu_port();
@@ -850,13 +832,11 @@ void InputPort::pull_data(int /*unused*/)
             set_pad_mode(3);
         } else {
             is_connected_ = true;
-            element.get_release();
             return;
         }
     } else if (piece_menu_shown) {
         if (port_no_ != 0) {
             is_connected_ = true;
-            element.get_release();
             return;
         }
         set_pad_mode(0);

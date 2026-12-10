@@ -1502,13 +1502,18 @@ void SdlSource::start_sdl_input()
     os_layer::register_event_handler(handle_input_event);
 }
 
-// Whether a menu is up for the keyboard's menu keys (not while editing a park), then the pending events handled -
-// once for each port, as PartyMod's poll did.
+// Whether the keyboard drives the menus (its menu keys standing for the buttons; not while editing a park), then the
+// pending events handled - once for each port, as PartyMod's poll did. The menus' test is the game's own
+// (sio::read_menu_screens - the one the original's keyboard and the hints' key names use): the front end's menus up
+// (the game paused, the skate shop, the on-screen keyboard) or a menu anchor up.
+// Original behaviour (PartyMod v1.0.4): the menu anchors' flag alone - a paused screen with no menu anchor (classic
+// mode's end-of-run goals and VIEW GOALS: their hint "Esc/Ent = Done") took only the ollie key (Space) as X:
+//     sdl_input_state().in_menu_ = (in_menu_flag() != 0U) && (sdl_input_state().editing_park_ == 0U);
 void SdlSource::begin_poll(int /*port*/)
 {
     sdl_input_state().editing_park_ = in_park_editor();
-    sdl_input_state().in_menu_ =
-        static_cast<uint8_t>((in_menu_flag() != 0U) && (sdl_input_state().editing_park_ == 0U));
+    const bool menu_keys = frontend::UiTree::sole() ? menu_keys_on() : in_menu_flag() != 0U;
+    sdl_input_state().in_menu_ = static_cast<uint8_t>(menu_keys && (sdl_input_state().editing_park_ == 0U));
     os_layer::pump_sdl_events();
 }
 
