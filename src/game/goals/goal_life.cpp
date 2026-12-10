@@ -20,6 +20,7 @@
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/end_run.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/goals/goal_ped.h"
 #include "game/skate/point_tally.h"
 #include "game/online/player_info.h"
@@ -415,7 +416,13 @@ bool Objective::get_win()
         mark_won();
         if (rewarded) {
             objects::RiderStoryProgress* career = skate_calls::get_career();
-            if (skate_calls::game_mode_is_true(kIsCareer)) {
+            if (ported_career::active_career() != 0U) {
+                // NOT ORIGINAL (round CAREER4): a ported career's goal - its reward is the career's own
+                // (ported_career_goal_won: THPS4's goal point - its CGoal::Win 0x004E6470 calls the reward
+                // function 0x004E9A10, which adds one to both goal point counts), and it is saved. First: a
+                // career on classic's rules (is_classic too - CAREER4b) gives no classic counter to THUG2's career.
+                ported_career::goal_won(get_objective_key(), get_reward_points());
+            } else if (skate_calls::game_mode_is_true(kIsCareer)) {
                 career->deposit_money(get_reward_points());
                 const script::StructPtr params = script::make_struct();
                 params->put_int(checksums::Name{kRewardPointsName}, get_reward_points());
@@ -454,7 +461,10 @@ void Objective::get_prize_struct(script::Struct* rewards)
 {
     void* manager = objective_board();
     online::Hub* net = online::online_hub();
-    if (!args_->has_bare_flag(kEditedGoal)) {
+    // NOT ORIGINAL (round CAREER3e): in a ported career a won goal's points are the career's rule alone - the
+    // overlay's ported_career_goal_won gives `per_goal` of them (THPS4: one, its CGoal::Win 0x004E6470 -> 0x004E9A10;
+    // THPS3: none), so THUG2's own point is not given there.
+    if (!args_->has_bare_flag(kEditedGoal) && ported_career::active_career() == 0U) {
         show_goal_points(manager);
     }
     rewards->put_name_key(checksums::Name{kNoName}, kRewardsGiven);

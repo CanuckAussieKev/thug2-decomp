@@ -26,6 +26,7 @@
 #include "game/commands/career_complete.h"
 #include "game/online/lan_test.h"
 #include "game/online/level_gate.h"
+#include "game/skate/ported_career.h"
 #include "game/front_end/level_reload.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/paint_brushes.h"
@@ -132,6 +133,7 @@ void register_added_script_commands()
     skater::paint_brushes::register_script_functions();              // (PaintTrailsClear)
     devtools::photo_mode::extension().register_script_commands();    // (the overlay's PHOTO MODE: PhotoMode_...)
     online::level_gate::register_script_functions();                 // (the overlay's level select: NetLevelGate)
+    ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstdint>
+
+namespace script {
+class Context;
+class Struct;
+} // namespace script
+
+// NOT ORIGINAL - the ported careers (round CAREER4): another game's career mode (THPS4's, THPS3's...) played in its
+// converted levels, as its own career beside THUG2's story and classic modes. The careers themselves are data - the
+// converters' careers/<id>.json, made into the overlay's `ported_careers` global, the game mode `portedcareer`
+// (is_ported_career), each level's `ported_career_goals` script and the front end's menus by make_menu_level
+// (thug2-content-pipeline). This is the one engine state they need: which career is being played, and its progress
+// kept apart from THUG2's.
+//
+// A career's progress is what the goal manager keeps between levels (each goal's saved state - goal_data; the goal
+// points both counts; the goals beaten; the pro flag) and the career's own flags (its level unlocks). While a career is
+// active THUG2's are put aside, and put back when it ends; the career's are its own file,
+// Save\thug2-decomp-careers\<id>.sav (a script structure, struct_buffer's format, with a version). Nothing of a ported
+// career goes into THUG2's saves, nothing of THUG2's into the career's.
+//
+// The script commands (all return true unless they're a condition):
+//   PortedCareer_Begin career=<id>   - the career started: any other ended first, THUG2's progress put aside, the
+//                                      career's loaded from its file (none: a new career).
+//   PortedCareer_End                 - the career saved and ended, THUG2's progress back.
+//   PortedCareer_Save                - the goals' states taken from the level's goals (as GoalManager_LevelUnload)
+//                                      and the file written.
+//   PortedCareer_Active [career=<id>]- condition: a career (that one) is active.
+//   PortedCareer_SetFlag flag=<name> / PortedCareer_UnSetFlag flag=<name> - the career's flag set / cleared (saved).
+//   PortedCareer_GetFlag flag=<name> - condition: the career's flag is set.
+//   PortedCareer_Reset career=<id>   - that career's file removed (a new career; if it is the active one, its
+//                                      progress cleared too).
+//   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
+//                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
+//                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
+//                                      redone, the paths numbered. Their Links are node names. False (nothing added)
+//                                      unless a career is active.
+// The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
+// career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
+// other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
+namespace ported_career {
+
+// The career being played (its id's checksum), 0: none.
+[[nodiscard]] uint32_t active_career();
+// THUG2's goals' saved states (its saves' GoalManagerParams): the goal manager's, or while a career is active the ones
+// put aside.
+[[nodiscard]] script::Struct* thug2_goal_data();
+// A goal of the active career won (its first win, rewarded): the overlay's ported_career_goal_won script run with
+// goal_id / reward_points / career, then the career saved.
+void goal_won(uint32_t goal_id, int reward_points);
+// The game mode changed: one without is_ported_career (`ported` false) ends an active career.
+void game_mode_changed(bool ported);
+
+bool cfunc_begin(script::Struct* params, script::Context context);      // PortedCareer_Begin
+bool cfunc_end(script::Struct* params, script::Context context);        // PortedCareer_End
+bool cfunc_save(script::Struct* params, script::Context context);       // PortedCareer_Save
+bool cfunc_active(script::Struct* params, script::Context context);     // PortedCareer_Active
+bool cfunc_set_flag(script::Struct* params, script::Context context);   // PortedCareer_SetFlag
+bool cfunc_unset_flag(script::Struct* params, script::Context context); // PortedCareer_UnSetFlag
+bool cfunc_get_flag(script::Struct* params, script::Context context);   // PortedCareer_GetFlag
+bool cfunc_reset(script::Struct* params, script::Context context);      // PortedCareer_Reset
+bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
+
+// Our script commands, registered after the game's own table.
+void register_script_functions();
+
+} // namespace ported_career

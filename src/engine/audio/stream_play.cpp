@@ -294,6 +294,8 @@ bool load_stream(uint32_t checksum, int slot_index, const StreamGain* volume, in
     }
     const uint32_t offset = core::at(wad_entry_run(), entry).offset;
     const uint32_t size = core::at(wad_entry_run(), entry).size;
+    // NOT ORIGINAL - a ported game's stream from its pack's wad (stream_pack_wad), the rest from the game's pcm.wad
+    const char* pack_wad = stream_pack_wad(core::at(wad_entry_run(), entry).pack);
     if (stream_status(slot_index) != 1) {
         return false;
     }
@@ -304,7 +306,11 @@ bool load_stream(uint32_t checksum, int slot_index, const StreamGain* volume, in
         set_started(slot, false);
     }
     std::array<char, kPathSize> path{};
-    text::format_to(path, "%s%s", data_root(), R"(data\streams\pcm\pcm.wad)");
+    if (pack_wad) {
+        text::format_to(path, "%s", pack_wad);
+    } else {
+        text::format_to(path, "%s%s", data_root(), R"(data\streams\pcm\pcm.wad)");
+    }
     if (slot.unseal(checksum, path.data(), get_wad_file(), offset, size, stream_buffer(slot_index)) != 0) {
         slot.dealloc();
         ReleaseMutex(stream_lock());

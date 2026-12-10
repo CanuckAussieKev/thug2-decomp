@@ -22,6 +22,7 @@
 #include "engine/gfx/game_hooks.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/lens_flare.h"
+#include "engine/gfx/level_cover.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/rain.h"
 #include "engine/gfx/rt_clouds.h"
@@ -372,9 +373,14 @@ void apply_original(Clock& own, gfx::CtodManager& manager, const rt::DayLight& l
     if (!lighting_only && nearest != manager.current_state() && !gfx::tod_lights_locked() &&
         manager.can_set_tod_instant(nearest)) {
         constexpr std::array<const char*, rt::kTodStates> kNames{"morning", "afternoon", "evening", "night"};
-        get_log("tod: the level's %s state set (its scripts for it run)",
-                core::at(kNames, static_cast<std::size_t>(state_of(nearest))));
-        manager.set_tod_instant(nearest);
+        // (round INTROCOVER) set before the level is first shown - under the loading screen's cover, on the step of the
+        // original's hide: the level's loaded state, its transition run to its end now (tod_manager.h TodSet) - no step of
+        // the level's own runs under the cover for it, so its first frames (an intro camera) are seen; once shown (the
+        // cycle, tod changed while playing) the original's transition, over its frames
+        const bool loaded = render::level_cover::covered();
+        get_log("tod: the level's %s state set (%s)", core::at(kNames, static_cast<std::size_t>(state_of(nearest))),
+                loaded ? "as it loaded: its scripts for it run to their end now" : "its scripts for it run");
+        manager.set_tod_instant(nearest, loaded ? gfx::TodSet::kLoaded : gfx::TodSet::kTransition);
         own.sets_seen = gfx::tod_state_sets(); // (its own set)
         own.params_sent = false;
         for (Colouring& colours : own.colouring) {

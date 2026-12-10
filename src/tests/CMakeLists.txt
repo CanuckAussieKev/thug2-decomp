@@ -633,6 +633,13 @@ if(TARGET thug2_game)
     target_link_libraries(thug2_rt_a_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
                           thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+    # NOT ORIGINAL - thug2_text_blur_check.exe (round PANELCRASH): a text element's blur turned on and off with the front
+    # end heap laid out as a won goal's panels had it - its text object lists hold a pointer each, the block after them
+    # untouched, every text object back in the pool (src/tests/text_blur_check.cpp).
+    add_executable(thug2_text_blur_check text_blur_check.cpp)
+    target_link_libraries(thug2_text_blur_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()
 
 # NOT ORIGINAL - thug2_rigidbody_sounds_check.exe (round THAWSFX): a rigid body's sound type looked up - the level's

@@ -124,6 +124,10 @@ struct BikeState {
 
 // [features] thaw_bmx (default 0; the self-tests turn it on for a moment).
 bool& is_switched_on();
+// The one gate of the BMX's entry points (the key, the pause menu's RIDE BMX, the toggle script, the level's bike and
+// its spots through ThawBmx_Available, the parked bikes' update): the feature on and no career mode - THUG2's story
+// (is_career), classic (is_classic) or a ported career (is_ported_career). Free skate and the other modes: allowed.
+bool allowed();
 // The bike state of `core` (a core physics component); null when it has none and `create` is false.
 BikeState* state_of(const SkaterPhysicsModule* core, bool create);
 // Its state forgotten (a component made at the same address starts off the bike).

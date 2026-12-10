@@ -124,9 +124,11 @@ bool frame_covered()
         } else if (!drew_from_ready) {
             why = "not ready: still making pipelines";
         }
+        const level_cover::RunCounts runs = level_cover::runs_under_cover();
         get_log("loading screen: the level shown %.0f ms after the original's hide, %u frames covered, %llu simulation "
-                "steps under them - %s",
+                "steps under them (run: %llu for a network game, %llu owed the level) - %s",
                 seconds * kMillisecondsPerSecond, own.frames - 1, static_cast<unsigned long long>(steps),
+                static_cast<unsigned long long>(runs.net_game), static_cast<unsigned long long>(runs.owed),
                 ready ? "ready" : why);
         gfx::loading_console::level_shown();
         return false;

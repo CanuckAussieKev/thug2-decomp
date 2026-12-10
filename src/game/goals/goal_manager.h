@@ -57,6 +57,8 @@ public:
     int& total_goal_points() { return total_goal_points_; }
     [[nodiscard]] int total_goal_points() const { return total_goal_points_; }
     [[nodiscard]] bool all_unlocked() const { return all_unlocked_; }
+    void set_all_unlocked(bool value) { all_unlocked_ = value; } // (NOT ORIGINAL: ported_career.h's progress swap)
+    int& goals_beaten() { return goals_beaten_; }                  // (NOT ORIGINAL: the same)
     [[nodiscard]] bool start_allowed() const { return start_allowed_; }
     void set_start_allowed(bool value) { start_allowed_ = value; }
     [[nodiscard]] uint32_t backer() const { return backer_; }

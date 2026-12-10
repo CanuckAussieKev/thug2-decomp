@@ -1,9 +1,9 @@
 name: QB to JavaScript
 on:
   push:
-    paths: ['scripting/**', 'tools/qbjs/**', 'tools/qb_checksum.ts', '.github/workflows/qb-js.yml']
+    paths: ['scripting/**', 'tools/qbjs/**', 'tools/pipeline', 'tools/qb_checksum.ts', '.github/workflows/qb-js.yml']
   pull_request:
-    paths: ['scripting/**', 'tools/qbjs/**', 'tools/qb_checksum.ts', '.github/workflows/qb-js.yml']
+    paths: ['scripting/**', 'tools/qbjs/**', 'tools/pipeline', 'tools/qb_checksum.ts', '.github/workflows/qb-js.yml']
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

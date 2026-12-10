@@ -11,8 +11,11 @@
 #include <span>
 #include <vector>
 #include <array>
+#include <string>
 
 #include "engine/file/disk.h"
+#include "engine/file/data_overlay.h"
+#include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/dbg.h"
 #include "engine/memory/mem.h"
@@ -270,6 +273,112 @@ OVERLAPPED* new_overlapped()
     }
 }
 
+namespace {
+
+// An index (pcm.dat's form) read from `index` - closed after - into `out`, its entries in a wad of `wad_bytes`
+// marked as wad `pack`'s; with `known`, a checksum already in `out` is left out (the game's / an earlier pack's wins).
+void read_stream_index(fs::DiskFile* index, uint64_t wad_bytes, uint32_t pack, std::vector<WadEntry>& out,
+                       bool known = false)
+{
+    const uint32_t size = fs::disk().size(index);
+    std::vector<uint8_t> contents(size == kSizeUnknown ? 0 : size);
+    uint32_t read = 0;
+    if (!contents.empty() && !fs::disk().read(index, contents.data(), size, &read, nullptr)) {
+        read = 0;
+    }
+    fs::disk().close(index);
+    contents.resize(read);
+    util::ByteReader reader(contents.data(), contents.size());
+    uint32_t count = 0;
+    if (!stream_index_format::read_count(reader, &count)) {
+        debug::printf("pcm.dat damaged: %u entries, %u fit\n", count,
+                      static_cast<uint32_t>(reader.remaining() / stream_index_format::kEntrySize));
+        count = static_cast<uint32_t>(reader.remaining() / stream_index_format::kEntrySize);
+        reader = util::ByteReader(contents.data(), contents.size());
+        reader.skip(4);
+    }
+    const size_t before = out.size();
+    for (uint32_t i = 0; i < count; ++i) {
+        stream_index_format::Entry entry;
+        stream_index_format::read_entry(reader, &entry);
+        if (!stream_index_format::within(entry, wad_bytes)) {
+            debug::printf("pcm.dat: stream %08x outside pcm.wad, dropped\n", entry.checksum);
+            continue;
+        }
+        if (known && std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(before),
+                                 [&](const WadEntry& e) { return e.checksum == entry.checksum; })) {
+            continue;
+        }
+        out.push_back(WadEntry{.checksum = entry.checksum, .offset = entry.offset, .size = entry.size, .pack = pack});
+    }
+}
+
+// NOT ORIGINAL - the stream packs' wads (stream_pack_wad): index 0 unused (the game's own pcm.wad).
+std::vector<std::string>& pack_wads()
+{
+    static core::NoDestroy<std::vector<std::string>> wads;
+    return wads.get();
+}
+
+// NOT ORIGINAL - every stream pack of the data overlay (<overlay>\streams\<folder>\pcm.dat + pcm.wad, folders in
+// name order) added to `out`, through fs::Disk. Logs each pack it adds. (The folders a listing finds, not . and ..)
+class FolderNames final : public fs::FoundVisitor {
+public:
+    std::vector<std::string> names;
+    bool found(const fs::Found& file) override
+    {
+        const std::string name = file.name;
+        if (file.folder && name != "." && name != "..") {
+            names.push_back(name);
+        }
+        return true;
+    }
+};
+
+void add_stream_packs(std::vector<WadEntry>& out)
+{
+    pack_wads().assign(1, std::string());
+    if (!frontend::data_overlay::is_present()) {
+        return;
+    }
+    const std::string root = frontend::data_overlay::get_folder() + "\\streams\\";
+    FolderNames folders;
+    if (!fs::disk().list((root + "*").c_str(), folders)) {
+        return;
+    }
+    std::sort(folders.names.begin(), folders.names.end());
+    for (const std::string& folder : folders.names) {
+        const std::string wad = root + folder + "\\pcm.wad";
+        fs::FileStat wad_stat;
+        if (!fs::disk().stat(wad.c_str(), &wad_stat) || wad_stat.folder) {
+            continue;
+        }
+        const std::string index_path = root + folder + "\\pcm.dat";
+        fs::DiskFile* index = fs::disk().open(index_path.c_str(),
+                                              {.access = fs::Access::kRead, .sharing = fs::Sharing::kRead,
+                                               .disposition = fs::Disposition::kOpenExisting,
+                                               .hint = fs::Hint::kSequential});
+        if (index == fs::no_file()) {
+            continue;
+        }
+        const auto pack = static_cast<uint32_t>(pack_wads().size());
+        pack_wads().push_back(wad);
+        const size_t before = out.size();
+        read_stream_index(index, wad_stat.size, pack, out, true);
+        get_log("stream pack %s: %u streams", wad.c_str(), static_cast<uint32_t>(out.size() - before));
+    }
+}
+
+} // namespace
+
+const char* stream_pack_wad(uint32_t pack)
+{
+    if (pack == 0 || pack >= pack_wads().size()) {
+        return nullptr;
+    }
+    return core::at(pack_wads(), pack).c_str();
+}
+
 // 0x00453670
 void init_platform()
 {
@@ -283,44 +392,23 @@ void init_platform()
     fs::DiskFile* index = fs::disk().open(R"(data\streams\pcm\pcm.dat)",
                                           {.access = fs::Access::kRead, .sharing = fs::Sharing::kRead,
                                            .disposition = fs::Disposition::kOpenExisting, .hint = fs::Hint::kSequential});
+    std::vector<WadEntry> found;
     if (index != fs::no_file()) {
         // Not original - the index read whole and through stream_index_format.h: a count past the entries the file
         // holds is cut to them (the original took it as it came and read short, the rest of the table left as it
         // was), and an entry outside pcm.wad is dropped (it would be streamed from past the file).
-        const uint32_t size = fs::disk().size(index);
-        std::vector<uint8_t> contents(size == kSizeUnknown ? 0 : size);
-        uint32_t read = 0;
-        if (!contents.empty() && !fs::disk().read(index, contents.data(), size, &read, nullptr)) {
-            read = 0;
-        }
-        fs::disk().close(index);
-        contents.resize(read);
-        util::ByteReader reader(contents.data(), contents.size());
-        uint32_t count = 0;
-        if (!stream_index_format::read_count(reader, &count)) {
-            debug::printf("pcm.dat damaged: %u entries, %u fit\n", count,
-                          static_cast<uint32_t>(reader.remaining() / stream_index_format::kEntrySize));
-            count = static_cast<uint32_t>(reader.remaining() / stream_index_format::kEntrySize);
-            reader = util::ByteReader(contents.data(), contents.size());
-            reader.skip(4);
-        }
         uint64_t wad_bytes = 0;
         if (get_wad_file() == fs::no_file() || !fs::disk().size64(get_wad_file(), &wad_bytes)) {
             wad_bytes = 0;
         }
-        wad_entries() = static_cast<WadEntry*>(memory::alloc(count * sizeof(WadEntry)));
-        const std::span<WadEntry> table(wad_entries(), count);
-        wad_entry_count() = 0;
-        for (uint32_t i = 0; i < count; ++i) {
-            stream_index_format::Entry entry;
-            stream_index_format::read_entry(reader, &entry);
-            if (!stream_index_format::within(entry, wad_bytes)) {
-                debug::printf("pcm.dat: stream %08x outside pcm.wad, dropped\n", entry.checksum);
-                continue;
-            }
-            core::at(table, wad_entry_count()++) = WadEntry{.checksum = entry.checksum, .offset = entry.offset, .size = entry.size};
-        }
+        read_stream_index(index, wad_bytes, 0, found);
     }
+    // NOT ORIGINAL - the ported games' stream packs after the game's own (stream_pack_wad).
+    add_stream_packs(found);
+    const auto bytes = static_cast<uint32_t>(std::max<size_t>(found.size(), 1) * sizeof(WadEntry));
+    wad_entries() = static_cast<WadEntry*>(memory::alloc(bytes));
+    std::copy(found.begin(), found.end(), wad_entries());
+    wad_entry_count() = static_cast<uint32_t>(found.size());
     // Sorted by checksum for find_wad_entry (an exchange sort).
     const std::span<WadEntry> entries = wad_entry_run();
     for (uint32_t i = 0; i < wad_entry_count(); ++i) {
