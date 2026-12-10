@@ -104,3 +104,54 @@ test("dynamic anonymous structures merge members while named/explicit-zero field
         value = { type: 10, members };
     assert.deepEqual(captured, [members, [[checksum("nested"), value]], [[0, value]], members]);
 });
+test("a Random value last in a Random's branch: its join is the branch's jump, the outer drawn first", () => {
+    // THPS4's seals: Obj_Playstream Random(@Sealbark pitch = Random(@80 @90 @100) @...) - the compiler gives no
+    // choice but the last a jump, so the inner Random's last choice is followed straight by the outer branch's jump
+    // (the join of the inner one): the interpreter follows both (resolve_random_jumps), drawing the outer Random as
+    // the arguments are read, the inner one as pitch's value is.
+    const inner = () => randomChoice(0x2f, [integer(10), integer(20), integer(30)], [1, 1, 1], false);
+    const outer = randomChoice(
+        0x2f,
+        [
+            [...name("BarkA"), ...field("pitch", inner())],
+            [...name("BarkB"), ...field("pitch", inner())],
+        ],
+        [1, 1],
+        false,
+    );
+    const ir = readIR(Uint8Array.from([...script("seal", command("Inspect", outer)), 0]), "nested-random.qb");
+    const s = ir.definitions[0];
+    assert.ok(s?.kind === "script" && s.body[0]?.kind === "call");
+    const fields = s.body[0].fields;
+    assert.ok(fields.length === 1 && "kind" in fields[0]! && fields[0].kind === "randomFields");
+    for (const branch of fields[0].branches) {
+        const pitch = branch[1];
+        assert.ok(branch.length === 2 && pitch && "name" in pitch && pitch.value.kind === "randomChoice");
+        assert.equal(pitch.value.choices.length, 3);
+    }
+    const context = runInNewContext(randomSource() + nativeRuntimeBundle() + emitIR(ir) + "globalThis");
+    const captured: unknown[] = [];
+    context.__qbHost = (_n: unknown, args: unknown) => {
+        captured.push(JSON.parse(JSON.stringify(args)));
+        return { condition: true, outputs: [] };
+    };
+    const rng = context.qb.random(),
+        ref = context.qbRandom.create(0);
+    rng.seed(0);
+    const site = { source: ir.source, script: checksum("seal"), offset: fields[0].offset };
+    const expected: unknown[] = [];
+    for (let i = 0; i < 24; i++) {
+        const id = context.qb.start(checksum("seal"), [], 10000);
+        assert.equal(context.qb.update(id, 0).status, "finished");
+        context.qb.cancel(id);
+        const o = ref.choose(0x2f, site, [1, 1], 1),
+            p = ref.choose(0x2f, site, [1, 1, 1], 1);
+        expected.push([
+            [0, { type: 13, bits: checksum(["BarkA", "BarkB"][o]!) }],
+            [checksum("pitch"), { type: 1, bits: [10, 20, 30][p] }],
+        ]);
+    }
+    assert.deepEqual(captured, expected);
+    // (every branch of both taken)
+    assert.equal(new Set(captured.map((c) => JSON.stringify(c))).size, 6);
+});
