@@ -51,6 +51,11 @@ inline constexpr uint32_t kMaskAddsLight = 0x40;   // (round PT-B) kAddsLight: n
 // kMaskNoShadow as any other (with the instance flag: seen_through takes it when the ray's mask has kMaskDrawnApart;
 // drawn_kept never), an added one kMaskAddsLight.
 inline constexpr uint32_t kMaskDrawnApart = 0x08;
+// (round GLAZING) rt::kLightOnly: a light file's seal (render_pc/rt_openings.h) - a light ray's occluder and surface, never a
+// camera ray's or a reflection's. Every light ray's visibility (ray_blocked - the one light ray, ray_light) adds it to any
+// mask that asks for the world (kMaskWorld / kMaskAlphaTested); the passes that find a light path's next surface (ReSTIR
+// GI's and the path tracer's bounces) ask for it in their masks.
+inline constexpr uint32_t kMaskLightOnly = 0x10;
 // An instance's custom index is its material id (rayQueryGetIntersectionInstanceCustomIndexEXT), 24 bits; its
 // instance index (rayQueryGetIntersectionInstanceIdEXT) its place in the frame record's instances. Instances flagged
 // kOpaque are forced opaque, the others forced non-opaque (a query sees them as candidates: alpha, R3); back faces are

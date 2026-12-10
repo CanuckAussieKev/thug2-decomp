@@ -333,6 +333,55 @@ collision ignore it) - UE5's shadow-only proxy (a mesh with *Visible* off and *H
 fixing light leaks through geometry that wasn't built for it. A seal is an authored fix the user can see and remove,
 never inferred.
 
+### 5.2 Glazing and seals (round GLAZING)
+
+**Glazing: painted windows that pass light.** The originals drew many windows as panes painted on a wall's texture - an
+opaque material. A level's file can name such a window and which of its texels are glass; those texels then pass every
+ray and every draw - the sky is seen through the panes and daylight comes in - by the path a cut-out already takes
+(alpha test in the raster, opacity micromaps and the any-hit test for rays): the practice of a game's glazed windows
+drawn as alpha-tested cut-outs where the glass itself isn't drawn.
+
+```json
+"glazing": [
+  { "id": "window-f953ecf7", "material": "950a972b", "texture": "f953ecf7",
+    "glass": { "rects": [[0.1875, 0.125, 0.375, 0.375], ...] }, "draft": { "rule": "..." } }
+]
+```
+- `material` (the checksum), `texture` (optional: the material's own first texture; none - any).
+- `glass`: `rects` (u0, v0, u1, v1 in the texture, 0 - 1: a texel whose centre is inside one is glass) or `key`
+  (`[r, g, b]`, 0 - 255) and `within` (the largest RGB distance from it). `"by": "hand"` keeps a hand entry through
+  redrafts; `draft` is the rule's note.
+- At run time (`src/render_pc/rt_openings.h`) a named material's texture is replaced, the first time the ray tracer
+  records it, by a copy whose glass texels have alpha 0 (the others 255; its smaller levels keep the glass's share -
+  alpha-to-coverage-preserving mips) and its alpha reference raised to at least 128: the raster, the rays and the opacity
+  micromaps all read the same material. The file changing (the editor, a reload) re-glazes; a material that was not
+  alpha-tested before is only re-masked in the scene at the next level load.
+
+**The rule that drafts it** (`node tools/game/glazing.ts survey|draft`): a window texture has glass texels (blue: blue
+20 over red and not under green) in panes - runs filling their box (80 %), two or more of a size, together 10 - 80 % of
+the texture; and it is an interior's window when, at sample points over its triangles, one side is a room (roofed, a
+wall across, both facing into it - from inside a hollow facade's building a ray meets their backs) and the other side
+the outside. A facade's painted windows are listed and left painted: glazed, they would open a hollow shell to view.
+Measured over THUG2-2's levels (THUG2's and the ported ones, 2026-12-11): 126 window textures, 9 an interior's - foun
+f953ecf7 (2 537 m^2, 9 panes, 26 of 28 samples), BE f8151d28, SE 1ec0b98c, kyoto 7b1eead1, sc2 28bc0db0, tok 97ab31ca,
+vc 16e96824, z_ho 1b572a47, z_sv2 52da32e4. Only Foundry's is in a light file so far (a level's glazing is applied by its
+file, when its round looks at it).
+
+**Seals: light-only blockers.** A `seals` entry is a planar polygon (world units, three corners or more, a fan from the
+first) that only light rays see:
+
+```json
+"seals": [ { "id": "gable-south", "polygon": [[-2950.5, 1856, -2525.5], ...], "by": "hand" } ]
+```
+- Its own instance mask (0x10, `kLightOnly`): every light-visibility ray (the shadow and light rays' one
+  `ray_blocked`, the sun's map, the bounce and GI traces, the reference path tracer's bounces) adds it; the camera's
+  rays, reflections, the front layer and the eye's sight don't. It has no collision and isn't drawn. A seal blocks as
+  an opaque black surface (it reflects nothing). The leak check counts it.
+- Foundry's two open gables (z -2525.5 and 4692.3, between the wall tops at y 1856 and the roof's ridge) are sealed:
+  the open triangles the original's bake never let light through - and the top of the north end's bay (x -4650 ..
+  -3450, out to z 4853), open to the sky at its walls' height: the afternoon sun came in over it under the gable's seal. With them and the glazing, Foundry's file no longer
+  says `"outside": "none"`: daylight comes through its windows only.
+
 ### 5.1 Leaks the renderer made (round SKYLEAK)
 
 Training in daylight showed light the leak check couldn't find (it has no geometric opening on those paths): a white

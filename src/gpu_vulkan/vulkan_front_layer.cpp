@@ -190,7 +190,7 @@ bool water_drawn_at(vec3 eye, vec3 dir, float dist)
 {
     float span = 0.005 * dist + 0.5;
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, 0xFFu, eye, max(dist - span, 0.0), dir, dist + span);
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, 0xEFu, eye, max(dist - span, 0.0), dir, dist + span); // (not 0x10: the seals, round GLAZING)
     bool water = false;
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&

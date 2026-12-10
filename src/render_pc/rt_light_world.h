@@ -120,6 +120,15 @@ void file_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced
 // now if it hasn't been (the water meshes are measured as the level loads, before its first frame). False: no level, no
 // file, or no light of it on that material.
 [[nodiscard]] bool emitting_material(uint32_t material);
+// (round GLAZING) The level's file as its painted windows' glass (`glazing`) and its light-only seals (`seals`) read it:
+// the file (null: no level, or no file) and a key that moves whenever its glazing or seals change (another level, the
+// file read again, an edit). The file is read for the level now if it hasn't been (a material is glazed the first time
+// the rays meet it - rt_glazing.h -, which can be before the light stores' first update).
+struct OpeningsNow {
+    const rt::LightFile* file = nullptr;
+    uint64_t key = 0;
+};
+[[nodiscard]] OpeningsNow openings_now();
 // Whether the lit level doesn't show `mesh` to any ray: a hidden light card or the bake's shadow drawn as geometry.
 // rt_record gives it no instance. `kept`: the caller's verdict, taken again only when what it reads has changed.
 struct HiddenKept {

@@ -66,7 +66,24 @@ export interface LightFile {
     lights: Light[];
     cards?: { hide: string[]; show: string[] };
     unplaced?: { id: string; at: Vec3; flux_lm: number; node?: string }[];
-    seals?: unknown[];
+    // (round GLAZING) painted windows whose glass passes every ray (tools/game/glazing.ts drafts them), light-only seals
+    glazing?: Glazing[];
+    seals?: Seal[];
+}
+
+export interface Glazing {
+    id: string;
+    material: string;
+    texture?: string;
+    glass: { rects?: [number, number, number, number][]; key?: Vec3; within?: number };
+    by?: "hand";
+    draft?: Record<string, unknown>;
+}
+
+export interface Seal {
+    id: string;
+    polygon: Vec3[];
+    by?: "hand";
 }
 
 export function readLightFile(text: string): LightFile {

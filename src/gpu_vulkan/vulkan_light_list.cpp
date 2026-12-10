@@ -717,7 +717,7 @@ vec3 traced_bounce_hit(vec3 at, vec3 n, inout uint rng, out vec3 hit_at, out vec
     vec3 origin = at;
     for (uint skipped = 0u; skipped <= 4u; ++skipped) {
         rayQueryEXT query;
-        rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, LL_RAYS, origin, 0.0, r, LL_REACH);
+        rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, LL_RAYS | 0x10u, origin, 0.0, r, LL_REACH); // (+ the seals: round GLAZING)
         while (rayQueryProceedEXT(query)) {
             if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
                 cutout_kept(rayQueryGetIntersectionInstanceIdEXT(query, false),

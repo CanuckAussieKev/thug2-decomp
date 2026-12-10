@@ -434,7 +434,9 @@ vec3 sun_seen(vec3 origin)
 vec3 incoming(vec3 origin, vec3 direction, float travelled, uint mask)
 {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, mask, origin, 0.0, direction, pc.params.x);
+    // (round GLAZING: a bounce meets the light file's seals - 0x10 - with the world's surfaces)
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, (mask & 0x05u) != 0u ? mask | 0x10u : mask, origin, 0.0,
+                          direction, pc.params.x);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
             uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false);

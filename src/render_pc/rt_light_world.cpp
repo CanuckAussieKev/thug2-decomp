@@ -1325,6 +1325,40 @@ bool emitting_material(uint32_t material)
     return std::ranges::binary_search(listed.materials, material);
 }
 
+OpeningsNow openings_now()
+{
+    const uint32_t level = main_scene();
+    if (level == 0) {
+        return {};
+    }
+    const LevelLights& lights = level_lights(level);
+    // (the key made again only when the file may have changed: another level, a reading, an edit)
+    struct Kept {
+        uint32_t level = 0;
+        uint64_t generation = 0;
+        uint64_t version = 0;
+        uint64_t key = 0;
+    };
+    static core::NoDestroy<Kept> made;
+    Kept& kept = made.get();
+    const uint64_t version = state().version;
+    if (kept.level != level || kept.generation != lights.generation || kept.version != version) {
+        // (the key the level and its glazing and seals as written: a reading of the same file keeps it)
+        uint64_t key = fnv_value(kFnvBasis, level);
+        if (lights.found) {
+            rt::LightFile openings;
+            openings.scene = level;
+            openings.glazing = lights.file.glazing;
+            openings.seals = lights.file.seals;
+            for (const char c : rt::write_light_file(openings)) {
+                key = fnv_value(key, c);
+            }
+        }
+        kept = {.level = level, .generation = lights.generation, .version = version, .key = key};
+    }
+    return {.file = lights.found ? &lights.file : nullptr, .key = kept.key};
+}
+
 namespace {
 // ray_hidden's part the stores decide: the mesh's entry the bake's shadow drawn as geometry.
 bool entry_hidden(const State& st, const MeshRef* mesh)

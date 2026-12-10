@@ -149,4 +149,41 @@ inline constexpr float kFilamentKelvin = 3500.0F;
 [[nodiscard]] LampFixture fixture_of(const FixtureEvidence& evidence);
 // (blackbody_colour: engine/gfx/light_file.h - a light file's colour)
 
+// --- (round GLAZING) the draft's rules for what is no fixture, and for a hall's fittings (lamp_inventory.cpp write_draft) ---
+// FOUNLIGHT2 corrected THPS3 Foundry's draft by hand on these three; the drafter now applies them by rule.
+//
+// Hot material: a surface the original drew glowing by its vertex colours - full bright (its brightest channel at least
+// kHotLeastBright of the game's full brightness, 128 = 1) and orange to yellow (red the brightest, green kHotGreen of it,
+// blue under kHotMostBlue of it: an incandescent glow's 1 000 - 2 500 K, as the eye sees molten metal) - over a texture
+// with no colour of its own (its mean chroma, (max - min) / max a texel, under kHotTextureChroma: a grey gradient), and
+// no light node of the level's: glowing metal (Foundry's molten pool 115,101,16, the furnace's bars 117,75,11, the trench
+// 120,82,22, the ladle 112,71,28 over the 219132d9 / 4c55b59f gradients), not a lamp. It emits as glowing metal does: a
+// black body at kHotKelvin x its emissivity - Planck's radiance x V(lambda) at 1450 K is 4 331 cd/m^2, x an oxidised
+// melt's emissivity 0.4 (steel's surface 0.3 - 0.5): kHotNits - over its lamp texels.
+inline constexpr float kHotLeastBright = 0.8F;
+inline constexpr float kHotGreenLeast = 0.4F;
+inline constexpr float kHotGreenMost = 0.95F;
+inline constexpr float kHotMostBlue = 0.35F;
+inline constexpr float kHotTextureChroma = 0.12F;
+inline constexpr float kHotKelvin = 1450.0F;
+inline constexpr float kHotNits = 1700.0F;
+// `vertex_colour`: the surface's mean vertex colour (1: the game's full brightness, 128); `texture_chroma`: its texture's
+// mean chroma (0 - 1; untextured 0); `light_node`: one of the level's light nodes is its light.
+[[nodiscard]] bool hot_material(const std::array<float, 3>& vertex_colour, float texture_chroma, bool light_node);
+// A hall's fitting: a lamp of a kind that isn't a sign's or a neon's, roofed (world geometry straight above it within
+// kRoofReach) and its fixture's copies hung kHighBayMount or more over the floor under them (their median - the same
+// fitting is one kind wherever it hangs: a copy over a raised deck is the hall's high bay still) - a high bay, whatever
+// the bake's sky share said (Foundry's open gables let its rays out: its pendant reflectors were taken for bulbs outdoors).
+inline constexpr float kRoofReach = 60.0F; // m
+[[nodiscard]] bool high_bay_fitting(LampFixture kind, bool roofed, float copies_mount);
+// A lamp with no fitting: a light the bake found in a texture's lamp texels (or a glow over them) on a surface that is
+// a panel, not a fitting - its material covers kPanelShare times the lamp's area or more (Foundry's quarter pipe
+// e4056ebc: the "tube" a band of it) - and whose brightest texels are a painted surface's mid-tone, under kLeastLampTexel
+// of white. A lit fitting's face is the brightest thing its texture shows (the art drew lamps near white: Foundry's
+// tubes 254, its high bays 255); a lighter band painted in a panel (a2e1327f: its brightest 146) is no lamp. Both are
+// needed: a street light's or a neon's own small material with a dim texture (its glow from its vertex colours) stays.
+inline constexpr float kLeastLampTexel = 0.75F;
+inline constexpr float kPanelShare = 20.0F;
+[[nodiscard]] bool painted_band(float brightest_texel, float material_m2, float lamp_m2);
+
 } // namespace render::rt

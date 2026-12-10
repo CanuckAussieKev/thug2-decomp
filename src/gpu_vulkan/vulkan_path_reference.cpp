@@ -227,7 +227,7 @@ bool trace_closest(vec3 origin, vec3 dir, float reach, out uint instance, out ui
                    out vec2 barycentrics, out float t, out mat4x3 to_world)
 {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, PATH_MASK, origin, 0.0, dir, reach);
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, PATH_MASK | RAY_LIGHT_ONLY, origin, 0.0, dir, reach);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
             cutout_kept(rayQueryGetIntersectionInstanceIdEXT(query, false),
@@ -262,6 +262,9 @@ float path_candidate_number(uint seed, uint instance, uint primitive)
     return float(path_pcg(seed ^ path_pcg(instance ^ path_pcg(primitive + 0x9E3779B9u))) >> 8) * (1.0 / 16777216.0);
 }
 
+// (round GLAZING) The light file's seals (RAY_LIGHT_ONLY) as a path's surfaces past its camera ray (trace_path: its first
+// ray finds what the camera sees - no seal -, every bounce the seals too).
+uint g_path_seals = 0u;
 // (path tracing, stage 3) The closest surface along a path's ray: the blended instances too (hit_blend) - one drawn
 // over by an alpha (HIT_COVERAGE) hit by chance as its coverage there (`seed`), glass, filters and added surfaces always
 // (trace_path goes on through them); cut-outs by their alpha. False: none before `reach`.
@@ -269,7 +272,7 @@ bool trace_surface(vec3 origin, vec3 dir, float reach, uint seed, out uint insta
                    out vec2 barycentrics, out float t, out mat4x3 to_world)
 {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, PATH_SURFACES, origin, 0.0, dir, reach);
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, PATH_SURFACES | g_path_seals, origin, 0.0, dir, reach);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
             continue;
@@ -717,6 +720,7 @@ vec3 trace_path(vec3 origin, vec3 dir, inout uint rng)
         mat4x3 to_world;
         uint seed = path_pcg(rng ^ 0x68E31DA4u);
         path_next(rng);
+        g_path_seals = depth > 0u ? RAY_LIGHT_ONLY : 0u;
         bool hit = trace_surface(origin, dir, PATH_REACH, seed, instance, primitive, id, bary, t, to_world);
         // (round MEDIUM) the media along the ray to what it met: the air (to its reach; a ray that leaves the level -
         // its sky's own reach, 0 where the sky holds the whole ray), or the water's body it is in (to the surface it

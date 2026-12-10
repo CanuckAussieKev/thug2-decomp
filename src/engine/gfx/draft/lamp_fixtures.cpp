@@ -146,4 +146,28 @@ LampFixture fixture_of(const FixtureEvidence& evidence)
     return LampFixture::kWhiteStreet;
 }
 
+bool hot_material(const std::array<float, 3>& vertex_colour, float texture_chroma, bool light_node)
+{
+    const float r = vertex_colour[0];
+    const float g = vertex_colour[1];
+    const float b = vertex_colour[2];
+    if (light_node || !(r >= kHotLeastBright) || r < g || r < b || !(texture_chroma < kHotTextureChroma)) {
+        return false;
+    }
+    return g >= kHotGreenLeast * r && g <= kHotGreenMost * r && b < kHotMostBlue * r;
+}
+
+bool high_bay_fitting(LampFixture kind, bool roofed, float copies_mount)
+{
+    if (kind == LampFixture::kSign || kind == LampFixture::kNeon || kind == LampFixture::kHighBay) {
+        return false;
+    }
+    return roofed && copies_mount >= kHighBayMount;
+}
+
+bool painted_band(float brightest_texel, float material_m2, float lamp_m2)
+{
+    return brightest_texel < kLeastLampTexel && lamp_m2 > 0.0F && material_m2 >= kPanelShare * lamp_m2;
+}
+
 } // namespace render::rt

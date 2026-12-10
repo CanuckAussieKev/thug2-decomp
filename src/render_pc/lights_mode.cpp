@@ -999,8 +999,9 @@ std::string op_outside(bool lit)
 // level: they hit nothing opaque (what stops light: kLeakBlockers), so the sun and the sky light whatever they reach.
 // Cut-outs count as what they are: a grate's holes let a ray through. A gap is placed in the world by the surfaces the
 // escaping rays' neighbours hit; the escaping rays are kept to be drawn.
-constexpr uint32_t kLeakBlockers = 0x01; // (the opaque level geometry - the TLAS's instance mask the shadows and the sun use;
-                                         // glass and halo cards don't stop light, so they don't seal a hall)
+constexpr uint32_t kLeakBlockers = 0x11; // (the opaque level geometry - the TLAS's instance mask the shadows and the sun use;
+                                         // glass and halo cards don't stop light, so they don't seal a hall - and (round
+                                         // GLAZING) the light file's seals, 0x10: a sealed gap no longer leaks)
 constexpr std::size_t kLeakSphereRays = 16384;
 constexpr std::size_t kLeakViewColumns = 768;
 constexpr std::size_t kLeakViewRows = 432;
