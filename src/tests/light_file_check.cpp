@@ -4,7 +4,8 @@
 // radiance - a v34 lamp drafted (its flux and its surface's luminance) shows the radiance the relit data showed; the
 // triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
 // over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE); (round LD4c) a fixture's smooth
-// regions and its part put on a turned copy. Exit code 0 when every check passes.
+// regions and its part put on a turned copy; (round GLAZING) painted windows'
+// glass and light-only seals. Exit code 0 when every check passes.
 
 #include <algorithm>
 #include <array>
@@ -394,11 +395,94 @@ void cards()
 
 } // namespace
 
+// (round GLAZING) A painted window's glass and a light-only seal: read, written back the same, refused when malformed; the
+// glass texels by rects and by a colour key; a seal's polygon fanned.
+void glazing_and_seals()
+{
+    rt::LightFile file = sample_file();
+    rt::LightGlazing panes;
+    panes.id = "clerestory";
+    panes.material = 0x950a972bU;
+    panes.texture = 0xf953ecf7U;
+    panes.rects = {{0.125F, 0.1F, 0.3F, 0.35F}, {0.4F, 0.1F, 0.6F, 0.35F}};
+    panes.by_hand = true;
+    file.glazing.push_back(panes);
+    rt::LightGlazing keyed;
+    keyed.id = "blue-glass";
+    keyed.material = 0x12345678U;
+    keyed.key_given = true;
+    keyed.key = {50.0F, 60.0F, 110.0F};
+    keyed.within = 40.0F;
+    keyed.draft = "{ \"glass\": 0.435 }";
+    file.glazing.push_back(keyed);
+    rt::LightSeal gable;
+    gable.id = "gable-south";
+    gable.polygon = {{-2950.5F, 1856.0F, -2525.5F}, {-3487.7F, 2031.6F, -2525.5F}, {-4046.9F, 2057.5F, -2525.5F},
+                     {-4633.6F, 2031.6F, -2525.5F}, {-5170.7F, 1856.0F, -2525.5F}};
+    gable.by_hand = true;
+    file.seals.push_back(gable);
+    const std::string text = rt::write_light_file(file);
+    rt::LightFile read;
+    std::string why;
+    expect(rt::read_light_file(text, &read, &why), "a file with glazing and seals reads back (" + why + ")");
+    expect(rt::write_light_file(read) == text, "glazing and seals written again: the same text");
+    expect(read.glazing.size() == 2 && read.glazing[0].rects.size() == 2 && read.glazing[0].by_hand &&
+               read.glazing[0].texture == 0xf953ecf7U && read.glazing[1].key_given && read.glazing[1].within == 40.0F &&
+               read.glazing[1].texture == 0U && read.glazing[1].draft.find("0.435") != std::string::npos,
+           "the glazing: rects, a key, the hand mark, the draft's note");
+    expect(read.seals.size() == 1 && read.seals[0].polygon.size() == 5 && read.seals[0].by_hand, "the seal's polygon");
+    expect(rt::glazing_of(read, 0x950a972bU, 0xf953ecf7U) != nullptr && rt::glazing_of(read, 0x950a972bU, 1U) == nullptr &&
+               rt::glazing_of(read, 0x12345678U, 7U) != nullptr && rt::glazing_of(read, 5U, 0xf953ecf7U) == nullptr,
+           "a glazing found by its material and texture (none named: any texture)");
+    // a 10 x 10 texture: texel (2, 2)'s centre is (0.25, 0.25) - in the first rect; (5, 5) is (0.55, 0.55) - in none
+    expect(rt::glass_texel(read.glazing[0], 2, 2, 10, 10, {0, 0, 0}) &&
+               !rt::glass_texel(read.glazing[0], 5, 5, 10, 10, {50, 60, 110}),
+           "glass by rect: a texel's centre inside");
+    expect(rt::glass_texel(read.glazing[1], 0, 0, 4, 4, {60, 70, 100}) &&
+               !rt::glass_texel(read.glazing[1], 0, 0, 4, 4, {200, 200, 200}),
+           "glass by key: within the distance");
+    const std::vector<rt::LightTriangle> fan = rt::seal_triangles(read.seals[0]);
+    expect(fan.size() == 3 && fan[2][2][0] == -5170.7F, "a five-corner seal: three triangles from its first corner");
+    const auto refuses = [](const std::string& tail, const char* what) {
+        rt::LightFile out;
+        std::string bad;
+        const bool ok = rt::read_light_file("{ \"version\": 1, \"scene\": \"4b7e41e2\", " + tail + " }", &out, &bad);
+        expect(!ok && !bad.empty(), std::string("refused: ") + what + " (" + bad + ")");
+    };
+    refuses("\"glazing\": [ { \"material\": \"1\" } ]", "a glazing without its glass");
+    refuses("\"glazing\": [ { \"material\": \"1\", \"glass\": { \"rects\": [[0.5, 0, 0.4, 1]] } } ]", "an empty rect");
+    refuses("\"glazing\": [ { \"glass\": { \"key\": [1, 2, 3], \"within\": 4 } } ]", "a glazing without its material");
+    refuses("\"seals\": [ { \"polygon\": [[0, 0, 0], [1, 0, 0]] } ]", "a seal of two corners");
+}
+
+// (round GLAZING) The drafter's rules FOUNLIGHT2 applied by hand to Foundry: its hot metal (full-bright orange vertex
+// colours over a grey gradient) no lamp, its pendant reflectors high bays, its quarter pipe's painted band no fitting.
+void drafter_rules()
+{
+    const auto bytes = [](float r, float g, float b) { return std::array<float, 3>{r / 128.0F, g / 128.0F, b / 128.0F}; };
+    expect(rt::hot_material(bytes(115, 101, 16), 0.0F, false) && rt::hot_material(bytes(117, 75, 11), 0.06F, false) &&
+               rt::hot_material(bytes(120, 82, 22), 0.06F, false) && rt::hot_material(bytes(112, 71, 28), 0.06F, false),
+           "hot material: Foundry's molten pool, furnace bars, trench and ladle");
+    expect(!rt::hot_material(bytes(128, 128, 128), 0.06F, false) && !rt::hot_material(bytes(127, 127, 50), 0.07F, false),
+           "not hot material: a white light, the high bay's yellowish fitting");
+    expect(!rt::hot_material(bytes(117, 75, 11), 0.27F, false) && !rt::hot_material(bytes(117, 75, 11), 0.06F, true) &&
+               !rt::hot_material(bytes(60, 38, 6), 0.06F, false),
+           "not hot material: an orange texture's own colour, a light node's head, a dim orange (shaded, not glowing)");
+    expect(rt::high_bay_fitting(rt::LampFixture::kBulb, true, 9.4F) &&
+               !rt::high_bay_fitting(rt::LampFixture::kBulb, false, 9.4F) &&
+               !rt::high_bay_fitting(rt::LampFixture::kBulb, true, 5.8F) &&
+               !rt::high_bay_fitting(rt::LampFixture::kSign, true, 12.0F),
+           "a high bay: roofed and its copies hung 7.62 m up - not outdoors, not low, not a sign");
+    expect(rt::painted_band(146.0F / 255.0F) && !rt::painted_band(254.0F / 255.0F), "a painted band (146) no fitting, a tube (254) one");
+}
+
 int main()
 {
     tests::no_error_dialogs();
     round_trip();
     refused();
+    glazing_and_seals();
+    drafter_rules();
     brightness();
     switches();
     shapes();

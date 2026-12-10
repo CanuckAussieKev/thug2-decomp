@@ -41,6 +41,7 @@
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/sector.h"
 #include "engine/gfx/surface_material.h"
+#include "engine/gfx/texel_decode.h"
 #include "engine/lists/key_map.h"
 #include "engine/memory/arena_alloc.h"
 #include "engine/script/names.h"
@@ -720,7 +721,98 @@ struct DraftCounts {
     std::size_t partly = 0;          // lamps whose surface is triangles only partly theirs (no triangle wholly)
     std::size_t rescaled = 0;        // lights whose luminance was scaled to keep their flux (their drawn area changed)
     std::size_t cards = 0;
+    std::size_t hot = 0;        // (round GLAZING) lamps that were hot material (lamp_fixtures.h hot_material)
+    std::size_t high_bays = 0;  // ... a hall's fittings made high bays (high_bay_fitting)
+    std::size_t no_fitting = 0; // ... lamps with no fitting, left out (painted_band)
 };
+
+// --- (round GLAZING) the draft's rules' evidence (lamp_fixtures.h hot_material, high_bay_fitting, painted_band) ---
+
+// What a texture shows the rules: its texels' mean chroma ((max - min) / max) and its brightest texels' luma (the 99.9th
+// percentile, 0 - 1).
+struct RuleTexture {
+    float chroma = 0.0F;
+    float brightest = 1.0F;
+};
+RuleTexture rule_texture(const TextureImage* texture, std::map<const TextureImage*, RuleTexture>* kept)
+{
+    if (texture == nullptr || texture->texture == nullptr) {
+        return {}; // (untextured: no colour of its own; its vertex colours its whole look)
+    }
+    const auto found = kept->find(texture);
+    if (found != kept->end()) {
+        return found->second;
+    }
+    texel::Image image;
+    rt_record::decode_first_level(texture->texture, &image);
+    RuleTexture made;
+    if (!image.empty()) {
+        std::vector<float> lumas;
+        lumas.reserve(image.texels.size());
+        double chroma = 0.0;
+        for (const std::array<uint8_t, 4>& t : image.texels) {
+            const float most = std::max({t[0], t[1], t[2]});
+            const float least = std::min({t[0], t[1], t[2]});
+            chroma += most > 0.0F ? (most - least) / most : 0.0F;
+            lumas.push_back(((0.2126F * t[0]) + (0.7152F * t[1]) + (0.0722F * t[2])) / 255.0F);
+        }
+        made.chroma = static_cast<float>(chroma / static_cast<double>(image.texels.size()));
+        constexpr double kBrightest = 0.999;
+        const auto at = static_cast<std::ptrdiff_t>(kBrightest * static_cast<double>(lumas.size() - 1));
+        std::ranges::nth_element(lumas, lumas.begin() + at);
+        made.brightest = *(lumas.begin() + at);
+    }
+    kept->emplace(texture, made);
+    return made;
+}
+
+// The nearest world triangle straight above (`up`) or below a point, past `from` (world units: the lamp's own fitting
+// passed): its distance, or a negative number for none. Every world mesh's triangles, tested on the processor (a draft's
+// few hundred lamps).
+float vertical_hit(std::span<const relit_draft_world::InventoryMesh> meshes, const Vec3& at, bool up, float from)
+{
+    float best = -1.0F;
+    for (const relit_draft_world::InventoryMesh& m : meshes) {
+        if (m.object != nullptr || m.read == nullptr) {
+            continue;
+        }
+        const std::vector<Vec3>& p = m.read->positions;
+        for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+            if (t[0] >= p.size() || t[1] >= p.size() || t[2] >= p.size()) {
+                continue;
+            }
+            const Vec3& a = core::at(p, t[0]);
+            const Vec3& b = core::at(p, t[1]);
+            const Vec3& c = core::at(p, t[2]);
+            // (the vertical line through `at` in the triangle, in x / z: barycentric by the 2D cross products)
+            const float d = ((b[0] - a[0]) * (c[2] - a[2])) - ((c[0] - a[0]) * (b[2] - a[2]));
+            if (std::abs(d) < 1.0e-6F) {
+                continue;
+            }
+            const float u = (((at[0] - a[0]) * (c[2] - a[2])) - ((c[0] - a[0]) * (at[2] - a[2]))) / d;
+            const float v = (((b[0] - a[0]) * (at[2] - a[2])) - ((at[0] - a[0]) * (b[2] - a[2]))) / d;
+            if (u < 0.0F || v < 0.0F || u + v > 1.0F) {
+                continue;
+            }
+            const float y = a[1] + (u * (b[1] - a[1])) + (v * (c[1] - a[1]));
+            const float distance = up ? y - at[1] : at[1] - y;
+            if (distance > from && (best < 0.0F || distance < best)) {
+                best = distance;
+            }
+        }
+    }
+    return best;
+}
+
+// A draft note with the rule that decided the light added.
+std::string note_with_rule(const std::string& note, const std::string& rule)
+{
+    const std::size_t end = note.rfind('}');
+    if (end == std::string::npos) {
+        return note;
+    }
+    return note.substr(0, end) + text::format(", \"rule\": %s }", json_text(rule).c_str());
+}
 
 // The level's light file drafted from the inventory (lamp_inventory.h, round LD1): written to kDraftFolder.
 void write_draft(const Inventory& inv, std::span<const relit_draft_world::InventoryMesh> meshes, const rt::RelitLevelData& data,
@@ -809,6 +901,53 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         }
     }
     const float unit_luminance = static_cast<float>(rt::unit_illuminance()) / kPiF;
+    // (round GLAZING - lamp_fixtures.h high_bay_fitting) each lamp's fixture's copies (the same material, texture and
+    // surface area to a hundredth of a m^2): the median height of their surfaces over the floor under them, and whether
+    // the lamp is roofed - world geometry straight above it within kRoofReach, past its own fitting (kOwnFitting)
+    struct Copies {
+        float mount = 0.0F; // m
+        bool roofed = false;
+    };
+    std::map<std::size_t, Copies> high_bay_mounts;
+    {
+        constexpr float kMetresPerUnit = 1.0F / 39.37F;
+        constexpr float kOwnFitting = 60.0F; // (world units, 1.5 m: a pendant's reflector over its lamp)
+        constexpr float kLeastDrop = 4.0F;   // (world units: the fitting's own lower edge)
+        std::map<std::tuple<uint32_t, uint32_t, long>, std::vector<std::pair<std::size_t, float>>> groups;
+        for (const Lamp& l : inv.lamps) {
+            const std::vector<DraftTriangle>& own = core::at(of_lamp, l.index);
+            if (own.empty() || !(luma709(l.data.light) > 0.0F)) {
+                continue;
+            }
+            const relit_draft_world::InventoryMesh& m = core::at(meshes, own.front().mesh);
+            const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
+            if (material == nullptr) {
+                continue;
+            }
+            const TextureImage* texture = core::at(material->textures(), 0);
+            const float drop = vertical_hit(meshes, l.centre, false, kLeastDrop);
+            if (drop <= 0.0F) {
+                continue;
+            }
+            groups[std::make_tuple(material->checksum(), texture != nullptr ? texture->checksum : 0U,
+                                   std::lround(l.area * 100.0F))]
+                .emplace_back(l.index, drop * kMetresPerUnit);
+        }
+        for (auto& [key, members] : groups) {
+            std::vector<float> drops;
+            for (const auto& [index, drop] : members) {
+                drops.push_back(drop);
+            }
+            std::ranges::sort(drops);
+            const float median = core::at(drops, drops.size() / 2);
+            for (const auto& [index, drop] : members) {
+                const float roof = vertical_hit(meshes, core::at(inv.lamps, index).centre, true, kOwnFitting);
+                high_bay_mounts[index] = {.mount = median,
+                                          .roofed = roof > 0.0F && roof * kMetresPerUnit <= rt::kRoofReach};
+            }
+        }
+    }
+    std::map<const TextureImage*, RuleTexture> rule_textures;
     DraftCounts counts;
     std::vector<const Lamp*> unplaced;
     for (const Lamp& l : inv.lamps) {
@@ -876,6 +1015,44 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         if (light.surfaces.empty()) {
             continue;
         }
+        // (round GLAZING - lamp_fixtures.h) the rules' evidence: the lamp's texture (its first surface's) and its vertices'
+        // mean colour (the game's full brightness 1)
+        const MaterialRef* rule_material = nullptr;
+        std::array<double, 3> colour_sum{};
+        std::size_t colour_count = 0;
+        for (const DraftTriangle& t : own) {
+            if (t.corners < least) {
+                continue;
+            }
+            const relit_draft_world::InventoryMesh& m = core::at(meshes, t.mesh);
+            if (rule_material == nullptr && m.mesh != nullptr) {
+                rule_material = m.mesh->material();
+            }
+            for (const uint32_t v : t.vertices) {
+                if (v < m.read->colours.size()) {
+                    const uint32_t c = core::at(m.read->colours, v);
+                    constexpr double kFull = 128.0;
+                    colour_sum[0] += static_cast<double>((c >> 16U) & 0xFFU) / kFull;
+                    colour_sum[1] += static_cast<double>((c >> 8U) & 0xFFU) / kFull;
+                    colour_sum[2] += static_cast<double>(c & 0xFFU) / kFull;
+                    ++colour_count;
+                }
+            }
+        }
+        const RuleTexture look =
+            rule_texture(rule_material != nullptr ? core::at(rule_material->textures(), 0) : nullptr, &rule_textures);
+        const bool texel_light = d.kind == rt::EmitterKind::kTextured || d.kind == rt::EmitterKind::kGlow;
+        if (texel_light && rule_material != nullptr && rt::painted_band(look.brightest)) {
+            ++counts.no_fitting; // (a painted band in a surface's texture: no fitting - left out)
+            get_log("lights draft: lamp %zu (%s) left out - no fitting: its texture's brightest texels %.2f of white",
+                    l.index, light.id.c_str(), static_cast<double>(look.brightest));
+            continue;
+        }
+        const std::array<float, 3> vertex_colour =
+            colour_count > 0 ? std::array<float, 3>{static_cast<float>(colour_sum[0] / static_cast<double>(colour_count)),
+                                                    static_cast<float>(colour_sum[1] / static_cast<double>(colour_count)),
+                                                    static_cast<float>(colour_sum[2] / static_cast<double>(colour_count))}
+                             : std::array<float, 3>{};
         // (flux kept) the store shows a vertex's emission interpolated over every triangle it is a corner of: the file's
         // triangles make all their corners emit, so where they are not the data's exact vertices (a lamp only partly on
         // its triangles, or a neighbour sharing a corner) the surface draws another area - its luminance scaled by the
@@ -930,6 +1107,38 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
             ++counts.dark_switch;
         }
         light.draft = draft_note(l);
+        // (round GLAZING - lamp_fixtures.h) glowing metal, not a lamp; a hall's fitting a high bay
+        if (rt::hot_material(vertex_colour, look.chroma, d.game_light != 0U)) {
+            light.id = text::format("hot-metal-%zu", l.index);
+            light.kelvin_given = true;
+            light.kelvin = rt::kHotKelvin;
+            light.flux_lm = 0.0F;
+            light.emitting_m2 = 0.0F;
+            light.luminance_nits = rt::kHotNits;
+            light.pattern = rt::LightPattern::kTexels;
+            light.on = {.kind = rt::LightSwitchKind::kAlways};
+            light.draft = note_with_rule(light.draft, text::format("hot material: vertex colour %.2f %.2f %.2f over a "
+                                                                   "texture of chroma %.2f - glowing metal, 1450 K",
+                                                                   static_cast<double>(vertex_colour[0]),
+                                                                   static_cast<double>(vertex_colour[1]),
+                                                                   static_cast<double>(vertex_colour[2]),
+                                                                   static_cast<double>(look.chroma)));
+            ++counts.hot;
+        } else if (const auto copies = high_bay_mounts.find(l.index); copies != high_bay_mounts.end() &&
+                   rt::high_bay_fitting(static_cast<rt::LampFixture>(d.fixture), copies->second.roofed,
+                                        copies->second.mount)) {
+            const rt::FixtureValues& bay = rt::fixture_values(rt::LampFixture::kHighBay);
+            light.id = text::format("high-bay-%zu", l.index);
+            light.kelvin_given = true;
+            light.kelvin = bay.kelvin;
+            light.luminance_nits = 0.0F;
+            light.flux_lm = bay.lumens;
+            light.emitting_m2 = std::max(l.area, rt::light_emitting_area(bay.lumens, bay.luminance));
+            light.on = {.kind = rt::LightSwitchKind::kAlways};
+            light.draft = note_with_rule(light.draft, text::format("high bay: roofed, its copies hung %.1f m over the floor",
+                                                                   static_cast<double>(copies->second.mount)));
+            ++counts.high_bays;
+        }
         counts.surfaces += light.surfaces.size();
         ++counts.lights;
         file.lights.push_back(std::move(light));
@@ -985,11 +1194,12 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
             "%zu luminances scaled to keep the flux, %zu lamp-texel patterns; switches: %zu light nodes, %zu "
             "always, %zu photocells, %zu dark; %zu emitting surfaces dark in the data (left out), %zu lights with no "
             "surface (unplaced), %zu surfaces with no sector (left out), %zu light cards the rule hides; the level's own "
-            "sun %s; %zu lights joined with the draft made before (another time of day) -> %s%s",
+            "sun %s; %zu lights joined with the draft made before (another time of day); (round GLAZING's rules) %zu hot "
+            "material, %zu high bays, %zu with no fitting left out -> %s%s",
             inv.scene, file.level.empty() ? "level not named" : file.level.c_str(), counts.lights, counts.surfaces,
             counts.partly, counts.whole, counts.triangles, counts.kelvin, counts.rescaled, counts.texels, counts.by_node,
             counts.always, counts.photocell, counts.dark_switch, counts.dark, counts.unplaced, counts.unkeyed, counts.cards,
-            file.sun_given ? "the baked sun" : "none", merged, path.c_str(),
+            file.sun_given ? "the baked sun" : "none", merged, counts.hot, counts.high_bays, counts.no_fitting, path.c_str(),
             written.written && written.closed ? "" : " (NOT WRITTEN)");
 }
 
