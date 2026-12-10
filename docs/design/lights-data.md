@@ -378,7 +378,8 @@ first) that only light rays see:
   rays, reflections, the front layer and the eye's sight don't. It has no collision and isn't drawn. A seal blocks as
   an opaque black surface (it reflects nothing). The leak check counts it.
 - Foundry's two open gables (z -2525.5 and 4692.3, between the wall tops at y 1856 and the roof's ridge) are sealed:
-  the open triangles the original's bake never let light through. With them and the glazing, Foundry's file no longer
+  the open triangles the original's bake never let light through - and the top of the north end's bay (x -4650 ..
+  -3450, out to z 4853), open to the sky at its walls' height: the afternoon sun came in over it under the gable's seal. With them and the glazing, Foundry's file no longer
   says `"outside": "none"`: daylight comes through its windows only.
 
 ### 5.1 Leaks the renderer made (round SKYLEAK)
