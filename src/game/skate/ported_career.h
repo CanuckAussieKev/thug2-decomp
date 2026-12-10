@@ -2,9 +2,10 @@
 
 #include <cstdint>
 
+#include "engine/script/param_struct.h"
+
 namespace script {
 class Context;
-class Struct;
 } // namespace script
 
 // NOT ORIGINAL - the ported careers (round CAREER4): another game's career mode (THPS4's, THPS3's...) played in its
@@ -46,6 +47,12 @@ namespace ported_career {
 // THUG2's goals' saved states (its saves' GoalManagerParams): the goal manager's, or while a career is active the ones
 // put aside.
 [[nodiscard]] script::Struct* thug2_goal_data();
+// (round C3STATS) A career with stats of its own (its ported_careers entry's `stats`: the source game's starting
+// stats and stat points) puts them on the skater while it runs - in the career's info, RiderStoryProgress' CareerInfo,
+// where classic rules read the skater's stats and spend the stat points (GetStatValue, AwardStatPoint, Rider::
+// set_stats_from_profile) - and keeps them in its file; THUG2's are put aside and back. THUG2's save writes the career
+// info through this: a copy holding THUG2's own stats while such a career is active, else null (the info itself).
+[[nodiscard]] script::StructPtr thug2_career_info(script::Struct* info);
 // A goal of the active career won (its first win, rewarded): the overlay's ported_career_goal_won script run with
 // goal_id / reward_points / career, then the career saved.
 void goal_won(uint32_t goal_id, int reward_points);
