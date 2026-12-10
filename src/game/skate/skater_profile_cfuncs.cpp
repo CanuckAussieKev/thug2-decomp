@@ -9,6 +9,7 @@
 #include "game/skate/career.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/rider.h"
@@ -29,7 +30,6 @@ using namespace skate_calls;
 
 constexpr uint32_t kString = 0x61414D56;                    // string
 constexpr uint32_t kName = 0xA1DC81F9;                      // name
-constexpr uint32_t kIsClassic = 0x5A2C589A;                 // is_classic
 constexpr uint32_t kStatPlayWinSound = 0x5A90FB86;          // stat_play_win_sound
 constexpr uint32_t kAll = 0xC4E78E22;                       // all
 constexpr uint32_t kProfile = 0x7EA855F0;                   // profile
@@ -483,7 +483,8 @@ bool cfunc_select_current_skater(script::Struct* params, script::Context /*conte
 // profile's (their points_available, 0x471FC4DD); stat_play_win_sound run.
 bool cfunc_award_stat_point(script::Struct* params, script::Context /*context*/)
 {
-    if (game_mode_is_true(kIsClassic)) {
+    // NOT ORIGINAL (round C4GOALS): is_classic, or a ported career that owns its stats (ported_career::stats_in_career)
+    if (ported_career::stats_in_career()) {
         objects::RiderStoryProgress* career = get_career();
         int points = 1;
         params->fetch_int_value(0U, &points, 0);
@@ -573,7 +574,8 @@ bool cfunc_get_stat_value(script::Struct* params, script::Context context)
     uint32_t stat = 0; // (uninitialised in the original when missing)
     params->read_hash_value(0U, &stat, 1);
     int value = 0;
-    if (game_mode_is_true(kIsClassic)) {
+    // NOT ORIGINAL (round C4GOALS): is_classic, or a ported career that owns its stats (ported_career::stats_in_career)
+    if (ported_career::stats_in_career()) {
         value = get_career()->get_info_integer(stat);
     } else {
         objects::ProfileRoster* manager = objects::profile_roster();

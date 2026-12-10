@@ -660,6 +660,15 @@ bool cfunc_career_has(script::Struct* params, script::Context /*context*/)
     return s.career != 0U && (item == kProgressItem || s.own_stats);
 }
 
+bool stats_in_career()
+{
+    static const uint32_t kIsClassic = name_hash("is_classic");
+    const State& s = state();
+    return goals::game_mode()->is_true(kIsClassic) || (s.career != 0U && s.own_stats);
+}
+
+bool cfunc_stats_in_career(script::Struct* /*params*/, script::Context /*context*/) { return stats_in_career(); }
+
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
@@ -673,6 +682,7 @@ void register_script_functions()
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
         {.name = "Career_Has", .function = &cfunc_career_has},
+        {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });
     script::install_script_functions(kFunctions);
 }
