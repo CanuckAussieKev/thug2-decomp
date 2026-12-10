@@ -8,6 +8,7 @@
 #include <cstring>
 #include <new>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <array>
@@ -150,6 +151,44 @@ void PrefixTable::compact()
     }
 }
 
+// NOT ORIGINAL - a ported level's own prefixes. THUG2 knows a node by the parts of its name before each '_' and before
+// its closing digits (add_node_array); THPS4 matched prefix= as the start of the name, whatever follows: College's
+// race creates its checkpoints G_RACE3_CHECKPOINT_01... and its cones G_RACE3_CHECK_CONE01... with
+// geo_prefix="G_RACE3_CHECK", its bail checker TRG_G_RACE3_Checker with "TRG_G_RACE3_Check" - none of them THUG2
+// prefixes, so the gates were never made. The level converter lists the prefixes its scripts pass that aren't THUG2's
+// in the global <node array>_string_prefixes (strings); a node whose name starts with one (any case) is found by it
+// too, unless THUG2's own rule already finds it so.
+namespace {
+Array* string_prefixes_of(uint32_t node_array)
+{
+    const char* array_name = script::find_script_checksum_name(node_array);
+    if (!array_name || (*array_name == '\0')) {
+        return nullptr;
+    }
+    std::string global(array_name);
+    global += "_string_prefixes";
+    Array* list = script::fetch_list(global.c_str());
+    return (list && list->kind_tag() == script::QbValueKind::kString && list->extent() != 0U) ? list : nullptr;
+}
+
+void add_string_prefixes(PrefixTable* table, Array* prefixes, std::string_view name, std::size_t digits, uint16_t index)
+{
+    for (uint32_t k = 0; k < prefixes->extent(); ++k) {
+        const std::string_view prefix(prefixes->fetch_text(k));
+        if (prefix.empty() || prefix.size() >= name.size() ||
+            _strnicmp(name.data(), prefix.data(), prefix.size()) != 0) {
+            continue;
+        }
+        // (THUG2's rule has it already: the part before a '_' - "TRG" not -, or before the closing digits)
+        const bool before_underscore = name[prefix.size()] == '_' && _stricmp(std::string(prefix).c_str(), "TRG") != 0;
+        if (before_underscore || prefix.size() == digits) {
+            continue;
+        }
+        table->append_one(checksums::Name{checksums::hash_from_text(std::string(prefix).c_str())}, index);
+    }
+}
+} // namespace
+
 // 0x0045C700
 void PrefixTables::add_node_array(uint32_t name, uint32_t first)
 {
@@ -162,6 +201,7 @@ void PrefixTables::add_node_array(uint32_t name, uint32_t first)
     table->set_node_array(name);
     Array* nodes = script::fetch_list(name);
     const uint32_t count = nodes->extent();
+    Array* string_prefixes = string_prefixes_of(name);
     for (uint32_t i = first; i < count; ++i) {
         auto* node = nodes->struct_at(i);
         uint32_t node_name = 0;
@@ -202,6 +242,10 @@ void PrefixTables::add_node_array(uint32_t name, uint32_t first)
             const uint32_t prefix = checksums::hash_from_text(buffer.data());
             table->append_one(checksums::Name{prefix}, static_cast<uint16_t>(i));
             script::register_name_hash(prefix, buffer.data());
+        }
+        if (string_prefixes) {
+            add_string_prefixes(table, string_prefixes, std::string_view(text), digits == buffer.size() ? 0 : digits,
+                                static_cast<uint16_t>(i));
         }
     }
     table->compact();
