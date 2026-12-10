@@ -40,4 +40,10 @@ struct Lookups {
 const Lookups& game_lookups();
 void set_lookups(const Lookups& lookups);
 
+// The level a 0x33 / 0x46 names may be loaded: from our own server (the link to the server in this process - single
+// play, or our own client when we host) any level script, as the original - it's our own ChangeLevel, Load_MainMenu
+// on every quit; from another game's server only a network level (round C4QUIT: held to the network levels, every
+// quit to the main menu "left the server" - the "moved on" notice, again on its OK -, and a level with peds crashed).
+bool level_allowed(uint32_t name, bool from_own_server);
+
 } // namespace online::guards

@@ -128,7 +128,7 @@ struct Lookups {
     bool (*structure_exists)(void* user, uint32_t name) = nullptr;
     bool (*game_mode_exists)(void* user, uint32_t name) = nullptr;
     bool (*script_exists)(void* user, uint32_t name) = nullptr;
-    bool (*level_exists)(void* user, uint32_t name) = nullptr; // a network level (Hub::is_network_level)
+    bool (*level_exists)(void* user, uint32_t name) = nullptr; // a level it may name (guards::level_allowed)
     bool (*goal_exists)(void* user, uint32_t name) = nullptr;
     bool (*sound_table_exists)(void* user, uint32_t table) = nullptr;
     uint32_t short_names = 0;  // the structures' name lists' lengths (formats/struct_buffer_format.h)

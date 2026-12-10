@@ -314,6 +314,15 @@ void check_network_levels()
         check(verdict.action == online::inbound::Action::kLeaveServer,
               std::string("D-2: a level switch naming a script, from ") + sender + ", is refused (the server left)");
     }
+    // C4QUIT: our own server (in this process) names the main menu on every quit - its own level choice, any level
+    // script; another game's server still only a network level.
+    const uint32_t main_menu = checksums::hash_from_text("Load_MainMenu");
+    define_symbol(main_menu, script::QbValueKind::kScriptBody, script::Cell{});
+    check(online::guards::level_allowed(main_menu, true), "C4QUIT: our own server's Load_MainMenu is loaded");
+    check(online::guards::level_allowed(listed, true), "C4QUIT: our own server's listed level is loaded");
+    check(!online::guards::level_allowed(main_menu, false), "C4QUIT: another server's Load_MainMenu leaves it");
+    check(!online::guards::level_allowed(checksums::hash_from_text("Load_NoSuchLevel"), true),
+          "C4QUIT: a level with no load script is refused, whoever sends it");
 }
 
 // RT-A-06: 0x77's structure must be a special item's details.

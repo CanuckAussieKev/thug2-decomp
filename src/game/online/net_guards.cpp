@@ -10,6 +10,7 @@
 
 #include "base/core/enum_ops.h"
 #include "engine/gfx/frame_source.h"
+#include "engine/net/net_conn.h"
 #include "engine/net/net_dispatcher.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/script/param_struct.h"
@@ -191,7 +192,15 @@ bool animation_lookup(void* /*user*/, uint32_t name) { return current_lookups().
 bool structure_lookup(void* /*user*/, uint32_t name) { return current_lookups().structure_exists_(name); }
 bool game_mode_lookup(void* /*user*/, uint32_t name) { return current_lookups().game_mode_exists_(name); }
 bool script_lookup(void* /*user*/, uint32_t name) { return current_lookups().script_exists_(name); }
-bool level_lookup(void* /*user*/, uint32_t name) { return current_lookups().level_exists_(name); }
+// (round C4QUIT) A level our own server sent (the client's link to the server in this process) is the game's own
+// choice - Load_MainMenu on every quit (level_select_change_level_quit, quit_network_game), load_cas... -, not one
+// another player's game names: only another game's level is held to the network levels.
+bool level_lookup(void* user, uint32_t name)
+{
+    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
+    const bool from_own_server = context && context->sender_conn() && context->sender_conn()->is_host_local();
+    return level_allowed(name, from_own_server);
+}
 
 // Each player's message logged once a reason (a player can send the same message many times a second).
 void log_once(const net::InboundMsgCtx* context, const inbound::Verdict& verdict)
@@ -213,6 +222,11 @@ constexpr int kDropped = 1; // (as a handler that took the message: the dispatch
 } // namespace
 
 const Lookups& game_lookups() { return kGameLookups; }
+
+bool level_allowed(uint32_t name, bool from_own_server)
+{
+    return from_own_server ? current_lookups().script_exists_(name) : current_lookups().level_exists_(name);
+}
 void set_lookups(const Lookups& lookups) { current_lookups() = lookups; }
 
 int check_received_message(net::InboundMsgCtx* context)
