@@ -94,6 +94,11 @@ enum InstanceFlag : uint32_t {
     // takes it (the particles: a particle system's colour - its albedo, round STILL), not the bake's light the world's
     // vertex colours hold (round MATALB): every ray's albedo there the program's with that colour
     kOwnColour = 1U << 11,
+    // (round GLAZING - an instance's flags only, with kWorld and kOpaque) a light-only blocker - a light file's seal
+    // (light_file.h `seals`, render_pc/rt_openings.h): every light ray's occluder and surface (black) - the sun's, the
+    // sky's, the lamps', the bounce light's, the path tracer's -, never a camera ray's or a reflection's (its own instance
+    // mask: vulkan_rt_scene.h kMaskLightOnly); not drawn, no collision
+    kLightOnly = 1U << 12,
 };
 
 // (round EMIT) The front of a triangle the game draws one-sided: (b - a) x (c - a) x kFrontFaceSign points out of it, the

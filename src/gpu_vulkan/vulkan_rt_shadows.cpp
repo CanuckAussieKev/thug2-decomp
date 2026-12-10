@@ -157,8 +157,9 @@ float blocked_by(uint mask, vec3 origin, vec3 face, vec3 direction)
     return 1.0 - ray_light_share_leaving(mask, origin, face, direction, RAY_LENGTH);
 #else
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0,
-                          direction, RAY_LENGTH);
+    // (round GLAZING: the light file's seals - 0x10 - block the light with the world's surfaces)
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                          (mask & 0x05u) != 0u ? mask | 0x10u : mask, origin, 0.0, direction, RAY_LENGTH);
     while (rayQueryProceedEXT(query)) {
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;

@@ -498,6 +498,107 @@ bool keys_of(const Json* value, std::vector<std::string>* out)
     return true;
 }
 
+// (round GLAZING) "by": "hand" where given; false when it is anything else.
+bool by_hand_of(const Json& value, bool* out)
+{
+    const Json* by = value.member("by");
+    if (by == nullptr) {
+        return true;
+    }
+    *out = by->kind == Json::Kind::kText && by->text == "hand";
+    return *out;
+}
+
+bool glazing_of_json(const Json& value, LightGlazing* out, std::string* why)
+{
+    if (value.kind != Json::Kind::kObject) {
+        *why = "a glazing isn't an object";
+        return false;
+    }
+    if (const Json* id = value.member("id"); id != nullptr && id->kind == Json::Kind::kText) {
+        out->id = id->text;
+    }
+    if (!hex_of(value.member("material"), &out->material)) {
+        *why = "a glazing without its material";
+        return false;
+    }
+    if (const Json* texture = value.member("texture"); texture != nullptr && !hex_of(texture, &out->texture)) {
+        *why = "a glazing's texture isn't a checksum";
+        return false;
+    }
+    const Json* glass = value.member("glass");
+    if (glass == nullptr || glass->kind != Json::Kind::kObject) {
+        *why = "a glazing without its glass";
+        return false;
+    }
+    if (const Json* rects = glass->member("rects"); rects != nullptr) {
+        if (rects->kind != Json::Kind::kArray) {
+            *why = "a glazing's rects aren't a list";
+            return false;
+        }
+        for (const Json& r : rects->items) {
+            std::array<float, 4> rect{};
+            bool ok = r.kind == Json::Kind::kArray && r.items.size() == rect.size();
+            for (std::size_t k = 0; ok && k < rect.size(); ++k) {
+                ok = float_of(&core::at(r.items, k), &core::at(rect, k));
+            }
+            if (!ok || !(rect[2] > rect[0]) || !(rect[3] > rect[1])) {
+                *why = "a glazing's rect isn't [u0, v0, u1, v1] with u1 > u0, v1 > v0";
+                return false;
+            }
+            out->rects.push_back(rect);
+        }
+    }
+    if (const Json* key = glass->member("key"); key != nullptr) {
+        if (!vec3_of(key, &out->key) || !float_of(glass->member("within"), &out->within) || out->within < 0.0F) {
+            *why = "a glazing's key isn't [r, g, b] with its \"within\"";
+            return false;
+        }
+        out->key_given = true;
+    }
+    if (out->rects.empty() && !out->key_given) {
+        *why = "a glazing's glass names no rects and no key";
+        return false;
+    }
+    if (!by_hand_of(value, &out->by_hand)) {
+        *why = "a \"by\" that isn't \"hand\"";
+        return false;
+    }
+    if (const Json* draft = value.member("draft"); draft != nullptr) {
+        out->draft = std::string(draft->source);
+    }
+    return true;
+}
+
+bool seal_of_json(const Json& value, LightSeal* out, std::string* why)
+{
+    if (value.kind != Json::Kind::kObject) {
+        *why = "a seal isn't an object";
+        return false;
+    }
+    if (const Json* id = value.member("id"); id != nullptr && id->kind == Json::Kind::kText) {
+        out->id = id->text;
+    }
+    const Json* polygon = value.member("polygon");
+    if (polygon == nullptr || polygon->kind != Json::Kind::kArray || polygon->items.size() < 3) {
+        *why = "a seal without its polygon (three corners or more)";
+        return false;
+    }
+    for (const Json& corner : polygon->items) {
+        std::array<float, 3> at{};
+        if (!vec3_of(&corner, &at)) {
+            *why = "a seal's corner isn't [x, y, z]";
+            return false;
+        }
+        out->polygon.push_back(at);
+    }
+    if (!by_hand_of(value, &out->by_hand)) {
+        *why = "a \"by\" that isn't \"hand\"";
+        return false;
+    }
+    return true;
+}
+
 // --- writing ---
 
 std::string hex(uint32_t value) { return text::format("%08x", value); }
@@ -677,6 +778,36 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
     if (const Json* unplaced = root.member("unplaced"); unplaced != nullptr) {
         file.unplaced = std::string(unplaced->source);
     }
+    if (const Json* glazing = root.member("glazing"); glazing != nullptr) {
+        if (glazing->kind != Json::Kind::kArray) {
+            reason = "the glazing isn't a list";
+            return false;
+        }
+        for (std::size_t i = 0; i < glazing->items.size(); ++i) {
+            LightGlazing made;
+            std::string bad;
+            if (!glazing_of_json(core::at(glazing->items, i), &made, &bad)) {
+                reason = text::format("glazing %zu: %s", i, bad.c_str());
+                return false;
+            }
+            file.glazing.push_back(std::move(made));
+        }
+    }
+    if (const Json* seals = root.member("seals"); seals != nullptr) {
+        if (seals->kind != Json::Kind::kArray) {
+            reason = "the seals aren't a list";
+            return false;
+        }
+        for (std::size_t i = 0; i < seals->items.size(); ++i) {
+            LightSeal made;
+            std::string bad;
+            if (!seal_of_json(core::at(seals->items, i), &made, &bad)) {
+                reason = text::format("seal %zu: %s", i, bad.c_str());
+                return false;
+            }
+            file.seals.push_back(std::move(made));
+        }
+    }
     *out = std::move(file);
     return true;
 }
@@ -780,7 +911,53 @@ std::string write_light_file(const LightFile& file)
     out += file.lights.empty() ? "],\n" : "\n  ],\n";
     out += "  \"cards\": { \"hide\": " + keys_text(file.hide) + ", \"show\": " + keys_text(file.show) + " },\n";
     out += "  \"unplaced\": " + (file.unplaced.empty() ? std::string("[]") : file.unplaced) + ",\n";
-    out += "  \"seals\": []\n}\n";
+    out += "  \"glazing\": [";
+    for (std::size_t i = 0; i < file.glazing.size(); ++i) {
+        const LightGlazing& g = core::at(file.glazing, i);
+        out += i == 0 ? "\n" : ",\n";
+        out += "    { \"id\": " + quoted(g.id) + ", \"material\": \"" + hex(g.material) + "\"";
+        if (g.texture != 0U) {
+            out += ", \"texture\": \"" + hex(g.texture) + "\"";
+        }
+        out += ", \"glass\": { ";
+        if (!g.rects.empty()) {
+            out += "\"rects\": [";
+            for (std::size_t r = 0; r < g.rects.size(); ++r) {
+                const std::array<float, 4>& rect = core::at(g.rects, r);
+                out += (r == 0 ? "[" : ", [") + number(rect[0]) + ", " + number(rect[1]) + ", " + number(rect[2]) + ", " +
+                       number(rect[3]) + "]";
+            }
+            out += "]";
+        }
+        if (g.key_given) {
+            out += std::string(g.rects.empty() ? "" : ", ") + "\"key\": [" + number(g.key[0]) + ", " + number(g.key[1]) +
+                   ", " + number(g.key[2]) + "], \"within\": " + number(g.within);
+        }
+        out += " }";
+        if (g.by_hand) {
+            out += ", \"by\": \"hand\"";
+        }
+        if (!g.draft.empty()) {
+            out += ", \"draft\": " + g.draft;
+        }
+        out += " }";
+    }
+    out += file.glazing.empty() ? "],\n" : "\n  ],\n";
+    out += "  \"seals\": [";
+    for (std::size_t i = 0; i < file.seals.size(); ++i) {
+        const LightSeal& seal = core::at(file.seals, i);
+        out += i == 0 ? "\n" : ",\n";
+        out += "    { \"id\": " + quoted(seal.id) + ", \"polygon\": [";
+        for (std::size_t c = 0; c < seal.polygon.size(); ++c) {
+            out += (c == 0 ? "" : ", ") + place(core::at(seal.polygon, c));
+        }
+        out += "]";
+        if (seal.by_hand) {
+            out += ", \"by\": \"hand\"";
+        }
+        out += " }";
+    }
+    out += file.seals.empty() ? "]\n}\n" : "\n  ]\n}\n";
     return out;
 }
 
@@ -1125,6 +1302,120 @@ void match_light_triangles(std::span<const std::array<float, 3>> listed, std::sp
             core::at(taken, p.triangle) = 1;
         }
     }
+}
+
+bool glass_texel(const LightGlazing& glazing, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+                 const std::array<uint8_t, 3>& rgb)
+{
+    if (width == 0U || height == 0U) {
+        return false;
+    }
+    const float u = (static_cast<float>(x) + 0.5F) / static_cast<float>(width);
+    const float v = (static_cast<float>(y) + 0.5F) / static_cast<float>(height);
+    for (const std::array<float, 4>& r : glazing.rects) {
+        if (u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3]) {
+            return true;
+        }
+    }
+    if (!glazing.key_given) {
+        return false;
+    }
+    float squared = 0.0F;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const float d = static_cast<float>(core::at(rgb, k)) - core::at(glazing.key, k);
+        squared += d * d;
+    }
+    return squared <= glazing.within * glazing.within;
+}
+
+std::vector<GlazedLevel> glazed_levels(const LightGlazing& glazing, uint32_t width, uint32_t height,
+                                       std::span<const std::array<uint8_t, 4>> texels, double* glass_share)
+{
+    std::vector<GlazedLevel> out;
+    if (width == 0U || height == 0U || texels.size() != static_cast<std::size_t>(width) * height) {
+        return out;
+    }
+    constexpr uint8_t kSolid = 255;
+    GlazedLevel first{.width = width, .height = height, .texels = {texels.begin(), texels.end()}};
+    std::size_t glass = 0;
+    std::vector<float> cover(first.texels.size()); // (each texel's solid share, 0 - 1: the box filter's of the first level)
+    for (uint32_t y = 0; y < height; ++y) {
+        for (uint32_t x = 0; x < width; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * width) + x;
+            std::array<uint8_t, 4>& t = core::at(first.texels, i);
+            const bool is_glass = glass_texel(glazing, x, y, width, height, {t[0], t[1], t[2]});
+            t[3] = is_glass ? 0 : kSolid;
+            core::at(cover, i) = is_glass ? 0.0F : 1.0F;
+            glass += is_glass ? 1U : 0U;
+        }
+    }
+    const double solid_share = 1.0 - (static_cast<double>(glass) / static_cast<double>(first.texels.size()));
+    if (glass_share != nullptr) {
+        *glass_share = 1.0 - solid_share;
+    }
+    out.push_back(std::move(first));
+    while (out.back().width > 1U || out.back().height > 1U) {
+        const GlazedLevel& above = out.back();
+        GlazedLevel next{.width = std::max(above.width / 2U, 1U), .height = std::max(above.height / 2U, 1U), .texels = {}};
+        next.texels.resize(static_cast<std::size_t>(next.width) * next.height);
+        std::vector<float> next_cover(next.texels.size());
+        for (uint32_t y = 0; y < next.height; ++y) {
+            for (uint32_t x = 0; x < next.width; ++x) {
+                std::array<uint32_t, 3> sum{};
+                float covered = 0.0F;
+                uint32_t n = 0;
+                for (uint32_t dy = 0; dy < 2U; ++dy) {
+                    for (uint32_t dx = 0; dx < 2U; ++dx) {
+                        const uint32_t ax = std::min((x * 2U) + dx, above.width - 1U);
+                        const uint32_t ay = std::min((y * 2U) + dy, above.height - 1U);
+                        const std::size_t i = (static_cast<std::size_t>(ay) * above.width) + ax;
+                        const std::array<uint8_t, 4>& t = core::at(above.texels, i);
+                        for (std::size_t k = 0; k < sum.size(); ++k) {
+                            core::at(sum, k) += core::at(t, k);
+                        }
+                        covered += core::at(cover, i);
+                        ++n;
+                    }
+                }
+                const std::size_t o = (static_cast<std::size_t>(y) * next.width) + x;
+                std::array<uint8_t, 4>& made = core::at(next.texels, o);
+                for (std::size_t k = 0; k < sum.size(); ++k) {
+                    core::at(made, k) = static_cast<uint8_t>((core::at(sum, k) + (n / 2U)) / n);
+                }
+                core::at(next_cover, o) = covered / static_cast<float>(n);
+            }
+        }
+        // (the threshold: the share of this level's texels kept solid as near the first level's as can be)
+        std::vector<float> sorted = next_cover;
+        std::ranges::sort(sorted);
+        const auto keep = static_cast<std::size_t>(std::lround(solid_share * static_cast<double>(sorted.size())));
+        const float threshold = keep == 0U ? 2.0F : keep >= sorted.size() ? -1.0F : core::at(sorted, sorted.size() - keep);
+        for (std::size_t i = 0; i < next.texels.size(); ++i) {
+            core::at(next.texels, i)[3] = core::at(next_cover, i) >= threshold ? kSolid : 0;
+        }
+        cover = std::move(next_cover);
+        out.push_back(std::move(next));
+    }
+    return out;
+}
+
+const LightGlazing* glazing_of(const LightFile& file, uint32_t material, uint32_t texture)
+{
+    for (const LightGlazing& g : file.glazing) {
+        if (g.material == material && (g.texture == 0U || g.texture == texture)) {
+            return &g;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<LightTriangle> seal_triangles(const LightSeal& seal)
+{
+    std::vector<LightTriangle> out;
+    for (std::size_t i = 2; i < seal.polygon.size(); ++i) {
+        out.push_back({seal.polygon.front(), core::at(seal.polygon, i - 1), core::at(seal.polygon, i)});
+    }
+    return out;
 }
 
 std::string light_card_key(uint32_t sector, uint32_t material)

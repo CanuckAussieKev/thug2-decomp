@@ -467,6 +467,10 @@ bool alike(Surface s, Surface other)
 bool trace_closest(uint mask, vec3 origin, vec3 dir, float reach, out uint instance, out uint primitive, out uint id,
                    out vec2 barycentrics, out float t, out mat4x3 to_world)
 {
+    // (round GLAZING) a bounce meets the light file's seals as the world's surfaces (black): light-only blockers
+    if ((mask & 0x05u) != 0u) {
+        mask |= RAY_LIGHT_ONLY;
+    }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, mask, origin, 0.0, dir, reach);
     while (rayQueryProceedEXT(query)) {

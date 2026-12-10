@@ -2,7 +2,7 @@
 // live and how they ship"). A light the editor made or changed carries `"by": "hand"`; a light switched off by hand stays
 // in the file as `"off": true`. Hand edits are permanent level data: a draft, a redraft, a collect, an install or a sync
 // merges around them - it never replaces or removes one. Used by lights_draft.ts (collect, install) and lights_sync.ts.
-import type { Light, LightFile, LightSurface, Vec3 } from "./lights_draft.ts";
+import type { Glazing, Light, LightFile, LightSurface, Vec3 } from "./lights_draft.ts";
 
 // A listed triangle matches a level triangle whose centroid is this near (src/engine/gfx/light_file.h kLightTriangleMatch).
 export const TRIANGLE_MATCH = 2.0;
@@ -83,6 +83,18 @@ export function mergeAroundHand(existing: LightFile | undefined, draft: LightFil
     const file: LightFile = { ...draft, lights };
     const outside = existing?.outside ?? draft.outside;
     if (outside) file.outside = outside;
+    // (round GLAZING) the glazing: a hand entry wins for its material, the draft's for the rest; the seals are never
+    // drafted - authored, the existing file's
+    const handGlazing = (existing?.glazing ?? []).filter((g) => g.by === "hand");
+    const glazing = [
+        ...handGlazing,
+        ...(draft.glazing ?? []).filter((g) => !handGlazing.some((h) => h.material === g.material)),
+    ];
+    if (glazing.length) file.glazing = glazing;
+    else delete file.glazing;
+    const seals = existing?.seals?.length ? existing.seals : draft.seals;
+    if (seals?.length) file.seals = seals;
+    else delete file.seals;
     const changed = stable(file) !== stable(draft);
     return { file, kept, dropped, changed };
 }
@@ -146,13 +158,25 @@ export function writeLightFile(file: LightFile): string {
             ? `  "unplaced": [\n${unplaced.map((u) => `    ${inline(u)}`).join(",\n")}\n  ],`
             : `  "unplaced": [],`,
     );
-    lines.push(`  "seals": ${inline(file.seals ?? [])}`, "}");
+    const glazing = file.glazing ?? [];
+    const glazingText = (g: Glazing): string => {
+        const record = g as unknown as Record<string, unknown>;
+        const order = ["id", "material", "texture", "glass", "by", "draft"];
+        const keys = [...order.filter((k) => k in record), ...Object.keys(record).filter((k) => !order.includes(k))];
+        return `    { ${keys.map((k) => `${JSON.stringify(k)}: ${inline(record[k])}`).join(", ")} }`;
+    };
+    lines.push(glazing.length ? `  "glazing": [\n${glazing.map(glazingText).join(",\n")}\n  ],` : `  "glazing": [],`);
+    const seals = file.seals ?? [];
+    lines.push(
+        seals.length ? `  "seals": [\n${seals.map((s) => `    ${inline(s)}`).join(",\n")}\n  ]` : `  "seals": []`,
+        "}",
+    );
     return `${lines.join("\n")}\n`;
 }
 
 // --- three ways: a game folder's file, the repo's, and what they were when the repo's was installed ---
 
-const META_KEYS = ["level", "sun", "north", "outside", "cards", "unplaced", "seals"] as const;
+const META_KEYS = ["level", "sun", "north", "outside", "cards", "unplaced", "glazing", "seals"] as const;
 
 export interface ThreeWay {
     file: LightFile;

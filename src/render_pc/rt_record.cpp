@@ -66,6 +66,7 @@
 #include "render_pc/rt_apart.h"
 #include "render_pc/draft/relit_draft_world.h"
 #include "render_pc/rt_light_world.h"
+#include "render_pc/rt_openings.h"
 #include "render_pc/scatter_world.h"
 #include "render_pc/sub_mesh.h"
 #include "render_pc/vertex_buffers.h"
@@ -1204,6 +1205,7 @@ void add_instance(const MeshRef* mesh, uint32_t kind, const maths::Mat4& world, 
     if (id == 0 || rt_light_world::ray_hidden(mesh)) {
         return;
     }
+    rt_openings::glaze(mesh->material()); // (round GLAZING: a painted window's glass open before its material is read)
     const rt::MaterialId material = material_id(mesh->material(), rt);
     push_instance(mesh, id, material, kind, world, rt, light, skinned, &layout);
 }
@@ -1294,6 +1296,7 @@ void add_instance_at(const MeshRef* mesh, State::WorldPlace* at, uint32_t kind, 
     if (hidden) {
         return;
     }
+    rt_openings::glaze(mesh->material()); // (round GLAZING: a painted window's glass open before its material is read)
     const MaterialRef* material = mesh->material();
     if (at->materials != st.materials_dropped || at->material != material) {
         at->material_entry = nullptr;
@@ -3007,6 +3010,7 @@ void record_frame()
     st.placed.clear();
     st.counts = {};
     st.object_place = 0;
+    rt_openings::begin_frame(); // (round GLAZING: the level file's glazing and seals, looked at once a frame)
     record_world(*rt);
     skin_ahead();
     for (const Singleton* instance = first_instance(); instance != nullptr; instance = instance->next()) {
@@ -3023,6 +3027,7 @@ void record_frame()
         const frame_profile::Scope phase("rt_apart");
         record_apart(*rt);
     }
+    rt_openings::record_seals(*rt); // (round GLAZING - LD6: the light file's seals, light rays' alone)
     record_lights();
     st.written.clear();
 }
@@ -3574,6 +3579,7 @@ void mesh_released(const MeshRef* mesh)
 void material_released(const MaterialRef* material)
 {
     rt_apart::material_released(material); // (round PG: the draws kept with it)
+    rt_openings::material_released(material); // (round GLAZING: its glazed texture's user gone)
     rt::RayTracing* rt = backend();
     if (rt == nullptr) {
         return;
@@ -3646,6 +3652,7 @@ void forget_meshes()
         st.clutter.buffer = nullptr;
     }
     st.clutter.tried = false;
+    rt_openings::forget_meshes(*rt); // (round GLAZING: the seals' mesh, made again)
 }
 
 ColourWrite::ColourWrite(Relit relit) : relit_(relit)

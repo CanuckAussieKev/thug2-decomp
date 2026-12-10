@@ -27,7 +27,13 @@
 //         "draft": { ... } }                                    (the draft's note: the game never reads it)
 //     ],
 //     "cards": { "hide": ["7f51d464", "1ef53cb3:edc9ca04"], "show": [] },
-//     "unplaced": [ ... ], "seals": []                          (the draft's / LD6's - not read by the game yet)
+//     "glazing": [                                             (round GLAZING: painted windows whose glass passes rays)
+//       { "id": "clerestory", "material": "950a972b", "texture": "f953ecf7",
+//         "glass": { "rects": [[u0, v0, u1, v1], ...] } | { "key": [r, g, b], "within": 40 },
+//         "by": "hand", "draft": { ... } } ],
+//     "seals": [                                               (round GLAZING - LD6: light-only blockers)
+//       { "id": "gable-south", "polygon": [[x, y, z], ...], "by": "hand" } ],
+//     "unplaced": [ ... ]                                      (the draft's)
 //   }
 //
 // A surface is named by what the level's data calls it, never by memory or vertex order: `sector` - the world mesh's
@@ -55,6 +61,16 @@
 // light_volume_mesh) are listed in `hide` by the draft - a material ("7f51d464": that card material everywhere) or a
 // sector's ("1ef53cb3:edc9ca04": a light volume in that sector). The game hides what the rule hides or `hide` lists,
 // unless `show` lists it (a glow card kept).
+// `glazing`: (round GLAZING) a painted window - a wall texture whose panes are drawn on it - made glass: the texels of its
+// material's first texture that are glass (`rects`: rectangles of the texture, 0 - 1 each way, u then v, the corners
+// included - an authored pane grid; or `key`: within `within` (RGB distance, 0 - 255) of a colour) pass every ray and the
+// draws (their alpha 0: the cut-out path - the alpha test, the rays' alpha test and opacity micromaps), so the sky is seen
+// through the panes and its light comes in. Thin glass counted as an opening for light, as UE5 Lumen and RTX Remix take
+// translucent glass for the sky light. `texture` 0 (absent): the material's first texture whatever it is.
+// `seals`: (round GLAZING - lights-data.md LD6) light-only blockers: a flat polygon (its corners in order, world units)
+// that only the light rays meet - the sun's, the sky's, the lamps', the bounce light's - never a camera ray, a reflection,
+// the collision: a missing wall or roof panel the original hid with its bake (UE5's shadow-only proxy: Visible off,
+// Hidden Shadow on). Never inferred: authored, seen and removed by hand.
 //
 // API-neutral and pure: no file access (the callers read and write the text).
 
@@ -112,6 +128,25 @@ struct LightEntry {
     std::string draft; // (the draft's note, kept as its JSON text - the game never reads it)
 };
 
+// (round GLAZING) A painted window made glass (light_file.h's `glazing`).
+struct LightGlazing {
+    std::string id;
+    uint32_t material = 0;
+    uint32_t texture = 0; // (0: whatever the material's first texture is)
+    std::vector<std::array<float, 4>> rects; // u0, v0, u1, v1 (0 - 1)
+    bool key_given = false;
+    std::array<float, 3> key{}; // (0 - 255)
+    float within = 0.0F;
+    bool by_hand = false;
+    std::string draft;
+};
+// (round GLAZING - LD6) A light-only blocker: a flat polygon.
+struct LightSeal {
+    std::string id;
+    std::vector<std::array<float, 3>> polygon;
+    bool by_hand = false;
+};
+
 struct LightFile {
     uint32_t version = kLightFileVersion;
     uint32_t scene = 0;
@@ -128,6 +163,8 @@ struct LightFile {
     std::vector<std::string> hide; // "material" or "sector:material", 8 hex each
     std::vector<std::string> show;
     std::string unplaced; // (kept as their JSON text: the draft's lights with no surface, for the editor)
+    std::vector<LightGlazing> glazing; // (round GLAZING)
+    std::vector<LightSeal> seals;      // (round GLAZING - LD6)
 };
 
 // The file's name for a level's main scene (no folder).
@@ -200,6 +237,28 @@ bool map_fixture_part(std::span<const LightTriangle> from, std::span<const std::
 // centroid, the triangle (SIZE_MAX: none).
 void match_light_triangles(std::span<const std::array<float, 3>> listed, std::span<const std::array<float, 3>> centroids,
                            std::vector<std::size_t>* matched);
+
+// (round GLAZING) Whether a texel (its RGB, 0 - 255, at texel x, y of a width x height texture) is glass by a glazing:
+// its centre inside one of the rects, or its colour within `within` of the key.
+[[nodiscard]] bool glass_texel(const LightGlazing& glazing, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+                               const std::array<uint8_t, 3>& rgb);
+// A glazed texture's levels (R, G, B, A bytes a texel, rows top first): the first the image's texels with alpha 0 at its
+// glass and 255 elsewhere; each next one half the size (at least 1), its colour the 2 x 2 box filter's, its alpha 0 or 255
+// by the threshold that keeps the first level's share of solid texels (coverage kept - Castano 2010's alpha-tested
+// mipmaps: a far window as open as a near one). `glass_share`: the first level's share of glass texels. Empty for an
+// empty image.
+struct GlazedLevel {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<std::array<uint8_t, 4>> texels;
+};
+[[nodiscard]] std::vector<GlazedLevel> glazed_levels(const LightGlazing& glazing, uint32_t width, uint32_t height,
+                                                     std::span<const std::array<uint8_t, 4>> texels, double* glass_share);
+// The glazing of `material` drawn with `texture` (its first texture's checksum): the file's entry, or null.
+[[nodiscard]] const LightGlazing* glazing_of(const LightFile& file, uint32_t material, uint32_t texture);
+// (round GLAZING - LD6) A seal's triangles: its polygon fanned from its first corner (a polygon of fewer than three
+// corners: none).
+[[nodiscard]] std::vector<LightTriangle> seal_triangles(const LightSeal& seal);
 
 // A card key: "material" or "sector:material" (8 hex each, lower case).
 [[nodiscard]] std::string light_card_key(uint32_t sector, uint32_t material);

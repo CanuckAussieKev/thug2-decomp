@@ -66,6 +66,7 @@ add_library(thug2_render_pc STATIC
     air_world.cpp
     water_geometry.cpp
     rt_light_world.cpp
+    rt_openings.cpp
     lights_mode.cpp
     draft/relit_bake.cpp
     draft/relit_draft_world.cpp

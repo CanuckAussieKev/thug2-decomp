@@ -759,6 +759,9 @@ void main()
     vec3 origin = fog.map_centre.xyz + fog.map_side.xyz * uv.x + fog.map_up.xyz * uv.y - down * fog.map_centre.w;
     float reach = fog.map_centre.w + fog.map_up.w;
     uint mask = uint(fog.flags.y) & 0xFFu;
+    if ((mask & 0x05u) != 0u) {
+        mask |= 0x10u; // (round GLAZING: the light file's seals stop the sun's light in the air too)
+    }
     rayQueryEXT query;
 #ifdef CUTOUTS
     rayQueryInitializeEXT(query, u_scene, 0u, mask, origin, 0.0, down, reach);

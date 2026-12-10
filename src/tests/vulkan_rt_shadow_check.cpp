@@ -57,6 +57,7 @@
 #include "gpu_vulkan/vulkan_context.h"
 #include "gpu_vulkan/vulkan_loader.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "tests/check_window.h"
 #include "tests/no_error_dialogs.h"
@@ -180,6 +181,9 @@ World first_world()
         {.low = {-15.0, 12.0, -15.0}, .high = {15.0, 30.0, 15.0}, .colour = 0xFF5078B4, .mask = render::vulkan::kMaskWorld},
         {.low = {38.0, 0.0, 28.0}, .high = {54.0, 24.0, 44.0}, .colour = 0xFFB45050, .mask = render::vulkan::kMaskObjects},
         {.low = {-62.0, 0.0, 30.0}, .high = {-46.0, 20.0, 46.0}, .colour = 0xFF50B450, .mask = kMaskNever},
+        // (round GLAZING) a seal: a light-only quad (never drawn - the camera sees through it) whose shadow the pass draws
+        {.low = {-60.0, 40.0, -20.0}, .high = {-36.0, 40.0, 4.0}, .colour = 0xFF000000,
+         .mask = render::vulkan::kMaskLightOnly},
     };
     made.meshes.resize(made.solids.size());
     made.eye = {10.0, 120.0, 150.0};
@@ -345,8 +349,12 @@ struct Answer {
 };
 
 // Whether a ray from `origin` along `direction` meets a caster.
+// (a light ray's mask takes the seals - light-only - with the world: vulkan_rt_scene.cpp ray_blocked)
 bool caster_hit(const Vec3& origin, const Vec3& direction, uint32_t casters)
 {
+    if ((casters & (render::vulkan::kMaskWorld | render::vulkan::kMaskAlphaTested)) != 0) {
+        casters |= render::vulkan::kMaskLightOnly;
+    }
     return std::ranges::any_of(world().solids, [&](const Solid& solid) {
         return (solid.mask & casters) != 0 && intersect(solid, {.origin = origin, .direction = direction}).distance < kNoHit;
     });
@@ -385,6 +393,9 @@ Answer reference(const View& view, Pixel pixel, uint32_t casters, bool sky)
     const std::vector<Solid>& solids = world().solids;
     const Vec3& eye = world().eye;
     for (std::size_t index = 0; index < solids.size(); ++index) {
+        if (core::at(solids, index).mask == render::vulkan::kMaskLightOnly) {
+            continue; // (a seal: the camera's rays don't see it)
+        }
         const Hit hit = intersect(core::at(solids, index), {.origin = eye, .direction = direction});
         if (hit.distance < nearest.distance) {
             nearest = hit;
@@ -638,7 +649,8 @@ bool make_bottom(render::vulkan::Backend& state, Scene* scene, std::span<const s
 bool make_scene(render::vulkan::Backend& state, Scene* scene)
 {
     std::vector<VkAccelerationStructureInstanceKHR> instances;
-    for (const uint32_t mask : {render::vulkan::kMaskWorld, render::vulkan::kMaskObjects, kMaskNever}) {
+    for (const uint32_t mask :
+         {render::vulkan::kMaskWorld, render::vulkan::kMaskObjects, kMaskNever, render::vulkan::kMaskLightOnly}) {
         std::vector<std::size_t> solids;
         for (std::size_t index = 0; index < world().solids.size(); ++index) {
             if (core::at(world().solids, index).mask == mask && !drawn_triangles(index).empty()) {
@@ -743,6 +755,9 @@ void draw_scene(render::Gpu& gpu, const Rect& rect)
     gpu.set_stage_state(0, GpuStageState::kAlphaArg1, value::kArgDiffuse);
     std::vector<ColourVertex> vertices;
     for (std::size_t index = 0; index < world().solids.size(); ++index) {
+        if (core::at(world().solids, index).mask == render::vulkan::kMaskLightOnly) {
+            continue; // (a seal isn't drawn)
+        }
         for (const std::array<float, 3>& corner : drawn_triangles(index)) {
             vertices.push_back({.position = corner, .colour = core::at(world().solids, index).colour});
         }

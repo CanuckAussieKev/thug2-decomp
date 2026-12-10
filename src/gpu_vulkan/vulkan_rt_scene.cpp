@@ -1402,7 +1402,9 @@ InstanceShape shape_of(const rt::Instance& given, bool alpha_tested)
     // (a transparent instance casts only when it is also alpha tested - render_pc's cut-out blended materials - and its
     // alpha test can reject texels)
     const bool cut_out = (given.flags & rt::kTransparent) != 0 && alpha_tested;
-    if ((given.flags & rt::kAddsLight) != 0) {
+    if ((given.flags & rt::kLightOnly) != 0) {
+        mask = kMaskLightOnly; // (round GLAZING: a seal - the light rays' alone)
+    } else if ((given.flags & rt::kAddsLight) != 0) {
         mask = kMaskAddsLight; // (round PT-B: light passes it whole - rt_surface_class.h)
     } else if (((given.flags & rt::kTransparent) != 0 && !cut_out) || (given.flags & rt::kCastsShadow) == 0) {
         mask = kMaskNoShadow;
@@ -3139,10 +3141,20 @@ bool cutout_kept(uint instance, uint primitive, uint id, vec2 barycentrics)
 // (round NOBIAS3 - defined below) whether a candidate is a blended layer lying on the surface the ray leaves
 // (ray_light_leaving's face): the world's seen-through instances only
 bool layer_of_origin(uint instance, uint primitive, mat4x3 to_world, vec3 dir, float t);
+// (round GLAZING) A light file's seal (rt::kLightOnly - vulkan_rt_scene.h kMaskLightOnly): every light ray that asks for the
+// world's surfaces (0x01 / 0x04) meets it - a light-only blocker; a camera ray or a reflection never asks for it. A
+// visibility from the eye (an emitter's splat seen by the camera) adds RAY_EYE_SIGHT (above the masks' 8 bits): no seal.
+const uint RAY_LIGHT_ONLY = 0x10u;
+const uint RAY_EYE_SIGHT = 0x200u;
 bool ray_blocked(uint mask, vec3 origin, vec3 direction, float reach)
 {
     if (mask == 0u || reach <= 0.0) {
         return false;
+    }
+    if ((mask & RAY_EYE_SIGHT) != 0u) {
+        mask &= 0xFFu;
+    } else if ((mask & 0x05u) != 0u) {
+        mask |= RAY_LIGHT_ONLY;
     }
     // (round NOBIAS3) A cut-out blended layer (a blended material that also alpha-tests: render_pc's cut-out blended
     // materials cast - shape_of) lying on the ray's own surface is that surface's material layer, as the camera's rays

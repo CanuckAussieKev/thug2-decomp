@@ -2207,7 +2207,7 @@ void main()
     }
     // (the eye sees its centre: the camera's surfaces and cut-outs before it)
     float reach = distance - ray_offset(centre);
-    if (reach > 0.0 && ray_blocked(LIGHT_RAYS, pass.eye.xyz, -dir, reach)) {
+    if (reach > 0.0 && ray_blocked(LIGHT_RAYS | RAY_EYE_SIGHT, pass.eye.xyz, -dir, reach)) {
         return;
     }
     // its mean radiance: the lattice's points, the emission map at a cell's level (the scan's - vulkan_light_list.cpp)
