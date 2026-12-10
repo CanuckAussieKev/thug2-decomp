@@ -38,7 +38,8 @@ constexpr std::size_t kCaptionSize = 0x200;
 using script::Struct;
 
 // Names (checksums).
-constexpr uint32_t kTextBlockElement = 0x40D92263, kFont = 0x2F6BF72D, kInnerAlign = 0x67E093E4;
+constexpr uint32_t kTextBlockElement = 0x40D92263, kTextElement = 0x5200DFB6, kFont = 0x2F6BF72D;
+constexpr uint32_t kInnerAlign = 0x67E093E4;
 constexpr uint32_t kInternalScale = 0x1FE341D2, kLineSpacing = 0xE3FA22FC, kMayGrow = 0x322839A2;
 constexpr uint32_t kText = 0xC4745838, kBlurEffect = 0xD1653C6C, kNoBlurEffect = 0x4B73E4F8;
 constexpr uint32_t kHaloColor = 0x4F0E1182, kShadowOffs = 0x2A1FE0CC, kShadow = 0x8A897DD2;
@@ -98,6 +99,27 @@ void delete_blur(SmearEffect* blur)
     }
 }
 
+// NOT ORIGINAL - the block's lines are the text elements change_caption made for it, nothing else among its children.
+// The original took every child for a line; a script can parent any element to a text block (THPS4's goal scripts
+// put the key-combo text block under the goal text block, current_goal), and the original then worked on that
+// element as a line - SetScreenElementProps on the goal text freed "text objects" read out of a text block's fields.
+// `widget` as a line of the block, or null.
+LabelWidget* line_of(UiWidget* widget)
+{
+    if (widget == nullptr || widget->kind_tag() != kTextElement) {
+        return nullptr;
+    }
+    auto* line = core::down_cast<LabelWidget>(widget);
+    return line->block_line() ? line : nullptr;
+}
+// The first of the block's lines from `widget` on (it or a later sibling), or null.
+UiWidget* line_from(UiWidget* widget)
+{
+    while (widget != nullptr && line_of(widget) == nullptr) {
+        widget = widget->following().get_pull();
+    }
+    return widget;
+}
 LabelWidget* as_text(UiWidget* widget) { return core::down_cast<LabelWidget>(widget); }
 
 } // namespace
@@ -170,11 +192,12 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
     UiTree* manager = UiTree::sole();
     set_focus_sent(0);
     {
+        // (its lines only: an element a script put under the block stays)
         ElementPtr child;
-        child.assign_value(eldest().get_pull());
+        child.assign_value(line_from(eldest().get_pull()));
         while (child) {
             ElementPtr next;
-            next.assign_value(child->following().get_pull());
+            next.assign_value(line_from(child->following().get_pull()));
             manager->dismantle_part(child->ident(), true, false, nullptr);
             child.assign_value(next.get_pull());
         }
@@ -245,6 +268,7 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
         memory->enter_heap_scope(memory->front_end_heap());
         gsl::owner<frontend::LabelWidget*> line{memory::make_owned<LabelWidget>()};
         memory::Hub::get_pull()->leave_heap_scope();
+        line->set_block_line();
         manager->enrol_subject(line);
         {
             ElementPtr child;
@@ -276,10 +300,10 @@ bool ParagraphWidget::fetch_caption(char* out, int size)
     *out = 0;
     int total = 0;
     ElementPtr child;
-    child.assign_value(eldest().get_pull());
+    child.assign_value(line_from(eldest().get_pull()));
     while (child) {
         ElementPtr next;
-        next.assign_value(child->following().get_pull());
+        next.assign_value(line_from(child->following().get_pull()));
         const char* text = as_text(child.get_pull())->chars();
         total += static_cast<int>(std::strlen(text));
         if (next) {
@@ -302,10 +326,10 @@ int ParagraphWidget::fetch_magnitude()
 {
     int total = 0;
     ElementPtr child;
-    child.assign_value(eldest().get_pull());
+    child.assign_value(line_from(eldest().get_pull()));
     while (child) {
         ElementPtr next;
-        next.assign_value(child->following().get_pull());
+        next.assign_value(line_from(child->following().get_pull()));
         total += static_cast<int>(std::strlen(as_text(child.get_pull())->chars()));
         if (next) {
             ++total;
@@ -365,7 +389,7 @@ bool ParagraphWidget::join_onto(const char* text, bool enforce_max_width, bool l
 void ParagraphWidget::update_lines()
 {
     ElementPtr child;
-    child.assign_value(eldest().get_pull());
+    child.assign_value(line_from(eldest().get_pull()));
     while (child) {
         LabelWidget* line = as_text(child.get_pull());
         if (blur_) {
@@ -386,7 +410,7 @@ void ParagraphWidget::update_lines()
         line->set_shadow_y(shadow_y_);
         std::memcpy(line->shadow_rgba().data(), shadow_rgba_.data(), 4);
         line->set_override_rgba(override_rgba_);
-        child.assign_value(child->following().get_pull());
+        child.assign_value(line_from(child->following().get_pull()));
     }
 }
 
@@ -479,7 +503,7 @@ void ParagraphWidget::blend_towards(Struct* params)
         int ms = 0;
         const SmearEffect::Settings* target = blur_->set_from_params(params, &ms);
         ElementPtr child;
-        child.assign_value(eldest().get_pull());
+        child.assign_value(line_from(eldest().get_pull()));
         while (child) {
             // each line's blur displaced towards the block's middle by how far its middle is from it
             SmearEffect::Settings settings = *target;
@@ -489,7 +513,7 @@ void ParagraphWidget::blend_towards(Struct* params)
             core::at(settings.max_displacement_, 1) = static_cast<float>(
                 (offset * core::at(target->bottom_scales_, 1)) - offset + core::at(settings.max_displacement_, 1));
             as_text(child.get_pull())->blur()->set_target(&settings, ms);
-            child.assign_value(child->following().get_pull());
+            child.assign_value(line_from(child->following().get_pull()));
         }
     }
     UiWidget::blend_towards(params);
@@ -504,7 +528,7 @@ void ParagraphWidget::tick_frame()
     auto y = static_cast<float>((static_cast<double>(level_y()) - lines_height_) *
                                 (static_cast<double>(inner_align_v_) + get_one()) * get_half());
     ElementPtr child;
-    child.assign_value(eldest().get_pull());
+    child.assign_value(line_from(eldest().get_pull()));
     for (int i = 0; i < rows_filled_; ++i) {
         child->change_alignment(inner_align_h_, -1.0F);
         uint32_t rgba = 0;
@@ -513,7 +537,7 @@ void ParagraphWidget::tick_frame()
         auto x = static_cast<float>((static_cast<double>(inner_align_h_) + get_one()) * span() * get_half());
         child->change_location(x, y, false);
         y = static_cast<float>((static_cast<double>(child->level_y()) * internal_scale_ * line_spacing_) + y);
-        child.assign_value(child->following().get_pull());
+        child.assign_value(line_from(child->following().get_pull()));
     }
     update_lines();
 }
