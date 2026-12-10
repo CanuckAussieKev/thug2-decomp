@@ -15,6 +15,7 @@
 
 #include "engine/file/disk.h"
 #include "engine/file/data_overlay.h"
+#include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/dbg.h"
 #include "engine/memory/mem.h"
@@ -364,7 +365,7 @@ void add_stream_packs(std::vector<WadEntry>& out)
         pack_wads().push_back(wad);
         const size_t before = out.size();
         read_stream_index(index, wad_stat.size, pack, out, true);
-        debug::printf("stream pack %s: %u streams\n", wad.c_str(), static_cast<uint32_t>(out.size() - before));
+        get_log("stream pack %s: %u streams", wad.c_str(), static_cast<uint32_t>(out.size() - before));
     }
 }
 
