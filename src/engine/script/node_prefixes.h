@@ -76,8 +76,9 @@ private:
 
 // The tables of all node arrays (the instance at 0x006F0D80, made by the first add_node_array_prefixes).
 struct PrefixTables {
-    // 0x0045C700: the table of node array `name` (a global array of nodes), made and put first.
-    void add_node_array(uint32_t name);
+    // 0x0045C700: the table of node array `name` (a global array of nodes), made and put first. NOT ORIGINAL
+    // `first`: only its nodes from that index on (nodes appended to a loaded array - ported_career.cpp).
+    void add_node_array(uint32_t name, uint32_t first = 0);
     // 0x0045CDF0: the tables of node array `name` destroyed.
     void remove_node_array(uint32_t name);
     // 0x0045BE90: the names of the nodes with `prefix` in every node array (in a static buffer; `count` = how
@@ -94,7 +95,7 @@ private:
 PrefixTables*& node_prefixes();
 
 // 0x0045C900: AddNodeArray(name) on the script heap (the instance made first if need be).
-void add_node_array_prefixes(uint32_t name);
+void add_node_array_prefixes(uint32_t name, uint32_t first = 0);
 // 0x0045CE40: remove_node_array(name).
 void remove_node_array_prefixes(uint32_t name);
 // 0x0045BF90: get_nodes on the instance.

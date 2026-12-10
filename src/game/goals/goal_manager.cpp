@@ -52,6 +52,7 @@ constexpr uint32_t kGoalManagerShowGoalPoints = 0x888EF05E; // GoalManager_ShowG
 constexpr uint32_t kGoalManagerParams = 0x23D4170A;         // GoalManager_Params
 constexpr uint32_t kSkillTiers = 0xB13D98D3;                // difficulty_levels
 constexpr uint32_t kGoalsClassic = 0xE8E7DBAD;              // goals_classic
+constexpr uint32_t kIsClassic = 0x5A2C589A;                 // is_classic
 constexpr uint32_t kAlwaysInitializeGoal = 0x4E863E93;      // always_initialize_goal
 constexpr uint32_t kGoalCreateProsetGeom = 0xB3108A05;      // goal_create_proset_geom
 constexpr uint32_t kName = 0xA1DC81F9;                      // Name
@@ -222,7 +223,10 @@ bool GoalManager::fail_objective(uint32_t id)
         return false;
     }
     goal->lose();
-    if (game_mode()->get_name_key() == kClassic ||
+    // NOT ORIGINAL: classic's rules by the mode's is_classic flag, not its name (the original compares the name with
+    // classic) - the ported classic careers' mode (portedclassic: classic's rules, is_classic 1) re-engages a failed
+    // goal as classic does. In THUG2's own modes only classic has is_classic, so they are unchanged. Round SUBHOUSES.
+    if (game_mode()->is_true(kIsClassic) ||
         (game_mode()->get_name_key() == kNetGoalAttack && game_mode()->get_goals_mode() == kGoalsClassic)) {
         engage_objective(id, false);
     }
@@ -299,7 +303,9 @@ void GoalManager::prepare_every_objective()
         if (parents->objective_key_ != 0U) {
             continue;
         }
-        if (game_mode()->get_name_key() == kClassic || !goal->has_won() ||
+        // NOT ORIGINAL: is_classic, not the name classic (as fail_objective) - a won goal is prepared again in
+        // every mode on classic's rules, portedclassic's too.
+        if (game_mode()->is_true(kIsClassic) || !goal->has_won() ||
             params->has_bare_flag(kAlwaysInitializeGoal) || params->has_bare_flag(kEditedGoal)) {
             goal->prepare_all();
         }

@@ -151,7 +151,7 @@ void PrefixTable::compact()
 }
 
 // 0x0045C700
-void PrefixTables::add_node_array(uint32_t name)
+void PrefixTables::add_node_array(uint32_t name, uint32_t first)
 {
     // (The original first walks to the end of the list, and does nothing with it.)
     void* memory = memory::alloc_zeroed(sizeof(PrefixTable));
@@ -162,7 +162,7 @@ void PrefixTables::add_node_array(uint32_t name)
     table->set_node_array(name);
     Array* nodes = script::fetch_list(name);
     const uint32_t count = nodes->extent();
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = first; i < count; ++i) {
         auto* node = nodes->struct_at(i);
         uint32_t node_name = 0;
         node->read_hash_value(kName, &node_name, 0);
@@ -252,7 +252,7 @@ std::span<const uint32_t> PrefixTables::get_nodes(uint32_t prefix)
 }
 
 // 0x0045C900
-void add_node_array_prefixes(uint32_t name)
+void add_node_array_prefixes(uint32_t name, uint32_t first)
 {
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->script_heap());
@@ -263,7 +263,7 @@ void add_node_array_prefixes(uint32_t name)
         }
         node_prefixes() = tables;
     }
-    node_prefixes()->add_node_array(name);
+    node_prefixes()->add_node_array(name, first);
     memory::Hub::get_pull()->leave_heap_scope();
 }
 

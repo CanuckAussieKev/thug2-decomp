@@ -12,7 +12,9 @@ namespace frontend {
 struct SmearEffect;
 
 // TextBlockElement (vtable 0x0064A264, 0x1C4 bytes): text wrapped into lines that fit the element's width, each
-// line a text element child. Its blur, shadow and colour overrides are passed on to the lines.
+// line a text element child. Its blur, shadow and colour overrides are passed on to the lines. NOT ORIGINAL: the lines
+// are the text elements it made (LabelWidget::block_line); another element a script parents to it is a child, not a
+// line - the original took every child for a line.
 class ParagraphWidget final : public UiWidget {
 public:
     ParagraphWidget(const ParagraphWidget&) = delete;

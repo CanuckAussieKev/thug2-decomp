@@ -514,6 +514,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         return false;
     }
     uint32_t count = nodes->extent();
+    const uint32_t first_added = count;
     std::vector<script::Struct*> added;
     added.reserve(source->extent());
     uint32_t replaced = 0;
@@ -542,8 +543,6 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     }
     if (added.empty()) {
         if (replaced != 0U) {
-            level_nodes::remove_node_array_prefixes(array_name);
-            level_nodes::add_node_array_prefixes(array_name);
             objects::PathManager::sole()->number_paths();
         }
         get_log("ported career: %u level nodes replaced, none added", replaced);
@@ -562,9 +561,11 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         manager->hash_node_in(checksums::Name{array_name}, count, node);
         ++count;
     }
-    // (Create / Kill prefix= look the names up in the array's prefix tables: made again with the new nodes)
-    level_nodes::remove_node_array_prefixes(array_name);
-    level_nodes::add_node_array_prefixes(array_name);
+    // (Create / Kill prefix= look the names up in the array's prefix tables: the added nodes get a table of their own,
+    // the level's is kept - a replaced node has the name and the index it had. Round SUBHOUSES: the level's table made
+    // again here lost every level name whose text the script tables no longer hold - Suburbia's career `Kill
+    // prefix="BOARDED_"` found nothing and the houses stayed boarded)
+    level_nodes::add_node_array_prefixes(array_name, first_added);
     objects::PathManager::sole()->number_paths();
     get_log("ported career: %zu career nodes added to the level's node array (%u nodes now), %u level nodes replaced",
             added.size(), count, replaced);
