@@ -31,8 +31,11 @@ enum class Kind : uint8_t {
     kKeyboard, // the on-screen keyboard (a vertical menu of horizontal rows of keys): the text typed, the keys
     kStats,    // the skater's stats (EDIT STATS / STATS: classic_stats_vmenu, the story's sub_vmenu + sub_vmenu2): each
                // stat's value as the game's stars show it, the points left; Left / Right are the game's own
+    kGoals, // NOT ORIGINAL (round GOALSUI) - a level's goals: classic mode's end-of-run list and VIEW GOALS (no menu:
+            // the screen's own pad handlers continue), the story's VIEW GOALS list (its menu's items are the goals) -
+            // the level's name, each goal with its state, the count won
 };
-const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats" ("" for None)
+const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals" ("" for None)
 
 // One child of the menu as read.
 struct ItemRead {
@@ -123,6 +126,9 @@ const ItemStyle* menu_item_style(uint32_t item_id);
 // career_options_vmenu, and main_menu - make_new_roundbar_menu's own id: CREATE-A-MODES, the skate shop's menu...).
 bool front_end_menu(uint32_t menu_id);
 
+// A goals screen row's state (Kind::Goals): as the game's goal manager has it (game/goals/goal_view.h).
+enum class GoalMark : uint8_t { kNone, kOpen, kWon, kWonThisRun, kLocked, kUnseen };
+
 struct Row {
     std::string label;
     std::string value;
@@ -137,6 +143,9 @@ struct Row {
     // (Kind::Stats: the value 0-10, the stars earned (>= value; the story's), the column - index is -1 for a row of
     // the column not taking the pad)
     int stat_value_ = -1, stat_cap_ = -1, stat_column_ = 0;
+    // (Kind::Goals: the goal's state - GoalMark - and its reward points, 0 none)
+    GoalMark goal = GoalMark::kNone;
+    int reward = 0;
 };
 
 struct View {
@@ -171,6 +180,10 @@ struct View {
     int points = -1;
     bool stats_editing_ = false;
     int stat_columns_ = 1;
+    // (Kind::Goals: the goals won and listed - the timed run and the story's "no goals" line not counted -, whether it
+    // is the end of a run (the hint continues rather than goes back))
+    int goals_won_ = 0, goals_total_ = 0;
+    bool goals_end_run_ = false;
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB
@@ -205,6 +218,23 @@ View get_build(const MenuRead& read, const Policy& policy);
 // generic menu (a plain list: its title, every item - in its own words, the words of what it does, else numbered -, the
 // screen's other words), never as the game drew it.
 View get_generic(const MenuRead& read, const Policy& policy);
+
+// A goals screen (Kind::Goals): one goal as read (the glue reads them from the goal manager).
+struct GoalRead {
+    std::string text; // (raw: the game's escapes)
+    GoalMark mark = GoalMark::kOpen;
+    int reward = 0;
+    int index = -1;       // the menu's child index (the story's list; -1: no menu - classic's)
+    bool focusable = true;
+};
+struct GoalsRead {
+    std::string level; // the level's name ("" none)
+    std::vector<GoalRead> goals;
+    int selected = -1;  // an index into goals (-1: none)
+    bool end_run = false;
+    bool in_level = true;
+};
+View get_goals(const GoalsRead& read);
 
 // The view held over a few frames: a screen comes up once it has been there kFramesToShow frames in a row (no flicker
 // while the original builds its screens one element at a time; the pause menu, made in one go, at once) and goes once

@@ -168,6 +168,8 @@ const char* kind_name(Kind kind)
         return "keyboard";
     case Kind::kStats:
         return "stats";
+    case Kind::kGoals:
+        return "goals";
     }
     return "";
 }
@@ -773,6 +775,39 @@ View get_generic(const MenuRead& read, const Policy& policy)
                 view.lines.push_back(clean);
             }
         }
+    }
+    view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
+    return view;
+}
+
+View get_goals(const GoalsRead& read)
+{
+    View view;
+    view.kind = Kind::kGoals;
+    view.over_game_ = read.in_level;
+    view.goals_end_run_ = read.end_run;
+    view.title = read.level.empty() ? std::string(text_tools::kTitleGoals) : clean_text(read.level);
+    for (size_t i = 0; i < read.goals.size(); ++i) {
+        const GoalRead& goal = core::at(read.goals, i);
+        Row row;
+        row.label = clean_text(goal.text);
+        row.goal = goal.mark;
+        row.reward = goal.reward;
+        row.focusable = goal.focusable;
+        row.index = goal.index;
+        if (row.label.empty()) {
+            continue;
+        }
+        if (std::cmp_equal(read.selected, i)) {
+            view.selected = static_cast<int>(view.rows.size());
+        }
+        if (goal.mark != GoalMark::kNone) {
+            ++view.goals_total_;
+            if (goal.mark == GoalMark::kWon || goal.mark == GoalMark::kWonThisRun) {
+                ++view.goals_won_;
+            }
+        }
+        view.rows.push_back(std::move(row));
     }
     view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
     return view;

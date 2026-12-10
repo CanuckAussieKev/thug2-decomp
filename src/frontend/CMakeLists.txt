@@ -16,6 +16,7 @@ add_library(thug2_frontend STATIC
     new_frontend_draw_parts.cpp
     new_frontend_draw_shapes.cpp
     new_frontend_draw_text.cpp
+    new_frontend_draw_goals.cpp
     new_frontend_game.cpp
     new_frontend_mirror.cpp
     new_frontend_model.cpp

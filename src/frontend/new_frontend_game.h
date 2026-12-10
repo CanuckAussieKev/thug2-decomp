@@ -32,6 +32,8 @@ const char* anchor_name(Anchor anchor);
 Anchor at_hand(modules::FrontEnd* front_end);
 // The game mode's name ("singlesession", "freeskate", "career", "classic", "net"...; "" before there is one).
 std::string active_ruleset_label();
+// Whether the game mode has classic mode's rules (its is_classic: classic, and the ported classic careers).
+bool classic_rules();
 // A network game, online, or a network game mode: the new front end leaves those to the original screens.
 bool net_session();
 

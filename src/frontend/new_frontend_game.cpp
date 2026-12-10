@@ -95,6 +95,12 @@ bool net_session()
     return active_ruleset_label().starts_with("net");
 }
 
+bool classic_rules()
+{
+    goals::MatchRules* mode = goals::game_mode();
+    return mode != nullptr && mode->is_true(name_hash("is_classic"));
+}
+
 UiWidget* get_find(uint32_t id)
 {
     if (!UiTree::sole() || (id == 0U)) {
