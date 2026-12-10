@@ -10,7 +10,14 @@ export const randomRange = (a: number, b: number, second = false) => [
     ...word(a),
     ...word(b),
 ];
-export function randomChoice(op: number, choices: number[][], weights = choices.map(() => 1)): number[] {
+// lastJump false: the last choice runs straight on into the join, as the game's compiler writes it (the others jump
+// past it) - a Random value last in an enclosing Random's branch is then followed at once by that branch's jump.
+export function randomChoice(
+    op: number,
+    choices: number[][],
+    weights = choices.map(() => 1),
+    lastJump = true,
+): number[] {
     const bytes = [op, ...word(choices.length), ...weights.flatMap((w) => [w & 255, w >>> 8])];
     const table = bytes.length,
         exits: number[] = [];
@@ -18,7 +25,9 @@ export function randomChoice(op: number, choices: number[][], weights = choices.
     const jump = (field: number, target: number) => bytes.splice(field, 4, ...word(target - field - 4));
     choices.forEach((choice, i) => {
         jump(table + 4 * i, bytes.length);
-        bytes.push(...choice, 0x2e, 0, 0, 0, 0);
+        bytes.push(...choice);
+        if (!lastJump && i === choices.length - 1) return;
+        bytes.push(0x2e, 0, 0, 0, 0);
         exits.push(bytes.length - 4);
     });
     for (const field of exits) jump(field, bytes.length);

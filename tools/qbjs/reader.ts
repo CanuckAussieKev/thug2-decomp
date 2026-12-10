@@ -388,7 +388,12 @@ function qbReader(bytes: Uint8Array, source: string, limits: ReaderLimits) {
                     eol();
                     lined = true;
                 }
-                if (b[p] === 0x2e) {
+                // (the last choice may end with a jump to the join too; a 2E at or past the join the others jump to
+                // belongs to the code around the Random - a Random value as the last thing in an enclosing Random's
+                // branch is followed straight by that branch's own jump: THPS4's seals, pitch=Random(...) in
+                // Random(...) - the interpreter just follows the jumps, resolve_random_jumps)
+                const atJoin = i === count - 1 && ends.length > 0 && p >= Math.min(...ends);
+                if (b[p] === 0x2e && !atJoin) {
                     ++p;
                     const field = p;
                     ends.push(field + 4 + word());
