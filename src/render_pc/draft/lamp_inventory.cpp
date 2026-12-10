@@ -956,6 +956,32 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         }
     }
     std::map<const TextureImage*, RuleTexture> rule_textures;
+    // (painted_band) each material's world area, m^2
+    std::map<uint32_t, float> material_m2;
+    for (const relit_draft_world::InventoryMesh& m : meshes) {
+        const MaterialRef* material = m.mesh != nullptr ? m.mesh->material() : nullptr;
+        if (material == nullptr || m.read == nullptr) {
+            continue;
+        }
+        const std::vector<Vec3>& p = m.read->positions;
+        double area = 0.0;
+        for (const std::array<uint32_t, 3>& t : m.read->triangles) {
+            if (t[0] >= p.size() || t[1] >= p.size() || t[2] >= p.size()) {
+                continue;
+            }
+            const Vec3& a = core::at(p, t[0]);
+            const Vec3& b = core::at(p, t[1]);
+            const Vec3& c = core::at(p, t[2]);
+            const std::array<double, 3> e1{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+            const std::array<double, 3> e2{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            const double cx = (e1[1] * e2[2]) - (e1[2] * e2[1]);
+            const double cy = (e1[2] * e2[0]) - (e1[0] * e2[2]);
+            const double cz = (e1[0] * e2[1]) - (e1[1] * e2[0]);
+            area += 0.5 * std::sqrt((cx * cx) + (cy * cy) + (cz * cz));
+        }
+        constexpr double kSquareMetresPerUnit = 1.0 / (39.37 * 39.37);
+        material_m2[material->checksum()] += static_cast<float>(area * kSquareMetresPerUnit);
+    }
     DraftCounts counts;
     std::vector<const Lamp*> unplaced;
     for (const Lamp& l : inv.lamps) {
@@ -1050,10 +1076,13 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         const RuleTexture look =
             rule_texture(rule_material != nullptr ? core::at(rule_material->textures(), 0) : nullptr, &rule_textures);
         const bool texel_light = d.kind == rt::EmitterKind::kTextured || d.kind == rt::EmitterKind::kGlow;
-        if (texel_light && rule_material != nullptr && rt::painted_band(look.brightest)) {
-            ++counts.no_fitting; // (a painted band in a surface's texture: no fitting - left out)
-            get_log("lights draft: lamp %zu (%s) left out - no fitting: its texture's brightest texels %.2f of white",
-                    l.index, light.id.c_str(), static_cast<double>(look.brightest));
+        const float panel_m2 = rule_material != nullptr ? material_m2[rule_material->checksum()] : 0.0F;
+        if (texel_light && rule_material != nullptr && rt::painted_band(look.brightest, panel_m2, l.area)) {
+            ++counts.no_fitting; // (a painted band in a panel's texture: no fitting - left out)
+            get_log("lights draft: lamp %zu (%s) left out - no fitting: its texture's brightest texels %.2f of white, "
+                    "its material %.0f m^2 to its %.2f",
+                    l.index, light.id.c_str(), static_cast<double>(look.brightest), static_cast<double>(panel_m2),
+                    static_cast<double>(l.area));
             continue;
         }
         const std::array<float, 3> vertex_colour =

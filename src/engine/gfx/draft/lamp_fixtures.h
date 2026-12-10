@@ -176,11 +176,14 @@ inline constexpr float kHotNits = 1700.0F;
 // the bake's sky share said (Foundry's open gables let its rays out: its pendant reflectors were taken for bulbs outdoors).
 inline constexpr float kRoofReach = 60.0F; // m
 [[nodiscard]] bool high_bay_fitting(LampFixture kind, bool roofed, float copies_mount);
-// A lamp with no fitting: a light the bake found in a texture's lamp texels (or a glow over them) whose brightest texels
-// are a painted surface's mid-tone - under kLeastLampTexel of white. A lit fitting's face is the brightest thing its
-// texture shows (the art drew lamps near white: Foundry's tubes 254, its high bays 255); a lighter band painted in a
-// panel (Foundry's quarter pipe a2e1327f: its brightest 146) is no lamp.
+// A lamp with no fitting: a light the bake found in a texture's lamp texels (or a glow over them) on a surface that is
+// a panel, not a fitting - its material covers kPanelShare times the lamp's area or more (Foundry's quarter pipe
+// e4056ebc: the "tube" a band of it) - and whose brightest texels are a painted surface's mid-tone, under kLeastLampTexel
+// of white. A lit fitting's face is the brightest thing its texture shows (the art drew lamps near white: Foundry's
+// tubes 254, its high bays 255); a lighter band painted in a panel (a2e1327f: its brightest 146) is no lamp. Both are
+// needed: a street light's or a neon's own small material with a dim texture (its glow from its vertex colours) stays.
 inline constexpr float kLeastLampTexel = 0.75F;
-[[nodiscard]] bool painted_band(float brightest_texel);
+inline constexpr float kPanelShare = 20.0F;
+[[nodiscard]] bool painted_band(float brightest_texel, float material_m2, float lamp_m2);
 
 } // namespace render::rt

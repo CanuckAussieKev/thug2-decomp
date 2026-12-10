@@ -473,7 +473,10 @@ void drafter_rules()
                !rt::high_bay_fitting(rt::LampFixture::kBulb, true, 5.8F) &&
                !rt::high_bay_fitting(rt::LampFixture::kSign, true, 12.0F),
            "a high bay: roofed and its copies hung 7.62 m up - not outdoors, not low, not a sign");
-    expect(rt::painted_band(146.0F / 255.0F) && !rt::painted_band(254.0F / 255.0F), "a painted band (146) no fitting, a tube (254) one");
+    expect(rt::painted_band(146.0F / 255.0F, 400.0F, 1.5F) && !rt::painted_band(254.0F / 255.0F, 400.0F, 1.5F) &&
+               !rt::painted_band(110.0F / 255.0F, 3.0F, 1.0F),
+           "a painted band (146, on a 400 m^2 panel) no fitting; a tube (254) one; a street light's dim head (its own "
+           "small material) one");
 }
 
 int main()

@@ -165,6 +165,9 @@ bool high_bay_fitting(LampFixture kind, bool roofed, float copies_mount)
     return roofed && copies_mount >= kHighBayMount;
 }
 
-bool painted_band(float brightest_texel) { return brightest_texel < kLeastLampTexel; }
+bool painted_band(float brightest_texel, float material_m2, float lamp_m2)
+{
+    return brightest_texel < kLeastLampTexel && lamp_m2 > 0.0F && material_m2 >= kPanelShare * lamp_m2;
+}
 
 } // namespace render::rt
