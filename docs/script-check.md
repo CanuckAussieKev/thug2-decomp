@@ -117,7 +117,7 @@ where the arm is forced.
 - Each run starts with no stored `RandomNoRepeat` / `RandomPermute` state (both languages share the game's pool), so a
   job made again takes the same path - forcing a decision by its number needs that.
 - A boot file whose scripts the game has since redefined or removed (the front end's level file) is loaded again for
-  its module, as a level's is. With `new_frontend=1` / `anteara_mod=1` the overlay's `front_end` / `anteara` copy is
+  its module, as a level's is. The overlay's `front_end` copy (always) and, with `anteara_mod=1`, its `anteara` copy are
   the version the game reads, and is planned as one. keyboard.qb is loaded with PartyMod's binary patch applied when
   it is the file the patch was made for (src/engine/script/patched.cpp): the patched bytes are a version of their own
   (`<origin>+partymod`, game_scripts.ts `qbVersions`), so the game has a TypeScript module for them and the check plans them.

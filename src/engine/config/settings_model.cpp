@@ -1032,7 +1032,6 @@ std::vector<Decl> declarations()
         gfx("fsr_version", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
 
         // ===== Interface, Gameplay, Online, Mods, Sound: the game's features ([features] and others)
-        feature("new_frontend", K::kSwitch, "0").tab(G::kInterface, t::kOptNewFrontend, t::kOptNewFrontendHelp).restart(t::kRestartMenus),
         feature("hd_ui", K::kSwitch, "0").tab(G::kInterface, t::kOptHdUi, t::kOptHdUiHelp).restart(t::kRestartMenus),
         feature("mouse_menus", K::kSwitch, "1").tab(G::kInterface, t::kOptMouse, t::kOptMouseHelp).live(O::kSwitch),
         feature("loading_console", K::kSwitch, "1").tab(G::kInterface, t::kOptLoadingConsole, t::kOptLoadingConsoleHelp).live(O::kSelf),
@@ -1072,7 +1071,6 @@ std::vector<Decl> declarations()
         // (round CS: each read again at its next use, or put to use by its owner - engine/config/settings_live.h; the
         // rest read only as the game starts, each saying why)
         feature("mute_audio", K::kSwitch, "0").live(O::kAudio),
-        feature("widescreen_menus", K::kSwitch, "1").live(O::kSelf),
         feature("cursor_by_device", K::kSwitch, "1").live(O::kInput),
         feature("single_player_any_pad", K::kSwitch, "1").live(O::kInput),
         feature("editor_ui", K::kSwitch, "1").live(O::kSelf),

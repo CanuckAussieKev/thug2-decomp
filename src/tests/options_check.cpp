@@ -397,10 +397,10 @@ void check_live()
     for (const char* eol : {"\r\n", "\n"}) {
         const std::string e = eol;
         const std::string text = "; settings" + e + "[Graphics]" + e + "msaa=4" + e + "; a comment" + e + "rt_ao=1" + e + e +
-                                 "[features]" + e + "new_frontend=1" + e;
+                                 "[features]" + e + "hd_ui=1" + e;
         const std::string removed = config::ini_remove(text, {.section = "Graphics", .key = "msaa"});
         expect(removed == "; settings" + e + "[Graphics]" + e + "; a comment" + e + "rt_ao=1" + e + e + "[features]" + e +
-                              "new_frontend=1" + e,
+                              "hd_ui=1" + e,
                "a key removed, the rest as it was (" + std::string(e == "\n" ? "LF" : "CRLF") + ")");
         expect(config::ini_remove(text, {.section = "Graphics", .key = "upscaler"}) == text, "a key not there: nothing removed");
         expect(config::ini_remove(text, {.section = "features", .key = "msaa"}) == text, "a key of another section: kept");
@@ -414,7 +414,7 @@ void check_live()
 
 void check_ini()
 {
-    const std::string sample = "; settings\r\n[features]\r\nnew_frontend=1\r\n\r\n[Graphics]\r\nResolutionX=1280\r\n"
+    const std::string sample = "; settings\r\n[features]\r\nhd_ui=1\r\n\r\n[Graphics]\r\nResolutionX=1280\r\n"
                                "msaa = 4\r\n\r\n[Miscellaneous]\r\nOnlineGameName=\r\n";
     for (const options::Spec& spec : options::get_specs()) {
         if (spec.apply == options::Apply::kPreset) {

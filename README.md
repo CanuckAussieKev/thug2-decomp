@@ -13,7 +13,7 @@ this repository.
 
 The graphics features are off by default, so the game starts looking as the original did; a few conveniences (live
 pause, the screenshot key, the restart tester, mouse menus) are on. Most of it is switched in `thug2-decomp.ini`
-(Settings, below) or, with the new front end, on its Options screen. Each line links to its page on the [wiki](https://github.com/CanuckAussieKev/thug2-decomp/wiki).
+(Settings, below) or on the new front end's Options screen. Each line links to its page on the [wiki](https://github.com/CanuckAussieKev/thug2-decomp/wiki).
 
 **Rendering** (the Vulkan renderer; Direct3D 9 is still there)
 
@@ -354,8 +354,6 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `skip_intro_movies` | 0 | Skips the logo and intro movies at start-up |
 | `mute_audio` | 0 | Silences all sound from the first frame |
 | `continue_music` | 0 | The song playing carries on through level loads (the skate shop, CAS and the park editor included) and run starts instead of being stopped or skipped; the playlist goes on when it ends. Skip, music volume 0, movies and cutscenes still stop it |
-| `widescreen_menus` | 1 | 0 brings back PartyMod's pillarboxed 4:3 front end |
-| `new_frontend` | 0 | The new front end: the game's own menus, restyled (0 = the classic menus) |
 | `mouse_menus` | 1 | Mouse control of the menus (`debug_mouse=1` logs each click) |
 | `cursor_by_device` | 1 | A controller button hides the mouse cursor and a key, mouse movement or click shows it again (where there is one; the level editor keeps it); the controller doesn't rumble while you play with the keyboard, until a button on it is pressed |
 | `single_player_any_pad` | 1 | Outside split screen, every connected controller plays as player 1: the one a button was pressed on last (2-player games keep the controllers' seats) |
@@ -412,7 +410,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `lights_draft` | 0 | (The light files' draft tool - ray tracing, a level with relit data from `node tools/game/relit_bake.ts`; nothing of it lights the game) The level's light file drafted from the lamp rules: every lamp of the relit data that shows light as a light of the file - its surfaces by sector, material and texture (with the triangles' centroids where it isn't every triangle of that material), its colour, flux and emitting area, faces, pattern, switch and a note of why it is a lamp; the lights with no surface as `unplaced`, the light cards the rule hides, the level's own sun (its north kept from the draft before). Writes `thug2-decomp-lights-draft\<scene>.json` beside the exe once the level is up (never the live `thug2-decomp-lights\`); `node tools/game/lights_draft.ts` takes drafts into the repo's `data/lights` |
 | `viewer_network` | 0 | The model viewer's network port (UDP 10000, for a PC tool that sends it scripts, script files and scenes): 1 opens it while the viewer runs, on 127.0.0.1 only - nothing from another machine reaches it - and what it runs is treated like another player's (the commands a network message may not reach are refused). 0: never opened |
 
-**`[Graphics]`** - from PartyMod, plus ours. With `new_frontend=1` the Options screen sets ours from the game (its
+**`[Graphics]`** - from PartyMod, plus ours. The Options screen sets ours from the game (its
 Graphics, Lighting, Surfaces, Sky, Colour, Camera, Style and Upscaling tabs - Camera: motion blur, depth of field and the grade; the Graphics tab's preset sets every effect at once:
 Original - all off; High - `ray_tracing`, `rt_shadows`, `rt_ao`, `rt_reflections`, `rt_sky`, `rt_sky_model`, `rt_sun`,
 `rt_fog` (its light shafts), `rt_bloom`, `rt_tessellation`; Ultra - every effect, `rt_pbr`

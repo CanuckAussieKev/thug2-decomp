@@ -213,7 +213,7 @@ void draw_2d_with_black_bars()
         float u, v;
     };
     draw_2d(); // the 2D pass
-    // (widescreen_menus: in the front end the 3D scene fills the sides, so no bars over it.)
+    // (the widescreen front end: in the front end the 3D scene fills the sides, so no bars over it.)
     if (get_front_end_widescreen()) {
         return;
     }
@@ -888,7 +888,7 @@ void draw_viewport(int index)
         //   int screen_height = renderer().back_buffer_height();
         //   vp.y += screen_height / 8;
         //   vp.height -= screen_height / 4;
-        // (widescreen_menus: in the front end the 3D view keeps the whole screen; the 2D below stays fitted.)
+        // (the widescreen front end: in the front end the 3D view keeps the whole screen; the 2D below stays fitted.)
         set_display_region();
     }
     // Not original - a split view's pass: its part of the viewport, the aspect its own (the area's shape against the

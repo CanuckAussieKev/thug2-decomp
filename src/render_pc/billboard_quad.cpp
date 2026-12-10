@@ -121,7 +121,7 @@ bool note_new_spot(uint32_t key, bool reaches)
 // for negative scales; the quad's corners from the hot spot, scale and size, rotated about the hot spot; mapped
 // to the back buffer; drawn unless transparent.
 //
-// Widescreen front end (thug2-decomp.ini [features] widescreen_menus, not in the original): the 2D layout stays
+// Widescreen front end (not in the original): the 2D layout stays
 // 4:3 and centred while nothing covers the sides any more (PartyMod's pillarbox bars hid them), so a sprite reaching
 // the layout's left edge (x <= 0) is drawn from the screen's left edge, one reaching its right edge (x >= 640) to
 // the screen's right edge - the menus' bands and panels. Each edge on its own, and only for sprites overlapping the
