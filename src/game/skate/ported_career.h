@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include "engine/script/param_struct.h"
 
@@ -58,6 +61,34 @@ namespace ported_career {
 void goal_won(uint32_t goal_id, int reward_points);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career.
 void game_mode_changed(bool ported);
+
+// (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
+// screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its
+// flag, or its unlock rule holding now - the overlay's ported_career_level_open, as the career's level list asks);
+// the goal points (THPS4's career points - per_goal - buy its levels) and, for a career with stats of its own, the stat
+// points left to spend. None without an active career or its ported_careers entry.
+struct LevelProgress {
+    std::string title;
+    int goals_won = 0;
+    int goals_total = 0;
+    bool open = false;
+};
+struct CareerProgress {
+    std::string title;
+    std::vector<LevelProgress> levels;
+    int per_goal = 0;    // career points a goal gives (0: the career has none - THPS3)
+    int goal_points = 0; // the goal manager's points (a ported career's own while it runs)
+    bool own_stats = false;
+    int stat_points_left = 0;
+};
+[[nodiscard]] std::optional<CareerProgress> read_progress();
+
+// (round CAREERMENU) Career_Has item=progress | stats - condition: the game mode is a career with that data of its own
+// (YOUR OPTIONS' GAME PROGRESS / VIEW STATS - one menu for every career, each item the active career's): THUG2's story
+// and classic have both (theirs); a ported career has its progress (its own screen) and stats only when it owns stats
+// (its entry's `stats` - THPS3's; THPS4's not yet: the item is hidden, never THUG2's stats shown). Not a career: false.
+// By the game mode's flags, not by game - THUG1's career, ported, gets the same.
+bool cfunc_career_has(script::Struct* params, script::Context context);
 
 bool cfunc_begin(script::Struct* params, script::Context context);      // PortedCareer_Begin
 bool cfunc_end(script::Struct* params, script::Context context);        // PortedCareer_End

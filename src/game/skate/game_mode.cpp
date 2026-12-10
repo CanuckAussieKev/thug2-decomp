@@ -53,6 +53,16 @@ std::unique_ptr<goals::MatchRules>& stored_game_mode()
 
 goals::MatchRules* game_mode() { return stored_game_mode().get(); }
 
+bool in_career_mode()
+{
+    static const uint32_t kIsCareer = checksums::hash_from_text("is_career");
+    static const uint32_t kIsClassic = checksums::hash_from_text("is_classic");
+    static const uint32_t kIsPortedCareer = checksums::hash_from_text("is_ported_career");
+    MatchRules* mode = game_mode();
+    return mode != nullptr &&
+           (mode->is_true(kIsCareer) || mode->is_true(kIsClassic) || mode->is_true(kIsPortedCareer));
+}
+
 namespace {
 
 constexpr uint32_t kAccumulateScore = 0xC1F5864B;    // accumulate_score

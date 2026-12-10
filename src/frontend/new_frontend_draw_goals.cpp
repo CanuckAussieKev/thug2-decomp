@@ -91,7 +91,8 @@ std::string fitted(const Style& style, const TickCycle& frame, const std::string
 
 // One goal's row: its number, its state mark (a slanted block: yellow won, outlined open, dark locked), its words, its
 // state word (DONE, NEW on a yellow chip, LOCKED) or its reward on the right; the selected row (the story's list) a band
-// and a yellow bar.
+// and a yellow bar. (A career's GAME PROGRESS: a level's row has its goals won / listed - its value - in place of the
+// state word unless it is LOCKED; a row without a mark - its points - has no number and no mark, number 0.)
 void goal_row(Ctx& ctx, const mirror::Row& row, int number, float top, float row_h, float selected)
 {
     const TickCycle& f = *ctx.f;
@@ -107,16 +108,22 @@ void goal_row(Ctx& ctx, const mirror::Row& row, int number, float top, float row
     const bool is_won = won(row.goal);
     const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen;
 
-    Style num = mono12(kMuted2, false);
-    const float num_base = datum(num, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight);
-    draw_text(ctx.dl, num, f, {.x = f.get_x(kNumberX), .y = num_base}, pad2(number).c_str());
+    const bool marked = number > 0;
+    if (marked) {
+        Style num = mono12(kMuted2, false);
+        const float num_base =
+            datum(num, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight);
+        draw_text(ctx.dl, num, f, {.x = f.get_x(kNumberX), .y = num_base}, pad2(number).c_str());
+    }
 
     const maths::Rect mark{.x0 = f.get_x(kMarkX),
                            .y0 = f.get_y(mid - (kMarkH * kHalf)),
                            .x1 = f.get_x(kMarkX + kMarkW),
                            .y1 = f.get_y(mid + (kMarkH * kHalf))};
     const Slant slant{.top = f.current_s(kMarkInset), .bottom = f.current_s(kMarkInset)};
-    if (is_won) {
+    if (!marked) {
+        // (no mark)
+    } else if (is_won) {
         get_cut(ctx.dl, mark, slant, get_col(Menu::kHouseYellow));
     } else {
         get_cut(ctx.dl, mark, slant, get_col(dark ? kRule : kMuted2));
@@ -128,7 +135,12 @@ void goal_row(Ctx& ctx, const mirror::Row& row, int number, float top, float row
     // The state word (or the reward) on the right, then the goal's words in what is left.
     Style state = mono12(is_won ? Menu::kHouseYellow : kMuted2);
     std::string word = state_word(row.goal);
-    if (word.empty() && row.reward > 0) {
+    if (!row.value.empty() && row.goal != mirror::GoalMark::kLocked) {
+        word = row.value;
+        if (!is_won) {
+            state.colour = kMuted;
+        }
+    } else if (word.empty() && row.reward > 0) {
         word = "+" + std::to_string(row.reward);
         state.colour = kMuted;
     }
@@ -189,7 +201,9 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                                     get_col(kGround, kPanelAlpha), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
                                     get_col(kGround, kPanelAlpha));
     const std::string count = std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
-    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F}, text_tools::kGoalsKicker, true, count.c_str());
+    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F},
+                                  v.goals_progress_ ? text_tools::kProgressKicker : text_tools::kGoalsKicker, true,
+                                  count.c_str());
 
     // The list (scrolled to keep the selected row in view).
     const int row_count = static_cast<int>(v.rows.size());
@@ -214,7 +228,8 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         }
         const mirror::Row& row = core::at(v.rows, i);
         const float selected = i == v.selected ? std::max(tracker.row_amount(i), 0.35F) : tracker.row_amount(i);
-        goal_row(ctx, row, i + 1, top, row_h, v.selected >= 0 ? selected : 0.0F);
+        const int number = (v.goals_progress_ && row.goal == mirror::GoalMark::kNone) ? 0 : i + 1;
+        goal_row(ctx, row, number, top, row_h, v.selected >= 0 ? selected : 0.0F);
         if (row.index >= 0 && row.focusable && top >= list_top - 1.0F && top + row_h <= kListBottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kListRight, top + row_h);
         }
@@ -223,7 +238,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     if (row_count == 0) {
         Style none = mono12(kMuted2);
         draw_text(ctx.dl, none, f, {.x = f.get_x(kLabelX), .y = datum(none, f, f.get_y(list_top + 8.0F), 1.3F)},
-                  text_tools::kGoalsNone);
+                  v.goals_progress_ ? text_tools::kProgressNone : text_tools::kGoalsNone);
     }
 
     // The foot: the hints (the story's list: play, the lists, back; else the one key that goes on).
@@ -278,7 +293,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     }
     const float name_top = big_name(ctx, v.title, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
                                     {.amount = 0.0F, .colour = Menu::kHouseYellow});
-    std::string kicker = text_tools::kGoalsKicker;
+    std::string kicker = v.goals_progress_ ? text_tools::kProgressKicker : text_tools::kGoalsKicker;
     if (v.goals_end_run_) {
         kicker += std::string(" \xE2\x80\x94 ") + text_tools::kGoalsEndRun;
     }

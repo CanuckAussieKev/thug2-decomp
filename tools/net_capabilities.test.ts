@@ -25,6 +25,7 @@ const REVIEWED_HARMLESS = new Set([
     "CardIsFormatted",
     "CardIsInSlot",
     "Career100_Available",
+    "Career_Has",
     "CareerLevelIs",
     "CheckPS2SaveState",
     "ConnectedToPeer",

@@ -21,6 +21,7 @@
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/mlp.h"
+#include "engine/sys/tool_gate.h"
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include <gsl/pointers>
@@ -230,7 +231,8 @@ void tick_frame(modules::FrontEnd* front_end)
     const bool pressed = down && restart_tester_state().key_up_;
     restart_tester_state().key_up_ = !down;
     if (!pressed || frame_loop::frames_run() == 0 || (ext::game_owner() != nullptr) ||
-        (front_end && front_end->is_paused()) || render::current_level() == 0) {
+        (front_end && front_end->is_paused()) || render::current_level() == 0 ||
+        !sys::tool_gate::key_allowed("the restart tester (F8)")) { // (never in a career mode)
         return;
     }
     get_next();

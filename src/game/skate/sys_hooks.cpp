@@ -7,6 +7,7 @@
 #include "game/front_end/front_end.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/thugpro_compat.h"
+#include "game/skate/game_mode.h"
 #include "game/skate/skate_module.h"
 
 namespace sys {
@@ -17,6 +18,7 @@ void service_network() { online::Hub::service_game_spy(); }
 void refresh_position_scale() { online::thugpro::refresh_position_scale(); }
 void after_render() { modules::Skate::debug_rails(); }
 bool front_end_halted(const modules::FrontEnd* front_end) { return front_end->is_paused(); }
+bool in_career_mode() { return goals::in_career_mode(); }
 
 } // namespace
 
@@ -25,7 +27,8 @@ void install_game_hooks()
     set_game_hooks({.service_network = &service_network,
                     .refresh_position_scale = &refresh_position_scale,
                     .after_render = &after_render,
-                    .front_end_halted = &front_end_halted});
+                    .front_end_halted = &front_end_halted,
+                    .in_career_mode = &in_career_mode});
 }
 
 } // namespace sys

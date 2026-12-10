@@ -34,6 +34,7 @@
 #include "engine/pad_input/input_source.h"
 #include "engine/script/context.h"
 #include "engine/script/names.h"
+#include "engine/sys/tool_gate.h"
 #include "game/skate/skate_module.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -262,6 +263,9 @@ void handle_event(const input::Event& event)
             return;
         }
         if (event.key == photo.key) {
+            if (!photo.on && !sys::tool_gate::key_allowed("photo mode (F2)")) {
+                return; // (never in a career mode)
+            }
             const std::string result = set_on(!photo.on);
             if (!result.empty()) {
                 get_log("photo mode: not now - %s", result.c_str());

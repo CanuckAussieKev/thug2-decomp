@@ -332,6 +332,7 @@ add_library(thug2_engine STATIC
     pad_input/options_state.cpp
     pad_input/pad_cfuncs.cpp
     sys/debug_mode.cpp
+    sys/tool_gate.cpp
     sys/editor_mode.cpp
     sys/stopwatch.cpp
     sys/frame_pacing.cpp

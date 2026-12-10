@@ -184,6 +184,9 @@ struct View {
     // is the end of a run (the hint continues rather than goes back))
     int goals_won_ = 0, goals_total_ = 0;
     bool goals_end_run_ = false;
+    // (Kind::Goals as a ported career's GAME PROGRESS - round CAREERMENU: its rows the career's levels, each with its
+    // goals won / listed in place of a state word and LOCKED while closed, then its points; the count the career's)
+    bool goals_progress_ = false;
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB
@@ -226,6 +229,7 @@ struct GoalRead {
     int reward = 0;
     int index = -1;       // the menu's child index (the story's list; -1: no menu - classic's)
     bool focusable = true;
+    std::string value;    // (the progress screen: shown in place of the state word - "3/9", a level's goals; "" none)
 };
 struct GoalsRead {
     std::string level; // the level's name ("" none)
@@ -233,6 +237,10 @@ struct GoalsRead {
     int selected = -1;  // an index into goals (-1: none)
     bool end_run = false;
     bool in_level = true;
+    // (a career's GAME PROGRESS - round CAREERMENU: `level` the career's title, `goals` its levels and points; the
+    // count its goals won / listed - not the rows')
+    bool progress = false;
+    int won = 0, total = 0;
 };
 View get_goals(const GoalsRead& read);
 

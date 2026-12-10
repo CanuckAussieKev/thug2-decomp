@@ -195,18 +195,8 @@ bool& is_switched_on()
 }
 
 // The one gate: the BMX stays out of every career mode - THUG2's story (is_career), classic (is_classic) and the ported
-// careers (is_ported_career, both their career and classic rules).
-bool allowed()
-{
-    if (!is_switched_on()) {
-        return false;
-    }
-    static const uint32_t kIsCareer = name_hash("is_career");
-    static const uint32_t kIsClassic = name_hash("is_classic");
-    static const uint32_t kIsPortedCareer = name_hash("is_ported_career");
-    goals::MatchRules* mode = goals::game_mode();
-    return !(mode->is_true(kIsCareer) || mode->is_true(kIsClassic) || mode->is_true(kIsPortedCareer));
-}
+// careers (is_ported_career, both their career and classic rules): the engine's one career-mode test.
+bool allowed() { return is_switched_on() && !goals::in_career_mode(); }
 
 BikeState* state_of(const SkaterPhysicsModule* core, bool create)
 {

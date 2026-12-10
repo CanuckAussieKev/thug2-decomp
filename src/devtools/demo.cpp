@@ -67,6 +67,7 @@
 #include "engine/sys/game_clock.h"
 #include "engine/sys/mlp.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/sys/tool_gate.h"
 #include "formats/demo_format.h"
 #include "game/front_end/live_pause.h"
 #include "game/front_end/front_end.h"
@@ -1641,7 +1642,8 @@ void check_key(modules::FrontEnd* front_end)
     }
     if (run.phase == Phase::kRecording || run.phase == Phase::kPlaying) {
         stop_now();
-    } else if (run.phase == Phase::kOff && !(front_end != nullptr && front_end->is_paused())) {
+    } else if (run.phase == Phase::kOff && !(front_end != nullptr && front_end->is_paused()) &&
+               sys::tool_gate::key_allowed("demos (F6)")) { // (never in a career mode - a stop always)
         const std::string result = record_now("");
         if (!result.empty()) {
             get_log("demo: F6 - %s", result.c_str());

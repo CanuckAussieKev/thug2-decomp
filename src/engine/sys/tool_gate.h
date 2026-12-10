@@ -1,0 +1,39 @@
+#pragma once
+
+namespace script {
+class Context;
+class Struct;
+} // namespace script
+
+// NOT ORIGINAL (round CAREERMENU) - the one gate for our tools in a career mode. A career - THUG2's story or classic, a
+// ported career (THPS3's, THPS4's, THUG1's once it is ported) - is played as the game it comes from: no tools. Free skate,
+// single session, the create modes and network games keep them.
+//
+// What it closes, everywhere by this gate:
+//   - the pause menu's tool items (the data overlay's gamemenu_pause.qb, tools/pipeline/menu_level/make_menu_level.ts
+//     addLevelEditor: one `if Tools_Allowed` block holding DEMOS / STOP RECORDING, PHOTO MODE, RIDE BMX and DEBUG
+//     OPTIONS - the last even with [features] debug_mode=1), mid-run and at a run's end (classic's end of run is the
+//     same menu);
+//   - the tools' keys: F6 demos (devtools/demo.h), F2 photo mode (devtools/photo_mode.h), F8 the restart tester
+//     (devtools/restart_tester.h), the debug viewer's F9 free camera / F10 / F11 / F12 / Home and the controller's Select
+//     combos (sys/debug_mode.h, sys/model_viewer.h), the console's ` key (devtools/console.h) - each asks key_allowed;
+//     F7, THAW's BMX, asks the same career test through its own gate (game/rider/thaw_bmx.h).
+// Not tools (kept): F4 clips and Print Screen screenshots (capture), F3 the FPS counter (a readout).
+// The level editor is not offered outside its editor mode and refuses every mode but free skate / single session itself
+// (editor/level_editor_layout.h).
+//
+// The career test is the game's (goals::in_career_mode, game/skate/game_mode.h), asked through the system hooks
+// (game_hooks.h): the engine doesn't know the game's modes.
+namespace sys::tool_gate {
+
+// Our tools may be used now: not a career mode (true before the game is up).
+[[nodiscard]] bool tools_allowed();
+// A tool's key was pressed (`tool`: its name in the log): true when the tool may act on it; in a career mode false, and
+// logged once per tool (again after the tools have been allowed since).
+[[nodiscard]] bool key_allowed(const char* tool);
+// Tools_Allowed - condition: our tools may be used in this game mode (the pause menu's tool items).
+bool cfunc_tools_allowed(script::Struct* params, script::Context context);
+// Our script commands (Tools_Allowed), registered after the game's own table.
+void register_script_functions();
+
+} // namespace sys::tool_gate

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include "game/goals/goal_manager.h"
 #include "game/rider/rider.h"
 #include "game/skate/career.h"
+#include "game/skate/game_mode.h"
 #include "game/skate/skate_module.h"
 #include "platform/run_log.h"
 
@@ -573,6 +575,90 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+// --- the active career's data, scoped (round CAREERMENU) ---------------------------------------------------------------
+
+std::optional<CareerProgress> read_progress()
+{
+    State& s = state();
+    script::Struct* entry = s.career != 0U ? career_entry(s.career) : nullptr;
+    if (!entry) {
+        return std::nullopt;
+    }
+    static const uint32_t kTitle = name_hash("title");
+    static const uint32_t kLevels = name_hash("levels");
+    static const uint32_t kPerGoal = name_hash("per_goal");
+    static const uint32_t kLevelOpen = name_hash("ported_career_level_open");
+    static const uint32_t kOpen = name_hash("open");
+    static const uint32_t kPointsAvailable = name_hash("points_available");
+    CareerProgress progress;
+    const char* title = nullptr;
+    if (entry->fetch_text(kTitle, &title, 0) && title) {
+        progress.title = title;
+    }
+    entry->fetch_int_value(kPerGoal, &progress.per_goal, 0);
+    goals::GoalManager* manager = goals::get_objective_board();
+    progress.goal_points = manager->objective_score();
+    progress.own_stats = s.own_stats;
+    if (s.own_stats) {
+        objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
+        progress.stat_points_left = info->get_info_integer(kPointsAvailable);
+    }
+    script::Array* levels = nullptr;
+    entry->fetch_list(kLevels, &levels, 0);
+    for (uint32_t i = 0; levels && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        if (!level) {
+            continue;
+        }
+        LevelProgress row;
+        if (level->fetch_text(kTitle, &title, 0) && title) {
+            row.title = title;
+        }
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        for (uint32_t g = 0; goal_ids && g < goal_ids->extent(); ++g) {
+            ++row.goals_total;
+            if (static_cast<uint8_t>(manager->has_beaten_goal(goal_ids->fetch_part(g))) != 0) {
+                ++row.goals_won;
+            }
+        }
+        // (open as the career's level list decides it: the overlay's ported_career_level_open - its flag, or its unlock
+        // rule holding now - called as that list calls it, with the career's levels and the level's own entry)
+        const script::StructPtr params = script::make_struct();
+        params->append_array_value(kLevels, levels);
+        params->append_structure_if_any(level);
+        const script::StructPtr results = script::make_struct();
+        if (script::script_exists(kLevelOpen)) {
+            script::run_script_once(kLevelOpen, params.get(), nullptr, results.get());
+        }
+        int open = 0;
+        results->fetch_int_value(kOpen, &open, 0);
+        row.open = open != 0;
+        progress.levels.push_back(std::move(row));
+    }
+    return progress;
+}
+
+bool cfunc_career_has(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kItem = name_hash("item");
+    static const uint32_t kProgressItem = name_hash("progress");
+    static const uint32_t kStatsItem = name_hash("stats");
+    static const uint32_t kIsPortedCareer = name_hash("is_ported_career");
+    uint32_t item = 0;
+    params->read_hash_value(kItem, &item, 0);
+    if (!goals::in_career_mode() || (item != kProgressItem && item != kStatsItem)) {
+        return false;
+    }
+    goals::MatchRules* mode = goals::game_mode();
+    if (!mode->is_true(kIsPortedCareer)) {
+        return true; // (THUG2's story / classic: their own progress and stats, as the game has them)
+    }
+    // (a ported career: its own progress screen; stats only when it has its own - else the skater's would be THUG2's)
+    State& s = state();
+    return s.career != 0U && (item == kProgressItem || s.own_stats);
+}
+
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
@@ -585,6 +671,7 @@ void register_script_functions()
         {.name = "PortedCareer_GetFlag", .function = &cfunc_get_flag},
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
+        {.name = "Career_Has", .function = &cfunc_career_has},
     });
     script::install_script_functions(kFunctions);
 }

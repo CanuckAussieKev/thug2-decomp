@@ -22,6 +22,8 @@ struct GameHooks {
     void (*after_render)();
     // Whether the front end `front_end` has the game paused (+0x30) - debug mode's frame.
     bool (*front_end_halted)(const modules::FrontEnd* front_end);
+    // (ours, round CAREERMENU) Whether the game mode is a career (goals::in_career_mode) - the tools' gate, tool_gate.h.
+    bool (*in_career_mode)();
 };
 
 void set_game_hooks(const GameHooks& hooks);

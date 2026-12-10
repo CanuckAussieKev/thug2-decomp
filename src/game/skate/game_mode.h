@@ -139,4 +139,10 @@ bool cfunc_override_game_mode_options(script::Struct* params, script::Context co
 
 THUG2_API goals::MatchRules* game_mode();
 
+// NOT ORIGINAL (round CAREERMENU) - the one career-mode test: the game mode is a career - THUG2's story (is_career),
+// classic (is_classic) or a ported career (is_ported_career, both its career and classic rules; THUG1's career too when
+// it is ported, by the same flag). Free skate, single session, the create modes and network games are not. Our tools
+// (the pause menu's, their keys - engine/sys/tool_gate.h) and THAW's BMX ask it.
+bool in_career_mode();
+
 } // namespace goals
