@@ -125,6 +125,9 @@ void ContestObjective::thaw_contest()
 // 0x005518A0
 bool ContestObjective::is_frozen() { return core::any(cur_phase() & Objective::State::kPaused) || is_halted_; }
 
+// NOT ORIGINAL (round C3COMP)
+bool ContestObjective::shows_clock() { return is_operative() && !is_frozen(); }
+
 // 0x005518C0
 void ContestObjective::restore_save_block(script::Struct* data)
 {

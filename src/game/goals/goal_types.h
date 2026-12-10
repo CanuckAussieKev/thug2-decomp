@@ -51,6 +51,9 @@ public:
     void thaw_contest();
     // 0x005518A0 (vtable +0x48): paused.
     bool is_frozen() override;
+    // NOT ORIGINAL (round C3COMP): the HUD shows a heat's clock while it runs (THPS3's runs had their clock; THUG2's
+    // competition had none - no script gives it the component Objective::shows_clock asks for).
+    bool shows_clock() override;
     // 0x005518C0 (vtable +0x18) / 0x00551970 (vtable +0x1C): the medals, reward_given and win_record read / written
     // with Objective's. (Any medal read sets gotBronze, as the original.)
     void restore_save_block(script::Struct* data) override;

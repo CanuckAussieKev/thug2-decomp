@@ -1015,6 +1015,16 @@ TimedScoreRunGoal::~TimedScoreRunGoal() = default;
 // 0x005710E0
 bool TimedScoreRunGoal::shows_clock() { return is_operative() && !is_frozen(); }
 
+// NOT ORIGINAL (round C3COMP)
+bool TimedScoreRunGoal::is_frozen()
+{
+    if (Objective::is_frozen()) {
+        return true;
+    }
+    GoalManager* board = get_objective_board();
+    return board && board->get_active_competition() != nullptr;
+}
+
 // --- TrickBeat -----------------------------------------------------------------------------------------------------
 
 // 0x00574960
