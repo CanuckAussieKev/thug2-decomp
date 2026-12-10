@@ -41,7 +41,7 @@ jobs:
         with:
           arch: x64
       - name: Install tool check dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Check translator types
         run: npx tsc -p tools/qbjs/tsconfig.json
       - name: Check translator style
