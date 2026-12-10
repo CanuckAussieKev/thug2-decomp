@@ -3,6 +3,7 @@
 // Ghidra function.
 
 #include "engine/gfx/engine_scene.h"
+#include "platform/run_log.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -184,7 +185,10 @@ bool WorldScene::load_collision_data(uint8_t* data, size_t size, int* count, gsl
     const bool valid = collision_format::lay_out_collision(file, &header, &layout) &&
                        collision_format::check_collision_objects(file, header, layout);
     if (!valid) {
+        // (in the log too, not only the debugger's: the level then has no collision, and a LevelObject on a sector only
+        // its collision makes fails - round STORYCRASH, a converter's file)
         debug::printf("a damaged collision file: not loaded\n");
+        get_log("collision: a damaged collision file (%zu bytes): not loaded - the level has no collision", size);
         header.object_count = 0;
     }
     *count = header.object_count;
