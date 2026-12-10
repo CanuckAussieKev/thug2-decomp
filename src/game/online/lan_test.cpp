@@ -19,6 +19,7 @@
 #include "engine/ext/extension.h"
 #include "engine/file/data_overlay.h"
 #include "engine/gfx/screen.h"
+#include "engine/memory/memory_report.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_manager.h"
 #include "engine/objects/entity.h"
@@ -44,6 +45,7 @@ namespace {
 
 constexpr int kMenuSettleFrames = 60;  // the main menu up this long before a start-up request runs
 constexpr int kWaitReportFrames = 3600; // a start that hasn't come up after this many frames is logged once
+constexpr int kMemoryReportFrames = 3600; // the LAN game's memory report: once a minute
 constexpr int kLanNetworkMode = 1;     // SetNetworkMode: 1 LAN, 2 internet
 constexpr int kJoinModePlay = 0;
 constexpr std::size_t kValueSize = 256;
@@ -75,6 +77,7 @@ struct State {
     bool reported_late_ = false;
     uint32_t logged_level_ = 0;
     int logged_players_ = -1;
+    int memory_frames_ = 0; // (frames since the LAN game's last memory report)
 };
 
 State& state()
@@ -249,6 +252,16 @@ void follow_start(Hub* hub)
         if (const int players = player_count(); players != st.logged_players_) {
             st.logged_players_ = players;
             get_log("lan test: %d player(s) in the game", players);
+        }
+        // (what the network game's level costs the memory manager - the heaps' use, peaks and the main block's
+        // low-water mark - every minute while it runs, as start_level's report of a level started with -level: a
+        // network game loads other animations and assets than a single-player one)
+        if (++st.memory_frames_ >= kMemoryReportFrames) {
+            st.memory_frames_ = 0;
+            const char* name = Hub::level_list_name(st.logged_level_);
+            memory::log_memory_use((std::string("in the LAN game's ") + (name != nullptr ? name : "level") + " (" +
+                                    std::to_string(st.logged_players_) + " players)")
+                                       .c_str());
         }
     }
 }
