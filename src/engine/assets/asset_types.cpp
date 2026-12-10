@@ -528,9 +528,17 @@ int NodeTableResource::offload()
     auto* nodes = nodes_;
     // (NOT ORIGINAL: no node array - an unpacked game's file whose TypeScript didn't define one, read_in - has no
     // objects to kill; the original reads through the null array)
+    // (NOT ORIGINAL, round C3FIX: a node without a name made no object - an object made from a node has the node's name
+    // as its id - so it has none to kill. The original read 0 for it and killed object 0, the local skater: THUG2's own
+    // levels name every node, but the converters keep a left-out node's place with a nameless placeholder ({Class=LeftOut}
+    // - the Links are indices), and leaving such a level - THPS3's Canada, 14 of them - killed the skater kept for the
+    // next level, its camera then reading the freed skater: RiderChaseView::place_view's fault)
     for (uint32_t i = 0; nodes && i < nodes->extent(); ++i) {
         uint32_t id = 0;
         nodes->struct_at(i)->read_hash_value(kName, &id, 0); // name
+        if (id == 0U) {
+            continue;
+        }
         if (objects::Entity* object = objects::find_object(id)) {
             object->flag_as_dead();
         }
