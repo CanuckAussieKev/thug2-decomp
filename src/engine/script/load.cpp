@@ -347,8 +347,22 @@ void load_qb_data(const char* filename, std::span<uint8_t> data, int unused, int
     restart_changed_scripts();
 }
 
-// 0x0046EDE0
-void load_qb(const char* filename, int unused, int temporary)
+namespace {
+
+// NOT ORIGINAL - the file defined by its standalone TypeScript module (load.h), the checksum names' table emptied
+// first as read_qb_file does - and there again when the names are wanted.
+bool define_standalone(const char* filename, bool temporary, bool use_qb_names)
+{
+    free_script_checksum_names();
+    if (use_qb_names) {
+        allocate_script_checksum_names(false);
+    }
+    return qb_standalone_hook()(filename, temporary);
+}
+
+// load_qb, and (NOT ORIGINAL) load_qb_keeping_names: `use_qb_names` - the file's checksum names kept in the table
+// read_qb_file makes (load_qb_data's use_qb_names), else the table emptied.
+void load_qb_file_named(const char* filename, int unused, int temporary, bool use_qb_names)
 {
     const std::string_view name = filename;
     const char* extension = precompiled_extension();
@@ -363,10 +377,10 @@ void load_qb(const char* filename, int unused, int temporary)
         const int size = packs::get_file_size(checksums::hash_from_text(filename));
         parse_precompiled_qb(filename, std::span<uint8_t>(data, size > 0 ? static_cast<size_t>(size) : 0), unused);
         load_checksum_names(filename);
-    } else if (qb_standalone_hook() && (free_script_checksum_names(), qb_standalone_hook()(filename, temporary != 0))) {
+    } else if (qb_standalone_hook() && define_standalone(filename, temporary != 0, use_qb_names)) {
         // NOT ORIGINAL - its standalone TypeScript module defined the file (load.h): no .qb read. (The checksum names'
-        // table emptied first, as read_qb_file does: this read wants no names kept - the module's go to the debug
-        // names only.)
+        // table emptied first, as read_qb_file does; there again when the names are wanted - the module's
+        // registerNames fills it, as load_qb_data's does - else the module's go to the debug names only.)
     } else {
         memory::enter_heap_scope(manager->top_down_heap());
         // Originally from PartyMod Fixes (its call at 0x0046EE80): packs::ReadIn, then the binary patch for the file if there is one
@@ -378,11 +392,22 @@ void load_qb(const char* filename, int unused, int temporary)
         if (data.size() < sizeof(uint32_t)) {
             debug::printf("%s: no .qb to read\n", filename);
         } else {
-            read_qb_file(filename, data, unused, false, temporary != 0);
+            read_qb_file(filename, data, unused, use_qb_names, temporary != 0);
         }
         packs::offload(filename);
     }
     restart_changed_scripts();
+}
+
+} // namespace
+
+// 0x0046EDE0
+void load_qb(const char* filename, int unused, int temporary) { load_qb_file_named(filename, unused, temporary, false); }
+
+// NOT ORIGINAL (load.h)
+void load_qb_keeping_names(const char* filename, int unused, int temporary)
+{
+    load_qb_file_named(filename, unused, temporary, true);
 }
 
 // 0x0046EEC0

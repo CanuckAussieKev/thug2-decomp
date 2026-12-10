@@ -542,6 +542,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         added.push_back(from);
     }
     if (added.empty()) {
+        script::free_script_checksum_names();
         if (replaced != 0U) {
             objects::PathManager::sole()->number_paths();
         }
@@ -565,7 +566,26 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     // the level's is kept - a replaced node has the name and the index it had. Round SUBHOUSES: the level's table made
     // again here lost every level name whose text the script tables no longer hold - Suburbia's career `Kill
     // prefix="BOARDED_"` found nothing and the houses stayed boarded)
+    // (round C4CAR: the prefixes are cut from the nodes' names in the .qb names' table - a level's node array keeps
+    // its file's names there while its prefixes are made (NodeTableResource::finish_loading); the career's file keeps
+    // its own the same way: LoadQB "<career qb>" KeepNames just before this. A file loaded without them gave its nodes
+    // no prefixes at all: College's `create prefix="TRG_Gap3_Car_Viper"` made no car, `TRG_GAP3_Thief` no thieves)
+    uint32_t unnamed = 0;
+    for (script::Struct* node : added) {
+        uint32_t name = 0;
+        node->read_hash_value(kName, &name, 0);
+        const char* text = script::find_script_checksum_name(name);
+        if (!text || *text == '\0') {
+            ++unnamed;
+        }
+    }
+    if (unnamed != 0U) {
+        get_log("ported career: PortedCareer_AddNodes %08x - %u of the %zu career nodes have no name in the .qb names' "
+                "table (the career's file not loaded with LoadQB KeepNames): Create / Kill prefix= won't find them",
+                global, unnamed, added.size());
+    }
     level_nodes::add_node_array_prefixes(array_name, first_added);
+    script::free_script_checksum_names(); // (as finish_loading does once a node array's prefixes are made)
     objects::PathManager::sole()->number_paths();
     get_log("ported career: %zu career nodes added to the level's node array (%u nodes now), %u level nodes replaced",
             added.size(), count, replaced);

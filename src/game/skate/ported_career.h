@@ -38,8 +38,9 @@ class Context;
 //   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
 //                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
 //                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
-//                                      redone, the paths numbered. Their Links are node names. False (nothing added)
-//                                      unless a career is active.
+//                                      made from their names (the career's .qb loaded with LoadQB ... KeepNames right
+//                                      before: its names' table, freed here), the paths numbered. Their Links are
+//                                      node names. False (nothing added) unless a career is active.
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
