@@ -113,6 +113,13 @@ void file_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced
 // material) and don't show it. The halo the artists drew is the camera's and the air's response to the lamp - drawn, it
 // counted the lamp twice.
 [[nodiscard]] bool light_card_hidden(const MeshRef* mesh);
+// (round FOUNLIGHT) Whether a light of the level's file (not switched off) emits from a surface of `material` (its
+// checksum): a surface that glows by its own heat or light - molten metal, lava, a lit panel. Such a surface is an
+// emitter, never water (render_pc/water_materials.cpp is_water), whatever its passes do: Foundry's molten pool moves (a
+// UV wibble) and shows its surface like water, and was shaded as a white reflecting pool. The file is read for the level
+// now if it hasn't been (the water meshes are measured as the level loads, before its first frame). False: no level, no
+// file, or no light of it on that material.
+[[nodiscard]] bool emitting_material(uint32_t material);
 // Whether the lit level doesn't show `mesh` to any ray: a hidden light card or the bake's shadow drawn as geometry.
 // rt_record gives it no instance. `kept`: the caller's verdict, taken again only when what it reads has changed.
 struct HiddenKept {
