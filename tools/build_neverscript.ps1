@@ -13,7 +13,7 @@ if ($Out -eq '') { $out = Join-Path $repo 'out\neverscript' } else { $out = $Out
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $upstream = 'https://github.com/CanuckAussieKev/NeverScript.git'
-$pin = 'a7f32ac0a9f0fa8263e37990cb6c1bd7dc420ef6'
+$pin = 'daf9169cc4cb9bd46dae2a2b0385151a5c8919f2'
 $src = Join-Path $out 'src'
 
 # Run git, stop on a failure (Windows PowerShell 5.1 turns native stderr into errors, so go through cmd-style checks).
