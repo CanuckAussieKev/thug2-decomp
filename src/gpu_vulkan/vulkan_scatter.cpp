@@ -7,6 +7,8 @@
 #include "gpu_vulkan/vulkan_air.h"
 #include "gpu_vulkan/vulkan_grass.h"
 #include "gpu_vulkan/vulkan_light_window.h"
+#include "gpu_vulkan/vulkan_light_list.h"
+#include "gpu_vulkan/vulkan_restir_gi.h"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +33,8 @@
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_material_table.h"
+#include "engine/gfx/rt_path.h"
+#include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/scatter.h"
 #include "gpu_vulkan/ff_uniforms.h"
@@ -67,7 +71,8 @@ constexpr VkShaderStageFlags kStages =
     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 constexpr uint32_t kBindingDecals = 0; // the decals' vertices (storage)
 constexpr uint32_t kBindingItems = 1;  // the clutter's items (storage)
-constexpr uint32_t kBindingLights = 2; // (round W2) the items' sun visibility (storage: two uints an item - a float)
+constexpr uint32_t kBindingLights = 2; // (round W2) the items' sun visibility and (round FOUNLIGHT) the light of their
+                                       // place (storage: four uints an item - floats)
 constexpr uint32_t kBindingMeshes = 3; // the clutter's meshes (storage)
 constexpr uint32_t kBindingParams = 4; // the view's block (uniform, in the ring)
 constexpr uint32_t kBindingAtlas = 5;  // the decals' atlas (sampled, mipmapped)
@@ -79,7 +84,13 @@ constexpr uint32_t kBindingScene = 10; // (round W2) the TLAS (the clutter's sun
 constexpr uint32_t kBindingCount = 11;
 constexpr float kSunReach = 1.0e5F;     // (units: a sun ray's length)
 constexpr uint32_t kSunRayMask = 0x07U; // (what casts the sun's shadows)
-constexpr std::size_t kLightBytes = 8;
+constexpr std::size_t kLightBytes = 16;
+constexpr uint32_t kLightUnknown = 0xFFFFFFFFU; // (an item's place light not known yet: its words a NaN's)
+// (round FOUNLIGHT) how much of an item's place light a new reading of the radiance cache replaces (an exponential
+// moving average - the cell's light is itself a running mean of ReSTIR GI's update paths)
+constexpr float kPlaceLightBlend = 0.125F;
+constexpr float kPlaceLift = 0.01F; // (units: the ground's cell looked up a hair above and below the root)
+constexpr float kPi = 3.14159265358979F;
 constexpr uint32_t kByte = 0xFFU;
 constexpr double kWindClockWraps = 3600.0;
 constexpr float kClipSpan = 2.0F;
@@ -179,6 +190,9 @@ layout(std140, set = 0, binding = 4) uniform Params {
     vec4 light_fallback[3]; // (round W2) the probe without one (per channel c0, c1)
     vec4 sun_toward;       // (round W2) toward the sun or the moon; w 1 when it lights
     vec4 sun_light;        // (round W2) its light per unit of N.L (linear)
+    uvec4 cache_ref;       // (round FOUNLIGHT) xy the radiance cache's address; z 1 when it is there this frame
+    vec4 cache_place;      // ... xyz the camera its cells were keyed from; w the angle a cell spans
+    vec4 place_light;      // ... x the frame's pre-exposure; y a new reading's share (kPlaceLightBlend)
 } p;
 layout(set = 0, binding = 9) uniform sampler2D u_air;
 AIR_GLSL
@@ -317,7 +331,7 @@ void main()
 
 constexpr const char* kItemCommon = R"(
 layout(std430, set = 0, binding = 1) readonly buffer Items { vec4 items[]; };
-layout(std430, set = 0, binding = 2) LIGHTS_ACCESS buffer Lights { uvec2 lights[]; };
+layout(std430, set = 0, binding = 2) LIGHTS_ACCESS buffer Lights { uvec4 lights[]; };
 
 const uint KIND_LEAF = 0u;
 const uint KIND_PAPER = 1u;
@@ -331,6 +345,14 @@ bool drawn_at(float height, float d) { return d < p.lod.x && height * p.lod.y >=
 
 // (round W2) The sun's visibility: each chosen item's ray toward the sun or the moon from just above its root (ray
 // tracing on; else seen). Nothing of the frame is read.
+// (round FOUNLIGHT) And the light of the item's place: the whole light a white diffuser on the ground under it gets
+// (E / pi - its bounce and the lights' own: the disc, the sky, the emitters, the lamps), read from ReSTIR GI's radiance
+// cache at the item's root facing up (vulkan_light_list.h radiance_cache_read_glsl: SHaRC's query - the one lighting
+// path's light where the world's update paths met that ground) and kept as a running mean (kPlaceLightBlend), in the
+// global unit. Before, every item was lit by the open sky's probe wherever it lay (vulkan_light_window.h - since the light
+// field went, round LD2): Foundry's paper and leaves under a roof took the whole sky's light, ~30 x the hall's, and
+// showed as white specks on its floor. An item whose ground has no trusted cell yet keeps what it had (unknown: the
+// open sky's probe and its traced sun, as before).
 constexpr const char* kSunBody = R"(
 layout(local_size_x = 64) in;
 layout(push_constant) uniform Range { uvec4 range; } pc; // first, count
@@ -348,6 +370,7 @@ void main()
     vec4 a = items[index * 2u];
     vec4 b = items[index * 2u + 1u];
     float seen = p.sun_toward.w > 0.5 ? 1.0 : 0.0;
+    uvec4 kept = lights[index];
 #ifdef TRACED
     if (seen > 0.0) {
         rayQueryEXT q;
@@ -357,8 +380,23 @@ void main()
         }
         seen = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
     }
+    if (p.cache_ref.z != 0u) {
+        // (the ground's cell: the root lies on it - a hair above it first, then a hair below, the cell's boundary
+        // being where a flat floor often lies)
+        vec3 up = vec3(0.0, 1.0, 0.0);
+        vec3 bounce;
+        vec3 direct;
+        bool found = cache_lookup_whole(a.xyz + up * PLACE_LIFT, up, bounce, direct) ||
+                     cache_lookup_whole(a.xyz - up * PLACE_LIFT, up, bounce, direct);
+        if (found) {
+            vec3 now = PLACE_PI * (bounce + direct);
+            vec3 before = uintBitsToFloat(kept.yzw);
+            vec3 place = isnan(before.r) ? now : mix(before, now, p.place_light.y);
+            kept.yzw = floatBitsToUint(place);
+        }
+    }
 #endif
-    lights[index] = uvec2(floatBitsToUint(seen), 0u);
+    lights[index] = uvec4(floatBitsToUint(seen), kept.yzw);
 }
 )";
 
@@ -481,6 +519,17 @@ void main()
     vec4 pb;
     window_probe(root + vec3(0.0, max(scale, 1.0) * 0.5, 0.0), pr, pg, pb);
     vec3 sun = p.sun_light.rgb * seen;
+    // (round FOUNLIGHT) the light of its place where it is known (the radiance cache's at its ground - kSunBody): a
+    // surface facing up gets it all, one facing down none (the open sky's probe's shape - E (1 + n.y) / 2), the frame's
+    // unit; the sun's light is in it (the cache's direct light)
+    vec3 place = uintBitsToFloat(lights[index].yzw);
+    if (!isnan(place.r)) {
+        vec3 half_light = 0.5 * place * p.place_light.x;
+        pr = vec4(half_light.r, 0.0, half_light.r, 0.0);
+        pg = vec4(half_light.g, 0.0, half_light.g, 0.0);
+        pb = vec4(half_light.b, 0.0, half_light.b, 0.0);
+        sun = vec3(0.0);
+    }
     v_colour = finite_colour(sheet_radiance(brdf_material(albedo, f0, roughness), through, normal, v,
                                             probe_light(pr, pg, pb, normal), probe_light(pr, pg, pb, -normal),
                                             probe_light(pr, pg, pb, reflect(-v, normal)), p.sun_toward.xyz, sun));
@@ -529,8 +578,11 @@ struct ParamsBlock {
     std::array<std::array<float, 4>, 3> light_fallback{}; // (round W2)
     std::array<float, 4> sun_toward{};                    // (round W2)
     std::array<float, 4> sun_light{};                     // (round W2)
+    std::array<uint32_t, 4> cache_ref{};                  // (round FOUNLIGHT)
+    std::array<float, 4> cache_place{};                   // (round FOUNLIGHT)
+    std::array<float, 4> place_light{};                   // (round FOUNLIGHT)
 };
-constexpr std::size_t kParamsBytes = 384;
+constexpr std::size_t kParamsBytes = 432;
 static_assert(sizeof(ParamsBlock) == kParamsBytes, "the shaders' Params block");
 
 struct RangeConstants {
@@ -896,6 +948,25 @@ VkShaderModule make_module(VkDevice device, RtShaderStage stage, const std::stri
     return module;
 }
 
+// (round FOUNLIGHT) The items' gather's reading of ReSTIR GI's radiance cache (vulkan_light_list.h
+// radiance_cache_read_glsl, after rt_path.h's kPathGlsl), its buffer by the address in the view's block.
+std::string place_light_source()
+{
+    std::string out = "layout(buffer_reference, buffer_reference_align = 16, std430) readonly buffer PlaceCache { uvec4 words[]; };\n"
+                      "#define cache (PlaceCache(p.cache_ref.xy).words)\n"
+                      "#define LL_EYE p.cache_place.xyz\n#define LL_CACHE_CELLS p.cache_place.w\n"
+                      "#define LL_CACHE_ON (p.cache_ref.z != 0u)\n";
+    out += "const uint CACHE_CAPACITY = " + std::to_string(kRadianceCacheCapacity) + "u;\n";
+    out += "const uint CACHE_PROBES = " + std::to_string(kRadianceCacheProbes) + "u;\n";
+    out += "const float CACHE_CELL_LEAST = " + glsl_float(kRadianceCacheCellLeast) + ";\n";
+    out += "const float PLACE_LIFT = " + glsl_float(kPlaceLift) + ";\n";
+    out += "const float PLACE_PI = " + glsl_float(kPi) + ";\n";
+    out += rt::brdf::brdf_glsl(); // (kPathGlsl's prerequisite)
+    out += rt::path::kPathGlsl;
+    out += radiance_cache_read_glsl();
+    return out;
+}
+
 std::string source_of(const char* body, bool items, bool writes_lights, const char* define)
 {
     std::string source = "#version 460\n";
@@ -905,6 +976,7 @@ std::string source_of(const char* body, bool items, bool writes_lights, const ch
         source += '\n';
         if (std::string(define) == "TRACED") {
             source += "#extension GL_EXT_ray_query : require\n";
+            source += "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n";
         }
     }
     source += writes_lights ? "#define LIGHTS_ACCESS\n" : "#define LIGHTS_ACCESS readonly\n";
@@ -915,6 +987,9 @@ std::string source_of(const char* body, bool items, bool writes_lights, const ch
     common.replace(air, std::string("AIR_GLSL").size(),
                    air_map_glsl("u_air", "p.air") + grass_bend_glsl() + wind::wind_glsl());
     source += common;
+    if (define != nullptr && std::string(define) == "TRACED") {
+        source += place_light_source();
+    }
     if (items) {
         source += kItemCommon;
     }
@@ -1398,7 +1473,7 @@ bool upload_scatter(Backend& state)
                                             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                         BufferPlace::kDevice, &own.lights);
         if (ok) {
-            vkCmdFillBuffer(state.frames.uploads(), own.lights.buffer, 0, VK_WHOLE_SIZE, 0);
+            vkCmdFillBuffer(state.frames.uploads(), own.lights.buffer, 0, VK_WHOLE_SIZE, kLightUnknown);
         }
     }
     if (!ok) {
@@ -1507,6 +1582,17 @@ ParamsBlock params_for(const Backend& state, const ViewPlan& plan, const rt::Vie
     block.light_fallback = plan.light.fallback;
     block.sun_toward = plan.light.toward;
     block.sun_light = plan.light.sun;
+    // (round FOUNLIGHT) ReSTIR GI's radiance cache this frame (the items' place light - kSunBody)
+    FrameLightList list;
+    if (restir_gi_frame_lights(state, &list) && list.cache != VK_NULL_HANDLE && list.cache_on) {
+        const VkBufferDeviceAddressInfo info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = list.cache};
+        const VkDeviceAddress address = vkGetBufferDeviceAddress(state.context.device(), &info);
+        constexpr uint32_t kLowWord = 0xFFFFFFFFU;
+        constexpr uint32_t kWordBits = 32U;
+        block.cache_ref = {static_cast<uint32_t>(address & kLowWord), static_cast<uint32_t>(address >> kWordBits), 1U, 0U};
+        block.cache_place = {core::at(list.eye, 0), core::at(list.eye, 1), core::at(list.eye, 2), list.cache_cells};
+    }
+    block.place_light = {rt::frame_pre_exposure(), kPlaceLightBlend, 0.0F, 0.0F};
     return block;
 }
 
