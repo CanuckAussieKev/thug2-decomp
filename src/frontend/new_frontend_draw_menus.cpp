@@ -183,8 +183,16 @@ namespace internal {
 void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll)
 {
     const mirror::View& v = tracker.get_shown();
-    pause_ground(ctx, window_width, window_height,
-                 v.editor ? kEditorGroundDim : kPauseGroundDim); // (an editor's view shows through)
+    if (v.over_game_ || v.editor) {
+        // (a level's menu: the game behind, dimmed - an editor's view shows through more)
+        pause_ground(ctx, window_width, window_height, v.editor ? kEditorGroundDim : kPauseGroundDim);
+    } else {
+        // (a front end list - the career choice, a career's levels: nothing of the front end's 3D scene shows - the
+        // main menu's skater and wheel - the same ground and career art as the menu it came from; the rule of
+        // every full screen that is not over a level)
+        ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
+        backdrop(ctx.dl, *ctx.f, art_for(*ctx.extras, art_by_id(ctx.extras->catalogue, "career")), 0.0F);
+    }
     const float rule = get_header(ctx, {.x = kColumnInner, .y = 40.0F},
                                   v.title.empty() ? text_tools::kTitleMenu : v.title.c_str(), true, nullptr);
     const int row_count = static_cast<int>(v.rows.size());
