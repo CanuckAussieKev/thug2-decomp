@@ -19,6 +19,7 @@
 #include "frontend/new_frontend_mirror.h"
 #include "frontend/new_frontend_model.h"
 #include "engine/ui/screen_element.h"
+#include "engine/script/param_struct.h"
 #include "game/skate/career.h"
 #include "game/skate/skate_module.h"
 #include "game/rider/thaw_bmx.h"
@@ -101,6 +102,12 @@ struct NewFrontendState {
     float guard_time_ = 0.0F;
     int buttons_down_ = 0;
     std::string skater_name_;
+    // NOT ORIGINAL (round NEWUI) - the game's own level select in a level or a mode ours has no list for (a story's or
+    // classic career's CHANGE LEVEL, the front end's without levels.json - LevelsFor::kGame), read from its items: its
+    // levels as one section, and each level's item (its element id) - a choice is that item chosen, Back its menu's back.
+    Catalogue game_levels_{};
+    std::vector<SectionView> game_views_; // (its locks)
+    std::vector<uint32_t> game_level_items_;
 };
 
 NewFrontendState& new_frontend_state();
@@ -152,6 +159,11 @@ UiWidget* get_next(const UiWidget* element);
 UiWidget* active_menu(bool* in_dialog = nullptr, bool coming = false);
 
 mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog);
+// NOT ORIGINAL (round NEWUI) - a screen worked by its own pad handlers, not a menu (classic mode's VIEW GOALS: a
+// container with pad_back / pad_choose): the focused element that has them (null none), and its screen's words read as a
+// menu without items (for the guard's generic menu).
+UiWidget* focused_screen();
+mirror::MenuRead read_screen(UiWidget* element);
 
 bool stats_screen_up(const UiWidget* menu);
 
@@ -164,6 +176,17 @@ UiWidget* keyboard_of(UiWidget* menu);
 mirror::MenuRead read_keyboard(UiWidget* active);
 
 std::string pad_button_label_for(mirror::ButtonTag button_tag);
+
+// NOT ORIGINAL (round NEWUI) - an element's own pad_choose handler: the script it runs (the last with parameters - the
+// generic choose sound comes first), its parameters (owned by the element; null none).
+struct ChooseHandler {
+    uint32_t script = 0;
+    script::Struct* params = nullptr;
+};
+ChooseHandler choose_handler(const UiWidget* element);
+// Words for what an item does (its pad_choose handler's text / name / title, the level it chooses - the levels' data's
+// name -, else its script's name in words; "" none).
+std::string action_words(const UiWidget* item);
 
 // NOT ORIGINAL grouping - the mirror of the game's menu: its hits, events, scroll and what was logged (the original's
 // globals). Made on first use, never destroyed (menu_mirror()).

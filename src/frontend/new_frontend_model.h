@@ -197,7 +197,9 @@ enum class ActionKind : uint8_t {
 // What the level select was opened for: Free Skate, the pause menu's change of level, the Level Editor's level, or a
 // network game's level (the game's own level select made for the host options' Level or a network lobby's CHANGE
 // LEVEL - ours over it, the choice handed to that select's own scripts).
-enum class LevelsFor : uint8_t { kFreeSkate, kFreeze, kEdit, kNet };
+// kGame (round NEWUI): the game's own level select in any other case (a story's or classic career's CHANGE LEVEL...) -
+// its levels read from its items, a choice that item chosen.
+enum class LevelsFor : uint8_t { kFreeSkate, kFreeze, kEdit, kNet, kGame };
 struct ActStep {
     ActionKind kind = ActionKind::kNone;
     std::string load;
@@ -368,8 +370,8 @@ private:
 // No original screen may show between ours and the next screen, nor on the way back (the user's report of 2026-10-25:
 // GAME OPTIONS flashed the original THUG2 menu for a moment). While a cover is on, the last screen drawn
 // (ours, or the restyled one) stays on screen with the original's elements hidden, until the target is ready: ours or a
-// restyled screen up, the game playing (or a tool's own UI, a loading screen), or an original screen that stays
-// original has stood still for kSettleSeconds; kMaxSeconds at most.
+// restyled screen up (every screen is - round NEWUI: an unknown one by the guard's generic menu), the game playing (or a
+// tool's own UI, a loading screen); kMaxSeconds at most.
 class Cover {
 public:
     enum class Over : uint8_t { kNone, kOurs, kRestyled }; // what is drawn meanwhile
@@ -378,7 +380,6 @@ public:
     struct Now {
         bool target_ready_ = false; // ours shown, or a restyled screen up
         bool gameplay = false; // in a level and playing, a tool's UI (the level editor), a loading screen, no level
-        bool left_original_ = false; // the screen up stays the original's (not restyled: the decision says so)
         const void* screen = nullptr;      // the menu taking the pad events (0: none) - settled when it stays the same
     };
     void kickoff(Over over);

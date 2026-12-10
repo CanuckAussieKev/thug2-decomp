@@ -1398,9 +1398,6 @@ bool Cover::tick_frame(const Now& now, float dt, const char** why)
     } else {
         still_ += dt;
     }
-    if (now.left_original_ && still_ >= kSettleSeconds) {
-        return end("an original screen that stays original is up");
-    }
     if (clock_ >= kMaxSeconds) {
         return end("nothing came up in time");
     }

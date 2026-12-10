@@ -13,6 +13,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 #include <array>
@@ -28,6 +29,10 @@
 #include "engine/pad_input/device.h"
 #include "base/core/str.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/names.h"
+#include "engine/script/cscript.h"
+#include "engine/objects/signal.h"
+#include "engine/objects/entity.h"
 #include "game/skate/profile_manager.h"
 #include "platform/run_log.h"
 #include "imgui.h"
@@ -357,8 +362,62 @@ std::vector<std::pair<std::string, int>> skater_stats(uint32_t name)
     return stats;
 }
 
+} // namespace
+namespace internal {
+
+ChooseHandler choose_handler(const UiWidget* element)
+{
+    ChooseHandler handler;
+    const script::Script* script = static_cast<const objects::Entity*>(element)->own_script();
+    if (!script || !script->signal_routes()) {
+        return handler;
+    }
+    for (const objects::SignalRouteTable::TableRow& entry : script->signal_routes()->entries()) {
+        if (entry.type != modules::FrontEnd::kPadChoose || entry.script == objects::kNullScript) {
+            continue;
+        }
+        if (handler.script == 0 || entry.params != nullptr) {
+            handler.script = entry.script;
+            handler.params = entry.params;
+        }
+    }
+    return handler;
+}
+
+std::string action_words(const UiWidget* item)
+{
+    const ChooseHandler handler = choose_handler(item);
+    if (handler.params) {
+        for (const char* key : {"text", "name", "title"}) {
+            const char* text = nullptr;
+            if (handler.params->fetch_text(key, &text, 0) && text &&
+                std::string_view(text).find_first_not_of("? ") != std::string_view::npos) {
+                return text;
+            }
+        }
+        uint32_t level = 0;
+        if (handler.params->read_hash_value("level", &level, 0) && level != 0) {
+            for (const Section& section : new_frontend_state().catalogue_.sections()) {
+                for (const StageMap& stage : section.levels) {
+                    if (name_hash(stage.load.c_str()) == level) {
+                        return stage.name;
+                    }
+                }
+            }
+        }
+    }
+    // (the script's name in words: "create_view_cutscenes_menu" -> "create view cutscenes menu")
+    const char* name = handler.script != 0 ? script::look_up_hash_name(handler.script) : nullptr;
+    std::string words = name ? name : "";
+    std::ranges::replace(words, '_', ' ');
+    return words;
+}
+
+} // namespace internal
+namespace {
+
 // A menu's item: its id, whether it takes the focus, its texts; its graphic and its value's sprites (not on the
-// skater select, where it's the skater's name).
+// skater select, where it's the skater's name); the words of what it does (round NEWUI) when it has none.
 mirror::ItemRead read_menu_item(const UiWidget* child, bool skaters, bool selected, int& budget)
 {
     mirror::ItemRead item;
@@ -373,6 +432,15 @@ mirror::ItemRead read_menu_item(const UiWidget* child, bool skaters, bool select
         int value_budget = kValueBudget;
         if (const UiWidget* first = first_child(child)) {
             read_value_sprites(first, &item, &value_budget);
+        }
+    }
+    if (!skaters && item.focusable) {
+        bool words = false;
+        for (const std::string& text : item.texts) {
+            words = words || !mirror::clean_text(text).empty();
+        }
+        if (!words) {
+            item.action = action_words(child);
         }
     }
     if (skaters) {
@@ -522,6 +590,78 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
     return read;
 }
 
+UiWidget* focused_screen()
+{
+    const UiTree* manager = UiTree::sole();
+    if (!manager) {
+        return nullptr;
+    }
+    constexpr int kMaxFocusEntries = 64;
+    UiWidget* found = nullptr;
+    int guard = 0;
+    for (const UiTree::FocusEntry* entry = core::at(manager->focus_lists(), 0); entry && guard < kMaxFocusEntries;
+         entry = entry->next, ++guard) {
+        UiWidget* element = entry->element.get_pull();
+        if (!element || menu_reading::is_menu(element) || element == root_element() || !get_visible(element)) {
+            continue;
+        }
+        const script::Script* script = static_cast<const objects::Entity*>(element)->own_script();
+        if (!script || !script->signal_routes()) {
+            continue;
+        }
+        for (const objects::SignalRouteTable::TableRow& row : script->signal_routes()->entries()) {
+            if ((row.type == modules::FrontEnd::kPadBack || row.type == modules::FrontEnd::kPadChoose) &&
+                row.script != objects::kNullScript) {
+                found = element;
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+mirror::MenuRead read_screen(UiWidget* element)
+{
+    mirror::MenuRead read;
+    if (!element) {
+        return read;
+    }
+    read.found = true;
+    read.menu_id_ = id_of_element(element);
+    read.menu_key_ = element;
+    read.in_level_ = !in_front_end();
+    if (UiWidget* title = game_screens::get_find(name_hash("title_text"))) {
+        if (type_of(title) == text_type() && core::down_cast<LabelWidget>(title)->chars() && get_visible(title)) {
+            read.title = core::down_cast<LabelWidget>(title)->chars();
+        }
+    }
+    // (its screen: the child of the root it is under - its words, top to bottom)
+    const UiWidget* root = root_element();
+    const UiWidget* screen = element;
+    for (int guard = 0; screen && guard < kMaxParentDepth; ++guard) {
+        const UiWidget* parent = screen->container().get_pull();
+        if (!parent || parent == root) {
+            break;
+        }
+        screen = parent;
+    }
+    std::vector<const UiWidget*> skip;
+    if (const UiWidget* helper = game_screens::get_find(name_hash("helper_text_anchor"))) {
+        skip.push_back(helper);
+    }
+    std::vector<std::pair<std::string, float>> texts;
+    int budget = kScreenBudget;
+    collect_texts_at(screen, &texts, skip, &budget);
+    for (const auto& [text, y] : texts) {
+        if (read.title.empty()) {
+            read.title = text;
+        } else {
+            read.extra_texts_.push_back(text);
+        }
+    }
+    return read;
+}
+
 } // namespace internal
 namespace {
 
@@ -663,8 +803,9 @@ mirror::MenuRead read_stats(UiWidget* active)
 } // namespace internal
 namespace {
 
-// [frontend] debug_restyle=1: a menu left as it is (not restyled) logged once with its screen's element tree - what
-// the reader would have to understand to restyle it (each element: type, id, text, texture, position, hidden).
+// The guard (round NEWUI): a menu the new front end doesn't know (drawn with the generic menu) logged once with its
+// screen's element tree - what the reader would have to understand to restyle it properly (each element: type, id,
+// text, texture, position, hidden).
 const char* current_type_name(uint32_t type)
 {
     static const auto kTypes = std::to_array<const char*>({
@@ -694,7 +835,7 @@ void dump_tree(const UiWidget* element, int depth, int* budget)
             text::format_to(std::span<char>(line).subspan(at), " texture %08X",
                             core::down_cast<const ImageWidget>(element)->texture());
         }
-        get_log("new front end: debug_restyle %s", line.data());
+        get_log("new front end: unknown screen %s", line.data());
         if (depth < kMaxDumpDepth) {
             dump_tree(first_child(element), depth + 1, budget);
         }
@@ -706,7 +847,6 @@ namespace internal {
 
 void dump_left_menu(UiWidget* menu, const std::string& why)
 {
-    static const bool kOn = GetPrivateProfileIntA("frontend", "debug_restyle", 0, ini_path().c_str()) != 0;
     // (each menu once by what it holds: menus share ids and are rebuilt in the same element)
     static std::set<std::string> logged;
     std::vector<std::string> texts;
@@ -716,7 +856,7 @@ void dump_left_menu(UiWidget* menu, const std::string& why)
     for (size_t i = 0; i < texts.size() && i < kMaxTexts; ++i) {
         key += "|" + core::at(texts, i);
     }
-    if (!kOn || (menu == nullptr) || !logged.insert(key).second) {
+    if ((menu == nullptr) || !logged.insert(key).second) {
         return;
     }
     const UiWidget* root = root_element();
@@ -728,14 +868,14 @@ void dump_left_menu(UiWidget* menu, const std::string& why)
         }
         screen = parent;
     }
-    get_log("new front end: debug_restyle - the menu %08X (%s), its screen %08X:", id_of_element(menu), why.c_str(),
+    get_log("new front end: unknown screen - the menu %08X (%s), its screen %08X:", id_of_element(menu), why.c_str(),
             id_of_element(screen));
     int budget = kScreenBudget;
     const UiWidget* one = screen;
     std::array<char, kTextLineSize> line{};
     text::format_to(line, "%s %08X", current_type_name(type_of(one)) ? current_type_name(type_of(one)) : "?",
                     id_of_element(one));
-    get_log("new front end: debug_restyle %s", line.data());
+    get_log("new front end: unknown screen %s", line.data());
     dump_tree(first_child(screen), 1, &budget);
 }
 

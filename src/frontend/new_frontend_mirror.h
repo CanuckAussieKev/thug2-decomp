@@ -50,6 +50,9 @@ struct ItemRead {
     bool slider_hue_ = false;
     int slider_kind_ = 0; // which slider: 1 hue, 2 saturation, 3 value, 4 alpha (CAGR), 0 any other bar
     std::string display;  // (the skater select: the profile's display name)
+    // NOT ORIGINAL (round NEWUI) - words for what the item does, for an item without words of its own (an icon or a
+    // 3D model): its pad_choose handler's `text` / the level it chooses / the handler's name ("" none).
+    std::string action;
     // A stat row (stats_menu_add_item: its id stats_menu_names_<n>): n, the stars lit at full strength (the value), the
     // stars lit at all (the story's: up to what its goals have earned - the ones not yet spent dimmed), its menu
     // (0 the first column, 1 the story's second) and its child index there (-1: not in the menu taking the pad now).
@@ -94,13 +97,11 @@ struct MenuRead {
 };
 
 // What decides whether a list is restyled (the glue fills it from the game).
+// (Every screen is restyled - round NEWUI removed the [frontend] restyle_menus / restyle_dialogs /
+// restyle_skater_select / restyle_online switches that left kinds of screens as the game drew them.)
 struct Policy {
-    bool lists = true;   // [frontend] restyle_menus (1)
-    bool dialogs = true; // [frontend] restyle_dialogs (1)
-    bool skaters = true; // [frontend] restyle_skater_select (1)
     bool editor = false; // a Create-a-mode's editor is up (CAS, CAT, CAG, park editor, graphics) - its
                          // menus restyled lighter over it (the editor's view shows through)
-    bool online = true;  // [frontend] restyle_online (1): the online screens too
 };
 
 // The menus ours stands for (never restyled: ours is drawn over them, or the player asked for the original).
@@ -121,8 +122,6 @@ const ItemStyle* menu_item_style(uint32_t item_id);
 // Whether a menu is one of the front end's roundbar menus restyled as Kind::Menu (main_vmenu, newfe_career_vmenu,
 // career_options_vmenu, and main_menu - make_new_roundbar_menu's own id: CREATE-A-MODES, the skate shop's menu...).
 bool front_end_menu(uint32_t menu_id);
-// Titles of lists left original (screens whose meaning is in what isn't text).
-bool excluded_title(const std::string& clean_title);
 
 struct Row {
     std::string label;
@@ -160,13 +159,13 @@ struct View {
     std::vector<std::vector<std::string>> keys;
     int key_row_ = -1, key_col_ = -1;
     std::string entry;
-    std::string why; // (kind None: why the menu read stays original - for the log)
+    std::string why; // (kind None: why nothing is shown yet - for the log)
     // (Kind::Menu: the menu's own art id - the item's when it has none -, its kicker, the main menu - numbered kicker,
     // the Continue hint)
     std::string screen_art_, kicker;
     bool main_menu_ = false;
-    // (kind None: a menu with nothing to show yet - no items, none with words or none to choose: the original may still
-    // be building it, so its elements stay hidden a few frames before it is left as it is - kFramesUnsettled)
+    // (kind None: a menu with nothing to show yet - no items, none with words: the original may still be building it,
+    // so its elements stay hidden a few frames before the guard draws it with the generic menu - kFramesUnsettled)
     bool unsettled = false;
     // (Kind::Stats: the points left to spend - -1 not shown -, a stat being changed (the story's), the columns)
     int points = -1;
@@ -199,8 +198,13 @@ struct ButtonTag {
 using ButtonNamer = std::string (*)(ButtonTag tag);
 void set_button_namer(ButtonNamer namer);
 
-// The view for what was read (kind None when nothing is restyled).
+// The view for what was read. Kind None only while the menu has nothing to show yet (View::unsettled: no items, none
+// with words): the original may still be building it.
 View get_build(const MenuRead& read, const Policy& policy);
+// The guard's view (round NEWUI): a menu the new front end doesn't know, or one that stayed unsettled - drawn as the
+// generic menu (a plain list: its title, every item - in its own words, the words of what it does, else numbered -, the
+// screen's other words), never as the game drew it.
+View get_generic(const MenuRead& read, const Policy& policy);
 
 // The view held over a few frames: a screen comes up once it has been there kFramesToShow frames in a row (no flicker
 // while the original builds its screens one element at a time; the pause menu, made in one go, at once) and goes once
@@ -208,7 +212,7 @@ View get_build(const MenuRead& read, const Policy& policy);
 // the rows' selection animations.
 constexpr int kFramesToShow = 2;
 constexpr int kFramesToHide = 3;
-// How long a menu kept unsettled (View::unsettled) stays hidden before it is shown as the game made it.
+// How long a menu kept unsettled (View::unsettled) stays hidden before the guard draws it with the generic menu.
 constexpr int kFramesUnsettled = 10;
 class Tracker {
 public:
