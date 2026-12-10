@@ -37,6 +37,7 @@
 #include "engine/script/host.h"
 #include "engine/script/nodes.h"
 #include "engine/pad_input/device.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/profile_manager.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
@@ -812,7 +813,9 @@ void balance_displays_off(void* score)
 void Rider::set_stats_from_profile(RiderIdentity* profile)
 {
     RiderStoryProgress* classic_stats = modules::Skate::sole()->career().get();
-    if (goals::game_mode()->is_true(kIsClassic)) {
+    // NOT ORIGINAL (round C4GOALS): the career's stats wherever the career owns them (ported_career::stats_in_career:
+    // classic rules - the original's test - or a ported career with stats of its own on career rules, THPS4's).
+    if (ported_career::stats_in_career()) {
         for (int i = 0; i < kStatCount; ++i) {
             stat_overrides_.set(i, static_cast<float>(classic_stats->get_info_integer(core::at(kStatNames, i))));
         }

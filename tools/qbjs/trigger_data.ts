@@ -89,6 +89,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_Save",
     "PortedCareer_SetFlag",
     "PortedCareer_UnSetFlag",
+    "StatsInCareer",
     "TeleportSkaterStanding",
     "ThawBmx_Available",
     "ThawBmx_BikeReachable",

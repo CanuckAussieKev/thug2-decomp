@@ -89,6 +89,7 @@ const REVIEWED_HARMLESS = new Set([
     "SaveFailedDueToInsufficientSpace",
     "ScriptGetScreenMode",
     "StartPreLoadedStream",
+    "StatsInCareer", // (reads whether the career owns the stats)
     "StatsLoggedIn",
     "TryingToJoinGame",
     "UsingDefaultMasterServers",

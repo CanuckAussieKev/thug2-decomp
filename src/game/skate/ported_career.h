@@ -56,6 +56,12 @@ namespace ported_career {
 // set_stats_from_profile) - and keeps them in its file; THUG2's are put aside and back. THUG2's save writes the career
 // info through this: a copy holding THUG2's own stats while such a career is active, else null (the info itself).
 [[nodiscard]] script::StructPtr thug2_career_info(script::Struct* info);
+// (round C4GOALS) Where the skater's stats are kept: true when they are the career's (RiderStoryProgress' CareerInfo -
+// classic rules, every is_classic mode; or a ported career with stats of its own on any rules: THPS4's career, career
+// rules, owns its stats as THPS3's on classic rules does), false when they are the skater profile's. The one test of the
+// stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
+// stats screen: classic's, which raises a stat for a point).
+[[nodiscard]] bool stats_in_career();
 // A goal of the active career won (its first win, rewarded): the overlay's ported_career_goal_won script run with
 // goal_id / reward_points / career, then the career saved.
 void goal_won(uint32_t goal_id, int reward_points);
@@ -86,9 +92,11 @@ struct CareerProgress {
 // (round CAREERMENU) Career_Has item=progress | stats - condition: the game mode is a career with that data of its own
 // (YOUR OPTIONS' GAME PROGRESS / VIEW STATS - one menu for every career, each item the active career's): THUG2's story
 // and classic have both (theirs); a ported career has its progress (its own screen) and stats only when it owns stats
-// (its entry's `stats` - THPS3's; THPS4's not yet: the item is hidden, never THUG2's stats shown). Not a career: false.
+// (its entry's `stats` - THPS3's, THPS4's: else the item is hidden, never THUG2's stats shown). Not a career: false.
 // By the game mode's flags, not by game - THUG1's career, ported, gets the same.
 bool cfunc_career_has(script::Struct* params, script::Context context);
+// (round C4GOALS) StatsInCareer - condition: stats_in_career().
+bool cfunc_stats_in_career(script::Struct* params, script::Context context);
 
 bool cfunc_begin(script::Struct* params, script::Context context);      // PortedCareer_Begin
 bool cfunc_end(script::Struct* params, script::Context context);        // PortedCareer_End
