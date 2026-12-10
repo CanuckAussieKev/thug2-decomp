@@ -341,6 +341,17 @@ void Singleton::render(uint32_t draw_bits)
         ~Character() { surface_trail::set_current_character(false); }
     };
     const Character character(bones_ != nullptr && bone_count_ >= surface_trail::kSkeletonBones);
+    // NOT ORIGINAL - (round VCOLOUR) its meshes drawn as an object's (MeshPass::drawing_object - an object's vertex colour
+    // its material's colour where the rule says, rt_record::own_colour); cleared on every way out
+    struct ObjectDrawn {
+        ObjectDrawn(const ObjectDrawn&) = delete;
+        ObjectDrawn& operator=(const ObjectDrawn&) = delete;
+        ObjectDrawn(ObjectDrawn&&) = delete;
+        ObjectDrawn& operator=(ObjectDrawn&&) = delete;
+        ObjectDrawn() { mesh_pass().set_drawing_object(true); }
+        ~ObjectDrawn() { mesh_pass().set_drawing_object(false); }
+    };
+    const ObjectDrawn object_drawn;
     if (skinned_by_shader(this)) {
         set_world_transform(transform_.data());
         if (last_bones() != bones_) {

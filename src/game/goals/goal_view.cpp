@@ -19,6 +19,7 @@
 #include "game/goals/objective.h"
 #include "game/skate/contest.h"
 #include "game/skate/skate_module_calls.h" // IWYU pragma: keep - modules::Skate::sole()
+#include "platform/run_log.h"
 
 namespace goals::view {
 namespace {
@@ -102,13 +103,23 @@ std::vector<GoalLine> read_run_goals()
     // (the timed run's list kept at the run's start - classic_mode_setup_ghost_score_run's GoalManager_EditGoal)
     script::Array* start_list = nullptr;
     bool have_start = false;
+    uint32_t timed = 0;
     for (int i = 0; i < board->goals().num(); ++i) {
         Objective* goal = board->goals().get_by_index(i);
         if (goal && timed_run(goal)) {
             script::Struct* args = goal->fetch_args();
+            timed = goal->get_objective_key();
             have_start = args && args->fetch_list(kClassicGoalList, &start_list, 0);
             break;
         }
+    }
+    // (logged when it changes: which goals count as won this run rests on it)
+    static uint64_t logged = ~0ULL;
+    const uint64_t note = (static_cast<uint64_t>(timed) << 32U) | (have_start && start_list ? start_list->extent() : 0U);
+    if (note != logged) {
+        logged = note;
+        get_log("goals: the run's start list - %s (timed run goal %08x)",
+                timed == 0U ? "none, no timed run goal" : (have_start ? "kept" : "none on the timed run goal"), timed);
     }
     for (int i = 0; i < board->goals().num(); ++i) {
         Objective* goal = board->goals().get_by_index(i);

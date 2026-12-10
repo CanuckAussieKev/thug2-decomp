@@ -7,6 +7,12 @@
 // Each case lays a block out in the front end heap as the game does - a hole the size of the original's list with a
 // neighbour after it - turns the blur on, and checks that the neighbour's bytes are untouched, and that every text
 // object goes back to the text pool when the blur is turned off.
+//
+// Round HEAPCRASH: a text block's lines are the text elements it made (frontend::ParagraphWidget, text_block.h).
+// THPS4's goal scripts put the key-combo text block under the goal text block (current_goal); the block took that
+// child for a line, and SetScreenElementProps on the goal text (show_panel_message, the pause menu's HUD) freed "text
+// objects" read out of the child text block's fields - memory::ChunkPrefix::get_of's check ended the game. The last case
+// gives a text block two lines and such a child and updates the lines: only the lines are worked on.
 //   thug2_text_blur_check            (exit 0: every check passed)
 
 #include <array>
@@ -26,6 +32,7 @@
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "engine/ui/text_block.h"
 #include "engine/ui/text_element.h"
 #include "render_pc/pc_font.h"
 #include <gsl/pointers>
@@ -152,6 +159,38 @@ void check_blur(bool shadow, const char* name)
     }
 }
 
+// A text block with two lines and, between them, a text block a script parented to it: the lines' settings and text come
+// from the lines only (the original read the child text block as a line - its fields as text object lists).
+void check_block_children()
+{
+    gsl::owner<frontend::ParagraphWidget*> block{memory::make_owned<frontend::ParagraphWidget>()};
+    frontend::ElementPtr parent;
+    parent.assign_value(block);
+    const auto add_line = [&](const char* text) {
+        gsl::owner<frontend::LabelWidget*> line{memory::make_owned<frontend::LabelWidget>()};
+        line->set_block_line();
+        line->change_caption(text);
+        line->change_owner(&parent, 1);
+        return line;
+    };
+    frontend::LabelWidget* first = add_line("one");
+    gsl::owner<frontend::ParagraphWidget*> child{memory::make_owned<frontend::ParagraphWidget>()};
+    child->change_owner(&parent, 1);
+    gsl::owner<frontend::LabelWidget*> stray{memory::make_owned<frontend::LabelWidget>()}; // a script's text element
+    stray->change_caption("stray");
+    stray->change_owner(&parent, 1);
+    frontend::LabelWidget* second = add_line("two");
+
+    block->update_lines(); // (the original: the child's fields freed as text object lists - the abort)
+    check(first->num() == 1 && second->num() == 1, "the lines keep their text objects");
+    std::array<char, 64> caption{};
+    check(block->fetch_caption(caption.data(), static_cast<int>(caption.size())), "the block's text read");
+    std::printf("text block: \"%s\", %d characters\n", caption.data(), block->fetch_magnitude());
+    check(std::strcmp(caption.data(), "one two") == 0, "the block's text is its lines' only");
+    check(block->fetch_magnitude() == 7, "the block's length is its lines' only");
+    // (the elements are left, as above)
+}
+
 } // namespace
 
 int main()
@@ -161,6 +200,7 @@ int main()
     set_up();
     check_blur(false, "blur");
     check_blur(true, "blur with a shadow");
+    check_block_children();
     std::printf("text blur check: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

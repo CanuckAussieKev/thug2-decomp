@@ -17,6 +17,7 @@
 #include "engine/gfx/rt_checks.h"
 #include "engine/gfx/rt_coverage.h"
 #include "engine/gfx/rt_lights.h"
+#include "engine/gfx/rt_own_colour.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/rt_surface_class.h"
@@ -733,6 +734,36 @@ void check_baked_shadows()
     expect(!rt::baked_shadow_mesh(true, fence_shadow, std::span<const uint32_t>{}), "no colours: no shadow");
 }
 
+// (round VCOLOUR - engine/gfx/rt_own_colour.h) The rule on an object's first texture: untextured, plain near-white or
+// tiny leaves the colour to the vertices; a painted map doesn't.
+void check_own_colour_rule()
+{
+    const auto image = [](uint32_t width, uint32_t height, const std::array<uint8_t, 4>& a, const std::array<uint8_t, 4>& b) {
+        render::texel::Image out;
+        out.width = width;
+        out.height = height;
+        for (uint32_t i = 0; i < width * height; ++i) {
+            out.texels.push_back((i % 2U) == 0U ? a : b);
+        }
+        return out;
+    };
+    constexpr std::array<uint8_t, 4> kWhite{255, 255, 255, 255};
+    constexpr std::array<uint8_t, 4> kNearWhite{250, 248, 250, 255};
+    constexpr std::array<uint8_t, 4> kGrey{180, 180, 180, 255};
+    constexpr std::array<uint8_t, 4> kDark{60, 50, 40, 255};
+    const auto verdict = [](uint32_t w, uint32_t h, const render::texel::Image& texels) {
+        return rt::texture_leaves_colour_to_vertices(rt::own_colour_texture(w, h, texels));
+    };
+    expect(rt::texture_leaves_colour_to_vertices(rt::OwnColourTexture{}), "untextured: the vertex colour is the colour");
+    expect(verdict(8, 8, image(8, 8, kWhite, kNearWhite)), "the letters' 8x8 white texture: the vertex colour is the colour");
+    expect(verdict(16, 16, image(16, 16, kDark, kGrey)), "a 16x16 swatch, whatever it shows: tiny - the vertex colour is the colour");
+    expect(verdict(64, 64, image(64, 64, kWhite, kNearWhite)), "a 64x64 plain white texture: plain - the vertex colour is the colour");
+    expect(!verdict(32, 32, image(32, 32, kGrey, kGrey)), "a 32x32 flat grey (luma 0.71): not white - left alone");
+    expect(!verdict(32, 32, image(32, 32, kWhite, kGrey)), "a 32x32 white and grey (spread 0.15): not plain - left alone");
+    expect(!verdict(64, 64, render::texel::Image{}), "a 64x64 texture not read: left alone");
+    expect(verdict(16, 16, render::texel::Image{}), "a 16x16 texture not read: tiny all the same");
+}
+
 } // namespace
 
 int main()
@@ -746,6 +777,7 @@ int main()
     check_shine_masks();     // (round SHINE)
     check_coverage();        // (round SKIN)
     check_baked_shadows();   // (round HEADS)
+    check_own_colour_rule(); // (round VCOLOUR)
     check_baked_sun();
     check_scene_sun();
     if (failures() != 0) {

@@ -20,6 +20,10 @@ class MeshPass {
 public:
     [[nodiscard]] Singleton* current_instance() const { return current_instance_; }
     void set_current_instance(Singleton* value) { current_instance_ = value; }
+    // NOT ORIGINAL - (round VCOLOUR) an object's meshes being drawn: Singleton::render, whichever way it draws them
+    // (current_instance is set only for a scene skinned by the shader)
+    [[nodiscard]] bool drawing_object() const { return drawing_object_; }
+    void set_drawing_object(bool value) { drawing_object_ = value; }
     [[nodiscard]] uint8_t skin_scaling_on() const { return skin_scaling_on_; }
     void set_skin_scaling_on(uint8_t value) { skin_scaling_on_ = value; }
     SkinScaling& skin_settings() { return skin_settings_; }
@@ -28,6 +32,7 @@ public:
 private:
     // The instance being drawn (pc_instance.cpp).
     Singleton* current_instance_{};
+    bool drawing_object_{}; // (NOT ORIGINAL - round VCOLOUR)
 
     // The skinned meshes' scaling (pc_buffers.cpp).
     uint8_t skin_scaling_on_{};

@@ -145,6 +145,22 @@ const randomBlocks = () =>
                 ],
                 [...field("a", name("idle")), ...field("b", name("run"))],
             ),
+            // (a Random value last in a Random's branch, no last jumps - the compiler's form: THPS4's seals)
+            ...script(
+                "pickNested",
+                command(
+                    "Play",
+                    randomChoice(
+                        0x2f,
+                        [1, 2].map((n) => [
+                            ...name(`Bark${n}`),
+                            ...field("pitch", randomChoice(0x2f, [integer(80), integer(90)], [1, 1], false)),
+                        ]),
+                        [1, 1],
+                        false,
+                    ),
+                ),
+            ),
             0,
         ]),
         "random-blocks.qb",

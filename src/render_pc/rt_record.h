@@ -122,6 +122,11 @@ void mesh_drawn(const MeshRef* mesh);
 // material's coat where an instance of it on this mesh is one (reflection_class_on, as the rays' record takes it), from
 // the material the record made (none before the record has seen it, or without ray tracing): {strength, masks, 0, 0}.
 [[nodiscard]] std::array<float, 4> surface_coat(const MeshRef* mesh);
+// (round VCOLOUR - engine/gfx/rt_own_colour.h) Whether `mesh`'s draw as an object's takes its vertex colour as its
+// material's colour (Gpu::set_own_colour): its material's verdict, made once by the record when an object's instance
+// of it was first recorded - the same the rays' instance takes (rt::kOwnColour). False for a world mesh's draw, before
+// the record has seen it as an object's, or without ray tracing.
+[[nodiscard]] bool own_colour(const MeshRef* mesh);
 // The destructors: the mesh / material removed if it was registered.
 void mesh_released(const MeshRef* mesh);
 void material_released(const MaterialRef* material);

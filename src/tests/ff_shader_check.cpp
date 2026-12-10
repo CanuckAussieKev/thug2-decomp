@@ -355,6 +355,17 @@ void add_surface_keys(ff_check::KeySets& sets)
                 ++added;
             }
             sets.pairs.push_back(key);
+            // (round VCOLOUR) an object's draw whose vertex colour is its material's colour, where the key takes it
+            ShaderKey own = key;
+            own.fragment.surface = static_cast<uint8_t>(own.fragment.surface | render::vulkan::kSurfaceOwnColour);
+            if (render::vulkan::takes_own_colour(own)) {
+                own = render::vulkan::normalised(own);
+                sets.vertex.insert(own.vertex);
+                if (sets.fragment.insert(own.fragment).second) {
+                    ++added;
+                }
+                sets.pairs.push_back(own);
+            }
             if ((key.fragment.surface & render::vulkan::kSurfaceLit) == 0U) {
                 // (round M) the relit world's draw: the light store's words read and lit by the light model (the stream
                 // at binding 2 - modules only, as the cel stream's)

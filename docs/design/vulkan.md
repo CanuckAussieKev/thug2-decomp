@@ -5861,6 +5861,23 @@ light face-on (the frame's unit).
   and the rays' `MaterialRecord::albedo_scale` (`material_albedo` - hit_surface, the probe, the reflections, the
   classic lamps and effects passes). A lamp's emission takes the colour as drawn. The relit bake reads the maps
   (`rt_pbr` on in its settings) so its bounce's albedo is the game's. Relit data v20.
+- **Own colours** (round VCOLOUR): some object models are painted by their vertex colours over a texture with no
+  colour of its own - THUG2's C-O-M-B-O and S-K-A-T-E letters (yellow / green vertex colours over an 8x8 white
+  texture), the cars' tyres and trim (black over 8x8 - 16x16 swatches), the menu's 3D models. Under the definition
+  above they drew white. The rule (engine/gfx/rt_own_colour.h, the user's): on an **object** (never a world mesh), when
+  its material's first texture is untextured, plain near-white (mean luma >= 0.9, its luma's spread <= 0.04) or tiny
+  (<= 16 x 16 texels), the vertex colour is the material's colour - the albedo is the program's colour with the vertex
+  colour in place of the neutral 0.5, as the original draws it under white light. Decided once a material by
+  render_pc's record (`rt_record::own_colour`), read by both sides: the rays through the instance's `rt::kOwnColour`
+  (`hit_own_colour`, as the particles), the raster through `GpuStateBlock::own_colour` -> `kSurfaceOwnColour`
+  (surface_v0 = Cd; an unlit object's colour then no longer its light; an object the lit level gives a light store -
+  kSurfaceRelit - keeps its vertex colour instead of the neutral one), set while `Singleton::render` draws an object
+  (`MeshPass::drawing_object`), so a world mesh sharing a material with an object keeps its bake out. The survey
+  (`tools/vertex_colour_survey.ts`, the game and the ports' overlays): 8,225 object materials in 1,770 models, 7,984 with
+  a texture and vertex colours; 347 taken in 205 models (282 counting the overlays' copies once), 234 of them (189) with
+  vertex colours other than the neutral 128 - the rest draw as before. By part: plain 65 (the letters, the menu's 3D
+  models, trains), tiny 219 (vehicles' paint swatches, the editor's cursors, small props), untextured 63. The next
+  textures up are 32 x 32 painted maps (hats, hands, cars' bodies) whose vertex colours stay out.
 - **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
   _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow
