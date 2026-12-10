@@ -180,6 +180,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     tracing, or no frame built yet). `colprobe` takes the same arguments and casts the game's own collision feeler
     (static collision and movable objects, src/engine/render/probe_ray.h): `hit <distance> point <x y z> normal <x y z>
     face <f> object <checksum>` or `miss`; in a level only. Both are read from the status file's `result`.
+  - **Goals and competitions:** in a level the status file's `goals` lists every goal of the level, a line each (its
+    name or `0x<checksum>`, then only the words that hold: `competition`, `active`, `paused`, `won`, the time left,
+    `clock` for the one the HUD's timer shows), and `competition` the competition under way (`run <n> place <p> judges
+    <five scores> points <the last run's> board <name>:<points> ...`, `*` marks the player). `score <points>` adds
+    points to the skater's score as if skated (the run's total - what a competition's heat is judged on); its result
+    is the new total.
   - **Following the skater:** `trace <frames>` writes `<folder>\thug2-decomp-trace.txt` - a line every game frame
     for the next 1-36000 frames: frame, position, velocity, the up row's y, the SkaterState state (0 ground, 1 air,
     2 wall, 3 lip, 4 rail, 5 wallplant) and physics (0 skating, 1 walking), bailing, doing a trick, the combo so far

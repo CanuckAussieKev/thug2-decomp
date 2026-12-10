@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // NOT ORIGINAL - the level's goals as a goals screen shows them (ours): each goal's words and state read from the goal
@@ -35,6 +36,30 @@ std::vector<GoalLine> read_run_goals();
 // One goal by its id (the story list's items): its state as view_goals_menu_add_item tells it (won, locked, seen, else
 // unseen), its words and reward. None if the goal manager has no such goal.
 std::optional<GoalLine> read_goal(uint32_t id);
+
+// Every goal's run state in one line each, for tools (the automation channel's status): "<name> competition active
+// paused won 0:45 clock" - its name (or 0x<id>) and only the words that hold: competition (a competition goal),
+// active, paused (frozen), won, the time left when it has a time limit, clock when it is the one the HUD's timer shows.
+// Empty without a goal manager.
+std::vector<std::string> read_goal_states();
+
+// NOT ORIGINAL (round C3COMP) - the competition under way (a competition goal active), as its screens show it: the
+// run under way or judged last (1-3), the last run's five judges' scores and whether each counts (the three highest),
+// its points (their average), the standings as sorted now (name, the best two runs so far, the player's), the
+// player's place after the last run judged. Nothing without one.
+struct CompetitionStanding {
+    std::string name;
+    int points = 0;
+    bool player = false;
+};
+struct CompetitionState {
+    int run = 0;
+    std::vector<std::pair<int, bool>> judges;
+    int points = 0;
+    std::vector<CompetitionStanding> standings;
+    int place = 0;
+};
+std::optional<CompetitionState> read_competition();
 
 // The level's name as the goals screens title it (GetCurrentLevelName: its Level_<level> structure's name; "" none).
 std::string level_name();

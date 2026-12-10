@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <new>
 #include <array>
+#include <string>
+#include <utility>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -17,6 +19,7 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/profile_manager.h"
 #include "game/goals/goal_manager.h"
+#include "game/skate/skate_module_calls.h" // IWYU pragma: keep - modules::Skate::sole()
 #include "engine/script/token_reader.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/gfx/tod_manager.h"
@@ -526,6 +529,56 @@ void Contest::end_run(int score)
     params->put_int("total_score", nearest_int(path_vertices_));         // "total_score"
     scores.reset();
     script::spawn_script("goal_comp_show_run_scores", params.get()); // goal_comp_show_run_scores
+}
+
+// --- NOT ORIGINAL (round C3COMP): read only ---
+
+int Contest::judge_score(int judge) const { return nearest_int(core::at(judge_scores_, judge)); }
+
+bool Contest::judge_counts(int judge) const
+{
+    // (is_leading_scorer's own order: the same selection sort, so the same three as goal_comp_show_run_scores is told)
+    std::array<int, kJudges> order = {{0, 1, 2, 3, 4}};
+    for (int i = 0; i < kJudges; ++i) {
+        for (int j = i; j < kJudges; ++j) {
+            if (core::at(judge_scores_, core::at(order, i)) < core::at(judge_scores_, core::at(order, j))) {
+                std::swap(core::at(order, i), core::at(order, j));
+            }
+        }
+    }
+    return core::at(order, 0) == judge || core::at(order, 1) == judge || core::at(order, 2) == judge;
+}
+
+int Contest::board_points(int index) const { return best_two(core::at(leaders_, index), runs_ + 1); }
+
+int Contest::run_points() const { return nearest_int(path_vertices_); }
+
+const Contest* active_contest()
+{
+    if (!competition_goal_active()) {
+        return nullptr;
+    }
+    return skate_calls::get_competition();
+}
+
+std::string competition_status()
+{
+    const Contest* contest = active_contest();
+    if (!contest) {
+        return {};
+    }
+    std::string line = "run " + std::to_string(contest->runs_begun()) + " place " + std::to_string(contest->place()) +
+                       (contest->is_ended() ? " ended" : "") + " judges";
+    for (int i = 0; i < Contest::kJudges; ++i) {
+        line += " " + std::to_string(contest->judge_score(i));
+    }
+    line += " points " + std::to_string(contest->run_points()) + " board";
+    for (int i = 0; i < Contest::kLeaders; ++i) {
+        const Contest::Leader& leader = contest->leader(i);
+        line += std::string(" ") + leader.label.c_str() + (leader.ident == 0 ? "*" : "") + ":" +
+                std::to_string(contest->board_points(i));
+    }
+    return line;
 }
 
 } // namespace modules

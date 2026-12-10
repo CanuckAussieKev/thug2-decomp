@@ -23,7 +23,10 @@
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
 #include "game/online/lan_test.h"
+#include "game/rider/rider.h"
 #include "game/rider/test_view.h"
+#include "game/skate/point_tally.h"
+#include "game/skate/skate_module.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
@@ -218,6 +221,27 @@ bool run_jump_to(Runner& runner, const OrderCode& command)
         fs::print_to(trace_file, "# %s -> %s\n", runner.text.c_str(), result.data());
         fs::disk().stream_flush(trace_file);
     }
+    get_finish(runner, result.data());
+    return true;
+}
+
+// NOT ORIGINAL (round C3COMP) - score <points>: the points added to the local skater's score (its run's total, what a
+// competition's heat is judged on - EndCompetitionRun), as if skated; the result the new total.
+bool run_score(Runner& runner, const OrderCode& command)
+{
+    if ((current_load_state() == 0U) || in_front_end() || !skater_present()) {
+        get_fail(runner, "not in a level with the skater", false);
+        return true;
+    }
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    modules::PointTally* score = skater ? skater->get_points_total() : nullptr;
+    if (!score) {
+        get_fail(runner, "the skater has no score", false);
+        return true;
+    }
+    score->set_grand_total(score->get_total_score() + command.frames);
+    std::array<char, kStatusResultSize> result{};
+    text::format_to(result, "ok (score %d)", score->get_total_score());
     get_finish(runner, result.data());
     return true;
 }
@@ -439,6 +463,8 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
     case Op::kJumpTo: {
         return run_jump_to(runner, command);
     }
+    case Op::kScore:
+        return run_score(runner, command);
     case Op::kViewCam:
         return run_view_cam(runner, command);
     case Op::kRayProbe:

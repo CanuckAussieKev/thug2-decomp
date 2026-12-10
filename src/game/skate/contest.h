@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <string>
 
 #include "base/core/checked_index.h"
 #include "engine/util/text_store.h"
@@ -107,6 +108,19 @@ public:
     // 0x005501E0: the competition ends. 0x005501F0: it has.
     void get_end();
     [[nodiscard]] bool is_ended() const;
+
+    // NOT ORIGINAL (round C3COMP) - read only, for the new front end's competition screen and tools: the run under way
+    // or judged last (1-3, as RoundIs counts; 0 before the first), the player's place after the last run judged, the
+    // last run's judges' scores (rounded as goal_comp_show_run_scores is given them) and whether each is one of the
+    // three that count, the player's points of the last run (their average), and the leaders as sorted now.
+    [[nodiscard]] int runs_begun() const { return runs_ + 1; }
+    [[nodiscard]] int place() const { return standing_; }
+    [[nodiscard]] int judge_score(int judge) const;
+    [[nodiscard]] bool judge_counts(int judge) const;
+    [[nodiscard]] int run_points() const;
+    [[nodiscard]] const Leader& leader(int index) const { return core::at(leaders_, index); }
+    // A leader's points on the standings as the leader board shows them (the best two of the runs so far).
+    [[nodiscard]] int board_points(int index) const;
 };
 
 // A leader's best two of the first `count` scores summed (none above 0: 0).
@@ -125,6 +139,12 @@ public:
 }
 // best_two of the four words from the scores on (the debug output's: unknown1c and its padding the fourth).
 [[nodiscard]] int best_two_of_four_words(const Contest::Leader& leader);
+
+// NOT ORIGINAL (round C3COMP): the skate module's competition while a competition goal is active, else null.
+[[nodiscard]] const Contest* active_contest();
+// NOT ORIGINAL (round C3COMP): the active competition's state in one line for tools ("" none): "run 2 place 3 judges
+// 71 80 77 69 74 points 76 board Kevin:152 Hawk:150 ...".
+[[nodiscard]] std::string competition_status();
 
 inline constexpr float kCompetitionTiny{0.0001F}; // 0x006453D4
 

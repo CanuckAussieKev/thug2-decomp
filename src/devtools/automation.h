@@ -196,6 +196,7 @@ enum class Op : uint8_t {
     kFrontend,
     kRayProbe,      // NOT ORIGINAL (ray tracing, R2): rtprobe
     kCollisionProbe, // colprobe
+    kScore,          // NOT ORIGINAL (round C3COMP): score <points>
     kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
 };
 enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };
@@ -215,7 +216,7 @@ struct OrderCode {
                                 // "off" to let it go
     std::vector<Param> params;  // run
     Condition condition{};      // waitfor
-    int frames{};               // press / wait / capture
+    int frames{};               // press / wait / capture; score: the points
     int seconds{};              // choose / focus / waitfor: the timeout
     std::vector<float> numbers; // teleport: x y z [heading]; camera: x y z dx dy dz; rtprobe / colprobe: x y z dx dy dz [max]
     bool after_load{};          // (added by the first frame) capture ... afterload
@@ -273,6 +274,10 @@ struct Standing {
     std::string current, last, result;
     int errors, refusals;
     std::string frontend; // the new front end's state ("" when off: not written)
+    // NOT ORIGINAL (round C3COMP) - the level's goals, a line each (goals::view::read_goal_states: name, active,
+    // paused, won, time left, clock), and the competition's state when one is under way ("" none: not written)
+    std::vector<std::string> goals;
+    std::string competition;
 };
 std::string status_json(const Standing& status);
 

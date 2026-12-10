@@ -41,6 +41,8 @@ constexpr int kMaxPressFrames = 600;
 constexpr int kMaxStallFrames = 36000;
 constexpr std::size_t kMinTeleportWordsWithBoard = 5; // teleport's words when the last is `board`
 constexpr std::size_t kTeleportWordsWithHeading = 5;
+constexpr long kMaxScorePoints = 100000000; // (score <points>: a run's score stays an int)
+constexpr long kMinScorePoints = -kMaxScorePoints;
 constexpr std::size_t kCameraWordsFixed = 7;  // camera: x y z and the direction
 constexpr std::size_t kCameraWordsDrift = 10; // ... and the drift
 constexpr std::size_t kCameraWordsTurn = 11;  // (round MV) ... and the turn a frame (degrees about the world's up)
@@ -601,6 +603,20 @@ bool parse_quit(const CommandWords& words, OrderCode& command, std::string* erro
     return true;
 }
 
+// score <points>: the points added to the skater's score (a whole number, may be negative)
+bool parse_score(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    command.op = Op::kScore;
+    const std::vector<std::string>& tokens = *words.tokens;
+    char* end = nullptr;
+    const long points = tokens.size() == 2 ? std::strtol(::core::at(tokens, 1).c_str(), &end, 10) : 0;
+    if (tokens.size() != 2 || end == nullptr || *end != '\0' || points < kMinScorePoints || points > kMaxScorePoints) {
+        return fail_with(error, "score <points> (a whole number)");
+    }
+    command.frames = static_cast<int>(points);
+    return true;
+}
+
 bool parse_screenshot(const CommandWords& words, OrderCode& command, std::string* error)
 {
     command.op = Op::kScreenshot;
@@ -668,6 +684,7 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "focus", .parse = parse_choose},
     {.keyword = "hold", .parse = parse_hold},
     {.keyword = "press", .parse = parse_press},
+    {.keyword = "score", .parse = parse_score},
     {.keyword = "wait", .parse = parse_wait},
     {.keyword = "waitfor", .parse = parse_waitfor},
     {.keyword = "level", .parse = parse_level},

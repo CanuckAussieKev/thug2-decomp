@@ -44,6 +44,8 @@
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/skater_state.h"
+#include "game/goals/goal_view.h"
+#include "game/skate/contest.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/skate_module.h"
 #include "engine/sys/mlp.h"
@@ -902,6 +904,10 @@ void write_status(Runner& runner)
     status.errors = runner.errors;
     status.refusals = runner.refusals;
     status.frontend = ext::screen_status();
+    if (load != 0U && load != kLoadMainMenu) {
+        status.goals = goals::view::read_goal_states();
+        status.competition = modules::competition_status();
+    }
     // Written when anything but the frame count changed, or every half second.
     status.frames = 0;
     const std::string key = status_json(status);

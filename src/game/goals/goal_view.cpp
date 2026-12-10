@@ -2,16 +2,22 @@
 
 #include "game/goals/goal_view.h"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "base/core/checksums.h"
+#include "engine/script/names.h"
+#include "base/core/format.h"
 #include "engine/script/param_struct.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/goal_names.h"
 #include "game/goals/objective.h"
+#include "game/skate/contest.h"
 #include "game/skate/skate_module_calls.h" // IWYU pragma: keep - modules::Skate::sole()
 
 namespace goals::view {
@@ -23,6 +29,9 @@ constexpr uint32_t kClassicGoalList = 0x6ADA9629; // classic_goal_list
 constexpr uint32_t kGoalId = 0x7C1956AF;          // goalId
 constexpr uint32_t kLevel = 0x651533EC;           // level
 constexpr uint32_t kName = 0xA1DC81F9;            // name
+constexpr std::size_t kHexNameSize = 16;           // ("0x12345678", " 12:34")
+constexpr int kMillisecondsPerSecond = 1000;
+constexpr int kSecondsPerMinute = 60;
 
 GoalManager* manager()
 {
@@ -139,6 +148,76 @@ std::optional<GoalLine> read_goal(uint32_t id)
         line.state = GoalState::kUnseen;
     }
     return line;
+}
+
+std::vector<std::string> read_goal_states()
+{
+    std::vector<std::string> lines;
+    GoalManager* board = manager();
+    if (!board) {
+        return lines;
+    }
+    for (int i = 0; i < board->goals().num(); ++i) {
+        Objective* goal = board->goals().get_by_index(i);
+        if (!goal) {
+            continue;
+        }
+        const uint32_t id = goal->get_objective_key();
+        const char* name = script::look_up_hash_name(id);
+        std::string line;
+        if (name) {
+            line = name;
+        } else {
+            std::array<char, kHexNameSize> hex{};
+            text::format_to(hex, "0x%08X", id);
+            line = hex.data();
+        }
+        if (goal->is_contest_objective()) {
+            line += " competition";
+        }
+        const bool active = goal->is_operative();
+        if (active) {
+            line += " active";
+            if (goal->is_frozen()) {
+                line += " paused";
+            }
+        }
+        if (goal->has_won()) {
+            line += " won";
+        }
+        if (active && goal->has_time_limit()) {
+            const int seconds = std::max(goal->get_seconds_remaining(), 0) / kMillisecondsPerSecond;
+            std::array<char, kHexNameSize> time{};
+            text::format_to(time, " %d:%02d", seconds / kSecondsPerMinute, seconds % kSecondsPerMinute);
+            line += time.data();
+            if (goal->shows_clock()) {
+                line += " clock";
+            }
+        }
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+std::optional<CompetitionState> read_competition()
+{
+    const modules::Contest* contest = modules::active_contest();
+    if (!contest) {
+        return std::nullopt;
+    }
+    CompetitionState state;
+    state.run = contest->runs_begun();
+    for (int i = 0; i < modules::Contest::kJudges; ++i) {
+        state.judges.emplace_back(contest->judge_score(i), contest->judge_counts(i));
+    }
+    state.points = contest->run_points();
+    for (int i = 0; i < modules::Contest::kLeaders; ++i) {
+        const modules::Contest::Leader& leader = contest->leader(i);
+        state.standings.push_back(
+            {.name = leader.label.c_str(), .points = contest->board_points(i), .player = leader.ident == 0});
+    }
+    state.place = contest->place();
+    return state;
 }
 
 std::string level_name()
