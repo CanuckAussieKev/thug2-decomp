@@ -21,6 +21,10 @@ import { textureRgba } from "./pbr_maps/pbr_maps.ts";
 export const PLAIN_SPREAD = 0.04;
 export const PLAIN_LEAST = 0.9;
 export const TINY_TEXELS = 16 * 16;
+// (round VCOLOUR2 - kConstantMostRange) a material's vertex colour is "constant" when every channel's largest byte less
+// its smallest, over all its meshes' vertices, is at most CONSTANT_RANGE: then it is the material's colour, whatever its
+// texture
+export const CONSTANT_RANGE = 6;
 
 export interface TextureStats {
     width: number;
@@ -34,6 +38,7 @@ export interface ColourStats {
     mean: [number, number, number]; // 0 - 2 (128: 1 - the game's neutral)
     spread: number; // the luma's standard deviation (in the same unit)
     chroma: number; // the mean's largest channel less its smallest
+    range: number; // the widest channel's largest byte less its smallest (0 - 255): 0 for one colour over the material
 }
 
 export interface Row {
@@ -45,6 +50,7 @@ export interface Row {
     normals: boolean;
     untextured: boolean;
     taken: boolean;
+    constant: boolean; // (round VCOLOUR2) taken for its one vertex colour
 }
 
 const luma = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -127,12 +133,23 @@ function colourStats(colours: number[][]): ColourStats | null {
     }
     const n = colours.length;
     const mean: [number, number, number] = [r / n, g / n, b / n];
+    let range = 0;
+    for (let c = 0; c < 3; c++) {
+        let least = Infinity;
+        let most = -Infinity;
+        for (const colour of colours) {
+            least = Math.min(least, colour[c]!);
+            most = Math.max(most, colour[c]!);
+        }
+        range = Math.max(range, Math.round((most - least) * 128));
+    }
     const m = sum / n;
     return {
         vertices: n,
         mean,
         spread: Math.sqrt(Math.max(0, squares / n - m * m)),
         chroma: Math.max(...mean) - Math.min(...mean),
+        range,
     };
 }
 
@@ -186,6 +203,8 @@ export function surveyModel(path: string, root: string): Row[] {
         const texture = untextured ? undefined : dictionary.get(first.texture);
         const t = texture ? textureStats(texture) : null;
         const c = colourStats(colours.get(m.checksum) ?? []);
+        const byTexture = c !== null && (untextured || (t !== null && textureTaken(t)));
+        const constant = c !== null && c.range <= CONSTANT_RANGE;
         return {
             file: relative(root, path).replaceAll("\\", "/"),
             material: hex8(m.checksum),
@@ -194,7 +213,8 @@ export function surveyModel(path: string, root: string): Row[] {
             colours: c,
             normals: normals.get(m.checksum) ?? false,
             untextured,
-            taken: c !== null && (untextured || (t !== null && textureTaken(t))),
+            taken: byTexture || constant,
+            constant: constant && !byTexture,
         };
     });
 }
@@ -230,7 +250,15 @@ export function main(args: string[]): void {
         `${rows.length} materials in ${new Set(rows.map((r) => r.file)).size} models; ${known.length} with a texture and vertex colours; taken: ${taken.length} in ${new Set(taken.map((r) => r.file)).size} models`,
     );
     const line = (r: Row): string =>
-        `${r.taken ? "TAKEN" : "     "} ${r.file} ${r.material} ${r.texture ? `tex ${r.texture.width}x${r.texture.height} mean ${r.texture.mean.map(f2).join(" ")} spread ${f2(r.texture.spread)}` : "untextured"} | vc n ${r.colours!.vertices} mean ${r.colours!.mean.map(f2).join(" ")} spread ${f2(r.colours!.spread)} chroma ${f2(r.colours!.chroma)}${r.normals ? " normals" : ""}`;
+        `${r.constant ? "CONST" : r.taken ? "TAKEN" : "     "} ${r.file} ${r.material} ${r.texture ? `tex ${r.texture.width}x${r.texture.height} mean ${r.texture.mean.map(f2).join(" ")} spread ${f2(r.texture.spread)}` : "untextured"} | vc n ${r.colours!.vertices} mean ${r.colours!.mean.map(f2).join(" ")} spread ${f2(r.colours!.spread)} chroma ${f2(r.colours!.chroma)} range ${r.colours!.range}${r.normals ? " normals" : ""}`;
+    const neutral = (r: Row): boolean => r.colours!.mean.every((m) => Math.abs(m - 1) < 0.5 / 128);
+    const constant = taken.filter((r) => r.constant);
+    const changed = constant.filter((r) => !neutral(r));
+    const unique = (list: Row[]): number =>
+        new Set(list.map((r) => `${r.file.replace(/^[^/]*\//, "")} ${r.material}`)).size;
+    console.log(
+        `of them by their one vertex colour (range <= ${CONSTANT_RANGE}): ${constant.length} in ${new Set(constant.map((r) => r.file)).size} models; ${changed.length} not the neutral 128 (${unique(changed)} unique, in ${new Set(changed.map((r) => r.file)).size} models)`,
+    );
     for (const r of all ? known : taken) console.log(line(r));
     // the near misses: textures just past the thresholds
     if (!all) {

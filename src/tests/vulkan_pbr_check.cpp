@@ -1783,7 +1783,8 @@ int run(const Options& options, SDL_Window* window)
         constexpr uint32_t kCoatWhereClear = render::rt::kMaskClear;
         constexpr uint32_t kCoatClearTexel = render::rt::kMaskClear | render::rt::kCoatMaskTexelAlpha;
         const Vec3 yellow{0.5F, 0.5F, 0.0F}; // (round VCOLOUR: the C-O-M-B-O letters' vertex colour, 128 128 0)
-        const std::array<Case, 18> cases{{
+        const Vec3 black_paint{0.03F, 0.03F, 0.03F}; // (round VCOLOUR2: the PT Cruiser body's one vertex colour, 08 08 08)
+        const std::array<Case, 19> cases{{
             {.name = "lit, facing the camera"},
             {.name = "lit, turned 35 / 20 degrees", .yaw = kYaw, .pitch = kPitch},
             {.name = "lit, u mirrored", .yaw = kYaw, .pitch = kPitch, .mapping = Mapping::kMirrored},
@@ -1809,6 +1810,9 @@ int run(const Options& options, SDL_Window* window)
              .lit = false, .bake = yellow, .own_colour = true},
             {.name = "own colour, baked, no normals (the letters' vertex format)", .yaw = -kYaw, .pitch = kPitch,
              .lit = false, .normals = false, .bake = yellow, .own_colour = true},
+            // (round VCOLOUR2) one vertex colour over a grey texture: the PT Cruiser's black body
+            {.name = "own colour, lit: one dark vertex colour over the texture", .yaw = kYaw, .pitch = kPitch,
+             .bake = black_paint, .own_colour = true},
         }};
         for (const Case& test : cases) {
             run_case(gpu, target, test, shader, &tally);

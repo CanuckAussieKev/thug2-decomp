@@ -142,6 +142,11 @@ struct MaterialEntry {
     bool own_colour = false;
     bool own_colour_known = false;
     const GpuTexture* own_colour_of = nullptr;
+    bool own_colour_by_texture = false; // (the verdict on the texture alone - own_colour also takes constant_colour's)
+    // (round VCOLOUR2) its meshes' vertex colours, gathered as each of its meshes is first recorded on an object
+    // (constant_read: the meshes gathered): one colour over them all is the material's colour, whatever its texture
+    rt::ConstantColour constant_colour;
+    std::vector<const MeshRef*> constant_read;
 };
 
 struct State {
@@ -1110,40 +1115,60 @@ uint32_t water_surface_of(const MeshRef* mesh, uint32_t kind, rt::FrameRecord* r
     return static_cast<uint32_t>(record->water_surfaces.size() - 1);
 }
 
-// (round VCOLOUR - engine/gfx/rt_own_colour.h) Whether an object's instance of `material` takes its vertex colour as its
-// colour: the rule on its first pass's texture (untextured, plain near-white or tiny), decided once for the texture the
-// entry has (again when that changes) and logged where it says yes. Read by the rays' instance (push_instance:
+// (round VCOLOUR - engine/gfx/rt_own_colour.h) Whether an object's instance of `mesh`'s material takes its vertex colour
+// as its colour: the rule on its first pass's texture (untextured, plain near-white or tiny), decided once for the
+// texture the entry has (again when that changes), or (round VCOLOUR2) its vertex colours one colour over every mesh of
+// the material recorded so far (each mesh's gathered once, from the buffer it was last drawn from); logged where it says
+// yes, and where a later mesh's colours take the constant colour back. Read by the rays' instance (push_instance:
 // rt::kOwnColour) and the raster's draw (own_colour - Gpu::set_own_colour).
-bool own_colour_decided(const MaterialRef* material, MaterialEntry& entry)
+bool own_colour_decided(const MeshRef* mesh, MaterialEntry& entry)
 {
-    const TextureImage* texture = core::at(material->textures(), 0);
-    const GpuTexture* colour = texture != nullptr ? texture->texture : nullptr;
-    if (entry.own_colour_known && entry.own_colour_of == colour) {
-        return entry.own_colour;
-    }
+    const MaterialRef* material = mesh->material();
     // ([debug] own_colours=0: the rule off - every vertex colour out of the albedo, as before it - for comparisons)
     static const bool kOn = build_info::fetch_flag("debug", "own_colours", true);
     if (!kOn) {
         entry.own_colour = false;
         entry.own_colour_known = true;
-        entry.own_colour_of = colour;
         return false;
     }
+    const TextureImage* texture = core::at(material->textures(), 0);
+    const GpuTexture* colour = texture != nullptr ? texture->texture : nullptr;
     rt::OwnColourTexture look;
-    if (colour != nullptr) {
-        texel::Image image;
-        decode_first_level(texture->texture, &image);
-        look = rt::own_colour_texture(texture->width, texture->height, image);
+    const bool texture_new = !entry.own_colour_known || entry.own_colour_of != colour;
+    if (texture_new) {
+        if (colour != nullptr) {
+            texel::Image image;
+            decode_first_level(texture->texture, &image);
+            look = rt::own_colour_texture(texture->width, texture->height, image);
+        }
+        entry.own_colour_by_texture = rt::texture_leaves_colour_to_vertices(look);
+        entry.own_colour_of = colour;
     }
-    entry.own_colour = rt::texture_leaves_colour_to_vertices(look);
+    const bool was_constant = entry.constant_colour.constant();
+    const VertexBuffer* buffer = last_drawn_buffer(mesh);
+    if (buffer != nullptr && buffer->data() != nullptr &&
+        std::find(entry.constant_read.begin(), entry.constant_read.end(), mesh) == entry.constant_read.end()) {
+        entry.constant_colour.add(rt::vertex_colours_in(std::span<const uint8_t>(buffer->data(), buffer->size()),
+                                                        mesh->fvf(), mesh->stride(), mesh->vertex_count()));
+        entry.constant_read.push_back(mesh);
+    }
+    const bool constant = entry.constant_colour.constant();
+    entry.own_colour = entry.own_colour_by_texture || constant;
     entry.own_colour_known = true;
-    entry.own_colour_of = colour;
-    if (entry.own_colour) {
+    if (texture_new && entry.own_colour_by_texture) {
         get_log("rt: own colour - an object's material %08X takes its vertex colour as its colour (first texture %08X "
                 "%ux%u, luma %.2f, spread %.2f%s)",
                 material->checksum(), texture != nullptr ? texture->checksum : 0U,
                 texture != nullptr ? unsigned{texture->width} : 0U, texture != nullptr ? unsigned{texture->height} : 0U,
                 static_cast<double>(look.mean_luma), static_cast<double>(look.spread), colour == nullptr ? ", untextured" : "");
+    } else if (!entry.own_colour_by_texture && constant != was_constant) {
+        const rt::ConstantColour& c = entry.constant_colour;
+        get_log("rt: own colour - an object's material %08X %s its one vertex colour %02X%02X%02X (range %u over %zu "
+                "meshes; first texture %08X %ux%u)",
+                material->checksum(), constant ? "takes" : "no longer takes (a mesh's colours differ):",
+                unsigned{std::get<2>(c.most)}, unsigned{std::get<1>(c.most)}, unsigned{std::get<0>(c.most)},
+                unsigned{c.range()}, entry.constant_read.size(), texture != nullptr ? texture->checksum : 0U,
+                texture != nullptr ? unsigned{texture->width} : 0U, texture != nullptr ? unsigned{texture->height} : 0U);
     }
     return entry.own_colour;
 }
@@ -1163,7 +1188,7 @@ void push_instance(const MeshRef* mesh, rt::MeshId id, rt::MaterialId material, 
         flags |= rt::surface_instance_flags(surface_class, surface);
         // (round VCOLOUR) an object's vertex colour its colour where its texture leaves the colour to it - never a world
         // mesh's (its vertex colour is the original's bake)
-        if ((kind & rt::kObject) != 0U && own_colour_decided(mesh->material(), own)) {
+        if ((kind & rt::kObject) != 0U && own_colour_decided(mesh, own)) {
             flags |= rt::kOwnColour;
         }
         // (round SHINE) a shine mask's coat where the mesh is solid to every ray (reflection_class_on)

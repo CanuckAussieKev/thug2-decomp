@@ -5878,6 +5878,15 @@ light face-on (the frame's unit).
   vertex colours other than the neutral 128 - the rest draw as before. By part: plain 65 (the letters, the menu's 3D
   models, trains), tiny 219 (vehicles' paint swatches, the editor's cursors, small props), untextured 63. The next
   textures up are 32 x 32 painted maps (hats, hands, cars' bodies) whose vertex colours stay out.
+  (Round VCOLOUR2) ... and, whatever the texture, a material whose vertex colour is **one colour** over all its meshes
+  (each channel's most less its least <= 6 bytes, `kConstantMostRange`; `rt::ConstantColour`, gathered a mesh at a time
+  as each is first recorded on an object): a colour that doesn't vary carries no shading, so it is the material's paint -
+  the PT Cruiser's body, a 0.71 grey 32 x 32 texture under vertex colour 0.06, black as in the original. Varying (baked)
+  vertex colours stay out. The survey: 6,437 object materials carry one colour exactly, a handful 1 - 6 bytes (black
+  paint), none 7, and from 8 bytes up two-tone shading (buses, the Mini, the zoo tram) - left alone. Taken now 6,576
+  materials in 1,654 models; of the 6,229 the constant colour adds, 1,294 (890 counting the overlays' copies once, in
+  192 models) are not the neutral 128 and change: THUG2's and THPS4's vehicles (bodies, windows, trim), the goal
+  cursor's orange, the skunk pickup's green, the crown, a THUG1 dancer's skin, the peds' blob shadow.
 - **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
   _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow

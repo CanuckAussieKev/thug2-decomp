@@ -73,8 +73,14 @@ VertexColours vertex_colours_in(std::span<const uint8_t> bytes, uint32_t fvf, ui
     out.known = true;
     out.brightest = UINT8_MAX;
     out.least_alpha = UINT8_MAX;
+    out.least_channel = {UINT8_MAX, UINT8_MAX, UINT8_MAX};
     for (uint32_t vi = 0; vi < fits; ++vi) {
         const std::size_t at = (std::size_t{vi} * stride) + layout.colour_offset;
+        for (std::size_t channel = 0; channel < out.least_channel.size(); ++channel) {
+            const uint8_t byte = core::at(bytes, at + channel);
+            core::at(out.least_channel, channel) = std::min(core::at(out.least_channel, channel), byte);
+            core::at(out.most_channel, channel) = std::max(core::at(out.most_channel, channel), byte);
+        }
         out.brightest =
             std::min(out.brightest, std::max({core::at(bytes, at), core::at(bytes, at + 1), core::at(bytes, at + 2)}));
         const uint8_t alpha = core::at(bytes, at + kAlphaByte);

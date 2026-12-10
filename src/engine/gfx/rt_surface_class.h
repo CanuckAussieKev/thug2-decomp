@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -60,6 +61,10 @@ struct VertexColours {
     uint8_t brightest = 0;
     uint8_t least_alpha = 0;
     uint8_t most_alpha = 0;
+    // (round VCOLOUR2 - rt_own_colour.h ConstantColour) each colour channel's least and most byte over the vertices, in
+    // the colour word's order (B, G, R)
+    std::array<uint8_t, 3> least_channel{};
+    std::array<uint8_t, 3> most_channel{};
 };
 VertexColours vertex_colours_in(std::span<const uint8_t> bytes, uint32_t fvf, uint32_t stride, uint32_t count);
 
