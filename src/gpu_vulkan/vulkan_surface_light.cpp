@@ -2165,7 +2165,9 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
     // the lit surface under it), rt_water's water lit by the front layer (below) - take the game's neutral vertex colour
     // (kVertexNeutralColour): on a world mesh the vertex colour is the original's bake.
     const auto neutral = [shaders] { shaders->vertex.surface = static_cast<uint8_t>(shaders->vertex.surface | kVertexNeutralColour); };
-    if (filters(block) || ((shaders->vertex.surface & kVertexRelitColour) != 0U && (fragment.surface & kSurfaceLighting) != 0U)) {
+    // (round VCOLOUR) An object whose vertex colour is its material's colour (kSurfaceOwnColour) keeps it: no bake there.
+    if (filters(block) || ((shaders->vertex.surface & kVertexRelitColour) != 0U && (fragment.surface & kSurfaceLighting) != 0U &&
+                           (fragment.surface & kSurfaceOwnColour) == 0U)) {
         neutral();
     }
     // (round EQUAL) a transparency drawn into Ray Reconstruction's transparency layer after a view shaded over its laid

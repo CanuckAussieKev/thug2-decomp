@@ -388,6 +388,15 @@ FragmentKey depth_only_fragment(FragmentKey key, bool half)
     return key;
 }
 
+bool takes_own_colour(const ShaderKey& key)
+{
+    const uint8_t surface = key.fragment.surface;
+    const bool vertex_cd = (key.vertex.fvf & kFvfDiffuse) != 0U &&
+                           (!key.vertex.lighting || key.vertex.diffuse_source == ColourSource::kColour1);
+    return vertex_cd && (surface & kSurfaceLighting) != 0U &&
+           (surface & (kSurfaceCel | kSurfaceCelHull)) == 0U;
+}
+
 ShaderKey normalised(const ShaderKey& key)
 {
     ShaderKey result = key;
@@ -418,6 +427,10 @@ ShaderKey normalised(const ShaderKey& key)
     }
     if (!result.vertex.lighting) {
         result.fragment.surface = static_cast<uint8_t>(result.fragment.surface & ~kSurfaceLit);
+    }
+    // (NOT ORIGINAL - round VCOLOUR) the vertex colour as the material's only where takes_own_colour says
+    if (!takes_own_colour(result)) {
+        result.fragment.surface = static_cast<uint8_t>(result.fragment.surface & ~kSurfaceOwnColour);
     }
     // (added by cel shading) its bits only with kSurfaceCel; the hull needs the vertex's normal, the stream a world
     // draw (not lit by lights)

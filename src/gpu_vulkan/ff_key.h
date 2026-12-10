@@ -148,16 +148,23 @@ constexpr uint8_t kSurfaceLit = 0x04;      // lit by the draw's own lights (obje
 constexpr uint8_t kSurfaceRelit = 0x08;
 // (added by cel shading - [Graphics] rt_cel, engine/gfx/rt_cel.h, vulkan_cel.h) with kSurfaceLighting: the light put in
 // bands per pixel (CelUniforms at kCelUniformsBinding) - the world's vertex colour banded, or with kSurfaceLit the
-// draw's lights (0x20 spare: round LD2 deleted the relit world's banded decomposition); kSurfaceSunTraced: the sun's visibility traced per pixel (a ray query through kCelSceneBinding - the frame's TLAS); kSurfaceCelHull: the
+// draw's lights; kSurfaceSunTraced: the sun's visibility traced per pixel (a ray query through kCelSceneBinding - the frame's TLAS); kSurfaceCelHull: the
 // draw's outline - an inverted hull, its colour the ink.
 // (NOT ORIGINAL - round SKIN2) kSurfaceSunTraced without kSurfaceCel, on a see-through draw lit per pixel (kSurfaceLit or
 // kSurfaceRelit, with kLightInputs): a fragment that is neither the surface the light inputs were made for nor the front
 // layer's traces its key light's (the sun's or the moon's) visibility itself - ff_shaders.cpp surface_sun_traced.
 constexpr uint8_t kSurfaceCel = 0x10;
+// (NOT ORIGINAL - round VCOLOUR; the bit round LD2 freed) with kSurfaceLighting, on an object's draw whose vertex colour
+// is its material's colour (GpuStateBlock::own_colour - engine/gfx/rt_own_colour.h): the program run with the vertex's
+// Cd in place of the game's neutral 0.5, so the albedo carries it - as the rays' rt::kOwnColour - and an unlit object's
+// colour is no longer its light. Only where Cd is the vertex's colour (a diffuse in the vertex, unlit or lit with the
+// diffuse from colour 1), never in bands (normalised clears it). With kSurfaceRelit (an object the lit level gives a light
+// store) the vertex colour is kept - not the neutral (surface_light_finish): it is the material's colour, not light.
+constexpr uint8_t kSurfaceOwnColour = 0x20;
 constexpr uint8_t kSurfaceSunTraced = 0x40;
 constexpr uint8_t kSurfaceCelHull = 0x80;
 constexpr uint8_t kSurfaceKnown = kSurfaceLighting | kSurfaceMap | kSurfaceLit | kSurfaceRelit | kSurfaceCel |
-                                  kSurfaceSunTraced | kSurfaceCelHull;
+                                  kSurfaceOwnColour | kSurfaceSunTraced | kSurfaceCelHull;
 // VertexKey::surface's bits (1 alone: rt_pbr's inputs, as before cel shading).
 constexpr uint8_t kVertexSurfaceInputs = 0x01;
 constexpr uint8_t kVertexCelStream = 0x02; // the light store's flags and emission read and handed on (light_store.h)
@@ -417,6 +424,10 @@ static_assert(sizeof(VertexKey) == kVertexKeyBytes && sizeof(FragmentKey) == kFr
 // The key with what its shaders don't read cleared (and the vertex half's coordinate mask and the fragment half's
 // projected mask matched to each other): equal normalised keys make the same shaders.
 [[nodiscard]] ShaderKey normalised(const ShaderKey& key);
+// (NOT ORIGINAL - round VCOLOUR) Whether `key` may take kSurfaceOwnColour: lit per pixel (kSurfaceLighting), not the
+// relit world nor in bands, and its Cd the vertex's diffuse colour (a diffuse in the vertex; unlit, or lit with the
+// diffuse from colour 1). normalised clears the bit elsewhere.
+[[nodiscard]] bool takes_own_colour(const ShaderKey& key);
 
 // (NOT ORIGINAL - round V, vulkan_surface_light.h) A kept draw's prepass: its fragment half with only its program and
 // alpha test - none of the surface's keys - and kLightDepthOnly (with kLightDepthHalf for a blended draw: its pixels under

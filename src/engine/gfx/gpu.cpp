@@ -130,6 +130,7 @@ constexpr uint32_t kFieldTexture = kFieldSampler + (kGpuSamplerCount * 16); // +
 constexpr uint32_t kFieldVertexFormat = kFieldTexture + kGpuSamplerCount;
 constexpr uint32_t kFieldPixelShader = kFieldVertexFormat + 1;
 constexpr uint32_t kFieldLightsEnabled = kFieldPixelShader + 1;
+constexpr uint32_t kFieldOwnColour = kFieldLightsEnabled + 1; // (NOT ORIGINAL - round VCOLOUR)
 static_assert(kGpuRenderStateCount <= kFieldStage && kGpuStageStateCount <= 64 && kGpuSamplerStateCount <= 16);
 
 // SplitMix64's finaliser (a bijection of 64 bits whose every output bit depends on every input bit).
@@ -206,6 +207,7 @@ void GpuStateBlock::reset()
     }
     pass_tint = {1.0F, 1.0F, 1.0F, 0.0F};
     surface_coat = {}; // (NOT ORIGINAL - round SKIN)
+    own_colour = false; // (NOT ORIGINAL - round VCOLOUR)
     vertex_shader = nullptr;
     for (auto& constant : vertex_constants) {
         constant.fill(0.0F);
@@ -238,7 +240,14 @@ std::array<uint64_t, 2> GpuStateBlock::translation_signature() const
     add_term(signature, kFieldVertexFormat, vertex_format);
     add_term(signature, kFieldPixelShader, std::bit_cast<std::uintptr_t>(pixel_shader));
     add_term(signature, kFieldLightsEnabled, lights_enabled);
+    add_term(signature, kFieldOwnColour, own_colour ? 1U : 0U);
     return signature;
+}
+
+void GpuStateBlock::record_own_colour(bool own)
+{
+    retranslate(kFieldOwnColour, own_colour ? 1U : 0U, own ? 1U : 0U);
+    own_colour = own;
 }
 
 void GpuStateBlock::retranslate(uint32_t field, uint64_t before, uint64_t after)

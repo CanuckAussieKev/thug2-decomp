@@ -508,6 +508,13 @@ void MeshRef::render()
         if (std::get<0>(coat) > 0.0F) {
             gpu().set_surface_coat(coat);
         }
+        // (not original - round VCOLOUR: an object's vertex colour its material's colour where its texture leaves the
+        // colour to it - engine/gfx/rt_own_colour.h -, as the rays' instance of it has it; never a world mesh's, whose
+        // vertex colour is the bake - drawn outside Singleton::render, even where it shares a material with an object)
+        const bool own_colour = !flat && mesh_pass().drawing_object() && rt_record::own_colour(this);
+        if (own_colour) {
+            gpu().set_own_colour(true);
+        }
         // (not original - round LD4c) a mesh whose light sends from the back of its one-sided material drawn from both
         // faces: the glow shown where its light leaves (rt_light_world.h emits_from_back - an open shade lit inside)
         const bool both_faces = !flat && rt::cel_world().relit && rt_light_world::emits_from_back(vb);
@@ -521,6 +528,9 @@ void MeshRef::render()
         }
         if (std::get<0>(coat) > 0.0F) {
             gpu().set_surface_coat({});
+        }
+        if (own_colour) {
+            gpu().set_own_colour(false);
         }
         water_geometry::after_draw();
         surface_trail::set_current_ground(false);

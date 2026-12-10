@@ -1635,6 +1635,15 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
             shaders.vertex.surface = static_cast<uint8_t>(shaders.vertex.surface | kVertexCelStream);
         }
     }
+    // NOT ORIGINAL - round VCOLOUR: an object's draw whose vertex colour is its material's colour (GpuStateBlock::own_colour,
+    // render_pc's record - engine/gfx/rt_own_colour.h): its per-pixel material run with that colour (ff_key.h
+    // kSurfaceOwnColour), as the rays' instance of it takes it
+    if (block.own_colour) {
+        shaders.fragment.surface = static_cast<uint8_t>(shaders.fragment.surface | kSurfaceOwnColour);
+        if (!takes_own_colour(shaders)) {
+            shaders.fragment.surface = static_cast<uint8_t>(shaders.fragment.surface & ~kSurfaceOwnColour);
+        }
+    }
     // NOT ORIGINAL - round V: a kept draw's light inputs
     out->light = {};
     if (light_role == SurfaceDrawRole::kShaded) {

@@ -358,6 +358,8 @@ struct Case {
     // rt_surface_class.h surface_coat); 0: none
     float coat = 0.0F;
     uint32_t coat_masks = 0;
+    // (round VCOLOUR) the vertex colour the material's colour (Gpu::set_own_colour - engine/gfx/rt_own_colour.h)
+    bool own_colour = false;
 };
 
 constexpr Vec3 kAmbient{0.15F, 0.15F, 0.18F};
@@ -546,7 +548,15 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
         }
         return true;
     }
-    const brdf::Rgb albedo = lin(texel.colour);
+    // (round VCOLOUR - ff_key.h kSurfaceOwnColour) the program run with the vertex colour in the neutral's place: the
+    // colour under the neutral x 2 x the vertex colour
+    Vec3 painted = texel.colour;
+    if (test.own_colour) {
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            painted.at(channel) = clamp01(kTwo * texel.colour.at(channel) * test.bake.at(channel));
+        }
+    }
+    const brdf::Rgb albedo = lin(painted);
     const bool metal = render::rt::material_is_metal(kind);
     brdf::Material m;
     for (std::size_t channel = 0; channel < 3; ++channel) {
@@ -614,8 +624,9 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
             core::at(radiance, channel) += core::at(one, channel);
         }
     } else {
-        // the bake: the vertex colour doubled, decoded, as the environment's light
-        const brdf::Rgb bake = lin(scale(test.bake, kTwo));
+        // the bake: the vertex colour doubled, decoded, as the environment's light - (round VCOLOUR) the neutral light
+        // where the vertex colour is the material's colour
+        const brdf::Rgb bake = lin(test.own_colour ? Vec3{1.0F, 1.0F, 1.0F} : scale(test.bake, kTwo));
         radiance = brdf::ambient(m, nv, {bake.at(0) * hemi, bake.at(1) * hemi, bake.at(2) * hemi}, bake);
     }
     for (std::size_t channel = 0; channel < 3; ++channel) {
@@ -757,6 +768,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
         gpu.set_pass_tint({tint, tint, tint}, 1U);
     }
     gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), static_cast<float>(render::rt::kInPlaceLacquer), 0.0F}); // (round SKIN; round U2: the lacquer's)
+    gpu.set_own_colour(test.own_colour); // (round VCOLOUR)
     if (test.normals) {
         gpu.set_vertex_format(kFvfPosition | kFvfNormal | kFvfDiffuse | kFvfTex1);
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 2, vertices.data(), sizeof(Vertex));
@@ -765,6 +777,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 2, plain.data(), sizeof(VertexNoNormal));
     }
     gpu.set_surface_coat({});
+    gpu.set_own_colour(false);
 }
 
 void run_case(render::Gpu& gpu, GpuSurface* target, const Case& test, render::GpuPixelShader* shader, Tally* tally)
@@ -1769,7 +1782,8 @@ int run(const Options& options, SDL_Window* window)
         constexpr uint32_t kCoatWhereOpaque = render::rt::kMaskOpaque | render::rt::kCoatMaskTexelAlpha;
         constexpr uint32_t kCoatWhereClear = render::rt::kMaskClear;
         constexpr uint32_t kCoatClearTexel = render::rt::kMaskClear | render::rt::kCoatMaskTexelAlpha;
-        const std::array<Case, 15> cases{{
+        const Vec3 yellow{0.5F, 0.5F, 0.0F}; // (round VCOLOUR: the C-O-M-B-O letters' vertex colour, 128 128 0)
+        const std::array<Case, 18> cases{{
             {.name = "lit, facing the camera"},
             {.name = "lit, turned 35 / 20 degrees", .yaw = kYaw, .pitch = kPitch},
             {.name = "lit, u mirrored", .yaw = kYaw, .pitch = kPitch, .mapping = Mapping::kMirrored},
@@ -1788,6 +1802,13 @@ int run(const Options& options, SDL_Window* window)
              .coat = 1.0F, .coat_masks = kCoatWhereClear},
             {.name = "lit, a coat at 0.6 under two masks", .yaw = -kYaw, .pitch = kPitch, .coat = 0.6F,
              .coat_masks = kCoatWhereOpaque | (kCoatClearTexel << render::rt::kCoatMaskBits)},
+            // (round VCOLOUR) an object whose vertex colour is its material's colour: lit, baked with normals and without
+            {.name = "own colour, lit: the vertex colour in the albedo", .yaw = kYaw, .pitch = kPitch, .bake = yellow,
+             .own_colour = true},
+            {.name = "own colour, baked: the vertex colour in the albedo, not the light", .yaw = kYaw, .pitch = kPitch,
+             .lit = false, .bake = yellow, .own_colour = true},
+            {.name = "own colour, baked, no normals (the letters' vertex format)", .yaw = -kYaw, .pitch = kPitch,
+             .lit = false, .normals = false, .bake = yellow, .own_colour = true},
         }};
         for (const Case& test : cases) {
             run_case(gpu, target, test, shader, &tally);
