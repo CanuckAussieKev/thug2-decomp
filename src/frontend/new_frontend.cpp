@@ -842,6 +842,45 @@ mirror::View ported_progress_view()
     return view;
 }
 
+// --- a competition's screens (round C3COMP) ---
+
+// A competition's heat results (goal_comp_show_run_scores / goal_comp_add_leader_board: comp_root_anchor, after
+// EndCompetitionRun) and a ported career's final results (ported_career_comp_results: comp_final_anchor), while a
+// competition goal is active. Read from the game's competition, not from the original's elements; their speech box
+// keeps the pad (X: goal_comp_continue / ported_career_comp_results_done).
+bool competition_up()
+{
+    return (game_screens::get_find(name_hash("comp_root_anchor")) != nullptr ||
+            game_screens::get_find(name_hash("comp_final_anchor")) != nullptr) &&
+           goals::view::read_competition().has_value();
+}
+
+mirror::View competition_view()
+{
+    constexpr int kHeats = 3;
+    const goals::view::CompetitionState state = goals::view::read_competition().value_or(goals::view::CompetitionState{});
+    mirror::CompetitionRead read;
+    read.level = goals::view::level_name();
+    read.final = game_screens::get_find(name_hash("comp_final_anchor")) != nullptr;
+    read.heat = std::clamp(state.run, 1, kHeats);
+    read.judges = state.judges;
+    read.points = state.points;
+    for (const goals::view::CompetitionStanding& standing : state.standings) {
+        read.standings.push_back({.name = standing.name, .points = standing.points, .player = standing.player});
+    }
+    read.place = state.place;
+    mirror::View view = mirror::get_competition(read);
+    static int s_logged_heat = 0;
+    static bool s_logged_final = false;
+    if (s_logged_heat != read.heat || s_logged_final != read.final) {
+        s_logged_heat = read.heat;
+        s_logged_final = read.final;
+        get_log("new front end: restyled - the competition \"%s\", %s heat %d, run score %d, place %d", view.title.c_str(),
+                read.final ? "final results after" : "results of", read.heat, read.points, read.place);
+    }
+    return view;
+}
+
 // What to restyle now (kind None: nothing).
 mirror::View mirror_now()
 {
@@ -864,6 +903,9 @@ mirror::View mirror_now()
     // would be taken for one)
     if (classic_goals_up() && !dialog_up()) {
         return classic_goals_view();
+    }
+    if (competition_up() && !dialog_up()) {
+        return competition_view();
     }
     if (!ported_progress_up()) {
         ported_progress_shown().reset();

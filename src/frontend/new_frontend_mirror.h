@@ -34,8 +34,11 @@ enum class Kind : uint8_t {
     kGoals, // NOT ORIGINAL (round GOALSUI) - a level's goals: classic mode's end-of-run list and VIEW GOALS (no menu:
             // the screen's own pad handlers continue), the story's VIEW GOALS list (its menu's items are the goals) -
             // the level's name, each goal with its state, the count won
+    kCompetition, // NOT ORIGINAL (round C3COMP) - a competition's heat results (the judges' scores, the standings)
+                  // and its final results (the place, the medal): no menu - the original's speech box keeps the pad
 };
-const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals" ("" for None)
+const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
+                                  // "competition" ("" for None)
 
 // One child of the menu as read.
 struct ItemRead {
@@ -146,6 +149,7 @@ struct Row {
     // (Kind::Goals: the goal's state - GoalMark - and its reward points, 0 none)
     GoalMark goal = GoalMark::kNone;
     int reward = 0;
+    bool player = false; // (Kind::Competition: the player's row of the standings)
 };
 
 struct View {
@@ -187,6 +191,14 @@ struct View {
     // (Kind::Goals as a ported career's GAME PROGRESS - round CAREERMENU: its rows the career's levels, each with its
     // goals won / listed in place of a state word and LOCKED while closed, then its points; the count the career's)
     bool goals_progress_ = false;
+    // (Kind::Competition: its rows the standings - name, points; the heat judged (1-3), the five judges' scores and
+    // which count (the three highest), the heat's points - their average -, the final results' place (0 none) and
+    // whether it is them)
+    int comp_heat_ = 0;
+    std::vector<std::pair<int, bool>> comp_judges_;
+    int comp_points_ = 0;
+    int comp_place_ = 0;
+    bool comp_final_ = false;
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB
@@ -243,6 +255,23 @@ struct GoalsRead {
     int won = 0, total = 0;
 };
 View get_goals(const GoalsRead& read);
+
+// A competition's screen (Kind::Competition) as read from the game's competition (modules::Contest).
+struct CompetitionRead {
+    std::string level; // the level's name ("" none)
+    int heat = 0;      // the heat judged last (1-3)
+    std::vector<std::pair<int, bool>> judges; // each judge's score, whether it counts
+    int points = 0;
+    struct Standing {
+        std::string name; // (raw: the game's escapes)
+        int points = 0;
+        bool player = false;
+    };
+    std::vector<Standing> standings; // first place first
+    int place = 0;                   // the player's
+    bool final = false;              // the final results (after the third heat)
+};
+View get_competition(const CompetitionRead& read);
 
 // The view held over a few frames: a screen comes up once it has been there kFramesToShow frames in a row (no flicker
 // while the original builds its screens one element at a time; the pause menu, made in one go, at once) and goes once

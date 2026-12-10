@@ -141,6 +141,9 @@ void restyled(const mirror::Tracker& tracker, const TickCycle& frame, float wind
     case mirror::Kind::kGoals:
         goals_screen(ctx, tracker, window_width, window_height, scroll);
         break;
+    case mirror::Kind::kCompetition:
+        competition_screen(ctx, tracker, window_width, window_height);
+        break;
     case mirror::Kind::kNone:
         break;
     }

@@ -180,6 +180,10 @@ public:
     ~TimedScoreRunGoal() override;
     // 0x005710E0 (vtable +0x28): active and not paused.
     bool shows_clock() override;
+    // NOT ORIGINAL (round C3COMP): paused, or held while a competition goal is under way - a competition is the run
+    // (THPS3's Rio, Skater Island and Tokyo in a ported classic career: its three heats, then the run's end); THUG2 has
+    // no competition in classic, so its runs are as the original.
+    bool is_frozen() override;
 };
 static_assert(core::layout_32bit(sizeof(TimedScoreRunGoal) == kTimedScoreRunGoalBytes), "the size the goal manager allocated");
 

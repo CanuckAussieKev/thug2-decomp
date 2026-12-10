@@ -107,6 +107,8 @@ std::string describe(const OrderCode& command)
     }
     case Op::kScreenshot:
         return "screenshot";
+    case Op::kScore:
+        return "score " + std::to_string(command.frames);
     case Op::kClip:
         return "clip " + command.target;
     case Op::kCrash:
@@ -175,6 +177,12 @@ std::string status_json(const Standing& status)
     field("errors", std::to_string(status.errors));
     if (!status.frontend.empty()) {
         field("frontend", json_string(status.frontend));
+    }
+    if (!status.goals.empty()) {
+        field("goals", json_list(status.goals));
+    }
+    if (!status.competition.empty()) {
+        field("competition", json_string(status.competition));
     }
     field("refusals", std::to_string(status.refusals), true);
     return out + "}\n";
