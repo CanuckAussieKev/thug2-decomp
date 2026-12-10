@@ -364,6 +364,11 @@ struct GpuStateBlock {
     // (rt_surface_class.h in_place_material: the lacquer, glass or water - every in-place class). Set for a mesh's draw by
     // render_pc's ray-tracing record (rt_record.h surface_coat), cleared after it.
     std::array<float, 4> surface_coat{};
+    // NOT ORIGINAL - (round VCOLOUR) the draw's vertex colour is its material's colour (engine/gfx/rt_own_colour.h: an
+    // object whose texture leaves the colour to its vertices - the per-pixel material run with it in place of the game's
+    // neutral, as the rays' rt::kOwnColour). Set for a mesh's draw by render_pc's ray-tracing record (rt_record.h
+    // own_colour), cleared after it.
+    bool own_colour = false;
     GpuVertexShader* vertex_shader{};
     std::array<std::array<float, 4>, kGpuVertexConstantCount> vertex_constants{};
     GpuMaterial material{};
@@ -373,8 +378,8 @@ struct GpuStateBlock {
     GpuViewport viewport{};
     // NOT ORIGINAL - (round CACHED) The block as a backend's translation of a draw reads it, as a 128-bit signature the
     // recording setters keep up to date (each changed value's term taken out and the new one's put in): the render,
-    // stage and sampler states, whether each texture is set, the vertex format, the pixel shader and the lights switched
-    // on. Not the transforms, the constants, the material, the lights' values, the viewport, the pass tint or the coat -
+    // stage and sampler states, whether each texture is set, the vertex format, the pixel shader, the lights switched
+    // on and (round VCOLOUR) own_colour. Not the transforms, the constants, the material, the lights' values, the viewport, the pass tint or the coat -
     // the draw's uniforms and dynamic states, read again for every draw. Blocks with the same signature translate alike
     // (the Vulkan backend's cached draw translations, vulkan_prepared_draw.h). Set the fields through the setters.
     std::array<uint64_t, 2> translation{};
@@ -412,6 +417,7 @@ struct GpuStateBlock {
     void record_transform(GpuTransform transform, const float* matrix);
     void record_vertex_format(uint32_t fvf);
     void record_pixel_shader(GpuPixelShader* shader);
+    void record_own_colour(bool own); // (NOT ORIGINAL - round VCOLOUR)
 
 private:
     // (round CACHED) `translation` with a field's value changed from `before` to `after`.
@@ -716,6 +722,8 @@ public:
     }
     // NOT ORIGINAL - (round SKIN) the next draws' shine-mask coat (GpuStateBlock::surface_coat; {} none)
     void set_surface_coat(const std::array<float, 4>& coat) { block_.surface_coat = coat; }
+    // NOT ORIGINAL - (round VCOLOUR) the next draws' vertex colour their material's (GpuStateBlock::own_colour)
+    void set_own_colour(bool own) { block_.record_own_colour(own); }
 
 private:
     GpuStateBlock block_;

@@ -1536,8 +1536,12 @@ void surface_lighting(std::string& out, const FragmentKey& key)
         cel_lighting(out, key); // (added by cel shading)
         return;
     }
-    // (round M) the program makes the albedo under white light (the game's light 1: v0 0.5); surface_finish lights it
-    add(out, {"    vec4 surface_v0 = vec4(0.5, 0.5, 0.5, ", (key.surface & kSurfaceLit) != 0U ? "v_surface_cd.a" : "v_diffuse.a",
+    // (round M) the program makes the albedo under white light (the game's light 1: v0 0.5); surface_finish lights it.
+    // (Round VCOLOUR - kSurfaceOwnColour: an object whose vertex colour is its material's colour, engine/gfx/rt_own_colour.h)
+    // its Cd - the vertex's diffuse colour - in the neutral's place: the albedo the program's colour with it, as the rays'
+    // hit_own_colour has it (the program is linear in v0: x 2 Cd on the colour under the neutral)
+    const char* own_rgb = (key.surface & kSurfaceOwnColour) != 0U ? "v_surface_cd.rgb" : "vec3(0.5)";
+    add(out, {"    vec4 surface_v0 = vec4(", own_rgb, ", ", (key.surface & kSurfaceLit) != 0U ? "v_surface_cd.a" : "v_diffuse.a",
               ");"});
 }
 
@@ -1849,7 +1853,11 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U;
         std::string lit = no_store_light("surface_bake", "    ", inputs, relief);
         lit.pop_back(); // (add ends the line)
-        add(out, {layer_m, "    vec3 surface_bake = linear_from_display(v_diffuse.rgb * 2.0) * surface_tint_light;\n", lit});
+        // (round VCOLOUR - kSurfaceOwnColour) where the vertex colour is the material's colour it is no light: the game's
+        // neutral light (1) there, x the original's light on the object (surface_tint_light) - its colour in the albedo
+        const char* bake = (key.surface & kSurfaceOwnColour) != 0U ? "    vec3 surface_bake = surface_tint_light;\n"
+                                                                   : "    vec3 surface_bake = linear_from_display(v_diffuse.rgb * 2.0) * surface_tint_light;\n";
+        add(out, {layer_m, bake, lit});
     }
     if (inputs) {
         // (path tracing, stage 5 - ReSTIR GI: the environment's specular traced, on the material's specular albedo - in
