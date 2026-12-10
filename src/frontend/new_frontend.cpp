@@ -41,6 +41,7 @@
 #include "frontend/new_frontend_text.h"
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
+#include "game/goals/goal_view.h"
 #include "game/online/level_gate.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
@@ -670,6 +671,118 @@ mirror::Policy mirror_policy()
     return policy;
 }
 
+// --- the goals screens (round GOALSUI) ---
+
+mirror::GoalMark goal_mark(goals::view::GoalState state)
+{
+    switch (state) {
+    case goals::view::GoalState::kOpen:
+        return mirror::GoalMark::kOpen;
+    case goals::view::GoalState::kWon:
+        return mirror::GoalMark::kWon;
+    case goals::view::GoalState::kWonThisRun:
+        return mirror::GoalMark::kWonThisRun;
+    case goals::view::GoalState::kLocked:
+        return mirror::GoalMark::kLocked;
+    case goals::view::GoalState::kUnseen:
+        return mirror::GoalMark::kUnseen;
+    }
+    return mirror::GoalMark::kNone;
+}
+
+// Each goals screen's decision and its goals logged once (a change of a goal's state logged again).
+void log_goals(const char* which, const mirror::View& view)
+{
+    std::string key = std::string("goals ") + which + " " + std::to_string(view.goals_won_) + "/" +
+                      std::to_string(view.goals_total_);
+    if (menu_mirror().mirror_logged_ == key) {
+        return;
+    }
+    menu_mirror().mirror_logged_ = key;
+    get_log("new front end: restyled - the goals screen (%s) \"%s\", %d/%d won, %zu rows%s", which, view.title.c_str(),
+            view.goals_won_, view.goals_total_, view.rows.size(), view.goals_end_run_ ? ", the end of a run" : "");
+    for (const mirror::Row& row : view.rows) {
+        const char* state = "";
+        switch (row.goal) {
+        case mirror::GoalMark::kOpen:
+            state = "open";
+            break;
+        case mirror::GoalMark::kWon:
+            state = "won";
+            break;
+        case mirror::GoalMark::kWonThisRun:
+            state = "won this run";
+            break;
+        case mirror::GoalMark::kLocked:
+            state = "locked";
+            break;
+        case mirror::GoalMark::kUnseen:
+            state = "unseen";
+            break;
+        case mirror::GoalMark::kNone:
+            state = "-";
+            break;
+        }
+        const std::string reward = row.reward > 0 ? " (+" + std::to_string(row.reward) + ")" : std::string();
+        get_log("new front end:   goal \"%s\" - %s%s", row.label.c_str(), state, reward.c_str());
+    }
+}
+
+// Classic mode's goals screen (classic_mode_view_goals - the end of a run, or VIEW GOALS from the pause menu): its root
+// view_goals_root in a game mode with classic's rules, no menu of its own (the story's VIEW GOALS shares the root's id -
+// its list view_goals_vmenu, its goal's details with another menu).
+// Its goals are the goal manager's (goals::view::read_run_goals: as the script lists them); its keys stay its own pad
+// handlers (pad_choose / pad_back: classic_mode_view_goals_exit).
+bool classic_goals_up()
+{
+    return game_screens::get_find(name_hash("view_goals_root")) != nullptr &&
+           game_screens::get_find(name_hash("view_goals_vmenu")) == nullptr && game_screens::classic_rules();
+}
+
+mirror::View classic_goals_view()
+{
+    mirror::GoalsRead read;
+    read.level = goals::view::level_name();
+    read.end_run = script_integer("classic_mode_in_end_run_sequence") == 1;
+    read.in_level = true;
+    for (const goals::view::GoalLine& line : goals::view::read_run_goals()) {
+        read.goals.push_back({.text = line.text, .mark = goal_mark(line.state), .reward = 0, .index = -1,
+                              .focusable = false});
+    }
+    mirror::View view = mirror::get_goals(read);
+    log_goals("classic", view);
+    return view;
+}
+
+// The story's VIEW GOALS list (view_goals_menu_build_list: view_goals_vmenu, its items' ids the goals'): the list as
+// read (its rows, the selection - its menu keeps the keys), each goal's state and reward from the goal manager.
+mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& list)
+{
+    mirror::GoalsRead goals;
+    goals.level = goals::view::level_name();
+    goals.in_level = read.in_level_;
+    for (size_t i = 0; i < list.rows.size(); ++i) {
+        const mirror::Row& row = core::at(list.rows, i);
+        mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kNone, .reward = 0, .index = row.index,
+                              .focusable = row.focusable};
+        if (row.index >= 0 && std::cmp_less(row.index, read.items.size())) {
+            if (const std::optional<goals::view::GoalLine> line =
+                    goals::view::read_goal(core::at(read.items, static_cast<size_t>(row.index)).id)) {
+                goal.mark = goal_mark(line->state);
+                goal.reward = line->reward;
+            }
+        }
+        if (std::cmp_equal(list.selected, i)) {
+            goals.selected = static_cast<int>(goals.goals.size());
+        }
+        goals.goals.push_back(std::move(goal));
+    }
+    mirror::View view = mirror::get_goals(goals);
+    view.key = list.key;
+    log_goals("story", view);
+    return view;
+}
+
 // What to restyle now (kind None: nothing).
 mirror::View mirror_now()
 {
@@ -687,6 +800,11 @@ mirror::View mirror_now()
     // (the game's level select - a network game's or any other: ours, never restyled as a list)
     if (level_select_screen_up() && (net_level_select_up() || !new_frontend_state().game_levels_.sections().empty())) {
         return {};
+    }
+    // (classic mode's goals screen - the end of a run, VIEW GOALS: no menu takes the pad there - its key hint's menu
+    // would be taken for one)
+    if (classic_goals_up() && !dialog_up()) {
+        return classic_goals_view();
     }
     bool in_dialog = false;
     UiWidget* menu = active_menu(&in_dialog);
@@ -786,6 +904,9 @@ mirror::View mirror_now()
     const UiWidget* keyboard = in_dialog ? nullptr : keyboard_of(menu);
     const mirror::MenuRead read = keyboard ? read_keyboard(menu) : read_menu(menu, in_dialog);
     mirror::View view = mirror::get_build(read, now);
+    if (menu_id == name_hash("view_goals_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return story_goals_view(read, view);
+    }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know
     // - is an error in the log, naming it, and is drawn with the generic menu.

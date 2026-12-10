@@ -287,4 +287,6 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll);
 
 void keyboard_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
+void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll);
+
 } // namespace frontend::new_frontend::paint::internal

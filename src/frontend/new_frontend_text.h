@@ -26,6 +26,7 @@ inline constexpr const char* kItemNumbered = "Option"; // (an item with no words
 inline constexpr const char* kTitleSkaters = "Select skater";
 inline constexpr const char* kTitleKeyboard = "Enter text"; // (the on-screen keyboard without a title)
 inline constexpr const char* kTitleStats = "Stats"; // (the stats screen without a title of its own)
+inline constexpr const char* kTitleGoals = "Goals"; // (a goals screen whose level has no name)
 inline constexpr const char* kBack = "Back";                // (the header's back arrow)
 
 // --- the main menu: label, helper line, the art's kicker -----------------------------------------------------------
@@ -121,6 +122,18 @@ inline constexpr const char* kHintEditStat = "A Change";
 inline constexpr const char* kHintDone = "B Done";
 inline constexpr const char* kPointsLeft = "Points left";
 inline constexpr const char* kPleaseWait = "Please wait";
+// (the goals screen: its kicker, the count's word, each goal's state, its reward - "+500")
+inline constexpr const char* kGoalsKicker = "Goals";
+inline constexpr const char* kGoalsEndRun = "Run over";
+inline constexpr const char* kGoalsDone = "done";
+inline constexpr const char* kGoalsNone = "No goals here.";
+inline constexpr const char* kGoalWon = "Done";
+inline constexpr const char* kGoalWonThisRun = "New";
+inline constexpr const char* kGoalLocked = "Locked";
+inline constexpr const char* kGoalUnseen = "Not found";
+inline constexpr const char* kHintContinue = "A Continue";
+inline constexpr const char* kHintPlayGoal = "A Play";
+inline constexpr const char* kHintGoalList = "Left Right List";
 
 // --- the level select ---------------------------------------------------------------------------------------------
 inline constexpr const char* kSkate = "Skate";

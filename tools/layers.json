@@ -69,6 +69,7 @@
                     "src/game/front_end/front_end.h",
                     "src/game/front_end/menu_pad_event.h",
                     "src/game/front_end/start_level.h",
+                    "src/game/goals/goal_view.h",
                     "src/game/online/level_gate.h",
                     "src/game/online/net_game_state.h",
                     "src/game/rider/thaw_bmx.h",

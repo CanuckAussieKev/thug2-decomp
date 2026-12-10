@@ -235,6 +235,22 @@ void special_key_input(KeyEvent key_event);
 // buffer.
 const char* get_button_key_name(int button);
 
+// NOT ORIGINAL grouping - which screens decide how the keyboard is read, the original's one test (InputPort::pull_data
+// 0x005BD200 and get_button_key_name 0x005BCD50 each made it inline): `menu_keys` - the keyboard drives the menus, its
+// fixed menu keys (Enter, Escape, E, R, the arrows, 1, 2, -) standing for the pad's buttons - while the front end's
+// menus are up (the game paused, the skate shop or the on-screen keyboard: GameHooks::menus_active) or a menu / dialog
+// box anchor is up (FrontEnd::tick_frame's flag), unless the park editor's piece menu is up, the keyboard is being typed
+// on, or a movie or cutscene plays. Every reader of the keyboard and every hint naming keys asks this (sdl_input.cpp
+// too: PartyMod's SDL keyboard read the anchor flag alone, so a paused screen without a menu anchor - classic mode's
+// end-of-run goals, VIEW GOALS - showed "Esc/Ent = Done" and only the ollie key, Space, reached it).
+struct MenuScreens {
+    bool menu_keys = false;
+    bool piece_menu = false;    // the park editor's piece menu (piece_menu_hmenu) up
+    bool select_skater = false; // the skater select (select_skater_hmenu) up
+};
+MenuScreens read_menu_screens();
+bool menu_keys_on();
+
 // The device manager (the original's vtable 0x00658AD4 held only its destructor): a device per controller port,
 // processed by a task once a frame. One, shared (reference counted).
 class Hub : public memory::HeapObject {

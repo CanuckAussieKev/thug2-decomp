@@ -43,6 +43,7 @@ add_library(thug2_game STATIC
     goals/goal_manager_goals.cpp
     goals/goal_manager_events.cpp
     goals/goal_manager_update.cpp
+    goals/goal_view.cpp
     goals/goal_ped.cpp
     goals/goal_net_types.cpp
     goals/goal_skate_line.cpp
