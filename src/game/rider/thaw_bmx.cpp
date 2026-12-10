@@ -26,6 +26,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/rider.h"
+#include "game/skate/game_mode.h"
 #include "game/rider/thaw_bmx_parked.h"
 #include "platform/platform_config.h"
 #include "engine/sys/mlp.h"
@@ -154,10 +155,11 @@ bool load_assets()
     return ok;
 }
 
-// ThawBmx_Available: the feature on (and the overlay's scripts there) - the pause menu's RIDE BMX item.
+// ThawBmx_Available: the BMX allowed here (allowed()) and the overlay's scripts there - the pause menu's RIDE BMX item,
+// the toggle, the level's bike and its spots all ask it.
 bool cfunc_available(script::Struct* /*params*/, script::Context /*context*/)
 {
-    return is_switched_on() && script::script_exists(name_hash(kToggleScript));
+    return allowed() && script::script_exists(name_hash(kToggleScript));
 }
 
 // ThawBmx_LoadTexture "<folder/name>": ingest_skin unless the texture is loaded already (THAW's bike manual meter
@@ -190,6 +192,20 @@ bool& is_switched_on()
 {
     static bool on = config_int("features", "thaw_bmx", 0) != 0;
     return on;
+}
+
+// The one gate: the BMX stays out of every career mode - THUG2's story (is_career), classic (is_classic) and the ported
+// careers (is_ported_career, both their career and classic rules).
+bool allowed()
+{
+    if (!is_switched_on()) {
+        return false;
+    }
+    static const uint32_t kIsCareer = name_hash("is_career");
+    static const uint32_t kIsClassic = name_hash("is_classic");
+    static const uint32_t kIsPortedCareer = name_hash("is_ported_career");
+    goals::MatchRules* mode = goals::game_mode();
+    return !(mode->is_true(kIsCareer) || mode->is_true(kIsClassic) || mode->is_true(kIsPortedCareer));
 }
 
 BikeState* state_of(const SkaterPhysicsModule* core, bool create)
@@ -456,6 +472,21 @@ void on_skater_reset(objects::Rider* skater)
 void tick_frame(modules::FrontEnd* front_end)
 {
     if (!is_switched_on()) {
+        return;
+    }
+    // (what was logged last: the change of the gate, once - evidence for the career modes' ban)
+    static int s_logged_allowed = -1;
+    const bool bmx_allowed = allowed();
+    if (render::current_level() != 0 && s_logged_allowed != (bmx_allowed ? 1 : 0)) {
+        s_logged_allowed = bmx_allowed ? 1 : 0;
+        if (bmx_allowed) {
+            get_log("thaw_bmx: allowed in this game mode (bike spots, RIDE BMX, the key)");
+        } else {
+            get_log("thaw_bmx: a career mode - no bike spots, no RIDE BMX, the key does nothing");
+        }
+    }
+    if (!bmx_allowed) { // (a ride still on from free skate ended with the level's reset)
+        thaw_bmx_state().key_up_ = false;
         return;
     }
     update_parked(front_end); // (the level's bike: thaw_bmx_parked.h)
