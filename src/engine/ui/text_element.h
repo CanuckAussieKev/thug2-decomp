@@ -119,6 +119,10 @@ public:
     [[nodiscard]] const std::array<uint8_t, 4>& shadow_rgba() const { return shadow_rgba_; }
     void set_override_rgba(bool value) { override_rgba_ = value; }
     void set_shadow_y(float value) { shadow_y_ = value; }
+    // NOT ORIGINAL - whether this is one of a text block's lines (made by ParagraphWidget::change_caption): the block
+    // works on those children only (text_block.h).
+    [[nodiscard]] bool block_line() const { return block_line_; }
+    void set_block_line() { block_line_ = true; }
 
 private:
     char* chars_{nullptr};                // +0x178
@@ -134,6 +138,7 @@ private:
     bool override_rgba_{false};                       // +0x1A4 override_encoded_rgba
     bool remembered_override_{false};                 // +0x1A5
     bool override_alpha_{};               // +0x1A6 override_encoded_alpha
+    bool block_line_{false};              // +0x1A7 NOT ORIGINAL (the original's padding): a text block's line
     float inner_align_h_{0.0F}, inner_align_v_{0.0F}; // +0x1A8
 };
 
