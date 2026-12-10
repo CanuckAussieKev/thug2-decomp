@@ -21,12 +21,24 @@
 //   plain: the texels' mean luma (display-referred, 0 - 1) at least kPlainLeastLuma and its standard deviation at most
 //          kPlainMostSpread - or no texture at all (untextured: white);
 //   tiny:  at most kTinyMostTexels texels (16 x 16).
+//
+// (round VCOLOUR2, the user's "most authentic to the source material") ... or, whatever its texture, where the vertex
+// colour is one colour over the whole material - every vertex of every mesh of the material the same colour, each channel
+// within kConstantMostRange bytes: a colour that doesn't vary carries no shading, so it is the material's paint (the PT
+// Cruiser's body: a 0.71 grey texture under vertex colour 0.06 - black in the original). Varying (baked) vertex colours
+// stay out. The survey: 6,437 of the object models' materials carry one colour exactly (range 0), a handful 1 - 6 bytes
+// (the black paint of the police cars, the Lada, the pickup, the hearse), none 7, and the next ones up (8 bytes and more)
+// two-tone shading (the Javits bus, the Mini, the zoo tram) - left alone.
+//   constant: ConstantColour over the material's meshes' vertex colours (rt_surface_class.h vertex_colours_in).
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 
+#include "base/core/checked_index.h"
+#include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/texel_decode.h"
 
 namespace render::rt {
@@ -34,6 +46,7 @@ namespace render::rt {
 inline constexpr float kPlainLeastLuma = 0.9F;
 inline constexpr float kPlainMostSpread = 0.04F;
 inline constexpr uint32_t kTinyMostTexels = 16U * 16U;
+inline constexpr uint8_t kConstantMostRange = 6; // (round VCOLOUR2) bytes, a channel's most less its least
 
 // A first pass's texture as the rule reads it.
 struct OwnColourTexture {
@@ -84,5 +97,40 @@ struct OwnColourTexture {
     out.spread = static_cast<float>(variance > 0.0 ? std::sqrt(variance) : 0.0);
     return out;
 }
+
+// (round VCOLOUR2) A material's vertex colours over its meshes, gathered a mesh at a time (add: each mesh's
+// vertex_colours_in once): constant when some mesh has colours and every channel's most less its least, over all of
+// them, is at most kConstantMostRange.
+struct ConstantColour {
+    bool known = false;
+    std::array<uint8_t, 3> least{UINT8_MAX, UINT8_MAX, UINT8_MAX}; // (B, G, R - the colour word's order)
+    std::array<uint8_t, 3> most{};
+
+    void add(const VertexColours& colours)
+    {
+        if (!colours.known) {
+            return; // (no colours: Direct3D's white - nothing to gather)
+        }
+        known = true;
+        for (std::size_t channel = 0; channel < least.size(); ++channel) {
+            core::at(least, channel) = std::min(core::at(least, channel), core::at(colours.least_channel, channel));
+            core::at(most, channel) = std::max(core::at(most, channel), core::at(colours.most_channel, channel));
+        }
+    }
+
+    [[nodiscard]] uint8_t range() const
+    {
+        if (!known) {
+            return UINT8_MAX;
+        }
+        uint8_t widest = 0;
+        for (std::size_t channel = 0; channel < least.size(); ++channel) {
+            widest = std::max(widest, static_cast<uint8_t>(core::at(most, channel) - core::at(least, channel)));
+        }
+        return widest;
+    }
+
+    [[nodiscard]] bool constant() const { return known && range() <= kConstantMostRange; }
+};
 
 } // namespace render::rt

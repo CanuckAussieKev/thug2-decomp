@@ -762,6 +762,34 @@ void check_own_colour_rule()
     expect(!verdict(32, 32, image(32, 32, kWhite, kGrey)), "a 32x32 white and grey (spread 0.15): not plain - left alone");
     expect(!verdict(64, 64, render::texel::Image{}), "a 64x64 texture not read: left alone");
     expect(verdict(16, 16, render::texel::Image{}), "a 16x16 texture not read: tiny all the same");
+
+    // (round VCOLOUR2) one vertex colour over the material's meshes is its colour, whatever its texture
+    constexpr uint32_t kFvfXyzDiffuseTex1 = 0x142;
+    constexpr uint32_t kStride = 24;
+    constexpr uint32_t kColourAt = 12;
+    const auto mesh = [&](const std::vector<uint32_t>& colours) {
+        std::vector<uint8_t> bytes(colours.size() * kStride, 0);
+        for (std::size_t i = 0; i < colours.size(); ++i) {
+            std::memcpy(&core::at(bytes, (i * kStride) + kColourAt), &core::at(colours, i), sizeof(uint32_t));
+        }
+        return rt::vertex_colours_in(bytes, kFvfXyzDiffuseTex1, kStride, static_cast<uint32_t>(colours.size()));
+    };
+    rt::ConstantColour cruiser; // (the PT Cruiser's body: 0x080808 on every vertex)
+    cruiser.add(mesh({0xFF080808U, 0xFF080808U, 0xFF080808U}));
+    expect(cruiser.constant() && cruiser.range() == 0, "the PT Cruiser's body: one colour - its colour");
+    cruiser.add(mesh({0xFF0A0A0AU, 0xFF0E0E0EU}));
+    expect(cruiser.constant() && cruiser.range() == 6, "a second mesh 6 bytes off: still one colour");
+    cruiser.add(mesh({0xFF0F0F0FU}));
+    expect(!cruiser.constant(), "a third 7 bytes off: varies - left alone");
+    rt::ConstantColour bus; // (the Javits bus: two-tone shading, 8 bytes apart)
+    bus.add(mesh({0xFF5C5C5CU, 0xFF646464U}));
+    expect(!bus.constant(), "two-tone shading (8 bytes): varies - left alone");
+    rt::ConstantColour tinted;
+    tinted.add(mesh({0xFF102030U, 0xFF102036U}));
+    expect(tinted.constant() && tinted.range() == 6, "blue 6 bytes apart, green and red fixed: one colour");
+    rt::ConstantColour none;
+    none.add(rt::vertex_colours_in(std::vector<uint8_t>(40, 0), 0x102, 20, 2));
+    expect(!none.constant(), "no vertex colours: nothing to take");
 }
 
 } // namespace
