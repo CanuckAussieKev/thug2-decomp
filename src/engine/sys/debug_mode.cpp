@@ -13,6 +13,7 @@
 #include "engine/script/cell.h"
 #include "engine/script/names.h"
 #include "engine/sys/game_hooks.h"
+#include "engine/sys/tool_gate.h"
 #include "engine/ext/extension.h"
 #include "engine/gfx/screen.h"
 #include "engine/script/cscript.h"
@@ -138,6 +139,12 @@ void tick_frame(modules::FrontEnd* front_end)
     const bool pressed_t = squeezed(t_key, keys);
     const bool pressed_home = squeezed(home, keys);
     if ((ext::game_owner() != nullptr) || (front_end && game_hooks().front_end_halted(front_end)) || render::current_level() == 0) {
+        return;
+    }
+    // (round CAREERMENU: the viewer's keys do nothing in a career mode - tool_gate.h; asked only when one was pressed)
+    const bool any_pressed = pressed_f9 || pressed_f10 || pressed_f11 || pressed_f12 || pressed_home ||
+                             (in_view_mode() && (pressed_tab || pressed_t));
+    if (any_pressed && !tool_gate::key_allowed("the debug viewer (F9 - F12, Home)")) {
         return;
     }
     if (!started()) {

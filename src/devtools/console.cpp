@@ -42,6 +42,7 @@
 #include "engine/sys/game_clock.h"
 #include "engine/sys/mlp.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/sys/tool_gate.h"
 #include "engine/ui/ui_backend.h"
 #include "engine/ui/ui_fonts.h"
 #include "game/front_end/front_end.h"
@@ -364,7 +365,9 @@ void handle_event(const input::Event& event)
 {
     State& s = state();
     if (event.type == input::EventType::kKeyDown && !event.repeat && event.key == s.key) {
-        set_open(!s.open);
+        if (s.open || sys::tool_gate::key_allowed("the console (`)")) { // (never opened in a career mode)
+            set_open(!s.open);
+        }
         return;
     }
     if (!s.open) {

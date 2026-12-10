@@ -21,6 +21,7 @@
 #include "engine/gfx/texture_sets.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/sys/debug_mode.h"
+#include "engine/sys/tool_gate.h"
 #include "frontend/mouse_menus.h"
 #include "frontend/new_frontend_extension.h"
 #include "game/commands/career_complete.h"
@@ -134,6 +135,7 @@ void register_added_script_commands()
     devtools::photo_mode::extension().register_script_commands();    // (the overlay's PHOTO MODE: PhotoMode_...)
     online::level_gate::register_script_functions();                 // (the overlay's level select: NetLevelGate)
     ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
+    sys::tool_gate::register_script_functions();                     // (the tools' career gate: Tools_Allowed)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

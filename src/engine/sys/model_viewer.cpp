@@ -37,6 +37,7 @@
 #include "engine/sys/game_config.h"
 #include "engine/sys/mlp.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/sys/tool_gate.h"
 #include "engine/sys/viewer_object.h"
 #include "platform/platform_config.h"
 #include "engine/objects/movie_manager.h"
@@ -387,6 +388,10 @@ void select_combo_task(ViewerTask* task)
 {
     const Viewer* viewer = task->content();
     if (script::fetch_int_value(kSelectShift) == 0) {
+        return;
+    }
+    // NOT ORIGINAL (round CAREERMENU): none in a career mode (debug mode's Select combos are a tool - tool_gate.h)
+    if (viewer->shift_makes() != 0U && !sys::tool_gate::key_allowed("the debug viewer's Select combos")) {
         return;
     }
     // The buttons pressed with Select held, and their scripts - the first one in this order.
