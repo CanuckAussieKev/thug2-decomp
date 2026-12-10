@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <vector>
 
-#include "base/core/cursor.h"
 #include "engine/gfx/engine_splats.h"
 #include "base/maths/vec2.h"
 
@@ -59,9 +59,24 @@ bool triangle_overlaps_screen(float x0, float y0, float x1, float y1, float x2, 
 
 // 0x004B8220 (with its body Ghidra split off, 0x004B8232): the next triangle off the vertex stack - split into four
 // (pushed back) when the cross product of its edges, squared, is above the limit (0x0067DDF0: 82944 as loaded; the
-// splat maker sets it for each triangle), else copied to *out (moved past it). False when the stack is empty.
+// splat maker sets it for each triangle), else appended to `out`. False when the stack is empty.
 // `format`: the mesh whose vertex format the stack holds (its colour's and texture coordinates' offsets; 0 none).
-bool split_next_triangle(core::Cursor<uint8_t>& out, const MeshRef* format);
+// NOT ORIGINAL: a triangle the stack has no room to split (twelve more vertices) is kept as it is (the original wrote
+// past the stack); logged once.
+bool split_next_triangle(std::vector<uint8_t>& out, const MeshRef* format);
+
+// The original's buffer for a splat's or projection's triangle split into pieces (0x2000 bytes), in pieces.
+constexpr std::size_t kSplitBufferBytes = 0x2000;
+constexpr std::size_t kMostProjectedPieces = kSplitBufferBytes / (3 * sizeof(ProjectedVertex));
+
+// NOT ORIGINAL: the triangle on top of the vertex stack (pushed by the caller) split - split_next_triangle until the
+// triangle is used up - its pieces appended to `out`, three vertices each; the number of pieces returned. The
+// original split into a fixed buffer and wrote past its end when a triangle made more pieces than it held: a
+// triangle whose corners are (all but) in a line has next to no area, its limit (a share of that area) is below the
+// rounding of its midpoints, and its pieces never get small enough - hundreds of thousands of them. A triangle that
+// would make more than `most_pieces` is kept whole instead (one piece; logged once) - every triangle within it split
+// exactly as the original split it.
+std::size_t split_pushed_triangle(std::vector<uint8_t>& out, const MeshRef* format, std::size_t most_pieces);
 
 // 0x004B9A60: the splat set for a texture: the table's, or a new one (its material: one pass of the texture, a random
 // checksum - the game's rand() twice -, blend mode 5) put in it.

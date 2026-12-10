@@ -2,7 +2,6 @@
 
 #include "render_pc/shatter.h"
 #include "engine/gfx/engine_shatter.h"
-#include "base/core/cursor.h"
 #include "render_pc/geom.h"
 #include "engine/gfx/gpu.h"
 
@@ -13,6 +12,7 @@
 #include <cstring>
 #include <utility>
 #include <array>
+#include <vector>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -30,12 +30,14 @@
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/effects_state.h"
 #include "base/maths/vec4.h"
+#include "platform/run_log.h"
 #include <gsl/pointers>
 
 namespace render {
 
 constexpr int kPositionBytes = 12;
 constexpr float kAreaScale = 0.0625F;
+constexpr std::size_t kDeeperPieces = 4; // a level deeper: four times the pieces
 constexpr float kThird = 3.0F;
 constexpr float kMaxSpin = 0.1F;
 
@@ -211,8 +213,14 @@ void shatter_geom(PcGeom* geom)
         const uint8_t* vertices = lock_vertices(vertex_buffer);
         const gpu::VertexView view(vertices, stride, mesh->vertex_count());
         const std::span<const uint16_t> indices(lock_indices(mesh->index_store(0)), core::at(mesh->index_counts(), 0));
-        // the strip's triangles onto the stack, counted with what their splitting will make of them
+        // the strip's triangles, counted with what their splitting will make of them (the original pushed them all onto
+        // the vertex stack here - NOT ORIGINAL: they're pushed one at a time below, so a big mesh can't overrun it)
         int count = 0;
+        struct StripTriangle { // a triangle of the strip, and how many pieces its splitting is counted as
+            std::array<uint32_t, 3> corners;
+            int pieces;
+        };
+        std::vector<StripTriangle> triangles;
         uint32_t first = core::at(indices, 0);
         uint32_t second = core::at(indices, 1);
         for (uint32_t k = 2; k < core::at(mesh->index_counts(), 0); ++k) {
@@ -222,9 +230,6 @@ void shatter_geom(PcGeom* geom)
                 const auto pa = view.float3(first);
                 const auto pb = view.float3(second);
                 const auto pc = view.float3(third);
-                push_vertex(view.vertex_bytes(first).data());
-                push_vertex(view.vertex_bytes(second).data());
-                push_vertex(view.vertex_bytes(third).data());
                 const double e1x = static_cast<double>(core::at(pb, 0)) - core::at(pa, 0);
                 const double e1y = static_cast<double>(core::at(pb, 1)) - core::at(pa, 1);
                 const double e1z = static_cast<double>(core::at(pb, 2)) - core::at(pa, 2);
@@ -243,6 +248,9 @@ void shatter_geom(PcGeom* geom)
                         pieces <<= 2;
                     }
                     count += pieces - 1;
+                    triangles.push_back({.corners = {{first, second, third}}, .pieces = pieces});
+                } else {
+                    triangles.push_back({.corners = {{first, second, third}}, .pieces = 1});
                 }
             }
             first = second;
@@ -251,7 +259,32 @@ void shatter_geom(PcGeom* geom)
         if (count == 0) {
             continue; // (the buffers left locked, as the original)
         }
+        // the triangles split: the last first, each to the end before the next (as the original's stack gave them)
+        std::vector<uint8_t> made;
+        made.reserve(3 * static_cast<size_t>(stride) * static_cast<size_t>(count));
+        // (NOT ORIGINAL: each split at most a level deeper everywhere than counted - kept whole past that, as
+        // split_pushed_triangle says)
+        for (auto triangle = triangles.rbegin(); triangle != triangles.rend(); ++triangle) {
+            for (const uint32_t vertex : triangle->corners) {
+                push_vertex(view.vertex_bytes(vertex).data());
+            }
+            split_pushed_triangle(made, mesh, kDeeperPieces * static_cast<std::size_t>(triangle->pieces));
+        }
+        // NOT ORIGINAL: the shatter as big as the pieces made - the count above can fall short (each piece's split
+        // rounded on its own), and the original then wrote past the shatter's arrays
+        const auto made_count = static_cast<int>(made.size() / (3 * static_cast<size_t>(stride)));
+        if (made_count > count) {
+            static bool noted = false;
+            if (!noted) {
+                noted = true;
+                get_log("split triangles: a shatter - a mesh of %zu triangles split into %d pieces at the limit %g, "
+                        "more than the original's estimate of %d; all kept; noted once",
+                        triangles.size(), made_count, static_cast<double>(effects_state().split_area_limit()), count);
+            }
+            count = made_count;
+        }
         auto* shatter = memory::make_owned<PcShatter>(count, mesh, 0);
+        std::memcpy(shatter->vertices(), made.data(), made.size());
         // the centre they fly from: the mesh's, moved back along the shatter direction (its length the base speed)
         const maths::Vec4& direction = effects_state().glass_burst_velocity();
         const double scale = -static_cast<double>(effects_state().shatter_velocity_scale());
@@ -268,11 +301,7 @@ void shatter_geom(PcGeom* geom)
              static_cast<float>(static_cast<double>(core::at(mesh->centre(), 2)) + back_z),
              static_cast<float>(static_cast<double>(back_w) + 1.0F)}};
         effects_state().shatters().insert(shatter);
-        core::Cursor<uint8_t> cursor(std::span<uint8_t>(shatter->vertices(), 3 * static_cast<size_t>(stride) * static_cast<size_t>(count)));
-        while (split_next_triangle(cursor, mesh)) {
-            ;
-        }
-        const auto piece_count = static_cast<size_t>(cursor.position()) / stride;
+        const auto piece_count = made.size() / stride;
         const gpu::VertexView pieces(shatter->vertices(), stride, piece_count);
         int piece = 0;
         for (size_t vertex_index = 0; vertex_index < piece_count; vertex_index += 3, ++piece) {

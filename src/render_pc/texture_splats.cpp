@@ -17,6 +17,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <array>
+#include <vector>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -39,6 +40,7 @@
 #include "engine/gfx/effects_state.h"
 #include "base/maths/vec2.h"
 #include "base/maths/trig.h"
+#include "platform/run_log.h"
 
 namespace render {
 
@@ -61,7 +63,7 @@ constexpr uint32_t kTwoPiBits = 0x40C90FDBU;
 constexpr uint32_t kPerRandBits = 0x38000100U; // 1 / 32767
 constexpr int kIntMax = 0x7FFFFFFF;
 constexpr double kGreyScale = 128.0;
-constexpr std::size_t kPieceBufferBytes = 0x2000;
+constexpr std::size_t kSplitPieceVertices = 12; // a split triangle's four pieces pushed back
 
 namespace {
 // NOT ORIGINAL grouping - texture_splats.cpp's state (the original's globals). Made on first use, never destroyed
@@ -318,9 +320,10 @@ bool triangle_overlaps_screen(float x0, float y0, float x1, float y1, float x2, 
 }
 
 // 0x004B8220
-bool split_next_triangle(core::Cursor<uint8_t>& out, const MeshRef* format)
+bool split_next_triangle(std::vector<uint8_t>& out, const MeshRef* format)
 {
-    if (effects_state().vertex_stack().used() == 0U) {
+    VertexStack& stack = effects_state().vertex_stack();
+    if (stack.used() == 0U) {
         return false;
     }
     const std::span<uint8_t> v2 = texture_splats_state().splat_vertex2_; // (the three popped, last pushed first)
@@ -347,10 +350,24 @@ bool split_next_triangle(core::Cursor<uint8_t>& out, const MeshRef* format)
     const double cross_z = (ax * byf) - (ay * bxf);
     const double length_squared =
         (cross_z * cross_z) + (static_cast<double>(cross_y) * cross_y) + (static_cast<double>(cross_x) * cross_x);
-    if (!(length_squared > effects_state().split_area_limit())) {
+    // NOT ORIGINAL: a triangle the stack has no room to split (its four pieces, twelve vertices) is kept as it is
+    const bool room = stack.used() + (kSplitPieceVertices * static_cast<std::size_t>(size)) <= stack.data().size();
+    const bool split = length_squared > effects_state().split_area_limit();
+    if (split && !room) {
+        static bool noted = false;
+        if (!noted) {
+            noted = true;
+            get_log(
+                "split triangles: the vertex stack is full (%u bytes, %u a vertex) - a triangle (%g %g %g) (%g %g %g) "
+                "(%g %g %g) kept unsplit (its cross product squared %g, the limit %g); noted once",
+                stack.used(), size, core::at(p0, 0), core::at(p0, 1), core::at(p0, 2), core::at(p1, 0), core::at(p1, 1),
+                core::at(p1, 2), core::at(p2, 0), core::at(p2, 1), core::at(p2, 2), length_squared,
+                static_cast<double>(effects_state().split_area_limit()));
+        }
+    }
+    if (!split || !room) {
         for (const std::span<uint8_t> v : {v0, v1, v2}) {
-            std::memcpy(out.rest().first(size).data(), v.data(), size);
-            out += size;
+            out.insert(out.end(), v.begin(), v.begin() + size);
         }
         return true;
     }
@@ -405,6 +422,45 @@ bool split_next_triangle(core::Cursor<uint8_t>& out, const MeshRef* format)
         push_vertex(v.data());
     }
     return true;
+}
+
+std::size_t split_pushed_triangle(std::vector<uint8_t>& out, const MeshRef* format, std::size_t most_pieces)
+{
+    VertexStack& stack = effects_state().vertex_stack();
+    const uint32_t size = stack.vertex_size();
+    const std::size_t triangle_bytes = 3 * static_cast<std::size_t>(size);
+    if (stack.used() < triangle_bytes) {
+        return 0;
+    }
+    const uint32_t base = stack.used() - static_cast<uint32_t>(triangle_bytes); // (what was on the stack below it)
+    const std::span<const uint8_t> on_stack = std::span(stack.data()).subspan(base, triangle_bytes);
+    const std::vector<uint8_t> whole(on_stack.begin(), on_stack.end()); // (its pieces are pushed over it)
+    const std::size_t first = out.size();
+    while (stack.used() > base && split_next_triangle(out, format)) {
+        if ((out.size() - first) / triangle_bytes <= most_pieces) {
+            continue;
+        }
+        // too many: the pieces taken back, the stack back to below the triangle, the triangle kept whole
+        out.resize(first);
+        static bool noted = false;
+        if (!noted) {
+            noted = true;
+            const gpu::VertexView corners(whole.data(), size, 3);
+            const auto p0 = corners.float3(0);
+            const auto p1 = corners.float3(1);
+            const auto p2 = corners.float3(2);
+            get_log("split triangles: a triangle (%.9g %.9g %.9g) (%.9g %.9g %.9g) (%.9g %.9g %.9g) would split into "
+                    "more than %zu pieces "
+                    "at the limit %g (next to no area: its corners all but in a line) - kept whole; noted once",
+                    core::at(p0, 0), core::at(p0, 1), core::at(p0, 2), core::at(p1, 0), core::at(p1, 1),
+                    core::at(p1, 2), core::at(p2, 0), core::at(p2, 1), core::at(p2, 2), most_pieces,
+                    static_cast<double>(effects_state().split_area_limit()));
+        }
+        out.insert(out.end(), whole.begin(), whole.end());
+        stack.set_used(base);
+        return 1;
+    }
+    return (out.size() - first) / triangle_bytes;
 }
 
 namespace {
@@ -647,20 +703,18 @@ void split_and_keep(const SplatCast& cast, const std::array<ProjectedVertex, 3>&
     push_vertex(core::at(triangle, 0));
     push_vertex(core::at(triangle, 1));
     push_vertex(core::at(triangle, 2));
-    auto* pieces = static_cast<uint8_t*>(memory::alloc(kPieceBufferBytes));
-    std::memset(pieces, 0, kPieceBufferBytes);
+    // (the original: a 0x2000-byte buffer - NOT ORIGINAL: split_pushed_triangle keeps within it)
+    std::vector<uint8_t> pieces;
+    pieces.reserve(kSplitBufferBytes);
     void* memory = memory::alloc(sizeof(MeshRef));
     MeshRef* format = memory ? memory::construct_in<MeshRef>(memory) : nullptr;
     format->set_color_offset(offsetof(ProjectedVertex, argb)); // (no check: as the original)
     format->set_uv_offset(offsetof(ProjectedVertex, uv));
-    core::Cursor<uint8_t> cursor(std::span<uint8_t>(pieces, kPieceBufferBytes));
-    while (split_next_triangle(cursor, format)) {
-        ;
-    }
+    split_pushed_triangle(pieces, format, kMostProjectedPieces);
     // the pieces inside the projection, each into a triangle of the set
     bool kept = false;
-    const auto piece_count = static_cast<size_t>(cursor.position()) / sizeof(ProjectedVertex);
-    const gpu::VertexView piece_vertices(pieces, sizeof(ProjectedVertex), piece_count);
+    const auto piece_count = pieces.size() / sizeof(ProjectedVertex);
+    const gpu::VertexView piece_vertices(pieces.data(), sizeof(ProjectedVertex), piece_count);
     for (size_t first = 0; first != piece_count; first += 3) {
         const std::array<ProjectedVertex, 3> piece = {{piece_at(piece_vertices, first),
                                                        piece_at(piece_vertices, first + 1),
@@ -682,7 +736,6 @@ void split_and_keep(const SplatCast& cast, const std::array<ProjectedVertex, 3>&
     }
     format->~MeshRef(); // (the format mesh's destructor body)
     memory::Hub::dealloc(format);
-    memory::Hub::dealloc(pieces);
 }
 
 // A mesh's triangle of indices `index` (its corners `corners`, projected `projected`) splatted: unless wholly in
