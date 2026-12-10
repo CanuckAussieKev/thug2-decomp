@@ -10,8 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <cstring>
 #include <array>
+#include <vector>
 
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
@@ -47,7 +47,6 @@ constexpr int kProjectionPassFlags = 0x44;
 constexpr float kNeutralPassColour = 128.0F;
 constexpr int kProjectionAddressModes = 0x20002; // border addressing both ways
 constexpr float kFinenessScale = 16.0F;
-constexpr int kPieceBufferBytes = 0x2000;
 
 namespace {
 auto& projection_batches()
@@ -260,8 +259,8 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
     v0.argb = opaque(mesh_vertices.word(ia, colour_offset));
     v1.argb = opaque(mesh_vertices.word(ib, colour_offset));
     v2.argb = opaque(mesh_vertices.word(ic, colour_offset));
-    uint8_t* pieces = nullptr;
-    core::Cursor<uint8_t> end;
+    // (the original: a 0x2000-byte buffer - NOT ORIGINAL: split_pushed_triangle keeps within it)
+    std::vector<uint8_t> pieces;
     MeshRef* format = nullptr;
     if (projector->fineness() != 0U) {
         // how fine to split it: the cross product of its edges, squared, over 16 times the fineness
@@ -285,16 +284,12 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
         push_vertex(v0);
         push_vertex(v1);
         push_vertex(v2);
-        pieces = static_cast<uint8_t*>(memory::alloc(kPieceBufferBytes));
-        std::memset(pieces, 0, kPieceBufferBytes);
+        pieces.reserve(kSplitBufferBytes);
         void* memory = memory::alloc(sizeof(MeshRef));
         format = memory ? memory::construct_in<MeshRef>(memory) : nullptr;
         format->set_color_offset(offsetof(ProjectedVertex, argb)); // (no check: as the original)
         format->set_uv_offset(offsetof(ProjectedVertex, uv));
-        end = core::Cursor<uint8_t>(std::span<uint8_t>(pieces, kPieceBufferBytes));
-        while (split_next_triangle(end, format)) {
-            ;
-        }
+        split_pushed_triangle(pieces, format, kMostProjectedPieces);
     }
     // the pieces inside the projection's square, each into the batch's next triangle
     bool full = false;
@@ -311,8 +306,8 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
     };
     if (projector->fineness() != 0U) {
         // the pieces (made by the splitter as bytes, a projected vertex each)
-        const auto made_count = static_cast<size_t>(end.position()) / sizeof(ProjectedVertex);
-        const gpu::VertexView made(pieces, sizeof(ProjectedVertex), made_count);
+        const auto made_count = pieces.size() / sizeof(ProjectedVertex);
+        const gpu::VertexView made(pieces.data(), sizeof(ProjectedVertex), made_count);
         for (size_t first = 0; first + 2 < made_count && !full; first += 3) {
             place({{made.value<ProjectedVertex>(first, 0), made.value<ProjectedVertex>(first + 1, 0),
                     made.value<ProjectedVertex>(first + 2, 0)}});
@@ -329,7 +324,6 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
             format->~MeshRef(); // (its destructor body)
             memory::Hub::dealloc(format);
         }
-        memory::Hub::dealloc(pieces);
     }
     if (full) {
         return true; // (the buffers left locked, as the original)
