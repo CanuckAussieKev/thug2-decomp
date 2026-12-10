@@ -149,6 +149,13 @@ constexpr std::size_t kCtodManagerTimeMultiplierOffset = 0x330;
 constexpr std::size_t kCtodManagerParamsSetOffset = 0x33C;
 constexpr std::size_t kCtodManagerBytes = 0x340;
 
+// NOT ORIGINAL - how a state set takes effect. kTransition: the original's - tod_manager_state_transition spawned, its
+// lights and geometry changed over its frames (an older level's fake lights fade over 4 s: tod_manager_update_fakelights'
+// 2 x 121 frames, even with instant_change). kLoaded: the state is the level's as it loaded - the time of day's clock
+// (day_clock.h) setting the level's state before it is first shown; the transition run to its end at once, its fades at
+// no time, so no frame of the level's own runs under the loading screen for it (level_cover.h).
+enum class TodSet : uint8_t { kTransition, kLoaded };
+
 class CtodManager {
 public:
     static constexpr int kSystems = 2;
@@ -176,10 +183,11 @@ public:
     // 0x00571290: system `index`'s light group number `group` read from its params' groups array.
     void read_group(int index);
     // 0x00573CE0: every system's light groups coloured at once with its current parameters, the lights set, and
-    // tod_manager_state_transition run with instant_change (and temp_state with `temp_state`).
-    void refresh_all(bool temp_state);
-    // 0x00574670: jump to `state` now (time is moved on through the states in between).
-    THUG2_API void set_tod_instant(uint32_t state);
+    // tod_manager_state_transition run with instant_change (and temp_state with `temp_state`). `set`: NOT ORIGINAL
+    // (TodSet).
+    void refresh_all(bool temp_state, TodSet set = TodSet::kTransition);
+    // 0x00574670: jump to `state` now (time is moved on through the states in between). `set`: NOT ORIGINAL (TodSet).
+    THUG2_API void set_tod_instant(uint32_t state, TodSet set = TodSet::kTransition);
 
     // 0x00572130: TODManager_SetParams system=1|2 current_state=... <state structures> transition_length=...
     // [overwrite_current_state={...}] [sky].
@@ -333,9 +341,12 @@ bool tod_lights_locked();
 // the clock). A count the clock compares with its own sets - the level's scripts set the state since, an event - instead
 // of comparing the manager's state with what it set.
 uint64_t tod_state_sets();
-// NOT ORIGINAL - whether a state's transition script (tod_manager_state_transition: the level's night geometry and fake
-// lights shown and hidden over its frames) the manager spawned is still running - the level's state not all applied yet.
-// The time of day's clock reads it (day_clock.h light_ready).
+// NOT ORIGINAL - whether the transition script (tod_manager_state_transition: the level's night geometry and fake lights)
+// of a TodSet::kLoaded set is still running - the state the clock gave the level not all applied yet. Normally false: it
+// runs to its end at once; only one that doesn't (a level's own transition script waiting on time) runs on. The
+// original's own transitions are not counted: load_level's TODManager_SetTODInstant (every level, the front end's too)
+// spawns one that runs over the level's first frames - 242 of them for an older level's fake lights - as the level's own,
+// seen as the original shows them. The time of day's clock reads it (day_clock.h light_ready).
 [[nodiscard]] bool tod_transition_running();
 
 // The singleton (0x007CE490).

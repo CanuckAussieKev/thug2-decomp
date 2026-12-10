@@ -12,10 +12,16 @@
 // loop after the level is shown - the same steps in the same order, only later in wall-clock time.
 //
 // The one exception is what the simulation itself still owes the level at that moment: the time of day's clock
-// (day_clock.h) sets the level's state on the step after the hide, and the level's own scripts for it
-// (tod_manager_state_transition: night geometry with collision, trigger boxes, fake lights) run over the next few steps
-// - the simulation runs, under the cover, until they have ended (day_clock.h light_ready), and is held from there. With
-// the time of day the level's own, there is nothing owed: held from the hide.
+// (day_clock.h) sets the level's state on the step of the hide, and the level's own scripts for it
+// (tod_manager_state_transition: night geometry with collision, trigger boxes, fake lights) are run to their end there
+// and then (tod_manager.h TodSet::kLoaded). Only a transition that doesn't end that way (a level's own transition script
+// waiting on time) is owed: the simulation runs, under the cover, until it has ended (day_clock.h light_ready), and is
+// held from there. Normally nothing is owed: held from the hide.
+//
+// (round INTROCOVER) The original's own transition is not owed: load_level's TODManager_SetTODInstant spawns one on every
+// load (the front end's too), and the original runs it over the level's first frames, seen - 242 of them for an older
+// level's fake lights (tod_manager_update_fakelights). Counted as owed, it ran 225-243 steps under the cover on every
+// such load, and a level's first 4 s - its intro camera (College's career intro) - went by unseen.
 //
 // Not in a network game: the other players' simulations run on (their updates, the session's clocks and time-outs), so
 // ours does too - the cover still hides the frames that aren't ready.
@@ -37,6 +43,13 @@ void note_loading_screen();
 // Whether the main loop holds this loop's simulation (asked once a loop, at its start): covered, not a network game,
 // and nothing owed by the simulation (above).
 [[nodiscard]] bool holds_simulation();
+// (round INTROCOVER) The loops since the cover went up (set_covered(true)) that holds_simulation let run, by why: a
+// network game, or the simulation owed the level (day_clock.h light_ready) - load_cover's log line.
+struct RunCounts {
+    uint64_t net_game = 0;
+    uint64_t owed = 0;
+};
+[[nodiscard]] RunCounts runs_under_cover();
 
 // The rule alone (the check's): whether a loop with these facts is held.
 struct Facts {

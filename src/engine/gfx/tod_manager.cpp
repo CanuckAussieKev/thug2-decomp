@@ -25,16 +25,19 @@
 #include "engine/gfx/light_manager.h"
 #include "engine/gfx/particle_sets.h"
 #include "engine/gfx/rt_light_census.h"
+#include "engine/gfx/scene_lights.h"
 #include "engine/gfx/screen_effects.h"
 #include "engine/lists/key_map.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/model_component.h"
 #include "engine/script/cscript.h"
+#include "engine/script/host.h"
 #include "engine/script/node_hooks.h"
 #include "engine/gfx/game_hooks.h"
 #include "engine/script/node_prefixes.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
+#include "platform/run_log.h"
 #include "engine/script/degree_ratio.h"
 #include "engine/script/context.h"
 #include "engine/objects/anim_movies.h"
@@ -253,8 +256,11 @@ struct TodManagerState {
     MultiplayerUnlock multiplayer_unlock_ = nullptr;
     // NOT ORIGINAL - tod_state_sets' count.
     uint64_t state_sets_ = 0;
-    // NOT ORIGINAL - tod_transition_running's: the unique ids of the transition scripts spawned and not seen ended.
+    // NOT ORIGINAL - the unique ids of the transition scripts spawned and not seen ended (a TodSet::kLoaded set ends
+    // them: its state supersedes theirs).
     std::vector<uint32_t> transitions_;
+    // NOT ORIGINAL - tod_transition_running's: those of a TodSet::kLoaded set that didn't end at once.
+    std::vector<uint32_t> owed_;
 };
 
 TodManagerState& tod_manager_state()
@@ -282,20 +288,69 @@ void set_multiplayer_unlock(MultiplayerUnlock unlock) noexcept { tod_manager_sta
 MultiplayerUnlock get_multiplayer_unlock() { return tod_manager_state().multiplayer_unlock_; }
 bool tod_lights_locked() { return lights_locked(); }
 uint64_t tod_state_sets() { return tod_manager_state().state_sets_; }
-bool tod_transition_running()
+namespace {
+// (the ids of scripts that have ended dropped)
+std::vector<uint32_t>& still_running(std::vector<uint32_t>& ids)
 {
-    std::vector<uint32_t>& running = tod_manager_state().transitions_;
-    std::erase_if(running, [](uint32_t id) { return script::find_script_with_unique_id(id) == nullptr; });
-    return !running.empty();
+    std::erase_if(ids, [](uint32_t id) { return script::find_script_with_unique_id(id) == nullptr; });
+    return ids;
 }
+} // namespace
+
+bool tod_transition_running() { return !still_running(tod_manager_state().owed_).empty(); }
 
 namespace {
-// NOT ORIGINAL - a transition script spawned: kept until it ends (tod_transition_running).
+// NOT ORIGINAL - a transition script spawned: kept until it ends (a TodSet::kLoaded set ends it).
 void spawn_transition(script::Struct* params)
 {
     if (const script::Script* spawned = script::spawn_script(kStateTransition, params); spawned != nullptr) {
         tod_manager_state().transitions_.push_back(spawned->unique_id());
     }
+}
+
+// NOT ORIGINAL - a state set as the level's loaded state (TodSet::kLoaded): the transition script spawned with its fades
+// at no time (wait_time 0 - tod_manager_update_fakelights' 120 frames, ..._and_geo's 60, are the defaults it overrides)
+// and run to its end now, each of its Updates followed by the fake-light queue's (FakeLights only queues its lights:
+// engine.cpp update_after_imposters applies them on the frame after - its next FakeLights clears what is still queued).
+// One that hasn't ended after kMostUpdates (a level's own transition script waiting on time) runs on as spawned.
+constexpr uint32_t kWaitTime = 0xEB7BBCCA; // wait_time
+void settle_transition(script::Struct* params)
+{
+    constexpr int kMostUpdates = 600;
+    // (the transitions still running - the level's own from its load, load_level's TODManager_SetTODInstant - are for a
+    // state this one replaces: ended, so none of them sets its lights and geometry over this state's later)
+    std::vector<uint32_t>& earlier = still_running(tod_manager_state().transitions_);
+    if (!earlier.empty()) {
+        get_log("tod: %zu earlier state transition(s) still running ended - the level's loaded state replaces them",
+                earlier.size());
+        for (const uint32_t earlier_id : earlier) {
+            script::kill_spawned_script(script::find_script_with_unique_id(earlier_id));
+        }
+        earlier.clear();
+    }
+    params->put_int(checksums::Name{kWaitTime}, 0);
+    script::Script* spawned = script::spawn_script(kStateTransition, params);
+    if (spawned == nullptr) {
+        return;
+    }
+    const uint32_t id = spawned->unique_id();
+    for (int update = 0; update < kMostUpdates; ++update) {
+        if (script::host().tick_frame(spawned) == script::ScriptOutcome::kFinished) {
+            render::update_scene_light_queue();
+            script::kill_spawned_script(spawned); // (as tick_child_scripts deletes a finished one: no callback)
+            get_log("tod: the level's state transition run to its end at once (%d updates)", update + 1);
+            return;
+        }
+        render::update_scene_light_queue();
+        spawned = script::find_script_with_unique_id(id); // (gone if it killed itself)
+        if (spawned == nullptr) {
+            get_log("tod: the level's state transition run to its end at once (%d updates)", update + 1);
+            return;
+        }
+    }
+    get_log("tod: the level's state transition still running after %d updates - it runs on with the game", kMostUpdates);
+    tod_manager_state().transitions_.push_back(id);
+    tod_manager_state().owed_.push_back(id);
 }
 } // namespace
 
@@ -1073,7 +1128,7 @@ void CtodManager::reset_level_lights(uint32_t state_name)
 }
 
 // 0x00573CE0
-void CtodManager::refresh_all(bool temp_state)
+void CtodManager::refresh_all(bool temp_state, TodSet set)
 {
     const bool was_active = active_;
     active_ = true;
@@ -1118,7 +1173,12 @@ void CtodManager::refresh_all(bool temp_state)
         add_bloom_params({.on = current.bloom_on_, .bloom1 = current.bloom1, .bloom2 = current.bloom2, .strength = current.bloom_strength_, .color = current.bloom_color_}, bloom.get());
         params->put_sub_struct(kBloomParams, bloom.get());
         bloom.reset();
-        spawn_transition(params.get()); // (not original: kept until it ends)
+        // (not original: kept until it ends; the level's loaded state - TodSet::kLoaded - settled now)
+        if (set == TodSet::kLoaded) {
+            settle_transition(params.get());
+        } else {
+            spawn_transition(params.get());
+        }
     }
     active_ = was_active;
     const TodParams& current = system_at(this, current_system()).current;
@@ -1211,7 +1271,7 @@ void CtodManager::tick_frame()
 }
 
 // 0x00574670 (a state that never comes - not one of the four - loops forever, as in the original)
-void CtodManager::set_tod_instant(uint32_t state)
+void CtodManager::set_tod_instant(uint32_t state, TodSet set)
 {
     if (lights_locked()) { // (the unlock: NOT ORIGINAL - set_multiplayer_unlock)
         return;
@@ -1252,7 +1312,7 @@ void CtodManager::set_tod_instant(uint32_t state)
             }
         }
     }
-    refresh_all(false);
+    refresh_all(false, set);
 }
 
 // NOT ORIGINAL (game/online/thugpro_peer.h)
