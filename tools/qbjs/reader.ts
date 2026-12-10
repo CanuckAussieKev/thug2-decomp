@@ -484,6 +484,50 @@ function qbReader(bytes: Uint8Array, source: string, limits: ReaderLimits) {
         }
         return fail(`unsupported value token 0x${op.toString(16)}`);
     };
+    // A Random just after `name=` (at p) whose branches hold more than one value: random fields, each branch's first
+    // field (an unnamed value) given the name. null (p back where it was) when it's a value choice - or not this shape.
+    const assignedRandomFields = (n: number, depth: number): RandomFields | null => {
+        const start = p,
+            count = nodes,
+            ended = lineEnded;
+        const back = () => {
+            p = start;
+            nodes = count;
+            lineEnded = ended;
+        };
+        try {
+            value(depth);
+            back();
+            return null;
+        } catch {
+            back();
+        }
+        try {
+            const table = randomTable();
+            const branches = randomBranches(table.targets, (end) => parameters(depth + 1, false, end), false);
+            const named = branches.map((branch) => {
+                const first = branch[0];
+                if (!first || "spread" in first || "kind" in first || first.name !== 0) return null;
+                if (first.value.kind === "structure" || first.value.kind === "inlineScript") return null;
+                return [{ name: n, value: first.value, offset: first.offset }, ...branch.slice(1)] as Field[];
+            });
+            if (named.some((branch) => branch === null)) {
+                back();
+                return null;
+            }
+            node();
+            return {
+                kind: "randomFields",
+                offset: table.offset,
+                opcode: table.opcode,
+                weights: table.weights,
+                branches: named as Field[][],
+            };
+        } catch {
+            back();
+            return null;
+        }
+    };
     const parameters = (depth: number, structure = false, until = -1): Field[] => {
         if (depth > depthLimit) fail("value depth limit");
         const fields: Field[] = [];
@@ -550,6 +594,17 @@ function qbReader(bytes: Uint8Array, source: string, limits: ReaderLimits) {
                         ++p;
                         if (structure) lines();
                     } else p = start;
+                }
+                // `name=` then a Random whose branches carry more than the value (THPS4's
+                // `anim=Random(@Ped_Mec_Idle1 Cycle @Ped_Mec_Idle3 Cycle)`): the value read picks a branch
+                // (resolve_random_jumps) and the field list runs on in it - random fields, each branch's first value
+                // the named one.
+                if (assigned && !structure && [0x2f, 0x37, 0x40, 0x41].includes(b[p]!)) {
+                    const fieldsRandom = assignedRandomFields(n, depth);
+                    if (fieldsRandom) {
+                        fields.push(fieldsRandom);
+                        continue;
+                    }
                 }
                 const item = value(depth);
                 if (afterFlag && !assigned && item.kind === "randomChoice") item.twice = true;

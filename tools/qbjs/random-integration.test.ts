@@ -155,3 +155,38 @@ test("a Random value last in a Random's branch: its join is the branch's jump, t
     // (every branch of both taken)
     assert.equal(new Set(captured.map((c) => JSON.stringify(c))).size, 6);
 });
+test("a Random after name= whose branches carry more fields: random fields, each branch's first value named", () => {
+    // THPS4's Kon_Goal_Gaps2_Ped_MagicBum: Obj_PlayAnim Anim = Random(@Ped_Mec_Idle1 Cycle @Ped_Mec_Idle3 Cycle) -
+    // the value read picks a branch and the field list runs on in it (resolve_random_jumps).
+    const pick = randomChoice(0x2f, [
+        [...name("IdleA"), ...name("Cycle")],
+        [...name("IdleB"), ...name("Cycle")],
+    ]);
+    const ir = readIR(Uint8Array.from([...script("bum", command("Play", field("Anim", pick))), 0]), "assigned.qb");
+    const s = ir.definitions[0];
+    assert.ok(s?.kind === "script" && s.body[0]?.kind === "call");
+    const fields = s.body[0].fields;
+    assert.ok(fields.length === 1 && "kind" in fields[0]! && fields[0].kind === "randomFields");
+    for (const [i, branch] of fields[0].branches.entries()) {
+        const [anim, flag] = branch;
+        assert.ok(branch.length === 2 && anim && "name" in anim && flag && "name" in flag);
+        assert.equal(anim.name, checksum("Anim"));
+        assert.deepEqual(anim.value, {
+            kind: "literal",
+            offset: anim.value.offset,
+            value: { type: 13, bits: checksum(i ? "IdleB" : "IdleA") },
+        });
+        assert.equal(flag.name, 0);
+    }
+    // A plain value choice after name= stays one.
+    const plain = readIR(
+        Uint8Array.from([
+            ...script("v", command("Play", field("Anim", randomChoice(0x2f, [name("a"), name("b")])))),
+            0,
+        ]),
+    );
+    const p = plain.definitions[0];
+    assert.ok(p?.kind === "script" && p.body[0]?.kind === "call");
+    const only = p.body[0].fields[0];
+    assert.ok(only && "name" in only && only.value.kind === "randomChoice");
+});
