@@ -49,6 +49,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "engine/sys/editor_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "engine/pad_input/input_event.h"
 #include "platform/platform_config.h"
@@ -783,6 +784,64 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
     return view;
 }
 
+// --- a ported career's GAME PROGRESS (round CAREERMENU) ---
+
+// Its screen (the overlay's ported_career_progress_menu_create - YOUR OPTIONS' GAME PROGRESS in a ported career): a bare
+// root, ported_progress_root, whose pad handlers go back to YOUR OPTIONS. Drawn as the goals screen: the career's title,
+// each of its levels with its goals won / listed (LOCKED while closed), its points; the count its goals won.
+bool ported_progress_up() { return game_screens::get_find(name_hash("ported_progress_root")) != nullptr; }
+
+// (read once while it is up: a level's open test runs the overlay's script)
+std::optional<mirror::View>& ported_progress_shown()
+{
+    static core::NoDestroy<std::optional<mirror::View>> shown;
+    return shown.get();
+}
+
+mirror::View ported_progress_view()
+{
+    std::optional<mirror::View>& shown = ported_progress_shown();
+    if (shown) {
+        return *shown;
+    }
+    mirror::GoalsRead read;
+    read.progress = true;
+    read.in_level = true;
+    if (const std::optional<ported_career::CareerProgress> career = ported_career::read_progress()) {
+        read.level = career->title;
+        for (const ported_career::LevelProgress& level : career->levels) {
+            mirror::GoalMark mark = mirror::GoalMark::kOpen;
+            if (!level.open) {
+                mark = mirror::GoalMark::kLocked;
+            } else if (level.goals_total > 0 && level.goals_won == level.goals_total) {
+                mark = mirror::GoalMark::kWon;
+            }
+            read.goals.push_back({.text = level.title, .mark = mark, .reward = 0, .index = -1, .focusable = false,
+                                  .value = std::to_string(level.goals_won) + "/" + std::to_string(level.goals_total)});
+            read.won += level.goals_won;
+            read.total += level.goals_total;
+        }
+        if (career->per_goal > 0) {
+            read.goals.push_back({.text = text_tools::kProgressPoints, .mark = mirror::GoalMark::kNone, .reward = 0,
+                                  .index = -1, .focusable = false, .value = std::to_string(career->goal_points)});
+        }
+        if (career->own_stats) {
+            read.goals.push_back({.text = text_tools::kProgressStatPoints, .mark = mirror::GoalMark::kNone,
+                                  .reward = 0, .index = -1, .focusable = false,
+                                  .value = std::to_string(career->stat_points_left)});
+        }
+    }
+    mirror::View view = mirror::get_goals(read);
+    get_log("new front end: restyled - a ported career's progress \"%s\", %d/%d goals won, %zu rows", view.title.c_str(),
+            view.goals_won_, view.goals_total_, view.rows.size());
+    for (const mirror::Row& row : view.rows) {
+        get_log("new front end:   progress \"%s\" - %s%s", row.label.c_str(),
+                row.goal == mirror::GoalMark::kLocked ? "locked " : "", row.value.c_str());
+    }
+    shown = view;
+    return view;
+}
+
 // What to restyle now (kind None: nothing).
 mirror::View mirror_now()
 {
@@ -805,6 +864,11 @@ mirror::View mirror_now()
     // would be taken for one)
     if (classic_goals_up() && !dialog_up()) {
         return classic_goals_view();
+    }
+    if (!ported_progress_up()) {
+        ported_progress_shown().reset();
+    } else if (!dialog_up()) {
+        return ported_progress_view();
     }
     bool in_dialog = false;
     UiWidget* menu = active_menu(&in_dialog);

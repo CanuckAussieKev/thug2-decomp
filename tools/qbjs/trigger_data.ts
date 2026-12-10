@@ -61,6 +61,7 @@ export const CAMERA_FLAG = "keeps_editor_camera_out";
 export const ADDED_C_FUNCTIONS = [
     "Career100_Apply",
     "Career100_Available",
+    "Career_Has",
     "Demo_GetEntry",
     "Demo_Item",
     "Demo_Play",
@@ -94,6 +95,7 @@ export const ADDED_C_FUNCTIONS = [
     "ThawBmx_HomeSpot",
     "ThawBmx_LoadTexture",
     "ThawBmx_WalkToBike",
+    "Tools_Allowed",
 ];
 
 const C_FUNCTIONS = new Set([...CFUNC_NAMES, ...ADDED_C_FUNCTIONS].map(nameChecksum));

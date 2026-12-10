@@ -795,6 +795,7 @@ View get_goals(const GoalsRead& read)
         row.reward = goal.reward;
         row.focusable = goal.focusable;
         row.index = goal.index;
+        row.value = goal.value;
         if (row.label.empty()) {
             continue;
         }
@@ -808,6 +809,11 @@ View get_goals(const GoalsRead& read)
             }
         }
         view.rows.push_back(std::move(row));
+    }
+    if (read.progress) {
+        view.goals_progress_ = true;
+        view.goals_won_ = read.won;
+        view.goals_total_ = read.total;
     }
     view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
     return view;

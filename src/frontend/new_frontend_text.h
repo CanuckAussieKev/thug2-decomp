@@ -131,6 +131,11 @@ inline constexpr const char* kGoalWon = "Done";
 inline constexpr const char* kGoalWonThisRun = "New";
 inline constexpr const char* kGoalLocked = "Locked";
 inline constexpr const char* kGoalUnseen = "Not found";
+// (a career's GAME PROGRESS - the goals screen's look: its kicker, its points rows)
+inline constexpr const char* kProgressKicker = "Game progress";
+inline constexpr const char* kProgressPoints = "Career points";
+inline constexpr const char* kProgressStatPoints = "Stat points to spend";
+inline constexpr const char* kProgressNone = "No career data.";
 inline constexpr const char* kHintContinue = "A Continue";
 inline constexpr const char* kHintPlayGoal = "A Play";
 inline constexpr const char* kHintGoalList = "Left Right List";
