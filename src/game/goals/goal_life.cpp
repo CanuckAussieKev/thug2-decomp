@@ -449,7 +449,8 @@ void Objective::get_unlock()
     if (online::online_hub()->in_net_game()) {
         return;
     }
-    if (!has_won() || active_ruleset_label() == kClassic || args_->has_bare_flag(kAlwaysInitializeGoal) ||
+    // NOT ORIGINAL: is_classic, not the name classic (GoalManager::fail_objective) - portedclassic too.
+    if (!has_won() || skate_calls::game_mode_is_true(kIsClassic) || args_->has_bare_flag(kAlwaysInitializeGoal) ||
         args_->has_bare_flag(kEditedGoal)) {
         prepare_all();
     }
