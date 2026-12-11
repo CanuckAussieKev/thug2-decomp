@@ -43,6 +43,11 @@ class Context;
 //                                      career.
 //   PortedCareer_GoalEverWon name=<goal> - condition: the goal is beaten now or was rewarded before (ever_won): the
 //                                      career's progress, its level list and its levels' unlock rules count these.
+//   PortedCareer_AddCash <amount>    - (round C4CASH) the career's money raised by the amount and saved; the overlay's
+//                                      ported_career_show_cash then redraws the HUD's cash. THPS4's cash: its goals'
+//                                      rewards (a goal's reward_cash, given with the goal's other rewards - once, the
+//                                      reward record's gate) and its cash icons. False without a career.
+//   PortedCareer_GetCash             - the career's money into the script's `cash` (true with a career).
 //   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
 //                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
 //                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
@@ -104,6 +109,8 @@ struct CareerProgress {
     std::vector<LevelProgress> levels;
     int per_goal = 0;    // career points a goal gives (0: the career has none - THPS3)
     int goal_points = 0; // the goal manager's points (a ported career's own while it runs)
+    bool has_cash = false; // (round C4CASH) the career has money (its entry's goal_cash: THPS4's)
+    int cash = 0;
     bool own_stats = false;
     int stat_points_left = 0;
 };

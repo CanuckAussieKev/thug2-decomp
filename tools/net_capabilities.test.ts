@@ -80,6 +80,7 @@ const REVIEWED_HARMLESS = new Set([
     "NumServersInLobby",
     "OnServer",
     "PortedCareer_Active",
+    "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
