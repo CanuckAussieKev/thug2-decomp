@@ -145,6 +145,18 @@ bool cfunc_has_save(script::Struct* params, script::Context context);   // Porte
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
 bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon
 
+bool cfunc_add_cash(script::Struct* params, script::Context context);   // PortedCareer_AddCash
+bool cfunc_get_cash(script::Struct* params, script::Context context);   // PortedCareer_GetCash
+bool cfunc_spend_cash(script::Struct* params, script::Context context); // PortedCareer_SpendCash
+// (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
+// (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
+// (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).
+
+// (round C4CASHLVL) The debug cash hotkey's two calls (ported_career_cash_key.h): money added to the active career when
+// it has cash (THPS4's), saved and the HUD redrawn - false with no such career; and its money now.
+bool add_debug_cash(int amount);
+int career_cash();
+
 // Our script commands, registered after the game's own table.
 void register_script_functions();
 

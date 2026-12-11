@@ -28,6 +28,7 @@
 #include "game/online/lan_test.h"
 #include "game/online/level_gate.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/ported_career_cash_key.h"
 #include "game/front_end/level_reload.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/paint_brushes.h"
@@ -88,6 +89,7 @@ void register_extensions()
     ext::add(mouse_menus::extension());
     ext::add(frontend::restart_tester::extension());
     ext::add(skater::thaw_bmx::extension());
+    ext::add(ported_career::cash_key::extension()); // (round C4CASHLVL: the debug cash hotkey, off unless [debug] cash_hotkey=1)
     // (round LD3: the Lights mode - its photo-mode frame drawn before the editor's; in the editor the editor draws it)
     ext::add(render::lights_mode::extension());
     ext::add(editor());

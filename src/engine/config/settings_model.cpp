@@ -1095,6 +1095,8 @@ std::vector<Decl> declarations()
         feature("debug_sprites", K::kSwitch, "0").live(O::kSelf),
         // [debug]
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
+        debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
+        debug("cash_hotkey_amount", K::kNumber, "1000").need(on("cash_hotkey")).restart(t::kRestartStartUp),
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
         debug("frame_profile", K::kSwitch, "0").live(O::kSelf),
         debug("viewer_network", K::kSwitch, "0").live(O::kSelf), // (round FIX-SDK: the model viewer's port, loopback only)

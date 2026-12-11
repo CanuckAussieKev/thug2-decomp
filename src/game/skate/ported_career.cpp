@@ -670,6 +670,48 @@ bool cfunc_add_cash(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+// (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money. Spends it (one
+// write, with the flag when given: a level bought in the career's list - THPS4's Carnival and Chicago, $15000 each, from
+// its secrets shop's price list) and redraws the HUD's cash; with less cash than the amount nothing happens and it is false.
+bool cfunc_spend_cash(script::Struct* params, script::Context /*context*/)
+{
+    State& s = state();
+    int amount = 0;
+    params->fetch_int_value(0U, &amount, 1);
+    if (s.career == 0U || amount <= 0 || s.cash < amount) {
+        get_log("ported career %08x: $%d not spent - $%d in hand", s.career, amount, s.cash);
+        return false;
+    }
+    s.cash -= amount;
+    const uint32_t flag = flag_param(params);
+    if (flag != 0U) {
+        s.flags->put_int(checksums::Name{flag}, 1);
+    }
+    get_log("ported career %08x: $%d spent%s - $%d left", s.career, amount, flag != 0U ? " (a level bought)" : "", s.cash);
+    write_file();
+    if (script::script_exists(kShowCashScript)) {
+        script::launch_script(kShowCashScript, nullptr, nullptr, false, nullptr);
+    }
+    return true;
+}
+
+bool add_debug_cash(int amount)
+{
+    State& s = state();
+    if (s.career == 0U || amount <= 0 || !read_progress().value_or(CareerProgress{}).has_cash) {
+        return false;
+    }
+    s.cash += amount;
+    get_log("ported career %08x: debug cash hotkey - $%d added, $%d now", s.career, amount, s.cash);
+    write_file();
+    if (script::script_exists(kShowCashScript)) {
+        script::launch_script(kShowCashScript, nullptr, nullptr, false, nullptr);
+    }
+    return true;
+}
+
+int career_cash() { return state().cash; }
+
 // The career's money into the script's `cash` (the way GoalManager_GetNumberOfGoalPoints gives goal_points).
 bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
 {
@@ -924,6 +966,7 @@ void register_script_functions()
         {.name = "PortedCareer_GoalEverWon", .function = &cfunc_goal_ever_won},
         {.name = "PortedCareer_AddCash", .function = &cfunc_add_cash},
         {.name = "PortedCareer_GetCash", .function = &cfunc_get_cash},
+        {.name = "PortedCareer_SpendCash", .function = &cfunc_spend_cash}, // (round C4CASHLVL)
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });
