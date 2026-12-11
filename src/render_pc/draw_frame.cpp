@@ -799,11 +799,14 @@ rt::ViewDrawn view_drawn(int index)
     view.menu = current_level() == 0 || objects::simulation_halted() || ext::game_owner() != nullptr;
     view.game_blur = effects_state().screen_blur() != 0;
     view.level = rt_light_world::level_scene();
-    if (std::array<float, 3> focus{}; rt::focus_point(&focus)) {
+    // (round FOUNLOOK) the view is right-handed (look_from: the camera looks along its -z), so a point ahead has a
+    // negative view z - the distance ahead is its negation (taken as it was, the depth of field focused only on points
+    // behind the camera); and only the camera that follows the point focuses on it (rt_scene.h focus_point)
+    if (std::array<float, 3> focus{}; rt::focus_point(&focus, view.camera.position)) {
         const auto& v = view.camera.view;
-        view.focus_distance = (core::at(focus, 0) * core::at(core::at(v, 0), 2)) +
-                              (core::at(focus, 1) * core::at(core::at(v, 1), 2)) +
-                              (core::at(focus, 2) * core::at(core::at(v, 2), 2)) + core::at(core::at(v, 3), 2);
+        view.focus_distance = -((core::at(focus, 0) * core::at(core::at(v, 0), 2)) +
+                                (core::at(focus, 1) * core::at(core::at(v, 1), 2)) +
+                                (core::at(focus, 2) * core::at(core::at(v, 2), 2)) + core::at(core::at(v, 3), 2));
         view.focus_known = view.focus_distance > 0.0F;
     }
     // (the game clock: what moves with the game - a backend's clouds - follows it)
