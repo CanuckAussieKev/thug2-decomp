@@ -356,6 +356,22 @@ bool run_view_cam(Runner& runner, const OrderCode& command)
     return true;
 }
 
+// (round WORLDPAINT3) The longest a `level` waits for the front end to be up (Runner::ready).
+constexpr int kFrontEndWaitSeconds = 300;
+
+// level: the level asked for started (as -level), once the front end is up.
+void start_asked_level(Runner& runner)
+{
+    std::string failed;
+    runner.level_asked_ = true;
+    runner.level_screens_ = render::level_cover::loading_screens();
+    if (begin_level::read_in(runner.command.target.c_str(), &failed)) {
+        get_finish(runner, "ok");
+    } else {
+        get_fail(runner, failed, false);
+    }
+}
+
 } // namespace
 namespace internal {
 
@@ -411,17 +427,16 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         }
         return true;
     }
-    case Op::kStageMap: {
-        std::string failed;
-        runner.level_asked_ = true;
-        runner.level_screens_ = render::level_cover::loading_screens();
-        if (begin_level::read_in(command.target.c_str(), &failed)) {
-            get_finish(runner, "ok");
+    case Op::kStageMap:
+        // (round WORLDPAINT3) not before the front end is up: a level asked for while the start-up screens are still
+        // being built made its screen elements with their textures not loaded yet (ImageWidget::set_texture read through
+        // null - a crash). The command waits (continue_command) until the main menu has settled, as -level does.
+        if (runner.ready) {
+            start_asked_level(runner);
         } else {
-            get_fail(runner, failed, false);
+            get_log("automation: level %s waits for the front end", command.target.c_str());
         }
         return true;
-    }
     case Op::kEcho:
         get_finish(runner, command.target);
         return true;
@@ -633,6 +648,13 @@ void continue_command(Runner& runner, modules::FrontEnd* front_end)
         }
         return;
     }
+    case Op::kStageMap: // (round WORLDPAINT3: waiting for the front end - kickoff)
+        if (runner.ready) {
+            start_asked_level(runner);
+        } else if (get_timed_out(runner, kFrontEndWaitSeconds)) {
+            get_fail(runner, "the front end wasn't up in " + std::to_string(kFrontEndWaitSeconds) + " s", false);
+        }
+        return;
     case Op::kWaitFor:
         if (condition_met(runner)) {
             get_finish(runner, "ok");

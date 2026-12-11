@@ -141,7 +141,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     selected item), `focus <id> [s]`, `press <button> [frames]` (through Sio's control data: up down left right x/enter
     circle/esc square triangle start select l1 r1 l2 r2 l3 r3), `hold <button> [frames]` (the same, held for up to
     3600 frames without waiting: the next commands - a capture, a trace - run while it's down), `wait <frames>`, `waitfor ready | frontend | ingame | pt (round MV: the `pt ref` asked for saved) |
-    level <name> | menu <id> | focus <id> [s]`, `level <name>` (as -level), `teleport`, `camera`, `capture` (below),
+    level <name> | menu <id> | focus <id> [s]`, `level <name>` (as -level; it waits for the front end to be up first, at most 300 s), `teleport`, `camera`, `capture` (below),
     `logtricks [count]` (a test: one trick by skater 0 over the level's trick objects - all, or the first `count` - through
     the trick object manager's log_trick_objects; the result says how many objects / clusters and changed hands: THUG2's
     own change mask crashed past 128), `rtprobe` / `colprobe` (below), `echo <text>`, `quit`. A failure or refusal
