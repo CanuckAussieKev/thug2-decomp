@@ -11,6 +11,8 @@
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
 #include "engine/objects/control_pad.h"
+#include "engine/objects/jump_log.h"
+#include "base/core/format.h"
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
 #include "engine/net/session_query.h"
@@ -37,6 +39,7 @@
 
 namespace objects {
 namespace {
+constexpr uint32_t kSkaterStateModule = 0x43686585; // SkaterState (jump_log: only a skater's pad is logged)
 constexpr int kSourceLineInputTime = 0x94;           // the source line the original reports the message from
 constexpr uint32_t kInputDebounce = 0xBF7D6C46; // Input_Debounce
 constexpr uint32_t kInput = 0x27D7CD28; // Input
@@ -310,13 +313,28 @@ void PadInputModule::read_button_state(std::span<const uint8_t> data, int index,
     const auto bit = button_masks.bit;
     const auto down = button_masks.down;
     const auto up = button_masks.up;
+    const bool jump_button = down == jump_log::kJumpDownEvent && jump_log::on() &&
+                             static_cast<GameEntity*>(entity())->fetch_module(kSkaterStateModule) != nullptr; // (not original: [debug] jump_log - the skaters' pads)
     if (button) {
         auto locked_until = static_cast<uint32_t>(get_truncated(button->locked_until()));
         if (frame_clock::get_time() < locked_until) {
+            if (jump_button && ((core::at(data, index) != 0U) != ((last_events_ & bit) != 0U))) {
+                jump_log::line(text::format("jump button %s as the pad sees it - NOT read: the button is locked for %u more ms (lock_button)",
+                                            core::at(data, index) != 0U ? "pressed" : "released",
+                                            locked_until - frame_clock::get_time()));
+            }
             return;
         }
     }
     const bool events_on = input_events_ && !disabled_ && !net_disabled_;
+    if (jump_button && ((core::at(data, index) != 0U) != ((last_events_ & bit) != 0U))) {
+        const bool pressed = core::at(data, index) != 0U;
+        jump_log::line(text::format("jump button %s as the pad sees it (object %08X): event %s %s - gates: input_events=%d disabled=%d net_disabled=%d",
+                                    pressed ? "pressed" : "released", entity()->ident(),
+                                    jump_log::name_of(pressed ? down : up).c_str(),
+                                    events_on ? "posted" : "NOT posted", static_cast<int>(input_events_),
+                                    static_cast<int>(disabled_), static_cast<int>(net_disabled_)));
+    }
     if (core::at(data, index) != 0U) {
         if (((last_events_ & bit) == 0U) && events_on) {
             entity()->post_own_event(down, nullptr);

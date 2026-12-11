@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "game/rider/jump_log.h"
 #include <cstring>
 #include <array>
 
@@ -144,6 +145,8 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
     case kGround:
         trigger_feeler(this, kJumpTriggerEvents, &feelers_.floor_feeler);
         if (trigger_took_over(this)) {
+            jump_log::jump_member(this, "a jump trigger under the skater took the jump over (its script runs instead)",
+                                  jump_charge_ms_, 0.0F); // (not original: [debug] jump_log)
             return;
         }
         std::memcpy(&last_ground_.pos, &entity()->at_point(), kPointBytes); // (where it jumped)
@@ -164,6 +167,8 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
         }
         break;
     default:
+        jump_log::jump_member(this, "state is not ground, air or rail: no take-off handling, the speed is added anyway", jump_charge_ms_,
+                              0.0F); // (not original: [debug] jump_log)
         break;
     }
 
@@ -229,6 +234,7 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
     }
     set_physics_state(kAir);
     leap_time_ = get_now();
+    jump_log::jump_member(this, nullptr, jump_charge_ms_, speed); // (not original: [debug] jump_log)
     static_cast<objects::Entity*>(object_of(this))->announce(kSkaterJump, nullptr, 0.0F);
 }
 

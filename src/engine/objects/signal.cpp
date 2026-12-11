@@ -12,6 +12,8 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/jump_log.h"
+#include "base/core/format.h"
 #include "engine/objects/tracker.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
@@ -412,11 +414,26 @@ void SignalRouteTable::forward_trigger(Signal* event, Script* script)
     const bool was_changed = altered_;
     altered_ = false;
     ++in_use_;
+    const bool logged = jump_log::on() && jump_log::is_jump_event(event->kind_tag()); // (not original: [debug] jump_log)
+    int matched = 0;
     // (Read once: if a handler adds entries the array moves, altered_ is set and the loop stops after it.)
     const std::span<const TableRow> rows = entries();
     for (int i = 0; i < num_; ++i) {
         const TableRow* entry = &core::at(rows, i);
         if (entry->type == event->kind_tag() && entry->script != kNullScript) {
+            if (logged) {
+                ++matched;
+                const char* how = (entry->flags & TableRow::kFlagReplacesRunning) != 0 ? "exception (replaces the running script)"
+                                  : (script->entity().get_pull() &&
+                                     (script->entity().get_pull()->object_flags() & objects::kObjectFlagSpawnHandlers) != 0U)
+                                      ? "spawned script"
+                                      : "interrupt";
+                jump_log::line(text::format("event %s reaches the handler of script %s on object %08X: runs %s as %s",
+                                            jump_log::name_of(event->kind_tag()).c_str(),
+                                            jump_log::name_of(script->script_title()).c_str(),
+                                            script->entity().get_pull() ? script->entity().get_pull()->ident() : 0U,
+                                            jump_log::name_of(entry->script).c_str(), how));
+            }
             // The event's data is added over the handler's own parameters, in a structure of its own.
             gsl::owner<Struct*> merged = nullptr;
             Struct* params = nullptr;
@@ -483,6 +500,11 @@ void SignalRouteTable::forward_trigger(Signal* event, Script* script)
     }
     altered_ = was_changed;
     --in_use_;
+    if (logged && matched == 0 && script->entity().get_pull() && script->entity().get_pull()->ident() == event->aim_point()) {
+        jump_log::line(text::format("event %s: NO handler in script %s on object %08X (%d handler rows in all)",
+                                    jump_log::name_of(event->kind_tag()).c_str(),
+                                    jump_log::name_of(script->script_title()).c_str(), event->aim_point(), num_));
+    }
 }
 
 } // namespace objects

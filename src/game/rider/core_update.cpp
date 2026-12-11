@@ -7,6 +7,7 @@
 #include "game/rider/collision_events.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/jump_log.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/sys/stopwatch.h"
 #include "engine/render/probe_ray.h"
@@ -104,6 +105,7 @@ void SkaterPhysicsModule::tick_frame()
     }
     render::set_current_cache(nullptr);
     collision_events::end_frame(this); // (not original: [debug] collision_events)
+    jump_log::end_frame(this);         // (not original: [debug] jump_log)
 }
 
 } // namespace skater

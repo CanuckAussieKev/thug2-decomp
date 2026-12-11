@@ -274,7 +274,7 @@ bool QbScript::execute_command(Tokens& pc)
         const NativeFunction function = native_function_at(pc);
         pc += 4;
         parse_function_params(pc);
-        if (trace_hooks::hooks().command) { // NOT ORIGINAL (trace_hooks.h)
+        if (trace_hooks::hooks().command || trace_hooks::hooks().observer) { // NOT ORIGINAL (trace_hooks.h)
             trace_hooks::note_command(this, trace_hooks::CommandKind::kStatement, native_function_name(function), 0,
                                       stmt_args_.get());
         }

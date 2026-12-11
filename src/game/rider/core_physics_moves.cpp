@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include "game/rider/jump_log.h"
 #include <initializer_list>
 #include <array>
 
@@ -406,11 +407,13 @@ bool SkaterPhysicsModule::jump_released()
     objects::RiderPoseState* flags = state_;
     objects::ControlButton* button = &input_->pad_primary().pos_x();
     if ((flags->flag(PoseFlag::kCrouched).on == 0U) || (button->held_down() != 0U)) {
+        jump_log::release_check(this, flags->flag(PoseFlag::kCrouched).on != 0U, button->held_down() != 0U, false); // (not original)
         return false;
     }
     jump_charge_ms_ = static_cast<int>(get_since(static_cast<uint32_t>(flags->flag(PoseFlag::kCrouched).changed_at)));
     set_timed_flag(this, PoseFlag::kCrouched, 0);
     button->forget_let_go();
+    jump_log::release_check(this, true, false, true); // (not original: [debug] jump_log)
     static_cast<objects::Entity*>(object_of(this))->post_own_event(kJumpReleaseEvent, nullptr);
     return true;
 }
