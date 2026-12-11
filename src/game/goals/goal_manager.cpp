@@ -260,6 +260,17 @@ void GoalManager::disengage_every_objective(bool unused)
     }
 }
 
+// NOT ORIGINAL (see the header): the pause menu's End Current Goal in a ported THPS4 career.
+void GoalManager::disengage_current_objective()
+{
+    for (int i = 0; i < goals_.num(); ++i) {
+        Objective* goal = goals_.get_by_index(i);
+        if (goal->is_operative() && !goal->is_online_objective()) {
+            goal->disengage(false, true);
+        }
+    }
+}
+
 // 0x005582B0
 void GoalManager::activate_all_goals()
 {
