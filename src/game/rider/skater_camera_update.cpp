@@ -616,7 +616,7 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
     target.w = 1.0F;
     camera_component->entity()->at_point() = target;
     // (not original: the point looked at - above the skater - is the camera effects' focus, engine/gfx/rt_scene.h)
-    render::rt::note_focus_point({eye.x, eye.y, eye.z});
+    render::rt::note_focus_point({eye.x, eye.y, eye.z}, {target.x, target.y, target.z});
     if (instant) {
         core::down_cast<ViewpointModule>(camera_component)->view_camera()->remember_prev_pos();
     }

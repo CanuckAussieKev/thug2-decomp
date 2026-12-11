@@ -85,10 +85,10 @@ std::array<double, 3> locus_xyz(double kelvin)
 
 } // namespace
 
-float awb_target_kelvin(const AwbRgb& illuminant)
+float awb_kelvin(const AwbRgb& light)
 {
-    const std::array<double, 3> rgb{std::max(0.0F, illuminant.at(0)), std::max(0.0F, illuminant.at(1)),
-                                    std::max(0.0F, illuminant.at(2))};
+    const std::array<double, 3> rgb{std::max(0.0F, light.at(0)), std::max(0.0F, light.at(1)),
+                                    std::max(0.0F, light.at(2))};
     const std::array<double, 3> xyz = transformed(kXyzFromRgb, rgb);
     const double sum = xyz.at(0) + xyz.at(1) + xyz.at(2);
     if (!(sum > 1e-20)) {
@@ -101,7 +101,21 @@ float awb_target_kelvin(const AwbRgb& illuminant)
     if (!(cct >= 1000.0 && cct <= 25000.0)) {
         return 0.0F;
     }
-    return std::clamp(static_cast<float>(cct), kAwbLeastKelvin, kAwbMostKelvin);
+    return static_cast<float>(cct);
+}
+
+float awb_target_kelvin(const AwbRgb& illuminant)
+{
+    const float cct = awb_kelvin(illuminant);
+    return cct > 0.0F ? std::clamp(cct, kAwbLeastKelvin, kAwbMostKelvin) : 0.0F;
+}
+
+bool awb_votes(const AwbRgb& light) { return awb_kelvin(light) >= kAwbLeastKelvin; }
+
+float awb_estimate_kelvin(const AwbRgb& voted, const AwbRgb& all)
+{
+    const float from_voted = awb_target_kelvin(voted);
+    return from_voted > 0.0F ? from_voted : awb_target_kelvin(all);
 }
 
 float awb_adapt(float now, float target, float seconds)
@@ -145,10 +159,11 @@ AwbRgb awb_apply(const AwbMatrix& matrix, const AwbRgb& colour)
 }
 
 const char* const kWhiteBalanceGlsl = R"(
-// (round U0b LIGHT COLOUR - engine/gfx/rt_white_balance.h: the twins of awb_target_kelvin, awb_adapt, awb_matrix)
-float awb_target_kelvin(vec3 illuminant)
+// (round U0b LIGHT COLOUR - engine/gfx/rt_white_balance.h: the twins of awb_kelvin, awb_target_kelvin, awb_votes,
+// awb_estimate_kelvin, awb_adapt, awb_matrix)
+float awb_kelvin(vec3 light)
 {
-    vec3 rgb = max(illuminant, vec3(0.0));
+    vec3 rgb = max(light, vec3(0.0));
     vec3 xyz = vec3(dot(vec3(0.4124, 0.3576, 0.1805), rgb), dot(vec3(0.2126, 0.7152, 0.0722), rgb),
                     dot(vec3(0.0193, 0.1192, 0.9505), rgb));
     float sum = xyz.x + xyz.y + xyz.z;
@@ -162,7 +177,21 @@ float awb_target_kelvin(vec3 illuminant)
     if (!(cct >= 1000.0 && cct <= 25000.0)) {
         return 0.0;
     }
-    return clamp(cct, AWB_LEAST_KELVIN, AWB_MOST_KELVIN);
+    return cct;
+}
+float awb_target_kelvin(vec3 illuminant)
+{
+    float cct = awb_kelvin(illuminant);
+    return cct > 0.0 ? clamp(cct, AWB_LEAST_KELVIN, AWB_MOST_KELVIN) : 0.0;
+}
+bool awb_votes(vec3 light)
+{
+    return awb_kelvin(light) >= AWB_LEAST_KELVIN;
+}
+float awb_estimate_kelvin(vec3 voted, vec3 all)
+{
+    float from_voted = awb_target_kelvin(voted);
+    return from_voted > 0.0 ? from_voted : awb_target_kelvin(all);
 }
 float awb_adapt(float now, float target, float seconds)
 {
