@@ -3,14 +3,15 @@
 // NOT ORIGINAL - (round WORLDPAINT) Level geometry painted by its vertex colours keeps its paint: the one rule that says
 // which world meshes' vertex colours are paint, not the original's baked light, decided once a level from its data
 // (render_pc/rt_world_paint.cpp gathers the level's world meshes - shown or hidden - and its light file's lamps) and
-// carried a vertex in the light store (light_store.h kStorePaintFlags), which the raster's relit draws (ff_shaders.cpp
-// v_world_paint) and every ray (vulkan_rt_scene.cpp hit_world_paint) read.
+// carried a vertex in the light store (light_store.h kStorePaintWord - round WORLDPAINT3: the paint itself, its hue and
+// brightness, not a flag on the buffer's colour), which the raster's relit draws (ff_shaders.cpp v_world_paint) and
+// every ray (vulkan_rt_scene.cpp hit_world_paint) read.
 //
 // One albedo definition (rounds ALBEDO / MATALB) keeps the vertex colour out of a world mesh's albedo: it is the
 // original's bake - light. Round VCOLOUR / VCOLOUR2 took it in on objects only (rt_own_colour.h). The user's decision of
 // 2026-12-11 extends that to the world: where a world mesh's texture has almost no colour of its own (white / grey), the
 // vertex colour's hue and saturation are the surface's paint; its brightness stays baked light (dropped, as before - no
-// doubled shadows); gradients stay light (a coloured lamp's pool baked into a white wall is light, not paint); where the
+// doubled shadows - but for the paint's own darkness against its surroundings: round WORLDPAINT3, below); gradients stay light (a coloured lamp's pool baked into a white wall is light, not paint); where the
 // rule can't tell, it stays light. Foundry's booth status board (white letters on white, its CLEAR box dim blue, its
 // POURING box red, a world mesh coloured only by its vertex colours) drew white until this.
 //
@@ -42,6 +43,27 @@
 //     that colour physically now. The depth: a pool's, a canal's or a harbour's floor seen through its water is a few
 //     metres down; a moving material far above (New Orleans' sky dome, 8 400 units up - the water materials' rule takes
 //     it in, the water shader's per-pixel test leaves it) is no water over the street.
+//   - (round WORLDPAINT3) not a shade: a see-through layer (its first pass laid over what is behind by an alpha - blend 5,
+//     6) on a surface (at least kPaintShadeOn of its corners within kPaintTouch of another material's surface, inside one
+//     of its triangles) that only takes light away from it - each channel of its colour (linear) over the surface's
+//     vertex colour there at most kPaintShadeMost - and takes the red most and the blue least (blue >= green >= red over
+//     it) is the original's baked shadow: where an object stands between the sun and the ground, the sky's light is
+//     what is left, and the sky is bluer than the sun - the sky as a light, as a lamp's pool is the lamp's. Atlanta's fence
+//     shade (16,26,45 over the street's 117,116,100: 0.012, 0.036, 0.18), School's under the basketball hoop (19,22,36),
+//     Barcelona's strips (22,28,38 and 31,35,43). Our light makes that shadow itself (the rays): painted, it was doubled.
+//     Round WORLDPAINT2's measured check on the regions this takes back: 26 doubled, 3 away, 71 unseen, 2 toward (a
+//     pale blue at noise level - New Orleans' 63,67,76 - and a region beside a measured green one). A hue test against the
+//     sky's colour alone can't do it: Training's blue markings (0,75,128) are 8 degrees from Atlanta's shade.
+// The regions' colours are the level's own (round WORLDPAINT3): the time of day's lamps recolour the vertex buffers (the
+// scene lights - engine/gfx/scene_lights.h), so the rule reads the copy the geometry keeps of its own (engine_geom.h
+// kept_tints); the verdict is one a level, whatever the time or the time-of-day cycle.
+// A paint's brightness (round WORLDPAINT3 - the user's "brightness stays baked light", refined): the light the bake put
+// at a surface is what its surroundings received, so the paint's own darkness is its luminance relative to theirs -
+// paint_brightness: the region's mean vertex luminance (linear) over the median vertex luminance of the unpainted
+// vertices around it (the rare test's neighbourhood - other materials within kPaintSurroundings, not touching it),
+// held to 1. The surroundings' level is the light and stays dropped. Foundry's POURING box off (12,7,7) in its hall
+// (median 0.0265) is 0.028 - dark, as the original shows it; lit (99,30,30) 1 - red. Its estimate is the neighbourhood's:
+// a sign in a shadow the rest of the street is out of reads darker than its paint (the shadow then counted twice).
 // Chromaticity: the vertex colour (display-referred, 0 - 255) scaled to its largest channel, decoded (rt_display.h
 // linear_from_display), as linear rg chromaticity r / (r + g + b), g / (r + g + b); white (1/3, 1/3). Distances are
 // Euclidean in that plane.
@@ -87,6 +109,9 @@ inline constexpr float kPaintWeld = 0.05F;
 inline constexpr float kPaintWaterGap = 0.5F;      // (a corner this close under the water's surface is on it, not in it)
 inline constexpr float kPaintWaterDepth = 400.0F;  // world units (10 m)
 inline constexpr float kPaintWaterFacingUp = 0.7F; // (water_bodies.cpp kFacingUp)
+inline constexpr float kPaintBeneathCell = 100.0F; // (round WORLDPAINT3) the surfaces' cells for a layer's beneath
+inline constexpr float kPaintShadeOn = 0.5F;       // (round WORLDPAINT3) a layer's corners on a surface, at least
+inline constexpr float kPaintShadeMost = 1.0F;     // (round WORLDPAINT3) a shade's colour over the surface's, at most
 
 using PaintChroma = std::array<float, 2>; // linear rg chromaticity
 
@@ -110,6 +135,7 @@ struct PaintMesh {
     bool textured_known = true;  // false: its texture couldn't be read - not paint
     bool water = false;          // (round WORLDPAINT2) a water surface: never paint, and what lies under it is in water
     bool surface = true;         // (round WORLDPAINT2) its first pass shows the surface (blend_shows_surface)
+    bool layer = false;          // (round WORLDPAINT3) its first pass lays it over what is behind by an alpha (5, 6)
 };
 // A lamp of the level's light file: where its surfaces are and its colour.
 struct PaintLamp {
@@ -128,7 +154,16 @@ struct PaintRegion {
     float share = 0.0F;  // its colour's share of the surroundings
     bool lamp_lit = false;
     bool in_water = false; // (round WORLDPAINT2)
+    // (round WORLDPAINT3) a see-through layer's shade: the surface under it (its vertex colours where each of the region's
+    // corners lies on it - beneath_share of them), the region's colour over it (linear, a channel each), and the verdict
+    std::array<float, 3> beneath_bytes{};
+    float beneath_share = 0.0F;
+    std::array<float, 3> over_beneath{};
+    bool shade = false;
     bool paint = false;
+    // (round WORLDPAINT3) a paint's own brightness: its luminance over the surroundings' light (paint_brightness)
+    float brightness = 1.0F;
+    float surroundings_luma = 0.0F; // (the unpainted surroundings' median vertex luminance, linear; 0: none)
     std::array<float, 3> least{};
     std::array<float, 3> most{};
     // (round WORLDPAINT2) where to look at it: its largest triangle's centre, that triangle's face normal (its winding's:
@@ -138,30 +173,40 @@ struct PaintRegion {
     float aim_radius = 0.0F;
 };
 
-// The rule over a level: `out` one vector a mesh, one byte a vertex (1: paint); `regions` (optional) every region
-// looked at past the cheap tests (texture, even, coloured) - painted or not.
+// (round WORLDPAINT3) A painted vertex's word in the light store (light_store.h kStorePaintWord - a D3DCOLOR): its
+// region's colour `bytes` (display-referred, any scale) scaled to 255 at its brightest channel in red, green and blue -
+// the paint's hue -, and its brightness (0 - 1, linear) in alpha, at least 1 (0 is "no paint").
+[[nodiscard]] uint32_t paint_word(const std::array<float, 3>& bytes, float brightness);
+// (round WORLDPAINT3) A paint's own brightness (linear, 0 - 1): the region's vertex luminance over the median luminance
+// of the unpainted surroundings' vertices - the light the bake put there - held to 1; 1 with no surroundings.
+[[nodiscard]] float paint_brightness(float region_luma, float surroundings_luma);
+
+// The rule over a level: `out` one vector a mesh (empty: no paint), one word a vertex (paint_word; 0: light); `regions`
+// (optional) every region looked at past the cheap tests (texture, even, coloured) - painted or not.
 void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const PaintLamp> lamps,
-                        std::vector<std::vector<uint8_t>>* out, std::vector<PaintRegion>* regions = nullptr);
+                        std::vector<std::vector<uint32_t>>* out, std::vector<PaintRegion>* regions = nullptr);
 
 // The paint on a surface's colour, the GLSL both the raster's relit draws and the rays read (paste after rt_display.h's
-// kDisplayTransferGlsl): world_paint(texel, cd) - `texel` the composed colour (linear), `cd` the vertex colour
-// (display-referred, any scale) - the vertex colour's chromaticity at the texel's luminance: texel x (its linear colour /
-// its luminance), held to 1 at its brightest channel (its hue kept). paint_texel is its C++ twin.
-[[nodiscard]] std::array<float, 3> paint_texel(const std::array<float, 3>& texel, const std::array<float, 3>& cd);
+// kDisplayTransferGlsl): world_paint(texel, paint) - `texel` the composed colour (linear), `paint` the store's paint word
+// unpacked (rgb the paint's colour, display-referred, any scale; a its brightness - 0: no paint) - the paint's
+// chromaticity at the texel's luminance: texel x (its linear colour / its luminance), held to 1 at its brightest channel
+// (its hue kept), x its brightness. paint_texel is its C++ twin.
+[[nodiscard]] std::array<float, 3> paint_texel(const std::array<float, 3>& texel, const std::array<float, 3>& cd,
+                                               float brightness = 1.0F);
 inline constexpr std::string_view kWorldPaintGlsl =
     "#ifndef THUG2_WORLD_PAINT\n"
     "#define THUG2_WORLD_PAINT\n"
-    "vec3 world_paint(vec3 texel, vec3 cd)\n"
+    "vec3 world_paint(vec3 texel, vec4 paint)\n"
     "{\n"
-    "    float most = max(cd.r, max(cd.g, cd.b));\n"
-    "    if (!(most > 0.0)) {\n"
+    "    float most = max(paint.r, max(paint.g, paint.b));\n"
+    "    if (!(most > 0.0) || !(paint.a > 0.0)) {\n"
     "        return texel;\n"
     "    }\n"
-    "    vec3 paint = linear_from_display(cd / most);\n"
-    "    float luma = dot(paint, vec3(0.2126, 0.7152, 0.0722));\n"
-    "    vec3 painted = luma > 0.0 ? texel * (paint / luma) : texel;\n"
+    "    vec3 hue = linear_from_display(paint.rgb / most);\n"
+    "    float luma = dot(hue, vec3(0.2126, 0.7152, 0.0722));\n"
+    "    vec3 painted = luma > 0.0 ? texel * (hue / luma) : texel;\n"
     "    float top = max(painted.r, max(painted.g, painted.b));\n"
-    "    return top > 1.0 ? painted / top : painted;\n"
+    "    return (top > 1.0 ? painted / top : painted) * paint.a;\n"
     "}\n"
     "#endif\n";
 

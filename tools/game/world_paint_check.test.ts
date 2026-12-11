@@ -52,3 +52,20 @@ test("the verdicts", () => {
     assert.equal(judge(t, { orig: p(0.3, 0.32), off: p(0.3, 0.32), on: p(0.26, 0.29) }).verdict, "doubled");
     assert.equal(judge(t, { orig: null, off: p(0.3, 0.32), on: p(0.28, 0.31) }).verdict, "missing");
 });
+
+test("(round WORLDPAINT3) a shade's fields read; a shade that would be paint is a target of its own", () => {
+    const shade =
+        "rt: world paint region - sector e09ce767 material 83907db6 texture cb4279a0 texC 0.010 verts 23 colour 16,26,45 " +
+        "sat 0.286 spread 0.000 share 0.000 lamp 0 water 0 paint 0 aim -3264.06,170.88,7459.21 normal 0.000,1.000,0.000 " +
+        "radius 6.17 least -3340,171,7434 most -3146,171,7506 layer 1 beneath 117,116,100 on 1.00 over 0.012,0.036,0.180 " +
+        "shade 1 bright 1.000 around 0.0000";
+    const regions = parseRegions(`automation: level AU\n${shade}\n${line("3a68bbe2", 1, 0, 5.03)}`);
+    assert.equal(regions[0]!.shade, true);
+    assert.equal(regions[1]!.shade, false);
+    assert.equal(regions[1]!.brightness, 1);
+    const t = targets(regions);
+    assert.deepEqual(
+        t.map((x) => x.kind),
+        ["shade", "paint"],
+    );
+});

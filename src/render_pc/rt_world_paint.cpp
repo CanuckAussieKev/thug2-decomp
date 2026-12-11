@@ -194,7 +194,7 @@ bool log_regions()
 }
 
 void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
-            std::unordered_map<const MeshRef*, std::vector<uint8_t>>* out)
+            std::unordered_map<const MeshRef*, std::vector<uint32_t>>* out)
 {
     out->clear();
     if (!on()) {
@@ -205,6 +205,7 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
     std::vector<rt::PaintMesh> inputs;
     inputs.reserve(meshes.size());
     std::unordered_map<const void*, std::pair<bool, float>> textures;
+    std::size_t own_read = 0;
     for (const LevelMesh& level : meshes) {
         const MeshRef* mesh = level.mesh;
         if (mesh == nullptr || mesh->material() == nullptr || mesh->billboard() != nullptr ||
@@ -221,11 +222,19 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
         if (!rt_light_world::read_mesh(world, &one.read)) {
             continue;
         }
+        // (round WORLDPAINT3) the level's own colours, not the time of day's: the kept copy's RGBA words as D3DCOLOR
+        const std::size_t own = std::min(level.own_colours.size(), one.read.colours.size());
+        for (std::size_t vi = 0; vi < own; ++vi) {
+            const uint32_t rgba = core::at(level.own_colours, vi);
+            core::at(one.read.colours, vi) = (rgba & 0xFF00FF00U) | ((rgba & 0xFFU) << 16U) | ((rgba >> 16U) & 0xFFU);
+        }
+        own_read += own > 0 ? 1U : 0U;
         read.push_back(std::move(one));
     }
     for (ReadLevelMesh& one : read) {
         float chroma = 0.0F;
         const bool known = texture_chroma(one.mesh->material(), &textures, &chroma, &one.texture);
+        const uint32_t blend = core::at(one.mesh->material()->blend_modes(), 0) & static_cast<uint32_t>(kBlendModeMask);
         inputs.push_back({.positions = one.read.positions,
                           .colours = one.read.colours,
                           .triangles = one.read.triangles,
@@ -233,8 +242,8 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
                           .texture_chroma = chroma,
                           .textured_known = known,
                           .water = water_materials::is_water(one.mesh->material()),
-                          .surface = rt::blend_shows_surface(core::at(one.mesh->material()->blend_modes(), 0) &
-                                                             static_cast<uint32_t>(kBlendModeMask))});
+                          .surface = rt::blend_shows_surface(blend),
+                          .layer = blend == rt::kBlendShowsAlpha || blend == rt::kBlendShowsFixedAlpha});
     }
     // the light file's lamps: their listed triangles' centroids, or every vertex of the meshes of their surfaces
     std::vector<rt::PaintLamp> lamps;
@@ -260,28 +269,34 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
             }
         }
     }
-    std::vector<std::vector<uint8_t>> paint;
+    std::vector<std::vector<uint32_t>> paint;
     std::vector<rt::PaintRegion> regions;
     rt::decide_world_paint(inputs, lamps, &paint, &regions);
     // the log: each painted surface (sector, material) - its regions and colour
     struct Surface {
         std::size_t regions = 0;
         std::array<double, 3> bytes{};
+        double brightness = 0.0;
         uint32_t texture = 0;
     };
     std::map<std::pair<uint32_t, uint32_t>, Surface> surfaces;
     std::size_t painted_regions = 0;
     std::size_t lamp_lit = 0;
     std::size_t in_water = 0;
+    std::size_t shades = 0;
     for (const rt::PaintRegion& region : regions) {
         lamp_lit += region.lamp_lit ? 1U : 0U;
         in_water += region.in_water ? 1U : 0U;
+        shades += region.shade ? 1U : 0U;
         if (log_regions()) {
-            // (round WORLDPAINT2) every region looked at, its measures and verdict - tools/game/world_paint_check.ts
+            // (round WORLDPAINT2) every region looked at, its measures and verdict - tools/game/world_paint_check.ts;
+            // (round WORLDPAINT3) a layer's surface beneath and shade, the paint's brightness over its surroundings
             const ReadLevelMesh& one = core::at(read, region.mesh);
+            const rt::PaintMesh& input = core::at(inputs, region.mesh);
             get_log("rt: world paint region - sector %08x material %08x texture %08x texC %.3f verts %zu colour %.0f,%.0f,%.0f "
                     "sat %.3f spread %.3f share %.3f lamp %d water %d paint %d aim %.2f,%.2f,%.2f normal %.3f,%.3f,%.3f "
-                    "radius %.2f least %.0f,%.0f,%.0f most %.0f,%.0f,%.0f",
+                    "radius %.2f least %.0f,%.0f,%.0f most %.0f,%.0f,%.0f layer %d beneath %.0f,%.0f,%.0f on %.2f "
+                    "over %.3f,%.3f,%.3f shade %d bright %.3f around %.4f",
                     one.sector, one.mesh->material()->checksum(), one.texture,
                     static_cast<double>(core::at(inputs, region.mesh).texture_chroma), region.vertices.size(),
                     static_cast<double>(region.mean_bytes[0]), static_cast<double>(region.mean_bytes[1]),
@@ -293,7 +308,12 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
                     static_cast<double>(region.aim_normal[2]), static_cast<double>(region.aim_radius),
                     static_cast<double>(region.least[0]), static_cast<double>(region.least[1]),
                     static_cast<double>(region.least[2]), static_cast<double>(region.most[0]),
-                    static_cast<double>(region.most[1]), static_cast<double>(region.most[2]));
+                    static_cast<double>(region.most[1]), static_cast<double>(region.most[2]), input.layer ? 1 : 0,
+                    static_cast<double>(region.beneath_bytes[0]), static_cast<double>(region.beneath_bytes[1]),
+                    static_cast<double>(region.beneath_bytes[2]), static_cast<double>(region.beneath_share),
+                    static_cast<double>(region.over_beneath[0]), static_cast<double>(region.over_beneath[1]),
+                    static_cast<double>(region.over_beneath[2]), region.shade ? 1 : 0,
+                    static_cast<double>(region.brightness), static_cast<double>(region.surroundings_luma));
         }
         if (!region.paint) {
             continue;
@@ -306,19 +326,23 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
         for (std::size_t k = 0; k < 3; ++k) {
             s.bytes[k] += region.mean_bytes[k];
         }
+        s.brightness += region.brightness;
     }
     for (std::size_t mi = 0; mi < paint.size(); ++mi) {
         if (!core::at(paint, mi).empty()) {
             out->emplace(core::at(read, mi).mesh, std::move(core::at(paint, mi)));
         }
     }
-    get_log("rt: world paint - %zu world meshes, %zu lamps: %zu regions even and coloured on a plain texture, %zu painted "
-            "on %zu surfaces (%zu meshes), %zu a lamp's light, %zu in water",
-            read.size(), lamps.size(), regions.size(), painted_regions, surfaces.size(), out->size(), lamp_lit, in_water);
+    get_log("rt: world paint - %zu world meshes (%zu with their own colours kept apart from the buffer's), %zu lamps: %zu "
+            "regions even and coloured on a plain texture, %zu painted on %zu surfaces (%zu meshes), %zu a lamp's light, %zu "
+            "in water, %zu a shade",
+            read.size(), own_read, lamps.size(), regions.size(), painted_regions, surfaces.size(), out->size(), lamp_lit,
+            in_water, shades);
     for (const auto& [key, s] : surfaces) {
         const auto n = static_cast<double>(s.regions);
-        get_log("rt: world paint - sector %08x material %08x texture %08x: %zu regions, colour %.0f,%.0f,%.0f", key.first,
-                key.second, s.texture, s.regions, s.bytes[0] / n, s.bytes[1] / n, s.bytes[2] / n);
+        get_log("rt: world paint - sector %08x material %08x texture %08x: %zu regions, colour %.0f,%.0f,%.0f, brightness %.3f",
+                key.first, key.second, s.texture, s.regions, s.bytes[0] / n, s.bytes[1] / n, s.bytes[2] / n,
+                s.brightness / n);
     }
 }
 

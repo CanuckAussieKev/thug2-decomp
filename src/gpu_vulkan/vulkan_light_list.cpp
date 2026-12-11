@@ -138,7 +138,7 @@ void main()
     float most = 0.0;
     vec3 corners = vec3(0.0);
     for (uint k = 0u; k < 3u; ++k) {
-        uint at = triangle[k] * 8u; // (light_store.h kStoreBytes: the flags, then the emission)
+        uint at = triangle[k] * LIGHT_STORE_BYTES; // (light_store.h: the flags, then the emission)
         vec4 flags = unpackUnorm4x8(geometry_word(record.light_address, at)).zyxw;
         if (flags.a < 0.75) {
             return; // (no store at an animated vertex; a hidden mesh)

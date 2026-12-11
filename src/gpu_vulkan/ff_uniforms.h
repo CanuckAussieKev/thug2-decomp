@@ -110,6 +110,8 @@ constexpr uint32_t kPreviousPositionLocation = kFirstTexSetLocation + kMaxTexSet
 // vertex's own emission (kStoreEmitWord: RGB9E5, uint) - with kVertexCelStream.
 constexpr uint32_t kCelFlagsLocation = kPreviousPositionLocation + 1;
 constexpr uint32_t kCelEmitLocation = kCelFlagsLocation + 1;
+// (round WORLDPAINT3) its paint (kStorePaintWord: engine/gfx/rt_world_paint.h paint_word - D3DCOLOR) - with kVertexCelStream
+constexpr uint32_t kWorldPaintLocation = kCelEmitLocation + 1;
 constexpr uint32_t kCelStreamBinding = 2;
 
 // Binding 0, the vertex shader's.

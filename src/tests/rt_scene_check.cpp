@@ -836,9 +836,9 @@ void check_world_paint_rule()
             meshes.push_back({.positions = other.positions, .colours = other.colours, .triangles = other.triangles,
                               .material = material++});
         }
-        std::vector<std::vector<uint8_t>> out;
+        std::vector<std::vector<uint32_t>> out;
         rt::decide_world_paint(meshes, lamps, &out);
-        return !out.front().empty() && std::ranges::all_of(out.front(), [](uint8_t p) { return p != 0; });
+        return !out.front().empty() && std::ranges::all_of(out.front(), [](uint32_t p) { return p != 0U; });
     };
     const Built clear_box = quad(0.0F, 0.0F, {0xFF3E3F47U, 0xFF3E3F47U, 0xFF35353BU, 0xFF35353BU}); // (62,63,71 / 53,53,59)
     expect(paint_of(clear_box, 0.0F, {}), "CLEAR's box, pale blue in a grey hall on a white texture: paint");
@@ -872,7 +872,7 @@ void check_world_paint_rule()
             {.positions = clear_box.positions, .colours = clear_box.colours, .triangles = clear_box.triangles, .material = 1,
              .surface = false},
             {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2}};
-        std::vector<std::vector<uint8_t>> out;
+        std::vector<std::vector<uint32_t>> out;
         rt::decide_world_paint(meshes, {}, &out);
         expect(out.front().empty(), "CLEAR's colours on an added layer (a glow card): light");
     }
@@ -896,13 +896,59 @@ void check_world_paint_rule()
                 {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2},
                 {.positions = water.positions, .colours = water.colours, .triangles = water.triangles, .material = 3,
                  .water = true}};
-            std::vector<std::vector<uint8_t>> out;
+            std::vector<std::vector<uint32_t>> out;
             rt::decide_world_paint(meshes, {}, &out);
             expect(out.at(2).empty(), "a water surface is never paint");
-            return !out.front().empty() && std::ranges::all_of(out.front(), [](uint8_t p) { return p != 0; });
+            return !out.front().empty() && std::ranges::all_of(out.front(), [](uint32_t p) { return p != 0U; });
         };
         expect(!tiles_paint(0.0F), "pool tiles under the water: the water's colour baked in - light");
         expect(tiles_paint(200.0F), "the same tiles beside the water, not under it: paint");
+    }
+    // (round WORLDPAINT3) a see-through layer over the ground: Atlanta's fence shade (16,26,45 over a sunlit 117,116,100)
+    // takes light away, the red most - the sky's light left where the sun's is blocked: light; a red graffiti layer
+    // (99,30,30) over the same ground takes the blue most: paint; a blue marking brighter in blue than the ground: paint
+    {
+        Built ground;
+        ground.positions = {{-100.0F, 0.0F, -100.0F}, {100.0F, 0.0F, -100.0F}, {100.0F, 0.0F, 100.0F}, {-100.0F, 0.0F, 100.0F}};
+        ground.colours = {0xFF757464U, 0xFF757464U, 0xFF757464U, 0xFF757464U};
+        ground.triangles = {{0, 1, 2}, {0, 2, 3}};
+        const auto layer_paint = [&](uint32_t colour, bool layer) {
+            Built decal;
+            decal.positions = {{0.0F, 1.0F, 0.0F}, {20.0F, 1.0F, 0.0F}, {20.0F, 1.0F, 20.0F}, {0.0F, 1.0F, 20.0F}};
+            decal.colours = {colour, colour, colour, colour};
+            decal.triangles = {{0, 1, 2}, {0, 2, 3}};
+            const std::vector<rt::PaintMesh> meshes{
+                {.positions = decal.positions, .colours = decal.colours, .triangles = decal.triangles, .material = 1,
+                 .layer = layer},
+                {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2},
+                {.positions = ground.positions, .colours = ground.colours, .triangles = ground.triangles, .material = 3}};
+            std::vector<std::vector<uint32_t>> out;
+            rt::decide_world_paint(meshes, {}, &out);
+            return !out.front().empty() && std::ranges::all_of(out.front(), [](uint32_t p) { return p != 0U; });
+        };
+        expect(!layer_paint(0xFF101A2DU, true), "a blue shade layer over sunlit ground (16,26,45): the sky's light - light");
+        expect(layer_paint(0xFF101A2DU, false), "the same colour drawn as a surface, not a layer: paint");
+        expect(layer_paint(0xFF631E1EU, true), "a red graffiti layer over the ground (99,30,30): paint");
+        expect(layer_paint(0xFF004B80U, true), "a blue marking brighter in blue than the ground (0,75,128): paint");
+    }
+    // (round WORLDPAINT3) a paint's brightness over its surroundings' light: an unlit sign (24,14,14 - Foundry's POURING box
+    // off is 12,7,7 on average) in its grey hall (61) is dark; lit (121,37,37) it is brighter than the hall's light - full
+    {
+        const auto brightness_of = [&](uint32_t colour) {
+            const Built box = quad(0.0F, 0.0F, {colour, colour, colour, colour});
+            const std::vector<rt::PaintMesh> meshes{
+                {.positions = box.positions, .colours = box.colours, .triangles = box.triangles, .material = 1},
+                {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2}};
+            std::vector<std::vector<uint32_t>> out;
+            rt::decide_world_paint(meshes, {}, &out);
+            return out.front().empty() ? -1.0F : static_cast<float>(out.front().front() >> 24U) / 255.0F;
+        };
+        const float off = brightness_of(0xFF180E0EU);
+        expect(off > 0.0F && off < 0.1F, "an unlit sign (24,14,14) in a 61-grey hall: paint, dark");
+        expect(std::fabs(brightness_of(0xFF792525U) - 1.0F) < 1.0e-6F, "POURING lit (121,37,37): paint at full brightness");
+        expect(std::fabs(rt::paint_brightness(0.02F, 0.04F) - 0.5F) < 1.0e-6F && rt::paint_brightness(0.1F, 0.0F) == 1.0F,
+               "the brightness: the region's luminance over the surroundings', 1 with none");
+        expect(rt::paint_word({12.0F, 7.0F, 7.0F}, 0.0F) == 0x01FF9595U, "the paint word: the hue at 255, brightness at least 1");
     }
     // the paint on a texel: its hue at the texel's luminance, held to 1 at its brightest channel
     const std::array<float, 3> grey{0.2F, 0.2F, 0.2F};
@@ -913,6 +959,8 @@ void check_world_paint_rule()
     expect(std::fabs(on_white[0] - 1.0F) < 1.0e-5F && on_white[1] < 0.1F, "red paint on white: held to 1, its hue kept");
     const std::array<float, 3> neutral = rt::paint_texel(grey, {61.0F, 61.0F, 61.0F});
     expect(std::fabs(neutral[0] - 0.2F) < 1.0e-5F && std::fabs(neutral[2] - 0.2F) < 1.0e-5F, "grey paint: the texel as it is");
+    const std::array<float, 3> dim = rt::paint_texel(grey, {61.0F, 61.0F, 61.0F}, 0.25F);
+    expect(std::fabs(dim[1] - 0.05F) < 1.0e-5F, "(round WORLDPAINT3) a paint's brightness scales it");
 }
 
 } // namespace

@@ -138,6 +138,11 @@ public:
     // The fields other code reads and sets.
     [[nodiscard]] void* hit_triangles() const { return hit_triangles_; }
     [[nodiscard]] uint8_t multicolour() const { return multicolour_; }
+    // NOT ORIGINAL - (round WORLDPAINT3) the vertex colours' copy fetch_tints keeps (RGBA words, fetch_vertex_tally of
+    // them): the level's own colours, made before anything recoloured the buffers (the scene lights - the time of day's
+    // lamps -, CompressVC and the colour nudge read their colours from here first, then write; the park editor lights a
+    // piece once, from its source's). Null: none made, the buffers' colours are still the level's own.
+    [[nodiscard]] const uint32_t* kept_tints() const { return render_colours_; }
 
 private:
     int clone_kind_ = 0;                 // +0x04: 1 an instance / a copy made with `instance`, 2 a copy without

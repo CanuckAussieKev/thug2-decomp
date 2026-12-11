@@ -8,7 +8,8 @@
 //
 //   node tools/game/world_paint_check.ts plan --log <thug2-decomp.log> --variant <name> --out <commands.txt>
 //       [--levels a,b] [--quit]
-//     every painted surface (its region with the largest triangle) and every region left as light for being in water,
+//     every painted surface (its region with the largest triangle) and every region left as light for being in water
+//     or (round WORLDPAINT3) a shade,
 //     a camera along its triangle's normal (far enough for the triangle to cover the centre patch), `wait`, `capture 1
 //     wp_<variant>_<level>_<n>`; the levels in the order the log loaded them (`level <name>` and `waitfor level` first).
 //   node tools/game/world_paint_check.ts measure --log <log> --shots <Screenshots folder> [--variants orig,off,on]
@@ -52,6 +53,9 @@ export interface LoggedRegion {
     radius: number;
     least: Vec3;
     most: Vec3;
+    // (round WORLDPAINT3) a see-through layer's shade verdict and the paint's brightness (absent in older logs)
+    shade: boolean;
+    brightness: number;
 }
 
 const kWhite = 1 / 3;
@@ -77,7 +81,7 @@ export function parseRegions(text: string): LoggedRegion[] {
     const out: LoggedRegion[] = [];
     let level = "";
     const lineRe =
-        /rt: world paint region - sector (\w+) material (\w+) texture (\w+) texC ([\d.]+) verts (\d+) colour ([\d,]+) sat ([\d.]+) spread ([\d.]+) share ([\d.]+) lamp (\d) water (\d) paint (\d) aim ([-\d.,]+) normal ([-\d.,]+) radius ([\d.]+) least ([-\d,]+) most ([-\d,]+)/;
+        /rt: world paint region - sector (\w+) material (\w+) texture (\w+) texC ([\d.]+) verts (\d+) colour ([\d,]+) sat ([\d.]+) spread ([\d.]+) share ([\d.]+) lamp (\d) water (\d) paint (\d) aim ([-\d.,]+) normal ([-\d.,]+) radius ([\d.]+) least ([-\d,]+) most ([-\d,]+)(?: layer \d beneath \S+ on \S+ over \S+ shade (\d) bright ([\d.]+))?/;
     for (const line of text.split(/\r?\n/)) {
         const load = /start level: Load_(\w+)/.exec(line) ?? /automation: level (\w+)$/.exec(line);
         if (load) {
@@ -105,25 +109,32 @@ export function parseRegions(text: string): LoggedRegion[] {
             radius: Number(m[15]),
             least: vec(m[16]!),
             most: vec(m[17]!),
+            shade: m[18] === "1",
+            brightness: m[19] === undefined ? 1 : Number(m[19]),
         });
     }
     return out;
 }
 
 // A level's surfaces to look at: each painted surface (sector + material) once - its region with the largest triangle -
-// and each region in water (left as light) once a surface too.
+// and each surface with regions left as light for being in water, or (round WORLDPAINT3) for being a shade that would
+// otherwise be paint (rare, no lamp's), once too.
+export type TargetKind = "paint" | "water" | "shade";
+export const kTargetKinds: readonly TargetKind[] = ["paint", "water", "shade"];
+export const kRareShare = 0.01; // (rt_world_paint.h kPaintRareShare)
 export interface Target {
     level: string;
     key: string; // sector material
-    kind: "paint" | "water";
+    kind: TargetKind;
     region: LoggedRegion;
     regions: number;
 }
 export function targets(regions: readonly LoggedRegion[]): Target[] {
     const by = new Map<string, Target>();
     for (const r of regions) {
-        if (r.level === "front_end" || !(r.paint || r.water)) continue;
-        const kind = r.paint ? "paint" : "water";
+        const shade = r.shade && !r.water && !r.lamp && r.share < kRareShare;
+        if (r.level === "front_end" || !(r.paint || r.water || shade)) continue;
+        const kind: TargetKind = r.paint ? "paint" : r.water ? "water" : "shade";
         const key = `${r.level} ${kind} ${r.sector} ${r.material}`;
         const t = by.get(key);
         if (!t) by.set(key, { level: r.level, key: `${r.sector} ${r.material}`, kind, region: r, regions: 1 });
@@ -283,7 +294,7 @@ function table(measured: readonly Measured[]): string {
         "|---|---|---|---|---|---|---|---|",
     );
     for (const level of levels)
-        for (const kind of ["paint", "water"] as const) {
+        for (const kind of kTargetKinds) {
             const list = measured.filter((m) => m.target.level === level && m.target.kind === kind);
             if (!list.length) continue;
             const count = (v: Verdict): number => list.filter((m) => m.verdict === v).length;
@@ -293,14 +304,15 @@ function table(measured: readonly Measured[]): string {
         }
     rows.push(
         "",
-        "| level | kind | sector material | regions | colour | along orig / off / on | off-orig | on-orig | verdict |",
+        "| level | kind | sector material | regions | colour | bright | along orig / off / on | off-orig | on-orig | luma orig / off / on | verdict |",
     );
-    rows.push("|---|---|---|---|---|---|---|---|---|");
+    rows.push("|---|---|---|---|---|---|---|---|---|---|---|");
     for (const m of measured) {
         const a = m.along;
         const keys = Object.keys(a);
+        const lumas = Object.values(m.patches).map((p) => (p ? f(p.luma, 4) : "-"));
         rows.push(
-            `| ${m.target.level} | ${m.target.kind} | ${m.target.key} | ${m.target.regions} | ${m.target.region.colour.join(",")} | ${keys.map((k) => f(a[k]!, 3)).join(" / ")} | ${f(m.offOriginal, 3)} | ${f(m.onOriginal, 3)} | ${m.verdict} |`,
+            `| ${m.target.level} | ${m.target.kind} | ${m.target.key} | ${m.target.regions} | ${m.target.region.colour.join(",")} | ${f(m.target.region.brightness, 3)} | ${keys.map((k) => f(a[k]!, 3)).join(" / ")} | ${f(m.offOriginal, 3)} | ${f(m.onOriginal, 3)} | ${lumas.join(" / ")} | ${m.verdict} |`,
         );
     }
     return `${rows.join("\n")}\n`;
@@ -332,7 +344,7 @@ async function main(): Promise<number> {
             const list = regions.filter((r) => r.level === level);
             const surfaces = new Set(list.filter((r) => r.paint).map((r) => `${r.sector} ${r.material}`));
             print(
-                `${level}: ${list.length} regions looked at, ${list.filter((r) => r.paint).length} painted on ${surfaces.size} surfaces, ${list.filter((r) => r.lamp).length} a lamp's light, ${list.filter((r) => r.water).length} in water`,
+                `${level}: ${list.length} regions looked at, ${list.filter((r) => r.paint).length} painted on ${surfaces.size} surfaces, ${list.filter((r) => r.lamp).length} a lamp's light, ${list.filter((r) => r.water).length} in water, ${list.filter((r) => r.shade).length} a shade`,
             );
         }
         return 0;

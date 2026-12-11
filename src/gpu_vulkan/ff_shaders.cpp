@@ -80,8 +80,8 @@ constexpr const char* kSurfaceVaryingsIn =
 // (round L - the physical light store) v_cel_light and v_cel_residual carried light x the
 // frame's pre-exposure (the frame's unit) - no longer bytes x 128; v_cel_emit the vertex's own emission likewise (its w 1:
 // shown only on its texture's lamp texels - a lamp drawn in a texture)
-// (round WORLDPAINT - engine/gfx/rt_world_paint.h) v_world_paint: the vertex colour (rgb, display-referred) and whether
-// it is the surface's paint (a - the store's flags' red, light_store.h kStorePaintFlags).
+// (round WORLDPAINT - engine/gfx/rt_world_paint.h) v_world_paint: the surface's paint (round WORLDPAINT3: the store's
+// paint word - light_store.h kStorePaintWord: rgb its hue, a its brightness; 0 - no store, or light - none).
 constexpr const char* kCelVaryingsOut = "layout(location = 13) out vec4 v_cel_flags;\n"
                                         "layout(location = 14) out vec4 v_world_paint;\n"
                                         "layout(location = 16) out vec4 v_cel_emit;";
@@ -154,6 +154,7 @@ void vertex_declarations(std::string& out, const VertexKey& key)
     // (round LD2) the store's emission is RGB9E5 (uint: engine/gfx/light_store.h), its flags a D3DCOLOR
     if ((key.surface & kVertexCelStream) != 0U) {
         add(out, {"layout(location = ", num(kCelEmitLocation), ") in uint a_cel_emit;"});
+        add(out, {"layout(location = ", num(kWorldPaintLocation), ") in vec4 a_world_paint;"}); // (round WORLDPAINT3)
         add(out, {kCelVaryingsOut});
     }
     if ((key.surface & (kVertexCelStream | kVertexRelitColour)) != 0U) {
@@ -1687,12 +1688,12 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // (round MATALB - one albedo definition: rt_material_table.h material_albedo_scale) the albedo is the texture's colour
     // x the material's, calibrated to its kind's measured range (s.albedo.x), at most 1 - never the original's vertex
     // colours nor the relit store's tint (the original's light); surface_texel the colour as drawn
-    // (round WORLDPAINT - engine/gfx/rt_world_paint.h) a world surface whose vertex colour is its paint (the store's flags:
-    // v_world_paint.a) takes its hue at the texel's luminance - the rays' hit_world_paint makes the same
+    // (round WORLDPAINT - engine/gfx/rt_world_paint.h) a world surface whose vertex colour is its paint (the store's paint
+    // word: v_world_paint, its a 0 for none) takes its hue at the texel's luminance, x its brightness - the rays'
+    // hit_world_paint makes the same
     const bool paints = (key.surface & kSurfaceRelit) != 0U && (key.surface & kSurfaceCel) == 0U;
     add(out, {"    vec3 surface_texel = linear_from_display(clamp(colour.rgb, 0.0, 1.0));\n",
-              paints ? "    if (v_world_paint.a > 0.5) {\n        surface_texel = world_paint(surface_texel, v_world_paint.rgb);\n    }\n"
-                     : "",
+              paints ? "    surface_texel = world_paint(surface_texel, v_world_paint);\n" : "",
               "    vec3 surface_albedo = min(surface_texel * s.albedo.x, vec3(1.0));\n"
               "    float surface_nv = max(dot(surface_n, surface_v), 1.0e-4);\n"
               "    float surface_hemi = 0.5 + 0.5 * dot(surface_n, surface_geo);\n"
@@ -2576,9 +2577,9 @@ std::string vertex_shader_glsl(const VertexKey& key)
         // (round L: the emission decoded and x the frame's pre-exposure - the one place the draws apply it)
         add(out, {"    v_cel_flags = vec4(a_cel_flags.rgb, a_cel_flags.a > 0.75 ? 1.0 : 0.0);\n"
                   "    v_cel_emit = vec4(stored_light(a_cel_emit) * u.light_store.x, a_cel_flags.b);"});
-        // (round WORLDPAINT) the game's vertex colour, not the neutral the draw may take in its place (diffuse_in)
-        add(out, {"    v_world_paint = vec4(", (key.fvf & kFvfDiffuse) != 0U ? "a_diffuse.rgb" : "vec3(1.0)",
-                  ", a_cel_flags.a > 0.75 && a_cel_flags.r > 0.5 ? 1.0 : 0.0);"});
+        // (round WORLDPAINT3) the store's paint word - the level's own colour, never the vertex buffer's (the time of day's
+        // lamps recolour it); none where the vertex has no store
+        add(out, {"    v_world_paint = a_cel_flags.a > 0.75 ? a_world_paint : vec4(0.0);"});
     }
     if ((key.surface & kVertexCelHull) != 0U) {
         // (added by cel shading) the outline's hull: each vertex pushed out along its normal as seen on the screen,

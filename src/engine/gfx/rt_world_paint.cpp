@@ -68,12 +68,24 @@ struct UnionFind {
     void join(uint32_t a, uint32_t b) { core::at(parent, find(a)) = find(b); }
 };
 
-// A vertex of the level for the surroundings: where it is, its chromaticity, its material.
+// A vertex of the level for the surroundings: where it is, its chromaticity (known: bright enough to have one), its
+// luminance (linear, of its bytes / 255), its material, and which mesh's vertex it is.
 struct AroundVertex {
     std::array<float, 3> at{};
     PaintChroma chroma{};
+    float luma = 0.0F;
     uint32_t material = 0;
+    uint32_t mesh = 0;
+    uint32_t vertex = 0;
+    bool known = false;
 };
+
+// A colour's linear luminance (Rec. 709) from its bytes (0 - 255).
+float luma_of_bytes(const std::array<float, 3>& c)
+{
+    return (kLumaRed * linear_from_display(c[0] * kByte)) + (kLumaGreen * linear_from_display(c[1] * kByte)) +
+           (kLumaBlue * linear_from_display(c[2] * kByte));
+}
 
 struct CellKey {
     int32_t x = 0;
@@ -175,6 +187,120 @@ private:
     std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> cells_;
 };
 
+// (round WORLDPAINT3) The level's surfaces (meshes whose first pass shows them and lays nothing over anything - not a
+// layer, not water) by place (cells of kPaintBeneathCell): the surface a point lies on - a triangle of another material
+// whose plane is within kPaintTouch of it, the point inside it - and its vertex colour there (the corners' bytes
+// interpolated).
+class SurfacesBelow {
+public:
+    explicit SurfacesBelow(std::span<const PaintMesh> meshes) : meshes_(meshes)
+    {
+        for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
+            const PaintMesh& mesh = core::at(meshes, mi);
+            if (!mesh.surface || mesh.layer || mesh.water) {
+                continue;
+            }
+            const std::size_t count = std::min(mesh.positions.size(), mesh.colours.size());
+            for (std::size_t ti = 0; ti < mesh.triangles.size(); ++ti) {
+                const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+                if (t[0] >= count || t[1] >= count || t[2] >= count || t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) {
+                    continue;
+                }
+                std::array<float, 3> least = core::at(mesh.positions, t[0]);
+                std::array<float, 3> most = least;
+                for (const uint32_t vi : t) {
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        least[k] = std::min(least[k], core::at(mesh.positions, vi)[k]);
+                        most[k] = std::max(most[k], core::at(mesh.positions, vi)[k]);
+                    }
+                }
+                const CellKey from = cell_of({least[0] - kPaintTouch, least[1] - kPaintTouch, least[2] - kPaintTouch},
+                                             kPaintBeneathCell);
+                const CellKey to = cell_of({most[0] + kPaintTouch, most[1] + kPaintTouch, most[2] + kPaintTouch},
+                                           kPaintBeneathCell);
+                const auto index = static_cast<uint32_t>(refs_.size());
+                refs_.push_back({static_cast<uint32_t>(mi), static_cast<uint32_t>(ti)});
+                for (int32_t x = from.x; x <= to.x; ++x) {
+                    for (int32_t y = from.y; y <= to.y; ++y) {
+                        for (int32_t z = from.z; z <= to.z; ++z) {
+                            cells_[{x, y, z}].push_back(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The colour (bytes) of the surface of another material than `material` that `p` lies on; false: none.
+    bool colour_under(const std::array<float, 3>& p, uint32_t material, std::array<float, 3>* out) const
+    {
+        const auto at = cells_.find(cell_of(p, kPaintBeneathCell));
+        if (at == cells_.end()) {
+            return false;
+        }
+        float nearest = INFINITY;
+        for (const uint32_t index : at->second) {
+            const auto [mi, ti] = core::at(refs_, index);
+            const PaintMesh& mesh = core::at(meshes_, mi);
+            if (mesh.material == material) {
+                continue;
+            }
+            const std::array<uint32_t, 3>& t = core::at(mesh.triangles, ti);
+            const std::array<float, 3>& a = core::at(mesh.positions, t[0]);
+            const std::array<float, 3> e1 = minus(core::at(mesh.positions, t[1]), a);
+            const std::array<float, 3> e2 = minus(core::at(mesh.positions, t[2]), a);
+            const std::array<float, 3> n = cross(e1, e2);
+            const float twice_area = length(n);
+            if (!(twice_area > 0.0F)) {
+                continue;
+            }
+            const std::array<float, 3> ap = minus(p, a);
+            const float off = ((ap[0] * n[0]) + (ap[1] * n[1]) + (ap[2] * n[2])) / twice_area;
+            if (!(std::fabs(off) <= kPaintTouch) || !(std::fabs(off) < nearest)) {
+                continue;
+            }
+            // the point dropped on the plane, its barycentrics
+            const float d00 = (e1[0] * e1[0]) + (e1[1] * e1[1]) + (e1[2] * e1[2]);
+            const float d01 = (e1[0] * e2[0]) + (e1[1] * e2[1]) + (e1[2] * e2[2]);
+            const float d11 = (e2[0] * e2[0]) + (e2[1] * e2[1]) + (e2[2] * e2[2]);
+            const float d20 = (ap[0] * e1[0]) + (ap[1] * e1[1]) + (ap[2] * e1[2]);
+            const float d21 = (ap[0] * e2[0]) + (ap[1] * e2[1]) + (ap[2] * e2[2]);
+            const float denominator = (d00 * d11) - (d01 * d01);
+            if (!(std::fabs(denominator) > 0.0F)) {
+                continue;
+            }
+            const float v = ((d11 * d20) - (d01 * d21)) / denominator;
+            const float w = ((d00 * d21) - (d01 * d20)) / denominator;
+            const float u = 1.0F - v - w;
+            if (u < -kInside || v < -kInside || w < -kInside) {
+                continue;
+            }
+            nearest = std::fabs(off);
+            const std::array<float, 3> ca = bytes_of(core::at(mesh.colours, t[0]));
+            const std::array<float, 3> cb = bytes_of(core::at(mesh.colours, t[1]));
+            const std::array<float, 3> cc = bytes_of(core::at(mesh.colours, t[2]));
+            for (std::size_t k = 0; k < 3; ++k) {
+                (*out)[k] = (u * ca[k]) + (v * cb[k]) + (w * cc[k]);
+            }
+        }
+        return std::isfinite(nearest);
+    }
+
+private:
+    static constexpr float kInside = 1.0e-3F; // (a corner on a triangle's edge is on it)
+    std::span<const PaintMesh> meshes_;
+    std::vector<std::pair<uint32_t, uint32_t>> refs_; // (mesh, triangle)
+    std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> cells_;
+};
+
+// (round WORLDPAINT3) Whether a see-through layer is a shade (rt_world_paint.h): it lies on a surface (at least
+// kPaintShadeOn of its corners) and only takes light away from it - every channel of its colour over the surface's at most
+// kPaintShadeMost -, the red taken most and the blue least (over_beneath: linear, a channel each): the sky's light left
+// where the sun's is blocked.
+bool shade_of(float beneath_share, const std::array<float, 3>& over)
+{
+    return beneath_share >= kPaintShadeOn && largest(over) <= kPaintShadeMost && over[2] >= over[1] && over[1] >= over[0];
+}
+
 } // namespace
 
 bool paint_chroma(const std::array<float, 3>& rgb, PaintChroma* out)
@@ -219,10 +345,30 @@ float paint_texture_chroma(std::span<const std::array<uint8_t, 3>> texels)
     return weights > 0.0 ? static_cast<float>(sum / weights) : 0.0F;
 }
 
-std::array<float, 3> paint_texel(const std::array<float, 3>& texel, const std::array<float, 3>& cd)
+uint32_t paint_word(const std::array<float, 3>& bytes, float brightness)
+{
+    const float most = largest(bytes);
+    static constexpr float kTop = 255.0F;
+    const auto byte = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0F, kTop))); };
+    const std::array<float, 3> hue = most > 0.0F ? std::array<float, 3>{bytes[0] / most * kTop, bytes[1] / most * kTop,
+                                                                        bytes[2] / most * kTop}
+                                                 : std::array<float, 3>{kTop, kTop, kTop};
+    const uint32_t alpha = std::max(1U, byte(brightness * kTop));
+    return (alpha << 24U) | (byte(hue[0]) << 16U) | (byte(hue[1]) << 8U) | byte(hue[2]);
+}
+
+float paint_brightness(float region_luma, float surroundings_luma)
+{
+    if (!(surroundings_luma > 0.0F)) {
+        return 1.0F;
+    }
+    return std::clamp(region_luma / surroundings_luma, 0.0F, 1.0F);
+}
+
+std::array<float, 3> paint_texel(const std::array<float, 3>& texel, const std::array<float, 3>& cd, float brightness)
 {
     const float most = largest(cd);
-    if (!(most > 0.0F)) {
+    if (!(most > 0.0F) || !(brightness > 0.0F)) {
         return texel;
     }
     const std::array<float, 3> paint{linear_from_display(cd[0] / most), linear_from_display(cd[1] / most),
@@ -233,16 +379,15 @@ std::array<float, 3> paint_texel(const std::array<float, 3>& texel, const std::a
     }
     std::array<float, 3> painted{texel[0] * paint[0] / luma, texel[1] * paint[1] / luma, texel[2] * paint[2] / luma};
     const float top = largest(painted);
-    if (top > 1.0F) {
-        for (float& c : painted) {
-            c /= top;
-        }
+    const float scale = (top > 1.0F ? 1.0F / top : 1.0F) * brightness;
+    for (float& c : painted) {
+        c *= scale;
     }
     return painted;
 }
 
 void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const PaintLamp> lamps,
-                        std::vector<std::vector<uint8_t>>* out, std::vector<PaintRegion>* regions)
+                        std::vector<std::vector<uint32_t>>* out, std::vector<PaintRegion>* regions)
 {
     out->assign(meshes.size(), {});
     if (regions != nullptr) {
@@ -263,20 +408,46 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
             }
         }
     }
-    // the surroundings: every known vertex of the level in cells of kPaintSurroundings
+    // the surroundings: every vertex of the level in cells of kPaintSurroundings (the share test counts the known ones)
     std::unordered_map<CellKey, std::vector<AroundVertex>, CellHash> cells;
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const PaintMesh& mesh = core::at(meshes, mi);
         for (std::size_t vi = 0; vi < core::at(known, mi).size(); ++vi) {
-            if (core::at(core::at(known, mi), vi) != 0) {
-                const std::array<float, 3>& p = core::at(mesh.positions, vi);
-                cells[cell_of(p, kPaintSurroundings)].push_back(
-                    {.at = p, .chroma = core::at(core::at(chroma, mi), vi), .material = mesh.material});
-            }
+            const std::array<float, 3>& p = core::at(mesh.positions, vi);
+            cells[cell_of(p, kPaintSurroundings)].push_back({.at = p,
+                                                             .chroma = core::at(core::at(chroma, mi), vi),
+                                                             .luma = luma_of_bytes(bytes_of(core::at(mesh.colours, vi))),
+                                                             .material = mesh.material,
+                                                             .mesh = static_cast<uint32_t>(mi),
+                                                             .vertex = static_cast<uint32_t>(vi),
+                                                             .known = core::at(core::at(known, mi), vi) != 0});
         }
     }
+    // the surroundings of a region's bounds (other materials, not touching it), a vertex at a time
+    const auto each_around = [&](const Bounds& bounds, uint32_t material, const auto& visit) {
+        const CellKey from = cell_of(bounds.least, kPaintSurroundings);
+        const CellKey to = cell_of(bounds.most, kPaintSurroundings);
+        for (int32_t x = from.x - 1; x <= to.x + 1; ++x) {
+            for (int32_t y = from.y - 1; y <= to.y + 1; ++y) {
+                for (int32_t z = from.z - 1; z <= to.z + 1; ++z) {
+                    const auto cell = cells.find({x, y, z});
+                    if (cell == cells.end()) {
+                        continue;
+                    }
+                    for (const AroundVertex& v : cell->second) {
+                        if (v.material != material && within(bounds, v.at, kPaintSurroundings) &&
+                            !within(bounds, v.at, kPaintTouch)) {
+                            visit(v);
+                        }
+                    }
+                }
+            }
+        }
+    };
     WaterAbove water;
+    bool any_layer = false;
     for (const PaintMesh& mesh : meshes) {
+        any_layer = any_layer || (mesh.layer && mesh.surface);
         if (!mesh.water) {
             continue;
         }
@@ -286,15 +457,17 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
             }
         }
     }
+    const SurfacesBelow below(any_layer ? meshes : std::span<const PaintMesh>());
     std::vector<PaintChroma> lamp_chroma;
     lamp_chroma.reserve(lamps.size());
     for (const PaintLamp& lamp : lamps) {
         lamp_chroma.push_back(paint_chroma_of_linear(lamp.linear));
     }
+    std::vector<PaintRegion> all;
+    std::vector<Bounds> all_bounds;
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const PaintMesh& mesh = core::at(meshes, mi);
         const std::size_t count = core::at(known, mi).size();
-        std::vector<uint8_t>& paint = core::at(*out, mi);
         if (count == 0 || mesh.water || !mesh.surface || !mesh.textured_known || mesh.texture_chroma > kPaintTextureMostChroma) {
             continue;
         }
@@ -403,29 +576,15 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
             if (region.spread > kPaintSameColour || region.saturation < kPaintLeastSaturation) {
                 continue;
             }
-            // rare around it: the other materials' vertices within kPaintSurroundings of its bounds, not touching it
+            // rare around it: the other materials' known vertices within kPaintSurroundings of its bounds, not touching it
             std::size_t around = 0;
             std::size_t alike = 0;
-            const CellKey from = cell_of(bounds.least, kPaintSurroundings);
-            const CellKey to = cell_of(bounds.most, kPaintSurroundings);
-            for (int32_t x = from.x - 1; x <= to.x + 1; ++x) {
-                for (int32_t y = from.y - 1; y <= to.y + 1; ++y) {
-                    for (int32_t z = from.z - 1; z <= to.z + 1; ++z) {
-                        const auto cell = cells.find({x, y, z});
-                        if (cell == cells.end()) {
-                            continue;
-                        }
-                        for (const AroundVertex& v : cell->second) {
-                            if (v.material == mesh.material || !within(bounds, v.at, kPaintSurroundings) ||
-                                within(bounds, v.at, kPaintTouch)) {
-                                continue;
-                            }
-                            ++around;
-                            alike += paint_distance(v.chroma, region.mean) <= kPaintSameColour ? 1U : 0U;
-                        }
-                    }
+            each_around(bounds, mesh.material, [&](const AroundVertex& v) {
+                if (v.known) {
+                    ++around;
+                    alike += paint_distance(v.chroma, region.mean) <= kPaintSameColour ? 1U : 0U;
                 }
-            }
+            });
             region.share = around > 0 ? static_cast<float>(static_cast<double>(alike) / static_cast<double>(around)) : 0.0F;
             // a lamp's light: a coloured lamp near, of its hue - not its own fixture
             for (std::size_t li = 0; li < lamps.size() && !region.lamp_lit; ++li) {
@@ -450,19 +609,88 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
                 }
                 region.in_water = 2 * under >= region.vertices.size();
             }
-            region.paint = region.share < kPaintRareShare && !region.lamp_lit && !region.in_water;
-            if (region.paint) {
-                if (paint.empty()) {
-                    paint.assign(count, 0);
-                }
+            // (round WORLDPAINT3) a see-through layer's shade: the surface under its corners, and what it does to it
+            if (mesh.layer) {
+                std::array<double, 3> over{};
+                std::array<double, 3> under{};
+                std::size_t on = 0;
                 for (const uint32_t vi : region.vertices) {
-                    core::at(paint, vi) = 1;
+                    std::array<float, 3> beneath{};
+                    if (!below.colour_under(core::at(mesh.positions, vi), mesh.material, &beneath)) {
+                        continue;
+                    }
+                    ++on;
+                    const std::array<float, 3> c = bytes_of(core::at(mesh.colours, vi));
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        over[k] += linear_from_display(c[k] * kByte);
+                        under[k] += linear_from_display(beneath[k] * kByte);
+                        region.beneath_bytes[k] += beneath[k];
+                    }
+                }
+                region.beneath_share = static_cast<float>(on) / static_cast<float>(region.vertices.size());
+                if (on > 0) {
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        region.beneath_bytes[k] /= static_cast<float>(on);
+                        region.over_beneath[k] = under[k] > 0.0 ? static_cast<float>(over[k] / under[k]) : INFINITY;
+                    }
+                    region.shade = shade_of(region.beneath_share, region.over_beneath);
                 }
             }
-            if (regions != nullptr) {
-                regions->push_back(region);
-            }
+            region.paint = region.share < kPaintRareShare && !region.lamp_lit && !region.in_water && !region.shade;
+            all.push_back(std::move(region));
+            all_bounds.push_back(bounds);
         }
+    }
+    // (round WORLDPAINT3) the painted vertices; each paint's brightness over its unpainted surroundings' light
+    std::vector<std::vector<uint8_t>> painted(meshes.size());
+    for (const PaintRegion& region : all) {
+        if (!region.paint) {
+            continue;
+        }
+        std::vector<uint8_t>& flags = core::at(painted, region.mesh);
+        if (flags.empty()) {
+            flags.assign(core::at(known, region.mesh).size(), 0);
+        }
+        for (const uint32_t vi : region.vertices) {
+            core::at(flags, vi) = 1;
+        }
+    }
+    std::vector<float> lumas;
+    for (std::size_t ri = 0; ri < all.size(); ++ri) {
+        PaintRegion& region = core::at(all, ri);
+        if (!region.paint) {
+            continue;
+        }
+        const PaintMesh& mesh = core::at(meshes, region.mesh);
+        lumas.clear();
+        each_around(core::at(all_bounds, ri), mesh.material, [&](const AroundVertex& v) {
+            const std::vector<uint8_t>& flags = core::at(painted, v.mesh);
+            if (flags.empty() || core::at(flags, v.vertex) == 0) {
+                lumas.push_back(v.luma);
+            }
+        });
+        if (!lumas.empty()) {
+            const auto middle = lumas.begin() + static_cast<std::ptrdiff_t>(lumas.size() / 2);
+            std::nth_element(lumas.begin(), middle, lumas.end());
+            region.surroundings_luma = *middle;
+        }
+        double luma = 0.0;
+        for (const uint32_t vi : region.vertices) {
+            luma += luma_of_bytes(bytes_of(core::at(mesh.colours, vi)));
+        }
+        region.brightness =
+            paint_brightness(static_cast<float>(luma / static_cast<double>(region.vertices.size())), region.surroundings_luma);
+        std::vector<uint32_t>& words = core::at(*out, region.mesh);
+        if (words.empty()) {
+            words.assign(core::at(known, region.mesh).size(), 0U);
+        }
+        const uint32_t word = paint_word(region.mean_bytes, region.brightness);
+        for (const uint32_t vi : region.vertices) {
+            core::at(words, vi) = word;
+        }
+    }
+    if (regions != nullptr) {
+        *regions = std::move(all);
     }
 }
 

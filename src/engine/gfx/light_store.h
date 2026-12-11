@@ -74,6 +74,7 @@ inline constexpr const char* kLightStoreGlsl =
     "#ifndef THUG2_LIGHT_STORE\n"
     "#define THUG2_LIGHT_STORE\n"
     "const float LIGHT_STORE_SCALE = 1024.0;\n"
+    "const uint LIGHT_STORE_BYTES = 12u; // (kStoreBytes: the flags, the emission, the paint)\n"
     "vec3 stored_light(uint w)\n"
     "{\n"
     "    float unit = exp2(float(int(w >> 27)) - 24.0) / LIGHT_STORE_SCALE;\n"
@@ -88,32 +89,35 @@ inline constexpr const char* kLightStoreGlsl =
 //      texture's lamp-texel code, rt_lights.h lamp_texel_code); green (round LD3) the faces its light sends from - 1 the
 //      triangle's front (rt_scene.h kFrontFaceSign), 2 its back, 3 both (light_file.h `faces`; 0: none given - its front),
 //      on the light's vertices and the other corners of its triangles, so a triangle's three corners agree (the draws
-//      interpolate it, the rays read the corners); red (round WORLDPAINT - rt_world_paint.h) 255 where the vertex colour
-//      is the surface's paint, its hue taken into the albedo (kStorePaintFlags: a region's vertices alike, so a
-//      triangle's corners agree); alpha 255 the vertex has a store, 128 its mesh is hidden
+//      interpolate it, the rays read the corners); alpha 255 the vertex has a store, 128 its mesh is hidden
 //      (the bake's shadow drawn as geometry - the draw's colour transparent black), 0 none (a vertex the game animates:
 //      the draw keeps the game's colour);
-//   1: the vertex's own emission - a light of the level's light file shows this radiance (a light word, above).
+//   1: the vertex's own emission - a light of the level's light file shows this radiance (a light word, above);
+//   2: (round WORLDPAINT3 - rt_world_paint.h paint_word) the surface's paint where the world-paint rule found one (a
+//      D3DCOLOR: its hue in red, green and blue, its brightness in alpha; 0 none - the vertex colour is light): the
+//      level's own colour, decided once a level, so the time of day (whose lamps recolour the game's vertex buffers) never
+//      changes it. A region's vertices share one word, so a triangle's corners agree.
 // Nothing of the original's bake: no sky, bounce, sun or tint word (round LD2 deleted them with the relit world).
-inline constexpr uint32_t kStoreWords = 2;
+inline constexpr uint32_t kStoreWords = 3;
 inline constexpr uint32_t kStoreFlagsWord = 0;
 inline constexpr uint32_t kStoreEmitWord = 1;
+inline constexpr uint32_t kStorePaintWord = 2;
 inline constexpr uint32_t kStoreBytes = kStoreWords * 4;
+static_assert(kStoreBytes == 12, "kLightStoreGlsl LIGHT_STORE_BYTES says 12");
 inline constexpr uint32_t kStoreHas = 0xFF000000U;
 inline constexpr uint32_t kStoreHiddenFlags = 0x80000000U;
 inline constexpr uint32_t kStoreFacesShift = 8;
-inline constexpr uint32_t kStorePaintFlags = 0x00FF0000U; // (round WORLDPAINT) the flags' red: the vertex colour is paint
 inline constexpr uint32_t kStoreFacesFront = 1;
 inline constexpr uint32_t kStoreFacesBack = 2;
 inline constexpr uint32_t kStoreFacesBoth = 3;
 using StoreWords = std::array<uint32_t, kStoreWords>;
-inline constexpr StoreWords kStoreNone{0U, 0U};
-inline constexpr StoreWords kStoreHidden{kStoreHiddenFlags, 0U};
+inline constexpr StoreWords kStoreNone{0U, 0U, 0U};
+inline constexpr StoreWords kStoreHidden{kStoreHiddenFlags, 0U, 0U};
 // A vertex with a store: its lamp-texel code (0: its emission shown whole), the faces its light sends from (kStoreFaces*;
 // 0: none given) and its emission (the global unit).
 [[nodiscard]] inline StoreWords store_words(uint32_t texel_code, uint32_t faces, const std::array<float, 3>& emission)
 {
-    return {kStoreHas | ((faces & 3U) << kStoreFacesShift) | (texel_code & 0xFFU), store_light(emission)};
+    return {kStoreHas | ((faces & 3U) << kStoreFacesShift) | (texel_code & 0xFFU), store_light(emission), 0U};
 }
 
 } // namespace render::rt

@@ -5903,17 +5903,28 @@ light face-on (the frame's unit).
   lamp's light** (no light-file lamp within 400 units whose hue is within 20 degrees - unless the region touches the
   lamp, its own fixture) and **not in water** (round WORLDPAINT2: not a water material, and not with half its corners
   under an up-facing water triangle at most 400 units above - Training's pool tiles 25,54,55 are the water's colour,
-  which the water shading makes now). Decided at runtime over every world mesh of the level's scenes, shown or hidden
-  (render_pc/rt_world_paint.cpp, from rt_light_world's sector tables, again when the level or its light file changes),
-  carried in the light store's flags' red (light_store.h `kStorePaintFlags`) and read by both sides: the raster's relit
-  surface (`v_world_paint`, surface_finish) and the rays (`hit_world_paint`, hit_texel_at) put the vertex colour's
-  chromaticity on the texel at its luminance (`world_paint`, held to 1). `[debug] world_paint=0` turns it off;
+  which the water shading makes now) and **not a shade** (round WORLDPAINT3: a see-through layer - blend 5 / 6 - lying
+  on another surface that only takes light away from it, the red most and the blue least, is the original's baked
+  shadow - the sky's light left where the sun's is blocked: Atlanta's fence shade 16,26,45, School's and Barcelona's
+  blue strips). The colours read are the level's own: the time of day's lamps (the scene lights) recolour the vertex
+  buffers, so the rule reads the copy each geometry keeps of its own (`Geom::kept_tints`) - one verdict a level at any
+  time, with the time-of-day cycle or without (round WORLDPAINT3). Decided at runtime over every world mesh of the
+  level's scenes, shown or hidden (render_pc/rt_world_paint.cpp, from rt_light_world's sector tables, again when the
+  level or its light file changes), carried in the light store's third word (light_store.h `kStorePaintWord`, round
+  WORLDPAINT3: the paint itself - its hue in RGB, its brightness in alpha -, not a flag on the buffer's colour) and read
+  by both sides: the raster's relit surface (`v_world_paint`, surface_finish) and the rays (`hit_world_paint`,
+  hit_texel_at) put the paint's chromaticity on the texel at its luminance, held to 1, times the paint's brightness
+  (`world_paint`). The brightness (round WORLDPAINT3) is the paint's own darkness: the region's vertex luminance over
+  the median of its unpainted surroundings' (the rare test's neighbourhood), held to 1 - the surroundings' level is the
+  baked light and stays dropped; Foundry's POURING box off (12,7,7) is 0.028 of its hall's light, dark as in the
+  original, lit (99,30,30) full red. `[debug] world_paint=0` turns it off;
   `[debug] world_paint_regions=1` logs every region looked at, its measures and verdict - the one implementation's
   numbers (round WORLDPAINT2 retired the TypeScript survey: it read every sector of the scene file as world, objects
   included, and the shown texture). `node tools/game/world_paint_check.ts` holds a camera before each painted surface
   in three runs (the original - ray_tracing=0 -, ours without and with the paint) and measures the paint's move along
-  its own hue against the original's. Painted surfaces (round WORLDPAINT2, afternoon, the game's own textures): AU 26,
-  BA 138, BO 57, NO 113, TR 4, nj 36, sch 26, Foundry 36.
+  its own hue against the original's (round WORLDPAINT3: and the shades left as light). Painted surfaces (round
+  WORLDPAINT3, any time of day, the game's own textures): AU 12, BA 93, BO 56, NO 106, TR 3, nj 28, sch 21, Foundry 36
+  (round WORLDPAINT2's: AU 26, BA 138, BO 57, NO 113, TR 4, nj 36, sch 26, Foundry 36).
 - **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
   _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow

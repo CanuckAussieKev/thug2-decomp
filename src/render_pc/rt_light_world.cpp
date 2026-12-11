@@ -169,6 +169,8 @@ struct State {
     LevelLights lights;
     // the level's sectors' meshes (sector_in), and the listing they were looked up for
     std::unordered_map<const MeshRef*, uint32_t> sectors;
+    // (round WORLDPAINT3) each of those meshes' geometry - its kept copy of the level's own colours (decide_paint)
+    std::unordered_map<const MeshRef*, const PcGeom*> geoms;
     uint64_t sectors_listing = 0;
     uint32_t sectors_level = 0;
     uint64_t fits = 0; // (the level's suns published - rt_scene.h BakedSun::scene)
@@ -179,7 +181,7 @@ struct State {
     // (round WORLDPAINT - rt_world_paint.h) the level's world meshes' paint (a byte a vertex), the level, light file
     // reading and sector tables it was decided for (paint_key), and a number moved on at each decision (the stores
     // written again: entry_state)
-    std::unordered_map<const MeshRef*, std::vector<uint8_t>> paint;
+    std::unordered_map<const MeshRef*, std::vector<uint32_t>> paint;
     uint64_t paint_key = 0;
     uint64_t paint_version = 0;
 };
@@ -289,6 +291,7 @@ LevelLights& level_lights(uint32_t level)
 void look_up_sectors(State& st)
 {
     st.sectors.clear();
+    st.geoms.clear();
     st.sectors_listing = st.listing;
     st.sectors_level = st.level;
     const memory::ListNode* node = engine_parts().scene_list().next();
@@ -316,6 +319,7 @@ void look_up_sectors(State& st)
                 }
                 for (const MeshRef* mesh : geom->mesh_run()) {
                     st.sectors.emplace(mesh, sector->checksum());
+                    st.geoms.emplace(mesh, geom);
                 }
             }
         }
@@ -715,6 +719,25 @@ void restore_all()
     }
 }
 
+// (round WORLDPAINT3) A sector mesh's own vertex colours, where its geometry keeps them apart from the buffers (engine_geom.h
+// kept_tints - the time of day's lamps recolour the buffers): its part of the copy (the meshes' colours one after another,
+// as PcGeom::plat_get_render_colors reads them); empty: none kept - the buffer's are the level's own.
+std::span<const uint32_t> own_colours(const State& st, const MeshRef* mesh)
+{
+    const auto found = st.geoms.find(mesh);
+    if (found == st.geoms.end() || found->second->kept_tints() == nullptr) {
+        return {};
+    }
+    std::size_t first = 0;
+    for (const MeshRef* one : found->second->mesh_run()) {
+        if (one == mesh) {
+            return {found->second->kept_tints() + first, one->vertex_count()};
+        }
+        first += one->vertex_count();
+    }
+    return {};
+}
+
 // (round WORLDPAINT - rt_world_paint.h) The level's world paint decided for its sector tables' meshes - every world mesh
 // of its scenes, shown or hidden - and its light file's lamps: again when the level, the file's reading or the tables
 // change (the stores then written again - entry_state).
@@ -731,8 +754,29 @@ void decide_paint(State& st, const LevelLights& lights)
     std::vector<rt_world_paint::LevelMesh> meshes;
     meshes.reserve(st.sectors.size());
     for (const auto& [mesh, sector] : st.sectors) {
-        meshes.push_back({.mesh = mesh, .sector = sector});
+        meshes.push_back({.mesh = mesh, .sector = sector, .own_colours = own_colours(st, mesh)});
     }
+    // (round WORLDPAINT3) in one order whatever the tables' (their order is the meshes' addresses): by sector, then the
+    // mesh's place in its geometry - the rule's ties (two coplanar surfaces under a layer) fall the same way every run
+    const auto place = [&](const MeshRef* mesh) {
+        const auto found = st.geoms.find(mesh);
+        if (found == st.geoms.end()) {
+            return std::size_t{0};
+        }
+        const std::span<MeshRef*> run = found->second->mesh_run();
+        return static_cast<std::size_t>(std::find(run.begin(), run.end(), mesh) - run.begin());
+    };
+    std::ranges::sort(meshes, [&](const rt_world_paint::LevelMesh& a, const rt_world_paint::LevelMesh& b) {
+        if (a.sector != b.sector) {
+            return a.sector < b.sector;
+        }
+        if (place(a.mesh) != place(b.mesh)) {
+            return place(a.mesh) < place(b.mesh);
+        }
+        const uint32_t ma = a.mesh->material() != nullptr ? a.mesh->material()->checksum() : 0U;
+        const uint32_t mb = b.mesh->material() != nullptr ? b.mesh->material()->checksum() : 0U;
+        return ma != mb ? ma < mb : a.mesh->vertex_count() < b.mesh->vertex_count();
+    });
     rt_world_paint::decide(meshes, lights.found ? &lights.file : nullptr, &st.paint);
     ++st.paint_version;
 }
@@ -875,12 +919,13 @@ bool write_store(const VertexBufferData* buffer, Entry& entry, const LevelLights
         core::at(words, emitting.vertex) =
             rt::store_words(light.texels ? code : 0U, light.faces, rt::scaled(light.radiance, light.on));
     }
-    // (round WORLDPAINT - rt_world_paint.h) the level's own mesh's vertices whose colour is paint: the flags' red
+    // (round WORLDPAINT - rt_world_paint.h) the level's own mesh's vertices whose colour is paint: their paint (round
+    // WORLDPAINT3: its hue and brightness - the paint word)
     if (const auto painted = state().paint.find(entry.mesh);
         entry.object == nullptr && !entry.baked_shadow && painted != state().paint.end() && painted->second.size() == count) {
         for (std::size_t vi = 0; vi < count; ++vi) {
-            if (core::at(painted->second, vi) != 0 && core::at(core::at(words, vi), rt::kStoreFlagsWord) != 0U) {
-                core::at(core::at(words, vi), rt::kStoreFlagsWord) |= rt::kStorePaintFlags;
+            if (core::at(core::at(words, vi), rt::kStoreFlagsWord) != 0U) {
+                core::at(core::at(words, vi), rt::kStorePaintWord) = core::at(painted->second, vi);
             }
         }
     }

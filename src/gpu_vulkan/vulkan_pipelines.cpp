@@ -939,6 +939,11 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
                                                        .binding = kCelStreamBinding,
                                                        .format = VK_FORMAT_R32_UINT,
                                                        .offset = rt::kStoreEmitWord * 4};
+            // (round WORLDPAINT3: the paint word, a D3DCOLOR - engine/gfx/rt_world_paint.h paint_word)
+            core::at(attributes, attribute_count++) = {.location = kWorldPaintLocation,
+                                                       .binding = kCelStreamBinding,
+                                                       .format = VK_FORMAT_B8G8R8A8_UNORM,
+                                                       .offset = rt::kStorePaintWord * 4};
         }
         if (cel_input) {
             core::at(attributes, attribute_count++) = {.location = kCelFlagsLocation,

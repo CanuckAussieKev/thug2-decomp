@@ -271,7 +271,7 @@ vec4 hit_colour(HitVertices v, vec2 barycentrics)
 // The light store at the hit, as stored (the global unit - not x the frame's pre-exposure): the emission,
 // the lamp-texel code when the emission is a lamp drawn in a texture (the flags' blue - rt_lights.h lamp_texel_code; 0:
 // the whole surface emits), whether the mesh is hidden (the flags' alpha 128). False: no store there (none, or an
-// animated vertex). (engine/gfx/light_store.h: kStoreBytes a vertex - the flags, then the emission.)
+// animated vertex). (engine/gfx/light_store.h: kStoreBytes a vertex - the flags, the emission, the paint.)
 bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, out uint texels, out bool hidden)
 {
     GeometryRecord g = geometry_record(instance);
@@ -284,7 +284,7 @@ bool hit_store(uint instance, uint primitive, vec2 barycentrics, out vec3 emit, 
     }
     float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
     for (uint k = 0u; k < 3u; ++k) {
-        uint at = corners[k] * 8u; // (light_store.h kStoreBytes)
+        uint at = corners[k] * LIGHT_STORE_BYTES;
         uint flag_word = geometry_word(g.light_address, at);
         vec4 flags = unpackUnorm4x8(flag_word).zyxw;
         if (flags.a < 0.25) {
@@ -3834,27 +3834,27 @@ vec3 hit_own_colour(uint instance, uint primitive, vec2 barycentrics, vec3 linea
     }
     return linear_from_display(clamp(display_from_linear(linear) * 2.0 * hit_colour(v, barycentrics).rgb, 0.0, 1.0));
 }
-// (round WORLDPAINT - engine/gfx/rt_world_paint.h) A world surface painted by its vertex colours (its light store's
-// flags' red - light_store.h kStorePaintFlags, the same on a triangle's three corners): the composed colour `linear` with
-// the vertex colour's chromaticity at its luminance (world_paint), as the raster's relit draw makes it (ff_shaders.cpp
-// v_world_paint). Any other: as it is.
+// (round WORLDPAINT - engine/gfx/rt_world_paint.h) A world surface painted by its vertex colours (round WORLDPAINT3: its
+// light store's paint word - light_store.h kStorePaintWord, the level's own colour, the same on a triangle's three
+// corners): the composed colour `linear` with the paint's chromaticity at its luminance x its brightness (world_paint), as
+// the raster's relit draw makes it (ff_shaders.cpp v_world_paint). Any other: as it is.
 vec3 hit_world_paint(uint instance, uint primitive, vec2 barycentrics, vec3 linear)
 {
     GeometryRecord g = geometry_record(instance);
     uvec3 corners;
-    if ((g.flags & GEOMETRY_COLOUR) == 0u || !geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
+    if (!geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
         return linear;
     }
+    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    vec4 paint = vec4(0.0);
     for (uint k = 0u; k < 3u; ++k) {
-        if (((geometry_word(g.light_address, corners[k] * 8u) >> 16) & 255u) == 0u) {
+        uint word = geometry_word(g.light_address, corners[k] * LIGHT_STORE_BYTES + 8u);
+        if ((word >> 24) == 0u) {
             return linear;
         }
+        paint += unpackUnorm4x8(word).zyxw * weights[k];
     }
-    HitVertices v;
-    if (!hit_vertices(instance, primitive, v)) {
-        return linear;
-    }
-    return world_paint(linear, hit_colour(v, barycentrics).rgb);
+    return world_paint(linear, paint);
 }
 vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec2 uv, float vertex_alpha, vec3 a,
                   vec3 b, vec3 c, HitCone cone)
@@ -4000,7 +4000,7 @@ float emitter_faces(uint instance, uint primitive)
     }
     uint code = 0u;
     for (uint k = 0u; k < 3u; ++k) {
-        code |= (geometry_word(g.light_address, corners[k] * 8u) >> 8) & 3u; // (light_store.h: the flags' green)
+        code |= (geometry_word(g.light_address, corners[k] * LIGHT_STORE_BYTES) >> 8) & 3u; // (light_store.h: the flags' green)
     }
     return code == 3u ? 2.0 : (code == 2u ? -1.0 : 1.0);
 }
