@@ -1,5 +1,6 @@
 // goals::Objective, the goal base class: 0x00553E00-0x00557ABF (see objective.h).
 
+#include "game/skate/ported_career.h"
 #include "game/goals/objective.h"
 
 #include <cstdint>
@@ -284,7 +285,7 @@ void Objective::picked_up_countable()
     ++collected;
     args_->put_int(checksums::Name{kNumberCollected}, collected);
     if (args_->has_bare_flag(kUseHudCounter)) {
-        script::launch_script(kGoalUpdateCounter, args_.get(), nullptr, false, nullptr);
+        script::launch_script(ported_career::hook_script("goal_update_counter", kGoalUpdateCounter), args_.get(), nullptr, false, nullptr);
     }
 }
 

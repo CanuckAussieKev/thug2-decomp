@@ -1,6 +1,7 @@
 // goals::ObjectiveNpc: a goal's pro, 0x0055EB40-0x005600CF (see goal_ped.h).
 
 #include "game/goals/goal_ped.h"
+#include "game/skate/ported_career.h"
 
 #include <cstdint>
 #include <cstring>
@@ -299,7 +300,7 @@ void ObjectiveNpc::cut_previous_voice_line()
         return;
     }
     if (anim_object_ != 0U) {
-        script::stop_scripts_using_object_that_refer_to(object_named(anim_object_), kGoalPlayStream);
+        script::stop_scripts_using_object_that_refer_to(object_named(anim_object_), ported_career::hook_script("goal_play_stream", kGoalPlayStream));
     }
     audio::halt_stream(feed_);
     feed_ = 0;
@@ -375,7 +376,7 @@ void ObjectiveNpc::unload_anim_bank()
     }
     if (anim_object_ != 0U) {
         objects::GameEntity* object = object_named(anim_object_);
-        script::stop_scripts_using_object_that_refer_to(object, kGoalPlayStream);
+        script::stop_scripts_using_object_that_refer_to(object, ported_career::hook_script("goal_play_stream", kGoalPlayStream));
         script::StructPtr params = script::make_struct();
         params->put_name_key(checksums::Name{kType}, kPartialAnim);
         params->put_name_key(checksums::Name{kId}, kJawRotation);
@@ -414,7 +415,7 @@ void ObjectiveNpc::conceal(bool hide) const
     } else {
         Objective* goal = hub()->get_goal(objective_key_, 0);
         if (!goal || !goal->has_won()) {
-            script::launch_script(kGoalAddPedArrow, arrow.get(), nullptr, false, nullptr);
+            script::launch_script(ported_career::hook_script("goal_add_ped_arrow", kGoalAddPedArrow), arrow.get(), nullptr, false, nullptr);
         }
     }
 }
@@ -466,7 +467,7 @@ void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id
         }
     }
     script::Script* script =
-        script::spawn_script(kGoalPlayStream, play_params.get());
+        script::spawn_script(ported_career::hook_script("goal_play_stream", kGoalPlayStream), play_params.get());
     script->entity().assign_object(object);
 }
 

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <array>
 
+#include "game/skate/ported_career.h"
 #include "game/goals/objective.h"
 #include "game/goals/goal_calls.h"
 #include "game/goals/goal_names.h"
@@ -83,7 +84,7 @@ void Objective::no_combo_sequence_left()
     uint32_t id = 0;
     args_->read_hash_value(kGoalIdName, &id, 1);
     params->put_name_key(checksums::Name{kGoalIdChecksum}, id);
-    script::launch_script(kGoalNoValidKeyCombos, params.get(), nullptr, false, nullptr);
+    script::launch_script(ported_career::hook_script("goal_no_valid_key_combos", kGoalNoValidKeyCombos), params.get(), nullptr, false, nullptr);
 }
 
 // 0x005568B0

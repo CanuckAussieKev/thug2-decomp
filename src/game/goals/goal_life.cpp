@@ -605,10 +605,10 @@ bool Objective::set_flag(checksums::Name flag_name, int value, checksums::Name s
                 num_flags_set_ += counted ? 1 : -1;
             }
             if (counted && !args_->has_bare_flag(kNoFlagSound)) {
-                script::launch_script(kGoalGotFlagSound, nullptr, nullptr, false, nullptr);
+                script::launch_script(ported_career::hook_script("goal_got_flag_sound", kGoalGotFlagSound), nullptr, nullptr, false, nullptr);
             }
             if (args_->has_bare_flag(kUseHudCounter)) {
-                script::launch_script(kGoalUpdateCounter, args_.get(), nullptr, false, nullptr);
+                script::launch_script(ported_career::hook_script("goal_update_counter", kGoalUpdateCounter), args_.get(), nullptr, false, nullptr);
             }
             args_->put_int(checksums::Name{kNumFlagsSet}, num_flags_set_);
         }

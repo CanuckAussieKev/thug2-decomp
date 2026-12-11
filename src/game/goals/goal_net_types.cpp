@@ -1,6 +1,7 @@
 // The horse, network and race goals, 0x005608C0-0x0056123F (see goal_net_types.h).
 
 #include "game/goals/goal_net_types.h"
+#include "game/skate/ported_career.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -332,7 +333,7 @@ bool RaceObjective::advance_race_gate(uint32_t id)
         std::array<char, kScriptNameSize> script_name{};
         text::format_to(script_name, "%s_next_waypoint_script_id",
                         goal_name); // "%s_next_waypoint_script_id"
-        script::spawn_script(kRaceNextWaypoint, params.get(), {.id = checksums::hash_from_text(script_name.data())});
+        script::spawn_script(ported_career::hook_script("goal_race_next_waypoint", kRaceNextWaypoint), params.get(), {.id = checksums::hash_from_text(script_name.data())});
         params.reset();
         return true;
     }

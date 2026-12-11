@@ -12,6 +12,7 @@
 #include "base/core/dbg.h"
 #include "engine/memory/mem.h"
 #include "base/maths/vec4.h"
+#include "game/skate/ported_career.h"
 #include "game/goals/objective.h"
 #include "game/goals/goal_calls.h"
 #include "game/goals/goal_names.h"
@@ -341,7 +342,10 @@ bool Objective::step_to_next_waypoint()
         } else {
             waypoint->remove_flag(kQuickStart);
         }
-        script::spawn_script(args_->has_bare_flag(kHorse) ? kHorseSpotScript : kRaceSpotScript, waypoint);
+        const bool horse = args_->has_bare_flag(kHorse);
+        script::spawn_script(horse ? ported_career::hook_script("goal_horse_next_spot", kHorseSpotScript)
+                                   : ported_career::hook_script("goal_tour_next_spot", kRaceSpotScript),
+                             waypoint);
         waypoint->remove_flag(kQuickStart);
         return true;
     }

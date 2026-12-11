@@ -424,6 +424,21 @@ uint32_t flag_param(script::Struct* params)
 
 uint32_t active_career() { return state().career; }
 
+// (round C4RACE) The goal scripts the engine starts by name - the race's next waypoint, the horse's next spot, the
+// counter's update... - as the active career brings them: its entry's script_prefix + the name, when that script exists.
+uint32_t hook_script(const char* name, uint32_t original)
+{
+    static const uint32_t kScriptPrefix = name_hash("script_prefix");
+    const uint32_t career = state().career;
+    script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
+    const char* prefix = nullptr;
+    if (entry == nullptr || !entry->fetch_text(kScriptPrefix, &prefix, 0) || prefix == nullptr || prefix[0] == '\0') {
+        return original;
+    }
+    const uint32_t brought = name_hash((std::string(prefix) + name).c_str());
+    return script::script_exists(brought) ? brought : original;
+}
+
 script::Struct* thug2_goal_data()
 {
     State& s = state();

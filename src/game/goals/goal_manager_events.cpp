@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <array>
 
+#include "game/skate/ported_career.h"
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/goal_skate_line.h"
@@ -114,7 +115,7 @@ void GoalManager::land()
             const script::StructPtr check = script::make_struct();
             check->put_name_key(checksums::Name{kGoalIdChecksum}, goal->get_objective_key());
             check->put_int(checksums::Name{kLastScoreLanded}, score->pot_score());
-            script::launch_script(kHighComboCheckScore, check.get(), nullptr, false, nullptr);
+            script::launch_script(ported_career::hook_script("goal_highcombo_check_score", kHighComboCheckScore), check.get(), nullptr, false, nullptr);
         } else if (goal->fetch_args()->has_bare_flag(kScoreGoal)) {
             auto* skater = core::down_cast<objects::Rider>(skate_calls::get_home_rider());
             if (!skater) {

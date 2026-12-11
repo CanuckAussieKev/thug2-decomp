@@ -66,6 +66,12 @@ namespace ported_career {
 
 // The career being played (its id's checksum), 0: none.
 [[nodiscard]] uint32_t active_career();
+// (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
+// (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
+// source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
+// waypoints, horse spots, ped arrows... are its scripts, not THUG2's of the same name (or, for the horse and tour spots,
+// none at all).
+[[nodiscard]] uint32_t hook_script(const char* name, uint32_t original);
 // THUG2's goals' saved states (its saves' GoalManagerParams): the goal manager's, or while a career is active the ones
 // put aside.
 [[nodiscard]] script::Struct* thug2_goal_data();

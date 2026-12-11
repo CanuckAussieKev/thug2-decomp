@@ -335,7 +335,7 @@ void GoalManager::prepare_picked_objectives()
         if (!goal->is_picked()) {
             continue;
         }
-        script::launch_script(kGoalCreateProsetGeom, goal->fetch_args(), nullptr, false, nullptr);
+        script::launch_script(ported_career::hook_script("goal_create_proset_geom", kGoalCreateProsetGeom), goal->fetch_args(), nullptr, false, nullptr);
         goal->prepare_all();
     }
 }
