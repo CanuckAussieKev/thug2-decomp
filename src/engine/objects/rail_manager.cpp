@@ -922,7 +922,9 @@ void GrindRailHub::add_from_node_array(script::Array* nodes)
         return node_class == kRailNode || node_class == kClimbingNode;
     };
     num_ = 0;
-    for (uint32_t i = 0; i < nodes->extent(); ++i) {
+    // (NOT ORIGINAL: no node array - a model's .qb that defines none of its name, NodeTableResource::finish_loading -
+    // has no rails; the original read through the null array)
+    for (uint32_t i = 0; nodes && i < nodes->extent(); ++i) {
         auto* node = nodes->struct_at(i);
         if (!skipped(node) && is_rail(node)) {
             ++num_;

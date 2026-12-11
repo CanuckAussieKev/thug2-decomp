@@ -505,14 +505,20 @@ bool NodeTableResource::finish_loading(void* buffer, uint32_t size)
     std::array<char, kArrayNameSize> array_name{};
     level_nodes::make_node_array_name(args_, array_name);
     parse_qb_file(args_, buffer, size);
-    level_nodes::node_manager_instance()->add_node_array(level_nodes::node_array_checksum(args_), owned_);
-    log_unnamed_nodes(args_, array_name.data());
-    script::free_script_checksum_names();
     script::Array* nodes = script::fetch_list(array_name.data());
-    array_name_ = checksums::hash_from_text(array_name.data());
-    if (!nodes) { // NOT ORIGINAL - logged: the file had no node array of its name (offload copes)
-        get_log("node array: %s defines no %s", args_, array_name.data());
+    // NOT ORIGINAL - a file that defines no node array of its name holds none (null: the state the node array
+    // component's users already read as "no nodes of its own" - the trigger component's lookups fall back to the
+    // level's; its object hooks and rails are none), logged, and isn't added to the node manager: the original added
+    // it regardless and read through the null array (THUG2's own Veh_SUV.qb defines only Veh_SUV_MUSK_NodeArray - no
+    // level of THUG2's loads it as a Vehicle's model; a converted level's car did and crashed, round C4SCHCRASH)
+    if (nodes) {
+        level_nodes::node_manager_instance()->add_node_array(level_nodes::node_array_checksum(args_), owned_);
+        log_unnamed_nodes(args_, array_name.data());
+    } else {
+        get_log("node array: %s defines no %s - none (no object hooks or rails of its own)", args_, array_name.data());
     }
+    script::free_script_checksum_names();
+    array_name_ = checksums::hash_from_text(array_name.data());
     change_contents(nodes);
     nodes_ = static_cast<script::Array*>(get_data());
     close_file(file_ref());
