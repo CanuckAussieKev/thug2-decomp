@@ -468,6 +468,22 @@ void drafter_rules()
     expect(!rt::hot_material(bytes(117, 75, 11), 0.27F, false) && !rt::hot_material(bytes(117, 75, 11), 0.06F, true) &&
                !rt::hot_material(bytes(60, 38, 6), 0.06F, false),
            "not hot material: an orange texture's own colour, a light node's head, a dim orange (shaded, not glowing)");
+    // (round FOUNLOOK2) its temperature from its own colour: Planck's luminance, and the colours read back
+    const double at1450 = rt::blackbody_luminance(1450.0F);
+    const double at1750 = rt::blackbody_luminance(1750.0F);
+    expect(at1450 > 4200.0 && at1450 < 4600.0 && at1750 > 76000.0 && at1750 < 84000.0,
+           "a black body's luminance: ~4 450 cd/m^2 at 1450 K, ~80 000 at 1750 K");
+    constexpr double kUnitNits = 35000.0; // (about the game's unit: rt_sky.h unit_illuminance / pi)
+    const rt::HotGlow pool = rt::hot_glow(bytes(115, 101, 16), kUnitNits);
+    const rt::HotGlow bars = rt::hot_glow(bytes(117, 75, 11), kUnitNits);
+    const rt::HotGlow trench = rt::hot_glow(bytes(120, 82, 22), kUnitNits);
+    expect(bars.kelvin >= 1667.0F && bars.kelvin <= 1800.0F && trench.kelvin >= 1667.0F && trench.kelvin <= 1800.0F,
+           "hot glow: the furnace bars and the trench read as molten iron's pour (1 667 - 1 800 K)");
+    expect(pool.kelvin > bars.kelvin + 100.0F && pool.kelvin < 2200.0F && pool.nits > bars.nits,
+           "hot glow: the yellow pool hotter and brighter than the orange bars, below 2 200 K");
+    expect(std::abs(bars.nits - static_cast<float>(rt::blackbody_luminance(bars.kelvin) * rt::kHotEmissivity)) < 1.0F,
+           "hot glow: its luminance the black body's x the emissivity");
+    expect(rt::hot_glow({0.0F, 0.0F, 0.0F}, kUnitNits).kelvin == 0.0F, "hot glow: black has no temperature");
     expect(rt::high_bay_fitting(rt::LampFixture::kBulb, true, 9.4F) &&
                !rt::high_bay_fitting(rt::LampFixture::kBulb, false, 9.4F) &&
                !rt::high_bay_fitting(rt::LampFixture::kBulb, true, 5.8F) &&

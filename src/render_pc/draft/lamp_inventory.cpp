@@ -733,6 +733,7 @@ struct DraftCounts {
 struct RuleTexture {
     float chroma = 0.0F;
     float brightest = 1.0F;
+    std::array<float, 3> mean{1.0F, 1.0F, 1.0F}; // (round FOUNLOOK2) its texels' mean colour, display-referred (0 - 1)
 };
 RuleTexture rule_texture(const TextureImage* texture, std::map<const TextureImage*, RuleTexture>* kept)
 {
@@ -750,13 +751,20 @@ RuleTexture rule_texture(const TextureImage* texture, std::map<const TextureImag
         std::vector<float> lumas;
         lumas.reserve(image.texels.size());
         double chroma = 0.0;
+        std::array<double, 3> sum{};
         for (const std::array<uint8_t, 4>& t : image.texels) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(sum, k) += static_cast<double>(core::at(t, k)) / 255.0;
+            }
             const float most = std::max({t[0], t[1], t[2]});
             const float least = std::min({t[0], t[1], t[2]});
             chroma += most > 0.0F ? (most - least) / most : 0.0F;
             lumas.push_back(((0.2126F * t[0]) + (0.7152F * t[1]) + (0.0722F * t[2])) / 255.0F);
         }
         made.chroma = static_cast<float>(chroma / static_cast<double>(image.texels.size()));
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(made.mean, k) = static_cast<float>(core::at(sum, k) / static_cast<double>(image.texels.size()));
+        }
         constexpr double kBrightest = 0.999;
         const auto at = static_cast<std::ptrdiff_t>(kBrightest * static_cast<double>(lumas.size() - 1));
         std::ranges::nth_element(lumas, lumas.begin() + at);
@@ -1146,20 +1154,26 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         light.draft = draft_note(l);
         // (round GLAZING - lamp_fixtures.h) glowing metal, not a lamp; a hall's fitting a high bay
         if (rt::hot_material(vertex_colour, look.chroma, d.game_light != 0U)) {
+            // (round FOUNLOOK2) its temperature and luminance from its own colour as the original drew it
+            const std::array<float, 3> shown{vertex_colour[0] * look.mean[0], vertex_colour[1] * look.mean[1],
+                                             vertex_colour[2] * look.mean[2]};
+            const rt::HotGlow glow = rt::hot_glow(shown, static_cast<double>(unit_luminance));
             light.id = text::format("hot-metal-%zu", l.index);
             light.kelvin_given = true;
-            light.kelvin = rt::kHotKelvin;
+            light.kelvin = glow.kelvin;
             light.flux_lm = 0.0F;
             light.emitting_m2 = 0.0F;
-            light.luminance_nits = rt::kHotNits;
+            light.luminance_nits = std::round(glow.nits);
             light.pattern = rt::LightPattern::kTexels;
             light.on = {.kind = rt::LightSwitchKind::kAlways};
-            light.draft = note_with_rule(light.draft, text::format("hot material: vertex colour %.2f %.2f %.2f over a "
-                                                                   "texture of chroma %.2f - glowing metal, 1450 K",
-                                                                   static_cast<double>(vertex_colour[0]),
-                                                                   static_cast<double>(vertex_colour[1]),
-                                                                   static_cast<double>(vertex_colour[2]),
-                                                                   static_cast<double>(look.chroma)));
+            light.draft = note_with_rule(
+                light.draft, text::format("hot material: vertex colour %.2f %.2f %.2f over a texture of chroma %.2f "
+                                          "(mean %.2f %.2f %.2f) - glowing metal, %.0f K, %.0f cd/m^2",
+                                          static_cast<double>(vertex_colour[0]), static_cast<double>(vertex_colour[1]),
+                                          static_cast<double>(vertex_colour[2]), static_cast<double>(look.chroma),
+                                          static_cast<double>(look.mean[0]), static_cast<double>(look.mean[1]),
+                                          static_cast<double>(look.mean[2]), static_cast<double>(glow.kelvin),
+                                          static_cast<double>(light.luminance_nits)));
             ++counts.hot;
         } else if (const auto copies = high_bay_mounts.find(l.index); copies != high_bay_mounts.end() &&
                    rt::high_bay_fitting(static_cast<rt::LampFixture>(d.fixture), copies->second.roofed,
