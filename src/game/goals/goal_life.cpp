@@ -76,6 +76,8 @@ constexpr uint32_t kAlreadyAddedTrickslot = 0x65CA5FFC;   // already_added_trick
 constexpr uint32_t kJustAddedTrickslot = 0xB45FD352;      // just_added_trickslot
 constexpr uint32_t kGoalRewards = 0x67F6E334;             // goal_rewards
 constexpr uint32_t kRewardStat = 0xDE569045;              // reward_stat
+constexpr uint32_t kRewardCash = 0xF8578ADD;              // reward_cash
+constexpr uint32_t kCash = 0xF9461A46;                    // cash
 constexpr uint32_t kRewardGoal = 0x0232844A;              // Reward_Goal
 constexpr uint32_t kRewardPoints = 0xBAFFB052;            // reward_points
 constexpr uint32_t kSilentActivation = 0x2D4C5829;        // silent_activation
@@ -468,6 +470,15 @@ void Objective::get_unlock()
 // 0x00555DF0
 void Objective::get_prize_struct(script::Struct* rewards)
 {
+    // (round C4CASH: the reward cash of THPS4's goals - its reward function 0x004E9A10 gives the rewards' `cash` the
+    // goal's reward_cash, which THPS4's goal_give_rewards reads (GoalManager_AddCash). A goal's own goal_rewards entry
+    // or its registration's params carry it. No THUG2 goal has one.)
+    const auto give_reward_cash = [this](script::Struct* given) {
+        int cash = 0;
+        if (given->fetch_int_value(kRewardCash, &cash, 0) || args_->fetch_int_value(kRewardCash, &cash, 0)) {
+            given->put_int(checksums::Name{kCash}, cash);
+        }
+    };
     void* manager = objective_board();
     online::Hub* net = online::online_hub();
     // NOT ORIGINAL (round CAREER3e): in a ported career a won goal's points are the career's rule alone - the
@@ -505,16 +516,18 @@ void Objective::get_prize_struct(script::Struct* rewards)
             own->put_int(checksums::Name{kRewardStat}, 1);
         }
         rewards->append_structure_if_any(own);
+        give_reward_cash(rewards);
         return;
     }
     if (args_->has_bare_flag(kRewardStat)) {
         rewards->put_int(checksums::Name{kRewardStat}, 1);
-        return;
+    } else {
+        int stat = 0;
+        if (args_->fetch_int_value(kRewardStat, &stat, 0)) {
+            rewards->put_int(checksums::Name{kRewardStat}, stat);
+        }
     }
-    int stat = 0;
-    if (args_->fetch_int_value(kRewardStat, &stat, 0)) {
-        rewards->put_int(checksums::Name{kRewardStat}, stat);
-    }
+    give_reward_cash(rewards);
 }
 
 // 0x00555FB0

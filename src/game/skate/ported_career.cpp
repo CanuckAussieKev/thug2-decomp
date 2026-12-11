@@ -66,6 +66,9 @@ const uint32_t kFlags = name_hash("flags");
 const uint32_t kStats = name_hash("stats");
 const uint32_t kCareers = name_hash("ported_careers");
 const uint32_t kRewarded = name_hash("rewarded");
+const uint32_t kCashKey = name_hash("cash");
+const uint32_t kGoalCash = name_hash("goal_cash");
+const uint32_t kShowCashScript = name_hash("ported_career_show_cash");
 // (a goal's saved state - Objective::capture_save_block: beaten; a competition's - ContestObjective's: its medals and
 // the best place as its record)
 const uint32_t kHasBeaten = name_hash("hasBeaten");
@@ -74,7 +77,9 @@ const uint32_t kWinRecord = name_hash("win_record");
 // (version 2, round C3STATS: + stats; a version 1 file is read, its career's stats then the starting ones)
 // (version 3, round CAREERRESET: + rewarded - goal id -> its best medal, 0 none: the goals whose rewards were given;
 // an older file's record is its beaten goals - career_rewards::from_saved_goals)
-constexpr int kFileVersion = 3;
+// (version 4, round C4CASH: + cash - the career's money (THPS4's: its goals' and cash icons' pay). A version 3 file's
+// cash is what its rewarded goals paid: the career entry's goal_cash table, summed over its reward record)
+constexpr int kFileVersion = 4;
 constexpr int kFirstReadVersion = 1;
 // The skater stats a career owns: THUG2's ten (stat_names - classic mode reads them from the career's info, Rider::
 // set_stats_from_profile 0x00580BE0) and the stat points to spend on them (points_available).
@@ -96,6 +101,7 @@ struct Progress {
     bool pro = false;
     script::StructPtr stats = script::make_struct(); // the skater stats (kStatNames; empty: none kept)
     career_rewards::Record rewards;                   // (a career's: its goals rewarded - none for THUG2's)
+    int cash = 0;                                     // (a career's money)
 };
 
 struct State {
@@ -104,6 +110,7 @@ struct State {
     Progress thug2;               // THUG2's, put aside while a career is active
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
     career_rewards::Record rewards;                   // the active career's goals whose rewards were given
+    int cash = 0;                                     // (round C4CASH) the active career's money
 };
 
 State& state()
@@ -237,6 +244,7 @@ bool write_file()
         rewarded->put_int(checksums::Name{goal}, medal);
     }
     file->put_sub_struct(kRewarded, rewarded.get());
+    file->put_int(checksums::Name{kCashKey}, s.cash);
     if (s.own_stats) {
         take_stats(now.stats.get());
         file->put_sub_struct(kStats, now.stats.get());
@@ -255,8 +263,8 @@ bool write_file()
         get_log("ported career %08x: %s not written", s.career, path.c_str());
         return false;
     }
-    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded%s%s)", s.career, size,
-            now.points, now.beaten, s.rewards.goals().size(), s.own_stats ? "; stats " : "", s.own_stats ? stats_text(now.stats.get()).c_str() : "");
+    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s)", s.career, size,
+            now.points, now.beaten, s.rewards.goals().size(), s.cash, s.own_stats ? "; stats " : "", s.own_stats ? stats_text(now.stats.get()).c_str() : "");
     return true;
 }
 
@@ -282,6 +290,19 @@ std::vector<career_rewards::SavedGoal> saved_goals(script::Struct* goals)
         out.push_back(saved);
     }
     return out;
+}
+
+// (round C4CASH) What a goal pays in the career's cash: its entry's goal_cash table (goal id -> amount); 0 for a goal
+// not in it, and for a career without cash.
+int goal_cash(uint32_t career, uint32_t goal)
+{
+    script::Struct* entry = career_entry(career);
+    script::Struct* table = nullptr;
+    int amount = 0;
+    if (entry && entry->read_sub_struct(kGoalCash, &table, 0) && table) {
+        table->fetch_int_value(goal, &amount, 0);
+    }
+    return amount;
 }
 
 // The career's progress read from its file (an empty one when there is none or it can't be read).
@@ -341,8 +362,21 @@ Progress read_file(uint32_t career, script::Struct* flags)
         get_log("ported career %08x: a file without its reward record - its %zu beaten goals count as rewarded", career,
                 progress.rewards.goals().size());
     }
-    get_log("ported career %08x: loaded (version %d, %d goal points, %d goals beaten, %zu rewarded)", career, version,
-            progress.points, progress.beaten, progress.rewards.goals().size());
+    if (version >= 4) {
+        file->fetch_int_value(kCashKey, &progress.cash, 0);
+    } else {
+        // (a file from before the career had cash: what its rewarded goals paid, paid now - once, the file then written
+        // as version 4)
+        for (const auto& [goal, medal] : progress.rewards.goals()) {
+            progress.cash += goal_cash(career, goal);
+        }
+        if (progress.cash != 0) {
+            get_log("ported career %08x: a version %d file - its %zu rewarded goals pay $%d now", career, version,
+                    progress.rewards.goals().size(), progress.cash);
+        }
+    }
+    get_log("ported career %08x: loaded (version %d, %d goal points, %d goals beaten, %zu rewarded, $%d)", career,
+            version, progress.points, progress.beaten, progress.rewards.goals().size(), progress.cash);
     return progress;
 }
 
@@ -357,6 +391,7 @@ void end_active()
     s.career = 0;
     s.flags->get_clear();
     s.rewards.clear();
+    s.cash = 0;
     // (the level's goals are the career's: dropped as the level change's Cleanup drops them - 0x0059FE50 -, so a later
     // GoalManager_LevelUnload - skutils' change_level after the game mode changed - can't write their states into
     // THUG2's)
@@ -477,6 +512,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     Progress progress = read_file(career, s.flags.get());
     put(progress);
     s.rewards = progress.rewards;
+    s.cash = progress.cash;
     // The career's own stats (round C3STATS): THUG2's put aside, the career's saved ones - or, new (or saved before
     // careers kept stats), its starting ones - put on the skater.
     const script::StructPtr start = script::make_struct();
@@ -549,6 +585,7 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     if (s.career == career) {
         s.flags->get_clear();
         s.rewards.clear();
+        s.cash = 0;
         put(Progress{});
         const script::StructPtr start = script::make_struct();
         if (s.own_stats && start_stats(career, start.get())) {
@@ -596,6 +633,33 @@ bool cfunc_reset_level_goals(script::Struct* /*params*/, script::Context /*conte
     get_log("ported career %08x: the level's %zu goals reset (%d of them rewarded before - not again)", s.career,
             ids.size(), rewarded);
     return true;
+}
+
+// (round C4CASH) The career's money: THPS4's goals pay it (goal_give_rewards - the engine's reward struct carries `cash`
+// from a goal's reward_cash) and its cash icons (the level's pick-ups). Added once and saved at once; the overlay's
+// ported_career_show_cash then redraws the HUD's cash.
+bool cfunc_add_cash(script::Struct* params, script::Context /*context*/)
+{
+    State& s = state();
+    int amount = 0;
+    params->fetch_int_value(0U, &amount, 1);
+    if (s.career == 0U || amount <= 0) {
+        return false;
+    }
+    s.cash += amount;
+    get_log("ported career %08x: $%d added - $%d now", s.career, amount, s.cash);
+    write_file();
+    if (script::script_exists(kShowCashScript)) {
+        script::launch_script(kShowCashScript, nullptr, nullptr, false, nullptr);
+    }
+    return true;
+}
+
+// The career's money into the script's `cash` (the way GoalManager_GetNumberOfGoalPoints gives goal_points).
+bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
+{
+    context.args()->put_int(checksums::Name{kCashKey}, state().cash);
+    return state().career != 0U;
 }
 
 bool cfunc_goal_ever_won(script::Struct* params, script::Context /*context*/)
@@ -750,6 +814,8 @@ std::optional<CareerProgress> read_progress()
     entry->fetch_int_value(kPerGoal, &progress.per_goal, 0);
     goals::GoalManager* manager = goals::get_objective_board();
     progress.goal_points = manager->objective_score();
+    progress.has_cash = entry->has_entry_named(kGoalCash);
+    progress.cash = s.cash;
     progress.own_stats = s.own_stats;
     if (s.own_stats) {
         objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
@@ -841,6 +907,8 @@ void register_script_functions()
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},
         {.name = "PortedCareer_ResetLevelGoals", .function = &cfunc_reset_level_goals},
         {.name = "PortedCareer_GoalEverWon", .function = &cfunc_goal_ever_won},
+        {.name = "PortedCareer_AddCash", .function = &cfunc_add_cash},
+        {.name = "PortedCareer_GetCash", .function = &cfunc_get_cash},
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });

@@ -836,6 +836,10 @@ mirror::View ported_progress_view()
             read.goals.push_back({.text = text_tools::kProgressPoints, .mark = mirror::GoalMark::kNone, .reward = 0,
                                   .index = -1, .focusable = false, .value = std::to_string(career->goal_points)});
         }
+        if (career->has_cash) {
+            read.goals.push_back({.text = text_tools::kProgressCash, .mark = mirror::GoalMark::kNone, .reward = 0,
+                                  .index = -1, .focusable = false, .value = "$" + std::to_string(career->cash)});
+        }
         if (career->own_stats) {
             read.goals.push_back({.text = text_tools::kProgressStatPoints, .mark = mirror::GoalMark::kNone,
                                   .reward = 0, .index = -1, .focusable = false,

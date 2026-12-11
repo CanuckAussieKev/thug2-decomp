@@ -137,6 +137,7 @@ inline constexpr const char* kGoalReplay = "Replay";
 // (a career's GAME PROGRESS - the goals screen's look: its kicker, its points rows)
 inline constexpr const char* kProgressKicker = "Game progress";
 inline constexpr const char* kProgressPoints = "Career points";
+inline constexpr const char* kProgressCash = "Cash";
 inline constexpr const char* kProgressStatPoints = "Stat points to spend";
 inline constexpr const char* kProgressNone = "No career data.";
 inline constexpr const char* kHintContinue = "A Continue";
