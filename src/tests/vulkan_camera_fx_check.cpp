@@ -7,7 +7,10 @@
 //     tolerance (a 16-bit float's or a byte's rounding); each look's table at its grid points the look's formula; the
 //     looks doing what they say (warm warmer, cool cooler, bleach less saturated, skate video more); neutral with no
 //     vignette or grain: no pass;
-//   - the depth of field: a box at the focus in front of a far wall - the box's inside bit for bit as it was, the wall
+//   - the lens (engine/gfx/camera_lens.h): focal lengths from fields of view, a 50 mm f/2's circle against the thin
+//     lens's formula, the circle in pixels on both sides of the focus, two stops twice the circle, the rain's and
+//     snow's aperture drawing the same circle, values held in range, the cap; the skater camera's steps printed;
+//   - the depth of field (through a 135 mm's field of view): a box at the focus in front of a far wall - the box's inside bit for bit as it was, the wall
 //     blurred (its noise's spread down, its mean kept); focused on the wall instead: the box (now before the focus)
 //     blurred, the wall away from it untouched; no focus known, or under a menu: no pass;
 //   - the motion blur: the camera moved sideways between two frames over a flat wall (the motion from the depth and
@@ -42,6 +45,7 @@
 #include "base/core/checksums.h"
 #include "base/core/format.h"
 #include "base/core/parse_number.h"
+#include "engine/gfx/camera_lens.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/fisheye_lens.h"
@@ -828,6 +832,80 @@ void check_lens(render::Gpu& gpu, Tally* tally)
     settings({});
 }
 
+// The lens's maths (engine/gfx/camera_lens.h) - no device.
+void check_lens_maths(Tally* tally)
+{
+    namespace lens = render::lens;
+    text::print("the lens\n");
+    const auto close_to = [](double a, double b, double tolerance) { return std::abs(a - b) <= tolerance * std::max(std::abs(b), 1e-9); };
+    // the focal length of a field of view on the 36 mm sensor: 72 degrees across is a 24.8 mm wide angle, 39.6 a 50
+    tally->check(close_to(lens::focal_of_angle(72.0), 0.024774, 1e-3) && close_to(lens::focal_of_angle(39.5978), 0.05, 1e-3),
+                 text::format("focal lengths: 72 degrees %.2f mm, 39.6 degrees %.2f mm", lens::focal_of_angle(72.0) * 1000.0,
+                              lens::focal_of_angle(39.5978) * 1000.0));
+    // a 50 mm at f/2 focused at 3 m: a point at 10 m is a 0.2966 mm circle on the sensor (A f (d - s) / (d (s - f)))
+    const float x_50 = static_cast<float>(0.05 / 0.018);
+    const lens::ThinLens fifty = lens::thin_lens(x_50, 2.0F, static_cast<float>(3.0 * lens::kUnitsPerMetre), 2560.0F);
+    tally->check(close_to(fifty.focal, 0.05, 1e-5) && close_to(fifty.focus, 3.0, 1e-5) &&
+                     close_to(lens::coc_diameter(fifty, 10.0), 0.025 * 0.05 * 7.0 / (10.0 * 2.95), 1e-6),
+                 text::format("50 mm f/2 at 3 m: a point at 10 m %.4f mm across", lens::coc_diameter(fifty, 10.0) * 1000.0));
+    // the radius in pixels: 0 at the focus, half the diameter in the output's pixels on both sides, the far one's K
+    bool pixels_ok = std::abs(lens::coc_radius_pixels(fifty, static_cast<float>(3.0 * lens::kUnitsPerMetre))) < 1e-4F;
+    for (const double d : {0.5, 1.0, 2.0, 5.0, 30.0, 1000.0}) {
+        const double expected = 0.5 * lens::coc_diameter(fifty, d) * 2560.0 / lens::kSensorWidth * (d < 3.0 ? -1.0 : 1.0);
+        pixels_ok = pixels_ok && close_to(lens::coc_radius_pixels(fifty, static_cast<float>(d * lens::kUnitsPerMetre)), expected, 1e-4);
+    }
+    const double infinity = 0.5 * (0.025 * 0.05 / 2.95) * 2560.0 / lens::kSensorWidth;
+    tally->check(pixels_ok && close_to(lens::far_radius_pixels(fifty), infinity, 1e-5),
+                 text::format("the circle in pixels: the diameter's half, signed; infinity %.2f pixels", infinity));
+    // two stops (the f-number halved) double the circle
+    const lens::ThinLens wide = lens::thin_lens(x_50, 1.0F, static_cast<float>(3.0 * lens::kUnitsPerMetre), 2560.0F);
+    tally->check(close_to(lens::far_radius_pixels(wide), 2.0 * infinity, 1e-5), "f/1: twice f/2's circle");
+    // the rain's and snow's aperture draws the same circle: a x focal_px x |1/z - 1/s|
+    const float aperture = lens::defocus_aperture_units(fifty);
+    const double focal_px = fifty.focal * fifty.pixels_per_metre;
+    bool same = true;
+    for (const double d : {0.5, 2.0, 10.0, 100.0}) {
+        const double z = d * lens::kUnitsPerMetre;
+        const double s = fifty.focus * lens::kUnitsPerMetre;
+        same = same && close_to(static_cast<double>(aperture) * focal_px * std::abs((1.0 / z) - (1.0 / s)),
+                            std::abs(static_cast<double>(lens::coc_radius_pixels(fifty, static_cast<float>(z)))), 1e-4);
+    }
+    tally->check(same, text::format("the rain's and snow's defocus: the same circle (aperture %.3f units)", aperture));
+    // out of range: the f-number held to 0.7 - 32, a focus inside the lens held out
+    const lens::ThinLens held = lens::thin_lens(x_50, 0.2F, 0.0F, 2560.0F);
+    tally->check(held.f_number == static_cast<double>(lens::kLeastFNumber) && held.focus >= 2.0 * held.focal &&
+                     std::isfinite(lens::far_radius_pixels(held)),
+                 "an f-number of 0.2 held to 0.7, no focus held outside the lens");
+    tally->check(lens::circle_cap_pixels(1440.0F) == lens::kLeastCap && lens::circle_cap_pixels(2160.0F) > lens::kLeastCap &&
+                     vk::dof_tile_of(lens::circle_cap_pixels(2160.0F)) * 2 >= static_cast<int>(lens::circle_cap_pixels(2160.0F)),
+                 "the cap: 16 pixels up to 1440p, more at 4K, the near field's tile reaching it");
+    // the game's skater camera across 16:9 (an 18.6 mm lens - the game's log) focused 3.66 m out, 1920 pixels across:
+    // what the steps give
+    const auto skater = [](float f_number) {
+        return lens::thin_lens(18.6F / 18.0F, f_number, static_cast<float>(3.66 * lens::kUnitsPerMetre), 1920.0F);
+    };
+    for (const float n : {lens::kFNumberLow, lens::kFNumberMedium, lens::kFNumberHigh, lens::kFNumberMax}) {
+        const lens::ThinLens l = skater(n);
+        text::print("  f/%.1f, 18.6 mm focused at 3.66 m, 1920 across: radius at 2 m %.2f, 6 m %.2f, 10 m %.2f, 30 m %.2f, infinity %.2f pixels\n",
+                    static_cast<double>(n), static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(2.0 * lens::kUnitsPerMetre))),
+                    static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(6.0 * lens::kUnitsPerMetre))),
+                    static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(10.0 * lens::kUnitsPerMetre))),
+                    static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(30.0 * lens::kUnitsPerMetre))),
+                    static_cast<double>(lens::far_radius_pixels(l)));
+    }
+}
+
+// A view seen through a long lens (a 135 mm's field of view: the check's small target shows a lens's blur).
+render::rt::ViewDrawn telephoto(render::rt::ViewDrawn view)
+{
+    constexpr float kLongScale = 7.5F; // |P00| = 135 mm / 18 mm
+    auto& projection = view.camera.projection;
+    const float aspect = static_cast<float>(core::at(view.rect, 2)) / static_cast<float>(core::at(view.rect, 3));
+    core::at(core::at(projection, 0), 0) = kLongScale;
+    core::at(core::at(projection, 1), 1) = kLongScale * aspect;
+    return view;
+}
+
 void check_focus(render::Gpu& gpu, Tally* tally)
 {
     text::print("the depth of field\n");
@@ -835,15 +913,15 @@ void check_focus(render::Gpu& gpu, Tally* tally)
     const Picture picture = noise_picture(23U);
     const DepthBox box{.on = true, .box = {96, 32, 160, 96}, .z = kBoxZ};
     const auto run = [&](float focus, bool known, bool menu, Picture* held, Picture* got) {
-        render::rt::ViewDrawn view = view_of(targets, 0.0F);
+        render::rt::ViewDrawn view = telephoto(view_of(targets, 0.0F));
         view.focus_known = known;
         view.focus_distance = focus;
         view.menu = menu;
         return fill(gpu, targets, picture, held) && (run_frame(gpu, targets, view, kWall, box, false), read_colour(targets, got));
     };
-    settings({.dof = true, .dof_strength = 1.0F});
-    const float aperture = vk::kDofAperture * static_cast<float>(kHeight); // A at strength 1
-    const auto margin = static_cast<uint32_t>(std::ceil(aperture)) + 4;
+    settings({.dof = true, .dof_strength = render::lens::kFNumberMedium});
+    const float cap = render::lens::circle_cap_pixels(static_cast<float>(kHeight)); // the widest circle drawn
+    const auto margin = static_cast<uint32_t>(std::ceil(cap)) + 4;
     Picture held;
     Picture got;
     // focused on the box
@@ -901,7 +979,18 @@ void check_focus(render::Gpu& gpu, Tally* tally)
     tally->check(ran && box_after.deviation < box_before.deviation * 0.6,
                  text::format("focused on the wall: the box before it blurred (spread %.4f -> %.4f)", box_before.deviation,
                               box_after.deviation));
-    const uint32_t reach = margin + (2 * static_cast<uint32_t>(vk::kDofTile) * 2);
+    // round the box, where its blur spreads over the wall and stops: no band darker than it was
+    double darkest = 0.0;
+    for (uint32_t column = 40; column < 96; column += 2) {
+        const Region band{.left = column, .top = 8, .right = column + 2, .bottom = 120};
+        darkest = std::min(darkest, spread_of(got, band).mean - spread_of(held, band).mean);
+    }
+    for (uint32_t row = 0; row < 32; row += 2) {
+        const Region band{.left = 64, .top = row, .right = 192, .bottom = row + 2};
+        darkest = std::min(darkest, spread_of(got, band).mean - spread_of(held, band).mean);
+    }
+    tally->check(ran && darkest > -0.04, text::format("focused on the wall: round the box no band darker (at most %.4f)", darkest));
+    const uint32_t reach = margin + (2 * static_cast<uint32_t>(vk::dof_tile_of(cap)) * 2);
     tally->check(same_in(got, held, {.left = 0, .top = 0, .right = 96 - std::min(reach, 95U), .bottom = kHeight}),
                  "focused on the wall: the wall away from the box bit for bit as it was");
     // no focus known; under a menu
@@ -1008,7 +1097,7 @@ void measure_cost(render::Gpu& gpu, Tally* tally)
         tally->check(false, "the 2560x1440 targets");
         return;
     }
-    settings({.motion_blur = true, .motion_blur_strength = 1.0F, .dof = true, .dof_strength = 1.0F,
+    settings({.motion_blur = true, .motion_blur_strength = 1.0F, .dof = true, .dof_strength = render::lens::kFNumberMax,
               .grade = vk::GradeLook::kSkateVideo, .grade_vignette = 0.5F, .grade_grain = 0.5F});
     constexpr int kFrames = 12;
     for (int frame = 0; frame < kFrames; ++frame) {
@@ -1122,6 +1211,7 @@ int run(const Options& options, SDL_Window* window)
     render::Gpu& gpu = vk::gpu();
     check_off(gpu, &tally);
     check_grade(gpu, &tally);
+    check_lens_maths(&tally);
     check_focus(gpu, &tally);
     check_blur(gpu, &tally);
     check_lens(gpu, &tally);

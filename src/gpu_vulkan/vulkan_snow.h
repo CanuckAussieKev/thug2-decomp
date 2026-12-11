@@ -64,6 +64,7 @@ inline constexpr float kSnowFlakeLeast = 0.25F;    // a flake's radius (units: i
 inline constexpr float kSnowFlakeSpread = 0.6F;    // ... to this more (most flakes small: the spread x a share squared)
 inline constexpr float kSnowFlakeAlpha = 0.9F;     // a flake covering its whole disc
 inline constexpr float kSnowLeastPixels = 0.75F;   // a flake drawn at least this radius (pixels), fainter by its share
+// (with the depth of field on: its lens's aperture instead - vulkan_camera_fx.h view_defocus_aperture)
 inline constexpr float kSnowAperture = 0.15F;      // the lens's defocus: its aperture (units: an eye's, not a camera's) ...
 inline constexpr float kSnowFocus = 260.0F;        // ... focused this far when the camera's focus isn't known
 inline constexpr float kSnowNearClear = 40.0F;     // no flake drawn nearer the camera than this (faded in from 0.4 of it)
