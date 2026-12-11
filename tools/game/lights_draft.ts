@@ -236,11 +236,19 @@ export interface InstallResult {
     kept: string[]; // changed in the game folder since its install: the user's corrections, left as they are
 }
 
-// (round LD4b) The text a game folder's file `there` becomes when the repo's `text` is installed over it: the repo's, with
-// the game file's hand lights (and outside) merged in - an install never takes a hand edit away.
-export function installedText(there: string, text: string): string {
+// (round LD4b) The text a game folder's file `there` - changed in the game since its install - becomes when the repo's
+// `text` is installed over it (--force): the repo's, with the game file's hand lights (and outside, seals) merged in - an
+// install never takes a hand edit away. (round FOUNLOOK) `base`, the text as it was installed (.installed\): what the
+// game file still has of it is the repo's earlier version, not an edit - its outside and seals left out of the merge, so
+// the repo's new ones win (Foundry's "outside": "none" outlived the repo dropping it that way).
+export function installedText(there: string, text: string, base?: string): string {
     const old = readLightFile(there);
-    if (!old.lights.some(isHand) && old.outside === undefined) return text;
+    if (base !== undefined) {
+        const was = readLightFile(base);
+        if (old.outside === was.outside) delete old.outside;
+        if (JSON.stringify(old.seals ?? []) === JSON.stringify(was.seals ?? [])) delete old.seals;
+    }
+    if (!old.lights.some(isHand) && old.outside === undefined && !old.seals?.length) return text;
     const merged = mergeAroundHand(old, readLightFile(text));
     return merged.changed ? writeLightFile(merged.file) : text;
 }
@@ -272,7 +280,17 @@ export function install(from: string, game: string, force = false): InstallResul
                 result.kept.push(name);
                 continue;
             }
-            text = installedText(there, text);
+            // (round FOUNLOOK) unchanged since its install, the game's file is the repo's earlier version - nothing in it
+            // is the user's: the repo's replaces it whole. Merging around it carried the old file's "outside" over the
+            // new one (an install read its own earlier output as a hand edit).
+            if (changedThere) {
+                const baseFile = path.join(baseFolder, name);
+                text = installedText(
+                    there,
+                    text,
+                    fs.existsSync(baseFile) ? fs.readFileSync(baseFile, "utf-8") : undefined,
+                );
+            }
         }
         fs.writeFileSync(dest, text, "utf-8");
         record.files[name] = hash(text);
