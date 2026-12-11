@@ -444,6 +444,10 @@ void goal_won(uint32_t goal_id, int reward_points, int place)
         get_log("ported career %08x: goal %08x won again - rewarded before, no reward; its better medal kept (%d, was "
                 "%d)",
                 s.career, goal_id, place, outcome.medal_before);
+    } else if (career_rewards::is_medal(place) || career_rewards::is_medal(outcome.medal_before)) {
+        get_log("ported career %08x: goal %08x won again - rewarded before, no reward; medal %d, the kept one %d "
+                "stays",
+                s.career, goal_id, place, outcome.medal_before);
     } else {
         get_log("ported career %08x: goal %08x won again - rewarded before, no reward", s.career, goal_id);
     }
