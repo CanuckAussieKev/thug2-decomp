@@ -10,26 +10,25 @@
 #include <cstdint>
 #include <string>
 
-#include "base/core/api.h"
 
 namespace objects::jump_log {
 
 // The switch (read again after the settings file is written).
-THUG2_API bool on();
+bool on();
 // The name of a checksum, as the scripts spell it (0x%08X when unknown).
-THUG2_API std::string name_of(uint32_t checksum);
+std::string name_of(uint32_t checksum);
 // One line: "jump-log: f=<frame> <text>".
-THUG2_API void line(const std::string& text);
+void line(const std::string& text);
 // The events that matter: the jump button's press / release and "Ollied" (and the jump the skater announces).
-THUG2_API bool is_jump_event(uint32_t type);
+bool is_jump_event(uint32_t type);
 // The jump button's pad events (the pad input posts them to the skater).
 constexpr uint32_t kJumpDownEvent = 0x42717176;
 constexpr uint32_t kJumpUpEvent = 0xBBBEF674;
 
 // A release happened on the object `ident`: for the next kWindowFrames frames its scripts' starts and commands are
 // logged (at most kWindowLines lines). `why` names what opened it.
-THUG2_API void open_window(uint32_t ident, const char* why);
+void open_window(uint32_t ident, const char* why);
 // Once a frame: follows the switch (the script observer on / off) and closes the window when it has run out.
-THUG2_API void tick();
+void tick();
 
 } // namespace objects::jump_log
