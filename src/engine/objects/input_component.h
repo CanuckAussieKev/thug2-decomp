@@ -129,6 +129,7 @@ public:
     [[nodiscard]] bool disabled() const { return disabled_; }
     void set_disabled(bool value) { disabled_ = value; }
     [[nodiscard]] bool net_disabled() const { return net_disabled_; }
+    [[nodiscard]] bool input_events() const { return input_events_; }
 
 private:
     uint32_t last_events_{};    // +0x18 the buttons down last frame (their event bits)

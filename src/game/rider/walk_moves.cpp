@@ -4,6 +4,7 @@
 
 #include "base/core/layout_32bit.h"
 #include "game/rider/walk_physics.h"
+#include "game/rider/jump_log.h"
 
 #include <algorithm>
 #include <bit>
@@ -1125,9 +1126,11 @@ void FootMovement::get_jump()
             kWalkEvents0064c63c,
             &ledge_.feeler); // (the ground's jump triggers)
         if (halted(this)) {
+            skater::jump_log::walk_jump(this, "Walk_Jump", "a jump trigger at the ledge took it over", factor); // (not original)
             return;
         }
     }
+    skater::jump_log::walk_jump(this, "Walk_Jump", nullptr, factor); // (not original: [debug] jump_log)
     entity()->vel().y = walk_parameter(kJumpVelocity) * factor;
 
     maths::Vec4& heading = jump_.heading;
