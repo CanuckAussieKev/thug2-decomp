@@ -17,6 +17,13 @@
 //     coloured light stays coloured;
 //   - within a camera's working range, kAwbLeastKelvin - kAwbMostKelvin: past it the camera leaves the cast - a low-
 //     pressure sodium street (1 700 K) stays orange, as on a camera;
+//   - (round FOUNLOOK) only light a white illuminant could be votes: a sample whose light is warmer than the range's warm
+//     end (kAwbLeastKelvin - a glow: molten metal, fire, a sodium lamp) is left out of the sum, as a camera's AWB counts
+//     only the pixels inside its illuminant window (the "white point detection" zone of an image processor's AWB) - a
+//     bright glow in a daylit hall stays its own orange instead of pulling the whole picture's white toward it (THPS3's
+//     Foundry: the molten pool set the hall's white to ~3 500 K and the daylit walls went blue). The cool side has no
+//     such cut: skylight is a white illuminant at any temperature (past kAwbMostKelvin the range leaves the cast). Where
+//     nothing votes (a street lit by sodium alone) the sum of all of it is the estimate, as before;
 //   - over time as a camera's: exponential in mired (the reciprocal temperature - equal steps look equal), kAwbSeconds
 //     to 1 - 1/e of the way; a new view, a lighting cut or a camera cut starts at its target (as the exposure). Read
 //     from the denoised light, so a still camera's estimate is still: no pumping;
@@ -37,16 +44,22 @@ inline constexpr float kAwbDisplayKelvin = 6504.0F; // (D65's correlated colour 
 using AwbRgb = std::array<float, 3>;
 using AwbMatrix = std::array<std::array<float, 3>, 3>; // rows: out = M x in (linear Rec. 709)
 
-// An illuminant's (linear Rec. 709, any scale) target temperature: its CCT (McCamy's) held to the camera's range; 0 when
-// it has none (black, or no CCT - McCamy's outside 1 000 - 25 000 K).
+// A light's (linear Rec. 709, any scale) correlated colour temperature (McCamy's); 0 when it has none (black, or McCamy's
+// outside 1 000 - 25 000 K).
+[[nodiscard]] float awb_kelvin(const AwbRgb& light);
+// An illuminant's target temperature: its CCT held to the camera's range; 0 when it has none.
 [[nodiscard]] float awb_target_kelvin(const AwbRgb& illuminant);
+// (round FOUNLOOK) Whether a sample's light votes in the estimate: it has a CCT no warmer than kAwbLeastKelvin.
+[[nodiscard]] bool awb_votes(const AwbRgb& light);
+// The estimate from the sums of the voting samples' light and of all of it: the voters' target, else (none voted) all's.
+[[nodiscard]] float awb_estimate_kelvin(const AwbRgb& voted, const AwbRgb& all);
 // The adapted temperature `seconds` after `now` (K) toward `target` (K), exponential in mired.
 [[nodiscard]] float awb_adapt(float now, float target, float seconds);
 // CAT16 from the black body at `kelvin` (Kim et al.'s Planckian locus in xy) to D65, as a linear Rec. 709 matrix.
 [[nodiscard]] AwbMatrix awb_matrix(float kelvin);
 [[nodiscard]] AwbRgb awb_apply(const AwbMatrix& matrix, const AwbRgb& colour);
 
-// The GLSL twins (awb_target_kelvin, awb_adapt, awb_matrix as awb_rows: the matrix's rows), with AWB_LEAST_KELVIN,
+// The GLSL twins (awb_kelvin, awb_target_kelvin, awb_votes, awb_estimate_kelvin, awb_adapt, awb_matrix as awb_rgb_matrix), with AWB_LEAST_KELVIN,
 // AWB_MOST_KELVIN and AWB_SECONDS defined before it.
 extern const char* const kWhiteBalanceGlsl;
 

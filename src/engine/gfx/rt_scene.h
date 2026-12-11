@@ -501,7 +501,8 @@ struct ViewDrawn {
     // the front end, or the level editor owns it - the depth of field and the motion blur stay off. `game_blur`: the
     // game's own screen blur (SetScreenBlur, with DisableBlur=0) is on - the motion blur stands aside. `level`: the
     // level's main scene (its checksum; 0: none) - rt_grade=level's look. `focus_known` / `focus_distance`: how far
-    // along the view what the camera follows (the skater: focus_point below) is, in world units.
+    // along the view (ahead of the camera, positive) what the camera follows (the skater: focus_point below) is, in world
+    // units; not known when it isn't ahead or the view isn't drawn from the camera that follows it.
     bool menu = false;
     bool game_blur = false;
     uint32_t level = 0;
@@ -645,10 +646,13 @@ void set_view_lens(const ViewLens& lens);
 ViewLens view_lens();
 
 // (added by the camera effects) The point the game's camera follows (the skater camera's look-at, set each tick it
-// places itself; world units). focus_point gives it while it was set lately (half a second: a camera that stopped
-// following - a cut-scene, the viewer, a pause - leaves it stale), else false.
-void note_focus_point(const std::array<float, 3>& point);
-bool focus_point(std::array<float, 3>* point);
+// places itself, with where it put the camera; world units). focus_point gives it while it was set lately (half a
+// second: a camera that stopped following - a pause - leaves it stale) and only to the view drawn from that camera
+// (round FOUNLOOK): `drawn_camera` within a couple of units of where the noting camera was put this tick or the last (a
+// blended frame's camera lies between). Another camera showing the view - a cut-scene's, a goal's, the viewer's, a held
+// one - while the skater camera keeps placing itself has no focus: its subject isn't the skater. Else false.
+void note_focus_point(const std::array<float, 3>& point, const std::array<float, 3>& camera);
+bool focus_point(std::array<float, 3>* point, const std::array<float, 3>& drawn_camera);
 
 // --- The world's colour in floating point: the linear frame (added by the HDR round; round F) ----------------------
 // While hdr_colour() is true (the Vulkan Gpu: always - rt_hdr retired) the targets the world is drawn into hold 16-bit

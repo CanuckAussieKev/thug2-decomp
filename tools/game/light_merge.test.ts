@@ -166,6 +166,71 @@ test("install never overwrites a hand-marked light, even with --force", () => {
     }
 });
 
+test("install replaces its own earlier file whole: the repo dropping outside and changing seals reaches the game", () => {
+    // (round FOUNLOOK) Foundry: the install before put "outside": "none" there; the repo then dropped it (glazed windows,
+    // seals) - the next install kept the old outside, as if it were a hand edit, and the hall stayed sealed from daylight
+    const root = scratch();
+    try {
+        const repo = path.join(root, "repo");
+        const game = path.join(root, "game");
+        fs.mkdirSync(repo);
+        fs.mkdirSync(game);
+        const there = path.join(game, "thug2-decomp-lights", "4b7e41e2.json");
+        const seal = (id: string, y: number) => ({
+            id,
+            polygon: [
+                [0, y, 0],
+                [1, y, 0],
+                [1, y, 1],
+            ] as [number, number, number][],
+        });
+        fs.writeFileSync(
+            path.join(repo, "4b7e41e2.json"),
+            text(
+                file([light("tube-1", "11111111", 1, 1000, { by: "hand" })], {
+                    outside: "none",
+                    seals: [seal("old", 1)],
+                }),
+            ),
+        );
+        install(repo, game);
+        assert.equal(readLightFile(fs.readFileSync(there, "utf-8")).outside, "none");
+        fs.writeFileSync(
+            path.join(repo, "4b7e41e2.json"),
+            text(file([light("tube-1", "11111111", 1, 2000, { by: "hand" })], { seals: [seal("new", 2)] })),
+        );
+        assert.deepEqual(install(repo, game).copied, ["4b7e41e2.json"]);
+        const out = readLightFile(fs.readFileSync(there, "utf-8"));
+        assert.equal(out.outside, undefined, "the repo's dropped outside reaches the game");
+        assert.deepEqual(
+            out.seals?.map((s) => s.id),
+            ["new"],
+        );
+        assert.equal(
+            out.lights[0]!.flux_lm,
+            2000,
+            "the repo's own hand light, changed in the repo, installed as it is now",
+        );
+        // a game folder edit since that install: --force keeps the user's outside, takes the repo's seals
+        const edited = readLightFile(fs.readFileSync(there, "utf-8"));
+        edited.outside = "none";
+        fs.writeFileSync(there, text(edited));
+        fs.writeFileSync(
+            path.join(repo, "4b7e41e2.json"),
+            text(file([light("tube-1", "11111111", 1, 2000, { by: "hand" })], { seals: [seal("newer", 3)] })),
+        );
+        assert.deepEqual(install(repo, game, true).copied, ["4b7e41e2.json"]);
+        const forced = readLightFile(fs.readFileSync(there, "utf-8"));
+        assert.equal(forced.outside, "none", "the user's own outside kept");
+        assert.deepEqual(
+            forced.seals?.map((s) => s.id),
+            ["newer"],
+        );
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("pull brings a game folder's edits into the repo, marked; a second pull changes nothing", () => {
     const root = scratch();
     try {
