@@ -82,8 +82,11 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_Active",
     "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
+    "PortedCareer_CanReplayGoal",
+    "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
+    "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)
     "PreLoadStreamDone",
     "PrintSkaterStats",
     "PrintSkaterStats2",

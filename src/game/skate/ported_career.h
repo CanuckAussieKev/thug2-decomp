@@ -96,6 +96,8 @@ namespace ported_career {
 // goal_id / reward_points / career (its points, the levels it opens), later only a better medal kept -, then the
 // career saved.
 void goal_won(uint32_t goal_id, int reward_points, int place = 0);
+// (round C4REPLAY) A goal already beaten won again: nothing is given (logged), it stays beaten.
+void goal_won_again(uint32_t goal_id);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career.
 void game_mode_changed(bool ported);
 
@@ -148,6 +150,9 @@ bool cfunc_add_nodes(script::Struct* params, script::Context context);  // Porte
 bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
 bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon
+bool cfunc_can_replay_goals(script::Struct* params, script::Context context);  // PortedCareer_CanReplayGoals (round C4REPLAY)
+bool cfunc_can_replay_goal(script::Struct* params, script::Context context);   // PortedCareer_CanReplayGoal
+bool cfunc_pick_replay_goal(script::Struct* params, script::Context context);  // PortedCareer_PickReplayGoal
 
 bool cfunc_add_cash(script::Struct* params, script::Context context);   // PortedCareer_AddCash
 bool cfunc_get_cash(script::Struct* params, script::Context context);   // PortedCareer_GetCash

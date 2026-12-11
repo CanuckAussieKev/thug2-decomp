@@ -33,6 +33,7 @@
 #include <gsl/pointers>
 #include "game/goals/goal_manager.h"
 #include "game/goals/objective.h"
+#include "game/online/net_game_state.h"
 #include "game/rider/rider.h"
 #include "game/skate/career.h"
 #include "game/skate/career_rewards.h"
@@ -504,6 +505,11 @@ void goal_won(uint32_t goal_id, int reward_points, int place)
     write_file();
 }
 
+void goal_won_again(uint32_t goal_id)
+{
+    get_log("ported career %08x: goal %08x won again (already beaten) - no reward, still beaten", state().career, goal_id);
+}
+
 void game_mode_changed(bool ported)
 {
     if (!ported) {
@@ -717,6 +723,63 @@ bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
 {
     context.args()->put_int(checksums::Name{kCashKey}, state().cash);
     return state().career != 0U;
+}
+
+// (round C4REPLAY) Whether a goal can be started from the pause menu's REPLAY GOAL: a ported career is running, no
+// network game, no competition under way (its heats are a run of their own) and the goal manager lets a goal start (it
+// doesn't while a goal's start is being played).
+static bool can_replay_goals()
+{
+    if (state().career == 0U || online::online_hub()->in_net_game()) {
+        return false;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    return manager->start_allowed() && manager->get_active_competition() == nullptr;
+}
+
+bool cfunc_can_replay_goals(script::Struct* /*params*/, script::Context /*context*/) { return can_replay_goals(); }
+
+// A goal REPLAY GOAL can start: unlocked (THPS4's own unlock rules - the goal manager's latch) and found - beaten, or
+// seen at its giver (the goals screen's NOT FOUND ones are not offered yet).
+static goals::Objective* replayable_goal(uint32_t id)
+{
+    if (id == 0U || !can_replay_goals()) {
+        return nullptr;
+    }
+    goals::Objective* goal = goals::get_objective_board()->goals().get_pull(id);
+    return goal != nullptr && !goal->is_latched() && (goal->has_won() || goal->has_seen()) ? goal : nullptr;
+}
+
+static uint32_t goal_name_param(script::Struct* params)
+{
+    static const uint32_t kNameParam = name_hash("name");
+    uint32_t id = 0;
+    params->read_hash_value(kNameParam, &id, 0);
+    return id;
+}
+
+// PortedCareer_CanReplayGoal name=<goal id> - condition: the goal can be replayed now (the goal list shows the others
+// as locked / not found, not focusable).
+bool cfunc_can_replay_goal(script::Struct* params, script::Context /*context*/)
+{
+    return replayable_goal(goal_name_param(params)) != nullptr;
+}
+
+// PortedCareer_PickReplayGoal name=<goal id>: the goal the pause menu's REPLAY GOAL chose becomes the career's last goal,
+// so the game's own retry (the career's RetryCurrentGoal: required tricks, every goal deactivated, the goal started
+// again by the same path as RETRY LAST GOAL) starts it. False - nothing changed - when it can't be replayed now. The
+// reward record (ported_career_goal_won) is not touched: a goal that gave its rewards doesn't give them again.
+bool cfunc_pick_replay_goal(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t id = goal_name_param(params);
+    goals::Objective* goal = replayable_goal(id);
+    if (goal == nullptr) {
+        get_log("ported career: replay of goal %08x refused (not now, locked, not found or no such goal)", id);
+        return false;
+    }
+    goals::get_objective_board()->set_previous_objective(id);
+    get_log("ported career: goal %08x chosen to replay (%s)", id, goal->has_won() ? "beaten" : "not beaten");
+    return true;
 }
 
 bool cfunc_goal_ever_won(script::Struct* params, script::Context /*context*/)
@@ -977,6 +1040,9 @@ void register_script_functions()
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},
         {.name = "PortedCareer_ResetLevelGoals", .function = &cfunc_reset_level_goals},
         {.name = "PortedCareer_GoalEverWon", .function = &cfunc_goal_ever_won},
+        {.name = "PortedCareer_CanReplayGoals", .function = &cfunc_can_replay_goals}, // (round C4REPLAY)
+        {.name = "PortedCareer_CanReplayGoal", .function = &cfunc_can_replay_goal},
+        {.name = "PortedCareer_PickReplayGoal", .function = &cfunc_pick_replay_goal},
         {.name = "PortedCareer_AddCash", .function = &cfunc_add_cash},
         {.name = "PortedCareer_GetCash", .function = &cfunc_get_cash},
         {.name = "PortedCareer_SpendCash", .function = &cfunc_spend_cash}, // (round C4CASHLVL)
