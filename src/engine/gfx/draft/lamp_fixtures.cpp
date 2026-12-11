@@ -1,6 +1,7 @@
 // NOT ORIGINAL - (round L) lamps by physics: see lamp_fixtures.h.
 #include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
+#include "engine/gfx/rt_display.h"
 
 #include <algorithm>
 #include <array>
@@ -155,6 +156,72 @@ bool hot_material(const std::array<float, 3>& vertex_colour, float texture_chrom
         return false;
     }
     return g >= kHotGreenLeast * r && g <= kHotGreenMost * r && b < kHotMostBlue * r;
+}
+
+namespace {
+// (Wyman, Sloan and Shirley 2013, "Simple Analytic Approximations to the CIE XYZ Color Matching Functions": a piecewise
+// Gaussian of different widths either side of its peak)
+double lobe(double nm, double peak, double below, double above)
+{
+    const double t = (nm - peak) / (nm < peak ? below : above);
+    return std::exp(-0.5 * t * t);
+}
+double photopic(double nm) { return (0.821 * lobe(nm, 568.8, 46.9, 40.5)) + (0.286 * lobe(nm, 530.9, 16.3, 31.1)); }
+} // namespace
+
+double blackbody_luminance(float kelvin)
+{
+    constexpr double kPlanck = 6.62607015e-34;
+    constexpr double kLight = 2.99792458e8;
+    constexpr double kBoltzmann = 1.380649e-23;
+    constexpr double kLumensPerWatt = 683.0;
+    constexpr int kFirstNm = 360;
+    constexpr int kLastNm = 830;
+    const auto t = static_cast<double>(kelvin);
+    if (!(t > 0.0)) {
+        return 0.0;
+    }
+    double sum = 0.0;
+    for (int nm = kFirstNm; nm <= kLastNm; ++nm) {
+        const double metres = nm * 1e-9;
+        const double radiance = 2.0 * kPlanck * kLight * kLight /
+                                (std::pow(metres, 5.0) * std::expm1(kPlanck * kLight / (metres * kBoltzmann * t)));
+        sum += radiance * 1e-9 * photopic(nm); // (W / sr / m^2 per nanometre, 1 nm steps)
+    }
+    return kLumensPerWatt * sum;
+}
+
+HotGlow hot_glow(const std::array<float, 3>& shown, double unit_nits)
+{
+    const float shown_most = std::max({shown[0], shown[1], shown[2]});
+    if (!(shown_most > 0.0F) || !(unit_nits > 0.0)) {
+        return {};
+    }
+    HotGlow best;
+    double best_distance = 0.0;
+    for (float kelvin = kHotLeastKelvin; kelvin <= kHotMostKelvin; kelvin += kHotKelvinStep) {
+        const double nits = blackbody_luminance(kelvin) * static_cast<double>(kHotEmissivity);
+        const std::array<float, 3> hue = blackbody_colour(kelvin); // (luma 1)
+        std::array<double, 3> drawn{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double linear = std::min(static_cast<double>(core::at(hue, k)) * nits / unit_nits, 1.0);
+            core::at(drawn, k) = display_from_linear(linear);
+        }
+        const double drawn_most = std::max({drawn[0], drawn[1], drawn[2]});
+        if (!(drawn_most > 0.0)) {
+            continue;
+        }
+        double distance = 0.0;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double d = (core::at(drawn, k) / drawn_most) - static_cast<double>(core::at(shown, k) / shown_most);
+            distance += d * d;
+        }
+        if (best.kelvin == 0.0F || distance < best_distance) {
+            best = {.kelvin = kelvin, .nits = static_cast<float>(nits)};
+            best_distance = distance;
+        }
+    }
+    return best;
 }
 
 bool high_bay_fitting(LampFixture kind, bool roofed, float copies_mount)

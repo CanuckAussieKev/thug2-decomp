@@ -57,6 +57,8 @@ layout(set = 0, binding = 2) uniform sampler2D u_b;
 
 float finite(float c) { return c >= 0.0 ? min(c, 1.0) : 0.0; } // (not a number fails the comparison: 0)
 vec3 finite3(vec3 c) { return vec3(finite(c.r), finite(c.g), finite(c.b)); }
+float finite_light(float c) { return c >= 0.0 ? min(c, 65504.0) : 0.0; }
+vec3 finite_light3(vec3 c) { return vec3(finite_light(c.r), finite_light(c.g), finite_light(c.b)); }
 
 uint hash(uint x)
 {
@@ -87,6 +89,12 @@ vec3 source_at(vec2 local)
 {
     vec2 at = clamp(local, vec2(0.5), vec2(pc.rect.zw) - 0.5) + vec2(pc.rect.xy);
     return finite3(textureLod(u_source, at / vec2(textureSize(u_source, 0)), 0.0).rgb);
+}
+// The same as linear light (a pass before the tone mapping): its channels kept past 1
+vec3 source_light_at(vec2 local)
+{
+    vec2 at = clamp(local, vec2(0.5), vec2(pc.rect.zw) - 0.5) + vec2(pc.rect.xy);
+    return finite_light3(textureLod(u_source, at / vec2(textureSize(u_source, 0)), 0.0).rgb);
 }
 )";
 
@@ -631,6 +639,11 @@ void release_common(Backend& state)
 // --- the processor twins' helpers ------------------------------------------------------------------------------------
 
 float finite(float value) { return value >= 0.0F ? std::min(value, 1.0F) : 0.0F; }
+float finite_light(float value) { return value >= 0.0F ? std::min(value, kHalfMost) : 0.0F; }
+FilmRgb finite_light3(const FilmRgb& colour)
+{
+    return {finite_light(core::at(colour, 0)), finite_light(core::at(colour, 1)), finite_light(core::at(colour, 2))};
+}
 
 FilmRgb finite3(const FilmRgb& colour)
 {

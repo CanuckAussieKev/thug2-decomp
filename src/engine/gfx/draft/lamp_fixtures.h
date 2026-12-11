@@ -158,18 +158,40 @@ inline constexpr float kFilamentKelvin = 3500.0F;
 // with no colour of its own (its mean chroma, (max - min) / max a texel, under kHotTextureChroma: a grey gradient), and
 // no light node of the level's: glowing metal (Foundry's molten pool 115,101,16, the furnace's bars 117,75,11, the trench
 // 120,82,22, the ladle 112,71,28 over the 219132d9 / 4c55b59f gradients), not a lamp. It emits as glowing metal does: a
-// black body at kHotKelvin x its emissivity - Planck's radiance x V(lambda) at 1450 K is 4 331 cd/m^2, x an oxidised
-// melt's emissivity 0.4 (steel's surface 0.3 - 0.5): kHotNits - over its lamp texels.
+// black body x its emissivity (kHotEmissivity: an oxidised melt's, steel's surface 0.3 - 0.5), at the temperature
+// hot_glow reads from its own colour (round FOUNLOOK2; before, one kHotKelvin 1450 K / 1700 cd/m^2 for every glow).
 inline constexpr float kHotLeastBright = 0.8F;
 inline constexpr float kHotGreenLeast = 0.4F;
 inline constexpr float kHotGreenMost = 0.95F;
 inline constexpr float kHotMostBlue = 0.35F;
 inline constexpr float kHotTextureChroma = 0.12F;
-inline constexpr float kHotKelvin = 1450.0F;
-inline constexpr float kHotNits = 1700.0F;
+inline constexpr float kHotEmissivity = 0.4F;
 // `vertex_colour`: the surface's mean vertex colour (1: the game's full brightness, 128); `texture_chroma`: its texture's
 // mean chroma (0 - 1; untextured 0); `light_node`: one of the level's light nodes is its light.
 [[nodiscard]] bool hot_material(const std::array<float, 3>& vertex_colour, float texture_chroma, bool light_node);
+// (round FOUNLOOK2) A perfect black body's luminance at `kelvin` (cd/m^2): Planck's radiance x the photopic V(lambda)
+// (CIE 1931's y-bar in Wyman, Sloan and Shirley's 2013 fit, 360 - 830 nm) x 683 lm/W - 1450 K about 4 450, 1750 K about
+// 80 000, 2000 K about 465 000.
+[[nodiscard]] double blackbody_luminance(float kelvin);
+// (round FOUNLOOK2) A hot material's temperature and luminance from the colour the original drew it in. The original's
+// picture is its 8-bit display: linear light in the game's unit (rt_sky.h: 1 a white diffuser under the reference day,
+// `unit_nits` cd/m^2), each channel clipped at its white, shown through the display's 2.2 power - so its colour of a glow
+// is what that camera shows of the glowing surface, not the glow's chromaticity (a black body's chromaticity fitted to
+// Foundry's yellow pool is ~3 500 K - above iron's boiling point - and its luminance millions of cd/m^2). The
+// temperature is the one whose black body (light_file.h blackbody_colour, kHotLeastKelvin - kHotMostKelvin, every
+// kHotKelvinStep) x kHotEmissivity x blackbody_luminance, shown so, is nearest the colour (each scaled to its brightest
+// channel: the hue and the clipping, not the texture's shading); its luminance that black body's x the emissivity. A
+// brighter glow clips its red sooner and shows yellower: Foundry's furnace bars (117,75,11), its trench and ladle read
+// ~1 700 K - the pour of molten iron, 1 700 - 1 750 K -, its yellow pool (115,101,16) ~1 930 K.
+// `shown`: the surface's colour as the original drew it (display-referred: its vertex colour x its texture's).
+inline constexpr float kHotLeastKelvin = 1667.0F; // (Kim et al.'s locus - blackbody_colour - starts here)
+inline constexpr float kHotMostKelvin = 4000.0F;
+inline constexpr float kHotKelvinStep = 5.0F;
+struct HotGlow {
+    float kelvin = 0.0F;
+    float nits = 0.0F; // its luminance (cd/m^2): the black body's x kHotEmissivity
+};
+[[nodiscard]] HotGlow hot_glow(const std::array<float, 3>& shown, double unit_nits);
 // A hall's fitting: a lamp of a kind that isn't a sign's or a neon's, roofed (world geometry straight above it within
 // kRoofReach) and its fixture's copies hung kHighBayMount or more over the floor under them (their median - the same
 // fitting is one kind wherever it hangs: a copy over a raised deck is the hall's high bay still) - a high bay, whatever

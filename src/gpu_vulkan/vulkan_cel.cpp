@@ -88,7 +88,8 @@ layout(location = 0) out vec4 o_colour;
 
 const float kSky = 1.0e9;
 
-float finite(float c) { return c >= 0.0 ? min(c, 1.0) : 0.0; }
+// (round FOUNLOOK2: the outlines are drawn on the frame's linear light, before the tone mapping - kept past 1)
+float finite(float c) { return c >= 0.0 ? min(c, 65504.0) : 0.0; }
 
 float depth_at(ivec2 p)
 {
