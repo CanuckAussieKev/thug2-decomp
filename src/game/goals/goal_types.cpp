@@ -187,9 +187,13 @@ void ContestObjective::mark_won()
 bool ContestObjective::get_win()
 {
     args()->put_name_key(checksums::Name{kNoName}, kJustWonGoal);
+    // NOT ORIGINAL (round C4COMPOLLIE): the engaged bit is cleared before the deactivate hook, as Objective::disengage
+    // does (the original cleared it after): the hook puts the skater back, and its OnGroundExceptions took Ollied away
+    // while an engaged goal's clock was at 0 (GoalManager_GoalShouldExpire) - the won competition's, at 0 for the whole
+    // judging - so a skater put back by the win never ollied again.
+    clear_engaged_bit();
     invoke_hook_script(kDeactivateScript);
     args()->remove_flag(kJustWonGoal);
-    clear_engaged_bit();
     if (!online::net_game_state().online_hub()->in_net_game()) {
         const modules::Contest* competition = the_competition();
         int place = kLastPlace;
@@ -240,6 +244,10 @@ bool ContestObjective::get_win()
         }
         ported_career::goal_won(get_objective_key(), get_reward_points(), place);
     }
+    // NOT ORIGINAL (round C4COMPOLLIE): the won competition leaves the engaged goals' list. The original's win leaves the
+    // goal in it (GoalManager_DeactivateGoal: disengage, only for an engaged goal, never took it out), its clock at 0.
+    // (A lost competition goes through disengage, which ends with this.)
+    leave_engaged_list();
     return true;
 }
 

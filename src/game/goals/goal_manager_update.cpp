@@ -316,7 +316,8 @@ bool cfunc_goal_manager_add_view_goals_list(script::Struct* /*params*/, script::
     return true;
 }
 
-// 0x0055E8E0: an active goal is expired (the count asked again after each).
+// 0x0055E8E0: an active goal is expired (the count asked again after each). NOT ORIGINAL (round C4COMPOLLIE): an engaged
+// one - a goal being disengaged (its deactivate script running, the engaged bit cleared) isn't waiting to expire.
 bool cfunc_goal_manager_goal_should_expire(script::Struct* /*params*/, script::Context /*context*/)
 {
     GoalManager* manager = get_objective_board();
@@ -324,7 +325,8 @@ bool cfunc_goal_manager_goal_should_expire(script::Struct* /*params*/, script::C
         return false;
     }
     for (int i = 0; i < manager->count_live_goals(true); ++i) {
-        if ((manager->get_engaged_objective(i))->has_run_out()) {
+        Objective* goal = manager->get_engaged_objective(i);
+        if (goal->is_operative() && goal->has_run_out()) {
             return true;
         }
     }

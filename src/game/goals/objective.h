@@ -339,6 +339,9 @@ public:
     // (unless kept), the deactivate script, testing_goal; not won: the skater readied, and with `reset_tree` the root
     // made ready again; unlinked. (`unused` isn't read.) False if it wasn't active.
     virtual bool disengage(bool unused, bool reset_tree);
+    // NOT ORIGINAL (round C4COMPOLLIE): the goal's node out of the engaged goals' list (nothing if it isn't in it) - what
+    // disengage ends with, for a goal that ended another way (a competition's win clears the engaged bit itself).
+    void leave_engaged_list();
     // 0x005576D0 (vtable +0x3C): won. With a child: the child started instead. Otherwise the record (score - the
     // custom one, high combo or total - or time), the rewards (first win, not in a net game), the success script,
     // deactivated, marked won, the cash / chapter (career) or the counter (classic). True.
