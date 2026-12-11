@@ -110,6 +110,71 @@ float hue_angle(const PaintChroma& a, const PaintChroma& b)
     return std::acos(std::clamp(((ax * bx) + (ay * by)) / (la * lb), -1.0F, 1.0F)) * kDegrees;
 }
 
+std::array<float, 3> minus(const std::array<float, 3>& a, const std::array<float, 3>& b)
+{
+    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+}
+std::array<float, 3> cross(const std::array<float, 3>& a, const std::array<float, 3>& b)
+{
+    return {(a[1] * b[2]) - (a[2] * b[1]), (a[2] * b[0]) - (a[0] * b[2]), (a[0] * b[1]) - (a[1] * b[0])};
+}
+float length(const std::array<float, 3>& a) { return std::sqrt((a[0] * a[0]) + (a[1] * a[1]) + (a[2] * a[2])); }
+
+// (round WORLDPAINT2) The level's water surfaces by where they are over the ground (x, z cells of kPaintSurroundings):
+// whether a point lies under one - a water triangle straight above it, higher there by more than kPaintWaterGap.
+class WaterAbove {
+public:
+    void add(const std::array<float, 3>& a, const std::array<float, 3>& b, const std::array<float, 3>& c)
+    {
+        const float area = ((b[0] - a[0]) * (c[2] - a[2])) - ((c[0] - a[0]) * (b[2] - a[2]));
+        const std::array<float, 3> n = cross(minus(b, a), minus(c, a));
+        const float twice_area = length(n);
+        if (!(std::fabs(area) > kLeastArea) || !(std::fabs(n[1]) >= kPaintWaterFacingUp * twice_area)) {
+            return; // (not facing up: a waterfall's face, a dome's side - no water over anything)
+        }
+        const auto index = static_cast<uint32_t>(triangles_.size());
+        triangles_.push_back({a, b, c});
+        const int32_t x0 = cell(std::min({a[0], b[0], c[0]}));
+        const int32_t x1 = cell(std::max({a[0], b[0], c[0]}));
+        const int32_t z0 = cell(std::min({a[2], b[2], c[2]}));
+        const int32_t z1 = cell(std::max({a[2], b[2], c[2]}));
+        for (int32_t x = x0; x <= x1; ++x) {
+            for (int32_t z = z0; z <= z1; ++z) {
+                cells_[{x, 0, z}].push_back(index);
+            }
+        }
+    }
+    [[nodiscard]] bool empty() const { return triangles_.empty(); }
+    [[nodiscard]] bool under(const std::array<float, 3>& p) const
+    {
+        const auto at = cells_.find({cell(p[0]), 0, cell(p[2])});
+        if (at == cells_.end()) {
+            return false;
+        }
+        for (const uint32_t index : at->second) {
+            const std::array<std::array<float, 3>, 3>& t = core::at(triangles_, index);
+            // barycentric in the ground plane (x, z); the water's height there
+            const float d = ((t[1][0] - t[0][0]) * (t[2][2] - t[0][2])) - ((t[2][0] - t[0][0]) * (t[1][2] - t[0][2]));
+            const float u = (((p[0] - t[0][0]) * (t[2][2] - t[0][2])) - ((t[2][0] - t[0][0]) * (p[2] - t[0][2]))) / d;
+            const float v = (((t[1][0] - t[0][0]) * (p[2] - t[0][2])) - ((p[0] - t[0][0]) * (t[1][2] - t[0][2]))) / d;
+            if (u < 0.0F || v < 0.0F || u + v > 1.0F) {
+                continue;
+            }
+            const float height = t[0][1] + (u * (t[1][1] - t[0][1])) + (v * (t[2][1] - t[0][1]));
+            if (height > p[1] + kPaintWaterGap && height <= p[1] + kPaintWaterDepth) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    static constexpr float kLeastArea = 1.0e-3F;
+    static int32_t cell(float v) { return static_cast<int32_t>(std::floor(v / kPaintSurroundings)); }
+    std::vector<std::array<std::array<float, 3>, 3>> triangles_;
+    std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> cells_;
+};
+
 } // namespace
 
 bool paint_chroma(const std::array<float, 3>& rgb, PaintChroma* out)
@@ -210,6 +275,17 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
             }
         }
     }
+    WaterAbove water;
+    for (const PaintMesh& mesh : meshes) {
+        if (!mesh.water) {
+            continue;
+        }
+        for (const std::array<uint32_t, 3>& t : mesh.triangles) {
+            if (t[0] < mesh.positions.size() && t[1] < mesh.positions.size() && t[2] < mesh.positions.size()) {
+                water.add(core::at(mesh.positions, t[0]), core::at(mesh.positions, t[1]), core::at(mesh.positions, t[2]));
+            }
+        }
+    }
     std::vector<PaintChroma> lamp_chroma;
     lamp_chroma.reserve(lamps.size());
     for (const PaintLamp& lamp : lamps) {
@@ -219,7 +295,7 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
         const PaintMesh& mesh = core::at(meshes, mi);
         const std::size_t count = core::at(known, mi).size();
         std::vector<uint8_t>& paint = core::at(*out, mi);
-        if (count == 0 || !mesh.textured_known || mesh.texture_chroma > kPaintTextureMostChroma) {
+        if (count == 0 || mesh.water || !mesh.surface || !mesh.textured_known || mesh.texture_chroma > kPaintTextureMostChroma) {
             continue;
         }
         const std::vector<PaintChroma>& colour = core::at(chroma, mi);
@@ -262,6 +338,28 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
                 found.push_back({.mesh = mi});
             }
             core::at(found, at->second).vertices.push_back(vi);
+        }
+        // each region's largest triangle: where a camera looks at it (PaintRegion::aim)
+        std::vector<float> largest_area(found.size(), 0.0F);
+        for (const std::array<uint32_t, 3>& t : mesh.triangles) {
+            if (t[0] >= count || t[1] >= count || t[2] >= count || t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) {
+                continue;
+            }
+            const std::size_t ri = region_of.at(joined.find(t[0]));
+            const std::array<float, 3>& a = core::at(mesh.positions, t[0]);
+            const std::array<float, 3>& b = core::at(mesh.positions, t[1]);
+            const std::array<float, 3>& c = core::at(mesh.positions, t[2]);
+            const std::array<float, 3> n = cross(minus(b, a), minus(c, a));
+            const float twice_area = length(n);
+            if (!(twice_area > core::at(largest_area, ri))) {
+                continue;
+            }
+            core::at(largest_area, ri) = twice_area;
+            PaintRegion& region = core::at(found, ri);
+            const float perimeter = length(minus(b, a)) + length(minus(c, b)) + length(minus(a, c));
+            region.aim = {(a[0] + b[0] + c[0]) / 3.0F, (a[1] + b[1] + c[1]) / 3.0F, (a[2] + b[2] + c[2]) / 3.0F};
+            region.aim_normal = {n[0] / twice_area, n[1] / twice_area, n[2] / twice_area};
+            region.aim_radius = perimeter > 0.0F ? twice_area / perimeter : 0.0F;
         }
         for (PaintRegion& region : found) {
             Bounds bounds{.least = core::at(mesh.positions, region.vertices.front()),
@@ -344,7 +442,15 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
                 }
                 region.lamp_lit = !fixture && nearest <= kPaintLampReach;
             }
-            region.paint = region.share < kPaintRareShare && !region.lamp_lit;
+            // in water: at least half its corners under the level's water
+            if (!water.empty()) {
+                std::size_t under = 0;
+                for (const uint32_t vi : region.vertices) {
+                    under += water.under(core::at(mesh.positions, vi)) ? 1U : 0U;
+                }
+                region.in_water = 2 * under >= region.vertices.size();
+            }
+            region.paint = region.share < kPaintRareShare && !region.lamp_lit && !region.in_water;
             if (region.paint) {
                 if (paint.empty()) {
                     paint.assign(count, 0);

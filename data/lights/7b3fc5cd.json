@@ -297,26 +297,6 @@
       "draft": { "lamp": 97, "fixture": "fluorescent tube", "found_as": "glow", "source": "model", "confidence": "low", "score": 1, "surface_m2": 1.828 }
     },
     {
-      "id": "booth-pouring-lit",
-      "surface": { "sector": "ebb5b92e", "material": "db2c8f60", "texture": "9c046496" },
-      "colour": { "rgb": [1, 0.0738, 0.0738] },
-      "luminance_nits": 400,
-      "faces": "front",
-      "pattern": "whole",
-      "switch": "always",
-      "by": "hand"
-    },
-    {
-      "id": "booth-clear-lit",
-      "surface": { "sector": "edf462a1", "material": "a73cf5a9", "texture": "9c046496" },
-      "colour": { "rgb": [0.0574, 0.034, 1] },
-      "luminance_nits": 400,
-      "faces": "front",
-      "pattern": "whole",
-      "switch": "always",
-      "by": "hand"
-    },
-    {
       "id": "molten-pool",
       "surfaces": [
         { "sector": "becd2a1e", "material": "38d856ab", "texture": "8268d34f" },

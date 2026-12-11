@@ -5891,21 +5891,29 @@ light face-on (the frame's unit).
   mesh whose texture has almost no colour of its own, the vertex colour's hue and saturation are the paint; its
   brightness stays baked light and is dropped; gradients stay light; where the rule can't tell, light. Foundry's booth
   board (texture aa95b5e5 on the grey panel 9c046496): CLEAR's box dim blue, POURING's red - white before. The rule
-  (engine/gfx/rt_world_paint.h, pure; `tools/world_paint_survey.ts` its mirror over a level's files): a material's
-  first texture's colour (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
+  (engine/gfx/rt_world_paint.h, pure): a material drawn as a surface (its first pass's blend shows it -
+  `blend_shows_surface`; round WORLDPAINT2: an added glow, a light pool, a subtracted shadow is light), its first
+  texture's colour - the game's own texture's, read from the game's dictionary when a texture set serves it (round
+  WORLDPAINT2: SeedVR2's upscales shift a grey texture's colour, Boston's 1dabab18 0.007 to 0.069) (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
   vertices joined into regions (shared triangles, and same-place corners of alike colour); a region is paint when its
   vertex colours are **even** (chromaticity spread <= 0.02, `kPaintSameColour`), **coloured** (saturation >= 0.03,
   `kPaintLeastSaturation`), **rare** around it (< 1% of the other materials' vertices within 200 units share its
   colour within 0.02 - `kPaintRareShare`: the sun's warmth and the shade's blue are everywhere, paint is not; the
   share's histogram over the test levels is bimodal, a cluster below 1% and the bulk at 10% and up) and **not a
   lamp's light** (no light-file lamp within 400 units whose hue is within 20 degrees - unless the region touches the
-  lamp, its own fixture). Decided at runtime over every world mesh of the level's scenes, shown or hidden
+  lamp, its own fixture) and **not in water** (round WORLDPAINT2: not a water material, and not with half its corners
+  under an up-facing water triangle at most 400 units above - Training's pool tiles 25,54,55 are the water's colour,
+  which the water shading makes now). Decided at runtime over every world mesh of the level's scenes, shown or hidden
   (render_pc/rt_world_paint.cpp, from rt_light_world's sector tables, again when the level or its light file changes),
   carried in the light store's flags' red (light_store.h `kStorePaintFlags`) and read by both sides: the raster's relit
   surface (`v_world_paint`, surface_finish) and the rays (`hit_world_paint`, hit_texel_at) put the vertex colour's
-  chromaticity on the texel at its luminance (`world_paint`, held to 1). `[debug] world_paint=0` turns it off. The test
-  levels: AU 33 surfaces, BA 168, BO 180, NO 190, TR 16, nj 45, sch 25, Foundry 76 (signs, painted trim, coloured
-  glass panels; the survey lists them).
+  chromaticity on the texel at its luminance (`world_paint`, held to 1). `[debug] world_paint=0` turns it off;
+  `[debug] world_paint_regions=1` logs every region looked at, its measures and verdict - the one implementation's
+  numbers (round WORLDPAINT2 retired the TypeScript survey: it read every sector of the scene file as world, objects
+  included, and the shown texture). `node tools/game/world_paint_check.ts` holds a camera before each painted surface
+  in three runs (the original - ray_tracing=0 -, ours without and with the paint) and measures the paint's move along
+  its own hue against the original's. Painted surfaces (round WORLDPAINT2, afternoon, the game's own textures): AU 26,
+  BA 138, BO 57, NO 113, TR 4, nj 36, sch 26, Foundry 36.
 - **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
   _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow

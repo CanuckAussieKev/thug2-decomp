@@ -866,6 +866,44 @@ void check_world_paint_rule()
     expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&beyond, 1)), "red with the red lamp past its reach: paint");
     const Built pale = quad(0.0F, 0.0F, {0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U}); // (61,61,64)
     expect(!paint_of(pale, 0.0F, {}), "a tint paler than kPaintLeastSaturation: left as light");
+    // (round WORLDPAINT2) an added glow or a subtracted shadow: its colour is light's, never paint
+    {
+        const std::vector<rt::PaintMesh> meshes{
+            {.positions = clear_box.positions, .colours = clear_box.colours, .triangles = clear_box.triangles, .material = 1,
+             .surface = false},
+            {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2}};
+        std::vector<std::vector<uint8_t>> out;
+        rt::decide_world_paint(meshes, {}, &out);
+        expect(out.front().empty(), "CLEAR's colours on an added layer (a glow card): light");
+    }
+    // (round WORLDPAINT2) under water: Training's pool tiles (25,54,55) under its water are light; beside it, paint
+    {
+        Built tiles;
+        tiles.positions = {{0.0F, -120.0F, 0.0F}, {20.0F, -120.0F, 0.0F}, {20.0F, -120.0F, 20.0F}, {0.0F, -120.0F, 20.0F}};
+        tiles.colours = {0xFF193637U, 0xFF193637U, 0xFF193637U, 0xFF193637U};
+        tiles.triangles = {{0, 1, 2}, {0, 2, 3}};
+        Built water;
+        water.positions = {{-50.0F, 0.0F, -50.0F}, {50.0F, 0.0F, -50.0F}, {50.0F, 0.0F, 50.0F}, {-50.0F, 0.0F, 50.0F}};
+        water.colours = {0xFF808080U, 0xFF808080U, 0xFF808080U, 0xFF808080U};
+        water.triangles = {{0, 1, 2}, {0, 2, 3}};
+        const auto tiles_paint = [&](float shift) {
+            Built moved = tiles;
+            for (auto& p : moved.positions) {
+                p[0] += shift;
+            }
+            const std::vector<rt::PaintMesh> meshes{
+                {.positions = moved.positions, .colours = moved.colours, .triangles = moved.triangles, .material = 1},
+                {.positions = hall.positions, .colours = hall.colours, .triangles = hall.triangles, .material = 2},
+                {.positions = water.positions, .colours = water.colours, .triangles = water.triangles, .material = 3,
+                 .water = true}};
+            std::vector<std::vector<uint8_t>> out;
+            rt::decide_world_paint(meshes, {}, &out);
+            expect(out.at(2).empty(), "a water surface is never paint");
+            return !out.front().empty() && std::ranges::all_of(out.front(), [](uint8_t p) { return p != 0; });
+        };
+        expect(!tiles_paint(0.0F), "pool tiles under the water: the water's colour baked in - light");
+        expect(tiles_paint(200.0F), "the same tiles beside the water, not under it: paint");
+    }
     // the paint on a texel: its hue at the texel's luminance, held to 1 at its brightest channel
     const std::array<float, 3> grey{0.2F, 0.2F, 0.2F};
     const std::array<float, 3> on_grey = rt::paint_texel(grey, {62.0F, 63.0F, 71.0F});
