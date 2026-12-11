@@ -120,6 +120,9 @@ public:
     int count_picked_objectives();
     // 0x00558250: every active goal stopped (`unused` passed on; each tree reset).
     void disengage_every_objective(bool unused);
+    // NOT ORIGINAL (the exe's command only prints "stubbed"): the single player's active goal stopped, as THPS4's
+    // End Current Goal does - every active goal that isn't a network one, each tree reset.
+    void disengage_current_objective();
     // 0x005582B0: every goal not active, not won and not a network goal started.
     void activate_all_goals();
     // 0x00558320: the chain goal `id` is in (from its first goal) uninitialized, children too.

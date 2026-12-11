@@ -266,11 +266,11 @@ bool cfunc_goal_manager_unlock_all_goals(script::Struct* /*params*/, script::Con
     return true;
 }
 
-// 0x00559FB0: stubbed in the game (a message only).
+// 0x00559FB0: NOT ORIGINAL - the game's command only prints a message (THUG2 never calls it). THPS4's does what its name
+// says, and the ported THPS4 career's End Current Goal (pause menu) runs it: the active goal is deactivated.
 bool cfunc_goal_manager_deactivate_current_goal(script::Struct* /*params*/, script::Context /*context*/)
 {
-    get_objective_board();
-    debug::printf("CGoalManager::DeactivateCurrentGoal stubbed\n"); // "CGoalManager::DeactivateCurrentGoal stubbed\n"
+    get_objective_board()->disengage_current_objective();
     return true;
 }
 
