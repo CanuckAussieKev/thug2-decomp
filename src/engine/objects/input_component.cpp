@@ -39,6 +39,7 @@
 
 namespace objects {
 namespace {
+constexpr uint32_t kSkaterStateModule = 0x43686585; // SkaterState (jump_log: only a skater's pad is logged)
 constexpr int kSourceLineInputTime = 0x94;           // the source line the original reports the message from
 constexpr uint32_t kInputDebounce = 0xBF7D6C46; // Input_Debounce
 constexpr uint32_t kInput = 0x27D7CD28; // Input
@@ -312,7 +313,8 @@ void PadInputModule::read_button_state(std::span<const uint8_t> data, int index,
     const auto bit = button_masks.bit;
     const auto down = button_masks.down;
     const auto up = button_masks.up;
-    const bool jump_button = down == jump_log::kJumpDownEvent && jump_log::on(); // (not original: [debug] jump_log)
+    const bool jump_button = down == jump_log::kJumpDownEvent && jump_log::on() &&
+                             static_cast<GameEntity*>(entity())->fetch_module(kSkaterStateModule) != nullptr; // (not original: [debug] jump_log - the skaters' pads)
     if (button) {
         auto locked_until = static_cast<uint32_t>(get_truncated(button->locked_until()));
         if (frame_clock::get_time() < locked_until) {
@@ -332,9 +334,6 @@ void PadInputModule::read_button_state(std::span<const uint8_t> data, int index,
                                     jump_log::name_of(pressed ? down : up).c_str(),
                                     events_on ? "posted" : "NOT posted", static_cast<int>(input_events_),
                                     static_cast<int>(disabled_), static_cast<int>(net_disabled_)));
-        if (!pressed) {
-            jump_log::open_window(entity()->ident(), "the jump button released");
-        }
     }
     if (core::at(data, index) != 0U) {
         if (((last_events_ & bit) == 0U) && events_on) {

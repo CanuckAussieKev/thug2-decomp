@@ -54,8 +54,8 @@ void observe(const script::Script* script, script::trace_hooks::CommandKind kind
              script::Struct* /*args*/)
 {
     using script::trace_hooks::CommandKind;
-    const uint32_t owner = kind == CommandKind::kStart ? object : ident_of(script);
-    if (!window_open_for(owner)) {
+    static_cast<void>(object); // (a started script's own object is the script's: bind_script assigned it before the hook)
+    if (!script->entity().get_pull() || !window_open_for(ident_of(script))) { // (scripts of no object are not the skater's)
         return;
     }
     ++window().lines;
