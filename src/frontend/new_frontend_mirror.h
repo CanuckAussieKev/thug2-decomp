@@ -150,6 +150,12 @@ struct Row {
     // (Kind::Goals: the goal's state - GoalMark - and its reward points, 0 none)
     GoalMark goal = GoalMark::kNone;
     int reward = 0;
+    // (Kind::Goals as a ported career's level list - round CAREERLAYOUT: what a closed level costs, shown in the right
+    // column in place of LOCKED - "8 PRO PTS", "$15000" ("" none) -, whether it is cash, and a heading row - the group
+    // of levels bought with cash - which has no mark, no number and no key)
+    std::string cost;
+    bool cost_is_cash = false;
+    bool heading = false;
     bool player = false; // (Kind::Competition: the player's row of the standings)
 };
 
@@ -192,6 +198,9 @@ struct View {
     // (Kind::Goals as a ported career's GAME PROGRESS - round CAREERMENU: its rows the career's levels, each with its
     // goals won / listed in place of a state word and LOCKED while closed, then its points; the count the career's)
     bool goals_progress_ = false;
+    // (Kind::Goals as a ported career's level list - round CAREERLAYOUT: selectable rows, and the career's figures)
+    bool goals_career_ = false;
+    std::vector<std::pair<std::string, std::string>> career_figures_;
     // (Kind::Competition: its rows the standings - name, points; the heat judged (1-3), the five judges' scores and
     // which count (the three highest), the heat's points - their average -, the final results' place (0 none) and
     // whether it is them)
@@ -243,6 +252,9 @@ struct GoalRead {
     int index = -1;       // the menu's child index (the story's list; -1: no menu - classic's)
     bool focusable = true;
     std::string value;    // (the progress screen: shown in place of the state word - "3/9", a level's goals; "" none)
+    std::string cost;     // (a career's level list: see Row::cost)
+    bool cost_is_cash = false;
+    bool heading = false;
 };
 struct GoalsRead {
     std::string level; // the level's name ("" none)
@@ -254,6 +266,10 @@ struct GoalsRead {
     // count its goals won / listed - not the rows')
     bool progress = false;
     int won = 0, total = 0;
+    // (a ported career's level list - round CAREERLAYOUT: the same rows, selectable; `level` the career's title; its
+    // totals as figures on the screen's right - CASH, PRO PTS, STAT PTS -, each a (label, value) pair)
+    bool career = false;
+    std::vector<std::pair<std::string, std::string>> figures;
 };
 View get_goals(const GoalsRead& read);
 

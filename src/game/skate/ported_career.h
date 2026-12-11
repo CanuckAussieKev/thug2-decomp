@@ -109,6 +109,10 @@ struct LevelProgress {
     int goals_won = 0;
     int goals_total = 0;
     bool open = false;
+    // (round CAREERLAYOUT) what unlocks it while it is closed: the career points it costs (0: none - goals or other
+    // levels decide, as ported_career_price says), or the cash it is bought for (0: not a cash level).
+    int points_price = 0;
+    int cash_price = 0;
 };
 struct CareerProgress {
     std::string title;
