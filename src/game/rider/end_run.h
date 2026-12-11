@@ -63,6 +63,9 @@ public:
     void clear_end_of_run_started();
     void clear_goal_end_of_run_started();
     void clear_forced();
+    // The skater's script member RunStarted (and StartCompetitionRun, round C4COMP: a competition's next heat starts as
+    // its first did): every flag of the run before cleared, so a goal's clock running out waits for this run's end.
+    void begin_run();
 
     // The fields other code reads and sets.
     void set_flag_bits(uint32_t value) { flag_bits_ = value; }
