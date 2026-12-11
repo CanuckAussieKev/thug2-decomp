@@ -909,6 +909,19 @@ std::optional<CareerProgress> read_progress()
         int open = 0;
         results->fetch_int_value(kOpen, &open, 0);
         row.open = open != 0;
+        if (!row.open) {
+            // (round CAREERLAYOUT: the lock's cost, as the career's level list reads it - the overlay's
+            // ported_career_price for points, the level's cash_price for a level bought with cash)
+            static const uint32_t kPrice = name_hash("price");
+            static const uint32_t kCashPrice = name_hash("cash_price");
+            static const uint32_t kPriceScript = name_hash("ported_career_price");
+            if (script::script_exists(kPriceScript)) {
+                const script::StructPtr priced = script::make_struct();
+                script::run_script_once(kPriceScript, params.get(), nullptr, priced.get());
+                priced->fetch_int_value(kPrice, &row.points_price, 0);
+            }
+            level->fetch_int_value(kCashPrice, &row.cash_price, 0);
+        }
         progress.levels.push_back(std::move(row));
     }
     return progress;

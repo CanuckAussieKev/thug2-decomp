@@ -801,6 +801,9 @@ View get_goals(const GoalsRead& read)
         row.focusable = goal.focusable;
         row.index = goal.index;
         row.value = goal.value;
+        row.cost = goal.cost;
+        row.cost_is_cash = goal.cost_is_cash;
+        row.heading = goal.heading;
         if (row.label.empty()) {
             continue;
         }
@@ -814,6 +817,10 @@ View get_goals(const GoalsRead& read)
             }
         }
         view.rows.push_back(std::move(row));
+    }
+    if (read.career) {
+        view.goals_career_ = true;
+        view.career_figures_ = read.figures;
     }
     if (read.progress) {
         view.goals_progress_ = true;

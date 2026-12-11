@@ -6,6 +6,7 @@
 #include "engine/pad_input/input_source.h"
 #include <windows.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -795,6 +796,94 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
     return view;
 }
 
+// --- a ported career's level list (round CAREERLAYOUT) ---
+
+// The overlay's newfe_ported_career_menu (vmenu newfe_ported_career_vmenu): one item per level, in the order the list
+// shows them - the levels that can be played or still lie ahead in the career's order, then the closed ones bought with
+// cash. Drawn as the goals screen's list with its selection: each level its goals won / listed, or - closed - the lock and
+// its cost; the career's totals (pro pts, cash) on the right. The items keep the keys (play, unlock, buy); a level's data
+// is the career's (ported_career::read_progress), found by its title, the item's words.
+std::string upper_ascii(std::string text)
+{
+    for (char& c : text) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& list)
+{
+    constexpr int kRefreshFrames = 20; // (each level's open test and price run the overlay's scripts)
+    static int s_frames = 0;
+    static const void* s_key = nullptr;
+    static std::optional<ported_career::CareerProgress> s_career;
+    if (s_key != read.menu_key_ || s_frames-- <= 0) {
+        s_key = read.menu_key_;
+        s_frames = kRefreshFrames;
+        s_career = ported_career::read_progress();
+    }
+    if (!s_career) {
+        return list;
+    }
+    const ported_career::CareerProgress& career = *s_career;
+    mirror::GoalsRead out;
+    out.level = career.title;
+    out.in_level = read.in_level_;
+    out.progress = true;
+    out.career = true;
+    if (career.per_goal > 0) {
+        out.figures.emplace_back(text_tools::kCareerProPts, std::to_string(career.goal_points));
+    }
+    if (career.has_cash) {
+        out.figures.emplace_back(text_tools::kCareerCash, "$" + std::to_string(career.cash));
+    }
+    if (career.own_stats && career.stat_points_left > 0) {
+        out.figures.emplace_back(text_tools::kCareerStatPts, std::to_string(career.stat_points_left));
+    }
+    bool cash_group = false;
+    for (const mirror::Row& row : list.rows) {
+        const ported_career::LevelProgress* level = nullptr;
+        for (const ported_career::LevelProgress& candidate : career.levels) {
+            if (upper_ascii(candidate.title) == upper_ascii(row.label)) {
+                level = &candidate;
+            }
+        }
+        mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kOpen, .reward = 0, .index = row.index,
+                              .focusable = row.focusable};
+        if (level) {
+            out.won += level->goals_won;
+            out.total += level->goals_total;
+            if (!level->open) {
+                goal.mark = mirror::GoalMark::kLocked;
+                if (level->cash_price > 0) {
+                    goal.cost = "$" + std::to_string(level->cash_price);
+                    goal.cost_is_cash = true;
+                    if (!cash_group) {
+                        cash_group = true;
+                        out.goals.push_back({.text = text_tools::kCareerCashGroup, .mark = mirror::GoalMark::kNone,
+                                             .reward = 0, .index = -1, .focusable = false, .heading = true});
+                    }
+                } else if (level->points_price > 0) {
+                    goal.cost = std::to_string(level->points_price) + " " + text_tools::kCareerCostPoints;
+                }
+            } else {
+                goal.value = std::to_string(level->goals_won) + "/" + std::to_string(level->goals_total);
+                if (level->goals_total > 0 && level->goals_won == level->goals_total) {
+                    goal.mark = mirror::GoalMark::kWon;
+                }
+            }
+        }
+        if (std::cmp_equal(list.selected, &row - list.rows.data())) {
+            out.selected = static_cast<int>(out.goals.size());
+        }
+        out.goals.push_back(std::move(goal));
+    }
+    mirror::View view = mirror::get_goals(out);
+    view.key = list.key;
+    log_goals("career list", view);
+    return view;
+}
+
 // --- a ported career's GAME PROGRESS (round CAREERMENU) ---
 
 // Its screen (the overlay's ported_career_progress_menu_create - YOUR OPTIONS' GAME PROGRESS in a ported career): a bare
@@ -1027,6 +1116,9 @@ mirror::View mirror_now()
     mirror::View view = mirror::get_build(read, now);
     if (menu_id == name_hash("view_goals_vmenu") && view.kind == mirror::Kind::kLinkChain) {
         return story_goals_view(read, view);
+    }
+    if (menu_id == name_hash("newfe_ported_career_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return career_list_view(read, view);
     }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know
