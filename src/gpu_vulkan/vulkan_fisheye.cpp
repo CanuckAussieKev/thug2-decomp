@@ -44,7 +44,8 @@ std::string number(float value)
     return out;
 }
 
-// (after film_kit's common part: the constants, source_at, finite3)
+// (after film_kit's common part: the constants, source_light_at, finite_light3 - round FOUNLOOK2: the lens works on
+// the frame's linear light, before the tone mapping; its channels are kept past 1)
 constexpr const char* kBody = R"(
 layout(location = 0) out vec4 o_colour;
 
@@ -96,7 +97,7 @@ void main()
         vec2 at = half_size + offset * (1.0 + fringe * float(1 - c));
         float sum = 0.0;
         for (int i = 0; i < 3; ++i) {
-            sum += kTaps[i] * source_at(at + spacing * float(i - 1))[c];
+            sum += kTaps[i] * source_light_at(at + spacing * float(i - 1))[c];
         }
         rgb[c] = sum;
     }
@@ -105,7 +106,7 @@ void main()
     if ((pc.info.x & 1) != 0) {
         shade *= clamp((pc.b.x - r) * focal.y / pc.c.x + 0.5, 0.0, 1.0);
     }
-    o_colour = vec4(finite3(rgb * shade), 1.0);
+    o_colour = vec4(finite_light3(rgb * shade), 1.0);
 }
 )";
 
@@ -170,7 +171,7 @@ std::vector<FilmRgb> fisheye_reference(const FilmConstants& constants, const std
     const auto source_at = [&](float x, float y) {
         const float clamped_x = std::clamp(x, kHalf, width - kHalf);
         const float clamped_y = std::clamp(y, kHalf, height - kHalf);
-        return film_kit::finite3(film_kit::bilinear(colour, size, {.x = clamped_x, .y = clamped_y}));
+        return film_kit::finite_light3(film_kit::bilinear(colour, size, {.x = clamped_x, .y = clamped_y}));
     };
     std::vector<FilmRgb> out(colour.size());
     for (uint32_t row = 0; row < size.height; ++row) {
@@ -214,7 +215,7 @@ std::vector<FilmRgb> fisheye_reference(const FilmConstants& constants, const std
             for (float& channel : rgb) {
                 channel *= shade;
             }
-            core::at(out, (static_cast<std::size_t>(row) * size.width) + column) = film_kit::finite3(rgb);
+            core::at(out, (static_cast<std::size_t>(row) * size.width) + column) = film_kit::finite_light3(rgb);
         }
     }
     return out;

@@ -32,7 +32,9 @@ inline constexpr uint32_t kGroupSide = 8;      // a compute pass's work group: 8
 inline constexpr VkFormat kWorkFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 // The GLSL every pass starts with: the version, the push constants (FilmConstants: rect, info, a - f) and the helpers -
-// finite / finite3 (0 - 1, not a number: 0), hash / hash01 / hash2 (integer hashes: the twins' below), value_noise.
+// finite / finite3 (0 - 1, not a number: 0), hash / hash01 / hash2 (integer hashes: the twins' below), value_noise;
+// source_at the viewport's colour filtered (0 - 1). (round FOUNLOOK2) finite_light / finite_light3 / source_light_at the
+// same for a pass on the frame's linear light, before the tone mapping (the fisheye lens): channels kept up to kHalfMost.
 [[nodiscard]] const char* glsl_common();
 
 // The shared objects (once); false names what failed.
@@ -83,6 +85,9 @@ void release_common(Backend& state);
 
 [[nodiscard]] float finite(float value);
 [[nodiscard]] FilmRgb finite3(const FilmRgb& colour);
+inline constexpr float kHalfMost = 65504.0F; // (a half float's largest value)
+[[nodiscard]] float finite_light(float value);
+[[nodiscard]] FilmRgb finite_light3(const FilmRgb& colour);
 [[nodiscard]] float as_half(float value); // a value as a 16-bit float stores it (rounded to the nearest)
 [[nodiscard]] FilmRgb as_half3(const FilmRgb& colour);
 [[nodiscard]] float smoothstep(float low, float high, float value);

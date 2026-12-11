@@ -858,6 +858,41 @@ void check_focus(render::Gpu& gpu, Tally* tally)
     tally->check(wall_after.deviation < wall_before.deviation * 0.6 && std::abs(wall_after.mean - wall_before.mean) < 0.02,
                  text::format("the far wall blurred (spread %.4f -> %.4f, mean %.4f -> %.4f)", wall_before.deviation,
                               wall_after.deviation, wall_before.mean, wall_after.mean));
+    // (round FOUNLOOK2) linear light past the unit's white: a glowing metal's orange (red many times its green) at the
+    // focus kept as it was - not clipped channel by channel to a yellow (1, 1, 0); the blurred wall's light kept too
+    {
+        Picture hot = picture;
+        for (CameraRgb& c : hot) {
+            c = {core::at(c, 0) * 40.0F, core::at(c, 1) * 7.0F, core::at(c, 2) * 0.5F};
+        }
+        const auto hot_run = [&](Picture* hot_held, Picture* hot_got) {
+            render::rt::ViewDrawn view = view_of(targets, 0.0F);
+            view.focus_known = true;
+            view.focus_distance = kBoxZ;
+            return fill(gpu, targets, hot, hot_held) &&
+                   (run_frame(gpu, targets, view, kWall, box, false), read_colour(targets, hot_got));
+        };
+        Picture hot_held;
+        Picture hot_got;
+        const bool hot_ran = hot_run(&hot_held, &hot_got);
+        const Spread red_before = spread_of(hot_held, wall);
+        const Spread red_after = spread_of(hot_got, wall);
+        double worst = 0.0; // (the box at the focus: each channel against what was there, relative)
+        for (uint32_t row = 32; row < 96; ++row) {
+            for (uint32_t column = 96; column < 160; ++column) {
+                const CameraRgb& h = core::at(hot_held, pixel_of(column, row));
+                const CameraRgb& g = core::at(hot_got, pixel_of(column, row));
+                for (std::size_t k = 0; k < kChannels; ++k) {
+                    worst = std::max(worst, std::abs(static_cast<double>(core::at(g, k) - core::at(h, k))) /
+                                                std::max(static_cast<double>(core::at(h, k)), 1e-3));
+                }
+            }
+        }
+        tally->check(hot_ran && worst < 2e-3 && std::abs(red_after.mean - red_before.mean) < 0.02 * red_before.mean,
+                     text::format("linear light past 1 kept: the focused box as it was (worst %.5f of a channel), the "
+                                  "blurred wall's red mean %.3f -> %.3f",
+                                  worst, red_before.mean, red_after.mean));
+    }
     // focused on the wall: the box (before the focus) blurred, the wall away from it untouched
     ran = run(kWall, true, false, &held, &got);
     const Region inside{.left = 104, .top = 40, .right = 152, .bottom = 88};

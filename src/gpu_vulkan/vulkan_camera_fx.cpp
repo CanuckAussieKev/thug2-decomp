@@ -93,8 +93,14 @@ layout(push_constant) uniform Camera {
 
 const float kFarthest = KFARTHEST;
 
-float finite(float c) { return c >= 0.0 ? min(c, 1.0) : 0.0; } // (not a number fails the comparison: 0)
+// (round FOUNLOOK2) The blur and the depth of field work on the frame's linear light, before the tone mapping
+// (rt::ViewOrder kCameraEffects < kToneMapping): a channel is kept up to the half float's largest value. Before, each was
+// clipped at 1 - every highlight past the unit's white lost its excess channel by channel: a glowing metal's orange
+// (red many times its green) came out (1, 1, ~0), yellow, and the white balance's cooling turned it green. The grade
+// works on the display's colours, after the curve: 0 - 1 (finite_shown).
+float finite(float c) { return c >= 0.0 ? min(c, 65504.0) : 0.0; } // (not a number fails the comparison: 0)
 vec3 finite3(vec3 c) { return vec3(finite(c.r), finite(c.g), finite(c.b)); }
+vec3 finite_shown(vec3 c) { return min(finite3(c), vec3(1.0)); }
 
 uint hash(uint x)
 {
@@ -452,7 +458,7 @@ vec3 table_colour(vec3 c)
 void main()
 {
     ivec2 local = ivec2(gl_FragCoord.xy) - pc.rect.xy;
-    vec3 c = finite3(texelFetch(u_source, pc.rect.xy + local, 0).rgb);
+    vec3 c = finite_shown(texelFetch(u_source, pc.rect.xy + local, 0).rgb);
     vec3 g = table_colour(c);
     vec3 o = c + (g - c) * pc.grade.x;
     vec2 p = vec2(local) + 0.5;
@@ -470,7 +476,7 @@ void main()
         float l = clamp(dot(o, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         o += n * (pc.grade.z * kGrainAmount * (0.35 + 2.6 * l * (1.0 - l)));
     }
-    o_colour = vec4(finite3(o), 1.0);
+    o_colour = vec4(finite_shown(o), 1.0);
 }
 )";
 
