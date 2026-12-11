@@ -18,6 +18,7 @@
 #include "game/goals/goal_names.h"
 #include "game/goals/objective.h"
 #include "game/skate/contest.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module_calls.h" // IWYU pragma: keep - modules::Skate::sole()
 #include "platform/run_log.h"
 
@@ -72,6 +73,15 @@ bool won_at_start(script::Array* start_list, uint32_t id)
         }
     }
     return false;
+}
+
+// (round CAREERRESET) A goal not beaten now that the ported career rewarded before: marked, no reward shown.
+void mark_won_before(Objective* goal, GoalLine& line)
+{
+    if (!goal->has_won() && ported_career::reward_given(line.id)) {
+        line.won_before = true;
+        line.reward = 0;
+    }
 }
 
 } // namespace
@@ -133,6 +143,7 @@ std::vector<GoalLine> read_run_goals()
         if (goal->has_won()) {
             line.state = !have_start || won_at_start(start_list, line.id) ? GoalState::kWon : GoalState::kWonThisRun;
         }
+        mark_won_before(goal, line);
         lines.push_back(std::move(line));
     }
     return lines;
@@ -158,6 +169,7 @@ std::optional<GoalLine> read_goal(uint32_t id)
     } else {
         line.state = GoalState::kUnseen;
     }
+    mark_won_before(goal, line);
     return line;
 }
 

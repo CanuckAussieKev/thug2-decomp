@@ -691,6 +691,13 @@ mirror::GoalMark goal_mark(goals::view::GoalState state)
     return mirror::GoalMark::kNone;
 }
 
+// (round CAREERRESET) A goal a ported career rewarded before, reset and open again: "Replay" in place of its reward
+// (the goal's row as an open one: its rewards won't be given again). Locked: its LOCKED stays.
+std::string replay_value(const goals::view::GoalLine& line)
+{
+    return line.won_before && line.state != goals::view::GoalState::kLocked ? text_tools::kGoalReplay : "";
+}
+
 // Each goals screen's decision and its goals logged once (a change of a goal's state logged again).
 void log_goals(const char* which, const mirror::View& view)
 {
@@ -724,7 +731,10 @@ void log_goals(const char* which, const mirror::View& view)
             state = "-";
             break;
         }
-        const std::string reward = row.reward > 0 ? " (+" + std::to_string(row.reward) + ")" : std::string();
+        std::string reward = row.reward > 0 ? " (+" + std::to_string(row.reward) + ")" : std::string();
+        if (!row.value.empty()) {
+            reward += " [" + row.value + "]";
+        }
         get_log("new front end:   goal \"%s\" - %s%s", row.label.c_str(), state, reward.c_str());
     }
 }
@@ -748,7 +758,7 @@ mirror::View classic_goals_view()
     read.in_level = true;
     for (const goals::view::GoalLine& line : goals::view::read_run_goals()) {
         read.goals.push_back({.text = line.text, .mark = goal_mark(line.state), .reward = 0, .index = -1,
-                              .focusable = false});
+                              .focusable = false, .value = replay_value(line)});
     }
     mirror::View view = mirror::get_goals(read);
     log_goals("classic", view);
@@ -771,6 +781,7 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
                     goals::view::read_goal(core::at(read.items, static_cast<size_t>(row.index)).id)) {
                 goal.mark = goal_mark(line->state);
                 goal.reward = line->reward;
+                goal.value = replay_value(*line);
             }
         }
         if (std::cmp_equal(list.selected, i)) {

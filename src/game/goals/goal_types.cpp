@@ -206,7 +206,10 @@ bool ContestObjective::get_win()
         }
     }
     script::StructPtr rewards = script::make_struct();
-    if (!has_won()) {
+    // NOT ORIGINAL (round CAREERRESET): in a ported career a competition's rewards are given once per career (the
+    // career's record: ported_career::reward_given) - reset and won again, its medal is recorded, no rewards.
+    const bool first_win = !has_won();
+    if (first_win && !ported_career::reward_given(get_objective_key())) {
         script::StructPtr own = script::make_struct();
         get_prize_struct(own.get());
         rewards->append_structure_if_any(own.get());
@@ -214,17 +217,28 @@ bool ContestObjective::get_win()
         open_up_prize_objectives();
     } else {
         args()->erase_module(kRewardParams);
+        if (first_win) {
+            open_up_prize_objectives();
+        }
     }
     args()->put_sub_struct(kRewardParams, rewards.get());
     invoke_hook_script(kSuccessScript);
     rewards.reset();
     if (!has_won()) {
         mark_won();
-        // NOT ORIGINAL (round CAREER3e): a competition won in a ported career (THPS3's medals) is the career's
-        // won goal as Objective::get_win's are - ported_career_goal_won (the levels it opens) and the career saved.
-        if (!online::net_game_state().online_hub()->in_net_game() && ported_career::active_career() != 0U) {
-            ported_career::goal_won(get_objective_key(), get_reward_points());
+    }
+    // NOT ORIGINAL (round CAREER3e): a competition won in a ported career (THPS3's medals) is the career's
+    // won goal as Objective::get_win's are - ported_career_goal_won (the levels it opens) and the career saved.
+    // (round CAREERRESET: every medal won told to the career - its first win rewarded, a better medal kept)
+    if (!online::net_game_state().online_hub()->in_net_game() && ported_career::active_career() != 0U) {
+        const modules::Contest* competition = the_competition();
+        int place = 0; // (no medal)
+        for (int medal = 3; medal >= 1; --medal) {
+            if (competition->place_is(medal)) {
+                place = medal;
+            }
         }
+        ported_career::goal_won(get_objective_key(), get_reward_points(), place);
     }
     return true;
 }
