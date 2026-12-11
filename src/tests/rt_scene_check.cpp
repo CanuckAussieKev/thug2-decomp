@@ -21,6 +21,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/rt_surface_class.h"
+#include "engine/gfx/rt_world_paint.h"
 #include "tests/no_error_dialogs.h"
 
 // The buffers' handles are incomplete types outside the backends: here two stand-ins, never read.
@@ -792,6 +793,90 @@ void check_own_colour_rule()
     expect(!none.constant(), "no vertex colours: nothing to take");
 }
 
+
+// (round WORLDPAINT - rt_world_paint.h) The world's paint rule on Foundry's booth board's cases: a sign's box painted pale
+// blue in a grey hall is paint; a lamp's red falling across a quad is light; a tint the surroundings share is light; a
+// coloured lamp's hue near is light - unless the region is that lamp's own fixture; a tinted texture keeps its colours.
+void check_world_paint_rule()
+{
+    struct Built {
+        std::vector<std::array<float, 3>> positions;
+        std::vector<uint32_t> colours;
+        std::vector<std::array<uint32_t, 3>> triangles;
+    };
+    // a quad (two triangles) at x0 .. x0 + 20 by 0 .. 10, z, its corners' colours
+    const auto quad = [](float x0, float z, const std::array<uint32_t, 4>& colours) {
+        Built b;
+        b.positions = {{x0, 0.0F, z}, {x0 + 20.0F, 0.0F, z}, {x0 + 20.0F, 10.0F, z}, {x0, 10.0F, z}};
+        b.colours = {colours.begin(), colours.end()};
+        b.triangles = {{0, 1, 2}, {0, 2, 3}};
+        return b;
+    };
+    // the hall: a grey floor of 200 vertices around (61, 61, 61 - Foundry's booth in its off state)
+    Built hall;
+    for (uint32_t i = 0; i < 100; ++i) {
+        const float x = -100.0F + (2.0F * static_cast<float>(i));
+        hall.positions.push_back({x, -20.0F, 50.0F});
+        hall.positions.push_back({x, -20.0F, 80.0F});
+        hall.colours.push_back(0xFF3D3D3DU);
+        hall.colours.push_back(0xFF3D3D3DU);
+        if (i > 0) {
+            hall.triangles.push_back({(2 * i) - 2, (2 * i) - 1, 2 * i});
+            hall.triangles.push_back({(2 * i) - 1, (2 * i) + 1, 2 * i});
+        }
+    }
+    const auto paint_of = [&](const Built& region, float texture_chroma, std::span<const rt::PaintLamp> lamps,
+                              std::span<const Built> others = {}) {
+        std::vector<rt::PaintMesh> meshes{{.positions = region.positions, .colours = region.colours,
+                                           .triangles = region.triangles, .material = 1, .texture_chroma = texture_chroma},
+                                          {.positions = hall.positions, .colours = hall.colours,
+                                           .triangles = hall.triangles, .material = 2}};
+        uint32_t material = 3;
+        for (const Built& other : others) {
+            meshes.push_back({.positions = other.positions, .colours = other.colours, .triangles = other.triangles,
+                              .material = material++});
+        }
+        std::vector<std::vector<uint8_t>> out;
+        rt::decide_world_paint(meshes, lamps, &out);
+        return !out.front().empty() && std::ranges::all_of(out.front(), [](uint8_t p) { return p != 0; });
+    };
+    const Built clear_box = quad(0.0F, 0.0F, {0xFF3E3F47U, 0xFF3E3F47U, 0xFF35353BU, 0xFF35353BU}); // (62,63,71 / 53,53,59)
+    expect(paint_of(clear_box, 0.0F, {}), "CLEAR's box, pale blue in a grey hall on a white texture: paint");
+    expect(!paint_of(clear_box, 0.05F, {}), "the same over a tinted texture (chroma 0.05): its texture's colour - light");
+    const Built operation = quad(0.0F, 0.0F, {0xFF482F2FU, 0xFF3D3D3DU, 0xFF3D3D3DU, 0xFF482F2FU}); // (72,47,47 to 61 grey)
+    expect(!paint_of(operation, 0.0F, {}), "the red lamp's spill across the OPERATION letters: a gradient - light");
+    // a warm tint the surroundings share (the sun's on the hall): light
+    Built sunlit = hall;
+    std::ranges::fill(sunlit.colours, 0xFF7A785FU); // (122,120,95)
+    for (auto& p : sunlit.positions) {
+        p[1] += 5.0F;
+    }
+    const Built warm = quad(0.0F, 0.0F, {0xFF7A785FU, 0xFF7A785FU, 0xFF7A785FU, 0xFF7A785FU});
+    expect(!paint_of(warm, 0.0F, {}, std::span<const Built>(&sunlit, 1)), "a tint the surroundings share (the sun's): light");
+    expect(paint_of(warm, 0.0F, {}), "the same tint alone in a grey hall: paint");
+    // a red lamp near: a red region of its hue is its light - unless it is the lamp's own fixture
+    const Built red = quad(0.0F, 0.0F, {0xFF672727U, 0xFF672727U, 0xFF672727U, 0xFF672727U}); // (103,39,39)
+    const rt::PaintLamp pouring{.points = {{150.0F, 5.0F, 0.0F}}, .linear = {1.0F, 0.0738F, 0.0738F}};
+    expect(!paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&pouring, 1)), "red near the POURING lamp: its light");
+    const rt::PaintLamp on_it{.points = {{10.0F, 5.0F, 1.0F}}, .linear = {1.0F, 0.0738F, 0.0738F}};
+    expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&on_it, 1)), "the POURING box itself (its other state): paint");
+    const rt::PaintLamp blue{.points = {{150.0F, 5.0F, 0.0F}}, .linear = {0.0574F, 0.034F, 1.0F}};
+    expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&blue, 1)), "red near a blue lamp: not its light - paint");
+    const rt::PaintLamp beyond{.points = {{900.0F, 5.0F, 0.0F}}, .linear = {1.0F, 0.0738F, 0.0738F}};
+    expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&beyond, 1)), "red with the red lamp past its reach: paint");
+    const Built pale = quad(0.0F, 0.0F, {0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U}); // (61,61,64)
+    expect(!paint_of(pale, 0.0F, {}), "a tint paler than kPaintLeastSaturation: left as light");
+    // the paint on a texel: its hue at the texel's luminance, held to 1 at its brightest channel
+    const std::array<float, 3> grey{0.2F, 0.2F, 0.2F};
+    const std::array<float, 3> on_grey = rt::paint_texel(grey, {62.0F, 63.0F, 71.0F});
+    const float luma = (0.2126F * on_grey[0]) + (0.7152F * on_grey[1]) + (0.0722F * on_grey[2]);
+    expect(std::fabs(luma - 0.2F) < 1.0e-4F && on_grey[2] > on_grey[0], "pale blue paint on grey: blue, its luminance kept");
+    const std::array<float, 3> on_white = rt::paint_texel({0.9F, 0.9F, 0.9F}, {121.0F, 37.0F, 37.0F});
+    expect(std::fabs(on_white[0] - 1.0F) < 1.0e-5F && on_white[1] < 0.1F, "red paint on white: held to 1, its hue kept");
+    const std::array<float, 3> neutral = rt::paint_texel(grey, {61.0F, 61.0F, 61.0F});
+    expect(std::fabs(neutral[0] - 0.2F) < 1.0e-5F && std::fabs(neutral[2] - 0.2F) < 1.0e-5F, "grey paint: the texel as it is");
+}
+
 } // namespace
 
 int main()
@@ -806,6 +891,7 @@ int main()
     check_coverage();        // (round SKIN)
     check_baked_shadows();   // (round HEADS)
     check_own_colour_rule(); // (round VCOLOUR)
+    check_world_paint_rule(); // (round WORLDPAINT)
     check_baked_sun();
     check_scene_sun();
     if (failures() != 0) {

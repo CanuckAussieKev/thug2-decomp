@@ -88,7 +88,9 @@ inline constexpr const char* kLightStoreGlsl =
 //      texture's lamp-texel code, rt_lights.h lamp_texel_code); green (round LD3) the faces its light sends from - 1 the
 //      triangle's front (rt_scene.h kFrontFaceSign), 2 its back, 3 both (light_file.h `faces`; 0: none given - its front),
 //      on the light's vertices and the other corners of its triangles, so a triangle's three corners agree (the draws
-//      interpolate it, the rays read the corners); alpha 255 the vertex has a store, 128 its mesh is hidden
+//      interpolate it, the rays read the corners); red (round WORLDPAINT - rt_world_paint.h) 255 where the vertex colour
+//      is the surface's paint, its hue taken into the albedo (kStorePaintFlags: a region's vertices alike, so a
+//      triangle's corners agree); alpha 255 the vertex has a store, 128 its mesh is hidden
 //      (the bake's shadow drawn as geometry - the draw's colour transparent black), 0 none (a vertex the game animates:
 //      the draw keeps the game's colour);
 //   1: the vertex's own emission - a light of the level's light file shows this radiance (a light word, above).
@@ -100,6 +102,7 @@ inline constexpr uint32_t kStoreBytes = kStoreWords * 4;
 inline constexpr uint32_t kStoreHas = 0xFF000000U;
 inline constexpr uint32_t kStoreHiddenFlags = 0x80000000U;
 inline constexpr uint32_t kStoreFacesShift = 8;
+inline constexpr uint32_t kStorePaintFlags = 0x00FF0000U; // (round WORLDPAINT) the flags' red: the vertex colour is paint
 inline constexpr uint32_t kStoreFacesFront = 1;
 inline constexpr uint32_t kStoreFacesBack = 2;
 inline constexpr uint32_t kStoreFacesBoth = 3;

@@ -34,6 +34,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_surface_class.h"
 #include "engine/gfx/rt_volume_light.h"
+#include "engine/gfx/rt_world_paint.h"
 #include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
@@ -3737,7 +3738,8 @@ float ray_light_share_leaving(uint mask, vec3 origin, vec3 face, vec3 direction,
 
 std::string_view hit_albedo_glsl()
 {
-    static const std::string made = R"(
+    // (round WORLDPAINT) world_paint (engine/gfx/rt_world_paint.h) - the raster's relit draws read the same
+    static const std::string made = std::string(rt::kWorldPaintGlsl) + R"(
 // (round BIAS) The surface's colour at a hit as the frame's shading has it: its passes composed as the game composes
 // them (vulkan_rt_materials.h material_colour), each layer at its own texture coordinate set. Every ray's base colour and
 // emission read it - one definition of the surface with the frame.
@@ -3832,13 +3834,37 @@ vec3 hit_own_colour(uint instance, uint primitive, vec2 barycentrics, vec3 linea
     }
     return linear_from_display(clamp(display_from_linear(linear) * 2.0 * hit_colour(v, barycentrics).rgb, 0.0, 1.0));
 }
+// (round WORLDPAINT - engine/gfx/rt_world_paint.h) A world surface painted by its vertex colours (its light store's
+// flags' red - light_store.h kStorePaintFlags, the same on a triangle's three corners): the composed colour `linear` with
+// the vertex colour's chromaticity at its luminance (world_paint), as the raster's relit draw makes it (ff_shaders.cpp
+// v_world_paint). Any other: as it is.
+vec3 hit_world_paint(uint instance, uint primitive, vec2 barycentrics, vec3 linear)
+{
+    GeometryRecord g = geometry_record(instance);
+    uvec3 corners;
+    if ((g.flags & GEOMETRY_COLOUR) == 0u || !geometry_triangle(g, primitive, corners) || !geometry_light_corners(g, corners)) {
+        return linear;
+    }
+    for (uint k = 0u; k < 3u; ++k) {
+        if (((geometry_word(g.light_address, corners[k] * 8u) >> 16) & 255u) == 0u) {
+            return linear;
+        }
+    }
+    HitVertices v;
+    if (!hit_vertices(instance, primitive, v)) {
+        return linear;
+    }
+    return world_paint(linear, hit_colour(v, barycentrics).rgb);
+}
 vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec2 uv, float vertex_alpha, vec3 a,
                   vec3 b, vec3 c, HitCone cone)
 {
     if (!(cone.most_anisotropy > 0.0)) {
-        return hit_own_colour(instance, primitive, barycentrics,
-                              linear_from_display(clamp(hit_composed_colour(instance, primitive, id, barycentrics, uv,
-                                                                            vertex_alpha).rgb, 0.0, 1.0)));
+        return hit_world_paint(instance, primitive, barycentrics,
+                               hit_own_colour(instance, primitive, barycentrics,
+                                              linear_from_display(clamp(hit_composed_colour(instance, primitive, id,
+                                                                                            barycentrics, uv,
+                                                                                            vertex_alpha).rgb, 0.0, 1.0))));
     }
     Material m = material(id);
     vec2 layer_uv[3];
@@ -3854,9 +3880,10 @@ vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec
     }
     vec4 first = material_texel_lod(id, uv, hit_cone_level(instance, primitive, m.texture_slot, m.uv_set, barycentrics,
                                                             a, b, c, cone));
-    return hit_own_colour(instance, primitive, barycentrics,
-                          linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod, vertex_alpha).rgb,
-                                                    0.0, 1.0)));
+    return hit_world_paint(instance, primitive, barycentrics,
+                           hit_own_colour(instance, primitive, barycentrics,
+                                          linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod,
+                                                                                             vertex_alpha).rgb, 0.0, 1.0))));
 }
 // (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour calibrated
 // (material_albedo - the material table's measured range for its kind), never the light store's tint. hit_surface's

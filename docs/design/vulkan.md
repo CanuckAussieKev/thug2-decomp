@@ -5887,6 +5887,25 @@ light face-on (the frame's unit).
   materials in 1,654 models; of the 6,229 the constant colour adds, 1,294 (890 counting the overlays' copies once, in
   192 models) are not the neutral 128 and change: THUG2's and THPS4's vehicles (bodies, windows, trim), the goal
   cursor's orange, the skunk pickup's green, the crown, a THUG1 dancer's skin, the peds' blob shadow.
+- **World paint** (round WORLDPAINT, the user's 2026-12-11 rule, extending own colours to the world): on a **world**
+  mesh whose texture has almost no colour of its own, the vertex colour's hue and saturation are the paint; its
+  brightness stays baked light and is dropped; gradients stay light; where the rule can't tell, light. Foundry's booth
+  board (texture aa95b5e5 on the grey panel 9c046496): CLEAR's box dim blue, POURING's red - white before. The rule
+  (engine/gfx/rt_world_paint.h, pure; `tools/world_paint_survey.ts` its mirror over a level's files): a material's
+  first texture's colour (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
+  vertices joined into regions (shared triangles, and same-place corners of alike colour); a region is paint when its
+  vertex colours are **even** (chromaticity spread <= 0.02, `kPaintSameColour`), **coloured** (saturation >= 0.03,
+  `kPaintLeastSaturation`), **rare** around it (< 1% of the other materials' vertices within 200 units share its
+  colour within 0.02 - `kPaintRareShare`: the sun's warmth and the shade's blue are everywhere, paint is not; the
+  share's histogram over the test levels is bimodal, a cluster below 1% and the bulk at 10% and up) and **not a
+  lamp's light** (no light-file lamp within 400 units whose hue is within 20 degrees - unless the region touches the
+  lamp, its own fixture). Decided at runtime over every world mesh of the level's scenes, shown or hidden
+  (render_pc/rt_world_paint.cpp, from rt_light_world's sector tables, again when the level or its light file changes),
+  carried in the light store's flags' red (light_store.h `kStorePaintFlags`) and read by both sides: the raster's relit
+  surface (`v_world_paint`, surface_finish) and the rays (`hit_world_paint`, hit_texel_at) put the vertex colour's
+  chromaticity on the texel at its luminance (`world_paint`, held to 1). `[debug] world_paint=0` turns it off. The test
+  levels: AU 33 surfaces, BA 168, BO 180, NO 190, TR 16, nj 45, sch 25, Foundry 76 (signs, painted trim, coloured
+  glass panels; the survey lists them).
 - **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
   _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow

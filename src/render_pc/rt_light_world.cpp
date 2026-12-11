@@ -42,6 +42,7 @@
 #include "platform/run_log.h"
 #include "render_pc/geom.h"
 #include "render_pc/rt_record.h"
+#include "render_pc/rt_world_paint.h"
 #include "render_pc/sub_mesh.h"
 #include "render_pc/vertex_buffers.h"
 
@@ -175,6 +176,12 @@ struct State {
     rt::CelWorld published; // (the lit world's light last published)
     uint64_t version = 1;   // (round LD3) moved on whenever what the lights match changes (an edit, a match, a mesh gone)
     std::unordered_map<const MeshRef*, const char*> refused; // (the census: why a world mesh has no store)
+    // (round WORLDPAINT - rt_world_paint.h) the level's world meshes' paint (a byte a vertex), the level, light file
+    // reading and sector tables it was decided for (paint_key), and a number moved on at each decision (the stores
+    // written again: entry_state)
+    std::unordered_map<const MeshRef*, std::vector<uint8_t>> paint;
+    uint64_t paint_key = 0;
+    uint64_t paint_version = 0;
 };
 
 State& state()
@@ -613,14 +620,16 @@ uint64_t switch_lights(LevelLights& lights)
     return hash == 0 ? 1 : hash;
 }
 
-// (round LD3) What an entry's store is written for: 1 without emission (the same words whatever the lights do), else the
-// state of the lights it emits for - each one's switch, radiance and faces (their texels: matched again on a change).
+// (round LD3) What an entry's store is written for: without emission the world paint's decision alone (round
+// WORLDPAINT: the same words whatever the lights do), else that and the state of the lights it emits for - each one's
+// switch, radiance and faces (their texels: matched again on a change).
 uint64_t entry_state(const LevelLights& lights, const Entry& entry)
 {
+    const uint64_t paint = state().paint_version;
     if (entry.emitting.empty()) {
-        return 1U;
+        return paint + 1U;
     }
-    uint64_t hash = fnv_value(kFnvBasis, lights.generation);
+    uint64_t hash = fnv_value(fnv_value(kFnvBasis, paint), lights.generation);
     for (const uint32_t li : entry.lights_in) {
         if (li >= lights.lights.size()) {
             continue;
@@ -704,6 +713,28 @@ void restore_all()
     if (any) {
         rt::note_store_emission_written(); // (the stores gone - their emission with them)
     }
+}
+
+// (round WORLDPAINT - rt_world_paint.h) The level's world paint decided for its sector tables' meshes - every world mesh
+// of its scenes, shown or hidden - and its light file's lamps: again when the level, the file's reading or the tables
+// change (the stores then written again - entry_state).
+void decide_paint(State& st, const LevelLights& lights)
+{
+    if (st.sectors_level != st.level || st.sectors.empty()) {
+        look_up_sectors(st);
+    }
+    const uint64_t key = fnv_value(fnv_value(fnv_value(kFnvBasis, st.level), lights.generation), st.sectors.size());
+    if (key == st.paint_key) {
+        return;
+    }
+    st.paint_key = key;
+    std::vector<rt_world_paint::LevelMesh> meshes;
+    meshes.reserve(st.sectors.size());
+    for (const auto& [mesh, sector] : st.sectors) {
+        meshes.push_back({.mesh = mesh, .sector = sector});
+    }
+    rt_world_paint::decide(meshes, lights.found ? &lights.file : nullptr, &st.paint);
+    ++st.paint_version;
 }
 
 // The world's meshes listed (entries made for those not known yet) in the order the world gives them.
@@ -843,6 +874,15 @@ bool write_store(const VertexBufferData* buffer, Entry& entry, const LevelLights
         const FileLight& light = core::at(lights.lights, emitting.light);
         core::at(words, emitting.vertex) =
             rt::store_words(light.texels ? code : 0U, light.faces, rt::scaled(light.radiance, light.on));
+    }
+    // (round WORLDPAINT - rt_world_paint.h) the level's own mesh's vertices whose colour is paint: the flags' red
+    if (const auto painted = state().paint.find(entry.mesh);
+        entry.object == nullptr && !entry.baked_shadow && painted != state().paint.end() && painted->second.size() == count) {
+        for (std::size_t vi = 0; vi < count; ++vi) {
+            if (core::at(painted->second, vi) != 0 && core::at(core::at(words, vi), rt::kStoreFlagsWord) != 0U) {
+                core::at(core::at(words, vi), rt::kStoreFlagsWord) |= rt::kStorePaintFlags;
+            }
+        }
     }
     std::memcpy(locked, words.data(), std::size_t{count} * rt::kStoreBytes);
     gpu().unlock_vertex_buffer(entry.stream);
@@ -1118,6 +1158,7 @@ void update(std::span<const WorldMesh> world, bool stable)
     rt::set_outside_none(lights_say_outside_none(st));
     publish_world_light();
     LevelLights& lights = level_lights(st.level);
+    decide_paint(st, lights);
     for (const VertexBufferData* buffer : st.order) {
         Entry& entry = st.entries.at(buffer);
         if (entry.file_for != lights.generation) {
