@@ -131,6 +131,9 @@ inline constexpr const char* kGoalWon = "Done";
 inline constexpr const char* kGoalWonThisRun = "New";
 inline constexpr const char* kGoalLocked = "Locked";
 inline constexpr const char* kGoalUnseen = "Not found";
+// (round CAREERRESET: a goal of a ported career won and rewarded before, its level's goals reset - played again, its
+// rewards not given again; shown in place of its reward)
+inline constexpr const char* kGoalReplay = "Replay";
 // (a career's GAME PROGRESS - the goals screen's look: its kicker, its points rows)
 inline constexpr const char* kProgressKicker = "Game progress";
 inline constexpr const char* kProgressPoints = "Career points";

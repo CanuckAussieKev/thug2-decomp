@@ -25,7 +25,10 @@ struct GoalLine {
     uint32_t id = 0;
     std::string text;   // its view_goals_text (the game's escapes left in)
     GoalState state = GoalState::kOpen;
-    int reward = 0;     // its reward_points (0: none)
+    int reward = 0;     // its reward_points (0: none - also for a goal whose rewards were given)
+    // (round CAREERRESET) not beaten now, but won before in the ported career and rewarded (its level's goals reset:
+    // ported_career::reward_given) - its screen marks it, and its reward isn't shown: it won't be given again
+    bool won_before = false;
 };
 
 // The run's goals, as classic_mode_view_goals lists them: the goal manager's goals in its order, without the timed run

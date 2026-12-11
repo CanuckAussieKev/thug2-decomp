@@ -81,6 +81,8 @@ const REVIEWED_HARMLESS = new Set([
     "OnServer",
     "PortedCareer_Active",
     "PortedCareer_GetFlag",
+    "PortedCareer_GoalEverWon",
+    "PortedCareer_HasSave",
     "PreLoadStreamDone",
     "PrintSkaterStats",
     "PrintSkaterStats2",

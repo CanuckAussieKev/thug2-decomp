@@ -387,7 +387,11 @@ bool Objective::get_win()
         }
     }
     bool rewarded = false;
-    if (!has_won() && !net->in_net_game()) {
+    // NOT ORIGINAL (round CAREERRESET): a ported career's goal gives its rewards once per career - a goal reset and won
+    // again (ported_career::reward_given) is won as before its first win (its prize goals opened again: they were reset
+    // with it) but without reward_params: no stat points, cash or trick slot, no career points.
+    const bool first_win = !has_won() && !net->in_net_game();
+    if (first_win && !ported_career::reward_given(get_objective_key())) {
         gsl::owner<script::Struct*> rewards = script::new_struct();
         get_prize_struct(rewards);
         if (new_record) {
@@ -398,6 +402,9 @@ bool Objective::get_win()
         rewarded = true;
     } else {
         args_->erase_module(kRewardParams);
+        if (first_win) {
+            open_up_prize_objectives();
+        }
     }
     if (new_record) {
         args_->put_name_key(checksums::Name{kNoName}, kNewRecord);
@@ -414,15 +421,16 @@ bool Objective::get_win()
     }
     if (!testing) {
         mark_won();
-        if (rewarded) {
+        if (first_win && ported_career::active_career() != 0U) {
+            // NOT ORIGINAL (round CAREER4): a ported career's goal - its reward is the career's own
+            // (ported_career_goal_won: THPS4's goal point - its CGoal::Win 0x004E6470 calls the reward
+            // function 0x004E9A10, which adds one to both goal point counts), and it is saved. First: a
+            // career on classic's rules (is_classic too - CAREER4b) gives no classic counter to THUG2's career.
+            // (round CAREERRESET: recorded, rewarded only on its first win in the career - goal_won's record)
+            ported_career::goal_won(get_objective_key(), get_reward_points());
+        } else if (rewarded) {
             objects::RiderStoryProgress* career = skate_calls::get_career();
-            if (ported_career::active_career() != 0U) {
-                // NOT ORIGINAL (round CAREER4): a ported career's goal - its reward is the career's own
-                // (ported_career_goal_won: THPS4's goal point - its CGoal::Win 0x004E6470 calls the reward
-                // function 0x004E9A10, which adds one to both goal point counts), and it is saved. First: a
-                // career on classic's rules (is_classic too - CAREER4b) gives no classic counter to THUG2's career.
-                ported_career::goal_won(get_objective_key(), get_reward_points());
-            } else if (skate_calls::game_mode_is_true(kIsCareer)) {
+            if (skate_calls::game_mode_is_true(kIsCareer)) {
                 career->deposit_money(get_reward_points());
                 const script::StructPtr params = script::make_struct();
                 params->put_int(checksums::Name{kRewardPointsName}, get_reward_points());

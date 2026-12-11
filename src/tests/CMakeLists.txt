@@ -184,6 +184,15 @@ if(TARGET thug2_base)
     target_compile_definitions(thug2_options_check PRIVATE THUG2_README="${PROJECT_SOURCE_DIR}/README.md")
 endif()
 
+# NOT ORIGINAL - thug2_career_rewards_check.exe: a ported career's reward record - rewards on a goal's first win only,
+# none after Reset Level Goals; competitions' medals kept; older career files (src/tests/career_rewards_check.cpp;
+# game/skate/career_rewards.cpp is pure).
+if(TARGET thug2_base)
+    add_executable(thug2_career_rewards_check career_rewards_check.cpp
+        "${PROJECT_SOURCE_DIR}/src/game/skate/career_rewards.cpp")
+    target_link_libraries(thug2_career_rewards_check PRIVATE thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_frame_pacing_check.exe: [Graphics] max_fps's maths without the game - transforms blended between
 # two ticks as rotations, the ends exact, jumps (teleports, camera cuts) found; the render-only frames' schedule
 # (src/tests/frame_pacing_check.cpp; base/maths/transform_blend.cpp, engine/sys/frame_pacing.cpp are pure).

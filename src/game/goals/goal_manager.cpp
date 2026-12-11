@@ -37,6 +37,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
+#include "game/skate/ported_career.h"
 #include "base/core/checksums.h"
 #include "wire/message_ids.h"
 #include <gsl/pointers>
@@ -207,7 +208,10 @@ bool GoalManager::complete_objective(uint32_t id)
             desc.set_ident(online::MessageId::kGoalCompleted);
             desc.set_queue(net::NetMessageInfo::kLaneOrdered);
             core::down_cast<net::Guest>(client)->send_to_host(&desc);
-        } else if (goal->sub_nodes()->objective_key_ == 0 && !goal->fetch_args()->has_bare_flag(kEditedGoal)) {
+        } else if (goal->sub_nodes()->objective_key_ == 0 && !goal->fetch_args()->has_bare_flag(kEditedGoal) &&
+                   !ported_career::reward_given(id)) {
+            // NOT ORIGINAL (round CAREERRESET): the reward_given test - a ported career's goal reset and won again
+            // was counted on its first win.
             ++goals_beaten_;
         }
     }

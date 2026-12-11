@@ -35,12 +35,25 @@ class Context;
 //   PortedCareer_GetFlag flag=<name> - condition: the career's flag is set.
 //   PortedCareer_Reset career=<id>   - that career's file removed (a new career; if it is the active one, its
 //                                      progress cleared too).
+//   PortedCareer_HasSave career=<id> - condition: that career has a file (progress to resume - its menu offers
+//                                      RESUME CAREER / NEW CAREER, round CAREERRESET).
+//   PortedCareer_ResetLevelGoals     - (round CAREERRESET) the level's goals dropped and their saved states with them,
+//                                      the file written: the level's next load (the caller reloads it) plays them as on
+//                                      a first visit. Their rewards stay given (the reward record). False without a
+//                                      career.
+//   PortedCareer_GoalEverWon name=<goal> - condition: the goal is beaten now or was rewarded before (ever_won): the
+//                                      career's progress, its level list and its levels' unlock rules count these.
 //   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
 //                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
 //                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
 //                                      made from their names (the career's .qb loaded with LoadQB ... KeepNames right
 //                                      before: its names' table, freed here), the paths numbered. Their Links are
 //                                      node names. False (nothing added) unless a career is active.
+// The career's reward record (round CAREERRESET, career_rewards.h): a goal's rewards are given once per career - its
+// first win. A goal reset (PortedCareer_ResetLevelGoals) and won again gets its success, not its rewards: the goal's
+// win (Objective::get_win, ContestObjective::get_win) gives its reward_params only while reward_given is false, and
+// the goals beaten count (GoalManager::complete_objective) counts a goal once. The file keeps the record (version 3);
+// an older file's beaten goals count as rewarded.
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -63,9 +76,15 @@ namespace ported_career {
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
-// A goal of the active career won (its first win, rewarded): the overlay's ported_career_goal_won script run with
-// goal_id / reward_points / career, then the career saved.
-void goal_won(uint32_t goal_id, int reward_points);
+// The active career gave goal `goal_id`'s rewards before (false without a career).
+[[nodiscard]] bool reward_given(uint32_t goal_id);
+// The goal counts as won in the active career's progress: beaten now, or rewarded before (false without a career).
+[[nodiscard]] bool ever_won(uint32_t goal_id);
+// A goal of the active career won (not again in the same visit: the game's first win of it; `place` a competition's
+// place, else 0): recorded - on its first win in the career the overlay's ported_career_goal_won script run with
+// goal_id / reward_points / career (its points, the levels it opens), later only a better medal kept -, then the
+// career saved.
+void goal_won(uint32_t goal_id, int reward_points, int place = 0);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career.
 void game_mode_changed(bool ported);
 
@@ -90,11 +109,12 @@ struct CareerProgress {
 };
 [[nodiscard]] std::optional<CareerProgress> read_progress();
 
-// (round CAREERMENU) Career_Has item=progress | stats - condition: the game mode is a career with that data of its own
+// (round CAREERMENU) Career_Has item=progress | stats | reset_goals - condition: the game mode is a career with that data of its own
 // (YOUR OPTIONS' GAME PROGRESS / VIEW STATS - one menu for every career, each item the active career's): THUG2's story
 // and classic have both (theirs); a ported career has its progress (its own screen) and stats only when it owns stats
 // (its entry's `stats` - THPS3's, THPS4's: else the item is hidden, never THUG2's stats shown). Not a career: false.
-// By the game mode's flags, not by game - THUG1's career, ported, gets the same.
+// reset_goals (round CAREERRESET: YOUR OPTIONS' RESET LEVEL GOALS): a ported career only - THUG2's story / classic keep
+// no record of the rewards given. By the game mode's flags, not by game - THUG1's career, ported, gets the same.
 bool cfunc_career_has(script::Struct* params, script::Context context);
 // (round C4GOALS) StatsInCareer - condition: stats_in_career().
 bool cfunc_stats_in_career(script::Struct* params, script::Context context);
@@ -108,6 +128,9 @@ bool cfunc_unset_flag(script::Struct* params, script::Context context); // Porte
 bool cfunc_get_flag(script::Struct* params, script::Context context);   // PortedCareer_GetFlag
 bool cfunc_reset(script::Struct* params, script::Context context);      // PortedCareer_Reset
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
+bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
+bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
+bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon
 
 // Our script commands, registered after the game's own table.
 void register_script_functions();
