@@ -564,7 +564,7 @@ void main()
 // nearer neighbour along x and along y, toward the eye) x its traced visibility (none where it wasn't traced: the
 // shading gives no direct sun there either - a sunless bake's level by day), plus the lamps input (ReSTIR DI's lamps
 // and ReSTIR GI's sky and bounce, denoised) - where the inputs hold all of it (a surface the prepass kept, the indirect
-// light ReSTIR GI's: visibility.b 0); summed with the meter's centre weight. The first invocation turns the sum into the target temperature
+// light ReSTIR GI's: visibility.b 0); summed with the meter's centre weight (round FOUNLOOK: the voters' - awb_votes, a glow's light left out - and all of it). The first invocation turns the sum into the target temperature
 // on the Planckian locus, moves the adapted one toward it and writes the slot's CAT16 matrix for the curve's pass.
 constexpr const char* kWhiteMeterBody = R"(
 layout(local_size_x = METER_SIDE, local_size_y = METER_SIDE) in;
@@ -580,6 +580,7 @@ layout(push_constant) uniform White {
     mat4 pixel_to_world;
 } pc;
 shared vec4 s_sum[METER_SIDE * METER_SIDE];
+shared vec4 s_all[METER_SIDE * METER_SIDE]; // (round FOUNLOOK) every sample's light; s_sum the voters' (awb_votes)
 shared uint s_left_out[3]; // (the readout's: samples with no inputs or the sky; the indirect light not GI's; the sun not
                            // traced - counted with the lamps input alone, as the shading lights them)
 
@@ -644,6 +645,7 @@ void main()
     barrier();
     float grid = float(METER_SIDE * METER_EACH);
     vec4 sum = vec4(0.0);
+    vec4 all_light = vec4(0.0);
     if (pc.misc.z > 0.5) {
         for (int j = 0; j < METER_EACH; ++j) {
             for (int i = 0; i < METER_EACH; ++i) {
@@ -652,7 +654,12 @@ void main()
                 ivec2 p = ivec2(pc.rect.xy) + ivec2(uv * pc.rect.zw);
                 vec2 d = uv - 0.5;
                 float w = exp(-dot(d, d) / (2.0 * METER_CENTRE * METER_CENTRE));
-                sum += incident(p) * w;
+                vec4 light = incident(p) * w;
+                all_light += light;
+                // (round FOUNLOOK) a glow's light - warmer than any white illuminant - doesn't vote (rt_white_balance.h)
+                if (awb_votes(light.rgb)) {
+                    sum += light;
+                }
             }
         }
     }
@@ -680,10 +687,12 @@ void main()
         u_meter.slots[METER_MASK_BASE + int(index / 4u)] = shares;
     }
     s_sum[id] = sum;
+    s_all[id] = all_light;
     barrier();
     for (uint half_count = uint(METER_SIDE * METER_SIDE) / 2u; half_count > 0u; half_count >>= 1u) {
         if (id < half_count) {
             s_sum[id] += s_sum[id + half_count];
+            s_all[id] += s_all[id + half_count];
         }
         barrier();
     }
@@ -692,10 +701,10 @@ void main()
         vec4 state = u_meter.slots[4 * METER_SLOTS + slot];
         // (a slot the meter starts again - a new view, a cut: no white from before)
         float was = pc.toward.w > 0.0 && state.w > 0.5 ? state.x : 0.0;
-        float target = s_sum[0].w > 0.0 ? awb_target_kelvin(s_sum[0].rgb) : 0.0;
+        float target = s_all[0].w > 0.0 ? awb_estimate_kelvin(s_sum[0].rgb, s_all[0].rgb) : 0.0;
         float now = target > 0.0 ? awb_adapt(was, target, pc.toward.w) : was;
         bool on = pc.misc.y > 0.5 && now > 0.0;
-        u_meter.slots[4 * METER_SLOTS + slot] = vec4(now, target, s_sum[0].w, on ? 1.0 : 0.0);
+        u_meter.slots[4 * METER_SLOTS + slot] = vec4(now, target, s_all[0].w, on ? 1.0 : 0.0);
         mat3 m = on ? awb_rgb_matrix(now) : mat3(1.0);
         // (the rows: out = row . in; their w the samples left out - the readout's)
         u_meter.slots[5 * METER_SLOTS + slot] = vec4(m[0][0], m[1][0], m[2][0], float(s_left_out[0]));

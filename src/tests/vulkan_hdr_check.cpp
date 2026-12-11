@@ -2257,6 +2257,41 @@ void check_white_balance(Tally* tally)
                                   static_cast<double>(lit_by_sign[1]), static_cast<double>(lit_by_sign[2])));
     }
     {
+        // (round FOUNLOOK) a daylit hall (6 500 K on 70 % of the samples) with a molten pool's glow (1 450 K, 10 x as bright,
+        // on 30 %): the glow doesn't vote - the white is the hall's daylight, a grey card by the pool stays warm. A street
+        // lit by sodium alone (nothing votes): all of it is the estimate - the range's warm end, as before.
+        const rt::AwbRgb day = light_at(6500.0F);
+        const rt::AwbRgb glow = light_at(1450.0F);
+        rt::AwbRgb voted{};
+        rt::AwbRgb all{};
+        for (int sample = 0; sample < 10; ++sample) {
+            const bool molten = sample < 3;
+            rt::AwbRgb light = molten ? glow : day;
+            for (float& c : light) {
+                c *= molten ? 10.0F : 1.0F;
+            }
+            for (std::size_t c = 0; c < 3; ++c) {
+                core::at(all, c) += core::at(light, c);
+                if (rt::awb_votes(light)) {
+                    core::at(voted, c) += core::at(light, c);
+                }
+            }
+        }
+        const float hall = rt::awb_estimate_kelvin(voted, all);
+        const float summed = rt::awb_target_kelvin(all);
+        const rt::AwbRgb by_pool = shares(rt::awb_apply(rt::awb_matrix(hall), glow));
+        const rt::AwbRgb sodium = light_at(1800.0F);
+        const float street = rt::awb_estimate_kelvin({}, sodium);
+        tally->check(std::abs(hall - 6500.0F) < 100.0F && summed < 3000.0F && by_pool[0] > by_pool[2] + 0.3F &&
+                         !rt::awb_votes(glow) && rt::awb_votes(day) && street == rt::kAwbLeastKelvin,
+                     text::format("(round FOUNLOOK) a daylit hall with a molten pool's glow (10 x as bright on 30 %% of "
+                                  "it): the white %.0f K (all of it summed: %.0f K), a grey card by the pool %.3f / %.3f / "
+                                  "%.3f; sodium alone: %.0f K",
+                                  static_cast<double>(hall), static_cast<double>(summed), static_cast<double>(by_pool[0]),
+                                  static_cast<double>(by_pool[1]), static_cast<double>(by_pool[2]),
+                                  static_cast<double>(street)));
+    }
+    {
         // from daylight toward a 3 000 K hall: 1 - 1/e of the way (in mired) after kAwbSeconds, frame by frame never past
         // it; a start (0) at the target
         const float start = rt::kAwbDisplayKelvin;
