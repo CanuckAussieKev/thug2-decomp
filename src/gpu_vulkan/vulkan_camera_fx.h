@@ -63,7 +63,8 @@
 //    c. (compute, half resolution) per pixel, a disc of radius R = max(its own circle, the near reach) gathered with
 //       kDofTaps points on a Vogel spiral: a far sample counts where its own circle reaches the pixel (its weight
 //       clamp(c_s - |o| + 1)), the pixel's own far colour among them; a near sample likewise with its near circle. Out:
-//       the far field's mean and the near field's mean and coverage (how much of the disc the near samples cover);
+//       the far field's mean and the near field's mean and coverage (how much of the disc the near samples cover), the
+//       near field premultiplied by its coverage (read bilinearly beside a pixel with none, it doesn't darken);
 //    d. (full screen) per output pixel: its own colour where its circle is under half a pixel, the far field mixed in by
 //       smoothstep(0.5, 2, c) behind the focus, then the near field over it by its coverage.
 //    At the focus the picture is left exactly as it was.

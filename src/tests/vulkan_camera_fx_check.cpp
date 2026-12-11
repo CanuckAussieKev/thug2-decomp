@@ -36,7 +36,6 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
-#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
@@ -872,21 +871,22 @@ void check_lens_maths(Tally* tally)
                             std::abs(static_cast<double>(lens::coc_radius_pixels(fifty, static_cast<float>(z)))), 1e-4);
     }
     tally->check(same, text::format("the rain's and snow's defocus: the same circle (aperture %.3f units)", aperture));
-    // out of range: the f-number held to 1 - 32, a focus inside the lens held out
+    // out of range: the f-number held to 0.7 - 32, a focus inside the lens held out
     const lens::ThinLens held = lens::thin_lens(x_50, 0.2F, 0.0F, 2560.0F);
-    tally->check(held.f_number == 1.0 && held.focus >= 2.0 * held.focal && std::isfinite(lens::far_radius_pixels(held)),
-                 "an f-number of 0.2 held to 1, no focus held outside the lens");
+    tally->check(held.f_number == static_cast<double>(lens::kLeastFNumber) && held.focus >= 2.0 * held.focal &&
+                     std::isfinite(lens::far_radius_pixels(held)),
+                 "an f-number of 0.2 held to 0.7, no focus held outside the lens");
     tally->check(lens::circle_cap_pixels(1440.0F) == lens::kLeastCap && lens::circle_cap_pixels(2160.0F) > lens::kLeastCap &&
                      vk::dof_tile_of(lens::circle_cap_pixels(2160.0F)) * 2 >= static_cast<int>(lens::circle_cap_pixels(2160.0F)),
                  "the cap: 16 pixels up to 1440p, more at 4K, the near field's tile reaching it");
-    // the game's skater camera (a ~72 degree lens) focused 4 m out, 1920 pixels across: what the steps give
+    // the game's skater camera across 16:9 (an 18.6 mm lens - the game's log) focused 3.66 m out, 1920 pixels across:
+    // what the steps give
     const auto skater = [](float f_number) {
-        return lens::thin_lens(static_cast<float>(1.0 / std::tan(36.0 * std::numbers::pi / 180.0)), f_number,
-                               static_cast<float>(4.0 * lens::kUnitsPerMetre), 1920.0F);
+        return lens::thin_lens(18.6F / 18.0F, f_number, static_cast<float>(3.66 * lens::kUnitsPerMetre), 1920.0F);
     };
     for (const float n : {lens::kFNumberLow, lens::kFNumberMedium, lens::kFNumberHigh, lens::kFNumberMax}) {
         const lens::ThinLens l = skater(n);
-        text::print("  f/%.1f, focused at 4 m, 1920 across: radius at 2 m %.2f, 6 m %.2f, 10 m %.2f, 30 m %.2f, infinity %.2f pixels\n",
+        text::print("  f/%.1f, 18.6 mm focused at 3.66 m, 1920 across: radius at 2 m %.2f, 6 m %.2f, 10 m %.2f, 30 m %.2f, infinity %.2f pixels\n",
                     static_cast<double>(n), static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(2.0 * lens::kUnitsPerMetre))),
                     static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(6.0 * lens::kUnitsPerMetre))),
                     static_cast<double>(lens::coc_radius_pixels(l, static_cast<float>(10.0 * lens::kUnitsPerMetre))),
@@ -944,6 +944,17 @@ void check_focus(render::Gpu& gpu, Tally* tally)
     tally->check(ran && box_after.deviation < box_before.deviation * 0.6,
                  text::format("focused on the wall: the box before it blurred (spread %.4f -> %.4f)", box_before.deviation,
                               box_after.deviation));
+    // round the box, where its blur spreads over the wall and stops: no band darker than it was
+    double darkest = 0.0;
+    for (uint32_t column = 40; column < 96; column += 2) {
+        const Region band{.left = column, .top = 8, .right = column + 2, .bottom = 120};
+        darkest = std::min(darkest, spread_of(got, band).mean - spread_of(held, band).mean);
+    }
+    for (uint32_t row = 0; row < 32; row += 2) {
+        const Region band{.left = 64, .top = row, .right = 192, .bottom = row + 2};
+        darkest = std::min(darkest, spread_of(got, band).mean - spread_of(held, band).mean);
+    }
+    tally->check(ran && darkest > -0.04, text::format("focused on the wall: round the box no band darker (at most %.4f)", darkest));
     const uint32_t reach = margin + (2 * static_cast<uint32_t>(vk::dof_tile_of(cap)) * 2);
     tally->check(same_in(got, held, {.left = 0, .top = 0, .right = 96 - std::min(reach, 95U), .bottom = kHeight}),
                  "focused on the wall: the wall away from the box bit for bit as it was");

@@ -5,8 +5,8 @@
 // defocus (vulkan_rain.cpp, vulkan_snow.cpp) are drawn through. API-neutral and pure.
 //
 //   - the sensor is 36 mm wide; the focal length f is the one that gives the view's horizontal field of view on it:
-//     f = 18 mm / tan(half the angle) = 18 mm x the projection's x scale (|P00|) - the skater camera's ~72 degrees
-//     across 4:3 (the game widens it for a wider screen) is a ~25 mm wide-angle lens;
+//     f = 18 mm / tan(half the angle) = 18 mm x the projection's x scale (|P00|) - the skater camera across a 16:9
+//     screen (~88 degrees) is an 18.6 mm wide-angle lens;
 //   - the aperture's diameter A = f / N (N: the f-number, rt_dof_strength);
 //   - focused at s (what the camera follows - rt_scene.h focus_point), a point d away is drawn as a circle of
 //     confusion of diameter c = A f |d - s| / (d (s - f)) on the sensor;
@@ -23,13 +23,16 @@ inline constexpr double kUnitsPerMetre = 39.37; // (the game's units are inches)
 inline constexpr double kSensorWidth = 0.036;   // metres: 35 mm full frame
 inline constexpr double kLeastFocus = 0.1;      // metres: a focus nearer than this is taken as this (and never inside 2 f)
 
-// The f-numbers rt_dof_strength offers (the Options screen's steps - whole photographic stops apart from Low) and the
-// range it takes from the ini.
-inline constexpr float kFNumberLow = 5.6F;
-inline constexpr float kFNumberMedium = 2.8F;
-inline constexpr float kFNumberHigh = 1.4F;
-inline constexpr float kFNumberMax = 1.0F;
-inline constexpr float kLeastFNumber = 1.0F;
+// The f-numbers rt_dof_strength offers (the Options screen's steps) and the range it takes from the ini. The skater
+// camera's wide angle (~19 mm across a 16:9 screen) focused a few metres out gives little blur even wide open: at
+// 1920 pixels across, focused at 3.7 m, a point at infinity is ~0.9 pixels' radius at f/2.8 (Low: barely there),
+// ~1.8 at f/1.4 (Medium: a soft distance), ~2.5 at f/1 (High), ~3.6 at f/0.7 (Max: the widest lens made - the f/0.7
+// still-camera lens famously filmed by candlelight).
+inline constexpr float kFNumberLow = 2.8F;
+inline constexpr float kFNumberMedium = 1.4F;
+inline constexpr float kFNumberHigh = 1.0F;
+inline constexpr float kFNumberMax = 0.7F;
+inline constexpr float kLeastFNumber = 0.7F;
 inline constexpr float kMostFNumber = 32.0F;
 
 // The circle's cap (radius): a share of the output's height, at least kLeastCap pixels. A lens's own circle is unbounded

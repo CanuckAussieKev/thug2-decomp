@@ -7052,9 +7052,10 @@ the Options screen's Camera tab (right after Colour).
 - **Depth of field.** Focused on the point the skater camera looks at (`rt::note_focus_point`, set each tick by the
   skate and walk cameras; render_pc turns it into `ViewDrawn::focus_distance`). A real lens (round DOF,
   engine/gfx/camera_lens.h): a thin lens on a 35 mm full-frame sensor (36 mm wide), its focal length from the view's
-  horizontal field of view (f = 18 mm / tan(half the angle): the skater camera's is a ~25 mm wide angle), its f-number
-  `rt_dof_strength` (default f/2.8; the Options screen's Low f/5.6, Medium f/2.8, High f/1.4, Max f/1; an older ini's
-  0.2 / 0.4 / 0.7 read as those steps). The circle of confusion's diameter on the sensor A f |d - s| / (d (s - f)),
+  horizontal field of view (f = 18 mm / tan(half the angle): the skater camera's is a ~19 mm wide angle), its f-number
+  `rt_dof_strength` (default f/1.4; the Options screen's Low f/2.8, Medium f/1.4, High f/1, Max f/0.7; an older ini's
+  0.2 / 0.4 read as Low / Medium; its 0.7 / 1 as the f-numbers they are). In the game: the skater camera across 16:9 is an 18.6 mm lens; focused at
+  3.7 m, 1920 pixels across, a point at infinity has a radius of 0.9 pixels at f/2.8, 1.8 at f/1.4, 2.5 at f/1. The circle of confusion's diameter on the sensor A f |d - s| / (d (s - f)),
   A = f / N, in output pixels by the sensor's width -> the output's width: as a signed radius
   c(z) = clamp(K (1 - s / z), -cap, cap), K = f^2 / (N (s - f)) / 2 x output width / 36 mm, the cap 1.1% of the
   output's height (at least 16 pixels). Rain and snow are defocused by the same lens while it is on (their aperture

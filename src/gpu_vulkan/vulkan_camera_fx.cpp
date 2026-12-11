@@ -399,8 +399,10 @@ void main()
         }
     }
     imageStore(o_far, h, vec4(far_weight > 0.0 ? far_sum / far_weight : centre.rgb, 1.0));
+    // (the near field premultiplied by its coverage: the composite reads it bilinearly, and a pixel with no near field
+    // beside one with some mustn't mix its empty colour in as black)
     float coverage = clamp(near_weight / float(kTaps + 1), 0.0, 1.0);
-    imageStore(o_near, h, vec4(near_weight > 0.0 ? near_sum / near_weight : centre.rgb, coverage));
+    imageStore(o_near, h, vec4((near_weight > 0.0 ? near_sum / near_weight : centre.rgb) * coverage, coverage));
 }
 )";
 
@@ -425,7 +427,7 @@ void main()
     if (c > 0.0) {
         o = mix(here, far_field.rgb, smoothstep(0.5, 2.0, c));
     }
-    o = mix(o, near_field.rgb, clamp(near_field.a, 0.0, 1.0));
+    o = o * (1.0 - clamp(near_field.a, 0.0, 1.0)) + near_field.rgb; // (premultiplied)
     o_colour = vec4(finite3(o), 1.0);
 }
 )";

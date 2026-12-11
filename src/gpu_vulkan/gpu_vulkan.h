@@ -550,7 +550,7 @@ inline constexpr unsigned kGradeLookCount = 8;
 // A name (any case; "skate video" and "skatevideo" read as skate_video); false (untouched) when it is none.
 bool parse_grade_look(const std::string& text, GradeLook* look);
 inline constexpr float kMotionBlurShutter = 0.5F; // (rt_motion_blur_strength's default: a 180-degree shutter)
-inline constexpr float kDofStrength = 2.8F;       // (rt_dof_strength's: the f-number - engine/gfx/camera_lens.h)
+inline constexpr float kDofStrength = 1.4F;       // (rt_dof_strength's: the f-number - engine/gfx/camera_lens.h)
 inline constexpr float kFisheyeStrength = 0.75F;  // (rt_fisheye_strength's: equisolid - fisheye_lens.h kStrengthDefault)
 inline constexpr float kFisheyeVignette = 0.5F;   // (rt_fisheye_vignette's)
 inline constexpr float kFisheyeCircle = 0.5F;     // (rt_fisheye_circle's: rounded - the adapter's black corners, the 90s look)
@@ -558,7 +558,7 @@ struct CameraFxSettings {
     bool motion_blur = false;
     float motion_blur_strength = kMotionBlurShutter; // the shutter's share of the frame's time (0 - 1)
     bool dof = false;
-    float dof_strength = kDofStrength; // the lens's f-number (1 - 32; engine/gfx/camera_lens.h): lower, softer away from the focus
+    float dof_strength = kDofStrength; // the lens's f-number (0.7 - 32; engine/gfx/camera_lens.h): lower, softer away from the focus
     GradeLook grade = GradeLook::kOff;
     float grade_strength = 1.0F; // the look over the picture (0 - 1)
     float grade_vignette = 0.0F; // with a look: the corners darkened (0 - 1)
