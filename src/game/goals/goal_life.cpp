@@ -340,6 +340,8 @@ bool Objective::disengage(bool /*unused*/, bool reset_tree)
     return true;
 }
 
+void Objective::leave_engaged_list() { uncouple(list_node()); }
+
 // 0x005576D0
 bool Objective::get_win()
 {
