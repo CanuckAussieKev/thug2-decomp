@@ -18,7 +18,9 @@
 #include "engine/objects/model_component.h"
 #include "engine/objects/model_component_nx.h"
 #include "engine/script/cscript.h"
+#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "platform/run_log.h"
 #include "engine/sys/game_clock.h"
 #include "engine/sys/stopwatch.h"
 #include "base/core/checksums.h"
@@ -578,6 +580,19 @@ void MeshInstanceModule::init_model_from_profile(script::Struct* params)
         params->fetch_int_value(kUseAssetManager, &via_resource_store, 0);
         script::Struct* profile = nullptr;
         params->read_sub_struct(kStruct, &profile, 1);
+        if (!profile) {
+            // NOT ORIGINAL - the original asserts here and then reads the missing profile through null (a crash): a
+            // profile name with no structure of that name loaded is logged and the object gets no model.
+            uint32_t profile_name = 0;
+            params->read_hash_value(kStruct, &profile_name, 0);
+            const uint32_t object = entity() ? entity()->ident() : 0U;
+            const char* profile_text = script::look_up_hash_name(profile_name);
+            const char* object_text = script::look_up_hash_name(object);
+            get_log("model: ERROR - Obj_InitModelFromProfile: no profile structure %s (%08X) for object %s (%08X) - "
+                    "no model made",
+                    profile_text ? profile_text : "?", profile_name, object_text ? object_text : "?", object);
+            return;
+        }
         uint32_t build_script = 0;
         params->read_hash_value(kBuildScript, &build_script, 0);
         gfx::ModelLook appearance; // (destroyed at the end of the block)
