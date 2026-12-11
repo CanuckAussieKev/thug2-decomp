@@ -12,6 +12,7 @@
 #include <new>
 #include <array>
 #include <span>
+#include <unordered_set>
 
 #include "base/core/layout_32bit.h"
 #include "wire/message_ids.h"
@@ -38,6 +39,8 @@
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "engine/sys/stopwatch.h"
 #include "engine/sys/startup_init.h"
 #include "engine/memory/arena_alloc.h"
@@ -304,6 +307,24 @@ void attach_controller(AnimTrack* timeline, Struct* params) { timeline->attach_c
 Rig* skeleton_of(objects::ObjectModule* component)
 {
     return (core::down_cast<objects::BoneRigModule>(component)->bone_rig());
+}
+
+// NOT ORIGINAL - a script asked for an animation its object's set hasn't: the original plays the set's Default (the
+// skeleton's bind pose - a person in a T-pose) without a word. Logged once per set and animation, with the script
+// that asked, so a ported level's missing animations can be found.
+void log_played_as_default(uint32_t set, uint32_t anim, const script::Script* script)
+{
+    static core::NoDestroy<std::unordered_set<uint64_t>> logged;
+    std::unordered_set<uint64_t>& seen = logged.get();
+    if (seen.size() > 4096 || !seen.insert((static_cast<uint64_t>(set) << 32U) | anim).second) {
+        return;
+    }
+    const uint32_t title = script ? script->script_title() : 0U;
+    const char* anim_name = script::look_up_hash_name(anim);
+    const char* set_name = script::look_up_hash_name(set);
+    const char* script_name = title ? script::look_up_hash_name(title) : nullptr;
+    get_log("anim: the set %08x (%s) has no animation %08x (%s) - played as Default, the bind pose (script %08x %s)",
+            set, set_name ? set_name : "?", anim, anim_name ? anim_name : "?", title, script_name ? script_name : "");
 }
 
 } // namespace
@@ -985,6 +1006,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
         return 0;
     }
     if (!anim_length(lookup_key_ + anim)) {
+        log_played_as_default(lookup_key_, anim, script);
         anim = kDefault;
     }
 

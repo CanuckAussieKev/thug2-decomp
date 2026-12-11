@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -137,6 +138,8 @@ bool particles_drawing() { return particles_slot().load(std::memory_order_relaxe
 namespace {
 struct FocusPoint {
     std::array<float, 3> point{};
+    std::array<float, 3> camera{};      // (round FOUNLOOK) where the camera that noted it was put this tick ...
+    std::array<float, 3> camera_was{};  // ... and the tick before (a blended frame's camera lies between the two)
     std::chrono::steady_clock::time_point noted;
     bool known = false;
 };
@@ -146,21 +149,50 @@ FocusPoint& focus_slot()
     return focus;
 }
 constexpr std::chrono::milliseconds kFocusFresh{500};
+// (round FOUNLOOK) how far a drawn camera may be from the noting camera's path over its last tick and still be it (world
+// units: the camera's own rounding and a blend's; another camera - a cut-scene's, the viewer's, a held one - is metres off)
+constexpr float kSameCamera = 2.0F;
+
+float distance_to_segment(const std::array<float, 3>& p, const std::array<float, 3>& a, const std::array<float, 3>& b)
+{
+    std::array<float, 3> ab{};
+    std::array<float, 3> ap{};
+    float length2 = 0.0F;
+    float along = 0.0F;
+    for (std::size_t i = 0; i < 3; ++i) {
+        core::at(ab, i) = core::at(b, i) - core::at(a, i);
+        core::at(ap, i) = core::at(p, i) - core::at(a, i);
+        length2 += core::at(ab, i) * core::at(ab, i);
+        along += core::at(ab, i) * core::at(ap, i);
+    }
+    const float t = length2 > 0.0F ? std::clamp(along / length2, 0.0F, 1.0F) : 0.0F;
+    float d2 = 0.0F;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const float d = core::at(ap, i) - (t * core::at(ab, i));
+        d2 += d * d;
+    }
+    return std::sqrt(d2);
+}
 } // namespace
 
-void note_focus_point(const std::array<float, 3>& point)
+void note_focus_point(const std::array<float, 3>& point, const std::array<float, 3>& camera)
 {
     FocusPoint& focus = focus_slot();
+    focus.camera_was = focus.known ? focus.camera : camera;
     focus.point = point;
+    focus.camera = camera;
     focus.noted = std::chrono::steady_clock::now();
     focus.known = true;
 }
 
-bool focus_point(std::array<float, 3>* point)
+bool focus_point(std::array<float, 3>* point, const std::array<float, 3>& drawn_camera)
 {
     const FocusPoint& focus = focus_slot();
     if (!focus.known || std::chrono::steady_clock::now() - focus.noted > kFocusFresh) {
         return false;
+    }
+    if (distance_to_segment(drawn_camera, focus.camera_was, focus.camera) > kSameCamera) {
+        return false; // (another camera shows the view: the point isn't its subject)
     }
     *point = focus.point;
     return true;
