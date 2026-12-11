@@ -87,7 +87,8 @@ layout(push_constant) uniform Camera {
     vec4 lens;     // P22, P32, P23, P33
     vec4 view;     // x: the depth range's minimum; y: 1 / its span; z, w: the jitter (pixels of the drawn rectangle)
     vec4 blur;     // x: the shutter / 2; y: K; z: the soft depth's share; w: unused
-    vec4 dof;      // x: the focus distance; y: A (output pixels); z, w: unused
+    vec4 dof;      // x: the focus distance s; y: K, a point at infinity's circle (output pixels); z: the circle's cap
+                   // (output pixels); w: the near field's tile (half-resolution pixels)
     vec4 grade;    // x: strength; y: vignette; z: grain; w: the grain's cell (pixels)
 } pc;
 
@@ -121,10 +122,11 @@ float linear_depth(float d)
     return along > 0.0 ? min(along, kFarthest) : kFarthest;
 }
 
-// The circle of confusion of a distance, in output pixels (behind the focus positive, before it negative).
+// The circle of confusion of a distance, in output pixels (behind the focus positive, before it negative): the thin
+// lens's K (1 - s / z) (engine/gfx/camera_lens.h coc_radius_pixels), held to the cap.
 float circle_of(float z)
 {
-    return clamp(pc.dof.y * (1.0 - pc.dof.x / max(z, 1e-3)), -pc.dof.y, pc.dof.y);
+    return clamp(pc.dof.y * (1.0 - pc.dof.x / max(z, 1e-3)), -pc.dof.z, pc.dof.z);
 }
 )";
 
@@ -293,20 +295,25 @@ void main()
     if (any(greaterThanEqual(h, pc.sizes.xy))) {
         return;
     }
+    // (the colour: the block's defocused pixels' - a pixel at the focus left out where any isn't, so a sharp edge's
+    // colour doesn't spread into the blurred fields as a fringe round it)
     vec3 sum = vec3(0.0);
+    float weight = 0.0;
     float far_sum = 0.0;
     float nearest = 0.0;
     for (int y = 0; y < 2; ++y) {
         for (int x = 0; x < 2; ++x) {
             ivec2 q = min(h * 2 + ivec2(x, y), pc.rect.zw - 1);
-            sum += finite3(texelFetch(u_source, pc.rect.xy + q, 0).rgb);
             float c = circle_of(texelFetch(u_a, q, 0).z);
+            float w = max(smoothstep(0.25, 0.75, abs(c)), 1e-3);
+            sum += finite3(texelFetch(u_source, pc.rect.xy + q, 0).rgb) * w;
+            weight += w;
             far_sum += max(c, 0.0);
             nearest = min(nearest, c);
         }
     }
     float circle = nearest < -0.5 ? nearest : far_sum * 0.25;
-    imageStore(o_out, h, vec4(sum * 0.25, circle * 0.5));
+    imageStore(o_out, h, vec4(sum / weight, circle * 0.5));
 }
 )";
 
@@ -315,17 +322,17 @@ constexpr const char* kFocusReachBody = R"(
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 3) uniform sampler2D u_a;
 layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D o_out;
-const int kTile = KDOF_TILE;
 
 void main()
 {
+    int side = int(pc.dof.w); // the near field's tile
     ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 tiles = (pc.sizes.xy + kTile - 1) / kTile;
+    ivec2 tiles = (pc.sizes.xy + side - 1) / side;
     if (any(greaterThanEqual(tile, tiles))) {
         return;
     }
-    ivec2 first = max((tile - 1) * kTile, ivec2(0));
-    ivec2 last = min((tile + 2) * kTile, pc.sizes.xy);
+    ivec2 first = max((tile - 1) * side, ivec2(0));
+    ivec2 last = min((tile + 2) * side, pc.sizes.xy);
     float reach = 0.0;
     for (int y = first.y; y < last.y; ++y) {
         for (int x = first.x; x < last.x; ++x) {
@@ -344,17 +351,17 @@ layout(set = 0, binding = 4) uniform sampler2D u_b;
 layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D o_far;
 layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D o_near;
 const int kTaps = KTAPS;
-const int kTile = KDOF_TILE;
 const float kGoldenAngle = 2.39996323;
 
 void main()
 {
+    int side = int(pc.dof.w); // the near field's tile
     ivec2 h = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(h, pc.sizes.xy))) {
         return;
     }
     vec4 centre = texelFetch(u_a, h, 0);
-    float reach = texelFetch(u_b, h / kTile, 0).r;
+    float reach = texelFetch(u_b, h / side, 0).r;
     float own_far = max(centre.a, 0.0);
     float radius = max(abs(centre.a), reach);
     if (!(radius >= 0.5)) {
@@ -617,7 +624,6 @@ std::string with_numbers(std::string source)
     put("KFARTHEST", number(kCameraFarthest));
     put("KVIGNETTE_DEPTH", number(kGradeVignetteDepth));
     put("KGRAIN_AMOUNT", number(kGradeGrainAmount));
-    put("KDOF_TILE", std::to_string(kDofTile));
     return source;
 }
 
@@ -1371,13 +1377,34 @@ GradeLook look_for(const CameraState& own, const rt::ViewDrawn& view)
 
 } // namespace
 
+// --- the lens --------------------------------------------------------------------------------------------------------
+
+lens::ThinLens view_thin_lens(const rt::ViewDrawn& view, float f_number)
+{
+    const float x_scale = core::at(core::at(view.camera.projection, 0), 0);
+    const std::array<uint32_t, 4>& output = core::at(view.output_rect, 2) != 0 ? view.output_rect : view.rect;
+    const float focus = view.focus_known ? view.focus_distance : 0.0F;
+    return lens::thin_lens(x_scale, f_number, focus, static_cast<float>(core::at(output, 2)));
+}
+
+int dof_tile_of(float cap) { return std::max(kDofTile, static_cast<int>(std::ceil(cap * kHalf))); }
+
+float view_defocus_aperture(const rt::ViewDrawn& view, float otherwise)
+{
+    const CameraFxSettings& settings = camera().settings;
+    if (!settings.dof || view.menu || !view.focus_known) {
+        return otherwise;
+    }
+    return lens::defocus_aperture_units(view_thin_lens(view, settings.dof_strength));
+}
+
 // --- the settings ----------------------------------------------------------------------------------------------------
 
 void set_camera_fx_settings(const CameraFxSettings& settings)
 {
     CameraFxSettings kept = settings;
     kept.motion_blur_strength = finite_or(settings.motion_blur_strength, kMotionBlurShutter, 0.0F, 1.0F);
-    kept.dof_strength = finite_or(settings.dof_strength, kDofStrength, 0.0F, 1.0F);
+    kept.dof_strength = finite_or(settings.dof_strength, kDofStrength, lens::kLeastFNumber, lens::kMostFNumber);
     kept.grade_strength = finite_or(settings.grade_strength, 1.0F, 0.0F, 1.0F);
     kept.grade_vignette = finite_or(settings.grade_vignette, 0.0F, 0.0F, 1.0F);
     kept.grade_grain = finite_or(settings.grade_grain, 0.0F, 0.0F, 1.0F);
@@ -1395,7 +1422,7 @@ void set_camera_fx_settings(const CameraFxSettings& settings)
         own.levels = std::move(levels);
         own.failed = false;
     }
-    const bool camera_on = (kept.motion_blur && kept.motion_blur_strength > 0.0F) || (kept.dof && kept.dof_strength > 0.0F);
+    const bool camera_on = (kept.motion_blur && kept.motion_blur_strength > 0.0F) || kept.dof;
     if (camera_on) {
         rt::add_view_listener(&camera_listener());
     } else {
@@ -1419,7 +1446,7 @@ void set_camera_fx_settings(const CameraFxSettings& settings)
     }
     apply_view_lens();
     if (camera_on || kept.grade != GradeLook::kOff) {
-        get_log("vulkan: camera effects: motion blur %s (shutter %.2f), depth of field %s (%.2f), grade %s (%.2f, vignette "
+        get_log("vulkan: camera effects: motion blur %s (shutter %.2f), depth of field %s (f/%.1f), grade %s (%.2f, vignette "
                 "%.2f, grain %.2f)",
                 kept.motion_blur ? "on" : "off", static_cast<double>(kept.motion_blur_strength), kept.dof ? "on" : "off",
                 static_cast<double>(kept.dof_strength), grade_look_name(kept.grade), static_cast<double>(kept.grade_strength),
@@ -1511,7 +1538,7 @@ bool record_camera_pass(Backend& state, const rt::ViewDrawn& view)
         blur = false;
         ++own.counts.cut_skips;
     }
-    const bool focus = settings.dof && settings.dof_strength > 0.0F && !view.menu && view.focus_known;
+    const bool focus = settings.dof && !view.menu && view.focus_known;
     if (!blur && !focus) {
         return false;
     }
@@ -1598,8 +1625,12 @@ bool record_camera_pass(Backend& state, const rt::ViewDrawn& view)
         }
     }
     constants.blur = {settings.motion_blur_strength * kHalf, static_cast<float>(tile), kBlurSoftDepth, 0.0F};
-    constants.dof = {std::max(view.focus_distance, 1.0F), settings.dof_strength * kDofAperture * static_cast<float>(height), 0.0F,
-                     0.0F};
+    // the lens (engine/gfx/camera_lens.h): its K and focus; the cap, and the near field's tile wide enough to reach it
+    const lens::ThinLens thin = view_thin_lens(view, settings.dof_strength);
+    const float cap = lens::circle_cap_pixels(static_cast<float>(height));
+    const int dof_tile = dof_tile_of(cap);
+    constants.dof = {static_cast<float>(thin.focus * lens::kUnitsPerMetre), lens::far_radius_pixels(thin), cap,
+                     static_cast<float>(dof_tile)};
     // the passes
     VkCommandBuffer commands = outside_pass(state);
     begin_timing(state, commands, &own.camera_timer, kCameraTimerBase, "camera effects (motion blur, depth of field)",
@@ -1625,16 +1656,19 @@ bool record_camera_pass(Backend& state, const rt::ViewDrawn& view)
         // 3. the depth of field
         dispatch(commands, own.focus_down, {.source = &own.source, .a = &own.prepared, .out = &own.half}, focus_half.width,
                  focus_half.height);
-        dispatch(commands, own.focus_reach, {.a = &own.half, .out = &own.reach},
-                 (focus_half.width + kDofTile - 1) / kDofTile, (focus_half.height + kDofTile - 1) / kDofTile);
+        const auto side = static_cast<uint32_t>(dof_tile);
+        dispatch(commands, own.focus_reach, {.a = &own.half, .out = &own.reach}, (focus_half.width + side - 1) / side,
+                 (focus_half.height + side - 1) / side);
         dispatch(commands, own.focus_gather, {.a = &own.half, .b = &own.reach, .out = &own.far_field, .out2 = &own.near_field},
                  focus_half.width, focus_half.height);
         draw(commands, focus_pipeline,
              {.source = &own.source, .a = &own.prepared, .b = &own.far_field, .c = &own.near_field}, colour, shown);
         ++own.counts.focuses;
         if (first_report(state, kReportFirstFocus)) {
-            get_log("vulkan: camera effects: the first depth of field (%ux%u, focus %.0f, circle up to %.1f pixels)", width,
-                    height, static_cast<double>(core::at(constants.dof, 0)), static_cast<double>(core::at(constants.dof, 1)));
+            get_log("vulkan: camera effects: the first depth of field (%ux%u; a %.1f mm lens at f/%.1f focused at %.2f m: a "
+                    "point at infinity %.2f pixels across, the circle capped at %.1f pixels' radius)",
+                    width, height, thin.focal * 1000.0, thin.f_number, thin.focus,
+                    2.0 * static_cast<double>(core::at(constants.dof, 1)), static_cast<double>(cap));
         }
         if (blur) {
             copy_out(commands, colour, shown); // (the blur reads the focused picture)

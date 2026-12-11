@@ -738,9 +738,13 @@ std::vector<Decl> declarations()
             .need(on("rt_motion_blur"))
             .live(E::kCameraFx),
         gfx("rt_dof", K::kSwitch, "0").tab(G::kCamera, t::kOptDof, t::kOptDofHelp).need(vulkan(), t::kNeedsVulkan).live(E::kCameraFx),
-        gfx("rt_dof_strength", K::kNumber, "0.4")
+        // (the lens's f-number since round DOF - engine/gfx/camera_lens.h; the old 0 - 1 strengths read as their steps)
+        gfx("rt_dof_strength", K::kNumber, "2.8")
             .tab(G::kCamera, t::kOptDofStrength)
-            .pick({c("0.2", t::kLow), c("0.4", t::kMedium), c("0.7", t::kHigh), c("1", "Max")})
+            .pick({c("5.6", t::kLow), c("2.8", t::kMedium), c("1.4", t::kHigh), c("1", "Max")})
+            .alias("0.2", "5.6")
+            .alias("0.4", "2.8")
+            .alias("0.7", "1.4")
             .need(on("rt_dof"))
             .live(E::kCameraFx),
         gfx("rt_grade", K::kChoice, "off")

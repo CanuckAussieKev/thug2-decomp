@@ -1016,6 +1016,13 @@ void check_forces_and_conflicts()
            "the weather with the real sky alone: in effect");
     expect(!resolve(rtx50(), {{"rt_fog_air", "hazy"}}).at("rt_fog_air").in_effect,
            "the weather without the fog or a sky: out");
+    // (round DOF) the depth of field's strength is the lens's f-number: f/2.8 by default; an older ini's 0 - 1 steps read
+    // as the f-numbers of the same steps
+    expect(resolve(rtx50(), {{"rt_dof", "1"}}).value("rt_dof_strength") == "2.8", "the depth of field: f/2.8 by default");
+    expect(resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.2"}}).value("rt_dof_strength") == "5.6" &&
+               resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.4"}}).value("rt_dof_strength") == "2.8" &&
+               resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.7"}}).value("rt_dof_strength") == "1.4",
+           "an older ini's depth of field strengths 0.2 / 0.4 / 0.7: f/5.6, f/2.8, f/1.4");
     // (added by the god rays) on by default with the fog; on or off (an older ini's strong: on)
     expect(air.value("rt_fog_god_rays") == "1" && air.at("rt_fog_god_rays").in_effect, "the god rays: on by default");
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_god_rays", "2"}})

@@ -162,6 +162,7 @@ add_library(thug2_engine STATIC
     gfx/grass.cpp
     gfx/snow.cpp
     gfx/rain.cpp
+    gfx/camera_lens.cpp
     gfx/precip_occlusion.cpp
     gfx/air_volume.cpp
     gfx/draft/lamp_fixtures.cpp

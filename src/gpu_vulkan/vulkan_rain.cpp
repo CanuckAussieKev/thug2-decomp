@@ -29,6 +29,7 @@
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
+#include "gpu_vulkan/vulkan_camera_fx.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_motion.h"
 #include "gpu_vulkan/vulkan_precip.h"
@@ -1500,7 +1501,7 @@ Block block_for(Backend& state, const ViewPlan& plan, const rt::ViewDrawn& view,
                                                           std::abs(core::at(core::at(projection, 1), 1))
                                                     : 1.0F;
     const float focus = view.focus_known && view.focus_distance > 1.0F ? view.focus_distance : kSnowFocus;
-    block.lens = {focal, kSnowAperture, focus, kSnowLeastPixels};
+    block.lens = {focal, view_defocus_aperture(view, kSnowAperture), focus, kSnowLeastPixels}; // (the depth of field's lens when on)
     // the blurred frame: the level whose texels span about kRainEnvironmentPixels across the view
     float level_of_env = -1.0F;
     if (env && own.env.image != VK_NULL_HANDLE) {

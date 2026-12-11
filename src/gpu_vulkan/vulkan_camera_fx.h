@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/gfx/camera_lens.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_formats.h"
@@ -43,15 +44,22 @@
 //    (frame_blend::cuts: a teleport, a respawn), after the camera jumped (moved more than kCutDistance or turned more than
 //    kCutTurn since the frame before - a cut nothing reported, a level loaded), while the game's own screen blur is on
 //    (ViewDrawn::game_blur: SetScreenBlur with DisableBlur=0 - the original's effect stays as it was) or under a menu.
-// 3. Depth of field (a scatter-as-gather bokeh at half resolution, near and far fields apart), focused on what the
-//    camera follows (ViewDrawn::focus_distance: the skater camera's look-at point - none known: no depth of field), off
-//    under a menu and in the level editor (ViewDrawn::menu). The circle of confusion of a depth z, in output pixels
-//    (positive behind the focus, negative before it):
-//        c(z) = clamp(A x (1 - focus / z), -A, A),  A = rt_dof_strength x kDofAperture x the output's height
-//    a. (compute, half resolution) per 2 x 2 block: its colour's mean, its circle - the nearest (most negative) one
-//       when any is before the focus, else the far ones' mean -, halved (half-resolution pixels);
-//    b. (compute) the near field's reach: per kDofTile x kDofTile half-resolution tile, the largest near circle over its
-//       3 x 3 tiles (a blurred foreground spills over what is behind it);
+// 3. Depth of field: a real lens (engine/gfx/camera_lens.h - a thin lens on a 35 mm full-frame sensor, its focal length
+//    from the view's field of view, its f-number rt_dof_strength), focused on what the camera follows
+//    (ViewDrawn::focus_distance: the skater camera's look-at point - none known: no depth of field), off under a menu
+//    and in the level editor (ViewDrawn::menu). Drawn as the scatter-as-gather bokeh with the near and far fields apart
+//    and the near field's circles dilated over tiles that modern games use (Jimenez, "Next Generation Post Processing in
+//    Call of Duty: Advanced Warfare", SIGGRAPH 2014), at half resolution. The circle of confusion of a depth z, in output
+//    pixels (positive behind the focus, negative before it) - the lens's:
+//        c(z) = clamp(K x (1 - s / z), -cap, cap),  K = f^2 / (N (s - f)) / 2 x output width / 36 mm,
+//    cap = lens::circle_cap_pixels (a share of the output's height); the near field's tile is wide enough to reach it
+//    (dof_tile_of: at least kDofTile).
+//    a. (compute, half resolution) per 2 x 2 block: the colour of its defocused pixels (a pixel at the focus left out
+//       where any isn't: a sharp edge's colour isn't spread into the blurred fields as a fringe), its circle - the
+//       nearest (most negative) one when any is before the focus, else the far ones' mean -, halved (half-resolution
+//       pixels);
+//    b. (compute) the near field's reach: per tile (half-resolution pixels), the largest near circle over its 3 x 3
+//       tiles (a blurred foreground spills over what is behind it);
 //    c. (compute, half resolution) per pixel, a disc of radius R = max(its own circle, the near reach) gathered with
 //       kDofTaps points on a Vogel spiral: a far sample counts where its own circle reaches the pixel (its weight
 //       clamp(c_s - |o| + 1)), the pixel's own far colour among them; a near sample likewise with its near circle. Out:
@@ -84,8 +92,7 @@ inline constexpr int kBlurTaps = 16;
 inline constexpr float kBlurSoftDepth = 0.05F;        // (of the nearer one's distance)
 inline constexpr float kCutDistance = 300.0F;         // world units between two frames' cameras: a cut
 inline constexpr float kCutTurnCosine = 0.866F;       // cos 30 degrees: a cut
-inline constexpr float kDofAperture = 0.03F;          // A at strength 1: of the output's height
-inline constexpr int kDofTile = 8;                    // (half-resolution pixels)
+inline constexpr int kDofTile = 8;                    // the near field's least tile (half-resolution pixels)
 inline constexpr int kDofTaps = 24;
 inline constexpr uint32_t kGradeTableSize = 33;
 inline constexpr float kGradeVignetteDepth = 0.55F;
@@ -124,6 +131,19 @@ struct GradeParameters {
                                                      Extent size);
 // The table read trilinearly (the shader's arithmetic).
 [[nodiscard]] CameraRgb grade_table_colour(const std::vector<CameraRgb>& table, uint32_t size, CameraRgb colour);
+
+// --- the lens (engine/gfx/camera_lens.h) -----------------------------------------------------------------------------
+
+// The view's lens: its focal length from the projection's horizontal scale, the f-number given, focused at
+// view.focus_distance (when known; else lens::kLeastFocus), its pixels the output's (output_rect's width).
+[[nodiscard]] lens::ThinLens view_thin_lens(const rt::ViewDrawn& view, float f_number);
+// The near field's tile (half-resolution pixels) for a circle capped at `cap` output pixels: at least kDofTile, and at
+// least the capped circle's half-resolution radius (its 3 x 3 tiles reach it).
+[[nodiscard]] int dof_tile_of(float cap);
+// The aperture (game units) the rain's and snow's defocus is drawn with for a view: the depth of field's lens when it
+// is on and the view has a focus (lens::defocus_aperture_units), else `otherwise` (their own). The caller holds the
+// lock.
+[[nodiscard]] float view_defocus_aperture(const rt::ViewDrawn& view, float otherwise);
 
 // --- the passes ------------------------------------------------------------------------------------------------------
 
