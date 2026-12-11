@@ -816,9 +816,18 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
     constexpr int kRefreshFrames = 20; // (each level's open test and price run the overlay's scripts)
     static int s_frames = 0;
     static const void* s_key = nullptr;
+    static uint32_t s_active = 0U;
+    static int s_cash = 0;
     static std::optional<ported_career::CareerProgress> s_career;
-    if (s_key != read.menu_key_ || s_frames-- <= 0) {
+    // (the menu's key can be the same pointer for the next career's list: the figures are the active career's, so a
+    // career change reads them again - round C4POLISH: THPS3's list was drawn with the THPS4 career's rows and back)
+    // (and the cash: the debug key adds some while the list is up)
+    const uint32_t active = ported_career::active_career();
+    const int cash = ported_career::career_cash();
+    if (s_key != read.menu_key_ || s_active != active || s_cash != cash || s_frames-- <= 0) {
         s_key = read.menu_key_;
+        s_active = active;
+        s_cash = cash;
         s_frames = kRefreshFrames;
         s_career = ported_career::read_progress();
     }
@@ -839,6 +848,16 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
     }
     if (career.own_stats && career.stat_points_left > 0) {
         out.figures.emplace_back(text_tools::kCareerStatPts, std::to_string(career.stat_points_left));
+    }
+    // (a list of none of this career's levels is another career's menu, still up for a frame after the switch: drawn
+    // with this career's title and figures it showed THPS4's levels as "THPS3 CAREER" - round C4POLISH)
+    const bool ours = std::ranges::any_of(list.rows, [&career](const mirror::Row& row) {
+        return std::ranges::any_of(career.levels, [&row](const ported_career::LevelProgress& level) {
+            return upper_ascii(level.title) == upper_ascii(row.label);
+        });
+    });
+    if (!list.rows.empty() && !ours) {
+        return list;
     }
     bool cash_group = false;
     for (const mirror::Row& row : list.rows) {
@@ -901,6 +920,12 @@ std::optional<mirror::View>& ported_progress_shown()
 mirror::View ported_progress_view()
 {
     std::optional<mirror::View>& shown = ported_progress_shown();
+    // (the cash can change while it is up: the debug key - round C4POLISH)
+    static int s_cash = 0;
+    if (shown && s_cash != ported_career::career_cash()) {
+        shown.reset();
+    }
+    s_cash = ported_career::career_cash();
     if (shown) {
         return *shown;
     }
