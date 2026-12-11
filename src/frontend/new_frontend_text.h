@@ -82,6 +82,7 @@ inline constexpr const char* kLobbies = "Lobbies";
 // --- the pause menu -----------------------------------------------------------------------------------------------
 inline constexpr const char* kResume = "Resume";
 inline constexpr const char* kRetryGoal = "Retry goal";
+inline constexpr const char* kRetryLastGoal = "Retry last goal";
 inline constexpr const char* kRestart = "Restart";
 inline constexpr const char* kChangeLevel = "Change level";
 inline constexpr const char* kPauseLevelEditor = "Level editor";

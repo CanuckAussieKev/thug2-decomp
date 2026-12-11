@@ -87,6 +87,7 @@ struct MenuRead {
     std::string skater_name_;
     std::vector<std::pair<std::string, int>> stats; // (label, value 0-10)
     bool in_level_ = false;                         // (drawn over the game rather than over the front end)
+    bool goal_active_ = false;                      // (a goal is running: the pause menu's retry item says which)
     bool graphic_editor_ = false; // Create-A-Graphic is up (its value slider starts at 0, CAS's at 12)
     // The on-screen keyboard: its rows of keys (each key's words; the row's own label for a wide key), the key
     // selected (row, key; -1 none), the text typed so far.
@@ -113,7 +114,7 @@ struct Policy {
 // The menus ours stands for (never restyled: ours is drawn over them, or the player asked for the original).
 bool own_menu(uint32_t menu_id);
 // A pause menu item's label in our words, by its id ("" for the item's own text): CONTINUE is Resume, QUIT Quit to menu.
-const char* pause_label(uint32_t item_id);
+const char* pause_label(uint32_t item_id, bool goal_active);
 
 // How a front end menu's item is shown, by the game's item id (the overlay's and the game's): our id (its art -
 // levels.json's menu_art / default_art), our label, the line under the list, a note after the label. Null: none - the

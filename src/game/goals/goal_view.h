@@ -36,6 +36,10 @@ struct GoalLine {
 // classic_mode_get_previous_goal_data reads). Empty without a goal manager or goals.
 std::vector<GoalLine> read_run_goals();
 
+// NOT ORIGINAL (round C4GOALS2) - whether a goal is under way now (the pause menu says RETRY GOAL then, RETRY LAST GOAL
+// after it).
+bool goal_is_active();
+
 // One goal by its id (the story list's items): its state as view_goals_menu_add_item tells it (won, locked, seen, else
 // unseen), its words and reward. None if the goal manager has no such goal.
 std::optional<GoalLine> read_goal(uint32_t id);

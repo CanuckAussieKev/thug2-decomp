@@ -146,8 +146,11 @@ ElementPtr* UiTree::fetch_part(ElementPtr* out, uint32_t id, int /*unused*/)
     objects::Entity* object = objects::get_tracker()->look_up_object(id);
     out->preceding_ = out->following_ = nullptr;
     out->target_ = nullptr;
-    if (object) {
-        out->assign_value(as_element(object));
+    // NOT ORIGINAL: the id is looked up among every object in the world, not only the screen elements - a ported
+    // THPS4 script's `KillTheArrow id=TRG_G_COLL_FratBoy01` (the arrow above a goal ped carries the ped's name in THPS4)
+    // asks to destroy the ped, and the original read the ped as an element and crashed. Only an element answers.
+    if (auto* element = dynamic_cast<UiWidget*>(object)) {
+        out->assign_value(element);
     }
     return out;
 }
@@ -208,6 +211,9 @@ void UiTree::dismantle_part(uint32_t id, bool recurse, bool keep, script::Script
 {
     ElementPtr element;
     fetch_part(&element, id, 1);
+    if (!element) {
+        return; // NOT ORIGINAL: no such element (THPS4 destroys by ids it may never have made): nothing to do
+    }
     if (recurse) {
         remove_focus_entries(&element, false, false);
         if (UiWidget* parent = element->container().get_pull()) {

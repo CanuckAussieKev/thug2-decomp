@@ -33,6 +33,7 @@
 #include "engine/script/cscript.h"
 #include "engine/objects/signal.h"
 #include "engine/objects/entity.h"
+#include "game/goals/goal_view.h"
 #include "game/skate/profile_manager.h"
 #include "platform/run_log.h"
 #include "imgui.h"
@@ -546,6 +547,7 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
     read.selected_index_ = menu_reading::selected_index(menu);
     read.in_dialog_ = in_dialog;
     read.in_level_ = !in_front_end();
+    read.goal_active_ = goals::view::goal_is_active();
     read.graphic_editor_ = script::fetch_int_value("EG_in_create_a_graphic") == 1;
     static const uint32_t kSkaterMenu = name_hash("select_skater_hmenu");
     const bool skaters = read.menu_id_ == kSkaterMenu;

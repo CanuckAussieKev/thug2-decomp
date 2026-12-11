@@ -173,6 +173,11 @@ std::optional<GoalLine> read_goal(uint32_t id)
     return line;
 }
 
+bool goal_is_active()
+{
+    return get_objective_board()->count_live_goals(false) > 0;
+}
+
 std::vector<std::string> read_goal_states()
 {
     std::vector<std::string> lines;

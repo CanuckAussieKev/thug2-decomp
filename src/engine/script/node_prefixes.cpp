@@ -157,7 +157,7 @@ void PrefixTable::compact()
 // geo_prefix="G_RACE3_CHECK", its bail checker TRG_G_RACE3_Checker with "TRG_G_RACE3_Check" - none of them THUG2
 // prefixes, so the gates were never made. The level converter lists the prefixes its scripts pass that aren't THUG2's
 // in the global <node array>_string_prefixes (strings); a node whose name starts with one (any case) is found by it
-// too, unless THUG2's own rule already finds it so.
+// too (a node's whole name too), unless THUG2's own rule already finds it so.
 namespace {
 Array* string_prefixes_of(uint32_t node_array)
 {
@@ -175,12 +175,14 @@ void add_string_prefixes(PrefixTable* table, Array* prefixes, std::string_view n
 {
     for (uint32_t k = 0; k < prefixes->extent(); ++k) {
         const std::string_view prefix(prefixes->fetch_text(k));
-        if (prefix.empty() || prefix.size() >= name.size() ||
-            _strnicmp(name.data(), prefix.data(), prefix.size()) != 0) {
+        // (a name is its own prefix too: THPS4's `create prefix="TRG_G_TS_SpineChecker"` makes the node of that name -
+        // THUG2's rule has no prefix for a whole name without closing digits)
+        if (prefix.empty() || prefix.size() > name.size() || _strnicmp(name.data(), prefix.data(), prefix.size()) != 0) {
             continue;
         }
         // (THUG2's rule has it already: the part before a '_' - "TRG" not -, or before the closing digits)
-        const bool before_underscore = name[prefix.size()] == '_' && _stricmp(std::string(prefix).c_str(), "TRG") != 0;
+        const bool before_underscore = prefix.size() < name.size() && name[prefix.size()] == '_' &&
+                                       _stricmp(std::string(prefix).c_str(), "TRG") != 0;
         if (before_underscore || prefix.size() == digits) {
             continue;
         }

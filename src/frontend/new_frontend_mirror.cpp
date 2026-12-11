@@ -184,13 +184,16 @@ bool own_menu(uint32_t menu_id)
     return false;
 }
 
-const char* pause_label(uint32_t item_id)
+const char* pause_label(uint32_t item_id, bool goal_active)
 {
+    // (the retry item is the same item for the running goal and for the last one; its words say which)
+    if (item_id == name_hash("menu_retry_goal")) {
+        return goal_active ? text_tools::kRetryGoal : text_tools::kRetryLastGoal;
+    }
     // (the overlay's own items - menu_newfe_restart, menu_newfe_options - are made with these words already; the rest
     // keep the game's text: TEXT MESSAGES, VIEW GOALS, END CURRENT RUN...)
     static const auto kLabels = std::to_array<std::pair<uint32_t, const char*>>({
         {name_hash("menu_continue"), text_tools::kResume},
-        {name_hash("menu_retry_goal"), text_tools::kRetryGoal},
         {name_hash("menu_newfe_restart"), text_tools::kRestart},
         {name_hash("menu_view_goals"), text_tools::kViewGoals},
         {name_hash("menu_chapters"), text_tools::kViewGoals},
@@ -494,7 +497,7 @@ void build_pause(const MenuRead& read, View& view)
     view.title = text_tools::kTitlePaused;
     for (size_t i = 0; i < read.items.size(); ++i) {
         const ItemRead& item = core::at(read.items, i);
-        const char* ours = pause_label(item.id);
+        const char* ours = pause_label(item.id, read.goal_active_);
         std::string label = (*ours != '\0') ? std::string(ours) : std::string();
         for (size_t k = 0; label.empty() && k < item.texts.size(); ++k) {
             label = caption(clean_text(core::at(item.texts, k)));
