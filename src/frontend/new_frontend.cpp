@@ -813,28 +813,13 @@ std::string upper_ascii(std::string text)
 
 mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& list)
 {
-    constexpr int kRefreshFrames = 20; // (each level's open test and price run the overlay's scripts)
-    static int s_frames = 0;
-    static const void* s_key = nullptr;
-    static uint32_t s_active = 0U;
-    static int s_cash = 0;
-    static std::optional<ported_career::CareerProgress> s_career;
-    // (the menu's key can be the same pointer for the next career's list: the figures are the active career's, so a
-    // career change reads them again - round C4POLISH: THPS3's list was drawn with the THPS4 career's rows and back)
-    // (and the cash: the debug key adds some while the list is up)
-    const uint32_t active = ported_career::active_career();
-    const int cash = ported_career::career_cash();
-    if (s_key != read.menu_key_ || s_active != active || s_cash != cash || s_frames-- <= 0) {
-        s_key = read.menu_key_;
-        s_active = active;
-        s_cash = cash;
-        s_frames = kRefreshFrames;
-        s_career = ported_career::read_progress();
-    }
-    if (!s_career) {
+    // (read every frame: the career's figures are its own state, read as it is - what its level scripts decide is made
+    // again only when their inputs change, in ported_career::read_progress)
+    const std::optional<ported_career::CareerProgress> progress = ported_career::read_progress();
+    if (!progress) {
         return list;
     }
-    const ported_career::CareerProgress& career = *s_career;
+    const ported_career::CareerProgress& career = *progress;
     mirror::GoalsRead out;
     out.level = career.title;
     out.in_level = read.in_level_;

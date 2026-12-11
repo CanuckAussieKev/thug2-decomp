@@ -943,6 +943,47 @@ std::optional<CareerProgress> read_progress()
     }
     script::Array* levels = nullptr;
     entry->fetch_list(kLevels, &levels, 0);
+    // (a level's open test and price are the overlay's scripts over the career's rules: loops over its levels and goals,
+    // some 10-20 ms each in the interpreter - a list read every frame took the frame time to 40 ms. Their answers are a
+    // function of what they read - each level's flag and the goals ever won - so they are made again only when that
+    // changes: `inputs` holds exactly those bits, level by level)
+    static const uint32_t kPrice = name_hash("price");
+    static const uint32_t kCashPrice = name_hash("cash_price");
+    static const uint32_t kPriceScript = name_hash("ported_career_price");
+    struct Decided {
+        bool open = false;
+        int points_price = 0;
+    };
+    struct Memo {
+        uint32_t career = 0;
+        std::vector<uint8_t> inputs;
+        std::vector<Decided> decided;
+    };
+    static core::NoDestroy<Memo> memo_holder;
+    Memo& memo = memo_holder.get();
+    std::vector<uint8_t> inputs;
+    for (uint32_t i = 0; levels && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        if (!level) {
+            continue;
+        }
+        uint32_t flag = 0;
+        level->read_hash_value(kFlag, &flag, 0);
+        int flag_value = 0;
+        inputs.push_back(flag != 0U && s.flags->fetch_int_value(flag, &flag_value, 0) && flag_value != 0 ? 1 : 0);
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        for (uint32_t g = 0; goal_ids && g < goal_ids->extent(); ++g) {
+            inputs.push_back(ever_won(goal_ids->fetch_part(g)) ? 1 : 0);
+        }
+    }
+    const bool remade = memo.career != s.career || memo.inputs != inputs;
+    if (remade) {
+        memo.career = s.career;
+        memo.inputs = std::move(inputs);
+        memo.decided.clear();
+    }
+    size_t level_index = 0;
     for (uint32_t i = 0; levels && i < levels->extent(); ++i) {
         script::Struct* level = levels->struct_at(i);
         if (!level) {
@@ -960,29 +1001,33 @@ std::optional<CareerProgress> read_progress()
                 ++row.goals_won;
             }
         }
-        // (open as the career's level list decides it: the overlay's ported_career_level_open - its flag, or its unlock
-        // rule holding now - called as that list calls it, with the career's levels and the level's own entry)
-        const script::StructPtr params = script::make_struct();
-        params->append_array_value(kLevels, levels);
-        params->append_structure_if_any(level);
-        const script::StructPtr results = script::make_struct();
-        if (script::script_exists(kLevelOpen)) {
-            script::run_script_once(kLevelOpen, params.get(), nullptr, results.get());
-        }
-        int open = 0;
-        results->fetch_int_value(kOpen, &open, 0);
-        row.open = open != 0;
-        if (!row.open) {
-            // (round CAREERLAYOUT: the lock's cost, as the career's level list reads it - the overlay's
-            // ported_career_price for points, the level's cash_price for a level bought with cash)
-            static const uint32_t kPrice = name_hash("price");
-            static const uint32_t kCashPrice = name_hash("cash_price");
-            static const uint32_t kPriceScript = name_hash("ported_career_price");
-            if (script::script_exists(kPriceScript)) {
+        if (remade) {
+            // (open as the career's level list decides it: the overlay's ported_career_level_open - its flag, or its
+            // unlock rule holding now - called as that list calls it, with the career's levels and the level's own entry;
+            // round CAREERLAYOUT: the lock's cost, as the career's level list reads it - the overlay's
+            // ported_career_price for points)
+            const script::StructPtr params = script::make_struct();
+            params->append_array_value(kLevels, levels);
+            params->append_structure_if_any(level);
+            const script::StructPtr results = script::make_struct();
+            if (script::script_exists(kLevelOpen)) {
+                script::run_script_once(kLevelOpen, params.get(), nullptr, results.get());
+            }
+            Decided decided;
+            int open = 0;
+            results->fetch_int_value(kOpen, &open, 0);
+            decided.open = open != 0;
+            if (!decided.open && script::script_exists(kPriceScript)) {
                 const script::StructPtr priced = script::make_struct();
                 script::run_script_once(kPriceScript, params.get(), nullptr, priced.get());
-                priced->fetch_int_value(kPrice, &row.points_price, 0);
+                priced->fetch_int_value(kPrice, &decided.points_price, 0);
             }
+            memo.decided.push_back(decided);
+        }
+        const Decided& decided = core::at(memo.decided, level_index++);
+        row.open = decided.open;
+        if (!row.open) {
+            row.points_price = decided.points_price;
             level->fetch_int_value(kCashPrice, &row.cash_price, 0);
         }
         progress.levels.push_back(std::move(row));
