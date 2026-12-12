@@ -327,6 +327,12 @@ PaintChroma paint_chroma_of_linear(const std::array<float, 3>& linear)
 
 float paint_distance(const PaintChroma& a, const PaintChroma& b) { return std::hypot(a[0] - b[0], a[1] - b[1]); }
 
+float paint_cone(float saturation)
+{
+    static const float kHueSine = std::sin(kPaintLampHue / kDegrees);
+    return std::max(kPaintSameColour, saturation * kHueSine);
+}
+
 float paint_texture_chroma(std::span<const std::array<uint8_t, 3>> texels)
 {
     double sum = 0.0;
@@ -468,7 +474,8 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
     for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
         const PaintMesh& mesh = core::at(meshes, mi);
         const std::size_t count = core::at(known, mi).size();
-        if (count == 0 || mesh.water || !mesh.surface || !mesh.textured_known || mesh.texture_chroma > kPaintTextureMostChroma) {
+        // (the texture's test is the region's: against its paint's cone - round RAILCOLOUR)
+        if (count == 0 || mesh.water || !mesh.surface || !mesh.textured_known) {
             continue;
         }
         const std::vector<PaintChroma>& colour = core::at(chroma, mi);
@@ -567,22 +574,40 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
                 continue; // (no corner bright enough to have a hue: can't tell - light)
             }
             region.mean = {static_cast<float>(r / weights), static_cast<float>(g / weights)};
+            // (round RAILCOLOUR) its corners' distances from the mean: the farthest (the log's spread) and the median by
+            // brightness (radius)
+            std::vector<std::pair<float, float>> away; // (distance, weight)
+            away.reserve(region.vertices.size());
             for (const uint32_t vi : region.vertices) {
                 if (core::at(bright, vi) != 0) {
-                    region.spread = std::max(region.spread, paint_distance(core::at(colour, vi), region.mean));
+                    const float d = paint_distance(core::at(colour, vi), region.mean);
+                    region.spread = std::max(region.spread, d);
+                    away.emplace_back(d, largest(bytes_of(core::at(mesh.colours, vi))));
+                }
+            }
+            std::ranges::sort(away);
+            double reached = 0.0;
+            for (const auto& [d, w] : away) {
+                reached += w;
+                if (2.0 * reached >= weights) {
+                    region.radius = d;
+                    break;
                 }
             }
             region.saturation = paint_distance(region.mean, {kWhite, kWhite});
-            if (region.spread > kPaintSameColour || region.saturation < kPaintLeastSaturation) {
+            const float cone = paint_cone(region.saturation);
+            if (region.saturation < kPaintLeastSaturation || region.radius > cone || mesh.texture_chroma > cone) {
                 continue;
             }
-            // rare around it: the other materials' known vertices within kPaintSurroundings of its bounds, not touching it
+            // rare around it: the other materials' known vertices within kPaintSurroundings of its bounds, not touching it,
+            // with its colour - within the colours the region itself shows (its radius; at least one colour's step)
+            const float alike_within = std::max(kPaintSameColour, region.radius);
             std::size_t around = 0;
             std::size_t alike = 0;
             each_around(bounds, mesh.material, [&](const AroundVertex& v) {
                 if (v.known) {
                     ++around;
-                    alike += paint_distance(v.chroma, region.mean) <= kPaintSameColour ? 1U : 0U;
+                    alike += paint_distance(v.chroma, region.mean) <= alike_within ? 1U : 0U;
                 }
             });
             region.share = around > 0 ? static_cast<float>(static_cast<double>(alike) / static_cast<double>(around)) : 0.0F;

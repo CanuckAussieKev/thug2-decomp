@@ -23,15 +23,29 @@
 //     subtracted shadow is drawn to give or take light: its vertex colours say how much, and their hue is the light's
 //     (round WORLDPAINT2's check: 233 of the 631 painted surfaces measured were such layers - Atlanta's / Barcelona's
 //     glow cards, light pools);
-//   - texture: its material's first texture carries almost no colour - its texels' mean chromaticity distance from white
-//     (luminance-weighted) at most kPaintTextureMostChroma (untextured: none);
-//   - even: every vertex of the region (those bright enough to have a hue: kPaintLeastByte) within kPaintSameColour of
-//     the region's mean chromaticity - one colour, no falloff across it;
+//   - (round RAILCOLOUR) the paint's cone: a colour is the paint's when it lies within paint_cone(saturation) of the
+//     paint's chromaticity - its hue within kPaintLampHue of the paint's (the circle of that radius about the paint stays
+//     inside the hue's wedge), and never nearer than kPaintSameColour, one colour's step. The original showed texel x
+//     vertex colour: the paint is what the vertex colour carries that neither the texture nor the light around does.
+//   - texture: its material's first texture carries almost no colour against the paint - its texels' mean chromaticity
+//     distance from white (luminance-weighted) within the paint's cone (at least kPaintTextureMostChroma; untextured:
+//     none). Before round RAILCOLOUR the texture had to be within kPaintTextureMostChroma whatever the paint: a pipe rail's
+//     cool grey metal (THPS4 College's, 0.040 - the texture every rail of that level shares, painted orange, red or green by
+//     its vertex colours) lost a 0.35-saturated orange;
+//   - even: one paint lit unevenly - the region's corners (those bright enough to have a hue: kPaintLeastByte), weighted
+//     by their brightness, have their median distance from the region's mean within its cone. The bake multiplied the
+//     paint by its light: the sun's side, the shade's, a corner lit by the sky alone; most of the region shows the paint,
+//     a few corners in another light don't make it two colours. A gradient (a lamp's colour falling to the wall's grey)
+//     has half its corners off that hue. Before round RAILCOLOUR every corner had to lie within kPaintSameColour of the
+//     mean - one flat colour: the rail's shaded paint (corners from 245,125,29 to 55,61,73 - the underside lit by the sky)
+//     was light;
 //   - coloured: the mean at least kPaintLeastSaturation from white (a paler tint changes nothing worth the risk);
 //   - rare around it: of the other materials' vertices around it (within kPaintSurroundings of its bounds, not touching
-//     it - kPaintTouch: a sign's letters on its box are the same paint), fewer than kPaintRareShare have its colour (within
+//     it - kPaintTouch: a sign's letters on its box are the same paint), fewer than kPaintRareShare have its colour - within
+//     the region's own median radius of its mean (round RAILCOLOUR: the colours the region itself shows; at least
 //     kPaintSameColour). The bake's light is a smooth field over every surface there: the sun's warm and the sky's cool
-//     tints, a hall's grey, are on most of the vertices around; a paint is on its own surface alone;
+//     tints, a hall's grey, a lamp's pool over the wall and the floor, are on the vertices around; a paint is on its own
+//     surface alone;
 //   - no lamp's light: no lamp of the level's light file within kPaintLampReach whose hue (kPaintLampLeastSaturation from
 //     white at least) is the region's within kPaintLampHue degrees - its pool on a wall is light - unless the region is
 //     that lamp's own fixture (a lamp point within kPaintTouch of it: a sign's other state, off, is its paint).
@@ -78,7 +92,14 @@
 //     Foundry - the even, coloured regions below 1 % (BO 474, foun 481, NO 501, BA 443 of their candidates) and the bulk at
 //     20 % and more (the sun / sky tints: BO's 122,120,95 and 55,58,68); the board's regions measure 0.000 - 0.009.
 //   - kPaintTextureMostChroma 0.02: the board's textures 0.000 (aa95b5e5, 9c046496); a grey's channels within ~5 % of each
-//     other. The level textures' chroma is a continuum from 0 (no gap): 0.02 is "almost no colour".
+//     other. The level textures' chroma is a continuum from 0 (no gap): 0.02 is "almost no colour" - since round
+//     RAILCOLOUR the floor of the paint's cone, which a saturated paint widens.
+//   - (round RAILCOLOUR) no new number: the cone is kPaintLampHue's angle (a hue the rule already counts as the same one)
+//     and kPaintSameColour's step; the median is half the region's weight. tools/game/world_paint_audit.ts over every
+//     level and port of the game (101 levels): the regions painted went from 42 837 to 83 325, none taken away (the new
+//     tests hold every old paint: a flat region's median is within its spread, the cone at least kPaintSameColour). The
+//     survey's region measures are a continuum about the cone (no gap; a hue margin of 15 or 25 degrees would make 11 %
+//     fewer or 14 % more candidates).
 //   - kPaintLeastSaturation 0.03: CLEAR's box, the palest paint the rule must keep, is 0.043 - 0.048.
 //   - kPaintLampReach 400 / kPaintLampHue 20: the POURING and CLEAR lamps' spill on the booth lies within ~200 units and
 //     on the white-to-lamp line (a few degrees); twice that reach, the hue's margin.
@@ -121,6 +142,9 @@ bool paint_chroma(const std::array<float, 3>& rgb, PaintChroma* out);
 // The chromaticity of a linear colour (a lamp's: light_file.h light_chromaticity).
 [[nodiscard]] PaintChroma paint_chroma_of_linear(const std::array<float, 3>& linear);
 [[nodiscard]] float paint_distance(const PaintChroma& a, const PaintChroma& b);
+// (round RAILCOLOUR) How far from a paint of `saturation` (its chromaticity's distance from white) a colour may lie and
+// still be that paint: saturation x sin(kPaintLampHue), at least kPaintSameColour.
+[[nodiscard]] float paint_cone(float saturation);
 // A texture's colour of its own: its texels' (R, G, B bytes) chromaticity distance from white, mean weighted by their
 // linear luminance; 0 for no texels or black ones.
 [[nodiscard]] float paint_texture_chroma(std::span<const std::array<uint8_t, 3>> texels);
@@ -150,6 +174,7 @@ struct PaintRegion {
     PaintChroma mean{};
     std::array<float, 3> mean_bytes{}; // its vertices' mean colour (R, G, B bytes)
     float spread = 0.0F;
+    float radius = 0.0F; // (round RAILCOLOUR) its bright corners' median distance from the mean, weighted by brightness
     float saturation = 0.0F;
     float share = 0.0F;  // its colour's share of the surroundings
     bool lamp_lit = false;

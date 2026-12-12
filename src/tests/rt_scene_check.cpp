@@ -843,6 +843,9 @@ void check_world_paint_rule()
     const Built clear_box = quad(0.0F, 0.0F, {0xFF3E3F47U, 0xFF3E3F47U, 0xFF35353BU, 0xFF35353BU}); // (62,63,71 / 53,53,59)
     expect(paint_of(clear_box, 0.0F, {}), "CLEAR's box, pale blue in a grey hall on a white texture: paint");
     expect(!paint_of(clear_box, 0.05F, {}), "the same over a tinted texture (chroma 0.05): its texture's colour - light");
+    expect(std::fabs(rt::paint_cone(0.0F) - rt::kPaintSameColour) < 1.0e-7F &&
+               std::fabs(rt::paint_cone(0.4F) - (0.4F * std::sin(rt::kPaintLampHue / 57.29577951308232F))) < 1.0e-6F,
+           "the paint's cone: its hue's wedge, at least one colour's step");
     const Built operation = quad(0.0F, 0.0F, {0xFF482F2FU, 0xFF3D3D3DU, 0xFF3D3D3DU, 0xFF482F2FU}); // (72,47,47 to 61 grey)
     expect(!paint_of(operation, 0.0F, {}), "the red lamp's spill across the OPERATION letters: a gradient - light");
     // a warm tint the surroundings share (the sun's on the hall): light
@@ -864,6 +867,34 @@ void check_world_paint_rule()
     expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&blue, 1)), "red near a blue lamp: not its light - paint");
     const rt::PaintLamp beyond{.points = {{900.0F, 5.0F, 0.0F}}, .linear = {1.0F, 0.0738F, 0.0738F}};
     expect(paint_of(red, 0.0F, std::span<const rt::PaintLamp>(&beyond, 1)), "red with the red lamp past its reach: paint");
+    // (round RAILCOLOUR) a paint the bake lit unevenly: a pipe rail's orange in the sun, in the shade, a highlight, and two
+    // corners lit by the sky alone (63,61,57 / 55,61,73), over the cool grey metal every rail of its level shares (texture
+    // chroma 0.040) - paint; a lamp's colour falling to grey across a strip of corners - light; the same uneven colour on
+    // the walls around it too (a lamp's pool over wall and floor) - light
+    {
+        Built rail;
+        const std::array<uint32_t, 8> corners{0xFF53301EU, 0xFF53301EU, 0xFF53301EU, 0xFF532C19U,
+                                              0xFF533319U, 0xFF4E331DU, 0xFF3F3D39U, 0xFF373D49U};
+        for (uint32_t i = 0; i < corners.size(); ++i) {
+            rail.positions.push_back({2.0F * static_cast<float>(i), static_cast<float>(i % 2U), 0.0F});
+            rail.colours.push_back(corners.at(i));
+            if (i >= 2) {
+                rail.triangles.push_back({i - 2, i - 1, i});
+            }
+        }
+        expect(paint_of(rail, 0.040F, {}), "a shaded orange rail on grey metal (0.040): paint");
+        Built falling = rail;
+        const std::array<uint32_t, 8> fall{0xFF672727U, 0xFF5F2D2DU, 0xFF573232U, 0xFF503636U,
+                                           0xFF4A3939U, 0xFF443B3BU, 0xFF3F3C3CU, 0xFF3D3D3DU};
+        std::ranges::copy(fall, falling.colours.begin());
+        expect(!paint_of(falling, 0.0F, {}), "a lamp's red falling to the hall's grey: a gradient - light");
+        Built pool = hall;
+        for (std::size_t i = 0; i < pool.colours.size(); ++i) {
+            pool.colours[i] = corners.at(i % corners.size());
+            pool.positions[i][1] += 5.0F;
+        }
+        expect(!paint_of(rail, 0.040F, {}, std::span<const Built>(&pool, 1)), "the same colours all around: light");
+    }
     const Built pale = quad(0.0F, 0.0F, {0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U, 0xFF3D3D40U}); // (61,61,64)
     expect(!paint_of(pale, 0.0F, {}), "a tint paler than kPaintLeastSaturation: left as light");
     // (round WORLDPAINT2) an added glow or a subtracted shadow: its colour is light's, never paint
