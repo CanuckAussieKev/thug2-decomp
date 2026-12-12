@@ -86,7 +86,8 @@ int RiderSessionEnd::invoke_method_by_name(uint32_t name, script::Struct* /*para
         flag_bits_ |= kEndRunStarted;
         return 1;
     case kRunStarted:
-        begin_run();
+        flag_bits_ &=
+            ~(kEndRunStarted | kEndRunGoalStarted | kEndRunDone | kEndRunGoalDone | kEndRunForced | kEndRunFlag20);
         return 1;
     case kClearEndofRunStarted:
         flag_bits_ &= ~(kEndRunStarted | kEndRunForced);
@@ -124,12 +125,6 @@ void RiderSessionEnd::finish_objective_run()
 {
     flag_bits_ &= ~kEndRunGoalDone;
     entity()->post_own_event(kGoalHasEnded, nullptr);
-}
-
-// (RunStarted's body - NOT ORIGINAL as a function of its own, round C4COMP)
-void RiderSessionEnd::begin_run()
-{
-    flag_bits_ &= ~(kEndRunStarted | kEndRunGoalStarted | kEndRunDone | kEndRunGoalDone | kEndRunForced | kEndRunFlag20);
 }
 
 // 0x00510F30
