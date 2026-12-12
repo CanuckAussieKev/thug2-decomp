@@ -40,7 +40,6 @@
 #include "engine/gfx/rt_emission_map.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_own_colour.h"
-#include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_poses.h"
 #include "engine/gfx/scatter.h"
@@ -211,7 +210,8 @@ struct State {
         std::shared_ptr<const scatter::Scatter> placed_for;
         std::vector<std::array<std::array<float, 4>, 3>> placed;
     } clutter;
-    std::array<float, 3> camera{}; // the first viewport's camera, last drawn (the clutter's range is measured from it)
+    std::array<float, 3> camera{}; // the first viewport's camera, last drawn (the clutter is measured from it)
+    float camera_focal_pixels = 0.0F; // its projection's y scale x half its viewport's height (the clutter's size test)
     bool camera_known = false;
     uint64_t frame = 0;
     bool recorded = false; // record_frame ran this frame (begin_frame not yet)
@@ -2849,8 +2849,8 @@ bool clutter_ready(rt::RayTracing& rt)
     return true;
 }
 
-// (round PG) The clutter's items within its range of the first viewport's camera (the raster's: kClutterLodDistance x
-// [Graphics] lod_distance_scale) - an instance of its part's mesh each (a can's body and label), drawn apart
+// (round PG) The clutter's items the raster draws from the first viewport's camera (round NOCULL: at any distance, at
+// least scatter::kClutterLeastPixels tall there - scatter::clutter_seen) - an instance of its part's mesh each (a can's body and label), drawn apart
 // (rt::kDrawnApart: a light ray's and a secondary ray's occluder, never a camera ray's), opaque, casting.
 void record_clutter(rt::RayTracing& rt)
 {
@@ -2861,8 +2861,6 @@ void record_clutter(rt::RayTracing& rt)
     if (!kWanted || made == nullptr || made->items.empty() || !st.camera_known || !clutter_ready(rt)) {
         return;
     }
-    const float range = graphics_options::get_scaled(scatter::kClutterLodDistance,
-                                                     graphics_options::get_pull().lod_distance_scale_);
     if (st.clutter.placed_for != made) {
         st.clutter.placed_for = made;
         st.clutter.placed.resize(made->items.size());
@@ -2871,7 +2869,7 @@ void record_clutter(rt::RayTracing& rt)
         }
     }
     std::vector<uint32_t>& items = st.clutter.items;
-    scatter::ray_items(*made, st.camera, range, &items);
+    scatter::ray_items(*made, st.camera, st.camera_focal_pixels, &items);
     std::vector<rt::Instance>& out = rt::frame_record().instances;
     out.reserve(out.size() + (items.size() * 2));
     constexpr uint32_t kFlags = rt::kObject | rt::kDrawnApart | rt::kOpaque | rt::kCastsShadow;
@@ -3515,8 +3513,12 @@ void camera_chosen(int viewport)
                                           .projection = rows_of(gfx.projection_matrix()),
                                           .position = {core::at(camera.position, 0), core::at(camera.position, 1),
                                                        core::at(camera.position, 2)}});
-    if (viewport == 0) { // (round PG: the clutter's range is measured from it at the next record)
+    if (viewport == 0) { // (round PG: the clutter is measured from it at the next record)
         st.camera = {core::at(camera.position, 0), core::at(camera.position, 1), core::at(camera.position, 2)};
+        constexpr std::size_t kRowY = 1;
+        const std::array<std::array<float, 4>, 4> projection = rows_of(gfx.projection_matrix());
+        st.camera_focal_pixels =
+            core::at(core::at(projection, kRowY), kRowY) * static_cast<float>(gfx.device_viewport().height) * 0.5F;
         st.camera_known = true;
     }
     if (!st.begun) {

@@ -315,10 +315,8 @@ std::vector<Decl> declarations()
             .tab(G::kGraphics, t::kOptDrawDistance, t::kOptDrawDistanceHelp)
             .pick({c("1", "1x"), c("1.5", "1.5x"), c("2", "2x"), c("3", "3x")})
             .live(O::kView),
-        gfx("lod_distance_scale", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptLodDistance, t::kOptLodDistanceHelp)
-            .pick({c("1", "1x"), c("1.5", "1.5x"), c("2", "2x"), c("3", "3x")})
-            .live(O::kView),
+        // (round NOCULL: it scaled the distance objects stopped being drawn at - nothing is culled by distance now)
+        gfx("lod_distance_scale", K::kNumber, "1").retire(t::kRetiredLodDistance),
         gfx("rt_tessellation", K::kSwitch, "0").tab(G::kGraphics, t::kOptTessellation, t::kOptTessellationHelp).reload(),
         gfx("rt_tess_max_deviation", K::kNumber, "2")
             .tab(G::kGraphics, t::kOptTessDeviation, t::kOptTessDeviationHelp)

@@ -44,7 +44,6 @@
 
 namespace render {
 
-constexpr std::size_t kVisibleInstanceCount = 4096;
 constexpr int kLowByteMask = 0xFF;
 constexpr float kByteMaxFloat = 255.0F;
 // Indexes into the light constants: the two lamps' diffuse colours and directions.
@@ -110,7 +109,9 @@ namespace {
 // (instance_table()).
 struct InstanceTable {
     Singleton* instances_{};
-    std::array<Singleton*, kVisibleInstanceCount> visible_instances_{}; // draw_instance_batch' list
+    // draw_instance_batch' list. Not original (round NOCULL): as long as the instances in view - the original's was 4096
+    // entries, unchecked; with nothing culled by distance any more, every instance of the level can be in view at once.
+    std::vector<Singleton*> visible_instances_;
 };
 
 InstanceTable& instance_table()
@@ -120,7 +121,7 @@ InstanceTable& instance_table()
 }
 
 Singleton*& instances() { return instance_table().instances_; }
-std::array<Singleton*, kVisibleInstanceCount>& get_visible() { return instance_table().visible_instances_; }
+std::vector<Singleton*>& get_visible() { return instance_table().visible_instances_; }
 
 const float* get_view_world()
 {
@@ -471,7 +472,8 @@ void draw_instance_batch(BatchPass batch_pass)
     const auto viewport = batch_pass.viewport;
     const uint32_t mask = 1U << (viewport & 0x1F);
     std::array<float, maths::kMatrixFloats> culling = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}; // the identity at each one's position
-    int count = 0;
+    std::vector<Singleton*>& visible = get_visible();
+    visible.clear(); // (its room kept: no allocation once the level's instances have been in view)
     set_last_bones(nullptr);
     if (instances()) {
         for (Singleton* instance = instances(); instance; instance = instance->next()) {
@@ -495,11 +497,12 @@ void draw_instance_batch(BatchPass batch_pass)
             }
             const maths::Vec4 sphere = sphere_of(instance->scene()->centre(), instance->scene()->radius());
             if (!sphere_occluded(&sphere, {.radius = radius, .weight = 1})) {
-                core::at(get_visible(), count++) = instance;
+                visible.push_back(instance);
             }
         }
+        const int count = static_cast<int>(visible.size());
         if (count > 0) {
-            crt::get_qsort(static_cast<void*>(get_visible().data()), static_cast<uint32_t>(count), sizeof(Singleton*),
+            crt::get_qsort(static_cast<void*>(visible.data()), static_cast<uint32_t>(count), sizeof(Singleton*),
                            compare_instances); // (the C runtime's qsort; 4 bytes an instance on x86)
             change_phase(kStateLighting, 1);
             gpu().set_render_state(GpuRenderState::kColourVertex, 1);
@@ -508,7 +511,7 @@ void draw_instance_batch(BatchPass batch_pass)
             set_flag_786e_b4();
             int index = 0;
             for (; index < count; ++index) {
-                Singleton* instance = core::at(get_visible(), index);
+                Singleton* instance = core::at(visible, index);
                 if (!skinned_by_shader(instance)) {
                     break;
                 }
@@ -522,7 +525,7 @@ void draw_instance_batch(BatchPass batch_pass)
             const double near_distance = static_cast<double>(script::fetch_float(0x4E7DC608U)) * 12.0F;
             auto near_squared = static_cast<float>(near_distance * near_distance);
             for (; index < count; ++index) {
-                Singleton* instance = core::at(get_visible(), index);
+                Singleton* instance = core::at(visible, index);
                 const maths::Vec4& position = *get_position(instance);
                 const double dx = static_cast<double>(position.x) - core::at(camera, 0);
                 const double dy = static_cast<double>(position.y) - core::at(camera, 1);

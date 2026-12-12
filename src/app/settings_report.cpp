@@ -181,8 +181,8 @@ void add_running(Fields* out)
     }
     const render::graphics_options::Options& options = render::graphics_options::get_pull();
     add("anisotropy / msaa asked",
-        text::format("%d / %d (draw distance x%.3g, LOD distance x%.3g)", options.anisotropy, options.msaa,
-                     static_cast<double>(options.draw_distance_scale_), static_cast<double>(options.lod_distance_scale_)));
+        text::format("%d / %d (draw distance x%.3g)", options.anisotropy, options.msaa,
+                     static_cast<double>(options.draw_distance_scale_)));
     add("ray tracing", render::rt::ray_tracing() != nullptr ? "on" : "off (none on this renderer / device, or the ini has it off)");
     add("linear frame (float, tone mapped once)", on_off(render::rt::hdr_colour()));
     const render::rt::ViewScale scale = render::rt::view_scale();

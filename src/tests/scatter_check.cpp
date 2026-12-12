@@ -590,7 +590,8 @@ void layer_checks()
 }
 
 // (round PG) The clutter in the rays (scatter.h "the clutter in the rays"): the items whose instances are in the scene are
-// exactly those within the range (the game's LOD distance x lod_distance_scale) - none beyond it; each item's transform
+// exactly those the raster draws - at least kClutterLeastPixels tall from the camera, at any distance (round NOCULL: no
+// range) - none smaller; each item's transform
 // places its mesh's vertices where the clutter's vertex shader does (its steps done here one by one: a pebble's
 // proportions, the tilt about x, the turn about y, the size, the root); the parts hold every triangle of their kind's
 // mesh (a can's body and label between them); each part's colour a colour.
@@ -601,10 +602,10 @@ void ray_checks()
     add_wall(&faces, -4000.0F, 4000.0F, 0.0F, 0.0F, 50.0F, sc::Surface::kBrick); // (a wall: leaves and litter by it)
     const sc::Scatter made = sc::make_scatter({.faces = faces, .seed = 11, .clutter_density = 2.0F});
     const sc::Vec3 camera{150.0F, 60.0F, -40.0F};
-    for (const float scale : {0.5F, 1.0F, 2.0F}) {
-        const float range = sc::kClutterLodDistance * scale;
+    std::size_t fewer = 0; // (the last focal length's count: a longer lens lists at least as many)
+    for (const float focal : {60.0F, 250.0F, 1000.0F}) {
         std::vector<uint32_t> listed;
-        sc::ray_items(made, camera, range, &listed);
+        sc::ray_items(made, camera, focal, &listed);
         std::vector<bool> in(made.items.size(), false);
         for (const uint32_t i : listed) {
             in.at(i) = true;
@@ -616,15 +617,16 @@ void ray_checks()
             const float dx = root[0] - camera[0];
             const float dy = root[1] - camera[1];
             const float dz = root[2] - camera[2];
-            const bool reached = (dx * dx) + (dy * dy) + (dz * dz) < range * range;
-            within += reached ? 1U : 0U;
-            wrong += reached != in.at(i) ? 1U : 0U;
+            const bool seen =
+                sc::clutter_seen(made.items.at(i).size, std::sqrt((dx * dx) + (dy * dy) + (dz * dz)), focal);
+            within += seen ? 1U : 0U;
+            wrong += seen != in.at(i) ? 1U : 0U;
         }
-        std::printf("      rays' clutter at lod_distance_scale %.1f (range %.0f): %zu of %zu items in the scene, %zu "
-                    "wrong\n",
-                    static_cast<double>(scale), static_cast<double>(range), listed.size(), made.items.size(), wrong);
-        expect(wrong == 0 && within == listed.size() && !listed.empty() && listed.size() < made.items.size(),
-               "rays' clutter: exactly the items within the range are in the scene - none beyond it");
+        std::printf("      rays' clutter at a focal length of %.0f pixels: %zu of %zu items in the scene, %zu wrong\n",
+                    static_cast<double>(focal), listed.size(), made.items.size(), wrong);
+        expect(wrong == 0 && within == listed.size() && !listed.empty() && listed.size() >= fewer,
+               "rays' clutter: exactly the items the raster draws (at least kClutterLeastPixels tall, any distance)");
+        fewer = listed.size();
     }
 
     // the transform against the vertex shader's steps

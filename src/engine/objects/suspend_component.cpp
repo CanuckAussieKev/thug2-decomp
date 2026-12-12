@@ -172,8 +172,8 @@ void DormancyModule::configure_from_data(script::Struct* params)
     }
     core::at(lod, 0) = script::fetch_float(kLOD0DistanceMultiplier) * core::at(lod, 0); // LOD0DistanceMultiplier
     core::at(lod, 1) = script::fetch_float(kLOD1DistanceMultiplier) * core::at(lod, 1); // LOD1DistanceMultiplier
-    // (NOT ORIGINAL - [Graphics] lod_distance_scale no longer scales these: the simulation keeps the level's distances;
-    // the drawing scales lod_dist2 on its own - draw_range.h.)
+    // (NOT ORIGINAL - the [Graphics] lod_distance_scale that scaled these is retired: the simulation keeps the level's
+    // distances, and the drawing culls nothing by distance - dormancy.h.)
 }
 
 // 0x004341C0
@@ -226,7 +226,7 @@ void DormancyModule::refresh_shown_state()
     if ((entity()->object_flags() & kEntityHiddenBit) == 0U) {
         render::RenderModel* model = model_of(mesh_instance_);
         // NOT ORIGINAL - outside a net game the model is always on (not hidden): what is drawn is the drawing's choice
-        // (its view, and lod_dist2 - draw_range.h), so nothing the simulation keeps depends on the camera.
+        // (its view only - no distance: dormancy.h), so nothing the simulation keeps depends on the camera.
         // Original behaviour: the rest of this condition only.
         if (!dormancy_by_distance() ||
             std::bit_cast<uint32_t>(core::at(lod_distances_, 2)) == core::at(kNoLodBits, 2) || modules::viewport_count() > 1 ||
@@ -278,15 +278,6 @@ bool net_dormancy_forced() { return net_dormancy_flag(); }
 bool dormancy_by_distance() { return net::in_net_game() || net_dormancy_flag(); }
 
 std::array<int, 3> suspend_counters() { return {frame_count(), interleave2_count(), interleave4_count()}; }
-
-float DormancyModule::draw_range() const
-{
-    if (std::bit_cast<uint32_t>(core::at(lod_distances_, 2)) == core::at(kNoLodBits, 2) ||
-        (mesh_instance_ && core::down_cast<MeshInstanceModule>(mesh_instance_)->level_object())) {
-        return 0.0F;
-    }
-    return core::at(lod_distances_, 1);
-}
 
 // 0x00433E20
 void next_suspend_frame()

@@ -13,9 +13,8 @@
 //   draw_distance_scale=1  the far plane (96000, or the DistanceClipping distance) and the distance clipping's mesh
 //                           cull distance, and the cameras' default far clip, multiplied (0.25-8). Fog is left as
 //                           the level sets it: the clip line only moves further out behind it.
-//   lod_distance_scale=1   the distance objects stop being drawn at (their lod_dist2) multiplied (0.25-8) - the
-//                           drawing's only (render_pc/draw_range.h); the simulation never reads it (outside a net game
-//                           every object animates on every step; in one the level's own distances, unscaled).
+//   (lod_distance_scale    retired, round NOCULL: it multiplied the distance objects stopped being drawn at; nothing
+//                           is culled by distance any more - objects/dormancy.h - so it has nothing left to scale.)
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -27,7 +26,6 @@ struct Options {
     int anisotropy = 0; // 0, or 2-16
     int msaa = 0;       // 0, or 2-16
     float draw_distance_scale_ = 1.0F;
-    float lod_distance_scale_ = 1.0F;
 };
 
 // The options as read (defaults until Load runs).

@@ -181,15 +181,14 @@ std::array<std::array<float, 4>, 3> ray_item_transform(const Item& item)
     return rows;
 }
 
-void ray_items(const Scatter& made, const Vec3& camera, float range, std::vector<uint32_t>* out)
+void ray_items(const Scatter& made, const Vec3& camera, float focal_pixels, std::vector<uint32_t>* out)
 {
     out->clear();
-    if (!(range > 0.0F)) {
+    if (!(focal_pixels > 0.0F)) {
         return;
     }
-    const float range2 = range * range;
     for (const Tile& tile : made.tiles) {
-        // (the box's nearest point to the camera beyond the range: none of its items is within it)
+        // (the box's tallest item - its height, a bound - too small at the box's nearest point: none of its items drawn)
         float box2 = 0.0F;
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const float v = core::at(camera, axis);
@@ -198,16 +197,16 @@ void ray_items(const Scatter& made, const Vec3& camera, float range, std::vector
             const float outside = std::max({below, above, 0.0F});
             box2 += outside * outside;
         }
-        if (box2 >= range2) {
+        if (!clutter_seen(core::at(tile.high, 1) - core::at(tile.low, 1), std::sqrt(box2), focal_pixels)) {
             continue;
         }
         const uint32_t end = std::min<uint32_t>(tile.first_item + tile.item_count, static_cast<uint32_t>(made.items.size()));
         for (uint32_t i = tile.first_item; i < end; ++i) {
-            const Vec3& root = core::at(made.items, i).root;
-            const float dx = core::at(root, 0) - core::at(camera, 0);
-            const float dy = core::at(root, 1) - core::at(camera, 1);
-            const float dz = core::at(root, 2) - core::at(camera, 2);
-            if ((dx * dx) + (dy * dy) + (dz * dz) < range2) { // (the shader's drawn_at: d < the range)
+            const Item& item = core::at(made.items, i);
+            const float dx = core::at(item.root, 0) - core::at(camera, 0);
+            const float dy = core::at(item.root, 1) - core::at(camera, 1);
+            const float dz = core::at(item.root, 2) - core::at(camera, 2);
+            if (clutter_seen(item.size, std::sqrt((dx * dx) + (dy * dy) + (dz * dz)), focal_pixels)) { // (the shader's drawn_at)
                 out->push_back(i);
             }
         }

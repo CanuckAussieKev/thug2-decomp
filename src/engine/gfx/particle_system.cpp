@@ -22,6 +22,7 @@
 #include "engine/gfx/flexible_particle_manager.h"
 #include "engine/gfx/model.h"
 #include "engine/gfx/viewport.h"
+#include "engine/objects/dormancy.h"
 #include "base/maths/mat4.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
@@ -346,6 +347,12 @@ void EmitterInstance::get_emit_matrix(maths::Mat4* out)
 int EmitterInstance::lod_particle_count(int count) const
 {
     if (lod_near_ >= lod_far_ || modules::viewport_count() > 1) { // (NaN distances go on)
+        return count;
+    }
+    // Not original (round NOCULL): a particle system is drawn whole at any distance where it is in view - the camera's
+    // distance thins it (to lod_min_particles_, often none) only in a net game, with the rest of the original's
+    // dormancy (objects/dormancy.h). Original behaviour: thinned in every game.
+    if (!objects::dormancy_by_distance()) {
         return count;
     }
     gfx::ViewCam* camera = viewport_camera(0);
