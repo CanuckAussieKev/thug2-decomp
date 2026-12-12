@@ -16,6 +16,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
+#include "engine/audio/music_player.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/memory/memory_report.h"
@@ -205,6 +206,21 @@ script::Struct* career_entry(uint32_t career)
         }
     }
     return nullptr;
+}
+
+// (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
+// THUG2's (the converter's careers json, make_menu_level) - played in place of THUG2's while it runs
+// (engine/audio/music_player.h use_soundtrack); a career without one plays THUG2's.
+void use_career_soundtrack(uint32_t career)
+{
+    static const uint32_t kMusic = name_hash("music");
+    script::Struct* entry = career_entry(career);
+    script::Array* music = nullptr;
+    if (entry == nullptr || !entry->fetch_list(kMusic, &music, 0) || music == nullptr || music->extent() == 0U) {
+        get_log("ported career %08x: no soundtrack of its own - THUG2's music", career);
+        return;
+    }
+    audio::use_soundtrack(career, music);
 }
 
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
@@ -406,6 +422,7 @@ void end_active()
     }
     s.own_stats = false;
     s.thug2.stats->get_clear();
+    audio::use_soundtrack(0, nullptr); // (THUG2's music back)
 }
 
 uint32_t career_param(script::Struct* params)
@@ -548,6 +565,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
                 stats_text(progress.stats.get()).c_str(), stats_text(s.thug2.stats.get()).c_str());
     }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
+    use_career_soundtrack(career);
     return true;
 }
 

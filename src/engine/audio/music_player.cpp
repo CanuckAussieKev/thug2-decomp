@@ -14,6 +14,7 @@
 #include <array>
 #include <iterator>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "base/core/checksums.h"
@@ -33,6 +34,7 @@
 #include "base/core/no_destroy.h"
 #include "base/core/str.h"
 #include "engine/gfx/engine_parts.h"
+#include "platform/run_log.h"
 #include <gsl/pointers>
 
 namespace audio {
@@ -204,6 +206,63 @@ public:
 private:
     maths::OwnStreams own_;
 };
+
+// NOT ORIGINAL (round C4MUSIC) - a soundtrack of its own in place of the game's (use_soundtrack): its name (0: the
+// game's is on), the game's playlist 0 and titles put aside, and the script global playlist_tracks' own array put
+// aside for the copy of the soundtrack's it holds meanwhile.
+constexpr uint32_t kPlaylistTracksGlobal = 0x34E4D9E2U; // playlist_tracks
+constexpr uint32_t kTrackPath = 0xF4AB74F0U;            // path
+constexpr uint32_t kTrackBand = 0xB7205D14U;            // band
+constexpr uint32_t kTrackTitle = 0xA43E2533U;           // track_title
+struct SoundtrackSwap {
+    uint32_t name{};
+    Playlist game_list{};
+    std::array<std::array<char, kTrackTitleSize>, kPlaylistTracks> game_titles{};
+    script::Array* game_tracks{};
+    gsl::owner<script::Array*> tracks{};
+};
+
+SoundtrackSwap& soundtrack_swap()
+{
+    static core::NoDestroy<SoundtrackSwap> swap;
+    return swap.get();
+}
+
+// The game's own playlist 0: put aside while a soundtrack of its own is on.
+Playlist& game_playlist()
+{
+    SoundtrackSwap& swap = soundtrack_swap();
+    return swap.name != 0U ? swap.game_list : core::at(get_playlists(), 0);
+}
+
+// A new round of playlist 0: nothing played yet, the order shuffled anew, from its first track.
+void restart_order()
+{
+    Playlist& playlist = core::at(get_playlists(), 0);
+    core::at(playlist.played, 0) = 0;
+    core::at(playlist.played, 1) = 0;
+    reshuffle() = true;
+    current_track() = 0;
+}
+
+// The game's soundtrack back: its playlist, titles and playlist_tracks; the soundtrack's copy freed.
+void put_back_game_soundtrack()
+{
+    SoundtrackSwap& swap = soundtrack_swap();
+    stop_music();
+    core::at(get_playlists(), 0) = swap.game_list;
+    music_state().track_titles() = swap.game_titles;
+    script::SymbolTableEntry* global = script::find_symbol(kPlaylistTracksGlobal);
+    if (global != nullptr && global->type() == script::QbValueKind::kArray && global->value().array() == swap.tracks) {
+        global->value().set_array(swap.game_tracks);
+    }
+    script::free_array(swap.tracks);
+    get_log("music: soundtrack %08x off - the game's back (%d tracks)", swap.name, swap.game_list.count);
+    swap.tracks = nullptr;
+    swap.game_tracks = nullptr;
+    swap.name = 0;
+    restart_order();
+}
 
 } // namespace
 
@@ -793,19 +852,65 @@ int random_track_order() { return shuffle_state().random_order_; }
 // 0x00450470
 void set_music_looping(bool loop) { get_looping() = loop; }
 
-// 0x00450480
+// 0x00450480 (NOT ORIGINAL: the game's playlist while a soundtrack of its own is on - game_playlist)
 void get_tracks_off(uint64_t* low, uint64_t* high)
 {
-    *low = core::at(core::at(get_playlists(), 0).off, 0);
-    *high = core::at(core::at(get_playlists(), 0).off, 1);
+    *low = core::at(game_playlist().off, 0);
+    *high = core::at(game_playlist().off, 1);
 }
 
-// 0x004504B0
+// 0x004504B0 (NOT ORIGINAL: the game's playlist, as get_tracks_off)
 void set_tracks_off(uint64_t low, uint64_t high)
 {
-    core::at(core::at(get_playlists(), 0).off, 0) = low;
-    core::at(core::at(get_playlists(), 0).off, 1) = high;
+    core::at(game_playlist().off, 0) = low;
+    core::at(game_playlist().off, 1) = high;
 }
+
+// NOT ORIGINAL (round C4MUSIC)
+void use_soundtrack(uint32_t name, script::Array* tracks)
+{
+    SoundtrackSwap& swap = soundtrack_swap();
+    if (!music_on() || (tracks != nullptr && swap.name == name)) {
+        return;
+    }
+    if (swap.name != 0U) {
+        put_back_game_soundtrack();
+    }
+    if (tracks == nullptr) {
+        return;
+    }
+    script::SymbolTableEntry* global = script::find_symbol(kPlaylistTracksGlobal);
+    if (global == nullptr || global->type() != script::QbValueKind::kArray) {
+        get_log("music: no playlist_tracks global - soundtrack %08x not used", name);
+        return;
+    }
+    swap.name = name;
+    swap.game_list = core::at(get_playlists(), 0);
+    swap.game_titles = music_state().track_titles();
+    swap.game_tracks = global->value().array();
+    swap.tracks = script::new_array();
+    script::duplicate_array(swap.tracks, tracks);
+    global->value().set_array(swap.tracks);
+    stop_music();
+    empty_queue(0);
+    for (uint32_t i = 0; i < tracks->extent(); ++i) {
+        script::Struct* track = tracks->struct_at(i);
+        const char* path = nullptr;
+        const char* band = "";
+        const char* title = "";
+        if (track == nullptr || !track->fetch_text(kTrackPath, &path, 0) || path == nullptr) {
+            continue;
+        }
+        track->fetch_text(kTrackBand, &band, 0);
+        track->fetch_text(kTrackTitle, &title, 0);
+        queue_track(path, 0, (std::string(band) + ": " + title).c_str()); // (LoadPermSongs' "%b: %t")
+    }
+    restart_order();
+    get_log("music: soundtrack %08x - %d tracks in place of the game's (%d)", name, core::at(get_playlists(), 0).count,
+            swap.game_list.count);
+}
+
+uint32_t soundtrack_in_use() { return soundtrack_swap().name; }
 
 // 0x004504E0
 void set_user_soundtrack_volume(float volume)

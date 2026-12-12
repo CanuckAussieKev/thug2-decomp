@@ -10,6 +10,9 @@
 namespace objects {
 class AudioStreamModule;
 } // namespace objects
+namespace script {
+class Array;
+} // namespace script
 
 // Music: playlists of streamed tracks.
 namespace audio {
@@ -134,6 +137,23 @@ void get_tracks_off(uint64_t* low, uint64_t* high);
 void set_tracks_off(uint64_t low, uint64_t high);
 // 0x004504E0: the volume of the user soundtrack, when it's the one playing (0x00453400, not rewritten yet).
 void set_user_soundtrack_volume(float volume);
+
+// NOT ORIGINAL (round C4MUSIC) - a soundtrack of its own in place of the game's: a ported career plays its source
+// game's songs (its overlay entry's `music`, the converter's - game/skate/ported_career.cpp). `tracks` is an array of
+// structures as the script global playlist_tracks holds the game's - {band track_title genre path} -, `name` the
+// soundtrack's (the career). While it's on:
+//  - playlist 0 holds its tracks, titled "band: track title" as LoadPermSongs titles the game's, and the global
+//    playlist_tracks is a copy of `tracks` - every screen that shows a track (the song's title on screen, the pause
+//    menu, the sound options' playlist) reads that, so they show the soundtrack's;
+//  - the game's playlist 0 and its titles are put aside, the tracks the player switched off included:
+//    get_tracks_off / set_tracks_off (the save file's) read and write the game's;
+//  - the player's settings stand as they are: the music volume, random or in order, a user soundtrack (it still
+//    plays in place of either);
+//  - the track playing stops and the next one comes from the soundtrack, shuffled anew (play_next_track).
+// A null `tracks` brings the game's back the same way. Nothing changes while the music is off (no sound).
+void use_soundtrack(uint32_t name, script::Array* tracks);
+// The soundtrack on (use_soundtrack's name), 0 while it's the game's.
+uint32_t soundtrack_in_use();
 
 // The playlists and the music track (the script commands of the same names call these). Each does nothing
 // (returns 0 / false) while the music is off: no sound, the null sound platform (0x007CEFA8 == 2), or the music
