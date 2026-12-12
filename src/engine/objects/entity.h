@@ -85,7 +85,8 @@ public:
     // remove_tags from `params`.
     virtual void change_traits(script::Struct* params);
     // 0x004608F0 (slot 3): a member function by name: SetProps (0x6C63C7C5) runs change_traits, Die (0xC6870028)
-    // flag_as_dead. Always true - also for names it doesn't know.
+    // flag_as_dead. Always true - also for names it doesn't know. (NOT ORIGINAL, round NODROP: and the object variables
+    // THPS3 / THPS4 had, Obj_VarSet... - object_vars.h: their answers.)
     virtual bool invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script);
     // 0x00461140 (slot 5): `event` for its script (receive_event; none: nothing). Returns whether the object
     // still exists afterwards (a smart pointer to it is held across the call).

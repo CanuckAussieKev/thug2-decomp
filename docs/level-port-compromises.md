@@ -59,10 +59,10 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Particles (smoke, steam, sparks, fire) | Missing | Missing (emitters left out) | Original where THUG2 has the texture | Converted (those there at the start); THUG2 texture of the same name or a stand-in |
 | Sound effects | Missing | Missing | Mostly original (THUG2 ships THUG1's level sounds; 29 missing) | Missing (glass: HitGlassPane2x, which THUG2 has too) |
 | Ambient sound emitters | Missing | Missing | Original | Missing (Casino's EmitterObjects) |
-| Music, ambient streams | Missing (THUG2's soundtrack plays) | Missing | Missing | Missing |
+| Music, ambient streams | Streams the scripts play: original (stream pack); music: THUG2's soundtrack | Streams the scripts play: original (stream pack) | Missing | Missing |
 | Goals, career, pickups (letters, tapes, stat points) | THUGPRO's goal scripts where it has any (TP-73) | THUGPRO's goal scripts (TP-73): generic score goals, Jnk / Sch letters and combos | THUGPRO's goal scripts (TP-73): the goals THUGPRO kept (SD race, SJ competition...) | THUGPRO's goal scripts (TP-73) but those naming its goal peds |
 | Cutscenes, panels, skater-state scripts | Missing | Missing | Missing | Missing |
-| Object variables (Obj_Var*) | Missing | Missing | (THUG2 has them) | (THUG2 has them) |
+| Object variables (Obj_Var*) | Original (the engine has them on every object) | Original (the engine has them on every object) | (not used) | (not used) |
 | Lighting | Original (THPS3's lights) | Original | Original; LevelLights missing | Stand-in (THUG2's default; THAW's time of day not converted) |
 | Sky | Original | Original | Original | Stand-in (one shared sky for every level) |
 
@@ -128,11 +128,10 @@ back: the crash is in THUG2's code, which we are rewriting.
 **Scripts** (THPS3's own, translated; a called script gets its caller's parameters as in THPS3). Statements left out,
 counts across all levels:
 - SetParticleSysVisibility: 743 (no particles).
-- Sound and music commands (IngestSound, PlayStream, Obj_PlaySound...).
+- Sound commands (IngestSound, Obj_PlaySound...); the stream commands (PlayStream, Obj_PlayStream, StopStream) are kept and THPS3's streams converted (streams\thps3).
 - BouncyObj_Go: 191 (no bounce physics).
 - (TriggerType lip checks and DuplicateTrigger are translated.)
-- Object variables (Obj_VarSet / VarEQ / VarInc).
-- Clump animations and scaling (Obj_PlayAnim, Obj_ApplyScaling), Obj_SetGroundOffset.
+- Clump animations (Obj_PlayAnim), Obj_SetGroundOffset (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=).
 - Skater state and cutscenes (MakeSkaterGoto, SpawnSkaterScript, PlaySkaterCamAnim), panels.
 - The tutorials' lessons and goals.
 
@@ -156,10 +155,9 @@ counts across all levels:
 as bright.
 
 **Scripts**: statements left out:
-- Sounds and streams.
+- Sounds (the stream commands are kept; the streams the scripts play are in the stream pack).
 - Goal manager, panels, screen elements, flags.
 - MakeSkaterGoto, Printf.
-- Obj_Var* (object variables).
 - DuplicateTrigger, setup_ped_speech.
 - Obj_LockToObject: Carnival's coaster and train cars stay put while the head moves.
 
