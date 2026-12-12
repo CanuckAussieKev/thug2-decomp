@@ -412,10 +412,12 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `viewer_network` | 0 | The model viewer's network port (UDP 10000, for a PC tool that sends it scripts, script files and scenes): 1 opens it while the viewer runs, on 127.0.0.1 only - nothing from another machine reaches it - and what it runs is treated like another player's (the commands a network message may not reach are refused). 0: never opened |
 
 **`[Graphics]`** - from PartyMod, plus ours. The Options screen sets ours from the game (its
-Graphics, Lighting, Surfaces, Sky, Colour, Camera, Style and Upscaling tabs - Camera: motion blur, depth of field and the grade; the Graphics tab's preset sets every effect at once:
-Original - all off; High - `ray_tracing`, `rt_shadows`, `rt_ao`, `rt_reflections`, `rt_sky`, `rt_sky_model`, `rt_sun`,
-`rt_fog` (its light shafts), `rt_bloom`, `rt_tessellation`; Ultra - every effect, `rt_pbr`
-and `rt_clouds` too; upscaling is left as it is). Almost every setting changes while the game runs - from the
+Graphics tab: a guided setup - Classic or Enhanced, then a level, then upscaling - and an advanced list: the look, then
+each group with its level - Off, Low, Medium, High, Ultra or Custom - and its settings beneath it (Lighting, Shadows,
+Reflections, Sky and fog, Surfaces, Scenery, Image; Time and weather, Style, Upscaling and Performance have no levels).
+Classic is the original's look: every effect off, the game's own colours, blur, draw distances and lighting. A group's
+level is read from its settings' values (the level whose every value they have, else Custom); the `look` and `level_*` keys
+below are written by the screen and only decide between levels that share their values. Almost every setting changes while the game runs - from the
 Options screen or the console (`set`, `get`, `toggle`, `reset`, `settings`, `restarts`): the effects, the
 upscaler and its quality, Ray Reconstruction, `msaa`, `anisotropy`, the window's size and mode, the distance scales
 at once (the display is made again before the next frame); smooth curves (`rt_tessellation` and its knobs),
@@ -447,6 +449,8 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `reflex` | off | NVIDIA Reflex low latency on its own: `on` or `boost` (also keeps the GPU's clocks up) - the frame starts as late as it can and still be ready in time, cutting the input lag a busy GPU adds. Always on with DLSS frame generation. Read at start-up |
 | `present_mode` | vsync | `vsync` (presents wait for the display, the original), `mailbox` (no waiting, no tearing) or `immediate` (no waiting, may tear) where the device offers it. With `vsync` the display's refresh rate caps `max_fps` too. On Vulkan it changes at once; on Direct3D 9 `mailbox` is `immediate` |
 | `show_fps` | 0 | 1: a frame-rate counter in the top-right corner - frames drawn a second, the mean frame time, the 1% low and the game's own ticks a second (60 while it keeps up; orange below 57). `[Keybinds] FpsCounter=` (default F3) shows / hides it for the run |
+| `look` | enhanced | The Graphics tab's look: `classic` (the original's - every group at Off) or `enhanced`. Written by the Options screen; the settings' values decide (an ini with every group at Off reads Classic whatever this says) |
+| `level_lighting` / `level_shadows` / `level_reflections` / `level_sky` / `level_surfaces` / `level_scenery` / `level_image` | custom | Each group's level in the Graphics tab: `off`, `low`, `medium`, `high`, `ultra` or `custom`. Written by the Options screen; the level is read from the group's settings (`thug2-decomp.ini` from before these keys gets its levels worked out), this key only decides between levels that share their values |
 | `ray_tracing` | 0 | On Vulkan: 1 turns on the GPU's ray-tracing extensions where it has them all (the effects below need it) |
 | `rt_shadows` | 0 | On Vulkan with `ray_tracing=1` (a GPU with ray queries, the 64-bit build): 1 adds ray-traced sun shadows - in a view lit per surface the sun's or the moon's visibility at each pixel (round LD2: every ray-traced level is lit that way - no relit data needed) |
 | `rt_shadow_strength` | 0.5 | No longer used: one shadow model - every lit pixel takes the sun's visibility from the ray-traced shadow (a relit level's in place of the one its light was written with; the skater and the objects lose their direct light's share) |

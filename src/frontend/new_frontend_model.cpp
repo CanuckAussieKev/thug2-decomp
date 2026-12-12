@@ -19,6 +19,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <array>
 #include <vector>
@@ -690,6 +691,9 @@ void Menu::get_reset(const Catalogue* catalogue, std::vector<SectionView> views,
     wipe_ = launch_ = -1.0F;
     switched_ = false;
     launch_load_.clear();
+    guided_ = options::GuidedStep::kNone;
+    group_open_.assign(config::levels::groups().size(), false);
+    graphics_dirty_ = true;
     // The level select opens at the last level played when it's listed.
     const std::optional<LevelPlace> place =
         catalogue_ && !last_level_.empty() ? catalogue_->get_find(last_level_) : std::nullopt;
@@ -726,9 +730,55 @@ void Menu::set_option_group(int group)
         bundle_ = ((group % count) + count) % count;
     }
     option_row_ = 0;
+    graphics_dirty_ = true;
 }
 
 void Menu::set_option_values(std::vector<int> choices) { options_ = std::move(choices); }
+
+bool Menu::graphics_tab() const
+{
+    const std::vector<options::GroupSet>& groups = options::bunches();
+    return bundle_ >= 0 && std::cmp_less(bundle_, groups.size()) && std::string_view(core::at(groups, bundle_).id) == "graphics";
+}
+
+bool Menu::group_open(int group) const
+{
+    return group >= 0 && std::cmp_less(group, group_open_.size()) && core::at(group_open_, group);
+}
+
+void Menu::set_guided(options::GuidedStep step, std::vector<options::GuidedChoice> choices)
+{
+    guided_ = choices.empty() ? options::GuidedStep::kNone : step;
+    guided_choices_ = std::move(choices);
+    guided_row_ = 0;
+    for (size_t i = 0; i < guided_choices_.size(); ++i) {
+        if (core::at(guided_choices_, i).recommended) {
+            guided_row_ = static_cast<int>(i);
+            break;
+        }
+    }
+    reset_rows();
+}
+
+// The selected row of the Graphics tab opened or closed (a group's head), the selection kept on it.
+ActStep Menu::toggle_group()
+{
+    const std::vector<int>& rows = option_rows();
+    if (option_row_ < 0 || std::cmp_greater_equal(option_row_, rows.size())) {
+        return {};
+    }
+    const options::Spec& spec = core::at(options::get_specs(), core::at(rows, option_row_));
+    if (spec.role != options::Role::kHead || spec.level_group < 0) {
+        return {};
+    }
+    if (group_open_.size() < config::levels::groups().size()) {
+        group_open_.resize(config::levels::groups().size(), false);
+    }
+    core::at(group_open_, spec.level_group) = !core::at(group_open_, spec.level_group);
+    graphics_dirty_ = true;
+    reset_rows();
+    return {.kind = ActionKind::kChooseSound};
+}
 
 const options::RowState& Menu::option_state(int option) const
 {
@@ -742,7 +792,7 @@ int Menu::get_selected() const
         return level_row();
     }
     if (shown_ == Screen::kOptions) {
-        return option_row_;
+        return guided_ != options::GuidedStep::kNone ? guided_row_ : option_row_;
     }
     return -1; // (the roots: never shown)
 }
@@ -755,6 +805,13 @@ const std::vector<int>& Menu::option_rows() const
     const std::vector<options::GroupSet>& groups = options::bunches();
     if (bundle_ < 0 || std::cmp_greater_equal(bundle_, groups.size())) {
         return kNone;
+    }
+    if (graphics_tab()) {
+        if (graphics_dirty_) {
+            graphics_rows_ = options::graphics_rows(group_open_);
+            graphics_dirty_ = false;
+        }
+        return graphics_rows_; // (the groups open shown with their settings beneath)
     }
     return core::at(groups, bundle_).rows; // (every row: one not in effect is greyed, not hidden)
 }
@@ -770,13 +827,22 @@ int Menu::option_choice(int option) const
     return std::clamp(value, 0, std::max(0, choice_count - 1));
 }
 
+bool Menu::has_game_options_row() const
+{
+    const std::vector<options::GroupSet>& groups = options::bunches();
+    return bundle_ >= 0 && std::cmp_less(bundle_, groups.size()) && same_text(core::at(groups, bundle_).id, "sound");
+}
+
 int Menu::list_count() const
 {
     if (shown_ == Screen::kLevels) {
         return get_view() ? static_cast<int>(get_view()->levels.size()) : 0;
     }
     if (shown_ == Screen::kOptions) {
-        return static_cast<int>(option_rows().size()) + 1; // (and the Game options row)
+        if (guided_ != options::GuidedStep::kNone) {
+            return static_cast<int>(guided_choices_.size());
+        }
+        return static_cast<int>(option_rows().size()) + (has_game_options_row() ? 1 : 0); // (and the Game options row)
     }
     return 0;
 }
@@ -909,6 +975,14 @@ ActStep Menu::move_to(int index)
 {
     if (shown_ == Screen::kLevels) {
         return move_level(index);
+    }
+    if (shown_ == Screen::kOptions && guided_ != options::GuidedStep::kNone) {
+        const int next = std::clamp(index, 0, std::max(0, static_cast<int>(guided_choices_.size()) - 1));
+        if (next == guided_row_) {
+            return {};
+        }
+        guided_row_ = next;
+        return {.kind = ActionKind::kMoveSound};
     }
     const int count = list_count();
     if (count <= 0) {
@@ -1055,12 +1129,52 @@ ActStep Menu::get_confirm()
         return start_launch(level->load);
     }
     if (shown_ == Screen::kOptions) {
+        if (guided_ != options::GuidedStep::kNone) {
+            return guided_press(Intake::kConfirm);
+        }
         if (std::cmp_greater_equal(option_row_, option_rows().size())) {
             return {.kind = ActionKind::kGameOptions};
+        }
+        const options::Spec& spec = core::at(options::get_specs(), core::at(option_rows(), option_row_));
+        if (spec.role == options::Role::kHead) {
+            return toggle_group(); // (Accept opens and closes a group; Left / Right change its level)
+        }
+        if (spec.role == options::Role::kGuided) {
+            return {.kind = ActionKind::kGuidedOpen};
         }
         return change_option(1, true);
     }
     return {};
+}
+
+// The guided setup's keys: up and down move over the step's choices, Accept chooses, Back goes a step back (the caller).
+ActStep Menu::guided_press(Intake input)
+{
+    const int count = static_cast<int>(guided_choices_.size());
+    switch (input) {
+    case Intake::kUp:
+    case Intake::kDown: {
+        const int next = std::clamp(guided_row_ + (input == Intake::kUp ? -1 : 1), 0, std::max(0, count - 1));
+        if (next == guided_row_) {
+            return {};
+        }
+        guided_row_ = next;
+        return {.kind = ActionKind::kMoveSound};
+    }
+    case Intake::kConfirm: {
+        ActStep step{.kind = ActionKind::kGuided};
+        step.option = static_cast<int>(guided_);
+        step.value = guided_row_;
+        return step;
+    }
+    case Intake::kBack: {
+        ActStep step{.kind = ActionKind::kGuidedBack};
+        step.option = static_cast<int>(guided_);
+        return step;
+    }
+    default:
+        return {};
+    }
 }
 
 ActStep Menu::get_back()
@@ -1079,6 +1193,9 @@ ActStep Menu::get_press(Intake input)
     }
     const bool levels = shown_ == Screen::kLevels;
     const bool options = shown_ == Screen::kOptions;
+    if (options && guided_ != options::GuidedStep::kNone) {
+        return guided_press(input);
+    }
     switch (input) {
     case Intake::kUp:
         return move_by(-1);
@@ -1124,12 +1241,24 @@ ActStep Menu::hover_item(int index)
 
 ActStep Menu::click_item(int index)
 {
+    if (shown_ == Screen::kOptions && guided_ != options::GuidedStep::kNone) {
+        if (occupied() || index < 0 || std::cmp_greater_equal(index, guided_choices_.size())) {
+            return {};
+        }
+        move_to(index);
+        return guided_press(Intake::kConfirm);
+    }
     if (occupied() || shown_ == Screen::kLevels || index < 0 || index >= list_count()) {
         return {};
     }
     if (shown_ == Screen::kOptions) {
         move_to(index);
-        return std::cmp_greater_equal(index, option_rows().size()) ? get_confirm() : ActStep{};
+        if (guided_ != options::GuidedStep::kNone || std::cmp_greater_equal(index, option_rows().size())) {
+            return get_confirm();
+        }
+        // (a group's head or the guided setup's entry: a click opens it)
+        const options::Spec& spec = core::at(options::get_specs(), core::at(option_rows(), index));
+        return spec.role == options::Role::kHead || spec.role == options::Role::kGuided ? get_confirm() : ActStep{};
     }
     return {};
 }
@@ -1158,7 +1287,7 @@ ActStep Menu::click_tab(int section)
         return {};
     }
     if (shown_ == Screen::kOptions) {
-        if (section == bundle_) {
+        if (section == bundle_ || guided_ != options::GuidedStep::kNone) {
             return {};
         }
         set_option_group(section);
@@ -1195,6 +1324,10 @@ ActStep Menu::click_choice(OptionChoice clicked)
         return {};
     }
     option_row_ = row;
+    const options::Spec& spec = core::at(options::get_specs(), core::at(option_rows(), row));
+    if (spec.role == options::Role::kGuided) {
+        return get_confirm(); // (its one choice, Start)
+    }
     const int current = option_choice(core::at(option_rows(), row));
     return choice == current ? ActStep{} : change_option(choice - current, false);
 }
@@ -1265,6 +1398,13 @@ bool Menu::select_option_id(const std::string& id)
         return false;
     }
     if (same_text(id, "game_options")) {
+        const std::vector<options::GroupSet>& sets = options::bunches();
+        for (size_t group_index = 0; group_index < sets.size(); ++group_index) {
+            if (same_text(core::at(sets, group_index).id, "sound")) {
+                set_option_group(static_cast<int>(group_index));
+                reset_rows();
+            }
+        }
         option_row_ = static_cast<int>(option_rows().size());
         return true;
     }
@@ -1280,6 +1420,25 @@ bool Menu::select_option_id(const std::string& id)
                 if (ints::as_signed(group_index) != bundle_) {
                     set_option_group(static_cast<int>(group_index));
                     reset_rows();
+                }
+                if (graphics_tab()) {
+                    // (the tab's rows are the tree's: a setting in a group not open opens it)
+                    const int spec_index = core::at(core::at(groups, group_index).rows, row_index);
+                    if (spec.level_group >= 0 && spec.role == options::Role::kPlain) {
+                        if (group_open_.size() < config::levels::groups().size()) {
+                            group_open_.resize(config::levels::groups().size(), false);
+                        }
+                        core::at(group_open_, spec.level_group) = true;
+                        graphics_dirty_ = true;
+                    }
+                    const std::vector<int>& shown = option_rows();
+                    const auto at = std::ranges::find(shown, spec_index);
+                    if (at == shown.end()) {
+                        return false;
+                    }
+                    option_row_ = static_cast<int>(at - shown.begin());
+                    reset_rows();
+                    return true;
                 }
                 option_row_ = static_cast<int>(row_index);
                 return true;

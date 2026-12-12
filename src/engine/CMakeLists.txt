@@ -188,6 +188,7 @@ add_library(thug2_engine STATIC
     config/settings_live.cpp
     config/settings_values.cpp
     config/settings_recommend.cpp
+    config/settings_levels.cpp
     pad_input/key_names.cpp
     objects/anim_blender.cpp
     objects/ride_tracker.cpp

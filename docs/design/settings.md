@@ -124,3 +124,28 @@ can't run whole steps down - and the finished set is resolved again: each value 
 (else nothing is written, exit code 2). Each row's alternatives are the values the model allows on that machine.
 thug2_options_check checks the tables and fake machines (an RTX 5070 Ti at 1440p, a 4090 at 4K, laptops, AMD, Intel,
 no ray tracing, the 32-bit game, no Vulkan).
+
+## The graphics levels (the Options screen's Graphics tab)
+
+The Graphics tab has two ways in, over one set of values (src/engine/config/settings_levels.h, its tables in
+settings_levels.cpp; the screen is src/frontend/new_frontend_options.* and the Menu / draw code beside it):
+
+- **Guided setup** - the first row of the tab. Step 1 Classic or Enhanced; Classic writes the original's values and
+  ends. Step 2 (Enhanced) one level, Low to Ultra, the one recommended for this GPU marked
+  (`recommended_level` in settings_recommend.cpp: no ray tracing GPU Classic; entry class Low, low Medium, mid High, high
+  and top Ultra). Step 3 upscaling (Off, Native, Quality, Balanced, Performance; the plan's quality for the GPU and display
+  marked; DLSS with Ray Reconstruction on an RTX, FSR elsewhere - the step is left out without Vulkan or in the 32-bit
+  game). The first time Options is opened with an ini that has no graphics choice (no `look`, `ray_tracing`,
+  `graphics_preset` or `upscaler` key) the setup comes up by itself.
+- **Advanced** - the look, then each group with its level and, opened, its settings beneath it. A group's level is
+  a *set of values* (one row per setting, one column per level; null: nothing at that level); the level shown is
+  the one whose every value the settings have, else Custom. Choosing a level on the group writes its column (and the
+  group's `level_<group>` key); changing one setting writes that setting and sets the key to the level found (Custom).
+  Classic is every group at Off - the Off column is the original's look (every effect off, `rt_tonemap=0`,
+  `DisableBlur=0`, scales 1, `anisotropy=0`, `building_relief=0`...) - plus the groups without levels at their
+  original values (no upscaler, no art style, the level's own time of day, no snow or rain, no frame generation).
+
+The ini stays the truth: `look` and each group's `level_*` are written by the screen and read only to choose between
+levels that share their values (Reflections' High and Ultra do). An ini written before them, or by hand, works: its
+levels are worked out from its values. `graphics_preset` is no row of the screen; the installer's recommendation still
+writes through it.

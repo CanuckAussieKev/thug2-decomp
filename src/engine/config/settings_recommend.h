@@ -103,6 +103,26 @@ struct UpscalerPlan {
 };
 const std::vector<UpscalerPlan>& upscaler_plans();
 
+// (the graphics levels, settings_levels.h) A GPU class -> the quality the guided setup marks as recommended:
+// 0 is Classic (no GPU the new renderer can use), else the level (settings_levels.h kLow ... kUltra) the class runs well
+// at 1440p with the upscaler on. recommended_level gives Classic for a machine without Vulkan, ray queries or the 64-bit
+// game whatever its class.
+struct QualityPlan {
+    GpuClass gpu_class = GpuClass::kEntry;
+    int level = 0;
+};
+const std::vector<QualityPlan>& quality_plans();
+
+// The machine of the running game (its capabilities as the settings model holds them).
+Machine machine_of(const Capabilities& caps);
+// The level recommended for the machine (0 Classic, else 1 ... 4 as above).
+int recommended_level(const Machine& machine);
+// The upscaler's quality mode recommended for the machine at its display's size (upscale_quality's value; null: none).
+const char* recommended_upscale_quality(const Machine& machine);
+// What choosing the upscaling `quality` (upscale_quality's value; null: off) writes on this machine: the upscaler, its
+// quality and, where the machine has them, Ray Reconstruction and the denoiser (the plans above).
+std::vector<std::pair<const char*, const char*>> upscaling_writes(const Machine& machine, const char* quality);
+
 // --- the answer ---
 
 // One row the wizard shows: a setting of the model (`id` its key), or several written together - "graphics_preset" (the

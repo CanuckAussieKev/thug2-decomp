@@ -197,4 +197,52 @@ inline constexpr const char* kDialogConfirm = "Confirm";
 inline constexpr const char* kDialogNotice = "Notice";
 inline constexpr const char* kSkater = "Skater";
 
+// --- graphics setup (the Options screen's Graphics tab: guided steps and the advanced list) -------------------------
+inline constexpr const char* kGuidedSetup = "Guided setup";
+inline constexpr const char* kGuidedSetupHelp = "A few questions, then the picture is set.";
+inline constexpr const char* kGuidedStart = "Start";
+inline constexpr const char* kGuidedTitle = "Graphics setup";
+inline constexpr const char* kGuidedStepLook = "Step 1 - The look";
+inline constexpr const char* kGuidedStepQuality = "Step 2 - Quality";
+inline constexpr const char* kGuidedStepUpscaling = "Step 3 - Upscaling";
+inline constexpr const char* kGuidedNameLook = "Pick a look";
+inline constexpr const char* kGuidedNameQuality = "Pick a level";
+inline constexpr const char* kGuidedNameUpscaling = "Pick a boost";
+inline constexpr const char* kGuidedRecommended = "Recommended";
+inline constexpr const char* kGuidedLookClassicLine = "The game as it was. No ray tracing, no new effects.";
+inline constexpr const char* kGuidedLookEnhancedLine = "The new renderer. Next you pick how far to push it.";
+inline constexpr const char* kGuidedLevelLow = "Sun, sky and lamp light. Easy on the GPU.";
+inline constexpr const char* kGuidedLevelMedium = "Adds shadows, occlusion, clouds, grass and building detail.";
+inline constexpr const char* kGuidedLevelHigh = "Adds bounce light, reflections, fog and finer detail.";
+inline constexpr const char* kGuidedLevelUltra = "Everything on, as far as it goes.";
+// A group's head on the Graphics tab: what the group covers, then what its level means.
+inline constexpr const char* kGroupLighting = "Lamps, bounce light and ambient occlusion.";
+inline constexpr const char* kGroupShadows = "Shadows from the sun, the lamps and the objects.";
+inline constexpr const char* kGroupReflections = "Water and mirror reflections.";
+inline constexpr const char* kGroupSky = "Sun, sky, clouds and fog.";
+inline constexpr const char* kGroupSurfaces = "Materials, relief and surface detail.";
+inline constexpr const char* kGroupScenery = "Grass, clutter, decals and view distance.";
+inline constexpr const char* kGroupImage = "Colour, exposure, bloom and texture filtering.";
+inline constexpr const char* kGroupWeather = "Time of day, snow and rain. Classic: the level's own.";
+inline constexpr const char* kGroupStyle = "A look laid over the picture. Classic: none.";
+inline constexpr const char* kGroupUpscaling = "Render smaller, draw bigger. Classic: off.";
+inline constexpr const char* kGroupPerformance = "Renderer, frame rate, frame generation and window.";
+inline constexpr const char* kLevelLineOff = "As the original game drew it.";
+inline constexpr const char* kLevelLineCustom = "Your own mix. Pick a level to set it all at once.";
+inline constexpr const char* kGuidedUpscaleOff = "Native size. Sharpest, slowest.";
+inline constexpr const char* kGuidedUpscaleNative = "Native size with the upscaler's smoothing.";
+inline constexpr const char* kGuidedUpscaleQuality = "Near native sharpness, more frames.";
+inline constexpr const char* kGuidedUpscaleBalanced = "A good balance.";
+inline constexpr const char* kGuidedUpscalePerformance = "Most frames, a softer picture.";
+inline constexpr const char* kGuidedUpscaleNameOff = "Off";
+inline constexpr const char* kGuidedUpscaleNameNative = "Native";
+inline constexpr const char* kGuidedUpscaleNameQuality = "Quality";
+inline constexpr const char* kGuidedUpscaleNameBalanced = "Balanced";
+inline constexpr const char* kGuidedUpscaleNamePerformance = "Performance";
+inline constexpr const char* kHintPick = "A Pick";
+inline constexpr const char* kHintOpenGroup = "A Open";
+inline constexpr const char* kHintCloseGroup = "A Close";
+inline constexpr const char* kHintLevel = "Left Right Level";
+inline constexpr const char* kGuidedDone = "Graphics set. Fine-tune it below.";
+
 } // namespace frontend::new_frontend::text_tools

@@ -186,6 +186,13 @@ bool past_refresh(const Reader& reader)
     return rate * multiplier > static_cast<double>(refresh) + kRounding;
 }
 
+// A group's level: Off, Low, ... Ultra, and Custom - the values match none (settings_levels.h).
+std::vector<Choice> level_choices()
+{
+    return {c("off", t::kOff),   c("low", t::kLow),   c("medium", t::kMedium),
+            c("high", t::kHigh), c("ultra", t::kGfxUltra), c("custom", t::kPresetCustom)};
+}
+
 std::vector<Choice> percent(const std::vector<std::pair<const char*, const char*>>& list)
 {
     std::vector<Choice> choices;
@@ -205,10 +212,45 @@ std::vector<Decl> declarations()
     return {
         // ===== Graphics: the preset, the renderer (app/renderer_choice.h), the frame pacing (engine/sys/frame_pacing.h),
         // engine/gfx/graphics_options.h, smooth curves (render_pc/mesh_smoothing.h)
+        // (the Options screen's Graphics tab offers the look and the groups' levels instead - settings_levels.h; this one
+        // is still what the installer's recommendation writes through, settings_recommend.h)
         gfx("graphics_preset", K::kChoice, "")
-            .tab(G::kGraphics, t::kOptPreset, t::kOptPresetHelp)
             .pick({c("", t::kPresetCustom), c("original", t::kPresetOriginal), c("high", t::kPresetHigh), c("ultra", t::kPresetUltra)})
             .preset(),
+        // (the graphics levels - settings_levels.h: the look, and each group's level; the screen writes them, the values
+        // decide: a level whose values the settings don't have reads Custom)
+        gfx("look", K::kChoice, "enhanced")
+            .tab(G::kGraphics, t::kOptLook, t::kOptLookHelp)
+            .pick({c("classic", t::kLookClassic), c("enhanced", t::kLookEnhanced)})
+            .live(O::kSelf),
+        gfx("level_lighting", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxLighting, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_shadows", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxShadows, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_reflections", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxReflections, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_sky", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxSky, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_surfaces", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxSurfaces, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_scenery", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxScenery, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_image", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxImage, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
         gfx("renderer", K::kChoice, "vulkan")
             .tab(G::kGraphics, t::kOptRenderer, t::kOptRendererHelp)
             .pick({{.value = "vulkan", .label = "Vulkan", .needs = {{.cond = has(Cap::kVulkan), .reason = t::kNoVulkanGpu}}, .instead = "d3d9"},
@@ -237,6 +279,7 @@ std::vector<Decl> declarations()
             .off("off")
             .restart(t::kRestartFrameGeneration),
         gfx("frame_generation_provider", K::kChoice, "auto")
+            .tab(G::kGraphics, t::kOptFrameGenerationProvider, t::kHelpFrameGenerationProvider)
             .pick({c("auto", t::kAuto),
                    {.value = "dlss", .label = "DLSS", .needs = {{.cond = has(Cap::kRtx40), .reason = t::kDlssgNeedsRtx40}}, .instead = "fsr"},
                    c("fsr", "FSR")})
@@ -289,7 +332,11 @@ std::vector<Decl> declarations()
             .pick({c("0.5", "50%"), c("0.75", "75%"), c("1", "100%")})
             .need(on("rt_tess_smooth"))
             .reload(),
-        gfx("rt_tess_level", K::kNumber, "3").need(on("rt_tessellation")).reload(),
+        gfx("rt_tess_level", K::kNumber, "3")
+            .tab(G::kGraphics, t::kOptTessLevel, t::kOptTessLevelHelp)
+            .pick({c("2", "2"), c("3", "3"), c("4", "4"), c("6", "6"), c("8", "8")})
+            .need(on("rt_tessellation"))
+            .reload(),
         gfx("rt_tess_test_heights", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         gfx("rt_displacement", K::kNumber, "0")
             .need(on("rt_tessellation"))
@@ -305,7 +352,7 @@ std::vector<Decl> declarations()
             .off("0")
             .reload(),
         gfx("building_relief_strength", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptBuildingReliefStrength)
+            .tab(G::kGraphics, t::kOptBuildingReliefStrength, t::kHelpBuildingReliefStrength)
             .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh)})
             .need(on("building_relief"))
             .reload(),
@@ -313,18 +360,25 @@ std::vector<Decl> declarations()
         gfx("ResolutionX", K::kNumber, "0").live(O::kDisplay),
         gfx("ResolutionY", K::kNumber, "0").live(O::kDisplay),
         gfx("dpi_aware", K::kSwitch, "1").restart(t::kRestartDpi),
-        gfx("Windowed", K::kSwitch, "0").live(O::kDisplay),
-        gfx("Borderless", K::kSwitch, "0").live(O::kDisplay),
+        gfx("Windowed", K::kSwitch, "0").tab(G::kGraphics, t::kOptWindowed, t::kOptWindowedHelp).live(O::kDisplay),
+        gfx("Borderless", K::kSwitch, "0").tab(G::kGraphics, t::kOptBorderless, t::kOptBorderlessHelp).live(O::kDisplay),
         gfx("AntiAliasing", K::kSwitch, "0")
             .need(is("upscaler", {"off"}), t::kOffWhileUpscaling)
             .need(is("msaa", {"0"}), t::kMsaaIsUsed)
             .live(O::kDisplay),
-        gfx("HQShadows", K::kSwitch, "0").live(O::kView),
-        gfx("DistanceClipping", K::kSwitch, "0").live(O::kView),
-        gfx("ClippingDistance", K::kNumber, "100").need(on("DistanceClipping")).live(O::kView),
-        gfx("Fog", K::kSwitch, "0").live(O::kView),
-        gfx("DisableBlur", K::kSwitch, "1").live(O::kView),
-        gfx("OcclusionCulling", K::kSwitch, "1").live(O::kView),
+        gfx("HQShadows", K::kSwitch, "0").tab(G::kGraphics, t::kOptHqShadows, t::kOptHqShadowsHelp).live(O::kView),
+        gfx("DistanceClipping", K::kSwitch, "0").tab(G::kGraphics, t::kOptClipping, t::kOptClippingHelp).live(O::kView),
+        gfx("ClippingDistance", K::kNumber, "100")
+            .tab(G::kGraphics, t::kOptClippingDistance, t::kHelpClippingdistance)
+            .pick({c("25", "25%"), c("50", "50%"), c("75", "75%"), c("100", "100%")})
+            .need(on("DistanceClipping"))
+            .live(O::kView),
+        gfx("Fog", K::kSwitch, "0").tab(G::kGraphics, t::kOptDistanceFog, t::kOptDistanceFogHelp).live(O::kView),
+        gfx("DisableBlur", K::kSwitch, "1")
+            .tab(G::kGraphics, t::kOptScreenBlur, t::kOptScreenBlurHelp)
+            .pick({c("1", t::kOff), c("0", t::kOn)})
+            .live(O::kView),
+        gfx("OcclusionCulling", K::kSwitch, "1").tab(G::kGraphics, t::kOptOcclusionCulling, t::kOptOcclusionCullingHelp).live(O::kView),
         gfx("vulkan_device", K::kNumber, "-1").need(vulkan(), t::kNeedsVulkan).restart(t::kRestartDevice),
         gfx("vulkan_validation", K::kSwitch, "0").need(vulkan(), t::kNeedsVulkan).restart(t::kRestartDevice),
         // (the split comparison: devtools/compare_split.h - Direct3D 9 draws both sides the same)
@@ -353,7 +407,7 @@ std::vector<Decl> declarations()
             .off("off")
             .live(E::kTimeOfDay),
         gfx("tod_cycle_minutes", K::kNumber, "24")
-            .tab(G::kLighting, t::kOptTodCycleMinutes)
+            .tab(G::kLighting, t::kOptTodCycleMinutes, t::kHelpTodCycleMinutes)
             .pick({c("12", "12 min"), c("24", "24 min"), c("48", "48 min"), c("96", "96 min")})
             .need(is("tod_cycle", {"on"}))
             .live(E::kTimeOfDay),
@@ -380,7 +434,11 @@ std::vector<Decl> declarations()
             .tab(G::kLighting, t::kOptShadowObjects, t::kOptShadowObjectsHelp)
             .need(on("rt_shadows"))
             .live(E::kShadows),
-        gfx("rt_shadow_rays", K::kNumber, "1").need(on("rt_shadows")).live(E::kShadows),
+        gfx("rt_shadow_rays", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptShadowRays, t::kOptShadowRaysHelp)
+            .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8"), c("16", "16")})
+            .need(on("rt_shadows"))
+            .live(E::kShadows),
         gfx("rt_shadow_match_bake", K::kSwitch, "1").retire(t::kOneShadowModel),
         gfx("rt_shadow_covered", K::kSwitch, "0").retire(t::kOneShadowModel),
         gfx("rt_shadow_sky_rays", K::kNumber, "5").retire(t::kOneShadowModel),
@@ -389,7 +447,7 @@ std::vector<Decl> declarations()
         gfx("rt_ao_strength", K::kNumber, "0.6").retire(t::kRetiredOneLight),
         gfx("rt_ao_radius", K::kNumber, "48").retire(t::kRetiredOneLight),
         gfx("rt_ao_rays", K::kNumber, "4")
-            .tab(G::kLighting, t::kOptAoRays)
+            .tab(G::kLighting, t::kOptAoRays, t::kHelpRtAoRays)
             .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8")})
             .need(on("rt_ao"))
             .live(E::kAo),
@@ -407,11 +465,15 @@ std::vector<Decl> declarations()
             .live(E::kGi),
         gfx("rt_gi_strength", K::kNumber, "1").retire(t::kRetiredOneLight), // (round O: the bounce added whole)
         gfx("rt_gi_rays", K::kNumber, "4")
-            .tab(G::kLighting, t::kOptGiRays)
+            .tab(G::kLighting, t::kOptGiRays, t::kHelpRtGiRays)
             .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8")})
             .need(on("rt_gi"))
             .live(E::kGi),
-        gfx("rt_gi_distance", K::kNumber, "600").need(on("rt_gi")).live(E::kGi),
+        gfx("rt_gi_distance", K::kNumber, "600")
+            .tab(G::kGraphics, t::kOptGiDistance, t::kOptGiDistanceHelp)
+            .pick({c("300", t::kShort), c("600", t::kMedium), c("1200", t::kLong)})
+            .need(on("rt_gi"))
+            .live(E::kGi),
         gfx("rt_gi_denoise", K::kSwitch, "1")
             .need(on("rt_gi"))
             .need(negate(on("ray_reconstruction")), t::kRayReconstructionDenoises)
@@ -424,12 +486,12 @@ std::vector<Decl> declarations()
             .off("0")
             .live(E::kLights),
         gfx("rt_lights_strength", K::kNumber, "1")
-            .tab(G::kLighting, t::kOptLightsStrength)
+            .tab(G::kLighting, t::kOptLightsStrength, t::kHelpRtLightsStrength)
             .pick({c("0.35", t::kLow), c("0.6", t::kMedium), c("1", t::kHigh), c("2", "Max")})
             .need(is_not("rt_lights", {"0"}))
             .live(E::kLights),
         gfx("rt_lights_shadowed", K::kNumber, "4")
-            .tab(G::kLighting, t::kOptLightsShadowed)
+            .tab(G::kLighting, t::kOptLightsShadowed, t::kHelpRtLightsShadowed)
             .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8")})
             .need(is_not("rt_lights", {"0"}))
             .live(E::kLights),
@@ -437,8 +499,16 @@ std::vector<Decl> declarations()
         // in every view lit per surface)
         gfx("direct_light", K::kText, "auto").retire(t::kRetiredPassesTier),
         gfx("indirect_light", K::kText, "auto").retire(t::kRetiredPassesTier),
-        gfx("rt_lights_max", K::kNumber, "64").need(is_not("rt_lights", {"0"})).live(E::kLights),
-        gfx("rt_lights_emissive", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
+        gfx("rt_lights_max", K::kNumber, "64")
+            .tab(G::kGraphics, t::kOptLightsMax, t::kOptLightsMaxHelp)
+            .pick({c("16", "16"), c("32", "32"), c("64", "64"), c("128", "128"), c("256", "256")})
+            .need(is_not("rt_lights", {"0"}))
+            .live(E::kLights),
+        gfx("rt_lights_emissive", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptLightsEmissive, t::kOptLightsEmissiveHelp)
+            .pick(percent({{"0", "Off"}, {"0.5", "50%"}, {"1", "100%"}, {"2", "200%"}}))
+            .need(is_not("rt_lights", {"0"}))
+            .live(E::kLights),
 
         // ===== Surfaces: per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
@@ -456,7 +526,7 @@ std::vector<Decl> declarations()
         // (round M - the material table and the light model decide them: rt_material_table.h, rt_brdf.h)
         gfx("rt_pbr_specular", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_pbr_normal_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_pbr_objects", K::kSwitch, "1").need(on("rt_pbr")).live(E::kPbr),
+        gfx("rt_pbr_objects", K::kSwitch, "1").tab(G::kGraphics, t::kOptPbrObjects, t::kOptPbrObjectsHelp).need(on("rt_pbr")).live(E::kPbr),
         // (added by surface relief: parallax occlusion mapping on the surface-mapped brick, stone, gravel...)
         gfx("rt_relief", K::kSwitch, "0").tab(G::kSurfaces, t::kOptRelief, t::kOptReliefHelp).need(on("rt_pbr")).live(E::kPbr),
         gfx("rt_relief_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
@@ -493,17 +563,17 @@ std::vector<Decl> declarations()
         gfx("rt_reflection_surfaces", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("grass", K::kSwitch, "0").tab(G::kSurfaces, t::kOptGrass, t::kOptGrassHelp).need(vulkan(), t::kNeedsVulkan).live(E::kGrass),
         gfx("grass_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassDensity)
+            .tab(G::kSurfaces, t::kOptGrassDensity, t::kHelpGrassDensity)
             .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh), c("2.5", "Thick")})
             .need(on("grass"))
             .live(E::kGrass),
         gfx("grass_height", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassHeight)
+            .tab(G::kSurfaces, t::kOptGrassHeight, t::kHelpGrassHeight)
             .pick({c("0.6", "Short"), c("1", t::kMedium), c("1.5", "Long"), c("2.2", "Wild")})
             .need(on("grass"))
             .live(E::kGrass),
         gfx("grass_distance", K::kNumber, "50")
-            .tab(G::kSurfaces, t::kOptGrassDistance)
+            .tab(G::kSurfaces, t::kOptGrassDistance, t::kHelpGrassDistance)
             .pick({c("30", "30 m"), c("50", "50 m"), c("80", "80 m"), c("120", "120 m")})
             .need(on("grass"))
             .live(E::kGrass),
@@ -514,12 +584,12 @@ std::vector<Decl> declarations()
             .need(has(Cap::kLevelOutdoor))
             .live(E::kSnow),
         gfx("snow_depth", K::kNumber, "8")
-            .tab(G::kSurfaces, t::kOptSnowDepth)
+            .tab(G::kSurfaces, t::kOptSnowDepth, t::kHelpSnowDepth)
             .pick({c("3", "Dusting"), c("8", t::kMedium), c("14", "Deep"), c("20", "Powder day")})
             .need(on("snow"))
             .live(E::kSnow),
         gfx("snow_trail_quality", K::kNumber, "2")
-            .tab(G::kSurfaces, t::kOptSnowTrails)
+            .tab(G::kSurfaces, t::kOptSnowTrails, t::kHelpSnowTrailQuality)
             .pick({c("1", t::kLow), c("2", t::kMedium), c("3", t::kHigh)})
             .need(on("snow"))
             .live(E::kSnow),
@@ -537,7 +607,7 @@ std::vector<Decl> declarations()
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kPaint),
         gfx("paint_trail_scale", K::kNumber, "1")
-            .tab(G::kGameplay, t::kOptPaintScale)
+            .tab(G::kGameplay, t::kOptPaintScale, t::kHelpSnowfall)
             .pick({c("0.6", "Thin"), c("1", t::kMedium), c("1.5", "Wide"), c("2", "Huge")})
             .need(on("paint_trails"))
             .live(E::kPaint),
@@ -550,13 +620,13 @@ std::vector<Decl> declarations()
             .live(E::kPaint),
         gfx("rt_decals", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDecals, t::kOptDecalsHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
         gfx("rt_decals_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptDecalsDensity)
+            .tab(G::kSurfaces, t::kOptDecalsDensity, t::kHelpRtDecalsDensity)
             .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Grimy")})
             .need(on("rt_decals"))
             .live(E::kScatter),
         gfx("clutter", K::kSwitch, "0").tab(G::kSurfaces, t::kOptClutter, t::kOptClutterHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
         gfx("clutter_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptClutterDensity)
+            .tab(G::kSurfaces, t::kOptClutterDensity, t::kHelpClutterDensity)
             .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Messy")})
             .need(on("clutter"))
             .live(E::kScatter),
@@ -573,17 +643,17 @@ std::vector<Decl> declarations()
         gfx("rt_water_waves", K::kNumber, "1").retire(t::kRetiredWaves),
         gfx("rt_water_wind", K::kNumber, "1").retire(t::kRetiredWaves),
         gfx("rt_water_clarity", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptWaterClarity)
+            .tab(G::kSurfaces, t::kOptWaterClarity, t::kHelpRtWaterClarity)
             .pick({c("0.5", "Murky"), c("1", "Normal"), c("2", "Clear"), c("3", "Crystal")})
             .need(on("rt_water"))
             .live(E::kWater),
         gfx("rt_water_foam", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptWaterFoam)
+            .tab(G::kSurfaces, t::kOptWaterFoam, t::kHelpRtWaterFoam)
             .pick({c("0", t::kOff), c("0.5", "50%"), c("1", "100%"), c("2", "200%")})
             .need(on("rt_water"))
             .live(E::kWater),
         gfx("rt_water_tint", K::kText, "auto")
-            .tab(G::kSurfaces, t::kOptWaterTint)
+            .tab(G::kSurfaces, t::kOptWaterTint, t::kHelpRtWaterTint)
             .pick({c("auto", t::kAuto), c("0.08,0.3,0.42", "Deep blue"), c("0.1,0.45,0.45", "Tropical"), c("0.2,0.32,0.22", "Green")})
             .need(on("rt_water"))
             .live(E::kWater),
@@ -600,17 +670,17 @@ std::vector<Decl> declarations()
         gfx("rt_sky", K::kSwitch, "0").tab(G::kSky, t::kOptSky, t::kOptSkyHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSky),
         gfx("rt_clouds", K::kSwitch, "0").tab(G::kSky, t::kOptClouds, t::kOptCloudsHelp).need(on("rt_sky")).live(E::kSky),
         gfx("rt_cloud_coverage", K::kText, "auto")
-            .tab(G::kSky, t::kOptCloudCoverage)
+            .tab(G::kSky, t::kOptCloudCoverage, t::kHelpRtCloudCoverage)
             .pick({c("auto", t::kAuto), c("0", "Clear"), c("0.25", "25%"), c("0.5", "50%"), c("0.75", "75%"), c("1", "Overcast")})
             .need(on("rt_clouds"))
             .live(E::kSky),
         gfx("rt_cloud_quality", K::kNumber, "1")
-            .tab(G::kSky, t::kOptCloudQuality)
+            .tab(G::kSky, t::kOptCloudQuality, t::kHelpRtCloudQuality)
             .pick({c("0", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(on("rt_clouds"))
             .live(E::kSky),
         gfx("rt_cloud_speed", K::kNumber, "1").retire(t::kRetiredCloudSpeed), // (round W: the one wind)
-        gfx("rt_cloud_shadows", K::kSwitch, "0").need(on("rt_clouds")).live(E::kSky),
+        gfx("rt_cloud_shadows", K::kSwitch, "0").tab(G::kGraphics, t::kOptCloudShadows, t::kOptCloudShadowsHelp).need(on("rt_clouds")).live(E::kSky),
         gfx("rt_sky_match", K::kNumber, "0.8").retire(t::kRetired), // (the sky is the time of day's atmosphere alone)
         gfx("rt_sky_model", K::kSwitch, "0").tab(G::kSky, t::kOptSkyModel, t::kOptSkyModelHelp).need(ray_tracing()).live(E::kSun),
         gfx("rt_sun", K::kSwitch, "0").tab(G::kSky, t::kOptSun, t::kOptSunHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
@@ -642,7 +712,7 @@ std::vector<Decl> declarations()
             .need(on("rt_fog"))
             .live(E::kFog),
         gfx("rt_fog_quality", K::kNumber, "1")
-            .tab(G::kSky, t::kOptShaftQuality)
+            .tab(G::kSky, t::kOptShaftQuality, t::kHelpRtFogQuality)
             .pick({c("0", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(on("rt_fog"))
             .live(E::kFog),
@@ -655,12 +725,28 @@ std::vector<Decl> declarations()
         // (retired by the physical air: the haze is the weather's aerosol - rt_fog_air -, its phase the aerosol's)
         gfx("rt_fog_haze_density", K::kNumber, "0.3").retire(t::kRetiredPhysical),
         gfx("rt_fog_haze_height", K::kNumber, "600").retire(t::kRetiredPhysical),
-        gfx("rt_fog_mode", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
-        gfx("rt_fog_density", K::kNumber, "1").need(on("rt_fog")).live(E::kFog),
-        gfx("rt_fog_height", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
+        gfx("rt_fog_mode", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogMode, t::kOptFogModeHelp)
+            .pick({c("0", t::kFogReplaces), c("1", t::kFogKeepsLevels)})
+            .need(on("rt_fog"))
+            .live(E::kFog),
+        gfx("rt_fog_density", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptFogDensity, t::kHelpRtFogDensity)
+            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("4", "Thick")})
+            .need(on("rt_fog"))
+            .live(E::kFog),
+        gfx("rt_fog_height", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogHeight, t::kOptFogHeightHelp)
+            .pick({c("0", t::kFogEven), c("300", t::kFogLow), c("800", t::kFogGround)})
+            .need(on("rt_fog"))
+            .live(E::kFog),
         gfx("rt_fog_anisotropy", K::kNumber, "0.75").retire(t::kRetiredPhysical),
         // (0: rt_fog_quality's steps)
-        gfx("rt_fog_steps", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
+        gfx("rt_fog_steps", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogSteps, t::kOptFogStepsHelp)
+            .pick({c("0", t::kAuto), c("32", "32"), c("64", "64"), c("128", "128")})
+            .need(on("rt_fog"))
+            .live(E::kFog),
 
         // ===== Colour: the camera - its exposure and tone mapping (gpu_vulkan/vulkan_hdr.h) -, the bloom and the lens
         // (vulkan_rt_sun.h). (Retired by round F, a linear frame: rt_hdr - on Vulkan the frame is always linear light in
@@ -668,7 +754,7 @@ std::vector<Decl> declarations()
         // output. An HDR display's output is to come as its own key.)
         gfx("rt_hdr", K::kSwitch, "0").retire(t::kRetiredLinearFrame),
         gfx("rt_exposure", K::kNumber, "0")
-            .tab(G::kColour, t::kOptExposure)
+            .tab(G::kColour, t::kOptExposure, t::kHelpRtExposure)
             .pick({c("-1", "-1"), c("-0.5", "-0.5"), c("0", "0"), c("0.5", "+0.5"), c("1", "+1")})
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
@@ -694,22 +780,22 @@ std::vector<Decl> declarations()
             .off("0"),
         // (round EX: 2, ACES's reference rendering and output transforms, the default)
         gfx("rt_tonemap", K::kNumber, "2")
-            .tab(G::kColour, t::kOptTonemap)
+            .tab(G::kColour, t::kOptTonemap, t::kHelpRtTonemap)
             .pick({c("0", "Game"), c("1", "Filmic"), c("2", "ACES")})
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
         gfx("rt_white_point", K::kNumber, "1.25")
-            .tab(G::kColour, t::kOptWhitePoint)
+            .tab(G::kColour, t::kOptWhitePoint, t::kHelpRtWhitePoint)
             .pick({c("1", "1"), c("1.25", "1.25"), c("2", "2"), c("4", "4")})
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
         gfx("rt_saturation", K::kNumber, "1")
-            .tab(G::kColour, t::kOptSaturation)
+            .tab(G::kColour, t::kOptSaturation, t::kHelpRtSaturation)
             .pick(percent({{"0.8", "80%"}, {"1", "100%"}, {"1.2", "120%"}, {"1.4", "140%"}}))
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
         gfx("rt_contrast", K::kNumber, "1")
-            .tab(G::kColour, t::kOptContrast)
+            .tab(G::kColour, t::kOptContrast, t::kHelpRtContrast)
             .pick(percent({{"0.9", "90%"}, {"1", "100%"}, {"1.1", "110%"}, {"1.2", "120%"}}))
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
@@ -717,7 +803,7 @@ std::vector<Decl> declarations()
         gfx("rt_bloom", K::kSwitch, "0").tab(G::kColour, t::kOptBloom, t::kOptBloomHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
         // (retired by the physical air: the glare is the eye's - vulkan_rt_sun.h kGlarePerOctave)
         gfx("rt_bloom_strength", K::kNumber, "0.05").retire(t::kRetiredPhysical),
-        gfx("rt_lens_dirt", K::kSwitch, "0").need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
+        gfx("rt_lens_dirt", K::kSwitch, "0").tab(G::kGraphics, t::kOptLensDirt, t::kOptLensDirtHelp).need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
 
         // ===== Camera: motion blur, depth of field, the colour grade (gpu_vulkan/vulkan_camera_fx.h)
         gfx("rt_motion_blur", K::kSwitch, "0")
@@ -725,7 +811,7 @@ std::vector<Decl> declarations()
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kCameraFx),
         gfx("rt_motion_blur_strength", K::kNumber, "0.5")
-            .tab(G::kCamera, t::kOptMotionBlurStrength)
+            .tab(G::kCamera, t::kOptMotionBlurStrength, t::kHelpRtMotionBlurStrength)
             .pick({c("0.25", t::kLow), c("0.5", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
             .need(on("rt_motion_blur"))
             .live(E::kCameraFx),
@@ -733,7 +819,7 @@ std::vector<Decl> declarations()
         // (the lens's f-number since round DOF - engine/gfx/camera_lens.h; the old Low / Medium strengths read as those
         // steps - the old High and Max, 0.7 and 1, are f-numbers of the new steps as they stand: Max and High)
         gfx("rt_dof_strength", K::kNumber, "1.4")
-            .tab(G::kCamera, t::kOptDofStrength)
+            .tab(G::kCamera, t::kOptDofStrength, t::kHelpRtDofStrength)
             .pick({c("2.8", t::kLow), c("1.4", t::kMedium), c("1", t::kHigh), c("0.7", "Max")})
             .alias("0.2", "2.8")
             .alias("0.4", "1.4")
@@ -748,19 +834,19 @@ std::vector<Decl> declarations()
             .off("off")
             .live(E::kCameraFx),
         gfx("rt_grade_strength", K::kNumber, "1")
-            .tab(G::kCamera, t::kOptGradeStrength)
+            .tab(G::kCamera, t::kOptGradeStrength, t::kHelpRtGradeStrength)
             .pick(percent({{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
             .need(is_not("rt_grade", {"off", "neutral"}), t::kNeedsLook)
             .live(E::kCameraFx),
         // (an art style with a vignette / grain of its own keeps it: vulkan_camera_fx.cpp)
         gfx("rt_grade_vignette", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeVignette)
+            .tab(G::kCamera, t::kOptGradeVignette, t::kHelpRtGradeVignette)
             .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
             .need(is_not("rt_grade", {"off"}))
             .need(negate(is("rt_style", {"noir", "thermal"})), t::kStyleOwnVignette)
             .live(E::kCameraFx),
         gfx("rt_grade_grain", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeGrain)
+            .tab(G::kCamera, t::kOptGradeGrain, t::kHelpRtGradeGrain)
             .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
             .need(is_not("rt_grade", {"off"}))
             .need(negate(is("rt_style", {"noir", "thermal", "comic", "sketch"})), t::kStyleOwnGrain)
@@ -781,17 +867,17 @@ std::vector<Decl> declarations()
             .off("off")
             .live(E::kStyle),
         gfx("rt_style_strength", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptStyleStrength)
+            .tab(G::kStyle, t::kOptStyleStrength, t::kHelpRtStyleStrength)
             .pick(percent({{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
             .need(is("rt_style", {"toon", "comic", "sketch", "vhs", "retro", "watercolour", "noir", "thermal", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_fisheye_strength", K::kNumber, "0.75")
-            .tab(G::kStyle, t::kOptFisheyeStrength)
+            .tab(G::kStyle, t::kOptFisheyeStrength, t::kHelpRtFisheyeStrength)
             .pick({c("0.4", t::kLow), c("0.6", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kCameraFx),
         gfx("rt_fisheye_vignette", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptFisheyeVignette)
+            .tab(G::kStyle, t::kOptFisheyeVignette, t::kHelpRtFisheyeVignette)
             .pick({c("0", t::kOff), c("0.25", t::kLow), c("0.5", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kCameraFx),
@@ -801,137 +887,137 @@ std::vector<Decl> declarations()
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kCameraFx),
         gfx("rt_style_smooth", K::kNumber, "4")
-            .tab(G::kStyle, t::kOptStyleSmooth)
+            .tab(G::kStyle, t::kOptStyleSmooth, t::kHelpRtStyleSmooth)
             .pick({c("0", t::kOff), c("2", t::kLow), c("4", t::kMedium), c("6", t::kHigh)})
             .need(is("rt_style", {"toon", "comic", "sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_bands", K::kNumber, "5")
-            .tab(G::kStyle, t::kOptStyleBands)
+            .tab(G::kStyle, t::kOptStyleBands, t::kHelpRtStyleBands)
             .pick({c("0", t::kOff), c("3", "3"), c("4", "4"), c("5", "5"), c("7", "7")})
             .need(is("rt_style", {"toon", "comic"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_outlines", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptStyleOutlines)
+            .tab(G::kStyle, t::kOptStyleOutlines, t::kHelpRtStyleOutlines)
             .pick({c("0", t::kOff), c("0.5", "50%"), c("0.75", "75%"), c("1", "100%")})
             .need(is("rt_style", {"toon", "comic", "sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_outline_width", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptStyleOutlineWidth)
+            .tab(G::kStyle, t::kOptStyleOutlineWidth, t::kHelpRtStyleOutlineWidth)
             .pick({c("0.5", "Thin"), c("1", t::kMedium), c("1.5", "Bold"), c("2", "Heavy")})
             .need(is("rt_style", {"toon", "comic", "sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_saturation", K::kNumber, "1.15")
-            .tab(G::kStyle, t::kOptStyleSaturation)
+            .tab(G::kStyle, t::kOptStyleSaturation, t::kHelpRtStyleSaturation)
             .pick(percent({{"1", "100%"}, {"1.15", "115%"}, {"1.3", "130%"}, {"1.5", "150%"}}))
             .need(is("rt_style", {"toon", "comic"}), t::kNeedsStyle)
             .live(E::kStyle),
         // (cel shading's knobs - engine/gfx/rt_cel.h)
         gfx("rt_cel_bands", K::kNumber, "3")
-            .tab(G::kStyle, t::kOptCelBands)
+            .tab(G::kStyle, t::kOptCelBands, t::kHelpRtCelBands)
             .pick({c("2", "2"), c("3", "3"), c("4", "4")})
             .need(is("rt_style", {"cel"}), t::kNeedsStyle)
             .live(E::kCel),
         gfx("rt_cel_shadow_colour", K::kText, "0.62,0.66,0.86")
-            .tab(G::kStyle, t::kOptCelShadow)
+            .tab(G::kStyle, t::kOptCelShadow, t::kHelpRtCelShadowColour)
             .pick({c("0.62,0.66,0.86", t::kCelShadowCool), c("0.72,0.62,0.82", t::kCelShadowDusk),
                    c("0.82,0.68,0.6", t::kCelShadowWarm), c("0.66,0.66,0.66", t::kCelShadowGrey)})
             .need(is("rt_style", {"cel"}), t::kNeedsStyle)
             .live(E::kCel),
         gfx("rt_cel_rim", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptCelRim)
+            .tab(G::kStyle, t::kOptCelRim, t::kHelpRtCelRim)
             .pick({c("0", t::kOff), c("0.3", t::kLow), c("0.5", t::kMedium), c("0.8", t::kHigh)})
             .need(is("rt_style", {"cel"}), t::kNeedsStyle)
             .live(E::kCel),
         gfx("rt_cel_outline_width", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptCelOutlines)
+            .tab(G::kStyle, t::kOptCelOutlines, t::kHelpRtCelOutlineWidth)
             .pick({c("0", t::kOff), c("0.6", "Thin"), c("1", t::kMedium), c("1.6", "Bold")})
             .need(is("rt_style", {"cel"}), t::kNeedsStyle)
             .live(E::kCel),
         gfx("rt_cel_flatten", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptCelFlatten)
+            .tab(G::kStyle, t::kOptCelFlatten, t::kHelpRtCelFlatten)
             .pick({c("0", t::kOff), c("0.3", t::kLow), c("0.5", t::kMedium), c("0.8", t::kHigh)})
             .need(is("rt_style", {"cel"}), t::kNeedsStyle)
             .live(E::kCel),
         // (an older ini's rt_cel line: cel shading is rt_style=cel now)
         gfx("rt_cel", K::kSwitch, "0").retire(t::kRetired),
         gfx("rt_style_comic_halftone", K::kNumber, "5")
-            .tab(G::kStyle, t::kOptStyleHalftone)
+            .tab(G::kStyle, t::kOptStyleHalftone, t::kHelpRtStyleComicHalftone)
             .pick({c("0", t::kOff), c("4", "Fine"), c("5", t::kMedium), c("7", "Bold")})
             .need(is("rt_style", {"comic"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_sketch_hatch", K::kNumber, "5")
-            .tab(G::kStyle, t::kOptStyleHatch)
+            .tab(G::kStyle, t::kOptStyleHatch, t::kHelpRtStyleSketchHatch)
             .pick({c("4", "Tight"), c("5", t::kMedium), c("7", "Loose")})
             .need(is("rt_style", {"sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_sketch_wash", K::kNumber, "0.35")
-            .tab(G::kStyle, t::kOptStyleWash)
+            .tab(G::kStyle, t::kOptStyleWash, t::kHelpRtStyleSketchWash)
             .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_paper", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptStylePaper)
+            .tab(G::kStyle, t::kOptStylePaper, t::kHelpRtStylePaper)
             .pick({c("0", "White"), c("0.5", "Cream"), c("1", "Aged")})
             .need(is("rt_style", {"comic", "sketch"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_grain", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptStyleGrain)
+            .tab(G::kStyle, t::kOptStyleGrain, t::kHelpRtStyleGrain)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kHigh)})
             .need(is("rt_style", {"comic", "sketch", "noir", "thermal"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vignette", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptStyleVignette)
+            .tab(G::kStyle, t::kOptStyleVignette, t::kHelpRtStyleVignette)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kHigh)})
             .need(is("rt_style", {"noir", "thermal"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_noir_contrast", K::kNumber, "1.8")
-            .tab(G::kStyle, t::kOptStyleContrast)
+            .tab(G::kStyle, t::kOptStyleContrast, t::kHelpRtStyleNoirContrast)
             .pick({c("1.3", t::kLow), c("1.8", t::kMedium), c("2.5", t::kHigh)})
             .need(is("rt_style", {"noir"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_noir_dark", K::kText, "0,0,0")
-            .tab(G::kStyle, t::kOptStyleDark)
+            .tab(G::kStyle, t::kOptStyleDark, t::kHelpRtStyleNoirDark)
             .pick({c("0,0,0", "Black"), c("0.04,0.16,0.2", "Teal"), c("0.05,0.06,0.16", "Navy")})
             .need(is("rt_style", {"noir"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_noir_light", K::kText, "0.95,0.92,0.84")
-            .tab(G::kStyle, t::kOptStyleLight)
+            .tab(G::kStyle, t::kOptStyleLight, t::kHelpRtStyleNoirLight)
             .pick({c("0.95,0.92,0.84", "Paper"), c("1,1,1", "White"), c("1,0.62,0.3", "Orange")})
             .need(is("rt_style", {"noir"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_thermal_focus", K::kNumber, "0.6")
-            .tab(G::kStyle, t::kOptStyleFocus)
+            .tab(G::kStyle, t::kOptStyleFocus, t::kHelpRtStyleThermalFocus)
             .pick({c("0", t::kOff), c("0.6", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"thermal"}), t::kNeedsStyle)
             .live(E::kStyle),
         // (the vhs, retro and watercolour styles' knobs: gpu_vulkan/vulkan_style_film.h)
         gfx("rt_style_vhs_fisheye", K::kNumber, "0.35")
-            .tab(G::kStyle, t::kOptVhsFisheye)
+            .tab(G::kStyle, t::kOptVhsFisheye, t::kHelpRtStyleVhsFisheye)
             .pick({c("0", t::kOff), c("0.2", t::kLow), c("0.35", t::kMedium), c("0.6", t::kHigh), c("1", "Max")})
             .need(is("rt_style", {"vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vhs_bleed", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptVhsBleed)
+            .tab(G::kStyle, t::kOptVhsBleed, t::kHelpRtStyleVhsBleed)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh), c("2", "Max")})
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vhs_wobble", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptVhsWobble)
+            .tab(G::kStyle, t::kOptVhsWobble, t::kHelpRtStyleVhsWobble)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vhs_noise", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptVhsNoise)
+            .tab(G::kStyle, t::kOptVhsNoise, t::kHelpRtStyleVhsNoise)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vhs_scanlines", K::kNumber, "0.5")
-            .tab(G::kStyle, t::kOptVhsScanlines)
+            .tab(G::kStyle, t::kOptVhsScanlines, t::kHelpRtStyleVhsScanlines)
             .pick({c("0", t::kOff), c("0.25", t::kLow), c("0.5", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_vhs_saturation", K::kNumber, "0.7")
-            .tab(G::kStyle, t::kOptVhsSaturation)
+            .tab(G::kStyle, t::kOptVhsSaturation, t::kHelpRtStyleVhsSaturation)
             .pick(percent({{"0.5", "50%"}, {"0.7", "70%"}, {"1", "100%"}, {"1.2", "120%"}}))
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
@@ -940,57 +1026,57 @@ std::vector<Decl> declarations()
             .need(is("rt_style", {"vhs", "fisheye_vhs"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_retro_lines", K::kNumber, "240")
-            .tab(G::kStyle, t::kOptRetroLines)
+            .tab(G::kStyle, t::kOptRetroLines, t::kHelpRtStyleRetroLines)
             .pick({c("180", "180p"), c("240", "240p"), c("360", "360p"), c("480", "480p")})
             .need(is("rt_style", {"retro"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_retro_bits", K::kNumber, "5")
-            .tab(G::kStyle, t::kOptRetroBits)
+            .tab(G::kStyle, t::kOptRetroBits, t::kHelpRtStyleRetroBits)
             .pick({c("3", "9-bit"), c("4", "12-bit"), c("5", "15-bit"), c("6", "18-bit"), c("8", "24-bit")})
             .need(is("rt_style", {"retro"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_retro_dither", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptRetroDither)
+            .tab(G::kStyle, t::kOptRetroDither, t::kHelpRtStyleRetroDither)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kHigh)})
             .need(is("rt_style", {"retro"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_retro_snap", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptRetroSnap)
+            .tab(G::kStyle, t::kOptRetroSnap, t::kHelpRtStyleRetroSnap)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kHigh)})
             .need(is("rt_style", {"retro"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_retro_affine", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptRetroAffine)
+            .tab(G::kStyle, t::kOptRetroAffine, t::kHelpRtStyleRetroAffine)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kHigh)})
             .need(is("rt_style", {"retro"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_bleed", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptWatercolourBleed)
+            .tab(G::kStyle, t::kOptWatercolourBleed, t::kHelpRtStyleWatercolourBleed)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh), c("2", "Max")})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_flow", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptWatercolourFlow)
+            .tab(G::kStyle, t::kOptWatercolourFlow, t::kHelpRtStyleWatercolourFlow)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_granulation", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptWatercolourGranulation)
+            .tab(G::kStyle, t::kOptWatercolourGranulation, t::kHelpRtStyleWatercolourGranulation)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_edges", K::kNumber, "1")
-            .tab(G::kStyle, t::kOptWatercolourEdges)
+            .tab(G::kStyle, t::kOptWatercolourEdges, t::kHelpRtStyleWatercolourEdges)
             .pick({c("0", t::kOff), c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh)})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_paper", K::kNumber, "0.6")
-            .tab(G::kStyle, t::kOptWatercolourPaper)
+            .tab(G::kStyle, t::kOptWatercolourPaper, t::kHelpRtStyleWatercolourPaper)
             .pick({c("0", t::kOff), c("0.3", t::kLow), c("0.6", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
         gfx("rt_style_watercolour_outlines", K::kNumber, "0.35")
-            .tab(G::kStyle, t::kOptWatercolourOutlines)
+            .tab(G::kStyle, t::kOptWatercolourOutlines, t::kHelpRtStyleWatercolourOutlines)
             .pick({c("0", t::kOff), c("0.2", t::kLow), c("0.35", t::kMedium), c("0.6", t::kHigh)})
             .need(is("rt_style", {"watercolour"}), t::kNeedsStyle)
             .live(E::kStyle),
@@ -1024,8 +1110,16 @@ std::vector<Decl> declarations()
             .pick({c("auto", t::kAuto), c("rr", t::kOptDenoiserRr), c("ours", t::kOptDenoiserOurs)})
             .need(ray_tracing())
             .live(O::kDisplay),
-        gfx("upscale_sharpness", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
-        gfx("fsr_version", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
+        gfx("upscale_sharpness", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptSharpness, t::kHelpUpscaleSharpness)
+            .pick(percent({{"0", "Off"}, {"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
+            .need(fsr_upscaling(), t::kNeedsFsr)
+            .live(O::kDisplay),
+        gfx("fsr_version", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFsrVersion, t::kHelpFsrVersion)
+            .pick({c("0", t::kFsrNewest), c("3", "FSR 3.1")})
+            .need(fsr_upscaling(), t::kNeedsFsr)
+            .live(O::kDisplay),
 
         // ===== Interface, Gameplay, Online, Mods, Sound: the game's features ([features] and others)
         feature("mouse_menus", K::kSwitch, "1").tab(G::kInterface, t::kOptMouse, t::kOptMouseHelp).live(O::kSwitch),
@@ -1141,13 +1235,6 @@ const std::vector<GroupInfo>& groups()
 {
     static const std::vector<GroupInfo> kGroups = {
         {.group = Group::kGraphics, .id = "graphics", .name = t::kGroupGraphics},
-        {.group = Group::kLighting, .id = "lighting", .name = t::kGroupLighting},
-        {.group = Group::kSurfaces, .id = "surfaces", .name = t::kGroupSurfaces},
-        {.group = Group::kSky, .id = "sky", .name = t::kGroupSky},
-        {.group = Group::kColour, .id = "colour", .name = t::kGroupColour},
-        {.group = Group::kCamera, .id = "camera", .name = t::kGroupCamera},
-        {.group = Group::kStyle, .id = "style", .name = t::kGroupStyle},
-        {.group = Group::kUpscaling, .id = "upscaling", .name = t::kGroupUpscaling},
         {.group = Group::kInterface, .id = "interface", .name = t::kGroupInterface},
         {.group = Group::kGameplay, .id = "gameplay", .name = t::kGroupGameplay},
         {.group = Group::kOnline, .id = "online", .name = t::kGroupOnline},

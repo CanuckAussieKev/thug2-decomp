@@ -33,9 +33,12 @@
                 "of": ["engine", "game"],
                 "headers": [
                     "src/engine/config/ini_text.h",
+                    "src/engine/config/settings_levels.h",
                     "src/engine/config/settings_live.h",
                     "src/engine/config/settings_model.h",
+                    "src/engine/config/settings_recommend.h",
                     "src/engine/config/settings_state.h",
+                    "src/engine/config/settings_text.h",
                     "src/engine/ext/extension.h",
                     "src/engine/file/data_overlay.h",
                     "src/engine/file/disk.h",
