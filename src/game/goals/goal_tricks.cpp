@@ -12,7 +12,9 @@
 #include "base/maths/random.h"
 #include "game/world/trick_objects.h"
 #include "engine/script/cscript.h"
+#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "platform/run_log.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/rider.h"
@@ -74,6 +76,22 @@ constexpr int kLabelPoints = 0x200; // the texts' buffer
 
 // An array a structure has copied, or a temporary one: its contents and itself freed.
 RiderIdentity* current_profile() { return objects::profile_roster()->fetch_active_account(); }
+
+// NOT ORIGINAL - a trick structure's params, or null with an ERROR line when no structure of that name is loaded (a
+// goal's trick_name, a key combo's trick): the original read the missing structure through null and crashed (a
+// ported career's goal naming a trick its game had and THUG2 hasn't). `what` says who asked.
+script::Struct* trick_params_or_log(uint32_t trick, const char* what)
+{
+    script::Struct* params = nullptr;
+    if (script::Struct* structure = script::read_sub_struct(trick)) {
+        structure->read_sub_struct(kParams, &params, 1);
+    }
+    if (!params) {
+        const char* text = script::look_up_hash_name(trick);
+        get_log("goals: ERROR - %s: no trick structure %s (%08X) - skipped", what, text ? text : "?", trick);
+    }
+    return params;
+}
 
 } // namespace
 
@@ -176,10 +194,10 @@ bool Objective::build_trick_texts(TrickTextArrays arrays,
         } else if (premade_cat > -1) {
             auto* cat = script::fetch_list(kPremadeCats)->struct_at(static_cast<uint32_t>(premade_cat));
             cat->fetch_text(kName, &trick_text, 1);
-        } else {
-            script::Struct* params = nullptr;
-            script::read_sub_struct(trick)->read_sub_struct(kParams, &params, 1);
+        } else if (script::Struct* params = trick_params_or_log(trick, "a goal's key combo trick")) {
             params->fetch_text(kName, &trick_text, 1);
+        } else {
+            trick_text = ""; // NOT ORIGINAL - (no structure: no name, not the last trick's)
         }
         key_texts->set_text(static_cast<uint32_t>(i), script::spawn_text(key_text));
         trick_texts->set_text(static_cast<uint32_t>(i), script::spawn_text(trick_text));
@@ -346,8 +364,11 @@ bool Objective::award_special_trick()
         premade_cat->fetch_text(kName, &name, 1);
     } else {
         args_->read_hash_value(kTrickName, &trick, 1);
-        script::Struct* params = nullptr;
-        script::read_sub_struct(trick)->read_sub_struct(kParams, &params, 1);
+        script::Struct* params = trick_params_or_log(trick, "GoalManager_AddTempSpecialTrick");
+        if (!params) {
+            return false; // NOT ORIGINAL - (no such trick: no special given, nothing to take back - should_remove_trick
+                          // stays as it was)
+        }
         params->fetch_text(kName, &name, 1);
     }
     args_->append_word(kTrickString, name);
