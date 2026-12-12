@@ -50,7 +50,7 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Traffic cars: driving | THUG2's Car_Generic01 on the original roads | Same (only the skate shop and Chicago have any; College none) | Same | Same |
 | Other vehicles (trains, trams, boats, rides) | Original models | Original models; skinned ones body only (no wheels, orientation guessed) | Original where THUG2 has the model and skeleton | Santa Monica's ferris cars: original (THAW's model, its rails); story vehicles missing |
 | Moving objects (fans, doors, presses) | Original models, moved by their scripts | Original | Original | Original (now drawn at their nodes, not the origin) |
-| Bouncy objects (cones, trash cans, boxes) | Static, no collision | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
+| Bouncy objects (cones, trash cans, boxes) | THUG2 rigid bodies (THPS3's BouncyObjects as THUG2's Bouncy level objects): knocked about by the skater; their scripted bursts (BouncyObj_Go) left out | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
 | Collision on moving objects and vehicles | Missing (skater passes through) | Where the original had collision | Original | Where the original had collision |
 | Ride cars locked to a head (Obj_LockToObject) | n/a | Missing: they stay put | Missing | Original: Santa Monica's ferris wheel turns, its cars hang upright (THAW's no_rotate, added to THUG2's lock) and carry their grind rails |
 | Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them) | Missing: their scripts run once at the start | Original (THUG2 node) | Missing |
@@ -129,7 +129,9 @@ back: the crash is in THUG2's code, which we are rewriting.
 counts across all levels:
 - SetParticleSysVisibility: 743 (no particles).
 - Sound and music commands (IngestSound, PlayStream, Obj_PlaySound...).
-- BouncyObj_Go: 191 (no bounce physics).
+- BouncyObj_Go: 191 (its velocity's meaning in THPS3 not known yet: the pieces fall from where they are made).
+- `<command> Links` (Create / Kill / SendFlag on the running node's links: 237 statements) are made one statement
+  per linked node (THUG2's node commands ignore Links); a script nodes with different links run is copied per node.
 - (TriggerType lip checks and DuplicateTrigger are translated.)
 - Object variables (Obj_VarSet / VarEQ / VarInc).
 - Clump animations and scaling (Obj_PlayAnim, Obj_ApplyScaling), Obj_SetGroundOffset.
@@ -329,7 +331,7 @@ Formats marked "not identified" haven't been looked into yet.
    original animations through a name map. This brings back THUG1's animation lists, crowds, animals and flying
    birds. The biggest job.
 5. **Gameplay gaps.**
-   - Collision on THPS3's moving objects, and its bouncy physics.
+   - Collision on THPS3's moving objects; THPS3's BouncyObj_Go velocities.
    - THPS4's and THAW's proximity areas (THPS3's and THUG1's approach: THUG2's own ProximNodes).
    - Linked ride cars (Obj_LockToObject: THPS4, THUG1) - kept since translator-fixes; not seen working yet.
    - THAW's ladders, skitching, rail speed-ups (RailAccelerate) and EmitterObjects.
