@@ -183,6 +183,8 @@ public:
     bool bit_is_on(GoalBit goal_bit);
     // 0x00554220: locked (its own lock, or its group's - the goal manager's).
     bool is_latched();
+    // NOT ORIGINAL (round GOALOUTRO): its own lock taken off, nothing run (GoalManager::open_pro_goals_on_load).
+    void drop_lock() { flag_bits_ &= ~Objective::Flags::kLocked; }
     // 0x00554250 / 0x00554260 / 0x00554270: the Graffiti, special and tetris flags.
     bool is_graffiti();
     bool is_special();

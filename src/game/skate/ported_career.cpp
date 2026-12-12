@@ -21,6 +21,7 @@
 #include "engine/file/disk_files.h"
 #include "engine/memory/memory_report.h"
 #include "engine/objects/path_manager.h"
+#include "engine/objects/stream_component.h"
 #include "engine/script/cell.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
@@ -465,6 +466,36 @@ uint32_t flag_param(script::Struct* params)
 } // namespace
 
 uint32_t active_career() { return state().career; }
+
+namespace {
+
+const uint32_t kTriggerObjId = name_hash("trigger_obj_id");
+
+// NOT ORIGINAL (round GOALOUTRO): a ported career's ambient speech only in free play. THPS3's and THPS4's level scripts
+// play their people's and animals' lines (Obj_PlayStream: SF's seal heckler's random lines, Hawaii's mob guy, London's
+// coppers...) without regard to the goals - THPS4 had two voice channels, its goal givers' lines then often the only
+// ones heard; ours has three, and the level's chatter talked over every goal's intro, its run and its success. So while
+// a goal is active, or the goal flow is held (GoalManager_SetCanStartGoal 0: the goal's start and success camera
+// animations, its speech boxes), only the goal givers - a goal's trigger_obj_id, whose speech is the goal's
+// (goal_play_stream) - start object streams. THUG2's own career is left as it was.
+bool ambient_stream_allowed(uint32_t object)
+{
+    if (state().career == 0U) {
+        return true;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    bool held = !manager->start_allowed();
+    bool giver = false;
+    for (int i = 0; i < manager->goals().num(); ++i) {
+        goals::Objective* goal = manager->goals().get_by_index(i);
+        held = held || goal->is_operative();
+        uint32_t trigger = 0;
+        giver = giver || (goal->fetch_args()->read_hash_value(kTriggerObjId, &trigger, 0) && trigger == object);
+    }
+    return !held || giver;
+}
+
+} // namespace
 
 // (round C4RACE) The goal scripts the engine starts by name - the race's next waypoint, the horse's next spot, the
 // counter's update... - as the active career brings them: its entry's script_prefix + the name, when that script exists.
@@ -1161,6 +1192,7 @@ void register_script_functions()
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });
     script::install_script_functions(kFunctions);
+    objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
 }
 
 } // namespace ported_career

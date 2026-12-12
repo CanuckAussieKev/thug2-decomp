@@ -10,6 +10,7 @@
 #include "base/core/dbg.h"
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
+#include "game/skate/ported_career.h"
 #include "game/goals/goal_ped.h"
 #include "game/goals/goal_manager_cfuncs.h"
 #include "game/goals/goal_names.h"
@@ -252,10 +253,16 @@ bool cfunc_goal_manager_get_proset_not_prefix(script::Struct* params, script::Co
     return true;
 }
 
-// 0x00559F70: the saved state given to the level's goals.
+// 0x00559F70: the saved state given to the level's goals. NOT ORIGINAL (round GOALOUTRO): in a ported career that has
+// turned pro, the level's pro goals unlocked too (GoalManager::open_pro_goals_on_load - THPS4's level load did; THUG2's
+// career never turns pro but by the cheat, which unlocks the level it is used in).
 bool cfunc_goal_manager_level_load(script::Struct* /*params*/, script::Context /*context*/)
 {
-    get_objective_board()->restore_goal_data();
+    GoalManager* manager = get_objective_board();
+    manager->restore_goal_data();
+    if (ported_career::active_career() != 0U) {
+        manager->open_pro_goals_on_load();
+    }
     return true;
 }
 

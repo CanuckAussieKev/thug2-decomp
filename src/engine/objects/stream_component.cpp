@@ -58,7 +58,15 @@ namespace {
 
 const maths::Vec4* viewer_location(void* camera) { return static_cast<gfx::ViewCam*>(camera)->fetch_location(); }
 
+ObjectStreamGate& object_stream_gate()
+{
+    static ObjectStreamGate gate = nullptr; // (NOT ORIGINAL: set_object_stream_gate)
+    return gate;
+}
+
 } // namespace
+
+void set_object_stream_gate(ObjectStreamGate gate) { object_stream_gate() = gate; }
 
 // 0x00433D90
 gsl::owner<ObjectModule*> AudioStreamModule::fabricate() { return new AudioStreamModule; }
@@ -121,6 +129,10 @@ bool AudioStreamModule::play_stream(script::Struct* params, script::Script* /*sc
         room = room || (stream == 0U);
     }
     if (!room) {
+        return false;
+    }
+    // NOT ORIGINAL (round GOALOUTRO): the game's gate - a ported career's ambient speech held while a goal runs.
+    if (object_stream_gate() != nullptr && entity() != nullptr && !object_stream_gate()(entity()->ident())) {
         return false;
     }
     float volume = 100.0F;

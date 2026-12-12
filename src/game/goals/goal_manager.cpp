@@ -576,6 +576,19 @@ void GoalManager::unlock_all_pro_goals()
     }
 }
 
+void GoalManager::open_pro_goals_on_load()
+{
+    if (!all_unlocked_) {
+        return;
+    }
+    for (int i = 0; i < goals_.num(); ++i) {
+        Objective* goal = goals_.get_by_index(i);
+        if (goal->is_pro_challenge()) {
+            goal->drop_lock();
+        }
+    }
+}
+
 // 0x00558C70
 void GoalManager::play_objective_voice_line(script::Struct* params)
 {
