@@ -18,7 +18,6 @@
 #include "devtools/rt_check.h"
 #include "engine/ext/extension.h"
 #include "engine/ext/plugin.h"
-#include "engine/gfx/texture_sets.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/sys/debug_mode.h"
 #include "engine/sys/tool_gate.h"
@@ -35,7 +34,6 @@
 #include "game/rider/thaw_bmx.h"
 #include "render_pc/draft/lamp_inventory.h"
 #include "render_pc/lights_mode.h"
-#include "render_pc/texture_set_reload.h"
 
 namespace app {
 
@@ -110,9 +108,6 @@ void register_extensions()
     // (the lamp inventory's view over the frame and photo mode's picture, before the screenshot: in its pictures -
     // render_pc/draft/lamp_inventory.h)
     ext::add(render::lamp_inventory::extension());
-    // (the texture set switch after the front end and automation: one they asked for is made in the same frame)
-    render::texture_sets::set_reloader(&render::reload_dictionary);
-    ext::add(render::texture_sets::extension());
     // (the demos' badge and tags after the new front end - a replay's REPLAY badge over its menus - and before the
     // screenshot - in its pictures and its sidecar: devtools/demo.h)
     ext::add(devtools::demo::badge_extension());

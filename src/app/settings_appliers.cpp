@@ -18,7 +18,6 @@
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/settings.h"
-#include "engine/gfx/texture_sets.h"
 #include "engine/pad_input/sdl_input.h"
 #include "engine/sys/mlp.h"
 #include "frontend/mouse_menus.h"
@@ -63,8 +62,6 @@ bool apply_view(const Setting& /*setting*/)
     render::write_graphics_settings();
     return true;
 }
-
-bool apply_textures(const Setting& /*setting*/) { return render::texture_sets::request_from_ini(); }
 
 bool apply_compare(const Setting& /*setting*/)
 {
@@ -126,7 +123,6 @@ void install_setting_appliers()
     set_applier(Owner::kPacing, &apply_renderer);
     set_applier(Owner::kDisplay, &apply_display);
     set_applier(Owner::kView, &apply_view);
-    set_applier(Owner::kTextures, &apply_textures);
     set_applier(Owner::kCompare, &apply_compare);
     set_applier(Owner::kInput, &apply_input);
     set_applier(Owner::kGlyphs, &apply_glyphs);

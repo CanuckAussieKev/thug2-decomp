@@ -15,7 +15,7 @@
 //      sky, as the art paints it) - form panes: connected runs of glass texels whose bounding box they fill at least
 //      kPaneFill (a rectangle), each at least kLeastPane of the texture, kLeastPanes or more of a size (within
 //      kPaneSizeSpread of their median area), together kLeastGlass - kMostGlass of the texture. The panes' boxes are the
-//      glass (`rects`): exact, and the same on a texture set's larger copy.
+//      glass (`rects`): exact.
 //   2. An interior's window: the light comes in through it only where it is a wall between a roofed room and the open
 //      outside. At points over its triangles, on each side kSideStep in front of the face: roofed (a world triangle
 //      straight above within kRoofReach) and enclosed (the ray along the face's normal hits a wall within kAcross);

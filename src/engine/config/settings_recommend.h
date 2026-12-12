@@ -19,7 +19,6 @@
 // out (the ini's line untouched), a preset the machine can't run all of is stepped down (the data the installer makes
 // taken as made: only the GPU, the build and the display decide) - and the finished set is
 // resolved again: every value written is the effective one (check: Recommendation::problem).
-// texture_set and hd_ui are never written (the installer decides them).
 
 #include <cstdint>
 #include <string>

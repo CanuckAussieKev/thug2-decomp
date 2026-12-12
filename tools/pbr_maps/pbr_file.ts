@@ -13,7 +13,6 @@ export const ENTRY_SIZE = 32;
 export const SUFFIX = ".pbr";
 
 export const GENERATOR_CLASSICAL = 0; // height from luminance, Sobel normals (classical.ts)
-export const GENERATOR_CHORD = 1; // Ubisoft La Forge's CHORD model (chord.ts)
 
 // (added for the characters - [Graphics] rt_characters) an entry's flags: made for a character model's dictionary (the
 // game uses it only with rt_characters on); - hair - its strands run along u (else along v); - a garment's - its

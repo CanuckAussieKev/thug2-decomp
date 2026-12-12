@@ -614,9 +614,6 @@ Recommendation recommend(const Machine& machine_in, const IniValues& ini)
                 made.problem += std::string(setting.key) + "=" + value + " is " + resolved.value +
                                 (resolved.in_effect ? "" : " (not in effect)") + " here\n";
             }
-            if (std::string_view(setting.key) == "texture_set" || std::string_view(setting.key) == "hd_ui") {
-                made.problem += std::string(setting.key) + " is the installer's\n";
-            }
         }
         if (std::ranges::none_of(row.alternatives, [&row](const std::string& each) { return same_value(each, row.value); })) {
             made.problem += row.id + "=" + row.value + " isn't among its alternatives\n";

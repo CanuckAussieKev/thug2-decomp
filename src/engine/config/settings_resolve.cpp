@@ -347,9 +347,6 @@ private:
         if (cond.op == Cond::Op::kHas) {
             return cap_reason(cond.cap);
         }
-        if (cond.op == Cond::Op::kTextureSet) {
-            return t::kNotInstalled;
-        }
         // (one setting - is, or is not: "Needs " and its name)
         const Cond& one = cond.op == Cond::Op::kNot && cond.parts.size() == 1 ? cond.parts.front() : cond;
         const int found = one.key != nullptr ? find(one.key) : -1;
@@ -404,9 +401,6 @@ private:
             return cond.parts.empty() || !holds(cond.parts.front());
         case Cond::Op::kHas:
             return has_cap(in_, cond.cap);
-        case Cond::Op::kTextureSet:
-            return same_text(cond.key, "original") ||
-                   std::ranges::any_of(in_.caps.texture_sets, [&](const std::string& set) { return same_text(set.c_str(), cond.key); });
         case Cond::Op::kTest:
             return cond.test != nullptr && cond.test(*this);
         default:
@@ -516,7 +510,7 @@ bool reason_made(const Need& need)
     const Cond& cond = need.cond;
     const bool one_setting = cond.op == Cond::Op::kIs ||
                              (cond.op == Cond::Op::kNot && cond.parts.size() == 1 && cond.parts.front().op == Cond::Op::kIs);
-    return need.reason != nullptr || one_setting || cond.op == Cond::Op::kHas || cond.op == Cond::Op::kTextureSet;
+    return need.reason != nullptr || one_setting || cond.op == Cond::Op::kHas;
 }
 
 } // namespace
@@ -540,7 +534,6 @@ Cond negate(Cond part)
     return made;
 }
 Cond has(Cap cap) { return {.op = Cond::Op::kHas, .cap = cap}; }
-Cond installed(const char* texture_set) { return {.op = Cond::Op::kTextureSet, .key = texture_set}; }
 Cond computed(bool (*test)(const Reader& reader), std::vector<const char*> keys)
 {
     return {.op = Cond::Op::kTest, .values = std::move(keys), .test = test};

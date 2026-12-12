@@ -47,7 +47,7 @@
 // of the first instance that wants one; an instance of the mesh with another material or mode is traced as before -
 // VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_EXT). Baked again, its BLAS built again, when what it was baked from
 // changes: the material's record (texture slot, sampler, alpha test, blend, UV set, class), its texture's level 0
-// (texture sets, a texture uploaded again), the mesh's vertex alphas (the game's colour writes) or the mesh itself (a
+// (a texture uploaded again), the mesh's vertex alphas (the game's colour writes) or the mesh itself (a
 // rebuild). UV animation (the game's UV wibble) is a texture transform the rays never apply - the rays read the mesh's
 // UVs as stored, and so does the bake.
 //

@@ -11,7 +11,6 @@
 
 #include "base/core/checked_index.h"
 #include "engine/file/file_load.h"
-#include "engine/gfx/hd_ui.h"
 #include "engine/ui/ui_backend.h"
 #include "platform/platform_system.h"
 
@@ -65,7 +64,7 @@ Texels shrunk(const Texels& texels, uint32_t shrink)
 } // namespace
 
 // The image file (the game's .img.xbx: a 32-byte header, a palette for 8-bit images, the texels - swizzled when both
-// sides are powers of two; an upscaled loading screen may be DXT1 blocks - engine/gfx/hd_ui.h) as a texture.
+// sides are powers of two) as a texture.
 Picture load_picture(const std::string& name, int shrink)
 {
     const std::string path = "images\\" + name + ".img.xbx";
@@ -88,7 +87,6 @@ Picture load_picture(const std::string& name, int shrink)
     const uint32_t width = u32(8);
     const uint32_t height = u32(12);
     const uint32_t format = u32(16);
-    const uint32_t marker = u32(20);
     const uint32_t palette_size = u32(28);
     if (width == 0 || height == 0 || width > kMaxPictureSide || height > kMaxPictureSide) {
         return {};
@@ -100,17 +98,6 @@ Picture load_picture(const std::string& name, int shrink)
     picture.height = static_cast<float>(height);
     // (a loading screen's rows are stored bottom first: render::draw_loading_screen_picture puts v 1 at the screen's top)
     picture.bottom_up = true;
-    if (format == render::hd_ui::kFormatDxt1 && render::hd_ui::image_scale(marker) != 1 && width % 4 == 0 &&
-        height % 4 == 0) {
-        const int row_bytes = static_cast<int>(width / 4 * 8);
-        const int rows = static_cast<int>(height / 4);
-        if (left < static_cast<std::size_t>(row_bytes) * rows) {
-            return {};
-        }
-        picture.texture = create_texture(static_cast<int>(width), static_cast<int>(height), PixelLayout::kDxt1,
-                                         texels.data(), {.row_bytes_ = row_bytes, .rows = rows});
-        return picture;
-    }
     // (the bits per texel: format 0 true colour, 2 16-bit, 0x13 8-bit palettized; else the format is the count)
     const uint32_t other_bits = format == kFormatPalettized ? kPaletteBits : format;
     const uint32_t not_true_colour_bits = format == kFormat16 ? 16 : other_bits;

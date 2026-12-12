@@ -133,7 +133,6 @@ flowchart LR
 | Texture upload | `vulkan_formats.cpp` `plan_format`: every format UNORM (no `*_SRGB`), filtered and mipmapped in display space | all | yes (raster and rays both decode after filtering) |
 | Texture decode, raster | `ff_shaders.cpp` `surface_finish` (`surface_texel = linear_from_display(...)`), `fragment_linear_output` | raster | yes |
 | Texture decode, rays | `vulkan_rt_scene.cpp` `hit_texel_at` (+ `vulkan_rt_reflections.cpp`, `vulkan_rt_effects.cpp`, `vulkan_rt_lights.cpp`) | DI / GI / cache / reflections / path reference | yes |
-| HD texture sets (seedvr2, pbrify) | the same `.tex.xbx` dictionaries through the data overlay (`engine/gfx/texture_sets.h`) | all | same decode; **the AI upscaler's own colour drift is unmeasured** |
 | Albedo scale | `vulkan_rt_materials.cpp` `material_albedo`: one scalar, `min(linear x scale, 1)` | raster and rays | yes, achromatic |
 | Vertex colour as baked light | `ff_shaders.cpp`: x2 in display space then decode (bake path); `255 / 128` (relit no-store) | raster only | 2.0 vs 1.992: 1.7 % in linear, the same on all channels |
 | Particle colour | raster `share_front` (colour x layer light); rays `hit_own_colour` (`linear_from_display(display_from_linear(c) x 2 v0)`) | particles | consistent (rounds STILL, FIREFLY) |
@@ -171,8 +170,7 @@ Ranked by how much of the frame they can move and how systematic they are:
    0.01): in a dark texel the smaller channels lose more than the largest, so dark albedos come out more saturated
    toward their dominant channel, and 3 multiplies it. Small per bounce, systematic. The game's textures were authored
    on sRGB displays.
-5. **The seedvr2 texture set** (the user's setting). An AI upscaler can drift a texture's mean hue; unmeasured.
-   Measure: each texture's mean linear colour, set vs original.
+5. (The seedvr2 texture set - removed, round NOUPSCALE.)
 6. **Water's hue model** (`water_deep_reflectance`, `water_extinction`): the tint normalised by its largest channel and
    squared, red absorbed first - water is teal by construction. The reference uses the same model, so it can't validate
    it; compare with water's measured absorption spectrum.
@@ -224,9 +222,7 @@ the inputs. Each suspect's share at TR / BA:
 4. **2.2 vs the sRGB curve: < 0.001.** The four levels' texture shares are the same to three decimals either way;
    the texel-weighted saturation of the textures' means rises 0.005 - 0.007 with the power (3 - 6 % of texels have a
    channel under display 0.04). Not worth a second transfer.
-5. **The seedvr2 set: 0 at TR and BA** - it holds AU and BO only (the user's `texture_set=seedvr2` changes nothing
-   there). On AU and BO the set's texel-weighted share equals the original's to three decimals, its brightness +1.1 /
-   +1.3 %; a few small textures drift (one 64 x 64 AU texture +0.24 green share).
+5. (The seedvr2 set - removed, round NOUPSCALE.)
 6. **Water's hue model: 0** - no water in either view. (The model takes its hue from the authored tint, red absorbed
    first as in water's absorption spectrum; not measured here.)
 7. **ACES (Hill's fit): amplifies what is there.** Greys stay grey (5e-6); a dark colour (exposed 0.02 - 0.1) gains
@@ -409,7 +405,6 @@ Acceptance measures, as the recent rounds use them: still-camera stability (`spe
 - The user's views (BA night, BA net, TR) channel by channel: Direct3D 9 renderer, real time, 512-spp reference.
 - Lamp hues: the solved evidence colour vs the emitter's own colour vs its fixture's Kelvin, per lamp, Training and
   Barcelona.
-- The seedvr2 set's per-texture mean colour against the originals.
 - The transfer: 2.2 vs sRGB piecewise on the albedos' bounce (a reference render each way).
 - Accept: every suspect in 2.2 shown as cause or not, with numbers; any fix at the root (a decode, a fit), not a grade.
 

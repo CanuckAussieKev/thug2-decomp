@@ -37,8 +37,6 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
 
 **Frame rate** - [more frames than the game's 60 ticks](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Frame-Rate) (`max_fps`; the game itself always simulates at the original's exact 60 Hz, so physics, online play and replays are the original's at any frame rate - docs/design/simulation-rate.md), present modes, DLSS / FSR frame generation (`frame_generation`), NVIDIA Reflex and an FPS counter.
 
-**Textures** - [texture sets](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Texture-Sets): the original textures or ones upscaled on your machine (PBRify, SeedVR2), switched while you play.
-
 **Gameplay and content**
 
 - [Levels from the other games](https://github.com/CanuckAussieKev/thug2-decomp/wiki/Ported-Levels) - 87 levels from THPS2, THPS3, THPS4, THUG, THAW, Project 8 and Proving Ground, converted from your own copies.
@@ -357,7 +355,6 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `mouse_menus` | 1 | Mouse control of the menus (`debug_mouse=1` logs each click) |
 | `cursor_by_device` | 1 | A controller button hides the mouse cursor and a key, mouse movement or click shows it again (where there is one; the level editor keeps it); the controller doesn't rumble while you play with the keyboard, until a button on it is pressed |
 | `single_player_any_pad` | 1 | Outside split screen, every connected controller plays as player 1: the one a button was pressed on last (2-player games keep the controllers' seats) |
-| `hd_ui` | 0 | The menus' 4x-upscaled images and fonts (when the overlay was made with `make_menu_level.ts --hd-ui 4`) |
 | `editor_ui` / `debug_editor` | 1 / 0 | The level editor: `editor_ui=0` the old on-screen HUD instead of the Dear ImGui UI; `debug_editor=1` logs its picks and moves |
 | `start_level` / `edit_level` | (none) | Start straight in a level / the level editor in a level (as `-level` / `-edit`) |
 | `start_at` | (none) | With a start level: the skater put standing at `x,y,z[,heading]` once it's up (as `-at`) |
@@ -450,7 +447,6 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `reflex` | off | NVIDIA Reflex low latency on its own: `on` or `boost` (also keeps the GPU's clocks up) - the frame starts as late as it can and still be ready in time, cutting the input lag a busy GPU adds. Always on with DLSS frame generation. Read at start-up |
 | `present_mode` | vsync | `vsync` (presents wait for the display, the original), `mailbox` (no waiting, no tearing) or `immediate` (no waiting, may tear) where the device offers it. With `vsync` the display's refresh rate caps `max_fps` too. On Vulkan it changes at once; on Direct3D 9 `mailbox` is `immediate` |
 | `show_fps` | 0 | 1: a frame-rate counter in the top-right corner - frames drawn a second, the mean frame time, the 1% low and the game's own ticks a second (60 while it keeps up; orange below 57). `[Keybinds] FpsCounter=` (default F3) shows / hides it for the run |
-| `texture_set` | original | `original`, `pbrify` or `seedvr2`: the base game's textures upscaled by that AI model, made and installed side by side on your machine by `tools/pipeline/hd_textures/base.ts` (its README); a set that isn't installed: the original. The Options screen's Textures row (the sets installed) and the console's `textures <set>` switch it while you play: the level's textures are read again at once, other textures (skaters, peds) at their next load |
 | `ray_tracing` | 0 | On Vulkan: 1 turns on the GPU's ray-tracing extensions where it has them all (the effects below need it) |
 | `rt_shadows` | 0 | On Vulkan with `ray_tracing=1` (a GPU with ray queries, the 64-bit build): 1 adds ray-traced sun shadows - in a view lit per surface the sun's or the moon's visibility at each pixel (round LD2: every ray-traced level is lit that way - no relit data needed) |
 | `rt_shadow_strength` | 0.5 | No longer used: one shadow model - every lit pixel takes the sun's visibility from the ray-traced shadow (a relit level's in place of the one its light was written with; the skater and the objects lose their direct light's share) |
@@ -578,7 +574,7 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `rt_pbr_objects` | 1 | 0: only surfaces with a map are lit per pixel (skaters and objects keep the game's own lighting) |
 | `rt_detail` | 0 | With `rt_pbr`: 1 gives each surface its real material - a high-resolution detail layer (grain, bumps, roughness) up close that fades out with distance, and the roughness, reflectance and metal tint of asphalt, concrete, brick, stone, metal, wood, dirt, grass, tiles, plaster and gravel. Needs the material library: `node tools/detail_materials/detail_materials.ts fetch` (CC0 scans from Poly Haven, ~130 MB) then `pack --game <folder>` (writes `thug2-decomp-materials.t2dm`; `remove` takes it away). Without it, surfaces still get their kind's material from the surface maps' classes |
 | `rt_detail_strength` | 1 | No longer used: the detail layer is drawn whole where its texels are large enough to show |
-| `rt_delight` | 0 | No longer used: the shadows and highlights painted into textures are taken out offline, by a texture set made de-lit (`base.ts --delight`) |
+| `rt_delight` | 0 | No longer used: retired (the offline relit data replaces it) |
 | `rt_delight_strength` | 0.5 | No longer used (`rt_delight`) |
 | `rt_characters` | 1 | With `rt_pbr`: gives the skaters, the CAS parts and the peds surface maps of their own and shades them as skin, cloth and hair - skin takes the light softly round its edges with a warm red where it turns into shade (and glows faintly at the edges when lit from behind), cloth and denim get a soft sheen at grazing angles, hair a streak of highlight along its strands; leather, rubber and metal get their own gloss. Needs the characters' maps: `node tools/pbr_maps/pbr_maps.ts make --game <folder> --models` (or `--models-only`; `unpack_game.ts --pbr-maps` makes them too). Without the maps nothing changes; 0: the characters as before, whatever maps there are |
 | `rt_characters_skin` | 1 | No longer used: skin is shaded as skin (its light spreading under the surface by how far light travels in skin) |

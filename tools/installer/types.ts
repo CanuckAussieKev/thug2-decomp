@@ -8,8 +8,6 @@ export interface PortChoice {
     levels: string[]; // converter ids; empty: the converter's defaults
 }
 
-export type TextureModel = "none" | "pbrify" | "seedvr2" | "realesrgan";
-
 // The choices. Everything a step does follows from these; a changed choice re-runs only the steps that read it.
 export interface Choices {
     source: string; // the vanilla THUG2 install (only read)
@@ -21,7 +19,6 @@ export interface Choices {
     ns: string | null; // NeverScript's ns (else NEVERSCRIPT / what the tools find)
     ports: PortChoice[];
     compat: "thugpro" | "none";
-    uiUpscale: boolean; // the menus' art upscaled (4x) by Real-ESRGAN, fetched once into the tools root: needs the network
     thawBmx: boolean;
     surfaceMaps: boolean;
     buildingRelief: boolean;
@@ -33,7 +30,6 @@ export interface Choices {
     unpack: boolean;
     withPdb: boolean;
     settings: Record<string, Record<string, string>>; // ini: section -> key -> value
-    textures: TextureModel;
     offline: boolean; // steps that need the network don't run
 }
 

@@ -21,7 +21,6 @@
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/texture_sets.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
 #include "platform/platform_config.h"
@@ -256,7 +255,6 @@ void add_running(Fields* out)
     }
     add("sun source", sun_source_name(render::rt::sun_choice().source));
     add("lights", render::rt::light_file_report()); // (round LD2: the level's light file - engine/gfx/light_file.h)
-    add("texture set", render::texture_sets::active());
 }
 
 // The ini's [Graphics] and [features] as they are now, kept as what the game started with.

@@ -14,7 +14,7 @@ import { applyIni, iniHasAll, iniValue, wantedIni } from "./ini.ts";
 import { PAYLOAD_FILES, RETIRED } from "./payload.ts";
 import { resolveChoices, type ToolRun } from "./resolve.ts";
 import { hasState, lock } from "./state.ts";
-import { buildSteps, needed, planKeys, UPSCALER_RELEASE } from "./steps.ts";
+import { buildSteps, needed, planKeys } from "./steps.ts";
 import type { Choices, ProgressEvent } from "./types.ts";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "installer-test-"));
@@ -51,15 +51,9 @@ mk(path.join(g, "thug2-decomp-thps3", "levels.json"), JSON.stringify({ levels: l
         "tools/pipeline/menu_level/make_menu_level.ts",
         `fs.rmSync(path.join(opt("--game"), "thug2-decomp-data"), { recursive: true, force: true }); // (the real one starts from nothing)
 mk(path.join(opt("--game"), "thug2-decomp-data", "made-by-make_menu_level.txt"));
-mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));
-if (opt("--hd-ui") === "4") mk(path.join(opt("--game"), "thug2-decomp-data", "hd_ui", "x.png"));`,
+mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
     );
     stub("tools/anteara/anteara.ts", "");
-    // (the network step, faked: makes the unpacked release the real fetch.ts would)
-    stub(
-        "tools/pipeline/hd_textures/fetch.ts",
-        `mk(path.join(${JSON.stringify(root)}, "out", "hd_textures", "${UPSCALER_RELEASE}", "realesrgan-ncnn-vulkan.exe"));`,
-    );
     stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "thug2-decomp-backup", "unpacked.json"), "{}");`);
     stub("tools/pbr_maps/pbr_maps.ts", `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.pbr"));`);
     stub(
@@ -118,7 +112,6 @@ function fixture(over: Partial<Choices> = {}): Fixture {
         ns: null,
         ports: [{ game: "thps3", folder: path.join(base, "thps3"), levels: ["Foun", "Can"] }],
         compat: "thugpro",
-        uiUpscale: false,
         thawBmx: false,
         surfaceMaps: true,
         buildingRelief: true,
@@ -130,7 +123,6 @@ function fixture(over: Partial<Choices> = {}): Fixture {
         unpack: true,
         withPdb: false,
         settings: {},
-        textures: "none",
         offline: true,
         ...over,
     };
@@ -193,10 +185,7 @@ test("a fresh run: every step in order, the destination a copy plus our files, t
         null,
         "no anteara_mod line: the game's default",
     );
-    assert.equal(iniValue(fs.readFileSync(path.join(root, "thug2-decomp.ini"), "utf-8"), "features", "hd_ui"), "0");
-    const overlayCall = f.calls().find((c) => c.tool === "make_menu_level.ts")!;
-    assert.equal(overlayCall.args[overlayCall.args.indexOf("--hd-ui") + 1], "0", "no network: --hd-ui 0");
-    assert.ok(!f.calls().some((c) => c.tool === "fetch.ts"), "no upscaler fetched by default");
+    assert.ok(f.calls().some((c) => c.tool === "make_menu_level.ts"));
     assert.deepEqual(f.sourceHashes(), sourceBefore);
     assert.deepEqual(statusOf(events, "verify-source").slice(-1), ["done"]);
     // (the port got its levels and the compat arguments)
@@ -215,33 +204,6 @@ test("a second run changes nothing; a changed choice re-runs only what reads it"
     // the lights choice: only that step
     await run({ ...f.choices, lights: false }, () => {}, reserve);
     assert.equal(f.calls().length, n);
-    // the UI upscaling: its fetch (network, faked), then the overlay and what follows it - not the copy, the port or the lights
-    await run({ ...f.choices, uiUpscale: true, offline: false }, () => {}, reserve);
-    assert.deepEqual(
-        f
-            .calls()
-            .slice(n)
-            .map((c) => c.tool),
-        ["fetch.ts", "make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts"],
-    );
-    const upscaled = f.calls()[n + 1]!;
-    assert.equal(upscaled.args[upscaled.args.indexOf("--hd-ui") + 1], "4");
-    assert.ok(fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-data", "hd_ui")));
-    assert.equal(
-        iniValue(fs.readFileSync(path.join(f.choices.dest, "Game", "thug2-decomp.ini"), "utf-8"), "features", "hd_ui"),
-        "1",
-    );
-    // (and back: no network step, the overlay again without the art; the unpack refreshes)
-    const back = f.calls().length;
-    await run({ ...f.choices, offline: false }, () => {}, reserve);
-    assert.deepEqual(
-        f
-            .calls()
-            .slice(back)
-            .map((c) => c.tool),
-        ["make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts"],
-    );
-    assert.ok(!fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-data", "hd_ui")));
     // another level: the port, then everything after it
     const m = f.calls().length;
     await run({ ...f.choices, ports: [{ ...f.choices.ports[0]!, levels: ["Foun", "Can", "Rio"] }] }, () => {}, reserve);
@@ -350,12 +312,11 @@ test("disk accounting counts the steps still to run only", async () => {
     assert.equal(after.neededBytes, 0);
     assert.ok(after.rows.filter((r) => r.id !== "verify-source").every((r) => r.state === "up-to-date"));
     const changed = planReport(
-        prepare({ ...f.choices, uiUpscale: true }, () => {}),
+        prepare({ ...f.choices, mapLevels: ["bo"] }, () => {}),
         0,
     );
     assert.equal(changed.rows.find((r) => r.id === "copy")!.state, "up-to-date");
-    assert.equal(changed.rows.find((r) => r.id === "overlay")!.state, "changed");
-    assert.ok(changed.rows.find((r) => r.id === "overlay")!.estimate > 1e9, "the upscaled art needs more room");
+    assert.equal(changed.rows.find((r) => r.id === "surface-maps")!.state, "changed");
 });
 
 test("the source changing during the run is caught", async () => {
@@ -408,33 +369,23 @@ test("a step that needs the network: blocked offline, done when its files are th
     assert.ok(!f.calls().some((c) => c.tool === "detail_materials.ts" && c.args[0] === "fetch"), "nothing fetched");
 });
 
-test("the textures step is planned and reports it is not built yet", async () => {
-    const f = fixture({ textures: "seedvr2" });
-    const { events, emit } = collect();
-    assert.equal(await run(f.choices, emit, reserve), EXIT.ok);
-    assert.deepEqual(statusOf(events, "textures"), ["not-yet"]);
-});
-
 test("steps: a step's key follows its inputs and its dependencies' keys", () => {
     const f = fixture();
     const facts = { sourceBytes: 1, archiveBytes: 1, sourceRel: "Game" };
     const keys = (c: Choices): Map<string, string> => new Map(planKeys(buildSteps(c, facts)).map((s) => [s.id, s.key]));
     const a = keys(f.choices);
     assert.deepEqual([...a], [...keys(f.choices)], "deterministic");
-    const b = keys({ ...f.choices, uiUpscale: true });
+    const b = keys({ ...f.choices, mapLevels: ["bo"] });
     const differ = [...a.keys()].filter((id) => a.get(id) !== b.get(id));
-    assert.deepEqual(differ, ["overlay", "unpack", "surface-maps", "building-relief", "ini"]);
-    assert.ok(![...a.keys()].includes("ui-upscaler") && [...b.keys()].includes("ui-upscaler"));
+    assert.deepEqual(differ, ["surface-maps", "building-relief"]);
 });
 
 test("the ini: our keys, the settings over them, nothing else touched", () => {
     const f = fixture({
-        uiUpscale: true,
         thawBmx: true,
-        settings: { Graphics: { msaa: "4" }, features: { hd_ui: "0" } },
+        settings: { Graphics: { msaa: "4" } },
     });
     const wanted = wantedIni(f.choices);
-    assert.equal(wanted.features!.hd_ui, "0");
     const text = applyIni("[Graphics]\r\nmsaa=2\r\nvsync=1\r\n", wanted);
     assert.ok(text.includes("\r\n"));
     assert.equal(iniValue(text, "Graphics", "msaa"), "4");
@@ -497,8 +448,6 @@ test("the command line's choices: games detected, levels checked", async () => {
     );
     await assert.rejects(resolveChoices({ ...base, levels: ["thps3=Foun"] }, run), /no --port/);
     await assert.rejects(resolveChoices({ ...base, payload: f.choices.source }, run), /no thug2-decomp\.exe/);
-    assert.equal((await resolveChoices(base, run)).choices.uiUpscale, false, "off by default");
-    assert.equal((await resolveChoices({ ...base, uiUpscale: true }, run)).choices.uiUpscale, true);
 });
 
 test("the lock keeps a second run out; a dead run's lock is replaced", () => {
@@ -609,7 +558,7 @@ test("defaults: surface maps and building relief on, with their opt-outs; the UI
     };
     const none: ToolRun = async () => "";
     const d = (await resolveChoices(base, none)).choices;
-    assert.deepEqual([d.surfaceMaps, d.buildingRelief, d.uiUpscale], [true, true, false]);
+    assert.deepEqual([d.surfaceMaps, d.buildingRelief], [true, true]);
     const o = (await resolveChoices({ ...base, noSurfaceMaps: true, noBuildingRelief: true }, none)).choices;
     assert.deepEqual([o.surfaceMaps, o.buildingRelief], [false, false]);
     const ids = (c: Choices): string[] =>
@@ -618,30 +567,10 @@ test("defaults: surface maps and building relief on, with their opt-outs; the UI
     assert.ok(!ids(o).includes("surface-maps") && !ids(o).includes("building-relief"));
 });
 
-test("--ui-upscale: the fetch is a network step; offline it is blocked and the overlay waits", async () => {
-    const f = fixture();
-    const { events, emit } = collect();
-    assert.equal(await run({ ...f.choices, uiUpscale: true }, emit, reserve), EXIT.incomplete);
-    assert.deepEqual(statusOf(events, "ui-upscaler"), ["blocked"]);
-    assert.deepEqual(statusOf(events, "overlay"), ["skipped"]);
-    assert.ok(!f.calls().some((c) => c.tool === "fetch.ts" || c.tool === "make_menu_level.ts"));
-    const plan = planReport(
-        prepare({ ...f.choices, uiUpscale: true }, () => {}),
-        0,
-    );
-    assert.equal(plan.rows.find((r) => r.id === "ui-upscaler")!.network, true);
-    assert.equal(plan.rows.find((r) => r.id === "overlay")!.network, false);
-});
-
 test("Anteara Mod: without it in the tools root the overlay step fails", async () => {
     const f = fixture();
     fs.rmSync(path.join(f.choices.toolsRoot, "tools", "anteara"), { recursive: true });
     const { events, emit } = collect();
     assert.equal(await run(f.choices, emit, reserve), EXIT.failed);
     assert.match(events.find((e) => e.status === "failed")!.message, /Anteara Mod is missing/);
-});
-
-test("the upscaler's release name is the converters' pinned one", async () => {
-    const core = await import("thug2-level-converter-core/level_port/hd_textures.ts");
-    assert.equal(UPSCALER_RELEASE, core.TOOL_RELEASE);
 });

@@ -129,9 +129,6 @@ ReliefPack::ReliefPack(const char* name)
         file_ = relief_format::File{};
         return;
     }
-    if (active()) {
-        originals_ = original_hashes(name, &set_);
-    }
 }
 
 void ReliefPack::attach(const TextureImage* texture, uint32_t checksum, std::span<const uint8_t> first_level)
@@ -146,10 +143,7 @@ void ReliefPack::attach(const TextureImage* texture, uint32_t checksum, std::spa
     if (!listed) {
         return;
     }
-    // (a texture set's texture: known by its original's texels)
-    const auto original = originals_.find(checksum);
-    const uint64_t hash =
-        original != originals_.end() ? original->second : surface_map_format::content_hash(first_level);
+    const uint64_t hash = surface_map_format::content_hash(first_level);
     const relief_format::Entry* entry = relief_format::find(file_, checksum, hash);
     if (entry == nullptr) {
         return;
@@ -175,8 +169,7 @@ void ReliefPack::report() const
     if (!active()) {
         return;
     }
-    get_log("building_relief: %s - %u of %zu facades attached%s", name_.c_str(), attached_, file_.entries.size(),
-            set_.empty() ? "" : (" (" + set_ + "'s textures, matched by their originals)").c_str());
+    get_log("building_relief: %s - %u of %zu facades attached", name_.c_str(), attached_, file_.entries.size());
 }
 
 void forget(const TextureImage* texture)

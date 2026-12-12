@@ -47,7 +47,6 @@ struct GlyphEntry {
 
 struct Page {
     uint32_t width = 0, height = 0;
-    uint32_t hd_mark = 0, hd_scale = 0;
 };
 
 struct GlyphRect {

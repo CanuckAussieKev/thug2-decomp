@@ -4,7 +4,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { findPayload } from "./payload.ts";
-import type { Choices, PortChoice, PortGame, TextureModel } from "./types.ts";
+import type { Choices, PortChoice, PortGame } from "./types.ts";
 
 export const PORT_GAMES: readonly PortGame[] = ["thps2", "thps3", "thps4", "thug1", "thaw", "thp8", "thpg"];
 
@@ -23,7 +23,6 @@ export interface RawArgs {
     port?: string[] | undefined; // "<game>=<folder>" or "<folder>"
     levels?: string[] | undefined; // "<game>=a,b"
     compat?: string | undefined;
-    uiUpscale?: boolean | undefined;
     thawBmx?: boolean | undefined;
     noSurfaceMaps?: boolean | undefined;
     noBuildingRelief?: boolean | undefined;
@@ -35,7 +34,6 @@ export interface RawArgs {
     noUnpack?: boolean | undefined;
     withPdb?: boolean | undefined;
     settings?: string | undefined;
-    textures?: string | undefined;
     offline?: boolean | undefined;
 }
 
@@ -61,9 +59,6 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
 
     const compat = a.compat ?? "thugpro";
     if (compat !== "thugpro" && compat !== "none") throw new Error("--compat is thugpro or none");
-    const textures = (a.textures ?? "none") as TextureModel;
-    if (!["none", "pbrify", "seedvr2", "realesrgan"].includes(textures))
-        throw new Error("--textures is none, pbrify, seedvr2 or realesrgan");
 
     let payload: string | null = null;
     if (!a.noDeploy) {
@@ -131,7 +126,6 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
         ns: a.ns ? path.resolve(a.ns) : null,
         ports,
         compat,
-        uiUpscale: !!a.uiUpscale,
         thawBmx: !!a.thawBmx,
         surfaceMaps: !a.noSurfaceMaps,
         buildingRelief: !a.noBuildingRelief,
@@ -143,7 +137,6 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
         unpack: !a.noUnpack,
         withPdb: !!a.withPdb,
         settings,
-        textures,
         offline: !!a.offline,
     };
     return { choices, levelCounts };

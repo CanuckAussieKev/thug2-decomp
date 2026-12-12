@@ -3,7 +3,7 @@
 // NOT ORIGINAL - this machine's capabilities for the settings model (engine/config/settings_model.h Capabilities): the
 // Vulkan device the game would draw with (its probe - asked before the window, whatever renderer the ini picks, so the
 // Options screen knows what switching would bring), the build (64-bit), and the data in the game folder (surface maps
-// made by tools/pbr_maps, the detail-material library, the texture sets installed). Found once at start-up.
+// made by tools/pbr_maps, the detail-material library). Found once at start-up.
 
 #include <cstdint>
 #include <string>

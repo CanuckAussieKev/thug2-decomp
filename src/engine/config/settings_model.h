@@ -5,7 +5,7 @@
 // change is put to use at once or at the next start, and its rules:
 //   needs     - what it needs to be in effect: other settings (their effective values: Shadows needs Ray tracing on,
 //               Ray tracing needs the Vulkan renderer, a ray tracing GPU and the 64-bit game) and the machine, the build
-//               and the data (capabilities: an NVIDIA RTX, surface maps made, a texture set installed...). A setting
+//               and the data (capabilities: an NVIDIA RTX, surface maps made...). A setting
 //               that isn't in effect takes its `off` value (a switch 0) - so a setting that needs it is out of effect
 //               too, and says why at the root ("Needs a ray tracing GPU", not "Needs Shadows").
 //   choices   - a choice can have needs of its own and a choice used instead (3x frame generation on an RTX 40: 2x).
@@ -104,7 +104,6 @@ enum class Owner : uint8_t {
                // window, the upscaler and frame generation (the device's reset - engine/sys/mlp.h)
     kView,     // the drawing's own (PartyMod's distance clipping, fog, shadows, blur; the distance scales): read again
     kPacing,   // the frame pacing and the frame-rate counter (engine/sys/frame_pacing.h)
-    kTextures, // the texture set (engine/gfx/texture_sets.h)
     kCompare,  // the split comparison (devtools/compare_split.h)
     kInput,    // PartyMod's input settings (engine/pad_input/sdl_input.h)
     kGlyphs,   // the button glyphs (engine/gfx/glyphs.h)
@@ -135,11 +134,11 @@ enum class Cap : uint8_t {
 class Reader;
 
 // A rule's condition over other settings' effective values (`is`), their values as asked (`asked_is` - before any force
-// or need: a force's condition on the setting it forces), capabilities, texture sets installed, and computed tests.
+// or need: a force's condition on the setting it forces), capabilities and computed tests.
 struct Cond {
-    enum class Op : uint8_t { kAlways, kIs, kAskedIs, kAll, kAny, kNot, kHas, kTextureSet, kTest };
+    enum class Op : uint8_t { kAlways, kIs, kAskedIs, kAll, kAny, kNot, kHas, kTest };
     Op op = Op::kAlways;
-    const char* key = nullptr;       // kIs, kAskedIs; kTextureSet: the set's name
+    const char* key = nullptr;       // kIs, kAskedIs
     std::vector<const char*> values; // kIs, kAskedIs: any of them; kTest: the keys it reads
     std::vector<Cond> parts;         // kAll, kAny, kNot (one)
     Cap cap = Cap::kVulkan;          // kHas
@@ -154,7 +153,6 @@ Cond all(std::vector<Cond> parts);
 Cond any(std::vector<Cond> parts);
 Cond negate(Cond part);
 Cond has(Cap cap);
-Cond installed(const char* texture_set);
 Cond computed(bool (*test)(const Reader& reader), std::vector<const char*> keys);
 
 // One rule a setting must meet to be in effect; `reason` the player sees when it doesn't (null: made from the condition
@@ -265,7 +263,6 @@ struct Capabilities {
     bool material_library = false;
     bool height_maps = false;
     bool relief_maps = false; // (added by building relief) "<dictionary>.relief" files: tools/pbr_maps/building_relief.ts
-    std::vector<std::string> texture_sets; // the sets installed ("original" always is)
     int refresh_hz = 0;                    // the display's (0 unknown)
     std::string gpu;                       // the device's name (the report's)
 };
@@ -300,7 +297,7 @@ struct Resolved {
     std::string reason;     // why, for the player ("" when it is in effect as asked)
     std::vector<std::string> conflicts; // what works against it (Conflict reasons)
     std::vector<std::string> limits;    // what it does only in part now (Limit reasons)
-    // One per choice: "" when it is possible here, else why not (a texture set not installed, 3x without an RTX 50) -
+    // One per choice: "" when it is possible here, else why not (3x without an RTX 50) -
     // the Options screen offers only the possible ones.
     std::vector<std::string> blocked;
 };

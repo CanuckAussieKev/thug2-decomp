@@ -32,7 +32,6 @@
 #include "engine/gfx/paint_trails.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_path.h"
-#include "engine/gfx/texture_sets.h"
 #include "engine/objects/entity.h"
 #include "engine/pad_input/input_event.h"
 #include "engine/script/cscript.h"
@@ -216,7 +215,6 @@ constexpr const char* kHelp = "scripts [text]  the scripts running (names holdin
                               "seed <n>        (round MIST) the game's random sequences started again from n, its clocks from 1 s (a\n"
                               "                measuring plan's spot: the same frozen world on every run)\n"
                               "restart        the skater at the level's next restart (F8)\n"
-                              "textures [original | pbrify | seedvr2]  the texture set in use / switched (not saved)\n"
                               "paint [clear]   the paint trails' strokes and drops so far; clear: the paint wiped\n"
                               "lights [reload] (round LD1) the level's light file: what matched; reload: read it again\n"
                               "set <key> <value>  a setting changed: section/key, [section]key or key;\n"
@@ -641,9 +639,6 @@ std::string run_command(const std::string& line)
         return text::format("paint: %s - %llu strokes, %llu drops over %llu steps this session", render::paint::settings().on ? "on" : "off",
                             static_cast<unsigned long long>(counts.strokes), static_cast<unsigned long long>(counts.drops),
                             static_cast<unsigned long long>(counts.steps));
-    }
-    if (command == "textures") {
-        return render::texture_sets::console_command(rest);
     }
     if (command == "set" || command == "get" || command == "toggle" || command == "reset" || command == "settings" ||
         command == "restarts") {

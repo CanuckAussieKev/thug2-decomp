@@ -1,5 +1,5 @@
 // NOT ORIGINAL - is a workspace (C:\Games\THUG2-n) the main install's game? The content a look depends on (the game's
-// Data with its building relief and surface-map files, the data overlays, the texture sets, the material library, the
+// Data with its building relief and surface-map files, the data overlays, the material library, the
 // relit data, the TypeScript scripts, the DLLs beside the exe) and the settings, compared file by file - and brought
 // to the main install's, without make_workspace.ps1's full mirror (which needs the lock free and drops the
 // workspace's logs).
@@ -42,7 +42,6 @@ options:
 export const TREES = [
     "Data",
     "thug2-decomp-data",
-    "thug2-decomp-textures",
     "thug2-decomp-ts",
     "thug2-decomp-props",
     "thug2-decomp-layouts",
@@ -144,7 +143,7 @@ export function placeOf(rel: string): string {
     return i < 0 ? rel : rel.slice(0, i);
 }
 
-// The settings a screenshot sidecar lists ("Graphics rt_gi:   1", "features hd_ui:   1 (default)",
+// The settings a screenshot sidecar lists ("Graphics rt_gi:   1", "features mouse_menus:   1 (default)",
 // "Graphics rt_relit:   1 -> 1 (On - ...)"): section (lower case), key, value (null: the default - the ini shouldn't
 // have the key). "(empty)" is an empty value. The "running ..." lines are what the game made of them - not settings.
 export function parseSidecarSettings(text: string): { section: string; key: string; value: string | null }[] {
@@ -298,13 +297,7 @@ export function capabilities(listing: Listing): string {
     const levelMaps = pbr.some((k) => k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels"));
     const maps = levelMaps ? "found" : pbr.length ? "found for the models only - none for the levels" : "none";
     const library = keys.includes("thug2-decomp-materials.t2dm");
-    const sets = new Set(
-        keys
-            .filter((k) => k.startsWith("thug2-decomp-textures\\"))
-            .map((k) => k.split("\\")[1]!)
-            .filter((s) => !s.includes(".")),
-    );
-    return `surface maps ${maps}, material library ${library ? "found" : "none"}, texture sets ${sets.size ? [...sets].sort().join(" ") : "none"}, building relief files ${relief ? "found" : "none"}`;
+    return `surface maps ${maps}, material library ${library ? "found" : "none"}, building relief files ${relief ? "found" : "none"}`;
 }
 
 function copyFile(fromGame: string, toGame: string, rel: string): void {

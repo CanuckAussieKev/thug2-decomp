@@ -8,9 +8,8 @@
 //   node tools/game/colour_balance.ts textures <dictionary.tex.xbx> [<set dictionary.tex.xbx>] [--json file]
 //     a texture dictionary's mean colour (each texture weighted by its texel count, alpha-weighted) decoded with 2.2 and
 //     with the sRGB curve - the two transfers' r / g / b shares, the texels darker than display 0.04 (where they part),
-//     and each texture's saturation (max - min over max of its mean linear colour) both ways; with a second dictionary (a
-//     texture set's upscale of the same textures), each texture's mean linear colour in the set against the original's:
-//     the set's hue drift.
+//     and each texture's saturation (max - min over max of its mean linear colour) both ways; with a second dictionary
+//     (another build of the same textures), each texture's mean linear colour in it against the first's: the hue drift.
 import * as fs from "node:fs";
 import { alphaKind, topLevel } from "thug2-level-converter-core/level_port/hd_textures.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";

@@ -27,7 +27,6 @@
 #include "formats/byte_stream.h"
 #include "formats/font_format.h"
 #include "engine/gfx/glyphs.h"
-#include "engine/gfx/hd_ui.h"
 #include "render_pc/render_state.h"
 #include "engine/pad_input/device.h"
 #include "render_pc/pc_d3d_resources.h"
@@ -583,21 +582,18 @@ TypefaceData* TypefaceData::read_in(const char* name)
         debug::printf("font %s damaged: cut short or %d glyphs\n", name, header.glyph_count);
         return nullptr;
     }
-    // Not original - HD menu UI (engine/gfx/hd_ui.h): an upscaled page has 32-bit BGRA texels and no palette; its
-    // glyph rectangles are in the original page's pixels.
-    const uint32_t hd_scale = hd_ui::font_scale(page.hd_mark, page.hd_scale);
     const uint32_t size = font_format::texel_count(page);
     const std::span<const uint8_t> page_bytes = reader.rest();
-    reader.skip(hd_scale != 1 ? static_cast<size_t>(size) * 4 : size + font_format::kPaletteSize);
+    reader.skip(size + font_format::kPaletteSize);
     std::array<font_format::GlyphRect, font_format::kMaxGlyphs> rects;
     if (!font_format::read_glyph_rects(reader, header.glyph_count, rects)) {
         debug::printf("font %s damaged: its page or rectangles cut short\n", name);
         return nullptr;
     }
     const int count = header.glyph_count;
-    // (the skip above passed: the page's texels - and, in the original page, its palette - are in the file)
-    const std::span<const uint8_t> texels = page_bytes.first(hd_scale != 1 ? static_cast<size_t>(size) * 4 : size);
-    const std::span<const uint8_t> palette_bytes = hd_scale != 1 ? std::span<const uint8_t>() : page_bytes.subspan(size, font_format::kPaletteSize);
+    // (the skip above passed: the page's texels and its palette are in the file)
+    const std::span<const uint8_t> texels = page_bytes.first(size);
+    const std::span<const uint8_t> palette_bytes = page_bytes.subspan(size, font_format::kPaletteSize);
 
     auto* font = static_cast<TypefaceData*>(memory::alloc(sizeof(TypefaceData)));
     if (font) {
@@ -654,9 +650,6 @@ TypefaceData* TypefaceData::read_in(const char* name)
     // (0x80 and over: opaque), and the pixels written through it (the rows packed: the pitch isn't used).
     const uint32_t width = page.width;
     const uint32_t height = page.height;
-    if (hd_scale != 1) {
-        hd_ui::note_font(name, hd_scale, width, height);
-    }
     GpuTexture* texture = nullptr;
     const long created = gpu().create_texture({.width = width,
                                                .height = height,
@@ -670,32 +663,20 @@ TypefaceData* TypefaceData::read_in(const char* name)
         return nullptr;
     }
     // (not original - both buffers owned: the original left them allocated when the texture couldn't be locked)
-    memory::HeapPtr<uint8_t> indices;
-    memory::HeapPtr<uint32_t> game_pixels;
-    std::vector<uint32_t> hd_pixels;
-    uint32_t* pixels = nullptr;
-    if (hd_scale != 1) {
-        // (not original - HD menu UI: the texels as they are, in a buffer from the C runtime's heap - 4-16 MB, more
-        // than the game's heap may have free while the front end loads)
-        hd_pixels.resize(size);
-        pixels = hd_pixels.data();
-        std::memcpy(pixels, texels.data(), std::size_t{size} * 4);
-    } else {
-        indices = memory::heap_ptr<uint8_t>(memory::alloc(size));
-        std::array<uint32_t, kPaletteSize> palette{};
-        std::memcpy(indices.get(), texels.data(), size);
-        std::memcpy(palette.data(), palette_bytes.data(), font_format::kPaletteSize);
-        for (uint32_t& color : palette) {
-            const uint32_t argb = (color >> 16 & 0xFF) | (color & 0xFF) << 16 | (color & 0xFF00FF00);
-            uint32_t alpha = argb >> kAlphaShift;
-            alpha = alpha >= kHalfAlpha ? kFullAlpha : alpha << 1;
-            color = alpha << kAlphaShift | (argb & kRgbMask);
-        }
-        game_pixels = memory::heap_ptr<uint32_t>(memory::alloc(size * 4));
-        pixels = game_pixels.get();
-        // palette indices -> colours
-        os_layer::expand_palette(pixels, indices.get(), static_cast<int>(size), palette.data());
+    memory::HeapPtr<uint8_t> indices = memory::heap_ptr<uint8_t>(memory::alloc(size));
+    std::array<uint32_t, kPaletteSize> palette{};
+    std::memcpy(indices.get(), texels.data(), size);
+    std::memcpy(palette.data(), palette_bytes.data(), font_format::kPaletteSize);
+    for (uint32_t& color : palette) {
+        const uint32_t argb = (color >> 16 & 0xFF) | (color & 0xFF) << 16 | (color & 0xFF00FF00);
+        uint32_t alpha = argb >> kAlphaShift;
+        alpha = alpha >= kHalfAlpha ? kFullAlpha : alpha << 1;
+        color = alpha << kAlphaShift | (argb & kRgbMask);
     }
+    memory::HeapPtr<uint32_t> game_pixels = memory::heap_ptr<uint32_t>(memory::alloc(size * 4));
+    uint32_t* pixels = game_pixels.get();
+    // palette indices -> colours
+    os_layer::expand_palette(pixels, indices.get(), static_cast<int>(size), palette.data());
     GpuLockedRect locked;
     if (gpu().lock_texture(texture, 0, &locked, nullptr, 0) != gpu_value::kResultOk) {
         return nullptr;
@@ -706,9 +687,8 @@ TypefaceData* TypefaceData::read_in(const char* name)
     game_pixels.reset();
 
     // The glyphs' rectangles: texture coordinates (the right/bottom ones from the unrounded left/top) and sizes.
-    // (not original - HD menu UI: an upscaled page's size divided by its scale, the rectangles' own pixels)
-    const double texels_wide = static_cast<int>(width / hd_scale);
-    const double texels_high = static_cast<int>(height / hd_scale);
+    const double texels_wide = static_cast<int>(width);
+    const double texels_high = static_cast<int>(height);
     for (int i = 0; i < count; ++i) {
         const font_format::GlyphRect& rect = core::at(rects, i);
         Char& glyph = font->glyph(static_cast<std::size_t>(i));

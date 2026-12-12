@@ -31,10 +31,6 @@ struct MapInfo {
     // (added for the characters - [Graphics] rt_characters) surface_map_format::kFlag*: a character model's map (used
     // only with rt_characters on), hair's strands along u, a garment's skin-coloured texels shaded as skin
     uint8_t flags = 0;
-    // (added for the de-lit texture sets - engine/gfx/texture_sets.h delit_textures) the texture came with its painted
-    // light already taken out (the texture set serving its dictionary lists it de-lit): [Graphics] rt_delight leaves it
-    // alone
-    bool delit = false;
     // (added by round MATALB) the texture's texels' mean albedo, linear (surface_map_format.h mean_albedo_of; 0: not
     // measured) - what its kind's measured range calibrates (rt_material_table.h material_albedo_scale)
     float mean_albedo = 0.0F;

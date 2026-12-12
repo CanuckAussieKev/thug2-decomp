@@ -11,10 +11,10 @@ test("parseSet reads SET:SECTION.KEY=VALUE", () => {
         key: "ray_tracing",
         value: "1",
     });
-    assert.deepEqual(parseSet("before:features.hd_ui="), {
+    assert.deepEqual(parseSet("before:features.mouse_menus="), {
         set: "before",
         section: "features",
-        key: "hd_ui",
+        key: "mouse_menus",
         value: "",
     });
     for (const bad of ["", "A", "A:Graphics", "A:Graphics=1", "Graphics.msaa=4", ":Graphics.msaa=4"])

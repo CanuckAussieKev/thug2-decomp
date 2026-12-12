@@ -16,9 +16,6 @@ inline constexpr const char* kGroupOnline = "Online";
 inline constexpr const char* kGroupMods = "Mods";
 inline constexpr const char* kGroupSound = "Sound";
 // Each option: its name, its help line ("" none) and the choices that aren't Off / On.
-inline constexpr const char* kOptTextureSet = "Textures";
-inline constexpr const char* kOptTextureSetHelp = "The original textures or an upscaled set. Changes the level you're in.";
-inline constexpr const char* kTextureSetOriginal = "Original";
 inline constexpr const char* kOptAnisotropy = "Anisotropic filtering";
 inline constexpr const char* kOptAnisotropyHelp = "Sharper textures at an angle.";
 inline constexpr const char* kOptMsaa = "Anti-aliasing";
@@ -42,8 +39,6 @@ inline constexpr const char* kOptShowFps = "Show FPS";
 inline constexpr const char* kOptShowFpsHelp = "Frame rate in the corner. F3 toggles it.";
 inline constexpr const char* kPresentMailbox = "Off (no tearing)";
 inline constexpr const char* kPresentImmediate = "Off";
-inline constexpr const char* kOptHdUi = "HD menus";
-inline constexpr const char* kOptHdUiHelp = "Sharper menu art and fonts.";
 inline constexpr const char* kOptMouse = "Mouse in menus";
 inline constexpr const char* kOptMouseHelp = "";
 inline constexpr const char* kOptLoadingConsole = "Loading console";
@@ -356,7 +351,6 @@ inline constexpr const char* kLevelHasFog = "This level has fog of its own";
 inline constexpr const char* kLevelIndoors = "This level is indoors";
 // (the offline relit data: the build step's name in the reason - tools/game/relit_bake.ts)
 inline constexpr const char* kNeedsNetworkGame = "Needs an online game";
-inline constexpr const char* kNotInstalled = "Not installed";
 inline constexpr const char* kNoVulkanGpu = "Direct3D 9 - no Vulkan GPU here";
 // (round CS) Why a setting waits for the next start (Setting::restart): what is made only as the game starts.
 inline constexpr const char* kRestartRenderer = "The renderer is picked as the game starts";
@@ -365,7 +359,6 @@ inline constexpr const char* kRestartFrameGeneration = "Set up with the screen a
 inline constexpr const char* kRestartBikeRide = "The bike's ride is set as the game starts";
 inline constexpr const char* kRestartDpi = "Windows sets the game's scaling as it starts";
 inline constexpr const char* kRestartStartUp = "Only used as the game starts";
-inline constexpr const char* kRestartMenus = "The menus are built as the game starts";
 inline constexpr const char* kRestartScripts = "The game's scripts load as it starts";
 inline constexpr const char* kRestartParts = "The parts list loads as the game starts";
 inline constexpr const char* kRestartOnline = "Online is set up as the game starts";
