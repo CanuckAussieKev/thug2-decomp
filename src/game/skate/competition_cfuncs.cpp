@@ -18,7 +18,6 @@
 #include "game/skate/contest.h"
 #include "game/skate/skate_module_calls.h"
 #include "game/rider/rider.h"
-#include "game/rider/end_run.h"
 #include "game/skate/letter_match.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/game_mode.h"
@@ -49,7 +48,6 @@ constexpr uint32_t kText = 0xC4745838;                    // text
 constexpr uint32_t kCreateHorsePanelMessage = 0x621637CE; // create_horse_panel_message
 constexpr uint32_t kFreezeScore = 0x294C84E1;             // freeze_score
 constexpr uint32_t kSkater = 0x5B8AB877;                  // skater
-constexpr uint32_t kSkaterEndRun = 0xB1D5A3E1;            // SkaterEndRun (the component)
 constexpr uint32_t kBonus = 0x60678085;                   // bonus
 
 // The skate module's split screen preferences (0x00564D80: +0x58) and its time limit (0x00564D50: +0x370).
@@ -166,13 +164,6 @@ bool cfunc_start_competition(script::Struct* params, script::Context /*context*/
 bool cfunc_start_competition_run(script::Struct* /*params*/, script::Context /*context*/)
 {
     the_competition()->begin_timed_session();
-    // NOT ORIGINAL (round C4COMP): a heat starts with the skater's run state clear. The run the last heat's clock ended
-    // left its goal-run-done flag set, and THPS4's scripts (unlike THUG2's goal_comp_expire2, which calls RunStarted)
-    // don't clear it: the next heat's clock then ended at 0 at once, a combo in progress cut.
-    objects::GameEntity* rider = get_home_rider();
-    if (rider != nullptr) {
-        core::down_cast<objects::RiderSessionEnd>(rider->fetch_module(kSkaterEndRun))->begin_run();
-    }
     return true;
 }
 
