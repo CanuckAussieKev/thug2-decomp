@@ -81,6 +81,9 @@ FoundCapabilities find(int device_index)
     caps.vendor = usable.vendor_id;
     caps.rtx = usable.vendor_id == config::kVendorNvidia ? config::rtx_series(usable.device) : 0;
     caps.gpu = usable.device;
+    caps.device_id = usable.device_id;
+    caps.integrated = usable.integrated;
+    caps.memory_mb = usable.memory_mb;
 #else
     (void)device_index;
     found.problem = "this build was made without the Vulkan library (THUG2_VULKAN)";

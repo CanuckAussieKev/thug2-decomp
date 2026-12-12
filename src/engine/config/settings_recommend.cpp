@@ -519,6 +519,91 @@ const std::vector<Plan>& plans()
     return kPlans;
 }
 
+const std::vector<QualityPlan>& quality_plans()
+{
+    // (a step more careful than plans(): Low for the weakest class that can ray trace, Medium for a low one, High for a
+    // mid one, Ultra from the class of the RTX 5070 Ti up - the project's 120 FPS target at 1440p with the upscaler.
+    // No GPU the new renderer can use - no Vulkan, no ray queries, the 32-bit game: Classic)
+    static const std::vector<QualityPlan> kPlans = {
+        {.gpu_class = GpuClass::kNone, .level = 0},
+        {.gpu_class = GpuClass::kEntry, .level = 1},
+        {.gpu_class = GpuClass::kLow, .level = 2},
+        {.gpu_class = GpuClass::kMid, .level = 3},
+        {.gpu_class = GpuClass::kHigh, .level = 4},
+        {.gpu_class = GpuClass::kTop, .level = 4},
+    };
+    return kPlans;
+}
+
+Machine machine_of(const Capabilities& caps)
+{
+    Machine machine;
+    machine.caps = caps;
+    machine.device_id = caps.device_id;
+    machine.integrated = caps.integrated;
+    machine.memory_mb = caps.memory_mb;
+    machine.display.refresh_hz = caps.refresh_hz;
+    return machine;
+}
+
+int recommended_level(const Machine& machine)
+{
+    if (!machine.caps.vulkan || !machine.caps.ray_queries || !machine.caps.x64) {
+        return 0;
+    }
+    const GpuClass gpu_class = classify(machine).first;
+    for (const QualityPlan& plan : quality_plans()) {
+        if (plan.gpu_class == gpu_class) {
+            return plan.level;
+        }
+    }
+    return 0;
+}
+
+const char* recommended_upscale_quality(const Machine& machine)
+{
+    const GpuClass gpu_class = classify(machine).first;
+    // (the display's size is unknown here as often as not: 1440p, the project's target, when it is)
+    const int64_t pixels = static_cast<int64_t>(machine.display.width) * machine.display.height;
+    std::string output = "1440p";
+    if (pixels > 0) {
+        output = outputs().back().id;
+        for (const Output& each : outputs()) {
+            if (pixels <= each.max_pixels) {
+                output = each.id;
+                break;
+            }
+        }
+    }
+    const Plan* plan = find_plan(gpu_class, output);
+    return plan == nullptr ? nullptr : plan->quality;
+}
+
+std::vector<std::pair<const char*, const char*>> upscaling_writes(const Machine& machine, const char* quality)
+{
+    std::vector<std::pair<const char*, const char*>> writes;
+    if (quality == nullptr) {
+        writes.emplace_back("upscaler", "off");
+        return writes;
+    }
+    Inputs inputs;
+    inputs.caps = machine.caps;
+    for (const UpscalerPlan& each : upscaler_plans()) {
+        if (!capable(inputs, each.needs)) {
+            continue;
+        }
+        writes.emplace_back("upscaler", each.upscaler);
+        writes.emplace_back("upscale_quality", quality);
+        if (each.ray_reconstruction != nullptr) {
+            writes.emplace_back("ray_reconstruction", each.ray_reconstruction);
+        }
+        writes.emplace_back("denoiser", each.denoiser);
+        return writes;
+    }
+    writes.emplace_back("upscaler", "off");
+    return writes;
+}
+
 // An RTX: DLSS with Ray Reconstruction (the denoiser left to it where it runs); anything else: FSR and our denoiser.
 const std::vector<UpscalerPlan>& upscaler_plans()
 {

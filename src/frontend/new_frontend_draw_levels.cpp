@@ -53,6 +53,11 @@ constexpr uint32_t kConflictColour = 0xFFF28C28;
 constexpr float kNoteLineBox = 15.6F; // the note's line: its size times its line height
 constexpr float kNoteGap = 8.0F;
 
+// The Graphics tab's settings below a group's head: indented, a size smaller.
+constexpr float kChildIndent = 30.0F;
+constexpr float kChildScale = 0.82F;
+constexpr float kGuidedRowPad = 10.0F;
+
 constexpr float kScreenNoteTop = 36.0F; // the note along the top, level with the header
 constexpr float kOptionListBottom = 692.0F; // where the options' list ends (as the level select's)
 
@@ -94,12 +99,22 @@ bool restart_pending(const std::vector<bool>& pending, const options::Spec& spec
     const auto is_pending = [&pending](int index) {
         return index >= 0 && std::cmp_less(index, pending.size()) && core::at(pending, index);
     };
-    if (spec.apply != options::Apply::kPreset) {
-        return is_pending(option);
+    if (spec.role == options::Role::kHead || spec.role == options::Role::kLook) {
+        // (a group's level, the look: while any setting of it is)
+        const std::vector<config::levels::Group>& groups = config::levels::groups();
+        for (size_t g = 0; g < groups.size(); ++g) {
+            if (spec.role == options::Role::kHead && std::cmp_not_equal(g, spec.level_group)) {
+                continue;
+            }
+            for (const char* member : core::at(groups, g).members) {
+                if (is_pending(options::get_find("Graphics", member))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
-    return std::ranges::any_of(options::preset_values(1), [&](const options::PresetValue& set) {
-        return is_pending(options::get_find(spec.section, set.key));
-    });
+    return is_pending(option);
 }
 
 // The level select: the coloured edge, when the launch counts as done, the variant label's and records' text buffers,
@@ -138,6 +153,71 @@ float row_notes(Ctx& ctx, const options::RowState& state, float left, float bott
     return bottom;
 }
 
+// The guided setup: one step at a time, in place of the tabs - the step's choices down the left (the recommended one marked),
+// the selected one's name and what it does on the right.
+void guided_screen(Ctx& ctx)
+{
+    const Menu& menu = *ctx.menu;
+    const std::vector<options::GuidedChoice>& choices = menu.guided_choices();
+    const float rule = get_header(ctx, {.x = kColumnInner, .y = 36.0F}, text_tools::kGuidedTitle, true, nullptr);
+    const char* kicker = text_tools::kGuidedStepLook;
+    const char* name = text_tools::kGuidedNameLook;
+    if (menu.guided_step() == options::GuidedStep::kQuality) {
+        kicker = text_tools::kGuidedStepQuality;
+        name = text_tools::kGuidedNameQuality;
+    } else if (menu.guided_step() == options::GuidedStep::kUpscaling) {
+        kicker = text_tools::kGuidedStepUpscaling;
+        name = text_tools::kGuidedNameUpscaling;
+    }
+    const float list_top = rule + 40.0F;
+    RowStyle rs = level_row_style();
+    rs.name.css = kNameTextSize + 6.0F;
+    rs.row_height_ = (rs.name.css * kTabLineHeight) + kOptionRowPad + kGuidedRowPad;
+    const Style tag = mono12(Menu::kHouseYellow, false);
+    for (size_t i = 0; i < choices.size(); ++i) {
+        const float top = list_top + (static_cast<float>(i) * rs.row_height_);
+        const int index = static_cast<int>(i);
+        const options::GuidedChoice& choice = core::at(choices, i);
+        get_row(ctx, rs, top, pad2(index + 1).c_str(), choice.name.c_str(),
+                {.amount = menu.row_amount(index), .cut = Menu::kHouseYellow, .dim = false});
+        if (choice.recommended) {
+            const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top), rs.line_height_);
+            const float x = ctx.f->get_x(kColumnInner) - get_measure(tag, *ctx.f, text_tools::kGuidedRecommended);
+            draw_text(ctx.dl, tag, *ctx.f, {.x = x, .y = base}, text_tools::kGuidedRecommended);
+        }
+        ctx.get_hit(Hit::Kind::kItem, index, kColumnLeft, top, kColumnInner + kRowHitOverhang, top + rs.row_height_);
+    }
+    // The right: what the chosen one does, its name big, the step above it.
+    const float left = kRight;
+    const float right = 1240.0F;
+    float bottom = get_hints(ctx, {text_tools::kHintPick, text_tools::kHintBack}, {.left = left, .right = right},
+                             kPanelHintsBottom) - kPanelStackGap;
+    const bool in_range = std::cmp_less(menu.guided_row(), choices.size());
+    if (in_range) {
+        const options::GuidedChoice& chosen = core::at(choices, menu.guided_row());
+        Style body;
+        body.face = Face::kBody;
+        body.css = kBodyTextSize;
+        body.colour = kMuted;
+        draw_text(ctx.dl, body, *ctx.f,
+                  {.x = ctx.f->get_x(left), .y = datum(body, *ctx.f, ctx.f->get_y(bottom - kHelpLineBox), kBodyLineHeight)},
+                  chosen.line.c_str());
+        bottom -= kHelpLineBox + kHelpGap;
+        if (chosen.recommended) {
+            draw_text(ctx.dl, tag, *ctx.f,
+                      {.x = ctx.f->get_x(left),
+                       .y = datum(tag, *ctx.f, ctx.f->get_y(bottom - kNoteLineBox), kTextLineHeight)},
+                      text_tools::kGuidedRecommended);
+            bottom -= kNoteLineBox + kNoteGap;
+        }
+    }
+    const std::string shown = in_range ? core::at(choices, menu.guided_row()).name : std::string(name);
+    const float name_top =
+        big_name(ctx, shown, 96.0F, {.left = left, .right = right}, bottom, {.amount = 0.0F, .colour = Menu::kHouseYellow});
+    get_kicker(ctx, std::string(kicker) + " \xE2\x80\x94 " + name, {.x = left, .y = name_top - kKickerGap},
+               {.colour = Menu::kHouseYellow});
+}
+
 } // namespace
 namespace internal {
 
@@ -153,6 +233,10 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         pause_ground(ctx, window_width, window_height);
     } else {
         backdrop(ctx.dl, *ctx.f, art_for(*ctx.extras, art_by_id(menu.payload(), "options")), menu.get_pan());
+    }
+    if (menu.guided_step() != options::GuidedStep::kNone) {
+        guided_screen(ctx);
+        return;
     }
     const float rule = get_header(ctx, {.x = kColumnInner, .y = 36.0F}, text_tools::kTitleOptions, true, nullptr);
     std::vector<std::pair<std::string, uint32_t>> tabs;
@@ -178,17 +262,33 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         const char* label = action ? text_tools::kGameOptions : core::at(specs, core::at(rows, i)).label;
         // (a row the settings model has out of effect is greyed - it can still be set)
         const bool dim = !action && !menu.option_state(core::at(rows, i)).in_effect;
+        // (the Graphics tab: a group's settings beneath its head, indented; a head's number is its fold)
+        const options::Spec* here = action ? nullptr : &core::at(specs, core::at(rows, i));
+        const bool child = here != nullptr && options::is_child(*here);
+        const bool head = here != nullptr && here->role == options::Role::kHead;
+        RowStyle row_rs = rs;
+        if (child) {
+            row_rs.name.css *= kChildScale;
+            row_rs.text_x_ += kChildIndent;
+            row_rs.cut_left_ += kChildIndent;
+        }
+        std::string number = pad2(i + 1);
+        if (head) {
+            number = menu.group_open(here->level_group) ? "-" : "+";
+        } else if (child) {
+            number.clear();
+        }
         // (a short label for the row: the design's 40 px type in a 470 px column)
-        get_row(ctx, rs, top, pad2(i + 1).c_str(), label, {.amount = menu.row_amount(i), .cut = Menu::kHouseYellow, .dim = dim});
+        get_row(ctx, row_rs, top, number.c_str(), label, {.amount = menu.row_amount(i), .cut = Menu::kHouseYellow, .dim = dim});
         const std::string shown = action ? std::string(text_tools::kGameOptionsValue) : row_value(menu, core::at(rows, i));
-        const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top), rs.line_height_);
+        const float base = datum(row_rs.name, *ctx.f, ctx.f->get_y(top), row_rs.line_height_);
         value.colour = i == menu.option_row() ? Menu::kHouseYellow : kMuted;
         if (dim) {
             value.colour = kMuted2;
         }
         // (the value at the column's right, where the label leaves room for it)
         const float value_x = ctx.f->get_x(kColumnInner) - get_measure(value, *ctx.f, shown.c_str());
-        if (ctx.f->get_x(rs.text_x_) + get_measure(rs.name, *ctx.f, label) + ctx.f->current_s(kOptionValueGap) <
+        if (ctx.f->get_x(row_rs.text_x_) + get_measure(row_rs.name, *ctx.f, label) + ctx.f->current_s(kOptionValueGap) <
             value_x) {
             draw_text(ctx.dl, value, *ctx.f, {.x = value_x, .y = base}, shown.c_str());
         }
@@ -199,9 +299,21 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     const float left = kRight;
     const float right = 1240.0F;
     const bool action = menu.option_row() >= static_cast<int>(rows.size());
-    const std::vector<std::string> hints =
+    const options::Spec* chosen =
+        action ? nullptr : &core::at(specs, core::at(rows, menu.option_row()));
+    std::vector<std::string> hints =
         action ? std::vector<std::string>{text_tools::kHintOpen, text_tools::kHintGroup, text_tools::kHintBack}
                : std::vector<std::string>{text_tools::kHintChange, text_tools::kHintGroup, text_tools::kHintBack};
+    if (chosen != nullptr && chosen->role == options::Role::kHead) {
+        hints = {menu.group_open(chosen->level_group) ? text_tools::kHintCloseGroup : text_tools::kHintOpenGroup};
+        if (chosen->setting >= 0) {
+            hints.emplace_back(text_tools::kHintLevel);
+        }
+        hints.emplace_back(text_tools::kHintGroup);
+        hints.emplace_back(text_tools::kHintBack);
+    } else if (chosen != nullptr && chosen->role == options::Role::kGuided) {
+        hints = {text_tools::kHintOpen, text_tools::kHintGroup, text_tools::kHintBack};
+    }
     float bottom = get_hints(ctx, hints, {.left = left, .right = right}, kPanelHintsBottom) - kPanelStackGap;
     Style body;
     body.face = Face::kBody;
@@ -231,6 +343,9 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         const int chosen = menu.option_choice(option);
         const options::RowState& state = menu.option_state(option);
         for (size_t i = 0; i < spec.choices.size(); ++i) {
+            if (spec.role == options::Role::kHead && spec.setting < 0) {
+                break; // (a group without levels: nothing to pick)
+            }
             if (i < state.possible.size() && !core::at(state.possible, i)) {
                 continue; // (not possible here - 3x without an RTX 50)
             }

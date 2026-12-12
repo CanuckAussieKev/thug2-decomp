@@ -197,4 +197,38 @@ inline constexpr const char* kDialogConfirm = "Confirm";
 inline constexpr const char* kDialogNotice = "Notice";
 inline constexpr const char* kSkater = "Skater";
 
+// --- graphics setup (the Options screen's Graphics tab: guided steps and the advanced list) -------------------------
+inline constexpr const char* kGuidedSetup = "Guided setup";
+inline constexpr const char* kGuidedSetupHelp = "A few questions, then the picture is set.";
+inline constexpr const char* kGuidedStart = "Start";
+inline constexpr const char* kGuidedTitle = "Graphics setup";
+inline constexpr const char* kGuidedStepLook = "Step 1 - The look";
+inline constexpr const char* kGuidedStepQuality = "Step 2 - Quality";
+inline constexpr const char* kGuidedStepUpscaling = "Step 3 - Upscaling";
+inline constexpr const char* kGuidedNameLook = "Pick a look";
+inline constexpr const char* kGuidedNameQuality = "Pick a level";
+inline constexpr const char* kGuidedNameUpscaling = "Pick a boost";
+inline constexpr const char* kGuidedRecommended = "Recommended";
+inline constexpr const char* kGuidedLookClassicLine = "The game as it was. No ray tracing, no new effects.";
+inline constexpr const char* kGuidedLookEnhancedLine = "The new renderer. Next you pick how far to push it.";
+inline constexpr const char* kGuidedLevelLow = "Sun, sky and lamp light. Easy on the GPU.";
+inline constexpr const char* kGuidedLevelMedium = "Adds shadows, occlusion, clouds, grass and building detail.";
+inline constexpr const char* kGuidedLevelHigh = "Adds bounce light, reflections, fog and finer detail.";
+inline constexpr const char* kGuidedLevelUltra = "Everything on, as far as it goes.";
+inline constexpr const char* kGuidedUpscaleOff = "Native size. Sharpest, slowest.";
+inline constexpr const char* kGuidedUpscaleNative = "Native size with the upscaler's smoothing.";
+inline constexpr const char* kGuidedUpscaleQuality = "Near native sharpness, more frames.";
+inline constexpr const char* kGuidedUpscaleBalanced = "A good balance.";
+inline constexpr const char* kGuidedUpscalePerformance = "Most frames, a softer picture.";
+inline constexpr const char* kGuidedUpscaleNameOff = "Off";
+inline constexpr const char* kGuidedUpscaleNameNative = "Native";
+inline constexpr const char* kGuidedUpscaleNameQuality = "Quality";
+inline constexpr const char* kGuidedUpscaleNameBalanced = "Balanced";
+inline constexpr const char* kGuidedUpscaleNamePerformance = "Performance";
+inline constexpr const char* kHintPick = "A Pick";
+inline constexpr const char* kHintOpenGroup = "A Open";
+inline constexpr const char* kHintCloseGroup = "A Close";
+inline constexpr const char* kHintLevel = "Left Right Level";
+inline constexpr const char* kGuidedDone = "Graphics set. Fine-tune it below.";
+
 } // namespace frontend::new_frontend::text_tools

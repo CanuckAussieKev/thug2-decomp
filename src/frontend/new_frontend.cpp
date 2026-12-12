@@ -337,25 +337,25 @@ void load_option_values()
             get_log("new front end: the options' tables are wrong:\n%s", problems.c_str());
         }
     }
+    const config::IniValues values = config::ini_values(text);
     for (size_t i = 0; i < specs.size(); ++i) {
+        const options::Spec& spec = core::at(specs, i);
         std::string value;
-        const bool present = options::ini_get(text, {.section = core::at(specs, i).section, .key = core::at(specs, i).key}, &value);
-        core::at(choices, i) = options::choice_of(core::at(specs, i), value, present);
+        const bool present = options::ini_get(text, {.section = spec.section, .key = spec.key}, &value);
+        // (the graphics levels and the look: what the settings' values say - the ini's own key only decides between
+        // levels that share their values)
+        const int level = options::level_choice(spec, values);
+        core::at(choices, i) = level >= 0 ? level : options::choice_of(spec, value, present);
         if (first) {
-            core::at(edit_session().start_values_, i) = core::at(core::at(specs, i).choices, core::at(choices, i)).value;
+            core::at(edit_session().start_values_, i) = core::at(spec.choices, core::at(choices, i)).value;
         }
     }
-    // (the preset: not a key - the one the effects' keys are, Custom when none)
-    const int preset = options::preset_option();
-    if (preset >= 0) {
-        core::at(choices, preset) = options::preset_of(text);
-    }
-    menu_state().set_option_values(std::move(choices));
+    menu_state().set_option_values(choices);
     // (each row as the settings model has it with this machine's capabilities: greyed with its reason, set by another,
     // a conflict - and the choices possible here)
     config::Inputs inputs = config::current_inputs();
-    inputs.ini = config::ini_values(text);
-    menu_state().set_option_states(options::row_states(config::resolve(inputs)));
+    inputs.ini = values;
+    menu_state().set_option_states(options::row_states(config::resolve(inputs), choices));
 }
 
 // (round CS) A changed setting put to use the one way every change takes (engine/config/settings_live.h: written, then
@@ -370,6 +370,38 @@ void note_option_used(int option, const char* value)
     }
 }
 
+// `changes` ([setting index, value]) written and put to use, the screen's values read back.
+void write_options(const std::vector<std::pair<int, std::string>>& changes, const char* label)
+{
+    const config::live::Result result = config::live::set_all(changes);
+    if (!result.ok && result.text.starts_with("couldn't write")) {
+        get_log("new front end: options - %s: %s", label, result.text.c_str());
+        edit_session().options_note_ = text_tools::kCouldntSave;
+        return;
+    }
+    edit_session().options_note_.clear();
+    for (const auto& [index, written] : changes) {
+        const config::Setting& set = core::at(config::settings(), index);
+        get_log("new front end: options - [%s] %s=%s", set.section, set.key, written.c_str());
+        const int spec_index = options::get_find(set.section, set.key);
+        if (spec_index >= 0) {
+            note_option_used(spec_index, written.c_str());
+        }
+    }
+    if (!result.text.empty()) {
+        get_log("new front end: options - %s", result.text.c_str());
+    }
+    load_option_values();
+}
+
+// The guided setup's step shown (kNone: the setup done - the Graphics tab again).
+void guided_show(options::GuidedStep step)
+{
+    menu_state().set_guided(step, step == options::GuidedStep::kNone
+                                      ? std::vector<options::GuidedChoice>{}
+                                      : options::guided_choices(step, config::current_inputs().caps));
+}
+
 void apply_option(const ActStep& action)
 {
     const int option = action.option;
@@ -379,63 +411,18 @@ void apply_option(const ActStep& action)
         return;
     }
     const options::Spec& spec = core::at(specs, option);
-    const char* value = core::at(spec.choices, choice).value;
-    // (a preset writes its effects' keys - Custom none -; any other setting its own key)
-    std::vector<std::pair<int, const char*>> writes;
-    if (spec.apply == options::Apply::kPreset) {
-        for (const options::PresetValue& set : options::preset_values(choice)) {
-            const int found = options::get_find("Graphics", set.key);
-            if (found >= 0) {
-                writes.emplace_back(found, set.value);
-            }
-        }
-        if (writes.empty()) {
-            return; // (Custom: the settings as they are)
-        }
-    } else {
-        writes.emplace_back(option, value);
-    }
     const std::string text = read_text(ini_path());
-    std::vector<std::pair<int, std::string>> changes;
-    std::vector<std::pair<int, const char*>> changed;
-    for (const auto& [index, written] : writes) {
-        const options::Spec& set = core::at(specs, index);
-        std::string before;
-        const bool present = options::ini_get(text, {.section = set.section, .key = set.key}, &before);
-        if (index != option && options::choice_of(set, before, present) == options::choice_of(set, written, true)) {
-            continue; // (a preset's key that already had its value)
-        }
-        changes.emplace_back(set.setting, written);
-        changed.emplace_back(index, written);
-    }
-    const config::live::Result result = config::live::set_all(changes);
-    if (!result.ok && changes.size() == changed.size() && result.text.starts_with("couldn't write")) {
-        get_log("new front end: options - [%s] %s=%s: %s", spec.section, spec.key, value, result.text.c_str());
-        edit_session().options_note_ = text_tools::kCouldntSave;
+    // (a setting writes its own key; a group's level, the look and a Graphics setting also the keys that follow from the
+    // values - new_frontend_options.h writes_for)
+    const std::vector<std::pair<int, std::string>> changes =
+        options::writes_for(option, choice, config::ini_values(text), config::current_inputs().caps);
+    if (changes.empty()) {
+        load_option_values();
         return;
     }
-    edit_session().options_note_.clear();
-    for (const auto& [index, written] : changed) {
-        const options::Spec& set = core::at(specs, index);
-        get_log("new front end: options - [%s] %s=%s", set.section, set.key, written);
-        note_option_used(index, written);
-    }
-    if (!result.text.empty()) {
-        get_log("new front end: options - %s", result.text.c_str());
-    }
-    if (spec.apply == options::Apply::kPreset) {
-        get_log("new front end: options - graphics preset %s", core::at(spec.choices, choice).label);
-    }
-    // (the screen's values read back: the preset row follows the effects - and they follow it)
-    load_option_values();
-    if (spec.apply == options::Apply::kPreset) {
-        std::vector<int> values = menu_state().option_values();
-        if (std::cmp_less(option, values.size())) {
-            core::at(values, option) = choice; // (the preset chosen, whatever else matches)
-            menu_state().set_option_values(std::move(values));
-        }
-    }
+    write_options(changes, spec.label);
 }
+
 } // namespace
 
 void refresh_level_views()
@@ -1447,6 +1434,14 @@ void get_show(Anchor anchor)
                                new_frontend_state().saved_.last_level_, stack, levels);
     }
     load_option_values();
+    // A fresh ini - no graphics choice made yet: the first time the options are opened, the guided setup comes up (once
+    // a run; a choice, or the installer's, ends it for good - options::first_run).
+    static bool s_guided_offered = false;
+    if (stack.back() == Screen::kOptions && root == Screen::kMain && !s_guided_offered &&
+        !config::current().on("automation") && options::first_run(config::ini_values(read_text(ini_path())))) {
+        s_guided_offered = true;
+        guided_show(options::GuidedStep::kLook);
+    }
     new_frontend_state().skater_name_ = root == Screen::kFreeze ? std::string() : get_skater_name();
     new_frontend_state().hits_.clear();
     change_phase(State::kShown);
@@ -1489,6 +1484,35 @@ void run_action(modules::FrontEnd* front_end, const ActStep& action)
         apply_option(action);
         get_sound("generic_menu_up_or_down_sound", "up");
         return;
+    case ActionKind::kGuidedOpen:
+        get_sound("generic_menu_pad_choose_sound");
+        guided_show(options::GuidedStep::kLook);
+        return;
+    case ActionKind::kGuided: {
+        get_sound("generic_menu_pad_choose_sound");
+        const auto step = static_cast<options::GuidedStep>(action.option);
+        const config::Capabilities& caps = config::current_inputs().caps;
+        const std::string text = read_text(ini_path());
+        const std::vector<std::pair<int, std::string>> changes =
+            options::guided_writes(step, action.value, config::ini_values(text), caps);
+        if (!changes.empty()) {
+            write_options(changes, text_tools::kGuidedTitle);
+        }
+        const options::GuidedStep next = options::guided_next(step, action.value, caps);
+        guided_show(next);
+        if (next == options::GuidedStep::kNone) {
+            edit_session().options_note_ = text_tools::kGuidedDone;
+        }
+        return;
+    }
+    case ActionKind::kGuidedBack: {
+        get_sound("generic_menu_pad_back_sound");
+        const auto step = static_cast<options::GuidedStep>(action.option);
+        guided_show(step == options::GuidedStep::kUpscaling ? options::GuidedStep::kQuality
+                    : step == options::GuidedStep::kQuality ? options::GuidedStep::kLook
+                                                            : options::GuidedStep::kNone);
+        return;
+    }
     case ActionKind::kSkate: {
         std::string why;
         if (action.levels == LevelsFor::kNet) {

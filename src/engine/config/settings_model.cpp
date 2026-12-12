@@ -186,6 +186,13 @@ bool past_refresh(const Reader& reader)
     return rate * multiplier > static_cast<double>(refresh) + kRounding;
 }
 
+// A group's level: Off, Low, ... Ultra, and Custom - the values match none (settings_levels.h).
+std::vector<Choice> level_choices()
+{
+    return {c("off", t::kOff),   c("low", t::kLow),   c("medium", t::kMedium),
+            c("high", t::kHigh), c("ultra", t::kGfxUltra), c("custom", t::kPresetCustom)};
+}
+
 std::vector<Choice> percent(const std::vector<std::pair<const char*, const char*>>& list)
 {
     std::vector<Choice> choices;
@@ -205,10 +212,45 @@ std::vector<Decl> declarations()
     return {
         // ===== Graphics: the preset, the renderer (app/renderer_choice.h), the frame pacing (engine/sys/frame_pacing.h),
         // engine/gfx/graphics_options.h, smooth curves (render_pc/mesh_smoothing.h)
+        // (the Options screen's Graphics tab offers the look and the groups' levels instead - settings_levels.h; this one
+        // is still what the installer's recommendation writes through, settings_recommend.h)
         gfx("graphics_preset", K::kChoice, "")
-            .tab(G::kGraphics, t::kOptPreset, t::kOptPresetHelp)
             .pick({c("", t::kPresetCustom), c("original", t::kPresetOriginal), c("high", t::kPresetHigh), c("ultra", t::kPresetUltra)})
             .preset(),
+        // (the graphics levels - settings_levels.h: the look, and each group's level; the screen writes them, the values
+        // decide: a level whose values the settings don't have reads Custom)
+        gfx("look", K::kChoice, "enhanced")
+            .tab(G::kGraphics, t::kOptLook, t::kOptLookHelp)
+            .pick({c("classic", t::kLookClassic), c("enhanced", t::kLookEnhanced)})
+            .live(O::kSelf),
+        gfx("level_lighting", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxLighting, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_shadows", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxShadows, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_reflections", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxReflections, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_sky", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxSky, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_surfaces", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxSurfaces, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_scenery", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxScenery, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
+        gfx("level_image", K::kChoice, "custom")
+            .tab(G::kGraphics, t::kGfxImage, t::kOptLevelHelp)
+            .pick(level_choices())
+            .live(O::kSelf),
         gfx("renderer", K::kChoice, "vulkan")
             .tab(G::kGraphics, t::kOptRenderer, t::kOptRendererHelp)
             .pick({{.value = "vulkan", .label = "Vulkan", .needs = {{.cond = has(Cap::kVulkan), .reason = t::kNoVulkanGpu}}, .instead = "d3d9"},
@@ -237,6 +279,7 @@ std::vector<Decl> declarations()
             .off("off")
             .restart(t::kRestartFrameGeneration),
         gfx("frame_generation_provider", K::kChoice, "auto")
+            .tab(G::kGraphics, t::kOptFrameGenerationProvider)
             .pick({c("auto", t::kAuto),
                    {.value = "dlss", .label = "DLSS", .needs = {{.cond = has(Cap::kRtx40), .reason = t::kDlssgNeedsRtx40}}, .instead = "fsr"},
                    c("fsr", "FSR")})
@@ -289,7 +332,11 @@ std::vector<Decl> declarations()
             .pick({c("0.5", "50%"), c("0.75", "75%"), c("1", "100%")})
             .need(on("rt_tess_smooth"))
             .reload(),
-        gfx("rt_tess_level", K::kNumber, "3").need(on("rt_tessellation")).reload(),
+        gfx("rt_tess_level", K::kNumber, "3")
+            .tab(G::kGraphics, t::kOptTessLevel, t::kOptTessLevelHelp)
+            .pick({c("2", "2"), c("3", "3"), c("4", "4"), c("6", "6"), c("8", "8")})
+            .need(on("rt_tessellation"))
+            .reload(),
         gfx("rt_tess_test_heights", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         gfx("rt_displacement", K::kNumber, "0")
             .need(on("rt_tessellation"))
@@ -313,18 +360,25 @@ std::vector<Decl> declarations()
         gfx("ResolutionX", K::kNumber, "0").live(O::kDisplay),
         gfx("ResolutionY", K::kNumber, "0").live(O::kDisplay),
         gfx("dpi_aware", K::kSwitch, "1").restart(t::kRestartDpi),
-        gfx("Windowed", K::kSwitch, "0").live(O::kDisplay),
-        gfx("Borderless", K::kSwitch, "0").live(O::kDisplay),
+        gfx("Windowed", K::kSwitch, "0").tab(G::kGraphics, t::kOptWindowed, t::kOptWindowedHelp).live(O::kDisplay),
+        gfx("Borderless", K::kSwitch, "0").tab(G::kGraphics, t::kOptBorderless, t::kOptBorderlessHelp).live(O::kDisplay),
         gfx("AntiAliasing", K::kSwitch, "0")
             .need(is("upscaler", {"off"}), t::kOffWhileUpscaling)
             .need(is("msaa", {"0"}), t::kMsaaIsUsed)
             .live(O::kDisplay),
-        gfx("HQShadows", K::kSwitch, "0").live(O::kView),
-        gfx("DistanceClipping", K::kSwitch, "0").live(O::kView),
-        gfx("ClippingDistance", K::kNumber, "100").need(on("DistanceClipping")).live(O::kView),
-        gfx("Fog", K::kSwitch, "0").live(O::kView),
-        gfx("DisableBlur", K::kSwitch, "1").live(O::kView),
-        gfx("OcclusionCulling", K::kSwitch, "1").live(O::kView),
+        gfx("HQShadows", K::kSwitch, "0").tab(G::kGraphics, t::kOptHqShadows, t::kOptHqShadowsHelp).live(O::kView),
+        gfx("DistanceClipping", K::kSwitch, "0").tab(G::kGraphics, t::kOptClipping, t::kOptClippingHelp).live(O::kView),
+        gfx("ClippingDistance", K::kNumber, "100")
+            .tab(G::kGraphics, t::kOptClippingDistance)
+            .pick({c("25", "25%"), c("50", "50%"), c("75", "75%"), c("100", "100%")})
+            .need(on("DistanceClipping"))
+            .live(O::kView),
+        gfx("Fog", K::kSwitch, "0").tab(G::kGraphics, t::kOptDistanceFog, t::kOptDistanceFogHelp).live(O::kView),
+        gfx("DisableBlur", K::kSwitch, "1")
+            .tab(G::kGraphics, t::kOptScreenBlur, t::kOptScreenBlurHelp)
+            .pick({c("1", t::kOff), c("0", t::kOn)})
+            .live(O::kView),
+        gfx("OcclusionCulling", K::kSwitch, "1").tab(G::kGraphics, t::kOptOcclusionCulling, t::kOptOcclusionCullingHelp).live(O::kView),
         gfx("vulkan_device", K::kNumber, "-1").need(vulkan(), t::kNeedsVulkan).restart(t::kRestartDevice),
         gfx("vulkan_validation", K::kSwitch, "0").need(vulkan(), t::kNeedsVulkan).restart(t::kRestartDevice),
         // (the split comparison: devtools/compare_split.h - Direct3D 9 draws both sides the same)
@@ -380,7 +434,11 @@ std::vector<Decl> declarations()
             .tab(G::kLighting, t::kOptShadowObjects, t::kOptShadowObjectsHelp)
             .need(on("rt_shadows"))
             .live(E::kShadows),
-        gfx("rt_shadow_rays", K::kNumber, "1").need(on("rt_shadows")).live(E::kShadows),
+        gfx("rt_shadow_rays", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptShadowRays, t::kOptShadowRaysHelp)
+            .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8"), c("16", "16")})
+            .need(on("rt_shadows"))
+            .live(E::kShadows),
         gfx("rt_shadow_match_bake", K::kSwitch, "1").retire(t::kOneShadowModel),
         gfx("rt_shadow_covered", K::kSwitch, "0").retire(t::kOneShadowModel),
         gfx("rt_shadow_sky_rays", K::kNumber, "5").retire(t::kOneShadowModel),
@@ -411,7 +469,11 @@ std::vector<Decl> declarations()
             .pick({c("1", "1"), c("2", "2"), c("4", "4"), c("8", "8")})
             .need(on("rt_gi"))
             .live(E::kGi),
-        gfx("rt_gi_distance", K::kNumber, "600").need(on("rt_gi")).live(E::kGi),
+        gfx("rt_gi_distance", K::kNumber, "600")
+            .tab(G::kGraphics, t::kOptGiDistance, t::kOptGiDistanceHelp)
+            .pick({c("300", t::kShort), c("600", t::kMedium), c("1200", t::kLong)})
+            .need(on("rt_gi"))
+            .live(E::kGi),
         gfx("rt_gi_denoise", K::kSwitch, "1")
             .need(on("rt_gi"))
             .need(negate(on("ray_reconstruction")), t::kRayReconstructionDenoises)
@@ -437,8 +499,16 @@ std::vector<Decl> declarations()
         // in every view lit per surface)
         gfx("direct_light", K::kText, "auto").retire(t::kRetiredPassesTier),
         gfx("indirect_light", K::kText, "auto").retire(t::kRetiredPassesTier),
-        gfx("rt_lights_max", K::kNumber, "64").need(is_not("rt_lights", {"0"})).live(E::kLights),
-        gfx("rt_lights_emissive", K::kNumber, "1").need(is_not("rt_lights", {"0"})).live(E::kLights),
+        gfx("rt_lights_max", K::kNumber, "64")
+            .tab(G::kGraphics, t::kOptLightsMax, t::kOptLightsMaxHelp)
+            .pick({c("16", "16"), c("32", "32"), c("64", "64"), c("128", "128"), c("256", "256")})
+            .need(is_not("rt_lights", {"0"}))
+            .live(E::kLights),
+        gfx("rt_lights_emissive", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptLightsEmissive, t::kOptLightsEmissiveHelp)
+            .pick(percent({{"0", "Off"}, {"0.5", "50%"}, {"1", "100%"}, {"2", "200%"}}))
+            .need(is_not("rt_lights", {"0"}))
+            .live(E::kLights),
 
         // ===== Surfaces: per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
@@ -456,7 +526,7 @@ std::vector<Decl> declarations()
         // (round M - the material table and the light model decide them: rt_material_table.h, rt_brdf.h)
         gfx("rt_pbr_specular", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_pbr_normal_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_pbr_objects", K::kSwitch, "1").need(on("rt_pbr")).live(E::kPbr),
+        gfx("rt_pbr_objects", K::kSwitch, "1").tab(G::kGraphics, t::kOptPbrObjects, t::kOptPbrObjectsHelp).need(on("rt_pbr")).live(E::kPbr),
         // (added by surface relief: parallax occlusion mapping on the surface-mapped brick, stone, gravel...)
         gfx("rt_relief", K::kSwitch, "0").tab(G::kSurfaces, t::kOptRelief, t::kOptReliefHelp).need(on("rt_pbr")).live(E::kPbr),
         gfx("rt_relief_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
@@ -610,7 +680,7 @@ std::vector<Decl> declarations()
             .need(on("rt_clouds"))
             .live(E::kSky),
         gfx("rt_cloud_speed", K::kNumber, "1").retire(t::kRetiredCloudSpeed), // (round W: the one wind)
-        gfx("rt_cloud_shadows", K::kSwitch, "0").need(on("rt_clouds")).live(E::kSky),
+        gfx("rt_cloud_shadows", K::kSwitch, "0").tab(G::kGraphics, t::kOptCloudShadows, t::kOptCloudShadowsHelp).need(on("rt_clouds")).live(E::kSky),
         gfx("rt_sky_match", K::kNumber, "0.8").retire(t::kRetired), // (the sky is the time of day's atmosphere alone)
         gfx("rt_sky_model", K::kSwitch, "0").tab(G::kSky, t::kOptSkyModel, t::kOptSkyModelHelp).need(ray_tracing()).live(E::kSun),
         gfx("rt_sun", K::kSwitch, "0").tab(G::kSky, t::kOptSun, t::kOptSunHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
@@ -655,12 +725,28 @@ std::vector<Decl> declarations()
         // (retired by the physical air: the haze is the weather's aerosol - rt_fog_air -, its phase the aerosol's)
         gfx("rt_fog_haze_density", K::kNumber, "0.3").retire(t::kRetiredPhysical),
         gfx("rt_fog_haze_height", K::kNumber, "600").retire(t::kRetiredPhysical),
-        gfx("rt_fog_mode", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
-        gfx("rt_fog_density", K::kNumber, "1").need(on("rt_fog")).live(E::kFog),
-        gfx("rt_fog_height", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
+        gfx("rt_fog_mode", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogMode, t::kOptFogModeHelp)
+            .pick({c("0", t::kFogReplaces), c("1", t::kFogKeepsLevels)})
+            .need(on("rt_fog"))
+            .live(E::kFog),
+        gfx("rt_fog_density", K::kNumber, "1")
+            .tab(G::kGraphics, t::kOptFogDensity)
+            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("4", "Thick")})
+            .need(on("rt_fog"))
+            .live(E::kFog),
+        gfx("rt_fog_height", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogHeight, t::kOptFogHeightHelp)
+            .pick({c("0", t::kFogEven), c("300", t::kFogLow), c("800", t::kFogGround)})
+            .need(on("rt_fog"))
+            .live(E::kFog),
         gfx("rt_fog_anisotropy", K::kNumber, "0.75").retire(t::kRetiredPhysical),
         // (0: rt_fog_quality's steps)
-        gfx("rt_fog_steps", K::kNumber, "0").need(on("rt_fog")).live(E::kFog),
+        gfx("rt_fog_steps", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFogSteps, t::kOptFogStepsHelp)
+            .pick({c("0", t::kAuto), c("32", "32"), c("64", "64"), c("128", "128")})
+            .need(on("rt_fog"))
+            .live(E::kFog),
 
         // ===== Colour: the camera - its exposure and tone mapping (gpu_vulkan/vulkan_hdr.h) -, the bloom and the lens
         // (vulkan_rt_sun.h). (Retired by round F, a linear frame: rt_hdr - on Vulkan the frame is always linear light in
@@ -717,7 +803,7 @@ std::vector<Decl> declarations()
         gfx("rt_bloom", K::kSwitch, "0").tab(G::kColour, t::kOptBloom, t::kOptBloomHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
         // (retired by the physical air: the glare is the eye's - vulkan_rt_sun.h kGlarePerOctave)
         gfx("rt_bloom_strength", K::kNumber, "0.05").retire(t::kRetiredPhysical),
-        gfx("rt_lens_dirt", K::kSwitch, "0").need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
+        gfx("rt_lens_dirt", K::kSwitch, "0").tab(G::kGraphics, t::kOptLensDirt, t::kOptLensDirtHelp).need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
 
         // ===== Camera: motion blur, depth of field, the colour grade (gpu_vulkan/vulkan_camera_fx.h)
         gfx("rt_motion_blur", K::kSwitch, "0")
@@ -1024,8 +1110,16 @@ std::vector<Decl> declarations()
             .pick({c("auto", t::kAuto), c("rr", t::kOptDenoiserRr), c("ours", t::kOptDenoiserOurs)})
             .need(ray_tracing())
             .live(O::kDisplay),
-        gfx("upscale_sharpness", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
-        gfx("fsr_version", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
+        gfx("upscale_sharpness", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptSharpness)
+            .pick(percent({{"0", "Off"}, {"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
+            .need(fsr_upscaling(), t::kNeedsFsr)
+            .live(O::kDisplay),
+        gfx("fsr_version", K::kNumber, "0")
+            .tab(G::kGraphics, t::kOptFsrVersion)
+            .pick({c("0", t::kFsrNewest), c("3", "FSR 3.1")})
+            .need(fsr_upscaling(), t::kNeedsFsr)
+            .live(O::kDisplay),
 
         // ===== Interface, Gameplay, Online, Mods, Sound: the game's features ([features] and others)
         feature("mouse_menus", K::kSwitch, "1").tab(G::kInterface, t::kOptMouse, t::kOptMouseHelp).live(O::kSwitch),
@@ -1141,13 +1235,6 @@ const std::vector<GroupInfo>& groups()
 {
     static const std::vector<GroupInfo> kGroups = {
         {.group = Group::kGraphics, .id = "graphics", .name = t::kGroupGraphics},
-        {.group = Group::kLighting, .id = "lighting", .name = t::kGroupLighting},
-        {.group = Group::kSurfaces, .id = "surfaces", .name = t::kGroupSurfaces},
-        {.group = Group::kSky, .id = "sky", .name = t::kGroupSky},
-        {.group = Group::kColour, .id = "colour", .name = t::kGroupColour},
-        {.group = Group::kCamera, .id = "camera", .name = t::kGroupCamera},
-        {.group = Group::kStyle, .id = "style", .name = t::kGroupStyle},
-        {.group = Group::kUpscaling, .id = "upscaling", .name = t::kGroupUpscaling},
         {.group = Group::kInterface, .id = "interface", .name = t::kGroupInterface},
         {.group = Group::kGameplay, .id = "gameplay", .name = t::kGroupGameplay},
         {.group = Group::kOnline, .id = "online", .name = t::kGroupOnline},

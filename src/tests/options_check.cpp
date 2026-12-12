@@ -33,6 +33,7 @@
 #include "tests/no_error_dialogs.h"
 #include "base/core/checked_index.h"
 #include "engine/config/ini_text.h"
+#include "engine/config/settings_levels.h"
 #include "engine/config/settings_live.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_recommend.h"
@@ -275,41 +276,34 @@ void check_tables()
         }
     }
     expect(rows == options::get_specs().size() && seen.size() == rows, "every offered setting in one tab, once");
-    // (the Style tab: the art style first, every style's knob - rt_style_*, cel shading's rt_cel_* and the fisheye
-    // styles' rt_fisheye_* - in it and in no other tab)
-    bool style_tab = false;
+    // (the Graphics tab: the guided setup, the look, then each group - every graphics setting in one group, once; the
+    // art styles' knobs and the colour grade's in the Style group, the camera effects in Image)
+    const std::vector<int> closed = options::graphics_rows({});
+    expect(closed.size() == 2 + config::levels::groups().size(), "the Graphics tab closed: the setup, the look and the heads");
+    const std::vector<config::levels::Group>& level_groups = config::levels::groups();
+    std::vector<bool> all_open(level_groups.size(), true);
+    const std::vector<int> opened = options::graphics_rows(all_open);
+    std::set<int> in_tab;
     for (const options::GroupSet& group : options::bunches()) {
-        const bool is_style = std::strcmp(group.id, "style") == 0;
-        style_tab = style_tab || is_style;
-        if (is_style) {
-            expect(!group.rows.empty() && std::strcmp(core::at(options::get_specs(), group.rows.front()).key, "rt_style") == 0,
-                   "the Style tab starts with the art style");
-        }
-        for (const int row : group.rows) {
-            const std::string key = core::at(options::get_specs(), row).key;
-            const bool style_key = key.starts_with("rt_style") || key.starts_with("rt_cel") || key.starts_with("rt_fisheye");
-            expect(style_key == is_style, key + (is_style ? " isn't a style's knob" : " belongs in the Style tab"));
+        if (std::strcmp(group.id, "graphics") == 0) {
+            in_tab.insert(group.rows.begin(), group.rows.end());
         }
     }
-    expect(style_tab, "there is a Style tab");
+    expect(std::set<int>(opened.begin(), opened.end()) == in_tab, "the Graphics tab opened shows every graphics row, once");
+    expect(opened.size() == in_tab.size(), "no row of the Graphics tab twice");
+    for (size_t g = 0; g < level_groups.size(); ++g) {
+        if (std::strcmp(core::at(level_groups, g).id, "style") == 0) {
+            for (const char* key : core::at(level_groups, g).members) {
+                const std::string name = key;
+                expect(name.starts_with("rt_style") || name.starts_with("rt_cel") || name.starts_with("rt_fisheye") ||
+                           name.starts_with("rt_grade"),
+                       name + " isn't a style's or the grade's setting");
+            }
+        }
+    }
     expect(options::get_find("Graphics", "rt_cel") < 0, "no row writes rt_cel (cel shading is rt_style=cel)");
     expect(options::get_find("Graphics", "rt_fisheye") < 0, "no row writes rt_fisheye (the lens is rt_style=fisheye)");
-    // (the Camera tab, right after Colour: the camera effects and nothing else)
-    const std::vector<options::GroupSet>& groups = options::bunches();
-    int colour = -1;
-    int camera = -1;
-    for (size_t i = 0; i < groups.size(); ++i) {
-        colour = std::strcmp(core::at(groups, i).id, "colour") == 0 ? static_cast<int>(i) : colour;
-        camera = std::strcmp(core::at(groups, i).id, "camera") == 0 ? static_cast<int>(i) : camera;
-    }
-    expect(colour >= 0 && camera == colour + 1, "there is a Camera tab, right after Colour");
-    if (camera >= 0) {
-        for (const int row : core::at(groups, static_cast<size_t>(camera)).rows) {
-            const std::string key = core::at(options::get_specs(), row).key;
-            expect(key.starts_with("rt_motion_blur") || key.starts_with("rt_dof") || key.starts_with("rt_grade"),
-                   key + " isn't a camera effect");
-        }
-    }
+    expect(options::get_find("Graphics", "graphics_preset") < 0, "the old preset isn't a row any more");
     // (round CS: a live setting names who puts it to use - the renderer's part when it is the renderer's; one read
     // only at start-up says why)
     for (const config::Setting& setting : config::settings()) {
@@ -415,7 +409,7 @@ void check_ini()
     const std::string sample = "; settings\r\n[features]\r\nmouse_menus=0\r\n\r\n[Graphics]\r\nResolutionX=1280\r\n"
                                "msaa = 4\r\n\r\n[Miscellaneous]\r\nOnlineGameName=\r\n";
     for (const options::Spec& spec : options::get_specs()) {
-        if (spec.apply == options::Apply::kPreset) {
+        if (spec.apply == options::Apply::kPreset || spec.setting < 0) {
             continue; // (no key of its own)
         }
         const options::IniKey at{.section = spec.section, .key = spec.key};
@@ -460,24 +454,26 @@ void check_ini()
 
 void check_presets()
 {
-    const int preset = options::preset_option();
-    expect(preset >= 0, "the graphics preset is offered");
+    // (the installer's graphics preset: still a setting the recommendation writes through; not a row of the screen)
+    const int preset = config::find("Graphics", "graphics_preset");
+    expect(preset >= 0, "the graphics preset is declared");
     if (preset < 0) {
         return;
     }
-    const options::Spec& spec = core::at(options::get_specs(), preset);
+    const config::Setting& spec_setting = core::at(config::settings(), preset);
+    expect(spec_setting.group == config::Group::kNone, "the graphics preset isn't offered by the screen");
     expect(options::preset_values(0).empty(), "Custom sets nothing");
     expect(options::preset_of("") == 1, "an empty ini is Original");
-    for (int choice = 1; std::cmp_less(choice, spec.choices.size()); ++choice) {
+    for (int choice = 1; std::cmp_less(choice, spec_setting.choices.size()); ++choice) {
         std::string text = "[Graphics]\r\nrt_gi_distance=700\r\n";
         for (const options::PresetValue& set : options::preset_values(choice)) {
             text = options::ini_set(text, {.section = "Graphics", .key = set.key}, set.value);
         }
         expect(options::preset_of(text) == choice,
-               std::string("the ") + core::at(spec.choices, choice).label + " preset recognised once written");
+               std::string("the ") + core::at(spec_setting.choices, choice).label + " preset recognised once written");
         const std::string changed =
             options::ini_set(text, {.section = "Graphics", .key = "rt_clouds"}, options::preset_of(text) == 3 ? "0" : "1");
-        expect(options::preset_of(changed) != choice, std::string("the ") + core::at(spec.choices, choice).label + " preset left by a change");
+        expect(options::preset_of(changed) != choice, std::string("the ") + core::at(spec_setting.choices, choice).label + " preset left by a change");
     }
     // (Ultra on an RTX 50: every effect it sets in effect)
     Ini ultra;
@@ -1235,6 +1231,204 @@ void check_recommend_tables()
     }
 }
 
+// --- the graphics levels (settings_levels.h) and the Graphics tab's guided setup ---
+
+namespace levels = config::levels;
+
+config::IniValues with(config::IniValues ini, const levels::Writes& made)
+{
+    for (const auto& [key, value] : made) {
+        ini[config::ini_slot("Graphics", key.c_str())] = value;
+    }
+    return ini;
+}
+
+bool writes_key(const levels::Writes& made, const char* key, const char* value)
+{
+    return std::ranges::any_of(made, [&](const auto& each) { return each.first == key && (value == nullptr || each.second == value); });
+}
+
+void check_levels()
+{
+    const std::vector<levels::Group>& groups = levels::groups();
+    expect(levels::check_tables().empty(), "the level tables: " + levels::check_tables());
+    // (every level of every group: the values it writes are read back as that level - from no ini at all, from the
+    // keys alone, and with the group's key left out - and a changed knob reads Custom)
+    for (const levels::Group& group : groups) {
+        if (group.level_key == nullptr) {
+            continue;
+        }
+        for (int level = 0; level < levels::kLevelCount; ++level) {
+            const std::string what = std::string(group.id) + " at " + levels::level_id(level);
+            const config::IniValues made = with({}, levels::choose_level({}, group, level));
+            expect(levels::level_of(group, made) == level, what + " is read back from the ini it writes");
+            config::IniValues unkeyed = made;
+            unkeyed.erase(config::ini_slot("Graphics", group.level_key));
+            const int found = levels::level_of(group, unkeyed);
+            expect(found >= 0 && found <= level && levels::matches(group, levels::lookup_of(unkeyed), level),
+                   what + " is found from the values alone (the lowest level that shares them)");
+            // (one knob changed: Custom, in the ini as written by the screen)
+            for (const levels::Row& row : group.rows) {
+                const char* value = core::at(row.at, static_cast<size_t>(level));
+                if (value == nullptr) {
+                    continue;
+                }
+                const config::Setting& setting = core::at(config::settings(), config::find("Graphics", row.key));
+                const char* other = nullptr;
+                for (const config::Choice& choice : setting.choices) {
+                    if (choice.label != nullptr && !levels::same(choice.value, value)) {
+                        other = choice.value;
+                        break;
+                    }
+                }
+                if (other == nullptr) {
+                    continue;
+                }
+                const levels::Writes changed = levels::change_setting(made, row.key, other);
+                const config::IniValues after = with(made, changed);
+                const bool custom_or_other = levels::level_of(group, after) != level;
+                expect(custom_or_other, what + ": changing " + row.key + " leaves the level");
+                if (levels::level_of(group, after) == levels::kCustom) {
+                    expect(writes_key(changed, group.level_key, "custom"), what + ": changing " + row.key + " writes Custom");
+                }
+            }
+        }
+        // (Off is the original's look: it is the only level whose values every setting of the group has by default
+        // nowhere - Off differs from every other level)
+        for (int level = 1; level < levels::kLevelCount; ++level) {
+            expect(!levels::matches(group, levels::lookup_of({}), level) || !levels::matches(group, levels::lookup_of({}), levels::kOff),
+                   std::string(group.id) + ": the defaults aren't both Off and another level");
+        }
+    }
+    // (an ini of individual values, no group keys: levels worked out - the old Ultra preset gives Lighting Ultra, and
+    // one value off a level is Custom)
+    config::IniValues old;
+    for (const options::PresetValue& set : options::preset_values(3)) {
+        old[config::ini_slot("Graphics", set.key)] = set.value;
+    }
+    const levels::Group& lighting = groups.front();
+    expect(levels::level_of(lighting, old) == levels::kUltra, "an old ini with the Ultra preset's values: Lighting Ultra");
+    old[config::ini_slot("Graphics", "rt_ao_rays")] = "3";
+    expect(levels::level_of(lighting, old) == levels::kCustom, "an old ini with a value off every level: Custom");
+    // (the look: Classic is every group Off; choosing it turns every effect off; choosing Enhanced a level sets every group)
+    const config::IniValues classic = with({}, levels::choose_classic({}));
+    expect(levels::look_of(classic) == 0 && levels::is_classic(levels::lookup_of(classic)), "Classic is read back as Classic");
+    for (const levels::Group& group : groups) {
+        if (group.level_key != nullptr) {
+            expect(levels::level_of(group, classic) == levels::kOff, std::string("Classic: ") + group.id + " is Off");
+        }
+    }
+    const config::Resolution original = config::resolve({.ini = classic, .caps = rtx50(), .level = {}});
+    for (const config::Setting& setting : config::settings()) {
+        if (setting.retired == nullptr && std::string_view(setting.section) == "Graphics" && setting.kind == config::Kind::kSwitch &&
+            setting.effect != config::Effect::kNone) {
+            expect(!original.on(setting.key), std::string("Classic on an RTX 50: ") + setting.key + " is off");
+        }
+    }
+    expect(!original.on("ray_tracing") && original.value("upscaler") == "off" && original.value("rt_style") == "off" &&
+               original.value("tod") == "level" && original.value("rt_tonemap") == "0" && original.value("DisableBlur") == "0" &&
+               original.value("draw_distance_scale") == "1" && original.value("anisotropy") == "0",
+           "Classic: the original's lighting, colours, blur and draw distance");
+    for (int level = levels::kLow; level <= levels::kUltra; ++level) {
+        const config::IniValues enhanced = with({}, levels::choose_enhanced({}, level));
+        expect(levels::look_of(enhanced) == 1, std::string("Enhanced ") + levels::level_id(level) + " reads as Enhanced");
+        for (const levels::Group& group : groups) {
+            if (group.level_key != nullptr) {
+                const int found = levels::level_of(group, enhanced);
+                expect(found == level, std::string("Enhanced ") + levels::level_id(level) + ": " + group.id + " is at it");
+            }
+        }
+        // (one group changed afterwards: the others stay, the group's own is the level asked)
+        const levels::Writes one = levels::choose_level(enhanced, groups.at(1), levels::kLow);
+        const config::IniValues then = with(enhanced, one);
+        expect(levels::level_of(groups.at(1), then) == levels::kLow && levels::level_of(groups.front(), then) == level,
+               "one group's level changed, the others kept");
+    }
+    // (Low runs on any machine the effects can; Ultra, on the RTX 50, has every ray tracing effect in effect)
+    const config::Resolution ultra = config::resolve({.ini = with({}, levels::choose_enhanced({}, levels::kUltra)), .caps = rtx50(), .level = {}});
+    for (const char* key : {"ray_tracing", "rt_shadows", "rt_ao", "rt_gi", "rt_reflections", "rt_fog", "rt_clouds", "rt_pbr", "rt_tessellation"}) {
+        expect(ultra.on(key), std::string("Ultra on an RTX 50: ") + key + " in effect");
+    }
+    // (the screen's rows: a head's choices, Custom possible only while it is, the writes of a pick)
+    const std::vector<options::Spec>& specs = options::get_specs();
+    const int head = options::get_find("Graphics", "level_lighting");
+    const int look = options::get_find("Graphics", "look");
+    expect(head >= 0 && look >= 0, "the screen has the look and the level rows");
+    if (head >= 0 && look >= 0) {
+        expect(core::at(specs, head).choices.size() == 6 && options::level_choice(core::at(specs, head), {}) >= 0,
+               "a head offers Off, Low, Medium, High, Ultra and Custom");
+        const std::vector<std::pair<int, std::string>> picked = options::writes_for(head, levels::kHigh, {}, rtx50());
+        expect(!picked.empty(), "picking High writes its settings");
+        const config::IniValues mine = [&] {
+            config::IniValues ini;
+            for (const auto& [index, value] : picked) {
+                ini[config::ini_slot(core::at(config::settings(), index).section, core::at(config::settings(), index).key)] = value;
+            }
+            return ini;
+        }();
+        expect(options::level_choice(core::at(specs, head), mine) == levels::kHigh, "the pick reads back as High");
+        expect(options::writes_for(head, options::kCustomChoice, {}, rtx50()).empty(), "Custom writes nothing");
+        const auto to_classic = options::writes_for(look, 0, mine, rtx50());
+        expect(std::ranges::any_of(to_classic, [&](const auto& w) { return std::string(core::at(config::settings(), w.first).key) == "ray_tracing" && w.second == "0"; }),
+               "Classic writes ray tracing off");
+        expect(options::writes_for(look, 1, mine, rtx50()).empty(), "Enhanced while Enhanced writes nothing");
+    }
+    // (first launch: no graphics choice in the ini)
+    expect(options::first_run({}) && !options::first_run(classic) && !options::first_run(config::ini_values("[Graphics]\nray_tracing=0\n")),
+           "the guided setup is for an ini with no graphics choice");
+    expect(options::first_run(config::ini_values("[Graphics]\nResolutionX=1280\n")), "a resolution alone isn't a graphics choice");
+}
+
+void check_guided()
+{
+    using options::GuidedStep;
+    const config::Capabilities caps = rtx50();
+    expect(options::guided_choices(GuidedStep::kLook, caps).size() == 2, "step 1 offers Classic and Enhanced");
+    expect(options::guided_choices(GuidedStep::kQuality, caps).size() == 4, "step 2 offers Low to Ultra");
+    expect(options::guided_choices(GuidedStep::kUpscaling, caps).size() == 5, "step 3 offers five upscaling modes");
+    int marked = 0;
+    for (const options::GuidedChoice& choice : options::guided_choices(GuidedStep::kQuality, caps)) {
+        marked += choice.recommended ? 1 : 0;
+    }
+    expect(marked == 1, "step 2 marks one level recommended");
+    expect(options::guided_next(GuidedStep::kLook, 0, caps) == GuidedStep::kNone, "Classic ends the setup");
+    expect(options::guided_next(GuidedStep::kLook, 1, caps) == GuidedStep::kQuality, "Enhanced goes on to the level");
+    expect(options::guided_next(GuidedStep::kQuality, 2, caps) == GuidedStep::kUpscaling, "the level goes on to upscaling");
+    expect(options::guided_next(GuidedStep::kQuality, 2, no_vulkan()) == GuidedStep::kNone, "no upscaling step without Vulkan");
+    expect(options::guided_next(GuidedStep::kQuality, 2, x86_build()) == GuidedStep::kNone, "no upscaling step in the 32-bit game");
+    // (the writes of each step, on an RTX 50 from an empty ini)
+    const auto key_of = [](const std::pair<int, std::string>& w) { return std::string(core::at(config::settings(), w.first).key); };
+    const auto classic = options::guided_writes(GuidedStep::kLook, 0, {}, caps);
+    expect(std::ranges::any_of(classic, [&](const auto& w) { return key_of(w) == "look" && w.second == "classic"; }), "step 1 Classic writes the look");
+    expect(options::guided_writes(GuidedStep::kLook, 1, {}, caps).empty(), "step 1 Enhanced writes nothing yet");
+    const auto high = options::guided_writes(GuidedStep::kQuality, 2, {}, caps);
+    expect(std::ranges::any_of(high, [&](const auto& w) { return key_of(w) == "level_lighting" && w.second == "high"; }), "step 2 High writes every group's level");
+    const auto boost = options::guided_writes(GuidedStep::kUpscaling, 2, {}, caps);
+    expect(std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "dlss"; }) &&
+               std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "upscale_quality" && w.second == "quality"; }),
+           "step 3 Quality on an RTX: DLSS at Quality");
+    const auto fsr = options::guided_writes(GuidedStep::kUpscaling, 2, {}, amd());
+    expect(std::ranges::any_of(fsr, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "fsr"; }), "step 3 on an AMD: FSR");
+    const auto off = options::guided_writes(GuidedStep::kUpscaling, 0, {{config::ini_slot("Graphics", "upscaler"), "dlss"}}, caps);
+    expect(std::ranges::any_of(off, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "off"; }), "step 3 Off writes the upscaler off");
+    // (the level the machine is marked with)
+    const struct {
+        const char* gpu;
+        uint64_t memory;
+        int expected;
+    } machines[] = {{"NVIDIA GeForce RTX 5090", 32768, 4}, {"NVIDIA GeForce RTX 5070 Ti", 16384, 4},
+                    {"NVIDIA GeForce RTX 4070", 12288, 3}, {"NVIDIA GeForce RTX 4060", 8192, 2},
+                    {"NVIDIA GeForce RTX 2060", 6144, 1}};
+    for (const auto& machine : machines) {
+        const recommend::Machine fake_machine = fake(rtx50(), machine.gpu, machine.memory, 2560, 1440, 144);
+        const int level = recommend::recommended_level(fake_machine);
+        expect(level == machine.expected, std::string(machine.gpu) + " recommended level " + std::to_string(level));
+    }
+    expect(recommend::recommended_level(fake(no_rt_gpu(), "Intel(R) UHD Graphics 630", 1024, 1920, 1080, 60)) == 0,
+           "no ray tracing GPU: Classic recommended");
+    expect(recommend::recommended_level(recommend::machine_of(no_vulkan())) == 0, "no Vulkan: Classic recommended");
+}
+
 void check_recommendations()
 {
     check_recommend_tables();
@@ -1408,6 +1602,8 @@ int main(int argc, char** argv)
     check_forces_and_conflicts();
     check_live();
     check_recommendations();
+    check_levels();
+    check_guided();
     std::printf("options check: %d checks, %d failed\n", check_state().checked, check_state().failures);
     return check_state().failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

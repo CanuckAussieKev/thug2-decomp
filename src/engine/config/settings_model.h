@@ -265,6 +265,10 @@ struct Capabilities {
     bool relief_maps = false; // (added by building relief) "<dictionary>.relief" files: tools/pbr_maps/building_relief.ts
     int refresh_hz = 0;                    // the display's (0 unknown)
     std::string gpu;                       // the device's name (the report's)
+    // (added with the graphics levels: what the recommendation classifies a GPU by - settings_recommend.h Machine)
+    uint32_t device_id = 0;                // the GPU's PCI device id (0 unknown)
+    bool integrated = false;               // an integrated GPU
+    uint64_t memory_mb = 0;                // its largest device-local memory heap, in MiB (0 unknown)
 };
 inline constexpr uint32_t kVendorNvidia = 0x10DE;
 inline constexpr uint32_t kVendorAmd = 0x1002;

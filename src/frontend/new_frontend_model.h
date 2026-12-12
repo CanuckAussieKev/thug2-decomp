@@ -192,6 +192,9 @@ enum class ActionKind : uint8_t {
     kBackSound,
     kGameOptions, // the game's GAME OPTIONS (in a level: the pause menu's)
     kOption,      // option: an index into Options::get_specs(), value: its choice
+    kGuidedOpen,  // the Graphics tab's guided setup asked for (the caller gives the Menu its first step)
+    kGuided,      // option: the guided step (Options::GuidedStep), value: the choice made there
+    kGuidedBack,  // the guided setup left by Back (option: the step it was at)
     kSkate,       // load; levels: what the level select was opened for
 };
 // What the level select was opened for: Free Skate, the pause menu's change of level, the Level Editor's level, or a
@@ -241,6 +244,15 @@ public:
     // The row state of option `option` (a default one - in effect, every choice possible - when there is none).
     [[nodiscard]] const options::RowState& option_state(int option) const;
     void set_option_group(int group);
+
+    // --- the Graphics tab's guided setup (new_frontend_options.h): one step at a time over the tab ---
+    // A step's choices (the recommended one selected); kNone ends the setup.
+    void set_guided(options::GuidedStep step, std::vector<options::GuidedChoice> choices);
+    [[nodiscard]] options::GuidedStep guided_step() const { return guided_; }
+    [[nodiscard]] const std::vector<options::GuidedChoice>& guided_choices() const { return guided_choices_; }
+    [[nodiscard]] int guided_row() const { return guided_row_; }
+    // Whether a group of the Graphics tab (levels::groups()) shows its settings.
+    [[nodiscard]] bool group_open(int group) const;
 
     // A screen opened from outside the menus (with the wipe): the level select for `levels` when it's Levels.
     void unseal(Screen screen, LevelsFor levels = LevelsFor::kFreeSkate);
@@ -335,6 +347,9 @@ private:
     ActStep move_level(int row);
     ActStep set_section(int section);
     ActStep change_option(int step, bool wrap);
+    ActStep guided_press(Intake input);
+    ActStep toggle_group();
+    [[nodiscard]] bool graphics_tab() const;
     ActStep get_confirm();
     ActStep get_back();
     ActStep start_launch(const std::string& load);
@@ -353,6 +368,12 @@ private:
     std::vector<options::RowState> option_states_;
     int bundle_ = 0;
     int option_row_ = 0;
+    std::vector<bool> group_open_;            // (the Graphics tab's groups)
+    mutable std::vector<int> graphics_rows_;  // (its rows as shown - made again when a group opens or closes)
+    mutable bool graphics_dirty_ = true;
+    options::GuidedStep guided_ = options::GuidedStep::kNone;
+    std::vector<options::GuidedChoice> guided_choices_;
+    int guided_row_ = 0;
     float scroll_ = 0.0F, scroll_target_ = 0.0F;
     int visible_rows_ = kVisibleRowCount;
     std::vector<RowAnim> rows_;
