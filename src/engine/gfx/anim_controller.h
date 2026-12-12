@@ -61,6 +61,9 @@ struct AnimTimeline {
     [[nodiscard]] bool is_accomplished() const;
     // 0x004814B0: the time a frame on (the frame's slow-motion seconds x 60 x speed), wrapped, held or turned
     // round at the ends by the loop type, within the start and end; sets the complete flag. Unrounded (ST0).
+    // NOT ORIGINAL: the wrap is bounded - the original's loop for up to kExactWraps turns (its result), then the
+    // remainder arithmetically; a time no wrap can bring into range (a reversed range, an infinite time, a range too
+    // small to subtract) holds the time. Either logs an ERROR once per timeline (the original spun forever).
     double next_time();
     // 0x004816B0: `seconds` (in frames) added to the current time, then wrapped / held as a step of no time does.
     void advance_clock(float frames);
@@ -85,6 +88,11 @@ struct AnimTimeline {
     void set_anim(uint32_t value) { anim_ = value; }
 
 private:
+    // NOT ORIGINAL: next_time's wrap of `*time` back into the range (forwards: while above the end, less a range;
+    // backwards: while below the start, plus one) - false when no wrap can (the time is to be held).
+    bool wrap_time(double* time, bool backwards);
+    void log_wrap_fault(const char* what, double time);
+
     memory::ListNode list_link_{}; // +0x00 (data = this; the original's node size: the fields keep their offsets)
     float outset_{};               // +0x14
     float ongoing_{};              // +0x18
@@ -93,8 +101,17 @@ private:
     int direction_{};              // +0x24 0 forwards, -1 backwards
     int repeat_mode_{};            // +0x28
     bool complete_{};              // +0x2C
-    std::array<uint8_t, 3> pad2d_{};
+    // NOT ORIGINAL (+0x2D, padding in the original): a step found the time beyond wrapping (kWrapFault*), logged.
+    uint8_t wrap_fault_{};
+    std::array<uint8_t, 2> pad2e_{};
     uint32_t anim_{}; // +0x30 the animation's name
+
+public:
+    // NOT ORIGINAL: the wrap fault next_time found (0 none, 1 found and not yet reported with its object, 2 reported).
+    static constexpr uint8_t kWrapFaultFound = 1;
+    static constexpr uint8_t kWrapFaultReported = 2;
+    [[nodiscard]] uint8_t wrap_fault() const { return wrap_fault_; }
+    void set_wrap_fault(uint8_t value) { wrap_fault_ = value; }
 };
 
 // The base controller (vtable 0x0064877C). Zeroed memory from the current heap (the standard controller has pools
