@@ -6,6 +6,9 @@
 // writer, the event gate in the pad input, the event handlers' run, and - for a short window after a release - each
 // script started on the skater and each command its scripts run (what took over). The skater's half is
 // game/rider/jump_log.h. With the switch off every call returns at once (one cached test) and no line is written.
+// (round FLOATGOAL) While it's on, every command that starts, stops or pauses a sound, a stream or the music is logged
+// too, and every StartGap / EndGap, on whichever object a script runs it ("jump-log: f=<frame> sound Obj_PlayStream parademusic on <object> in
+// <script>"), and whether an object's stream started (stream_component.cpp) - a muted test game can't be listened to.
 
 #include <cstdint>
 #include <string>

@@ -8,6 +8,7 @@
 
 #include "engine/gfx/view_cam.h"
 #include "engine/objects/emitter_object.h"
+#include "engine/objects/jump_log.h"
 #include "engine/objects/proximity.h"
 #include "engine/audio/music_api.h"
 #include "engine/audio/stream_commands.h"
@@ -23,6 +24,7 @@
 #include "base/core/checksums.h"
 #include "base/maths/vec4.h"
 #include "base/maths/maths.h"
+#include "base/core/format.h"
 namespace objects {
 namespace {
 constexpr int kDefaultPriority = 50;
@@ -166,8 +168,15 @@ bool AudioStreamModule::play_stream(script::Struct* params, script::Script* /*sc
     }
     int use_pos_info = 1;                                  // (read into the parameters' own argument slot)
     params->fetch_int_value(kUsePosInfo, &use_pos_info, 0); // use_pos_info
-    return audio::play_stream_at_object(this, checksums::Name{stream}, {.dropoff = dropoff, .volume = volume, .pitch = pitch, .option = loops, .priority = priority, .use_pos_info_ = use_pos_info, .falloff_curve_ = falloff},
-                                        id) != 0;
+    const uint32_t playing = audio::play_stream_at_object(this, checksums::Name{stream}, {.dropoff = dropoff, .volume = volume, .pitch = pitch, .option = loops, .priority = priority, .use_pos_info_ = use_pos_info, .falloff_curve_ = falloff},
+                                        id);
+    // NOT ORIGINAL - [debug] jump_log (round FLOATGOAL): whether an object's stream started, and how loud
+    if (jump_log::on()) {
+        jump_log::line(text::format("stream %s on %s: %s (vol %.0f, use_pos_info %d)", jump_log::name_of(stream).c_str(),
+                                    jump_log::name_of(entity()->ident()).c_str(), playing != 0U ? "started" : "NOT started",
+                                    static_cast<double>(volume), use_pos_info));
+    }
+    return playing != 0;
 }
 
 // 0x00433B30
