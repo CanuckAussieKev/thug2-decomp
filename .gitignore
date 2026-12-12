@@ -23,7 +23,7 @@ node_modules/
 # Private working notes (github.com/CanuckAussieKev/thug2-decomp-notes, cloned here) and what links to them
 /notes/
 /CLAUDE.md
-/.claude/skills
+/.claude/skills/decomp-batch
 /local.json
 
 # Local builds, private game fixtures and optional oracle environments
