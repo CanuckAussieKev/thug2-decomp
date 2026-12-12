@@ -9,6 +9,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/objects/entity_hub.h"
+#include "engine/objects/object_vars.h"
 #include "engine/objects/smtptr.h"
 #include "engine/objects/tracker.h"
 #include "engine/script/cscript.h"
@@ -84,6 +85,7 @@ Entity::~Entity()
         own_script_ = nullptr;
     }
     script::end_scripts_bound_to_entity(this);
+    object_vars::forget(this); // (NOT ORIGINAL, round NODROP: its object variables - object_vars.h)
     ref_.clear_smart_pointers(); // (ref_'s destructor, in the original's order)
     list_link_.uncouple();       // (0x00460B20)
     // (then SharedBase's: the smart pointers to it cleared)
@@ -118,12 +120,14 @@ void Entity::change_traits(Struct* params)
 }
 
 // 0x004608F0
-bool Entity::invoke_method_by_name(uint32_t name, Struct* params, Script* /*script*/)
+bool Entity::invoke_method_by_name(uint32_t name, Struct* params, Script* script)
 {
     if (name == kSetProps) {
         change_traits(params);
     } else if (name == kDie) {
         flag_as_dead();
+    } else if (const int vars = object_vars::run_member(this, name, params, script); vars != 2) {
+        return vars == 1; // (NOT ORIGINAL, round NODROP: THPS3's / THPS4's object variables - object_vars.h)
     }
     return true;
 }
