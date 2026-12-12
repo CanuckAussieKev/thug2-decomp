@@ -1583,10 +1583,24 @@ void check_recommendations()
 
 } // namespace
 
+// --keys: the settings model's keys, one per line, tab separated: section, key, default, the reason it is retired (empty:
+// the game reads it). tools/game/ini_tidy.ts takes its lists from this - the one settings model.
+int print_keys()
+{
+    for (const config::Setting& setting : config::settings()) {
+        std::printf("%s\t%s\t%s\t%s\n", setting.section, setting.key, setting.fallback,
+                    setting.retired != nullptr ? setting.retired : "");
+    }
+    return EXIT_SUCCESS;
+}
+
 int main(int argc, char** argv)
 {
     tests::no_error_dialogs();
     const std::span<char*> args(argv, static_cast<size_t>(argc));
+    if (args.size() > 1 && std::string(core::at(args, 1)) == "--keys") {
+        return print_keys();
+    }
     if (args.size() > 2 && std::string(core::at(args, 1)) == "--resolve") {
         return resolve_file(args);
     }

@@ -302,6 +302,8 @@ public:
     // Options: the group shown, its rows (indices into Options::get_specs()) and the selected row (rows.size(): the
     // Game options row).
     [[nodiscard]] int option_group() const { return bundle_; }
+    // The Game options row (the game's own sound and controls screen) closes the Sound tab only.
+    [[nodiscard]] bool has_game_options_row() const;
     [[nodiscard]] const std::vector<int>& option_rows() const;
     [[nodiscard]] int option_row() const { return option_row_; }
     [[nodiscard]] int option_choice(int option) const;

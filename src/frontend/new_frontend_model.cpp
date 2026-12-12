@@ -827,6 +827,12 @@ int Menu::option_choice(int option) const
     return std::clamp(value, 0, std::max(0, choice_count - 1));
 }
 
+bool Menu::has_game_options_row() const
+{
+    const std::vector<options::GroupSet>& groups = options::bunches();
+    return bundle_ >= 0 && std::cmp_less(bundle_, groups.size()) && same_text(core::at(groups, bundle_).id, "sound");
+}
+
 int Menu::list_count() const
 {
     if (shown_ == Screen::kLevels) {
@@ -836,7 +842,7 @@ int Menu::list_count() const
         if (guided_ != options::GuidedStep::kNone) {
             return static_cast<int>(guided_choices_.size());
         }
-        return static_cast<int>(option_rows().size()) + 1; // (and the Game options row)
+        return static_cast<int>(option_rows().size()) + (has_game_options_row() ? 1 : 0); // (and the Game options row)
     }
     return 0;
 }
@@ -1392,6 +1398,13 @@ bool Menu::select_option_id(const std::string& id)
         return false;
     }
     if (same_text(id, "game_options")) {
+        const std::vector<options::GroupSet>& sets = options::bunches();
+        for (size_t group_index = 0; group_index < sets.size(); ++group_index) {
+            if (same_text(core::at(sets, group_index).id, "sound")) {
+                set_option_group(static_cast<int>(group_index));
+                reset_rows();
+            }
+        }
         option_row_ = static_cast<int>(option_rows().size());
         return true;
     }

@@ -13,6 +13,7 @@
 #include <utility>
 #include <array>
 #include <vector>
+#include "engine/config/settings_levels.h"
 #include "frontend/new_frontend_model.h"
 #include "frontend/new_frontend_options.h"
 #include "frontend/new_frontend_text.h"
@@ -218,6 +219,39 @@ void guided_screen(Ctx& ctx)
                {.colour = Menu::kHouseYellow});
 }
 
+// The panel's line for a group's head: what the group covers and, for a group with levels, what its level means.
+std::vector<std::string> head_lines(const options::Spec& spec, int level)
+{
+    static const std::array<std::pair<const char*, const char*>, 11> kCovers = {{
+        {"lighting", text_tools::kGroupLighting},       {"shadows", text_tools::kGroupShadows},
+        {"reflections", text_tools::kGroupReflections}, {"sky", text_tools::kGroupSky},
+        {"surfaces", text_tools::kGroupSurfaces},       {"scenery", text_tools::kGroupScenery},
+        {"image", text_tools::kGroupImage},             {"weather", text_tools::kGroupWeather},
+        {"style", text_tools::kGroupStyle},             {"upscaling", text_tools::kGroupUpscaling},
+        {"performance", text_tools::kGroupPerformance},
+    }};
+    std::vector<std::string> lines;
+    const auto& groups = config::levels::groups();
+    if (spec.level_group < 0 || std::cmp_greater_equal(spec.level_group, groups.size())) {
+        return lines;
+    }
+    const char* id = core::at(groups, spec.level_group).id;
+    for (const auto& [key, text] : kCovers) {
+        if (std::strcmp(key, id) == 0) {
+            lines.emplace_back(text);
+        }
+    }
+    if (spec.setting >= 0) {
+        static const std::array<const char*, 6> kLevelLines = {
+            text_tools::kLevelLineOff,     text_tools::kGuidedLevelLow,   text_tools::kGuidedLevelMedium,
+            text_tools::kGuidedLevelHigh,  text_tools::kGuidedLevelUltra, text_tools::kLevelLineCustom};
+        if (level >= 0 && std::cmp_less(level, kLevelLines.size())) {
+            lines.emplace_back(core::at(kLevelLines, level));
+        }
+    }
+    return lines;
+}
+
 } // namespace
 namespace internal {
 
@@ -252,7 +286,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     rs.row_height_ = (kNameTextSize * kTabLineHeight) + kOptionRowPad;
     const float row_h = rs.row_height_;
     Style value = mono12(kMuted, false);
-    const int count = static_cast<int>(rows.size()) + 1;
+    const int count = static_cast<int>(rows.size()) + (menu.has_game_options_row() ? 1 : 0);
     const int fit = std::max(1, static_cast<int>((kOptionListBottom - list_top) / row_h));
     const int first =
         first_option_row({.group = menu.option_group(), .selected = menu.option_row(), .count = count, .fit = fit});
@@ -403,11 +437,18 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
             bottom -= kNoteLineBox + kNoteGap;
         }
         bottom = row_notes(ctx, state, left, bottom);
-        if (spec.help && (*spec.help != '\0')) {
+        std::vector<std::string> help;
+        if (spec.role == options::Role::kHead) {
+            help = head_lines(spec, menu.option_choice(option));
+        } else if (spec.help && (*spec.help != '\0')) {
+            help.emplace_back(spec.help);
+        }
+        // (bottom-up: the last line sits lowest)
+        for (auto line = help.rbegin(); line != help.rend(); ++line) {
             draw_text(ctx.dl, body, *ctx.f,
                       {.x = ctx.f->get_x(left),
                        .y = datum(body, *ctx.f, ctx.f->get_y(bottom - kHelpLineBox), kBodyLineHeight)},
-                      spec.help);
+                      line->c_str());
             bottom -= kHelpLineBox + kHelpGap;
         }
         name = spec.label;
