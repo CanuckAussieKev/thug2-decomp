@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include "game/rider/career_physics.h"
 #include "game/rider/jump_log.h"
 #include <initializer_list>
 #include <array>
@@ -257,8 +258,12 @@ double SkaterPhysicsModule::get_gravity()
     objects::RiderPoseState* flags = state_;
     const float gravity = tuning_float_lookup(kGravity, object);
     const bool vert = (flags->flag(PoseFlag::kVertAir).on != 0U) || (flags->flag(PoseFlag::kAcidDrop).on != 0U);
+    // (not original, round CAREERPHYSICS: in a ported career with its game's physics the hang value is THPS3's /
+    // THPS4's stat range, scaled by the hangtime stat - THPS3.exe 0x004A25A0 via 0x0049F670, THPS4.exe 0x004C07E0 via
+    // 0x004BC790; THUG2's is a plain number: game/rider/career_physics.h)
     auto result = static_cast<float>(
-        gravity / static_cast<double>(script::fetch_float(vert ? kGravityScaleVert : kGravityScale)));
+        gravity / static_cast<double>(static_cast<float>(
+                      skater::career_physics::scaled(object, vert ? kGravityScaleVert : kGravityScale))));
     auto* career = modules::Skate::sole()->career().get();
     if (career->is_code_on(kMoonCheat)) {
         career->set_global_flag(script::fetch_int_value(kMoonCheat));
@@ -306,7 +311,7 @@ bool SkaterPhysicsModule::wall_push_off()
     if (script::fetch_float(kPushOffWait) > since_last) {
         return false;
     }
-    const double angle = std::sin((script::fetch_float(kPushOffAngle) - 1.0) * kDegrees);
+    const double angle = std::sin((skater::career_physics::fetch_float(kPushOffAngle) - 1.0) * kDegrees);
     const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
     const maths::Vec4& wall = feelers_.feeler.surface_dir();
     const double into = ((static_cast<double>(facing.z) * wall.z) + (static_cast<double>(facing.y) * wall.y)) +

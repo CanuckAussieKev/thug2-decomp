@@ -64,6 +64,8 @@ public:
     // 0x00584540 / 0x00584560: an integer of its info structure (by name) read / set (true).
     int get_info_integer(uint32_t name);
     bool set_info_integer(uint32_t name, int value);
+    // NOT ORIGINAL (round CAREERPHYSICS): an integer of its info taken out.
+    void remove_info(uint32_t name);
     // 0x00584580: the info's 0x471FC4DD integer increased by `amount`.
     void add_to_info_471f_c_4d_d(int amount);
     // 0x005845C0: cash added to the current level's and the total; the level's amount returned (as the original: a

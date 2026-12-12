@@ -88,6 +88,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
     "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)
+    "PortedCareer_StatNames", // (reads the stats screen's rows into the script's own params)
     "PreLoadStreamDone",
     "PrintSkaterStats",
     "PrintSkaterStats2",

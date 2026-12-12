@@ -1,5 +1,6 @@
 // The balance of a balance trick, 0x00579850-0x0057A177. See manual_balance.h.
 
+#include "game/rider/career_physics.h"
 #include "game/rider/manual_balance.h"
 
 #include <algorithm>
@@ -288,9 +289,9 @@ void Balance::tick_frame()
     if (!left && !right) {
         pushed_ = true;
     }
-    auto safe_period = static_cast<uint32_t>(script::fetch_int_value(kBalanceSafeButtonPeriod));
+    auto safe_period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBalanceSafeButtonPeriod));
     const uint32_t elapsed = get_clock() - start_time_;
-    if (!pushed_ && elapsed > ints::as_unsigned(script::fetch_int_value(kBalanceIgnoreButtonPeriod))) {
+    if (!pushed_ && elapsed > ints::as_unsigned(skater::career_physics::fetch_int(kBalanceIgnoreButtonPeriod))) {
         pushed_ = true;
     }
     if (left && pushed_) {

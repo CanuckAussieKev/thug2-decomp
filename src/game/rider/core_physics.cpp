@@ -1,6 +1,7 @@
 // The skater's core physics component, with PartyMod's PS2-style controls built in.
 // Contains code from PartyMod (MIT, (c) 2024 PARTYMANX) - see THIRD_PARTY_NOTICES.md (PartyMod's changes in it).
 
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 
 #include <algorithm>
@@ -360,7 +361,7 @@ void SkaterPhysicsModule::check_for_ground()
         if (!skip) {
             break_vert(false);
         }
-        const int wait = script::fetch_int_value(0x6BB5B751);
+        const int wait = skater::career_physics::fetch_int(0x6BB5B751);
         if (time_since_release(&input->pad_primary().up_dir()) > wait &&
             time_since_press(&input->pad_primary().up_dir()) > wait) {
             set_timed_flag(state_, PoseFlag::kLeftVert, 0);
@@ -508,7 +509,7 @@ void SkaterPhysicsModule::leave_vert(objects::PadInputModule* input, objects::Ga
             end.z = z, end.w = w, end.x = x, end.y = y;
             if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
                 break_vert(false);
-                const int wait = script::fetch_int_value(0x6BB5B751);
+                const int wait = skater::career_physics::fetch_int(0x6BB5B751);
                 if (time_since_release(&input->pad_primary().up_dir()) > wait &&
                     time_since_press(&input->pad_primary().up_dir()) > wait) {
                     set_timed_flag(state_, PoseFlag::kLeftVert, 0);
@@ -518,7 +519,7 @@ void SkaterPhysicsModule::leave_vert(objects::PadInputModule* input, objects::Ga
         const uint32_t stamp = state_->flag(PoseFlag::kLeftVert).changed_at;
         auto now = static_cast<uint32_t>(frame_clock::game_clock_elapsed());
         const int elapsed = static_cast<int>(now + (static_cast<uint32_t>(objects::clock_offset()) - stamp));
-        if (elapsed > script::fetch_int_value(kSkaterVertAllowBreakTime)) {
+        if (elapsed > skater::career_physics::fetch_int(kSkaterVertAllowBreakTime)) {
             set_timed_flag(state_, PoseFlag::kLeftVert, 0);
         }
     } else if (flags->flag(PoseFlag::kVertAir).on != 0U) {
@@ -591,7 +592,7 @@ void SkaterPhysicsModule::follow_vert_wall()
         entity()->at_point().z = hz;
         maths::Vec4& new_wall = vert_.wall_normal;
         new_wall = normal;
-        const float push = script::fetch_float(0x78384871);
+        const float push = skater::career_physics::fetch_float(0x78384871);
         maths::Vec4& position = entity()->at_point();
         const float py = push * new_wall.y;
         const float pz = push * new_wall.z;

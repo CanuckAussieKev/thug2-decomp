@@ -8,6 +8,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/trick_component.h"
@@ -161,7 +162,7 @@ void SkaterPhysicsModule::step_wall_ride()
     up_wall.z = static_cast<float>((tangent_z * wall.y) - (tangent_y * wall.x));
 
     // Turned towards up the wall when not heading up it enough (a turn's cosine at most).
-    float turn = script::fetch_float(kWallRideTurnSpeed);
+    float turn = skater::career_physics::fetch_float(kWallRideTurnSpeed);
     const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
     const double heading = ((static_cast<double>(up_wall.z) * facing.z) + (static_cast<double>(up_wall.y) * facing.y)) +
                            (static_cast<double>(up_wall.x) * facing.x);
@@ -285,7 +286,7 @@ void SkaterPhysicsModule::step_wall_ride()
         const maths::Vec4& start_position = entity()->at_point();
         start.x = start.x + start_position.x, start.y = start_position.y + start.y,
         start.z = start_position.z + start.z, start.w = start_position.w + start.w;
-        const float down = script::fetch_float(kDownCheckLength);
+        const float down = skater::career_physics::fetch_float(kDownCheckLength);
         const maths::Vec4& up2 = core::at(entity()->basis_frame().row, 1);
         maths::Vec4& end = feelers_.probe_end;
         end = {.x = down * up2.x, .y = down * up2.y, .z = down * up2.z, .w = down * up2.w};
@@ -353,7 +354,7 @@ void SkaterPhysicsModule::step_wall_ride()
         if (trigger_took_over(this)) {
             return;
         }
-        const float out = script::fetch_float(kJumpOutSpeed);
+        const float out = skater::career_physics::fetch_float(kJumpOutSpeed);
         maths::Vec4& v = entity()->vel();
         const maths::Vec4& w = wall_.normal;
         const float y = out * w.y;
@@ -364,7 +365,7 @@ void SkaterPhysicsModule::step_wall_ride()
         v.z = z + v.z;
         v.w = ww + v.w;
         float& vy = entity()->vel().y;
-        vy = script::fetch_float(kJumpUpSpeed) + vy;
+        vy = skater::career_physics::fetch_float(kJumpUpSpeed) + vy;
         core::at(entity()->basis_frame().row, 1) = kUpAxis;
         entity()->basis_frame().square_up_axes(1);
         ground_.display_matrix = entity()->basis_frame();

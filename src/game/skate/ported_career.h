@@ -112,6 +112,12 @@ namespace ported_career {
 // the running goal ends. THPS4 kept offering every goal; a deliberate difference (docs/careers/differences.md).
 // False without a career, for the running goal itself, and with no goal running.
 [[nodiscard]] bool goal_offer_held(uint32_t goal);
+// (round CAREERPHYSICS) The stat (its name's checksum) at stat index `index` (0-9: physics.qb's STATS_*) while the
+// career's stats are the skater's: a career with its own (its entry's stat_names - THPS3's nine: air hangtime ollie
+// speed spin - switch rail_balance lip_balance manual_balance; THPS4's ten, flip_speed at 5) gives its own, 0 for an
+// index it has no stat at; otherwise THUG2's (air run ollie speed spin flip_speed switch rail_balance lip_balance
+// manual_balance).
+[[nodiscard]] uint32_t stat_at(int index);
 // The active career gave goal `goal_id`'s rewards before (false without a career).
 [[nodiscard]] bool reward_given(uint32_t goal_id);
 // The goal counts as won in the active career's progress: beaten now, or rewarded before (false without a career).
@@ -204,6 +210,9 @@ bool cfunc_count_won_goal(script::Struct* params, script::Context context);
 // levels list - into the script's `goal_total`; false without a career. THPS4's "got all goals" (goal_give_rewards:
 // the 190 goals THPS4 had) is checked against it: the career has fewer (its minigames aren't ported).
 bool cfunc_get_goal_total(script::Struct* params, script::Context context);
+// (round CAREERPHYSICS) PortedCareer_StatNames: stat_list - the stats screen's rows (the active career's own stats, else THUG2's
+// stat_names).
+bool cfunc_stat_names(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).
