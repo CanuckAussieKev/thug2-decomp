@@ -20,6 +20,7 @@
 #include "game/rider/walk_hang.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/drop_frame.h"
 #include "game/rider/thaw_bmx.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/walk_physics.h"
@@ -217,6 +218,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     hit = feeler.contact_pos();
     hit_height = hit.y;
     alive = feeler.hit_object_alive();
+    objects::GameEntity* const hit_object = alive ? feeler.get_hit_object() : nullptr; // (not original: drop_frame.h)
     const double dw = static_cast<double>(hit.w) - position->w;
     auto dz = static_cast<float>(hit.z - static_cast<double>(position->z));
     const double dx_unrounded = static_cast<double>(hit.x) - position->x;
@@ -327,6 +329,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
                 drop->normal = normal;
                 drop->hit_height_ = hit_height;
                 drop->object_hit_ = alive;
+                drop_frame::note_target(this, hit_object); // (not original: the surface the drop flies to)
                 return true;
             }
         }
@@ -361,6 +364,12 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
                                    .y = static_cast<float>(static_cast<double>(inverse_float) * 0.0F),
                                    .z = static_cast<float>(static_cast<double>(inverse_float) * dz),
                                    .w = static_cast<float>(dw * inverse)};
+    // Not original (drop_frame.h): the drop flies in the target surface's frame - the velocity taken into it (less the
+    // surface's velocity relative to the skater's frame) and the surface the skater's frame from here; the fall time,
+    // the speed to the point and the cancelled forward speed below are then relative to it.
+    objects::GameEntity* const surface = drop->object_hit_ ? drop_frame::noted_target(this) : nullptr;
+    entity()->vel() -= drop_frame::target_relative_velocity(this, surface);
+    drop_frame::enter_frame(this, surface);
     auto rise = static_cast<float>(entity()->at_point().y - static_cast<double>(drop->point.y));
     auto time = static_cast<float>(fall_time(rise, entity()->vel().y));
     auto speed = static_cast<float>(static_cast<double>(distance) / time);
@@ -560,14 +569,31 @@ bool SkaterPhysicsModule::try_spine_transfer()
     maths::Vec4 flat_normal = {.x = target_normal.x, .y = 0.0F, .z = target_normal.z, .w = target_normal.w};
     flat_normal.make_unit();
     maths::Vec4& object_velocity = object->vel();
+    // Not original (drop_frame.h): the transfer flies in the target surface's frame - the velocity taken into it for
+    // the checks and the arc (put back in the skater's own frame when the transfer doesn't happen), the surface the
+    // skater's frame once it does.
+    objects::GameEntity* const surface = object_hit ? drop_frame::noted_target(this) : nullptr;
+    const maths::Vec4 own_frame_velocity = object_velocity;
+    object_velocity -= drop_frame::target_relative_velocity(this, surface);
     const maths::Vec4 old_velocity = object_velocity;
     const double facing = (static_cast<double>(flat_normal.z) * out.z) + (static_cast<double>(flat_normal.y) * out.y) +
                           (static_cast<double>(flat_normal.x) * out.x);
-    if (std::fabs(facing) < kFlatTarget || distance > kFarTarget) { // (all of the speed straight up)
-        object_velocity.y = static_cast<float>(length_unrounded(object_velocity));
-        object_velocity.x = 0.0F;
-        object_velocity.z = 0.0F;
+    const bool straight_up = std::fabs(facing) < kFlatTarget || distance > kFarTarget;
+    auto all_up = [](maths::Vec4& velocity) { // (all of the speed straight up)
+        velocity.y = static_cast<float>(length_unrounded(velocity));
+        velocity.x = 0.0F;
+        velocity.z = 0.0F;
+    };
+    if (straight_up) {
+        all_up(object_velocity);
     }
+    // (no transfer after all: the velocity back in the skater's own frame, as the original leaves it)
+    auto back_to_own_frame = [&] {
+        object_velocity = own_frame_velocity;
+        if (straight_up) {
+            all_up(object_velocity);
+        }
+    };
     auto reach = static_cast<float>(static_cast<double>(distance) + 1.0F);
     auto rise = static_cast<float>(position.y - static_cast<double>(height));
     auto time = static_cast<float>(fall_time(rise, object_velocity.y));
@@ -577,6 +603,7 @@ bool SkaterPhysicsModule::try_spine_transfer()
     if (reach > kFarTarget) { // (fast enough to get there in the time?)
         const double speed = inverse_time * reach;
         if (length_sqr_unrounded(object_velocity) < speed * speed) {
+            back_to_own_frame();
             return false;
         }
     }
@@ -586,9 +613,11 @@ bool SkaterPhysicsModule::try_spine_transfer()
     feeler.line().end = {.x = target.x, .y = position.y, .z = target.z, .w = target.w};
     if (feeler.get_hit_shape(true, false) != 0) {
         transfer_blocked_ = 1;
+        back_to_own_frame();
         return true;
     }
     transfer_blocked_ = 0;
+    drop_frame::enter_frame(this, surface);
 
     // The way the skater lands: over a spine, towards the target along its slope; over a hip, straight up or down
     // (down when the target lies on the far side of its normal).

@@ -1015,12 +1015,10 @@ void tick_frame(modules::FrontEnd* front_end)
         return;
     }
     trace_frame();
-    if (runner.hold_frames_ > 0) {
-        --runner.hold_frames_;
-        if (runner.hold_frames_ == 0) {
-            runner.hold_button_ = nullptr;
-        }
+    for (Runner::Hold& hold : runner.holds_) {
+        --hold.frames;
     }
+    std::erase_if(runner.holds_, [](const Runner::Hold& hold) { return hold.frames <= 0; });
     poll_file(runner);
     if (runner.active) {
         continue_command(runner, front_end);
@@ -1091,14 +1089,18 @@ void add_pad_buttons(int port, std::span<uint8_t> data)
     if (port != 0 || !is_switched_on()) {
         return;
     }
-    for (const Button* button : {get_state().held, get_state().hold_button_}) {
+    auto add = [&data](const Button* button) {
         if (!button) {
-            continue;
+            return;
         }
         ::core::at(data, button->byte) |= static_cast<uint8_t>(1U << button->bit);
         if (button->pressure != 0U) {
             ::core::at(data, button->pressure) = kFullPressure;
         }
+    };
+    add(get_state().held);
+    for (const Runner::Hold& hold : get_state().holds_) {
+        add(hold.button);
     }
 }
 

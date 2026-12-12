@@ -144,7 +144,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     waits for the item, the menu taking pad events, menu input unblocked and no loading screen; a menu id chooses its
     selected item), `focus <id> [s]`, `press <button> [frames]` (through Sio's control data: up down left right x/enter
     circle/esc square triangle start select l1 r1 l2 r2 l3 r3), `hold <button> [frames]` (the same, held for up to
-    3600 frames without waiting: the next commands - a capture, a trace - run while it's down), `wait <frames>`, `waitfor ready | frontend | ingame | pt (round MV: the `pt ref` asked for saved) |
+    3600 frames without waiting: the next commands - a capture, a trace - run while it's down; holds of different buttons
+    are held together, e.g. both triggers), `wait <frames>`, `waitfor ready | frontend | ingame | pt (round MV: the `pt ref` asked for saved) |
     level <name> | menu <id> | focus <id> [s]`, `level <name>` (as -level; it waits for the front end to be up first, at most 300 s), `teleport`, `camera`, `capture` (below),
     `logtricks [count]` (a test: one trick by skater 0 over the level's trick objects - all, or the first `count` - through
     the trick object manager's log_trick_objects; the result says how many objects / clusters and changed hands: THUG2's
@@ -153,7 +154,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     ("the game exited (code 0) after its quit"; ok only with 0), whichever came first - the game's last status or
     its exit.
   - **Looking at one spot frame by frame** (src/game/rider/test_view.h, src/devtools/screenshot.h start_series):
-    `teleport <x> <y> <z> [heading]` puts the skater there standing (walking, no momentum, on the ground below, the walk camera cut to behind it facing the heading - as `start_at` / `-at`;
+    `teleport <x> <y> <z> [heading] [board] [on <object>]` (`on <object>`: x y z relative to that object's position now -
+    a spot on a moving object) puts the skater there standing (walking, no momentum, on the ground below, the walk camera cut to behind it facing the heading - as `start_at` / `-at`;
     heading in degrees as the screenshot sidecar gives it), `camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]` holds
     viewport 0's camera at that pose (a screenshot sidecar's [camera] lines), moved by (vx, vy, vz) every game frame
     when given (`camera off` lets go; round MV: `camera <x> <y> <z> <dx> <dy> <dz> <vx> <vy> <vz> <turn> [<frames>]`
@@ -193,7 +195,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   - **Following the skater:** `trace <frames>` writes `<folder>\thug2-decomp-trace.txt` - a line every game frame
     for the next 1-36000 frames: frame, position, velocity, the up row's y, the SkaterState state (0 ground, 1 air,
     2 wall, 3 lip, 4 rail, 5 wallplant) and physics (0 skating, 1 walking), bailing, doing a trick, the combo so far
-    and its multiplier, the score's +0x20, and the last ground face's flags and collision object; each `teleport`
+    and its multiplier, the score's +0x20, and the last ground face's flags and collision object (each followed by a
+    `  bits ...` line: the position's and velocity's floats as hex, to compare two runs bit for bit); each `teleport`
     while it runs adds a `# teleport ...` line. `trace <frames> objects` also writes
     `<folder>\thug2-decomp-trace-objects.txt`: each frame a line for every object with a motion or rigid body
     component (kind m / r / b both) - frame, id, position, velocity, the at row of its matrix. It's done at once and runs on under the next commands, so

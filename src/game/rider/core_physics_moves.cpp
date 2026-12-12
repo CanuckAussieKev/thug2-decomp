@@ -26,6 +26,7 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/drop_frame.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/rider.h"
 #include "game/rider/trick_component.h"
@@ -185,6 +186,7 @@ bool SkaterPhysicsModule::find_vert_target(const maths::Vec4* direction, const m
     target->point = feeler.contact_pos();
     target->normal = feeler.surface_dir();
     *object_alive = feeler.hit_object_alive();
+    drop_frame::note_target(this, *object_alive ? feeler.get_hit_object() : nullptr); // (not original: drop_frame.h)
     *not_opposite = static_cast<float>(along) > kTargetOpposite;
     return true;
 }
