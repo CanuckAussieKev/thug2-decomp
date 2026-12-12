@@ -74,5 +74,7 @@ const INSTALLED = fs.existsSync(GAME) ? readCareers(GAME) : new Map<string, Care
 test(`the page is current: its lists as ${GAME}'s careers say`, { skip: INSTALLED.size === 0 }, () => {
     const page = fs.readFileSync(PAGE, "utf8");
     const { page: made } = updatePage(page, INSTALLED);
-    assert.equal(made, page, `node tools/careers_doc.ts --game ${GAME} makes the page again`);
+    // (line endings aside: a checkout may have either)
+    const lf = (s: string) => s.replaceAll("\r\n", "\n");
+    assert.equal(lf(made), lf(page), `node tools/careers_doc.ts --game ${GAME} makes the page again`);
 });
