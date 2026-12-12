@@ -38,7 +38,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as hd from "thug2-level-converter-core/level_port/hd_textures.ts";
 import * as texFile from "thug2-level-converter-core/level_port/tex.ts";
 import * as scn from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -589,7 +588,7 @@ function textureCensus(game: string, out: string, levels: string[] | null): numb
             for (const t of tex.textures) {
                 let alpha: TextureRow["alpha"] = "?";
                 try {
-                    alpha = hd.alphaKind(hd.topLevel(t));
+                    alpha = texFile.alphaKind(texFile.topLevel(t));
                 } catch {
                     alpha = "?";
                 }

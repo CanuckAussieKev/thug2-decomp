@@ -36,7 +36,7 @@ from this repo include them, so keep these notices with any distributed `thug2-d
 
 
 The submodules tools/pipeline and tools/anteara (separate repositories) list their own third-party parts in their
-THIRD_PARTY_NOTICES.md (CPython-derived helpers under the PSF licence; the pipeline's fonts, Natural Earth).
+THIRD_PARTY_NOTICES.md (CPython-derived helpers under the PSF licence; the pipeline's fonts).
 
 ## PartyMod v1.0.4 (PARTYMANX) (MIT)
 
@@ -515,15 +515,6 @@ SEPTEMBER 15, 2020", with its fallback clauses ("MAY BE FREELY USED, DERIVED FRO
 DISTRIBUTED FOR ANY PURPOSE ... WITH NO ATTRIBUTION") and no warranty ("THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
 WARRANTY OF ANY KIND"). Earlier releases (the copy THUGPRO builds in) were under the MIT licence; the codec and its
 stream format are the same.
-
-## Natural Earth (public domain)
-
-Source: https://www.naturalearthdata.com/ (the 1:110m and 1:50m physical vectors "land" and "lakes", fetched on request by
-`tools/pipeline/hd_textures/globe/fetch.ts` from https://github.com/nvkelso/natural-earth-vector into `out\natural_earth`, which is
-git-ignored: none of the data is committed). "All versions of Natural Earth raster + vector map data found on this
-website are in the public domain. You may use the maps in any manner, including modifying the content and design,
-electronically, in printed row, or any other format." Made with Natural Earth. Used to redraw the level select globe's tiles
-(`tools/pipeline/hd_textures/globe`), only with the HD UI option.
 
 ## FFmpeg 7.1.5 (the FFmpeg developers) (LGPL 2.1 or later)
 

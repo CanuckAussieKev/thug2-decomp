@@ -11,8 +11,8 @@
 //     and each texture's saturation (max - min over max of its mean linear colour) both ways; with a second dictionary
 //     (another build of the same textures), each texture's mean linear colour in it against the first's: the hue drift.
 import * as fs from "node:fs";
-import { alphaKind, topLevel } from "thug2-level-converter-core/level_port/hd_textures.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";
+import { alphaKind, topLevel } from "thug2-level-converter-core/level_port/tex.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { decodePng } from "thug2-level-converter-core/lib/frame_diff.ts";
 import { readExr } from "./motion_error.ts";
