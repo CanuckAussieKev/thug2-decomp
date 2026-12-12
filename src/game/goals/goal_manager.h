@@ -173,10 +173,6 @@ public:
     // flag.
     void open_up_every_objective();
     void unlock_all_pro_goals();
-    // NOT ORIGINAL (round GOALOUTRO): a pro's level loaded - each pro goal's lock taken off before the level's goals are
-    // initialized (as THPS4's level load 0x004EBD40 did for a career that has turned pro: its Master goals open in every
-    // level, not only the one it turned pro in). Nothing when not pro.
-    void open_pro_goals_on_load();
     // 0x00558C70: a goal's pro speaks: `params`' Name is the goal, VO a stream (else type, a type of stream).
     void play_objective_voice_line(script::Struct* params);
     // 0x00558D20: goal `id` is locked - or, not in this level, its saved isLocked.

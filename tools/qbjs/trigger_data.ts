@@ -86,6 +86,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_Begin",
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanReplayGoals",
+    "PortedCareer_CountWonGoal",
     "PortedCareer_End",
     "PortedCareer_GetCash",
     "PortedCareer_SpendCash",

@@ -253,16 +253,15 @@ bool cfunc_goal_manager_get_proset_not_prefix(script::Struct* params, script::Co
     return true;
 }
 
-// 0x00559F70: the saved state given to the level's goals. NOT ORIGINAL (round GOALOUTRO): in a ported career that has
-// turned pro, the level's pro goals unlocked too (GoalManager::open_pro_goals_on_load - THPS4's level load did; THUG2's
-// career never turns pro but by the cheat, which unlocks the level it is used in).
+// 0x00559F70: the saved state given to the level's goals. NOT ORIGINAL (round PROGOALS): in a ported career, the
+// level's goal tiers opened as far as its won goals allow (ported_career::open_goal_tiers - their locks only: the
+// level's start initializes them), so a tier opened in an earlier visit, or by a goal won before the tiers came, is
+// open again.
 bool cfunc_goal_manager_level_load(script::Struct* /*params*/, script::Context /*context*/)
 {
     GoalManager* manager = get_objective_board();
     manager->restore_goal_data();
-    if (ported_career::active_career() != 0U) {
-        manager->open_pro_goals_on_load();
-    }
+    ported_career::open_goal_tiers(false);
     return true;
 }
 
