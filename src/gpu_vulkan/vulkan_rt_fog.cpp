@@ -1414,6 +1414,28 @@ struct FogState {
     float logged_street = -1.0e30F;
     rt::Weather logged_weather = rt::Weather::kClear;
     bool logged_air = false;
+    // (round FPSBRIDGE) whether the logged ground was the level's (false: no ground known - the camera's height stood
+    // for it, and following the camera is not a change of the air: not logged again for it)
+    bool logged_ground_known = false;
+    // (round FPSBRIDGE) the aerial light's atmosphere integrals as last worked out - the light's transmittance at an
+    // elevation and the multiply scattered light (Psi) at a height and sun - kept while their inputs are the same: they
+    // were integrated again every frame (~0.2 ms of the drawing thread's time) though they change only with the sun, the
+    // weather's aerosol and the eye's height over the ground. Equal inputs, equal results: the same light.
+    struct TransmittanceKept {
+        bool have = false;
+        double elevation = 0.0;
+        rt::Aerosol air;
+        rt::Rgb value{};
+    };
+    std::array<TransmittanceKept, 2> transmittance_kept{}; // (the light's elevation; the moon's: the level's own sun's)
+    struct PsiKept {
+        bool have = false;
+        double altitude = 0.0;
+        double cos_sun = 0.0;
+        rt::Aerosol air;
+        rt::Rgb value{};
+    };
+    PsiKept psi_kept;
     // (round WF) the light list's local group this view (vulkan_light_list.h restir_local_lights - ReSTIR DI's lights,
     // kept up whether or not DI runs), and whether any light of it lights the air
     RestirLocalLights local;
@@ -2748,12 +2770,22 @@ struct AerialLight {
 };
 AerialLight aerial_light(const rt::ViewDrawn& view, float ground)
 {
-    const FogState& own = fog_state();
+    FogState& own = fog_state();
     AerialLight out;
     if (!own.light.have) {
         return out;
     }
     constexpr uint32_t kLightSteps = 64;
+    // (round FPSBRIDGE) the integrals worked out again only when their inputs change (FogState transmittance_kept /
+    // psi_kept)
+    const rt::Aerosol air = rt::aerosol();
+    const auto transmittance = [&own, &air](std::size_t which, double at) -> rt::Rgb {
+        FogState::TransmittanceKept& kept = core::at(own.transmittance_kept, which);
+        if (!kept.have || kept.elevation != at || !(kept.air == air)) {
+            kept = {.have = true, .elevation = at, .air = air, .value = rt::sun_transmittance(at, kLightSteps, air)};
+        }
+        return kept.value;
+    };
     const auto luma = [](const rt::Rgb& c) {
         return (0.2126 * core::at(c, 0)) + (0.7152 * core::at(c, 1)) + (0.0722 * core::at(c, 2));
     };
@@ -2766,12 +2798,12 @@ AerialLight aerial_light(const rt::ViewDrawn& view, float ground)
         const rt::DayLight day = rt::day_light();
         const double native =
             std::asin(std::clamp(static_cast<double>(core::at(day.native, 1)), -1.0, 1.0));
-        const double native_direct = luma(rt::sun_transmittance(native, kLightSteps));
+        const double native_direct = luma(transmittance(1, native));
         for (std::size_t i = 0; i < 3; ++i) {
             core::at(irradiance, i) =
                 rt::linear_from_display(static_cast<double>(core::at(own.light.colour, i))) * native_direct;
         }
-        const double through = luma(rt::sun_transmittance(elevation, kLightSteps));
+        const double through = luma(transmittance(0, elevation));
         top = through > 1e-6 ? luma(irradiance) / through : 0.0;
     } else {
         // (round S: the clock's sun through the clouds' mean - the map gives each point's over it - and the frame's
@@ -2779,7 +2811,7 @@ AerialLight aerial_light(const rt::ViewDrawn& view, float ground)
         const rt::DayLight day = rt::day_light();
         const double pre = day.on ? static_cast<double>(day.pre_exposure) : 1.0;
         const double beam = day.on ? static_cast<double>(day.cloud_beam) : 1.0;
-        irradiance = rt::sun_transmittance(elevation, kLightSteps);
+        irradiance = transmittance(0, elevation);
         for (double& value : irradiance) {
             value *= pre * beam;
         }
@@ -2791,7 +2823,15 @@ AerialLight aerial_light(const rt::ViewDrawn& view, float ground)
     const double above = std::max(static_cast<double>(core::at(view.camera.position, 1)) - ground, 0.0) /
                          rt::kUnitsPerMetre;
     constexpr rt::MultipleSteps kPsiSteps{.steps = 10, .light = 8};
-    const rt::Rgb psi = rt::multiple_scattering({.altitude = above, .cos_sun = rise}, kPsiSteps);
+    FogState::PsiKept& kept = own.psi_kept;
+    if (!kept.have || kept.altitude != above || kept.cos_sun != rise || !(kept.air == air)) {
+        kept = {.have = true,
+                .altitude = above,
+                .cos_sun = rise,
+                .air = air,
+                .value = rt::multiple_scattering({.altitude = above, .cos_sun = rise}, kPsiSteps, air)};
+    }
+    const rt::Rgb psi = kept.value;
     for (std::size_t i = 0; i < 3; ++i) {
         core::at(out.irradiance, i) = static_cast<float>(core::at(irradiance, i) * unit);
         core::at(out.ambient, i) = static_cast<float>(core::at(psi, i) * unit * top);
@@ -3462,16 +3502,25 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     }
     constexpr float kStreetLoggedApart = 1.0F; // (world units)
     const float logged_y = own.aerial ? core::at(block.aerial, 1) : core::at(block.air, 2);
+    // (round FPSBRIDGE) a ground no level gave (block_for: the camera's height stands for it) follows the camera - not
+    // a change of the air: logged when it begins, not again at every change of the eye's height (thousands of lines a
+    // session)
+    const rt::BakedSun& baked_ground = rt::baked_sun();
+    const bool ground_known = baked_ground.scene != 0 &&
+                              (baked_ground.ground_known || (!own.aerial && baked_ground.street_known));
     if ((own.aerial || core::at(block.air, 0) > 0.0F) &&
-        (std::abs(logged_y - own.logged_street) > kStreetLoggedApart || own.settings.weather != own.logged_weather ||
+        ((ground_known && std::abs(logged_y - own.logged_street) > kStreetLoggedApart) ||
+         ground_known != own.logged_ground_known || own.settings.weather != own.logged_weather ||
          own.aerial != own.logged_air)) {
         own.logged_street = logged_y;
+        own.logged_ground_known = ground_known;
         own.logged_weather = own.settings.weather;
         own.logged_air = own.aerial;
         const rt::Aerosol air = rt::aerosol();
-        get_log("vulkan: rt_fog: the %s air over y %.0f (%s): the aerosol's extinction %.2e %.2e %.2e a metre at the "
+        get_log("vulkan: rt_fog: the %s air over y %.0f%s (%s): the aerosol's extinction %.2e %.2e %.2e a metre at the "
                 "ground over %.0f m%s, g %.2f; the air's light %.3f %.3f %.3f, multiply scattered %.4f %.4f %.4f",
                 own.aerial ? "atmosphere's" : "level fog's", static_cast<double>(logged_y),
+                ground_known ? "" : " - no ground known for the level: the camera's height, following it",
                 rt::weather_name(own.settings.weather), core::at(air.extinction, 0), core::at(air.extinction, 1),
                 core::at(air.extinction, 2), air.height,
                 air.mist > 0.0 ? text::format(" and a mist %.0f x as dense over %.0f m", air.mist, air.mist_height).c_str()
