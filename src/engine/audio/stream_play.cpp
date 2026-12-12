@@ -20,6 +20,8 @@
 #include "base/core/format.h"
 #include "engine/audio/audio_state.h"
 #include "base/core/no_destroy.h"
+#include "engine/file/data_overlay.h"
+#include "engine/file/file_load.h"
 
 namespace audio {
 
@@ -121,8 +123,14 @@ bool load_music_track(uint32_t checksum)
     }
     WaitForSingleObject(stream_lock(), INFINITE);
     music.fabricate(1, false, 1);
-    std::array<char, kPathSize> path{};
-    text::format_to(path, "%s%s%.8x.bik", data_root(), R"(data\streams\music\)", checksum);
+    // NOT ORIGINAL (round C4MUSIC): the data overlay's music first - a ported career's songs, which the converters put
+    // in their streams\music and make_menu_level installs there (music_player.h use_soundtrack) -, then the game's.
+    std::array<char, file::kOverlayPathSize> path{};
+    std::array<char, kPathSize> name{};
+    text::format_to(name, "%s%.8x.bik", R"(streams\music\)", checksum);
+    if (!frontend::data_overlay::get_overlay_path(name.data(), path)) {
+        text::format_to(path, "%s%s%s", data_root(), R"(data\)", name.data());
+    }
     const Result result = music.bink() ? music.bink()->unseal(path.data()) : -1;
     if (music.wad()) {
         music.wad()->change_loudness(music.volume());
