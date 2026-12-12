@@ -367,8 +367,7 @@ void set_rt_pbr_settings(const RtPbrSettings& settings);
 // NOT ORIGINAL - detail materials (vulkan_detail.h; docs/design/vulkan.md "Detail materials"): [Graphics] rt_detail,
 // rt_detail_strength. They act on the draws rt_pbr lights with a surface map (nothing without rt_pbr). rt_detail reads
 // the detail-material library (thug2-decomp-materials.t2dm, made by tools/detail_materials). Off: every shader is as
-// before. (The draw-time de-lighting, rt_delight, is retired: the light painted into textures is taken out offline, by
-// the de-lit texture sets.)
+// before. (The draw-time de-lighting, rt_delight, is retired.)
 inline constexpr float kRtDetailFadeStart = 0.5F; // (the detail's level of detail - log2 texels a pixel - where it fades)
 inline constexpr float kRtDetailFadeEnd = 3.0F;   // (... and where it is gone)
 struct RtDetailSettings {

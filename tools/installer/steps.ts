@@ -46,8 +46,6 @@ export const ESTIMATE = {
         number
     >,
     overlay: 120e6,
-    overlayHd: 1.5e9,
-    upscaler: 120e6, // Real-ESRGAN's release, unpacked, in the tools root (a guess: not measured)
     thawBmx: 40e6,
     surfaceMaps: 400e6,
     buildingRelief: 20e6,
@@ -55,13 +53,6 @@ export const ESTIMATE = {
     unpackFactor: 1.3, // of the Data\pre archives' size
     margin: 1e9,
 };
-
-// The pinned Real-ESRGAN release tools/pipeline/hd_textures/fetch.ts unpacks into <tools root>\out\hd_textures (a test
-// compares both names with the converters' core). The tools root is the install's own tools folder: nothing of it is
-// written into the game folder.
-export const UPSCALER_RELEASE = "realesrgan-ncnn-vulkan-20220424";
-const upscalerExe = (ctx: Ctx): string =>
-    ctx.tool("out", "hd_textures", UPSCALER_RELEASE, "realesrgan-ncnn-vulkan.exe");
 
 const SOURCE_MANIFEST = "source-manifest.json";
 const COPY_LOG = "copied.jsonl";
@@ -303,20 +294,6 @@ function thawBmxStep(c: Choices, thaw: PortChoice): Step {
     };
 }
 
-function upscalerStep(): Step {
-    return {
-        id: "ui-upscaler",
-        title: "Fetch the menu art upscaler (Real-ESRGAN, once)",
-        network: true,
-        deps: [],
-        inputs: { release: UPSCALER_RELEASE },
-        estimate: ESTIMATE.upscaler,
-        done: (ctx) => exists(upscalerExe(ctx)),
-        run: (ctx) =>
-            ctx.node("ui-upscaler", ctx.tool("tools", "pipeline", "hd_textures", "fetch.ts"), []).then(() => undefined),
-    };
-}
-
 function overlayStep(c: Choices, deps: string[]): Step {
     return {
         id: "overlay",
@@ -324,23 +301,18 @@ function overlayStep(c: Choices, deps: string[]): Step {
         network: false,
         deps: ["copy", ...deps],
         inputs: {
-            hdUi: c.uiUpscale ? 4 : 0,
             art: c.ports.filter((p) => LOADING_ART.includes(p.game)).map((p) => [p.game, path.resolve(p.folder)]),
         },
-        estimate: c.uiUpscale ? ESTIMATE.overlayHd : ESTIMATE.overlay,
+        estimate: ESTIMATE.overlay,
         done: (ctx) => {
             const overlay = path.join(ctx.root, "thug2-decomp-data");
-            return (
-                exists(path.join(overlay, "made-by-make_menu_level.txt")) &&
-                exists(path.join(overlay, "anteara")) &&
-                exists(path.join(overlay, "hd_ui")) === c.uiUpscale
-            );
+            return exists(path.join(overlay, "made-by-make_menu_level.txt")) && exists(path.join(overlay, "anteara"));
         },
         async run(ctx) {
             // (make_menu_level adds Anteara Mod only when its repository is beside the pipeline: it is always wanted here)
             if (!exists(ctx.tool("tools", "anteara", "anteara.ts")))
                 throw new Error(`Anteara Mod is missing from the tools root (${ctx.tool("tools", "anteara")})`);
-            const args = ["--game", ctx.root, "--hd-ui", c.uiUpscale ? "4" : "0"];
+            const args = ["--game", ctx.root];
             if (c.ns) args.push("--ns", c.ns);
             for (const p of c.ports) if (LOADING_ART.includes(p.game)) args.push(`--${p.game}`, p.folder);
             await ctx.node(
@@ -392,7 +364,7 @@ function surfaceSteps(c: Choices, after: string): Step[] {
                     .node(
                         "surface-maps",
                         ctx.tool("tools", "pbr_maps", "pbr_maps.ts"),
-                        ["make", "--game", ctx.root, "--generator", "classical", ...mapLevelArgs(c)],
+                        ["make", "--game", ctx.root, ...mapLevelArgs(c)],
                         nsEnv(ctx),
                     )
                     .then(() => undefined),
@@ -528,20 +500,6 @@ function iniStep(c: Choices): Step {
     };
 }
 
-function texturesStep(c: Choices, after: string): Step {
-    return {
-        id: "textures",
-        title: `Upscale the textures (${c.textures})`,
-        network: false,
-        deps: [after],
-        inputs: { model: c.textures },
-        estimate: 0,
-        notYet: true,
-        done: () => false,
-        async run() {},
-    };
-}
-
 function verifySourceStep(): Step {
     return {
         id: "verify-source",
@@ -586,17 +544,12 @@ export function buildSteps(c: Choices, facts: Facts, levelCounts: Record<string,
         steps.push(thawBmxStep(c, thaw));
         portIds.push("thaw-bmx");
     }
-    if (c.uiUpscale) {
-        steps.push(upscalerStep());
-        portIds.push("ui-upscaler");
-    }
     steps.push(overlayStep(c, portIds));
     const tail = c.unpack ? "unpack" : "overlay";
     if (c.unpack) steps.push(unpackStep(facts));
     steps.push(...surfaceSteps(c, tail));
     if (c.lights) steps.push(lightsStep(c));
     steps.push(iniStep(c));
-    if (c.textures !== "none") steps.push(texturesStep(c, tail));
     steps.push(verifySourceStep());
     return steps;
 }

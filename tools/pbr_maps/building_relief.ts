@@ -3,18 +3,17 @@
 // at heights), written beside each level texture dictionary as "<dictionary>.relief" (relief_file.ts) for the game to
 // build real relief geometry from. From the player's own files; textures without a clear structure get no entry.
 //
-//   node tools/pbr_maps/building_relief.ts make --game <folder> [--levels bo,be] [--set <name> | --set none]
+//   node tools/pbr_maps/building_relief.ts make --game <folder> [--levels bo,be]
 //        [--out <folder>] [--pictures <folder>] [--force]
-//   node tools/pbr_maps/building_relief.ts survey --game <folder> [--levels bo,be] [--set ...] [--samples N] [--json <file>]
+//   node tools/pbr_maps/building_relief.ts survey --game <folder> [--levels bo,be] [--samples N] [--json <file>]
 //   node tools/pbr_maps/building_relief.ts remove --game <folder>
 //
 // Which textures: a material's first pass (the texture the walls are drawn with), not a decal, transparent, cut out or
 // an environment map; drawn mostly (60% of its area) on walls (faces within 15 degrees of upright); and not mostly on
-// skyline cards (below). The structure is found in the texture set's texels where one serves the dictionary (--set:
-// the ini's [Graphics] texture_set by default; their 4x texels give the windows' edges more precisely) and in the
-// original's otherwise; the entry is keyed to the original's texels (checksum and content hash), as the surface maps
-// are, so the game finds it for the original and any set alike. A dictionary whose sources (its bytes, the set's, the
-// detector's version) haven't changed since its file was made is skipped (--force: made again).
+// skyline cards (below). The structure is found in the dictionary's own texels, at their own resolution; the entry is keyed to them
+// (checksum and content hash), as the surface maps are. A dictionary whose sources (its bytes, the detector's version)
+// haven't changed since its file was made is skipped (--force: made again). A side file beside the dictionary: the
+// original is never written.
 //
 // survey: per level, the building fronts found - the textures, their wall triangles and area, split into the edge of
 // the playable area (sectors with collision) and the background (without) - with samples; and separately the skyline
@@ -41,7 +40,6 @@ export const WALL_SHARE = 0.6; // of a texture's drawn area on walls
 export const WALL_UPRIGHT = 0.26; // |normal.y| under this: within 15 degrees of upright
 export const CARD_MARGIN = 500; // units outside the playable area's bounds
 const CUT_OUT_ALPHA_REF = 8;
-const TEXTURE_SETS = "thug2-decomp-textures";
 
 type Vec = [number, number, number];
 
@@ -327,46 +325,6 @@ export function frontUse(use: TextureUse | undefined): string | null {
     return null;
 }
 
-// The ini's [Graphics] texture_set (the set the player draws with), or null.
-function iniTextureSet(root: string): string | null {
-    const ini = join(root, "thug2-decomp.ini");
-    if (!existsSync(ini)) return null;
-    let section = "";
-    for (const raw of readFileSync(ini, "utf8").split(/\r?\n/)) {
-        const line = raw.trim();
-        const header = /^\[(.+)\]$/.exec(line);
-        if (header) section = header[1]!.toLowerCase();
-        const pair = /^([^=;#]+)=(.*)$/.exec(line);
-        if (section === "graphics" && pair && pair[1]!.trim().toLowerCase() === "texture_set") {
-            const value = pair[2]!.trim();
-            return value && value !== "none" && value !== "0" ? value : null;
-        }
-    }
-    return null;
-}
-
-// The sets to look in, in order: --set's alone (none: null), or the ini's [Graphics] texture_set then the other
-// installed sets (thug2-decomp-textures/<set>).
-function setsToTry(root: string, option: string | null | undefined): string[] {
-    if (option === null) return [];
-    if (option !== undefined) return [option];
-    const folder = join(root, TEXTURE_SETS);
-    const installed = existsSync(folder)
-        ? readdirSync(folder).filter((name) => statSync(join(folder, name)).isDirectory())
-        : [];
-    const first = iniTextureSet(root);
-    return [...(first ? [first] : []), ...installed.filter((name) => name !== first).sort()];
-}
-
-// The first set's copy of a dictionary (thug2-decomp-textures/<set>/<name>), or null.
-function setDictionary(root: string, sets: readonly string[], name: string): { set: string; bytes: Buffer } | null {
-    for (const set of sets) {
-        const path = join(root, TEXTURE_SETS, set, name);
-        if (existsSync(path)) return { set, bytes: readFileSync(path) };
-    }
-    return null;
-}
-
 const fnv = (parts: readonly Uint8Array[]): bigint => {
     let hash = 0xcbf29ce484222325n;
     for (const part of parts) hash = ((hash ^ contentHash(part)) * 0x100000001b3n) & 0xffffffffffffffffn;
@@ -375,27 +333,18 @@ const fnv = (parts: readonly Uint8Array[]): bigint => {
 
 interface Found {
     texture: Texture;
-    image: Rgba; // what the structure was found in (the set's texels or the original's)
-    fromSet: boolean;
+    image: Rgba; // what the structure was found in
     facade: Facade | null;
     why: string;
 }
 
 // The dictionary's textures with their structure found (those drawn as building fronts; the rest left out).
-function findFronts(dictionary: Dictionary, setBytes: Buffer | null, uses: Map<number, TextureUse>): Found[] {
+function findFronts(dictionary: Dictionary, uses: Map<number, TextureUse>): Found[] {
     let textures: Texture[];
     try {
         textures = readTex(dictionary.tex(), dictionary.name).textures;
     } catch {
         return [];
-    }
-    const setTextures = new Map<number, Texture>();
-    if (setBytes) {
-        try {
-            for (const t of readTex(setBytes, dictionary.name).textures) setTextures.set(t.checksum, t);
-        } catch {
-            setTextures.clear();
-        }
     }
     const out: Found[] = [];
     const seen = new Set<number>();
@@ -403,10 +352,8 @@ function findFronts(dictionary: Dictionary, setBytes: Buffer | null, uses: Map<n
         if (seen.has(texture.checksum)) continue;
         seen.add(texture.checksum);
         if (frontUse(uses.get(texture.checksum))) continue;
-        const upscaled = setTextures.get(texture.checksum);
-        const image = (upscaled && textureRgba(upscaled)) || textureRgba(texture);
+        const image = textureRgba(texture);
         if (!image) continue;
-        const fromSet = !!upscaled && image.width !== texture.width;
         const detection = detectFacade(image);
         const inWorld = detection.facade
             ? windowsInWorld(detection.facade, worldSize(uses.get(texture.checksum)))
@@ -414,7 +361,6 @@ function findFronts(dictionary: Dictionary, setBytes: Buffer | null, uses: Map<n
         out.push({
             texture,
             image,
-            fromSet,
             facade: detection.facade && !inWorld ? detection.facade : null,
             why: detection.facade ? (inWorld ?? detection.facade.why) : detection.skip,
         });
@@ -424,7 +370,6 @@ function findFronts(dictionary: Dictionary, setBytes: Buffer | null, uses: Map<n
 
 export interface MakeOptions {
     levels?: string[] | undefined;
-    set?: string | null | undefined; // undefined: the ini's
     out?: string | undefined;
     pictures?: string | undefined;
     force?: boolean;
@@ -459,14 +404,11 @@ function picture(found: Found): { width: number; height: number; rgba: Uint8Arra
 export function make(game: string, options: MakeOptions): MakeResult {
     const root = gameRoot(game);
     const log = options.log ?? (() => {});
-    const sets = setsToTry(root, options.set);
     const result: MakeResult = { made: [], skipped: [], entries: 0, looked: 0 };
     for (const dictionary of dictionaries(root, options.levels)) {
         const out = join(options.out ?? root, dictionary.folder, `${dictionary.name}${SUFFIX}`);
         const tex = dictionary.tex();
-        const fromSet = setDictionary(root, sets, dictionary.name);
-        const setBytes = fromSet?.bytes ?? null;
-        const sources = fnv([tex, setBytes ?? new Uint8Array(), Uint8Array.of(DETECTOR_VERSION)]);
+        const sources = fnv([tex, Uint8Array.of(DETECTOR_VERSION)]);
         if (!options.force && existsSync(out)) {
             try {
                 const before = readRelief(readFileSync(out));
@@ -479,7 +421,7 @@ export function make(game: string, options: MakeOptions): MakeResult {
             }
         }
         const { uses } = levelUses(dictionary.scn(), dictionary.col());
-        const found = findFronts(dictionary, setBytes, uses);
+        const found = findFronts(dictionary, uses);
         result.looked += found.length;
         const entries: ReliefEntry[] = found
             .filter((f) => f.facade)
@@ -506,9 +448,7 @@ export function make(game: string, options: MakeOptions): MakeResult {
         writeFileSync(out, writeRelief({ detector: DETECTOR_VERSION, sources, entries }));
         result.made.push(relative(options.out ?? root, out));
         result.entries += entries.length;
-        log(
-            `${dictionary.name}: ${entries.length} building fronts of ${found.length} wall textures${fromSet ? ` (${fromSet.set}'s texels)` : ""}`,
-        );
+        log(`${dictionary.name}: ${entries.length} building fronts of ${found.length} wall textures`);
     }
     return result;
 }
@@ -524,22 +464,17 @@ export interface SurveyLevel {
         backgroundArea: number;
         at: Vec;
         why: string;
-        fromSet: boolean;
     }[];
     flat: number; // wall textures without a structure
     cards: SkylineCard[];
 }
 
-export function survey(
-    game: string,
-    options: { levels?: string[] | undefined; set?: string | null | undefined },
-): SurveyLevel[] {
+export function survey(game: string, options: { levels?: string[] | undefined }): SurveyLevel[] {
     const root = gameRoot(game);
-    const sets = setsToTry(root, options.set);
     const out: SurveyLevel[] = [];
     for (const dictionary of dictionaries(root, options.levels)) {
         const { uses, cards } = levelUses(dictionary.scn(), dictionary.col());
-        const found = findFronts(dictionary, setDictionary(root, sets, dictionary.name)?.bytes ?? null, uses);
+        const found = findFronts(dictionary, uses);
         const fronts = found
             .filter((f) => f.facade)
             .map((f) => {
@@ -553,7 +488,6 @@ export function survey(
                     backgroundArea: Math.round(use.backgroundArea),
                     at: use.centre.map((v) => Math.round(v)) as Vec,
                     why: f.why,
-                    fromSet: f.fromSet,
                 };
             })
             .sort((a, b) => b.wallArea - a.wallArea);
@@ -595,22 +529,20 @@ export function main(args: string[]): void {
     const game = argValue(args, "--game");
     if (!game || !["make", "survey", "remove"].includes(command ?? "")) {
         exitWith(
-            "Usage: node tools/pbr_maps/building_relief.ts make --game <folder> [--levels a,b] [--set <name> | none] " +
+            "Usage: node tools/pbr_maps/building_relief.ts make --game <folder> [--levels a,b] " +
                 "[--out <folder>] [--pictures <folder>] [--force]\n" +
-                "       node tools/pbr_maps/building_relief.ts survey --game <folder> [--levels a,b] [--set ...] [--samples N] [--json <file>]\n" +
+                "       node tools/pbr_maps/building_relief.ts survey --game <folder> [--levels a,b] [--samples N] [--json <file>]\n" +
                 "       node tools/pbr_maps/building_relief.ts remove --game <folder>",
         );
     }
     const levels = argValue(args, "--levels")?.split(",").filter(Boolean);
-    const setArg = argValue(args, "--set");
-    const set = setArg === undefined ? undefined : setArg === "none" ? null : setArg;
     if (command === "remove") {
         console.log(`removed ${remove(game)} building-relief files`);
         return;
     }
     if (command === "survey") {
         const samples = Number(argValue(args, "--samples") ?? 5);
-        const levelsFound = survey(game, { levels, set });
+        const levelsFound = survey(game, { levels });
         const json = argValue(args, "--json");
         if (json) writeFileSync(json, `${JSON.stringify(levelsFound, (_, v) => (v instanceof Set ? [...v] : v), 1)}\n`);
         let fronts = 0;
@@ -630,7 +562,7 @@ export function main(args: string[]): void {
             );
             for (const f of level.fronts.slice(0, samples)) {
                 console.log(
-                    `    ${f.texture} ${f.wallTriangles} tris, area ${f.wallArea} at ${f.at.join(",")}: ${f.why}${f.fromSet ? " (set texels)" : ""}`,
+                    `    ${f.texture} ${f.wallTriangles} tris, area ${f.wallArea} at ${f.at.join(",")}: ${f.why}`,
                 );
             }
         }
@@ -639,7 +571,6 @@ export function main(args: string[]): void {
     }
     const result = make(game, {
         levels,
-        set,
         out: argValue(args, "--out"),
         pictures: argValue(args, "--pictures"),
         force: args.includes("--force"),

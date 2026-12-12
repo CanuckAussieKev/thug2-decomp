@@ -104,7 +104,6 @@ add_library(thug2_engine STATIC
     gfx/screen_effects.cpp
     gfx/engine_texture.cpp
     gfx/texture_dict.cpp
-    gfx/texture_sets.cpp
     gfx/engine_scene_sectors.cpp
     gfx/engine_scene_list.cpp
     gfx/frame_source.cpp
@@ -181,7 +180,6 @@ add_library(thug2_engine STATIC
     gfx/ui_backend.cpp
     gfx/view_modes.cpp
     gfx/occlusion.cpp
-    gfx/hd_ui.cpp
     gfx/graphics_options.cpp
     config/settings_model.cpp
     config/settings_resolve.cpp

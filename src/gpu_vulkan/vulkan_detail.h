@@ -15,8 +15,7 @@
 //     albedo's luminance modulated, its normal and roughness blended into the map's, fading with its texel density so
 //     far away the original look is untouched - and a real material: roughness, F0 (the per-pixel highlight's and the
 //     ray-traced passes' through surface_map_f0), metalness (the highlight tinted by the texel).
-// (The draw-time de-lighting, rt_delight, is retired with the offline relit data: the light painted into the colour
-// textures is taken out offline - the de-lit texture sets, tools/pipeline/hd_textures --delight.)
+// (The draw-time de-lighting, rt_delight, is retired with the offline relit data.)
 // ff_shaders.cpp writes the shaders (its "detail layer" comment has the formulas); DetailUniforms (ff_uniforms.h) is
 // their block. Off, nothing here runs and every key's detail byte stays 0 (but for rt_relief's kDetailRelief, set by
 // vulkan_surface.cpp, which reads the texture's kind from here).

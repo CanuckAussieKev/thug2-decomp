@@ -58,7 +58,6 @@ struct MapEntry {
     DetailDraw detail{};
     float relief_depth = 0.0F; // (added by surface relief) the map's k (relief_depth_of_map)
     uint8_t flags = 0;         // (added for the characters) surface_map_format::kFlag*
-    bool delit = false;        // (added for the de-lit texture sets) MapInfo::delit: no draw-time de-lighting
     float mean_albedo = 0.0F;  // (round MATALB) MapInfo::mean_albedo (0: not measured)
 };
 
@@ -260,7 +259,6 @@ public:
                      .content_hash = info.content_hash,
                      .relief_depth = relief_depth,
                      .flags = info.flags,
-                     .delit = info.delit,
                      .mean_albedo = info.mean_albedo};
         }
         ensure_detail_library(); // (added by the detail materials: the library read the first time it is wanted)

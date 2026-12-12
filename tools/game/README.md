@@ -70,7 +70,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
 - `node tools/game/workspace_parity.ts check|sync --workspace C:\Games\THUG2-<n> [--owner <lock holder>]
   [--settings main|<screenshot sidecar .txt>|none] [--dry-run]` - is a workspace the main install's game? `check`
   compares, file by file (size and time), what a look depends on - the game's Data (its building relief and surface-map
-  files), the data overlays, the texture sets, the material library, the relit data (the folder's own files; its
+  files), the data overlays, the material library, the relit data (the folder's own files; its
   archive and bake logs aside), the TypeScript scripts, the DLLs beside the exe - prints what the game's start-up line
   "settings: capabilities" would find in each, the places that differ and the [Graphics] / [features] / [debug] keys
   that differ (exit 1 when content does). `sync` copies what's missing or different from the main install (read only)

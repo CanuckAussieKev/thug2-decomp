@@ -11,7 +11,6 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/file/file_load.h"
-#include "engine/gfx/hd_ui.h"
 #include "render_pc/bitmap_texture.h"
 #include "formats/image_format.h"
 #include "formats/byte_stream.h"
@@ -19,7 +18,6 @@
 #include "platform/platform_system.h"
 #include <gsl/pointers>
 #include <array>
-#include "platform/crt.h"
 #include "engine/gfx/gpu.h"
 
 namespace render {
@@ -73,50 +71,6 @@ void get_finish(TextureRef* texture)
     gpu().unlock_texture(texture->texture, 0);
 }
 
-// The buffer the stored texels are read into. Not original - HD menu UI (engine/gfx/hd_ui.h): an upscaled image's
-// (up to 16 MB) comes from the C runtime's heap, not the game's - the game's heap in use while the front end loads its
-// sprites hasn't room for them (the first one made memory::alloc fail and the read end the game).
-gsl::owner<void*> new_texel_buffer(uint32_t size, [[maybe_unused]] const ImageHeader& header)
-{
-    if (hd_ui::image_scale(header.unknown14) != 1) {
-        return crt::alloc_block(size);
-    }
-    return memory::alloc(size);
-}
-void free_texel_buffer(void* buffer, [[maybe_unused]] const ImageHeader& header)
-{
-    if (hd_ui::image_scale(header.unknown14) != 1) {
-        crt::dealloc(memory::owned_element(buffer)); // (the C runtime's block: the image's)
-        return;
-    }
-    memory::Hub::dealloc(buffer);
-}
-
-// Not original - HD menu UI (engine/gfx/hd_ui.h, [features] hd_ui): an upscaled image keeps its full-size
-// Direct3D texture but reports the original's sizes, so what sizes itself by them is drawn as large as before.
-void apply_hd_scale(TextureRef* texture, const ImageHeader& header)
-{
-    const uint32_t scale = hd_ui::image_scale(header.unknown14);
-    if (scale == 1) {
-        return;
-    }
-    hd_ui::note_image(scale, texture->width, texture->height);
-    texture->width = static_cast<uint16_t>(texture->width / scale);
-    texture->height = static_cast<uint16_t>(texture->height / scale);
-    texture->image_width_ = static_cast<uint16_t>(texture->image_width_ / scale);
-    texture->image_height_ = static_cast<uint16_t>(texture->image_height_ / scale);
-}
-
-// Not original - HD menu UI (hd_ui.h): an upscaled opaque image (a loading screen) stored as DXT1 blocks, header format
-// hd_ui::kFormatDxt1. The texture is made DXT1 (one level: drawn full screen, about 1:1) and the blocks
-// are read straight into it; the TextureRef is finished like the 32-bit ones (its sizes divided by apply_hd_scale).
-bool is_hd_dxt(const ImageHeader& header)
-{
-    return header.format == hd_ui::kFormatDxt1 && hd_ui::image_scale(header.unknown14) != 1 && header.width % 4 == 0 &&
-           header.height % 4 == 0;
-}
-uint32_t hd_dxt_size(const ImageHeader& header) { return header.width * header.height / 2; }
-
 // Not original - an image the loaders can't make into its texture is refused (image_format::plan_image: a format they
 // don't decode, or texels that wouldn't fit the texture's level - the original read them past the Direct3D surface /
 // its palette buffer); a palette within 0x400 bytes.
@@ -142,25 +96,6 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
     util::ByteReader header_reader(header_bytes.data(), sizeof(header_bytes));
     ImageHeader header;
     image_format::read_image_header(header_reader, &header);
-    if (is_hd_dxt(header)) { // (not original - hd_ui.h)
-        gsl::owner<TextureRef*> hd = alloc_pc_texture();
-        hd->palette = nullptr;
-        gpu().create_texture({.width = header.width,
-                              .height = header.height,
-                              .levels = 1,
-                              .usage = 0,
-                              .format = gpu_value::kFormatDxt1,
-                              .pool = gpu_value::kPoolManaged},
-                             &hd->texture);
-        set_sizes(hd, header, false);
-        GpuLockedRect locked;
-        gpu().lock_texture(hd->texture, 0, &locked, nullptr, 0);
-        file::get_take_in(locked.bits, static_cast<int>(hd_dxt_size(header)), 1, file);
-        file::shut(file);
-        get_finish(hd);
-        apply_hd_scale(hd, header);
-        return hd;
-    }
     // Not as they are stored: the image is loaded as it is (no swizzling).
     image_format::ImagePlan plan;
     if (!loadable(header, false, header.palette_size, &plan)) {
@@ -195,7 +130,7 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
     if (plain && !palettized) {
         file::get_take_in(locked.bits, static_cast<int>(size), 1, file);
     } else {
-        gsl::owner<void*> buffer = new_texel_buffer(size, header);
+        gsl::owner<void*> buffer = memory::alloc(size);
         file::get_take_in(buffer, static_cast<int>(size), 1, file);
         void* indices = nullptr;
         void* texels = nullptr;
@@ -208,12 +143,11 @@ gsl::owner<TextureRef*> read_texture_file(const char* name)
         if (palettized) { // (not original: no more texels than the level holds - a plain image's padding was too)
             expand_palette(locked.bits, texels, std::min(size, plan.level_texels), palette.data());
         }
-        free_texel_buffer(buffer, header);
+        memory::Hub::dealloc(buffer);
         memory::Hub::dealloc(indices);
     }
     file::shut(file);
     get_finish(texture);
-    apply_hd_scale(texture, header); // (not original - hd_ui.h)
     return texture;
 }
 
@@ -226,30 +160,6 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
     ImageHeader header;
     if (!image_format::read_image_header(reader, &header)) {
         return nullptr;
-    }
-    if (is_hd_dxt(header)) { // (not original - hd_ui.h)
-        if (reader.remaining() < hd_dxt_size(header)) {
-            return nullptr;
-        }
-        gsl::owner<TextureRef*> hd = alloc_pc_texture();
-        hd->palette = nullptr;
-        gpu().create_texture({.width = header.width,
-                              .height = header.height,
-                              .levels = 1,
-                              .usage = 0,
-                              .format = gpu_value::kFormatDxt1,
-                              .pool = gpu_value::kPoolManaged},
-                             &hd->texture);
-        if (!hd->texture) {
-            return nullptr;
-        }
-        set_sizes(hd, header, false);
-        GpuLockedRect locked;
-        gpu().lock_texture(hd->texture, 0, &locked, nullptr, 0);
-        reader.bytes(locked.bits, hd_dxt_size(header));
-        get_finish(hd);
-        apply_hd_scale(hd, header);
-        return hd;
     }
     // (the memory loader's palette is always 0x400 bytes)
     image_format::ImagePlan plan;
@@ -290,7 +200,7 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
     if (plain && !palettized) {
         copy_texels(locked.bits);
     } else {
-        gsl::owner<void*> buffer = new_texel_buffer(size, header);
+        gsl::owner<void*> buffer = memory::alloc(size);
         copy_texels(buffer);
         void* indices = nullptr;
         void* texels = nullptr;
@@ -303,11 +213,10 @@ gsl::owner<TextureRef*> load_texture_memory(const uint8_t* data, size_t data_siz
         if (palettized) { // (not original: no more texels than the level holds - a plain image's padding was too)
             expand_palette(locked.bits, texels, std::min(size, plan.level_texels), palette.data());
         }
-        free_texel_buffer(buffer, header);
+        memory::Hub::dealloc(buffer);
         memory::Hub::dealloc(indices);
     }
     get_finish(texture);
-    apply_hd_scale(texture, header); // (not original - hd_ui.h)
     return texture;
 }
 

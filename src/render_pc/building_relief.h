@@ -35,16 +35,13 @@ public:
     explicit ReliefPack(const char* name);
     // Whether the dictionary has any (callers skip the rest when not).
     [[nodiscard]] bool active() const { return !file_.entries.empty(); }
-    // `texture`'s structure kept when the file has one for these texels (its first level as the dictionary stores
-    // it - or, for a dictionary a texture set serves, the original's of that checksum).
+    // `texture`'s structure kept when the file has one for these texels (its first level as the dictionary stores it).
     void attach(const TextureImage* texture, uint32_t checksum, std::span<const uint8_t> first_level);
     // One log line for the dictionary; none if inactive.
     void report() const;
 
 private:
     std::string name_;
-    std::string set_;
-    std::unordered_map<uint32_t, uint64_t> originals_;
     relief_format::File file_;
     uint32_t attached_ = 0;
 };

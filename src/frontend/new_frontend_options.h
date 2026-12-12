@@ -60,7 +60,7 @@ struct RowState {
     std::string reason;    // why it is greyed, forced or not what was asked ("" none)
     std::string conflict;  // what works against it ("" none)
     int shown = -1;        // the choice in use when it isn't the one asked (forced, or not possible here); -1: as asked
-    std::vector<bool> possible; // one per choice: offered here (a texture set installed, 3x on an RTX 50)
+    std::vector<bool> possible; // one per choice: offered here (3x on an RTX 50)
 };
 // One per get_specs() entry.
 std::vector<RowState> row_states(const config::Resolution& resolution);

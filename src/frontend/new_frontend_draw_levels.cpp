@@ -232,7 +232,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         const options::RowState& state = menu.option_state(option);
         for (size_t i = 0; i < spec.choices.size(); ++i) {
             if (i < state.possible.size() && !core::at(state.possible, i)) {
-                continue; // (not possible here - a texture set that isn't installed, 3x without an RTX 50)
+                continue; // (not possible here - 3x without an RTX 50)
             }
             const float w =(get_measure(seg, *ctx.f, core::at(spec.choices, i).label) / ctx.f->scale()) + 28.0F;
             const bool on = ints::as_signed(i) == chosen;

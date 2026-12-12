@@ -37,8 +37,8 @@ bool read_page(util::ByteReader& reader, Page* out)
     reader.u32();
     out->width = reader.u16();
     out->height = reader.u16();
-    out->hd_mark = reader.u32();
-    out->hd_scale = reader.u32();
+    reader.u32(); // (+8, +0xC: not read)
+    reader.u32();
     return reader.ok();
 }
 

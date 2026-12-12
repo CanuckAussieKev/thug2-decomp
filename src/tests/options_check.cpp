@@ -95,7 +95,6 @@ config::Capabilities rtx50()
             .material_library = true,
             .height_maps = false,
             .relief_maps = true,
-            .texture_sets = {"original", "pbrify"},
             .refresh_hz = kRefresh,
             .gpu = "NVIDIA GeForce RTX 5070 Ti"};
 }
@@ -134,7 +133,6 @@ config::Capabilities no_vulkan()
 {
     config::Capabilities caps;
     caps.x64 = true;
-    caps.texture_sets = {"original"};
     return caps;
 }
 
@@ -397,10 +395,10 @@ void check_live()
     for (const char* eol : {"\r\n", "\n"}) {
         const std::string e = eol;
         const std::string text = "; settings" + e + "[Graphics]" + e + "msaa=4" + e + "; a comment" + e + "rt_ao=1" + e + e +
-                                 "[features]" + e + "hd_ui=1" + e;
+                                 "[features]" + e + "mouse_menus=0" + e;
         const std::string removed = config::ini_remove(text, {.section = "Graphics", .key = "msaa"});
         expect(removed == "; settings" + e + "[Graphics]" + e + "; a comment" + e + "rt_ao=1" + e + e + "[features]" + e +
-                              "hd_ui=1" + e,
+                              "mouse_menus=0" + e,
                "a key removed, the rest as it was (" + std::string(e == "\n" ? "LF" : "CRLF") + ")");
         expect(config::ini_remove(text, {.section = "Graphics", .key = "upscaler"}) == text, "a key not there: nothing removed");
         expect(config::ini_remove(text, {.section = "features", .key = "msaa"}) == text, "a key of another section: kept");
@@ -414,7 +412,7 @@ void check_live()
 
 void check_ini()
 {
-    const std::string sample = "; settings\r\n[features]\r\nhd_ui=1\r\n\r\n[Graphics]\r\nResolutionX=1280\r\n"
+    const std::string sample = "; settings\r\n[features]\r\nmouse_menus=0\r\n\r\n[Graphics]\r\nResolutionX=1280\r\n"
                                "msaa = 4\r\n\r\n[Miscellaneous]\r\nOnlineGameName=\r\n";
     for (const options::Spec& spec : options::get_specs()) {
         if (spec.apply == options::Apply::kPreset) {
@@ -887,7 +885,7 @@ void check_machines()
 {
     const Ini ini = {{"ray_tracing", "1"}, {"rt_shadows", "1"},     {"rt_shadow_rays", "4"},     {"rt_ao", "1"},
                      {"upscaler", "dlss"}, {"frame_generation", "4x"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
-                     {"msaa", "4"},        {"grass", "1"},          {"texture_set", "seedvr2"}};
+                     {"msaa", "4"},        {"grass", "1"}};
     // RTX 50: everything as asked; DLSS-G makes 4x, Reflex on with it
     const config::Resolution r50 = resolve(rtx50(), ini);
     expect(r50.on("rt_shadows") && r50.on("rt_pbr"), "RTX 50: the effects on");
@@ -900,8 +898,6 @@ void check_machines()
     expect(!r50.on("rt_ao_denoise") || !r50.on("rt_ao"), "RTX 50: no AO denoiser while Ray Reconstruction cleans it up");
     expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
            "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
-    expect(r50.value("texture_set") == "original" && r50.at("texture_set").reason == t::kNotInstalled,
-           "a texture set that isn't installed: the original");
     expect(r50.on("grass"), "RTX 50: grass");
     // RTX 40: DLSS-G at 2x - 3x and 4x need an RTX 50
     const config::Resolution r40 = resolve(rtx40(), ini);
@@ -1117,12 +1113,9 @@ void check_forces_and_conflicts()
     const int shadows = options::get_find("Graphics", "rt_shadows");
     expect(shadows >= 0 && !core::at(nort_rows, shadows).in_effect && core::at(nort_rows, shadows).reason == t::kNeedsRayGpu,
            "the Options screen: Shadows greyed - needs a ray tracing GPU");
-    const int textures = options::get_find("Graphics", "texture_set");
-    expect(textures >= 0 && core::at(core::at(nort_rows, textures).possible, 1) && !core::at(core::at(nort_rows, textures).possible, 2),
-           "the Options screen: the texture sets installed offered");
 }
 
-// --resolve <ini> [machine] [surface-maps] [texture sets,...] [refresh Hz]: an ini file resolved on one of the machines
+// --resolve <ini> [machine] [surface-maps] [refresh Hz]: an ini file resolved on one of the machines
 // above (rtx50, rtx40, amd, no-rt, x86, no-vulkan): every setting the ini sets that is out of effect, set by another or
 // not what was asked, with the reason, and the conflicts - a read-only look at what a player's ini does on a machine.
 int resolve_file(const std::span<char*>& args)
@@ -1133,7 +1126,7 @@ int resolve_file(const std::span<char*>& args)
         return EXIT_FAILURE;
     }
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    enum Arg : uint8_t { kFile = 2, kMachine, kSurfaceMaps, kSets, kRefresh };
+    enum Arg : uint8_t { kFile = 2, kMachine, kSurfaceMaps, kRefresh };
     const std::string machine = args.size() > kMachine ? core::at(args, kMachine) : "rtx50";
     const std::map<std::string, config::Capabilities (*)()> machines = {{"rtx50", &rtx50}, {"rtx40", &rtx40}, {"amd", &amd},
                                                                         {"no-rt", &no_rt_gpu}, {"x86", &x86_build},
@@ -1142,12 +1135,6 @@ int resolve_file(const std::span<char*>& args)
     config::Capabilities caps = made != machines.end() ? made->second() : rtx50();
     if (args.size() > kSurfaceMaps) {
         caps.surface_maps = std::string(core::at(args, kSurfaceMaps)) == "1";
-    }
-    if (args.size() > kSets) {
-        caps.texture_sets = {"original"};
-        for (const std::string& set : split(core::at(args, kSets), ",")) {
-            caps.texture_sets.push_back(set);
-        }
     }
     if (args.size() > kRefresh) {
         caps.refresh_hz = std::atoi(core::at(args, kRefresh));
@@ -1271,7 +1258,6 @@ void check_recommendations()
     no_data.surface_maps = false;
     no_data.material_library = false;
     no_data.relief_maps = false;
-    no_data.texture_sets = {"original"};
     const std::vector<FakeMachine> machines = {
         {.what = "the anchor: an RTX 5070 Ti at 1440p 144 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
@@ -1340,7 +1326,8 @@ void check_recommendations()
          .gpu_class = GpuClass::kNone,
          .expected = {{"renderer", "d3d9"}, {"graphics_preset", "original"}, {"upscaler", nullptr}, {"max_fps", "0"}}},
     };
-    // an ini with the player's own lines: kept, the decided keys replaced
+    // an ini with the player's own lines: kept, the decided keys replaced (and the retired keys texture_set / hd_ui of
+    // an earlier version: unknown to the model, left alone)
     const std::string ini = "; my settings\r\n[Graphics]\r\nupscaler = fsr\r\ntexture_set=pbrify\r\nWindowDisplay=2\r\n"
                             "[features]\r\nhd_ui=1\r\n";
     const config::IniValues values = config::ini_values(ini);
@@ -1359,7 +1346,7 @@ void check_recommendations()
                        what + ": " + id + " = " + value + " (got " + (row == nullptr ? "none" : row->value) + ")");
             }
         }
-        // every row: a reason, its value among its alternatives (each one the model allows), never the installer's keys
+        // every row: a reason, its value among its alternatives (each one the model allows)
         config::Inputs inputs{.ini = values, .caps = each.machine.caps, .level = {}};
         for (const recommend::Row& row : made.rows) {
             expect(!row.reason.empty() && !row.writes.empty(), what + ": " + row.id + " has a reason and writes");
@@ -1369,7 +1356,6 @@ void check_recommendations()
             expect(distinct.size() == row.alternatives.size(), what + ": " + row.id + "'s alternatives each once");
             for (const auto& [index, value] : row.writes) {
                 const std::string key = config::settings().at(static_cast<size_t>(index)).key;
-                expect(key != "texture_set" && key != "hd_ui", what + ": " + key + " isn't the installer's");
                 inputs.ini[config::ini_slot(config::settings().at(static_cast<size_t>(index)).section, key.c_str())] = value;
             }
         }

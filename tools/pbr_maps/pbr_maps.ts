@@ -4,46 +4,37 @@
 // ".pbr" (src/formats/surface_map_format.h) - holds a map per texture worth one: each texture is classified from its
 // level's materials and its pixels (classes.ts: text, decals, UI, overlays and atlases skipped), its maps made by the
 // generator, the roughness clamped into the class's range. The game matches a map to its texture by checksum and the
-// texture's content hash, so a texture changed later (an upscaled one, a mod's) keeps no stale map - make them again
+// texture's content hash, so a texture changed later (a mod's) keeps no stale map - make them again
 // after replacing textures.
 //
-//   node tools/pbr_maps/pbr_maps.ts make --game <folder> [--generator classical|chord] [--levels bo,au,foun]
-//        [--pictures <folder>] [--samples N] [--chord <folder>] [--out <folder>] [--models | --models-only] [--delight]
+//   node tools/pbr_maps/pbr_maps.ts make --game <folder> [--levels bo,au,foun]
+//        [--pictures <folder>] [--samples N] [--out <folder>] [--models | --models-only]
 //   node tools/pbr_maps/pbr_maps.ts remove --game <folder>      every .pbr made removed
 //
-// --generator: classical (the default; classical.ts) or chord (Ubisoft La Forge's CHORD model, chord.ts: research-only
-// weights the player fetches and runs locally - textures it does badly on fall back to classical). --pictures: for
+// The maps are made by classical.ts (plain CPU arithmetic, no model, no GPU). --pictures: for
 // N textures a dictionary (default 6), a picture side by side - the texture, its normals, roughness, height, and the
 // texture lit flat and with the normals from the upper left. --out: the files under that folder (the game's layout),
 // not beside the dictionaries - the game folder only read. unpack_game.ts --pbr-maps runs `make` and records the
 // files for --restore. --models (added for the characters - [Graphics] rt_characters): the character models'
 // dictionaries too (models.ts: the skaters', CAS parts', peds', cutscenes'), classified skin / cloth / denim / leather /
-// rubber / hair, their entries flagged as a model's; --models-only: those alone. --delight: the classical maps made from
-// the texture's de-lit colour (the pipeline's hd_textures/delight.ts - painted light taken out first where the level
-// gives evidence of it: a gradient up the faces, occlusion where surfaces meet; everything else as it is), so a
-// painted shadow makes no slope or roughness swing of its own; the map is still keyed to the original texels (the game
-// finds it for the original and any set alike).
+// rubber / hair, their entries flagged as a model's; --models-only: those alone. The files are side files beside
+// the dictionaries (the originals are never written).
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { decode } from "thug2-level-converter-core/level_port/dxt.ts";
-import * as hd from "thug2-level-converter-core/level_port/hd_textures.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { readTex, type Texture } from "thug2-level-converter-core/level_port/tex.ts";
 import * as scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain } from "thug2-level-converter-core/lib/cli.ts";
-import * as atlas from "../pipeline/hd_textures/atlas.ts";
-import * as delit from "../pipeline/hd_textures/delight.ts";
-import { SceneGeometry } from "../pipeline/hd_textures/delight_geometry.ts";
 import { gameRoot } from "../qbjs/game_scripts.ts";
 import { CLASS, type ClassName, classify, RULES, type Stats, type Usage } from "./classes.ts";
-import { classicalMaps, type Rgba, scaleNormals } from "./classical.ts";
+import { classicalMaps, type Rgba } from "./classical.ts";
 import { classifyCharacter, hintOf, modelDictionaries, skinShare, strandsAlongU } from "./models.ts";
 import {
     contentHash,
     FLAG_MODEL,
     FLAG_SKIN_TEXELS,
     FLAG_STRANDS_U,
-    GENERATOR_CHORD,
     GENERATOR_CLASSICAL,
     type MapEntry,
     readPbr,
@@ -53,23 +44,13 @@ import {
 import { encodePng } from "./png.ts";
 import { bumpFor, type SurfaceUse, surfacesOf } from "./surfaces.ts";
 
-export type GeneratorName = "classical" | "chord";
-// A model generator: the textures' maps (RGBA as pbr_file's texels), or null for those it can't do (classical then).
-export type ModelGenerator = (
-    images: Map<string, Rgba>,
-    names: Map<string, ClassName>,
-) => Map<string, Uint8Array | null>;
-
 export interface MakeOptions {
-    generator: GeneratorName;
     levels?: string[] | undefined; // lower-case level folder names (all when absent)
     pictures?: string | undefined;
     samples?: number;
-    model?: ModelGenerator | undefined; // (chord: chord.ts's runner)
     out?: string | undefined; // the files written under this folder (the game's layout) instead of beside the dictionaries
     log?: (line: string) => void;
     models?: "no" | "also" | "only"; // (added for the characters) the character models' dictionaries (models.ts)
-    delight?: boolean; // the classical maps from the de-lit colour (delightedImage)
 }
 
 export interface MakeResult {
@@ -199,67 +180,6 @@ export function textureRgba(texture: Texture): Rgba | null {
         data[i * 4 + 3] = bgra[i * 4 + 3]!;
     }
     return { width, height, data };
-}
-
-// What the de-lighting needs from a dictionary's level (its scene): the faces using each texture, how the level maps
-// it (uv rectangles: tiling, atlas regions) and the geometry the lighting model is checked against.
-export interface DelightSource {
-    orientations: Map<number, delit.Orientation>;
-    uses: atlas.UvIndex;
-    geometry: SceneGeometry | null;
-}
-
-export function delightSourceOf(scn: Buffer | null): DelightSource {
-    const none: DelightSource = { orientations: new Map(), uses: new Map(), geometry: null };
-    if (!scn) return none;
-    try {
-        const parsed = scene.readScene(scn, "scene");
-        return {
-            orientations: delit.orientationsOf(delit.faceOrientations(parsed)),
-            uses: atlas.sceneUses(parsed),
-            geometry: new SceneGeometry([parsed]),
-        };
-    } catch {
-        return none;
-    }
-}
-
-// The image de-lit (delight.ts, as base.ts --delight does it: skipped classes left, tiling as the level maps it -
-// unknown: tiled both ways, never changed - and atlases region by region). `dictionary`: its name (levels/<x>/...).
-export function delightedImage(image: Rgba, dictionary: string, checksum: number, source: DelightSource): Rgba {
-    const swap = (data: Uint8Array): Uint8Array => {
-        const out = Uint8Array.from(data);
-        for (let i = 0; i < out.length; i += 4) {
-            out[i] = data[i + 2]!;
-            out[i + 2] = data[i]!;
-        }
-        return out;
-    };
-    const bgra = swap(image.data);
-    const geometry = source.geometry ?? undefined;
-    const skip = delit.skipReason(
-        dictionary,
-        bgra,
-        hd.alphaKind(bgra),
-        source.orientations.get(checksum),
-        geometry?.facts(checksum),
-    );
-    if (skip) return image;
-    const uses = source.uses.get(checksum);
-    const found = uses ? atlas.findRegions(uses, bgra, image.width, image.height) : null;
-    const result =
-        found?.kind === "atlas"
-            ? delit.delightRegions(bgra, image.width, image.height, found.regions, {
-                  evidenceFor: delit.regionEvidence(geometry, checksum, image.width, image.height),
-              })
-            : (() => {
-                  const wrap = delit.tilingOf(uses, { wrapU: true, wrapV: true });
-                  return delit.delight(bgra, image.width, image.height, {
-                      ...wrap,
-                      evidence: delit.textureEvidence(geometry, checksum, wrap),
-                  });
-              })();
-    return result.stats.changed ? { width: image.width, height: image.height, data: swap(result.bgra) } : image;
 }
 
 // How the dictionary's level uses each texture (its scene: <x>.scn.xbx for <x>.tex.xbx).
@@ -495,7 +415,6 @@ export function make(game: string, options: MakeOptions): MakeResult {
             if ("skinTexels" in verdict && verdict.skinTexels) skinTexels.add(key);
             keyed.set(key, texture);
         }
-        const modelled = options.generator === "chord" && options.model ? options.model(images, names) : new Map();
         const entries: MapEntry[] = [];
         const surfaces = model ? new Map<number, SurfaceUse>() : surfacesOf(dictionary.scn(), dictionary.col());
         const areaOf = (key: string): number => surfaces.get(keyed.get(key)!.checksum)?.area ?? 0;
@@ -510,29 +429,22 @@ export function make(game: string, options: MakeOptions): MakeResult {
                 : [],
         );
         let bumps = 0;
-        const delightSource = options.delight ? delightSourceOf(dictionary.scn()) : null;
-        for (const [key, original] of images) {
+        for (const [key, image] of images) {
             const texture = keyed.get(key)!;
-            const image = delightSource
-                ? delightedImage(original, dictionary.name, texture.checksum, delightSource)
-                : original;
             const name = names.get(key)!;
             const rule = RULES[name];
             const bump = bumpFor(rule, surfaces.get(texture.checksum), image.width, image.height);
             bumps += bump.bump;
-            const fromModel = modelled.get(key);
-            const texels = fromModel
-                ? scaleNormals(fromModel, rule.bump > 0 ? bump.bump / rule.bump : 1)
-                : classicalMaps(image, rule, bump.bump);
+            const texels = classicalMaps(image, rule, bump.bump);
             entries.push({
                 checksum: texture.checksum,
                 contentHash: contentHash(texture.levels[0]!),
                 width: image.width,
                 height: image.height,
                 materialClass: CLASS[name],
-                generator: fromModel ? GENERATOR_CHORD : GENERATOR_CLASSICAL,
+                generator: GENERATOR_CLASSICAL,
                 f0: rule.f0,
-                meanAlbedo: meanAlbedo(original), // (round MATALB: the texture as drawn - not its de-lit copy)
+                meanAlbedo: meanAlbedo(image), // (round MATALB: the texture as drawn)
                 flags: model
                     ? FLAG_MODEL |
                       (name === "hair" && strandsAlongU(image) ? FLAG_STRANDS_U : 0) |
@@ -596,13 +508,13 @@ function argValue(args: string[], name: string): string | undefined {
     return at >= 0 ? args[at + 1] : undefined;
 }
 
-export async function main(args: string[]): Promise<void> {
+export function main(args: string[]): void {
     const [command] = args;
     const game = argValue(args, "--game");
     if (!game || (command !== "make" && command !== "remove")) {
         exitWith(
-            "Usage: node tools/pbr_maps/pbr_maps.ts make --game <folder> [--generator classical|chord] [--levels a,b] " +
-                "[--pictures <folder>] [--samples N] [--chord <folder>] [--out <folder>] [--models | --models-only] [--delight]\n" +
+            "Usage: node tools/pbr_maps/pbr_maps.ts make --game <folder> [--levels a,b] " +
+                "[--pictures <folder>] [--samples N] [--out <folder>] [--models | --models-only]\n" +
                 "       node tools/pbr_maps/pbr_maps.ts remove --game <folder>",
         );
     }
@@ -610,28 +522,18 @@ export async function main(args: string[]): Promise<void> {
         console.log(`removed ${remove(game)} surface-map files`);
         return;
     }
-    const generator = (argValue(args, "--generator") ?? "classical") as GeneratorName;
-    if (generator !== "classical" && generator !== "chord") exitWith(`--generator ${generator}: classical or chord`);
-    let model: ModelGenerator | undefined;
-    if (generator === "chord") {
-        const { chordGenerator } = await import("./chord.ts");
-        model = chordGenerator(argValue(args, "--chord"));
-    }
     const levels = argValue(args, "--levels")?.split(",").filter(Boolean);
     const result = make(game, {
-        generator,
         levels,
         pictures: argValue(args, "--pictures"),
         samples: Number(argValue(args, "--samples") ?? 6),
-        model,
         out: argValue(args, "--out"),
         log: (line) => console.log(line),
         models: args.includes("--models-only") ? "only" : args.includes("--models") ? "also" : "no",
-        delight: args.includes("--delight"),
     });
     console.log(`${result.maps} maps in ${result.made.length} files`);
     console.log(`classes: ${[...result.classes].map(([k, v]) => `${k} ${v}`).join(", ")}`);
     console.log(`skipped: ${[...result.skipped].map(([k, v]) => `${k} ${v}`).join(", ") || "none"}`);
 }
 
-if (isMain(import.meta.url)) await main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

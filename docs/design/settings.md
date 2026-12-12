@@ -12,12 +12,10 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 - **needs** - what it needs to be in effect: conditions over other settings' *effective* values (`is`, `is_not`,
   `all`, `any`, `negate`, across tabs), capabilities (`has(Cap::...)`: Vulkan, ray queries, the 64-bit game, NVIDIA, an
-  RTX / RTX 40 / RTX 50, surface maps, the material library, height maps, a level without fog), a texture set
-  installed, or a computed test (the time of day running, more frames than the display shows). A setting out of
+  RTX / RTX 40 / RTX 50, surface maps, the material library, height maps, a level without fog), or a computed test (the time of day running, more frames than the display shows). A setting out of
   effect takes its `off` value (a switch's 0), so whatever needs it is out of effect too.
 - **choices** - a choice may have needs of its own and a choice that stands in for it (`3x` frame generation needs an
-  RTX 50: on an RTX 40, `2x`; `upscaler=dlss` needs an RTX: elsewhere `fsr`; a texture set that isn't installed:
-  `original`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
+  RTX 50: on an RTX 40, `2x`; `upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
 - **forces** (`forces()`) - a value one setting sets on another while a condition holds. The target's needs still
   apply.
 - **conflicts** (`conflicts()`) - settings that work against each other; both stay in effect, each row says so.
@@ -58,7 +56,7 @@ start-up one to a reason.
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
 - Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, the camera effects, HDR, the
   upscaler, frame generation, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
-  texture sets, the frame pacing, anisotropy and msaa, the distance scales.
+  the frame pacing, anisotropy and msaa, the distance scales.
 - The upscaler and frame generation need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX; DLSS frame generation an
   RTX 40 / 50, its 3x / 4x an RTX 50 (FSR's makes 2x).
 - Frame generation with no upscaler: the upscaler on (`auto`) at native size (`dlaa`). DLSS frame generation: Reflex
@@ -71,7 +69,7 @@ start-up one to a reason.
   bounce denoisers are out while Ray Reconstruction cleans up. FSR's sharpening and version need FSR upscaling (or
   `auto` off an RTX).
 - `rt_pbr` needs surface maps; its knobs, `rt_relief`, `rt_detail` and `rt_characters` need it. (`rt_delight` is
-  retired: the de-lit texture sets take the painted light out offline; `rt_reflection_strength`, `_fresnel`,
+  retired; `rt_reflection_strength`, `_fresnel`,
   `rt_glass_roughness` and `rt_reflection_surfaces` too: a reflection's weight is its material's.)
 - (the offline relit data - vulkan.md "Relit: the bake taken apart, offline") The level's facts say what it is lit
   from (`LevelFacts::light`, render_pc/rt_relit_world.cpp at each new level): `rt_relit` needs its relit data built
@@ -118,7 +116,7 @@ its native size, refresh rate and modes. The choice is data (src/engine/config/s
 - **The upscaler** by capability: an RTX DLSS with Ray Reconstruction (the denoiser on auto); any other ray tracing GPU
   FSR and our denoiser.
 - Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
-  the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` are never written.
+  the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` (removed settings) are never written.
 
 The settings model judges every value: the rows are resolved on the machine - a choice it replaces is taken as it
 replaces it (no Vulkan 1.3: Direct3D 9), a row whose setting isn't in effect there is left out, a preset the machine

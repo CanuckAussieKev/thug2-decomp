@@ -6,6 +6,12 @@ below), V4 (the choice at start-up) and V5a (`render::Gpu` and the render-state 
 done. Written against the `stage11` branch (2026-11-05); the numbers come from a scan of `src/` (see the
 end).
 
+Removed (round NOUPSCALE, 2026-12-12): the AI-upscaled texture sets (`[Graphics] texture_set`, PBRify / SeedVR2, the
+Options "Textures" row, the console's `textures`), their de-lit variant (`base.ts --delight`, `MapInfo::delit`), the HD
+menus (`[features] hd_ui`, `make_menu_level.ts --hd-ui`) and the CHORD surface-map generator. The game's own textures
+and menus are never replaced by processed copies: the maps beside them (`.pbr`, `.relief`) are side files. Passages
+below that describe those features are history.
+
 ## The goal
 
 1. **A native Vulkan backend** at parity with the Direct3D 9 one: the same frames, effects and UI, chosen at start-up,
@@ -2105,10 +2111,8 @@ pictures of whole streets - are stage 2 (counted by the survey below, not reliev
   snapping, in a grid (a whole building's front), its wall even, ribbons (glass all across) no lighter than the wall;
   and in the world (the level's own texture coordinates on its walls) a window must be 16 - 480 units wide and 20 - 480
   tall. Which textures: a material's first pass, not see-through, drawn mostly (60%) on walls (within 15 degrees of
-  upright), not mostly on skyline cards. The structure is found in a texture set's texels where one serves the
-  dictionary (the ini's set first, then any installed: SeedVR2's or PBRify's 4x texels give the windows' edges better)
-  and keyed to the original's checksum and content hash, as the surface maps are - the game finds it for the original
-  and any set alike. A dictionary whose sources (its bytes, the set's, the detector's version) are unchanged since its
+  upright), not mostly on skyline cards. The structure is found in the dictionary's own texels
+  and keyed to their checksum and content hash, as the surface maps are. A dictionary whose sources (its bytes, the detector's version) are unchanged since its
   file was made is skipped; `--pictures <folder>` writes each wall texture beside its height map (the structure drawn:
   grey the wall, dark in, light out; blue: no structure, left flat).
 - **The geometry: once, at load, on the processor** (`engine/gfx/facade_relief`, `render_pc/building_relief`) - the
@@ -5443,14 +5447,8 @@ tracing needed; with it the bake's sun (R4's fit) is the light the maps answer t
   maps are made again (the log says so per dictionary).
 - **Which generator.** The classical one (`classical.ts`): height = the band-passed luma (scales 1-8 texels x size /
   256, dark is low), normals by a Sobel filter x 3 x the texture's bump (below), roughness = the class's base ± half its range by
-  the local grain. CHORD (Ubisoft La Forge, SIGGRAPH Asia 2025) was the model candidate: its weights
-  (Hugging Face `Ubisoft/ubisoft-laforge-chord`, `chord_v1.safetensors`) are gated behind accepting Ubisoft's terms and
-  licensed for academic or research use only (the Ubisoft Machine Learning License, Research-Only - Copyleft; outputs
-  unclaimed) - so it is not fetched, shipped or run here: `--generator chord --chord <folder>` runs a player's own
-  set-up (`chord.ts`: its `test.py`, its maps read back, OpenGL normals turned to +v, the roughness clamped into the
-  class) and falls back to the classical maps per texture. "PBRnxt" (MIT) was not found. The classical generator is the
-  default and the only one measured. CHORD also expects 1024 x 1024 generated, tileable textures; THUG2's are 64 - 256
-  texels of DXT-compressed photo art.
+  the local grain. The classical generator is the only one (a neural candidate, CHORD, was dropped: research-only
+  weights, a GPU run before play).
 - **Which textures** (`classes.ts`, in order): skipped - smaller than 16 texels, environment maps (the sky pictures
   sphere-mapped on), textures used only as a later pass (overlays, light maps), decal passes, blended passes whose
   texture is see-through (> 10% of it under 0.9 alpha, the game's doubled alpha read: 128 is opaque), cut-outs (> 20%
@@ -5622,15 +5620,7 @@ Both act only on the draws `rt_pbr` lights with a surface map (`kSurfaceMap`, ne
   bilinear by `texelFetch` (the game's samplers often allow no mips). It flattens the shadows, occlusion and highlights
   painted into the 2004 colour maps toward the texture's average, leaving the fine detail, so the per-pixel and
   ray-traced lighting do the shading. In the shader: the player's files are not changed. Glass and water are left.
-  Per texture with a de-lit texture set (`base.ts --delight`: the pipeline's `hd_textures/delight.ts` took the painted
-  light out of some textures before upscaling - about 1% with its version 2, only where the evidence is clear): the
-  set's `set.json` lists each file's de-lit textures ("delit", checksums - `formats/texture_set_record.h`). As a
-  dictionary loads, its surface maps (`render_pc/surface_map_load.cpp`) take that file's list from
-  `texture_sets::delit_textures(set, file)` and attach each map with `MapInfo::delit`; `detail_draw` gives a texture
-  that came de-lit no `kDetailDelight` - one rule, in the key - and every other texture, in the same set too, keeps
-  the setting. A set switch reads the dictionaries again, so their maps carry the new set's lists. The settings model
-  has no rule for it: `rt_delight` stays in effect whatever set is chosen (Options: "textures that aren't already
-  flat"). `thug2_vulkan_pbr_check` draws the same texture listed and not listed; `thug2_format_check` reads a record.
+  (A de-lit texture set once listed textures that came de-lit and so skipped this; the sets are gone.)
 - **Off is as before.** With both off no key has `detail` set: every shader is the same - `thug2_ff_shader_check
   --no-gpu --surface --cel --motion --retro --dump` wrote 341,478 shaders byte-identical to main's. `--detail` (after
   `--surface`) adds every surface-mapped key with each of the three bit sets.
@@ -5893,8 +5883,7 @@ light face-on (the frame's unit).
   board (texture aa95b5e5 on the grey panel 9c046496): CLEAR's box dim blue, POURING's red - white before. The rule
   (engine/gfx/rt_world_paint.h, pure): a material drawn as a surface (its first pass's blend shows it -
   `blend_shows_surface`; round WORLDPAINT2: an added glow, a light pool, a subtracted shadow is light), its first
-  texture's colour - the game's own texture's, read from the game's dictionary when a texture set serves it (round
-  WORLDPAINT2: SeedVR2's upscales shift a grey texture's colour, Boston's 1dabab18 0.007 to 0.069) (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
+  texture's colour - the texture's own (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
   vertices joined into regions (shared triangles, and same-place corners of alike colour); a region is paint when its
   vertex colours are **even** (chromaticity spread <= 0.02, `kPaintSameColour`), **coloured** (saturation >= 0.03,
   `kPaintLeastSaturation`), **rare** around it (< 1% of the other materials' vertices within 200 units share its

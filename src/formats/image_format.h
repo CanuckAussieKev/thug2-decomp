@@ -11,7 +11,7 @@
 // An image (little-endian): a 32-byte header
 //   u32 id (0x9B: never swizzled - the memory loader only), u32 (not read), u32 width, u32 height (the texture's),
 //   u32 format (0: 32-bit, 2: 16-bit, 0x13: 8-bit with a palette; other values below 0x10: their bits with a
-//   palette), u32 (0; hd_ui's marker and scale in an upscaled image), u16 image width, u16 image height, u32 palette
+//   palette), u32 (0), u16 image width, u16 image height, u32 palette
 //   size (the file loader's: the memory loader always takes 0x400 bytes)
 // then the palette (palette formats only) and the texels: bits / 8 per texel, padded to 4 bytes - swizzled unless
 // the texture's sizes aren't both powers of two (then the image's sizes, as they are).

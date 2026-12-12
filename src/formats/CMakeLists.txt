@@ -19,7 +19,6 @@ add_library(thug2_formats STATIC
     detail_material_format.cpp
     surface_map_format.cpp
     relief_format.cpp
-    texture_set_record.cpp
     texture_format.cpp
     wave_format.cpp
 )

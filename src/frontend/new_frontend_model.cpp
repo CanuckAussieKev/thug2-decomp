@@ -979,7 +979,7 @@ ActStep Menu::change_option(int step, bool wrap)
         return {};
     }
     const int current = option_choice(option);
-    // (the next choice possible here - the settings model's: a texture set that isn't installed is passed over)
+    // (the next choice possible here - the settings model's: one it blocks is passed over)
     const options::RowState& state = option_state(option);
     const auto possible = [&state](int choice) {
         return std::cmp_greater_equal(choice, state.possible.size()) || core::at(state.possible, choice);

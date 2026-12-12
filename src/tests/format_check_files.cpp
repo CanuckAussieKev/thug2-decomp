@@ -29,7 +29,6 @@
 #include "formats/anim_format.h"
 #include "formats/face_skin_format.h"
 #include "formats/font_format.h"
-#include "formats/hd_ui_format.h"
 #include "formats/image_format.h"
 #include "formats/scene_format.h"
 #include "formats/skeleton_format.h"
@@ -508,9 +507,9 @@ void check_image(const std::string& name, const uint8_t* data, size_t size)
         check(header.palette_size <= image_format::kPaletteCapacity, name + ": the palette fits the loaders' 0x400");
     }
     // every game image is one the loaders take (image_format::plan_image - the format decoded, the bytes inside the
-    // texture's level; HD UI's DXT1 images are loaded by their own path)
+    // texture's level)
     image_format::ImagePlan plan;
-    check(image_format::plan_image(header, false, &plan) || header.format == hd_ui_format::kFormatDxt1,
+    check(image_format::plan_image(header, false, &plan),
           name + ": a format and size the loaders take");
     // every face the game has passes the network's face check (formats/face_skin_format.h: what 0x7E may carry)
     if (name.find("faces") != std::string::npos && size == face_skin_format::kImageBytes) {
@@ -1016,7 +1015,7 @@ constexpr size_t kFontMapEntryBytes = 6;
 // --- fonts (.fnt) -------------------------------------------------------------------------------------------------
 
 struct FontStats {
-    int files = 0, glyphs = 0, specials = 0, specials_past_map = 0, hd_pages = 0;
+    int files = 0, glyphs = 0, specials = 0, specials_past_map = 0;
 };
 
 FontStats& font_stats()
@@ -1038,18 +1037,14 @@ void check_font(const std::string& name, const uint8_t* data, size_t size)
     check(font_format::read_glyph_entries(reader, header.glyph_count, entries), name + ": character map");
     font_format::Page page;
     check(font_format::read_page(reader, &page), name + ": page");
-    const uint32_t scale =
-        hd_ui_format::font_scale(page.hd_mark, page.hd_scale); // (an upscaled page: not in the game's data)
-    const bool hd = scale != 1;
     const uint64_t texels = font_format::texel_count(page);
-    reader.skip(static_cast<size_t>(hd ? texels * 4 : texels + font_format::kPaletteSize));
+    reader.skip(static_cast<size_t>(texels + font_format::kPaletteSize));
     std::vector<font_format::GlyphRect> rects(font_format::kMaxGlyphs);
     check(font_format::read_glyph_rects(reader, header.glyph_count, rects), name + ": glyph rectangles");
     if (!reader.ok()) {
         return;
     }
     font_stats().glyphs += header.glyph_count;
-    font_stats().hd_pages += static_cast<int>(hd);
     check(reader.remaining() == 0, name + ": the rectangles end at the file's end");
     for (int i = 0; i < header.glyph_count; ++i) {
         if (header.format == 1 && glyph_code(core::at(entries, i)) < 0) {
@@ -1059,15 +1054,15 @@ void check_font(const std::string& name, const uint8_t* data, size_t size)
                 ++font_stats().specials_past_map;
             }
         }
-        check(static_cast<uint32_t>(core::at(rects, i).x + core::at(rects, i).w) <= page.width / scale &&
-                  static_cast<uint32_t>(core::at(rects, i).y + core::at(rects, i).h) <= page.height / scale,
+        check(static_cast<uint32_t>(core::at(rects, i).x + core::at(rects, i).w) <= page.width &&
+                  static_cast<uint32_t>(core::at(rects, i).y + core::at(rects, i).h) <= page.height,
               name + ": glyph " + std::to_string(i) + " within the page");
     }
     // the original's reading in place: the count at +8, the map from +0x14, the page header after it, the
     // rectangles after the texels and palette
     const std::span<const uint8_t> bytes(data, size);
-    bool same = hd; // (an upscaled page isn't read in place)
-    if (!hd) {
+    bool same = false;
+    {
         const size_t page_header = 0x14 + (static_cast<size_t>(header.glyph_count) * 6);
         const uint32_t width = core::at(bytes, page_header + 4) | core::at(bytes, page_header + 5) << 8;
         const uint32_t height = core::at(bytes, page_header + 6) | core::at(bytes, page_header + 7) << 8;
@@ -1081,12 +1076,12 @@ void check_font(const std::string& name, const uint8_t* data, size_t size)
                             core::at(entries, i).codes.data(), 4) == 0;
         }
     }
-    check(hd || same, name + ": as read in place");
+    check(same, name + ": as read in place");
     util::ByteReader cut(data, size - 1);
     font_format::read_header(cut, &header);
     font_format::read_glyph_entries(cut, header.glyph_count, entries);
     font_format::read_page(cut, &page);
-    cut.skip(static_cast<size_t>(hd ? texels * 4 : texels + font_format::kPaletteSize));
+    cut.skip(static_cast<size_t>(texels + font_format::kPaletteSize));
     check(!font_format::read_glyph_rects(cut, header.glyph_count, rects), name + ": cut short");
 }
 
@@ -1383,8 +1378,8 @@ int run(const std::filesystem::path& data)
                 "skins %d (%d strip breaks)\n",
                 scene_stats().files, scene_stats().materials, scene_stats().sectors, scene_stats().meshes, scene_stats().skinned_meshes,
                 scene_stats().trailing, scene_stats().skins, scene_stats().breaks);
-    text::print("fonts: %d (%d glyphs; %d special glyphs, %d past the special map; %d upscaled pages)\n", font_stats().files,
-                font_stats().glyphs, font_stats().specials, font_stats().specials_past_map, font_stats().hd_pages);
+    text::print("fonts: %d (%d glyphs; %d special glyphs, %d past the special map)\n", font_stats().files,
+                font_stats().glyphs, font_stats().specials, font_stats().specials_past_map);
     text::print("sound effects: %d (%d looping; %d with less data than they decode, %d formats past 0x14 bytes);"
                 " format sizes:",
                 wave_stats().files, wave_stats().looping, wave_stats().short_data, wave_stats().long_format);

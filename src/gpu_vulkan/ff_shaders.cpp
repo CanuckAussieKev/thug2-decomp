@@ -1086,8 +1086,7 @@ void cel_lighting(std::string& out, const FragmentKey& key)
 //     toward the kind's (material.x by material.w) plus the detail's swing x material.y x w; stage 0's colour x
 //     mix(1, A x 2, w) - its luminance only, so the colour stays the texture's; the specular tinted by the texel's colour
 //     by the kind's metalness (material.z).
-// (The block's `delight` vector is unused since rt_delight was retired - the de-lit texture sets take the painted light
-// out offline; kept so the block's layout stays.)
+// (The block's `delight` vector is unused since rt_delight was retired; kept so the block's layout stays.)
 constexpr const char* kDetailBlock = R"(layout(set = 0, binding = 15, std140) uniform DetailUniforms {
     vec4 scale;
     vec4 material;

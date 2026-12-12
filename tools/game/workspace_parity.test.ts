@@ -43,43 +43,35 @@ test("capabilities reads what the game's start-up line finds", () => {
         ["Data\\levels\\BO\\BO.tex.Xbx.relief", 1, 0],
         ["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.pbr", 1, 0],
         ["thug2-decomp-materials.t2dm", 1, 0],
-        ["thug2-decomp-textures\\seedvr2\\a.dds", 1, 0],
-        ["thug2-decomp-textures\\pbrify\\a.dds", 1, 0],
     ]);
-    assert.equal(
-        capabilities(found),
-        "surface maps found, material library found, texture sets pbrify seedvr2, building relief files found",
-    );
-    assert.equal(
-        capabilities(listing([])),
-        "surface maps none, material library none, texture sets none, building relief files none",
-    );
+    assert.equal(capabilities(found), "surface maps found, material library found, building relief files found");
+    assert.equal(capabilities(listing([])), "surface maps none, material library none, building relief files none");
     assert.equal(
         capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.pbr", 1, 0]])),
-        "surface maps found for the models only - none for the levels, material library none, texture sets none, building relief files none",
+        "surface maps found for the models only - none for the levels, material library none, building relief files none",
     );
 });
 
 test("parseSidecarSettings: values, defaults, (empty), arrows; not the running lines", () => {
     const text = [
-        "running texture set:                             seedvr2",
-        "Graphics texture_set:                            seedvr2",
+        "running renderer:                                vulkan",
+        "Graphics msaa:                                   4",
         "Graphics rt_tonemap:                             2 (default)",
         "Graphics rt_relit:                               1 -> 1 (On - needed by Time of day)",
         "Graphics frame_generation_provider:              auto (default) -> not in effect (Needs Frame generation)",
         "Graphics rt_grade_lut:                           (empty) (default)",
         "Graphics tod_levels:                             (empty)",
-        "features hd_ui:                                  1",
+        "features mouse_menus:                            1",
         "debug collision_events:                          1",
     ].join("\r\n");
     assert.deepEqual(parseSidecarSettings(text), [
-        { section: "graphics", key: "texture_set", value: "seedvr2" },
+        { section: "graphics", key: "msaa", value: "4" },
         { section: "graphics", key: "rt_tonemap", value: null },
         { section: "graphics", key: "rt_relit", value: "1" },
         { section: "graphics", key: "frame_generation_provider", value: null },
         { section: "graphics", key: "rt_grade_lut", value: null },
         { section: "graphics", key: "tod_levels", value: "" },
-        { section: "features", key: "hd_ui", value: "1" },
+        { section: "features", key: "mouse_menus", value: "1" },
         { section: "debug", key: "collision_events", value: "1" },
     ]);
 });
@@ -88,7 +80,7 @@ test("settingsFor: the main ini taken whole, the workspace's window and test key
     const ws =
         "[features]\r\nautomation=1\r\nstart_level=sch\r\n[Graphics]\r\nResolutionX=1280\r\nResolutionY=720\r\nrt_tonemap=0\r\nWindowDisplay=2\r\n";
     const main =
-        "[features]\r\nhd_ui=1\r\n[Graphics]\r\nResolutionX=2560\r\nResolutionY=1440\r\nBorderless=1\r\ntod=night\r\n";
+        "[features]\r\nmouse_menus=1\r\n[Graphics]\r\nResolutionX=2560\r\nResolutionY=1440\r\nBorderless=1\r\ntod=night\r\n";
     const out = settingsFor(ws, { ini: main });
     assert.equal(getIniValue(out, "Graphics", "ResolutionX"), "1280");
     assert.equal(getIniValue(out, "Graphics", "WindowDisplay"), "2");
@@ -98,7 +90,7 @@ test("settingsFor: the main ini taken whole, the workspace's window and test key
     assert.equal(getIniValue(out, "features", "start_level"), "sch");
     assert.equal(getIniValue(out, "features", "automation"), "1");
     assert.equal(getIniValue(out, "features", "mute_audio"), "1");
-    assert.equal(getIniValue(out, "features", "hd_ui"), "1");
+    assert.equal(getIniValue(out, "features", "mouse_menus"), "1");
 });
 
 test("settingsFor: a sidecar's settings over the workspace's ini - defaults taken out", () => {

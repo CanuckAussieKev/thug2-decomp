@@ -220,13 +220,6 @@ std::vector<Decl> declarations()
             .need(has(Cap::kRayQueries))
             .need(has(Cap::k64Bit))
             .restart(t::kRestartDevice),
-        // (engine/gfx/texture_sets.h: the upscaled sets tools/pipeline/hd_textures/base.ts installs - offered when installed)
-        gfx("texture_set", K::kChoice, "original")
-            .tab(G::kGraphics, t::kOptTextureSet, t::kOptTextureSetHelp)
-            .pick({c("original", t::kTextureSetOriginal),
-                   {.value = "pbrify", .label = "PBRify", .needs = {{.cond = installed("pbrify"), .reason = t::kNotInstalled}}},
-                   {.value = "seedvr2", .label = "SeedVR2", .needs = {{.cond = installed("seedvr2"), .reason = t::kNotInstalled}}}})
-            .live(O::kTextures),
         gfx("max_fps", K::kChoice, "0")
             .tab(G::kGraphics, t::kOptMaxFps, t::kOptMaxFpsHelp)
             .pick({c("0", t::kMaxFpsOriginal), c("120", "120"), c("144", "144"), c("165", "165"), c("240", "240"), c("uncapped", t::kMaxFpsUncapped)})
@@ -470,8 +463,7 @@ std::vector<Decl> declarations()
         // (the material library makes it fuller; without it each surface's kind still comes from its surface map)
         gfx("rt_detail", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDetail, t::kOptDetailHelp).need(on("rt_pbr")).live(E::kDetail),
         gfx("rt_detail_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        // (the offline relit data: the light painted into textures is taken out offline, by the de-lit texture sets -
-        // tools/pipeline/hd_textures --delight -, not at draw time)
+        // (the offline relit data, not draw-time de-lighting)
         gfx("rt_delight", K::kSwitch, "0").retire(t::kRetired),
         gfx("rt_delight_strength", K::kNumber, "0.5").retire(t::kRetired),
         // (added for the characters: their surface maps, skin, cloth and hair - on top of rt_pbr)
@@ -1036,7 +1028,6 @@ std::vector<Decl> declarations()
         gfx("fsr_version", K::kNumber, "0").need(fsr_upscaling(), t::kNeedsFsr).live(O::kDisplay),
 
         // ===== Interface, Gameplay, Online, Mods, Sound: the game's features ([features] and others)
-        feature("hd_ui", K::kSwitch, "0").tab(G::kInterface, t::kOptHdUi, t::kOptHdUiHelp).restart(t::kRestartMenus),
         feature("mouse_menus", K::kSwitch, "1").tab(G::kInterface, t::kOptMouse, t::kOptMouseHelp).live(O::kSwitch),
         feature("loading_console", K::kSwitch, "1").tab(G::kInterface, t::kOptLoadingConsole, t::kOptLoadingConsoleHelp).live(O::kSelf),
         // (game/front_end/live_pause.h)

@@ -17,10 +17,9 @@
 //   --port <game>=<folder>     a game to import levels from (thps2 thps3 thps4 thug1 thaw thp8 thpg), or just <folder>
 //                              (detected); repeat for more. --levels <game>=a,b the levels (default: the converter's)
 //   --compat thugpro|none      the converters' compatibility profile (default thugpro)
-//   --ui-upscale               the menus' art upscaled 4x (default off; fetches Real-ESRGAN once: needs the network)
 //   --thaw-bmx                 (Anteara Mod is always installed: the game's own setting turns it on)
 //   --no-surface-maps  --no-building-relief  --detail-materials [--detail-cache <folder>]  --map-levels bo,au
-//   --no-lights  --lights-from <folder>  --no-unpack  --with-pdb  --settings <file.json>  --textures <model>
+//   --no-lights  --lights-from <folder>  --no-unpack  --with-pdb  --settings <file.json>
 //   --offline                  steps that need the network don't run (one that finds its files there is done)
 //   --json                     plan: the plan as one JSON object
 //
@@ -46,7 +45,6 @@ const OPTIONS = {
     port: { type: "string", multiple: true },
     levels: { type: "string", multiple: true },
     compat: { type: "string" },
-    "ui-upscale": { type: "boolean" },
     "thaw-bmx": { type: "boolean" },
     "no-surface-maps": { type: "boolean" },
     "no-building-relief": { type: "boolean" },
@@ -58,7 +56,6 @@ const OPTIONS = {
     "no-unpack": { type: "boolean" },
     "with-pdb": { type: "boolean" },
     settings: { type: "string" },
-    textures: { type: "string" },
     offline: { type: "boolean" },
     json: { type: "boolean" },
     "reserve-gb": { type: "string" },

@@ -13,7 +13,6 @@
 #include "engine/config/settings_state.h"
 #include "engine/file/data_overlay.h"
 #include "engine/file/disk.h"
-#include "engine/gfx/texture_sets.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
 #ifdef THUG2_VULKAN
@@ -98,14 +97,13 @@ FoundCapabilities find(int device_index)
     // (added by building relief: tools/pbr_maps/building_relief.ts writes them beside the level dictionaries)
     caps.relief_maps = has_files(game + "Data\\levels", 1, kReliefSuffix) ||
                        has_files(frontend::data_overlay::get_folder() + "\\levels", 1, kReliefSuffix);
-    caps.texture_sets = render::texture_sets::installed_sets();
-    get_log("settings: capabilities - %s%s, ray tracing %s, %s, surface maps %s, material library %s, %zu texture set(s), "
+    get_log("settings: capabilities - %s%s, ray tracing %s, %s, surface maps %s, material library %s, "
             "building relief files %s",
             caps.gpu.empty() ? "no Vulkan device" : caps.gpu.c_str(),
             caps.rtx > 0 ? (" (RTX " + std::to_string(caps.rtx) + " series)").c_str() : "",
             caps.ray_queries ? "possible" : "not possible", caps.x64 ? "64-bit" : "32-bit",
             level_maps ? "found" : model_maps ? "found for the models only - none for the levels" : "none",
-            caps.material_library ? "found" : "none", caps.texture_sets.size(),
+            caps.material_library ? "found" : "none",
             caps.relief_maps ? "found" : "none");
     return found;
 }
