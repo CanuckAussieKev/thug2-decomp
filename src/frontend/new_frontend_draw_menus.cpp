@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -21,6 +22,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/maths/maths.h"
+#include "base/maths/trig.h"
 #include "frontend/new_frontend_draw_internal.h"
 
 namespace frontend::new_frontend::paint {
@@ -149,16 +151,95 @@ void colour_track(Ctx& ctx, const mirror::View& v, const mirror::Row& row, bool 
     }
 }
 
-// A row's value at the column's right (the selected row's in the house colour), unless its label reaches it.
-void draw_row_value(Ctx& ctx, const RowStyle& rs, Style& value, const mirror::Row& row, float top, bool selected)
+// A row's value (the selected row's in the house colour) - always shown: at the column's right on the label's line, or
+// (`under`) on a line of its own under the label (list_layout decides which keeps it clear of every label).
+void draw_row_value(Ctx& ctx, const RowStyle& rs, Style& value, const mirror::Row& row, float top, bool selected,
+                    bool under)
 {
-    const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top + rs.row_pad_top_), rs.line_height_);
     value.colour = selected ? Menu::kHouseYellow : kMuted;
-    const float value_x = ctx.f->get_x(kColumnInner) - get_measure(value, *ctx.f, row.value.c_str());
-    if (ctx.f->get_x(rs.text_x_) + get_measure(rs.name, *ctx.f, row.label.c_str()) + ctx.f->current_s(kLabelValueGap) <
-        value_x) {
-        draw_text(ctx.dl, value, *ctx.f, {.x = value_x, .y = base}, row.value.c_str());
+    if (under) {
+        const float line_top = top + rs.row_pad_top_ + (rs.name.css * rs.line_height_);
+        draw_text(ctx.dl, value, *ctx.f,
+                  {.x = ctx.f->get_x(rs.text_x_), .y = datum(value, *ctx.f, ctx.f->get_y(line_top), kTextLineHeight)},
+                  row.value.c_str());
+        return;
     }
+    const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top + rs.row_pad_top_), rs.line_height_);
+    const float value_x = ctx.f->get_x(kColumnInner) - get_measure(value, *ctx.f, row.value.c_str());
+    draw_text(ctx.dl, value, *ctx.f, {.x = value_x, .y = base}, row.value.c_str());
+}
+
+// How a plain list lays out its rows (round EDITTRICKS - a row's value was dropped where its label reached it, and the
+// selected row's tilted label ran into the row above's value): the main menu's type while there are few rows and they
+// fit, else the level list's; each value beside its label at the column's right while every label clears it - the
+// selected one slid right in its cut, and its tilt rising toward the row above, so clear of that row's value too -,
+// else every value on a line of its own under its label, the rows spaced so the tilt clears the line above.
+struct ListLayout {
+    RowStyle rs;
+    float row_h = 0.0F;
+    bool big = false;
+    bool values_under = false;
+};
+
+ListLayout list_layout(Ctx& ctx, const mirror::View& v)
+{
+    const Style value_probe = mono12(kMuted, false);
+    const size_t count = v.rows.size();
+    std::vector<float> value_w(count, 0.0F);
+    bool any_value = false;
+    for (size_t i = 0; i < count; ++i) {
+        const mirror::Row& row = core::at(v.rows, i);
+        if (!row.value.empty()) {
+            core::at(value_w, i) = get_measure(value_probe, *ctx.f, row.value.c_str()) / ctx.f->current_s(1.0F);
+            any_value = true;
+        }
+    }
+    // (the right end of row i's label - with the selected row's cut and slide where a value is near)
+    auto label_right = [&](const RowStyle& style, size_t i, bool selected) {
+        return style.text_x_ + (get_measure(style.name, *ctx.f, core::at(v.rows, i).label.c_str()) / ctx.f->current_s(1.0F)) +
+               (selected ? style.cut_right_pad_ + kRowSlideDistance : 0.0F);
+    };
+    auto fits_beside = [&](const RowStyle& style) {
+        for (size_t i = 0; i < count; ++i) {
+            const bool own = core::at(value_w, i) > 0.0F;
+            const bool above = i > 0 && core::at(value_w, i - 1) > 0.0F;
+            if (!own && !above) {
+                if (label_right(style, i, false) > kColumnInner + kRowFitSlack) {
+                    return false;
+                }
+                continue;
+            }
+            float clear = kColumnInner;
+            clear = own ? std::min(clear, kColumnInner - core::at(value_w, i)) : clear;
+            clear = above ? std::min(clear, kColumnInner - core::at(value_w, i - 1)) : clear;
+            if (label_right(style, i, true) + kLabelValueGap > clear) {
+                return false;
+            }
+        }
+        return true;
+    };
+    ListLayout layout;
+    if (ints::as_signed(count) <= kListBigRows && fits_beside(main_row_style())) {
+        layout.rs = main_row_style();
+        layout.row_h = kMainRowHeight + 2.0F;
+        layout.big = true;
+        return layout;
+    }
+    layout.rs = level_row_style();
+    layout.row_h = kLevelRowHeight;
+    if (!any_value || fits_beside(layout.rs)) {
+        return layout;
+    }
+    // (values under their labels: a line for the value, and room for the selected label's tilt - at its right end it
+    // rises by its distance from the pivot at the column's left times the tilt's tangent)
+    float widest = kColumnLeft;
+    for (size_t i = 0; i < count; ++i) {
+        widest = std::max(widest, label_right(layout.rs, i, true));
+    }
+    const float rise = (widest - kColumnLeft) * std::tan(kRowTiltDegrees * maths::kPi / kDegreesPerHalfTurn);
+    layout.values_under = true;
+    layout.row_h = kLevelRowHeight + (kNoteTextSize * kTextLineHeight) + rise;
+    return layout;
 }
 
 // An editor's view (the skater, the park) keeps the right: only the selected item's value over the hints.
@@ -197,23 +278,10 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     const float rule = get_header(ctx, {.x = kColumnInner, .y = 40.0F},
                                   v.title.empty() ? text_tools::kTitleMenu : v.title.c_str(), true, nullptr);
     const int row_count = static_cast<int>(v.rows.size());
-    bool big = row_count <= kListBigRows;
-    if (big) {
-        // (big type only while every label - and its value, when it has one - fits the column)
-        const RowStyle probe = main_row_style();
-        const Style probe_value = mono12(kMuted, false);
-        for (const mirror::Row& row : v.rows) {
-            float need = ctx.f->current_s(probe.text_x_) + get_measure(probe.name, *ctx.f, row.label.c_str());
-            if (!row.value.empty()) {
-                need += ctx.f->current_s(kLabelValueGap) + get_measure(probe_value, *ctx.f, row.value.c_str());
-            }
-            if (need > ctx.f->current_s(kColumnInner + kRowFitSlack)) {
-                big = false;
-            }
-        }
-    }
-    const RowStyle rs = big ? main_row_style() : level_row_style();
-    const float row_h = big ? kMainRowHeight + 2.0F : kLevelRowHeight;
+    const ListLayout layout = list_layout(ctx, v);
+    const RowStyle& rs = layout.rs;
+    const float row_h = layout.row_h;
+    const bool big = layout.big;
     const float list_top = rule + (big ? 36.0F : 20.0F);
     const float list_bottom = 620.0F;
     const int fit = std::max(1, static_cast<int>((list_bottom - list_top) / row_h));
@@ -244,9 +312,9 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
         get_row(ctx, rs, top, pad2(i + 1).c_str(), row.label.c_str(),
                 {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
         if (!row.value.empty()) {
-            draw_row_value(ctx, rs, value, row, top, i == v.selected);
+            draw_row_value(ctx, rs, value, row, top, i == v.selected, layout.values_under);
         }
-        if (row.track > 0 && row.focusable) {
+        if (row.track > 0 && row.focusable && !layout.values_under) {
             // (between the label and the number: from past the widest label to a fixed width, at most; a selected row's
             // label sits in its cut, shifted right by Row's 24 px - the track starts past the cut's end)
             const float value_w =
