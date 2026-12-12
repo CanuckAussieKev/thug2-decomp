@@ -105,7 +105,8 @@ Writes choose_enhanced(const IniValues& ini, int level);                    // e
 Writes change_setting(const IniValues& ini, const char* key, const char* value); // one setting changed
 Writes change_settings(const IniValues& ini, const Writes& made);                // several
 // (round LIVELOOK) The other look than `ini`'s, as writes (the look-compare key - app/look_compare.h): Classic from
-// Enhanced; from Classic, Enhanced with every group at `enhanced_level` (the recommendation's).
+// Enhanced; from Classic, Enhanced with every group at `enhanced_level` (the recommendation's; Low at least - as the
+// Options screen's look row).
 Writes other_look(const IniValues& ini, int enhanced_level);
 
 // The ini's level key's level for the group (kCustom: none stored).

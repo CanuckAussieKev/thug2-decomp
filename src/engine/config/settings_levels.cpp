@@ -584,7 +584,7 @@ Writes change_setting(const IniValues& ini, const char* key, const char* value)
 
 Writes other_look(const IniValues& ini, int enhanced_level)
 {
-    return look_of(ini) == 0 ? choose_enhanced(ini, enhanced_level) : choose_classic(ini);
+    return look_of(ini) == 0 ? choose_enhanced(ini, std::max(kLow, enhanced_level)) : choose_classic(ini);
 }
 
 namespace {

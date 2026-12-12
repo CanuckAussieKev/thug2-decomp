@@ -217,8 +217,8 @@ std::vector<Decl> declarations()
         gfx("graphics_preset", K::kChoice, "")
             .pick({c("", t::kPresetCustom), c("original", t::kPresetOriginal), c("high", t::kPresetHigh), c("ultra", t::kPresetUltra)})
             .preset(),
-        // (the graphics levels - settings_levels.h: the look, and each group's level; the screen writes them, the values
-        // decide: a level whose values the settings don't have reads Custom)
+        // (the graphics levels - settings_levels.h: the look, and each group's level; a group at a named level takes that
+        // level's values - follow_levels -, one at Custom its settings' own)
         gfx("look", K::kChoice, "enhanced")
             .tab(G::kGraphics, t::kOptLook, t::kOptLookHelp)
             .pick({c("classic", t::kLookClassic), c("enhanced", t::kLookEnhanced)})
