@@ -55,19 +55,6 @@ bool same_text(const std::string& a, const std::string& b)
     return a.size() == b.size() && _stricmp(a.c_str(), b.c_str()) == 0;
 }
 
-// Two ini values the same ("1.50" and "1.5" are).
-bool same_value(const std::string& a, const std::string& b)
-{
-    if (same_text(a, b)) {
-        return true;
-    }
-    char* end_a = nullptr;
-    char* end_b = nullptr;
-    const double number_a = std::strtod(a.c_str(), &end_a);
-    const double number_b = std::strtod(b.c_str(), &end_b);
-    return !a.empty() && !b.empty() && *end_a == '\0' && *end_b == '\0' && number_a == number_b;
-}
-
 // The file's keys of a section, in the file's order (comment lines left out by Windows).
 IniSection read_section(const char* section)
 {
@@ -85,16 +72,6 @@ IniSection read_section(const char* section)
         keys.emplace_back(trimmed(line.substr(0, equals)), trimmed(line.substr(equals + 1)));
     }
     return keys;
-}
-
-const std::string* find_key(const IniSection& keys, const std::string& key)
-{
-    for (const auto& entry : keys) {
-        if (same_text(entry.first, key)) {
-            return &entry.second;
-        }
-    }
-    return nullptr;
 }
 
 struct StartSettings {
@@ -115,8 +92,8 @@ std::string shown(const std::string& value) { return value.empty() ? "(empty)" :
 
 // One setting of the model (engine/config/settings_model.h): its value as asked (the ini's, or its default - then
 // marked), what is in effect when that differs - the effective value, or "not in effect" - with the model's reason, and
-// for a setting read once at start-up that the ini has changed since, what the game started with.
-void add_setting(Fields* out, const config::Setting& setting, const config::Resolved& now, const IniSection& at_start)
+// for one that waits for the next start, what the game runs (config::waits_for_restart).
+void add_setting(Fields* out, const config::Setting& setting, const config::Resolved& now)
 {
     if (setting.apply == config::Apply::kPreset) {
         return; // (graphics_preset: not a key of its own)
@@ -134,29 +111,27 @@ void add_setting(Fields* out, const config::Setting& setting, const config::Reso
     for (const std::string& limit : now.limits) {
         text += " [limited: " + limit + "]";
     }
-    if (setting.apply == config::Apply::kRelaunch) {
-        const std::string* started = find_key(at_start, setting.key);
-        const std::string then = started != nullptr ? *started : std::string(setting.fallback);
-        if (!same_value(now.set ? now.asked : std::string(setting.fallback), then) && started != nullptr) {
-            text += " - changed since the start, running " + shown(then);
-        }
+    // (round CLASSICLOOK: what waits for the next start, as the settings model has it - a start-up setting changed
+    // since, or a look setting kept with the look)
+    std::string runs;
+    if (config::waits_for_restart(setting, config::current_inputs().ini, &runs)) {
+        text += std::string(setting.apply == config::Apply::kRelaunch ? " - changed since the start" : " - waits with the look") +
+                ", running " + shown(runs);
     }
     out->emplace_back(std::string(setting.section) + " " + setting.key, text);
 }
 
 // [section]'s settings: the model's in its order, then the ini's keys the model doesn't know.
 struct SectionKeys {
-    const IniSection* now;      // the file's keys now
-    const IniSection* at_start; // as the game started
+    const IniSection* now; // the file's keys now
 };
 void add_section(Fields* out, const char* section, const SectionKeys& keys, const config::Resolution& now)
 {
     const IniSection& now_keys = *keys.now;
-    const IniSection& at_start = *keys.at_start;
     const std::vector<config::Setting>& all = config::settings();
     for (size_t i = 0; i < all.size() && i < now.items.size(); ++i) {
         if (same_text(core::at(all, i).section, section)) {
-            add_setting(out, core::at(all, i), core::at(now.items, i), at_start);
+            add_setting(out, core::at(all, i), core::at(now.items, i));
         }
     }
     for (const auto& [key, value] : now_keys) {
@@ -228,12 +203,14 @@ void add_running(Fields* out)
         add("art style", render::vulkan::art_style_name(cel ? render::vulkan::ArtStyle::kCel : style));
         // (path tracing, stage 4) who lights the lamps now: ReSTIR DI (its passes so far, its lights) when it lit the
         // last view drawn - after a live switch to the lamps pass the passes so far stay counted but it lights nothing
+        // (round CLASSICLOOK: without ray tracing none of the passes below runs - the original's lighting alone)
+        const bool tracing = render::rt::ray_tracing() != nullptr;
         const render::vulkan::RestirStats restir = render::vulkan::restir_stats();
         add("direct light", restir.lighting
                                 ? text::format("ReSTIR DI (%llu passes; %u lamps, %u emitting triangles; %.3f ms at %ux%u)",
                                                static_cast<unsigned long long>(restir.passes), restir.lamps,
                                                restir.listed, restir.gpu_ms, restir.gpu_width, restir.gpu_height)
-                                : std::string("the lamps pass"));
+                                : std::string(tracing ? "the lamps pass" : "the game's own (no ray tracing)"));
         // (path tracing, stage 5) who lit the indirect light: ReSTIR GI's passes so far, its list
         const render::vulkan::RestirGiStats gi = render::vulkan::restir_gi_stats();
         add("indirect light", gi.passes > 0
@@ -241,7 +218,8 @@ void add_running(Fields* out)
                                                  static_cast<unsigned long long>(gi.passes), gi.lights,
                                                  static_cast<unsigned long long>(gi.sky_grids), gi.gpu_ms, gi.gpu_width,
                                                  gi.gpu_height)
-                                  : std::string("the light store's sky and bounce, the occlusion and reflections passes"));
+                                  : std::string(tracing ? "the light store's sky and bounce, the occlusion and reflections passes"
+                                                        : "none (no ray tracing)"));
     }
 #endif
     if (scale.on && gpu.device_made()) {
@@ -278,13 +256,12 @@ public:
     {
         out->title = "settings";
         add_running(&out->fields);
-        const StartSettings& start = start_settings();
         const IniSection graphics = read_section(build_info::kGraphics);
         const IniSection features = read_section("features");
         // (the ini as it is now through the settings model: what is in effect on this machine, and why not)
         const config::Resolution now = config::current();
-        add_section(&out->fields, build_info::kGraphics, {.now = &graphics, .at_start = &start.graphics}, now);
-        add_section(&out->fields, "features", {.now = &features, .at_start = &start.features}, now);
+        add_section(&out->fields, build_info::kGraphics, {.now = &graphics}, now);
+        add_section(&out->fields, "features", {.now = &features}, now);
         // ([debug]: the keys that are on)
         for (const auto& [key, value] : read_section("debug")) {
             if (value != "0" && !value.empty()) {

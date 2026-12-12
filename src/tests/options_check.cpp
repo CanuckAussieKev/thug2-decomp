@@ -22,6 +22,7 @@
 #include <ios>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <span>
@@ -402,6 +403,48 @@ void check_live()
         expect(!set.starts_with("\xEF\xBB\xBF"), "no byte-order mark added");
     }
     std::printf("settings read only at start-up (they say why):\n%s", restarts.c_str());
+}
+
+// (round CLASSICLOOK) The look never runs half old, half new: choosing Classic while the game runs ray tracing keeps the
+// whole ray-traced look until the next start (ray tracing is read only at start-up); putting ray tracing back lets the
+// look go (settings_levels.h running_ini - what the settings state runs).
+void check_look_waits()
+{
+    namespace levels = config::levels;
+    const auto slot = [](const char* key) { return config::ini_slot("Graphics", key); };
+    const config::Setting& sun = core::at(config::settings(), config::find("Graphics", "rt_sun"));
+    const config::Setting& tracing = core::at(config::settings(), config::find("Graphics", "ray_tracing"));
+    const config::Setting& fps = core::at(config::settings(), config::find("Graphics", "show_fps"));
+    const config::Setting& upscaler = core::at(config::settings(), config::find("Graphics", "upscaler"));
+    expect(levels::in_look(sun) && levels::in_look(tracing) && levels::in_look(upscaler) && !levels::in_look(fps),
+           "the look: the groups with levels and what choosing a look writes");
+    std::optional<config::IniValues> held;
+    const config::IniValues start = {{slot("ray_tracing"), "1"}, {slot("rt_sun"), "1"}, {slot("show_fps"), "0"}};
+    const config::IniValues ran = levels::running_ini(start, start, {}, &held);
+    const auto runs = [&slot](const config::IniValues& ini, const char* key) {
+        const auto found = ini.find(slot(key));
+        return found == ini.end() ? std::string() : found->second;
+    };
+    expect(!held && runs(ran, "rt_sun") == "1", "the start: nothing waits");
+    const config::IniValues classic = {{slot("ray_tracing"), "0"}, {slot("rt_sun"), "0"}, {slot("show_fps"), "1"}};
+    const config::IniValues waiting = levels::running_ini(classic, start, ran, &held);
+    expect(held.has_value() && runs(waiting, "ray_tracing") == "1" && runs(waiting, "rt_sun") == "1",
+           "Classic chosen while ray tracing runs: the whole ray-traced look runs on until the next start");
+    std::string running_value;
+    expect(levels::waits(tracing, classic, waiting, &running_value) && running_value == "1", "ray tracing waits for the next start");
+    expect(levels::waits(sun, classic, waiting, &running_value) && running_value == "1", "the sun waits with the look");
+    expect(runs(waiting, "show_fps") == "1" && !levels::waits(fps, classic, waiting, nullptr),
+           "a setting outside the look is put to use at once");
+    // (another look change while it waits: waits too, against the look as it ran - not the one chosen since)
+    config::IniValues retuned = classic;
+    retuned[slot("rt_sun")] = "1";
+    retuned[slot("rt_dof")] = "1";
+    const config::IniValues still = levels::running_ini(retuned, start, waiting, &held);
+    expect(runs(still, "rt_dof").empty() && runs(still, "rt_sun") == "1", "a look setting changed while the look waits: waits too");
+    const config::IniValues back = {{slot("ray_tracing"), "1"}, {slot("rt_sun"), "0"}, {slot("show_fps"), "1"}};
+    const config::IniValues let_go = levels::running_ini(back, start, still, &held);
+    expect(!held && runs(let_go, "rt_sun") == "0" && !levels::waits(sun, back, let_go, nullptr),
+           "ray tracing put back: the look is let go - every setting as the ini has it, at once");
 }
 
 void check_ini()
@@ -1329,6 +1372,15 @@ void check_levels()
                original.value("tod") == "level" && original.value("rt_tonemap") == "0" && original.value("DisableBlur") == "0" &&
                original.value("draw_distance_scale") == "1" && original.value("anisotropy") == "0",
            "Classic: the original's lighting, colours, blur and draw distance");
+    // (round CLASSICLOOK: the original's launcher at its best - its high-quality shadow, its anti-aliasing's 2 samples)
+    expect(original.on("HQShadows") && original.value("msaa") == "2" && !original.on("rt_dof") && !original.on("rt_motion_blur") &&
+               original.value("rt_exposure") == "0" && original.value("rt_saturation") == "1" && original.value("rt_contrast") == "1",
+           "Classic: the original's best options, no camera effects, the colours as drawn");
+    // (Classic whatever the player had: an ini with depth of field and a colour of its own goes back to the original's)
+    const config::IniValues tuned = config::ini_values("[Graphics]\nrt_dof=1\nrt_saturation=1.2\nrt_exposure=0.5\n");
+    const config::Resolution back = config::resolve({.ini = with(tuned, levels::choose_classic(tuned)), .caps = rtx50(), .level = {}});
+    expect(!back.on("rt_dof") && back.value("rt_saturation") == "1" && back.value("rt_exposure") == "0",
+           "Classic over a tuned ini: depth of field off, the colours the original's");
     for (int level = levels::kLow; level <= levels::kUltra; ++level) {
         const config::IniValues enhanced = with({}, levels::choose_enhanced({}, level));
         expect(levels::look_of(enhanced) == 1, std::string("Enhanced ") + levels::level_id(level) + " reads as Enhanced");
@@ -1605,6 +1657,7 @@ int main(int argc, char** argv)
         return resolve_file(args);
     }
     const std::string readme = args.size() > 1 ? args[1] : THUG2_README;
+    check_look_waits();
     check_tables();
     check_ini();
     check_presets();

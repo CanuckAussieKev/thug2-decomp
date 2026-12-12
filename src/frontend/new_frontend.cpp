@@ -200,8 +200,8 @@ struct EditSession {
     float edit_time_ = 0.0F;
     int edit_frames_ = 0;
     int edit_presses_ = 0;
-    // The options' state: what the ini said at start-up (a Restart option changed since is "pending").
-    std::vector<std::string> start_values_;
+    // The options' state: whether each waits for the next start ("pending" - the settings model's
+    // config::waits_for_restart; read again with the values; empty until the first read).
     std::vector<bool> restart_pending_;
     std::string options_note_;
 };
@@ -328,16 +328,15 @@ void load_option_values()
     const std::string text = read_text(ini_path());
     const std::vector<options::Spec>& specs = options::get_specs();
     std::vector<int> choices(specs.size());
-    const bool first = edit_session().start_values_.empty();
+    const bool first = edit_session().restart_pending_.empty();
     if (first) {
-        edit_session().start_values_.resize(specs.size());
-        edit_session().restart_pending_.assign(specs.size(), false);
         const std::string problems = options::check_tables();
         if (!problems.empty()) {
             get_log("new front end: the options' tables are wrong:\n%s", problems.c_str());
         }
     }
     const config::IniValues values = config::ini_values(text);
+    edit_session().restart_pending_.assign(specs.size(), false);
     for (size_t i = 0; i < specs.size(); ++i) {
         const options::Spec& spec = core::at(specs, i);
         std::string value;
@@ -346,8 +345,12 @@ void load_option_values()
         // levels that share their values)
         const int level = options::level_choice(spec, values);
         core::at(choices, i) = level >= 0 ? level : options::choice_of(spec, value, present);
-        if (first) {
-            core::at(edit_session().start_values_, i) = core::at(spec.choices, core::at(choices, i)).value;
+        // ("Restart to apply": what the settings model says waits for the next start - a start-up setting changed, or a
+        // look setting waiting with the look)
+        const int setting = config::find(spec.section, spec.key);
+        if (setting >= 0 && core::at(config::settings(), setting).apply != config::Apply::kPreset) {
+            core::at(edit_session().restart_pending_, i) =
+                config::waits_for_restart(core::at(config::settings(), setting), values, nullptr);
         }
     }
     menu_state().set_option_values(choices);
@@ -359,17 +362,8 @@ void load_option_values()
 }
 
 // (round CS) A changed setting put to use the one way every change takes (engine/config/settings_live.h: written, then
-// its owner puts it to use - at once, by loading the level again once the game is resumed, or at the next start).
-// One read only at start-up is marked "Restart to apply" while it differs from what the game started with.
-void note_option_used(int option, const char* value)
-{
-    const options::Spec& spec = core::at(options::get_specs(), option);
-    if (std::cmp_less(option, edit_session().restart_pending_.size())) {
-        core::at(edit_session().restart_pending_, option) =
-            spec.apply == options::Apply::kRelaunch && core::at(edit_session().start_values_, option) != value;
-    }
-}
-
+// its owner puts it to use - at once, by loading the level again once the game is resumed, or at the next start; what
+// waits for the next start is marked "Restart to apply" as the values are read back - load_option_values).
 // `changes` ([setting index, value]) written and put to use, the screen's values read back.
 void write_options(const std::vector<std::pair<int, std::string>>& changes, const char* label)
 {
@@ -383,10 +377,6 @@ void write_options(const std::vector<std::pair<int, std::string>>& changes, cons
     for (const auto& [index, written] : changes) {
         const config::Setting& set = core::at(config::settings(), index);
         get_log("new front end: options - [%s] %s=%s", set.section, set.key, written.c_str());
-        const int spec_index = options::get_find(set.section, set.key);
-        if (spec_index >= 0) {
-            note_option_used(spec_index, written.c_str());
-        }
     }
     if (!result.text.empty()) {
         get_log("new front end: options - %s", result.text.c_str());

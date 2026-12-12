@@ -13,6 +13,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -91,6 +92,19 @@ int stored_level(const Group& group, const IniValues& ini);
 // What the screen reads: the look's choice (0 Classic, 1 Enhanced) and each group's level, from the ini's values.
 int look_of(const IniValues& ini);
 int level_of(const Group& group, const IniValues& ini);
+
+// --- (round CLASSICLOOK) the look changes as one ---
+// The look: the members of the groups with levels and every setting choosing a look writes (the groups without levels'
+// Off values: the upscaler, frame generation, the art style, the time and weather). A look setting read only at start-up (ray tracing - the device is
+// made for it) changed while the game runs makes the whole look wait for the next start, never half of it.
+bool in_look(const Setting& setting);
+// What the game runs from the ini's values `now`: the start-up settings as they were at the start (`at_start`), and
+// while the look waits for the next start every look setting as it ran when it began to wait - `before`, the running
+// values until this read, kept in `held` (empty while the look doesn't wait).
+IniValues running_ini(const IniValues& now, const IniValues& at_start, const IniValues& before, std::optional<IniValues>* held);
+// Whether `setting`'s value in `now` isn't what it runs with in `running` (it waits for the next start); `running_value`
+// (may be null) the value it runs with.
+bool waits(const Setting& setting, const IniValues& now, const IniValues& running, std::string* running_value);
 
 // What is wrong with the tables, one line each ("" when nothing): a key that isn't a [Graphics] setting, a value that isn't
 // one of its choices, a table key outside the members, a member in two groups, Off and another level with the same values.

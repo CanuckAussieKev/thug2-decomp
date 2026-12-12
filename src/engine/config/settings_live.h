@@ -15,7 +15,10 @@
 //      - kReload: the level is loaded again and the skater put back where he stood, facing the same way (the game's own
 //        level load - the reloader the game installs, set_level_reloader); offline only, and the level's run (score,
 //        goals, peds, the clock's transitions) starts again;
-//      - kRelaunch: nothing changes until the next start - the setting says why (Setting::restart).
+//      - kRelaunch: nothing changes until the next start - the setting says why (Setting::restart);
+//      - (round CLASSICLOOK) any look setting while the look waits for the next start (settings_state.h
+//        waits_for_restart): it waits with it; and what the change let go - a look put back to what the game started
+//        with - is put to use with it.
 // Nothing here changes the game's simulation: every owner is a drawing, a menu, a log or a load's.
 
 #include <cstdint>

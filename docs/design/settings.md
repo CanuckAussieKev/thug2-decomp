@@ -38,7 +38,11 @@ picks), the build and the game folder's data once at start-up; `running()` is th
 settings and as it was at start-up for the ones read once (the device was made for them); `current()` is the ini as it
 is now (the Options screen's view, the settings report's). When the Options screen changes a live setting, the running
 resolution is made again and every renderer part whose settings' effective values moved is read again - the key's own
-and any another rule moved with it.
+and any another rule moved with it. (Round CLASSICLOOK) The look - the members of the graphics groups with levels
+(`settings_levels.h`) - changes as one: while one of its start-up settings (`ray_tracing`) differs from what the game
+started with, every look setting runs as it did when that change was made (`waits_for_restart`: the Options screen's
+"Restart to apply", the settings report's "waits with the look"), so Classic chosen in a ray-traced game never runs
+half ray-traced; putting the start-up setting back lets the look go, and what moved with it is put to use at once.
 
 Changing a setting while the game runs (round CS, `settings_live.h`): one path for the console's `set` / `get` /
 `toggle` / `reset` / `settings` / `restarts`, the automation's `console <command>` and the Options screen - the key

@@ -165,6 +165,11 @@ Result apply(int index)
     }
     const Setting& setting = core::at(settings(), index);
     refresh_running();
+    // (round CLASSICLOOK) a look setting kept with the look until the next start (settings_state.h waits_for_restart)
+    if (setting.apply != Apply::kRelaunch && setting.apply != Apply::kPreset &&
+        waits_for_restart(setting, current_inputs().ini, nullptr)) {
+        return {.ok = true, .outcome = Outcome::kNextStart, .text = std::string("at the next start, with the look")};
+    }
     switch (setting.apply) {
     case Apply::kRelaunch:
         return {.ok = true,
@@ -188,6 +193,39 @@ Result apply(int index)
     return {.ok = true, .outcome = Outcome::kNow, .text = ""};
 }
 
+namespace {
+
+// The value `setting` runs with in `inputs` (its default when they have none).
+std::string running_value(const IniValues& ini, const Setting& setting)
+{
+    const auto found = ini.find(ini_slot(setting.section, setting.key));
+    return found == ini.end() ? std::string(setting.fallback) : found->second;
+}
+
+// (round CLASSICLOOK) The settings `changes` didn't name whose running value moved with them (`before`: the running
+// values before) - a look that waited for the next start, let go when its start-up setting is put back - put to use
+// too: once for each owner, the level reloaded at most once (`reloaded`).
+void apply_moved(const IniValues& before, const std::vector<int>& changed, bool* reloaded)
+{
+    const IniValues& after = running_inputs().ini;
+    std::array<bool, kOwnerCount> owners_done{};
+    for (size_t i = 0; i < settings().size(); ++i) {
+        const Setting& setting = core::at(settings(), i);
+        if (std::ranges::find(changed, static_cast<int>(i)) != changed.end() ||
+            running_value(before, setting) == running_value(after, setting)) {
+            continue;
+        }
+        if (setting.apply == Apply::kReload && !*reloaded) {
+            *reloaded = apply(static_cast<int>(i)).outcome == Outcome::kReload;
+        } else if (setting.apply == Apply::kLive && !core::at(owners_done, static_cast<size_t>(setting.owner))) {
+            core::at(owners_done, static_cast<size_t>(setting.owner)) = true;
+            (void)apply(static_cast<int>(i));
+        }
+    }
+}
+
+} // namespace
+
 Result set_all(const std::vector<std::pair<int, std::string>>& changes)
 {
     std::vector<Write> writes;
@@ -195,12 +233,15 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes)
     for (const auto& [index, value] : changes) {
         writes.push_back({.setting = index, .value = value, .remove = false});
     }
+    const IniValues before = running_inputs().ini;
     if (!write(writes)) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
     Result all{.ok = true, .outcome = Outcome::kNow, .text = ""};
     bool reloaded = false;
+    std::vector<int> changed;
     for (const auto& [index, value] : changes) {
+        changed.push_back(index);
         const Setting& setting = core::at(settings(), index);
         if (setting.apply == Apply::kReload && reloaded) {
             continue; // (one load for them all)
@@ -213,6 +254,7 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes)
             all.text += (all.text.empty() ? "" : "; ") + name_of(setting) + ": " + one.text;
         }
     }
+    apply_moved(before, changed, &reloaded);
     return all;
 }
 
@@ -249,10 +291,13 @@ Result set(const std::string& name, const std::string& value)
     if (!check_value(setting, value, &normal, &why)) {
         return {.ok = false, .outcome = Outcome::kNow, .text = why};
     }
+    const IniValues before = running_inputs().ini;
     if (!write({{.setting = index, .value = normal, .remove = false}})) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
     Result result = apply(index);
+    bool reloaded = result.outcome == Outcome::kReload;
+    apply_moved(before, {index}, &reloaded);
     const std::string said = result.text;
     result.text = "[" + std::string(setting.section) + "] " + setting.key + "=" + normal + " - " +
                   (said.empty() ? outcome_words(result.outcome) : said);
@@ -286,10 +331,13 @@ Result reset(const std::string& name)
     if (setting.apply == Apply::kPreset) {
         return {.ok = false, .outcome = Outcome::kNow, .text = name_of(setting) + " isn't a key of its own"};
     }
+    const IniValues before = running_inputs().ini;
     if (!write({{.setting = index, .value = {}, .remove = true}})) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
     Result result = apply(index);
+    bool reloaded = result.outcome == Outcome::kReload;
+    apply_moved(before, {index}, &reloaded);
     const std::string said = result.text;
     result.text = "[" + std::string(setting.section) + "] " + setting.key + " back at its default (" +
                   shown(setting.fallback) + ") - " + (said.empty() ? outcome_words(result.outcome) : said);
@@ -341,8 +389,10 @@ std::string get(const std::string& name)
     for (const std::string& limit : runs.limits) {
         out << "  limited: " << limit << "\n";
     }
-    if (setting.apply == Apply::kRelaunch && runs.asked != asked.asked) {
-        out << "  running " << shown(runs.asked) << " until the next start\n";
+    std::string running_now;
+    if (setting.apply != Apply::kPreset && waits_for_restart(setting, current_inputs().ini, &running_now)) {
+        out << "  running " << shown(running_now) << " until the next start"
+            << (setting.apply == Apply::kRelaunch ? "" : " (with the look)") << "\n";
     }
     out << "  a change: " << when_text(setting);
     if (!setting.choices.empty() && setting.kind != Kind::kSwitch) {
