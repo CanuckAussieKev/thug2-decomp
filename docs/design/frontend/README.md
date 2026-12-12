@@ -69,3 +69,7 @@ list's order (levels that can be played or are still ahead, then the closed cash
 career's own data (ported_career::read_progress: goals won / listed, open, the points or cash price) and draws it as
 the goals screen with a selection (Kind::Goals, `goals_career_`; src/frontend career_list_view). The items keep the
 keys, the mouse and every flow (play, unlock with points, buy with cash). THUG2's story and classic are untouched.
+
+## The CAREER menu (round CAREERMENU, 2026-12-12)
+
+THUG2's own modes first - Classic, then THUG2 Story - then a divider, EXTRAS (a mono label over a rule: not a choice, no number, skipped by keys, pad and mouse), then the ported careers in the release order of their source games (THPS3, THPS4, THUG1...; the year is a fact of the game, GAME_RELEASE_YEAR in the pipeline's ported_careers.ts). THUG Story, coming soon, stands in THUG1's place until its career is ported.

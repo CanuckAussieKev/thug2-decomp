@@ -124,6 +124,7 @@ struct ItemStyle {
     const char* label;
     const char* blurb;
     const char* tag;
+    bool heading = false; // (a divider: not a choice - its label over a rule, no number)
 };
 const ItemStyle* menu_item_style(uint32_t item_id);
 // Whether a menu is one of the front end's roundbar menus restyled as Kind::Menu (main_vmenu, newfe_career_vmenu,
