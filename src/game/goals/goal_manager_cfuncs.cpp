@@ -8,6 +8,7 @@
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/goal_net_types.h"
+#include "game/skate/ported_career.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "base/core/down_cast.h"
@@ -260,8 +261,15 @@ bool cfunc_goal_manager_get_goal_params(script::Struct* params, script::Context 
 }
 
 // 0x005598D0
-bool cfunc_goal_manager_can_start_goal(script::Struct* /*params*/, script::Context /*context*/)
+bool cfunc_goal_manager_can_start_goal(script::Struct* params, script::Context /*context*/)
 {
+    // NOT ORIGINAL (round GOALFLOW): `name=<goal>` (the original reads no parameter) - in a ported career, false while
+    // another goal runs: the career's offer check (THPS4's goal_got_trigger) offers no goal during a goal
+    // (ported_career::goal_offer_held).
+    uint32_t name = 0;
+    if (params->read_hash_value(kName, &name, 0) && ported_career::goal_offer_held(name)) {
+        return false;
+    }
     return get_objective_board()->start_allowed();
 }
 

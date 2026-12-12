@@ -61,6 +61,9 @@ class Context;
 // an older file's beaten goals count as rewarded.
 // (round C4SPINE) A career whose source game had no walking (its entry's walking=0: THPS2 - THPS4) runs with THUG2's
 // own no-walking switch (the global flag FLAG_EXPERT_MODE_NO_WALKING) on, THUG2's setting put back when it ends.
+// (round GOALFLOW) A career whose source game had no sticker slap (its entry's sticker_slap=0: THPS2 - THPS4 - the
+// air and vert wallplants that slap a sticker came with THUG1) plays without them: the skater's wall_plant and
+// vert_wallplant refuse while it runs (sticker_slap_allowed).
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -89,6 +92,15 @@ namespace ported_career {
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
+// (round GOALFLOW) Whether the skater may slap a sticker (the air and vert wallplants): false while a career whose game
+// had none runs (above), true otherwise.
+[[nodiscard]] bool sticker_slap_allowed();
+// (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
+// keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
+// goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
+// the running goal ends. THPS4 kept offering every goal; a deliberate difference (docs/careers/differences.md).
+// False without a career, for the running goal itself, and with no goal running.
+[[nodiscard]] bool goal_offer_held(uint32_t goal);
 // The active career gave goal `goal_id`'s rewards before (false without a career).
 [[nodiscard]] bool reward_given(uint32_t goal_id);
 // The goal counts as won in the active career's progress: beaten now, or rewarded before (false without a career).
@@ -177,6 +189,10 @@ bool cfunc_spend_cash(script::Struct* params, script::Context context); // Porte
 // goal points raised by one (THPS4's TOTAL GOALS, its 100% check: goal_give_rewards' GetNumberOfGoalPoints total), the
 // spendable ones (GoalManager_AddGoalPoint's other count, which buys levels) not.
 bool cfunc_count_won_goal(script::Struct* params, script::Context context);
+// (round GOALFLOW) PortedCareer_GetGoalTotal: the number of goals the active career registers - every goal its entry's
+// levels list - into the script's `goal_total`; false without a career. THPS4's "got all goals" (goal_give_rewards:
+// the 190 goals THPS4 had) is checked against it: the career has fewer (its minigames aren't ported).
+bool cfunc_get_goal_total(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).

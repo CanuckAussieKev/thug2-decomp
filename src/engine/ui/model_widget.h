@@ -107,6 +107,12 @@ private:
     bool is_dead_{false};          // +0x50C its parent object went: element3d_died ran, nothing more
 };
 
+// NOT ORIGINAL (round GOALFLOW): whether the models of an element following object `object` (ParentParams name=) are
+// drawn now - a game's rule over what floats above its objects (the ported careers': a goal giver's arrow hidden while
+// another goal runs). None set: always.
+using AnchoredModelGate = bool (*)(uint32_t object);
+void set_anchored_model_gate(AnchoredModelGate gate);
+
 // 0x004A6BD0 (cdecl): `m` turned about the world's axes by the three angles in `order` (the euler_sequence_ values;
 // others: nothing).
 void apply_angles(maths::Mat4* matrix, std::span<const float, 3> angles, int order);

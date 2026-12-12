@@ -82,6 +82,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_Active",
     "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
+    "PortedCareer_GetGoalTotal", // (a read of the career's goal count: nothing changed)
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",

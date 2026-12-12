@@ -3,6 +3,7 @@
 #include "game/skate/ported_career.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -32,6 +33,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
+#include "engine/ui/model_widget.h"
 #include <gsl/pointers>
 #include "game/goals/goal_manager.h"
 #include "game/goals/objective.h"
@@ -117,6 +119,7 @@ struct State {
     int cash = 0;                                     // (round C4CASH) the active career's money
     bool no_walking = false;       // (round C4SPINE) the active career's game had no walking: THUG2's switch turned on
     bool thug2_no_walking = false; // the switch as THUG2 had it, put back when the career ends
+    bool no_sticker_slap = false;  // (round GOALFLOW) the active career's game had no sticker slap
 };
 
 State& state()
@@ -241,6 +244,16 @@ bool career_walks(uint32_t career)
 }
 int no_walking_flag() { return script::fetch_int_value(name_hash("FLAG_EXPERT_MODE_NO_WALKING")); }
 
+// (round GOALFLOW) Whether a career's source game had the sticker slap: its entry's `sticker_slap` (0: THPS2 - THPS4's
+// careers, make_menu_level's GAMES_WITHOUT_STICKER_SLAP; none: it had).
+bool career_slaps_stickers(uint32_t career)
+{
+    static const uint32_t kStickerSlap = name_hash("sticker_slap");
+    script::Struct* entry = career_entry(career);
+    int slap = 1;
+    return !entry || !entry->fetch_int_value(kStickerSlap, &slap, 0) || slap != 0;
+}
+
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
 // (`out` empty) when the career has none of its own - it plays on THUG2's.
 bool start_stats(uint32_t career, script::Struct* out)
@@ -262,6 +275,8 @@ bool write_file()
     if (s.career == 0U) {
         return false;
     }
+    // (round GOALFLOW: the write's time in the log - it runs on the game's thread, after every win and flag)
+    const auto began = std::chrono::steady_clock::now();
     goals::get_objective_board()->level_unload(); // (the level's goals' states into goal_data - a snapshot)
     Progress now;
     take(&now);
@@ -298,8 +313,11 @@ bool write_file()
         get_log("ported career %08x: %s not written", s.career, path.c_str());
         return false;
     }
-    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s)", s.career, size,
-            now.points, now.beaten, s.rewards.goals().size(), s.cash, s.own_stats ? "; stats " : "", s.own_stats ? stats_text(now.stats.get()).c_str() : "");
+    const auto took =
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
+    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s) in %.1f ms",
+            s.career, size, now.points, now.beaten, s.rewards.goals().size(), s.cash, s.own_stats ? "; stats " : "",
+            s.own_stats ? stats_text(now.stats.get()).c_str() : "", static_cast<double>(took) / 1000.0);
     return true;
 }
 
@@ -448,6 +466,7 @@ void end_active()
         get_log("ported career: THUG2's walking setting back (%s)", s.thug2_no_walking ? "no walking" : "walking");
     }
     s.no_walking = false;
+    s.no_sticker_slap = false;
 }
 
 uint32_t career_param(script::Struct* params)
@@ -474,25 +493,89 @@ const uint32_t kTriggerObjId = name_hash("trigger_obj_id");
 // NOT ORIGINAL (round GOALOUTRO): a ported career's ambient speech only in free play. THPS3's and THPS4's level scripts
 // play their people's and animals' lines (Obj_PlayStream: SF's seal heckler's random lines, Hawaii's mob guy, London's
 // coppers...) without regard to the goals - THPS4 had two voice channels, its goal givers' lines then often the only
-// ones heard; ours has three, and the level's chatter talked over every goal's intro, its run and its success. So while
-// a goal is active, or the goal flow is held (GoalManager_SetCanStartGoal 0: the goal's start and success camera
-// animations, its speech boxes), only the goal givers - a goal's trigger_obj_id, whose speech is the goal's
-// (goal_play_stream) - start object streams. THUG2's own career is left as it was.
+// ones heard; ours has three, and the level's chatter talked over every goal's intro, its run and its success.
+// (round GOALFLOW) Who may speak during a goal is the goal's cast: its giver (trigger_obj_id, whose speech is the
+// goal's - goal_play_stream) and the objects its own scripts create, command or name (goal_cast: the converter's list
+// for each goal - the nodes named by the scripts the goal's registration names, and by the scripts they call - so
+// SF's seals and shark, the Zoo's gorilla, Hawaii's mob guy, London's Stompy talk in their goals). The goals whose cast
+// counts: the running ones (operative); while none runs but the goal flow is held (GoalManager_SetCanStartGoal 0 - an
+// offer's speech box, the success camera animation and speech after a win), the last goal's and every giver (the one
+// whose goal is being offered). A goal without a giver - THPS3's, a two-minute run's - holds nobody's speech: the
+// level's people talk through its runs as they did in THPS3. THUG2's own career is left as it was.
+struct CastCheck {
+    bool gated = false;  // a goal with a giver decides
+    bool in_cast = false; // the object is in its cast
+};
+void check_cast(goals::Objective* goal, uint32_t object, CastCheck* check)
+{
+    static const uint32_t kGoalCast = name_hash("goal_cast");
+    script::Struct* args = goal->fetch_args();
+    uint32_t trigger = 0;
+    if (!args->read_hash_value(kTriggerObjId, &trigger, 0) || trigger == 0U) {
+        return;
+    }
+    check->gated = true;
+    if (trigger == object) {
+        check->in_cast = true;
+        return;
+    }
+    script::Array* cast = nullptr;
+    if (args->fetch_list(kGoalCast, &cast, 0) && cast != nullptr) {
+        for (uint32_t i = 0; i < cast->extent(); ++i) {
+            if (cast->fetch_part(i) == object) {
+                check->in_cast = true;
+                return;
+            }
+        }
+    }
+}
 bool ambient_stream_allowed(uint32_t object)
 {
     if (state().career == 0U) {
         return true;
     }
     goals::GoalManager* manager = goals::get_objective_board();
-    bool held = !manager->start_allowed();
-    bool giver = false;
+    CastCheck check;
+    bool running = false;
     for (int i = 0; i < manager->goals().num(); ++i) {
         goals::Objective* goal = manager->goals().get_by_index(i);
-        held = held || goal->is_operative();
-        uint32_t trigger = 0;
-        giver = giver || (goal->fetch_args()->read_hash_value(kTriggerObjId, &trigger, 0) && trigger == object);
+        if (goal->is_operative()) {
+            running = true;
+            check_cast(goal, object, &check);
+        }
     }
-    return !held || giver;
+    if (!running && !manager->start_allowed()) {
+        if (goals::Objective* last = manager->get_goal(manager->previous_objective(), 0)) {
+            check_cast(last, object, &check);
+        }
+        for (int i = 0; i < manager->goals().num(); ++i) {
+            uint32_t trigger = 0;
+            if (manager->goals().get_by_index(i)->fetch_args()->read_hash_value(kTriggerObjId, &trigger, 0) &&
+                trigger == object) {
+                check.in_cast = true;
+            }
+        }
+    }
+    return !check.gated || check.in_cast;
+}
+
+// (round GOALFLOW) The 3D models floating over a goal's giver (its arrow: THPS4's goal_add_ped_arrow, an Element3D
+// whose ParentParams name the giver) are shown only while that goal may be offered (goal_offer_held).
+bool anchored_model_shown(uint32_t object)
+{
+    if (state().career == 0U || object == 0U) {
+        return true;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    for (int i = 0; i < manager->goals().num(); ++i) {
+        goals::Objective* goal = manager->goals().get_by_index(i);
+        uint32_t trigger = 0;
+        if (goal->fetch_args()->read_hash_value(kTriggerObjId, &trigger, 0) && trigger == object &&
+            goal_offer_held(goal->get_objective_key())) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -665,6 +748,46 @@ bool cfunc_count_won_goal(script::Struct* /*params*/, script::Context /*context*
     return true;
 }
 
+bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
+{
+    static const uint32_t kGoalTotal = name_hash("goal_total");
+    static const uint32_t kLevels = name_hash("levels");
+    State& s = state();
+    script::Struct* entry = s.career != 0U ? career_entry(s.career) : nullptr;
+    if (entry == nullptr) {
+        return false;
+    }
+    script::Array* levels = nullptr;
+    entry->fetch_list(kLevels, &levels, 0);
+    int total = 0;
+    for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        script::Array* goal_ids = nullptr;
+        if (level != nullptr && level->fetch_list(kGoals, &goal_ids, 0) && goal_ids != nullptr) {
+            total += static_cast<int>(goal_ids->extent());
+        }
+    }
+    context.args()->put_int(checksums::Name{kGoalTotal}, total);
+    return true;
+}
+
+bool sticker_slap_allowed() { return state().career == 0U || !state().no_sticker_slap; }
+
+bool goal_offer_held(uint32_t goal)
+{
+    if (state().career == 0U) {
+        return false;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    for (int i = 0; i < manager->goals().num(); ++i) {
+        goals::Objective* other = manager->goals().get_by_index(i);
+        if (other->is_operative() && other->get_objective_key() != goal) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void goal_won(uint32_t goal_id, int reward_points, int place)
 {
     State& s = state();
@@ -748,6 +871,10 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
         s.thug2_no_walking = info->get_global_flag(no_walking_flag());
         info->set_global_flag(no_walking_flag());
         get_log("ported career %08x: its game had no walking - THUG2's no-walking switch on", career);
+    }
+    s.no_sticker_slap = !career_slaps_stickers(career);
+    if (s.no_sticker_slap) {
+        get_log("ported career %08x: its game had no sticker slap - the air and vert wallplants off", career);
     }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
@@ -1312,11 +1439,13 @@ void register_script_functions()
         {.name = "PortedCareer_GetCash", .function = &cfunc_get_cash},
         {.name = "PortedCareer_SpendCash", .function = &cfunc_spend_cash}, // (round C4CASHLVL)
         {.name = "PortedCareer_CountWonGoal", .function = &cfunc_count_won_goal}, // (round PROGOALS)
+        {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
+    frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)
 }
 
 } // namespace ported_career
