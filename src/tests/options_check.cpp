@@ -214,8 +214,10 @@ Ini everything_on()
             ini.emplace_back(config::ini_slot(setting.section, setting.key), "1");
         }
     }
+    // (round SKATERLIGHT: no multisampling asked - under ray tracing it would turn the upscaler on at full size)
     const Ini extra = {{"renderer", "vulkan"},
-                       {"msaa", "4"},
+                       {"msaa", "0"},
+                       {"AntiAliasing", "0"},
                        {"rt_shadow_rays", "4"},
                        {"rt_displacement", "1"},
                        {"tod", "noon"},
@@ -232,7 +234,7 @@ Ini everything_on()
     for (const auto& [key, value] : extra) {
         ini.emplace_back(slot_of(key), value);
     }
-    // (AntiAliasing: out of effect with msaa set - one exclusive pair)
+    // (AntiAliasing and msaa: out of effect under ray tracing)
     return ini;
 }
 
@@ -253,8 +255,9 @@ bool exclusive(const config::Setting& setting)
         return true;
     }
     constexpr std::array kStyleKnobs = {"rt_style_", "rt_fisheye_", "rt_cel_"};
-    constexpr std::array kOthers = {"AntiAliasing",      "upscale_quality", "ray_reconstruction",
-                                    "upscale_sharpness", "fsr_version",     "frame_generation_provider"};
+    // (round SKATERLIGHT: msaa out under ray tracing - the upscaler anti-aliases at full size in its place)
+    constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "ray_reconstruction",
+                                    "upscale_sharpness", "fsr_version", "frame_generation_provider"};
     return std::ranges::any_of(kStyleKnobs, [&key](const char* each) { return key.starts_with(each); }) ||
            std::ranges::any_of(kOthers, [&key](const char* each) { return key == each; });
 }
@@ -957,8 +960,12 @@ void check_machines()
     expect(r50.on("ray_reconstruction"), "RTX 50: Ray Reconstruction in effect");
     expect(r50.value("reflex") == "on" && r50.at("reflex").forced && r50.at("reflex").reason == t::kOnForFrameGeneration,
            "RTX 50: Reflex on - DLSS frame generation needs it");
-    expect(!r50.at("msaa").in_effect && r50.value("msaa") == "0" && r50.at("msaa").reason == t::kOffWhileUpscaling,
-           "RTX 50: msaa off while upscaling");
+    // (round SKATERLIGHT: ray tracing's reason first - a ray-traced view is single-sampled whether it upscales or not)
+    expect(!r50.at("msaa").in_effect && r50.value("msaa") == "0" && r50.at("msaa").reason == t::kMsaaUnderRayTracing,
+           "RTX 50: msaa off under ray tracing");
+    const config::Resolution up_only = resolve(rtx50(), {{"upscaler", "dlss"}, {"msaa", "4"}});
+    expect(!up_only.at("msaa").in_effect && up_only.at("msaa").reason == t::kOffWhileUpscaling,
+           "RTX 50 without ray tracing: msaa off while upscaling");
     expect(!r50.on("rt_ao_denoise") || !r50.on("rt_ao"), "RTX 50: no AO denoiser while Ray Reconstruction cleans it up");
     expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
            "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
@@ -1022,6 +1029,28 @@ void check_forces_and_conflicts()
     const config::Resolution fg_dlss = resolve(rtx50(), {{"frame_generation", "2x"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}});
     expect(!fg_dlss.at("upscaler").forced && fg_dlss.value("upscale_quality") == "balanced",
            "frame generation with an upscaler asked for: as asked");
+    // (round SKATERLIGHT) multisampling under ray tracing: a ray-traced view is lit per pixel on single-sampled targets -
+    // msaa (and the original's AntiAliasing) out, the upscaler on at full size in its place; without ray tracing as asked
+    const config::Resolution rt_msaa = resolve(rtx50(), {{"ray_tracing", "1"}, {"msaa", "2"}});
+    expect(!rt_msaa.at("msaa").in_effect && rt_msaa.at("msaa").reason == t::kMsaaUnderRayTracing,
+           "ray tracing: msaa out of effect");
+    expect(rt_msaa.value("upscaler") == "auto" && rt_msaa.at("upscaler").forced &&
+               rt_msaa.at("upscaler").reason == t::kOnForRayTracedAa && rt_msaa.value("upscale_quality") == "dlaa",
+           "ray tracing with msaa asked: the upscaler at full size");
+    const config::Resolution rt_aa = resolve(rtx50(), {{"ray_tracing", "1"}, {"AntiAliasing", "1"}});
+    expect(!rt_aa.on("AntiAliasing") && rt_aa.value("upscaler") == "auto" && rt_aa.value("upscale_quality") == "dlaa",
+           "ray tracing with AntiAliasing asked: the upscaler at full size");
+    const config::Resolution rt_no_aa = resolve(rtx50(), {{"ray_tracing", "1"}});
+    expect(rt_no_aa.value("upscaler") == "off" && !rt_no_aa.at("upscaler").forced,
+           "ray tracing without anti-aliasing asked: no upscaler forced");
+    const config::Resolution rt_up = resolve(rtx50(), {{"ray_tracing", "1"}, {"msaa", "2"}, {"upscaler", "dlss"},
+                                                       {"upscale_quality", "balanced"}});
+    expect(!rt_up.at("upscaler").forced && rt_up.value("upscale_quality") == "balanced",
+           "ray tracing, msaa and an upscaler asked: the upscaler as asked");
+    const config::Resolution raster_msaa = resolve(rtx50(), {{"msaa", "2"}});
+    expect(raster_msaa.on("msaa") && raster_msaa.value("upscaler") == "off", "no ray tracing: msaa as asked");
+    const config::Resolution nort_msaa = resolve(no_rt_gpu(), {{"ray_tracing", "1"}, {"msaa", "2"}});
+    expect(nort_msaa.on("msaa") && nort_msaa.value("upscaler") == "off", "no ray-tracing GPU: msaa as asked");
     // the provider: DLSS-G on an RTX 40 / 50, else FSR; told FSR, no Reflex forced
     const config::Resolution fsr_frames = resolve(rtx50(), {{"frame_generation", "4x"}, {"frame_generation_provider", "fsr"}});
     expect(fsr_frames.value("frame_generation") == "2x" && fsr_frames.value("reflex") == "off",

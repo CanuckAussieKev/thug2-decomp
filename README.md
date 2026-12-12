@@ -441,14 +441,14 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `ResolutionX` / `ResolutionY` | 0 | The game's resolution in pixels (in a window: its inside); 0 = the desktop's |
 | `dpi_aware` | 1 | On a display scaled above 100%, the window is the resolution's real pixels, sharp; 0 lets Windows scale it up (blurred, as before) |
 | `Windowed` / `Borderless` | 0 | Runs in a window / a borderless window |
-| `AntiAliasing` | 0 | Multisample anti-aliasing |
+| `AntiAliasing` | 0 | Multisample anti-aliasing (not under ray tracing - see `msaa`) |
 | `HQShadows` | 0 | High-quality shadows |
 | `DistanceClipping` / `ClippingDistance` | 0 / 100 | Stops drawing beyond a distance (1-100) |
 | `Fog` | 0 | Distance fog |
 | `DisableBlur` | 1 | Keeps the motion blur off |
 | `OcclusionCulling` | 1 | The original's occlusion culling; 0 draws everything in view |
 | `anisotropy` | 0 | 2-16: anisotropic filtering on every sampler |
-| `msaa` | 0 | 2 / 4 / 8 samples (the best the device has) |
+| `msaa` | 0 | 2 / 4 / 8 samples (the best the device has). Not under ray tracing (`ray_tracing=1`): a ray-traced view is lit pixel by pixel on single-sampled targets, so with `upscaler=off` the upscaler runs at full size instead (DLAA on an RTX, else FSR's anti-aliasing) - as path-traced games anti-alias. Before, a multisampled ray-traced view fell back to a tier where the skater, peds and cars got no indirect light (black under cover) |
 | `renderer` | vulkan | `vulkan` or `d3d9`: `renderer=d3d9` runs the game on Direct3D 9. Without a Vulkan 1.3 device (dynamic rendering, push descriptors) or its loader, Direct3D 9 runs anyway, and the log says why |
 | `vulkan_device` | -1 | On Vulkan: the GPU, by Vulkan's numbering (-1: the best, a discrete one first) |
 | `vulkan_validation` | 0 | On Vulkan: 1 uses the Khronos validation layer when a 32-bit one can be loaded (its messages in the log) |

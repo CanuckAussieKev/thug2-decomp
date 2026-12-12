@@ -794,8 +794,10 @@ bool view_can_be_lit(Backend& state)
         }
         return false;
     }
-    // (cel shading bands the light itself - its own path)
-    const bool can = current_scene(state).tlas != VK_NULL_HANDLE && rt::cel_world().relit && !rt::cel_settings().on;
+    // (cel shading bands the light itself - its own path; round SKATERLIGHT: the one rule the objects' lights follow too -
+    // rt_cel.h lit_per_surface; the targets were found single-sampled above)
+    const bool can = current_scene(state).tlas != VK_NULL_HANDLE &&
+                     rt::lit_per_surface(rt::cel_world(), rt::cel_settings().on, false);
     if (!can && first_report(state, kReportNotRelit)) {
         get_log("vulkan: per-surface lighting: a view not lit per surface (%s) - drawn as before",
                 current_scene(state).tlas == VK_NULL_HANDLE ? "no scene to trace yet"

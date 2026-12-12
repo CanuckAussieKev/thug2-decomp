@@ -8524,3 +8524,23 @@ reflections pass 0.93 -> 0.99; p2 0.83 -> 0.88, direct 0.88 -> 0.95, GI 0.40 -> 
     whole picture 0.8 / 1.6 % (whole frame 0.4 %), `pt ref` 1.002; New Orleans' street at night (the parade float that
     drives through the view left out) the lamps view's cells 4 -> 2 % median, the fog view's 15 -> 7 %. Cost (the grid,
     bounds + cells, 853 x 480): Training 0.55 -> 0.49 ms, New Orleans (2665 entries) 0.80 -> 0.78 ms.
+
+### Every ray-traced view lit per surface (round SKATERLIGHT)
+
+The skater, peds and cars take their light from the view's light inputs (`vulkan_surface_light.h`): the device's lights
+give them the sun alone (`pc_lights.cpp apply_one_light`), ReSTIR GI their sky and bounce, ReSTIR DI the lamps - the
+same light the world takes where they stand. A view the inputs can't serve fell back to a tier where the world showed
+the original's light (its vertex colours) while the objects kept the sun alone: black wherever the sun didn't reach
+(College's parking structure). Two settings made such views: multisampling (`msaa` - the inputs are single-sampled; an
+ini that went from Classic, whose Image group sets `msaa=2`, to Enhanced kept it) and cel shading.
+
+- **One rule, both sides** (`rt_cel.h lit_per_surface`): a view is lit per surface when ray tracing lights the level,
+  cel shading is off and the frame is single-sampled. `view_can_be_lit` and `apply_one_light` read it: where it fails,
+  the objects take the game's own lights, as the world shows the original's.
+- **No multisampling under ray tracing** (the settings model): `msaa` and `AntiAliasing` need ray tracing off; asked
+  for under ray tracing with no upscaler, the upscaler runs at full size instead (`upscaler=auto`, `dlaa` - DLAA, or
+  FSR's anti-aliasing), as path-traced games anti-alias.
+- Measured (College, the user's spots, 2560 x 1440, the user's Enhanced Ultra ini with `msaa=2`; the GPU shared with
+  another game): the fallback tier 17.8 - 27.7 ms on the device (one-bounce GI 6 - 9 ms, occlusion 4 - 5, sun shadows
+  4.5 - 9); lit per surface at full size (DLAA + Ray Reconstruction) 26 - 43 ms, with DLSS Quality 15.3 ms at the
+  parking structure.

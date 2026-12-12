@@ -540,6 +540,11 @@ inline constexpr const char* kMultiNeedsRtx50 = "2x - 3x and 4x need an RTX 50";
 // (forced: a setting another one turns on)
 inline constexpr const char* kOnForFrameGeneration = "On - needed by Frame generation";
 inline constexpr const char* kNativeForFrameGeneration = "DLAA - Frame generation upscales at full size";
+// (round SKATERLIGHT) a ray-traced view is lit pixel by pixel on single-sampled targets: MSAA's anti-aliasing is the
+// upscaler's at full size instead
+inline constexpr const char* kMsaaUnderRayTracing = "Ray tracing anti-aliases at full size instead";
+inline constexpr const char* kOnForRayTracedAa = "On - ray tracing anti-aliases at full size";
+inline constexpr const char* kNativeForRayTracedAa = "DLAA - ray tracing anti-aliases at full size";
 inline constexpr const char* kOnForSun = "On - needed by Sun";
 inline constexpr const char* kOneShadowModel = "Shadows follow the sun alone now";
 inline constexpr const char* kOnForThugproLobbies = "On with THUGPRO lobbies";
