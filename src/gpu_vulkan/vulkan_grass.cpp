@@ -27,6 +27,7 @@
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/scatter.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -72,8 +73,9 @@ constexpr uint64_t kTimingLogEvery = 300;
 constexpr uint32_t kNearSegments = 3;
 constexpr uint32_t kMiddleSegments = 2;
 constexpr uint32_t kFarSegments = 1;
-constexpr float kNearSegmentsShare = 0.25F; // (of the distance: the tiles nearer get kNearSegments)
-constexpr float kMiddleSegmentsShare = 0.55F;
+constexpr float kNearSegmentsReach = 1.5F; // (x the near distance: the tiles nearer get kNearSegments)
+constexpr float kMiddleSegmentsReach = 4.0F;
+constexpr float kLeastGrowBand = 1e-6F; // (the grow band never 0: GROW_BAND x the share kept, with its floor)
 constexpr float kTipStretch = 1.6F;  // (a tile's box grown up by this x the height, out by the height: its blades)
 constexpr float kControlBend = 0.2F; // the curve's middle point: this share of the bend, at the tip's height
 constexpr float kTau = 6.28318530718F;
@@ -119,7 +121,7 @@ std::string constants_source()
     define("LEAST_PIXELS", kGrassLeastPixels);
     define("KEEP_POWER", kGrassKeepPower);
     define("GROW_BAND", kGrassGrowBand);
-    define("FADE_START", kGrassFadeStart);
+    define("LEAST_GROW_BAND", kLeastGrowBand);
     define("LEAN", kGrassLean);
     define("UNITS_PER_METRE", kGrassUnitsPerMetre);
     define("WIND_GUST_SHARE", wind::gust_share());
@@ -161,7 +163,7 @@ layout(std140, set = 0, binding = 2) uniform Params {
     mat4 vp;               // D3D's row-vector matrix as stored: vp * v is its v x M
     mat4 vp_before;        // the frame before's, unjittered (the motion)
     vec4 camera;           // xyz; w: the wind's clock (seconds)
-    vec4 lod;              // x: the distance; y: the near distance (every blade); z: the share kept's scale; w: a pixel
+    vec4 lod;              // x, y: the near distance (every blade kept); z: the share kept's scale; w: a pixel
     vec4 blade;            // x: the base height; y: the wind near the ground in the open (m/s, wind.h)
     vec4 rect;             // the viewport: x, y, width, height (pixels)
     vec4 offsets;          // x, y: Direct3D 9's half pixel (1 / the size); z, w: the jitter (clip space)
@@ -192,14 +194,13 @@ struct Shape {
     float shade;
 };
 
-float keep_at(float d)
+float thin_at(float d)
 {
-    float near = p.lod.y;
-    float k = d <= near ? 1.0 : pow(near / d, KEEP_POWER);
-    return k * p.lod.z;
+    float near = p.lod.x;
+    return d <= near ? 1.0 : pow(near / d, KEEP_POWER);
 }
 
-float fade_at(float d) { return 1.0 - smoothstep(FADE_START * p.lod.x, p.lod.x, d); }
+float keep_at(float d) { return thin_at(d) * p.lod.z; }
 
 Shape blade_shape(vec4 b, float known)
 {
@@ -212,8 +213,9 @@ Shape blade_shape(vec4 b, float known)
     s.root = b.xyz;
     vec3 to = p.camera.xyz - s.root;
     float d = length(to);
-    float grow = clamp((keep_at(d) - rank) / GROW_BAND, 0.0, 1.0);
-    float h = p.blade.x * tall * fade_at(d) * clamp(known, 0.0, 1.0) * grow;
+    float keep = keep_at(d);
+    float grow = clamp((keep - rank) / max(GROW_BAND * keep, LEAST_GROW_BAND), 0.0, 1.0);
+    float h = p.blade.x * tall * clamp(known, 0.0, 1.0) * grow;
     vec2 facing = vec2(cos(turn), sin(turn));
     vec2 across = facing;
     float flat_length = length(to.xz);
@@ -253,7 +255,7 @@ Shape blade_shape(vec4 b, float known)
     s.control = s.root + vec3(bend.x * CONTROL_BEND, up, bend.y * CONTROL_BEND);
     s.across = vec3(across.x, 0.0, across.y);
     s.height = h;
-    s.width = h > 0.0 ? max(WIDTH, LEAST_PIXELS * p.lod.w * d) : 0.0;
+    s.width = h > 0.0 ? max(WIDTH / thin_at(d), LEAST_PIXELS * p.lod.w * d) : 0.0;
     s.shade = hash;
     return s;
 }
@@ -576,11 +578,8 @@ void set_grass_settings(const GrassSettings& settings)
     constexpr float kMostDensity = 4.0F;
     constexpr float kLeastHeight = 0.25F;
     constexpr float kMostHeight = 3.0F;
-    constexpr float kLeastDistance = 10.0F;
-    constexpr float kMostDistance = 200.0F;
     clean.density = finite_or(settings.density, 1.0F, kLeastDensity, kMostDensity);
     clean.height = finite_or(settings.height, 1.0F, kLeastHeight, kMostHeight);
-    clean.distance = finite_or(settings.distance, kGrassDistance, kLeastDistance, kMostDistance);
     {
         const std::scoped_lock lock(backend().mutex);
         GrassState& own = grass_state();
@@ -627,10 +626,10 @@ GrassView grass_view(const GrassSettings& settings, const rt::ViewDrawn& view, u
         }
     }
     made.camera = view.camera.position;
-    made.distance = settings.distance * kGrassUnitsPerMetre;
     made.height = kGrassBaseHeight * settings.height;
     const float scale = std::abs(core::at(core::at(projection, 1), 1));
     made.pixel = scale > 0.0F && height_pixels > 0 ? kClipSpan / (scale * static_cast<float>(height_pixels)) : 0.0F;
+    made.full_reach = made.pixel > 0.0F ? kGrassWidth / (kGrassLeastPixels * made.pixel) : 0.0F;
     made.seconds = static_cast<float>(std::fmod(view.game_seconds, kWindClockWraps));
     made.wind = static_cast<float>(wind::speed_at_height(wind::kNearGround));
     made.leaf_area = grass_leaf_area(settings.density, settings.height);
@@ -646,16 +645,16 @@ float grass_leaf_area(float density, float height)
     return grass::kBladesPerSquareUnit * density * blade_area;
 }
 
-float grass_keep(const GrassView& view, float distance)
+float grass_thin(const GrassView& view, float distance)
 {
-    const float full = view.distance * kGrassNearShare;
-    const float keep = distance <= full ? 1.0F : std::pow(full / distance, kGrassKeepPower);
-    return keep * view.keep_scale;
+    return distance <= view.full_reach ? 1.0F : std::pow(view.full_reach / distance, kGrassKeepPower);
 }
 
-float grass_fade(const GrassView& view, float distance)
+float grass_keep(const GrassView& view, float distance) { return grass_thin(view, distance) * view.keep_scale; }
+
+bool grass_seen(const GrassView& view, float distance)
 {
-    return 1.0F - smoothstep(kGrassFadeStart * view.distance, view.distance, distance);
+    return view.pixel > 0.0F && scatter::clutter_seen(view.height * kGrassTallest, distance, 1.0F / view.pixel);
 }
 
 float grass_wind_bend(float height_m, float near_ground)
@@ -696,8 +695,9 @@ GrassShape grass_blade_shape(const grass::Blade& blade, const GrassView& view, s
                   core::at(view.camera, 2) - core::at(blade.root, 2)};
     const float apart_camera = std::sqrt((core::at(to, 0) * core::at(to, 0)) + (core::at(to, 1) * core::at(to, 1)) +
                                          (core::at(to, 2) * core::at(to, 2)));
-    const float grow = std::clamp((grass_keep(view, apart_camera) - rank) / kGrassGrowBand, 0.0F, 1.0F);
-    const float tall_now = view.height * tall * grass_fade(view, apart_camera) * std::clamp(known, 0.0F, 1.0F) * grow;
+    const float keep = grass_keep(view, apart_camera);
+    const float grow = std::clamp((keep - rank) / std::max(kGrassGrowBand * keep, kLeastGrowBand), 0.0F, 1.0F);
+    const float tall_now = view.height * tall * std::clamp(known, 0.0F, 1.0F) * grow;
     const Vec2 facing{std::cos(turn), std::sin(turn)};
     Vec2 across = facing;
     const float flat_length = length2({core::at(to, 0), core::at(to, 2)});
@@ -747,7 +747,8 @@ GrassShape grass_blade_shape(const grass::Blade& blade, const GrassView& view, s
                      core::at(blade.root, 2) + (core::at(bend, 1) * kControlBend)};
     shape.across = {core::at(across, 0), 0.0F, core::at(across, 1)};
     shape.height = tall_now;
-    shape.width = tall_now > 0.0F ? std::max(kGrassWidth, kGrassLeastPixels * view.pixel * apart_camera) : 0.0F;
+    shape.width =
+        tall_now > 0.0F ? std::max(kGrassWidth / grass_thin(view, apart_camera), kGrassLeastPixels * view.pixel * apart_camera) : 0.0F;
     shape.shade = hash;
     return shape;
 }
@@ -869,13 +870,13 @@ uint32_t kept_in_tile(const grass::Field& field, const grass::Tile& tile, float 
     return low;
 }
 
-// A blade's segments at a distance: near, middling or far.
-uint32_t segments_at(float distance, float most)
+// A blade's segments at a distance: near, middling or far (by the near distance, every blade kept within it).
+uint32_t segments_at(float distance, float full_reach)
 {
-    if (distance < kNearSegmentsShare * most) {
+    if (distance < kNearSegmentsReach * full_reach) {
         return kNearSegments;
     }
-    return distance < kMiddleSegmentsShare * most ? kMiddleSegments : kFarSegments;
+    return distance < kMiddleSegmentsReach * full_reach ? kMiddleSegments : kFarSegments;
 }
 
 std::vector<GrassDraw> draws_at(const grass::Field& field, const GrassView& view, uint32_t* blades)
@@ -885,7 +886,9 @@ std::vector<GrassDraw> draws_at(const grass::Field& field, const GrassView& view
     bool last_whole = false; // (the last draw ends with a whole tile: the next tile's blades follow on)
     for (const grass::Tile& tile : field.tiles) {
         const float closest = distance_to_box(tile, view.camera);
-        if (closest >= view.distance || tile.count == 0 || outside_view(tile, view)) {
+        // (round CULL2: no distance - a tile is left out only out of view or when its tallest blade would be under
+        // half a pixel there: the clutter's rule, scatter::clutter_seen)
+        if (tile.count == 0 || !grass_seen(view, closest) || outside_view(tile, view)) {
             last_whole = false;
             continue;
         }
@@ -894,7 +897,7 @@ std::vector<GrassDraw> draws_at(const grass::Field& field, const GrassView& view
             last_whole = false;
             continue;
         }
-        const uint32_t segments = segments_at(closest, view.distance);
+        const uint32_t segments = segments_at(closest, view.full_reach);
         *blades += count;
         if (last_whole && draws.back().segments == segments && draws.back().first + draws.back().count == tile.first) {
             draws.back().count += count; // (one draw for both)
@@ -1315,7 +1318,7 @@ ParamsBlock params_for(const Backend& state, const ViewPlan& plan, const rt::Vie
     }
     block.camera = {core::at(plan.shape.camera, 0), core::at(plan.shape.camera, 1), core::at(plan.shape.camera, 2),
                     plan.shape.seconds};
-    block.lod = {plan.shape.distance, plan.shape.distance * kGrassNearShare, plan.shape.keep_scale, plan.shape.pixel};
+    block.lod = {plan.shape.full_reach, plan.shape.full_reach, plan.shape.keep_scale, plan.shape.pixel};
     block.blade = {plan.shape.height, plan.shape.wind, 0.0F, 0.0F};
     block.air = plan.air;
     // (round W2) the light the blades are lit by
@@ -1622,12 +1625,12 @@ void log_first_pass(Backend& state, const ViewPlan& plan)
     if (!first_report(state, kReportFirstPass)) {
         return;
     }
-    get_log("vulkan: grass: the first pass (%ux%u, %u sample%s%s%s; %u blades in %zu draws, out to %.0f units, %.1f "
-            "units tall)",
+    get_log("vulkan: grass: the first pass (%ux%u, %u sample%s%s%s; %u blades in %zu draws, every blade kept to %.0f "
+            "units, %.1f units tall)",
             core::at(plan.rect, 2), core::at(plan.rect, 3), static_cast<unsigned>(plan.colour->samples),
             plan.colour->samples == VK_SAMPLE_COUNT_1_BIT ? "" : "s", plan.motion ? ", motion" : "",
             plan.light.window ? "" : ", no light window yet", plan.blades, plan.draws.size(),
-            static_cast<double>(plan.shape.distance), static_cast<double>(plan.shape.height));
+            static_cast<double>(plan.shape.full_reach), static_cast<double>(plan.shape.height));
 }
 
 bool ready_for(Backend& state, const ViewPlan& plan, VkPipeline* pipeline)
