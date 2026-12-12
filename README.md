@@ -334,7 +334,9 @@ node tools\pipeline\menu_level\make_menu_level.ts --game C:\Games\THUG2
 THPS4 must be converted before `make_menu_level.ts` for the playable skate shop. Each
 converter's README (`thug2-<game>-level-converter`: its `<game>_levels/README.md`) lists its switches; the THUGPRO compatibility register is
 explained in `thug2-thugpro-compat/thugpro/README.md`. `make_menu_level.ts` empties and rebuilds the overlay each run.
-`docs/level-port-compromises.md` lists what the ports do differently from the originals. Optional: Anteara Mod
+`docs/level-port-compromises.md` lists what the ports do differently from the originals, and
+[docs/careers/differences.md](docs/careers/differences.md) what the ported careers (THPS3's, THPS4's) do differently from
+the source games' careers and what of them is left out. Optional: Anteara Mod
 (`tools/anteara/README.md`).
 
 The biggest ported levels need more than the original game's limits (script pools, heaps, the node and rail name
@@ -784,7 +786,7 @@ each borrowed idea is credited where it's used.
 | `tools/game/` | The scripts that run and drive the game for tests, the layout baker, the level editor's offline tools |
 | `tools/pipeline/` | Submodule: the data overlay and menus, HD art, THAW's BMX; its dependencies are the level converters and their core (with the THUGPRO compatibility register) |
 | `tools/anteara/` | Submodule: Anteara Mod, stored as edits to the game's scripts |
-| `docs/` | The script runtime, the GameSpy SDK notes, the level ports, tool conventions, the front end's design |
+| `docs/` | The script runtime, the GameSpy SDK notes, the level ports, the ported careers' differences (`docs/careers/differences.md`), tool conventions, the front end's design |
 
 ## Glossary
 

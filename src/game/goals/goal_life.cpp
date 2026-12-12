@@ -173,7 +173,11 @@ Objective::Objective(script::Struct* params)
     }
     skater_ = kNone;
     params->read_hash_value(kSkater, &skater_, 0);
-    if (params->has_bare_flag(kUnlockedByAnother) || params->has_bare_flag(kProGoal)) {
+    // NOT ORIGINAL (round PROGOALS): and, in a ported career with goal tiers, a goal of a tier after the main one
+    // (ported_career::goal_tier - THPS4's constructor 0x004E5C10 locked its pro_goal and pro_specific_challenge goals):
+    // the level's tiers open it (ported_career::open_goal_tiers).
+    if (params->has_bare_flag(kUnlockedByAnother) || params->has_bare_flag(kProGoal) ||
+        ported_career::goal_tier(params) > 0) {
         flag_bits_ |= Objective::Flags::kLocked;
     } else {
         flag_bits_ &= ~Objective::Flags::kLocked;

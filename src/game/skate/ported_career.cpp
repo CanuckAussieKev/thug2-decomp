@@ -548,6 +548,123 @@ bool ever_won(uint32_t goal_id)
     return s.career != 0U && career_rewards::ever_won(s.rewards, goal_id, beaten);
 }
 
+// --- the goal tiers (round PROGOALS) -------------------------------------------------------------------------------
+
+namespace {
+
+const uint32_t kGoalTiers = name_hash("goal_tiers");
+const uint32_t kSpendable = name_hash("spendable");
+const uint32_t kTier = name_hash("tier");
+const uint32_t kTitle = name_hash("title");
+const uint32_t kTierOpenedScript = name_hash("ported_career_goal_tier_opened");
+
+// The active career's tiers after the main one (its entry's goal_tiers), null when it has none.
+script::Array* active_goal_tiers()
+{
+    const State& s = state();
+    script::Struct* entry = s.career != 0U ? career_entry(s.career) : nullptr;
+    script::Array* tiers = nullptr;
+    if (entry == nullptr || !entry->fetch_list(kGoalTiers, &tiers, 0) || tiers == nullptr) {
+        return nullptr;
+    }
+    return tiers;
+}
+
+// Tier `tier`'s entry (1: the first after the main tier), null for the main tier or none.
+script::Struct* tier_entry(int tier)
+{
+    script::Array* tiers = active_goal_tiers();
+    if (tiers == nullptr || tier < 1 || static_cast<uint32_t>(tier) > tiers->extent()) {
+        return nullptr;
+    }
+    return tiers->struct_at(static_cast<uint32_t>(tier - 1));
+}
+
+// Whether a goal of tier `tier` gives spendable points (the main tier always; a later one when its entry says so).
+bool tier_spendable(int tier)
+{
+    script::Struct* entry = tier_entry(tier);
+    int spendable = 1;
+    if (entry != nullptr) {
+        entry->fetch_int_value(kSpendable, &spendable, 0);
+    }
+    return spendable != 0;
+}
+
+} // namespace
+
+int goal_tier(script::Struct* goal_params)
+{
+    script::Array* tiers = goal_params != nullptr ? active_goal_tiers() : nullptr;
+    for (uint32_t i = 0; tiers != nullptr && i < tiers->extent(); ++i) {
+        script::Struct* tier = tiers->struct_at(i);
+        uint32_t flag = 0;
+        if (tier != nullptr && tier->read_hash_value(kFlag, &flag, 0) && flag != 0U &&
+            goal_params->has_bare_flag(flag)) {
+            return static_cast<int>(i) + 1;
+        }
+    }
+    return 0;
+}
+
+void open_goal_tiers(bool initialize)
+{
+    script::Array* tiers = active_goal_tiers();
+    if (tiers == nullptr || tiers->extent() == 0U) {
+        return;
+    }
+    const int count = static_cast<int>(tiers->extent());
+    // (each tier: every goal of it won - an empty tier is - and the goals of it)
+    std::vector<bool> complete(static_cast<std::size_t>(count) + 1U, true);
+    std::vector<std::vector<goals::Objective*>> members(static_cast<std::size_t>(count) + 1U);
+    lists::TypedLookupTable<goals::Objective>& all = goals::get_objective_board()->goals();
+    for (int i = 0; i < all.num(); ++i) {
+        goals::Objective* goal = all.get_by_index(i);
+        const auto tier = static_cast<std::size_t>(goal_tier(goal->fetch_args()));
+        core::at(members, tier).push_back(goal);
+        if (!ever_won(goal->get_objective_key())) {
+            core::at(complete, tier) = false;
+        }
+    }
+    for (int tier = 1; tier <= count; ++tier) {
+        if (!core::at(complete, static_cast<std::size_t>(tier - 1))) {
+            return; // (the tiers open in order: this one waits for the one before)
+        }
+        int opened = 0;
+        for (goals::Objective* goal : core::at(members, static_cast<std::size_t>(tier))) {
+            if (!goal->is_latched()) {
+                continue;
+            }
+            if (initialize) {
+                goal->get_unlock();
+            } else {
+                goal->drop_lock();
+            }
+            ++opened;
+        }
+        if (opened == 0) {
+            continue;
+        }
+        get_log("ported career %08x: goal tier %d opened - %d goals unlocked%s", state().career, tier, opened,
+                initialize ? "" : " (level load)");
+        if (initialize) {
+            const script::StructPtr params = script::make_struct();
+            params->put_int(checksums::Name{kTier}, tier);
+            const char* title = nullptr;
+            if (script::Struct* entry = tier_entry(tier); entry != nullptr && entry->fetch_text(kTitle, &title, 0)) {
+                params->append_word(kTitle, title);
+            }
+            script::launch_script(kTierOpenedScript, params.get(), nullptr, false, nullptr);
+        }
+    }
+}
+
+bool cfunc_count_won_goal(script::Struct* /*params*/, script::Context /*context*/)
+{
+    ++goals::get_objective_board()->total_goal_points();
+    return true;
+}
+
 void goal_won(uint32_t goal_id, int reward_points, int place)
 {
     State& s = state();
@@ -560,6 +677,11 @@ void goal_won(uint32_t goal_id, int reward_points, int place)
         params->put_name_key(checksums::Name{kGoalId}, goal_id);
         params->put_int(checksums::Name{kRewardPoints}, reward_points);
         params->put_name_key(checksums::Name{kCareer}, s.career);
+        // (round PROGOALS: whether its points are spendable - a goal of a tier that pays none counts only as won)
+        goals::Objective* goal = goals::get_objective_board()->get_goal(goal_id, 0);
+        const int tier = goal != nullptr ? goal_tier(goal->fetch_args()) : 0;
+        params->put_int(checksums::Name{kTier}, tier);
+        params->put_int(checksums::Name{kSpendable}, tier_spendable(tier) ? 1 : 0);
         script::launch_script(kGoalWonScript, params.get(), nullptr, false, nullptr);
         get_log("ported career %08x: goal %08x won - rewarded (its first win)%s", s.career, goal_id,
                 career_rewards::is_medal(place) ? text::format(", medal %d", place).c_str() : "");
@@ -574,6 +696,7 @@ void goal_won(uint32_t goal_id, int reward_points, int place)
     } else {
         get_log("ported career %08x: goal %08x won again - rewarded before, no reward", s.career, goal_id);
     }
+    open_goal_tiers(true); // (round PROGOALS: the level's next tier, once this one is all won)
     write_file();
 }
 
@@ -1188,6 +1311,7 @@ void register_script_functions()
         {.name = "PortedCareer_AddCash", .function = &cfunc_add_cash},
         {.name = "PortedCareer_GetCash", .function = &cfunc_get_cash},
         {.name = "PortedCareer_SpendCash", .function = &cfunc_spend_cash}, // (round C4CASHLVL)
+        {.name = "PortedCareer_CountWonGoal", .function = &cfunc_count_won_goal}, // (round PROGOALS)
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
     });

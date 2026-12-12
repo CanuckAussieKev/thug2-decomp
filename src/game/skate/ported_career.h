@@ -100,6 +100,20 @@ namespace ported_career {
 void goal_won(uint32_t goal_id, int reward_points, int place = 0);
 // (round C4REPLAY) A goal already beaten won again: nothing is given (logged), it stays beaten.
 void goal_won_again(uint32_t goal_id);
+
+// (round PROGOALS) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag> title="..."
+// spendable=0|1} (THPS4's: pro_specific_challenge - its pro challenges, the PRO GOALS -, then pro_goal - its Master
+// goals). A goal is of the first tier whose flag its registration carries, else of the main tier (0). Within a level
+// the tiers open in order: once every goal of a tier (the main tier first) counts as won (ever_won), the next tier's
+// goals are unlocked. A goal of a later tier starts locked (Objective's constructor - THPS4's goal constructor
+// 0x004E5C10 locked pro_goal and pro_specific_challenge goals). Nothing else opens them: no points, no turning pro.
+// goal_tier: the tier of a goal by its parameters (0 without an active career or its tiers).
+[[nodiscard]] int goal_tier(script::Struct* goal_params);
+// The level's tiers opened as far as their goals allow: `initialize` - a goal won while the level runs - unlocks each
+// one as Objective::get_unlock does (its trigger made) and runs the overlay's ported_career_goal_tier_opened for each
+// tier opened (its message); else (GoalManager_LevelLoad, before the level's goals are initialized) only their locks
+// are taken off - the level's start initializes them with the others.
+void open_goal_tiers(bool initialize);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career.
 void game_mode_changed(bool ported);
 
@@ -159,6 +173,10 @@ bool cfunc_pick_replay_goal(script::Struct* params, script::Context context);  /
 bool cfunc_add_cash(script::Struct* params, script::Context context);   // PortedCareer_AddCash
 bool cfunc_get_cash(script::Struct* params, script::Context context);   // PortedCareer_GetCash
 bool cfunc_spend_cash(script::Struct* params, script::Context context); // PortedCareer_SpendCash
+// (round PROGOALS) PortedCareer_CountWonGoal: a won goal of a tier that pays no spendable points counted - the total
+// goal points raised by one (THPS4's TOTAL GOALS, its 100% check: goal_give_rewards' GetNumberOfGoalPoints total), the
+// spendable ones (GoalManager_AddGoalPoint's other count, which buys levels) not.
+bool cfunc_count_won_goal(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).
