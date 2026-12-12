@@ -6,9 +6,12 @@
 //   - "not read any more": a key of a section the settings model covers that the model doesn't have at all (texture_set,
 //     hd_ui, new_frontend ...);
 //   - "retired": a key the model marks retired ("not in effect: no longer used / now set by ...") - with its reason;
+//   - "set by a level": a [Graphics] key of a group stored at a named level (or of the look stored as Classic) whose
+//     value isn't that level's - the game reads the level's value, not the key (the settings model's rule, printed by
+//     thug2_options_check.exe --follow <ini>);
 //   - "same as default" (for information only, never removed): a key whose value is the default's.
 // A section the model doesn't cover at all ([Keybinds], [Gamepad], [editor] ...) is left alone, whole.
-// --write removes the first two lists' keys - comments, order and everything else stay - after a backup beside the
+// --write removes the first three lists' keys - comments, order and everything else stay - after a backup beside the
 // ini: <ini>.before-tidy-<yyyymmdd>. Debug keys the game still reads stay (they are in the model).
 // The key lists come from the one settings model: thug2_options_check.exe --keys (built beside the game; found in out/build
 // when --model isn't given) prints one line per setting - section, key, default, retired reason, tab separated. A text file
@@ -37,8 +40,28 @@ export interface Found {
 export interface Report {
     unknown: Found[];
     retired: Found[];
+    followed: Found[]; // set by a level: the key's value isn't read (reason: the level and the value read)
     same: Found[];
     left_alone: string[]; // sections the model doesn't cover
+}
+
+// A key a level sets over (thug2_options_check.exe --follow <ini>: section, key, the ini's value, the value read, why).
+export interface Followed {
+    section: string;
+    key: string;
+    value: string;
+    used: string;
+    reason: string;
+}
+
+export function parseFollowed(text: string): Followed[] {
+    const found: Followed[] = [];
+    for (const line of text.split(/\r?\n/)) {
+        if (line.trim() === "") continue;
+        const [section = "", key = "", value = "", used = "", reason = ""] = line.split("\t");
+        found.push({ section, key, value, used, reason });
+    }
+    return found;
 }
 
 export function parseModel(text: string): ModelKey[] {
@@ -81,10 +104,11 @@ function entries(text: string): Entry[] {
     return found;
 }
 
-export function analyse(ini: string, model: ModelKey[]): Report {
+export function analyse(ini: string, model: ModelKey[], followed: Followed[] = []): Report {
     const covered = new Set(model.map((m) => m.section.toLowerCase()));
     const byName = new Map(model.map((m) => [`${m.section}\u0000${m.key}`.toLowerCase(), m]));
-    const report: Report = { unknown: [], retired: [], same: [], left_alone: [] };
+    const byLevel = new Map(followed.map((f) => [`${f.section}\u0000${f.key}`.toLowerCase(), f]));
+    const report: Report = { unknown: [], retired: [], followed: [], same: [], left_alone: [] };
     for (const entry of entries(ini)) {
         const wanted = { section: entry.section, key: entry.key, value: entry.value, line: entry.line };
         if (!covered.has(entry.section.toLowerCase())) {
@@ -94,8 +118,10 @@ export function analyse(ini: string, model: ModelKey[]): Report {
             continue;
         }
         const known = byName.get(`${entry.section}\u0000${entry.key}`.toLowerCase());
+        const level = byLevel.get(`${entry.section}\u0000${entry.key}`.toLowerCase());
         if (!known) report.unknown.push(wanted);
         else if (known.retired !== "") report.retired.push({ ...wanted, reason: known.retired });
+        else if (level) report.followed.push({ ...wanted, reason: `${level.reason}: ${level.used} is read` });
         else if (known.fallback.toLowerCase() === entry.value.toLowerCase()) report.same.push(wanted);
     }
     return report;
@@ -160,6 +186,13 @@ function loadModel(arg: string | undefined): ModelKey[] {
     return parseModel(text);
 }
 
+// The keys a level sets over: the model exe's --follow (a keys.tsv model has no rule to run: none).
+function loadFollowed(arg: string | undefined, ini: string): Followed[] {
+    const source = arg ?? findModelExe();
+    if (!source?.toLowerCase().endsWith(".exe")) return [];
+    return parseFollowed(execFileSync(source, ["--follow", ini], { encoding: "utf-8" }));
+}
+
 export function formatReport(report: Report): string[] {
     const out: string[] = [];
     const list = (title: string, found: Found[], showReason: boolean) => {
@@ -174,6 +207,7 @@ export function formatReport(report: Report): string[] {
     };
     list("Not read any more (not in the settings model)", report.unknown, false);
     list("Retired (not in effect: no longer used / now set by another setting)", report.retired, true);
+    list("Set by a level (the group is at a named level: its value is read, not the key)", report.followed, true);
     list("Same as default (for information only - not removed)", report.same, false);
     if (report.left_alone.length) {
         out.push(
@@ -200,10 +234,10 @@ async function main(): Promise<number> {
         return 2;
     }
     const text = fs.readFileSync(values.ini, "utf-8");
-    const report = analyse(text, loadModel(values.model));
+    const report = analyse(text, loadModel(values.model), loadFollowed(values.model, values.ini));
     print(`${values.ini}:`);
     for (const line of formatReport(report)) print(line);
-    const remove = new Set([...report.unknown, ...report.retired].map((f) => f.line));
+    const remove = new Set([...report.unknown, ...report.retired, ...report.followed].map((f) => f.line));
     if (!values.write) {
         print("", `${remove.size} line(s) would be removed (--write does it, after a backup).`);
         return 0;

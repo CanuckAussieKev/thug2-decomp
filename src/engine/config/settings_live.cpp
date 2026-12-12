@@ -13,6 +13,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/config/ini_text.h"
+#include "engine/config/settings_levels.h"
 #include "engine/config/settings_state.h"
 #include "engine/config/settings_text.h"
 #include "engine/file/disk.h"
@@ -124,13 +125,47 @@ void set_level_reloader(Reloader reload) { live_state().reloader = reload; }
 
 std::string ini_path() { return game_folder_path(build_info::kFileName); }
 
-bool write(const std::vector<Write>& writes)
+namespace {
+
+// (round LIVELOOK) `writes` and the graphics levels' keys that follow from them (settings_levels.h with_keys - one rule
+// for every writer: the Options screen, the console, automation): a member changed turns its group Custom (stored so)
+// and the values the group then keeps are written; a level or the look chosen writes its values. A write the caller
+// named stands as it is.
+std::vector<Write> with_level_keys(const std::string& text, const std::vector<Write>& writes)
+{
+    levels::Writes made;
+    for (const Write& each : writes) {
+        if (each.setting < 0 || std::cmp_greater_equal(each.setting, settings().size())) {
+            continue;
+        }
+        const Setting& setting = core::at(settings(), each.setting);
+        if (lower(setting.section) == "graphics" && levels::level_keyed(setting.key)) {
+            made.emplace_back(setting.key, each.remove ? std::string(setting.fallback) : each.value);
+        }
+    }
+    if (made.empty()) {
+        return writes;
+    }
+    std::vector<Write> all = writes;
+    for (const auto& [key, value] : levels::change_settings(ini_values(text), made)) {
+        const int index = find("Graphics", key.c_str());
+        if (index >= 0 && std::ranges::none_of(writes, [index](const Write& each) { return each.setting == index; })) {
+            all.push_back({.setting = index, .value = value, .remove = false});
+        }
+    }
+    return all;
+}
+
+} // namespace
+
+bool write(const std::vector<Write>& asked)
 {
     const std::string path = ini_path();
     std::string text;
     if (!fs::read_text(path, &text)) {
         text.clear(); // (no file yet: one is made)
     }
+    const std::vector<Write> writes = with_level_keys(text, asked);
     std::string changed = text;
     for (const Write& each : writes) {
         if (each.setting < 0 || std::cmp_greater_equal(each.setting, settings().size())) {
@@ -165,11 +200,6 @@ Result apply(int index)
     }
     const Setting& setting = core::at(settings(), index);
     refresh_running();
-    // (round CLASSICLOOK) a look setting kept with the look until the next start (settings_state.h waits_for_restart)
-    if (setting.apply != Apply::kRelaunch && setting.apply != Apply::kPreset &&
-        waits_for_restart(setting, current_inputs().ini, nullptr)) {
-        return {.ok = true, .outcome = Outcome::kNextStart, .text = std::string("at the next start, with the look")};
-    }
     switch (setting.apply) {
     case Apply::kRelaunch:
         return {.ok = true,
@@ -225,6 +255,14 @@ void apply_moved(const IniValues& before, const std::vector<int>& changed, bool*
 }
 
 } // namespace
+
+void preview(IniValues values)
+{
+    const IniValues before = running_inputs().ini;
+    set_preview(std::move(values));
+    bool reloaded = true; // (never a reload: set_preview takes only settings put to use at once)
+    apply_moved(before, {}, &reloaded);
+}
 
 Result set_all(const std::vector<std::pair<int, std::string>>& changes)
 {
@@ -391,8 +429,7 @@ std::string get(const std::string& name)
     }
     std::string running_now;
     if (setting.apply != Apply::kPreset && waits_for_restart(setting, current_inputs().ini, &running_now)) {
-        out << "  running " << shown(running_now) << " until the next start"
-            << (setting.apply == Apply::kRelaunch ? "" : " (with the look)") << "\n";
+        out << "  running " << shown(running_now) << " until the next start\n";
     }
     out << "  a change: " << when_text(setting);
     if (!setting.choices.empty() && setting.kind != Kind::kSwitch) {

@@ -1261,6 +1261,8 @@ void mesh_released(const MeshRef* mesh)
     }
 }
 
+void forget_world() { level_changed(0); }
+
 void buffer_released(const VertexBufferData* buffer)
 {
     State& st = state();

@@ -92,8 +92,11 @@ enum class Effect : uint8_t {
     kSnow,
     kPaint, // (added by the paint trails)
     kRain,  // (added by the rain)
+    // (round LIVELOOK) ray tracing installed or released on the device (gpu_vulkan.h set_ray_tracing_running) - last: the
+    // effects' own settings are read before it
+    kRayTracing,
 };
-inline constexpr int kEffectCount = static_cast<int>(Effect::kRain) + 1;
+inline constexpr int kEffectCount = static_cast<int>(Effect::kRayTracing) + 1;
 
 // (round CS) Who puts a live setting to use (engine/config/settings_live.h: the game installs one applier for each -
 // app/settings_appliers.cpp, frontend/new_frontend_settings.cpp).

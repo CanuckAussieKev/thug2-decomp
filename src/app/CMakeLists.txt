@@ -14,6 +14,7 @@ add_library(thug2_app OBJECT
     winmain.cpp
     startup_init.cpp
     command_table.cpp
+    look_compare.cpp
     renderer_choice.cpp
     settings_report.cpp
     settings_capabilities.cpp

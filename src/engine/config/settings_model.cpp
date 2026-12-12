@@ -261,7 +261,8 @@ std::vector<Decl> declarations()
             .need(vulkan(), t::kNeedsVulkan)
             .need(has(Cap::kRayQueries))
             .need(has(Cap::k64Bit))
-            .restart(t::kRestartDevice),
+            // (round LIVELOOK: the device is made with ray tracing wherever the game could run it - switched live)
+            .live(E::kRayTracing),
         gfx("max_fps", K::kChoice, "0")
             .tab(G::kGraphics, t::kOptMaxFps, t::kOptMaxFpsHelp)
             .pick({c("0", t::kMaxFpsOriginal), c("120", "120"), c("144", "144"), c("165", "165"), c("240", "240"), c("uncapped", t::kMaxFpsUncapped)})
@@ -1181,6 +1182,7 @@ std::vector<Decl> declarations()
         // [debug]
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
+        debug("look_compare", K::kSwitch, "0").restart(t::kRestartStartUp), // (round LIVELOOK: app/look_compare.h)
         debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
         debug("cash_hotkey_amount", K::kNumber, "1000").need(on("cash_hotkey")).restart(t::kRestartStartUp),
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),

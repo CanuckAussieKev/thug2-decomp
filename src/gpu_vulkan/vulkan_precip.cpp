@@ -294,7 +294,7 @@ void update_precip_map(Backend& state, const rt::ViewDrawn& view, const std::arr
         own.cleared = true;
         own.map.used = frame;
     }
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         own.traced = false;
         if (first_report(state, kReportNoTracing)) {
             get_log("vulkan: precipitation: no ray tracing - nothing shelters the rain (everything is reached)");

@@ -1811,7 +1811,7 @@ bool effect_ready(Backend& state, EffectsState& own)
 {
     const bool rgb = is_indirect(own);
     const uint64_t key = rgb ? kReportIndirect : 0U;
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         if (first_report(state, kReportNoRayTracing + key)) {
             get_log("vulkan: %s=1 but ray tracing isn't enabled ([Graphics] ray_tracing=1, and a device with "
                     "VK_KHR_ray_query) - no ray-traced %s",

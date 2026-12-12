@@ -405,46 +405,71 @@ void check_live()
     std::printf("settings read only at start-up (they say why):\n%s", restarts.c_str());
 }
 
-// (round CLASSICLOOK) The look never runs half old, half new: choosing Classic while the game runs ray tracing keeps the
-// whole ray-traced look until the next start (ray tracing is read only at start-up); putting ray tracing back lets the
-// look go (settings_levels.h running_ini - what the settings state runs).
-void check_look_waits()
+// (round LIVELOOK) The look switches while the game runs: ray tracing - the one member of a group with levels read only at
+// start-up before - is put to use at once (the device is made for it wherever it could run; read_ray_tracing installs
+// or releases it), so choosing Classic while the game runs ray tracing runs Classic at once, every setting as the ini
+// has it - nothing held for the next start (round CLASSICLOOK's hold is gone). Settings read only at start-up outside
+// the look still wait, alone.
+void check_look_live()
 {
     namespace levels = config::levels;
     const auto slot = [](const char* key) { return config::ini_slot("Graphics", key); };
-    const config::Setting& sun = core::at(config::settings(), config::find("Graphics", "rt_sun"));
     const config::Setting& tracing = core::at(config::settings(), config::find("Graphics", "ray_tracing"));
-    const config::Setting& fps = core::at(config::settings(), config::find("Graphics", "show_fps"));
-    const config::Setting& upscaler = core::at(config::settings(), config::find("Graphics", "upscaler"));
-    expect(levels::in_look(sun) && levels::in_look(tracing) && levels::in_look(upscaler) && !levels::in_look(fps),
-           "the look: the groups with levels and what choosing a look writes");
-    std::optional<config::IniValues> held;
-    const config::IniValues start = {{slot("ray_tracing"), "1"}, {slot("rt_sun"), "1"}, {slot("show_fps"), "0"}};
-    const config::IniValues ran = levels::running_ini(start, start, {}, &held);
-    const auto runs = [&slot](const config::IniValues& ini, const char* key) {
+    const config::Setting& sun = core::at(config::settings(), config::find("Graphics", "rt_sun"));
+    expect(tracing.apply == config::Apply::kLive && tracing.effect == config::Effect::kRayTracing,
+           "ray tracing changes while the game runs (installed or released on the device)");
+    for (const levels::Group& group : levels::groups()) {
+        if (group.level_key == nullptr) {
+            continue;
+        }
+        for (const char* member : group.members) {
+            const int index = config::find("Graphics", member);
+            expect(index >= 0 && core::at(config::settings(), static_cast<size_t>(index)).apply != config::Apply::kRelaunch,
+                   std::string(group.name) + ": " + member + " changes without a restart (the look switches live)");
+        }
+    }
+    const config::IniValues start = {{slot("ray_tracing"), "1"}, {slot("rt_sun"), "1"}};
+    const config::IniValues classic = {{slot("ray_tracing"), "0"}, {slot("rt_sun"), "0"}};
+    const config::IniValues runs = levels::running_ini(classic, start);
+    const auto value = [&slot](const config::IniValues& ini, const char* key) {
         const auto found = ini.find(slot(key));
         return found == ini.end() ? std::string() : found->second;
     };
-    expect(!held && runs(ran, "rt_sun") == "1", "the start: nothing waits");
-    const config::IniValues classic = {{slot("ray_tracing"), "0"}, {slot("rt_sun"), "0"}, {slot("show_fps"), "1"}};
-    const config::IniValues waiting = levels::running_ini(classic, start, ran, &held);
-    expect(held.has_value() && runs(waiting, "ray_tracing") == "1" && runs(waiting, "rt_sun") == "1",
-           "Classic chosen while ray tracing runs: the whole ray-traced look runs on until the next start");
-    std::string running_value;
-    expect(levels::waits(tracing, classic, waiting, &running_value) && running_value == "1", "ray tracing waits for the next start");
-    expect(levels::waits(sun, classic, waiting, &running_value) && running_value == "1", "the sun waits with the look");
-    expect(runs(waiting, "show_fps") == "1" && !levels::waits(fps, classic, waiting, nullptr),
-           "a setting outside the look is put to use at once");
-    // (another look change while it waits: waits too, against the look as it ran - not the one chosen since)
-    config::IniValues retuned = classic;
-    retuned[slot("rt_sun")] = "1";
-    retuned[slot("rt_dof")] = "1";
-    const config::IniValues still = levels::running_ini(retuned, start, waiting, &held);
-    expect(runs(still, "rt_dof").empty() && runs(still, "rt_sun") == "1", "a look setting changed while the look waits: waits too");
-    const config::IniValues back = {{slot("ray_tracing"), "1"}, {slot("rt_sun"), "0"}, {slot("show_fps"), "1"}};
-    const config::IniValues let_go = levels::running_ini(back, start, still, &held);
-    expect(!held && runs(let_go, "rt_sun") == "0" && !levels::waits(sun, back, let_go, nullptr),
-           "ray tracing put back: the look is let go - every setting as the ini has it, at once");
+    expect(value(runs, "ray_tracing") == "0" && value(runs, "rt_sun") == "0", "Classic chosen while ray tracing runs: runs at once");
+    expect(!levels::waits(tracing, classic, runs, nullptr) && !levels::waits(sun, classic, runs, nullptr),
+           "nothing of the look waits for the next start");
+    // (the look-compare key: the other look, run over the ini without writing it - what changes at once only)
+    const config::IniValues enhanced_ini = {{slot("look"), "enhanced"}, {slot("level_lighting"), "high"}};
+    const auto look_after = [](const config::IniValues& ini, const levels::Writes& writes) {
+        config::IniValues after = ini;
+        for (const auto& [key, written] : writes) {
+            after[config::ini_slot("Graphics", key.c_str())] = written;
+        }
+        return levels::look_of(after);
+    };
+    expect(look_after(enhanced_ini, levels::other_look(enhanced_ini, 3)) == 0, "the other look than Enhanced: Classic");
+    const config::IniValues classic_ini = {{slot("look"), "classic"}};
+    expect(look_after(classic_ini, levels::other_look(classic_ini, 3)) == 1, "the other look than Classic: Enhanced");
+    const config::IniValues ran_ini = {{slot("rt_dof"), "0"}, {slot("building_relief"), "0"}};
+    const config::IniValues previewed = levels::with_preview(
+        ran_ini, {{slot("rt_dof"), "1"}, {slot("building_relief"), "1"}, {slot("ray_tracing"), "1"}});
+    const config::Setting& relief = core::at(config::settings(), config::find("Graphics", "building_relief"));
+    expect(value(previewed, "rt_dof") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
+    expect(relief.apply == config::Apply::kReload && value(previewed, "building_relief") == "0",
+           "a preview leaves what a level's load makes as it is");
+    expect(levels::with_preview(ran_ini, {}) == ran_ini, "no preview: the ini's values");
+    // (a setting read only at start-up still waits - alone)
+    const auto relaunch = std::ranges::find_if(config::settings(), [](const config::Setting& setting) {
+        return setting.apply == config::Apply::kRelaunch && std::string_view(setting.section) == "Graphics";
+    });
+    if (relaunch != config::settings().end()) {
+        const std::string key = config::ini_slot(relaunch->section, relaunch->key);
+        const config::IniValues before = {{key, "a"}, {slot("rt_sun"), "1"}};
+        const config::IniValues now = {{key, "b"}, {slot("rt_sun"), "0"}};
+        const config::IniValues ran = levels::running_ini(now, before);
+        expect(ran.at(key) == "a" && value(ran, "rt_sun") == "0",
+               std::string("a start-up setting (") + relaunch->key + ") waits alone; the rest runs at once");
+    }
 }
 
 void check_ini()
@@ -1431,6 +1456,96 @@ void check_levels()
     expect(options::first_run(config::ini_values("[Graphics]\nResolutionX=1280\n")), "a resolution alone isn't a graphics choice");
 }
 
+// (round LIVELOOK) A group at a named level is that level's values as the table has them now; only a group at Custom
+// keeps its members' keys (settings_levels.h follow_levels) - the reader, the writer and the report agree.
+void check_follow()
+{
+    const std::vector<levels::Group>& groups = levels::groups();
+    const auto resolved = [](const config::IniValues& ini) {
+        return config::resolve({.ini = levels::follow_levels(ini), .caps = rtx50(), .level = {}});
+    };
+    // (an ini written by an older build's Classic: its then-values - depth of field, no skater shadow, no anti-aliasing)
+    const config::IniValues stale = config::ini_values(
+        "[Graphics]\nray_tracing=0\nrt_dof=1\nrt_dof_strength=2.8\nHQShadows=0\nmsaa=0\nlevel_lighting=off\nlevel_shadows=off\n"
+        "level_reflections=off\nlevel_sky=off\nlevel_surfaces=off\nlevel_scenery=off\nlevel_image=off\nlook=classic\n");
+    const config::Resolution old_classic = resolved(stale);
+    expect(!old_classic.on("rt_dof") && old_classic.on("HQShadows") && old_classic.value("msaa") == "2",
+           "a stale Classic ini: Classic's current values (no depth of field, the skater's shadow, 2 samples)");
+    expect(levels::look_of(stale) == 0, "a stale Classic ini reads as Classic");
+    for (const levels::Group& group : groups) {
+        if (group.level_key != nullptr) {
+            expect(levels::level_of(group, stale) == levels::kOff, std::string("a stale Classic ini: ") + group.id + " is Off");
+        }
+    }
+    expect(levels::set_by_level(stale, "rt_dof") == std::string(config::text::kGfxImage) + " is at off" &&
+               levels::set_by_level(stale, "HQShadows") == std::string(config::text::kGfxShadows) + " is at off" &&
+               levels::set_by_level(stale, "rt_dof_strength").empty() && levels::set_by_level(stale, "ray_tracing").empty(),
+           "the report names what a level sets over the ini's key (and nothing the ini already has so)");
+    // (the same keys with the group at Custom: kept)
+    config::IniValues custom = stale;
+    custom.erase(config::ini_slot("Graphics", "look"));
+    custom[config::ini_slot("Graphics", "level_image")] = "custom";
+    custom[config::ini_slot("Graphics", "level_shadows")] = "custom";
+    const config::Resolution kept = resolved(custom);
+    expect(kept.on("rt_dof") && !kept.on("HQShadows") && kept.value("msaa") == "0" &&
+               levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_dof"))), custom) == levels::kCustom &&
+               levels::set_by_level(custom, "rt_dof").empty(),
+           "a group at Custom keeps its members' keys");
+    // (every group at every level: the table's values over whatever its members' keys say)
+    for (const levels::Group& group : groups) {
+        if (group.level_key == nullptr) {
+            continue;
+        }
+        for (int level = 0; level < levels::kLevelCount; ++level) {
+            config::IniValues ini = {{config::ini_slot("Graphics", group.level_key), levels::level_id(level)}};
+            for (const levels::Row& row : group.rows) {
+                const char* wanted = core::at(row.at, static_cast<size_t>(level));
+                const config::Setting& setting = core::at(config::settings(), config::find("Graphics", row.key));
+                for (const config::Choice& choice : setting.choices) {
+                    if (wanted != nullptr && !levels::same(choice.value, wanted)) {
+                        ini[config::ini_slot("Graphics", row.key)] = choice.value; // (a value off the level)
+                        break;
+                    }
+                }
+            }
+            expect(levels::matches(group, levels::lookup_of(levels::follow_levels(ini)), level) &&
+                       levels::level_of(group, ini) == level,
+                   std::string(group.id) + " stored at " + levels::level_id(level) + ": its values, not the stale keys");
+        }
+    }
+    // (the look stored as Classic: the groups without levels at their original values too)
+    config::IniValues upscaled = stale;
+    upscaled[config::ini_slot("Graphics", "upscaler")] = "dlss";
+    upscaled[config::ini_slot("Graphics", "rt_style")] = "cel";
+    expect(resolved(upscaled).value("upscaler") == "off" && resolved(upscaled).value("rt_style") == "off",
+           "Classic stored: no upscaler, no art style whatever their keys say");
+    // (the writer: a member changed under a named level turns the group Custom - stored so - and writes the values the
+    // group ran with; the stale keys put right)
+    const levels::Writes tuned = levels::change_setting(stale, "anisotropy", "4");
+    const config::IniValues after = with(stale, tuned);
+    const levels::Group& image = groups.at(static_cast<size_t>(levels::group_of("anisotropy")));
+    expect(writes_key(tuned, "level_image", "custom") && writes_key(tuned, "look", "enhanced") && writes_key(tuned, "rt_dof", "0") &&
+               writes_key(tuned, "msaa", "2"),
+           "a member changed at a named level: Custom stored, the level's values written over the stale keys");
+    const config::Resolution custom_after = resolved(after);
+    expect(levels::level_of(image, after) == levels::kCustom && custom_after.value("anisotropy") == "4" &&
+               !custom_after.on("rt_dof") && custom_after.value("msaa") == "2",
+           "read back: Custom, the change and the values it ran with");
+    expect(levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_shadows"))), after) == levels::kOff,
+           "the other groups stay at their level");
+    // (a level key written alone - the console's `set level_image low` - is a choice of that level)
+    const config::IniValues low = with(stale, levels::change_setting(stale, "level_image", "low"));
+    expect(levels::level_of(image, low) == levels::kLow && levels::matches(image, levels::lookup_of(low), levels::kLow),
+           "a level key set alone writes the level's values");
+    // (the look key written alone: Classic chosen)
+    const config::IniValues enhanced = with({}, levels::choose_enhanced({}, levels::kHigh));
+    const config::IniValues back = with(enhanced, levels::change_setting(enhanced, "look", "classic"));
+    expect(levels::look_of(back) == 0 && levels::is_classic(levels::lookup_of(back)), "the look set to Classic alone writes Classic's values");
+    expect(!levels::level_keyed("show_fps") && levels::level_keyed("rt_dof") && levels::level_keyed("level_image") &&
+               levels::level_keyed("look"),
+           "the keys the levels follow: members, level keys, the look");
+}
+
 void check_guided()
 {
     using options::GuidedStep;
@@ -1646,6 +1761,31 @@ int print_keys()
     return EXIT_SUCCESS;
 }
 
+// --follow <ini>: (round LIVELOOK) the ini's keys a graphics level sets over (settings_levels.h follow_levels: the group
+// at a named level is that level's values, its member's key isn't read), one per line, tab separated: section, key, the
+// ini's value, the value read, why. tools/game/ini_tidy.ts lists them - the one rule.
+int print_follow(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file.good()) {
+        std::fprintf(stderr, "can't read %s\n", path);
+        return EXIT_FAILURE;
+    }
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const config::IniValues ini = config::ini_values(text);
+    const config::IniValues read = levels::follow_levels(ini);
+    for (const config::Setting& setting : config::settings()) {
+        const std::string slot = config::ini_slot(setting.section, setting.key);
+        const auto own = ini.find(slot);
+        const auto used = read.find(slot);
+        if (own != ini.end() && used != read.end() && !levels::same(own->second, used->second)) {
+            std::printf("%s\t%s\t%s\t%s\t%s\n", setting.section, setting.key, own->second.c_str(), used->second.c_str(),
+                        levels::set_by_level(ini, setting.key).c_str());
+        }
+    }
+    return EXIT_SUCCESS;
+}
+
 int main(int argc, char** argv)
 {
     tests::no_error_dialogs();
@@ -1653,11 +1793,14 @@ int main(int argc, char** argv)
     if (args.size() > 1 && std::string(core::at(args, 1)) == "--keys") {
         return print_keys();
     }
+    if (args.size() > 2 && std::string(core::at(args, 1)) == "--follow") {
+        return print_follow(core::at(args, 2));
+    }
     if (args.size() > 2 && std::string(core::at(args, 1)) == "--resolve") {
         return resolve_file(args);
     }
     const std::string readme = args.size() > 1 ? args[1] : THUG2_README;
-    check_look_waits();
+    check_look_live();
     check_tables();
     check_ini();
     check_presets();
@@ -1670,6 +1813,7 @@ int main(int argc, char** argv)
     check_live();
     check_recommendations();
     check_levels();
+    check_follow();
     check_guided();
     std::printf("options check: %d checks, %d failed\n", check_state().checked, check_state().failures);
     return check_state().failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

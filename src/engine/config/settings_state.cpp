@@ -2,9 +2,9 @@
 
 #include "engine/config/settings_state.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,10 +28,8 @@ struct SettingsState {
     Inputs running_inputs;
     Resolution running;
     IniValues overrides; // (set_overrides)
+    IniValues preview;   // (round LIVELOOK - set_preview)
     uint64_t refreshes = 0; // (round CS: refresh_running's count - running_refreshes)
-    // (round CLASSICLOOK) the running ini as it was when the look began to wait for a restart (look_waits); empty while
-    // it doesn't
-    std::optional<IniValues> look_held;
 };
 
 SettingsState& settings_state()
@@ -40,8 +38,7 @@ SettingsState& settings_state()
     return state.get();
 }
 
-// The ini now, with the start-up settings' values as they were at the start - and, while the look waits for a restart,
-// every look setting as it ran when it began to wait (settings_levels.h running_ini).
+// The ini now, with the start-up settings' values as they were at the start (settings_levels.h running_ini).
 Inputs make_running_inputs()
 {
     SettingsState& state = settings_state();
@@ -50,7 +47,10 @@ Inputs make_running_inputs()
         state.at_start = inputs.ini;
         state.started = true;
     }
-    inputs.ini = levels::running_ini(inputs.ini, state.at_start, state.running_inputs.ini, &state.look_held);
+    inputs.ini = levels::running_ini(inputs.ini, state.at_start);
+    // (round LIVELOOK) the look shown in place while the compare key is held: what changes at once only - what is made as
+    // a level loads, or when the game starts, runs on as it is
+    inputs.ini = levels::with_preview(inputs.ini, state.preview);
     return inputs;
 }
 
@@ -119,9 +119,20 @@ void set_overrides(IniValues values)
     }
 }
 
+void set_preview(IniValues values)
+{
+    settings_state().preview = std::move(values);
+    refresh_running();
+}
+
+bool previewing() { return !settings_state().preview.empty(); }
+
+IniValues file_values() { return ini_values(build_info::file_text()); }
+
 Inputs current_inputs()
 {
-    Inputs inputs{.ini = ini_values(build_info::file_text()), .caps = settings_state().caps, .level = settings_state().level};
+    // (round LIVELOOK: a graphics group at a named level read as that level's values - settings_levels.h follow_levels)
+    Inputs inputs{.ini = levels::follow_levels(file_values()), .caps = settings_state().caps, .level = settings_state().level};
     for (const auto& [slot, value] : settings_state().overrides) {
         inputs.ini[slot] = value;
     }
@@ -160,8 +171,6 @@ bool waits_for_restart(const Setting& setting, const IniValues& now, std::string
 {
     return levels::waits(setting, now, running_inputs().ini, running_value);
 }
-
-bool look_waits_for_restart() { return settings_state().look_held.has_value(); }
 
 Resolution running_with(const std::vector<std::pair<std::string, std::string>>& graphics_overrides)
 {

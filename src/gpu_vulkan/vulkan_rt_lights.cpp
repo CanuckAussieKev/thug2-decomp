@@ -901,7 +901,7 @@ void set_rt_light_settings(const RtLightSettings& settings)
         // (round S2: the lamps' owner - rt_lights.h set_lamps_owner - is the settings', from now; a pass that can't run
         // gives them back below)
         rt::set_lamps_owner(kept.on && kept.strength > 0.0F && !lights_state().failed &&
-                                backend().context.ray_tracing_enabled(),
+                                ray_tracing_running(backend()),
                             kept.automatic);
     }
     if (kept.on) {
@@ -935,12 +935,12 @@ bool record_rt_lights_pass(Backend& state, const rt::ViewDrawn& view)
     LightsState& own = lights_state();
     // (round S2) the lamps' owner: the settings' (set_rt_light_settings), given back to relit while the pass can't run
     rt::set_lamps_owner(own.settings.on && own.settings.strength > 0.0F && !own.failed &&
-                            state.context.ray_tracing_enabled(),
+                            ray_tracing_running(state),
                         own.settings.automatic);
     if (!own.settings.on || own.failed) {
         return false;
     }
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         if (first_report(state, kReportNoRayTracing)) {
             get_log("vulkan: rt_lights=1 but ray tracing isn't enabled ([Graphics] ray_tracing=1, and a device with "
                     "VK_KHR_ray_query) - no ray-traced lights");

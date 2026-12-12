@@ -91,6 +91,9 @@ void update(std::span<const WorldMesh> world, bool stable);
 // A mesh destroyed / a vertex buffer destroyed (rt_record): whatever was kept for it forgotten.
 void mesh_released(const MeshRef* mesh);
 void buffer_released(const VertexBufferData* buffer);
+// (round LIVELOOK) Ray tracing released while the game runs (rt_record.h forget_all): the stores given up as when the
+// level goes - the world matched again, as a new level, when ray tracing is back.
+void forget_world();
 // The level's main scene - the first world scene that isn't a sky -, its checksum (0: none).
 [[nodiscard]] uint32_t level_scene();
 // The level's lights as emitter records for the lamps pass, the fog and the rain (each a disc of its matched triangles'

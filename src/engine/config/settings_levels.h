@@ -13,7 +13,6 @@
 
 #include <array>
 #include <functional>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -75,16 +74,39 @@ std::vector<PresetValue> writes(const Group& group, int level);
 // Classic: every group at Off (the groups without levels at their original values).
 bool is_classic(const Lookup& value);
 
+// --- (round LIVELOOK) a group at a named level is that level's values ---
+// The level stored for a group is what the player chose; the level's values are what the game reads. A group whose ini
+// key names a level (Off ... Ultra) takes that level's values as the table has them NOW - whatever its members' keys
+// say (an ini written when the level's values were different: the old values aren't read); only a group at Custom (or
+// with no key stored: an ini from before the levels - its level found from its values) keeps its members' keys. The
+// look stored as Classic is every group at Off, the groups without levels included. A member the table leaves blank at
+// a level (a knob of an effect the level has off) is the ini's at every level. Every reader takes the ini through this:
+// the settings state (what the game runs, the settings report), the Options screen, the writer (with_keys below: a
+// member changed turns its group Custom and writes the values it keeps), ini_tidy (thug2_options_check --follow).
+IniValues follow_levels(const IniValues& ini);
+// The level the ini stores for `group` that its values follow (kOff...kUltra; kCustom: none - the members' keys are read).
+int named_level(const Group& group, const IniValues& ini);
+// Why the ini's own value of [Graphics] `key` isn't read ("" when it is, or when the level's value is the same): the
+// group's name and level that set it ("Image is at Off").
+std::string set_by_level(const IniValues& ini, const char* key);
+// Whether [Graphics] `key` is a member of a group, a group's level key or the look's.
+bool level_keyed(const char* key);
+
 // --- choosing: what the screen writes ---
 // Each returns every [Graphics] key to write and its value - the values chosen and the level keys that follow (the look's
 // and each group's: a changed knob turns its group's level to Custom in the ini; the chosen level is kept where several
-// levels share the values) - without the ones the ini already has so.
+// levels share the values) - without the ones the ini already has so. (round LIVELOOK) They start from the ini as the
+// game reads it (follow_levels): a level key or the look among the values chosen is a choice of that level; every table
+// value whose ini key differs from what is read is written too, so a group turned Custom keeps the values it had.
 using Writes = std::vector<std::pair<std::string, std::string>>;
 Writes choose_level(const IniValues& ini, const Group& group, int level);   // a group at a level (kOff...kUltra)
 Writes choose_classic(const IniValues& ini);                                // every group at Off
 Writes choose_enhanced(const IniValues& ini, int level);                    // every group with levels at `level`
 Writes change_setting(const IniValues& ini, const char* key, const char* value); // one setting changed
 Writes change_settings(const IniValues& ini, const Writes& made);                // several
+// (round LIVELOOK) The other look than `ini`'s, as writes (the look-compare key - app/look_compare.h): Classic from
+// Enhanced; from Classic, Enhanced with every group at `enhanced_level` (the recommendation's).
+Writes other_look(const IniValues& ini, int enhanced_level);
 
 // The ini's level key's level for the group (kCustom: none stored).
 int stored_level(const Group& group, const IniValues& ini);
@@ -93,15 +115,17 @@ int stored_level(const Group& group, const IniValues& ini);
 int look_of(const IniValues& ini);
 int level_of(const Group& group, const IniValues& ini);
 
-// --- (round CLASSICLOOK) the look changes as one ---
-// The look: the members of the groups with levels and every setting choosing a look writes (the groups without levels'
-// Off values: the upscaler, frame generation, the art style, the time and weather). A look setting read only at start-up (ray tracing - the device is
-// made for it) changed while the game runs makes the whole look wait for the next start, never half of it.
-bool in_look(const Setting& setting);
-// What the game runs from the ini's values `now`: the start-up settings as they were at the start (`at_start`), and
-// while the look waits for the next start every look setting as it ran when it began to wait - `before`, the running
-// values until this read, kept in `held` (empty while the look doesn't wait).
-IniValues running_ini(const IniValues& now, const IniValues& at_start, const IniValues& before, std::optional<IniValues>* held);
+// --- the look changes as one ---
+// (round LIVELOOK) Every member of a group with levels changes while the game runs - ray tracing too: the device is made
+// for it wherever the game could run it, and the setting installs or releases it (gpu_vulkan.h set_ray_tracing_running)
+// - so the look switches live, never half of it (round CLASSICLOOK's hold - the whole look waiting with ray tracing for
+// the next start - is gone with the reason for it; check_tables holds that no member is read only at start-up). What
+// is made as a level loads (tessellation, building relief - Apply::kReload) changes with the level loaded again.
+// What the game runs from the ini's values `now`: the start-up settings as they were at the start (`at_start`).
+IniValues running_ini(const IniValues& now, const IniValues& at_start);
+// (round LIVELOOK) `runs` with `preview`'s values over it - only for the settings put to use at once (Apply::kLive,
+// kPreset): what a level's load or the start made stays (settings_state.h set_preview).
+IniValues with_preview(const IniValues& runs, const IniValues& preview);
 // Whether `setting`'s value in `now` isn't what it runs with in `running` (it waits for the next start); `running_value`
 // (may be null) the value it runs with.
 bool waits(const Setting& setting, const IniValues& now, const IniValues& running, std::string* running_value);
