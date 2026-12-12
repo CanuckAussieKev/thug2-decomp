@@ -3125,7 +3125,7 @@ bool skip(Backend& state, const rt::ViewDrawn& view)
     if (!own.settings.on || own.failed) {
         return true;
     }
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         if (first_report(state, kReportNoRayTracing)) {
             get_log("vulkan: rt_fog=1 but ray tracing isn't enabled ([Graphics] ray_tracing=1, and a device with "
                     "VK_KHR_ray_query) - no volumetric fog");

@@ -212,6 +212,7 @@ add_library(thug2_game STATIC
     rider/core_physics_walls.cpp
     rider/core_physics_wallplant.cpp
     rider/core_physics_acid_drop.cpp
+    rider/drop_frame.cpp
     rider/debug_collision.cpp
     rider/collision_events.cpp
     rider/rail_pass_events.cpp

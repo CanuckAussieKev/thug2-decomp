@@ -127,6 +127,9 @@ std::string describe(const OrderCode& command)
         if (command.op == Op::kJumpTo && command.target == "board") {
             text += " board";
         }
+        if (command.op == Op::kJumpTo && !command.relative_to.empty()) {
+            text += " on " + command.relative_to;
+        }
         return text;
     }
     case Op::kCapture:

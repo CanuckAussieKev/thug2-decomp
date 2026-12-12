@@ -2239,7 +2239,7 @@ bool record_path_reference_pass(Backend& state, const rt::ViewDrawn& view)
     if (own.failed) {
         return false;
     }
-    if (!state.context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
+    if (!ray_tracing_running(state) || rt::ray_tracing() == nullptr) {
         if (first_report(state, kReportNoScene)) {
             get_log("pt: no ray tracing on this device - no reference");
         }

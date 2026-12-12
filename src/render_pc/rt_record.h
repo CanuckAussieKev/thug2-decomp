@@ -138,6 +138,10 @@ void vertex_buffer_written(const VertexBufferData* buffer);
 void vertex_buffer_released(const VertexBufferData* buffer);
 // The device's buffers released (release_buffers, before a reset): every mesh removed.
 void forget_meshes();
+// (round LIVELOOK) Ray tracing about to be released while the game runs ([Graphics] ray_tracing off - the look switched
+// live): every mesh and material given forgotten (removed from it), what the world's first frame did undone - so the
+// world is recorded again as a new world when ray tracing is back. Nothing without a RayTracing installed.
+void forget_all();
 
 // (the console's `rt probe <x> <y>`) A ray from the first viewport's camera through the point of its picture (0 - 1
 // across and down) traced: what it hits - the instance's kind, its mesh, its material (passes, reflectivity, class) -

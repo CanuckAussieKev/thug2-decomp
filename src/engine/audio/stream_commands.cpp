@@ -11,6 +11,8 @@
 #include "base/core/stubs.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/jump_log.h"
+#include "base/core/format.h"
 #include "engine/objects/stream_component.h"
 #include "engine/audio/music_player.h"
 #include "engine/audio/music_api.h"
@@ -155,6 +157,8 @@ void freeze_stream(int pause)
     }
 }
 
+bool streams_are_paused() { return streaming_halted(); }
+
 // 0x00451620
 bool load_stream_header(const char* name)
 {
@@ -238,6 +242,14 @@ int start_stream(uint32_t checksum, const void* volume, float pitch, StreamStart
     } else {
         if (priority < lowest) {
             return -1;
+        }
+        // NOT ORIGINAL - [debug] jump_log (round FLOATGOAL): every stream channel busy - the oldest of the lowest
+        // priority is stopped for the new one
+        if (objects::jump_log::on()) {
+            objects::jump_log::line(text::format("stream %s stops %s (channel %d, priority %d) - every channel busy",
+                                                 objects::jump_log::name_of(checksum).c_str(),
+                                                 objects::jump_log::name_of(core::at(get_streams(), channel).name).c_str(),
+                                                 channel, lowest));
         }
         stop_channel(channel);
         started = preload ? preload_on_channel(checksum, channel, 1)

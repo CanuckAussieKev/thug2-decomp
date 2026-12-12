@@ -22,6 +22,7 @@
 #include "base/core/stubs.h"
 #include "base/maths/random.h"
 #include "engine/audio/music_api.h"
+#include "engine/audio/music_log.h"
 #include "engine/audio/stream.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
@@ -512,6 +513,7 @@ void play_track(const char* name, bool loop)
     const bool at_music_volume = other_lists_at_music_volume();
     const float volume = list != 0 && !at_music_volume ? sfx_volume() : current_music_volume();
     get_looping() = loop;
+    music_log::track_started(playing); // NOT ORIGINAL - [debug] music_log
     if (play_track_by_name(playing, volume) || game_config::from_cd()) { // (the debug checks)
         return;
     }

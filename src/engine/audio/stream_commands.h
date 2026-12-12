@@ -23,6 +23,8 @@ using StreamAmpCurve = FamData;
 // 0x00451010: pause (1) or unpause (0) the streams; -1 unpauses only if they weren't paused when last paused
 // with 1. (As PauseMusic, for the streams.)
 void freeze_stream(int pause);
+// NOT ORIGINAL - whether the streams are paused (freeze_stream's state; [debug] music_log reads it).
+bool streams_are_paused();
 // 0x00451620: load the streams' header (PC: nothing to load) - streamed sound is on while it succeeds.
 bool load_stream_header(const char* name);
 // 0x00451660: whether a stream with this id (or else this name) is playing.

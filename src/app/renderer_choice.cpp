@@ -34,6 +34,7 @@
 #include "engine/gfx/gpu_context.h"
 #include "gpu_d3d9/d3d9_context.h"
 #include "render_pc/d3d9_device.h"
+#include "render_pc/rt_record.h"
 #include "gpu_d3d9/d3d9_ui_backend.h"
 #include "gpu_d3d9/gpu_d3d9.h"
 #ifdef THUG2_VULKAN
@@ -592,6 +593,19 @@ void read_camera_fx(const Resolution& in_effect)
     render::vulkan::set_camera_fx_settings(settings);
 }
 
+// NOT ORIGINAL - (round LIVELOOK) [Graphics] ray_tracing: the device is made with ray tracing wherever the game could run
+// it (install_vulkan); the setting installs or releases it, at start-up and while the game runs - the look (Classic,
+// Enhanced) switched without a restart. Off, render_pc's record forgets every mesh and material it gave first (its
+// structures go with the backend), so ray tracing on again records the world as a new world's first frame.
+void read_ray_tracing(const Resolution& in_effect)
+{
+    const bool on = in_effect.on("ray_tracing");
+    if (!on) {
+        render::rt_record::forget_all();
+    }
+    render::vulkan::set_ray_tracing_running(on);
+}
+
 // Each part of the renderer the model's effects name, read from a resolution (config::Effect's order: the sun's source
 // before the effects lit by it, the time of day before the relit mode, the shadows before the bounce light).
 void read_effect(config::Effect effect, const Resolution& in_effect)
@@ -661,6 +675,9 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
         break;
     case Effect::kRain:
         read_rain(in_effect);
+        break;
+    case Effect::kRayTracing:
+        read_ray_tracing(in_effect);
         break;
     case Effect::kCameraFx:
         read_camera_fx(in_effect);
@@ -882,12 +899,16 @@ bool reload_live_key(const char* key)
 void install_vulkan(const Resolution& in_effect)
 {
 #ifdef THUG2_VULKAN
+    // (round LIVELOOK) the device made for ray tracing wherever the game could run it - [Graphics] ray_tracing on or off:
+    // the setting installs it on the device or not (read_ray_tracing), while the game runs too
+    const Resolution could_trace = config::running_with({{"ray_tracing", "1"}});
+    render::vulkan::set_ray_tracing_running(in_effect.on("ray_tracing")); // (before the device: installed with it or not)
     render::vulkan::configure({.device_index = in_effect.integer("vulkan_device", -1),
                                .cache_folder = build_info::executable_directory(),
                                .validation = in_effect.on("vulkan_validation"),
-                               .ray_tracing = in_effect.on("ray_tracing"),
+                               .ray_tracing = could_trace.on("ray_tracing"),
                                .crash_markers = in_effect.on("gpu_crash_markers"),
-                               .opacity_micromaps = in_effect.on("rt_opacity_micromaps"),
+                               .opacity_micromaps = could_trace.on("rt_opacity_micromaps"),
                                // (round CS: ready for the upscalers this machine has, so they change while it runs)
                                .upscalers = config::capabilities().x64,
                                .dlss = config::capabilities().rtx > 0,

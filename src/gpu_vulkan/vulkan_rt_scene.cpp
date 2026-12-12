@@ -4299,6 +4299,12 @@ void create_ray_tracing(Backend& state)
         get_log("vulkan: ray tracing off on %s: %s", made.device_name.c_str(), why.c_str());
         return;
     }
+    if (!state.ray_tracing_wanted) { // (round LIVELOOK)
+        get_log("vulkan: ray tracing off on %s: [Graphics] ray_tracing=0 (the device has it - it can be turned on while "
+                "the game runs)",
+                made.device_name.c_str());
+        return;
+    }
     made.device = state.context.device();
     micromaps_create(state); // (round OM: before any pass's shaders are made - they say whether they meet micromaps)
     VkPhysicalDeviceAccelerationStructurePropertiesKHR structures{};
@@ -4399,9 +4405,9 @@ void release_ray_tracing(Backend& state)
     if (!made.installed) {
         return;
     }
-    if (rt::ray_tracing() == &made.backend) {
-        rt::set_ray_tracing(nullptr);
-    }
+    // (round LIVELOOK: whatever is installed goes - this backend, or the contract check in front of it, devtools/rt_check.h,
+    // which puts itself in front of whatever is installed again)
+    rt::set_ray_tracing(nullptr);
     uninstall_surface_light(); // (round V)
     release_surface_light(state);
     uninstall_front_layer(); // (round FL)
@@ -4460,6 +4466,35 @@ void release_ray_tracing(Backend& state)
     made.installed = false;
     made.stats = SceneStats{};
     made.device = nullptr;
+}
+
+bool ray_tracing_running(const Backend& state)
+{
+    return state.context.ray_tracing_enabled() && scene().installed;
+}
+
+void set_ray_tracing_running(bool on)
+{
+    Backend& state = backend();
+    const std::scoped_lock lock(state.mutex);
+    state.ray_tracing_wanted = on;
+    Scene& made = scene();
+    if (!state.device_made || !state.context.ray_tracing_enabled() || on == made.installed) {
+        return; // (decided when the device is made; or nothing to change)
+    }
+    const auto start = std::chrono::steady_clock::now();
+    if (on) {
+        create_ray_tracing(state); // (the next frame records the world and builds its structures: rt_record.h)
+    } else {
+        // (the structures and the passes' images are named by frames still in flight: the device idle first, as when
+        // its objects are released - release_device_objects)
+        finish_work(state);
+        vkDeviceWaitIdle(state.context.device());
+        release_ray_tracing(state);
+        restart_temporal_state_locked(state); // (the upscaler's history: the frames before were drawn by the other look)
+    }
+    get_log("vulkan: ray tracing %s while the game runs ([Graphics] ray_tracing=%d) - %.1f ms", on ? "installed" : "released",
+            on ? 1 : 0, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
 TraceResult trace_rays_now(std::span<const TracedRay> rays, std::vector<TracedHit>* hits)

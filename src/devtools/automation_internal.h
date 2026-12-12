@@ -93,9 +93,13 @@ struct Runner {
     bool target_set_ = false;
     // the button held (port 0)
     const Button* held = nullptr;
-    // `hold`'s button (port 0), held for `hold_frames_` more frames while later commands run
-    const Button* hold_button_ = nullptr;
-    int hold_frames_ = 0;
+    // `hold`'s buttons (port 0), each held for its frames more while later commands run (one hold a button: a
+    // second hold of the same button sets its frames again; holds of different buttons are held together)
+    struct Hold {
+        const Button* button = nullptr;
+        int frames = 0;
+    };
+    std::vector<Hold> holds_;
     // the status
     std::string last, result = "ok";
     int errors = 0, refusals = 0;

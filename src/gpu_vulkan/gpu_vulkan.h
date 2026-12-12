@@ -46,7 +46,9 @@ struct Choices {
     int device_index = -1;
     std::string cache_folder;
     bool validation = false;
-    bool ray_tracing = false; // [Graphics] ray_tracing: the ray-tracing extensions enabled where the device has them
+    // the ray-tracing extensions enabled where the device has them - (round LIVELOOK) whatever [Graphics] ray_tracing says
+    // where the game could run it, so the look switches live (set_ray_tracing_running)
+    bool ray_tracing = false;
     bool crash_markers = true; // (round GD) [debug] gpu_crash_markers: the passes' GPU crash markers recorded
     // (round OM) [debug] rt_opacity_micromaps: the cut-outs' alpha baked into opacity micromaps where the device has them
     bool opacity_micromaps = true;
@@ -59,6 +61,14 @@ struct Choices {
     bool background_pipelines = false;
 };
 void configure(const Choices& choices);
+
+// NOT ORIGINAL - (round LIVELOOK) [Graphics] ray_tracing put to use, before the device is made and while the game runs:
+// on, ray tracing is installed on a device made with it (its structures, its passes, render::rt::ray_tracing() set);
+// off, all of it is released - the structures and the passes' images freed, ray_tracing() null - and every part of the
+// game draws as on a device without it (the original's look, Classic's). Switched while the game runs: off waits for
+// the device to be idle (a short freeze); on installs at once and the next frame records the world and builds its
+// structures (the new world's first frame - rt_record.h). Nothing happens on a device made without ray tracing.
+void set_ray_tracing_running(bool on);
 
 // NOT ORIGINAL - ray-traced sun shadows (vulkan_rt_shadows.h, docs/design/vulkan.md R4): [Graphics] rt_shadows,
 // rt_shadow_rays, rt_shadow_objects (round S: rt_shadow_softness retired - the cone is the light's own disc, rt_daylight.h

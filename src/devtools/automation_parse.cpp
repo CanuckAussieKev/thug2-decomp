@@ -442,12 +442,17 @@ bool parse_teleport(const CommandWords& command_words, OrderCode& command, std::
     command.op = Op::kJumpTo;
     // (a last word `board`: the skater put on its board instead of standing - test_view::JumpTo's on_board)
     std::vector<std::string> words = tokens;
+    // (`on <object>` last: x y z relative to that object's position - a spot on a moving object)
+    if (words.size() >= 2 && get_lower(::core::at(words, words.size() - 2)) == "on") {
+        command.relative_to = words.back();
+        words.resize(words.size() - 2);
+    }
     if (words.size() >= kMinTeleportWordsWithBoard && get_lower(words.back()) == "board") {
         command.target = "board";
         words.pop_back();
     }
     if ((words.size() != 4 && words.size() != kTeleportWordsWithHeading) || !read_numbers(words, 1, &command.numbers)) {
-        return fail_with(error, "teleport <x> <y> <z> [heading] [board]");
+        return fail_with(error, "teleport <x> <y> <z> [heading] [board] [on <object>]");
     }
     return true;
 }

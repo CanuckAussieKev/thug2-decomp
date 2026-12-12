@@ -645,7 +645,7 @@ bool record_layer_one(Backend& state, const rt::ViewDrawn& view)
 {
     FrontState& own = front_state();
     own.tiles_serial = 0;
-    if (own.failed || !state.context.ray_tracing_enabled()) {
+    if (own.failed || !ray_tracing_running(state)) {
         return false;
     }
     const SceneView scene = current_scene(state);
@@ -798,7 +798,7 @@ bool record_layer_one(Backend& state, const rt::ViewDrawn& view)
 bool record_front_pass(Backend& state, const rt::ViewDrawn& view)
 {
     FrontState& own = front_state();
-    if (own.failed || !state.context.ray_tracing_enabled() || own.tiles_serial != state.frames.serial()) {
+    if (own.failed || !ray_tracing_running(state) || own.tiles_serial != state.frames.serial()) {
         return false;
     }
     const SceneView scene = current_scene(state);

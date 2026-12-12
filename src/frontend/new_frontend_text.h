@@ -48,6 +48,8 @@ inline constexpr const char* kMainKicker = "Main menu";
 inline constexpr const char* kHintResume = "X Resume";
 
 // --- the career ---------------------------------------------------------------------------------------------------
+// (the career menu's divider between THUG2's own modes and the ported careers)
+inline constexpr const char* kExtras = "Extras";
 inline constexpr const char* kStoryThug2 = "THUG2 Story";
 inline constexpr const char* kStoryThug2Help = "The World Destruction Tour.";
 inline constexpr const char* kClassic = "Classic";

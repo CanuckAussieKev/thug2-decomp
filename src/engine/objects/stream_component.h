@@ -18,6 +18,12 @@ namespace objects {
 struct EmitterNode;
 struct ProximNode;
 
+// NOT ORIGINAL (round GOALOUTRO): a hook the game sets (game/skate/ported_career.h - a ported career's ambient speech):
+// whether an object (its name) may start an Obj_PlayStream now. Null (the default): every object may - the original's
+// behaviour.
+using ObjectStreamGate = bool (*)(uint32_t object);
+void set_object_stream_gate(ObjectStreamGate gate);
+
 // The stream component (type 0x0F1641E3, "stream"; vtable 0x00646594, 0x2C bytes; made by 0x00433D90): the music /
 // speech streams its object plays (three at most, audio::play_stream_at_object keeping their ids here), heard from its
 // emitter's nearest point (else the object) within its proxim node. Its script member functions (the table at

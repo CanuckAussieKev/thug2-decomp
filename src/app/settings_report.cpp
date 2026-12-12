@@ -21,6 +21,7 @@
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/config/settings_levels.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
 #include "platform/platform_config.h"
@@ -93,7 +94,7 @@ std::string shown(const std::string& value) { return value.empty() ? "(empty)" :
 // One setting of the model (engine/config/settings_model.h): its value as asked (the ini's, or its default - then
 // marked), what is in effect when that differs - the effective value, or "not in effect" - with the model's reason, and
 // for one that waits for the next start, what the game runs (config::waits_for_restart).
-void add_setting(Fields* out, const config::Setting& setting, const config::Resolved& now)
+void add_setting(Fields* out, const config::Setting& setting, const config::Resolved& now, const config::IniValues& file)
 {
     if (setting.apply == config::Apply::kPreset) {
         return; // (graphics_preset: not a key of its own)
@@ -105,18 +106,25 @@ void add_setting(Fields* out, const config::Setting& setting, const config::Reso
             text += " (" + now.reason + ")";
         }
     }
+    // (round LIVELOOK: a group at a named level is that level's values - the ini's own key isn't read)
+    if (std::string_view(setting.section) == build_info::kGraphics) {
+        const std::string by = config::levels::set_by_level(file, setting.key);
+        if (!by.empty()) {
+            const auto own = file.find(config::ini_slot(setting.section, setting.key));
+            text += " [the ini's " + shown(own != file.end() ? own->second : std::string(setting.fallback)) +
+                    " isn't read: " + by + "]";
+        }
+    }
     for (const std::string& conflict : now.conflicts) {
         text += " [conflict: " + conflict + "]";
     }
     for (const std::string& limit : now.limits) {
         text += " [limited: " + limit + "]";
     }
-    // (round CLASSICLOOK: what waits for the next start, as the settings model has it - a start-up setting changed
-    // since, or a look setting kept with the look)
+    // (round CLASSICLOOK: what waits for the next start, as the settings model has it - a start-up setting changed since)
     std::string runs;
     if (config::waits_for_restart(setting, config::current_inputs().ini, &runs)) {
-        text += std::string(setting.apply == config::Apply::kRelaunch ? " - changed since the start" : " - waits with the look") +
-                ", running " + shown(runs);
+        text += " - changed since the start, running " + shown(runs);
     }
     out->emplace_back(std::string(setting.section) + " " + setting.key, text);
 }
@@ -124,6 +132,7 @@ void add_setting(Fields* out, const config::Setting& setting, const config::Reso
 // [section]'s settings: the model's in its order, then the ini's keys the model doesn't know.
 struct SectionKeys {
     const IniSection* now; // the file's keys now
+    const config::IniValues* file; // (round LIVELOOK) the file's values, before the graphics levels are followed
 };
 void add_section(Fields* out, const char* section, const SectionKeys& keys, const config::Resolution& now)
 {
@@ -131,7 +140,7 @@ void add_section(Fields* out, const char* section, const SectionKeys& keys, cons
     const std::vector<config::Setting>& all = config::settings();
     for (size_t i = 0; i < all.size() && i < now.items.size(); ++i) {
         if (same_text(core::at(all, i).section, section)) {
-            add_setting(out, core::at(all, i), core::at(now.items, i));
+            add_setting(out, core::at(all, i), core::at(now.items, i), *keys.file);
         }
     }
     for (const auto& [key, value] : now_keys) {
@@ -260,8 +269,9 @@ public:
         const IniSection features = read_section("features");
         // (the ini as it is now through the settings model: what is in effect on this machine, and why not)
         const config::Resolution now = config::current();
-        add_section(&out->fields, build_info::kGraphics, {.now = &graphics}, now);
-        add_section(&out->fields, "features", {.now = &features}, now);
+        const config::IniValues file = config::file_values();
+        add_section(&out->fields, build_info::kGraphics, {.now = &graphics, .file = &file}, now);
+        add_section(&out->fields, "features", {.now = &features, .file = &file}, now);
         // ([debug]: the keys that are on)
         for (const auto& [key, value] : read_section("debug")) {
             if (value != "0" && !value.empty()) {

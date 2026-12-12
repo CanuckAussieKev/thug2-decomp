@@ -217,8 +217,8 @@ std::vector<Decl> declarations()
         gfx("graphics_preset", K::kChoice, "")
             .pick({c("", t::kPresetCustom), c("original", t::kPresetOriginal), c("high", t::kPresetHigh), c("ultra", t::kPresetUltra)})
             .preset(),
-        // (the graphics levels - settings_levels.h: the look, and each group's level; the screen writes them, the values
-        // decide: a level whose values the settings don't have reads Custom)
+        // (the graphics levels - settings_levels.h: the look, and each group's level; a group at a named level takes that
+        // level's values - follow_levels -, one at Custom its settings' own)
         gfx("look", K::kChoice, "enhanced")
             .tab(G::kGraphics, t::kOptLook, t::kOptLookHelp)
             .pick({c("classic", t::kLookClassic), c("enhanced", t::kLookEnhanced)})
@@ -261,7 +261,8 @@ std::vector<Decl> declarations()
             .need(vulkan(), t::kNeedsVulkan)
             .need(has(Cap::kRayQueries))
             .need(has(Cap::k64Bit))
-            .restart(t::kRestartDevice),
+            // (round LIVELOOK: the device is made with ray tracing wherever the game could run it - switched live)
+            .live(E::kRayTracing),
         gfx("max_fps", K::kChoice, "0")
             .tab(G::kGraphics, t::kOptMaxFps, t::kOptMaxFpsHelp)
             .pick({c("0", t::kMaxFpsOriginal), c("120", "120"), c("144", "144"), c("165", "165"), c("240", "240"), c("uncapped", t::kMaxFpsUncapped)})
@@ -1179,6 +1180,8 @@ std::vector<Decl> declarations()
         // [debug]
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
+        debug("music_log", K::kSwitch, "0").live(O::kSelf), // (engine/audio/music_log.h)
+        debug("look_compare", K::kSwitch, "0").restart(t::kRestartStartUp), // (round LIVELOOK: app/look_compare.h)
         debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
         debug("cash_hotkey_amount", K::kNumber, "1000").need(on("cash_hotkey")).restart(t::kRestartStartUp),
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
