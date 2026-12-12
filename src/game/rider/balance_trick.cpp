@@ -1,5 +1,6 @@
 // The skater's balance trick component (GameObjects::RiderTeeterMoves): see balance_trick.h.
 
+#include "game/rider/career_physics.h"
 #include "game/rider/balance_trick.h"
 
 #include <cstdint>
@@ -214,7 +215,7 @@ float RiderTeeterMoves::get_physics_value(uint32_t name)
         return 0.0F;
     }
     Rider* skater = skater_of(entity());
-    return skater->get_scaled_param(name, script::read_sub_struct(structure));
+    return skater->get_scaled_param(name, skater::career_physics::fetch_struct(structure));
 }
 
 // 0x004F91D0

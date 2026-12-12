@@ -18,6 +18,7 @@
 #include "engine/objects/node_components.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/objects/trigger_component.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/collision_events.h"
 #include "game/rider/walk_hang.h"
 #include "engine/script/cscript.h"
@@ -267,7 +268,7 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     u.z += z;
     u.w += w;
     clear_rail_flags();
-    rail_.wait = static_cast<int>(script::fetch_float(kRailRegrabDelay));
+    rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kRailRegrabDelay));
     set_flag(this, PoseFlag::kLipToAir, 0);
     object_of(this)->vel().change_heading(kick);
     if (trigger_script != 0U) {
@@ -428,7 +429,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     }
     object_of(this)->vel().y = kept_y;
     const maths::Vec4 way = {.x = sign * direction.x, .y = direction.y * sign, .z = direction.z * sign, .w = direction.w * sign};
-    const float boost = script::fetch_float(kRailSpeedBoost);
+    const float boost = skater::career_physics::fetch_float(kRailSpeedBoost);
     {
         maths::Vec4& u = object_of(this)->vel();
         const float y = way.y * boost;
@@ -455,7 +456,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     maths::Vec4& stop = feelers_.probe_end;
     start.y = tuning_float_lookup(kGroundSnapUp, entity());
     start.x = 0.0F, start.z = 0.0F, start.w = 0.0F;
-    stop.y = -script::fetch_float(kBadLedgeDropDown);
+    stop.y = -skater::career_physics::fetch_float(kBadLedgeDropDown);
     stop.x = 0.0F, stop.z = 0.0F, stop.w = 0.0F;
     start.x = point->x + start.x;
     start.y = start.y + point->y;
@@ -465,7 +466,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     stop.y = stop.y + point->y;
     stop.z = stop.z + point->z;
     stop.w = stop.w + point->w;
-    const float side_distance = script::fetch_float(kBadLedgeSide);
+    const float side_distance = skater::career_physics::fetch_float(kBadLedgeSide);
     const float zero = 0.0F * side_distance;
     const maths::Vec4 side = {.x = direction.z * side_distance, .y = zero, .z = -direction.x * side_distance, .w = zero};
     start.x = side.x + start.x, start.y = side.y + start.y, start.z = side.z + start.z, start.w = side.w + start.w;
@@ -494,7 +495,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
         (static_cast<double>(direction.x) * facing.x));
     const float across_amount = std::fabs(across_right);
     bool sideways = false;
-    if (script::fetch_float(kRailTolerance) > across_amount) {
+    if (skater::career_physics::fetch_float(kRailTolerance) > across_amount) {
         sideways = true;
         if (along_facing < 0.0F) {
             rail_backwards_ = 1;
@@ -556,15 +557,15 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
 
     // A lip trick: going up, upright (the up within the horizontal angle), facing up, on a ramp near vertical, the
     // skater's right near level (the allow angle - its override for nodes flagged 1).
-    auto allow = static_cast<float>(std::sin(static_cast<double>(script::fetch_float(kLipAllowAngle)) * kDegrees));
+    auto allow = static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngle)) * kDegrees));
     if ((node->flag_bits() & 1) != 0U) {
         allow =
-            static_cast<float>(std::sin(static_cast<double>(script::fetch_float(kLipAllowAngleOverride)) * kDegrees));
+            static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngleOverride)) * kDegrees));
     }
     auto horizontal =
-        static_cast<float>(std::sin(static_cast<double>(script::fetch_float(kLipHorizontalAngle)) * kDegrees));
+        static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipHorizontalAngle)) * kDegrees));
     auto ramp_vert =
-        static_cast<float>(std::cos(static_cast<double>(script::fetch_float(kLipRampVertAngle)) * kDegrees));
+        static_cast<float>(std::cos(static_cast<double>(skater::career_physics::fetch_float(kLipRampVertAngle)) * kDegrees));
     bool lip = true;
     if (air_flags_.allow_lip_no_grind == 0U) {
         const objects::GameEntity* object = object_of(this);
@@ -618,7 +619,7 @@ void SkaterPhysicsModule::try_grind(bool always)
     if (park_editing::ParkBuilderMode::sole()->editor_state() != kParkEditorLevel &&
         static_cast<uint32_t>(frame_clock::game_clock_time_since(rail_.time)) < static_cast<uint32_t>(rail_.wait)) {
         min_alignment =
-            static_cast<float>(std::cos(static_cast<double>(script::fetch_float(kCornerLeaveAngle)) * kDegrees));
+            static_cast<float>(std::cos(static_cast<double>(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees));
     }
     auto* manager = modules::Skate::sole()->rail_manager().get();
     maths::Vec4 point;

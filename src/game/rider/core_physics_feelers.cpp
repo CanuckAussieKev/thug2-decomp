@@ -21,6 +21,7 @@
 #include "engine/objects/shadow_component.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/flip_and_rotate.h"
@@ -131,7 +132,7 @@ bool SkaterPhysicsModule::Feelers::probe_touches_zone(render::FaceFlag ignore, r
     } else {
         // Neither: skatable unless steeper than Wall_Non_Skatable_Angle (its sine above the normal's y).
         const double limit =
-            std::sin(static_cast<double>(script::fetch_float(kWallNonSkatableAngle)) * kRadiansPerDegree);
+            std::sin(static_cast<double>(skater::career_physics::fetch_float(kWallNonSkatableAngle)) * kRadiansPerDegree);
         skatable = !(limit > normal_y);
     }
     hit_skatable = skatable ? 1 : 0;
@@ -480,7 +481,7 @@ void SkaterPhysicsModule::check_side_feelers()
     side_.nearest = 1.0F;
     // The feelers start at the side collision height up the skater.
     const objects::GameEntity* object = object_of(this);
-    const double height = script::fetch_float(kSideCollideHeight);
+    const double height = skater::career_physics::fetch_float(kSideCollideHeight);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4& position = entity()->at_point();
     maths::Vec4 base;

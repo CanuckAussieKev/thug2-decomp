@@ -232,6 +232,9 @@ bool RiderStoryProgress::set_info_integer(uint32_t name, int value)
     details_->put_int(checksums::Name{name}, value);
     return true;
 }
+// NOT ORIGINAL (round CAREERPHYSICS): an integer of its info taken out (a ported career's stat THUG2 hasn't, when the
+// career ends - game/skate/ported_career.cpp).
+void RiderStoryProgress::remove_info(uint32_t name) { details_->erase_module(name); }
 
 // 0x00584580
 void RiderStoryProgress::add_to_info_471f_c_4d_d(int amount)

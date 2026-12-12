@@ -14,6 +14,7 @@
 #include "engine/render/probe_ray.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/manual_balance.h"
@@ -100,17 +101,17 @@ void SkaterPhysicsModule::turn_for_rail_jump()
         // Not original: THAW 0x005CF010 - on the bike the stick's left / right (THAW's LEFTLEFT / LEFTRIGHT).
         const thaw_bmx::BikeState* bike = thaw_bmx::state_of(this, false);
         if (bike && bike->stick_left_.down) {
-            angle = static_cast<float>(static_cast<double>(script::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
+            angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
         } else if (bike && bike->stick_right_.down) {
             angle =
-                static_cast<float>(static_cast<double>(script::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
+                static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
         } else {
             return;
         }
     } else if (input->pad_primary().left_side().held_down() != 0U) {
-        angle = static_cast<float>(static_cast<double>(script::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
+        angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
     } else if (input->pad_primary().right_side().held_down() != 0U) {
-        angle = static_cast<float>(static_cast<double>(script::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
+        angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
     } else {
         return;
     }
@@ -186,7 +187,7 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     if (unrounded > kHalfPi) {
         angle = angle - maths::kPi;
     }
-    const double amount = static_cast<double>(script::fetch_float(kWallBounceMultiplier)) * angle * scale;
+    const double amount = static_cast<double>(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
     turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
     turn_matrices(*turn);
@@ -282,8 +283,8 @@ void SkaterPhysicsModule::lean_in_air()
         held = time_since_press(&pad->btn_down());
     }
     // None for a while after the button is pressed, then ramping up to full.
-    const float start = script::fetch_float(kAirNoLeanTime);
-    const float end = script::fetch_float(kAirRampLeanTime);
+    const float start = skater::career_physics::fetch_float(kAirNoLeanTime);
+    const float end = skater::career_physics::fetch_float(kAirRampLeanTime);
     auto time = static_cast<float>(held);
     if (static_cast<double>(held) < start || static_cast<double>(held) == start) {
         return;
@@ -379,9 +380,9 @@ void SkaterPhysicsModule::keep_upright()
                             (static_cast<double>(up.y) * 0.0F);
     double angle = 0.0;
     if (sideways > static_cast<double>(frame_.length) * kUprightRight) {
-        angle = static_cast<double>(script::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length;
+        angle = static_cast<double>(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length;
     } else if (sideways < static_cast<double>(frame_.length) * kUprightLeft) {
-        angle = -(static_cast<double>(script::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length);
+        angle = -(static_cast<double>(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length);
     } else {
         return;
     }

@@ -21,6 +21,12 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   and their hotkeys are off.
 - **No walking** for careers of games without it (THPS2, THPS3, THPS4): the skater never steps off the board, as in
   those games.
+- **The source game's skater physics and stats**: while a career runs, the skater rides on its game's own physics -
+  its physics.qb's values (speeds, jumps, spins, balance, gravity) and the ways its engine used them that THUG2's
+  doesn't (hang time, below) - and has its game's stats, no others: THPS3's nine (with Hangtime, no Run or Flip Speed),
+  THPS4's ten (with Hangtime and Flip Speed, no Run), on the stats screen with their game's labels and order. THUG2's
+  physics and stats come back when the career ends; THUG2's own modes, free skate of the ported levels, network games
+  and competitions always play on THUG2's. See "Skater physics" below.
 - The pause menu resumes the music the way the source game did (THPS3 and THPS4 let the music play on after the pause
   menu, whatever had paused it).
 
@@ -63,8 +69,8 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 
 - **Classic rules**: two-minute runs, as THPS3's career; the career's levels open on goals and medals won, as THPS3's
   did.
-- **The career has its own stats**: it starts the skater with THPS3's custom skater's stats and stat points and keeps
-  them in its save; THUG2's stats come back when it ends.
+- **The career has its own stats**: THPS3's nine, starting at THPS3's custom skater's stats and stat points, kept in
+  its save; THUG2's stats come back when it ends.
 - **Competitions** end as THPS3's did: the final results, then the run ends.
 
 ### Left out
@@ -79,6 +85,143 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 | the pro skaters' own letter lines, trick spots and pick-up sets | THPS3 picks them by its pro (SetUpSkaterDefaults, ProfileEquals trickstyle); THUG2's skaters aren't THPS3's pros - the custom skater's set and the street trick spot are used | scripts/goal_scripts.qb SetUpSkaterDefaults; StartRunScript (ProfileEquals trickstyle) |
 | pro videos, movies, secret levels and secret skaters (golds in every competition, 54 goals) | THPS3's unlockables outside the level list | scripts/goal_scripts.qb Goal_CheckProVideoUnlock, Goal_UnlockingSecrets |
 <!-- careers_doc: end -->
+
+## Skater physics
+
+Each career's physics is its game's physics.qb, made into the career's profile when the overlay is built
+(`tools/pipeline/menu_level/career_physics.ts`); the engine reads the profile in place of THUG2's values while the
+career runs (`src/game/rider/career_physics.h`). Nothing in it is chosen by hand:
+
+- **Every value the source game has** is the source game's: its numbers, pairs and stat ranges (low/high by a stat,
+  the switch factor, limits) and its balance tables (ManualParams, GrindParams, LipParams...).
+- **Values the source game doesn't have** keep THUG2's: they belong to moves the older game didn't have (THPS3: no
+  skitching, cess slides, spine transfers or lip side hops).
+- **THUG2 values scaled by a stat the career hasn't** are held where the source game had them: the run timer
+  (THUG2's Run stat) at the default stats; the flip speed factor (THUG2's Flip Speed stat - THUG2's FlipTrick
+  multiplies a flip's speed by it) at 1 in THPS3's career, whose FlipTrick played flips at their own speed.
+- **Hang time**: THUG2 divides the air gravity by a plain 1.0 (1.1 in vert air); THPS3 and THPS4 by their Hangtime
+  stat's ranges, (1.0, 1.0) and in vert air (1.0, 1.1) - at Hangtime 10, 10% longer vert airs. The careers do so
+  (THPS3.exe 0x004A25A0 via 0x0049F670; THPS4.exe 0x004C07E0 via 0x004BC790).
+- **The same in all three games** (read from their engines): a stat range's value (THPS3.exe 0x0049F530, THPS4.exe
+  0x004BC790: low + (high - low) x stat / 10, the switch factor riding switch, the limit), the skater's stats (unset:
+  the default; the cheat 15), the jump (THPS4.exe 0x004BCAF0, THPS3.exe 0x0049F850: between the min and max jump speed
+  by how long it was held, boneless and from-vert variants) and the air spin's ramp and tap turns (THPS4.exe
+  0x004B80E0, THPS3.exe 0x0049C4C0) read the same values the same way - only the values differ.
+- Not changed: which tricks and moves exist (reverts, wallplants, acid drops, spine transfers, caveman, skitching
+  where the source game lacked them) - those are the tricks' and scripts' side, not the physics. The difficulty
+  factors THUG2 added to stat ranges (`diff=`) aren't in the source games' values, so the careers have none.
+
+The values that differ (THUG2's physics.qb, its skater_physics where it has the value; "-": the game has none):
+
+| Value | THUG2 | THPS3 | THPS4 |
+| --- | --- | --- | --- |
+| BashMaxPercentSpeedup | 60 | 100 | 100 |
+| cess_Friction | 0.06 | - | 0.06 |
+| cess_turn_cap_speed | 500 | - | 500 |
+| cess_turn_min_speed | 40 | - | 40 |
+| cess_turn_multiplier | 1.5 | - | 3 |
+| DefaultWobbleParams.SpazFactor | (1, 1) STATS_MANUAL | - | (1, 1) STATS_MANUAL |
+| DefaultWobbleParams.WobbleAmpA | (0.05, 0.05) STATS_MANUAL | - | (0.05, 0.05) STATS_MANUAL |
+| DefaultWobbleParams.WobbleAmpB | (0.04, 0.04) STATS_MANUAL | - | (0.04, 0.04) STATS_MANUAL |
+| DefaultWobbleParams.WobbleK1 | (0.0022, 0.0022) STATS_MANUAL | - | (0.0022, 0.0022) STATS_MANUAL |
+| DefaultWobbleParams.WobbleK2 | (0.0017, 0.0017) STATS_MANUAL | - | (0.0017, 0.0017) STATS_MANUAL |
+| GrindParams.Instable_Rate | (0.104, 0.09) STATS_RAILBALANCE switch=(0.9, 1) | (0.11, 0.09) STATS_RAILBALANCE switch=(0.9, 1) | (0.11, 0.09) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.Lean_Acc | (10, 10) diff=(0.75, 1) STATS_RAILBALANCE switch=(0.9, 1) | (10, 10) STATS_RAILBALANCE switch=(0.9, 1) | (10, 10) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.Lean_Gravity_Stat | (0.02, 0.02) diff=(0.001, 1) STATS_RAILBALANCE switch=(0.9, 1) | (0.02, 0.02) STATS_RAILBALANCE switch=(0.9, 1) | (0.02, 0.02) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.Lean_Repeat_Multiplier | (0.607, 0.5) STATS_RAILBALANCE switch=(0.9, 1) | (0.65, 0.5) STATS_RAILBALANCE switch=(0.9, 1) | (0.65, 0.5) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.Lean_Rnd_Speed | (7.07, 6) limit=6 STATS_RAILBALANCE switch=(0.9, 1) | (7.5, 6) limit=6 STATS_RAILBALANCE switch=(0.9, 1) | (7.5, 6) limit=6 STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.New_Grind_Sub_Time | (-0.286, 0) STATS_RAILBALANCE switch=(0.9, 1) | (-0.4, 0) STATS_RAILBALANCE switch=(0.9, 1) | (-0.4, 0) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.Repeat_Multiplier | (0.31, 0.1) STATS_RAILBALANCE switch=(0.9, 1) | (0.4, 0.1) STATS_RAILBALANCE switch=(0.9, 1) | (0.4, 0.1) STATS_RAILBALANCE switch=(0.9, 1) |
+| GrindParams.SpazFactor | - | (1, 1) STATS_RAILBALANCE switch=(0.9, 1) | - |
+| GrindParams.WobbleAmpA | - | (0.05, 0.05) STATS_RAILBALANCE switch=(0.9, 1) | - |
+| GrindParams.WobbleAmpB | - | (0.04, 0.04) STATS_RAILBALANCE switch=(0.9, 1) | - |
+| GrindParams.WobbleK1 | - | (0.0022, 0.0022) STATS_RAILBALANCE switch=(0.9, 1) | - |
+| GrindParams.WobbleK2 | - | (0.0017, 0.0017) STATS_RAILBALANCE switch=(0.9, 1) | - |
+| Ground_stick_angle_forward | 30 | 60 | 60 |
+| LanClientCollCoefficient | 100 | 20 | 90 |
+| LanServerCollCoefficient | 55 | 20 | 90 |
+| Lip_along_jump_speed | 100 | - | 100 |
+| Lip_held_jump_along_time | 300 | - | 300 |
+| Lip_held_jump_out_time | 300 | - | 300 |
+| Lip_side_hop_speed | 10 | - | 10 |
+| Lip_side_jump_speed | 200 | - | 200 |
+| LipAllowAngle_Override | 60 | - | 60 |
+| LipParams.Instable_Rate | (0.5, 0.2) STATS_LIPBALANCE switch=(0.9, 1) | (1, 0.5) STATS_LIPBALANCE switch=(0.9, 1) | (1, 0.5) STATS_LIPBALANCE switch=(0.9, 1) |
+| LipParams.Lean_Acc | (10, 10) diff=(0.75, 1) STATS_LIPBALANCE switch=(0.9, 1) | (10, 10) STATS_LIPBALANCE switch=(0.9, 1) | (10, 10) STATS_LIPBALANCE switch=(0.9, 1) |
+| LipParams.Lean_Gravity_Stat | (0.02, 0.02) diff=(0.001, 1) STATS_LIPBALANCE switch=(0.9, 1) | (0.02, 0.02) STATS_LIPBALANCE switch=(0.9, 1) | (0.02, 0.02) STATS_LIPBALANCE switch=(0.9, 1) |
+| LipParams.Lean_Min_Speed | (10, 10) STATS_LIPBALANCE switch=(0.9, 1) | (5, 5) STATS_LIPBALANCE switch=(0.9, 1) | (5, 5) STATS_LIPBALANCE switch=(0.9, 1) |
+| LipParams.SpazFactor | - | (1, 1) STATS_MANUAL | - |
+| LipParams.WobbleAmpA | - | (0.05, 0.05) STATS_MANUAL | - |
+| LipParams.WobbleAmpB | - | (0.04, 0.04) STATS_MANUAL | - |
+| LipParams.WobbleK1 | - | (0.0022, 0.0022) STATS_MANUAL | - |
+| LipParams.WobbleK2 | - | (0.0017, 0.0017) STATS_MANUAL | - |
+| ManualParams.Instable_Rate | (0.099, 0.07) STATS_MANUAL switch=(0.9, 1) diff=(0.5, 2) | (0.11, 0.07) STATS_MANUAL switch=(0.9, 1) | (0.11, 0.07) STATS_MANUAL switch=(0.9, 1) |
+| ManualParams.Lean_Acc | (10, 10) diff=(0.75, 1) STATS_MANUAL switch=(0.9, 1) | (10, 10) STATS_MANUAL switch=(0.9, 1) | (10, 10) STATS_MANUAL switch=(0.9, 1) |
+| ManualParams.Lean_Gravity_Stat | (0.02, 0.02) diff=(0.001, 1) STATS_MANUAL switch=(0.9, 1) | (0.02, 0.02) STATS_MANUAL switch=(0.9, 1) | (0.02, 0.02) STATS_MANUAL switch=(0.9, 1) |
+| ManualParams.SpazFactor | - | (1, 1) STATS_MANUAL switch=(0.9, 1) | - |
+| ManualParams.WobbleAmpA | - | (0.05, 0.05) STATS_MANUAL switch=(0.9, 1) | - |
+| ManualParams.WobbleAmpB | - | (0.04, 0.04) STATS_MANUAL switch=(0.9, 1) | - |
+| ManualParams.WobbleK1 | - | (0.0022, 0.0022) STATS_MANUAL switch=(0.9, 1) | - |
+| ManualParams.WobbleK2 | - | (0.0017, 0.0017) STATS_MANUAL switch=(0.9, 1) | - |
+| ped_push_dist | 24 | - | 24 |
+| ped_push_skater_speed | 400 | - | 400 |
+| Physics_Air_hang_Stat | 1 | (1, 1) STATS_HANGTIME switch=(0.9, 1) | (1, 1) STATS_HANGTIME switch=(0.9, 1) |
+| Physics_Air_Jump_Speed_Stat | (275, 275) STATS_AIR switch=(0.9, 1) | (220, 275) STATS_AIR switch=(0.9, 1) | (220, 275) STATS_AIR switch=(0.9, 1) |
+| Physics_Air_Rotation_stat | (6.85, 7.75) STATS_SPIN switch=(0.9, 1) | (6.5, 7.75) STATS_SPIN switch=(0.9, 1) | (6.5, 7.75) STATS_SPIN switch=(0.9, 1) |
+| Physics_air_tap_turn_speed_stat | (6.85, 7.75) STATS_SPIN switch=(0.9, 1) | (6.5, 7.75) STATS_SPIN switch=(0.9, 1) | (6.5, 7.75) STATS_SPIN switch=(0.9, 1) |
+| Physics_Boneless_Air_Jump_Speed_Stat | (264, 325) STATS_AIR switch=(0.9, 1) | (240, 300) STATS_AIR switch=(0.9, 1) | (240, 325) STATS_AIR switch=(0.9, 1) |
+| Physics_Boneless_Jump_Speed_Stat | (489, 525) STATS_OLLIE switch=(0.9, 1) | (475, 525) STATS_OLLIE switch=(0.9, 1) | (475, 525) STATS_OLLIE switch=(0.9, 1) |
+| Physics_Brake_Acceleration | 900 | 700 | 900 |
+| physics_break_air_forward_boost | - | 300 | - |
+| physics_break_air_speed_scale | 0.75 | 0.5 | 0.75 |
+| physics_break_air_up_scale | 0.75 | - | 0.75 |
+| Physics_Crouching_Acceleration_stat | (1057, 1200) STATS_SPEED switch=(0.9, 1) | (1000, 1200) STATS_SPEED switch=(0.9, 1) | (1000, 1200) STATS_SPEED switch=(0.9, 1) |
+| Physics_Ground_Snap_Down_Skitching | - | - | 150 |
+| Physics_Ground_Snap_up_Skitching | - | - | 50 |
+| Physics_Heavy_Air_Friction | 0.0001 | 0 | 0 |
+| Physics_Jump_Speed_Stat | (414, 450) STATS_OLLIE switch=(0.9, 1) | (400, 450) STATS_OLLIE switch=(0.9, 1) | (400, 450) STATS_OLLIE switch=(0.9, 1) |
+| Physics_recover_rate_stat | (2, 2) STATS_SPIN switch=(0.9, 1) | - | (2, 2) STATS_SPIN switch=(0.9, 1) |
+| Physics_Spine_Lean_stat | - | - | (3, 3) STATS_SPIN switch=(0.9, 1) |
+| Physics_Standing_Acceleration_Stat | (629, 700) STATS_SPEED switch=(0.9, 1) | (600, 700) STATS_SPEED switch=(0.9, 1) | (600, 700) STATS_SPEED switch=(0.9, 1) |
+| Physics_Vert_hang_Stat | 1.1 | (1, 1.1) STATS_HANGTIME switch=(0.9, 1) | (1, 1.1) STATS_HANGTIME switch=(0.9, 1) |
+| SkateInAble_LipDownOffset | 7 | - | 7 |
+| SkateInAble_LipExtraCheckDownOffset | 2400 | - | 2400 |
+| SkateInAble_LipExtraCheckHorizOffset | 13 | - | 13 |
+| SkateInAble_LipHorizOffset | 20 | - | 24 |
+| Skater_Cam_Focal_Length | - | 0.035 | - |
+| Skater_Cam_Horiz_FOV | 72 | - | 72 |
+| Skater_Flip_Speed_Stat | (1.16, 1.3) STATS_FLIPSPEED switch=(0.9, 1) | - | (1, 1.3) STATS_FLIPSPEED switch=(0.9, 1) |
+| Skater_Max_Crouched_Kick_Speed_Stat | (532, 675) limit=900 STATS_SPEED switch=(0.8, 1) | (475, 675) limit=900 STATS_SPEED switch=(0.8, 1) | (475, 675) limit=900 STATS_SPEED switch=(0.8, 1) |
+| Skater_Max_Max_Speed_Stat | (957, 1100) STATS_SPEED switch=(1, 1) | (900, 1100) STATS_SPEED switch=(1, 1) | (900, 1100) STATS_SPEED switch=(1, 1) |
+| Skater_Max_Speed_Stat | (757, 900) STATS_SPEED switch=(1, 1) | (700, 900) STATS_SPEED switch=(1, 1) | (700, 900) STATS_SPEED switch=(1, 1) |
+| Skater_Max_Standing_Kick_Speed_Stat | (394, 496) limit=900 STATS_SPEED switch=(0.8, 1) | (355, 496) limit=900 STATS_SPEED switch=(0.8, 1) | (355, 496) limit=900 STATS_SPEED switch=(0.8, 1) |
+| Skater_Min_Distance_To_Wall | 8 | 10 | 8 |
+| Skater_Origin_Offset | - | 3.5 | 0 |
+| skitch_hold_time | 200 | - | 200 |
+| Skitch_Max_Distance | 120 | - | 120 |
+| Skitch_Offset | 27 | - | 27 |
+| skitch_speed_match | 1 | - | 1 |
+| skitch_suck_speed | 200 | - | 200 |
+| SkitchParams.Cheese | (700, 700) | - | (700, 700) |
+| SkitchParams.CheeseFrames | (1, 1) | - | (1, 1) |
+| SkitchParams.Instable_Base | (0.5, 0.5) | - | (0.5, 0.5) |
+| SkitchParams.Instable_Rate | (0.04, 0.04) | - | (0.04, 0.04) |
+| SkitchParams.Lean_Acc | (8, 8) | - | (8, 8) |
+| SkitchParams.Lean_Bail_Angle | (4000, 4000) | - | (4000, 4000) |
+| SkitchParams.Lean_Gravity_Stat | (0.01, 0.01) | - | (0.01, 0.01) |
+| SkitchParams.Lean_Min_Speed | (5, 5) | - | (5, 5) |
+| SkitchParams.Lean_Repeat_Multiplier | (0.8, 0.8) | - | (0.8, 0.8) |
+| SkitchParams.Lean_Rnd_Speed | (10, 10) | - | (10, 10) |
+| SkitchParams.Repeat_Min | (1, 1) | - | (1, 1) |
+| SkitchParams.Repeat_Multiplier | (0.25, 0.25) | - | (0.25, 0.25) |
+| slomo_speed | 0.5 | - | 0.5 |
+| SnowBoard_Friction | 0.3 | 0.04 | 0.3 |
+| Snowboard_turn_multiplier | 2 | 1.5 | 2 |
+| Spine_Max_Width | 800 | - | 800 |
+| Wall_Bounce_Dont_Flail_Speed | 100 | - | 100 |
+| Wall_Ride_Jump_Out_Speed | 40 | 70 | 40 |
+| Wall_Ride_Jump_Up_Speed | 80 | 60 | 80 |
+| Wall_Ride_Min_Speed | 75 | - | 200 |
 
 ## THUG1
 
