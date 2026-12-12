@@ -170,6 +170,77 @@ struct Detail {
     std::array<float, 3> camera_dir_ = {};
 };
 
+// --- rail pass-through (rail_pass_events.cpp) ----------------
+//
+// [debug] rail_pass_events (default 1; only with collision_events on): logs a "rail-pass:" line (and a
+// "rail-pass-detail:" one) each time the skater's path between two frames goes THROUGH a rail - not over it, not
+// along it on a grind - and shows "Through a rail: <node>" for 2 s (a picture too, unless collision_event_screenshots
+// is 0). Two kinds:
+// - "node": the move (last frame's position to this one's), seen from above, crosses a rail node's segment (the
+//   level's rails, from the skate module's rail manager), and at the crossing the rail is between kRailBoardClear and
+//   kRailBodyReach over the skater's position - he went through it at board or body height. Only while he's upright
+//   (his up at least 0.7 along the world's: on a ramp's vert face the coping's rail is crossed from below by design).
+//   Not counted while he's on a rail or a lip (either frame) or after a teleport.
+// - "mesh": no rail node crossed, but the move at the forward feeler's height (Skater_First_Forward_Collision_Height
+//   up the skater's up), cast backwards from the new position to the old one, meets a face that is a wall to him (its
+//   normal less than 0.5 along his up) from its front - the skater came through that face from behind. The game's line tests are one-sided (render::ray_hits_triangle - only a
+//   line coming from the side a face's normal points to hits it), so a one-sided face lets him through one way.
+//   Counted only for faces a rail's collision would be: flagged 0x1000 (FaceFlag::kNoParkEdit - rails' curtains carry
+//   it: a grind isn't knocked off by it) or within 24 inches of a rail segment (seen from above; its height within
+//   kRailBodyReach of the hit).
+// What the lines say: the rail (node, its next, the segment, active or not), the rise (how far the rail was above the
+// skater), the skater's state, speed, balance, last trick, both positions and the velocity, the last try_grind's
+// outcome (note_grind: "not-in-air" - grinds only start from the air, "grind-button-up", "no-rail-in-reach",
+// "rail-refused", "started"... and how many frames before), and three probes across the rail at the crossing, at the
+// feeler's height over the skater: "as_skater" from the side he came from, as his feelers see (faces flagged 0x10
+// skipped; one-sided), "from_far_side" the other way, and "all_faces" from his side seeing every face - so a rail with
+// collision on one side only (from_far_side hits, as_skater doesn't), with no collision (none hit) or with
+// non-collidable collision (only all_faces hits) tells itself apart. The same spot again within a second isn't
+// logged (repeats= on the next line there).
+
+constexpr float kRailBoardClear = 2.0F;  // a rail at most this far over the skater's position is ridden over
+constexpr float kRailBodyReach = 72.0F;  // ... and at least this far over him is over his head
+
+// [debug] rail_pass_events, with collision_events on.
+bool rail_pass_on();
+
+// try_grind's outcome (a word without spaces), kept with the frame for the rail events.
+void note_grind(SkaterPhysicsModule* component, const char* outcome);
+
+// Where a move from p0 to p1 crosses the rail a-b, seen from above (x, z): the fractions along each and how far the
+// rail is over the move there (rise).
+struct RailCrossing {
+    bool crossed = false;
+    float path_at = 0;
+    float rail_at = 0;
+    float rise = 0;
+};
+RailCrossing cross_rail(const std::array<float, 3>& p0, const std::array<float, 3>& p1, const std::array<float, 3>& a,
+                        const std::array<float, 3>& b);
+// Whether a crossing went through the rail (the rise between kRailBoardClear and kRailBodyReach).
+bool through_rail(const RailCrossing& crossing);
+
+// A frame as the rail check takes it.
+struct RailFrame {
+    uint32_t frame = 0;
+    int state = 0;   // SkaterState (0 ground, 1 air, 2 wallride, 3 lip, 4 rail, 5 wallplant)
+    int physics = 0; // 0 skating, 1 walking
+    bool trick = false;
+    uint32_t balance = 0;
+    std::array<float, 3> pos = {};
+    std::array<float, 3> vel = {};
+};
+// Once a frame (end_frame): the move from `before` to `now`.
+void check_rail_pass(SkaterPhysicsModule* component, const RailFrame& before, const RailFrame& now);
+
+// (shared by collision_events.cpp and rail_pass_events.cpp)
+Face probe_face(const std::array<float, 3>& from, const std::array<float, 3>& to, bool everything);
+std::string checksum_name(uint32_t checksum);
+std::string loaded_level_name();
+bool quiet_spot_again(const std::array<float, 3>& at, int* repeats);
+const char* skater_state_name(int state);
+const char* balance_kind_name(uint32_t kind);
+
 // The face flags' names, '|'-joined ("0" for none).
 std::string flag_names(uint16_t flags);
 // A face as one value: "none" or "sector:<name>;face:<i>;flags:0x<f>;decoded:<names>;terrain:<t>;n:<x,y,z>;at:<x,y,z>"

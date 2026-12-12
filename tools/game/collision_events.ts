@@ -14,6 +14,12 @@
 // edge, the input held and the approach (from the collision-event-detail line with the same n=). The count includes
 // the events the game's rate limit left out (repeats=).
 //
+// The rail pass-through lines ([debug] rail_pass_events: "rail-pass: ..." and "rail-pass-detail: ...") are read too:
+// grouped by level and rail (the rail node, or the spot for a rail mesh without a node), each group with what its
+// probes across the rail say - collision on one side only (the far side's probe hits, the skater's doesn't: the
+// game's line tests are one-sided), no collision under the rail at the skater's feeler height, only non-collidable
+// faces - the skater's state and why no grind started.
+//
 // --col: also read that level's converted collision (.col.xbx - read only): the converters' staging folders
 // (<root>\thug2-decomp-<game>\levels\<level>\) or a game folder's overlay (<root>[\Game]\thug2-decomp-data\levels\
 // <level>\), the roots being --root folders or C:\Games\THUG2-1..4 and C:\Games\THUG2. For each spot: the collision
@@ -148,6 +154,108 @@ export function readEvents(text: string): CollisionEvent[] {
 }
 
 const FACE_NON_COLLIDABLE = col.FACE_NON_COLLIDABLE;
+
+// --- rail pass-through (rail-pass: lines) ---
+
+export interface RailPass {
+    fields: Record<string, string>;
+    n: number;
+    level: string;
+    kind: string; // node / mesh
+    rail: string; // the rail node ("-": a rail mesh without one)
+    at: Vec3;
+    rise: number;
+    face: FaceInfo | null; // (mesh) the face met from behind
+    asSkater: FaceInfo | null;
+    fromFarSide: FaceInfo | null;
+    allFaces: FaceInfo | null;
+    repeats: number;
+    detail: Record<string, string> | null;
+}
+
+const RAIL_TAG = "rail-pass:";
+const RAIL_DETAIL_TAG = "rail-pass-detail:";
+
+export function parseRailPassLine(line: string): RailPass | null {
+    const at = line.indexOf(RAIL_TAG);
+    if (at < 0) return null;
+    const fields = fieldsOf(line.slice(at + RAIL_TAG.length));
+    if (!("kind" in fields)) return null;
+    return {
+        fields,
+        n: Number(fields.n ?? 0),
+        level: fields.level ?? "-",
+        kind: fields.kind ?? "",
+        rail: fields.rail ?? "-",
+        at: vec(fields.at),
+        rise: Number(fields.rise ?? 0),
+        face: parseFace(fields.face),
+        asSkater: parseFace(fields.as_skater),
+        fromFarSide: parseFace(fields.from_far_side),
+        allFaces: parseFace(fields.all_faces),
+        repeats: Number(fields.repeats ?? 0),
+        detail: null,
+    };
+}
+
+export function readRailPasses(text: string): RailPass[] {
+    const out: RailPass[] = [];
+    for (const line of text.split(/\r?\n/)) {
+        const at = line.indexOf(RAIL_DETAIL_TAG);
+        if (at >= 0) {
+            const detail = fieldsOf(line.slice(at + RAIL_DETAIL_TAG.length));
+            const last = out[out.length - 1];
+            if (last && String(last.n) === detail.n) last.detail = detail;
+            continue;
+        }
+        const e = parseRailPassLine(line);
+        if (e) out.push(e);
+    }
+    return out;
+}
+
+// What the probes across the rail say, in a few words.
+export function railVerdict(e: RailPass): string {
+    if (e.asSkater) return "collision met from the skater's side (passed above or below it?)";
+    if (e.fromFarSide) return "collision on the far side only: one-sided, passable from this side";
+    if (e.allFaces && e.allFaces.flags & FACE_NON_COLLIDABLE) return "only non-collidable faces";
+    return "no collision across the rail at feeler height";
+}
+
+export interface RailGroup {
+    level: string;
+    rail: string;
+    at: Vec3;
+    passes: RailPass[];
+}
+
+// Grouped by level and rail node (a rail mesh without one: by spot, within `radius`).
+export function groupRailPasses(passes: readonly RailPass[], radius = 80): RailGroup[] {
+    const groups: RailGroup[] = [];
+    for (const e of passes) {
+        const g = groups.find(
+            (x) =>
+                x.level === e.level &&
+                (e.rail !== "-" ? x.rail === e.rail : x.rail === "-" && Math.hypot(...sub(x.at, e.at)) <= radius),
+        );
+        if (g) g.passes.push(e);
+        else groups.push({ level: e.level, rail: e.rail, at: e.at, passes: [e] });
+    }
+    return groups;
+}
+
+export function railRows(groups: readonly RailGroup[]): string[][] {
+    return groups.map((g) => [
+        g.level,
+        g.rail,
+        fmt(g.at),
+        String(g.passes.reduce((n, e) => n + 1 + e.repeats, 0)),
+        count(g.passes.map((e) => e.kind)),
+        count(g.passes.map((e) => e.detail?.state ?? "-")),
+        count(g.passes.map((e) => (e.detail?.grind ?? "-").replace(/@.*/, ""))),
+        count(g.passes.map((e) => railVerdict(e))),
+    ]);
+}
 
 // What the probes say about the spot, in a few words.
 export function verdict(e: CollisionEvent): string {
@@ -431,11 +539,17 @@ function main(argv: string[]): number {
         );
         return 2;
     }
-    let events = readEvents(fs.readFileSync(logPath, "utf-8"));
-    if (values.level) events = events.filter((e) => e.level === values.level);
+    const text = fs.readFileSync(logPath, "utf-8");
+    let events = readEvents(text);
+    let passes = readRailPasses(text);
+    if (values.level) {
+        events = events.filter((e) => e.level === values.level);
+        passes = passes.filter((e) => e.level === values.level);
+    }
     const spots = groupSpots(events, Number(values.radius ?? 80));
+    const rails = groupRailPasses(passes, Number(values.radius ?? 80));
     if (values.json) {
-        console.log(JSON.stringify(spots, null, 1));
+        console.log(JSON.stringify({ spots, rails }, null, 1));
         return 0;
     }
     console.log(`${events.length} collision events, ${spots.length} spots`);
@@ -444,6 +558,19 @@ function main(argv: string[]): number {
     for (const s of spots) {
         console.log(`\n${s.level} at ${fmt(s.at)}:`);
         for (const line of spotDetails(s)) console.log(`  ${line}`);
+    }
+    if (passes.length) {
+        console.log(`\n${passes.length} rail pass-throughs, ${rails.length} rails`);
+        const railHead = ["level", "rail", "at", "n", "kind", "state", "grind", "across the rail"];
+        for (const line of table(railRows(rails), railHead)) console.log(line);
+        for (const g of rails) {
+            for (const e of g.passes) {
+                const d = e.detail;
+                console.log(
+                    `  ${g.level} ${g.rail} #${e.n}: rise ${e.rise.toFixed(1)}, ${d?.state ?? "-"} ${d?.speed ?? "-"}/s, last trick ${d?.last_trick ?? "-"}, grind ${d?.grind ?? "-"}, from ${e.fields.pos_before ?? "-"} to ${e.fields.pos ?? "-"}, far side ${e.fromFarSide ? `${e.fromFarSide.name} face ${e.fromFarSide.face} flags 0x${e.fromFarSide.flags.toString(16)}` : "none"}`,
+                );
+            }
+        }
     }
     if (values.col) {
         const level = values.col;

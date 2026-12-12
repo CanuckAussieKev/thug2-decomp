@@ -88,7 +88,7 @@ start-up one to a reason.
 - Building relief (`building_relief`, on by default) needs the Vulkan renderer and the facade files
   (`Cap::kReliefMaps`: a `.relief` beside a level dictionary); its strength needs it.
 - Each effect's knobs need its switch; `start_at` a start level; `language` the unpacked scripts; the BMX's knobs
-  `thaw_bmx`; `collision_event_screenshots` `collision_events`.
+  `thaw_bmx`; `collision_event_screenshots` and `rail_pass_events` `collision_events`.
 
 ## Adding a setting
 
