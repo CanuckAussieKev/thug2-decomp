@@ -124,7 +124,7 @@ function main(argv: readonly string[]): number {
         print(`${PAGE} is current (${careers.size} careers)`);
         return 0;
     }
-    if (made !== page) fs.writeFileSync(PAGE, made);
+    if (made.replaceAll("\r\n", "\n") !== page.replaceAll("\r\n", "\n")) fs.writeFileSync(PAGE, made);
     print(`${PAGE}: ${made === page ? "already current" : "updated"} (${[...careers.keys()].join(", ")})`);
     return 0;
 }

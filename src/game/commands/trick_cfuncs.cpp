@@ -28,6 +28,7 @@
 #include "engine/objects/compositemgr.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/create_a_trick.h"
+#include "game/goals/trick_bindings.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
@@ -67,7 +68,6 @@ constexpr uint32_t kLockedForOthers =
 constexpr uint32_t kIsHidden = 0x27EB9B9D; // "is_hidden"
 constexpr uint32_t kName = 0xA1DC81F9;     // "name"
 constexpr uint32_t kTrickDisplayText = 0x7BFE5BE2;    // "trick_display_text"
-constexpr uint32_t kExtraTricks = 0x6E855102;         // "ExtraTricks"
 constexpr uint32_t kExtraTrickString = 0x3DAAF58B;    // "extra_trick_string"
 constexpr uint32_t kExtraTrickName = 0xD0BCFC62;      // (name unknown) GetTrickDisplayText: the extra trick's name
 constexpr uint32_t kIndex = 0x7F8C98FE;               // "index"
@@ -404,30 +404,14 @@ bool cfunc_get_trick_display_text(script::Struct* params, script::Context contex
 {
     uint32_t trick = 0;
     params->read_hash_value(kTrick, &trick, 1);
-    Struct* structure = script::read_sub_struct(trick);
-    if (!structure) {
+    goals::TrickNames names; // (read as trick_bindings.h reads it for the Edit Tricks lists)
+    if (!goals::trick_names(trick, &names)) {
         return false;
     }
-    Struct* trick_params = nullptr;
-    structure->read_sub_struct(kParams, &trick_params, 1);
-    const char* name = nullptr;
-    trick_params->fetch_text(kName, &name, 1);
-    context.args()->append_word(kTrickDisplayText, name);
-    uint32_t extra = 0;
-    if (!trick_params->read_hash_value(kExtraTricks, &extra, 0)) {
-        Array* extras = nullptr;
-        if (trick_params->fetch_list(kExtraTricks, &extras, 0)) {
-            extra = extras->fetch_part(0);
-        }
-    }
-    if (extra != 0U) {
-        auto* first = script::fetch_list(extra)->struct_at(0);
-        Struct* extra_params = nullptr;
-        first->read_sub_struct(kParams, &extra_params, 1);
-        const char* extra_name = nullptr;
-        extra_params->fetch_text(kName, &extra_name, 1);
-        context.args()->append_word(kExtraTrickString, extra_name);
-        context.args()->put_name_key(checksums::Name{kExtraTrickName}, extra);
+    context.args()->append_word(kTrickDisplayText, names.name);
+    if (names.extra_list_ != 0U) {
+        context.args()->append_word(kExtraTrickString, names.extra);
+        context.args()->put_name_key(checksums::Name{kExtraTrickName}, names.extra_list_);
     }
     return true;
 }

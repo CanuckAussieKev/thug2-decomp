@@ -425,6 +425,13 @@ Row item_row(const MenuRead& read, size_t item_index, const std::vector<std::str
             row.value += (row.value.empty() ? "" : " \xC2\xB7 ") + core::at(texts, k);
         }
     }
+    // (a key binding's row: what the binding does, always - the trick, a special's key combo)
+    for (const std::string* words : {&item.binding_, &item.binding_keys_}) {
+        const std::string clean = item.bound_ ? clean_text(*words) : std::string();
+        if (!clean.empty()) {
+            row.value += (row.value.empty() ? "" : " \xC2\xB7 ") + clean;
+        }
+    }
     if (item.checkbox >= 0) {
         row.value += (row.value.empty() ? "" : " \xC2\xB7 ") +
                      std::string(item.checkbox != 0 ? text_tools::kOn : text_tools::kOff);

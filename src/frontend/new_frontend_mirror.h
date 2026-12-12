@@ -65,6 +65,11 @@ struct ItemRead {
     int stat_index_ = -1;
     int stat_value_ = -1, stat_cap_ = -1;
     int stat_column_ = 0, stat_child_ = -1;
+    // NOT ORIGINAL (round EDITTRICKS) - a row that stands for a key binding (the Edit Tricks lists): what the binding
+    // does, read from the skater's trick mapping or special slot - the trick's words, and a special's key combo ("":
+    // none). Its row's value; the original's text column beside the list is not read for it.
+    bool bound_ = false;
+    std::string binding_, binding_keys_;
 };
 
 // What the glue read: the menu that takes the pad events now (the deepest focused one) and what is around it.

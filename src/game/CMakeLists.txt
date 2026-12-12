@@ -50,6 +50,7 @@ add_library(thug2_game STATIC
     skate/game_mode.cpp
     goals/goal_types.cpp
     goals/create_a_trick.cpp
+    goals/trick_bindings.cpp
     skate/competition_cfuncs.cpp
     skate/skater_profile_cfuncs.cpp
     skate/appearance_cfuncs.cpp
