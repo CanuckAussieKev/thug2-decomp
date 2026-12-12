@@ -660,7 +660,8 @@ void get_emit(int before)
                                           std::get<2>(at) + (core::at(direction, 1) * 24.0F)}};
     const std::array<float, 3> beyond_high = {core::at(beyond, 0), core::at(beyond, 1) + 48.0F, core::at(beyond, 2)};
     const std::array<float, 3> beyond_low = {core::at(beyond, 0), core::at(beyond, 1) - 200.0F, core::at(beyond, 2)};
-    const float lift = script::fetch_float(kForwardHeight);
+    // (the skater's own tuning value, as the forward feeler reads it: a global script value would be 0)
+    const float lift = tuning_float_lookup(kForwardHeight, local_skater());
     std::array<float, 3> ahead_from = {{core::at(old.pos, 0), core::at(old.pos, 1) + lift, core::at(old.pos, 2)}};
     const std::array<float, 3> ahead_to = {{core::at(ahead_from, 0) + (core::at(direction, 0) * 120.0F),
                                             core::at(ahead_from, 1),
@@ -750,6 +751,16 @@ void detect()
 }
 
 } // namespace
+
+Face probe_face(const std::array<float, 3>& from, const std::array<float, 3>& to, bool everything)
+{
+    return get_probe(from, to, everything);
+}
+std::string checksum_name(uint32_t checksum) { return get_name_of(checksum); }
+std::string loaded_level_name() { return get_level_name(); }
+bool quiet_spot_again(const std::array<float, 3>& at, int* repeats) { return quiet_spot(at, repeats); }
+const char* skater_state_name(int state) { return get_state_name(state); }
+const char* balance_kind_name(uint32_t kind) { return balance_name(kind); }
 
 const char* path_name(RouteWay path)
 {
@@ -951,6 +962,22 @@ void end_frame(SkaterPhysicsModule* component)
     collision_events_state().next_ = (collision_events_state().next_ + 1) % kHistory;
     if (collision_events_state().sample_total_ < kHistory) {
         ++collision_events_state().sample_total_;
+    }
+    // The rail pass-through check (rail_pass_events.cpp): the move since the last frame (not across a teleport -
+    // the history starts again then).
+    if (collision_events_state().sample_total_ >= 2 && rail_pass_on()) {
+        auto frame_of = [](const Sample& from) {
+            RailFrame frame;
+            frame.frame = from.frame;
+            frame.state = from.state;
+            frame.physics = from.physics;
+            frame.trick = from.trick;
+            frame.balance = from.balance;
+            frame.pos = from.pos;
+            frame.vel = from.vel;
+            return frame;
+        };
+        check_rail_pass(component, frame_of(sample_at(1)), frame_of(sample_at(0)));
     }
     detect();
 }

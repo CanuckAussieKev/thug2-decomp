@@ -18,6 +18,7 @@
 #include "engine/objects/node_components.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/objects/trigger_component.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/walk_hang.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
@@ -588,14 +589,25 @@ bool SkaterPhysicsModule::can_grind(objects::GrindPoint* node, objects::GrindRai
 // 0x0050DAE0
 void SkaterPhysicsModule::try_grind(bool always)
 {
+    // (not original: collision_events::note_grind - why no grind started, for the rail pass-through events; logging
+    // only)
     if (state_of(this) != kAir && !always) {
+        collision_events::note_grind(this, "not-in-air");
         return;
     }
     if ((bit_mark(this, PoseFlag::kBailing) != 0U) || (no_rail_tricks_ != 0U) ||
         (input_->pad_primary().button_wedge().held_down() == 0U)) {
+        if (bit_mark(this, PoseFlag::kBailing) != 0U) {
+            collision_events::note_grind(this, "bailing");
+        } else if (no_rail_tricks_ != 0U) {
+            collision_events::note_grind(this, "no-rail-tricks");
+        } else {
+            collision_events::note_grind(this, "grind-button-up");
+        }
         return;
     }
     if (get_since(wallplant_.time) < static_cast<uint32_t>(script::fetch_int_value(kDisallowGrind))) {
+        collision_events::note_grind(this, "after-wallplant");
         return;
     }
     const objects::GameEntity* object = object_of(this);
@@ -616,7 +628,10 @@ void SkaterPhysicsModule::try_grind(bool always)
         tracking_print(2, &skater->old_pos(), &skater->at_point());
         stop_riding(this);
         if (can_grind(node, manager)) {
+            collision_events::note_grind(this, "started"); // (not original)
             start_grind(&point, node, manager, false, false);
+        } else {
+            collision_events::note_grind(this, "rail-refused"); // (not original: can_grind - the same rail too soon...)
         }
         return;
     }
@@ -640,8 +655,10 @@ void SkaterPhysicsModule::try_grind(bool always)
             maths::Vec4 in_world;
             point = world.xform(in_world, point);
             if (!can_grind(node, object_rails)) {
+                collision_events::note_grind(this, "rail-refused"); // (not original)
                 return;
             }
+            collision_events::note_grind(this, "started"); // (not original)
             start_grind(&point, node, object_rails, false, false);
             ride_->ride_on(rails->entity());
             ride_->update_contact_point();
@@ -649,6 +666,7 @@ void SkaterPhysicsModule::try_grind(bool always)
             return;
         }
     }
+    collision_events::note_grind(this, "no-rail-in-reach"); // (not original)
 }
 
 } // namespace skater

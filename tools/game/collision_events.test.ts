@@ -12,12 +12,17 @@ import {
     describeFace,
     fileMismatches,
     findCol,
+    groupRailPasses,
     groupSpots,
     parseDetailLine,
     parseEventLine,
     parseFace,
+    parseRailPassLine,
     playerTurn,
+    railRows,
+    railVerdict,
     readEvents,
+    readRailPasses,
     spotDetails,
     spotRows,
     table,
@@ -175,4 +180,40 @@ test("the detail line joins its event; open edges, player turns and file changes
     const level = "thp8_net_beavervalley";
     assert.deepEqual(fileMismatches([e!], "4140376@2026-10-24T12:58:51", level), []);
     assert.equal(fileMismatches([e!], "4200000@2026-10-24T17:00:00", level).length, 1);
+});
+
+// A rail pass-through as the game writes it (src/game/rider/rail_pass_events.cpp).
+const RAIL_LINE =
+    "rail-pass: n=1 level=sch frame=900 kind=node rail=TRG_Rail_Coliseum50 next=TRG_Rail_Coliseum49 active=1 " +
+    "rise=45.2 segment=4453.4,-367.5,2812.6>4454.2,-367.5,3225.0 at=4453.8,-367.5,2990.0 " +
+    "pos_before=4460.0,-412.7,2990.0 pos=4440.0,-412.7,2990.0 vel=-600.0,0.0,0.0 face=none as_skater=none " +
+    "from_far_side=sector:0x24A0F331;face:12;flags:0x1100;decoded:no_shadow|invisible;terrain:3;n:-1.00,0.00,0.00;" +
+    "at:4453.7,-404.6,2990.0 all_faces=none repeats=0 screenshot=requested";
+const RAIL_DETAIL =
+    "rail-pass-detail: n=1 state_before=ground state=ground physics=skating speed=600.0 trick=0 balance=- " +
+    "last_trick=- grind=not-in-air@-0 feeler_height=8.1";
+
+test("a rail pass-through line: the rail, the probes across it and the detail", () => {
+    const e = parseRailPassLine(`[18:30:25.001] ${RAIL_LINE}`)!;
+    assert.equal(e.level, "sch");
+    assert.equal(e.kind, "node");
+    assert.equal(e.rail, "TRG_Rail_Coliseum50");
+    assert.equal(e.rise, 45.2);
+    assert.equal(e.asSkater, null);
+    assert.equal(e.fromFarSide?.flags, 0x1100);
+    assert.equal(railVerdict(e), "collision on the far side only: one-sided, passable from this side");
+    assert.equal(parseRailPassLine("rail-pass: logging"), null);
+    const [read] = readRailPasses([RAIL_LINE, RAIL_DETAIL, "noise"].join("\n"));
+    assert.equal(read?.detail?.grind, "not-in-air@-0");
+    const groups = groupRailPasses([e, { ...e, n: 2 }, { ...e, rail: "-", kind: "mesh" }]);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0]!.passes.length, 2);
+    assert.deepEqual(railRows(groups)[0]!.slice(0, 4), ["sch", "TRG_Rail_Coliseum50", "4454,-368,2990", "2"]);
+});
+
+test("rail verdicts: no collision, non-collidable only", () => {
+    const e = parseRailPassLine(RAIL_LINE)!;
+    assert.equal(railVerdict({ ...e, fromFarSide: null }), "no collision across the rail at feeler height");
+    const flags = { ...e.fromFarSide!, flags: 0x10 };
+    assert.equal(railVerdict({ ...e, fromFarSide: null, allFaces: flags }), "only non-collidable faces");
 });
