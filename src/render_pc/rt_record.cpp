@@ -3680,6 +3680,39 @@ void forget_meshes()
     rt_openings::forget_meshes(*rt); // (round GLAZING: the seals' mesh, made again)
 }
 
+void forget_all()
+{
+    rt::RayTracing* rt = backend();
+    if (rt == nullptr) {
+        return;
+    }
+    forget_meshes();
+    State& st = state();
+    for (const auto& [material, entry] : st.materials) {
+        rt->remove_material(entry.id);
+    }
+    for (const auto& [material, entry] : st.coats) {
+        rt->remove_material(entry.id);
+    }
+    st.materials.clear();
+    st.coats.clear();
+    ++st.materials_dropped;
+    ++st.volumes_dropped;
+    st.world_places.clear();
+    st.object_places.clear();
+    st.world_entries.clear();
+    st.object_lights.clear();
+    st.still.clear();
+    st.placed.clear();
+    // (the world recorded again as a new world: its structures settled, its sun and its emitters found - new_world_work)
+    st.settled_key = 0;
+    st.fitted_key = 0;
+    st.emitters_key = 0;
+    rt::set_baked_sun({});
+    rt_light_world::forget_world();
+    get_log("rt: the record forgot its meshes and materials - ray tracing released while the game runs");
+}
+
 ColourWrite::ColourWrite(Relit relit) : relit_(relit)
 {
     ++state().colour_writes;

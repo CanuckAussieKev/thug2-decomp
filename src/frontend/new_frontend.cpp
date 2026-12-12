@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <SDL3/SDL.h>
 #include <utility>
@@ -36,6 +37,7 @@
 #include "frontend/new_frontend_model.h"
 #include "frontend/new_frontend_options.h"
 #include "engine/config/ini_text.h"
+#include "engine/config/settings_levels.h"
 #include "engine/config/settings_live.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
@@ -335,18 +337,22 @@ void load_option_values()
             get_log("new front end: the options' tables are wrong:\n%s", problems.c_str());
         }
     }
-    const config::IniValues values = config::ini_values(text);
+    // (round LIVELOOK: a graphics group at a named level shows that level's values - settings_levels.h follow_levels)
+    const config::IniValues values = config::levels::follow_levels(config::ini_values(text));
     edit_session().restart_pending_.assign(specs.size(), false);
     for (size_t i = 0; i < specs.size(); ++i) {
         const options::Spec& spec = core::at(specs, i);
         std::string value;
-        const bool present = options::ini_get(text, {.section = spec.section, .key = spec.key}, &value);
-        // (the graphics levels and the look: what the settings' values say - the ini's own key only decides between
-        // levels that share their values)
+        bool present = options::ini_get(text, {.section = spec.section, .key = spec.key}, &value);
+        if (std::string_view(spec.section) == build_info::kGraphics && config::levels::level_keyed(spec.key)) {
+            const auto followed = values.find(config::ini_slot(spec.section, spec.key));
+            present = followed != values.end();
+            value = present ? followed->second : std::string();
+        }
+        // (the graphics levels and the look: a group at a named level has that level's values - followed above)
         const int level = options::level_choice(spec, values);
         core::at(choices, i) = level >= 0 ? level : options::choice_of(spec, value, present);
-        // ("Restart to apply": what the settings model says waits for the next start - a start-up setting changed, or a
-        // look setting waiting with the look)
+        // ("Restart to apply": what the settings model says waits for the next start - a start-up setting changed)
         const int setting = config::find(spec.section, spec.key);
         if (setting >= 0 && core::at(config::settings(), setting).apply != config::Apply::kPreset) {
             core::at(edit_session().restart_pending_, i) =

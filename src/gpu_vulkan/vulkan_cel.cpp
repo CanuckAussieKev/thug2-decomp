@@ -28,6 +28,7 @@
 #include "gpu_vulkan/vulkan_motion.h"
 #include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 
@@ -731,7 +732,7 @@ Buffer* relit_colour_stream(Backend& state, const DrawCall& call, const VertexKe
 
 bool cel_owns_shadows(const Backend& state)
 {
-    if (!settings_now().on || !state.context.ray_tracing_enabled() || cel().scene == VK_NULL_HANDLE) {
+    if (!settings_now().on || !ray_tracing_running(state) || cel().scene == VK_NULL_HANDLE) {
         return false;
     }
     return frame_view(state).world.relit;

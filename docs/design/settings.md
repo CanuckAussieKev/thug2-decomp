@@ -38,11 +38,21 @@ picks), the build and the game folder's data once at start-up; `running()` is th
 settings and as it was at start-up for the ones read once (the device was made for them); `current()` is the ini as it
 is now (the Options screen's view, the settings report's). When the Options screen changes a live setting, the running
 resolution is made again and every renderer part whose settings' effective values moved is read again - the key's own
-and any another rule moved with it. (Round CLASSICLOOK) The look - the members of the graphics groups with levels
-(`settings_levels.h`) - changes as one: while one of its start-up settings (`ray_tracing`) differs from what the game
-started with, every look setting runs as it did when that change was made (`waits_for_restart`: the Options screen's
-"Restart to apply", the settings report's "waits with the look"), so Classic chosen in a ray-traced game never runs
-half ray-traced; putting the start-up setting back lets the look go, and what moved with it is put to use at once.
+and any another rule moved with it. The look - the members of the graphics groups with levels (`settings_levels.h`) -
+changes as one and at once (round LIVELOOK): no member is read only at start-up (`check_tables` holds it). The Vulkan
+device is made for ray tracing wherever the game could run it, and `ray_tracing` installs or releases it while the game
+runs (`Effect::kRayTracing`: render_pc's record forgets its meshes and materials, the backend waits for the GPU and
+frees the structures and the passes - Classic then draws as on a device without ray tracing; turned on again, the next
+frame records the world as a new world's first). What is made as a level loads (building relief, tessellation) changes
+with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
+waited - is gone with the reason for it.)
+
+A group at a named level reads that level's values as the game now has them (round LIVELOOK, `follow_levels`): the
+ini's own lines for its settings aren't read, so an older build's values for a level never win; `look=classic` puts
+every group at Off. Only a group at Custom is read from its lines. Every reader goes through it (`current_inputs`, the
+Options screen, the settings report's "isn't read" notes, `ini_tidy`'s "set by a level" list via
+`thug2_options_check --follow`), and the one writer (`settings_live::write` -> `change_settings`) writes the level's
+values and makes the group Custom when one of its settings is changed.
 
 Changing a setting while the game runs (round CS, `settings_live.h`): one path for the console's `set` / `get` /
 `toggle` / `reset` / `settings` / `restarts`, the automation's `console <command>` and the Options screen - the key

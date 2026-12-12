@@ -208,6 +208,8 @@ struct Backend {
     Frames frames;
     Pipelines pipelines;
     bool draws_made = false;
+    // (round LIVELOOK) [Graphics] ray_tracing: ray tracing installed on the device (made with it) - set_ray_tracing_running
+    bool ray_tracing_wanted = true;
     // (round F - a linear, scene-referred frame; vulkan_hdr.h) true from a world view's beginning to its tone mapping:
     // the draws into a float target write linear light (the game's display-referred colours decoded at the fragment's
     // output, a float texture - a copy of the world - encoded where a stage samples it, clears decoded)

@@ -775,7 +775,7 @@ bool make_inputs(Backend& state)
 bool view_can_be_lit(Backend& state)
 {
     LightState& own = light_state();
-    if (own.failed || !state.context.ray_tracing_enabled() || !state.linear_phase) {
+    if (own.failed || !ray_tracing_running(state) || !state.linear_phase) {
         if (!own.failed && first_report(state, kReportNotRelit + 1)) {
             get_log("vulkan: per-surface lighting: a view not lit per surface (%s) - drawn as before",
                     state.linear_phase ? "no ray tracing" : "not in the linear frame");

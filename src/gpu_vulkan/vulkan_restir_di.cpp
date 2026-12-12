@@ -3569,7 +3569,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (!layer_one) {
         core::at(own.layers, 1).history = false;
     }
-    if (own.failed || (!layer_zero && !layer_one) || !state.context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
+    if (own.failed || (!layer_zero && !layer_one) || !ray_tracing_running(state) || rt::ray_tracing() == nullptr) {
         return false;
     }
     const SceneView scene = current_scene(state);

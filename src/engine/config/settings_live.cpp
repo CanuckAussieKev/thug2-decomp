@@ -13,6 +13,8 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/config/ini_text.h"
+#include "engine/config/settings_levels.h"
+#include "engine/config/settings_recommend.h"
 #include "engine/config/settings_state.h"
 #include "engine/config/settings_text.h"
 #include "engine/file/disk.h"
@@ -124,13 +126,68 @@ void set_level_reloader(Reloader reload) { live_state().reloader = reload; }
 
 std::string ini_path() { return game_folder_path(build_info::kFileName); }
 
-bool write(const std::vector<Write>& writes)
+namespace {
+
+// (round LIVELOOK) `writes` and the graphics levels' keys that follow from them (settings_levels.h with_keys - one rule
+// for every writer: the Options screen, the console, automation): a member changed turns its group Custom (stored so)
+// and the values the group then keeps are written; a level or the look chosen writes its values. A write the caller
+// named stands as it is.
+std::vector<Write> with_level_keys(const std::string& text, const std::vector<Write>& writes)
+{
+    levels::Writes made;
+    for (const Write& each : writes) {
+        if (each.setting < 0 || std::cmp_greater_equal(each.setting, settings().size())) {
+            continue;
+        }
+        const Setting& setting = core::at(settings(), each.setting);
+        if (lower(setting.section) == "graphics" && levels::level_keyed(setting.key)) {
+            made.emplace_back(setting.key, each.remove ? std::string(setting.fallback) : each.value);
+        }
+    }
+    if (made.empty()) {
+        return writes;
+    }
+    // (Enhanced chosen alone from Classic - no level named with it: every group at the level the recommendation gives
+    // this machine, Low at least, as the Options screen's look row; the rest of `made` over it)
+    IniValues ini = ini_values(text);
+    levels::Writes chosen;
+    const auto look = std::ranges::find_if(made, [](const auto& each) { return lower(each.first) == levels::kLookKey; });
+    const bool levels_named = std::ranges::any_of(made, [](const auto& each) {
+        return std::ranges::any_of(levels::groups(), [&each](const levels::Group& group) {
+            return group.level_key != nullptr && lower(group.level_key) == lower(each.first);
+        });
+    });
+    if (look != made.end() && lower(look->second) == "enhanced" && !levels_named && levels::look_of(ini) == 0) {
+        made.erase(look);
+        chosen = levels::choose_enhanced(ini, std::max(levels::kLow, recommend::recommended_level(recommend::machine_of(capabilities()))));
+        for (const auto& [key, value] : chosen) {
+            ini[ini_slot("Graphics", key.c_str())] = value;
+        }
+    }
+    for (const auto& [key, value] : made.empty() ? levels::Writes{} : levels::change_settings(ini, made)) {
+        std::erase_if(chosen, [&key](const auto& each) { return lower(each.first) == lower(key); });
+        chosen.emplace_back(key, value);
+    }
+    std::vector<Write> all = writes;
+    for (const auto& [key, value] : chosen) {
+        const int index = find("Graphics", key.c_str());
+        if (index >= 0 && std::ranges::none_of(writes, [index](const Write& each) { return each.setting == index; })) {
+            all.push_back({.setting = index, .value = value, .remove = false});
+        }
+    }
+    return all;
+}
+
+} // namespace
+
+bool write(const std::vector<Write>& asked)
 {
     const std::string path = ini_path();
     std::string text;
     if (!fs::read_text(path, &text)) {
         text.clear(); // (no file yet: one is made)
     }
+    const std::vector<Write> writes = with_level_keys(text, asked);
     std::string changed = text;
     for (const Write& each : writes) {
         if (each.setting < 0 || std::cmp_greater_equal(each.setting, settings().size())) {
@@ -165,11 +222,6 @@ Result apply(int index)
     }
     const Setting& setting = core::at(settings(), index);
     refresh_running();
-    // (round CLASSICLOOK) a look setting kept with the look until the next start (settings_state.h waits_for_restart)
-    if (setting.apply != Apply::kRelaunch && setting.apply != Apply::kPreset &&
-        waits_for_restart(setting, current_inputs().ini, nullptr)) {
-        return {.ok = true, .outcome = Outcome::kNextStart, .text = std::string("at the next start, with the look")};
-    }
     switch (setting.apply) {
     case Apply::kRelaunch:
         return {.ok = true,
@@ -202,10 +254,35 @@ std::string running_value(const IniValues& ini, const Setting& setting)
     return found == ini.end() ? std::string(setting.fallback) : found->second;
 }
 
+// (round LIVELOOK) Whether `index`'s value in effect moved from `before` to what runs now - what a level's load reads
+// (building relief, smooth curves - Apply::kReload): out of effect before and after, or the same value, nothing to load
+// again (Classic from Enhanced with no relief files: no reload).
+bool effect_moved(const Resolution& before, int index)
+{
+    const Resolved& was = core::at(before.items, static_cast<size_t>(index));
+    const Resolved& is = core::at(running().items, static_cast<size_t>(index));
+    if (!was.in_effect && !is.in_effect) {
+        return false;
+    }
+    return was.in_effect != is.in_effect || was.value != is.value;
+}
+
+// `index` put to use (apply), a setting a level's load reads only when its value in effect moved since `before`.
+Result put_to_use(int index, const Resolution& before)
+{
+    if (core::at(settings(), static_cast<size_t>(index)).apply == Apply::kReload) {
+        refresh_running();
+        if (!effect_moved(before, index)) {
+            return {.ok = true, .outcome = Outcome::kNow, .text = "the level as loaded has it already"};
+        }
+    }
+    return apply(index);
+}
+
 // (round CLASSICLOOK) The settings `changes` didn't name whose running value moved with them (`before`: the running
-// values before) - a look that waited for the next start, let go when its start-up setting is put back - put to use
-// too: once for each owner, the level reloaded at most once (`reloaded`).
-void apply_moved(const IniValues& before, const std::vector<int>& changed, bool* reloaded)
+// values before, `before_effect` their resolution) - the look's other settings - put to use too: once for each owner,
+// the level reloaded at most once (`reloaded`) and only for a value in effect that moved.
+void apply_moved(const IniValues& before, const Resolution& before_effect, const std::vector<int>& changed, bool* reloaded)
 {
     const IniValues& after = running_inputs().ini;
     std::array<bool, kOwnerCount> owners_done{};
@@ -216,7 +293,7 @@ void apply_moved(const IniValues& before, const std::vector<int>& changed, bool*
             continue;
         }
         if (setting.apply == Apply::kReload && !*reloaded) {
-            *reloaded = apply(static_cast<int>(i)).outcome == Outcome::kReload;
+            *reloaded = put_to_use(static_cast<int>(i), before_effect).outcome == Outcome::kReload;
         } else if (setting.apply == Apply::kLive && !core::at(owners_done, static_cast<size_t>(setting.owner))) {
             core::at(owners_done, static_cast<size_t>(setting.owner)) = true;
             (void)apply(static_cast<int>(i));
@@ -226,6 +303,15 @@ void apply_moved(const IniValues& before, const std::vector<int>& changed, bool*
 
 } // namespace
 
+void preview(IniValues values)
+{
+    const IniValues before = running_inputs().ini;
+    const Resolution before_effect = running();
+    set_preview(std::move(values));
+    bool reloaded = true; // (never a reload: set_preview takes only settings put to use at once)
+    apply_moved(before, before_effect, {}, &reloaded);
+}
+
 Result set_all(const std::vector<std::pair<int, std::string>>& changes)
 {
     std::vector<Write> writes;
@@ -234,6 +320,7 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes)
         writes.push_back({.setting = index, .value = value, .remove = false});
     }
     const IniValues before = running_inputs().ini;
+    const Resolution before_effect = running();
     if (!write(writes)) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
@@ -246,7 +333,7 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes)
         if (setting.apply == Apply::kReload && reloaded) {
             continue; // (one load for them all)
         }
-        Result one = apply(index);
+        Result one = put_to_use(index, before_effect);
         reloaded = reloaded || one.outcome == Outcome::kReload;
         all.ok = all.ok && one.ok;
         all.outcome = std::max(all.outcome, one.outcome);
@@ -254,7 +341,7 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes)
             all.text += (all.text.empty() ? "" : "; ") + name_of(setting) + ": " + one.text;
         }
     }
-    apply_moved(before, changed, &reloaded);
+    apply_moved(before, before_effect, changed, &reloaded);
     return all;
 }
 
@@ -292,12 +379,13 @@ Result set(const std::string& name, const std::string& value)
         return {.ok = false, .outcome = Outcome::kNow, .text = why};
     }
     const IniValues before = running_inputs().ini;
+    const Resolution before_effect = running();
     if (!write({{.setting = index, .value = normal, .remove = false}})) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
-    Result result = apply(index);
+    Result result = put_to_use(index, before_effect);
     bool reloaded = result.outcome == Outcome::kReload;
-    apply_moved(before, {index}, &reloaded);
+    apply_moved(before, before_effect, {index}, &reloaded);
     const std::string said = result.text;
     result.text = "[" + std::string(setting.section) + "] " + setting.key + "=" + normal + " - " +
                   (said.empty() ? outcome_words(result.outcome) : said);
@@ -332,12 +420,13 @@ Result reset(const std::string& name)
         return {.ok = false, .outcome = Outcome::kNow, .text = name_of(setting) + " isn't a key of its own"};
     }
     const IniValues before = running_inputs().ini;
+    const Resolution before_effect = running();
     if (!write({{.setting = index, .value = {}, .remove = true}})) {
         return {.ok = false, .outcome = Outcome::kNow, .text = "couldn't write " + ini_path()};
     }
-    Result result = apply(index);
+    Result result = put_to_use(index, before_effect);
     bool reloaded = result.outcome == Outcome::kReload;
-    apply_moved(before, {index}, &reloaded);
+    apply_moved(before, before_effect, {index}, &reloaded);
     const std::string said = result.text;
     result.text = "[" + std::string(setting.section) + "] " + setting.key + " back at its default (" +
                   shown(setting.fallback) + ") - " + (said.empty() ? outcome_words(result.outcome) : said);
@@ -391,8 +480,7 @@ std::string get(const std::string& name)
     }
     std::string running_now;
     if (setting.apply != Apply::kPreset && waits_for_restart(setting, current_inputs().ini, &running_now)) {
-        out << "  running " << shown(running_now) << " until the next start"
-            << (setting.apply == Apply::kRelaunch ? "" : " (with the look)") << "\n";
+        out << "  running " << shown(running_now) << " until the next start\n";
     }
     out << "  a change: " << when_text(setting);
     if (!setting.choices.empty() && setting.kind != Kind::kSwitch) {

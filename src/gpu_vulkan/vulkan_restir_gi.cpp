@@ -3014,7 +3014,7 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
 bool restir_gi_chosen(const Backend& state)
 {
     // (round GRIT: ReSTIR with or without Ray Reconstruction - one lighting path; round LD2: the passes tier gone)
-    return !gi_state().failed && state.context.ray_tracing_enabled();
+    return !gi_state().failed && ray_tracing_running(state);
 }
 
 bool restir_gi_wanted(Backend& state) { return restir_gi_chosen(state) && surface_inputs(state) != nullptr; }
@@ -3172,7 +3172,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     GiState& own = gi_state();
     own.lit_view = false;
     const bool check = own.overrides.on;
-    if (own.failed || (!check && !restir_gi_wanted(state)) || !state.context.ray_tracing_enabled() ||
+    if (own.failed || (!check && !restir_gi_wanted(state)) || !ray_tracing_running(state) ||
         rt::ray_tracing() == nullptr) {
         return false;
     }

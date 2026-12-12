@@ -2,6 +2,7 @@
 
 #include "app/extensions.h"
 
+#include "app/look_compare.h"
 #include "app/no_editor.h"
 #include "app/settings_appliers.h"
 #include "app/settings_report.h"
@@ -87,6 +88,7 @@ void register_extensions()
     ext::add(mouse_menus::extension());
     ext::add(frontend::restart_tester::extension());
     ext::add(skater::thaw_bmx::extension());
+    ext::add(app::look_compare::extension()); // (round LIVELOOK: the look-compare key, off unless [debug] look_compare=1)
     ext::add(ported_career::cash_key::extension()); // (round C4CASHLVL: the debug cash hotkey, off unless [debug] cash_hotkey=1)
     // (round LD3: the Lights mode - its photo-mode frame drawn before the editor's; in the editor the editor draws it)
     ext::add(render::lights_mode::extension());

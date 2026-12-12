@@ -87,6 +87,9 @@ Result apply(int setting);
 Result set(const std::string& name, const std::string& value);
 // Several at once (the Options screen's preset): written in one write, each put to use (the level reloaded once).
 Result set_all(const std::vector<std::pair<int, std::string>>& changes);
+// (round LIVELOOK) Values run over the ini's for a while (settings_state.h set_preview - empty: none), the ini untouched,
+// what moved put to use by its owner - never a level reload or anything read at start-up.
+void preview(IniValues values);
 // An on / off setting turned over.
 Result toggle(const std::string& name);
 // Back at its default (its line removed).

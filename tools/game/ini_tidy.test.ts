@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyse, backupName, parseModel, without } from "./ini_tidy.ts";
+import { analyse, backupName, parseFollowed, parseModel, without } from "./ini_tidy.ts";
 
 const MODEL = parseModel(
     [
@@ -80,6 +80,20 @@ test("ini tidy: removal keeps comments, order and line ends; an emptied section 
     );
     // nothing to remove: the text is the same
     assert.equal(without(INI, new Set()), INI);
+});
+
+test("ini tidy: a key a level sets over is listed (and removed) with the level and the value read", () => {
+    const followed = parseFollowed("Graphics\tmsaa\t0\t2\tImage is at off\n");
+    const report = analyse(INI, MODEL, followed);
+    assert.deepEqual(
+        report.followed.map((f) => `${f.key}=${f.value}:${f.reason}`),
+        ["MSAA=0:Image is at off: 2 is read"],
+    );
+    assert.deepEqual(
+        report.same.map((f) => f.key),
+        ["mute_audio"],
+        "a key a level sets over isn't also 'same as default'",
+    );
 });
 
 test("ini tidy: the backup sits beside the ini, named with the date", () => {

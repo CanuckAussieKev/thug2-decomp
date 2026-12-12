@@ -30,6 +30,7 @@
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_ring.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "gpu_vulkan/vulkan_view_matrix.h"
@@ -948,7 +949,7 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
 bool wanted(Backend& state, uint32_t layer)
 {
     const DenoiseState& own = denoise_state();
-    if (own.failed || !state.context.ray_tracing_enabled()) {
+    if (own.failed || !ray_tracing_running(state)) {
         return false;
     }
     if (own.mode != DenoiseMode::kSettings) {

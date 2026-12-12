@@ -30,7 +30,9 @@
 // for all of its passes, even after a read-back finished it part-way).
 // Materials (set_material / remove_material) go to the material table (Backend::materials, vulkan_rt_materials.h), whose
 // changes begin_frame makes visible first. Installed (render::rt::set_ray_tracing) when the device was made with ray
-// tracing (Context::ray_tracing_enabled), by create_device_objects; released with the device's objects.
+// tracing (Context::ray_tracing_enabled) and [Graphics] ray_tracing is on, by create_device_objects; released with the
+// device's objects - and (round LIVELOOK) installed / released while the game runs when ray_tracing changes
+// (gpu_vulkan.h set_ray_tracing_running: the look switched live).
 namespace render::vulkan {
 
 struct Backend;
@@ -313,6 +315,10 @@ SceneView current_scene(const Backend& state);
 // RayTracing and logs whether ray tracing is on, on which device, or why not.
 void create_ray_tracing(Backend& state);
 void release_ray_tracing(Backend& state);
+// (round LIVELOOK) Ray tracing running on the device now: the device was made with it (it always is where it has it -
+// Choices::ray_tracing) and it is installed ([Graphics] ray_tracing on: set_ray_tracing_running). The one question a
+// pass asks before it runs; what is made with the device (layouts, usages, the material table) asks the context.
+[[nodiscard]] bool ray_tracing_running(const Backend& state);
 // (round STILL) Every temporal state the frame keeps from the frames before - the effects' and the fog's histories, the
 // sky's, ReSTIR DI's and GI's reservoirs (and the radiance cache), the front layer's light and reservoirs, the upscaler's
 // history - started again, as at a fresh start: a new world (settle), a lighting cut, the display made again (a

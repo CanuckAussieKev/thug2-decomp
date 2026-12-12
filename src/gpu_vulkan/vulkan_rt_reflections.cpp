@@ -2082,7 +2082,7 @@ RtReflectionSettings rt_reflection_settings()
 
 bool rt_reflections_active(const Backend& state)
 {
-    return reflections().settings.on && state.context.ray_tracing_enabled();
+    return reflections().settings.on && ray_tracing_running(state);
 }
 
 VkImageUsageFlags rt_reflections_depth_usage(const Backend& state, VkFormat format)
@@ -2192,7 +2192,7 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
     if (!own.settings.on || own.failed) {
         return false;
     }
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         if (first_report(state, kReportNoRayTracing)) {
             get_log("vulkan: rt_reflections=1 but ray tracing isn't enabled ([Graphics] ray_tracing=1, and a device "
                     "with VK_KHR_ray_query) - no ray-traced reflections");
@@ -2420,7 +2420,7 @@ TraceResult trace_surfaces_now(std::span<const SurfaceRay> rays, std::vector<Sur
     hits->clear();
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
-    if (!state.context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
+    if (!ray_tracing_running(state) || rt::ray_tracing() == nullptr) {
         return TraceResult::kNoRayTracing;
     }
     const SceneView scene = current_scene(state);

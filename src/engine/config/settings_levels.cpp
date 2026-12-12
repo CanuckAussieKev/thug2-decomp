@@ -356,36 +356,151 @@ int stored_level(const Group& group, const IniValues& ini)
     return found == ini.end() ? kCustom : level_from_id(found->second);
 }
 
-int level_of(const Group& group, const IniValues& ini)
-{
-    return detect(group, lookup_of(ini), stored_level(group, ini));
-}
-
-int look_of(const IniValues& ini) { return is_classic(lookup_of(ini)) ? 0 : 1; }
-
 namespace {
 
 void put(IniValues* ini, const char* key, const std::string& value) { (*ini)[ini_slot("Graphics", key)] = value; }
+
+// The look the ini stores is Classic.
+bool stored_classic(const IniValues& ini)
+{
+    const auto found = ini.find(ini_slot("Graphics", kLookKey));
+    return found != ini.end() && lower(found->second) == "classic";
+}
+
+} // namespace
+
+int named_level(const Group& group, const IniValues& ini)
+{
+    if (stored_classic(ini)) {
+        return kOff; // (Classic: every group at Off - the groups without levels at their original values)
+    }
+    return stored_level(group, ini);
+}
+
+IniValues follow_levels(const IniValues& ini)
+{
+    IniValues read = ini;
+    for (const Group& group : groups()) {
+        const int level = named_level(group, ini);
+        if (level == kCustom) {
+            continue;
+        }
+        for (const PresetValue& each : writes(group, level)) {
+            put(&read, each.key, each.value);
+        }
+    }
+    return read;
+}
+
+std::string set_by_level(const IniValues& ini, const char* key)
+{
+    const int index = group_of(key);
+    if (index < 0) {
+        return {};
+    }
+    const Group& group = core::at(groups(), static_cast<size_t>(index));
+    const int level = named_level(group, ini);
+    if (level == kCustom) {
+        return {};
+    }
+    for (const Row& row : group.rows) {
+        const char* wanted = core::at(row.at, static_cast<size_t>(level));
+        if (wanted != nullptr && lower(row.key) == lower(key) && !same(lookup_of(ini)(row.key), wanted)) {
+            return group.level_key == nullptr ? std::string("the look is Classic")
+                                               : std::string(group.name) + " is at " + level_id(level);
+        }
+    }
+    return {};
+}
+
+bool level_keyed(const char* key)
+{
+    if (lower(key) == kLookKey) {
+        return true;
+    }
+    // (a group with levels: its level key and every member; one without: the values the look writes - its rows)
+    return std::ranges::any_of(groups(), [key](const Group& group) {
+        if (group.level_key == nullptr) {
+            return std::ranges::any_of(group.rows, [key](const Row& row) { return lower(row.key) == lower(key); });
+        }
+        return lower(group.level_key) == lower(key) ||
+               std::ranges::any_of(group.members, [key](const char* member) { return lower(member) == lower(key); });
+    });
+}
+
+int level_of(const Group& group, const IniValues& ini)
+{
+    const IniValues read = follow_levels(ini);
+    return detect(group, lookup_of(read), stored_level(group, ini));
+}
+
+int look_of(const IniValues& ini)
+{
+    const IniValues read = follow_levels(ini);
+    return is_classic(lookup_of(read)) ? 0 : 1;
+}
+
+namespace {
 
 // The levels chosen: group id -> level.
 using Chosen = std::vector<std::pair<std::string, int>>;
 
 // `made` as they come, then the level keys that follow from the values they make (the level chosen kept where levels
 // share their values); only what differs from `before`.
-Writes with_keys(const IniValues& before, const Writes& made, const Chosen& chosen)
+// (round LIVELOOK) The ini's value of a [Graphics] key with its default (lookup_of without the aliases: as written).
+std::string written_value(const IniValues& ini, const char* key)
 {
-    IniValues after = before;
-    for (const auto& [key, value] : made) {
-        put(&after, key.c_str(), value);
+    const auto found = ini.find(ini_slot("Graphics", key));
+    if (found != ini.end()) {
+        return found->second;
     }
+    const Setting* setting = setting_of(key);
+    return setting == nullptr ? std::string() : std::string(setting->fallback);
+}
+
+Writes with_keys(const IniValues& before, const Writes& made, const Chosen& chosen_in)
+{
+    // (a level key or the look among the values: a choice of that level - its values first, the other values over them)
+    Chosen chosen = chosen_in;
+    Writes values;
+    for (const auto& [key, value] : made) {
+        if (lower(key) == kLookKey) {
+            if (lower(value) == "classic") {
+                for (const Group& group : groups()) {
+                    chosen.emplace_back(group.id, kOff);
+                }
+            }
+            continue;
+        }
+        const auto keyed = std::ranges::find_if(groups(), [&key](const Group& group) {
+            return group.level_key != nullptr && lower(group.level_key) == lower(key);
+        });
+        if (keyed != groups().end()) {
+            chosen.emplace_back(keyed->id, level_from_id(value));
+            continue;
+        }
+        values.emplace_back(key, value);
+    }
+    // (from what the game reads now: a named level's values, not its members' keys)
+    IniValues after = follow_levels(before);
     for (const auto& [id, level] : chosen) {
         for (const Group& group : groups()) {
-            if (group.level_key != nullptr && id == group.id) {
+            if (id != group.id) {
+                continue;
+            }
+            if (group.level_key != nullptr) {
                 put(&after, group.level_key, level_id(level));
+            }
+            for (const PresetValue& each : writes(group, level)) {
+                put(&after, each.key, each.value);
             }
         }
     }
-    Writes all = made;
+    after.erase(ini_slot("Graphics", kLookKey)); // (the look follows from the values below)
+    for (const auto& [key, value] : values) {
+        put(&after, key.c_str(), value);
+    }
+    Writes all = values;
     const Lookup value = lookup_of(after);
     for (const Group& group : groups()) {
         if (group.level_key != nullptr) {
@@ -398,6 +513,17 @@ Writes with_keys(const IniValues& before, const Writes& made, const Chosen& chos
         const auto found = before.find(ini_slot("Graphics", key.c_str()));
         if (found == before.end() || !same(found->second, wanted)) {
             changed.emplace_back(key, wanted);
+        }
+    }
+    // (every table value the ini's own key doesn't hold: written - a group turned Custom keeps the values it ran with,
+    // and a stale key under a named level is put right)
+    for (const Group& group : groups()) {
+        for (const Row& row : group.rows) {
+            const bool listed = std::ranges::any_of(changed, [&row](const auto& each) { return lower(each.first) == lower(row.key); });
+            const std::string wanted = written_value(after, row.key);
+            if (!listed && !same(written_value(before, row.key), wanted)) {
+                changed.emplace_back(row.key, wanted);
+            }
         }
     }
     return changed;
@@ -456,6 +582,11 @@ Writes change_setting(const IniValues& ini, const char* key, const char* value)
     return with_keys(ini, {{key, value}}, {});
 }
 
+Writes other_look(const IniValues& ini, int enhanced_level)
+{
+    return look_of(ini) == 0 ? choose_enhanced(ini, std::max(kLow, enhanced_level)) : choose_classic(ini);
+}
+
 namespace {
 
 // The setting's value in `ini` (its default when the ini has none).
@@ -478,45 +609,27 @@ void copy_slot(IniValues* ini, const IniValues& from, const std::string& slot)
 
 } // namespace
 
-bool in_look(const Setting& setting)
-{
-    if (lower(setting.section) != "graphics") {
-        return false;
-    }
-    const int group = group_of(setting.key);
-    if (group < 0) {
-        return false;
-    }
-    const Group& found = core::at(groups(), static_cast<size_t>(group));
-    // (a member of a group with levels, or a setting the look's choice writes - a group without levels' Off value)
-    return found.level_key != nullptr ||
-           std::ranges::any_of(found.rows, [&setting](const Row& row) { return lower(row.key) == lower(setting.key); });
-}
-
-IniValues running_ini(const IniValues& now, const IniValues& at_start, const IniValues& before, std::optional<IniValues>* held)
+IniValues running_ini(const IniValues& now, const IniValues& at_start)
 {
     IniValues runs = now;
-    // (what makes it wait: a start-up setting of a group with levels - ray tracing; frame generation, the Performance
-    // group's, changes no picture)
-    const bool look_waits = std::ranges::any_of(settings(), [&](const Setting& setting) {
-        const int group = lower(setting.section) == "graphics" ? group_of(setting.key) : -1;
-        return setting.apply == Apply::kRelaunch && group >= 0 && core::at(groups(), static_cast<size_t>(group)).level_key != nullptr &&
-               !same(value_in(now, setting), value_in(at_start, setting));
-    });
-    if (!look_waits) {
-        held->reset();
-    } else if (!held->has_value()) {
-        *held = before; // (the look as it ran until this change)
-    }
     for (const Setting& setting : settings()) {
-        const std::string slot = ini_slot(setting.section, setting.key);
         if (setting.apply == Apply::kRelaunch) {
-            copy_slot(&runs, at_start, slot);
-        } else if (held->has_value() && in_look(setting)) {
-            copy_slot(&runs, **held, slot);
+            copy_slot(&runs, at_start, ini_slot(setting.section, setting.key));
         }
     }
     return runs;
+}
+
+IniValues with_preview(const IniValues& runs, const IniValues& preview)
+{
+    IniValues shown = runs;
+    for (const Setting& setting : settings()) {
+        const std::string slot = ini_slot(setting.section, setting.key);
+        if ((setting.apply == Apply::kLive || setting.apply == Apply::kPreset) && preview.contains(slot)) {
+            shown[slot] = preview.at(slot);
+        }
+    }
+    return shown;
 }
 
 bool waits(const Setting& setting, const IniValues& now, const IniValues& running, std::string* running_value)
@@ -578,6 +691,13 @@ std::string check_tables()
             });
             if (!has_off && setting_of(member) != nullptr && classic_resolution().at("Graphics", member).in_effect) {
                 add(name + ": " + member + " has no Off value and stays in effect in Classic");
+            }
+        }
+        // (round LIVELOOK) the look switches live: no member of a group with levels is read only at start-up
+        for (const char* member : group.level_key != nullptr ? group.members : std::vector<const char*>{}) {
+            const Setting* setting = setting_of(member);
+            if (setting != nullptr && setting->apply == Apply::kRelaunch) {
+                add(name + ": " + member + " is read only at start-up - the look couldn't switch while the game runs");
             }
         }
         // (a level is a set of values: Off differs from every other level, so Classic is never mistaken for one)

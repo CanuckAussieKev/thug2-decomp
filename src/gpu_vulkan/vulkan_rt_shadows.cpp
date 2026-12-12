@@ -872,7 +872,7 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     if (!own.settings.on || own.failed) {
         return false;
     }
-    if (!state.context.ray_tracing_enabled()) {
+    if (!ray_tracing_running(state)) {
         if (first_report(state, kReportNoRayTracing)) {
             get_log("vulkan: rt_shadows=1 but ray tracing isn't enabled ([Graphics] ray_tracing=1, and a device with "
                     "VK_KHR_ray_query) - no ray-traced shadows");
@@ -1122,7 +1122,7 @@ bool rt_shadows_take_cloud_shadows(Backend& state)
 {
     const ShadowState& own = shadows();
     std::array<float, 3> toward{};
-    return own.settings.on && !own.failed && state.context.ray_tracing_enabled() && own.scene != VK_NULL_HANDLE &&
+    return own.settings.on && !own.failed && ray_tracing_running(state) && own.scene != VK_NULL_HANDLE &&
            !cel_owns_shadows(state) && sun_direction(&toward) == Sun::kFound;
 }
 
