@@ -47,6 +47,7 @@ constexpr float kScrollMargin = 2.0F; // the rows left in view past the selectio
 constexpr float kRowFitSlack = 10.0F;
 constexpr float kLabelValueGap = 24.0F;
 constexpr float kListHintsGap = 12.0F;
+constexpr float kDividerRuleGap = 6.0F; // a divider row's rule over the row's foot
 constexpr float kTagRaise = 0.12F; // a row's tag sits this fraction of the text size above its baseline
 
 // A colour menu's slider track: the value a track without a colour starts at, a full turn of hue, the fill and the
@@ -425,13 +426,30 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
     ctx.dl->PushClipRect(ImVec2(ctx.f->get_x(0.0F), ctx.f->get_y(list_top - kListClipAbove)),
                          ImVec2(ctx.f->get_x(kColumn + kScrimFeather), ctx.f->get_y(list_bottom + kListClipBelow)),
                          true);
+    int number = 0; // (a divider has none: the choices count on)
     for (int i = 0; i < row_count; ++i) {
+        const mirror::Row& row = core::at(v.rows, i);
+        if (!row.heading) {
+            ++number;
+        }
         const float top = list_top + ((static_cast<float>(i) - first) * row_h);
         if (top < list_top - row_h || top > list_bottom) {
             continue;
         }
-        const mirror::Row& row = core::at(v.rows, i);
-        get_row(ctx, rs, top, pad2(i + 1).c_str(), row.label.c_str(),
+        if (row.heading) {
+            // (a divider: its words in mono over a rule, no number, no key - the goals screen's group heading)
+            Style note = mono12(kMuted2);
+            note.upper = true;
+            const float base = datum(note, *ctx.f,
+                                     ctx.f->get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kDividerRuleGap - 4.0F),
+                                     kTextLineHeight);
+            draw_text(ctx.dl, note, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, row.label.c_str());
+            const float rule_y = ctx.f->get_y(top + row_h - kDividerRuleGap);
+            ctx.dl->AddLine(ImVec2(ctx.f->get_x(kColumnLeft), rule_y), ImVec2(ctx.f->get_x(kColumnInner), rule_y),
+                            get_col(kRule), 1.0F);
+            continue;
+        }
+        get_row(ctx, rs, top, pad2(number).c_str(), row.label.c_str(),
                 {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
         if (!row.tag.empty()) {
             const Style tag = mono12(kMuted2);

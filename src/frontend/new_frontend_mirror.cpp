@@ -223,6 +223,8 @@ const ItemStyle* menu_item_style(uint32_t item_id)
         {name_hash("menu_quit"), {.our_id_ = "quit", .label = text_tools::kQuit, .blurb = text_tools::kQuitHelp, .tag = nullptr}},
         {name_hash("menu_career"), {.our_id_ = "thug2story", .label = text_tools::kStoryThug2, .blurb = text_tools::kStoryThug2Help, .tag = nullptr}},
         {name_hash("menu_classic"), {.our_id_ = "classic", .label = text_tools::kClassic, .blurb = text_tools::kClassicHelp, .tag = nullptr}},
+        {name_hash("menu_newfe_extras"),
+         {.our_id_ = "career", .label = text_tools::kExtras, .blurb = nullptr, .tag = nullptr, .heading = true}},
         {name_hash("menu_newfe_thugstory"),
          {.our_id_ = "thugstory", .label = text_tools::kStoryThug, .blurb = text_tools::kStoryThugHelp, .tag = text_tools::kComingSoon}},
         {name_hash("ss_continue_story"), {.our_id_ = "continue", .label = text_tools::kContinue, .blurb = text_tools::kContinueHelp, .tag = nullptr}},
@@ -579,6 +581,7 @@ bool front_end_row(const ItemRead& item, size_t item_index, bool classic, Row& r
         row.art = style->our_id_ ? style->our_id_ : "";
         row.blurb = style->blurb ? style->blurb : "";
         row.tag = style->tag ? style->tag : "";
+        row.heading = style->heading;
     }
     return true;
 }
