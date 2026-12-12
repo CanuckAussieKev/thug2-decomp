@@ -2046,6 +2046,19 @@ void run_checks(render::Gpu& gpu, const Options& options, Tally* tally)
 {
     check_texel_alpha(tally); // (round PT-B)
     std::mt19937 random(options.seed);
+    // (round LIVELOOK) ray tracing released and installed again while the device runs ([Graphics] ray_tracing live)
+    if (rt::ray_tracing() != nullptr) {
+        const std::size_t live_before = render::vulkan::backend().memory.statistics().total.statistics.allocationCount;
+        render::vulkan::set_ray_tracing_running(false);
+        const std::size_t live_released = render::vulkan::backend().memory.statistics().total.statistics.allocationCount;
+        tally->check(rt::ray_tracing() == nullptr && !render::vulkan::ray_tracing_running(render::vulkan::backend()),
+                     text::format("ray tracing released while the device runs (allocations %zu -> %zu)", live_before,
+                                  live_released));
+        render::vulkan::set_ray_tracing_running(true);
+        tally->check(rt::ray_tracing() != nullptr && rt::ray_tracing()->available() &&
+                         render::vulkan::ray_tracing_running(render::vulkan::backend()),
+                     "ray tracing installed again on the same device");
+    }
     rt::RayTracing* const backend = rt::ray_tracing();
     tally->check(backend != nullptr && backend->available(), "the ray tracing backend is installed");
     if (backend == nullptr) {
