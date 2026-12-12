@@ -42,7 +42,8 @@ class Struct;
 //                                         enter, a) circle (back, esc, b) square triangle (y) start (pause) select
 //                                         l1 r1 l2 r2 l3 r3
 //   hold <button> [frames]                the same button held for `frames` (1-3600) without waiting: the next
-//                                         commands (capture, trace...) run while it's down
+//                                         commands (capture, trace...) run while it's down; holds of different
+//                                         buttons are held together (both triggers, up and a jump)
 //   wait <frames>
 //   waitfor <condition> [seconds]         until the condition holds (default 90 s; then an error):
 //                                         ready (the main menu up, taking pad events for a second: chosen away at
@@ -58,6 +59,8 @@ class Struct;
 //   teleport <x> <y> <z> [heading]        the local skater put there STANDING (walking, no momentum), on the ground
 //                                         below; heading in degrees (0 = +z, 90 = +x, as the screenshot sidecar);
 //                                         none: the way it faced (game/rider/test_view.h). In a level only.
+//                                         `board` last: on its board; `on <object>` last: x y z relative to that
+//                                         object's position (a spot on a moving object, e.g. a float on its path)
 //   camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]
 //                                         viewport 0's camera held at that position looking along (dx, dy, dz) every
 //                                         frame (comparable frames), moved by (vx, vy, vz) a game frame if given (a
@@ -220,6 +223,7 @@ struct OrderCode {
     int seconds{};              // choose / focus / waitfor: the timeout
     std::vector<float> numbers; // teleport: x y z [heading]; camera: x y z dx dy dz; rtprobe / colprobe: x y z dx dy dz [max]
     bool after_load{};          // (added by the first frame) capture ... afterload
+    std::string relative_to;    // teleport ... on <object>: x y z relative to that object's position ("" none)
 };
 
 enum class CommandLineOutcome : uint8_t { kOrderCode, kVacant, kError };

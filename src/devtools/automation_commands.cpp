@@ -25,6 +25,8 @@
 #include "game/online/lan_test.h"
 #include "game/rider/rider.h"
 #include "game/rider/test_view.h"
+#include "base/core/down_cast.h"
+#include "engine/objects/entity.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/skate_module.h"
 #include "engine/gfx/level_cover.h"
@@ -199,6 +201,17 @@ bool run_frontend_command(Runner& runner, const OrderCode& command)
     return true;
 }
 
+// hold: the button held for `frames` more (with any other held buttons; held already: its frames set again).
+void start_hold(Runner& runner, const Button* button, int frames)
+{
+    auto same = std::ranges::find_if(runner.holds_, [button](const Runner::Hold& hold) { return hold.button == button; });
+    if (same != runner.holds_.end()) {
+        same->frames = frames;
+    } else {
+        runner.holds_.push_back({.button = button, .frames = frames});
+    }
+}
+
 // jumpto: the skater put standing there (in a level with the skater), marked in a trace.
 bool run_jump_to(Runner& runner, const OrderCode& command)
 {
@@ -207,9 +220,19 @@ bool run_jump_to(Runner& runner, const OrderCode& command)
         return true;
     }
     const std::vector<float>& numbers = command.numbers;
+    maths::Vec4 base{};
+    if (!command.relative_to.empty()) { // (on <object>: relative to its position now)
+        const auto* object = ::core::down_cast<objects::GameEntity>(objects::find_object(id_checksum(command.relative_to)));
+        if (!object) {
+            get_fail(runner, "no object " + command.relative_to, false);
+            return true;
+        }
+        base = object->at_point();
+    }
     frontend::test_view::Vec3 at = {};
     const std::string failed = frontend::test_view::jump_to(
-        {.x = ::core::at(numbers, 0), .y = ::core::at(numbers, 1), .z = ::core::at(numbers, 2)}, numbers.size() > 3,
+        {.x = ::core::at(numbers, 0) + base.x, .y = ::core::at(numbers, 1) + base.y, .z = ::core::at(numbers, 2) + base.z},
+        numbers.size() > 3,
         numbers.size() > 3 ? ::core::at(numbers, 3) : 0.0F, &at, command.target == "board");
     if (!failed.empty()) {
         get_fail(runner, failed, false);
@@ -568,8 +591,7 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
             get_fail(runner, refusal, true);
             return true;
         }
-        runner.hold_button_ = find_button(command.target);
-        runner.hold_frames_ = command.frames;
+        start_hold(runner, find_button(command.target), command.frames);
         get_finish(runner, "ok");
         return true;
     }

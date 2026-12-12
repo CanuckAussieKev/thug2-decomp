@@ -1,6 +1,7 @@
 // The test-automation channel's frame trace (devtools/automation.h): the skater's or every object's motion per frame,
 // logged. NOT ORIGINAL.
 
+#include <bit>
 #include <windows.h>
 #include <cstdint>
 #include <string>
@@ -154,6 +155,11 @@ void trace_frame()
                        static_cast<double>(skater->vel().z),
                        static_cast<double>(::core::at(skater->basis_frame().row, 1).y), where, physics, bailing, trick,
                        pot, static_cast<double>(multiplier), landed, ground_flags, ground_object);
+        // (the position and velocity exactly, as their floats' bits: two runs compared bit for bit)
+        fs::print_to(trace.file.get(), "  bits 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X\n",
+                       std::bit_cast<uint32_t>(skater->at_point().x), std::bit_cast<uint32_t>(skater->at_point().y),
+                       std::bit_cast<uint32_t>(skater->at_point().z), std::bit_cast<uint32_t>(skater->vel().x),
+                       std::bit_cast<uint32_t>(skater->vel().y), std::bit_cast<uint32_t>(skater->vel().z));
         fs::disk().stream_flush(trace.file.get());
     }
     if (trace.objects) {
