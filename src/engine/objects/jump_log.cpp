@@ -25,6 +25,9 @@ constexpr uint32_t kWindowFrames = 90; // (a game second and a half at 60 Hz)
 constexpr int kWindowLines = 80;
 constexpr uint32_t kOllied = 0x8FFEFB28;     // Ollied
 constexpr uint32_t kSkaterJump = 0x8687163A; // SkaterJump
+constexpr uint32_t kStartGap = 0x65B9EC39;   // StartGap
+constexpr uint32_t kEndGap = 0xE5399FB2;     // EndGap
+constexpr uint32_t kGapId = 0x3B442E26;      // GapID
 
 struct Window {
     uint32_t ident = 0;
@@ -52,12 +55,13 @@ uint32_t ident_of(const script::Script* script)
     return object ? object->ident() : 0U;
 }
 
-// (round FLOATGOAL) The commands that start, stop or pause a sound, a stream or the music - logged whenever a script
-// runs one, on any object (sound_line): which sound an object's script plays can't be heard in a muted test game.
+// (round FLOATGOAL) The commands that start, stop or pause a sound, a stream or the music, and that start or end a gap -
+// logged whenever a script runs one, on any object (sound_line): which sound an object's script plays can't be heard in
+// a muted test game, and a gap's start shows nothing on screen.
 // (Not Obj_AdjustSound: cars' scripts change their loops' pitch every few frames.)
 bool is_sound_command(uint32_t name)
 {
-    static constexpr std::array<uint32_t, 9> kSoundCommands = {
+    static constexpr std::array<uint32_t, 11> kSoundCommands = {
         0xAFA20E18U, // Obj_PlaySound
         0xDB05A233U, // Obj_PlayStream
         0x74F14AC3U, // PlayStream
@@ -67,6 +71,8 @@ bool is_sound_command(uint32_t name)
         0xCB5D990AU, // PauseMusic
         0x5151B2B1U, // PlaySound
         0x54311FBAU, // PauseStream
+        0x65B9EC39U, // StartGap
+        0xE5399FB2U, // EndGap
     };
     return std::ranges::find(kSoundCommands, name) != kSoundCommands.end();
 }
@@ -77,9 +83,10 @@ void sound_line(const script::Script* script, uint32_t name, uint32_t object, sc
     uint32_t first = 0;
     if (args) {
         args->read_hash_value(0U, &first, 0);
+        args->read_hash_value(kGapId, &first, 0); // (a gap's: its GapID)
     }
     const uint32_t on_object = object != 0U ? object : ident_of(script);
-    line(text::format("sound %s %s on %s in %s", name_of(name).c_str(), first != 0U ? name_of(first).c_str() : "-",
+    line(text::format("%s %s %s on %s in %s", name == kStartGap || name == kEndGap ? "gap" : "sound", name_of(name).c_str(), first != 0U ? name_of(first).c_str() : "-",
                       on_object != 0U ? name_of(on_object).c_str() : "no object", name_of(script->script_title()).c_str()));
 }
 
