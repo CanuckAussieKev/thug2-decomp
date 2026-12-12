@@ -278,6 +278,21 @@ const char* platform_name(const char* name, char* out)
 }
 void copy_words(void* to, const void* from, int words) { std::memcpy(to, from, 4 * static_cast<size_t>(words)); }
 
+// NOT ORIGINAL - a read that fails gives its load-parameter record back. The original's read_in returned -1 keeping
+// it, and nothing else ever gives a record back (only finish_loading, which a failed read never reaches; the pool's
+// in-use bits are never reset): every failed read lost one of the four for the rest of the session. PreloadModels asks
+// for a .col file for every vehicle / game object node not flagged NoCollision, and a model with no collision has none
+// - four such misses and every later model, scene or texture dictionary load found the pool empty (round PRELOADPOOL:
+// THPS3's Canada career, its letter models, wrote through the null record).
+template <typename Params>
+int fail_read(Params*& args, const char* kind, const char* file)
+{
+    get_log("assets: %s %s not read - not loaded", kind, file);
+    free_load_params(args);
+    args = nullptr;
+    return -1;
+}
+
 } // namespace
 
 // 0x00407730
@@ -289,6 +304,8 @@ void* alloc_load_params(uint32_t /*size*/)
             return std::span(params_pool()).subspan(kParamBlockBytes * static_cast<size_t>(i)).data();
         }
     }
+    // NOT ORIGINAL - logged; the callers fail the load instead of writing through the null (the original did)
+    get_log("assets: ERROR - the load-parameter pool's 4 records are all in use - the load fails");
     return nullptr;
 }
 
@@ -456,6 +473,9 @@ int NodeTableResource::load_from_buffer(void* data, uint32_t size, bool /*copy*/
 {
     start_loading();
     args_ = static_cast<char*>(alloc_load_params(kNodeTableParamBytes));
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (params) {
         copy_words(args_, params, kNodeTableParamWords);
     }
@@ -468,6 +488,9 @@ int NodeTableResource::read_in(const char* name, bool async, bool use_archive, v
 {
     start_loading();
     args_ = static_cast<char*>(alloc_load_params(kNodeTableParamBytes));
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (params) {
         copy_words(args_, params, kNodeTableParamWords);
     }
@@ -487,6 +510,8 @@ int NodeTableResource::read_in(const char* name, bool async, bool use_archive, v
             }
             // NOT ORIGINAL - logged (a level's or a mod's node array file that isn't there)
             get_log("node array: %s not found - not loaded", name);
+            free_load_params(args_); // NOT ORIGINAL - its record given back (fail_read)
+            args_ = nullptr;
             return -1; // (with the heap context still pushed, as in the original)
         }
         start_reading(this, file_ref(), octets(), size, async);
@@ -602,6 +627,9 @@ void SceneAsset::set_up_params(LoadParams load_params)
     gsl::owner<assets::SceneLoadParams*> made{
         memory::construct_in<SceneLoadParams>(alloc_load_params(sizeof(SceneLoadParams)))};
     args_ = made; // (a record of the load-parameter pool, given back once loaded)
+    if (!args_) {
+        return; // NOT ORIGINAL - the pool empty (logged): the load fails
+    }
     args_->textures = 0;
     args_->flags = {{1, 0, 0, 0}};
     if (params) {
@@ -621,6 +649,9 @@ int SceneAsset::load_from_buffer(void* data, uint32_t size, bool copy, void* par
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (copy) {
         memory::push_mem_profile("Scene from data stream");
         data = copy_data(this, data, size);
@@ -635,12 +666,15 @@ int SceneAsset::read_in(const char* name, bool async, bool /*use_archive*/, void
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     build_scene_file_path(file.data(), name, core::at(args_->flags, 3));
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
-        return -1;
+        return fail_read(args_, "scene", file.data());
     }
     start_reading(this, file_ref(), octets(), size, async);
     if (!async) {
@@ -685,6 +719,9 @@ void SceneCollisionAsset::set_up_params(LoadParams load_params)
     gsl::owner<assets::SceneCollisionLoadParams*> made{
         memory::construct_in<SceneCollisionLoadParams>(alloc_load_params(sizeof(SceneCollisionLoadParams)))};
     args_ = made; // (a record of the load-parameter pool, given back once loaded)
+    if (!args_) {
+        return; // NOT ORIGINAL - the pool empty (logged): the load fails
+    }
     args_->checksum = 0;
     args_->flag = 0;
     if (params) {
@@ -702,6 +739,10 @@ int SceneCollisionAsset::load_from_buffer(void* data, uint32_t size, bool copy, 
     memory::push_mem_profile("Collision processing");
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        memory::pop_mem_profile();
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (copy) {
         memory::push_mem_profile("SceneColl from data stream");
         data = copy_data(this, data, size);
@@ -717,12 +758,15 @@ int SceneCollisionAsset::read_in(const char* name, bool async, bool /*use_archiv
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     collision_file_name(file.data(), name, args_->flag);
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
-        return -1;
+        return fail_read(args_, "scene collision", file.data());
     }
     start_reading(this, file_ref(), octets(), size, async);
     if (!async) {
@@ -845,6 +889,9 @@ void SkinResource::set_up_params(LoadParams load_params)
     const void* const params = load_params.params;
     void* const structure = load_params.structure;
     args_ = static_cast<SkinParams*>(alloc_load_params(kSkinParamBytes));
+    if (!args_) {
+        return; // NOT ORIGINAL - the pool empty (logged): the load fails
+    }
     get_clear(*args_); // (inlined)
     if (params) {
         copy_words(args_, params, kSkinParamWords);
@@ -860,6 +907,9 @@ int SkinResource::load_from_buffer(void* data, uint32_t size, bool copy, void* p
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (copy && (args_->on_heap_ == 0U)) {
         memory::push_mem_profile("skin from data stream");
         data = copy_data(this, data, size);
@@ -874,6 +924,9 @@ int SkinResource::read_in(const char* name, bool async, bool /*use_archive*/, vo
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     memory::push_mem_profile(name);
     std::array<char, kSkinNameSize> base{};
     const bool has_cas = split_skin_name(name, base);
@@ -890,7 +943,7 @@ int SkinResource::read_in(const char* name, bool async, bool /*use_archive*/, vo
         read_archive(this, &archive_, file.data(), &size, false);
     } else {
         if (!read_file(this, file.data(), async, &size)) {
-            return -1;
+            return fail_read(args_, "model", file.data());
         }
         start_reading(this, file_ref(), octets(), size, async);
     }
@@ -900,7 +953,7 @@ int SkinResource::read_in(const char* name, bool async, bool /*use_archive*/, vo
         ++files_reading_;
         cas_file_ = file::async_open(cas.data(), !async, file::kDefaultReadRank);
         if (!cas_file_) {
-            return -1;
+            return fail_read(args_, "model's .cas", cas.data());
         }
         auto cas_size = static_cast<uint32_t>(cas_file_->get_file_size());
         cas_buffer_ = memory::alloc_block(cas_size);
@@ -1004,6 +1057,9 @@ gsl::owner<SkinCollisionLoadParams*> skin_collision_params(LoadParams load_param
     auto* const structure = load_params.structure;
     gsl::owner<assets::SkinCollisionLoadParams*> collision_params{
         memory::construct_in<SkinCollisionLoadParams>(alloc_load_params(sizeof(SkinCollisionLoadParams)))};
+    if (!collision_params) {
+        return nullptr; // NOT ORIGINAL - the pool empty (logged): the load fails
+    }
     collision_params->checksum = 0;
     if (params) {
         copy_words(collision_params, params, kSkinCollisionParamWords);
@@ -1021,6 +1077,9 @@ int SkinCollisionAsset::load_from_buffer(void* data, uint32_t size, bool copy, v
     start_loading();
     gsl::owner<SkinCollisionLoadParams*> made = skin_collision_params({.params = params, .structure = structure});
     args_ = made; // (a record of the load-parameter pool, given back once loaded)
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (copy) {
         memory::push_mem_profile("SkinColl from data stream");
         data = copy_data(this, data, size);
@@ -1036,12 +1095,15 @@ int SkinCollisionAsset::read_in(const char* name, bool async, bool /*use_archive
     start_loading();
     gsl::owner<SkinCollisionLoadParams*> made = skin_collision_params({.params = params, .structure = structure});
     args_ = made; // (a record of the load-parameter pool, given back once loaded)
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     skin_collision_file_name(file.data(), name);
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
-        return -1;
+        return fail_read(args_, "model collision", file.data());
     }
     start_reading(this, file_ref(), octets(), size, async);
     if (!async) {
@@ -1086,6 +1148,9 @@ void TexDictAsset::set_up_params(LoadParams load_params)
     gsl::owner<assets::TexDictLoadParams*> made{
         memory::construct_in<TexDictLoadParams>(alloc_load_params(sizeof(TexDictLoadParams)))};
     args_ = made; // (a record of the load-parameter pool, given back once loaded)
+    if (!args_) {
+        return; // NOT ORIGINAL - the pool empty (logged): the load fails
+    }
     args_->flag = 1;
     args_->value = 0;
     args_->flag8 = 0;
@@ -1106,6 +1171,9 @@ int TexDictAsset::load_from_buffer(void* data, uint32_t size, bool copy, void* p
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     if (copy) {
         memory::push_mem_profile("TexDict from data stream");
         data = copy_data(this, data, size);
@@ -1120,12 +1188,15 @@ int TexDictAsset::read_in(const char* name, bool async, bool /*use_archive*/, vo
 {
     start_loading();
     set_up_params({.params = params, .structure = structure});
+    if (!args_) {
+        return -1; // NOT ORIGINAL - the pool empty (logged): not loaded
+    }
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     tex_dict_file_name(file.data(), name);
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
-        return -1;
+        return fail_read(args_, "texture dictionary", file.data());
     }
     start_reading(this, file_ref(), octets(), size, async);
     if (!async) {
