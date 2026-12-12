@@ -12,6 +12,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/audio/continue_music.h"
+#include "engine/audio/music_log.h"
 #include "engine/audio/music_player.h"
 #include "engine/audio/music_api.h"
 #include "engine/audio/stream_commands.h"
@@ -222,16 +223,20 @@ bool cfunc_pause_music(Struct* params, Context context)
         audio::continue_music::skips_script_pause(context)) { // NOT ORIGINAL - continue_music: not in menus
         return true;
     }
+    const bool before = audio::music_is_paused();
     audio::pause_music(pause);
+    audio::music_log::pause_command(true, pause, context, before, audio::music_is_paused()); // NOT ORIGINAL - [debug] music_log
     return true;
 }
 
 // 0x0044D500: freeze_stream [n (1)]: as PauseMusic, for the streams. Always true.
-bool cfunc_pause_stream(Struct* params, Context /*context*/)
+bool cfunc_pause_stream(Struct* params, Context context)
 {
     int pause = 1;
     params->fetch_int_value(0U, &pause, 0);
+    const bool before = audio::streams_are_paused();
     audio::freeze_stream(pause);
+    audio::music_log::pause_command(false, pause, context, before, audio::streams_are_paused()); // NOT ORIGINAL - [debug] music_log
     return true;
 }
 
