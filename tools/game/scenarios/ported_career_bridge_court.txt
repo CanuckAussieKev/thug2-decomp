@@ -1,0 +1,115 @@
+# (round FPSBRIDGE) frame_bench.ts --front-end --levels sch: THPS4's career begun by its menu script, College chosen, then
+# a bridge (covered) and an open court: each with the camera held and turning, then skated - every window between two
+# `echo bench spot` marks (the log's gpu pass and frame-profile lines between them)
+waitfor ready 300
+run newfe_ported_career_begin career=0xba4a27d1
+waitfor menu newfe_ported_career_vmenu
+choose newfe_ported_career_vmenu
+waitfor level sch 600
+wait 300
+console seed 1
+wait 120
+teleport 2107.1 -536.8 -1691.5 -100.9
+wait 90
+camera 2253.2 -454.0 -1670.4 -0.968 -0.209 -0.137 0 0 0 0.3 1200
+wait 240
+capture 1 fpsc_bridge_turn
+echo bench spot bridge-turn begin
+wait 900
+echo bench spot bridge-turn end
+camera off
+wait 30
+teleport 1584.1 -413.5 1433.4 165.2
+wait 90
+camera 1580.0 -364.8 1601.2 0.026 0.008 -1.000 0 0 0 0.3 1200
+wait 240
+capture 1 fpsc_court_turn
+echo bench spot court-turn begin
+wait 900
+echo bench spot court-turn end
+camera off
+wait 30
+echo bench spot bridge-skate begin
+teleport 2107.1 -536.8 -1691.5 -100.9
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_bridge_skate0
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 2107.1 -536.8 -1691.5 -100.9
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_bridge_skate1
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 2107.1 -536.8 -1691.5 -100.9
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_bridge_skate2
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 2107.1 -536.8 -1691.5 -100.9
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_bridge_skate3
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+echo bench spot bridge-skate end
+echo bench spot court-skate begin
+teleport 1584.1 -413.5 1433.4 165.2
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_court_skate0
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 1584.1 -413.5 1433.4 165.2
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_court_skate1
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 1584.1 -413.5 1433.4 165.2
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_court_skate2
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+teleport 1584.1 -413.5 1433.4 165.2
+wait 30
+hold up 150
+wait 75
+capture 1 fpsc_court_skate3
+wait 75
+press x 4
+wait 60
+hold left 20
+wait 40
+echo bench spot court-skate end

@@ -376,6 +376,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   with the device's span of the frame and its passes' own times beside them. ("A drawn loop"'s phases add up every
   frame the loop presented - its render-only frames too - and its rate counts the steps drawn, not the frames shown.)
   `compare <before> <after>` puts two folders' median runs side by side.
+  `--front-end` (round FPSBRIDGE, with `--scenario`): the game started at its front end, no `-level`, the file's commands
+  as written - a level reached through its menus, e.g. `tools/game/scenarios/ported_career_bridge_court.txt` (a ported
+  career begun by its menu script).
   `--scenario <file>`: the file's automation commands (a line each, `#` comments) instead of the skating, then quit -
   e.g. `tools/game/scenarios/live_settings_soak.txt` (with `--set Graphics.tod=night --set Graphics.tod_cycle=off
   --seconds 330`): the time of day set by hand four times, its clock started, the characters' shading changed six times

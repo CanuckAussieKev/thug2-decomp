@@ -39,7 +39,7 @@ import { ensureWorkspaceMuted, isWorkspace } from "./workspace_ini.ts";
 
 const USAGE = `usage: frame_bench.ts run --game <workspace> --out <folder> [--build <folder>] [--settings <ini>] [--scenario <file>]
                       [--levels BO,AU,z_dt,sch,foun] [--seconds 30] [--runs 1] [--samples] [--no-lock]
-                      [--owner name] [--set S.key=v]...
+                      [--owner name] [--set S.key=v]... [--front-end]
        frame_bench.ts run --game <workspace> --out <folder> --spots no,ba,tr [--tods noon,night] [--seconds 30] ...
        frame_bench.ts report <folder> [--skip 120]
        frame_bench.ts compare <before folder> <after folder> [--skip 120]
@@ -71,6 +71,16 @@ export function scenarioFrom(level: string, text: string): string[] {
         .map((line) => line.trim())
         .filter((line) => line !== "" && !line.startsWith("#"));
     return [`waitfor level ${level} 300`, ...lines, "quit"];
+}
+
+// (round FPSBRIDGE) --front-end: the game started at its front end (no -level) and the scenario's commands as written,
+// then quit - a level reached through its menus (a career's level, begun by the career's menu script).
+export function scenarioAtFrontEnd(text: string): string[] {
+    const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith("#"));
+    return [...lines, "quit"];
 }
 
 // (round PERF) The bench at a spot: the level (started with -level) waited for, the time of day set, the random
@@ -704,6 +714,7 @@ interface RunOptions {
     scenario: string | null; // (--scenario's commands, read)
     spots: SceneSpot[]; // (round PERF) --spots: the bench at these spots instead of --levels
     tods: string[];
+    frontEnd: boolean; // (round FPSBRIDGE) --front-end: --scenario from the front end, no -level
 }
 
 async function runLevel(
@@ -719,10 +730,15 @@ async function runLevel(
     const samples = path.join(game, "thug2-decomp-samples.txt");
     for (const file of [log, frames, samples]) fs.rmSync(file, { force: true });
     const args = ["-Game", game, "-Arch", "x64", "-Seconds", String(options.seconds + 400), "-HangSeconds", "120"];
-    args.push("-Shot", level, "-ShotDir", folder, "-Level", level);
+    args.push("-Shot", level, "-ShotDir", folder);
+    if (!(options.frontEnd && options.scenario !== null && !spotCommands)) args.push("-Level", level);
     const commands =
         spotCommands ??
-        (options.scenario !== null ? scenarioFrom(level, options.scenario) : scenario(level, options.seconds));
+        (options.scenario !== null
+            ? options.frontEnd
+                ? scenarioAtFrontEnd(options.scenario)
+                : scenarioFrom(level, options.scenario)
+            : scenario(level, options.seconds));
     args.push("-Commands", commands.join(";"));
     const result = await powershell("run_game.ps1", args);
     fs.mkdirSync(folder, { recursive: true });
@@ -850,6 +866,7 @@ async function main(): Promise<number> {
             scenario: { type: "string" },
             spots: { type: "string" },
             tods: { type: "string", default: "noon" },
+            "front-end": { type: "boolean", default: false },
         },
         allowPositionals: true,
     });
@@ -892,6 +909,7 @@ async function main(): Promise<number> {
             scenario: values.scenario ? fs.readFileSync(path.resolve(values.scenario), "utf8") : null,
             spots,
             tods: values.tods.split(","),
+            frontEnd: values["front-end"] === true,
         });
     }
     print(USAGE);
