@@ -1147,6 +1147,13 @@ mirror::View mirror_now()
         } else if (view.kind != mirror::Kind::kNone) {
             get_log("new front end: restyled - the original's %s (%08X) \"%s\", %zu rows", mirror::kind_name(view.kind),
                     id_of_element(menu), view.title.c_str(), view.rows.size());
+            // (each row's value as first shown - a key binding's trick, a setting's state)
+            for (size_t i = 0; i < view.rows.size(); ++i) {
+                const mirror::Row& row = core::at(view.rows, i);
+                if (!row.value.empty()) {
+                    get_log("new front end:   %02zu %s: %s", i + 1, row.label.c_str(), row.value.c_str());
+                }
+            }
         }
     }
     return view;

@@ -12,6 +12,7 @@
 #include "game/goals/goal_manager.h"
 #include "game/goals/goal_ped.h"
 #include "game/goals/goal_manager_cfuncs.h"
+#include "game/goals/trick_bindings.h"
 #include "game/goals/goal_names.h"
 #include "game/goals/goal_types.h"
 #include "game/online/gamenet_manager.h"
@@ -37,13 +38,11 @@ using namespace goal_names;
 constexpr uint32_t kName = 0xA1DC81F9;               // Name
 constexpr uint32_t kKeyCombo = 0xACFDB27A;           // key_combo
 constexpr uint32_t kProfile = 0x7EA855F0;            // profile
-constexpr uint32_t kTrickMapping = 0xD544AA2D;       // trick_mapping
 constexpr uint32_t kSpecialFlag = 0xB394C01C;        // special
 constexpr uint32_t kCatNum = 0xA75B8581;             // cat_num
 constexpr uint32_t kUnassigned = 0xF60C9090;         // Unassigned
 constexpr uint32_t kParams = 0x7031F10C;             // params
 constexpr uint32_t kTrickNameKey = 0x4443A4DA;       // trick_checksum
-constexpr uint32_t kExtraTricks = 0x6E855102;        // ExtraTricks
 constexpr uint32_t kExtraTrickString = 0x3DAAF58B;   // extra_trick_string
 constexpr uint32_t kExtraTrickChecksum = 0xD0BCFC62; // (name unknown: the extra trick's checksum)
 constexpr uint32_t kCurrentIndex = 0xDB92EFFA;       // current_index
@@ -113,38 +112,21 @@ bool cfunc_goal_manager_get_trick_from_key_combo(script::Struct* params, script:
     } else {
         profile = skate_calls::get_profile_from_params(nullptr);
     }
-    script::Struct* mapping = profile->fetch_details_params(kTrickMapping);
     if (!params->has_bare_flag(kSpecialFlag)) {
-        int created = 0;
-        if (mapping->fetch_int_value(key_combo, &created, 0)) {
-            context.args()->put_int(checksums::Name{kCatNum}, created);
+        // (the mapping read as trick_bindings.h reads it for the Edit Tricks lists)
+        const KeyBinding binding = key_binding(profile, key_combo);
+        if (binding.kind == KeyBinding::Kind::kCreated) {
+            context.args()->put_int(checksums::Name{kCatNum}, binding.created);
             return true;
         }
-        uint32_t trick = 0;
-        if (!mapping->read_hash_value(key_combo, &trick, 0) || trick == kUnassigned) {
+        if (binding.kind == KeyBinding::Kind::kNone) {
             return false;
         }
-        script::Struct* trick_params = nullptr;
-        script::read_sub_struct(trick)->read_sub_struct(kParams, &trick_params, 1);
-        const char* name = nullptr;
-        trick_params->fetch_text(kName, &name, 1);
-        context.args()->append_word(kTrickString, name);
-        context.args()->put_name_key(checksums::Name{kTrickNameKey}, trick);
-        uint32_t extra = 0;
-        if (!trick_params->read_hash_value(kExtraTricks, &extra, 0)) {
-            script::Array* extras = nullptr;
-            if (trick_params->fetch_list(kExtraTricks, &extras, 0)) {
-                extra = extras->fetch_part(0);
-            }
-        }
-        if (extra != 0U) {
-            auto* entry = script::fetch_list(extra)->struct_at(0);
-            script::Struct* extra_params = nullptr;
-            entry->read_sub_struct(kParams, &extra_params, 1);
-            const char* extra_name = nullptr;
-            extra_params->fetch_text(kName, &extra_name, 1);
-            context.args()->append_word(kExtraTrickString, extra_name);
-            context.args()->put_name_key(checksums::Name{kExtraTrickChecksum}, extra);
+        context.args()->append_word(kTrickString, binding.names.name);
+        context.args()->put_name_key(checksums::Name{kTrickNameKey}, binding.trick);
+        if (binding.names.extra_list_ != 0U) {
+            context.args()->append_word(kExtraTrickString, binding.names.extra);
+            context.args()->put_name_key(checksums::Name{kExtraTrickChecksum}, binding.names.extra_list_);
         }
         return true;
     }

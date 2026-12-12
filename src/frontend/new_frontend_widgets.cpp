@@ -34,6 +34,7 @@
 #include "engine/objects/signal.h"
 #include "engine/objects/entity.h"
 #include "game/goals/goal_view.h"
+#include "game/goals/trick_bindings.h"
 #include "game/skate/profile_manager.h"
 #include "platform/run_log.h"
 #include "imgui.h"
@@ -487,8 +488,72 @@ void read_skater_select(mirror::MenuRead& read)
     }
 }
 
+// NOT ORIGINAL (round EDITTRICKS) - the rows that stand for a key binding: each one's binding read from the skater's
+// own trick mapping / special slots (game/goals/trick_bindings.h), so every row says what its binding does. Facts of
+// edit_tricks_menu.qb: a key-combo row's pad_choose params carry its key_combo (edit_tricks_sub_menu_add_key_combo,
+// every list but the specials); the list's menu is focused with its type, and the lip tricks' list shows no extra
+// trick (edit_tricks_menu_create_current_mapping_list); a special slot's params carry its slot number from 1
+// (special_tricks_menu_add_slot) on the menu create_special_tricks_menu hands the focus handler
+// edit_tricks_menu_special_tricks_focus.
+void read_bindings(const UiWidget* menu, mirror::MenuRead& read)
+{
+    static const uint32_t kFocus = name_hash("focus");
+    static const uint32_t kKeyCombo = name_hash("key_combo");
+    static const uint32_t kType = name_hash("type");
+    static const uint32_t kLipTricks = name_hash("lip_tricks");
+    static const uint32_t kIndex = name_hash("index");
+    static const uint32_t kSpecialsFocus = name_hash("edit_tricks_menu_special_tricks_focus");
+    uint32_t focus_script = 0;
+    script::Struct* focus_params = nullptr;
+    if (const script::Script* script = static_cast<const objects::Entity*>(menu)->own_script();
+        script && script->signal_routes()) {
+        for (const objects::SignalRouteTable::TableRow& entry : script->signal_routes()->entries()) {
+            if (entry.type == kFocus && entry.script != objects::kNullScript) {
+                focus_script = entry.script;
+                focus_params = entry.params;
+            }
+        }
+    }
+    uint32_t type = 0;
+    const bool with_extra = !(focus_params && focus_params->read_hash_value(kType, &type, 0) && type == kLipTricks);
+    const bool specials = focus_script == kSpecialsFocus;
+    size_t index = 0;
+    for (const UiWidget* child = first_child(menu); child && index < read.items.size();
+         child = get_next(child), ++index) {
+        // (its pad_choose params - the handler may be nullscript: a list the player may only look at,
+        // edit_tricks_menu_can_edit; a removed handler has none)
+        const script::Script* script = static_cast<const objects::Entity*>(child)->own_script();
+        if (!script || !script->signal_routes()) {
+            continue;
+        }
+        mirror::ItemRead& item = core::at(read.items, index);
+        for (const objects::SignalRouteTable::TableRow& entry : script->signal_routes()->entries()) {
+            if (entry.type != modules::FrontEnd::kPadChoose || !entry.params || item.bound_) {
+                continue;
+            }
+            uint32_t key_combo = 0;
+            int slot = 0;
+            if (entry.params->read_hash_value(kKeyCombo, &key_combo, 0) && key_combo != 0U) {
+                item.bound_ = true;
+                item.binding_ = goals::key_binding_words(key_combo, with_extra);
+            } else if (specials && entry.params->fetch_int_value(kIndex, &slot, 0)) {
+                item.bound_ = goals::special_slot_words(slot - 1, &item.binding_, &item.binding_keys_);
+            }
+        }
+    }
+}
+
+// Whether a word of the screen is the original's copy of a bound row's words (its column beside the list).
+bool copies_a_binding(const mirror::MenuRead& read, const std::string& text)
+{
+    return std::ranges::any_of(read.items, [&](const mirror::ItemRead& item) {
+        return item.bound_ && (text == item.binding_ || (!item.binding_keys_.empty() && text == item.binding_keys_));
+    });
+}
+
 // A column beside the menu on its screen (the grab tricks' names beside their key combos): a word at a row's height
-// is that row's value; the rest are the screen's other words.
+// is that row's value; the rest are the screen's other words. A row that stands for a key binding has its value
+// from the binding itself (read_bindings): the column's words at its height are the original's copy of it, dropped.
 void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*>& skip, const UiWidget* menu,
                        mirror::MenuRead& read, int& budget)
 {
@@ -524,8 +589,10 @@ void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*
             }
         }
         if (row < row_y.size()) {
-            core::at(read.items, row).texts.push_back(text);
-        } else {
+            if (!core::at(read.items, row).bound_) {
+                core::at(read.items, row).texts.push_back(text);
+            }
+        } else if (!copies_a_binding(read, text)) {
             read.extra_texts_.push_back(text);
         }
     }
@@ -586,6 +653,7 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
             skip.push_back(widget);
         }
     }
+    read_bindings(menu, read);
     if (screen && screen != menu) {
         read_texts_beside(screen, skip, menu, read, budget);
     }
