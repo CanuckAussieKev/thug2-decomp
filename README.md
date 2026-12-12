@@ -416,7 +416,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 Graphics tab: a guided setup - Classic or Enhanced, then a level, then upscaling - and an advanced list: the look, then
 each group with its level - Off, Low, Medium, High, Ultra or Custom - and its settings beneath it (Lighting, Shadows,
 Reflections, Sky and fog, Surfaces, Scenery, Image; Time and weather, Style, Upscaling and Performance have no levels).
-Classic is the original's look: every effect off, the game's own colours, blur, draw distances and lighting. A group's
+Classic is the original's look at the best its own launcher offered: every effect of ours off (camera effects too), the game's own colours, blur, draw distances and lighting, its high-quality skater shadow (`HQShadows=1`) and its anti-aliasing (`msaa=2`, the original's 2 samples). A group's
 level is read from its settings' values (the level whose every value they have, else Custom); the `look` and `level_*` keys
 below are written by the screen and only decide between levels that share their values. Almost every setting changes while the game runs - from the
 Options screen or the console (`set`, `get`, `toggle`, `reset`, `settings`, `restarts`): the effects, the
@@ -425,7 +425,7 @@ at once (the display is made again before the next frame); smooth curves (`rt_te
 `rt_displacement` and building relief by loading the level again and putting the skater back where he stood (offline
 only - the level's run starts again); the few read only as the game starts - `renderer`, `ray_tracing`, frame
 generation and Reflex, the Vulkan device's own, `dpi_aware`, the start-up choices - say why (`restarts` lists
-them). Every setting is declared once in the settings model (`src/engine/config/settings_model.cpp`, `docs/design/settings.md`): what each one needs (other settings, the GPU, the 64-bit game, generated data), what turns it on and what works against it. The Options screen greys a setting that isn't in effect and says why ("Needs a ray tracing GPU"), shows the value in use when another setting sets it, and marks conflicts; the log and a screenshot's settings report say the same
+them). The look changes as one: a look chosen that needs `ray_tracing` changed (Classic from Enhanced, or back) keeps the whole look the game runs until the next start - its settings show "Restart to apply" - and putting `ray_tracing` back lets it go at once. Every setting is declared once in the settings model (`src/engine/config/settings_model.cpp`, `docs/design/settings.md`): what each one needs (other settings, the GPU, the 64-bit game, generated data), what turns it on and what works against it. The Options screen greys a setting that isn't in effect and says why ("Needs a ray tracing GPU"), shows the value in use when another setting sets it, and marks conflicts; the log and a screenshot's settings report say the same
 
 | Key | Default | Effect |
 |---|---|---|

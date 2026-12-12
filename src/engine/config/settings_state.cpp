@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/config/ini_text.h"
+#include "engine/config/settings_levels.h"
 #include "engine/config/settings_model.h"
 #include "platform/platform_config.h"
 
@@ -27,6 +29,9 @@ struct SettingsState {
     Resolution running;
     IniValues overrides; // (set_overrides)
     uint64_t refreshes = 0; // (round CS: refresh_running's count - running_refreshes)
+    // (round CLASSICLOOK) the running ini as it was when the look began to wait for a restart (look_waits); empty while
+    // it doesn't
+    std::optional<IniValues> look_held;
 };
 
 SettingsState& settings_state()
@@ -35,7 +40,8 @@ SettingsState& settings_state()
     return state.get();
 }
 
-// The ini now, with the start-up settings' values as they were at the start.
+// The ini now, with the start-up settings' values as they were at the start - and, while the look waits for a restart,
+// every look setting as it ran when it began to wait (settings_levels.h running_ini).
 Inputs make_running_inputs()
 {
     SettingsState& state = settings_state();
@@ -44,18 +50,7 @@ Inputs make_running_inputs()
         state.at_start = inputs.ini;
         state.started = true;
     }
-    for (const Setting& setting : settings()) {
-        if (setting.apply != Apply::kRelaunch) {
-            continue;
-        }
-        const std::string slot = ini_slot(setting.section, setting.key);
-        const auto then = state.at_start.find(slot);
-        if (then == state.at_start.end()) {
-            inputs.ini.erase(slot);
-        } else {
-            inputs.ini[slot] = then->second;
-        }
-    }
+    inputs.ini = levels::running_ini(inputs.ini, state.at_start, state.running_inputs.ini, &state.look_held);
     return inputs;
 }
 
@@ -160,6 +155,13 @@ void refresh_running()
 }
 
 uint64_t running_refreshes() { return settings_state().refreshes; }
+
+bool waits_for_restart(const Setting& setting, const IniValues& now, std::string* running_value)
+{
+    return levels::waits(setting, now, running_inputs().ini, running_value);
+}
+
+bool look_waits_for_restart() { return settings_state().look_held.has_value(); }
 
 Resolution running_with(const std::vector<std::pair<std::string, std::string>>& graphics_overrides)
 {

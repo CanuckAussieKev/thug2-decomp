@@ -7,7 +7,8 @@
 // device's probe, the build, the data found in the game folder); the display's refresh rate when the window is made.
 // running() is the ini as it is now for the settings put to use at once, and as it was when the game started for the
 // ones read at start-up only (Apply::kRelaunch: the device was made for them) - so a setting changed for the next start
-// never changes what the running renderer is told.
+// never changes what the running renderer is told. (round CLASSICLOOK) Nor is the look ever half changed: while one of
+// its start-up settings waits for the next start, the rest of the look waits with it (waits_for_restart).
 
 #include <cstdint>
 #include <string>
@@ -46,6 +47,14 @@ void refresh_running();
 // (round CS) How many times running() was made so far: what an owner that keeps its settings (read as a level loads -
 // Apply::kReload) compares to read them again.
 [[nodiscard]] uint64_t running_refreshes();
+// (round CLASSICLOOK) Whether `setting`'s value in `now` (the ini's values) isn't what the game runs - it waits for the
+// next start: read only at start-up and changed since, or a look setting kept with the look; `running_value` (may be
+// null) the value it runs with. The look (the members of the graphics groups with levels - settings_levels.h) waits as
+// one: while a look setting read only at start-up (ray tracing) differs from what the game started with, every look
+// setting runs as it did when that change was made, until the game starts again or the change is undone.
+[[nodiscard]] bool waits_for_restart(const Setting& setting, const IniValues& now, std::string* running_value);
+// Whether the look waits for the next start now.
+[[nodiscard]] bool look_waits_for_restart();
 // The running inputs with ([Graphics] key, value) pairs put over them (a split comparison's side B).
 [[nodiscard]] Resolution running_with(const std::vector<std::pair<std::string, std::string>>& graphics_overrides);
 

@@ -65,7 +65,8 @@ std::vector<const char*> style_members()
 
 std::vector<Group> make_groups()
 {
-    // Each row: the key, then its value at Off (the original's look), Low, Medium, High, Ultra. The tables are costed:
+    // Each row: the key, then its value at Off (the original's look: the original renderer at the best its own launcher
+    // offered - every effect of ours off, its high-quality shadow and anti-aliasing on), Low, Medium, High, Ultra. The tables are costed:
     // Low runs on any ray tracing GPU, Medium well on a mid one, Ultra is the best the game offers (today's Ultra preset
     // and defaults). A knob only an effect uses is blank below the level that has the effect on.
     return {
@@ -87,14 +88,17 @@ std::vector<Group> make_groups()
          .rows = {{"rt_shadows", {"0", "1", "1", "1", "1"}},
                   {"rt_shadow_objects", {N, "0", "1", "1", "1"}},
                   {"rt_shadow_rays", {N, "1", "1", "2", "4"}},
-                  {"HQShadows", {"0", N, N, N, N}}},
+                  // (the original's best: its launcher's high-quality skater shadow - options & 2)
+                  {"HQShadows", {"1", N, N, N, N}}},
          .members = {"rt_shadows", "rt_shadow_objects", "rt_shadow_rays", "HQShadows"}},
         {.id = "reflections",
          .name = t::kGfxReflections,
          .level_key = "level_reflections",
          .rows = {{"rt_water", {"0", "1", "1", "1", "1"}},
                   {"rt_water_geometry", {N, "0", "1", "1", "1"}},
-                  {"rt_reflections", {"0", "0", "0", "1", "1"}}},
+                  {"rt_reflections", {"0", "0", "0", "1", "1"}},
+                  // (the weather's wind: only what Classic turns off reads it - its default there)
+                  {"rt_wind", {"auto", N, N, N, N}}},
          .members = {"rt_reflections", "rt_water", "rt_water_geometry", "rt_wind", "rt_water_clarity", "rt_water_foam",
                      "rt_water_tint"}},
         {.id = "sky",
@@ -153,8 +157,15 @@ std::vector<Group> make_groups()
                   {"rt_local_exposure", {"0", "0", "1", "1", "1"}},
                   {"rt_white_balance", {"0", "1", "1", "1", "1"}},
                   {"rt_bloom", {"0", "0", "1", "1", "1"}},
+                  {"rt_exposure", {"0", N, N, N, N}},
+                  {"rt_saturation", {"1", N, N, N, N}},
+                  {"rt_contrast", {"1", N, N, N, N}},
+                  {"rt_motion_blur", {"0", N, N, N, N}},
+                  {"rt_dof", {"0", N, N, N, N}},
+                  // (the original's filtering: no anisotropy at today's sizes - engine/gfx/graphics_options.h)
                   {"anisotropy", {"0", "2", "4", "8", "16"}},
-                  {"msaa", {"0", N, N, N, N}},
+                  // (the original's best: its launcher's anti-aliasing - options & 0x20 - 2 samples)
+                  {"msaa", {"2", N, N, N, N}},
                   {"DisableBlur", {"0", N, N, N, N}}},
          .members = {"rt_tonemap", "rt_white_point", "rt_exposure", "rt_exposure_adapt", "rt_local_exposure",
                      "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "rt_lens_dirt", "rt_motion_blur",
@@ -186,6 +197,34 @@ std::vector<Group> make_groups()
          .members = {"renderer", "max_fps", "present_mode", "show_fps", "frame_generation", "frame_generation_provider",
                      "reflex", "Windowed", "Borderless"}},
     };
+}
+
+// (round CLASSICLOOK) The settings resolved at Classic's values alone (every other setting at its default) on a machine
+// that has everything - what check_tables holds the Off columns against.
+const Resolution& classic_resolution()
+{
+    constexpr int kEveryRtx = 50; // (an RTX 50: every capability the model knows)
+    static const Resolution kClassic = [] {
+        Inputs inputs;
+        inputs.caps = {.vulkan = true,
+                       .ray_queries = true,
+                       .x64 = true,
+                       .vendor = kVendorNvidia,
+                       .rtx = kEveryRtx,
+                       .surface_maps = true,
+                       .material_library = true,
+                       .height_maps = true,
+                       .relief_maps = true};
+        for (const Group& group : groups()) {
+            for (const Row& row : group.rows) {
+                if (row.at.front() != nullptr) {
+                    inputs.ini[ini_slot("Graphics", row.key)] = row.at.front();
+                }
+            }
+        }
+        return resolve(inputs);
+    }();
+    return kClassic;
 }
 
 } // namespace
@@ -417,6 +456,78 @@ Writes change_setting(const IniValues& ini, const char* key, const char* value)
     return with_keys(ini, {{key, value}}, {});
 }
 
+namespace {
+
+// The setting's value in `ini` (its default when the ini has none).
+std::string value_in(const IniValues& ini, const Setting& setting)
+{
+    const auto found = ini.find(ini_slot(setting.section, setting.key));
+    return found == ini.end() ? std::string(setting.fallback) : found->second;
+}
+
+// `slot` in `ini` set as it is in `from` (removed when `from` has none).
+void copy_slot(IniValues* ini, const IniValues& from, const std::string& slot)
+{
+    const auto then = from.find(slot);
+    if (then == from.end()) {
+        ini->erase(slot);
+    } else {
+        (*ini)[slot] = then->second;
+    }
+}
+
+} // namespace
+
+bool in_look(const Setting& setting)
+{
+    if (lower(setting.section) != "graphics") {
+        return false;
+    }
+    const int group = group_of(setting.key);
+    if (group < 0) {
+        return false;
+    }
+    const Group& found = core::at(groups(), static_cast<size_t>(group));
+    // (a member of a group with levels, or a setting the look's choice writes - a group without levels' Off value)
+    return found.level_key != nullptr ||
+           std::ranges::any_of(found.rows, [&setting](const Row& row) { return lower(row.key) == lower(setting.key); });
+}
+
+IniValues running_ini(const IniValues& now, const IniValues& at_start, const IniValues& before, std::optional<IniValues>* held)
+{
+    IniValues runs = now;
+    // (what makes it wait: a start-up setting of a group with levels - ray tracing; frame generation, the Performance
+    // group's, changes no picture)
+    const bool look_waits = std::ranges::any_of(settings(), [&](const Setting& setting) {
+        const int group = lower(setting.section) == "graphics" ? group_of(setting.key) : -1;
+        return setting.apply == Apply::kRelaunch && group >= 0 && core::at(groups(), static_cast<size_t>(group)).level_key != nullptr &&
+               !same(value_in(now, setting), value_in(at_start, setting));
+    });
+    if (!look_waits) {
+        held->reset();
+    } else if (!held->has_value()) {
+        *held = before; // (the look as it ran until this change)
+    }
+    for (const Setting& setting : settings()) {
+        const std::string slot = ini_slot(setting.section, setting.key);
+        if (setting.apply == Apply::kRelaunch) {
+            copy_slot(&runs, at_start, slot);
+        } else if (held->has_value() && in_look(setting)) {
+            copy_slot(&runs, **held, slot);
+        }
+    }
+    return runs;
+}
+
+bool waits(const Setting& setting, const IniValues& now, const IniValues& running, std::string* running_value)
+{
+    const std::string runs = value_in(running, setting);
+    if (running_value != nullptr) {
+        *running_value = runs;
+    }
+    return !same(value_in(now, setting), runs);
+}
+
 std::string check_tables()
 {
     std::string problems;
@@ -457,6 +568,16 @@ std::string check_tables()
                 if (value != nullptr && level > 0 && group.level_key == nullptr) {
                     add(name + ": a group without levels has values above Off");
                 }
+            }
+        }
+        // (round CLASSICLOOK) Classic is the original's picture whatever the player had before: every setting a group
+        // with levels shows has its Off value, or is out of effect at the Off values (a knob of an effect Off turns off)
+        for (const char* member : group.level_key != nullptr ? group.members : std::vector<const char*>{}) {
+            const bool has_off = std::ranges::any_of(group.rows, [member](const Row& row) {
+                return lower(row.key) == lower(member) && row.at.front() != nullptr;
+            });
+            if (!has_off && setting_of(member) != nullptr && classic_resolution().at("Graphics", member).in_effect) {
+                add(name + ": " + member + " has no Off value and stays in effect in Classic");
             }
         }
         // (a level is a set of values: Off differs from every other level, so Classic is never mistaken for one)
