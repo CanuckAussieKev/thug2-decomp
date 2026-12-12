@@ -190,7 +190,7 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
             get_log("rt: world paint region - sector %08x material %08x texture %08x texC %.3f verts %zu colour %.0f,%.0f,%.0f "
                     "sat %.3f spread %.3f share %.3f lamp %d water %d paint %d aim %.2f,%.2f,%.2f normal %.3f,%.3f,%.3f "
                     "radius %.2f least %.0f,%.0f,%.0f most %.0f,%.0f,%.0f layer %d beneath %.0f,%.0f,%.0f on %.2f "
-                    "over %.3f,%.3f,%.3f shade %d bright %.3f around %.4f",
+                    "over %.3f,%.3f,%.3f shade %d bright %.3f around %.4f median %.3f cone %.3f",
                     one.sector, one.mesh->material()->checksum(), one.texture,
                     static_cast<double>(core::at(inputs, region.mesh).texture_chroma), region.vertices.size(),
                     static_cast<double>(region.mean_bytes[0]), static_cast<double>(region.mean_bytes[1]),
@@ -207,7 +207,8 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
                     static_cast<double>(region.beneath_bytes[2]), static_cast<double>(region.beneath_share),
                     static_cast<double>(region.over_beneath[0]), static_cast<double>(region.over_beneath[1]),
                     static_cast<double>(region.over_beneath[2]), region.shade ? 1 : 0,
-                    static_cast<double>(region.brightness), static_cast<double>(region.surroundings_luma));
+                    static_cast<double>(region.brightness), static_cast<double>(region.surroundings_luma),
+                    static_cast<double>(region.radius), static_cast<double>(rt::paint_cone(region.saturation)));
         }
         if (!region.paint) {
             continue;
@@ -228,7 +229,7 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
         }
     }
     get_log("rt: world paint - %zu world meshes (%zu with their own colours kept apart from the buffer's), %zu lamps: %zu "
-            "regions even and coloured on a plain texture, %zu painted on %zu surfaces (%zu meshes), %zu a lamp's light, %zu "
+            "regions coloured, one paint and on a texture plain against it, %zu painted on %zu surfaces (%zu meshes), %zu a lamp's light, %zu "
             "in water, %zu a shade",
             read.size(), own_read, lamps.size(), regions.size(), painted_regions, surfaces.size(), out->size(), lamp_lit,
             in_water, shades);
