@@ -75,6 +75,16 @@ struct CelWorld {
 };
 void set_cel_world(const CelWorld& world);
 [[nodiscard]] CelWorld cel_world();
+// (round SKATERLIGHT) Whether ray tracing lights the views pixel by pixel (gpu_vulkan/vulkan_surface_light.h
+// view_can_be_lit: the light inputs - the sun's visibility, ReSTIR DI's lamps, ReSTIR GI's sky and bounce - give every
+// surface, the skater's, the peds' and the cars' too, its light). Not under cel shading (it bands the original's light)
+// nor in a multisampled frame (the inputs are single-sampled): there the world shows the original's light, and the
+// objects take the game's own lights with it - one light for both. Before, they kept the one light's sun alone (pc_lights
+// apply_one_light): black wherever the sun didn't reach.
+[[nodiscard]] inline bool lit_per_surface(const CelWorld& world, bool cel_on, bool multisampled)
+{
+    return world.relit && !cel_on && !multisampled;
+}
 // A number that changes whenever it is set (the draws look it up again).
 [[nodiscard]] uint64_t cel_world_serial();
 

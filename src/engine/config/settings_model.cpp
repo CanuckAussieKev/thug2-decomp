@@ -305,10 +305,13 @@ std::vector<Decl> declarations()
             .tab(G::kGraphics, t::kOptAnisotropy, t::kOptAnisotropyHelp)
             .pick({c("0", t::kOff), c("2", "2x"), c("4", "4x"), c("8", "8x"), c("16", "16x")})
             .live(O::kDisplay),
-        // (multisampling: off while upscaling - the upscaler's back buffer is single-sampled)
+        // (multisampling: off while upscaling - the upscaler's back buffer is single-sampled; round SKATERLIGHT: off under
+        // ray tracing - a ray-traced view is lit pixel by pixel (gpu_vulkan/vulkan_surface_light.h) on single-sampled
+        // targets, its anti-aliasing the upscaler's at full size - forces() below)
         gfx("msaa", K::kNumber, "0")
             .tab(G::kGraphics, t::kOptMsaa, t::kOptMsaaHelp)
             .pick({c("0", t::kOff), c("2", "2x"), c("4", "4x"), c("8", "8x")})
+            .need(negate(ray_tracing()), t::kMsaaUnderRayTracing)
             .need(is("upscaler", {"off"}), t::kOffWhileUpscaling)
             .off("0")
             .live(O::kDisplay),
@@ -362,6 +365,7 @@ std::vector<Decl> declarations()
         gfx("Windowed", K::kSwitch, "0").tab(G::kGraphics, t::kOptWindowed, t::kOptWindowedHelp).live(O::kDisplay),
         gfx("Borderless", K::kSwitch, "0").tab(G::kGraphics, t::kOptBorderless, t::kOptBorderlessHelp).live(O::kDisplay),
         gfx("AntiAliasing", K::kSwitch, "0")
+            .need(negate(ray_tracing()), t::kMsaaUnderRayTracing)
             .need(is("upscaler", {"off"}), t::kOffWhileUpscaling)
             .need(is("msaa", {"0"}), t::kMsaaIsUsed)
             .live(O::kDisplay),
@@ -1274,6 +1278,20 @@ const std::vector<Force>& forces()
          .value = "dlaa",
          .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
          .reason = t::kNativeForFrameGeneration},
+        // (round SKATERLIGHT) multisampling asked for under ray tracing: a ray-traced view is lit pixel by pixel on
+        // single-sampled targets (gpu_vulkan/vulkan_surface_light.h view_can_be_lit) - a multisampled one fell back to a
+        // tier where nothing gave the skater, peds and cars their indirect light (black under cover). Its anti-aliasing
+        // is the upscaler's at full size - DLAA / FSR's, as path-traced games anti-alias.
+        {.key = "upscaler",
+         .value = "auto",
+         .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
+                      any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
+         .reason = t::kOnForRayTracedAa},
+        {.key = "upscale_quality",
+         .value = "dlaa",
+         .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
+                      any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
+         .reason = t::kNativeForRayTracedAa},
         {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };

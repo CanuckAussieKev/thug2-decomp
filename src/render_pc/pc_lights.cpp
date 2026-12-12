@@ -22,6 +22,8 @@
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_lights.h"
+#include "engine/gfx/renderer.h"
+#include "render_pc/graphics_options_d3d.h"
 
 namespace render {
 
@@ -118,7 +120,10 @@ void apply_one_light(const maths::Vec4* position)
     OneLightSent& out = pc_lights_state().one_light_;
     out = {};
     const rt::CelWorld world = rt::cel_world();
-    if (position == nullptr || !world.relit) {
+    // (round SKATERLIGHT - rt_cel.h lit_per_surface) only where the views are lit per surface: their light inputs give the
+    // objects the rest of their light; elsewhere the game's own lights, as the world shows the original's
+    if (position == nullptr || !rt::lit_per_surface(world, rt::cel_settings().on,
+                                                     renderer().antialiasing() || graphics_options::chosen_samples() != 0)) {
         return;
     }
     const float exposure = rt::frame_pre_exposure();

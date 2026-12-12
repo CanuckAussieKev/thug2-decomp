@@ -1,0 +1,20 @@
+# (round SKATERLIGHT) frame_bench.ts run --levels sch --scenario: College, the user's screenshot spot "cover" (its
+# sidecar's skater and camera), the camera held - a capture, then 10 s measured between the bench marks (the log's gpu
+# pass lines between them). sun: in the sun by the parking structure; cover: under it (the skater drawn black with
+# msaa=2 under ray tracing; then cel shading, the other view not lit per surface); street: the Classic look's 144 FPS spot.
+console seed 1
+wait 120
+teleport -2509.3 -419.9 3988.7 -35.0
+wait 90
+camera -2426.5 -342.6 3873.7 -0.575 -0.179 0.798
+wait 600
+capture 1 skaterlight_cover
+echo bench measure begin
+wait 600
+echo bench measure end
+# the same spot under cel shading (the other view not lit per surface): the skater lit as the world
+console set rt_style cel
+wait 180
+capture 1 skaterlight_cover_cel
+console set rt_style off
+camera off
