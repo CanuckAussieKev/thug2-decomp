@@ -26,6 +26,8 @@
 #include "base/core/checksums.h"
 #include "engine/gfx/screen.h"
 #include "engine/gfx/render_device.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
@@ -171,12 +173,21 @@ ImageWidget::~ImageWidget()
     quad_.reset(); // (through its vtable in the original: 0x004B4E40's jump, folded)
 }
 
-// 0x004AF130 (no texture of that name: the original reads through null)
+// 0x004AF130. A texture of that name not loaded: the original read its size through null (a crash); here it is
+// logged, the sprite gets no texture and no size and is drawn hidden until a loaded texture is set.
 void ImageWidget::set_texture(uint32_t texture)
 {
     texture_ = texture;
     void* found = find_texture(texture);
+    texture_missing_ = found == nullptr;
     quad_->set_texture(static_cast<render::BitmapTexture*>(found));
+    if (texture_missing_) {
+        const char* name = script::look_up_hash_name(texture);
+        get_log("sprite: ERROR - no texture %s (%08X) is loaded - the sprite is not drawn", name ? name : "?", texture);
+        fit_to_size(0.0F, 0.0F, false);
+        object_flags() |= kVisibleNow;
+        return;
+    }
     auto height = static_cast<float>(texels_down(found));
     auto width = static_cast<float>(texels_across(found));
     fit_to_size(width, height, false);
@@ -250,7 +261,7 @@ void ImageWidget::tick_frame()
 {
     const float top = summed().top;
     const bool outside = top < layout_top() || top > layout_bottom();
-    const bool hidden = is_concealed();
+    const bool hidden = is_concealed() || texture_missing_;
     quad_->change_concealed(outside || hidden);
     if ((object_flags() & (kChildrenDirty | kVisibleNow)) == 0U) {
         return;

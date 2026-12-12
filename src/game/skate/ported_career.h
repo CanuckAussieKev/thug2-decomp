@@ -25,6 +25,10 @@ class Context;
 // career goes into THUG2's saves, nothing of THUG2's into the career's.
 //
 // The script commands (all return true unless they're a condition):
+//   PortedCareer_LoadTexture "<name>" / PortedCareer_UnloadTexture "<name>" - (round GOALTRICKS 2) the career's screen
+//                                      picture of that name (images\<the entry's `pictures`>\<name>: the source game's
+//                                      own, which its screens name - THPS4's AddTextureToVram / RemoveTextureFromVram)
+//                                      loaded unless a texture of the name is / unloaded if this loaded it.
 //   PortedCareer_Begin career=<id>   - the career started: any other ended first, THUG2's progress put aside, the
 //                                      career's loaded from its file (none: a new career).
 //   PortedCareer_End                 - the career saved and ended, THUG2's progress back.
@@ -71,6 +75,13 @@ namespace ported_career {
 
 // The career being played (its id's checksum), 0: none.
 [[nodiscard]] uint32_t active_career();
+// (round GOALTRICKS 2) The tricks the active career brings for its goals that THUG2 has no version of (its entry's
+// `tricks`: THPS4's Judo Madonna, Rowley Darkslide...), null without them: Edit Tricks' lists (GetConfigurableTricksFromType)
+// show each one loaded - the level that brings it - in the list of its kind, so the player can bind it while the career
+// runs. The career's key bindings are its own: the skater profile's trick_mapping and specials are put aside when it
+// begins (a new career starts with THUG2's as they are), kept in its file, and THUG2's put back when it ends - a binding
+// to a brought trick never reaches THUG2's modes.
+[[nodiscard]] script::Array* career_tricks();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
