@@ -51,7 +51,8 @@ public:
     ImageWidget();
     // 0x004AF0D0 (0x004AF210 the deleting one): the sprite freed (0x0048C080), then UiWidget's.
     ~ImageWidget() override;
-    // 0x004AF130: the texture (by checksum) on the sprite; the element takes the texture's size; kVisibleNow.
+    // 0x004AF130: the texture (by checksum) on the sprite; the element takes the texture's size; kVisibleNow. A
+    // texture not loaded: logged, no size, the sprite hidden.
     void set_texture(uint32_t texture);
     // 0x004AF240: the rotation (degrees, plus a constant) morphed to and with `now` shown (and the sprite's).
     void set_sprite_rotation(float degrees, bool now);
@@ -73,6 +74,7 @@ public:
 private:
     uint32_t texture_{0};                         // +0x178 the texture's checksum
     bool z_write_{true};                          // +0x17C (no_zwrite clears it)
+    bool texture_missing_{false};                 // (not the original's) the named texture isn't loaded: drawn hidden
     std::unique_ptr<render::BillboardQuad> quad_; // +0x180
 };
 

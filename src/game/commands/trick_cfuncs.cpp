@@ -25,6 +25,9 @@
 #include "game/rider/rider.h"
 #include "game/rider/trick_component.h"
 #include "game/skate/point_tally.h"
+#include "game/skate/ported_career.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "engine/objects/compositemgr.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/create_a_trick.h"
@@ -308,25 +311,42 @@ bool cfunc_get_configurable_tricks_from_type(script::Struct* params, script::Con
     const bool special = params->has_bare_flag(kSpecial);
     int trick_count = 0;
     int cat_count = 0;
-    Array* configurable = script::fetch_list(kEditableTrickList);
-    const int size = static_cast<int>(configurable->extent());
     uint32_t trick_type = 0;
-    for (int i = 0; i < size; ++i) {
-        const uint32_t name = configurable->fetch_part(i);
-        Struct* trick = script::read_sub_struct(name);
-        if (!trick) {
-            continue;
+    auto add_tricks = [&](Array* list) {
+        const int size = static_cast<int>(list->extent());
+        for (int i = 0; i < size; ++i) {
+            const uint32_t name = list->fetch_part(i);
+            Struct* trick = script::read_sub_struct(name);
+            if (!trick) {
+                continue;
+            }
+            trick_type_of(trick, &trick_type);
+            if ((!special || (type != 0U)) && trick_type != type) {
+                continue;
+            }
+            Struct* trick_params = nullptr;
+            trick->read_sub_struct(kParams, &trick_params, 1);
+            if (trick_params->has_bare_flag(kIsSpecial) != special) {
+                continue;
+            }
+            if (trick_count >= static_cast<int>(kTricksSize)) { // (not original: the list's room - the original wrote on)
+                return;
+            }
+            core::at(tricks, trick_count++) = name;
         }
-        trick_type_of(trick, &trick_type);
-        if ((!special || (type != 0U)) && trick_type != type) {
-            continue;
+    };
+    add_tricks(script::fetch_list(kEditableTrickList));
+    // NOT ORIGINAL (round GOALTRICKS 2) - and in a ported career the tricks it brings for its goals that THUG2 has no
+    // version of (ported_career::career_tricks), each one its level has loaded, by the same type and IsSpecial tests.
+    // Original behaviour: the global list only.
+    if (Array* career = ported_career::career_tricks()) {
+        const int before = trick_count;
+        add_tricks(career);
+        if (trick_count > before) {
+            const char* type_name = script::look_up_hash_name(type);
+            get_log("edit tricks: %d of the career's own tricks listed (type %s %08X%s)", trick_count - before,
+                    type_name ? type_name : "-", type, special ? ", special" : "");
         }
-        Struct* trick_params = nullptr;
-        trick->read_sub_struct(kParams, &trick_params, 1);
-        if (trick_params->has_bare_flag(kIsSpecial) != special) {
-            continue;
-        }
-        core::at(tricks, trick_count++) = name;
     }
     if (type == kGrabTrick || type == kFlipTrick) {
         objects::GameEntity* skater = local_skater();

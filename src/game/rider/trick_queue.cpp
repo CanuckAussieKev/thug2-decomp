@@ -1,6 +1,7 @@
 // The Trick component's tricks, button buffer and trick object list (GameObjects::MoveExecutor): see trick_component.h. From
 // the disassembly of 0x00521BA0-0x00524411 (0x005222F0 and 0x005232E0 aren't Ghidra functions).
 
+#include "game/rider/career_physics.h"
 #include "game/rider/trick_component.h"
 
 #include <cstdint>
@@ -237,7 +238,7 @@ void MoveExecutor::update_buttons()
 // 0x00522030
 double MoveExecutor::get_bash_speed()
 {
-    auto period = static_cast<uint32_t>(script::fetch_int_value(kBashPeriod));
+    auto period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBashPeriod));
     int mashes = 0;
     for_recent_events(this, period, [&](TrickEvent* event) {
         const int kind = event->type;
@@ -246,15 +247,15 @@ double MoveExecutor::get_bash_speed()
             event->flags = kAllEventFlags;
         }
     });
-    auto speed = static_cast<float>(static_cast<double>(script::fetch_float(kBashSpeedupFactor)) * mashes);
-    const double most = static_cast<double>(script::fetch_float(kBashMaxPercentSpeedup)) * kPercent;
+    auto speed = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kBashSpeedupFactor)) * mashes);
+    const double most = static_cast<double>(skater::career_physics::fetch_float(kBashMaxPercentSpeedup)) * kPercent;
     return (speed > most ? most : speed) + 1.0F;
 }
 
 // 0x00522170
 double MoveExecutor::count_triangle_bashes()
 {
-    auto period = static_cast<uint32_t>(script::fetch_int_value(kBashPeriod));
+    auto period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBashPeriod));
     int mashes = 0;
     for_recent_events(this, period, [&](TrickEvent* event) {
         const int kind = event->type;

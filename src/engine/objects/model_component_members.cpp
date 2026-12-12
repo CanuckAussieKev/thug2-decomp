@@ -20,6 +20,8 @@
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/script_errors.h"
+#include "base/core/format.h"
 #include "platform/run_log.h"
 #include "engine/sys/game_clock.h"
 #include "engine/sys/stopwatch.h"
@@ -150,12 +152,42 @@ void set_light_direction(void* lights, int index, const maths::Vec4* direction)
     model_nx::set_lights_direction(lights, index, direction);
 }
 
+// The members that work on the model's lights. The original runs each on them unchecked (Obj_EnableAmbientLight:
+// 0x00421D68 -> 0x0048DE30, a virtual call through the lights): a model made without UseModelLights has none.
+bool is_light_member(uint32_t name)
+{
+    switch (name) {
+    case kObjSetLightAmbientColor:
+    case kObjEnableAmbientLight:
+    case kObjDisableAmbientLight:
+    case kObjSetLightDiffuseColor:
+    case kObjEnableDiffuseLight:
+    case kObjDisableDiffuseLight:
+    case kObjSetLightDirection:
+    case kObjUpdateBrightness:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // namespace
 
 // 0x00421AE0
 int MeshInstanceModule::invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script)
 {
     bool result = true;
+    if (is_light_member(name) && !(mesh_instance_ && model_lights(mesh_instance_.get()))) {
+        // NOT ORIGINAL - the original reads through the missing lights (a crash): the object's node didn't ask for them
+        // (UseModelLights). A logged script error and false instead, as for a member of a missing component
+        // (script_errors.h).
+        const uint32_t object = entity() ? entity()->ident() : 0U;
+        script::report_script_error(
+            script ? script->script_title() : 0U, object,
+            text::format("model: ERROR - %s on %s, whose model has no lights (its node has no UseModelLights)",
+                         script::name_text(name).c_str(), script::name_text(object).c_str()));
+        return 0;
+    }
     switch (name) {
     case kSwitchOnAtomic: {
         uint32_t geom = 0;

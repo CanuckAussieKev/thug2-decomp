@@ -20,6 +20,7 @@
 #include "engine/ext/extension.h"
 #include "engine/ext/plugin.h"
 #include "engine/pad_input/input_source.h"
+#include "engine/objects/object_vars.h"
 #include "engine/sys/debug_mode.h"
 #include "engine/sys/tool_gate.h"
 #include "frontend/mouse_menus.h"
@@ -135,6 +136,7 @@ void register_added_script_commands()
     online::level_gate::register_script_functions();                 // (the overlay's level select: NetLevelGate)
     ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
     sys::tool_gate::register_script_functions();                     // (the tools' career gate: Tools_Allowed)
+    objects::object_vars::register_script_functions();               // (THPS3's / THPS4's Obj_VarSet... - round NODROP)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

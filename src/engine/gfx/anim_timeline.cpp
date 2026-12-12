@@ -3,6 +3,7 @@
 // (0x00481380-0x004819E6, but 0x004817D0). From the disassembly.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -18,6 +19,8 @@
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
 #include "engine/script/fwd.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 
@@ -110,6 +113,58 @@ bool AnimTimeline::is_accomplished() const
     return direction_ == 0 ? ongoing_ == finish_ : ongoing_ == outset_;
 }
 
+// NOT ORIGINAL - the original wrapped with an unbounded loop (0x004814B0: `while (t > end) t = t - end + start`),
+// which never ends on a reversed range or an infinite time, and takes ~10^9 turns when the time is far beyond a short
+// clip. The loop is kept for kExactWraps turns (its result, rounding and all, for every ordinary step); past that the
+// remainder is taken with fmod (the same value up to the loop's accumulated rounding), and a time no subtraction can
+// bring into range is held. Each case logs an ERROR once per timeline, naming the clip (the controller adds the object).
+bool AnimTimeline::wrap_time(double* time, bool backwards)
+{
+    constexpr int kExactWraps = 64;
+    const double start = outset_;
+    const double end = finish_;
+    double t = *time;
+    for (int i = 0; i < kExactWraps; ++i) {
+        if (backwards ? !(t < start) : !(t > end)) {
+            *time = t;
+            return true;
+        }
+        t = backwards ? t - start + end : t - end + start;
+    }
+    if (backwards ? !(t < start) : !(t > end)) {
+        *time = t;
+        return true;
+    }
+    const double range = end - start;
+    if (!(range > 0.0) || !std::isfinite(t) || (backwards ? t - start + end : t - end + start) == t) {
+        log_wrap_fault(range > 0.0 ? "can't be wrapped into its range (time held)" : "has a reversed range (time held)",
+                       t);
+        complete_ = false;
+        return false;
+    }
+    log_wrap_fault("is far outside its range (wrapped by remainder)", t);
+    const double over = std::fmod(backwards ? end - t : t - start, range); // [0, range)
+    if (backwards) {
+        *time = over == 0.0 ? start : end - over; // [start, end), as the loop's last turn leaves it
+    } else {
+        *time = over == 0.0 ? end : start + over; // (start, end]
+    }
+    return true;
+}
+
+void AnimTimeline::log_wrap_fault(const char* what, double time)
+{
+    if (wrap_fault_ != 0) {
+        return;
+    }
+    wrap_fault_ = kWrapFaultFound;
+    const char* name = script::look_up_hash_name(anim_);
+    get_log("ERROR - animation timeline: %08x (%s) %s - time %g, range %g..%g, speed %g per frame, direction %d, "
+            "loop type %d, frame %g s",
+            anim_, name ? name : "?", what, time, static_cast<double>(outset_), static_cast<double>(finish_),
+            static_cast<double>(speed_), direction_, repeat_mode_, static_cast<double>(frame_clock::get_slomo_frame_seconds()));
+}
+
 // 0x004814B0 (x87: the step and the wrapped time unrounded; the stepped time itself kept as a float)
 double AnimTimeline::next_time()
 {
@@ -128,10 +183,10 @@ double AnimTimeline::next_time()
             bound = finish_;
             time = finish_;
         } else {
-            // (wrapped round the end, as many times as it takes - forever on a degenerate range, as the original)
+            // (wrapped round the end - bounded: wrap_time)
             time = static_cast<double>(stepped) - finish_ + outset_;
-            while (time > finish_) {
-                time = time - finish_ + outset_;
+            if (!wrap_time(&time, false)) {
+                return ongoing_;
             }
             bound = finish_;
         }
@@ -143,8 +198,8 @@ double AnimTimeline::next_time()
             time = finish_;
         } else {
             time = static_cast<double>(stepped) - outset_ + finish_;
-            while (time < outset_) {
-                time = time - outset_ + finish_;
+            if (!wrap_time(&time, true)) {
+                return ongoing_;
             }
         }
         bound = outset_;

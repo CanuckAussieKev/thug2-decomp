@@ -6054,7 +6054,7 @@ the frame's seed (the frame serial).
 ### Grass (`grass`)
 
 `engine/gfx/grass.h` (the field and the `Sink` contract), `render_pc/grass_world` (the grass found), `gpu_vulkan/vulkan_grass`
-(the pass) - `[Graphics] grass` (off by default), `grass_density`, `grass_height`, `grass_distance`, all live. No ray
+(the pass) - `[Graphics] grass` (off by default), `grass_density`, `grass_height`, all live (`grass_distance` retired in round CULL2: grass is drawn as far as it is seen). No ray
 tracing needed; Direct3D 9 installs no `Sink` and draws none.
 
 - **Where the grass is.** The collision's terrain types - the ones the skater's wheels sound on
@@ -6080,9 +6080,12 @@ tracing needed; Direct3D 9 installs no `Sink` and draws none.
   "Round W2".) Until round W2 the blades took the shaded ground's colour at their roots. The first try ran the pass before the
   shadows (90), so they would shade the blades from the depth the blades write: with the user's settings in BO every
   blade came out near black - a blade is a few pixels wide, and the normals the screen-space passes rebuild from its
-  depth are noise (occlusion at radius 192 and strength 1 darkened them most). Per view (vulkan_grass.h has the formulas): the tiles nearer than the
-  distance and in the view's frustum chosen on the processor, each drawing its first blades - those whose rank is below
-  the share kept at its nearest point (1 out to a fifth of the distance, then (near / d)^1.5), with 3, 2 or 1 segments;
+  depth are noise (occlusion at radius 192 and strength 1 darkened them most). Per view (vulkan_grass.h has the formulas): the tiles in the view's
+  frustum whose tallest blade is at least half a pixel tall at their nearest point (the clutter's rule - no distance,
+  round CULL2) chosen on the processor, each drawing its first blades - those whose rank is below the share kept at its
+  nearest point (1 out to the near distance, where a root's 0.45 units span 0.9 pixels, then (near / d)^2: the blades a
+  pixel of screen about the same at any distance, each 1 / that share wide so the ground they cover stays the same -
+  fewer, wider blades, as the industry's foliage), with 3, 2 or 1 segments;
   at most 1.5 million blades a view (the share lowered for all beyond). The viewport's colour is copied out (resolved
   when multisampled); a compute pass puts every chosen blade's root on the screen and, where the depth there is the
   root's own, keeps the colour there in a buffer of the blades' colours (so a root hidden this frame - under the skater -
@@ -6090,8 +6093,7 @@ tracing needed; Direct3D 9 installs no `Sink` and draws none.
   drawn as triangle strips, one instance each, depth-tested into the colour and depth (and the upscaler's motion
   attachment when the view is upscaled - the camera's motion; the wind's sway isn't in it).
 - **A blade** (`grass_blade_shape` is the vertex shader's twin): 6 x grass_height x its own 0.55 - 1.45 units tall,
-  times the fade (it sinks into the lawn from 70% of the distance to all of it, where its colour is the lawn's), its
-  growth through the rank band, and how well its colour is known; bent by its own lean, the wind (two slow waves over
+  times its growth through the rank band, and how well its colour is known; bent by its own lean, the wind (two slow waves over
   the ground, downwind) and each pusher within its reach - the skaters and peds (render_pc's instances drawn with bones,
   the eight nearest the camera; 30 units, within 72 units of height), which bend it straight away - the tip as high as
   its length allows; turned 60% of the way to face the camera; 0.45 units wide at the root (never under 0.9 pixels:

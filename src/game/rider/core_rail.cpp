@@ -15,6 +15,7 @@
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/manual_balance.h"
@@ -80,7 +81,7 @@ bool gentle_corner(maths::Vec4 a, maths::Vec4 b)
     b.make_unit();
     auto turn = static_cast<float>(((static_cast<double>(b.z) * a.z) + (static_cast<double>(b.y) * a.y)) +
                                    (static_cast<double>(b.x) * a.x));
-    return !(std::cos(static_cast<double>(script::fetch_float(kCornerLeaveAngle)) * kDegrees) > turn);
+    return !(std::cos(static_cast<double>(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees) > turn);
 }
 
 } // namespace
@@ -115,7 +116,7 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
     start.y = start.y + kRaise;
     maths::Vec4 stop = entity()->at_point();
     stop.y = stop.y + kRaiseEnd;
-    const float angle = script::fetch_float(kCornerLeaveAngle);
+    const float angle = skater::career_physics::fetch_float(kCornerLeaveAngle);
     auto* node = rail_.node;
     const int side = node->get_wall_side(&entity()->vel());
     auto alignment = static_cast<float>(std::cos(static_cast<double>(angle) * kDegrees));
@@ -200,13 +201,13 @@ void SkaterPhysicsModule::step_grind_move()
     ride_moving_rail();
 
     objects::GameEntity* object = object_of(this);
-    rail_.wait = static_cast<int>(script::fetch_float(kRailRegrabDelay));
+    rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kRailRegrabDelay));
     set_flag(this, PoseFlag::kLipToAir, 0);
     // Off the rail (0x004FFB10): the TriggerScripts, the jump's rerail time, up and out.
     if (jump_released()) {
         trigger_rail_script(kJumpTriggerEvents);
         trigger_rail_script(kGrindOffEvents);
-        rail_.wait = static_cast<int>(script::fetch_float(kJumpRerailTime));
+        rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kJumpRerailTime));
         set_flag(this, PoseFlag::kJumpedOffRail, 1);
         set_flag(this, PoseFlag::kJumped, 1);
         maths::Vec4& position = entity()->at_point();
@@ -568,14 +569,14 @@ void SkaterPhysicsModule::do_bike_stall_physics()
     set_flag(this, PoseFlag::kNoAcidDrop, 0);
     model_rotation_.flip_spin_started = 0;
     ride_moving_rail();
-    rail_.wait = static_cast<int>(script::fetch_float(kRailRegrabDelay));
+    rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kRailRegrabDelay));
     set_flag(this, PoseFlag::kLipToAir, 0);
     if (jump_released()) {
         // Jumped (0x005E3053): the rail's TriggerScripts (THAW's with its stall event, which THUG2's haven't), the
         // jump's rerail time, up.
         trigger_rail_script(kJumpTriggerEvents);
         trigger_rail_script(kGrindOffEvents);
-        rail_.wait = static_cast<int>(script::fetch_float(kJumpRerailTime));
+        rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kJumpRerailTime));
         set_flag(this, PoseFlag::kJumpedOffRail, 1);
         set_flag(this, PoseFlag::kJumped, 1);
         maths::Vec4& position = entity()->at_point();

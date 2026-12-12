@@ -1,6 +1,7 @@
 // Pieces of the skater object, 0x0057FE30-0x00580BD8. See rider.h.
 
 #include "game/rider/rider.h"
+#include "game/rider/career_physics.h"
 #include "base/core/layout_32bit.h"
 #include "game/rider/rider_created_tricks.h"
 #include "game/rider/rider_custom_restart.h"
@@ -525,6 +526,11 @@ script::Struct* get_physics_structure(GameEntity* skater)
     if (core->motoskateboard() != 0U) {
         return script::read_sub_struct(kChainsawPhysics);
     }
+    // Not original (round CAREERPHYSICS): in a ported career with its game's physics, THUG2's skater_physics with the
+    // source game's values on top (game/rider/career_physics.h).
+    if (script::Struct* career = skater::career_physics::skater_structure()) {
+        return career;
+    }
     return script::read_sub_struct(kSkaterPhysics);
 }
 
@@ -815,9 +821,13 @@ void Rider::set_stats_from_profile(RiderIdentity* profile)
     RiderStoryProgress* classic_stats = modules::Skate::sole()->career().get();
     // NOT ORIGINAL (round C4GOALS): the career's stats wherever the career owns them (ported_career::stats_in_career:
     // classic rules - the original's test - or a ported career with stats of its own on career rules, THPS4's).
+    // (round CAREERPHYSICS: each stat index's stat is the career's own - ported_career::stat_at; an index the career
+    // has no stat at reads the default stats, as THPS3's unset stat - THPS3.exe 0x0049F3C0)
     if (ported_career::stats_in_career()) {
         for (int i = 0; i < kStatCount; ++i) {
-            stat_overrides_.set(i, static_cast<float>(classic_stats->get_info_integer(core::at(kStatNames, i))));
+            const uint32_t stat = ported_career::stat_at(i);
+            stat_overrides_.set(i, stat != 0U ? static_cast<float>(classic_stats->get_info_integer(stat))
+                                              : script::fetch_float(kSkaterDefaultStats));
         }
         return;
     }
@@ -1780,6 +1790,16 @@ bool Rider::invoke_method_by_name(uint32_t name, script::Struct* params, script:
     case kGetScriptedStat: { // GetScriptedStat
         script::Struct* stat = nullptr;
         params->read_sub_struct(0U, &stat, 1);
+        // Not original (round CAREERPHYSICS): a physics stat named (Skater_Flip_Speed_Stat - airtricks.qb FlipTrick)
+        // is the career's game's while a ported career runs with its physics (game/rider/career_physics.h).
+        for (script::Component* c = params->step_to_entry(nullptr); c; c = params->step_to_entry(c)) {
+            if (c->name == 0U && script::value_kind(*c) == script::QbValueKind::kName) {
+                if (script::Struct* career = skater::career_physics::stat_range(c->value.word())) {
+                    stat = career;
+                }
+                break;
+            }
+        }
         script::Struct* results = script->args().get();
         results->push_float(checksums::Name{kStatValue}, get_scaled_value(stat));
         return true;

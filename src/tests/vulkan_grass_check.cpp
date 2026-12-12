@@ -18,8 +18,9 @@
 //     direct) in sun and in shade, its transmitted light the only difference with the leaf's own transmittance; the
 //     canopy darker toward the roots;
 //   - the shapes: every blade's tip and height on the device against the processor's twin (grass_blade_shape);
-//   - the level of detail: the share kept falls with the distance, nothing is drawn or tall beyond the distance, full
-//     height near; fewer blades drawn from further away;
+//   - the level of detail (round CULL2: no distance): the share kept falls with the distance and the blades widen so
+//     the ground they cover stays the same; full height near; nothing drawn only where the tallest blade is under half
+//     a pixel; fewer blades drawn from further away;
 //   - the push: a skater on the lawn bends every blade within its reach straight away from it, more than without;
 //   - four samples: the pass runs; the validation layer (with synchronization validation) says nothing all along;
 //   - the cost at 2560x1440 with the lawn filling the view (printed).
@@ -60,6 +61,7 @@
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/scatter.h"
 #include "engine/gfx/wind.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/ff_uniforms.h"
@@ -86,6 +88,8 @@ constexpr int kWindowWidth = 256;
 constexpr int kWindowHeight = 128;
 constexpr uint32_t kWidth = 320;
 constexpr uint32_t kHeight = 200;
+constexpr uint32_t kGameWidth = 2560; // (a game's view: the shapes' probes)
+constexpr uint32_t kGameHeight = 1440;
 constexpr int kBitsPerByte = 8;
 constexpr std::size_t kHalfPixelBytes = 8;
 constexpr std::size_t kChannels = 3;
@@ -144,6 +148,7 @@ constexpr float kAboveAny = 2.0F; // (more than any share kept)
 constexpr int kDistanceSteps = 64;
 constexpr float kBeyondShare = 1.5F;
 constexpr float kNearInside = 0.9F; // (of the near distance)
+constexpr float kCoverTolerance = 1.0e-3F;
 constexpr float kFullTolerance = 1.0e-3F;
 constexpr float kCostEdge = 20.0F; // (the cost's lawn starts this far ahead of the camera's feet)
 
@@ -1026,7 +1031,10 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
         return vk::probe_grass(state, view, 0, static_cast<uint32_t>(field.blades.size()), tips);
     };
     const std::array<grass::Pusher, 1> pusher{{{.at = skater, .radius = grass::kCharacterReach}}};
-    const render::rt::ViewDrawn near_view = view_of({.eye = kEye, .at = kLookAt, .seconds = kSeconds});
+    // (round CULL2: the shapes at a game's size - the blades kept depend on how big a pixel is, and at the pictures'
+    // 320x200 few are kept as far off as the skater)
+    const render::rt::ViewDrawn near_view =
+        view_of({.eye = kEye, .at = kLookAt, .width = kGameWidth, .height = kGameHeight, .seconds = kSeconds});
     std::vector<std::array<float, 4>> pushed;
     std::vector<std::array<float, 4>> free;
     render::wind::set_wind_setting(0.0); // (round W: the push against the blades' own lean - the wind's bend after)
@@ -1035,7 +1043,7 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     if (!probed) {
         return;
     }
-    vk::GrassView shape_view = vk::grass_view(kDefaults, near_view, kHeight);
+    vk::GrassView shape_view = vk::grass_view(kDefaults, near_view, kGameHeight);
     float worst = 0.0F;
     int not_finite = 0;
     int pushed_blades = 0;
@@ -1076,7 +1084,7 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     render::wind::set_wind_setting(render::wind::kClearWind);
     std::vector<std::array<float, 4>> windy;
     const bool blown = probe(near_view, {}, &windy) && windy.size() == field.blades.size();
-    const vk::GrassView windy_view = vk::grass_view(kDefaults, near_view, kHeight);
+    const vk::GrassView windy_view = vk::grass_view(kDefaults, near_view, kGameHeight);
     double downwind_still = 0.0;
     double downwind_blown = 0.0;
     float windy_worst = 0.0F;
@@ -1103,18 +1111,28 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     tally->check(pushed_blades > kLeastPushed && pushed_wrong == 0,
                  text::format("the %d blades within the skater's reach bent away from him (%d not)", pushed_blades,
                               pushed_wrong));
-    // the level of detail
-    const float distance = kDefaults.distance * vk::kGrassUnitsPerMetre;
+    // the level of detail (at the pictures' size)
+    shape_view = vk::grass_view(kDefaults, view_of({.eye = kEye, .at = kLookAt, .seconds = kSeconds}), kHeight);
+    // (the distance a blade of the tallest kind is half a pixel tall at: nothing is left out nearer)
+    const float distance = shape_view.height * vk::kGrassTallest / (render::scatter::kClutterLeastPixels * shape_view.pixel);
     bool falling = true;
+    bool covered = true;
     float last = kAboveAny;
     for (int step = 0; step < kDistanceSteps * 3 / 2; ++step) {
         const float along = distance * static_cast<float>(step) / static_cast<float>(kDistanceSteps);
-        const float keep = vk::grass_keep(shape_view, along) * vk::grass_fade(shape_view, along);
+        const float keep = vk::grass_keep(shape_view, along);
         falling = falling && keep <= last;
         last = keep;
+        // (a blade's root width x the share kept: the ground covered, the same at any distance)
+        const float thin = vk::grass_thin(shape_view, along);
+        const float width = std::max(vk::kGrassWidth / thin, vk::kGrassLeastPixels * shape_view.pixel * along);
+        covered = covered && std::abs((width * thin) - vk::kGrassWidth) < kCoverTolerance * vk::kGrassWidth;
     }
-    tally->check(falling && vk::grass_fade(shape_view, distance) == 0.0F && vk::grass_keep(shape_view, 0.0F) == 1.0F,
-                 "the share kept and the height fall with the distance, to nothing at it");
+    tally->check(falling && covered && vk::grass_keep(shape_view, 0.0F) == 1.0F && vk::grass_seen(shape_view, distance * kNearInside) &&
+                     !vk::grass_seen(shape_view, distance * 1.01F),
+                 text::format("the share kept falls with the distance, the blades widening so they cover the same ground; "
+                              "every blade kept to %.0f units; seen to %.0f units (half a pixel)",
+                              static_cast<double>(shape_view.full_reach), static_cast<double>(distance)));
     const Vec3 far_eye{0.0F, 120.0F, kLawnFar + distance + 400.0F};
     const render::rt::ViewDrawn far_view = view_of({.eye = far_eye, .at = kLookAt, .seconds = kSeconds});
     std::vector<std::array<float, 4>> far_tips;
@@ -1128,8 +1146,8 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     uint32_t far_blades = 0;
     const std::vector<vk::GrassDraw> far_draws = vk::plan_grass_draws(field, &far_shape, &far_blades);
     tally->check(
-        far_tips.size() == field.blades.size() && far_tall == 0 && far_draws.empty(),
-        text::format("beyond the distance: no blade tall (%d), nothing drawn (%zu draws)", far_tall, far_draws.size()));
+        far_tips.size() == field.blades.size() && far_draws.empty(),
+        text::format("where every blade is under half a pixel: nothing drawn (%zu draws)", far_draws.size()));
     // (a camera standing on the lawn: the blades near it whose rank is clear of the growth band - every one kept)
     const Vec3 close_eye{0.0F, 60.0F, 150.0F};
     std::vector<std::array<float, 4>> close_tips;
@@ -1140,7 +1158,7 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     for (std::size_t index = 0; close_probed && index < field.blades.size(); ++index) {
         const grass::Blade& blade = core::at(field.blades, index);
         const Vec3 to = minus(close_eye, blade.root);
-        if (std::sqrt(dot(to, to)) < distance * vk::kGrassNearShare * kNearInside &&
+        if (std::sqrt(dot(to, to)) < shape_view.full_reach * kNearInside &&
             static_cast<float>(blade.packed & kRankMask) < kClearRank) {
             ++near_count;
             const float tall = vk::kGrassShortest + ((vk::kGrassTallest - vk::kGrassShortest) *
@@ -1156,6 +1174,7 @@ void check_shapes(render::Gpu& gpu, Tally* tally)
     uint32_t near_blades = 0;
     const std::vector<vk::GrassDraw> near_draws = vk::plan_grass_draws(field, &shape_view, &near_blades);
     const Vec3 middle_eye{0.0F, 120.0F, kLawnNear - (distance * 0.6F)};
+    (void)far_tall; // (the probe shapes every blade, drawn or not: only the draws say what is drawn)
     vk::GrassView middle_shape = vk::grass_view(kDefaults, view_of({.eye = middle_eye, .at = kLookAt}), kHeight);
     uint32_t middle_blades = 0;
     const std::vector<vk::GrassDraw> middle_draws = vk::plan_grass_draws(field, &middle_shape, &middle_blades);

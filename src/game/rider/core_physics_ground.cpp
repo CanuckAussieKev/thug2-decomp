@@ -12,6 +12,7 @@
 #include "engine/render/probe_ray.h"
 #include "engine/objects/walk_lerp.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/rider.h"
@@ -110,10 +111,10 @@ bool SkaterPhysicsModule::should_brake()
 bool SkaterPhysicsModule::may_turn_on_slope()
 {
     auto speed = static_cast<float>(speed_of(entity()->vel()));
-    if (!(script::fetch_float(kSlopeTurnSpeed) > speed)) {
+    if (!(skater::career_physics::fetch_float(kSlopeTurnSpeed) > speed)) {
         return false;
     }
-    return script::fetch_float(kSlopeTurnNormal) > ground_.floor_normal.y;
+    return skater::career_physics::fetch_float(kSlopeTurnNormal) > ground_.floor_normal.y;
 }
 
 // 0x004FE490
@@ -246,7 +247,7 @@ void SkaterPhysicsModule::update_ground_normal()
             blend = 0.0F;
         } else {
             const double left =
-                blend - (static_cast<double>(script::fetch_float(kNormalBlendRate)) * frame_.length * kFramesPerSecond);
+                blend - (static_cast<double>(skater::career_physics::fetch_float(kNormalBlendRate)) * frame_.length * kFramesPerSecond);
             auto remaining_blend = static_cast<float>(left);
             blend = remaining_blend;
             if (left > 0.0 || left != left) {
@@ -292,7 +293,7 @@ void SkaterPhysicsModule::start_vert_air()
     turn_to_normal(across);
     vert_.facing = core::at(entity()->basis_frame().row, 2);
     vert_.facing.y = -vert_.facing.y;
-    const double out = script::fetch_float(kVertPushOut);
+    const double out = skater::career_physics::fetch_float(kVertPushOut);
     maths::Vec4& position = entity()->at_point();
     auto y = static_cast<float>(across.y * out);
     auto z = static_cast<float>(across.z * out);

@@ -10,6 +10,7 @@
 #include "engine/objects/ride_tracker.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/collision_events.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
@@ -131,7 +132,7 @@ void SkaterPhysicsModule::do_ground_physics()
         const objects::RideTracker* tracker = get_tracker(this);
         if (tracker && tracker->entity().get_pull()) {
             void* skitched = tracker->entity().get_pull();
-            const float match = script::fetch_float(kSkitchSpeedMatch);
+            const float match = skater::career_physics::fetch_float(kSkitchSpeedMatch);
             const maths::Vec4& theirs = static_cast<objects::GameEntity*>(skitched)->vel();
             entity()->vel() = {.x = match * theirs.x, .y = match * theirs.y, .z = match * theirs.z, .w = match * theirs.w};
         }

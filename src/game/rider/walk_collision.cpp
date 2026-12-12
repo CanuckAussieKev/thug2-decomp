@@ -23,6 +23,7 @@
 #include "engine/objects/rail_manager.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/trick_component.h"
 #include "game/rider/walk_fields.h"
@@ -242,7 +243,7 @@ void FootMovement::check_sticker_slap()
         return;
     }
     const float since_state = since_as_float(phase_.changed_at);
-    if (script::fetch_float(kLateJumpSlop) > since_state) {
+    if (skater::career_physics::fetch_float(kLateJumpSlop) > since_state) {
         return;
     }
     if (!core_physics_->wall_plant(false, true, false)) {
@@ -447,7 +448,7 @@ void FootMovement::try_wallplant()
         return;
     }
     const float since_state = since_as_float(phase_.changed_at);
-    if (script::fetch_float(kLateJumpSlop) > since_state) {
+    if (skater::career_physics::fetch_float(kLateJumpSlop) > since_state) {
         return;
     }
     // ... and touching a wall: the first contact in this order.

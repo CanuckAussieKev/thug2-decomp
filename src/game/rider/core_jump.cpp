@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "game/rider/career_physics.h"
 #include "game/rider/jump_log.h"
 #include <cstring>
 #include <array>
@@ -173,7 +174,7 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
     }
 
     // The speed: between the min and the max by how long the jump was held.
-    const int max_tense = script::fetch_int_value(kChargeCapMs);
+    const int max_tense = skater::career_physics::fetch_int(kChargeCapMs);
     int& tense = jump_charge_ms_;
     tense = std::min(tense, max_tense);
     const bool from_vert = (bit_mark(this, PoseFlag::kVertAir) != 0U) ||

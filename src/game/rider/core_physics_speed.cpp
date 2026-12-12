@@ -10,6 +10,7 @@
 #include "engine/render/probe_ray.h"
 #include "engine/objects/movable_contact.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/thaw_bmx.h"
@@ -74,7 +75,7 @@ void SkaterPhysicsModule::clamp_skater_speed()
     }
     object = object_of(this);
     if (speed > max && heavy_friction) {
-        apply_friction((script::fetch_float(kHeavyAirFriction)));
+        apply_friction((skater::career_physics::fetch_float(kHeavyAirFriction)));
     }
     entity()->vel().y = upward;
 

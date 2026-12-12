@@ -260,6 +260,13 @@ void StandardAnimController::tick_frame()
 {
     const float before = timeline_ptr()->ongoing();
     timeline_ptr()->set_ongoing(get_step(timeline_ptr()));
+    if (timeline_ptr()->wrap_fault() == AnimTimeline::kWrapFaultFound) { // NOT ORIGINAL: the object (the step logged the clip)
+        timeline_ptr()->set_wrap_fault(AnimTimeline::kWrapFaultReported);
+        const objects::GameEntity* object = object_of(this);
+        const uint32_t id = object ? object->ident() : 0U;
+        const char* name = object ? script::look_up_hash_name(id) : nullptr;
+        get_log("ERROR - animation timeline: (the clip above) played by the object %08x (%s)", id, name ? name : "?");
+    }
     passed_events(timeline_ptr(), before, timeline_ptr()->ongoing());
     if (timeline_ptr()->ongoing() < before) {
         frame_source_ = source_frame(blend_source_, false);

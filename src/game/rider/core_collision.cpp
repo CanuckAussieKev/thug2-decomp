@@ -8,6 +8,7 @@
 #include "engine/objects/smtptr.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/collision_events.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
@@ -285,7 +286,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         return false;
     }
     const objects::GameEntity* object = object_of(this);
-    const float height = script::fetch_float(kSideHeight);
+    const float height = skater::career_physics::fetch_float(kSideHeight);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const float raise_w = height * up.w;
     const float raise_z = height * up.z;
@@ -299,7 +300,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
     start.w = raise_w + position.w;
     float reach = length;
     if (state_of(this) == kAir) {
-        reach = script::fetch_float(kAirExtraSide) + length;
+        reach = skater::career_physics::fetch_float(kAirExtraSide) + length;
     }
     // Out along the right (z and w from the unrounded side products, as the original).
     const maths::Vec4& right = core::at(entity()->basis_frame().row, 0);
@@ -371,7 +372,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         return false;
     }
     objects::GameEntity* skater = object_of(this);
-    const float lower = script::fetch_float(kSideHeight);
+    const float lower = skater::career_physics::fetch_float(kSideHeight);
     skater->at_point() = feeler.line().end - core::at(skater->basis_frame().row, 1) * lower;
     destroy_feeler(&feeler);
     return true;
@@ -381,7 +382,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
 void SkaterPhysicsModule::test_lateral_hits()
 {
     const maths::Vec4 saved = entity()->at_point();
-    const float length = script::fetch_float(kSideLength);
+    const float length = skater::career_physics::fetch_float(kSideLength);
     bool both = false;
     if (check_side_collision({.side = -1.0F, .length = length})) {
         both = check_side_collision({.side = 1.0F, .length = length});

@@ -13,6 +13,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/smtptr.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/skitch.h"
@@ -66,11 +67,11 @@ void SkaterPhysicsModule::try_start_skitch()
         return;
     }
     auto held = static_cast<uint32_t>(time_since_press(hold));
-    if (held <= ints::as_unsigned(script::fetch_int_value(kSkitchHoldTime)) || state_->cur_phase() != 0) {
+    if (held <= ints::as_unsigned(skater::career_physics::fetch_int(kSkitchHoldTime)) || state_->cur_phase() != 0) {
         return;
     }
     // The nearest skitch point of any other object's skitch component (that's on), within Skitch_Max_Distance.
-    float nearest = script::fetch_float(kSkitchMaxDistance);
+    float nearest = skater::career_physics::fetch_float(kSkitchMaxDistance);
     objects::GameEntity* found = nullptr;
     for (objects::ObjectModule* skitch = objects::object_hub_slot()->find_first_module_of_kind(kSkitch); skitch;
          skitch = skitch->next_of_type()) {
@@ -181,7 +182,7 @@ void SkaterPhysicsModule::get_skitch()
     objects::GameEntity* object = object_of(this);
     object->at_point().w = 0.0F;
     const maths::Vec4 back = -core::at(car->basis_frame().row, 2);
-    const float offset = script::fetch_float(kSkitchOffset);
+    const float offset = skater::career_physics::fetch_float(kSkitchOffset);
     const maths::Vec4 target = point + offset * back;
     if (skitch_moving_ != 0U) {
         const maths::Vec4 moved = ride_->ride()->carried(); // (the ride's last move)

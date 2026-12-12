@@ -25,6 +25,10 @@ class Context;
 // career goes into THUG2's saves, nothing of THUG2's into the career's.
 //
 // The script commands (all return true unless they're a condition):
+//   PortedCareer_LoadTexture "<name>" / PortedCareer_UnloadTexture "<name>" - (round GOALTRICKS 2) the career's screen
+//                                      picture of that name (images\<the entry's `pictures`>\<name>: the source game's
+//                                      own, which its screens name - THPS4's AddTextureToVram / RemoveTextureFromVram)
+//                                      loaded unless a texture of the name is / unloaded if this loaded it.
 //   PortedCareer_Begin career=<id>   - the career started: any other ended first, THUG2's progress put aside, the
 //                                      career's loaded from its file (none: a new career).
 //   PortedCareer_End                 - the career saved and ended, THUG2's progress back.
@@ -61,6 +65,9 @@ class Context;
 // an older file's beaten goals count as rewarded.
 // (round C4SPINE) A career whose source game had no walking (its entry's walking=0: THPS2 - THPS4) runs with THUG2's
 // own no-walking switch (the global flag FLAG_EXPERT_MODE_NO_WALKING) on, THUG2's setting put back when it ends.
+// (round GOALFLOW) A career whose source game had no sticker slap (its entry's sticker_slap=0: THPS2 - THPS4 - the
+// air and vert wallplants that slap a sticker came with THUG1) plays without them: the skater's wall_plant and
+// vert_wallplant refuse while it runs (sticker_slap_allowed).
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -68,6 +75,13 @@ namespace ported_career {
 
 // The career being played (its id's checksum), 0: none.
 [[nodiscard]] uint32_t active_career();
+// (round GOALTRICKS 2) The tricks the active career brings for its goals that THUG2 has no version of (its entry's
+// `tricks`: THPS4's Judo Madonna, Rowley Darkslide...), null without them: Edit Tricks' lists (GetConfigurableTricksFromType)
+// show each one loaded - the level that brings it - in the list of its kind, so the player can bind it while the career
+// runs. The career's key bindings are its own: the skater profile's trick_mapping and specials are put aside when it
+// begins (a new career starts with THUG2's as they are), kept in its file, and THUG2's put back when it ends - a binding
+// to a brought trick never reaches THUG2's modes.
+[[nodiscard]] script::Array* career_tricks();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
@@ -89,6 +103,21 @@ namespace ported_career {
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
+// (round GOALFLOW) Whether the skater may slap a sticker (the air and vert wallplants): false while a career whose game
+// had none runs (above), true otherwise.
+[[nodiscard]] bool sticker_slap_allowed();
+// (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
+// keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
+// goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
+// the running goal ends. THPS4 kept offering every goal; a deliberate difference (docs/careers/differences.md).
+// False without a career, for the running goal itself, and with no goal running.
+[[nodiscard]] bool goal_offer_held(uint32_t goal);
+// (round CAREERPHYSICS) The stat (its name's checksum) at stat index `index` (0-9: physics.qb's STATS_*) while the
+// career's stats are the skater's: a career with its own (its entry's stat_names - THPS3's nine: air hangtime ollie
+// speed spin - switch rail_balance lip_balance manual_balance; THPS4's ten, flip_speed at 5) gives its own, 0 for an
+// index it has no stat at; otherwise THUG2's (air run ollie speed spin flip_speed switch rail_balance lip_balance
+// manual_balance).
+[[nodiscard]] uint32_t stat_at(int index);
 // The active career gave goal `goal_id`'s rewards before (false without a career).
 [[nodiscard]] bool reward_given(uint32_t goal_id);
 // The goal counts as won in the active career's progress: beaten now, or rewarded before (false without a career).
@@ -177,6 +206,13 @@ bool cfunc_spend_cash(script::Struct* params, script::Context context); // Porte
 // goal points raised by one (THPS4's TOTAL GOALS, its 100% check: goal_give_rewards' GetNumberOfGoalPoints total), the
 // spendable ones (GoalManager_AddGoalPoint's other count, which buys levels) not.
 bool cfunc_count_won_goal(script::Struct* params, script::Context context);
+// (round GOALFLOW) PortedCareer_GetGoalTotal: the number of goals the active career registers - every goal its entry's
+// levels list - into the script's `goal_total`; false without a career. THPS4's "got all goals" (goal_give_rewards:
+// the 190 goals THPS4 had) is checked against it: the career has fewer (its minigames aren't ported).
+bool cfunc_get_goal_total(script::Struct* params, script::Context context);
+// (round CAREERPHYSICS) PortedCareer_StatNames: stat_list - the stats screen's rows (the active career's own stats, else THUG2's
+// stat_names).
+bool cfunc_stat_names(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).

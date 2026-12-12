@@ -15,7 +15,9 @@
 #include "engine/objects/movable_contact.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/trigger_component.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/walk_hang.h"
+#include "game/skate/ported_career.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
@@ -92,7 +94,7 @@ bool SkaterPhysicsModule::button_pressed(uint32_t button)
     if (skater->is_key_held(button)) {
         return true;
     }
-    const uint32_t window = ftol(static_cast<double>(script::fetch_float(kWallRideWindow)) * kToMilliseconds);
+    const uint32_t window = ftol(static_cast<double>(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
     return static_cast<objects::MoveExecutor*>(trick_)->find_press(checksums::Name{button}, {.ms = window, .mask = kAllBitsSet});
 }
 
@@ -216,6 +218,10 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
 // 0x00507500
 bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
 {
+    // NOT ORIGINAL (round GOALFLOW): no sticker slap in a ported career whose game had none (ported_career.h)
+    if (!ported_career::sticker_slap_allowed()) {
+        return false;
+    }
     if (on_vehicle_ != 0U) {
         int allowed = 0;
         if (!object_of(this)->read_int_tag(kCanWallplant, &allowed)) {
@@ -367,11 +373,11 @@ bool SkaterPhysicsModule::start_wall_ride()
     }
     // Not again within Wall_Ride_Delay of the last ride or plant.
     auto since_ride = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.ride_start))));
-    if (!(static_cast<double>(script::fetch_float(kWallRideDelay)) * kToMilliseconds < since_ride)) {
+    if (!(static_cast<double>(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_ride)) {
         return false;
     }
     auto since_plant = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.plant_end))));
-    if (!(static_cast<double>(script::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
+    if (!(static_cast<double>(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
         return false;
     }
     if (entity()->vel().y > 0.0F && !wall_above_hit()) {
@@ -389,21 +395,21 @@ bool SkaterPhysicsModule::start_wall_ride()
     maths::Vec4 along = {.x = v.x, .y = 0.0F, .z = v.z, .w = v.w};
     along.flatten_onto_plane(flat_wall);
     auto speed = static_cast<float>(length_unrounded(along));
-    if (script::fetch_float(kWallRideMinSpeed) > speed) {
+    if (skater::career_physics::fetch_float(kWallRideMinSpeed) > speed) {
         return false;
     }
     auto facing = static_cast<float>((static_cast<double>(heading.x) * flat_wall.x) +
                                      (static_cast<double>(heading.z) * flat_wall.z) +
                                      (static_cast<double>(heading.y) * flat_wall.y));
-    if (!(-std::sin(static_cast<double>(script::fetch_float(kUpsideDownAngle)) * kRadiansPerDegree) < wall.y)) {
+    if (!(-std::sin(static_cast<double>(skater::career_physics::fetch_float(kUpsideDownAngle)) * kRadiansPerDegree) < wall.y)) {
         return false;
     }
     const float head_on = std::fabs(facing);
-    if (!(std::sin(static_cast<double>(script::fetch_float(kMaxIncidentAngle)) * kRadiansPerDegree) > head_on)) {
+    if (!(std::sin(static_cast<double>(skater::career_physics::fetch_float(kMaxIncidentAngle)) * kRadiansPerDegree) > head_on)) {
         return false;
     }
     object = object_of(this);
-    if (!(std::cos(static_cast<double>(script::fetch_float(kMaxTilt)) * kRadiansPerDegree) <
+    if (!(std::cos(static_cast<double>(skater::career_physics::fetch_float(kMaxTilt)) * kRadiansPerDegree) <
           core::at(object->basis_frame().row, 1).y)) {
         return false;
     }

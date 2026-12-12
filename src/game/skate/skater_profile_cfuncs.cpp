@@ -495,7 +495,13 @@ bool cfunc_award_stat_point(script::Struct* params, script::Context /*context*/)
         params->fetch_int_value(0U, &points, 0);
         profile->add_to_info_471f_c_4d_d(points);
     }
-    script::launch_script(kStatPlayWinSound, nullptr, nullptr, false, nullptr);
+    // NOT ORIGINAL (round GOALFLOW): in a ported career the source game's scripts announce the point themselves (THPS3's
+    // Got_STAT_POINT its "N of 5 Stat Points" - the overlay's ported_career_stat_point_got -, THPS4's goal rewards
+    // thps4_goal_got_stat "You got a stat point"): its AwardStatPoint only counted (THPS3.exe 0x004BCBB0). THUG2's
+    // stat_play_win_sound would show a second message and play THUG2's sound over the game's own.
+    if (ported_career::active_career() == 0U) {
+        script::launch_script(kStatPlayWinSound, nullptr, nullptr, false, nullptr);
+    }
     return true;
 }
 

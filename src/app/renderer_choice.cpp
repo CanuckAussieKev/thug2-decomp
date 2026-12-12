@@ -478,8 +478,7 @@ void read_grass(const Resolution& in_effect)
     const render::vulkan::GrassSettings defaults;
     render::vulkan::set_grass_settings({.on = in_effect.on("grass"),
                                         .density = in_effect.number("grass_density", defaults.density),
-                                        .height = in_effect.number("grass_height", defaults.height),
-                                        .distance = in_effect.number("grass_distance", defaults.distance)});
+                                        .height = in_effect.number("grass_height", defaults.height)});
 }
 
 // NOT ORIGINAL - snow (gpu_vulkan/vulkan_snow.h): a layer over every outdoor level's open ground, its trails and spray

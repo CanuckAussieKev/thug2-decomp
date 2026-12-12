@@ -16,10 +16,12 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/trigger_component.h"
 #include "engine/script/cscript.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/collision_events.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/thaw_bmx.h"
+#include "game/skate/ported_career.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_sound.h"
@@ -96,14 +98,15 @@ void turn_velocity(maths::Vec4& velocity, double angle)
 // 0x00503710
 bool SkaterPhysicsModule::vert_wallplant()
 {
-    // (not original: THAW 0x005D6960 - never a vert wallplant on the bike)
-    if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this)) {
+    // (not original: THAW 0x005D6960 - never a vert wallplant on the bike; round GOALFLOW - nor in a ported career whose
+    // game had no sticker slap, ported_career.h)
+    if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this) || !ported_career::sticker_slap_allowed()) {
         return false;
     }
     // The trick button pressed (or pressed within Wall_Ride_Triangle_Window).
     void* skater = trick_;
     if (!static_cast<objects::MoveExecutor*>(skater)->is_key_held(kTrickKeyName)) {
-        const uint32_t window = ftol(static_cast<double>(script::fetch_float(kWallRideWindow)) * kToMilliseconds);
+        const uint32_t window = ftol(static_cast<double>(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
         if (!static_cast<objects::MoveExecutor*>(trick_)->find_press(checksums::Name{kTrickKeyName},
                                                                      {.ms = window, .mask = kAllButtons})) {
             return false;
@@ -165,7 +168,7 @@ bool SkaterPhysicsModule::vert_wallplant()
 void SkaterPhysicsModule::lean_push_off_wall()
 {
     auto speed = static_cast<float>(length_unrounded(entity()->vel()));
-    if (script::fetch_float(kMinLeanPushSpeed) < speed) {
+    if (skater::career_physics::fetch_float(kMinLeanPushSpeed) < speed) {
         return;
     }
     // Held against a wall to the left or right: a feeler that far out, Skate_wall_lean_push_length after
@@ -184,14 +187,14 @@ void SkaterPhysicsModule::lean_push_off_wall()
         held_time += kUnsignedOffset; // (unsigned)
     }
     auto seconds = static_cast<float>(held_time * kMilliseconds);
-    const float push_time = script::fetch_float(kLeanPushTime);
+    const float push_time = skater::career_physics::fetch_float(kLeanPushTime);
     seconds = std::min(seconds, push_time);
     if (pad->right_side().held_down() != 0U) {
         seconds = -seconds;
     }
-    const double length = script::fetch_float(kLeanPushLength);
+    const double length = skater::career_physics::fetch_float(kLeanPushLength);
     auto reach = static_cast<float>(length * (static_cast<double>(seconds) / push_time));
-    const double height = script::fetch_float(kLeanPushHeight);
+    const double height = skater::career_physics::fetch_float(kLeanPushHeight);
     objects::GameEntity* object = object_of(this);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4& position = entity()->at_point();
@@ -428,7 +431,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     const float angle = deflect_from_wall(normal, &turn, 1.0F);
 
     // Slowed the more head-on the wall is (unless within Wall_Bounce_Dont_Slow_Angle); fast enough, a flail.
-    const double dont_slow = static_cast<double>(script::fetch_float(kDontSlowAngle)) * kRadiansPerDegree;
+    const double dont_slow = static_cast<double>(skater::career_physics::fetch_float(kDontSlowAngle)) * kRadiansPerDegree;
     const double off = std::fabs(angle);
     if (off > dont_slow) {
         maths::Vec4& velocity = entity()->vel();
@@ -438,7 +441,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
         velocity.y = static_cast<float>(keep * velocity.y);
         velocity.z = static_cast<float>(keep * velocity.z);
         velocity.w = static_cast<float>(keep * velocity.w);
-        if (script::fetch_float(kDontFlailSpeed) < speed) {
+        if (skater::career_physics::fetch_float(kDontFlailSpeed) < speed) {
             const uint32_t left_turn = angle < 0.0F ? 1 : 0;
             const bool same =
                 (state_->flag(PoseFlag::kFlipped).on ^ left_turn) == 0; // (flag +0x28 against the turn's side)
@@ -521,7 +524,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     ground_.display_matrix = entity()->basis_frame();
     entity()->vel() *= kWallHitSlowdown;
     collision_events::note_path(this, collision_events::RouteWay::kWallAheadCorner, entry_velocity); // (not original)
-    if (script::fetch_float(kDontFlailSpeed) < moved) {
+    if (skater::career_physics::fetch_float(kDontFlailSpeed) < moved) {
         object_of(this)->post_own_event(kFlailLeft, nullptr);
     }
 }
