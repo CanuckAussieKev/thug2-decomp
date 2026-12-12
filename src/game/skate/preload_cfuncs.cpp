@@ -133,69 +133,75 @@ void get_choose(script::Struct* option, int index)
 
 } // namespace
 
-// 0x005AAFA0: PreloadModels - every vehicle and game object node's model (not "none"; a flag's only in a game of
-// more than one player) loaded and dropped, keeping its data: AllowReplaceTex passed on; unless nocollision, its
-// .col file too; a vehicle's .qb too.
+// One vehicle or game object node's model (not "none"; a flag's only in a game of more than one player) loaded and
+// dropped, keeping its data: AllowReplaceTex passed on; unless nocollision, its .col file too (the only place a
+// model's own collision is loaded: the collision component builds an object's from what this left in the model's
+// asset - collision_component.cpp); a vehicle's .qb too. (The original's PreloadModels loop body, 0x005AAFA0.)
+void preload_node_model(script::Struct* node)
+{
+    if (skip_node(node)) {
+        return;
+    }
+    uint32_t node_class = 0;
+    uint32_t type = 0;
+    node->read_hash_value(kClass, &node_class, 0);
+    node->read_hash_value(kType, &type, 0);
+    if (!is_multiplayer()) {
+        bool flag = false;
+        for (const uint32_t flag_type : kFlagTypes) {
+            flag = flag || type == flag_type;
+        }
+        if (flag) {
+            return;
+        }
+    }
+    if (node_class != kVehicle && node_class != kGameObject) {
+        return;
+    }
+    const char* model = nullptr;
+    if (!node->fetch_text(kModel, &model, 0)) {
+        return;
+    }
+    node->fetch_text(kModel, &model, 1);
+    if (_stricmp("none", model) == 0) {
+        return;
+    }
+    text::Chars path;
+    path = model_path(model, ".mdl");
+    gsl::owner<render::RenderModel*> nx_model = spawn_render_model(1);
+    ingest_mesh(nx_model, path.c_str(), 0, 1, 0, static_cast<uint32_t>(node->has_bare_flag(kAllowReplaceTex)), 0, 1, 0);
+    if (!node->has_bare_flag(kNoCollision)) {
+        const char* file = path.c_str();
+        std::array<char, kNameBytes> name{};
+        std::memcpy(name.data(), file, std::strlen(file) + 1); // (no bound: as the original)
+        text::to_lower_text(name.data());
+        if (std::strstr(name.data(), ".mdl")) {
+            get_base_name(file, name);
+            text::append_unbounded(name.data(), ".col");
+            assets::ResourceRegistry* assets = assets::asset_manager();
+            const bool permanent = assets->get_permanent_by_default();
+            assets->fetch_or_load_resource(name.data(), assets::ResourceKind::kSkinCollision, 0, checksums::hash_from_text(file), false, false, permanent,
+                                           nullptr, nullptr);
+        }
+    }
+    if (node_class == kVehicle) {
+        std::array<char, kNameBytes> script{};
+        get_base_name(path.c_str(), script);
+        text::append_unbounded(script.data(), ".qb");
+        assets::ResourceRegistry* assets = assets::asset_manager();
+        const bool permanent = assets->get_permanent_by_default();
+        assets->fetch_or_load_resource(script.data(), assets::ResourceKind::kNodeArray, 0, 0, false, false, permanent, nullptr, nullptr);
+    }
+    delete_model(nx_model);
+}
+
+// 0x005AAFA0: PreloadModels - every level node's model preloaded (preload_node_model).
 bool cfunc_preload_models(script::Struct* /*params*/, script::Context /*context*/)
 {
     memory::push_mem_profile("PreLoadModels");
     level_nodes::start_node_walk(0);
     for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
-        if (skip_node(node)) {
-            continue;
-        }
-        uint32_t node_class = 0;
-        uint32_t type = 0;
-        node->read_hash_value(kClass, &node_class, 0);
-        node->read_hash_value(kType, &type, 0);
-        if (!is_multiplayer()) {
-            bool flag = false;
-            for (const uint32_t flag_type : kFlagTypes) {
-                flag = flag || type == flag_type;
-            }
-            if (flag) {
-                continue;
-            }
-        }
-        if (node_class != kVehicle && node_class != kGameObject) {
-            continue;
-        }
-        const char* model = nullptr;
-        if (!node->fetch_text(kModel, &model, 0)) {
-            continue;
-        }
-        node->fetch_text(kModel, &model, 1);
-        if (_stricmp("none", model) == 0) {
-            continue;
-        }
-        text::Chars path;
-        path = model_path(model, ".mdl");
-        gsl::owner<render::RenderModel*> nx_model = spawn_render_model(1);
-        ingest_mesh(nx_model, path.c_str(), 0, 1, 0, static_cast<uint32_t>(node->has_bare_flag(kAllowReplaceTex)), 0, 1,
-                    0);
-        if (!node->has_bare_flag(kNoCollision)) {
-            const char* file = path.c_str();
-            std::array<char, kNameBytes> name{};
-            std::memcpy(name.data(), file, std::strlen(file) + 1); // (no bound: as the original)
-            text::to_lower_text(name.data());
-            if (std::strstr(name.data(), ".mdl")) {
-                get_base_name(file, name);
-                text::append_unbounded(name.data(), ".col");
-                assets::ResourceRegistry* assets = assets::asset_manager();
-                const bool permanent = assets->get_permanent_by_default();
-                assets->fetch_or_load_resource(name.data(), assets::ResourceKind::kSkinCollision, 0, checksums::hash_from_text(file), false, false, permanent,
-                                               nullptr, nullptr);
-            }
-        }
-        if (node_class == kVehicle) {
-            std::array<char, kNameBytes> script{};
-            get_base_name(path.c_str(), script);
-            text::append_unbounded(script.data(), ".qb");
-            assets::ResourceRegistry* assets = assets::asset_manager();
-            const bool permanent = assets->get_permanent_by_default();
-            assets->fetch_or_load_resource(script.data(), assets::ResourceKind::kNodeArray, 0, 0, false, false, permanent, nullptr, nullptr);
-        }
-        delete_model(nx_model);
+        preload_node_model(node);
     }
     level_nodes::end_node_walk();
     memory::pop_mem_profile();

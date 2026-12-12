@@ -39,6 +39,7 @@
 #include "game/skate/career.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
 #include "platform/run_log.h"
 
@@ -849,6 +850,18 @@ void as_level_node(script::Struct* node)
     }
 }
 
+// What PreloadModels did for the level's nodes before the career's were added (round FLOATS): the vehicles' and game
+// objects' models with their collision - a model's collision is loaded nowhere else, and a career Vehicle of a model no
+// level node used was made without any (College's parade floats, which the skater fell through). After the prefixes
+// are made: a vehicle model's .qb loaded here is a node array whose loading frees the .qb names' table
+// (NodeTableResource::finish_loading) that the career's prefixes are cut from.
+static void preload_models(const std::vector<script::Struct*>& nodes)
+{
+    for (script::Struct* node : nodes) {
+        commands::preload_node_model(node);
+    }
+}
+
 bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
 {
     uint32_t global = 0;
@@ -881,6 +894,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     std::vector<script::Struct*> added;
     added.reserve(source->extent());
     uint32_t replaced = 0;
+    std::vector<script::Struct*> preload; // (the added and the replaced nodes: preload_models below)
     for (uint32_t i = 0; i < source->extent(); ++i) {
         script::Struct* from = source->struct_at(i);
         uint32_t name = 0;
@@ -898,6 +912,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
             there->get_clear();
             there->append_structure_if_any(from);
             as_level_node(there);
+            preload.push_back(there); // (its model may not be the level node's)
             ++replaced;
             get_log("ported career: career node %08x replaces the level's", name);
             continue;
@@ -909,6 +924,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         if (replaced != 0U) {
             objects::PathManager::sole()->number_paths();
         }
+        preload_models(preload);
         get_log("ported career: %u level nodes replaced, none added", replaced);
         return true;
     }
@@ -923,6 +939,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
         as_level_node(node);
         nodes->set_cell(count, script::Cell::of(node));
         manager->hash_node_in(checksums::Name{array_name}, count, node);
+        preload.push_back(node);
         ++count;
     }
     // (Create / Kill prefix= look the names up in the array's prefix tables: the added nodes get a table of their own,
@@ -950,6 +967,7 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     level_nodes::add_node_array_prefixes(array_name, first_added);
     script::free_script_checksum_names(); // (as finish_loading does once a node array's prefixes are made)
     objects::PathManager::sole()->number_paths();
+    preload_models(preload);
     get_log("ported career: %zu career nodes added to the level's node array (%u nodes now), %u level nodes replaced",
             added.size(), count, replaced);
     // (what the career costs the script pools and heaps, its .qb and nodes loaded: the same lines start_level logs

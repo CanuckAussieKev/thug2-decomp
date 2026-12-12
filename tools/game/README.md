@@ -7,6 +7,10 @@ install (C:\Games\THUG2-1 ... THUG2-4, made by make_workspace.ps1), not the inst
 game at the top works too; tools/game/game_exe.ps1's Resolve-GameFolder - the
 TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/install.ts).
 
+- `node tools/game/career_node_collision.ts [<overlay folder>] [--json]` (round FLOATS) - the ported careers' Vehicle /
+  GameObject nodes whose model's collision depends on the preload (PreloadModels, and PortedCareer_AddNodes for the
+  career's own nodes): per level, the colliding ones whose model no level node preloaded (without collision before the
+  round) and after.
 - `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
   folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
   against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed
