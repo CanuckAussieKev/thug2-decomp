@@ -571,11 +571,9 @@ std::vector<Decl> declarations()
             .pick({c("0.6", "Short"), c("1", t::kMedium), c("1.5", "Long"), c("2.2", "Wild")})
             .need(on("grass"))
             .live(E::kGrass),
-        gfx("grass_distance", K::kNumber, "50")
-            .tab(G::kSurfaces, t::kOptGrassDistance, t::kHelpGrassDistance)
-            .pick({c("30", "30 m"), c("50", "50 m"), c("80", "80 m"), c("120", "120 m")})
-            .need(on("grass"))
-            .live(E::kGrass),
+        // (round CULL2: the distance the blades sank into the ground by - grass is drawn as far as it is seen now,
+        // thinned with the distance)
+        gfx("grass_distance", K::kNumber, "50").retire(t::kRetiredGrassDistance),
         // (snow: a layer over every outdoor level's open ground, its trails, its spray, snow falling - vulkan_snow.h)
         gfx("snow", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptSnow, t::kOptSnowHelp)

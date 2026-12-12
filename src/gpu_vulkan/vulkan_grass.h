@@ -28,17 +28,23 @@
 // rt_brdf.h on the face toward the eye and transmitted from the other. Nothing of the frame's colour is read.
 //
 // A pass, per viewport (its rectangle; split screen: each its own):
-//   1. (the processor) the field's tiles near enough and in view chosen (plan_grass_draws): a tile at distance d (its
-//      box's nearest point) draws its first blades - those whose rank is below grass_keep(d), the tile's blades being in
-//      rank order -, with 3, 2 or 1 segments as it is near, middling or far; at most kGrassMostDrawn blades a view (the
-//      share kept lowered for all when more);
+//   1. (the processor) the field's tiles in view chosen (plan_grass_draws) - no distance (round CULL2: nothing is culled
+//      by distance; grass_distance retired): a tile is left out only when its tallest blade would be under half a pixel
+//      tall at its box's nearest point (the clutter's rule, scatter::clutter_seen - grass_seen). A tile at distance d
+//      draws its first blades - those whose rank is below grass_keep(d), the tile's blades being in rank order -, with
+//      3, 2 or 1 segments as it is near, middling or far; at most kGrassMostDrawn blades a view (the share kept lowered
+//      for all when more). The share kept thins with the distance as the industry's foliage does (fewer, wider
+//      blades covering the same ground): every blade within the near distance - where a blade's root width spans
+//      kGrassLeastPixels -, then (near / d)^kGrassKeepPower of them, each kGrassWidth / that share wide, so the ground
+//      a blade covers x the blades kept is the same at any distance, and the blades a pixel of screen about the same
+//      (a ground's area on screen falls as 1 / d^2);
 //   2. (light, compute) each chosen blade shaped as the draw will shape it, its sun ray traced, its light at its root
 //      and its tip worked out (grass_blade_light is the twin) - kept in a buffer of the blades' light;
 //   3. (draw) the blades as triangle strips, one instance a blade, into the colour and depth (and the upscaler's motion,
 //      when the view is upscaled), depth-tested; each blade shaped by grass_blade_shape (its twin on the processor):
-//        - its height: the base (kGrassBaseHeight x grass_height) x its own (kGrassShortest - kGrassTallest) x the fade
-//          (1 - smoothstep(kGrassFadeStart x distance, distance, d)) x its growth (0 - 1 as the share kept passes its
-//          rank: (keep - rank) / kGrassGrowBand) - far blades sink into the ground;
+//        - its height: the base (kGrassBaseHeight x grass_height) x its own (kGrassShortest - kGrassTallest) x its
+//          growth (0 - 1 as the share kept passes its rank: (keep - rank) / (kGrassGrowBand x keep)) - a blade thinned
+//          out sinks into the ground as its neighbours widen;
 //        - its bend (the tip's move along the ground): its own lean (up to kGrassLean of the height, across its face),
 //          the wind's bend (round W: a blade a cantilever bent by the wind's drag - grass_wind_bend - in the wind at its
 //          tip: the one wind's near the ground x the level's air there (vulkan_air.h) x its gusts, carried downwind
@@ -47,8 +53,8 @@
 //          reach), straight away from it - at most kGrassMostBend of the height in all; the tip as high as the
 //          length left lets it be (the blade keeps its length as it bends);
 //        - its face: its own way turned kGrassFaceCamera of the way toward facing the camera (a blade seen edge-on
-//          shows nothing); its width kGrassWidth at the root, never less than kGrassLeastPixels pixels, to nothing at
-//          the tip, along a quadratic curve from the root, up, to the tip;
+//          shows nothing); its width kGrassWidth / the share kept by the distance (grass_thin) at the root, never less
+//          than kGrassLeastPixels pixels, to nothing at the tip, along a quadratic curve from the root, up, to the tip;
 //        - its colour: its light at the root to its light at the tip along it.
 // Every step is NaN-free.
 namespace render::vulkan {
@@ -60,10 +66,10 @@ inline constexpr float kGrassShortest = 0.55F;  // a blade's own height: this - 
 inline constexpr float kGrassTallest = 1.45F;
 inline constexpr float kGrassWidth = 0.45F; // at the root (world units)
 inline constexpr float kGrassLeastPixels = 0.9F;
-inline constexpr float kGrassNearShare = 0.2F; // every blade kept out to this share of the distance ...
-inline constexpr float kGrassKeepPower = 1.5F; // ... then (near / d)^power of them
-inline constexpr float kGrassGrowBand = 0.08F; // (a share of the ranks: a blade grows in over it)
-inline constexpr float kGrassFadeStart = 0.7F; // the blades sink from this share of the distance to all of it
+// every blade kept out to the near distance (a root kGrassWidth spans kGrassLeastPixels), then (near / d)^power of them:
+// 2, the blades on a pixel of screen about the same at any distance (a ground's area on screen falls as 1 / d^2)
+inline constexpr float kGrassKeepPower = 2.0F;
+inline constexpr float kGrassGrowBand = 0.08F; // (a share of the share kept: a blade grows in over it)
 inline constexpr float kGrassLean = 0.35F;
 // (round W) A blade's bend in the wind: a cantilever of length L under the wind's drag, q = 1/2 rho U^2 C_d w per unit of
 // length, bends its tip d = q L^4 / (8 E I) - a share d / L = kGrassBendCoefficient U^2 L^3 (U m/s, L m), taken as
@@ -101,7 +107,7 @@ inline constexpr uint32_t kGrassMostDrawn = 1500000;
 struct GrassView {
     std::array<std::array<float, 4>, 4> view_projection{}; // D3D's row vectors: clip = (x, y, z, 1) x this
     std::array<float, 3> camera{};
-    float distance = 0.0F;   // world units: where the blades have sunk
+    float full_reach = 0.0F; // world units: every blade kept within (where a root's width spans kGrassLeastPixels)
     float height = 0.0F;     // the base height x grass_height
     float pixel = 0.0F;      // world units a pixel spans at a distance of 1
     float keep_scale = 1.0F; // (lowered when a view has more than kGrassMostDrawn blades)
@@ -111,9 +117,11 @@ struct GrassView {
 };
 [[nodiscard]] GrassView grass_view(const GrassSettings& settings, const rt::ViewDrawn& view, uint32_t height_pixels);
 
-// The share of the blades kept at distance d, and the height left there.
+// The share of the blades kept at distance d by the distance alone (each blade 1 / it wide) and with the view's
+// budget's scale; whether a blade of the tallest kind is at least half a pixel tall at d (scatter::clutter_seen).
+[[nodiscard]] float grass_thin(const GrassView& view, float distance);
 [[nodiscard]] float grass_keep(const GrassView& view, float distance);
-[[nodiscard]] float grass_fade(const GrassView& view, float distance);
+[[nodiscard]] bool grass_seen(const GrassView& view, float distance);
 
 // (round W2) The leaf area the field's blades make a ground area at `density` and `height` (GrassSettings').
 [[nodiscard]] float grass_leaf_area(float density, float height);

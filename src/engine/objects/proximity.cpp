@@ -11,9 +11,11 @@
 #include "engine/memory/mem.h"
 #include "engine/gfx/engine.h"
 #include "engine/gfx/sector.h"
+#include "engine/gfx/viewport.h"
 #include "base/maths/shape_tests.h"
 #include "engine/render/coll_obj.h"
 #include "engine/objects/compositemgr.h"
+#include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
 #include "engine/script/nodes.h"
@@ -61,6 +63,10 @@ constexpr uint32_t kProximityTag = 0x5113F19C;   // ProximObject (a flag)
 constexpr uint32_t kOwnerSectorKey = 0x08470F2E; // (the object's sector, by the node's name)
 constexpr uint32_t kClass = 0x12B4E660;          // class
 constexpr uint32_t kRestart = 0x1806DDF8;        // Restart
+// (NOT ORIGINAL - ProximShownSide: the node's ShownSide, Inside or Outside)
+constexpr uint32_t kShownSide = 0x9CC8A3BF; // ShownSide
+constexpr uint32_t kInside = 0x45010D4B;    // Inside
+constexpr uint32_t kOutside = 0x4A150259;   // Outside
 
 // The skaters by object id (0-31).
 constexpr int kSkaterSlots = 32;
@@ -354,6 +360,15 @@ void nearby_zone_add_node(uint32_t name, bool active)
     params->fetch_float(kRadius, &node->radius(), 0);
     node->set_reach_sq(node->radius() * node->radius());
     params->read_hash_value(kScript, &node->own_script(), 0);
+    // (NOT ORIGINAL - ProximShownSide)
+    uint32_t side = 0;
+    node->set_shown_side(ProximShownSide::kNone);
+    node->set_shown_run(false);
+    if (params->read_hash_value(kShownSide, &side, 0)) {
+        node->set_shown_side(side == kInside    ? ProximShownSide::kInside
+                             : side == kOutside ? ProximShownSide::kOutside
+                                                : ProximShownSide::kNone);
+    }
     node->entity_key() = 0;
     node->entities() = 0;
     node->get_is_within() = 0;
@@ -383,6 +398,19 @@ void proximity_notify(uint32_t mask, Entity* object, const maths::Vec4* point, i
     }
     for (ProximNode* node = manager->head_; node; node = node->succ()) {
         if (!node->active() || node->kind_tag() != type) {
+            continue;
+        }
+        // NOT ORIGINAL - a node that only culls by where the camera is (ProximShownSide): outside a net game its script
+        // runs once, as on its showing side, for the first player it is told of - its things shown from then on,
+        // wherever the camera goes (objects/dormancy.h: nothing is culled by distance). The player isn't held as inside
+        // (a script turning the node off later runs no exit). One player only: the converters read the node's script
+        // as a one-player game takes its branches (InMultiplayerGame false); split screen keeps the original's.
+        if (node->shown_side() != ProximShownSide::kNone && !dormancy_by_distance() && modules::viewport_count() <= 1) {
+            if (!node->shown_run() && node->entity_key() == 0) {
+                node->set_shown_run(true);
+                execute_node_script(manager, node, object, node->shown_side() == ProximShownSide::kInside);
+                node->get_is_within() = 0;
+            }
             continue;
         }
         const bool inside = node->is_within(point);
