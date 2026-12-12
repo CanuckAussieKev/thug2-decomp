@@ -112,6 +112,8 @@ struct State {
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
     career_rewards::Record rewards;                   // the active career's goals whose rewards were given
     int cash = 0;                                     // (round C4CASH) the active career's money
+    bool no_walking = false;       // (round C4SPINE) the active career's game had no walking: THUG2's switch turned on
+    bool thug2_no_walking = false; // the switch as THUG2 had it, put back when the career ends
 };
 
 State& state()
@@ -206,6 +208,20 @@ script::Struct* career_entry(uint32_t career)
     }
     return nullptr;
 }
+
+// (round C4SPINE) Whether a career's source game had walking: its entry's `walking` (0: THPS2 - THPS4's careers,
+// make_menu_level's GAMES_WITHOUT_WALKING; none: it had). A career without plays with THUG2's own no-walking switch on
+// - the global flag FLAG_EXPERT_MODE_NO_WALKING, which THUG2's skater scripts read before every way off the board
+// (tricks.qb SetSkaterGroundTricks / the caveman and manual exits, walking_control.qb) - and puts THUG2's setting back
+// when it ends: one switch, the career's state, so THUG2's modes and the ported levels outside the careers walk.
+bool career_walks(uint32_t career)
+{
+    static const uint32_t kWalking = name_hash("walking");
+    script::Struct* entry = career_entry(career);
+    int walking = 1;
+    return !entry || !entry->fetch_int_value(kWalking, &walking, 0) || walking != 0;
+}
+int no_walking_flag() { return script::fetch_int_value(name_hash("FLAG_EXPERT_MODE_NO_WALKING")); }
 
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
 // (`out` empty) when the career has none of its own - it plays on THUG2's.
@@ -406,6 +422,13 @@ void end_active()
     }
     s.own_stats = false;
     s.thug2.stats->get_clear();
+    if (s.no_walking) {
+        if (!s.thug2_no_walking) {
+            modules::Skate::sole()->career()->un_set_global_flag(no_walking_flag());
+        }
+        get_log("ported career: THUG2's walking setting back (%s)", s.thug2_no_walking ? "no walking" : "walking");
+    }
+    s.no_walking = false;
 }
 
 uint32_t career_param(script::Struct* params)
@@ -546,6 +569,13 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
         put_stats(progress.stats.get());
         get_log("ported career %08x: its stats on the skater (%s), THUG2's put aside (%s)", career,
                 stats_text(progress.stats.get()).c_str(), stats_text(s.thug2.stats.get()).c_str());
+    }
+    s.no_walking = !career_walks(career) && no_walking_flag() > 0;
+    if (s.no_walking) {
+        objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
+        s.thug2_no_walking = info->get_global_flag(no_walking_flag());
+        info->set_global_flag(no_walking_flag());
+        get_log("ported career %08x: its game had no walking - THUG2's no-walking switch on", career);
     }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     return true;
@@ -725,7 +755,7 @@ bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
     return state().career != 0U;
 }
 
-// (round C4REPLAY) Whether a goal can be started from the pause menu's REPLAY GOAL: a ported career is running, no
+// (round C4REPLAY) Whether a goal can be started from the pause menu's VIEW GOALS (REPLAY GOAL until round C4SPINE): a ported career is running, no
 // network game, no competition under way (its heats are a run of their own) and the goal manager lets a goal start (it
 // doesn't while a goal's start is being played).
 static bool can_replay_goals()
@@ -739,7 +769,7 @@ static bool can_replay_goals()
 
 bool cfunc_can_replay_goals(script::Struct* /*params*/, script::Context /*context*/) { return can_replay_goals(); }
 
-// A goal REPLAY GOAL can start: unlocked (THPS4's own unlock rules - the goal manager's latch) and found - beaten, or
+// A goal VIEW GOALS can start: unlocked (THPS4's own unlock rules - the goal manager's latch) and found - beaten, or
 // seen at its giver (the goals screen's NOT FOUND ones are not offered yet).
 static goals::Objective* replayable_goal(uint32_t id)
 {
@@ -765,7 +795,7 @@ bool cfunc_can_replay_goal(script::Struct* params, script::Context /*context*/)
     return replayable_goal(goal_name_param(params)) != nullptr;
 }
 
-// PortedCareer_PickReplayGoal name=<goal id>: the goal the pause menu's REPLAY GOAL chose becomes the career's last goal,
+// PortedCareer_PickReplayGoal name=<goal id>: the goal the pause menu's VIEW GOALS chose becomes the career's last goal,
 // so the game's own retry (the career's RetryCurrentGoal: required tricks, every goal deactivated, the goal started
 // again by the same path as RETRY LAST GOAL) starts it. False - nothing changed - when it can't be replayed now. The
 // reward record (ported_career_goal_won) is not touched: a goal that gave its rewards doesn't give them again.

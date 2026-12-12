@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <array>
 #include <gsl/assert>
 
@@ -158,16 +159,40 @@ void PrefixTable::compact()
 // prefixes, so the gates were never made. The level converter lists the prefixes its scripts pass that aren't THUG2's
 // in the global <node array>_string_prefixes (strings); a node whose name starts with one (any case) is found by it
 // too (a node's whole name too), unless THUG2's own rule already finds it so.
+// The list is found by the array's name - its text, which the names' table holds while the level's file is loaded
+// (NodeTableResource::finish_loading). Nodes added to the array later (a ported career's own, PortedCareer_AddNodes,
+// with the career's file's names) are the same array's: its list is remembered by the array's checksum when first
+// found (round C4SPINE: the career's nodes got none of the level's string prefixes - College's career
+// `create prefix="G_Counter2_PinkElephant"` and the trickspot goal's `trigger_prefix="TRG_G_TS_SpineChecker"` found
+// nothing, so the elephants never appeared and the spine transfers were never counted).
 namespace {
+std::vector<std::pair<uint32_t, uint32_t>>& known_string_prefixes()
+{
+    static core::NoDestroy<std::vector<std::pair<uint32_t, uint32_t>>> known;
+    return known.get();
+}
+
 Array* string_prefixes_of(uint32_t node_array)
 {
+    auto& known = known_string_prefixes();
+    const auto remembered = std::ranges::find(known, node_array, &std::pair<uint32_t, uint32_t>::first);
+    uint32_t global = 0;
     const char* array_name = script::find_script_checksum_name(node_array);
-    if (!array_name || (*array_name == '\0')) {
+    if (array_name && (*array_name != '\0')) {
+        std::string text(array_name);
+        text += "_string_prefixes";
+        global = checksums::hash_from_text(text.c_str());
+        if (remembered == known.end()) {
+            known.emplace_back(node_array, global);
+        } else {
+            remembered->second = global;
+        }
+    } else if (remembered != known.end()) {
+        global = remembered->second;
+    } else {
         return nullptr;
     }
-    std::string global(array_name);
-    global += "_string_prefixes";
-    Array* list = script::fetch_list(global.c_str());
+    Array* list = script::fetch_list(global);
     return (list && list->kind_tag() == script::QbValueKind::kString && list->extent() != 0U) ? list : nullptr;
 }
 

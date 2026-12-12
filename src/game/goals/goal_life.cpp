@@ -445,7 +445,7 @@ bool Objective::get_win()
         }
     }
     if (ported_career::active_career() != 0U && !first_win) {
-        // NOT ORIGINAL (round C4REPLAY): a goal beaten and played again (REPLAY GOAL, RETRY LAST GOAL - the goal was beaten at its start; a trial run is
+        // NOT ORIGINAL (round C4REPLAY): a goal beaten and played again (VIEW GOALS, RETRY LAST GOAL - the goal was beaten at its start; a trial run is
         // one) wins with no reward and no change - it stays beaten. Logged.
         ported_career::goal_won_again(get_objective_key());
     }
