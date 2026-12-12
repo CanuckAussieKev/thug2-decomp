@@ -15,8 +15,15 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   goals back to unplayed; won again, they show their success but give nothing more. A beaten goal can be played again
   (VIEW GOALS, RETRY LAST GOAL) without changing anything.
 - **Ambient speech is held during goals**: while a goal runs, or a goal's intro or success is on screen, only the goal's
-  own giver speaks; the level's other people talk again afterwards. (The source games let any ped's chatter play over
-  a goal's dialogue.)
+  own cast speaks - its giver and the characters the goal's own scripts use (SF's sea lions and shark, the Zoo's
+  gorilla, London's Stompy...); the level's other people talk again afterwards. (The source games let any ped's
+  chatter play over a goal's dialogue.) A goal without a giver - THPS3's two-minute runs - holds nobody's speech.
+- **One goal on offer at a time**: while a goal runs, the other goal givers stay where they are but have no arrow and
+  don't offer their goals; both come back when the goal ends. (THPS4 kept offering every other goal during a goal.)
+- **No sticker slap** for careers of games without it (THPS2, THPS3, THPS4 - it came with THUG1): the air and vert
+  wallplants are off while the career runs.
+- **A stat point shows one message** - the source game's own ("3 of 5 Stat Points", "You got a stat point"), with its
+  sound; THUG2's stat point message isn't added.
 - **No skating tools in career menus**: the pause menu has no level editor, BMX, teleports or debug items in a career,
   and their hotkeys are off.
 - **No walking** for careers of games without it (THPS2, THPS3, THPS4): the skater never steps off the board, as in
@@ -45,6 +52,8 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   points: 48) was already affordable, so their points never paced its level unlocks.
 - **There is no "turning pro"**: the career has no pro status; the tiers above replace it.
 - The goal clock shows for every goal with a time limit, and RETRY LAST GOAL works for every goal, as in THPS4.
+- **"All goals" is the career's own total**: THPS4's "You beat all 190 goals" comes when every goal the career has is
+  won (185 - its minigames and the tour aren't ported) and says that number.
 
 ### Left out
 
@@ -66,6 +75,9 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **The career has its own stats**: it starts the skater with THPS3's custom skater's stats and stat points and keeps
   them in its save; THUG2's stats come back when it ends.
 - **Competitions** end as THPS3's did: the final results, then the run ends.
+- **On-screen messages keep THPS3's own styles** - their place, size, fades and timing (goal_scripts.qb's
+  panel_message_goal...) - in THUG2's nearest fonts (THPS3's title and large fonts as THUG2's title font, its small
+  font as THUG2's small one).
 
 ### Left out
 

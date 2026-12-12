@@ -20,6 +20,7 @@
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/thaw_bmx.h"
+#include "game/skate/ported_career.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_sound.h"
@@ -96,8 +97,9 @@ void turn_velocity(maths::Vec4& velocity, double angle)
 // 0x00503710
 bool SkaterPhysicsModule::vert_wallplant()
 {
-    // (not original: THAW 0x005D6960 - never a vert wallplant on the bike)
-    if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this)) {
+    // (not original: THAW 0x005D6960 - never a vert wallplant on the bike; round GOALFLOW - nor in a ported career whose
+    // game had no sticker slap, ported_career.h)
+    if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this) || !ported_career::sticker_slap_allowed()) {
         return false;
     }
     // The trick button pressed (or pressed within Wall_Ride_Triangle_Window).

@@ -16,6 +16,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/trigger_component.h"
 #include "game/rider/walk_hang.h"
+#include "game/skate/ported_career.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
@@ -216,6 +217,10 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
 // 0x00507500
 bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
 {
+    // NOT ORIGINAL (round GOALFLOW): no sticker slap in a ported career whose game had none (ported_career.h)
+    if (!ported_career::sticker_slap_allowed()) {
+        return false;
+    }
     if (on_vehicle_ != 0U) {
         int allowed = 0;
         if (!object_of(this)->read_int_tag(kCanWallplant, &allowed)) {

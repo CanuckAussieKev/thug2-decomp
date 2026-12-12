@@ -564,6 +564,16 @@ float ModelWidget::layout_stretch(void* view, const maths::Vec4& scale, const ma
     return stretch;
 }
 
+namespace {
+AnchoredModelGate& anchored_model_gate()
+{
+    static AnchoredModelGate gate = nullptr; // (NOT ORIGINAL: set_anchored_model_gate)
+    return gate;
+}
+} // namespace
+
+void set_anchored_model_gate(AnchoredModelGate gate) { anchored_model_gate() = gate; }
+
 void ModelWidget::tick_frame()
 {
     if (is_dead_ || (model_total_ == 0)) {
@@ -691,7 +701,8 @@ void ModelWidget::tick_frame()
         hover.z = static_cast<float>(hover_scale * core::at(basis_frame_.row, 1).z);
         hover.w = static_cast<float>(hover_scale * core::at(basis_frame_.row, 1).w);
     }
-    const bool visible = summed().alpha >= visible_alpha();
+    const bool visible = summed().alpha >= visible_alpha() &&
+                         (anchor_object_ == 0U || anchored_model_gate() == nullptr || anchored_model_gate()(anchor_object_));
     for (int i = 0; i < model_total_; ++i) {
         const ShapeMesh& model = core::at(models_, i);
         if (!model.object) {
