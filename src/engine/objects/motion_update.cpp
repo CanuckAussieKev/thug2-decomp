@@ -442,6 +442,11 @@ bool KinematicsModule::obj_follow_path_linked(script::Struct* params, script::Sc
 // 0x00425290
 bool KinematicsModule::obj_follow_path_stored(script::Struct* /*params*/, script::Script* /*script*/)
 {
+    // (NOT ORIGINAL, round C4ANIMALS: as Obj_LookAtNodeStored - no node stored, Obj_StoreNode run before the object
+    // was on a path, is no path to start; the original started one from the missing node.)
+    if (!level_nodes::node_exists(stored_.node)) {
+        return true;
+    }
     start_path(stored_.node);
     motion_flags_ = (motion_flags_ & ~kMotionMoving) | kMotionFollowingPath;
     return true;

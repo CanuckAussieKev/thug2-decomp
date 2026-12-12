@@ -518,6 +518,13 @@ bool KinematicsModule::obj_look_at_node_linked(script::Struct* params, script::S
 // 0x004267D0
 bool KinematicsModule::obj_look_at_node_stored(script::Struct* params, script::Script* /*script*/)
 {
+    // (NOT ORIGINAL, round C4ANIMALS: no node stored - Obj_StoreNode before the object is on a path stores none, the
+    // path follower's node headed for being 0 - is nothing to look at. The original read through the missing node and
+    // crashed: THPS4's Zoo lions start their trigger script, Zoo_Lion_Walk, with Obj_StoreNode / Obj_LookAtNodeStored
+    // before Obj_FollowPathLinked. Obj_FollowPathStored, the other reader of the stored node, does the same.)
+    if (!level_nodes::node_exists(stored_.node)) {
+        return true;
+    }
     maths::Vec4 pos;
     level_nodes::fetch_place(stored_.node, &pos);
     get_look_at(params, &pos);
