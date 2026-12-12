@@ -67,9 +67,9 @@ export function key(name: string): string {
 }
 
 // script("<name>", function* ...) blocks of a converted .ts: each script's name -> the scripts and commands it runs on
-// its own object (keys): its calls (`yield* Name(`) and the scripts it spawns there (SpawnScript / Obj_SpawnScript
-// N.Name). A name used any other way (a parameter, an event handler, a script run on another object) isn't followed:
-// that ran THPS4's pros' thps4_ped_stand through the skater's exception handlers to load_level.
+// its own object (keys): its calls (`yield* Name(`), the scripts it spawns there (SpawnScript / Obj_SpawnScript
+// N.Name) and its own exception handlers (Obj_SetException scr=). A name used any other way (a parameter, a script run
+// on another object) isn't followed: that ran THPS4's pros' thps4_ped_stand through the skater's handlers to load_level.
 export function scriptNames(source: string): Map<string, Set<string>> {
     const out = new Map<string, Set<string>>();
     const starts = [...source.matchAll(/^script\("([^"]+)"/gm)];
@@ -80,6 +80,7 @@ export function scriptNames(source: string): Map<string, Set<string>> {
             [
                 ...body.matchAll(/\byield\*\s*([A-Za-z_]\w*)\s*\(/g),
                 ...body.matchAll(/\b(?:Obj_)?SpawnScript\(\s*N\.([A-Za-z_]\w*)/g),
+                ...body.matchAll(/\bObj_SetException\(\{[^}]*?\bscr:\s*N\.([A-Za-z_]\w*)/gi),
             ].map((t) => key(t[1]!)),
         );
         const name = key(m[1]!);

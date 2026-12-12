@@ -16,17 +16,22 @@ script("TRG_SpawnerScript", function* (p) {
     yield* SpawnScript(N.Garage_Lighting);
 });
 
-script("TRG_OtherScript", function* (p) {
+script("TRG_HandlerScript", function* (p) {
     yield* Obj_SetException({ ex: N.SkaterInRadius, scr: N.Garage_Lighting });
+});
+
+script("TRG_OtherScript", function* (p) {
+    yield* RunScriptOnObject({ id: N.TRG_Ped, script: N.Garage_Lighting });
 });
 `;
 
-test("scriptNames: a script's calls and the scripts it spawns on its object, nothing else", () => {
+test("scriptNames: a script's calls, the scripts it spawns and its handlers on its object, nothing else", () => {
     const calls = scriptNames(LEVEL_TS);
     assert.ok(calls.get(key("TRG_PedScript"))!.has(key("Garage_Lighting")));
     assert.ok(!calls.get(key("TRG_PedScript"))!.has(key("Ped_Idle")));
     assert.ok(calls.get(key("TRG_SpawnerScript"))!.has(key("Garage_Lighting")));
-    // (an exception handler runs on whatever sets it off: not followed)
+    assert.ok(calls.get(key("TRG_HandlerScript"))!.has(key("Garage_Lighting")));
+    // (a script run on another object: not followed)
     assert.ok(!calls.get(key("TRG_OtherScript"))!.has(key("Garage_Lighting")));
 });
 
@@ -34,7 +39,7 @@ test("scriptsReaching: the scripts that set the model's lights, directly or thro
     const reach = scriptsReaching(scriptNames(LEVEL_TS), LIGHT_COMMANDS);
     assert.deepEqual(
         [...reach].sort(),
-        [key("Garage_Lighting"), key("TRG_PedScript"), key("TRG_SpawnerScript")].sort(),
+        [key("Garage_Lighting"), key("TRG_HandlerScript"), key("TRG_PedScript"), key("TRG_SpawnerScript")].sort(),
     );
 });
 
