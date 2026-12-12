@@ -155,6 +155,8 @@ void freeze_stream(int pause)
     }
 }
 
+bool streams_are_paused() { return streaming_halted(); }
+
 // 0x00451620
 bool load_stream_header(const char* name)
 {

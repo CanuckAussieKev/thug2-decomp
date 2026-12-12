@@ -78,6 +78,7 @@ add_library(thug2_engine STATIC
     audio/music_api.cpp
     audio/music_cfuncs.cpp
     audio/continue_music.cpp
+    audio/music_log.cpp
     gfx/loading_console.cpp
     gfx/loading_dialog.cpp
     gfx/view_cam.cpp

@@ -1181,6 +1181,7 @@ std::vector<Decl> declarations()
         // [debug]
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
+        debug("music_log", K::kSwitch, "0").live(O::kSelf), // (engine/audio/music_log.h)
         debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
         debug("cash_hotkey_amount", K::kNumber, "1000").need(on("cash_hotkey")).restart(t::kRestartStartUp),
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
