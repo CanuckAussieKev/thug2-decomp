@@ -110,12 +110,10 @@ void read_in()
     graphics_options_state().options_.anisotropy = parse_anisotropy(in_effect.integer("anisotropy", 0));
     graphics_options_state().options_.msaa = parse_multisample(in_effect.integer("msaa", 0));
     graphics_options_state().options_.draw_distance_scale_ = parse_scale(in_effect.value("draw_distance_scale").c_str());
-    graphics_options_state().options_.lod_distance_scale_ = parse_scale(in_effect.value("lod_distance_scale").c_str());
     if ((graphics_options_state().options_.anisotropy != 0) || (graphics_options_state().options_.msaa != 0) ||
-        graphics_options_state().options_.draw_distance_scale_ != 1.0F ||
-        graphics_options_state().options_.lod_distance_scale_ != 1.0F) {
-        get_log("graphics options: anisotropy=%d msaa=%d draw_distance_scale=%.3g lod_distance_scale=%.3g",
-                graphics_options_state().options_.anisotropy, graphics_options_state().options_.msaa, graphics_options_state().options_.draw_distance_scale_, graphics_options_state().options_.lod_distance_scale_);
+        graphics_options_state().options_.draw_distance_scale_ != 1.0F) {
+        get_log("graphics options: anisotropy=%d msaa=%d draw_distance_scale=%.3g",
+                graphics_options_state().options_.anisotropy, graphics_options_state().options_.msaa, graphics_options_state().options_.draw_distance_scale_);
     }
 }
 

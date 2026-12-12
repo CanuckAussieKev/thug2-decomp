@@ -22,8 +22,6 @@ inline constexpr const char* kOptMsaa = "Anti-aliasing";
 inline constexpr const char* kOptMsaaHelp = "Smooths jagged edges.";
 inline constexpr const char* kOptDrawDistance = "Draw distance";
 inline constexpr const char* kOptDrawDistanceHelp = "How far you can see.";
-inline constexpr const char* kOptLodDistance = "Object detail distance";
-inline constexpr const char* kOptLodDistanceHelp = "Keeps far objects detailed.";
 inline constexpr const char* kOptMaxFps = "Frame rate";
 inline constexpr const char* kOptMaxFpsHelp = "Smoother motion above 60. The game still plays at 60.";
 inline constexpr const char* kMaxFpsOriginal = "60 (original)";
@@ -511,6 +509,7 @@ inline constexpr const char* kRetiredPhysical = "The light is physical now"; // 
 inline constexpr const char* kRetiredLinearFrame = "Always on now"; // (round F, a linear frame - README)
 inline constexpr const char* kRetiredLightSize = "The sun's and moon's real size now"; // (round S - README)
 inline constexpr const char* kRetiredSunSource = "The clock's sun is the sun now"; // (round S - README)
+inline constexpr const char* kRetiredLodDistance = "Everything in view is drawn now"; // (round NOCULL - README)
 inline constexpr const char* kRetiredMaterials = "Set by the material now"; // (round M, the material table - README)
 inline constexpr const char* kRetiredWaves = "Waves follow the wind and the water now"; // (the physical waves - README)
 // (round U2 - README) the water's reflection is ray traced and denoised with the rest of the light
