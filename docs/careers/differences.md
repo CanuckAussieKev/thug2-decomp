@@ -91,7 +91,6 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 <!-- made by tools/careers_doc.ts from the career's left_out records - don't edit by hand -->
 | Left out | Why | Where (the source game's files) |
 | --- | --- | --- |
-| the hangtime stat | THUG2's skaters have no hangtime stat (its ten: stat_names); the career's stats are THUG2's, run and flip_speed starting at the custom skater's mean | scripts/skater_profile.qb master_skater_list |
 | the stat points' bob and the pros' named points (Possession / Demerit / Mullet... Points) | the pick-ups spin as THPS3's (Obj_RotX 90, Obj_RotZ 250) without the Obj_MoveToRelPos bob; the named points are the pros' and secret skaters' - the custom skater's are Stat Points | scripts/goal_scripts.qb Goal_STAT_POINT, Got_STAT_POINT |
 | deck icons (DECK_ICON1-3) | a deck unlock (GOAL_DECK, the skate shop's new deck), not a goal, and THUG2 has no deck unlock of the kind | scripts/goal_scripts.qb CreateDeckIcon, Goal_Deck_Icon |
 | the pro skaters' own letter lines, trick spots and pick-up sets | THPS3 picks them by its pro (SetUpSkaterDefaults, ProfileEquals trickstyle); THUG2's skaters aren't THPS3's pros - the custom skater's set and the street trick spot are used | scripts/goal_scripts.qb SetUpSkaterDefaults; StartRunScript (ProfileEquals trickstyle) |
