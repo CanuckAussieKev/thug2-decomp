@@ -18,6 +18,7 @@
 #include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
+#include "engine/script/names.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "base/core/ints.h"
@@ -25,6 +26,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "base/maths/vec4.h"
+#include "platform/run_log.h"
 #include <gsl/pointers>
 #include <span>
 
@@ -408,7 +410,10 @@ void proximity_notify(uint32_t mask, Entity* object, const maths::Vec4* point, i
         if (node->shown_side() != ProximShownSide::kNone && !dormancy_by_distance() && modules::viewport_count() <= 1) {
             if (!node->shown_run() && node->entity_key() == 0) {
                 node->set_shown_run(true);
-                execute_node_script(manager, node, object, node->shown_side() == ProximShownSide::kInside);
+                const bool inside = node->shown_side() == ProximShownSide::kInside;
+                get_log("proximity: %s shown for good (its %s side's script run once - nothing culled by distance)",
+                        script::find_checksum_name_or_unknown(node->label()), inside ? "inside" : "outside");
+                execute_node_script(manager, node, object, inside);
                 node->get_is_within() = 0;
             }
             continue;
