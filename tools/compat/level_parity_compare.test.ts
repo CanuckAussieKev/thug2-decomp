@@ -11,6 +11,7 @@ import {
     type LevelSide,
     lineDiff,
     type NodeRec,
+    onlyBackFacesDiffer,
     onlyTriggerFacesDiffer,
     restartChecks,
     scriptRec,
@@ -201,4 +202,22 @@ test("alignLevelKeyed: ours' level-keyed toggles compared under theirs' level pr
     // (the same prefix, or none: as it was)
     assert.equal(alignLevelKeyed(o, { ...t, levelPrefix: "thps4_skateshop" }), o);
     assert.equal(alignLevelKeyed(o, side("thugpro", [])), o);
+});
+
+test("onlyBackFacesDiffer: theirs lacks the back of a two-sided face and keeps the front (round RAILFACES)", () => {
+    const vertices = [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+    ];
+    const f = (flags: number, a: number, b: number, c: number) => [flags, 0, a, b, c];
+    const ours = { vertices, faceList: [f(0x1100, 0, 1, 2), f(0x1100, 0, 2, 1), f(0x1100, 0, 1, 3)] };
+    assert.equal(onlyBackFacesDiffer(ours, { vertices, faceList: [ours.faceList[0]!, ours.faceList[2]!] }), true);
+    // a one-sided face gone whole: not the rule's
+    assert.equal(onlyBackFacesDiffer(ours, { vertices, faceList: [ours.faceList[0]!, ours.faceList[1]!] }), false);
+    // both sides gone: not the rule's
+    assert.equal(onlyBackFacesDiffer(ours, { vertices, faceList: [ours.faceList[2]!] }), false);
+    // identical: nothing differs
+    assert.equal(onlyBackFacesDiffer(ours, ours), false);
 });

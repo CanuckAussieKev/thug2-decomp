@@ -1332,6 +1332,48 @@ export function onlyTriggerFacesDiffer(
     return differ > 0;
 }
 
+// Faces by their corners in cyclic order (from the smallest corner on, so the winding counts), with flags and terrain.
+function windedKeys(c: {
+    vertices: readonly (readonly number[])[];
+    faceList: readonly (readonly number[])[];
+}): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const f of c.faceList) {
+        const corners = [f[2]!, f[3]!, f[4]!].map((i) => (c.vertices[i] ?? []).map((v) => v.toFixed(2)).join(","));
+        const at = corners.indexOf([...corners].sort()[0]!);
+        const k = `${f[0]}|${f[1]}|${[...corners.slice(at), ...corners.slice(0, at)].join(";")}`;
+        out.set(k, (out.get(k) ?? 0) + 1);
+    }
+    return out;
+}
+
+// The one-sided surfaces THUGPRO's conversion made of two-sided ones (round RAILFACES, the user 2026-12-12: empirically
+// wrong against the source games, never followed - in no mode): true when the faces ours has and theirs lacks are all
+// solid (not trigger, not non-collidable) and each has its reverse winding, with the same flags, in theirs - THUGPRO took
+// one side away and kept the other - and theirs has no face ours lacks. This is the rule thug2-thugpro-compat's
+// hand_edits.ts backFacesKept applies when it declines such a removal; the differences left are what no rule decided.
+export function onlyBackFacesDiffer(
+    x: { vertices: readonly (readonly number[])[]; faceList: readonly (readonly number[])[] },
+    y: { vertices: readonly (readonly number[])[]; faceList: readonly (readonly number[])[] },
+): boolean {
+    const a = windedKeys(x);
+    const b = windedKeys(y);
+    let differ = 0;
+    for (const [k, n] of a) {
+        const missing = n - (b.get(k) ?? 0);
+        if (missing <= 0) continue;
+        const [flags, terrain, ring] = k.split("|") as [string, string, string];
+        if ((Number(flags) & 0x50) !== 0) return false;
+        const corners = ring.split(";").reverse();
+        const at = corners.indexOf([...corners].sort()[0]!);
+        const reverse = `${flags}|${terrain}|${[...corners.slice(at), ...corners.slice(0, at)].join(";")}`;
+        if (!b.has(reverse)) return false;
+        differ += missing;
+    }
+    for (const [k, n] of b) if (n > (a.get(k) ?? 0)) return false;
+    return differ > 0;
+}
+
 export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     const item = "collision (the world each machine simulates its skater on)";
     if (!o.col || !t.col)
@@ -1417,6 +1459,7 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
     // one-sided trigger walls, which the user rated empirically wrong and not physical (2026-12-08: the original's form
     // is kept, online too - nothing of a local trigger reaches the other machine)
     const triggerOnly: number[] = [];
+    const backOnly: number[] = []; // objects that differ only in sides THUGPRO took off two-sided faces (onlyBackFacesDiffer)
     const netEnabled = (s: LevelSide, h: number) => byName(sideNodes(s)).get(h)?.flags.has(K.NetEnabled) === true;
     let maxDelta = 0;
     const bits = new Map<number, number>(); // face flag bit -> faces that differ in it
@@ -1431,6 +1474,10 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
         if (x.digest === y.digest) continue;
         if (!netEnabled(o, h) && !netEnabled(t, h) && onlyTriggerFacesDiffer(x, y)) {
             triggerOnly.push(h);
+            continue;
+        }
+        if (onlyBackFacesDiffer(x, y)) {
+            backOnly.push(h);
             continue;
         }
         changed++;
@@ -1489,6 +1536,15 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
                     ", ",
                 )}${triggerOnly.length > 6 ? " ..." : ""}): what their triggers run stays on the machine that triggers them`,
         );
+    if (backOnly.length)
+        detail.push(
+            `empirically wrong, original kept (round RAILFACES): ${backOnly.length} objects differ only in the back faces of two-sided surfaces THUGPRO took off (${backOnly
+                .slice(0, 6)
+                .map((h) => nm(o, h))
+                .join(
+                    ", ",
+                )}${backOnly.length > 6 ? " ..." : ""}): the source game stops a skater from both sides, so ours does too`,
+        );
     const FLAG_NAMES: Record<number, string> = {
         1: "skatable",
         2: "not skatable",
@@ -1530,6 +1586,15 @@ export function collisionCheck(o: LevelSide, t: LevelSide): Check {
         s.world
             ? `${(s === o ? a : b).size} objects in a network game (${s.col!.objects.size} in the file)`
             : `${s.col!.objects.size} objects, ${s.col!.bytes} bytes`;
+    if (o.world && only + onlyT + changed === 0 && backOnly.length)
+        return check(
+            item,
+            "benign",
+            text(o),
+            text(t),
+            `empirically wrong, original kept: ${backOnly.length} objects differ only in the back faces of two-sided surfaces THUGPRO took off (a known difference by rule, not an entry)${triggerOnly.length ? `; ${triggerOnly.length} more only in non-collidable trigger faces` : ""}: the source game's skater is stopped from both sides, and the original two-sided form is kept on purpose, in every mode`,
+            detail,
+        );
     if (o.world && only + onlyT + changed === 0 && triggerOnly.length)
         return check(
             item,

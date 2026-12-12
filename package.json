@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "thug2-level-converter-core": "git+https://git@github.com/CanuckAussieKev/thug2-level-converter-core.git#5c076e7a5e2cb68573621c82d38b344f8e067941",
-    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#8124266ed6ae2a10601a5d992f2f994fb5d68eab"
+    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#129e55af34a6da13751f1cfd185df790362c4041"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
