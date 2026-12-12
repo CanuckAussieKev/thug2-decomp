@@ -8,8 +8,9 @@ namespace objects {
 // original's dormancy: suspend_component.h's suspend_task, wants_animating, refresh_shown_state) - only in a net game
 // (online or LAN), where it stays the original's for fairness with original players. Elsewhere every object is updated
 // and animated on every step whatever the camera, the window or the settings (distance 0, never far: the simulation the
-// same for every player and every replay), and only the drawing culls - by its view and lod_dist2
-// (render_pc/draw_range.h). The decision (2026-11-17): peds, traffic and most animated level objects are
+// same for every player and every replay), and the drawing culls by its view only: nothing is hidden or thinned by its
+// distance to the camera (round NOCULL - a model, a particle system, the clutter: drawn wherever it is in view, up to
+// the far plane; a level's DistanceClipping is that far plane). The decision (2026-11-17): peds, traffic and most animated level objects are
 // AbsentInNetGames anyway (docs/design/simulation-rate.md "Objects' dormancy").
 bool dormancy_by_distance();
 // NOT ORIGINAL - the simulation check's guard of the net-game rule (tools/game/sim_check.ts, sim_reference/net): with

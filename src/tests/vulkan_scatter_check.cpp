@@ -49,7 +49,6 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
-#include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/scatter.h"
 #include "gpu_vulkan/gpu_vulkan.h"
@@ -830,62 +829,61 @@ std::shared_ptr<scatter::Scatter> item_field(int tiles, int per_side, float tile
     return field;
 }
 
-// The clutter follows the game's rule for its small objects: every item at its full size within lod_dist2 (1,500 units)
-// x lod_distance_scale, none thinned; beyond only sub-pixel items left out.
+// The clutter follows the game's rule for what is drawn (round NOCULL): every item in view at its full size at any
+// distance, none thinned; only sub-pixel items (under kClutterLeastPixels tall) left out.
 void check_clutter_lod(Tally* tally)
 {
     text::print("the clutter's distance:\n");
-    tally->check(vk::kClutterLodDistance == 1500.0F && vk::clutter_range(1.0F) == 1500.0F &&
-                     vk::clutter_range(2.0F) == 3000.0F && vk::clutter_range(0.5F) == 750.0F,
-                 text::format("the range: the game's default lod_dist2 (%.0f) x lod_distance_scale (2: %.0f)",
-                              static_cast<double>(vk::clutter_range(1.0F)), static_cast<double>(vk::clutter_range(2.0F))));
     constexpr float kFocal = kVerticalScale * 720.0F; // (1440 lines)
     constexpr float kPebble = 3.0F;
-    const float range = vk::clutter_range(1.0F);
-    tally->check(vk::clutter_drawn(kPebble, 10.0F, range, kFocal) && vk::clutter_drawn(kPebble, range - 1.0F, range, kFocal) &&
-                     !vk::clutter_drawn(kPebble, range, range, kFocal),
-                 "a pebble drawn from the camera to the range, not at it");
-    // the switch to nothing by size happens below kClutterLeastPixels (sub-pixel), at any range
-    const float far_range = vk::clutter_range(8.0F);
     const float gone = kPebble * kFocal / vk::kClutterLeastPixels;
-    tally->check(vk::clutter_drawn(kPebble, gone * 0.99F, far_range, kFocal) &&
-                     !vk::clutter_drawn(kPebble, gone * 1.01F, far_range, kFocal) && vk::kClutterLeastPixels < 1.0F,
-                 text::format("lod_distance_scale 8: a %.0f-unit pebble leaves at %.0f units, %.2f pixels tall",
+    tally->check(vk::clutter_drawn(kPebble, 10.0F, kFocal) && vk::clutter_drawn(kPebble, 1500.0F, kFocal) &&
+                     vk::clutter_drawn(kPebble, gone * 0.9F, kFocal) && gone > 1500.0F,
+                 text::format("a pebble drawn from the camera on - past the old range (1,500 units) to %.0f - no "
+                              "distance cut-off",
+                              static_cast<double>(gone * 0.9F)));
+    tally->check(vk::clutter_drawn(kPebble, gone * 0.99F, kFocal) && !vk::clutter_drawn(kPebble, gone * 1.01F, kFocal) &&
+                     vk::kClutterLeastPixels < 1.0F,
+                 text::format("a %.0f-unit pebble leaves at %.0f units, %.2f pixels tall (sub-pixel)",
                               static_cast<double>(kPebble), static_cast<double>(gone),
                               static_cast<double>(vk::kClutterLeastPixels)));
-    // the plan: every tile in view and within the range, whole (no item thinned)
+    // the plan: every tile in view whose tallest item is at least kClutterLeastPixels tall there, whole (none thinned)
     constexpr int kTiles = 8;
     constexpr int kPerSide = 10;
     constexpr float kTile = 500.0F;
     const auto field = item_field(kTiles, kPerSide, kTile, kPebble);
     const render::rt::ViewDrawn view_drawn =
         view_of({.eye = {0.0F, 70.0F, -50.0F}, .at = {0.0F, 0.0F, 800.0F}, .width = 2560, .height = 1440});
-    for (const float scale : {1.0F, 2.0F, 4.0F}) {
+    for (const float lens : {1.0F, 0.25F, 0.02F}) {
         vk::ScatterView view = vk::scatter_view(view_drawn);
-        view.range = vk::clutter_range(scale);
+        view.focal_pixels *= lens;
         uint32_t expected = 0;
         for (const scatter::Tile& tile : field->tiles) {
             scatter::Scatter one;
             one.items = field->items;
             one.tiles = {tile};
-            vk::ScatterView everywhere = view;
-            everywhere.range = 1.0e9F;
+            vk::ScatterView any_size = view;
+            any_size.focal_pixels = 0.0F; // (no size test: the frustum alone)
             uint32_t in_view = 0;
-            (void)vk::plan_clutter_draws(one, everywhere, &in_view);
+            (void)vk::plan_clutter_draws(one, any_size, &in_view);
             float sum = 0.0F;
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 const float c = core::at(view.camera, axis);
                 const float d = c - std::clamp(c, core::at(tile.low, axis), core::at(tile.high, axis));
                 sum += d * d;
             }
-            expected += in_view == tile.item_count && std::sqrt(sum) < view.range ? tile.item_count : 0;
+            const float tallest = core::at(tile.high, 1) - core::at(tile.low, 1);
+            expected += in_view == tile.item_count && vk::clutter_drawn(tallest, std::sqrt(sum), view.focal_pixels)
+                            ? tile.item_count
+                            : 0;
         }
         uint32_t planned = 0;
         (void)vk::plan_clutter_draws(*field, view, &planned);
         tally->check(planned == expected && planned > 0,
-                     text::format("lod_distance_scale %.0f: %u items planned, every one of the tiles in view within %.0f "
-                                  "(%u)",
-                                  static_cast<double>(scale), planned, static_cast<double>(view.range), expected));
+                     text::format("a focal length of %.0f pixels: %u items planned, every one of the tiles in view whose "
+                                  "items are at least %.1f pixels tall (%u)",
+                                  static_cast<double>(view.focal_pixels), planned,
+                                  static_cast<double>(vk::kClutterLeastPixels), expected));
     }
 }
 
@@ -1646,23 +1644,17 @@ void measure_cost(render::Gpu& gpu, Tally* tally)
         constexpr double kBudget = 1.0; // ms: the pass's share of a 144 Hz frame
         tally->check(std::isfinite(whole) && whole > 0.0 && whole < kBudget,
                      text::format("every decal of the field drawn in %.3f ms (under %.1f)", whole, kBudget));
-        // (the clutter-LOD round) a field of items, a pebble every 10 units, from a skater's eye at its edge: every item
-        // within the range drawn at full size (the default range, then lod_distance_scale's most, 8)
+        // (the clutter-LOD round; round NOCULL: no range) a field of items, a pebble every 10 units, from a skater's eye
+        // at its edge: every item in view drawn at full size down to sub-pixel, at any distance
         vk::set_scatter_settings({.decals = false, .decal_density = 1.0F, .clutter = true, .clutter_density = 1.0F});
         constexpr int kItemTiles = 24;    // a side: 500-unit tiles, 12,000 units
         constexpr int kItemsPerSide = 50; // an item every 10 units
         vk::scatter_sink().set_scatter(item_field(kItemTiles, kItemsPerSide, 500.0F, 3.0F));
-        for (const float scale : {1.0F, 8.0F}) {
-            render::graphics_options::get_pull().lod_distance_scale_ = scale;
-            const double items = timed(edge);
-            text::print("the clutter's cost at lod_distance_scale %.0f: %.3f ms at %ux%u (%u items planned, range %.0f)\n",
-                        static_cast<double>(scale), items, kBigWidth, kBigHeight, vk::clutter_last_items(),
-                        static_cast<double>(vk::clutter_range(scale)));
-            tally->check(std::isfinite(items) && items > 0.0 && items < kBudget,
-                         text::format("the item field at lod_distance_scale %.0f in %.3f ms (under %.1f)",
-                                      static_cast<double>(scale), items, kBudget));
-        }
-        render::graphics_options::get_pull().lod_distance_scale_ = 1.0F;
+        const double items = timed(edge);
+        text::print("the clutter's cost with no distance cut-off: %.3f ms at %ux%u (%u items planned)\n", items,
+                    kBigWidth, kBigHeight, vk::clutter_last_items());
+        tally->check(std::isfinite(items) && items > 0.0 && items < kBudget,
+                     text::format("the item field in %.3f ms (under %.1f)", items, kBudget));
     }
     release(gpu, targets);
     vkDestroyQueryPool(state.context.device(), pool, nullptr);

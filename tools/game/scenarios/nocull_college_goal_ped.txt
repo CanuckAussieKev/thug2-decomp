@@ -1,0 +1,25 @@
+# (round NOCULL) frame_bench.ts --front-end --levels sch: THPS4's career begun by its menu script, College chosen, the
+# skater and the camera put where the user's screenshot of a goal ped's arrow without its ped was taken (the street by
+# the Colosseum, the ped ~1,800 units ahead): a capture there, then the camera held - every window between two
+# `echo bench spot` marks (the log's gpu pass and frame-profile lines between them). The ped must be drawn under its
+# arrow at this distance (nothing culled by distance - objects/dormancy.h).
+waitfor ready 300
+run newfe_ported_career_begin career=0xba4a27d1
+waitfor menu newfe_ported_career_vmenu
+choose newfe_ported_career_vmenu
+waitfor level sch 600
+wait 300
+console seed 1
+wait 120
+teleport 1000.0 -418.1 3132.1 69.9
+wait 90
+camera 866.0 -340.7 3085.9 0.930 -0.179 0.321
+wait 240
+capture 1 nocull_goal_street
+echo bench spot goal-street begin
+wait 900
+echo bench spot goal-street end
+camera 1768.6 -340.7 3242.8 0.973 -0.174 0.151
+wait 120
+capture 1 nocull_goal_street_near
+camera off

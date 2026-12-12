@@ -60,7 +60,7 @@ void load_graphics_settings()
     settings_state().blur_disabled_ = in_effect.on("DisableBlur");
     // (NOT ORIGINAL: engine/gfx/occlusion.h)
     occlusion_off() = !in_effect.on("OcclusionCulling");
-    // (NOT ORIGINAL: anisotropy, msaa, draw_distance_scale, lod_distance_scale - engine/gfx/graphics_options.h)
+    // (NOT ORIGINAL: anisotropy, msaa, draw_distance_scale - engine/gfx/graphics_options.h)
     graphics_options::read_in();
 }
 

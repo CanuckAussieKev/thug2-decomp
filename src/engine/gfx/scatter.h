@@ -290,17 +290,22 @@ struct MeshVertex {
 // --- the clutter in the rays (round PG; scatter_rays.cpp) ------------------------------------------------------------
 // The clutter is an instanced mesh in the ray-traced scene as in the raster (UE's instanced static meshes, RTX Remix's
 // instances): one bottom-level structure per item kind's part (kRayParts: each kind's body; a can's printed label its
-// own), an instance per item within the game's LOD distance of its small objects (kClutterLodDistance x [Graphics]
-// lod_distance_scale - the raster's range) - an occluder for the light rays and a surface for the secondary rays; never
+// own), an instance per item the raster draws from the first view (at least kClutterLeastPixels tall there, at any
+// distance - round NOCULL: nothing is culled by distance) - an occluder for the light rays and a surface for the secondary rays; never
 // a camera ray's (rt::kDrawnApart). Its proxy for the rays: the item's mesh as the raster places it - its tilt, turn,
 // size and a pebble's own proportions - without the wind's bend (a few units at most, on a leaf's edge or a weed's
 // stem), and its material a flat colour (kRayShades of each part: the item's own colour by its colour hash, the
 // raster's own_colour at the shade's middle) - no texture, as the raster has none.
 
-// The game's lod_dist2 for an object that names none (engine/objects/suspend_component.cpp: lod_dist1's 50 feet + 75
-// feet, in inches - world units): the distance its small level objects are drawn to - x [Graphics] lod_distance_scale
-// (graphics_options::get_scaled), the raster's and the rays' range alike.
-inline constexpr float kClutterLodDistance = (50.0F + 75.0F) * 12.0F;
+// An item's height on screen (pixels) below which it is left out - sub-pixel, so it never pops - the raster's and the
+// rays' one rule (round NOCULL: no distance; it was the game's lod_dist2 for small objects x lod_distance_scale).
+inline constexpr float kClutterLeastPixels = 0.5F;
+// Whether an item `height` tall (world units) at `distance` is drawn with `focal_pixels` (the projection's y scale x
+// half the view's height): at least kClutterLeastPixels tall on screen.
+[[nodiscard]] inline bool clutter_seen(float height, float distance, float focal_pixels)
+{
+    return height * focal_pixels >= kClutterLeastPixels * distance;
+}
 
 inline constexpr uint32_t kRayParts = kItemKinds + 1; // each kind's body, then the can's label
 inline constexpr uint32_t kRayCanLabel = kItemKinds;
@@ -320,9 +325,10 @@ inline constexpr uint32_t kRayShades = 4;             // an item's colour hash i
 // kItemVertexBody - a pebble's proportions, the tilt about its x, the turn about y, its size, its root) without the
 // wind's bend.
 [[nodiscard]] std::array<std::array<float, 4>, 3> ray_item_transform(const Item& item);
-// The items whose instances are in the frame's scene: every one within `range` of `camera` (tiles beyond it skipped
-// whole), in the scatter's order.
-void ray_items(const Scatter& made, const Vec3& camera, float range, std::vector<uint32_t>* out);
+// The items whose instances are in the frame's scene: every one the raster would draw from `camera` with
+// `focal_pixels` (clutter_seen, the frustum aside - tiles whose tallest item is too small skipped whole; none when
+// focal_pixels isn't above 0), in the scatter's order.
+void ray_items(const Scatter& made, const Vec3& camera, float focal_pixels, std::vector<uint32_t>* out);
 
 // --- the backend -------------------------------------------------------------------------------------------------
 

@@ -176,7 +176,7 @@ layout(std140, set = 0, binding = 4) uniform Params {
     mat4 vp;               // D3D's row-vector matrix as stored: vp * v is its v x M
     mat4 vp_before;        // the frame before's, unjittered (the motion)
     vec4 camera;           // xyz; w: the wind's clock (seconds)
-    vec4 lod;              // x: the clutter's range; y: the focal length (pixels); z, w: unused
+    vec4 lod;              // y: the focal length (pixels); x, z, w: unused
     vec4 rect;             // the viewport: x, y, width, height (pixels)
     vec4 offsets;          // x, y: Direct3D 9's half pixel (1 / the size); z, w: the jitter (clip space)
     vec4 depth_projection; // P22, P32, P23, P33
@@ -340,7 +340,7 @@ const uint KIND_WEED = 3u;
 const uint KIND_PEBBLE = 4u;
 
 // (vulkan_scatter.h clutter_drawn's twin)
-bool drawn_at(float height, float d) { return d < p.lod.x && height * p.lod.y >= LEAST_PIXELS * d; }
+bool drawn_at(float height, float d) { return height * p.lod.y >= LEAST_PIXELS * d; }
 )";
 
 // (round W2) The sun's visibility: each chosen item's ray toward the sun or the moon from just above its root (ray
@@ -763,7 +763,6 @@ ScatterView scatter_view(const rt::ViewDrawn& view)
         }
     }
     made.camera = view.camera.position;
-    made.range = clutter_range(graphics_options::get_pull().lod_distance_scale_);
     constexpr std::size_t kRowY = 1;
     made.focal_pixels = core::at(core::at(view.camera.projection, kRowY), kRowY) *
                         static_cast<float>(core::at(view.rect, 3)) * 0.5F;
@@ -772,14 +771,9 @@ ScatterView scatter_view(const rt::ViewDrawn& view)
     return made;
 }
 
-float clutter_range(float lod_distance_scale)
+bool clutter_drawn(float height, float distance, float focal_pixels)
 {
-    return graphics_options::get_scaled(kClutterLodDistance, lod_distance_scale);
-}
-
-bool clutter_drawn(float height, float distance, float range, float focal_pixels)
-{
-    return distance < range && height * focal_pixels >= kClutterLeastPixels * distance;
+    return scatter::clutter_seen(height, distance, focal_pixels);
 }
 
 float decal_weight(const scatter::DecalVertex& vertex)
@@ -889,7 +883,7 @@ std::vector<ScatterDraw> clutter_draws_at(const scatter::Scatter& made, const Sc
     for (const scatter::Tile& tile : made.tiles) {
         const float closest = distance_to_box(tile, view.camera);
         const float tallest = core::at(tile.high, 1) - core::at(tile.low, 1);
-        if (tile.item_count == 0 || closest >= view.range ||
+        if (tile.item_count == 0 ||
             (view.focal_pixels > 0.0F && tallest * view.focal_pixels < kClutterLeastPixels * closest) ||
             outside_view(tile, view, kItemReach)) {
             last_whole = false;
@@ -1562,7 +1556,7 @@ ParamsBlock params_for(const Backend& state, const ViewPlan& plan, const rt::Vie
     }
     block.camera = {core::at(plan.shape.camera, 0), core::at(plan.shape.camera, 1), core::at(plan.shape.camera, 2),
                     plan.shape.seconds};
-    block.lod = {plan.shape.range, plan.shape.focal_pixels, 0.0F, 0.0F};
+    block.lod = {0.0F, plan.shape.focal_pixels, 0.0F, 0.0F};
     block.rect = {static_cast<float>(core::at(plan.rect, 0)), static_cast<float>(core::at(plan.rect, 1)),
                   static_cast<float>(core::at(plan.rect, 2)), static_cast<float>(core::at(plan.rect, 3))};
     block.offsets = {core::at(plan.rect, 2) != 0 ? 1.0F / static_cast<float>(core::at(plan.rect, 2)) : 0.0F,
