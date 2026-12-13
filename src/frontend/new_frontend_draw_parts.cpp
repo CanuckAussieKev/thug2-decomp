@@ -14,6 +14,7 @@
 #include <vector>
 #include "frontend/new_frontend_model.h"
 #include "frontend/new_frontend_text.h"
+#include "frontend/new_frontend_style.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "base/core/checked_index.h"
@@ -34,6 +35,12 @@ namespace {
 // The back arrow and its hit box in the header, and the gap before the title after it.
 constexpr float kBackHitPad = 6.0F;
 constexpr float kBackLabelGap = 16.0F;
+constexpr float kLevelWashWidth = 160.0F; // (the pause column's wash in the level's colour, toward its edge)
+constexpr float kLevelWashAlpha = 0.10F;
+constexpr float kLevelPrintAlpha = 0.14F; // (the level's picture under the pause column)
+constexpr float kLevelEdgeWidth = 3.0F;   // (and the edge's line)
+constexpr float kLevelEdgeAlpha = 0.7F;
+constexpr float kStickerLift = 8.0F; // (the title's sticker starts this far above the header's line: it overlaps the rule)
 
 constexpr float kMainRowLineHeight = 0.92F;
 constexpr float kMainRowPadTop = 2.0F;
@@ -88,6 +95,7 @@ float get_header(Ctx& ctx, maths::Vec2 top_right, const char* left_text, bool ba
 {
     const float top = top_right.y;
     const float right = top_right.x;
+    const int start = ctx.dl->VtxBuffer.Size;
     Style style = mono12(kMuted);
     const float line_h = 1.3F;
     const float base = datum(style, *ctx.f, ctx.f->get_y(top), line_h);
@@ -101,9 +109,11 @@ float get_header(Ctx& ctx, maths::Vec2 top_right, const char* left_text, bool ba
         ctx.get_hit(Hit::Kind::kBack, 0, kColumnLeft - kBackHitPad, top - kBackHitPad,
                     kColumnLeft + (w / ctx.f->scale()) + kBackHitPad, top + (kNoteTextSize * line_h) + kBackHitPad);
         x += w + ctx.f->current_s(kBackLabelGap);
-        style.colour = kPaper;
     }
-    draw_text(ctx.dl, style, *ctx.f, {.x = x, .y = base}, left_text);
+    // (round GAMEUI: the screen's title a sticker slapped on over the rule - the display face on the skin's paper)
+    if (left_text != nullptr && *left_text != '\0') {
+        sticker(ctx, left_text, {.x = ctx.f->design_x(x), .y = top - kStickerLift}, 0.0F, 1.0F);
+    }
     if (right_text && (*right_text != '\0')) {
         const Style right_style = mono12(kMuted);
         draw_text(ctx.dl, right_style, *ctx.f,
@@ -113,43 +123,71 @@ float get_header(Ctx& ctx, maths::Vec2 top_right, const char* left_text, bool ba
     ctx.dl->AddRectFilled(ImVec2(ctx.f->get_x(kColumnLeft), ctx.f->get_y(rule)),
                           ImVec2(ctx.f->get_x(right), ctx.f->get_y(rule) + std::max(1.0F, ctx.f->current_s(1.0F))),
                           get_col(kRule));
+    enter_since(ctx, start, 0);
     return rule + 1.0F;
 }
 
+// (round GAMEUI) The selection is a strip of tape in the skin's accent - torn ends, grit through it - slapped behind the
+// name; the row snaps over with the skin's bounce (the amount past 1 and back), tilts by the skin's degrees and grows a
+// touch. A row with an `order` comes in with the screen: slammed from the left, staggered after the rows above it.
 void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* marker, const char* label, RowLook look)
 {
     const float amount = look.amount;
     const uint32_t cut_colour = look.cut;
     const bool dim = look.dim;
+    const style::Skin& skin = style::skin();
+    if (look.order >= 0 && style::entrance(ctx.opened, look.order).alpha <= kVisibleThreshold) {
+        return;
+    }
     ImDrawList* dl = ctx.dl;
     const int start = dl->VtxBuffer.Size;
     const float line_top = top + rs.row_pad_top_;
     const float line_h = rs.name.css * rs.line_height_;
     const float base = datum(rs.name, *ctx.f, ctx.f->get_y(line_top), rs.line_height_);
     const float width = get_measure(rs.name, *ctx.f, label);
+    const float shown = std::clamp(amount, 0.0F, 1.0F);
     if (amount > kVisibleThreshold) {
         const float x0 = ctx.f->get_x(rs.cut_left_);
         float x1 = ctx.f->get_x(rs.text_x_) + width + ctx.f->current_s(rs.cut_right_pad_);
-        x1 = x0 + ((x1 - x0) * amount); // (the cut snaps out from the left)
-        get_cut(dl,
-                {.x0 = x0,
-                 .y0 = ctx.f->get_y(line_top + (line_h * rs.cut_top_)),
-                 .x1 = x1,
-                 .y1 = ctx.f->get_y(line_top + (line_h * rs.cut_bottom_))},
-                {.top = ctx.f->current_s(rs.top_inset_), .bottom = ctx.f->current_s(rs.bottom_inset_)},
-                get_col(cut_colour));
+        x1 = x0 + ((x1 - x0) * std::max(0.05F, amount)); // (the tape snaps out from the left - past its end and back)
+        tape(ctx,
+             {.x0 = x0,
+              .y0 = ctx.f->get_y(line_top + (line_h * rs.cut_top_)),
+              .x1 = x1,
+              .y1 = ctx.f->get_y(line_top + (line_h * rs.cut_bottom_))},
+             cut_colour, static_cast<uint32_t>(top * 7.0F) + static_cast<uint32_t>(std::strlen(label)));
     }
     Style name = rs.name;
-    name.colour = get_mix(dim ? kMuted2 : kPaper, kGround, amount);
+    name.colour = get_mix(dim ? kMuted2 : kPaper, cut_colour == skin.accent ? skin.accent_ink : kGround, shown);
     draw_text(dl, name, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, label);
     if (marker && (*marker != '\0')) {
         draw_text(dl, rs.marker, *ctx.f, {.x = ctx.f->get_x(kColumnLeft), .y = base}, marker);
     }
     if (amount > kVisibleThreshold) {
         const float pivot_y = ctx.f->get_y(top + (rs.row_height_ * 0.5F));
-        xform(dl, start, {.x = ctx.f->get_x(kColumnLeft), .y = pivot_y},
-              -kRowTiltDegrees * maths::kPi / kDegreesPerHalfTurn * amount,
-              {.x = ctx.f->current_s(kRowSlideDistance) * amount, .y = 0.0F});
+        xform(dl, start, {.x = ctx.f->get_x(rs.pivot_x_), .y = pivot_y},
+              -skin.tilt * maths::kPi / kDegreesPerHalfTurn * amount,
+              {.x = ctx.f->current_s(kRowSlideDistance * amount), .y = 0.0F}, 1.0F + (skin.lift * amount));
+    }
+    if (look.order >= 0) {
+        enter_since(ctx, start, look.order);
+    }
+}
+
+// The vertices added since `start` brought in with the screen: slid by the entrance of `order`, faded by it.
+void enter_since(Ctx& ctx, int start, int order) { shift_since(ctx, start, style::entrance(ctx.opened, order)); }
+
+void shift_since(Ctx& ctx, int start, style::Entrance in)
+{
+    if (in.dx == 0.0F && in.alpha >= 1.0F) {
+        return;
+    }
+    const float dx = ctx.f->current_s(in.dx);
+    const std::span<ImDrawVert> vertices(ctx.dl->VtxBuffer.Data, static_cast<std::size_t>(ctx.dl->VtxBuffer.Size));
+    for (ImDrawVert& vertex : vertices.subspan(static_cast<std::size_t>(start))) {
+        vertex.pos.x += dx;
+        const auto alpha = static_cast<float>((vertex.col >> IM_COL32_A_SHIFT) & 0xFFU) * in.alpha;
+        vertex.col = (vertex.col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT);
     }
 }
 
@@ -230,6 +268,7 @@ float big_name(Ctx& ctx, const std::string& name, float css, Band band, float bo
     }
     const float line_h = css * 0.85F;
     const float top = bottom - (line_h * static_cast<float>(lines.size()));
+    const int start = ctx.dl->VtxBuffer.Size;
     const float mid = ctx.f->get_y(top + ((bottom - top) * 0.55F));
     for (int half = 0; half < (slice > 0.0F ? 2 : 1); ++half) {
         const float dy = slice > 0.0F ? (half == 0 ? -1.0F : 1.0F) * ctx.f->current_s(70.0F) * slice : 0.0F;
@@ -257,6 +296,8 @@ float big_name(Ctx& ctx, const std::string& name, float css, Band band, float bo
                               ImVec2(ctx.f->get_x(left) + w, mid + ctx.f->current_s(kSliceRuleHalfThickness)),
                               get_col(slice_colour, 1.0F - slice));
     }
+    // (round GAMEUI: the name slams in from the right as its screen comes up)
+    shift_since(ctx, start, style::entrance_right(ctx.opened));
     return top;
 }
 
@@ -266,7 +307,8 @@ float get_kicker(Ctx& ctx, const std::string& text, maths::Vec2 at, Ink ink)
     const float left = at.x;
     const float bottom = at.y;
     Style style = mono12(ink.colour);
-    style.alpha = ink.alpha;
+    // (round GAMEUI: the kicker in the skin's neon is a sign's tube - it stutters now and then)
+    style.alpha = ink.alpha * (ink.colour == style::skin().neon ? style::neon() : 1.0F);
     const float top = bottom - (12.0F * 1.3F);
     draw_text(ctx.dl, style, *ctx.f,
               {.x = ctx.f->get_x(left), .y = datum(style, *ctx.f, ctx.f->get_y(top), kTextLineHeight)}, text.c_str());
@@ -321,10 +363,37 @@ std::string art_by_id(const Catalogue* data, const std::string& id)
 }
 
 // The pause screens' ground: the game dimmed, the left column nearly opaque. `dim`: how much (an editor's view less).
+// (round GAMEUI) The level flavours it, from its own data: the column is printed over the level's picture (its
+// loading screen, softened under the dark) and the level's colour washes in from the column's edge.
 void pause_ground(Ctx& ctx, float window_width, float window_height, float dim)
 {
     ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround, dim));
     scrim(ctx.dl, *ctx.f, Art{}, {.pan = 0.0F, .alpha = 1.0F});
+    const TickCycle& f = *ctx.f;
+    // (the level's picture printed faintly into the column alone - a photocopy under the grit, drifting)
+    const Art art = art_for(*ctx.extras, ctx.extras->level_art_);
+    if (art.texture != 0U) {
+        ctx.dl->PushClipRect(ImVec2(f.get_x(0.0F), f.get_y(0.0F)), ImVec2(f.get_x(kColumn), f.get_y(kDesignHeight)), true);
+        ctx.dl->PushTextureID(static_cast<ImTextureID>(art.texture));
+        Uv uv = cover_uv({.width = art.width, .height = art.height}, {.width = kDesignWidth, .height = kDesignHeight},
+                         style::drift());
+        if (art.bottom_up_) {
+            uv.v0 = 1.0F - uv.v0;
+            uv.v1 = 1.0F - uv.v1;
+        }
+        ctx.dl->AddImage(static_cast<ImTextureID>(art.texture), ImVec2(f.get_x(0.0F), f.get_y(0.0F)),
+                         ImVec2(f.get_x(kDesignWidth), f.get_y(kDesignHeight)), ImVec2(uv.u0, uv.v0),
+                         ImVec2(uv.u1, uv.v1), get_col(0xFFFFFFFF, kLevelPrintAlpha));
+        ctx.dl->PopTextureID();
+        ctx.dl->PopClipRect();
+    }
+    const uint32_t colour = ctx.extras->level_colour_ != 0U ? ctx.extras->level_colour_ : accent();
+    ctx.dl->AddRectFilledMultiColor(ImVec2(f.get_x(kColumn - kLevelWashWidth), f.get_y(0.0F)),
+                                    ImVec2(f.get_x(kColumn), f.get_y(kDesignHeight)), get_col(colour, 0.0F),
+                                    get_col(colour, kLevelWashAlpha), get_col(colour, kLevelWashAlpha),
+                                    get_col(colour, 0.0F));
+    ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumn) - f.current_s(kLevelEdgeWidth), f.get_y(0.0F)),
+                          ImVec2(f.get_x(kColumn), f.get_y(kDesignHeight)), get_col(colour, kLevelEdgeAlpha));
 }
 
 } // namespace internal
@@ -406,7 +475,7 @@ SideTitle pause_side(Ctx& ctx, Band band, float bottom)
         .kicker = std::string(text_tools::kTitlePaused) +
                   (ctx.extras->level_kicker_.empty() ? std::string() : " \xE2\x80\x94 " + ctx.extras->level_kicker_),
         .name = ctx.extras->level_name_.empty() ? std::string(text_tools::kTitlePaused) : ctx.extras->level_name_,
-        .colour = (ctx.extras->level_colour_ != 0U) ? ctx.extras->level_colour_ : Menu::kHouseYellow};
+        .colour = (ctx.extras->level_colour_ != 0U) ? ctx.extras->level_colour_ : accent()};
     return title;
 }
 

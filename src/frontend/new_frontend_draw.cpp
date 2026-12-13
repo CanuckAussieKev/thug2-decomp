@@ -70,7 +70,7 @@ void get_screen(const Menu& menu, const TickCycle& frame, float window_width, fl
     if (!over_game) {
         dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
     }
-    Ctx ctx{.dl = dl, .f = &frame, .menu = &menu, .extras = &extras, .hits = hits};
+    Ctx ctx{.dl = dl, .f = &frame, .menu = &menu, .extras = &extras, .hits = hits, .opened = menu.opened()};
     if (hits) {
         hits->clear();
     }
@@ -91,6 +91,7 @@ void get_screen(const Menu& menu, const TickCycle& frame, float window_width, fl
         dl->AddRectFilled(ImVec2(0.0F, frame.get_y(kDesignHeight)), ImVec2(window_width, window_height),
                           get_col(kGround));
     }
+    noise_layer(ctx, window_width, window_height);
     wipe(dl, menu, {.width = window_width, .height = window_height});
     dl->PopTextureID();
 }
@@ -102,7 +103,12 @@ void restyled(const mirror::Tracker& tracker, const TickCycle& frame, float wind
     static const Extras kNoExtras;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->PushTextureID(ImGui::GetIO().Fonts->TexID);
-    Ctx ctx{.dl = dl, .f = &frame, .menu = &kNoMenu, .extras = extras ? extras : &kNoExtras, .hits = hits};
+    Ctx ctx{.dl = dl,
+            .f = &frame,
+            .menu = &kNoMenu,
+            .extras = extras ? extras : &kNoExtras,
+            .hits = hits,
+            .opened = tracker.opened()};
     if (hits) {
         hits->clear();
     }
@@ -153,6 +159,7 @@ void restyled(const mirror::Tracker& tracker, const TickCycle& frame, float wind
     case mirror::Kind::kNone:
         break;
     }
+    noise_layer(ctx, window_width, window_height);
     dl->PopTextureID();
 }
 

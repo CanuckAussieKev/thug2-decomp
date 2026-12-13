@@ -18,6 +18,7 @@
 #include "base/core/checked_index.h"
 #include "base/maths/trig.h"
 #include "frontend/new_frontend_draw_internal.h"
+#include "frontend/new_frontend_style.h"
 
 namespace frontend::new_frontend::paint {
 // What the source file's anonymous namespace held that its pieces share (new_frontend_draw_internal.h): visible as it
@@ -41,6 +42,7 @@ constexpr float kDialogDim = 0.62F;
 constexpr float kDialogBandAlpha = 0.94F;
 constexpr float kDialogEdgeHeight = 4.0F;
 constexpr float kDialogTitleDrop = 56.0F;
+constexpr float kDialogStickerDrop = 16.0F; // (round GAMEUI: the kicker's sticker under the band's edge)
 constexpr float kDialogTitleLineHeight = 0.9F;
 constexpr float kDialogTextGap = 14.0F;
 constexpr int kDialogTextLines = 6;
@@ -167,7 +169,8 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y1)),
                           get_col(kGround, kDialogBandAlpha));
     ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y0 + kDialogEdgeHeight)),
-                          get_col(Menu::kHouseYellow));
+                          get_col(accent()));
+    band_surface(ctx, {.x0 = 0.0F, .y0 = ctx.f->get_y(y0), .x1 = window_width, .y1 = ctx.f->get_y(y1)});
     const float left = 96.0F;
     const float text_right = 700.0F;
     int choices = 0;
@@ -180,8 +183,7 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     } else if (choices == 1) {
         kicker = text_tools::kDialogNotice;
     }
-    const float kicker_top = get_kicker(ctx, kicker, {.x = left, .y = y0 + 44.0F}, {.colour = Menu::kHouseYellow});
-    (void)kicker_top;
+    sticker(ctx, kicker, {.x = left, .y = y0 + kDialogStickerDrop}, style::entrance(ctx.opened, 0).dx, 1.0F);
     // The title (Anton 72, up to two lines) under the kicker.
     Style title;
     title.face = Face::kDisplay;
@@ -207,35 +209,11 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     rs.cut_left_ = rows_left;
     const int row_count = static_cast<int>(v.rows.size());
     const float top = ((y0 + y1) * 0.5F) - (static_cast<float>(row_count) * kLevelRowHeight * 0.5F);
+    rs.pivot_x_ = rows_left;
     for (int i = 0; i < row_count; ++i) {
         const float row_top = top + (static_cast<float>(i) * kLevelRowHeight);
-        // (Row's look, drawn here on the right)
-        ImDrawList* dl = ctx.dl;
-        const int start = dl->VtxBuffer.Size;
-        const float amount = tracker.row_amount(i);
-        const float base = datum(rs.name, *ctx.f, ctx.f->get_y(row_top), rs.line_height_);
-        const float width = get_measure(rs.name, *ctx.f, core::at(v.rows, i).label.c_str());
-        if (amount > kVisibleThreshold) {
-            const float x0 = ctx.f->get_x(rs.cut_left_);
-            float x1 = ctx.f->get_x(rs.text_x_) + width + ctx.f->current_s(rs.cut_right_pad_);
-            x1 = x0 + ((x1 - x0) * amount);
-            const float line_h = rs.name.css * rs.line_height_;
-            get_cut(dl,
-                    {.x0 = x0,
-                     .y0 = ctx.f->get_y(row_top + (line_h * rs.cut_top_)),
-                     .x1 = x1,
-                     .y1 = ctx.f->get_y(row_top + (line_h * rs.cut_bottom_))},
-                    {.top = ctx.f->current_s(rs.top_inset_), .bottom = ctx.f->current_s(rs.bottom_inset_)},
-                    get_col(Menu::kHouseYellow));
-        }
-        Style name = rs.name;
-        name.colour = get_mix(core::at(v.rows, i).focusable ? kPaper : kMuted2, kGround, amount);
-        draw_text(dl, name, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, core::at(v.rows, i).label.c_str());
-        if (amount > kVisibleThreshold) {
-            xform(dl, start, {.x = ctx.f->get_x(rows_left), .y = ctx.f->get_y(row_top + (kLevelRowHeight * kHalf))},
-                  -kRowTiltDegrees * maths::kPi / kDegreesPerHalfTurn * amount,
-                  {.x = ctx.f->current_s(kRowSlideDistance) * amount, .y = 0.0F});
-        }
+        get_row(ctx, rs, row_top, nullptr, core::at(v.rows, i).label.c_str(),
+                {.amount = tracker.row_amount(i), .cut = accent(), .dim = !core::at(v.rows, i).focusable, .order = i + 1});
         if (core::at(v.rows, i).focusable) {
             ctx.get_hit(Hit::Kind::kItem, i, rows_left, row_top, kRowRight, row_top + kLevelRowHeight);
         }
@@ -292,8 +270,11 @@ void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y1)),
                           get_col(kGround, kDialogBandAlpha));
     ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y0 + kDialogEdgeHeight)),
-                          get_col(Menu::kHouseYellow));
-    get_kicker(ctx, v.kicker, {.x = left, .y = y0 + 44.0F}, {.colour = Menu::kHouseYellow});
+                          get_col(accent()));
+    band_surface(ctx, {.x0 = 0.0F, .y0 = ctx.f->get_y(y0), .x1 = window_width, .y1 = ctx.f->get_y(y1)});
+    if (!v.kicker.empty()) {
+        sticker(ctx, v.kicker.c_str(), {.x = left, .y = y0 + kDialogStickerDrop}, style::entrance(ctx.opened, 0).dx, 1.0F);
+    }
     float y = y0 + kDialogTitleDrop;
     for (const std::string& line : title_lines) {
         draw_text(ctx.dl, title, *ctx.f,
@@ -369,7 +350,7 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                            ((ctx.f->current_s(core::at(widths, i) + kStripCutExtra)) * amount),
                      .y1 = ctx.f->get_y(strip_top + (line_h * kStripCutBottom))},
                     {.top = ctx.f->current_s(kStripCutTopInset), .bottom = ctx.f->current_s(kStripCutBottomInset)},
-                    get_col(Menu::kHouseYellow));
+                    get_col(accent()));
         }
         Style style = name;
         style.colour = get_mix(core::at(v.rows, i).focusable ? kPaper : kMuted2, kGround, amount);
@@ -425,7 +406,7 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                      .x1 = ctx.f->get_x(sx + seg - kStatBlockGap),
                      .y1 = ctx.f->get_y(top + kStatBlockBottom)},
                     {.top = ctx.f->current_s(kStatBlockInset), .bottom = ctx.f->current_s(kStatBlockInset)},
-                    get_col(k < value ? Menu::kHouseYellow : kRule));
+                    get_col(k < value ? accent() : kRule));
         }
         const std::string text = std::to_string(core::at(v.stats, i).second);
         draw_text(ctx.dl, number, *ctx.f,
@@ -439,12 +420,12 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
         bottom = rule - kPanelStackGap;
     }
     const float name_top = big_name(ctx, v.big_name_, 84.0F, {.left = left, .right = right}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
     std::string kicker = text_tools::kSkater;
     if (v.selected >= 0 && !core::at(v.rows, v.selected).focusable) {
         kicker += std::string(" \xC2\xB7 ") + text_tools::kLocked;
     }
-    get_kicker(ctx, kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+    get_kicker(ctx, kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = accent()});
 }
 
 // The stats screen (EDIT STATS, the story's STATS): the stats as the skater select's table - each stat's name in mono
@@ -503,7 +484,7 @@ void stats_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                      .x1 = ctx.f->get_x(label_x - kStatCutLeadIn) + (ctx.f->current_s(w + kStatCutExtra) * amount),
                      .y1 = ctx.f->get_y(top + (row_h * kStatCutBottom))},
                     {.top = ctx.f->current_s(kStatCutInset), .bottom = ctx.f->current_s(kStatCutInset)},
-                    get_col(Menu::kHouseYellow));
+                    get_col(accent()));
         }
         Style row_label = label;
         row_label.colour = get_mix(row.focusable ? kMuted : kMuted2, kGround, amount);
@@ -515,9 +496,9 @@ void stats_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
             const float sx = bar_left + (seg * static_cast<float>(k));
             ImU32 colour = 0; // (the value's blocks yellow, up to the cap faint yellow, the rest the rule's)
             if (k < value) {
-                colour = get_col(Menu::kHouseYellow);
+                colour = get_col(accent());
             } else if (k < cap) {
-                colour = get_col(Menu::kHouseYellow, kCapBlockAlpha);
+                colour = get_col(accent(), kCapBlockAlpha);
             } else {
                 colour = get_col(kRule);
             }
@@ -530,7 +511,7 @@ void stats_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         }
         const std::string text = std::to_string(value);
         Style num = number;
-        num.colour = selected ? Menu::kHouseYellow : kPaper;
+        num.colour = selected ? accent() : kPaper;
         draw_text(ctx.dl, num, *ctx.f,
                   {.x = ctx.f->get_x(number_right) - get_measure(num, *ctx.f, text.c_str()), .y = base}, text.c_str());
         // (the blocks: under the value Left, past it Right; the row: select / choose)
@@ -558,19 +539,19 @@ void stats_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         Style big;
         big.face = Face::kDisplay;
         big.css = kTitleTextSize;
-        big.colour = v.points > 0 ? Menu::kHouseYellow : kMuted2;
+        big.colour = v.points > 0 ? accent() : kMuted2;
         const std::string points = std::to_string(v.points);
         const float top = bottom - (72.0F * 0.95F);
         draw_text(ctx.dl, big, *ctx.f,
                   {.x = ctx.f->get_x(left), .y = datum(big, *ctx.f, ctx.f->get_y(top), kPointsLineHeight)},
                   points.c_str());
         bottom = get_kicker(ctx, text_tools::kPointsLeft, {.x = left, .y = top - kPointsKickerGap},
-                            {.colour = Menu::kHouseYellow}) -
+                            {.colour = accent()}) -
                  kPointsGap;
     }
     const float name_top = big_name(ctx, v.big_name_, 84.0F, {.left = left, .right = right}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
-    get_kicker(ctx, v.title, {.x = left, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
+    get_kicker(ctx, v.title, {.x = left, .y = name_top - kKickerGap}, {.colour = accent()});
     if (!v.lines.empty()) {
         paragraphs(ctx, v.lines, {.left = left, .right = right}, {.top = kStatsTextTop, .lines = kStatsTextLines});
     }
