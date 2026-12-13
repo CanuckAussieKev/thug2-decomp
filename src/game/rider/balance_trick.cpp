@@ -16,6 +16,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/point_tally.h"
+#include "platform/run_log.h"
 #include "game/rider/rider.h"
 #include "game/rider/skitch.h"
 #include "engine/objects/car_physics.h"
@@ -59,6 +60,7 @@ constexpr std::array<uint32_t, 5> kWobbleNames = {{0xFD266A26 /* WobbleAmpA */, 
                                       0x0F43FD49 /* WobbleK1 */, 0x964AACF3 /* WobbleK2 */,
                                       0xF90B0824 /* SpazFactor */}};
 // The physics structures of the types.
+constexpr uint32_t kSwitchFactor = 0x9016B4E7; // switch (a stat range's switch factor)
 constexpr uint32_t kGrindParams = 0x6B7FDADD, kManualParams = 0xB8CC8633, kSkitchParams = 0xFC87CC01,
                    kLipParams = 0xBE615D0A;
 
@@ -251,6 +253,14 @@ void RiderTeeterMoves::set_wobble(script::Struct* wobble)
         wobble->read_sub_struct(core::at(kWobbleNames, i), &value, 1);
         core::at(values, i) = skater_of(entity())->get_scaled_value(value);
     }
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+        get_log("balance-log: wobble set: AmpA=%.6g AmpB=%.6g K1=%.6g K2=%.6g Spaz=%.6g (%s)", static_cast<double>(core::at(values, 0)),
+                static_cast<double>(core::at(values, 1)), static_cast<double>(core::at(values, 2)), static_cast<double>(core::at(values, 3)),
+                static_cast<double>(core::at(values, 4)),
+                skater::career_physics::differs(skater::career_physics::EngineDifference::kWobbleFromManualParams)
+                    ? "the career's ManualParams"
+                    : "the PlayAnim's WobbleParams or DefaultWobbleParams");
+    }
     anim_blender_ptr_->first_channel_47e_450(values, 1);
 }
 
@@ -314,6 +324,22 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
             grind_.show_meter();
             lip_.show_meter();
             skitch_.show_meter();
+        }
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWobbleFromManualParams)) {
+            // NOT ORIGINAL (round PHYSDIFF): a career whose game took the wobble from ManualParams alone - set once at
+            // the skater's set-up and reset (THPS3.exe 0x004B29E0 from 0x004AB3A0 / 0x004ACA10), after the reset
+            // put it in its own stance (not switch: the ranges' switch factor never applied). Every wobble anim plays
+            // with those values, whatever the PlayAnim asks for.
+            script::StructPtr manual = script::make_struct();
+            manual->append_structure_if_any(skater::career_physics::fetch_struct(kManualParams));
+            for (const uint32_t wobble_name : kWobbleNames) {
+                script::Struct* range = nullptr;
+                if (manual->read_sub_struct(wobble_name, &range, 0) && range) {
+                    range->erase_module(kSwitchFactor);
+                }
+            }
+            set_wobble(manual.get());
+            return 1;
         }
         script::Struct* wobble = script::read_sub_struct(kDefaultWobbleParams); // (asserted)
         params->read_sub_struct(kWobbleParams, &wobble, 0);

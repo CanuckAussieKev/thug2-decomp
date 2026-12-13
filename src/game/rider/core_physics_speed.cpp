@@ -46,9 +46,14 @@ void SkaterPhysicsModule::clamp_skater_speed()
 {
     objects::GameEntity* object = object_of(this);
     maths::Vec4& velocity = object->vel();
-    // (The horizontal speed: y out of it while it's measured and limited.)
+    // (The horizontal speed: y out of it while it's measured and limited.) NOT ORIGINAL (round PHYSDIFF): in a career
+    // whose game measured the whole velocity (career_physics.h kSpeedCapWholeVelocity), y only out of it in vert air.
     const float upward = velocity.y;
-    velocity.y = 0.0F;
+    const bool horizontal = !skater::career_physics::differs(skater::career_physics::EngineDifference::kSpeedCapWholeVelocity) ||
+                            state_->flag(PoseFlag::kVertAir).on != 0U;
+    if (horizontal) {
+        velocity.y = 0.0F;
+    }
     float speed = speed_of(velocity);
     auto max_max = static_cast<float>(stat_value(object, kMaxMaxSpeedStat));
     auto max = static_cast<float>(stat_value(object, kMaxSpeedStat));
@@ -77,7 +82,9 @@ void SkaterPhysicsModule::clamp_skater_speed()
     if (speed > max && heavy_friction) {
         apply_friction((skater::career_physics::fetch_float(kHeavyAirFriction)));
     }
-    entity()->vel().y = upward;
+    if (horizontal) {
+        entity()->vel().y = upward;
+    }
 
     float& rolling = friction_.special_time;
     if (rolling != 0.0F) {

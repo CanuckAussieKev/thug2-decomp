@@ -177,8 +177,11 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
     const int max_tense = skater::career_physics::fetch_int(kChargeCapMs);
     int& tense = jump_charge_ms_;
     tense = std::min(tense, max_tense);
+    // (NOT ORIGINAL, round PHYSDIFF: a career whose game took the air speeds only in vert air - career_physics.h
+    // kAirJumpOnlyInVertAir - not from the ground on a vert face.)
     const bool from_vert = (bit_mark(this, PoseFlag::kVertAir) != 0U) ||
-                           (state_of(this) == kGround && (bit_mark(this, PoseFlag::kOnVert) != 0U));
+                           (state_of(this) == kGround && (bit_mark(this, PoseFlag::kOnVert) != 0U) &&
+                            !skater::career_physics::differs(skater::career_physics::EngineDifference::kAirJumpOnlyInVertAir));
     const auto& names = core::at(core::at(kJumpSpeed, params->has_bare_flag(kBonelessHeight)), from_vert);
     objects::GameEntity* object = object_of(this);
     const float most = scaled_physics(object, core::at(names, 0));

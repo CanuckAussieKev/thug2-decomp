@@ -124,8 +124,11 @@ career runs (`src/game/rider/career_physics.h`). Nothing in it is chosen by hand
 - **The same in all three games** (read from their engines): a stat range's value (THPS3.exe 0x0049F530, THPS4.exe
   0x004BC790: low + (high - low) x stat / 10, the switch factor riding switch, the limit), the skater's stats (unset:
   the default; the cheat 15), the jump (THPS4.exe 0x004BCAF0, THPS3.exe 0x0049F850: between the min and max jump speed
-  by how long it was held, boneless and from-vert variants) and the air spin's ramp and tap turns (THPS4.exe
-  0x004B80E0, THPS3.exe 0x0049C4C0) read the same values the same way - only the values differ.
+  by how long it was held, boneless and from-vert variants - but see below for THPS3's vert) and the air spin's ramp and
+  tap turns (THPS4.exe 0x004B80E0, THPS3.exe 0x0049C4C0) read the same values the same way - only the values differ.
+- **Where the engines' code differs** (the source executables' skater code read beside THUG2's, function by
+  function): each difference is played in that career only - the career's `physics.engine` flags, which its converter
+  states with the address (`src/game/rider/career_physics.h` EngineDifference). See "Engine differences" below.
 - Not changed: which tricks and moves exist (reverts, wallplants, acid drops, spine transfers, caveman, skitching
   where the source game lacked them) - those are the tricks' and scripts' side, not the physics. The difficulty
   factors THUG2 added to stat ranges (`diff=`) aren't in the source games' values, so the careers have none.
@@ -252,3 +255,27 @@ Each converter writes its career as `careers/<id>.json` in its staging folder, w
 of the source game's career it doesn't bring: what, why, and where it is in the source game's files. After converting
 the careers, `node tools/careers_doc.ts --game <your THUG2 folder>` makes the lists on this page again from those
 records; `npm test` checks that the page matches the main install's careers.
+
+## Engine differences
+
+Where the source game's skater code itself (not its values) worked differently from THUG2's, the career plays it the
+source game's way (round PHYSDIFF). Each row is the source executable's code at the address given; THUG2's modes, free
+skate and network games keep THUG2's.
+
+| Difference | THUG2 | THPS3 | THPS4 |
+| --- | --- | --- | --- |
+| The balance animation's wobble | each wobble animation's own (manuals and lips DefaultWobbleParams / Manual_wobble_params, grinds grindwobble_params: amplitude 0.1, spaz 1.5) | always ManualParams' (amplitude 0.05, spaz 1), set at the skater's set-up and reset (0x004B29E0 from 0x004AB3A0 / 0x004ACA10) | as THUG2 |
+| A grind's start on a robot rail (a run under half a second) | RobotRailAddTime and RobotRailNudge added | none (0x00489C30) | none (0x0049C9B0) |
+| The speed limits (Skater_Max_Speed / Max_Max_Speed) | on the horizontal velocity | on the whole velocity, the horizontal part only in vert air (0x0049E260) | as THUG2 |
+| The jump's air speeds | in vert air and from the ground on a vert face | only in vert air (0x0049F850) | as THUG2 |
+| The air lean (up / down) | not in vert air | in vert air too (0x0049CB60) | as THUG2 |
+| Kept upright in the air | not while facing steeper than 0.95 up or down | at any tilt (0x0049CE20) | as THUG2 |
+| The bash speed-up | counts the presses but Triangle's | counts every press (0x004B4800) | counts every press (0x004D8210) |
+| Down with left or right held, faster than 50 | brakes when rolling backwards | never brakes (0x0049D950) | never brakes (0x004BFE30) |
+| A wall ride's feeler ahead finding a face that isn't a wall | lands on it when it faces up (over 0.9) | always leaves the wall into the air (0x004A38C0) | as THUG2 |
+
+The same in the three engines (compared, no difference): the balance's update and start (THPS3.exe 0x00489E70 /
+0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail), the ground turn, braking, pushing, the kick
+speed limit, the stance and rolling friction, the turn down a slope, the ground normal's blend, the start of vert air
+(the push out), the wall bounce and the wall's skatable angle. Not played (moves, not physics - the careers' moves
+already refuse those the games lacked): THUG2's manual turnaround script, the wall plant's ceiling grace, point rails.

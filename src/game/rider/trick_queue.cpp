@@ -243,7 +243,10 @@ double MoveExecutor::get_bash_speed()
     int mashes = 0;
     for_recent_events(this, period, [&](TrickEvent* event) {
         const int kind = event->type;
-        if ((kind == 1 || kind == 2) && event->button != kTriangle) {
+        // (NOT ORIGINAL, round PHYSDIFF: Triangle's too in a career whose game counted every press -
+        // career_physics.h kBashCountsEveryPress.)
+        if ((kind == 1 || kind == 2) &&
+            (event->button != kTriangle || skater::career_physics::differs(skater::career_physics::EngineDifference::kBashCountsEveryPress))) {
             ++mashes;
             event->flags = kAllEventFlags;
         }

@@ -48,4 +48,45 @@ void use(script::Struct* profile, uint32_t career);
 // The stat range the profile gives for `name` (GetScriptedStat's structure), or null.
 [[nodiscard]] script::Struct* stat_range(uint32_t name);
 
+// NOT ORIGINAL (round PHYSDIFF) - where the source game's engine itself worked differently from THUG2's (its code, not
+// its values): the profile's `engine` flags, each a fact of the source executable that its converter states (the
+// address with it there: thps3_career.ts / thps4_stats.ts PHYSICS_ENGINE). Off with no profile in use.
+enum class EngineDifference : uint8_t {
+    // The anim wobble (PlayAnim's Wobble) always ManualParams' wobble values, never a PlayAnim's WobbleParams nor
+    // DefaultWobbleParams (THPS3.exe 0x004B29E0, called only at the skater's set-up and reset, 0x004AB3A0 / 0x004ACA10,
+    // with ManualParams; it had no SetWobbleDetails).
+    kWobbleFromManualParams,
+    // A grind's start (Balance::kickoff) without THUG2's robot rail time and nudge (THPS3.exe 0x00489C30, THPS4.exe
+    // 0x0049C9B0).
+    kNoRobotRail,
+    // The speed limits measure and cap the whole velocity, only its horizontal part in vert air (THPS3.exe
+    // 0x0049E260: y left in unless the vert air flag is set).
+    kSpeedCapWholeVelocity,
+    // The jump's air speeds (Physics_air_Jump_Speed...) only in vert air, not from the ground on a vert face
+    // (THPS3.exe 0x0049F850).
+    kAirJumpOnlyInVertAir,
+    // The air lean (up / down) in vert air too (THPS3.exe 0x0049CB60, no vert air test).
+    kAirLeanInVertAir,
+    // Kept upright in the air however steeply it faces up or down (THPS3.exe 0x0049CE20, no 0.95 tilt test).
+    kUprightAtAnyTilt,
+    // The bash speed-up counts every button press, Triangle's too (THPS3.exe 0x004B4800, THPS4.exe 0x004D8210).
+    kBashCountsEveryPress,
+    // Down with left or right held never brakes a skater rolling faster than 50 - not even rolling backwards
+    // (THPS3.exe 0x0049D950, THPS4.exe 0x004BFE30's brake test).
+    kNoBrakeWhileTurning,
+    // A wall ride whose feeler ahead finds a face that isn't a wall leaves the wall into the air - no landing on a
+    // top facing up (THPS3.exe 0x004A38C0).
+    kWallrideNoTopLanding,
+    kCount,
+};
+// Whether the career in use's game had `difference` (false with no profile in use).
+[[nodiscard]] bool differs(EngineDifference difference);
+// The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
+[[nodiscard]] const char* difference_name(EngineDifference difference);
+
+// NOT ORIGINAL (round PHYSDIFF) - [debug] balance_log (thug2-decomp.ini, default 0): "balance-log:" lines - each frame of
+// a balance trick its values (Balance::tick_frame) and each wobble set (RiderTeeterMoves::set_wobble), in every mode,
+// to check a career's balance against its game's formulas. Logging only: nothing it reads or changes is the sim's.
+[[nodiscard]] bool balance_log_on();
+
 } // namespace skater::career_physics

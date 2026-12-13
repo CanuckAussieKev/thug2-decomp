@@ -2,13 +2,17 @@
 
 #include "game/rider/career_physics.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
+#include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/rider.h"
+#include "platform/platform_config.h"
 #include "platform/run_log.h"
 
 namespace skater::career_physics {
@@ -17,9 +21,24 @@ namespace {
 
 constexpr uint32_t kSkaterPhysics = 0x8CBC89DD; // skater_physics
 
+constexpr size_t kDifferenceCount = static_cast<size_t>(EngineDifference::kCount);
+// The profile's `engine` flags (the pipeline's career_physics.ts writes the converter's PHYSICS_ENGINE there).
+constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
+    "wobble_from_manual_params",
+    "no_robot_rail",
+    "speed_cap_whole_velocity",
+    "air_jump_only_in_vert_air",
+    "air_lean_in_vert_air",
+    "upright_at_any_tilt",
+    "bash_counts_every_press",
+    "no_brake_while_turning",
+    "wallride_no_top_landing",
+}};
+
 struct Profile {
     script::StructPtr values = script::make_struct();    // the profile (a copy of the career's `physics`)
     script::StructPtr structure = script::make_struct(); // skater_physics with the profile's values on top
+    std::array<bool, kDifferenceCount> differences{};    // the profile's `engine` flags (read every frame: kept)
     bool in_use = false;
 };
 
@@ -36,6 +55,7 @@ void use(script::Struct* profile, uint32_t career)
     Profile& p = state();
     p.values->get_clear();
     p.structure->get_clear();
+    p.differences = {};
     p.in_use = profile != nullptr;
     if (!p.in_use) {
         if (career != 0U) {
@@ -52,6 +72,33 @@ void use(script::Struct* profile, uint32_t career)
         ++count;
     }
     get_log("career physics: career %08x's skater physics in use (%d values of its game's physics.qb)", career, count);
+    script::Struct* engine = nullptr;
+    if (p.values->read_sub_struct(checksums::hash_from_text("engine"), &engine, 0) && engine) {
+        for (size_t i = 0; i < kDifferenceCount; ++i) {
+            const char* name = core::at(kDifferenceNames, i);
+            core::at(p.differences, i) = engine->has_bare_flag(checksums::hash_from_text(name));
+            if (core::at(p.differences, i)) {
+                get_log("career physics: its game's engine: %s", name);
+            }
+        }
+    }
+}
+
+bool differs(EngineDifference difference)
+{
+    const Profile& p = state();
+    return p.in_use && core::at(p.differences, static_cast<size_t>(difference));
+}
+
+bool balance_log_on()
+{
+    static build_info::LiveInt switch_on{"debug", "balance_log", 0};
+    return switch_on.on();
+}
+
+const char* difference_name(EngineDifference difference)
+{
+    return core::at(kDifferenceNames, static_cast<size_t>(difference));
 }
 
 script::Struct* profile()
