@@ -506,7 +506,8 @@ void build_pause(const MenuRead& read, View& view)
     view.title = text_tools::kTitlePaused;
     for (size_t i = 0; i < read.items.size(); ++i) {
         const ItemRead& item = core::at(read.items, i);
-        const char* ours = pause_label(item.id, read.goal_active_);
+        // (a ported career's list is the source game's items: their own words stand, not THUG2's restyle - CONTINUE, not RESUME)
+        const char* ours = read.career_list_ ? "" : pause_label(item.id, read.goal_active_);
         std::string label = (*ours != '\0') ? std::string(ours) : std::string();
         for (size_t k = 0; label.empty() && k < item.texts.size(); ++k) {
             label = caption(clean_text(core::at(item.texts, k)));

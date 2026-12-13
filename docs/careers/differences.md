@@ -36,6 +36,14 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   and competitions always play on THUG2's. See "Skater physics" below.
 - The pause menu resumes the music the way the source game did (THPS3 and THPS4 let the music play on after the pause
   menu, whatever had paused it).
+- **The pause menu is the source game's list**, in its order and with its words (THPS3's: CONTINUE, RETRY, EDIT TRICKS,
+  VIEW GOALS, SOUND OPTIONS, YOUR OPTIONS, END RUN, END COMPETITION in a competition; THPS4's: CONTINUE, VIEW GOALS,
+  CHANGE LEVEL, OPTIONS, VIEW GAPS, YOUR OPTIONS, QUIT). YOUR OPTIONS is THUG2's own screen in every career; items for
+  things THUG2 doesn't have (saving a replay, cheats) are left out.
+
+- **END COMPETITION scores the heat you are in** (THPS3's scored nothing for it and went straight to the standings):
+  it is judged as END RUN judges it, every heat you haven't skated scores 0, then the standings and final results come
+  as after the third heat. In the third heat it is the same as END RUN.
 
 ## THPS4
 

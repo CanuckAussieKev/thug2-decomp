@@ -60,6 +60,7 @@ private:
     float path_vertices_{};              // +0x150: the last run's points (cleared when a run starts)
     std::array<int, kRuns> run_totals_{};            // +0x154: the player's score of each run
     bool ended_{};                       // +0x160
+    bool end_after_run_{};               // NOT ORIGINAL: EndCompetition 1 - ends once the run under way is judged
     int standing_{};                     // +0x164: the player's place (1-8) after the last run
 
 public:
@@ -100,6 +101,8 @@ public:
     // 0x00550200: the leaders sorted by the best two of their scores so far (the first runs + 1, all three once
     // ended), highest first; a tie goes to the player.
     void sort_leaders();
+    // The runs the standings count: those begun so far, all three once ended.
+    [[nodiscard]] int rounds_counted() const { return (ended_ ? kRuns - 1 : runs_) + 1; }
     // 0x00550040: judge `judge` gave one of the three highest scores of the last run.
     bool is_leading_scorer(int judge);
     // 0x005501A0: the player's place is `place`. 0x005501C0: the run is round `round` (runs + 1).
@@ -108,6 +111,11 @@ public:
     // 0x005501E0: the competition ends. 0x005501F0: it has.
     void get_end();
     [[nodiscard]] bool is_ended() const;
+    // NOT ORIGINAL (round THPS3PAUSE): the competition ends once the run under way is judged (END COMPETITION in a
+    // ported career's pause menu): the runs not skated count 0 for the player, the others keep theirs, and the board
+    // and the player's place are those of all three runs. settle_early_end applies it (after end_run, before the board).
+    void end_after_run() { end_after_run_ = true; }
+    void settle_early_end();
 
     // NOT ORIGINAL (round C3COMP) - read only, for the new front end's competition screen and tools: the run under way
     // or judged last (1-3, as RoundIs counts; 0 before the first), the player's place after the last run judged, the

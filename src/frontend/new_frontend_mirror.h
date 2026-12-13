@@ -92,6 +92,7 @@ struct MenuRead {
     std::string skater_name_;
     std::vector<std::pair<std::string, int>> stats; // (label, value 0-10)
     bool in_level_ = false;                         // (drawn over the game rather than over the front end)
+    bool career_list_ = false;                      // (a ported career is active: its pause list is the source game's, its words stand)
     bool goal_active_ = false;                      // (a goal is running: the pause menu's retry item says which)
     bool graphic_editor_ = false; // Create-A-Graphic is up (its value slider starts at 0, CAS's at 12)
     // The on-screen keyboard: its rows of keys (each key's words; the row's own label for a wide key), the key
