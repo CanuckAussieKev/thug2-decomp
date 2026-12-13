@@ -336,7 +336,8 @@ objects::RiderIdentity* current_profile()
 void refresh_skater(objects::RiderIdentity* profile)
 {
     objects::ProfileRoster* roster = objects::profile_roster();
-    if (objects::find_object(kSkater) == nullptr || roster == nullptr || roster->fetch_account(0) != profile) {
+    // (round QUITCRASH: RefreshSkaterModel's precondition, commands::skater_takes_profile - a skater in a session)
+    if (!commands::skater_takes_profile(0) || roster == nullptr || roster->fetch_account(0) != profile) {
         get_log("demo: the skater isn't made yet - it takes the profile put back when it is");
         return;
     }
