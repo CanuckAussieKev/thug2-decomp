@@ -21,6 +21,7 @@
 #include "engine/objects/movable_contact.h"
 #include "engine/objects/ride_tracker.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_moves.h"
 #include "base/core/ints.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -57,7 +58,8 @@ int closest_tow_point(void* skitch, maths::Vec4* point, maths::Vec4* from)
 // 0x00503EC0
 void SkaterPhysicsModule::try_start_skitch()
 {
-    if (on_vehicle_ != 0U) {
+    // (not original: round CAREERMOVES - no skitching in a ported career whose game had none, career_moves.h)
+    if (on_vehicle_ != 0U || !ported_career::move_allowed(ported_career::Move::kSkitch)) {
         return;
     }
     objects::ControlButton* button = &input_->pad_primary().up_dir();

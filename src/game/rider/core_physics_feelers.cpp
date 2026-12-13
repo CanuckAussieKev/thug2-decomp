@@ -29,6 +29,7 @@
 #include "game/rider/thaw_bmx.h"
 #include "game/park_editing/park_editor.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_moves.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
@@ -144,6 +145,11 @@ bool SkaterPhysicsModule::can_grind_rail(const void* rail, const void* /*unused*
 {
     using RailNode = objects::GrindPoint; // (its succ_ the next node, last_value_ the previous)
     const auto* node = static_cast<const RailNode*>(rail);
+    // NOT ORIGINAL (round CAREERMOVES): no point rail (a rail of one node) in a ported career whose game had none
+    // (career_moves.h)
+    if (!node->last_value() && !node->succ() && !ported_career::move_allowed(ported_career::Move::kPointRail)) {
+        return false;
+    }
     objects::RiderPoseState* flags = state_;
     const RailNode* last = rail_.node;
     auto same_rail = [&] { return last == node || last == node->last_value() || last == node->succ(); };

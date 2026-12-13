@@ -63,11 +63,10 @@ class Context;
 // win (Objective::get_win, ContestObjective::get_win) gives its reward_params only while reward_given is false, and
 // the goals beaten count (GoalManager::complete_objective) counts a goal once. The file keeps the record (version 3);
 // an older file's beaten goals count as rewarded.
-// (round C4SPINE) A career whose source game had no walking (its entry's walking=0: THPS2 - THPS4) runs with THUG2's
+// (round C4SPINE) A career whose source game had no walking (its entry's moves' walking=0) runs with THUG2's
 // own no-walking switch (the global flag FLAG_EXPERT_MODE_NO_WALKING) on, THUG2's setting put back when it ends.
-// (round GOALFLOW) A career whose source game had no sticker slap (its entry's sticker_slap=0: THPS2 - THPS4 - the
-// air and vert wallplants that slap a sticker came with THUG1) plays without them: the skater's wall_plant and
-// vert_wallplant refuse while it runs (sticker_slap_allowed).
+// (rounds GOALFLOW, CAREERMOVES) A career whose source game lacked one of THUG2's moves (the wallplants - the sticker
+// slap -, acid drops, spine transfers, skitching...) plays without it: career_moves.h move_allowed.
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -75,13 +74,9 @@ namespace ported_career {
 
 // The career being played (its id's checksum), 0: none.
 [[nodiscard]] uint32_t active_career();
-// (round GOALTRICKS 2) The tricks the active career brings for its goals that THUG2 has no version of (its entry's
-// `tricks`: THPS4's Judo Madonna, Rowley Darkslide...), null without them: Edit Tricks' lists (GetConfigurableTricksFromType)
-// show each one loaded - the level that brings it - in the list of its kind, so the player can bind it while the career
-// runs. The career's key bindings are its own: the skater profile's trick_mapping and specials are put aside when it
-// begins (a new career starts with THUG2's as they are), kept in its file, and THUG2's put back when it ends - a binding
-// to a brought trick never reaches THUG2's modes.
-[[nodiscard]] script::Array* career_tricks();
+// (round GOALTRICKS 2) The career's key bindings are its own: the skater profile's trick_mapping and specials are put
+// aside when it begins, kept in its file, and THUG2's put back when it ends. (round CAREERMOVES) Its trick set - the
+// source game's tricks, Edit Tricks' ConfigurableTricks among them - is in use while it runs (career_moves.h).
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
@@ -103,9 +98,6 @@ namespace ported_career {
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
-// (round GOALFLOW) Whether the skater may slap a sticker (the air and vert wallplants): false while a career whose game
-// had none runs (above), true otherwise.
-[[nodiscard]] bool sticker_slap_allowed();
 // (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
 // keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
 // goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
