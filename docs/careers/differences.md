@@ -312,7 +312,7 @@ skate and network games keep THUG2's.
 | A wall ride's feeler ahead finding a face that isn't a wall | lands on it when it faces up (over 0.9) | always leaves the wall into the air (0x004A38C0) | as THUG2 |
 
 The same in the three engines (compared, no difference): the balance's update and start (THPS3.exe 0x00489E70 /
-0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail), the ground turn, braking, pushing, the kick
+0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail and the same-rail test), the ground turn, braking, pushing, the kick
 speed limit, the stance and rolling friction, the turn down a slope, the ground normal's blend, the start of vert air
 (the push out), the wall bounce and the wall's skatable angle. Not played (moves, not physics - the careers' moves
 already refuse those the games lacked): THUG2's manual turnaround script, the wall plant's ceiling grace, point rails.
@@ -339,3 +339,7 @@ already refuse those the games lacked): THUG2's manual turnaround script, the wa
 | A lip trick: how far the skater must face up | facing up at all; LipAllowAngle_Override for nodes flagged 1 | facing up by more than LipAllowAngle; no override (0x004A60F0) | as THUG2 (0x004C6750) |
 | Onto a rail fast (over 10 across) | the velocity turned level first (its speed kept), then along the rail: no height speed | along the rail as it is, the height speed kept (0x004A60F0) | as THUG2 (0x004C6750) |
 | Falling straight down onto a rail (no move across) | the rail counts as lining up: reached within Rail_Max_Snap | counts as not lining up: reached within half of it (0x004965D0) | as THUG2 (0x004B06C0) |
+| A grind on the rail of the combo's last grind | the same rail only on the very node ground before: Same_Grind_Add_Time added; anywhere else on it a new rail (New_Grind_Sub_Time taken off, the cheese dropped) | anywhere on that rail - its nodes linked either way - is the same rail (0x00496D70 from 0x00489C30) | as THPS3 (0x004B0DF0 from 0x0049C9B0) |
+| DoBalanceTrick (a balance trick's start) | a manual and a nose manual one kind (no new start between them); a tap (IsATap) starts none; ClearCheese clears the balance; balance args replace the params | a new start whenever the kind changes - manual and nose manual two kinds; no tap, ClearCheese or balance args (0x004B052E) | as THPS3 (0x004D2BB3) |
+| AdjustBalance | the balance in use | the manual's balance, whatever the trick (0x004B0220) | as THUG2 (0x004D29E2) |
+| The skater's reset (KillSkater, a restart) | the balances kept (cleared only on landing and bailing) | every balance cleared (0x004ACFE0 from 0x004AD380) | every balance cleared (0x004CEA60) |
