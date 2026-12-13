@@ -37,6 +37,10 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **Movies are the source game's own or none**: a movie a career plays (THPS4's pro videos after a pro challenge) is
   looked for only as its game's own file, `data\movies\bik\<game>_<name>.bik` (e.g. `thps4_hawk.bik`) - never THUG2's
   movie of the same name. No such file: the movie is skipped (the log says so) and the level reloads as after it.
+- **Kill zones are the source game's own**: falling in the water or out of bounds runs the source game's script for
+  that zone, so during a goal it puts you back at the goal's own restart (THPS4 Alcatraz's tram goal: at the tram
+  again), as the source game did. Free skate and network games of the ported levels keep the levels' own kill zones
+  (THUGPRO's where THUGPRO changed them).
 - The pause menu resumes the music the way the source game did (THPS3 and THPS4 let the music play on after the pause
   menu, whatever had paused it).
 - **The pause menu is the source game's list**, in its order and with its words (THPS3's: CONTINUE, RETRY, EDIT TRICKS,
