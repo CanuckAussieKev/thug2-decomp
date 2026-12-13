@@ -49,6 +49,7 @@
 #include "game/skate/career.h"
 #include "game/skate/career_profile.h"
 #include "game/skate/career_hud.h"
+#include "game/skate/career_import.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/preload_cfuncs.h"
@@ -1403,6 +1404,93 @@ bool cfunc_has_save(script::Struct* params, script::Context /*context*/)
     return fs::read_text(file_of(career), &text) && !text.empty();
 }
 
+// (round SAVEIMPORT) Importing the source game's own save (game/skate/career_import.h): PortedCareer_CanImportSave
+// career=<id> - the career's entry has a save_import and the save it names is there; PortedCareer_ImportSave
+// career=<id> - the save read first (nothing changes when it can't be: false, logged), then the career begun, made new
+// (as NEW CAREER) and given what the save holds - its goals won (rewards counted as given: the save's cash already
+// holds what they paid), the flags, goal points and cash, the current skater's stats, every skater's key bindings and
+// specials and the skater chosen - and saved.
+namespace {
+const uint32_t kSaveImport = name_hash("save_import");
+script::Struct* import_spec(uint32_t career)
+{
+    script::Struct* entry = career_entry(career);
+    script::Struct* spec = nullptr;
+    return entry != nullptr && entry->read_sub_struct(kSaveImport, &spec, 0) ? spec : nullptr;
+}
+} // namespace
+
+bool cfunc_can_import_save(script::Struct* params, script::Context /*context*/)
+{
+    return !career_import::find_save(import_spec(career_param(params))).empty();
+}
+
+bool cfunc_import_save(script::Struct* params, script::Context context)
+{
+    static const uint32_t kGoalPointsKey = name_hash("goal_points");
+    static const uint32_t kTotalKey = name_hash("total_goal_points");
+    static const uint32_t kPerGoal = name_hash("per_goal");
+    const uint32_t career = career_param(params);
+    script::Struct* spec = import_spec(career);
+    const std::string path = career_import::find_save(spec);
+    if (path.empty()) {
+        get_log("ported career %08x: no save to import", career);
+        return false;
+    }
+    std::string text;
+    career_import::Imported imported;
+    std::string why;
+    if (!fs::read_text(path, &text) ||
+        !career_import::read(spec, career_entry(career),
+                             std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()),
+                             &imported, &why)) {
+        get_log("ported career %08x: ERROR - %s not imported: %s", career, path.c_str(), why.empty() ? "unread" : why.c_str());
+        return false;
+    }
+    cfunc_begin(params, context);
+    cfunc_reset(params, context);
+    State& s = state();
+    if (s.career != career) {
+        return false;
+    }
+    Progress progress;
+    progress.goals->append_structure_if_any(imported.goals.get());
+    progress.beaten = imported.goals_beaten;
+    int per_goal = 0;
+    career_entry(career)->fetch_int_value(kPerGoal, &per_goal, 0);
+    progress.points = imported.goals_beaten * per_goal;
+    progress.total_points = progress.points;
+    imported.params->fetch_int_value(kGoalPointsKey, &progress.points, 0);
+    imported.params->fetch_int_value(kTotalKey, &progress.total_points, 0);
+    put(progress);
+    for (const auto& [goal, medal] : imported.rewarded) {
+        s.rewards.put(goal, medal);
+    }
+    for (const uint32_t flag : imported.flags) {
+        s.flags->put_int(checksums::Name{flag}, 1);
+    }
+    imported.params->fetch_int_value(kCashKey, &s.cash, 0);
+    if (s.own_stats && !imported.stats->is_vacant()) {
+        put_stats(imported.stats.get(), s.stats);
+    }
+    const int bound = career_profile::overlay_bindings(imported.profile.get());
+    script::Struct* defaults = nullptr;
+    career_entry(career)->read_sub_struct(kSkaterProfile, &defaults, 0);
+    const int kept = career_profile::keep_to_career_tricks(defaults);
+    for (const std::string& note : imported.notes) {
+        get_log("ported career %08x: import - %s", career, note.c_str());
+    }
+    get_log("ported career %08x: imported %s - %d goals won, %zu flags, %d goal points (%d earned), $%d, stats %s, %d "
+            "skaters' bindings (%d not the career's tricks replaced), %s chosen",
+            career, path.c_str(), imported.goals_beaten, imported.flags.size(), progress.points, progress.total_points,
+            s.cash, s.own_stats ? stats_text(imported.stats.get(), s.stats).c_str() : "(none of its own)", bound, kept,
+            script::find_checksum_name_or_unknown(career_profile::current_skater()));
+    write_file();
+    career_profile::refresh_skater();
+    modules::career_hud::refresh();
+    return true;
+}
+
 bool cfunc_reset_level_goals(script::Struct* /*params*/, script::Context /*context*/)
 {
     State& s = state();
@@ -2003,6 +2091,8 @@ void register_script_functions()
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},
+        {.name = "PortedCareer_CanImportSave", .function = &cfunc_can_import_save}, // (round SAVEIMPORT)
+        {.name = "PortedCareer_ImportSave", .function = &cfunc_import_save},
         {.name = "PortedCareer_ResetLevelGoals", .function = &cfunc_reset_level_goals},
         {.name = "PortedCareer_GoalEverWon", .function = &cfunc_goal_ever_won},
         {.name = "PortedCareer_CanReplayGoals", .function = &cfunc_can_replay_goals}, // (round C4REPLAY)

@@ -11,6 +11,9 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **One save per career**, apart from THUG2's: a career's progress (goals, points, cash, stats, unlocked levels) is
   its own file, and THUG2's progress is put aside while you play it. The career saves itself after every goal won -
   there is no "save now?" question.
+- **Your THPS3 / THPS4 save can start the career**: the career's menu offers IMPORT THPS3 SAVE / IMPORT THPS4 SAVE
+  when the converted game's save is there - goals won, medals, unlocked levels, points, cash, stats, trick bindings and
+  the skater chosen come over (docs/careers/save-import.md). The source game's save is only read.
 - **A goal's rewards are given once per career** - on its first win. YOUR OPTIONS > RESET LEVEL GOALS puts a level's
   goals back to unplayed; won again, they show their success but give nothing more. A beaten goal can be played again
   (VIEW GOALS, RETRY LAST GOAL) without changing anything.

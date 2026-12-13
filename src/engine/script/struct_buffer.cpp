@@ -382,8 +382,8 @@ uint32_t measure_buffer_bytes(Struct* structure, uint32_t max_size)
 
 namespace {
 
-void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped);
-void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped);
+void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped, const NameLists& names);
+void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped, const NameLists& names);
 
 // NOT ORIGINAL - the buffers come from other players too (a run-script message's parameters, appearances, parks,
 // goals): what no buffer the game writes holds is refused, the reader failed there (what follows reads as zeros, as a
@@ -416,11 +416,11 @@ bool written_array_kind(QbValueKind kind)
 }
 
 // A component's name after its type byte: an index into one of the two name arrays, or the name itself.
-uint32_t read_name(util::ByteReader& reader, uint8_t type)
+uint32_t read_name(util::ByteReader& reader, uint8_t type, const NameLists& lists)
 {
     if ((type & (kShortNameFlag | kMediumNameFlag)) != 0) {
         const bool short_name = (type & kShortNameFlag) != 0;
-        Array* names = fetch_list(short_name ? kShortNames : kMediumNames);
+        Array* names = short_name ? lists.short_names : lists.medium_names;
         const uint32_t index = short_name ? reader.u8() : reader.u16();
         if (!names || index >= names->extent()) { // NOT ORIGINAL (above)
             stop_reading(reader);
@@ -451,7 +451,7 @@ const char* read_text(util::ByteReader& reader)
     return text ? text : "";
 }
 
-void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped)
+void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bool scoped, const NameLists& names)
 {
     structure->get_clear();
     if (depth > kMostNesting) { // NOT ORIGINAL (above)
@@ -464,7 +464,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bo
     }
     // (a buffer cut short reads as zeros: its type byte ends the structure)
     for (uint8_t type = reader.u8(); type != 0; type = reader.u8()) {
-        const uint32_t name = read_name(reader, type);
+        const uint32_t name = read_name(reader, type, names);
         if (!reader.ok()) {
             break;
         }
@@ -501,7 +501,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bo
                 break;                        // at the end ends the structure)
             }
             new (inner) script::Struct;
-            decode_structure(inner, reader, depth + 1, true);
+            decode_structure(inner, reader, depth + 1, true, names);
             structure->append_struct_ref(name, inner);
             break;
         }
@@ -512,7 +512,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bo
                 break;
             }
             new (inner) script::Array;
-            decode_array(inner, reader, depth + 1, true);
+            decode_array(inner, reader, depth + 1, true, names);
             structure->append_array_ref(name, inner);
             break;
         }
@@ -547,7 +547,7 @@ void decode_structure(Struct* structure, util::ByteReader& reader, int depth, bo
 
 // (past the end of the buffer every element is still made - zeros, empty strings and structures - so that no
 // element is left null)
-void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped)
+void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped, const NameLists& names)
 {
     release_array_storage(array);
     auto type = static_cast<QbValueKind>(reader.u8());
@@ -613,7 +613,7 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
                 return truncate_out_of_memory(array, reader);
             }
             new (inner) script::Struct;
-            decode_structure(inner, reader, depth + 1, scoped);
+            decode_structure(inner, reader, depth + 1, scoped, names);
             array->set_cell(i, Cell::of(inner));
         }
         break;
@@ -624,7 +624,7 @@ void decode_array(Array* array, util::ByteReader& reader, int depth, bool scoped
                 return truncate_out_of_memory(array, reader);
             }
             new (inner) script::Array;
-            decode_array(inner, reader, depth + 1, scoped);
+            decode_array(inner, reader, depth + 1, scoped, names);
             array->set_cell(i, Cell::of(inner));
         }
         break;
@@ -641,10 +641,11 @@ namespace {
 // them read past the list) and what one buffer may make (the reader made every array element the count said, past
 // the buffer's end too: a few bytes could empty the script pools, whose allocations were then used unchecked).
 // (BufferSource: a save file's buffer has no count limit - struct_buffer.h)
-struct_buffer_format::CheckLimits read_limits(BufferSource source)
+struct_buffer_format::CheckLimits read_limits(BufferSource source, const NameLists& names)
 {
     struct_buffer_format::CheckLimits limits;
-    name_list_sizes(&limits.short_names, &limits.medium_names);
+    limits.short_names = names.short_names ? names.short_names->extent() : 0;
+    limits.medium_names = names.medium_names ? names.medium_names->extent() : 0;
     if (source == BufferSource::kSaveFile) {
         limits.max_containers = UINT32_MAX;
         limits.max_pairs = UINT32_MAX;
@@ -654,11 +655,11 @@ struct_buffer_format::CheckLimits read_limits(BufferSource source)
 }
 
 // Whether the bytes may be read; a damaged buffer is logged and read as nothing.
-bool readable(std::span<const uint8_t> bytes, bool array, BufferSource source = BufferSource::kPeer)
+bool readable(std::span<const uint8_t> bytes, bool array, BufferSource source, const NameLists& names)
 {
     const struct_buffer_format::CheckResult result = array
-        ? struct_buffer_format::check_array_buffer(bytes, read_limits(source))
-        : struct_buffer_format::check_struct_buffer(bytes, read_limits(source));
+        ? struct_buffer_format::check_array_buffer(bytes, read_limits(source, names))
+        : struct_buffer_format::check_struct_buffer(bytes, read_limits(source, names));
     if (result == struct_buffer_format::CheckResult::kOk) {
         return true;
     }
@@ -679,30 +680,48 @@ void name_list_sizes(uint32_t* short_names, uint32_t* medium_names)
 // 0x0047A0C0
 const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size, BufferSource source)
 {
+    return decode_from_bytes(structure, buffer, size, source, game_name_lists());
+}
+
+const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size, BufferSource source,
+                                 const NameLists& names)
+{
     // (NOT ORIGINAL: checked first - see readable; damaged data makes an empty structure and is read to its end)
-    if (!readable(std::span<const uint8_t>(buffer, size), false, source)) {
+    if (!readable(std::span<const uint8_t>(buffer, size), false, source, names)) {
         structure->get_clear();
         return std::span<const uint8_t>(buffer, size).subspan(size).data();
     }
     util::ByteReader reader(buffer, size);
-    decode_structure(structure, reader, 0, false);
+    decode_structure(structure, reader, 0, false, names);
     return reader.cursor();
 }
 
 bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source)
 {
-    return struct_buffer_format::check_struct_buffer(bytes, read_limits(source)) == struct_buffer_format::CheckResult::kOk;
+    return struct_buffer_readable(bytes, source, game_name_lists());
+}
+
+bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source, const NameLists& names)
+{
+    return struct_buffer_format::check_struct_buffer(bytes, read_limits(source, names)) ==
+        struct_buffer_format::CheckResult::kOk;
+}
+
+NameLists game_name_lists()
+{
+    return NameLists{.short_names = fetch_list(kShortNames), .medium_names = fetch_list(kMediumNames)};
 }
 
 // 0x0047A440
 const uint8_t* read_array_from_buffer(Array* array, const uint8_t* buffer, size_t size)
 {
-    if (!readable(std::span<const uint8_t>(buffer, size), true)) {
+    const NameLists names = game_name_lists();
+    if (!readable(std::span<const uint8_t>(buffer, size), true, BufferSource::kPeer, names)) {
         release_array_storage(array);
         return std::span<const uint8_t>(buffer, size).subspan(size).data();
     }
     util::ByteReader reader(buffer, size);
-    decode_array(array, reader, 0, false);
+    decode_array(array, reader, 0, false, names);
     return reader.cursor();
 }
 

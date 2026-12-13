@@ -1,0 +1,452 @@
+// NOT ORIGINAL (round SAVEIMPORT) - a source game's career save read into its ported career (game/skate/career_import.h).
+
+#include "game/skate/career_import.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "base/core/checksums.h"
+#include "base/core/format.h"
+#include "engine/file/disk.h"
+#include "engine/file/disk_files.h"
+#include "engine/script/names.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/struct_buffer.h"
+
+namespace career_import {
+
+namespace {
+
+uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+// the spec's keys (the career entry's save_import - the content pipeline's ported_careers.ts saveImportText)
+const uint32_t kPath = name_hash("path");
+const uint32_t kPattern = name_hash("pattern");
+const uint32_t kContainer = name_hash("container");
+const uint32_t kNameHeader = name_hash("name_header");
+const uint32_t kCrcHeader = name_hash("crc_header");
+const uint32_t kVersion = name_hash("version");
+const uint32_t kNames = name_hash("names");
+const uint32_t kCareer = name_hash("career");
+const uint32_t kSkaterCareer = name_hash("skater");
+const uint32_t kLevelWords = name_hash("level_words");
+const uint32_t kSharedFlagsFrom = name_hash("shared_flags_from");
+const uint32_t kGlobalFlags = name_hash("global_flags");
+const uint32_t kGoalBits = name_hash("goal_bits");
+const uint32_t kLevelFlagBits = name_hash("level_flag_bits");
+const uint32_t kGoalRecords = name_hash("goal_records");
+const uint32_t kTierGoals = name_hash("tier_goals");
+const uint32_t kParams = name_hash("params");
+const uint32_t kBit = name_hash("bit");
+const uint32_t kFlag = name_hash("flag");
+const uint32_t kLevel = name_hash("level");
+const uint32_t kGoal = name_hash("goal");
+const uint32_t kMedal = name_hash("medal");
+
+// the career entry's
+const uint32_t kLevels = name_hash("levels");
+const uint32_t kGoals = name_hash("goals");
+const uint32_t kStatNames = name_hash("stat_names");
+const uint32_t kStatName = name_hash("name");
+const uint32_t kStatFloor = name_hash("stat_floor");
+
+// the source games' save (docs/careers/save-import.md)
+const uint32_t kCurrentSkater = name_hash("CurrentSkater");
+const uint32_t kSkaterCareerStruct = name_hash("Career"); // (THPS3: a skater's; the same checksum as `career`)
+const uint32_t kGoalFlags = name_hash("GoalFlags");
+const uint32_t kLevelFlags = name_hash("LevelFlags");
+const uint32_t kGlobalFlagWords = name_hash("GlobalFlags");
+const uint32_t kInfo = name_hash("info");
+const uint32_t kTrickMapping = name_hash("trick_mapping");
+const uint32_t kSpecials = name_hash("specials");
+const uint32_t kPointsAvailable = name_hash("points_available");
+const uint32_t kGoalManagerParams = name_hash("GoalManagerParams");
+const uint32_t kParamsStruct = name_hash("GoalManager_Params");
+const uint32_t kHasBeaten = name_hash("hasBeaten");
+const uint32_t kIsLocked = name_hash("isLocked");
+const uint32_t kHasSeen = name_hash("hasSeen");
+const uint32_t kWinRecord = name_hash("win_record");
+const uint32_t kGotBronze = name_hash("gotBronze");
+const uint32_t kGotGold = name_hash("gotGold");
+const uint32_t kGotSilver = name_hash("gotSilver");
+const uint32_t kRewardGiven = name_hash("reward_given");
+
+// out's names
+const uint32_t kSkaters = name_hash("skaters");
+
+constexpr size_t kCrcHeaderBytes = 20; // THPS4's: five words (0x00512EE0)
+constexpr uint32_t kCrcStart = 0xFFFFFFFFU; // (the CRC's start: checksums' own)
+constexpr uint32_t kWordBits = 32;
+constexpr uint32_t kBitInWord = kWordBits - 1;
+
+uint32_t word_at(std::span<const uint8_t> bytes, size_t at)
+{
+    uint32_t value = 0;
+    std::memcpy(&value, bytes.subspan(at, 4).data(), 4);
+    return value;
+}
+
+// The structure's bytes inside the container, or none (`why` says).
+bool contents_of(script::Struct* spec, std::span<const uint8_t> bytes, std::span<const uint8_t>* out, std::string* why)
+{
+    uint32_t container = 0;
+    spec->read_hash_value(kContainer, &container, 0);
+    if (container == kNameHeader) {
+        // (THPS3's .opt: the file's title as a C string, then the structure - 0x00414D50)
+        const auto end = std::ranges::find(bytes, uint8_t{0});
+        if (end == bytes.end()) {
+            *why = "no title";
+            return false;
+        }
+        *out = bytes.subspan(static_cast<size_t>(end - bytes.begin()) + 1);
+        return true;
+    }
+    if (container == kCrcHeader) {
+        // (THPS4's .CAR - 0x00512EE0 writes it, 0x00515270 checks it: the file's CRC with its own word zeroed, the
+        // summary's CRC, the summary's size, the size of what is used, the version; then the summary and the contents)
+        if (bytes.size() < kCrcHeaderBytes) {
+            *why = "too short";
+            return false;
+        }
+        const uint32_t file_crc = word_at(bytes, 0);
+        const uint32_t summary_crc = word_at(bytes, 4);
+        const uint32_t summary_size = word_at(bytes, 8);
+        const uint32_t used = word_at(bytes, 12);
+        const int version = static_cast<int>(word_at(bytes, 16));
+        int wanted = 0;
+        if (spec->fetch_int_value(kVersion, &wanted, 0) && wanted != version) {
+            *why = text::format("version %d, not %d", version, wanted);
+            return false;
+        }
+        if (used < kCrcHeaderBytes + summary_size || used > bytes.size() || summary_size > used) {
+            *why = "sizes past the file";
+            return false;
+        }
+        const std::span<const uint8_t> summary = bytes.subspan(kCrcHeaderBytes, summary_size);
+        constexpr std::array<uint8_t, 4> kZeroWord{};
+        uint32_t crc = checksums::extend_crc_with_buffer(kZeroWord, kCrcStart);
+        crc = checksums::extend_crc_with_buffer(bytes.subspan(4, used - 4), crc);
+        if (checksums::extend_crc_with_buffer(summary, kCrcStart) != summary_crc || crc != file_crc) {
+            *why = "its checksum is wrong (damaged)";
+            return false;
+        }
+        *out = bytes.subspan(kCrcHeaderBytes + summary_size, used - kCrcHeaderBytes - summary_size);
+        return true;
+    }
+    *why = "the career's import names no container";
+    return false;
+}
+
+bool bit_set(script::Array* words, uint32_t bit)
+{
+    const uint32_t word = bit >> 5U;
+    return words != nullptr && word < words->extent() && words->kind_tag() == script::QbValueKind::kInteger &&
+        ((words->fetch_part(word) >> (bit & kBitInWord)) & 1U) != 0U;
+}
+
+script::Array* list_in(script::Struct* in, uint32_t name)
+{
+    script::Array* list = nullptr;
+    return in != nullptr && in->fetch_list(name, &list, 0) ? list : nullptr;
+}
+script::Struct* struct_in(script::Struct* in, uint32_t name)
+{
+    script::Struct* inner = nullptr;
+    return in != nullptr && in->read_sub_struct(name, &inner, 0) ? inner : nullptr;
+}
+
+bool in_list(script::Array* list, uint32_t name)
+{
+    for (uint32_t i = 0; list != nullptr && i < list->extent(); ++i) {
+        if (list->fetch_part(i) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Every goal of the career (its levels' goal lists).
+std::vector<uint32_t> career_goals(script::Struct* entry)
+{
+    std::vector<uint32_t> out;
+    script::Array* levels = list_in(entry, kLevels);
+    for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
+        script::Array* goals = list_in(levels->struct_at(i), kGoals);
+        for (uint32_t k = 0; goals != nullptr && k < goals->extent(); ++k) {
+            out.push_back(goals->fetch_part(k));
+        }
+    }
+    return out;
+}
+
+// A won goal's saved state as the goal manager keeps it (goal_data: Objective::restore_save_block; a competition's
+// ContestObjective's - its gotBronze always written: missing, it reads as a medal).
+void put_won(Imported* out, uint32_t goal, int medal)
+{
+    if (out->goals->has_entry_named(goal)) {
+        return;
+    }
+    const script::StructPtr data = script::make_struct();
+    data->put_int(checksums::Name{kHasBeaten}, 1);
+    data->put_int(checksums::Name{kIsLocked}, 0);
+    data->put_int(checksums::Name{kHasSeen}, 1);
+    data->put_int(checksums::Name{kWinRecord}, medal);
+    data->put_int(checksums::Name{kGotBronze}, medal != 0 ? 1 : 0);
+    data->put_int(checksums::Name{kRewardGiven}, 1);
+    out->goals->put_sub_struct(goal, data.get());
+    out->rewarded.emplace_back(goal, medal);
+    ++out->goals_beaten;
+}
+
+// THPS4's goal manager records (GoalManagerParams.<goal id> - 0x004E8CE0 writes each): a won goal, and a main goal
+// the source had opened (a tier goal is never imported open unless won - the career's tiers open them).
+void read_goal_records(script::Struct* spec, script::Struct* top, const std::vector<uint32_t>& goals, Imported* out)
+{
+    script::Struct* records = struct_in(top, kGoalManagerParams);
+    script::Array* tiers = list_in(spec, kTierGoals);
+    for (const uint32_t goal : goals) {
+        script::Struct* record = struct_in(records, goal);
+        if (record == nullptr) {
+            continue;
+        }
+        int beaten = 0;
+        int locked = 1;
+        int seen = 0;
+        record->fetch_int_value(kHasBeaten, &beaten, 0);
+        record->fetch_int_value(kIsLocked, &locked, 0);
+        record->fetch_int_value(kHasSeen, &seen, 0);
+        if (beaten != 0) {
+            // (a competition's place: gotGold / gotSilver are names - 1 when won - and gotBronze an integer, 0x00551970)
+            int medal = 0;
+            uint32_t got = 0;
+            int bronze = 0;
+            if (record->read_hash_value(kGotGold, &got, 0) && got != 0U) {
+                medal = 1;
+            } else if (record->read_hash_value(kGotSilver, &got, 0) && got != 0U) {
+                medal = 2;
+            } else if (record->has_entry_named(kGotBronze) && record->fetch_int_value(kGotBronze, &bronze, 0) &&
+                       bronze != 0) {
+                medal = 3;
+            }
+            put_won(out, goal, medal);
+            if (medal == 0) {
+                int record_value = 0;
+                script::Struct* won = struct_in(out->goals.get(), goal);
+                if (won != nullptr && record->fetch_int_value(kWinRecord, &record_value, 0)) {
+                    won->put_int(checksums::Name{kWinRecord}, record_value);
+                }
+            }
+        } else if (locked == 0 && !in_list(tiers, goal)) {
+            const script::StructPtr data = script::make_struct();
+            data->put_int(checksums::Name{kHasBeaten}, 0);
+            data->put_int(checksums::Name{kIsLocked}, 0);
+            data->put_int(checksums::Name{kHasSeen}, seen != 0 ? 1 : 0);
+            data->put_int(checksums::Name{kWinRecord}, 0);
+            out->goals->put_sub_struct(goal, data.get());
+        }
+    }
+}
+
+// The source skater's key map ({<key combo>=<trick>} - its named entries; the unnamed are groups the career's default
+// map already holds) and specials (the slots' array) for career_profile::overlay_bindings.
+void read_bindings(script::Struct* top, uint32_t current, Imported* out)
+{
+    const script::StructPtr skaters = script::make_struct();
+    for (script::Component* part = top->step_to_entry(nullptr); part; part = top->step_to_entry(part)) {
+        script::Struct* info = struct_in(struct_in(top, part->name), kInfo);
+        script::Struct* mapping = struct_in(info, kTrickMapping);
+        if (part->name == 0U || mapping == nullptr) {
+            continue;
+        }
+        const script::StructPtr bindings = script::make_struct();
+        const script::StructPtr keys = script::make_struct();
+        for (script::Component* key = mapping->step_to_entry(nullptr); key; key = mapping->step_to_entry(key)) {
+            uint32_t trick = 0;
+            if (key->name != 0U && script::value_kind(*key) == script::QbValueKind::kName &&
+                mapping->read_hash_value(key->name, &trick, 0)) {
+                keys->put_name_key(checksums::Name{key->name}, trick);
+            }
+        }
+        bindings->put_sub_struct(kTrickMapping, keys.get());
+        script::Array* slots = list_in(struct_in(info, kSpecials), 0U);
+        if (slots != nullptr && slots->kind_tag() == script::QbValueKind::kStruct) {
+            bindings->append_array_value(kSpecials, slots);
+        }
+        skaters->put_sub_struct(part->name, bindings.get());
+    }
+    if (current != 0U) {
+        out->profile->put_name_key(checksums::Name{kSkaterCareer}, current);
+    }
+    out->profile->put_sub_struct(kSkaters, skaters.get());
+}
+
+// The current skater's stats - the career's stat names - and points_available (raised to the career's stat floor).
+void read_stats(script::Struct* entry, script::Struct* skater_info, Imported* out)
+{
+    script::Array* names = list_in(entry, kStatNames);
+    if (names == nullptr || skater_info == nullptr) {
+        return;
+    }
+    int floor = 0;
+    entry->fetch_int_value(kStatFloor, &floor, 0);
+    for (uint32_t i = 0; i < names->extent(); ++i) {
+        uint32_t stat = 0;
+        int value = 0;
+        script::Struct* row = names->struct_at(i);
+        if (row != nullptr && row->read_hash_value(kStatName, &stat, 0) && skater_info->fetch_int_value(stat, &value, 0)) {
+            if (value < floor) {
+                out->notes.push_back(text::format("%s %d raised to the career's floor %d",
+                                                  script::find_checksum_name_or_unknown(stat), value, floor));
+                value = floor;
+            }
+            out->stats->put_int(checksums::Name{stat}, value);
+        }
+    }
+    int points = 0;
+    if (skater_info->fetch_int_value(kPointsAvailable, &points, 0)) {
+        out->stats->put_int(checksums::Name{kPointsAvailable}, points);
+    }
+}
+
+std::string parent_of(const std::string& path)
+{
+    const size_t at = path.find_last_of("\\/");
+    return at == std::string::npos ? std::string() : path.substr(0, at + 1);
+}
+
+} // namespace
+
+std::string find_save(script::Struct* spec)
+{
+    const char* path = nullptr;
+    if (spec == nullptr || !spec->fetch_text(kPath, &path, 0) || path == nullptr || *path == '\0') {
+        return {};
+    }
+    const char* pattern = nullptr;
+    std::string folder;
+    std::string wanted;
+    if (spec->fetch_text(kPattern, &pattern, 0) && pattern != nullptr) {
+        folder = std::string(path) + "\\";
+        wanted = folder + pattern;
+    } else {
+        folder = parent_of(path);
+        wanted = path;
+    }
+    std::string newest;
+    uint64_t newest_time = 0;
+    fs::list(wanted.c_str(), [&](const fs::Found& found) {
+        if (!found.folder && (newest.empty() || found.write_time > newest_time)) {
+            newest = folder + found.name;
+            newest_time = found.write_time;
+        }
+        return true;
+    });
+    return newest;
+}
+
+bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> bytes, Imported* out, std::string* why)
+{
+    std::span<const uint8_t> contents;
+    if (spec == nullptr || entry == nullptr || !contents_of(spec, bytes, &contents, why)) {
+        return false;
+    }
+    const script::NameLists names{.short_names = list_in(spec, kNames), .medium_names = nullptr};
+    if (!script::struct_buffer_readable(contents, script::BufferSource::kSaveFile, names)) {
+        *why = "its structure is damaged";
+        return false;
+    }
+    const script::StructPtr top = script::make_struct();
+    script::decode_from_bytes(top.get(), contents.data(), contents.size(), script::BufferSource::kSaveFile, names);
+    uint32_t current = 0;
+    if (!top->read_hash_value(kCurrentSkater, &current, 0)) {
+        *why = "no current skater - not a career save";
+        return false;
+    }
+    script::Struct* skater = struct_in(top.get(), current);
+
+    // the career's bit arrays: the current skater's (THPS3) or the save's (THPS4)
+    uint32_t where = 0;
+    spec->read_hash_value(kCareer, &where, 0);
+    script::Struct* career = where == kSkaterCareer ? struct_in(skater, kSkaterCareerStruct) : struct_in(top.get(), kCareer);
+    // (THPS3: global flags from shared_flags_from on are the first skater's career's - 0x00420FE0)
+    script::Struct* first_career = nullptr;
+    for (script::Component* part = top->step_to_entry(nullptr); part && first_career == nullptr;
+         part = top->step_to_entry(part)) {
+        first_career = struct_in(struct_in(top.get(), part->name), kSkaterCareerStruct);
+    }
+    int level_words = 0;
+    int shared_from = -1;
+    spec->fetch_int_value(kLevelWords, &level_words, 0);
+    spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
+
+    script::Array* flag_map = list_in(spec, kGlobalFlags);
+    for (uint32_t i = 0; flag_map != nullptr && i < flag_map->extent(); ++i) {
+        script::Struct* row = flag_map->struct_at(i);
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row == nullptr || !row->fetch_int_value(kBit, &bit, 0) || !row->read_hash_value(kFlag, &flag, 0)) {
+            continue;
+        }
+        script::Struct* from = shared_from >= 0 && bit >= shared_from && first_career != nullptr ? first_career : career;
+        if (bit_set(list_in(from, kGlobalFlagWords), static_cast<uint32_t>(bit))) {
+            out->flags.push_back(flag);
+        }
+    }
+    const std::vector<uint32_t> goals = career_goals(entry);
+    script::Array* goal_bits = list_in(spec, kGoalBits);
+    for (uint32_t i = 0; goal_bits != nullptr && i < goal_bits->extent(); ++i) {
+        script::Struct* row = goal_bits->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        int medal = 0;
+        uint32_t goal = 0;
+        if (row == nullptr || !row->fetch_int_value(kLevel, &level, 0) || !row->fetch_int_value(kBit, &bit, 0) ||
+            !row->read_hash_value(kGoal, &goal, 0)) {
+            continue;
+        }
+        row->fetch_int_value(kMedal, &medal, 0);
+        if (bit_set(list_in(career, kGoalFlags), static_cast<uint32_t>((level * level_words * static_cast<int>(kWordBits)) + bit)) &&
+            std::ranges::find(goals, goal) != goals.end()) {
+            put_won(out, goal, medal); // (a competition's medal bits from the best: put_won keeps the first)
+        }
+    }
+    script::Array* level_bits = list_in(spec, kLevelFlagBits);
+    for (uint32_t i = 0; level_bits != nullptr && i < level_bits->extent(); ++i) {
+        script::Struct* row = level_bits->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row != nullptr && row->fetch_int_value(kLevel, &level, 0) && row->fetch_int_value(kBit, &bit, 0) &&
+            row->read_hash_value(kFlag, &flag, 0) &&
+            bit_set(list_in(career, kLevelFlags), static_cast<uint32_t>((level * level_words * static_cast<int>(kWordBits)) + bit))) {
+            out->flags.push_back(flag);
+        }
+    }
+    int records = 0;
+    if (spec->fetch_int_value(kGoalRecords, &records, 0) && records != 0) {
+        read_goal_records(spec, top.get(), goals, out);
+    }
+
+    // goal points and cash: the save's (THPS4's GoalManager_Params), else the career's points for the goals won
+    script::Struct* param_map = struct_in(spec, kParams);
+    script::Struct* saved_params = struct_in(struct_in(top.get(), kGoalManagerParams), kParamsStruct);
+    for (script::Component* key = param_map != nullptr ? param_map->step_to_entry(nullptr) : nullptr; key;
+         key = param_map->step_to_entry(key)) {
+        uint32_t field = 0;
+        int value = 0;
+        if (param_map->read_hash_value(key->name, &field, 0) && saved_params != nullptr &&
+            saved_params->fetch_int_value(field, &value, 0)) {
+            out->params->put_int(checksums::Name{key->name}, value);
+        }
+    }
+    read_stats(entry, struct_in(skater, kInfo), out);
+    read_bindings(top.get(), current, out);
+    return true;
+}
+
+} // namespace career_import
