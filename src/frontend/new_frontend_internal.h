@@ -87,6 +87,7 @@ struct NewFrontendState {
     Screen open_screen_ = Screen::kMain; // (Main: none asked for)
     LevelsFor open_levels_ = LevelsFor::kFreeSkate;
     uint32_t open_back_ = 0; // (a script spawned when it is closed with Back; 0: none)
+    uint32_t open_group_ = 0; // (the options tab asked for - `group=sound`; 0: the one it was left on)
     uint32_t shown_back_ = 0; // (the one of the screen shown now)
     Screen open_root_ = Screen::kMain;
     bool root_hidden_ = false; // the original's screen elements hidden under our pause menu
