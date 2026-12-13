@@ -834,6 +834,9 @@ void build_tricks(const MenuRead& read, View& view)
         }
         add_row(read, i, std::move(row), view);
     }
+    if (std::ranges::none_of(view.rows, [](const Row& row) { return !row.combo.empty(); })) {
+        view.columns_.front().clear(); // (no combos - the trick picker: no combo column)
+    }
     view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
 }
 

@@ -629,33 +629,39 @@ void read_bindings(const UiWidget* menu, mirror::MenuRead& read)
     }
 }
 
-// Whether a menu on `screen` other than `menu` has rows that stand for key bindings (Edit Tricks: its combo list or
-// special slots beside the trick picker / the specials' categories that take the pad).
-bool beside_bindings(const UiWidget* screen, const UiWidget* menu, int depth = 0)
+// The menus on `screen` other than `menu` (not looking inside a menu, nor inside `menu`).
+void find_other_menus(const UiWidget* screen, const UiWidget* menu, std::vector<const UiWidget*>& out, int depth = 0)
 {
     if (!screen || depth > kMaxDumpDepth) {
-        return false;
+        return;
     }
     for (const UiWidget* child = first_child(screen); child; child = get_next(child)) {
         if (child == menu) {
             continue;
         }
         if (menu_reading::is_menu(child)) {
-            mirror::MenuRead other;
-            for (const UiWidget* item = first_child(child); item && std::cmp_less(other.items.size(), kMaxMenuChildren);
-                 item = get_next(item)) {
-                other.items.emplace_back();
-            }
-            read_bindings(child, other);
-            if (other.tricks_) {
-                return true;
-            }
-        }
-        if (beside_bindings(child, menu, depth + 1)) {
-            return true;
+            out.push_back(child);
+        } else {
+            find_other_menus(child, menu, out, depth + 1);
         }
     }
-    return false;
+}
+
+// Whether a menu on `screen` other than `menu` has rows that stand for key bindings (Edit Tricks: its combo list or
+// special slots beside the trick picker / the specials' categories that take the pad).
+bool beside_bindings(const UiWidget* screen, const UiWidget* menu)
+{
+    std::vector<const UiWidget*> others;
+    find_other_menus(screen, menu, others);
+    return std::ranges::any_of(others, [](const UiWidget* other) {
+        mirror::MenuRead read;
+        for (const UiWidget* item = first_child(other); item && std::cmp_less(read.items.size(), kMaxMenuChildren);
+             item = get_next(item)) {
+            read.items.emplace_back();
+        }
+        read_bindings(other, read);
+        return read.tricks_;
+    });
 }
 
 // Whether a word of the screen is the original's copy of a bound row's words (its column beside the list).
@@ -673,9 +679,24 @@ void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*
                        mirror::MenuRead& read, int& budget)
 {
     // A column beside the menu (the grab tricks' names beside their key combos): a word at a row's height is that
-    // row's value; the rest are the screen's other words.
+    // row's value; the rest are the screen's other words. Another menu's words are that menu's, never a row's value
+    // here (round FEFIX: the trick picker took the key combo list's combos, still on the screen, as its rows' combos) -
+    // they stay the screen's other words.
+    std::vector<const UiWidget*> other_menus;
+    find_other_menus(screen, menu, other_menus);
+    std::vector<const UiWidget*> skip_menus = skip;
+    skip_menus.insert(skip_menus.end(), other_menus.begin(), other_menus.end());
     std::vector<std::pair<std::string, float>> beside;
-    collect_texts_at(screen, &beside, skip, &budget);
+    collect_texts_at(screen, &beside, skip_menus, &budget);
+    for (const UiWidget* other : other_menus) {
+        std::vector<std::pair<std::string, float>> words;
+        collect_texts_at(other, &words, skip, &budget);
+        for (const auto& [text, y] : words) {
+            if (!copies_a_binding(read, text)) {
+                read.extra_texts_.push_back(text);
+            }
+        }
+    }
     std::vector<float> row_y;
     for (const UiWidget* child = first_child(menu); child; child = get_next(child)) {
         float y = absolute_y(child);

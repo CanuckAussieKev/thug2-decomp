@@ -494,13 +494,15 @@ void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
         ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
     }
     const float rule = get_header(ctx, {.x = kColumnRight, .y = 40.0F}, v.title.c_str(), true, nullptr);
+    // (no combo column when no row has a combo - the trick picker: the tricks from the left)
+    const bool combos = !v.columns_.empty() && !v.columns_.front().empty();
     const float combo_right = kColumnLeft + kComboColumn;
-    const float trick_left = combo_right + kTrickColumnGap;
+    const float trick_left = combos ? combo_right + kTrickColumnGap : kColumnLeft + kTrickColumnGap;
     // The headings.
     Style heading = mono12(Menu::kHouseYellow);
     const float heading_top = rule + kTricksHeadingDrop;
     const float heading_base = datum(heading, f, f.get_y(heading_top), kTextLineHeight);
-    if (!v.columns_.empty()) {
+    if (combos) {
         const std::string& combo_heading = v.columns_.front();
         draw_text(ctx.dl, heading, f,
                   {.x = f.get_x(combo_right) - get_measure(heading, f, combo_heading.c_str()), .y = heading_base},
