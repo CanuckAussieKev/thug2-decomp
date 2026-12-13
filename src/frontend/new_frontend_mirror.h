@@ -36,9 +36,15 @@ enum class Kind : uint8_t {
             // the level's name, each goal with its state, the count won
     kCompetition, // NOT ORIGINAL (round C3COMP) - a competition's heat results (the judges' scores, the standings)
                   // and its final results (the place, the medal): no menu - the original's speech box keeps the pad
+    kTricks, // NOT ORIGINAL (round FEFIX) - Edit Tricks' lists (a menu of key bindings - read_bindings - or a menu on
+             // the screen of one: the trick picker, the specials' categories): a table, the combo (its arrows and
+             // buttons) beside the trick, every row in view
+    kMessage, // NOT ORIGINAL (round FEFIX) - a screen with no menu worked by its own pad handlers (a heading, its
+              // words, a continue prompt: THPS4's pro challenge intro, the controller-unplugged notice): the heading,
+              // the words wrapped, the prompt in the hints with its button
 };
 const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
-                                  // "competition" ("" for None)
+                                  // "competition", "tricks", "message" ("" for None)
 
 // One child of the menu as read.
 struct ItemRead {
@@ -57,7 +63,8 @@ struct ItemRead {
     int slider_kind_ = 0; // which slider: 1 hue, 2 saturation, 3 value, 4 alpha (CAGR), 0 any other bar
     std::string display;  // (the skater select: the profile's display name)
     // NOT ORIGINAL (round NEWUI) - words for what the item does, for an item without words of its own (an icon or a
-    // 3D model): its pad_choose handler's `text` / the level it chooses / the handler's name ("" none).
+    // 3D model): its pad_choose handler's `text` / the level it chooses / the handler's name / its own id's name / its
+    // picture's (texture) name ("" none).
     std::string action;
     // A stat row (stats_menu_add_item: its id stats_menu_names_<n>): n, the stars lit at full strength (the value), the
     // stars lit at all (the story's: up to what its goals have earned - the ones not yet spent dimmed), its menu
@@ -107,6 +114,29 @@ struct MenuRead {
     bool stats_screen_ = false;
     bool stats_editing_ = false;
     int stats_selected_ = -1;
+    // NOT ORIGINAL (round FEFIX) - Edit Tricks: the menu's rows are key bindings, or the menu is on a screen with a
+    // menu of them (the trick picker); whether its bindings name an extra (double tap) trick - not the lip tricks'.
+    bool tricks_ = false;
+    bool tricks_extra_ = true;
+};
+
+// A screen with no menu as read (round FEFIX): an element worked by its own pad handlers (focused_screen) - its
+// screen's words with where they stand and how big they are drawn, its key hint bar's words, which handlers it has.
+struct ScreenText {
+    std::string text;           // (raw: the game's escapes)
+    float y = 0.0F;             // its top on the 640 x 480 layout
+    float size = 0.0F;          // its height drawn there (the font's line times its scale)
+    const void* block = nullptr; // the text block it is a line of (lines of one block are one paragraph; null none)
+};
+struct ScreenRead {
+    bool found = false;
+    uint32_t id = 0;
+    const void* key = nullptr;
+    bool in_level_ = false;
+    std::vector<ScreenText> texts;
+    std::vector<std::string> hints; // (raw: create_helper_text's words - "\m0 = Continue")
+    bool choose = false;            // (a pad_choose / pad_start handler)
+    bool back = false;              // (a pad_back handler)
 };
 
 // What decides whether a list is restyled (the glue fills it from the game).
@@ -140,6 +170,16 @@ bool front_end_menu(uint32_t menu_id);
 // A goals screen row's state (Kind::Goals): as the game's goal manager has it (game/goals/goal_view.h).
 enum class GoalMark : uint8_t { kNone, kOpen, kWon, kWonThisRun, kLocked, kUnseen };
 
+// A key combo's part (Kind::Tricks): a d-pad direction (0 Up, 1 Up-Right ... 7 Up-Left, clockwise; -1 none), a
+// button's name (drawn as a key), or words between them (" + ").
+struct ComboPart {
+    int direction = -1;
+    std::string key;
+    std::string text;
+};
+// A text's key combo in parts: its button escapes as directions and keys (the ButtonNamer's words), the rest as text.
+std::vector<ComboPart> combo_parts(const std::string& raw);
+
 struct Row {
     std::string label;
     std::string value;
@@ -164,6 +204,7 @@ struct Row {
     bool cost_is_cash = false;
     bool heading = false;
     bool player = false; // (Kind::Competition: the player's row of the standings)
+    std::vector<ComboPart> combo; // (Kind::Tricks: the row's key combo, empty none)
 };
 
 struct View {
@@ -187,7 +228,7 @@ struct View {
     int key_row_ = -1, key_col_ = -1;
     std::string entry;
     std::string why; // (kind None: why nothing is shown yet - for the log)
-    // (Kind::Menu: the menu's own art id - the item's when it has none -, its kicker, the main menu - numbered kicker,
+    // (Kind::Menu: the menu's own art id - the item's when it has none -, its kicker, the main menu - its kicker,
     // the Continue hint)
     std::string screen_art_, kicker;
     bool main_menu_ = false;
@@ -216,6 +257,10 @@ struct View {
     int comp_points_ = 0;
     int comp_place_ = 0;
     bool comp_final_ = false;
+    // (Kind::Message: the hints - its prompt with its button)
+    std::vector<std::string> hints;
+    // (Kind::Tricks: the columns' headings - the combo's, the trick's)
+    std::vector<std::string> columns_;
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB
@@ -247,9 +292,15 @@ void set_button_namer(ButtonNamer namer);
 // with words): the original may still be building it.
 View get_build(const MenuRead& read, const Policy& policy);
 // The guard's view (round NEWUI): a menu the new front end doesn't know, or one that stayed unsettled - drawn as the
-// generic menu (a plain list: its title, every item - in its own words, the words of what it does, else numbered -, the
+// generic menu (a plain list: its title, every item - in its own words, else the words of what it does -, the
 // screen's other words), never as the game drew it.
 View get_generic(const MenuRead& read, const Policy& policy);
+
+// A screen with no menu (Kind::Message): its words in reading order (top to bottom; a text block's lines one
+// paragraph; a word repeated - a drop shadow's copy - once), the biggest the title, the words above it the kicker, the
+// rest the text; its key hint bar's words as hints in the front end's spelling ("A = Continue" -> "A Continue"), else
+// Continue on A when it has a choose handler; Back on B when it has a back handler the hints don't name.
+View get_message(const ScreenRead& read);
 
 // A goals screen (Kind::Goals): one goal as read (the glue reads them from the goal manager).
 struct GoalRead {

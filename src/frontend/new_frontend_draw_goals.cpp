@@ -28,12 +28,11 @@ constexpr float kListRight = 712.0F;    // the rows' right edge (the state words
 constexpr float kListBottom = 660.0F;
 constexpr float kRowMax = 44.0F;        // a row's height, at most (less when many goals must fit)
 constexpr float kRowMin = 28.0F;
-constexpr float kNumberX = 56.0F;
-constexpr float kMarkX = 96.0F;         // the state mark: a slanted block
+constexpr float kMarkX = 60.0F;         // the state mark: a slanted block
 constexpr float kMarkW = 22.0F;
 constexpr float kMarkH = 14.0F;
 constexpr float kMarkInset = 4.0F;
-constexpr float kLabelX = 134.0F;
+constexpr float kLabelX = 98.0F;
 constexpr float kLabelSize = 19.0F;
 constexpr float kStateGap = 18.0F;      // between a goal's words and its state word
 constexpr float kBandInset = 3.0F;
@@ -93,16 +92,16 @@ std::string fitted(const Style& style, const TickCycle& frame, const std::string
     return cut + "\xE2\x80\xA6";
 }
 
-// One goal's row: its number, its state mark (a slanted block: yellow won, outlined open, dark locked), its words, its
+// One goal's row: its state mark (a slanted block: yellow won, outlined open, dark locked), its words, its
 // state word (DONE, NEW on a yellow chip, LOCKED) or its reward on the right; the selected row (the story's list) a band
 // and a yellow bar. (A career's GAME PROGRESS: a level's row has its goals won / listed - its value - in place of the
-// state word unless it is LOCKED; a row without a mark - its points - has no number and no mark, number 0.)
-void goal_row(Ctx& ctx, const mirror::Row& row, int number, float top, float row_h, float selected)
+// state word unless it is LOCKED; a row without a mark - its points - has `marked` false.)
+void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float row_h, float selected)
 {
     const TickCycle& f = *ctx.f;
     const float mid = top + (row_h * kHalf);
     if (row.heading) {
-        // (a career's group of levels - UNLOCK WITH CASH: a note over a rule, no mark, no number, no key)
+        // (a career's group of levels - UNLOCK WITH CASH: a note over a rule, no mark, no key)
         const Style note = mono12(kMuted2);
         const float base = datum(note, f, f.get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kHeadingRuleGap - 4.0F), kTextLineHeight);
         draw_text(ctx.dl, note, f, {.x = f.get_x(kLabelX), .y = base}, row.label.c_str());
@@ -120,14 +119,6 @@ void goal_row(Ctx& ctx, const mirror::Row& row, int number, float top, float row
     }
     const bool is_won = won(row.goal);
     const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen;
-
-    const bool marked = number > 0;
-    if (marked) {
-        Style num = mono12(kMuted2, false);
-        const float num_base =
-            datum(num, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight);
-        draw_text(ctx.dl, num, f, {.x = f.get_x(kNumberX), .y = num_base}, pad2(number).c_str());
-    }
 
     const maths::Rect mark{.x0 = f.get_x(kMarkX),
                            .y0 = f.get_y(mid - (kMarkH * kHalf)),
@@ -333,7 +324,7 @@ float judge_tiles(Ctx& ctx, const mirror::View& v, float bottom)
 } // namespace
 namespace internal {
 
-// The goals screen (Kind::Goals): on a panel on the left, the level's goals - each numbered, with its state mark, its
+// The goals screen (Kind::Goals): on a panel on the left, the level's goals - each with its state mark, its
 // words and its state (DONE, NEW for one won this run, LOCKED) or its reward -; on the right the level's name big, the
 // count won (5/9) over a bar, the kicker (GOALS, RUN OVER at the end of a run); the hints along the foot. The game
 // behind, dimmed, in a level. The keys are the game's own (the screen's pad handlers, the story list's menu).
@@ -373,19 +364,15 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     }
     ctx.dl->PushClipRect(ImVec2(0.0F, f.get_y(list_top - kListClipAbove)),
                          ImVec2(f.get_x(kPanelRight), f.get_y(kListBottom + kListClipBelow)), true);
-    int numbered = 0; // (a heading row has no number: the others count on)
     for (int i = 0; i < row_count; ++i) {
         const float top = list_top + ((static_cast<float>(i) - first) * row_h);
-        if (!core::at(v.rows, i).heading) {
-            ++numbered;
-        }
         if (top < list_top - row_h || top > kListBottom) {
             continue;
         }
         const mirror::Row& row = core::at(v.rows, i);
         const float selected = i == v.selected ? std::max(tracker.row_amount(i), 0.35F) : tracker.row_amount(i);
-        const int number = ((v.goals_progress_ && row.goal == mirror::GoalMark::kNone) || row.heading) ? 0 : numbered;
-        goal_row(ctx, row, number, top, row_h, v.selected >= 0 ? selected : 0.0F);
+        const bool marked = !(v.goals_progress_ && row.goal == mirror::GoalMark::kNone) && !row.heading;
+        goal_row(ctx, row, marked, top, row_h, v.selected >= 0 ? selected : 0.0F);
         if (row.index >= 0 && row.focusable && top >= list_top - 1.0F && top + row_h <= kListBottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kListRight, top + row_h);
         }

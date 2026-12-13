@@ -57,6 +57,7 @@
                     "src/engine/pad_input/device.h",
                     "src/engine/pad_input/input_event.h",
                     "src/engine/pad_input/input_source.h",
+                    "src/engine/pad_input/sdl_input.h",
                     "src/engine/script/context.h",
                     "src/engine/script/cscript.h",
                     "src/engine/script/names.h",
