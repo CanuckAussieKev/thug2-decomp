@@ -18,6 +18,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
 - `node tools/game/career_object_models.ts [<game folder>] [--json]` (round GOALITEMS) - the ported careers' goal
   objects (GameObjects other than ghosts: counter items, letters, cash, race arrows) that draw nothing: model "none" or
   a ported model path no folder holds. Per level, by Type, and in all.
+- `node tools/game/goal_cameras.ts [--thps4 <data>] [--overlay <thug2-decomp-data>] [--json]` (round COMPCAM) - every
+  THPS4 career goal's start / success camera: THPS4's file and pose, whether the converted level has it (exit 1 if
+  not), and the objects the goal's deactivate hook creates at the win (they stand in THPS4's success shot too).
 - `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
   folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
   against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed
