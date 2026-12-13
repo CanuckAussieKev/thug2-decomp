@@ -218,12 +218,15 @@ nodes, run by THUG2's code.
   side (Vehicle / VehicleCamera / VehicleSound components, the skater's SetDriving) and the scripts calling into it.
   PC-THUG1-22 installs THUG1's two files in the data overlay (made from the user's THUG1 at conversion, in their THUG2
   form: THUG2 renamed the proximity events - ObjectInRadius / ObjectOutofRadius -, RunScriptOnObject + Block hangs, the
-  player's car needs a Motion component; thug2-thug1-level-converter/thug1_levels/driving.ts) and keeps
-  VC's limo, its unlocking goal (VC_Goal_Race4) counted as won - so it's parked by the SJ restart from the start, as in
-  a finished THUG1 story. The other levels' drivable cars (NJ rally car, NY Impala, FL police car, SD gardener's cart,
-  HI car, VC leaf blower - THUGPRO made it a static prop -, RU Lada, HH baja) stay as before (parked or absent): their
-  goals aren't counted as won and their SetupDrivableCar calls are left out. Adding one is a level in PC-THUG1-22's
-  `won_goals` (and taking back THUGPRO's emptying of its script, if any) - each needs trying in the game.
+  player's car needs a Motion component; thug2-thug1-level-converter/thug1_levels/driving.ts) and
+  makes every drivable car drivable in free skate, as a finished THUG1 save has them (the user's decision): a node
+  whose TriggerScript reaches SetupDrivableCar is a car, and the GoalManager_HasWonGoal goals of the ifs around its
+  Create count as won (thug1_levels/drivable_cars.ts, from THUG1's data - no list). 9 cars: NJ's rally car, NY's
+  Impala, FL's police car, SD's gardener's cart, HI's El Camino, VC's leaf blower and limo, RU's Lada, Hotter Than
+  Hell's baja. THUGPRO's script edits that cut a car's way (its form names neither the car nor another script on the
+  way - 8, VC_startup and the limo's script among them) and its CreatedAtStart taken off a car (the baja) are taken
+  back for THUG1's. Moscow's Lada stays absent with THUGPRO's goals (TP-73): THUGPRO's RU_Goals no longer creates it;
+  with `--compat none` all 9 are there.
 - With Anteara Mod on, its own copies of the two files (THUG1's car scripts - given the same THUG2 edits by
   make_menu_level -, its own vehicle setups with LimoCar) are used instead.
 - The prompt and help texts keep THUG1's button codes (`\m5`, `\b3`...), which THUG2's font shows as other glyphs.
