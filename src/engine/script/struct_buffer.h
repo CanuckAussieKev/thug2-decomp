@@ -56,8 +56,19 @@ uint32_t measure_buffer_bytes(Struct* structure, uint32_t max_size);
 // LANFIX: the count made every played career save unreadable - loaded as empty and then crashed in
 // read_save_header); the pools running out still ends the read cleanly.
 enum class BufferSource : uint8_t { kPeer, kSaveFile };
+// NOT ORIGINAL (round SAVEIMPORT) - the two name lists a buffer's short / medium name indexes are read from: THUG2's
+// own globals (game_name_lists), or another game's - THPS3's and THPS4's saves are this format with their own lists
+// (their compress.qb; game/skate/career_import.h). A null list: none (an index into it stops the read).
+struct NameLists {
+    Array* short_names = nullptr;
+    Array* medium_names = nullptr;
+};
+[[nodiscard]] NameLists game_name_lists();
 const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size,
                                  BufferSource source = BufferSource::kPeer);
+// (round SAVEIMPORT) The same with other name lists than the game's.
+const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size, BufferSource source,
+                                 const NameLists& names);
 // The same for a buffer the caller may change: the end as a pointer into it.
 inline uint8_t* decode_from_bytes(Struct* structure, uint8_t* buffer, size_t size,
                                   BufferSource source = BufferSource::kPeer)
@@ -66,6 +77,7 @@ inline uint8_t* decode_from_bytes(Struct* structure, uint8_t* buffer, size_t siz
 }
 // NOT ORIGINAL: whether decode_from_bytes reads the bytes (false: it would make an empty structure - damaged data).
 bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source);
+bool struct_buffer_readable(std::span<const uint8_t> bytes, BufferSource source, const NameLists& names);
 // NOT ORIGINAL: the lengths of the two name lists a buffer's names index (what an index from outside is checked
 // against: formats/struct_buffer_format.h).
 void name_list_sizes(uint32_t* short_names, uint32_t* medium_names);

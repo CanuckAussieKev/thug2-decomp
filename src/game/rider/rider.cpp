@@ -1656,6 +1656,11 @@ void Rider::relaunch(uint32_t a, uint32_t b)
         script::host().run_on_exit_scripts(own_script());
     }
     core_physics_->get_reset();
+    // NOT ORIGINAL (round BALREPEAT): every balance cleared, in a career whose game did so at the skater's reset
+    // (KillSkater, a restart - career_physics.h kBalanceClearedAtReset).
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceClearedAtReset)) {
+        core::down_cast<RiderTeeterMoves>(fetch_module(kSkaterBalanceTrick))->get_reset();
+    }
     auto* camera =
         core::down_cast<GameEntity>(objects::EntityHub::look_up_entity(view_slot_ == 1 ? kSkaterCam1 : kSkaterCam0));
     core::down_cast<RiderChaseView>(camera->fetch_module(kSkaterCamera))->restore_default_state();
@@ -1708,6 +1713,8 @@ bool Rider::invoke_method_by_name(uint32_t name, script::Struct* params, script:
             return true;
         }
         // The first restart linked from the script's node; none: the skate module's (unless in the park editor).
+        // (A script on no node - SK3_Killskater_Finish3 on the skater's own script, made to run by Finish2 when a kill
+        // is cut short, e.g. by a Retry - looks from node 0: a missing node, read as one without links (nodes.cpp).)
         auto from = static_cast<uint32_t>(script->list_link());
         const int count = static_cast<int>(level_nodes::get_link_count(from));
         int link_index = 0;

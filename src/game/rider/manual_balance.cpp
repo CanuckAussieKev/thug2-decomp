@@ -186,12 +186,21 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
     pushed_ = false;
     check_flipped_ = check_flipped;
     backwards_ = backwards;
+    int same_logged = -1; // (for [debug] balance_log: the rail test's answer, -1 none)
     const uint32_t type = get_trick_type(balance_trick_);
     if (type == kGrind || type == kSlide) {
         auto* core = core::down_cast<skater::SkaterPhysicsModule>(skater_->fetch_module(kSkaterCorePhysics));
         void* rail = core->rail_node();
         if (rail_ != -1) {
-            if (static_cast<GrindPoint*>(rail)->is_named(static_cast<uint32_t>(rail_))) { // the same rail
+            // The same rail: the same node (NOT ORIGINAL, round BALREPEAT: or any node of its rail, in a career whose
+            // game counted the whole rail - career_physics.h kSameGrindWholeRail).
+            const auto* node = static_cast<GrindPoint*>(rail);
+            const bool same =
+                skater::career_physics::differs(skater::career_physics::EngineDifference::kSameGrindWholeRail)
+                    ? node->on_same_rail(static_cast<uint32_t>(rail_))
+                    : node->is_named(static_cast<uint32_t>(rail_));
+            same_logged = same ? 1 : 0;
+            if (same) {
                 on_rail_seconds_ =
                     static_cast<float>(get_physics(balance_trick_, kSameGrindAddTime) + on_rail_seconds_);
             } else {
@@ -248,6 +257,11 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
         lean_ = static_cast<float>(std::fabs(limit) * side);
         side = lean_speed_ < 0.0F ? -1.0 : 1.0;
         lean_speed_ = static_cast<float>(side * bail);
+    }
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+        get_log("balance-log: start trick=%08x rail=%08x same_rail=%d on_rail=%.6g lean=%.9g lean_speed=%.9g cheese_carried=%.6g",
+                get_trick_type(balance_trick_), static_cast<uint32_t>(rail_), same_logged, static_cast<double>(on_rail_seconds_),
+                static_cast<double>(lean_), static_cast<double>(lean_speed_), static_cast<double>(cheese_));
     }
     cheese_ = static_cast<float>(get_physics(balance_trick_, kCheese));
     show_meter_ = false;

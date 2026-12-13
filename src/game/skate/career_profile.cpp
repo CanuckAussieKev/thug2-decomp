@@ -409,6 +409,50 @@ int apply_defaults(script::Struct* defaults)
     return bound;
 }
 
+int overlay_bindings(script::Struct* imported)
+{
+    objects::ProfileRoster* profiles = roster();
+    script::Struct* skaters = nullptr;
+    if (profiles == nullptr || imported == nullptr || !imported->read_sub_struct(kSkaters, &skaters, 0) ||
+        skaters == nullptr) {
+        return 0;
+    }
+    int bound = 0;
+    for (script::Component* skater = skaters->step_to_entry(nullptr); skater; skater = skaters->step_to_entry(skater)) {
+        script::Struct* given = nullptr;
+        objects::RiderIdentity* profile = profiles->get_template(skater->name);
+        if (profile == nullptr || !skaters->read_sub_struct(skater->name, &given, 0) || given == nullptr) {
+            get_log("skater profile: the imported skater %s isn't one of the game's - its bindings left out",
+                    script::find_checksum_name_or_unknown(skater->name));
+            continue;
+        }
+        // (the key map: each key combo given, over the career's default - the rest kept)
+        script::Struct* mapping = nullptr;
+        script::Struct* held = profile->fetch_details_params(kTrickMapping);
+        if (held != nullptr && given->read_sub_struct(kTrickMapping, &mapping, 0) && mapping != nullptr) {
+            for (script::Component* key = mapping->step_to_entry(nullptr); key; key = mapping->step_to_entry(key)) {
+                uint32_t trick = 0;
+                if (key->name != 0U && mapping->read_hash_value(key->name, &trick, 0)) {
+                    held->put_name_key(checksums::Name{key->name}, trick);
+                }
+            }
+        }
+        // (the special slots, in order - put_bindings')
+        script::Array* specials = nullptr;
+        if (given->fetch_list(kSpecials, &specials, 0) && specials != nullptr) {
+            script::StructPtr slots = script::make_struct();
+            slots->append_array_value(kSpecials, specials);
+            put_bindings(profile, slots.get());
+        }
+        ++bound;
+    }
+    uint32_t skater = 0;
+    if (imported->read_hash_value(kSkater, &skater, 0) && profiles->get_template(skater) != nullptr) {
+        profiles->set_current_skater(skater);
+    }
+    return bound;
+}
+
 void apply_bindings(script::Struct* bindings)
 {
     objects::ProfileRoster* profiles = roster();

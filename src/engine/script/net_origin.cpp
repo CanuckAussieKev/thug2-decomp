@@ -84,6 +84,7 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_SetFlag", kFiles},
     {"PortedCareer_UnSetFlag", kFiles},
     {"PortedCareer_Reset", kFiles},
+    {"PortedCareer_ImportSave", kFiles}, // (round SAVEIMPORT: reads the source game's save, writes the career's)
     {"PortedCareer_ResetLevelGoals", kFiles},
     {"PortedCareer_AddNodes", kMemory},
     {"PortedCareer_AddCash", kFiles}, // (round C4CASH)

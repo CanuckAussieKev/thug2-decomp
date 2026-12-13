@@ -57,30 +57,48 @@ void quat_to_matrix(const std::array<float, 4>& quat, maths::Mat4* matrix)
     maths::quat_to_matrix({.x = core::at(quat, 0), .y = core::at(quat, 1), .z = core::at(quat, 2), .w = core::at(quat, 3)}, matrix);
 }
 
+// NOT ORIGINAL - a node that isn't there (null: fetch_vertex found no node of the name, and logged it) reads as a node
+// with nothing in it: no name, no links, no place, no angles, no orientation - the empty structure's answers. Every
+// accessor below, by structure and by name, goes through it, so no caller reads through the null.
+// Original behaviour: each accessor read the node's members through the null (a crash reading address 4) - e.g.
+// KillSkater with neither node= nor prefix= on a script that runs on no node (0x005835D0: 0x0045C3A0 with the script's
+// node 0); round SHPRETRY.
+Array* node_links(Struct* node)
+{
+    Array* links = nullptr;
+    if (node) {
+        node->fetch_list(kLinks, &links, 0);
+    }
+    return links;
+}
+
+bool node_vector(Struct* node, uint32_t name, VectorValue* out) { return node && node->fetch_vec(name, out, 0); }
+
 } // namespace
 
 // 0x0045BE40
 uint32_t get_node_name(Struct* node)
 {
     uint32_t name = 0;
-    node->read_hash_value(kName, &name, 0);
+    if (node) { // (NOT ORIGINAL - a missing node: no name, above)
+        node->read_hash_value(kName, &name, 0);
+    }
     return name;
 }
 
 // 0x0045C020
 uint32_t get_link_count(Struct* node)
 {
-    Array* links = nullptr;
-    node->fetch_list(kLinks, &links, 0);
+    const Array* links = node_links(node);
     return links ? links->extent() : 0;
 }
 
 // 0x0045BE10
 uint32_t fetch_link(Struct* node, int index)
 {
-    Array* links = nullptr;
-    node->fetch_list(kLinks, &links, 0);
-    return links->fetch_part(index); // (no check that there were links)
+    // NOT ORIGINAL - no links (or no node): no link, 0. Original behaviour: the null array read (no check).
+    Array* links = node_links(node);
+    return links ? links->fetch_part(index) : 0;
 }
 
 // 0x0045C420
@@ -89,8 +107,7 @@ Struct* fetch_neighbour_node(Struct* node, int index) { return hub()->fetch_vert
 // 0x0045C4B0
 bool has_link_to(Struct* node, const Struct* target)
 {
-    Array* links = nullptr;
-    node->fetch_list(kLinks, &links, 0);
+    Array* links = node_links(node);
     if (!links) {
         return false;
     }
@@ -106,10 +123,10 @@ bool has_link_to(Struct* node, const Struct* target)
 // 0x0045C050
 bool fetch_place(Struct* node, maths::Vec4* out)
 {
-    if (node->fetch_vec(kPos, as_value(out), 0)) {
+    if (node_vector(node, kPos, as_value(out))) {
         return true;
     }
-    if (node->fetch_vec(kPosition, as_value(out), 0)) {
+    if (node_vector(node, kPosition, as_value(out))) {
         out->z = -out->z; // (the files' position= is in the exporter's coordinates)
         return true;
     }
@@ -121,14 +138,14 @@ bool fetch_place(Struct* node, maths::Vec4* out)
 bool read_turn_angles(Struct* node, maths::Vec4* out)
 {
     *out = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
-    return node->fetch_vec(kAngles, as_value(out), 0);
+    return node_vector(node, kAngles, as_value(out));
 }
 
 // 0x0045C0B0
 void fetch_facing(Struct* node, maths::Mat4* out)
 {
     VectorValue v;
-    if (!node->fetch_vec(kOrientation, &v, 0)) {
+    if (!node_vector(node, kOrientation, &v)) {
         for (int row = 0; row < 4; ++row) {
             core::at(out->row, row) = {.x = row == 0 ? 1.0F : 0.0F,
                                        .y = row == 1 ? 1.0F : 0.0F,
@@ -193,7 +210,7 @@ Struct* find_closest_node_with_prefix(uint32_t prefix, const maths::Vec4* pos)
     VectorValue position = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 0.0F};
     for (const uint32_t name : names) {
         Struct* node = hub()->fetch_vertex(name, true);
-        node->fetch_vec(kPos, &position, 0);
+        node_vector(node, kPos, &position); // (NOT ORIGINAL - a missing node: no pos=, above)
         // (x87, 53-bit: the differences and squares in double, summed z, y, x)
         const double dx = static_cast<double>(position.x) - pos->x;
         const double dy = static_cast<double>(position.y) - pos->y;
