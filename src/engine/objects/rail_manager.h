@@ -153,6 +153,9 @@ public:
     struct RailSearch {
         float min_alignment_{};
         int side{};
+        // NOT ORIGINAL (round PHYSDIFF): a move straight down counts as not lining up with any rail (a career whose
+        // game did so - the skater's EngineDifference kRailSnapStraightDownUnaligned).
+        bool straight_down_unaligned{};
     };
 
     // 0x0057E2D0: the rail to grind for a skater moving from `start` to `end`: the best by distance from the line

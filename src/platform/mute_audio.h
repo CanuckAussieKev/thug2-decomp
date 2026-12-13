@@ -19,6 +19,14 @@ namespace sound {
 // The switch (read from the ini once).
 bool& audio_muted();
 
+// [features] mute_unfocused (default 1; live): the sound goes silent while the game's window hasn't the focus - a second
+// reason to be silent beside mute_audio, the two combined by audio_silent(). The window's focus events set
+// window_unfocused() (app/winmain.cpp: focus moving to one of the game's own windows, the editor's, doesn't count).
+bool& mute_when_unfocused();
+bool& window_unfocused();
+// Whether the output is to be silent now: mute_audio, or mute_unfocused with the window out of focus.
+bool audio_silent();
+
 // Mutes (or unmutes) this process's audio session on the default playback device. False if there's no device
 // or Core Audio refused.
 THUG2_API bool set_audio_session_muted(bool muted);

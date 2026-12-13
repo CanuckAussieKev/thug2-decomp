@@ -505,15 +505,36 @@ bool SkaterPhysicsModule::step_up(const maths::Vec4* point)
     if (point->y < position.y) {
         feeler.line().end.y = point->y;
     }
+    // NOT ORIGINAL (round PHYSDIFF): a career whose game stepped up only while rising (career_physics.h
+    // kAirStepUpWhenRising): the feeler from the skater's height only, then the rise checked.
+    const bool rising_only =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kAirStepUpWhenRising);
     const double above = static_cast<double>(height) + point->y;
-    if (above > feeler.line().start.y) {
+    if (above > feeler.line().start.y && !rising_only) {
         feeler.line().start.y = static_cast<float>(above);
     }
     if (feeler.get_hit_shape(true, false) == 0) {
         return false;
     }
+    if (rising_only && !(position.y - point->y > kStepUpLift)) {
+        return false;
+    }
     if (!(feeler.surface_dir().y > kStepUpGround)) {
         return false;
+    }
+    if (rising_only) {
+        // Across from above the point to above the skater: nothing in the way - onto the hit point.
+        const maths::Vec4 hit = feeler.contact_pos();
+        feeler.line().start =
+            maths::Vec4(point->x, static_cast<float>(static_cast<double>(point->y) + height), point->z, point->w);
+        feeler.line().end =
+            maths::Vec4(position.x, static_cast<float>(static_cast<double>(position.y) + height), position.z, position.w);
+        if (feeler.get_hit_shape(true, false) != 0) {
+            return false;
+        }
+        entity()->at_point() = hit;
+        entity()->at_point().y = static_cast<float>(static_cast<double>(entity()->at_point().y) + kStepUpLift);
+        return true;
     }
     // Across from above the point to above the hit (the normal added): nothing in the way.
     auto w = static_cast<float>(static_cast<double>(feeler.surface_dir().w) + feeler.contact_pos().w);

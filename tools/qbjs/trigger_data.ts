@@ -78,6 +78,7 @@ export const ADDED_C_FUNCTIONS = [
     "NewFrontend_Item",
     "NewFrontend_Open",
     "PaintTrailsClear",
+    "PauseClock",
     "PhotoMode_Item",
     "PhotoMode_Start",
     "PortedCareer_Active",
@@ -96,6 +97,10 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
     "PortedCareer_HudScript",
+    "PortedCareer_RuleOn",
+    "PortedCareer_SetRule",
+    "PortedCareer_StatFloor",
+    "PortedCareer_StatsToSet",
     "PortedCareer_LoadTexture",
     "PortedCareer_PickReplayGoal",
     "PortedCareer_Reset",
@@ -112,6 +117,7 @@ export const ADDED_C_FUNCTIONS = [
     "ThawBmx_LoadTexture",
     "ThawBmx_WalkToBike",
     "Tools_Allowed",
+    "UnPauseClock",
 ];
 
 const C_FUNCTIONS = new Set([...CFUNC_NAMES, ...ADDED_C_FUNCTIONS].map(nameChecksum));

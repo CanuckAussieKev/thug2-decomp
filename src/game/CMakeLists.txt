@@ -86,6 +86,7 @@ add_library(thug2_game STATIC
     skate/career_rewards.cpp
     skate/career_hud.cpp
     skate/career_moves.cpp
+    skate/career_rules.cpp
     skate/career_profile.cpp
     skate/ported_career.cpp
     skate/ported_career_cash_key.cpp

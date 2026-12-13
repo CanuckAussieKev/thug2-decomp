@@ -122,7 +122,7 @@ private:
 
     gsl::not_null<Device*> output_;
     std::mutex mutex_;
-    bool muted_ = sound::audio_muted();
+    bool muted_ = sound::audio_silent();
     std::unordered_map<SoundBuffer*, int> asked_; // (each voice's volume as the game set it last)
 };
 

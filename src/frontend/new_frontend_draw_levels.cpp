@@ -179,7 +179,7 @@ void guided_screen(Ctx& ctx)
         const float top = list_top + (static_cast<float>(i) * rs.row_height_);
         const int index = static_cast<int>(i);
         const options::GuidedChoice& choice = core::at(choices, i);
-        get_row(ctx, rs, top, pad2(index + 1).c_str(), choice.name.c_str(),
+        get_row(ctx, rs, top, nullptr, choice.name.c_str(),
                 {.amount = menu.row_amount(index), .cut = Menu::kHouseYellow, .dim = false});
         if (choice.recommended) {
             const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top), rs.line_height_);
@@ -284,6 +284,10 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     RowStyle rs = level_row_style();
     rs.name.css = kNameTextSize;
     rs.row_height_ = (kNameTextSize * kTabLineHeight) + kOptionRowPad;
+    // (a tab with group heads - the Graphics tab: a gutter for their + / - before every row)
+    if (std::ranges::any_of(rows, [&](int row) { return core::at(specs, row).role == options::Role::kHead; })) {
+        rs = with_marker_gutter(rs);
+    }
     const float row_h = rs.row_height_;
     Style value = mono12(kMuted, false);
     const int count = static_cast<int>(rows.size()) + (menu.has_game_options_row() ? 1 : 0);
@@ -296,7 +300,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         const char* label = action ? text_tools::kGameOptions : core::at(specs, core::at(rows, i)).label;
         // (a row the settings model has out of effect is greyed - it can still be set)
         const bool dim = !action && !menu.option_state(core::at(rows, i)).in_effect;
-        // (the Graphics tab: a group's settings beneath its head, indented; a head's number is its fold)
+        // (the Graphics tab: a group's settings beneath its head, indented; a head's marker is its fold - + / -)
         const options::Spec* here = action ? nullptr : &core::at(specs, core::at(rows, i));
         const bool child = here != nullptr && options::is_child(*here);
         const bool head = here != nullptr && here->role == options::Role::kHead;
@@ -306,14 +310,9 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
             row_rs.text_x_ += kChildIndent;
             row_rs.cut_left_ += kChildIndent;
         }
-        std::string number = pad2(i + 1);
-        if (head) {
-            number = menu.group_open(here->level_group) ? "-" : "+";
-        } else if (child) {
-            number.clear();
-        }
+        const char* marker = head ? (menu.group_open(here->level_group) ? "-" : "+") : nullptr;
         // (a short label for the row: the design's 40 px type in a 470 px column)
-        get_row(ctx, row_rs, top, number.c_str(), label, {.amount = menu.row_amount(i), .cut = Menu::kHouseYellow, .dim = dim});
+        get_row(ctx, row_rs, top, marker, label, {.amount = menu.row_amount(i), .cut = Menu::kHouseYellow, .dim = dim});
         const std::string shown = action ? std::string(text_tools::kGameOptionsValue) : row_value(menu, core::at(rows, i));
         const float base = datum(row_rs.name, *ctx.f, ctx.f->get_y(top), row_rs.line_height_);
         value.colour = i == menu.option_row() ? Menu::kHouseYellow : kMuted;
@@ -355,7 +354,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     body.colour = kMuted;
     std::string name;
     std::string const kicker =
-        std::string(core::at(groups, menu.option_group()).name) + " \xE2\x80\x94 " + pad2(menu.option_row() + 1);
+        std::string(core::at(groups, menu.option_group()).name);
     if (action) {
         get_button(ctx, {.x = left, .y = bottom}, text_tools::kOpen, Menu::kHouseYellow, true, Hit::Kind::kSkate, 1.0F);
         bottom -= (kHeadingTextSize * kButtonLineHeight) + kButtonVerticalPad + kPanelStackGap;
@@ -513,7 +512,7 @@ void draw_level_column(Ctx& ctx, int* visible_rows, const Section* section, uint
         const StageMap& stage = core::at(section->levels, core::at(view->levels, row));
         const float top = list_top + ((static_cast<float>(row) - scroll) * kLevelRowHeight);
         const bool locked = std::cmp_less(row, view->locked.size()) && core::at(view->locked, row);
-        get_row(ctx, rs, top, pad2(row + 1).c_str(), stage.name.c_str(),
+        get_row(ctx, rs, top, nullptr, stage.name.c_str(),
                 {.amount = menu.row_amount(row), .cut = colour, .dim = locked});
         if (top >= list_top - 1.0F && top + kLevelRowHeight <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kStageMap, row, kColumnLeft, top, kColumnInner + kRowHitOverhang,
@@ -662,7 +661,7 @@ void levels_screen(Ctx& ctx, int* visible_rows)
         const float slice = launch >= 0.0F ? ease_out(launch * 1.6F) : 0.0F;
         const float name_top = big_name(ctx, level->name, 112.0F, {.left = left, .right = right}, y - 10.0F,
                                         {.amount = slice, .colour = colour});
-        std::string kicker = (section ? section->tab : std::string()) + " \xE2\x80\x94 " + pad2(menu.level_row() + 1);
+        std::string kicker = section ? section->tab : std::string();
         if (locked) {
             const std::string why = menu.selected_why(); // (a network game's: who can't play it - TP-R14)
             kicker += std::string(" \xC2\xB7 ") + (why.empty() ? std::string(text_tools::kLocked) : why);

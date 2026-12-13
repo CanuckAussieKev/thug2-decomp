@@ -99,6 +99,11 @@ bool SkaterPhysicsModule::should_brake()
     if ((input->pad_primary().right_side().held_down() == 0U) && (input->pad_primary().left_side().held_down() == 0U)) {
         return true;
     }
+    // NOT ORIGINAL (round PHYSDIFF): turning never brakes in a career whose game had no backwards test
+    // (career_physics.h kNoBrakeWhileTurning).
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kNoBrakeWhileTurning)) {
+        return false;
+    }
     const objects::GameEntity* object = object_of(this);
     const maths::Vec4& v = object->vel();
     const maths::Vec4& facing = core::at(object->basis_frame().row, 2);

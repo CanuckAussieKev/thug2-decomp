@@ -24,6 +24,7 @@
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_texture.h"
 #include "engine/gfx/texture_dict.h"
+#include "engine/media/movie.h"
 #include "engine/memory/memory_report.h"
 #include "engine/objects/path_manager.h"
 #include "engine/objects/stream_component.h"
@@ -53,6 +54,7 @@
 #include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/career_moves.h"
+#include "game/skate/career_rules.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -100,7 +102,9 @@ const uint32_t kWinRecord = name_hash("win_record");
 // (version 5, round CAREERPROFILE: + profile - the career's own skater profile, game/skate/career_profile.h's record. An
 // older file's career gets a new one - the game's new skaters, the career's defaults - with the file's stats and the key
 // bindings a version 4 file kept (`tricks`) on its skater)
-constexpr int kFileVersion = 5;
+// (version 6, round CAREERRULES: + rules - the career's rules switched on ({<rule>=1 ...}: career_rules.h) - and
+// stats_to_set - stat points the THUG2 Physics rule gave back, not yet spent. An older file's career has every rule off)
+constexpr int kFileVersion = 6;
 constexpr int kFirstReadVersion = 1;
 // THUG2's skater stats (stat_names - classic mode reads them from the career's info, Rider::set_stats_from_profile
 // 0x00580BE0), by stat index (physics.qb STATS_AIR = 0 ... STATS_MANUAL = 9), and the stat points to spend on them.
@@ -115,6 +119,11 @@ const uint32_t kPointsAvailable = name_hash("points_available");
 const uint32_t kStatNamesKey = name_hash("stat_names");
 const uint32_t kIndex = name_hash("stat_index");
 const uint32_t kPhysics = name_hash("physics");
+// (round CAREERRULES) the career's rules (career_rules.h) in its file, the stat points they gave back to set, and its
+// stat floor (its entry's stat_floor: the lowest any of the career's stats may be lowered to)
+const uint32_t kRulesKey = name_hash("rules");
+const uint32_t kStatsToSet = name_hash("stats_to_set");
+const uint32_t kStatFloorKey = name_hash("stat_floor");
 constexpr int kStatSlots = 10; // (the skater's stat overrides: objects::kStatOverrideCount)
 // The most a career's file may hold (its goals' states: a few hundred small structures).
 constexpr uint32_t kFileBytes = 1U << 20U;
@@ -135,13 +144,20 @@ struct Progress {
     // version 4 file, the key bindings it kept instead ({trick_mapping={...} specials={...}})
     script::StructPtr profile = script::make_struct();
     script::StructPtr old_bindings = script::make_struct();
+    script::StructPtr rules = script::make_struct(); // (round CAREERRULES: the rules on - none: all off)
+    bool stats_to_set = false;
 };
 
 struct State {
     uint32_t career = 0;          // the active career, 0: none
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
-    std::vector<uint32_t> stats;  // (round CAREERPHYSICS) the active career's stats (its stat_names' names)
-    std::array<uint32_t, kStatSlots> stat_at{}; // the career's stat at each stat index (0: none)
+    // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
+    // none); (round CAREERRULES) its game's own, and the set in use: its own, or THUG2's ten under its THUG2 Physics rule
+    std::vector<uint32_t> own_names;
+    std::array<uint32_t, kStatSlots> own_at{};
+    std::vector<uint32_t> stats;
+    std::array<uint32_t, kStatSlots> stat_at{};
+    bool stats_to_set = false; // (round CAREERRULES) stat points the THUG2 Physics rule gave back wait to be set
     Progress thug2;               // THUG2's, put aside while a career is active (its skater profile in thug2.profile)
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
     career_rewards::Record rewards;                   // the active career's goals whose rewards were given
@@ -243,6 +259,21 @@ script::Struct* career_entry(uint32_t career)
     return nullptr;
 }
 
+// (round BATCH8) The career's movies: its game's own, or none - its entry's `movies` (its game's name, the pipeline's
+// ported_careers.ts) made the movie source (engine/media/movie.h): PlayMovie then plays data\movies\bik\<movies>_<name>.bik
+// only, never THUG2's movie of the base name. An entry without it: no movie of its own - every movie it names unplayed.
+void use_career_movies(uint32_t career)
+{
+    static const uint32_t kMovies = name_hash("movies");
+    const char* movies = nullptr;
+    script::Struct* entry = career_entry(career);
+    if (entry == nullptr || !entry->fetch_text(kMovies, &movies, 0) || movies == nullptr || *movies == '\0') {
+        movies = "none";
+    }
+    media::set_movie_source(movies);
+    get_log("ported career %08x: its movies are %s's own (data\\movies\\bik\\%s_<name>.bik)", career, movies, movies);
+}
+
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
 // THUG2's (the converter's careers json, make_menu_level) - played in place of THUG2's while it runs
 // (engine/audio/music_player.h use_soundtrack); a career without one plays THUG2's.
@@ -301,7 +332,8 @@ void read_stat_names(uint32_t career, std::vector<uint32_t>* names, std::array<u
     }
 }
 
-// (round CAREERPHYSICS) The career's game's skater physics (its entry's `physics`) put in use - none: THUG2's.
+// (round CAREERPHYSICS) The career's game's skater physics (its entry's `physics`) put in use - none: THUG2's. (round
+// CAREERRULES) Its THUG2 Physics rule on: THUG2's.
 void use_career_physics(uint32_t career)
 {
     script::Struct* entry = career_entry(career);
@@ -310,7 +342,140 @@ void use_career_physics(uint32_t career)
         get_log("ported career %08x: no physics of its own - THUG2's skater physics", career);
         return;
     }
+    if (rules::on(rules::thug2_physics())) {
+        if (skater::career_physics::profile() != nullptr) {
+            skater::career_physics::use(nullptr, 0);
+        }
+        get_log("ported career %08x: THUG2's skater physics - its THUG2 Physics rule is on", career);
+        return;
+    }
     skater::career_physics::use(physics, career);
+}
+
+// --- (round CAREERRULES) the career's stat set and its rules ---------------------------------------------------------
+
+// The stat set in use by the career's rules: THUG2's ten (THUG2 Physics on), else its game's own.
+void active_stat_set(std::vector<uint32_t>* names, std::array<uint32_t, kStatSlots>* at)
+{
+    const State& s = state();
+    if (rules::on(rules::thug2_physics())) {
+        *names = kThug2Stats;
+        for (size_t i = 0; i < kThug2Stats.size(); ++i) {
+            core::at(*at, i) = core::at(kThug2Stats, i);
+        }
+        return;
+    }
+    *names = s.own_names;
+    *at = s.own_at;
+}
+
+// A stat's base in career `career`: its starting value (the entry's stats), or for a stat its game hadn't (THUG2's
+// flip_speed in THPS3's career) the mean of its starting stats, rounded - as a career's stats began from THUG2's
+// (round C3STATS).
+int stat_base(uint32_t career, uint32_t stat)
+{
+    const script::StructPtr start = script::make_struct();
+    if (!start_stats(career, start.get())) {
+        return 0;
+    }
+    int value = 0;
+    if (start->fetch_int_value(stat, &value, 0)) {
+        return value;
+    }
+    int sum = 0;
+    int count = 0;
+    for (const uint32_t own : state().own_names) {
+        if (start->fetch_int_value(own, &value, 0)) {
+            sum += value;
+            ++count;
+        }
+    }
+    return count > 0 ? (sum + count / 2) / count : 0;
+}
+
+int index_of(const std::array<uint32_t, kStatSlots>& at, uint32_t stat)
+{
+    const auto it = std::ranges::find(at, stat);
+    return stat != 0U && it != at.end() ? static_cast<int>(it - at.begin()) : -1;
+}
+
+// The career's stats moved to the set `names` / `at` (its THUG2 Physics rule switched): a stat both sets have keeps its
+// value; a stat at a stat index the other set has another stat at gives that stat its value (THPS3's and THPS4's
+// hangtime and THUG2's run, both index 1); a stat the new set has no place for gives the points it has above its base
+// back to the stats points to spend (THUG2's flip_speed going back to THPS3's nine); a stat new to the set starts at its
+// base. No point is made or lost. The points given back are returned.
+int convert_stats(const std::vector<uint32_t>& names, const std::array<uint32_t, kStatSlots>& at)
+{
+    State& s = state();
+    modules::Skate* skate = modules::Skate::sole();
+    objects::RiderStoryProgress* info = skate->career().get();
+    const auto has = [](const std::vector<uint32_t>& set, uint32_t stat) { return std::ranges::find(set, stat) != set.end(); };
+    std::vector<std::pair<uint32_t, int>> next;
+    const auto given = [&next](uint32_t stat) {
+        return std::ranges::any_of(next, [stat](const std::pair<uint32_t, int>& p) { return p.first == stat; });
+    };
+    int returned = 0;
+    std::string moved;
+    for (const uint32_t from : s.stats) {
+        const int value = info->get_info_integer(from);
+        const int index = index_of(s.stat_at, from);
+        uint32_t to = 0;
+        if (has(names, from)) {
+            to = from;
+        } else if (index >= 0) {
+            to = core::at(at, static_cast<size_t>(index));
+        }
+        if (to != 0U && !given(to)) {
+            next.emplace_back(to, value);
+            if (to != from) {
+                // (each name its own string: the name lookup's text is one buffer)
+                const std::string from_name = script::find_checksum_name_or_unknown(from);
+                moved += text::format("%s%s %d -> %s", moved.empty() ? "" : ", ", from_name.c_str(), value,
+                                      script::find_checksum_name_or_unknown(to));
+            }
+            continue;
+        }
+        const int back = value - stat_base(s.career, from);
+        returned += back;
+        moved += text::format("%s%s %d: %d points back", moved.empty() ? "" : ", ",
+                              script::find_checksum_name_or_unknown(from), value, back);
+    }
+    for (const uint32_t to : names) {
+        if (!given(to)) {
+            next.emplace_back(to, stat_base(s.career, to));
+            moved += text::format("%s%s new at %d", moved.empty() ? "" : ", ", script::find_checksum_name_or_unknown(to),
+                                  next.back().second);
+        }
+    }
+    for (const uint32_t from : s.stats) {
+        if (!has(names, from)) {
+            info->remove_info(from);
+        }
+    }
+    for (const auto& [stat, value] : next) {
+        info->set_info_integer(stat, value);
+    }
+    int pool = info->get_info_integer(kPointsAvailable) + returned;
+    if (pool < 0) {
+        // (a stat the set loses below its base: its points were given back when it was lowered - none are taken twice)
+        get_log("ported career %08x: the stat points would be %d - kept at 0", s.career, pool);
+        pool = 0;
+    }
+    info->set_info_integer(kPointsAvailable, pool);
+    s.stats = names;
+    s.stat_at = at;
+    if (auto* skater = core::down_cast<objects::Rider>(skate->get_rider_at(0))) {
+        skater->set_stats_from_profile(modules::Skate::fetch_account(0));
+    }
+    get_log("ported career %08x: its stats moved to %s's set (%s) - %s", s.career,
+            rules::on(rules::thug2_physics()) ? "THUG2" : "its game", moved.empty() ? "every stat kept" : moved.c_str(),
+            [&] {
+                const script::StructPtr now = script::make_struct();
+                take_stats(now.get(), s.stats);
+                return stats_text(now.get(), s.stats);
+            }()
+                .c_str());
+    return returned;
 }
 
 // The active career's progress written to its file.
@@ -346,6 +511,9 @@ bool write_file()
     }
     career_profile::write_record(now.profile.get());
     file->put_sub_struct(kProfile, now.profile.get());
+    rules::write(now.rules.get());
+    file->put_sub_struct(kRulesKey, now.rules.get());
+    file->put_int(checksums::Name{kStatsToSet}, s.stats_to_set ? 1 : 0);
     const uint32_t profile_print = career_profile::current_fingerprint();
     std::vector<uint8_t> bytes(kFileBytes);
     const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
@@ -457,6 +625,13 @@ Progress read_file(uint32_t career, script::Struct* flags)
     if (file->read_sub_struct(kProfile, &profile, 0) && profile) {
         progress.profile->append_structure_if_any(profile);
     }
+    script::Struct* rules_on = nullptr; // (round CAREERRULES - version 6)
+    if (version >= 6 && file->read_sub_struct(kRulesKey, &rules_on, 0) && rules_on) {
+        progress.rules->append_structure_if_any(rules_on);
+    }
+    int to_set = 0;
+    file->fetch_int_value(kStatsToSet, &to_set, 0);
+    progress.stats_to_set = to_set != 0;
     script::Struct* tricks = nullptr; // (a version 4 file's key bindings - none before round GOALTRICKS 2)
     if (version < 5 && file->read_sub_struct(kTricks, &tricks, 0) && tricks) {
         progress.old_bindings->append_structure_if_any(tricks);
@@ -602,11 +777,14 @@ void put_career_profile(uint32_t career, const Progress& progress)
     } else {
         career_profile::apply_bindings(progress.old_bindings.get());
     }
+    // (round SPECIALS) only its game's tricks in its bindings - a saved profile's THUG2 tricks (a round GOALTRICKS file
+    // took the THUG2 skater's) given the source game's default of their key / slot (the career's trick set is in use)
+    const int kept = career_profile::keep_to_career_tricks(defaults);
     get_log("ported career %08x: its own skater profile in use (%s: %d skaters saved, %d given the career's bindings; "
-            "%s chosen, profile %08x), THUG2's put aside",
+            "%s chosen, profile %08x; %d binding(s) of tricks not its game's replaced), THUG2's put aside",
             career, saved > 0 ? "saved" : progress.old_bindings->is_vacant() ? "new" : "new, its saved bindings", saved,
             bound, script::find_checksum_name_or_unknown(career_profile::current_skater()),
-            career_profile::current_fingerprint());
+            career_profile::current_fingerprint(), kept);
 }
 
 void end_active()
@@ -643,6 +821,10 @@ void end_active()
     s.own_stats = false;
     s.stats.clear();
     s.stat_at.fill(0U);
+    s.own_names.clear();
+    s.own_at.fill(0U);
+    s.stats_to_set = false;
+    rules::clear(); // (round CAREERRULES: none of its rules outside it)
     skater::career_physics::use(nullptr, ended);
     s.thug2.stats->get_clear();
     // (round CAREERPROFILE) THUG2's skater profile back - every skater, the one chosen, the graphic's layers - in place of
@@ -652,6 +834,7 @@ void end_active()
     get_log("ported career: THUG2's skater profile back (%d skaters, %s chosen, profile %08x)", skaters,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
+    media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
     unload_pictures(); // (round GOALTRICKS 2)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
@@ -1091,12 +1274,17 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     // careers kept stats), its starting ones - put on the skater.
     const script::StructPtr start = script::make_struct();
     s.own_stats = start_stats(career, start.get());
+    // (round CAREERRULES) its rules as it saved them - before its stats, physics, moves and HUD, which follow them
+    rules::use(career_entry(career), progress.rules.get());
+    s.stats_to_set = progress.stats_to_set;
     if (s.own_stats) {
-        read_stat_names(career, &s.stats, &s.stat_at);
+        read_stat_names(career, &s.own_names, &s.own_at);
+        active_stat_set(&s.stats, &s.stat_at);
         take_stats(s.thug2.stats.get(), kThug2Stats);
         // (round CAREERPHYSICS) the career's stats: its starting ones, each it had saved carried over by name - a file
         // from before the career had its game's own stats keeps the values of the stats both have, a stat new to it
-        // (THPS3's and THPS4's hangtime) starts at its starting value, one it no longer has (run) is dropped
+        // (THPS3's and THPS4's hangtime) starts at its starting value, one it no longer has (run) is dropped. (round
+        // CAREERRULES: the set its rules choose - saved in it; a stat neither the file nor the start has, at its base)
         const script::StructPtr stats = script::make_struct();
         std::vector<uint32_t> all = s.stats;
         all.push_back(kPointsAvailable);
@@ -1104,6 +1292,8 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
             int value = 0;
             if (progress.stats->fetch_int_value(stat, &value, 0) || start->fetch_int_value(stat, &value, 0)) {
                 stats->put_int(checksums::Name{stat}, value);
+            } else if (stat != kPointsAvailable) {
+                stats->put_int(checksums::Name{stat}, stat_base(career, stat));
             }
         }
         put_stats(stats.get(), s.stats);
@@ -1114,12 +1304,14 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     career_profile::write_record(s.thug2.profile.get());
     get_log("ported career %08x: THUG2's skater profile put aside (%s chosen, profile %08x)", career,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
-    put_career_profile(career, progress);
-    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs
+    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs; (round
+    // SPECIALS) before its profile, which is kept to the set's tricks
     use_career_moves(career_entry(career), career);
+    put_career_profile(career, progress);
     use_career_physics(career);
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
+    use_career_movies(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
     modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
@@ -1178,6 +1370,14 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     fs::disk().remove(file_of(career).c_str());
     State& s = state();
     if (s.career == career) {
+        // (round CAREERRULES: a new career's rules are all off - its stats back in its own set first)
+        rules::use(career_entry(career), nullptr);
+        s.stats_to_set = false;
+        if (s.own_stats && s.stats != s.own_names) {
+            convert_stats(s.own_names, s.own_at);
+        }
+        use_career_physics(career);
+        modules::career_hud::refresh();
         s.flags->get_clear();
         s.rewards.clear();
         s.cash = 0;
@@ -1640,6 +1840,12 @@ bool cfunc_career_has(script::Struct* params, script::Context /*context*/)
     static const uint32_t kIsPortedCareer = name_hash("is_ported_career");
     uint32_t item = 0;
     params->read_hash_value(kItem, &item, 0);
+    static const uint32_t kRulesItem = name_hash("rules");
+    if (item == kRulesItem) {
+        // (round CAREERRULES: CAREER RULES - a ported career whose entry lists rules)
+        return state().career != 0U && goals::game_mode()->is_true(kIsPortedCareer) &&
+               rules::listed(active_entry()) != nullptr;
+    }
     if (!goals::in_career_mode() || (item != kProgressItem && item != kStatsItem && item != kResetGoalsItem)) {
         return false;
     }
@@ -1672,7 +1878,9 @@ bool cfunc_stat_names(script::Struct* /*params*/, script::Context context)
 {
     static const uint32_t kStatList = name_hash("stat_list");
     const State& s = state();
-    script::Struct* entry = s.career != 0U && s.own_stats ? career_entry(s.career) : nullptr;
+    // (round CAREERRULES: under its THUG2 Physics rule the career's stats are THUG2's - THUG2's rows)
+    script::Struct* entry = s.career != 0U && s.own_stats && !rules::on(rules::thug2_physics()) ? career_entry(s.career)
+                                                                                              : nullptr;
     script::Array* list = nullptr;
     if (entry == nullptr || !entry->fetch_list(kStatNamesKey, &list, 0) || list == nullptr) {
         list = script::fetch_list(kStatNamesKey);
@@ -1681,6 +1889,104 @@ bool cfunc_stat_names(script::Struct* /*params*/, script::Context context)
         return false;
     }
     context.args()->append_array_value(kStatList, list);
+    return true;
+}
+
+// --- (round CAREERRULES) the CAREER RULES screen's commands --------------------------------------------------------------
+
+namespace {
+const uint32_t kRuleParam = name_hash("rule");
+uint32_t rule_param(script::Struct* params)
+{
+    uint32_t rule = 0;
+    params->read_hash_value(kRuleParam, &rule, 0);
+    return rule;
+}
+} // namespace
+
+bool cfunc_rule_on(script::Struct* params, script::Context /*context*/)
+{
+    return state().career != 0U && rules::on(rule_param(params));
+}
+
+bool cfunc_set_rule(script::Struct* params, script::Context context)
+{
+    static const uint32_t kOn = name_hash("on");
+    static const uint32_t kPointsReturned = name_hash("points_returned");
+    static const uint32_t kRebuildHud = name_hash("rebuild_hud");
+    State& s = state();
+    const uint32_t rule = rule_param(params);
+    if (s.career == 0U || !rules::lists(active_entry(), rule)) {
+        get_log("career rules: ERROR - %s isn't a rule of the active career", script::find_checksum_name_or_unknown(rule));
+        return false;
+    }
+    int value = rules::on(rule) ? 0 : 1; // (no on=: the switch flipped)
+    params->fetch_int_value(kOn, &value, 0);
+    int returned = 0;
+    if ((value != 0) != rules::on(rule)) {
+        rules::set(rule, value != 0);
+        if (rule == rules::thug2_physics()) {
+            use_career_physics(s.career);
+            if (s.own_stats) {
+                std::vector<uint32_t> names;
+                std::array<uint32_t, kStatSlots> at{};
+                active_stat_set(&names, &at);
+                returned = convert_stats(names, at);
+                if (returned > 0) {
+                    s.stats_to_set = true;
+                }
+            }
+        } else if (rule == rules::thug2_hud()) {
+            modules::career_hud::refresh();
+            context.args()->put_int(checksums::Name{kRebuildHud}, 1); // (the panel made again by its HUD's scripts)
+        }
+        write_file();
+    }
+    context.args()->put_int(checksums::Name{kPointsReturned}, std::max(returned, 0));
+    return true;
+}
+
+bool cfunc_stat_floor(script::Struct* params, script::Context context)
+{
+    static const uint32_t kStatFloor = name_hash("stat_floor");
+    const State& s = state();
+    uint32_t stat = 0;
+    params->read_hash_value(kName, &stat, 0);
+    int floor = 0; // (THUG2's stats screen's: stats_change_menu_left lowers to 0)
+    if (s.career != 0U && s.own_stats && stat != 0U) {
+        // (every stat of the career, under its game's physics or THUG2's: its entry's stat_floor - the career's data,
+        // the converters' STAT_FLOOR)
+        script::Struct* entry = active_entry();
+        if (entry != nullptr) {
+            entry->fetch_int_value(kStatFloorKey, &floor, 0);
+        }
+        const int index = index_of(s.stat_at, stat);
+        const bool own = std::ranges::find(s.own_names, stat) != s.own_names.end() ||
+                         (index >= 0 && core::at(s.own_at, static_cast<size_t>(index)) != 0U);
+        if (!own) {
+            // (a stat its game hadn't - THUG2's flip_speed in THPS3's career: never below the base it was given at
+            // either, so lowering it makes no points)
+            floor = std::max(floor, stat_base(s.career, stat));
+        }
+    }
+    context.args()->put_int(checksums::Name{kStatFloor}, floor);
+    return true;
+}
+
+bool cfunc_stats_to_set(script::Struct* /*params*/, script::Context context)
+{
+    static const uint32_t kPoints = name_hash("points");
+    State& s = state();
+    if (s.career == 0U || !s.own_stats || !s.stats_to_set) {
+        return false;
+    }
+    const int points = modules::Skate::sole()->career().get()->get_info_integer(kPointsAvailable);
+    if (points <= 0) {
+        s.stats_to_set = false; // (spent: the reminders end; the file keeps it at its next write)
+        get_log("ported career %08x: the stat points the rules gave back are set", s.career);
+        return false;
+    }
+    context.args()->put_int(checksums::Name{kPoints}, points);
     return true;
 }
 
@@ -1713,6 +2019,10 @@ void register_script_functions()
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
         {.name = "PortedCareer_StatNames", .function = &cfunc_stat_names}, // (round CAREERPHYSICS)
         {.name = "PortedCareer_HudScript", .function = &modules::career_hud::cfunc_hud_script}, // (round CAREERHUD)
+        {.name = "PortedCareer_RuleOn", .function = &cfunc_rule_on}, // (round CAREERRULES)
+        {.name = "PortedCareer_SetRule", .function = &cfunc_set_rule},
+        {.name = "PortedCareer_StatFloor", .function = &cfunc_stat_floor},
+        {.name = "PortedCareer_StatsToSet", .function = &cfunc_stats_to_set},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

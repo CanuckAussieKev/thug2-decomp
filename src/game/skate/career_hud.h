@@ -31,12 +31,19 @@ class UiWidget;
 //   special_segments={id=<checksum> segments=<n> fill=<f> rgba=[..] special_rgba=[..] special_ramp=[..]
 //                       pulse_frames=<n> pulse_step=<f>}   (THPS3) the special meter as lit segments (elements id + 0
 //                       ... id + n - 1): floor(fullness * n + fill) lit in rgba, or while the special is on a wave of
-//                       special_rgba + t * special_ramp running along them (t: pulse_frames frames there and back,
-//                       pulse_step a segment further). THPS3.exe 0x00458600. The_special_bar_sprite is then the meter's
-//                       end, not scaled.
+//                       special_rgba + trunc(t * special_ramp) running along them. The wave (round CAREERHUD2, as
+//                       THPS3.exe 0x00458600 at 0x00458B42 - 0x00458C9B): a counter c of pulse_frames frames, moved on
+//                       every frame the meter is drawn; the first lit segment's t is min(c, pulse_frames - 1 - c) *
+//                       pulse_step, each next one's pulse_step further, turned back down past 1. The_special_bar_sprite
+//                       is then the meter's end, not scaled.
+//   pot_countdown_frames=<n>   (round CAREERHUD2) the frames from a landed combo to the trick string's countdown (the
+//                       pot counted into the score: trick_text_countdown) - THPS3's text_duration; THUG2's 150 without.
 //   stance_textures=[5 textures] stance_words=[5 textures]   the stance panel's picture (and, with words, its
 //                       child's) for each of RiderStanceDisplay's stances (nollie, fakie, switch, pressure flipped,
-//                       pressure); `none` hides the panel.
+//                       pressure); `none` hides the panel. (THPS3.exe 0x004A8620 and THPS4.exe 0x004C8ED0 pick the
+//                       icon the same way: switch (the stance flipped from the skater's own) and nollie as two bits -
+//                       switch alone its switch icon, nollie alone the nollie icon, both the fakie icon, neither none:
+//                       THUG2's stances 2, 0 and 1; neither game had pressure.)
 // THUG2's own modes, and careers without a `hud`, keep THUG2's HUD: every function below then gives THUG2's.
 namespace modules::career_hud {
 
@@ -55,6 +62,8 @@ void refresh();
 bool place_meter_parts(frontend::ImageWidget* meter, float lean, float offset_x, float offset_y, bool manual);
 // (special_segments) The special meter drawn as segments: `fullness` 0 - 1. False (THUG2's bar) without them.
 bool show_special_segments(float fullness, bool special_on);
+// The frames from a landed combo to its countdown: the profile's pot_countdown_frames, else `thug2_frames`.
+[[nodiscard]] int pot_countdown_frames(int thug2_frames);
 // The stance panel's picture (and its word's) for stance `stance` (0 - 4): false without a profile's stances.
 // `texture` 0: hidden.
 bool stance_textures(int stance, uint32_t* texture, uint32_t* word);

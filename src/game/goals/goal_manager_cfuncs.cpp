@@ -1,6 +1,7 @@
 // The goal manager's script commands, 0x005591C0-0x0055997F (see goal_manager_cfuncs.h): starting, stopping,
 // winning and losing goals, their timers and flags.
 
+#include <array>
 #include <cstdint>
 
 #include "game/goals/goal_manager_cfuncs.h"
@@ -11,6 +12,7 @@
 #include "game/skate/ported_career.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "engine/script/names.h"
 #include "base/core/down_cast.h"
 #include "base/core/checksums.h"
 
@@ -198,6 +200,28 @@ bool cfunc_goal_manager_un_pause_all_goals(script::Struct* /*params*/, script::C
 {
     get_objective_board()->thaw_every_objective();
     return true;
+}
+
+// NOT ORIGINAL (round LEFTOUT34B): PauseClock / UnPauseClock (goal_manager.h run_clock_paused).
+bool cfunc_pause_clock(script::Struct* /*params*/, script::Context /*context*/)
+{
+    set_run_clock_paused(true);
+    return true;
+}
+
+bool cfunc_un_pause_clock(script::Struct* /*params*/, script::Context /*context*/)
+{
+    set_run_clock_paused(false);
+    return true;
+}
+
+void register_run_clock_functions()
+{
+    static const auto kFunctions = std::to_array<script::NativeCommand>({
+        {.name = "PauseClock", .function = &cfunc_pause_clock},
+        {.name = "UnPauseClock", .function = &cfunc_un_pause_clock},
+    });
+    script::install_script_functions(kFunctions);
 }
 
 // 0x00559670: the goal's flag (the unnamed checksum) set to the unnamed integer - of `skater`'s flags, if given.

@@ -712,7 +712,9 @@ void PointTally::land()
     if (tricks_ != 0) {
         pot_state_ = 1;
         pot_shown_ = ftol(static_cast<double>(pot_) * multiplier_);
-        pot_countdown_ = kPotCountdownTicks;
+        // (round CAREERHUD2) a ported career's own countdown (career_hud.h pot_countdown_frames - THPS3's
+        // text_duration), else THUG2's
+        pot_countdown_ = career_hud::pot_countdown_frames(kPotCountdownTicks);
         dispatch_score_pot(pot_shown_, 0.0F);
         move_caption_landed(skater->get_skater_number());
     }

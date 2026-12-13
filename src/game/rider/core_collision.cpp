@@ -160,7 +160,11 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
     tried_position.y = end.y - raise.y;
     tried_position.z = end.z - raise.z;
     tried_position.w = end.w - raise.w;
-    if (step_up(from) && (entity()->vel().y > kStepUpVelocityY || steep)) {
+    using career_physics::EngineDifference;
+    // (NOT ORIGINAL, round PHYSDIFF: a career whose game kept every step-up, kAirStepUpWhenRising.)
+    if (step_up(from) &&
+        (career_physics::differs(EngineDifference::kAirStepUpWhenRising) ||
+         entity()->vel().y > kStepUpVelocityY || steep)) {
         release_feeler_object(hit);
         return true;
     }
@@ -170,8 +174,9 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
     // A ledge: snap up onto it (going up, upright, against a flat-topped wall) - the feeler raised by the snap height,
     // then lowered 2 at a time until it hits (the snap height going down with it, to 4).
     const objects::GameEntity* ledge_skater = object_of(this);
+    // (NOT ORIGINAL, round PHYSDIFF: none in a career whose game had none, kNoAirLedgeSnap.)
     if (core::at(ledge_skater->basis_frame().row, 1).y > kUprightY && ledge_skater->vel().y > 0.0F &&
-        normal.y < kBarelyUpNormalY) {
+        normal.y < kBarelyUpNormalY && !career_physics::differs(EngineDifference::kNoAirLedgeSnap)) {
         if (snap_up_ledge(hit, object)) {
             return true;
         }
@@ -208,6 +213,8 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         if (((motoskateboard_ == 0U) && wall_plant(false, false, false)) || start_wall_ride()) {
             done = true;
         }
+    } else if (career_physics::differs(EngineDifference::kWallrideWhileTricking) && start_wall_ride()) {
+        done = true; // (NOT ORIGINAL, round PHYSDIFF: the wall ride tried mid-trick or bailing too)
     }
     if (!done) {
         set_flag(this, PoseFlag::kNoAcidDrop, 1);
@@ -247,6 +254,16 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         late_wallplant_.wall_normal = normal;
         // The facing turned a little away from the wall; the matrix made square again around it.
         objects::GameEntity* turned_skater = object_of(this);
+        const bool backs_off = career_physics::differs(EngineDifference::kBonkBacksOffWall);
+        if (backs_off) {
+            // (NOT ORIGINAL, round PHYSDIFF: the career's game turned the facing along the wall first, its height
+            // kept - THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050.)
+            maths::Vec4& facing = core::at(turned_skater->basis_frame().row, 2);
+            const float height_kept = facing.y;
+            facing.y = 0.0F;
+            facing.align_to_plane(normal);
+            facing.y = height_kept;
+        }
         core::at(turned_skater->basis_frame().row, 2) += kNudge * normal;
         core::at(entity()->basis_frame().row, 2).make_unit();
         turned_skater = object_of(this);
@@ -257,6 +274,12 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         core::at(turned_skater->basis_frame().row, 1) = maths::cross_vec(core::at(turned_skater->basis_frame().row, 2),
                                                                          core::at(turned_skater->basis_frame().row, 0));
         core::at(entity()->basis_frame().row, 1).make_unit();
+        if (backs_off) {
+            // (NOT ORIGINAL, round PHYSDIFF: back at the hit, lowered, Skater_Min_Distance_To_Wall off it.)
+            const maths::Vec4& point = feelers_.feeler.contact_pos();
+            const float distance = tuning_float_lookup(kMinDistanceToWall, object);
+            entity()->at_point() = (point - raise) + normal * distance;
+        }
         // A moving object that was hit pushes the skater along (when it's moving into the skater).
         auto& feeler = feelers_.feeler;
         if (feeler.hit_object_alive()) {
@@ -320,7 +343,11 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
     const maths::Vec4 normal = feelers_.feeler.surface_dir();
     float overlap = 0.0F; // (uninitialised in the original when not in the air)
     if (state_of(this) == kAir) {
-        if ((state_->in_trick_move() == 0U) && (bit_mark(this, PoseFlag::kBailing) == 0U) && start_wall_ride()) {
+        // (NOT ORIGINAL, round PHYSDIFF: mid-trick or bailing too in a career whose game tried it so,
+        // kWallrideWhileTricking.)
+        if (((state_->in_trick_move() == 0U && bit_mark(this, PoseFlag::kBailing) == 0U) ||
+             career_physics::differs(career_physics::EngineDifference::kWallrideWhileTricking)) &&
+            start_wall_ride()) {
             return true;
         }
         // Pushed out of it by a tenth of how far into it the skater is (the hit's distance under the reach, less

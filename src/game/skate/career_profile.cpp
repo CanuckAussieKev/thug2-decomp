@@ -3,6 +3,8 @@
 #include "game/skate/career_profile.h"
 
 #include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "base/core/checksums.h"
@@ -16,6 +18,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
 #include "game/skate/appearance_cfuncs.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skater_profile_cfuncs.h"
 #include "platform/run_log.h"
@@ -151,7 +154,158 @@ bool put_bindings(objects::RiderIdentity* profile, script::Struct* bindings)
     return any;
 }
 
+// (round SPECIALS) A skater's own defaults in a career's skater_profile (its `skaters` entry), null without one.
+script::Struct* own_defaults(script::Struct* defaults, uint32_t skater)
+{
+    script::Struct* own = nullptr;
+    script::Struct* mine = nullptr;
+    if (defaults != nullptr && defaults->read_sub_struct(kSkaters, &own, 0) && own != nullptr &&
+        own->read_sub_struct(skater, &mine, 0)) {
+        return mine;
+    }
+    return nullptr;
+}
+
+// The source game's trick for key combo `keys` as apply_defaults gives it: the skater's own key map's, else the
+// career's (0: neither binds it).
+uint32_t default_mapped(script::Struct* defaults, script::Struct* mine, uint32_t keys)
+{
+    for (script::Struct* from : {mine, defaults}) {
+        script::Struct* mapping = nullptr;
+        uint32_t trick = 0;
+        if (from != nullptr && from->read_sub_struct(kTrickMapping, &mapping, 0) && mapping != nullptr &&
+            mapping->read_hash_value(keys, &trick, 0)) {
+            return trick;
+        }
+    }
+    return 0U;
+}
+
+// ...and its special slot `index`: from the skater's own list when it has one, else the career's (put_bindings' order);
+// past the list, or with neither, the empty slot.
+objects::RiderIdentity::SpecialTrick default_special(script::Struct* defaults, script::Struct* mine, uint32_t index)
+{
+    objects::RiderIdentity::SpecialTrick special;
+    special.trick() = kUnassigned;
+    special.keys() = kUnassigned;
+    for (script::Struct* from : {mine, defaults}) {
+        script::Array* list = nullptr;
+        if (from == nullptr || !from->fetch_list(kSpecials, &list, 0) || list == nullptr) {
+            continue;
+        }
+        if (index < list->extent() && list->kind_tag() == script::QbValueKind::kStruct) {
+            script::Struct* given = list->struct_at(index);
+            given->read_hash_value(kTrickName, &special.trick(), 0);
+            given->read_hash_value(kTrickSlot, &special.keys(), 0);
+        }
+        break;
+    }
+    return special;
+}
+
+// Whether a special slot other than `index` holds `trick` or its keys.
+bool special_taken(objects::RiderIdentity* profile, uint32_t slots, uint32_t index,
+                   const objects::RiderIdentity::SpecialTrick& trick)
+{
+    for (uint32_t i = 0; i < slots; ++i) {
+        objects::RiderIdentity::SpecialTrick other;
+        profile->get_special_trick(&other, static_cast<int>(i));
+        if (i != index && !other.is_vacant() && (other.trick() == trick.trick() || other.keys() == trick.keys())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// (a copy each: the lookup's text is one buffer, written again by the next call)
+std::string name_of(uint32_t name) { return script::find_checksum_name_or_unknown(name); }
+
+// One skater's key map kept to the career's tricks (keep_to_career_tricks).
+int keep_key_map(objects::RiderIdentity* profile, uint32_t skater, script::Struct* defaults, script::Struct* mine)
+{
+    script::Struct* mapping = profile->fetch_details_params(kTrickMapping);
+    if (mapping == nullptr) {
+        return 0;
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> foreign; // (keys, trick)
+    for (script::Component* key = mapping->step_to_entry(nullptr); key != nullptr; key = mapping->step_to_entry(key)) {
+        if (key->name != 0U && script::value_kind(*key) == script::QbValueKind::kName &&
+            !ported_career::career_has_trick(key->value.word())) {
+            foreign.emplace_back(key->name, key->value.word());
+        }
+    }
+    for (const auto& [keys, trick] : foreign) {
+        const uint32_t given = default_mapped(defaults, mine, keys);
+        const bool kept = given != 0U && ported_career::career_has_trick(given);
+        if (kept) {
+            mapping->add_component_of_type(keys, script::QbValueKind::kName, given);
+        } else {
+            mapping->erase_module(keys);
+        }
+        get_log("skater profile: %s's %s did %s, not one of the career's game's tricks - %s%s", name_of(skater).c_str(),
+                name_of(keys).c_str(), name_of(trick).c_str(),
+                kept ? "its game's default: " : "unbound (its game bound nothing there)",
+                kept ? name_of(given).c_str() : "");
+    }
+    return static_cast<int>(foreign.size());
+}
+
+// ...and its special slots.
+int keep_specials(objects::RiderIdentity* profile, uint32_t skater, script::Struct* defaults, script::Struct* mine)
+{
+    script::Struct* held = profile->get_specials();
+    script::Array* slots = nullptr;
+    if (held == nullptr || !held->fetch_list(0U, &slots, 0) || slots == nullptr) {
+        return 0;
+    }
+    const int shown = profile->get_max_specials();
+    int changed = 0;
+    for (uint32_t i = 0; i < slots->extent(); ++i) {
+        objects::RiderIdentity::SpecialTrick special;
+        profile->get_special_trick(&special, static_cast<int>(i));
+        // (a created trick's slot holds its number, not a name: the career refuses created tricks - career_moves.h)
+        if (special.is_vacant() || special.flag() || ported_career::career_has_trick(special.trick())) {
+            continue;
+        }
+        objects::RiderIdentity::SpecialTrick given = default_special(defaults, mine, i);
+        if (!given.is_vacant() &&
+            (!ported_career::career_has_trick(given.trick()) || special_taken(profile, slots->extent(), i, given))) {
+            given.trick() = kUnassigned;
+            given.keys() = kUnassigned;
+        }
+        profile->set_special_trick(static_cast<int>(i), &given, false);
+        get_log("skater profile: %s's special slot %u%s (%s) did %s, not one of the career's game's tricks - %s%s%s%s",
+                name_of(skater).c_str(), i + 1, std::cmp_less_equal(shown, i) ? ", past the slots shown" : "",
+                name_of(special.keys()).c_str(), name_of(special.trick()).c_str(),
+                given.is_vacant() ? "emptied" : "its game's default: ", given.is_vacant() ? "" : name_of(given.trick()).c_str(),
+                given.is_vacant() ? "" : " on ", given.is_vacant() ? "" : name_of(given.keys()).c_str());
+        ++changed;
+    }
+    return changed;
+}
+
 } // namespace
+
+int keep_to_career_tricks(script::Struct* defaults)
+{
+    objects::ProfileRoster* profiles = roster();
+    if (profiles == nullptr) {
+        return 0;
+    }
+    int changed = 0;
+    const int count = profiles->templates().num();
+    for (int i = 0; i < count; ++i) {
+        uint32_t key = 0;
+        objects::RiderIdentity* profile = profiles->templates().get_by_index(i, &key);
+        if (profile == nullptr) {
+            continue;
+        }
+        script::Struct* mine = own_defaults(defaults, key);
+        changed += keep_key_map(profile, key, defaults, mine);
+        changed += keep_specials(profile, key, defaults, mine);
+    }
+    return changed;
+}
 
 void write_record(script::Struct* out)
 {

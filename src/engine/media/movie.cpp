@@ -19,4 +19,18 @@ Movie& movie() { return *installed(); }
 
 void install_movie(Movie& movie) { installed() = &movie; }
 
+namespace {
+
+std::string& source()
+{
+    static std::string text;
+    return text;
+}
+
+} // namespace
+
+void set_movie_source(std::string_view text) { source() = text; }
+
+const std::string& movie_source() { return source(); }
+
 } // namespace media

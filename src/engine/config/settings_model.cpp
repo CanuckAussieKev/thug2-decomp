@@ -1161,6 +1161,7 @@ std::vector<Decl> declarations()
         // (round CS: each read again at its next use, or put to use by its owner - engine/config/settings_live.h; the
         // rest read only as the game starts, each saying why)
         feature("mute_audio", K::kSwitch, "0").live(O::kAudio),
+        feature("mute_unfocused", K::kSwitch, "1").live(O::kAudio),
         feature("cursor_by_device", K::kSwitch, "1").live(O::kInput),
         feature("single_player_any_pad", K::kSwitch, "1").live(O::kInput),
         feature("editor_ui", K::kSwitch, "1").live(O::kSelf),

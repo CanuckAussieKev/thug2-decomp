@@ -9,7 +9,7 @@ struct FrontEnd;
 // NOT ORIGINAL - the new front end (ours, at the user's request: the "B+C" redesign, docs/design/frontend/README.md -
 // HMain.dc.html, HLevels.dc.html; Career / Create / Online / Options / Pause's content restyled). Every screen is the
 // same layout: the art full-bleed behind the whole screen, a list column of about a third on a darkened, softened scrim
-// over it (the user's change, 2026-10-25), numbered items in big type with the kinetic selection, the highlighted
+// over it (the user's change, 2026-10-25), items in big type with the kinetic selection, the highlighted
 // item's name big on the right with a mono kicker and hints.
 //
 // Always on (round NEWUI, the user's 2026-12-10 "the old UI should never be used": the [features] new_frontend switch,

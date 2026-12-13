@@ -1044,9 +1044,10 @@ mirror::View mirror_now()
         return stats;
     }
     if (!menu) {
-        // The guard for a screen with no menu (round NEWUI): paused or in the front end, a focused element worked by its
-        // own pad handlers (classic mode's VIEW GOALS) - an error in the log, drawn with the generic menu; its own
-        // handlers still get the keys and buttons.
+        // A screen with no menu (round NEWUI; round FEFIX): paused or in the front end, a focused element worked by its
+        // own pad handlers - THPS4's pro challenge intro, the controller-unplugged notice: drawn as a message panel
+        // (Kind::Message: its heading, its words, its key hint bar's prompt); its own handlers still get the keys and
+        // buttons.
         UiWidget* screen = (get_paused() || in_front_end()) ? focused_screen() : nullptr;
         static const UiWidget* s_screen = nullptr;
         static int s_screen_frames = 0;
@@ -1060,17 +1061,15 @@ mirror::View mirror_now()
             settling.unsettled = true;
             return settling;
         }
-        mirror::View view = mirror::get_generic(read_screen(screen), policy);
-        view.why = "a screen with no menu";
+        mirror::View view = mirror::get_message(read_screen(screen));
         std::array<char, kDecisionKeySize> key{};
         text::format_to(key, "%08X screen", id_of_element(screen));
         if (menu_mirror().mirror_logged_ != key.data()) {
             menu_mirror().mirror_logged_ = key.data();
             const char* name = script::look_up_hash_name(id_of_element(screen));
-            get_log("new front end: ERROR - an original screen the new front end doesn't know: %08X%s%s%s \"%s\" (a "
-                    "screen with no menu) - drawn with the generic menu",
-                    id_of_element(screen), name ? " (" : "", name ? name : "", name ? ")" : "", view.title.c_str());
-            dump_left_menu(screen, view.why);
+            get_log("new front end: restyled - a message panel %08X%s%s%s \"%s\", %zu paragraphs, hints \"%s\"",
+                    id_of_element(screen), name ? " (" : "", name ? name : "", name ? ")" : "", view.title.c_str(),
+                    view.lines.size(), view.hints.empty() ? "" : view.hints.front().c_str());
         }
         return view;
     }

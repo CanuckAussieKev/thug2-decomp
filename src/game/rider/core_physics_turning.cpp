@@ -264,8 +264,9 @@ void SkaterPhysicsModule::natas_spin()
 void SkaterPhysicsModule::lean_in_air()
 {
     objects::RiderPoseState* flags = state_;
+    // (NOT ORIGINAL, round PHYSDIFF: a career whose game leaned in vert air too - career_physics.h kAirLeanInVertAir.)
     if ((flags->flag(PoseFlag::kAcidDrop).on != 0U) || (flags->flag(PoseFlag::kNoSecondSpin).on != 0U) ||
-        (flags->flag(PoseFlag::kVertAir).on != 0U)) {
+        (flags->flag(PoseFlag::kVertAir).on != 0U && !skater::career_physics::differs(skater::career_physics::EngineDifference::kAirLeanInVertAir))) {
         return;
     }
     objects::PadSnapshot* pad = &input_->pad_primary();
@@ -372,7 +373,8 @@ void SkaterPhysicsModule::keep_upright()
     const objects::GameEntity* object = object_of(this);
     const maths::Vec4& forward = core::at(object->basis_frame().row, 2);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
-    if (std::fabs(forward.y) > kUprightMaxTilt) {
+    // (NOT ORIGINAL, round PHYSDIFF: at any tilt in a career whose game had no tilt test - kUprightAtAnyTilt.)
+    if (std::fabs(forward.y) > kUprightMaxTilt && !skater::career_physics::differs(skater::career_physics::EngineDifference::kUprightAtAnyTilt)) {
         return;
     }
     // Leaning sideways (the up vector across the facing): rolled back at skater_upright_sideways_speed.

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "base/core/checked_index.h"
@@ -17,6 +18,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "game/skate/career_rules.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -46,12 +48,15 @@ struct Installed {
 struct State {
     uint32_t career{};
     std::array<bool, static_cast<size_t>(Move::kCount)> refused{};
-    // the entry's switches: THUG2's global flags read as on, their constants' names and whether the log has said so
+    // the entry's switches: THUG2's global flags read as on, their constants' names, their moves (round CAREERRULES: a
+    // move's rule switched on lets its switch read as stored) and whether the log has said so
     std::vector<int> forced_flags;
     std::vector<uint32_t> forced_names;
+    std::vector<uint32_t> forced_moves;
     std::vector<bool> forced_logged;
     uint32_t trick_set{};
     std::vector<Installed> installed;
+    std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
 };
 
 State& state()
@@ -83,6 +88,7 @@ void install_trick_set(script::Struct* set)
         mine->value() = field->value;
         field->value.clear();
         s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
+        s.set_names.insert(field->name);
     }
     memory::leave_heap_scope();
     get_log("career moves: the career's trick set %s in use (%zu globals, %d of them THUG2's set aside)",
@@ -108,6 +114,7 @@ void remove_trick_set()
     }
     get_log("career moves: THUG2's tricks back (%zu globals)", s.installed.size());
     s.installed.clear();
+    s.set_names.clear();
 }
 
 } // namespace
@@ -115,7 +122,9 @@ void remove_trick_set()
 bool move_allowed(Move move)
 {
     const State& s = state();
-    return s.career == 0U || !core::at(s.refused, static_cast<size_t>(move));
+    const auto i = static_cast<size_t>(move);
+    // (round CAREERRULES: the player switched the move back on in the career's rules)
+    return s.career == 0U || !core::at(s.refused, i) || rules::on(name_hash(core::at(kMoveNames, i)));
 }
 
 bool flag_forced(int flag)
@@ -129,12 +138,21 @@ bool flag_forced(int flag)
         return false;
     }
     const auto i = static_cast<size_t>(it - s.forced_flags.begin());
+    if (s.forced_moves.at(i) != 0U && rules::on(s.forced_moves.at(i))) {
+        return false; // (round CAREERRULES: the move switched back on - THUG2's switch as the player set it)
+    }
     if (!s.forced_logged.at(i)) { // (the first read a career: where the move would have started)
         s.forced_logged.at(i) = true;
         get_log("career moves: %s read as on - THUG2's switch of a move the career's game lacked",
                 script::find_checksum_name_or_unknown(s.forced_names.at(i)));
     }
     return true;
+}
+
+bool career_has_trick(uint32_t trick)
+{
+    const State& s = state();
+    return s.set_names.empty() || s.set_names.contains(trick);
 }
 
 uint32_t trick_set_of(script::Struct* entry)
@@ -169,23 +187,38 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     }
     get_log("career moves: career %08x - %zu of THUG2's engine-started moves refused%s%s", career, lacked.size(),
             lacked.empty() ? "" : ": ", text.c_str());
-    // THUG2's own off switches of the script-started moves its game lacked (a flag constant: its value is the flag)
-    script::Array* switches = nullptr;
-    if (moves && moves->fetch_list(kSwitches, &switches, 0) && switches) {
-        std::string names;
-        for (uint32_t i = 0; i < switches->extent(); ++i) {
-            const uint32_t name = switches->fetch_part(i);
-            const int flag = script::fetch_int_value(name);
-            if (flag <= 0) {
-                get_log("career moves: ERROR - switch %s isn't one of THUG2's global flag constants",
-                        script::find_checksum_name_or_unknown(name));
-                continue;
-            }
-            s.forced_flags.push_back(flag);
-            s.forced_names.push_back(name);
-            s.forced_logged.push_back(false);
-            names += (names.empty() ? "" : " ") + std::string(script::find_checksum_name_or_unknown(name));
+    // THUG2's own off switches of the script-started moves its game lacked (a flag constant: its value is the flag):
+    // `switches={<move>=<flag constant> ...}` (round CAREERRULES: each with its move, which a rule can switch back on;
+    // an overlay from before - `switches=[<flag constant> ...]` - has them without)
+    std::string names;
+    const auto add_switch = [&](uint32_t move, uint32_t name) {
+        const int flag = script::fetch_int_value(name);
+        if (flag <= 0) {
+            get_log("career moves: ERROR - switch %s isn't one of THUG2's global flag constants",
+                    script::find_checksum_name_or_unknown(name));
+            return;
         }
+        s.forced_flags.push_back(flag);
+        s.forced_names.push_back(name);
+        s.forced_moves.push_back(move);
+        s.forced_logged.push_back(false);
+        names += (names.empty() ? "" : " ") + std::string(script::find_checksum_name_or_unknown(name));
+    };
+    script::Struct* by_move = nullptr;
+    script::Array* switches = nullptr;
+    if (moves && moves->read_sub_struct(kSwitches, &by_move, 0) && by_move) {
+        for (script::Component* c = by_move->step_to_entry(nullptr); c; c = by_move->step_to_entry(c)) {
+            uint32_t name = 0;
+            if (c->name != 0U && by_move->read_hash_value(c->name, &name, 0)) {
+                add_switch(c->name, name);
+            }
+        }
+    } else if (moves && moves->fetch_list(kSwitches, &switches, 0) && switches) {
+        for (uint32_t i = 0; i < switches->extent(); ++i) {
+            add_switch(0U, switches->fetch_part(i));
+        }
+    }
+    if (moves) {
         get_log("career moves: THUG2's off switches on while it runs: %s", names.empty() ? "none" : names.c_str());
     }
     s.trick_set = trick_set_of(entry);
@@ -208,6 +241,7 @@ void drop_career_moves()
     s.refused.fill(false);
     s.forced_flags.clear();
     s.forced_names.clear();
+    s.forced_moves.clear();
     s.forced_logged.clear();
     s.trick_set = 0;
 }

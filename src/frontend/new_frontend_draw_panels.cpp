@@ -46,6 +46,14 @@ constexpr float kDialogTextGap = 14.0F;
 constexpr int kDialogTextLines = 6;
 constexpr float kDialogHintsLift = 18.0F;
 constexpr float kHeaderTop = 36.0F;
+// The message panel: its heading's and words' sizes, the words' right edge and most lines, the room for the hints, how
+// near the screen's edges the band may come.
+constexpr float kMessageTitleSize = 64.0F;
+constexpr float kMessageBodySize = 19.0F;
+constexpr float kMessageTextRight = 1040.0F;
+constexpr int kMessageTextLines = 14;
+constexpr float kMessageHintsRoom = 70.0F;
+constexpr float kMessageTopMost = 40.0F;
 
 // The skater select: the shades (top, panel, foot), the strip's clip, its cuts and hit boxes, the stat blocks.
 constexpr float kSkaterTopShadeHeight = 170.0F;
@@ -118,8 +126,9 @@ float paragraphs(Ctx& ctx, const std::vector<std::string>& texts, Band band, Tex
     const float right = band.right;
     float top = block.top;
     const int max_lines = block.lines;
-    const Style body = get_body(block.colour);
-    const float line_h = 14.0F * 1.5F;
+    Style body = get_body(block.colour);
+    body.css = block.size;
+    const float line_h = block.size * kBodyLineHeight;
     int drawn = 0;
     for (const std::string& text : texts) {
         // (each \n of a dialog's text a line of its own)
@@ -194,13 +203,13 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     // The choices.
     RowStyle rs = level_row_style();
     const float rows_left = 760.0F;
-    rs.text_x_ = rows_left + kRowNumberWidth + kLevelRowNumberGap + kLevelRowCutPad;
-    rs.cut_left_ = rows_left + kRowNumberWidth + kLevelRowNumberGap - kRowCutLeadIn;
+    rs.text_x_ = rows_left + kRowCutLeadIn + kLevelRowCutPad;
+    rs.cut_left_ = rows_left;
     const int row_count = static_cast<int>(v.rows.size());
     const float top = ((y0 + y1) * 0.5F) - (static_cast<float>(row_count) * kLevelRowHeight * 0.5F);
     for (int i = 0; i < row_count; ++i) {
         const float row_top = top + (static_cast<float>(i) * kLevelRowHeight);
-        // (Row puts the number at the design's x 48: drawn here on the right instead)
+        // (Row's look, drawn here on the right)
         ImDrawList* dl = ctx.dl;
         const int start = dl->VtxBuffer.Size;
         const float amount = tracker.row_amount(i);
@@ -222,7 +231,6 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
         Style name = rs.name;
         name.colour = get_mix(core::at(v.rows, i).focusable ? kPaper : kMuted2, kGround, amount);
         draw_text(dl, name, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, core::at(v.rows, i).label.c_str());
-        draw_text(dl, rs.number, *ctx.f, {.x = ctx.f->get_x(rows_left), .y = base}, pad2(i + 1).c_str());
         if (amount > kVisibleThreshold) {
             xform(dl, start, {.x = ctx.f->get_x(rows_left), .y = ctx.f->get_y(row_top + (kLevelRowHeight * kHalf))},
                   -kRowTiltDegrees * maths::kPi / kDegreesPerHalfTurn * amount,
@@ -237,6 +245,65 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
         hints = {text_tools::kPleaseWait};
     }
     get_hints(ctx, hints, {.left = left, .right = kColumnSpan}, y1 - kDialogHintsLift);
+}
+
+// A message panel (Kind::Message - round FEFIX): a screen with no menu, worked by its own pad handlers. The dialog's
+// look across the screen: the screen dimmed, a band with the yellow edge, the kicker (the words above its heading, or
+// Notice), the heading (Anton, up to two lines), its words wrapped in larger body text under it, the prompt with its
+// button in the hints at the band's foot - no rows (nothing to choose: its own handlers take the buttons).
+void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height)
+{
+    const mirror::View& v = tracker.get_shown();
+    const float left = 96.0F;
+    const float text_right = kMessageTextRight;
+    Style title;
+    title.face = Face::kDisplay;
+    title.css = kMessageTitleSize;
+    title.upper = true;
+    std::vector<std::string> title_lines =
+        v.title.empty() ? std::vector<std::string>{} : get_wrap(title, *ctx.f, v.title, ctx.f->current_s(text_right - left));
+    if (title_lines.size() > 2) {
+        title_lines.resize(2);
+    }
+    // (the band's height from what it holds: the kicker, the heading, the words' lines, the hints)
+    Style body = get_body(kPaper);
+    body.css = kMessageBodySize;
+    int body_lines = 0;
+    for (const std::string& text : v.lines) {
+        size_t at = 0;
+        while (at <= text.size()) {
+            const size_t end = text.find('\n', at);
+            const std::string part = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+            body_lines += std::max<int>(1, static_cast<int>(get_wrap(body, *ctx.f, part, ctx.f->current_s(text_right - left)).size()));
+            if (end == std::string::npos) {
+                break;
+            }
+            at = end + 1;
+        }
+    }
+    body_lines = std::min(body_lines, kMessageTextLines);
+    const float title_h = static_cast<float>(title_lines.size()) * kMessageTitleSize * kDialogTitleLineHeight;
+    const float body_h = (static_cast<float>(body_lines) * kMessageBodySize * kBodyLineHeight) +
+                         (static_cast<float>(v.lines.size()) * kParagraphGap);
+    const float content = kDialogTitleDrop + title_h + kDialogTextGap + body_h + kMessageHintsRoom;
+    const float y0 = std::max(kMessageTopMost, (kDesignHeight - content) * kHalf);
+    const float y1 = std::min(kDesignHeight - kMessageTopMost, y0 + content);
+    ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround, kDialogDim));
+    ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y1)),
+                          get_col(kGround, kDialogBandAlpha));
+    ctx.dl->AddRectFilled(ImVec2(0.0F, ctx.f->get_y(y0)), ImVec2(window_width, ctx.f->get_y(y0 + kDialogEdgeHeight)),
+                          get_col(Menu::kHouseYellow));
+    get_kicker(ctx, v.kicker, {.x = left, .y = y0 + 44.0F}, {.colour = Menu::kHouseYellow});
+    float y = y0 + kDialogTitleDrop;
+    for (const std::string& line : title_lines) {
+        draw_text(ctx.dl, title, *ctx.f,
+                  {.x = ctx.f->get_x(left), .y = datum(title, *ctx.f, ctx.f->get_y(y), kDialogTitleLineHeight)},
+                  line.c_str());
+        y += kMessageTitleSize * kDialogTitleLineHeight;
+    }
+    paragraphs(ctx, v.lines, {.left = left, .right = text_right},
+               {.top = y + kDialogTextGap, .lines = kMessageTextLines, .colour = kPaper, .size = kMessageBodySize});
+    get_hints(ctx, v.hints, {.left = left, .right = kColumnSpan}, y1 - kDialogHintsLift);
 }
 
 // The skater select: the game's 3D skater stays in view (left of centre, as the original's camera puts it); the
@@ -261,9 +328,7 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                                     ImVec2(window_width, window_height), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
                                     get_col(kGround, kSkaterFootShadeAlpha), get_col(kGround, kSkaterFootShadeAlpha));
 
-    const std::string count =
-        v.selected >= 0 ? pad2(v.selected + 1) + " / " + pad2(static_cast<int>(v.rows.size())) : std::string();
-    get_header(ctx, {.x = kColumnRight, .y = kHeaderTop}, v.title.c_str(), true, count.c_str());
+    get_header(ctx, {.x = kColumnRight, .y = kHeaderTop}, v.title.c_str(), true, nullptr);
 
     // The strip: every skater's name (Anton 28), the selected one centred, cut and turned.
     Style name;

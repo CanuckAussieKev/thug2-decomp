@@ -161,10 +161,10 @@ UiWidget* active_menu(bool* in_dialog = nullptr, bool coming = false);
 
 mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog);
 // NOT ORIGINAL (round NEWUI) - a screen worked by its own pad handlers, not a menu (classic mode's VIEW GOALS: a
-// container with pad_back / pad_choose): the focused element that has them (null none), and its screen's words read as a
-// menu without items (for the guard's generic menu).
+// container with pad_back / pad_choose): the focused element that has them (null none), and its screen read for a
+// message panel (round FEFIX - Kind::Message: its words, its key hint bar's, its handlers).
 UiWidget* focused_screen();
-mirror::MenuRead read_screen(UiWidget* element);
+mirror::ScreenRead read_screen(UiWidget* element);
 
 bool stats_screen_up(const UiWidget* menu);
 

@@ -391,6 +391,11 @@ void play_movie_file(const char* name)
         }
     }
     std::string path = R"(data\movies\bik\)";
+    // NOT ORIGINAL (round BATCH8): a ported career's movie is its game's own - <source>_<base name> (media::movie_source)
+    if (const std::string& source = media::movie_source(); !source.empty()) {
+        path += source;
+        path += '_';
+    }
     path += text.substr(start);
     path += ".bik";
 
@@ -398,6 +403,8 @@ void play_movie_file(const char* name)
     audio::halt_streams(-1); // (all of them)
     engine_parts().set_current_movie(media::movie().open(path.c_str(), 0));
     if (!engine_parts().current_movie()) {
+        // NOT ORIGINAL - said in the log (round PROVIDEO: a ported career's movie the game folder hasn't)
+        get_log("movie %s: not played - %s can't be opened", name, path.c_str());
         release_sound_manager();
         return;
     }

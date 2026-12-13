@@ -242,7 +242,10 @@ void SkaterPhysicsModule::step_wall_ride()
             turn_to_normal(wall_.normal);
             ground_.display_matrix = entity()->basis_frame();
             entity()->vel().align_to_plane(wall_.normal);
-        } else if (hit.y > kTopFacesUp) {
+        } else if (hit.y > kTopFacesUp &&
+                   !skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideNoTopLanding)) {
+            // (NOT ORIGINAL, round PHYSDIFF: not in a career whose game left every face but a wall into the air -
+            // career_physics.h kWallrideNoTopLanding: off_wall_edge below.)
             // Onto the top: the ground (a grind first), upright on it, heading along the velocity.
             objects::GameEntity* landed_skater = object_of(this);
             landed_skater->at_point() = feelers_.feeler.contact_pos();

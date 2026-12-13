@@ -37,7 +37,6 @@ constexpr float kBackLabelGap = 16.0F;
 
 constexpr float kMainRowLineHeight = 0.92F;
 constexpr float kMainRowPadTop = 2.0F;
-constexpr float kMainRowNumberGap = 18.0F;
 constexpr float kMainRowCutPad = 12.0F;
 constexpr float kMainRowCutTail = 26.0F;
 constexpr float kMainRowCutTop = 0.18F; // as a fraction of the line
@@ -117,7 +116,7 @@ float get_header(Ctx& ctx, maths::Vec2 top_right, const char* left_text, bool ba
     return rule + 1.0F;
 }
 
-void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* number, const char* label, RowLook look)
+void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* marker, const char* label, RowLook look)
 {
     const float amount = look.amount;
     const uint32_t cut_colour = look.cut;
@@ -143,8 +142,9 @@ void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* number, const 
     Style name = rs.name;
     name.colour = get_mix(dim ? kMuted2 : kPaper, kGround, amount);
     draw_text(dl, name, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, label);
-    const Style num = rs.number;
-    draw_text(dl, num, *ctx.f, {.x = ctx.f->get_x(kColumnLeft), .y = base}, number);
+    if (marker && (*marker != '\0')) {
+        draw_text(dl, rs.marker, *ctx.f, {.x = ctx.f->get_x(kColumnLeft), .y = base}, marker);
+    }
     if (amount > kVisibleThreshold) {
         const float pivot_y = ctx.f->get_y(top + (rs.row_height_ * 0.5F));
         xform(dl, start, {.x = ctx.f->get_x(kColumnLeft), .y = pivot_y},
@@ -159,18 +159,26 @@ RowStyle main_row_style()
     rs.name.face = Face::kDisplay;
     rs.name.css = kMainType;
     rs.name.upper = true;
-    rs.number = mono12(kMuted, false);
-    rs.number.css = kLabelTextSize;
+    rs.marker = mono12(kMuted, false);
+    rs.marker.css = kLabelTextSize;
     rs.line_height_ = kMainRowLineHeight;
     rs.row_pad_top_ = kMainRowPadTop;
     rs.row_height_ = kMainRowHeight;
-    rs.text_x_ = kColumnLeft + kRowNumberWidth + kMainRowNumberGap + kMainRowCutPad;
-    rs.cut_left_ = kColumnLeft + kRowNumberWidth + kMainRowNumberGap - kRowCutLeadIn;
+    rs.text_x_ = kColumnLeft + kRowCutLeadIn + kMainRowCutPad; // (no number before it: the cut starts at the column)
+    rs.cut_left_ = kColumnLeft;
     rs.cut_right_pad_ = kMainRowCutPad + kMainRowCutTail;
     rs.cut_top_ = kMainRowCutTop;
     rs.cut_bottom_ = kMainRowCutBottom;
     rs.top_inset_ = kMainRowTopInset;
     rs.bottom_inset_ = kMainRowBottomInset;
+    return rs;
+}
+
+// A row style with a gutter before its text for a marker (the Graphics tab's group heads: + / -).
+RowStyle with_marker_gutter(RowStyle rs)
+{
+    rs.text_x_ += kRowMarkerWidth;
+    rs.cut_left_ += kRowMarkerWidth;
     return rs;
 }
 
@@ -180,12 +188,12 @@ RowStyle level_row_style()
     rs.name.face = Face::kDisplay;
     rs.name.css = kLevelType;
     rs.name.upper = true;
-    rs.number = mono12(kMuted2, false);
+    rs.marker = mono12(kMuted2, false);
     rs.line_height_ = kTabLineHeight;
     rs.row_pad_top_ = 0.0F;
     rs.row_height_ = kLevelRowHeight;
-    rs.text_x_ = kColumnLeft + kRowNumberWidth + kLevelRowNumberGap + kLevelRowCutPad;
-    rs.cut_left_ = kColumnLeft + kRowNumberWidth + kLevelRowNumberGap - kRowCutLeadIn;
+    rs.text_x_ = kColumnLeft + kRowCutLeadIn + kLevelRowCutPad;
+    rs.cut_left_ = kColumnLeft;
     rs.cut_right_pad_ = kLevelRowCutPad + kLevelRowCutTail;
     rs.cut_top_ = kLevelRowCutTop;
     rs.cut_bottom_ = kLevelRowCutBottom;

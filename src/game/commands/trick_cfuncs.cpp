@@ -19,6 +19,7 @@
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_hub.h"
 #include "game/skate/career.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/highscores.h"
 #include "game/skate/skate_module.h"
@@ -335,7 +336,9 @@ bool cfunc_get_configurable_tricks_from_type(script::Struct* params, script::Con
     };
     // (in a ported career ConfigurableTricks is its game's - the career's trick set, game/skate/career_moves.h)
     add_tricks(script::fetch_list(kEditableTrickList));
-    if (type == kGrabTrick || type == kFlipTrick) {
+    // NOT ORIGINAL (round FEFIX) - no created tricks offered in a ported career whose game had none: the same rule the
+    // trick slot's start point follows (career_moves.h: created_trick) - Edit Tricks' lists then have no Created Tricks
+    if ((type == kGrabTrick || type == kFlipTrick) && ported_career::move_allowed(ported_career::Move::kCreatedTrick)) {
         objects::GameEntity* skater = local_skater();
         if (skater) {
             // the skater's created tricks 1-10

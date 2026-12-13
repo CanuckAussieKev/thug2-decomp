@@ -89,6 +89,9 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_HasSave",
     "PortedCareer_HudScript", // (reads the career's HUD script for a THUG2 one into the script's own params)
     "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)
+    "PortedCareer_RuleOn", // (a read of the active career's rule)
+    "PortedCareer_StatFloor", // (reads a stat's floor into the script's own params)
+    "PortedCareer_StatsToSet", // (a read of the points to set; clears the career's reminder once they're spent)
     "PortedCareer_StatNames", // (reads the stats screen's rows into the script's own params)
     "PreLoadStreamDone",
     "PrintSkaterStats",
