@@ -710,10 +710,10 @@ public:
     // 0x004FFB10: the jump button (flag +0x20) let go (pad +0x1C0 up): the time it was held (+0x378), the flag
     // off, the release taken, event 0x8FFEFB28. Whether it was.
     bool jump_released();
-    // 0x004FFB90: a flip spin (pad +0x160 or +0x180 held, not bailing, none running): the first of the 0xB75D73E5
+    // 0x004FFB90: a flip spin (pad +0x160 or +0x180 held, not bailing, none running): the first of the AerialFlips
     // entries whose button sequence (two from the entry, the third by which button) the trick component matches;
     // the model turned about x / y / z by its angles over 50 (+0x2E0), +0x2DB / +0x3A4 / +0x2E4 on, +0x2DC on a
-    // half turn about y, and its 0xD8FA65D7 script run with it.
+    // half turn about y, and its display_flip_text script run with it.
     void check_flip_spin();
     // 0x004FFDB0 (RET 4): stepping up onto what's at `point`: a feeler down from 0x786B3272 above (the higher of
     // the skater and the point) to the lower, hitting ground (normal y over 0.5), then one across from above the

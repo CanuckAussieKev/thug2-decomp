@@ -29,6 +29,7 @@ uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 
 const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
+const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
 const uint32_t kSwitches = name_hash("switches");
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
@@ -56,6 +57,8 @@ struct State {
     std::vector<bool> forced_logged;
     uint32_t trick_set{};
     std::vector<Installed> installed;
+    // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
+    std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
 };
 
@@ -95,11 +98,31 @@ void install_trick_set(script::Struct* set)
             script::find_checksum_name_or_unknown(s.trick_set), s.installed.size(), replaced);
 }
 
+// (round CAREERTRICKS) THUG2's trick structures the set has none of (the entry's trick_set_lacks: a list make_menu_level
+// makes - career_tricks.ts) taken out of the table, so a THUG2 trick reads as absent while the career runs - the career's
+// trick namespace is its game's only. Kept, and linked in again at the end.
+void set_aside_lacked(script::Array* lacks)
+{
+    State& s = state();
+    for (uint32_t i = 0; i < lacks->extent(); ++i) {
+        script::SymbolTableEntry* thug2 = script::find_symbol(lacks->fetch_part(i));
+        if (thug2) {
+            script::unlink_symbol(thug2);
+            s.set_aside.push_back(thug2);
+        }
+    }
+    get_log("career moves: %zu of THUG2's tricks its game had none of set aside", s.set_aside.size());
+}
+
 // The trick set's globals removed (their values given back to the set's fields) and THUG2's linked in again, in the
 // reverse order.
 void remove_trick_set()
 {
     State& s = state();
+    for (auto it = s.set_aside.rbegin(); it != s.set_aside.rend(); ++it) {
+        script::link_symbol(*it);
+    }
+    s.set_aside.clear();
     if (s.installed.empty()) {
         return;
     }
@@ -226,6 +249,12 @@ void use_career_moves(script::Struct* entry, uint32_t career)
         script::Struct* set = script::read_sub_struct(s.trick_set);
         if (set) {
             install_trick_set(set);
+            uint32_t lacks_name = 0;
+            entry->read_hash_value(kTrickSetLacks, &lacks_name, 0);
+            script::Array* lacks = lacks_name != 0U ? script::fetch_list(lacks_name) : nullptr;
+            if (lacks) {
+                set_aside_lacked(lacks);
+            }
         } else {
             get_log("career moves: ERROR - the career's trick set %s isn't loaded - THUG2's tricks",
                     script::find_checksum_name_or_unknown(s.trick_set));
