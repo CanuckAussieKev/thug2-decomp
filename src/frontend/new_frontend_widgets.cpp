@@ -648,18 +648,24 @@ void find_other_menus(const UiWidget* screen, const UiWidget* menu, std::vector<
 }
 
 // Whether a menu on `screen` other than `menu` has rows that stand for key bindings (Edit Tricks: its combo list or
-// special slots beside the trick picker / the specials' categories that take the pad).
-bool beside_bindings(const UiWidget* screen, const UiWidget* menu)
+// special slots beside the trick picker / the specials' categories that take the pad); `extra`: whether that list's
+// tricks show their extra trick (round GRINDMAP: the picker's own focus handler names no type - the lip tricks' list
+// is the one whose focus params say lip_tricks, so the picker's heading follows that list, as the original's
+// double_tap_info text does: "Trick" for the lip tricks, "Single tap / Double tap" for the others).
+bool beside_bindings(const UiWidget* screen, const UiWidget* menu, bool* extra)
 {
     std::vector<const UiWidget*> others;
     find_other_menus(screen, menu, others);
-    return std::ranges::any_of(others, [](const UiWidget* other) {
+    return std::ranges::any_of(others, [extra](const UiWidget* other) {
         mirror::MenuRead read;
         for (const UiWidget* item = first_child(other); item && std::cmp_less(read.items.size(), kMaxMenuChildren);
              item = get_next(item)) {
             read.items.emplace_back();
         }
         read_bindings(other, read);
+        if (read.tricks_) {
+            *extra = read.tricks_extra_;
+        }
         return read.tricks_;
     });
 }
@@ -697,8 +703,13 @@ void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*
             }
         }
     }
+    // A row the original hides has nothing beside it on the screen (round GRINDMAP: a scrolling window's rows scrolled
+    // out of it - alpha 0, WindowedList::tick_frame - moved up over Edit Tricks' headings, which became the first
+    // row's combo and pushed the table right): only the rows it shows take the words at their height.
     std::vector<float> row_y;
+    std::vector<bool> row_shown;
     for (const UiWidget* child = first_child(menu); child; child = get_next(child)) {
+        row_shown.push_back(!element_hidden(child) && child->aim_point().alpha > kVisibleAlpha);
         float y = absolute_y(child);
         for (const UiWidget* text_child = first_child(child); text_child; text_child = get_next(text_child)) {
             if (type_of(text_child) == text_type()) {
@@ -719,7 +730,8 @@ void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*
         size_t row = row_y.size();
         float best = spacing * kHalf;
         for (size_t i = 0; i < row_y.size() && i < read.items.size(); ++i) {
-            if (std::fabs(core::at(row_y, i) - y) < best && core::at(read.items, i).focusable) {
+            if (std::fabs(core::at(row_y, i) - y) < best && core::at(read.items, i).focusable &&
+                core::at(row_shown, i)) {
                 best = std::fabs(core::at(row_y, i) - y);
                 row = i;
             }
@@ -791,7 +803,7 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
         }
     }
     read_bindings(menu, read);
-    if (!read.tricks_ && screen && screen != menu && beside_bindings(screen, menu)) {
+    if (!read.tricks_ && screen && screen != menu && beside_bindings(screen, menu, &read.tricks_extra_)) {
         read.tricks_ = true; // (the trick picker, the specials' categories: Edit Tricks' table too - round FEFIX)
     }
     if (screen && screen != menu) {
