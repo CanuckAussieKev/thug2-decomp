@@ -185,6 +185,13 @@ Script* spawn_script(uint32_t name, Struct* params, const SpawnSetup& setup)
         manager->enter_heap_scope(manager->script_heap());
         Script* script = QbScript::create();
         memory::Hub::get_pull()->leave_heap_scope();
+        // NOT ORIGINAL - the temporary script given an empty parameter structure: the original's has none, and a C
+        // function that takes or leaves something in its caller's parameters (RunScriptOnObject's UniqueID, the
+        // Get... results) read through null - the automation's `run <CFunction>` crashed so (round BATCH11). Freed
+        // with the script (reset_script_state).
+        if (script) {
+            script->args() = memory::take_unique<Struct, StructFree>(script::new_struct());
+        }
         symbol->value().function()(params, Context(script));
         QbScript::destroy(as_qb(script));
         return nullptr;

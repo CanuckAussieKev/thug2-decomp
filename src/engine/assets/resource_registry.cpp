@@ -18,6 +18,7 @@
 #include "engine/lists/key_map.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/mlp.h"
+#include "platform/run_log.h"
 #include <gsl/pointers>
 #include <array>
 #include "base/core/checked_index.h"
@@ -151,15 +152,22 @@ void give_callback(ResourceRegistry* manager, Resource* asset)
         manager->set_callback_once(false);
     }
 }
-// `asset` depends on the asset `group` (if given): each knows the other.
-void join_group(ResourceRegistry* manager, Resource* asset, uint32_t group)
+// `asset` depends on the asset `group` (if given): each knows the other. False (NOT ORIGINAL) when the group isn't loaded.
+bool join_group(ResourceRegistry* manager, Resource* asset, uint32_t group)
 {
     if (group == 0U) {
-        return;
+        return true;
     }
     Resource* owner = manager->obtain_loaded_item(group, 1);
+    if (!owner) {
+        // NOT ORIGINAL (round BATCH11) - the group wasn't loaded (a model's .tex missing: the texture dictionary's read
+        // failed - fail_read logged it): the original added the asset to a null group, a crash in PreloadModels when a
+        // vehicle's .tex was missing. The asset isn't loaded, as a missing file of its own isn't.
+        return false;
+    }
     asset->change_cluster(owner);
     owner->add_dependent(asset);
+    return true;
 }
 
 } // namespace
@@ -211,7 +219,12 @@ void* ResourceRegistry::read_resource_from_stream(checksums::Name resource, Reso
     asset->set_checksum(checksum);
     give_callback(this, asset);
     // (the original formats "%08x from data stream" with the checksum for the memory profile, unused)
-    join_group(this, asset, group);
+    if (!join_group(this, asset, group)) { // NOT ORIGINAL (join_group)
+        get_log("assets: 0x%08x from a data stream not loaded - the asset it belongs to (0x%08x) is not", checksum, group);
+        delete asset;
+        memory::pop_mem_profile();
+        return nullptr;
+    }
     memory::pop_mem_profile();
     const int failed = asset->load_from_buffer(data, size, copy, params, structure);
     memory::push_mem_profile("Asset Overhead");
@@ -246,7 +259,11 @@ void* ResourceRegistry::load_asset(const char* name, ResourceKind type, AssetKey
     asset->set_cur_phase(AssetState::kUnloaded);
     give_callback(this, asset);
     asset->set_checksum(checksum);
-    join_group(this, asset, group);
+    if (!join_group(this, asset, group)) { // NOT ORIGINAL (join_group)
+        get_log("assets: %s not loaded - the asset it belongs to (0x%08x: its textures) is not", name, group);
+        delete asset;
+        return nullptr;
+    }
     const int failed = asset->read_in(name, async, use_archive, params, structure);
     if (failed != 0) {
         if (keep_failed_assets() == 0) {

@@ -717,6 +717,19 @@ render::WorldCell* find_scene_sector(uint32_t name)
     return sector;
 }
 
+// NOT ORIGINAL (round BATCH11) - find_scene_sector for the node commands that use the sector (Visible / Invisible,
+// IsAlive, colour, Shatter, terrain): null, with the warning the original's Create gives (create_node above), when no
+// scene has it. The original read through null there - a node whose sector isn't drawn (a ported level's collision-only
+// geometry, a sector its scene left out) crashed Visible / Invisible.
+render::WorldCell* checked_scene_sector(uint32_t name)
+{
+    render::WorldCell* sector = find_scene_sector(name);
+    if (!sector) {
+        debug::printf(" WARNING: sGetSector(0x%x) returned NULL (%s)\n", name, script::find_checksum_name_or_unknown(name));
+    }
+    return sector;
+}
+
 // NOT ORIGINAL (round LEFTOUT34) - a particle object hidden or shown with its hidden bit: its particles drawn or not
 // (GameEntity::conceal -> the particle component's system, engine_particles.cpp Sparkle::conceal). The original's
 // Invisible / Visible set only the bit, which a particle object's drawing never reads; THPS3's levels switch their
@@ -776,8 +789,11 @@ bool set_node_hidden(uint32_t name, bool hide, int second_viewport)
     if (!node->read_hash_value(kName, &section_id, 0)) {
         return true;
     }
-    render::WorldCell* sector = find_scene_sector(section_id);
-    const uint32_t mask = sector->fetch_shown(); // (not checked for null)
+    render::WorldCell* sector = checked_scene_sector(section_id);
+    if (!sector) { // NOT ORIGINAL (checked_scene_sector)
+        return true;
+    }
+    const uint32_t mask = sector->fetch_shown();
     const uint32_t bit = second_viewport == 1 ? 2U : 1U;
     toggle_shown(sector, hide ? mask & ~bit : mask | bit);
     return true;
@@ -812,7 +828,8 @@ bool node_is_alive(uint32_t name)
     if (!node->read_hash_value(kName, &section_id, 0)) {
         return true;
     }
-    return find_scene_sector(section_id)->is_operative(); // (not checked for null)
+    render::WorldCell* sector = checked_scene_sector(section_id);
+    return sector && sector->is_operative(); // NOT ORIGINAL - not alive without it (checked_scene_sector)
 }
 
 // 0x005A3E80: the node `name`'s colour (0x99A9B716 of `params`, 0xBBGGRR (0x808080), with alpha 0x80): a level
@@ -843,7 +860,10 @@ bool set_node_color(uint32_t name, script::Struct* params)
     if (!node->read_hash_value(kName, &section_id, 0)) {
         return true;
     }
-    const render::WorldCell* sector = find_scene_sector(section_id); // (not checked for null)
+    const render::WorldCell* sector = checked_scene_sector(section_id);
+    if (!sector) { // NOT ORIGINAL (checked_scene_sector)
+        return true;
+    }
     if (auto* geometry = static_cast<render::Geom*>(sector->geom_handle())) {
         geometry->change_tint(rgba);
     }
@@ -871,7 +891,10 @@ bool shatter_node(uint32_t name)
     if (!node->read_hash_value(kName, &section_id, 0)) {
         return true;
     }
-    render::WorldCell* sector = find_scene_sector(section_id);                      // (not checked for null)
+    render::WorldCell* sector = checked_scene_sector(section_id);
+    if (!sector) { // NOT ORIGINAL (checked_scene_sector)
+        return true;
+    }
     sector->plat_set_shatter(true); // (0x004A1090: a jump to vtable +4)
     return true;
 }
@@ -891,7 +914,9 @@ bool set_node_terrain(uint32_t name, script::Struct* params)
     if (!node->read_hash_value(kName, &section_id, 0)) {
         return true;
     }
-    find_scene_sector(section_id)->set_light_group(terrain); // (not checked for null)
+    if (render::WorldCell* sector = checked_scene_sector(section_id)) { // NOT ORIGINAL - checked (checked_scene_sector)
+        sector->set_light_group(terrain);
+    }
     return true;
 }
 
