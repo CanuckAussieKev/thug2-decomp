@@ -52,6 +52,7 @@ const uint32_t kPulseStep = name_hash("pulse_step");
 const uint32_t kStanceTextures = name_hash("stance_textures");
 const uint32_t kStanceWords = name_hash("stance_words");
 const uint32_t kNone = name_hash("none");
+const uint32_t kPotCountdownFrames = name_hash("pot_countdown_frames");
 const uint32_t kTagTurnedOn = name_hash("tag_turned_on");
 
 constexpr int kChannels = 4;
@@ -156,7 +157,7 @@ void refresh()
         hud->read_hash_value(kGame, &game, 0);
     }
     if (hud != nullptr) {
-        get_log("career HUD: the career's game's (%08x)", game);
+        get_log("career HUD: the career's game's (%08x), countdown %d frames", game, pot_countdown_frames(0));
     } else {
         get_log("career HUD: THUG2's");
     }
@@ -232,30 +233,50 @@ bool show_special_segments(float fullness, bool special_on)
     const std::array<double, kChannels> rgba = channels(segments, kRgba);
     const std::array<double, kChannels> special = channels(segments, kSpecialRgba);
     const std::array<double, kChannels> ramp = channels(segments, kSpecialRamp);
-    // the wave's frame (one HUD, one skater: careers are single player)
-    static int frame = 0;
-    frame = (frame + 1) % pulse_frames;
-    const int lit = static_cast<int>(std::floor((static_cast<double>(fullness) * count) + fill));
-    const int half = pulse_frames / 2;
+    // The wave's counter (one HUD, one skater: careers are single player), as THPS3.exe 0x00458B5B - 0x00458BA7: read,
+    // then moved on, back to 0 past the last frame - every frame the meter is drawn, the special on or not.
+    static int counter = 0;
+    const int at = counter;
+    counter = counter + 1 >= pulse_frames ? 0 : counter + 1;
+    // the first segment's t, and the step to the next (floats, as THPS3's)
+    float t = static_cast<float>(std::min(at, pulse_frames - 1 - at)) * pulse_step;
+    float step = pulse_step;
+    const int lit = static_cast<int>((static_cast<double>(fullness) * count) + static_cast<double>(fill));
     for (int i = 0; i < count; ++i) {
         auto* segment = core::down_cast<frontend::ImageWidget>(element(id + static_cast<uint32_t>(i)));
-        if (segment == nullptr) {
-            continue;
-        }
         std::array<double, kChannels> shown = rgba;
         if (i >= lit) {
             shown.at(3) = 0.0;
         } else if (special_on) {
-            // there and back: the phase's distance from its start, a segment a step further along
-            const int phase = (frame + i) % pulse_frames;
-            const double t = std::min(1.0, (phase < half ? phase : pulse_frames - 1 - phase) * static_cast<double>(pulse_step));
+            // each channel its colour plus the ramp's share truncated (THPS3's ftol, each a byte)
             for (std::size_t c = 0; c < kChannels; ++c) {
-                shown.at(c) = special.at(c) + (t * ramp.at(c));
+                const auto share = static_cast<int>(static_cast<double>(t) * ramp.at(c));
+                shown.at(c) = static_cast<uint8_t>(static_cast<int>(special.at(c)) + share);
             }
         }
-        segment->change_rgba(packed(shown), true);
+        if (i < lit) {
+            // the next segment's t: a step further, turned back past 1 (0x00458C65 - 0x00458C90)
+            t += step;
+            if (t > 1.0F) {
+                step = -step;
+                t += step;
+            }
+        }
+        if (segment != nullptr) {
+            segment->change_rgba(packed(shown), true);
+        }
     }
     return true;
+}
+
+int pot_countdown_frames(int thug2_frames)
+{
+    script::Struct* hud = profile();
+    int frames = 0;
+    if (hud != nullptr && hud->fetch_int_value(kPotCountdownFrames, &frames, 0) && frames > 0) {
+        return frames;
+    }
+    return thug2_frames;
 }
 
 bool stance_textures(int stance, uint32_t* texture, uint32_t* word)
