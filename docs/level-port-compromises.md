@@ -56,7 +56,7 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them) | Missing: their scripts run once at the start | Original (THUG2 node) | Missing |
 | Ladders and ledges (hang, climb) | n/a | n/a | Original | Missing (ClimbingNode) |
 | Skitching | n/a | n/a | Original (THUG2's cars) | Missing |
-| Particles (smoke, steam, sparks, fire) | Missing | Missing (emitters left out) | Original where THUG2 has the texture | Converted (those there at the start); THUG2 texture of the same name or a stand-in |
+| Particles (smoke, steam, sparks, fire) | Original: the level's particle systems (its .bsp) as THUG2 particle objects with their own textures; switched on and off by the level's scripts. THUG2's box-shaped spread stands in for the cone | Missing (emitters left out) | Original where THUG2 has the texture | Converted (those there at the start); THUG2 texture of the same name or a stand-in |
 | Sound effects | Missing | Missing | Mostly original (THUG2 ships THUG1's level sounds; 29 missing) | Missing (glass: HitGlassPane2x, which THUG2 has too) |
 | Ambient sound emitters | Missing | Missing | Original | Missing (Casino's EmitterObjects) |
 | Music, ambient streams | Streams the scripts play: original (stream pack); music: THUG2's soundtrack | Streams the scripts play: original (stream pack) | Missing | Missing |
@@ -127,7 +127,7 @@ back: the crash is in THUG2's code, which we are rewriting.
 
 **Scripts** (THPS3's own, translated; a called script gets its caller's parameters as in THPS3). Statements left out,
 counts across all levels:
-- SetParticleSysVisibility: 743 (no particles).
+- SetParticleSysVisibility: none since round LEFTOUT34 - written as Visible / Invisible of the system's particle object.
 - Sound commands (IngestSound, Obj_PlaySound...); the stream commands (PlayStream, Obj_PlayStream, StopStream) are kept and THPS3's streams converted (streams\thps3).
 - `<command> Links` (Create / Kill / SendFlag on the running node's links: 237 statements) are made one statement
   per linked node (THUG2's node commands ignore Links); a script nodes with different links run is copied per node.
@@ -316,12 +316,12 @@ Formats marked "not identified" haven't been looked into yet.
 | Skeletons, animations | `Data\Anims` (958 .ska; pedestrian_a, Pedfem_a) | `Game\data\skeletons` (34 .ske), `Game\data\anims` | in the .pre archives (format close to THUG2's) | `Game\data\anims`, in archives |
 | Sounds | `Data\Sounds` (495 .wav) | `Game\data\sounds` (506 .wav) | `Game\Data\sounds` (720 .snd); THUG2 already ships most | `Game\data\sounds`, likely the two .wad files (490 MB, not identified) |
 | Music, ambient streams | `Data\Streams`, `Data\music` (.mp3, .mus) | `Game\data\streams`, `Game\data\Music` | `Game\Data\streams` | `Game\data\streams` |
-| Particle definitions | in level scripts / data (reader needed) | script-driven emitters (reader needed) | THUG2's node format already | particle boxes (converted); textures in archives |
+| Particle definitions | the .bsp's particle systems (converted) | script-driven emitters (reader needed) | THUG2's node format already | particle boxes (converted); textures in archives |
 
 ### The work, in order
 
-1. **Particles.** THAW's own particle textures (a format conversion we already do for levels). Readers for THPS3's
-   and THPS4's particle systems. THUG1 only needs the textures THUG2 lacks.
+1. **Particles.** THAW's own particle textures (a format conversion we already do for levels). A reader for THPS4's
+   particle systems (THPS3's: done). THUG1 only needs the textures THUG2 lacks.
 2. **Sounds.** One sound converter into THUG2's format, installed in the data overlay: THPS3, THPS4, THAW, and THUG1's
    29. This brings back IngestSound / EmitSound statements now left out, THAW's glass sound and the ambient emitters.
    Per-level ambient streams come with it.

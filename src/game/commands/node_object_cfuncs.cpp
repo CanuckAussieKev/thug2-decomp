@@ -717,6 +717,23 @@ render::WorldCell* find_scene_sector(uint32_t name)
     return sector;
 }
 
+// NOT ORIGINAL (round LEFTOUT34) - a particle object hidden or shown with its hidden bit: its particles drawn or not
+// (GameEntity::conceal -> the particle component's system, engine_particles.cpp Sparkle::conceal). The original's
+// Invisible / Visible set only the bit, which a particle object's drawing never reads; THPS3's levels switch their
+// particle systems on and off (SetParticleSysVisibility, written as Visible / Invisible of the system's particle
+// object by the THPS3 converter).
+struct ConcealCommand {
+    uint32_t id;
+    bool hide;
+};
+void conceal_object_with_id(objects::Entity* object, void* data)
+{
+    const auto* command = static_cast<const ConcealCommand*>(data);
+    if (object->ident() == command->id) {
+        core::down_cast<objects::GameEntity>(object)->conceal(command->hide);
+    }
+}
+
 bool is_object_class(uint32_t node_class)
 {
     return node_class == kClassParticleObject || node_class == kClass061a741e || node_class == kClassSkater ||
@@ -745,6 +762,11 @@ bool set_node_hidden(uint32_t name, bool hide, int second_viewport)
         command.id = name;
         static_cast<objects::ObjectHubBase*>(objects::object_hub_slot().get())
             ->for_each(&apply_flag_command_to_object, &command);
+        if (node_class == kClassParticleObject) { // NOT ORIGINAL (round LEFTOUT34): conceal_object_with_id
+            ConcealCommand conceal{.id = name, .hide = hide};
+            static_cast<objects::ObjectHubBase*>(objects::object_hub_slot().get())
+                ->for_each(&conceal_object_with_id, &conceal);
+        }
         return true;
     }
     if (node_class != kClassLevelObject && node_class != kClassLevelGeometry) {
