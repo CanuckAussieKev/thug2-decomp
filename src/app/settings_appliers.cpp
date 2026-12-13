@@ -84,9 +84,13 @@ bool apply_glyphs(const Setting& /*setting*/)
 // (a workspace's game stays muted whatever its ini says: platform/test_workspace.h)
 bool apply_audio(const Setting& setting)
 {
-    const bool muted = platform::test_workspace() || switched_on(setting);
-    sound::audio_muted() = muted;
-    audio::set_output_muted(muted);
+    // ([features] mute_unfocused: the other reason to be silent - platform/mute_audio.h)
+    if (std::strcmp(setting.key, "mute_unfocused") == 0) {
+        sound::mute_when_unfocused() = switched_on(setting);
+    } else {
+        sound::audio_muted() = platform::test_workspace() || switched_on(setting);
+    }
+    audio::set_output_muted(sound::audio_silent());
     return true;
 }
 
