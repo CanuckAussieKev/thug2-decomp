@@ -9,24 +9,30 @@ class Struct;
 // NOT ORIGINAL - (round CAREERMOVES) a ported career plays with its own game's moves and tricks: the two parts of the
 // skater that are the source game's, not THUG2's, while the career runs (its physics and stats: career_physics.h).
 //
-// Moves. THUG2's skater has moves its predecessors never had (THPS3 had no spine transfer, no skitching; neither
-// THPS3 nor THPS4 had acid drops, wallplants, wall pushes, Natas spins, point rails, focus or walking). Each career's
-// entry in `ported_careers` carries `moves={<move>=0|1 ...}` - THUG2's move classes, each 1 if the source game had it -
-// which make_menu_level derives from the source game's own data (thug2-content-pipeline menu_level/career_moves.ts:
-// its physics.qb's tuning of the move, its trick lists). A move the career's game lacked is refused at the one place
-// the engine starts it (move_allowed - every caller below). A move missing from the entry, or no career, is allowed:
+// Moves. THUG2's skater has moves its predecessors never had. Which ones is not a list kept by hand: make_menu_level
+// enumerates every start point of a move in THUG2's own skater scripts (menu_level/career_moves.ts auditStarts: each
+// exception the scripts set - the engine's events that start a move - and each script that reads the pad itself) and
+// fails on one no move class claims; the C++ start points are the engine's own pad reads (below). Each career's entry
+// in `ported_careers` carries `moves={<move>=0|1 ...}` - THUG2's move classes, 1 if the source game had it, from the
+// source game's own data (its physics.qb's tuning of the move, its scripts' commands, its trick lists) - and
+// `switches=[<flag constant> ...]`. A move its game lacked is refused at its one start point while the career runs;
 // THUG2's modes, free skate and network games are never touched.
+// Started by engine code - move_allowed at the start:
 //   acid_drop      SkaterPhysicsModule::find_acid_drop (skating and walking)
 //   spine_transfer SkaterPhysicsModule::try_spine_transfer (the spine and hip transfers)
 //   skitch         SkaterPhysicsModule::try_start_skitch (holding on to a car)
 //   wallplant      SkaterPhysicsModule::wall_plant / vert_wallplant (the air and vert wallplants - the sticker slap)
 //   wallpush       SkaterPhysicsModule::wall_push_off
-//   natas_spin     SkaterPhysicsModule::start_grind's spin on a point rail
+//   natas_spin     SkaterPhysicsModule::start_grind's spin on a point rail (PointRailSpin)
 //   point_rail     SkaterPhysicsModule::can_grind_rail (a one-node rail)
 //   focus          SkaterPhysicsModule::update_focus_button (toggle_bullettime)
-//   walking        THUG2's own no-walking switch, FLAG_EXPERT_MODE_NO_WALKING (its skater scripts read it before
-//                  every way off the board: walking, caveman, ladders, hanging) - set while the career runs, THUG2's
-//                  setting put back at its end
+//   projectile     SkaterPhysicsModule::update_projectiles (throwing)
+//   pressure       RiderStanceDisplay's PressureOn (the pressure stance: L2 in a manual, the nollie toggle's third)
+//   created_trick  MoveExecutor's trick slot mapped to a created trick (CreateATrick)
+// Started by THUG2's skater scripts behind one of THUG2's own off switches - the entry's `switches`, global flag
+// constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
+//   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
+//   freak_out      TANTRUM_OFF (TantrumCheck, the bail's button mash that ends in a freak out)
 // Moves started from a trick list (reverts, manuals, lip tricks, flatland, powerslides...) need no gate: the lists
 // are the career's own (below), so a list the source game had no entry for starts nothing.
 //
@@ -51,12 +57,18 @@ enum class Move : uint8_t {
     kNatasSpin,
     kPointRail,
     kFocus,
-    kWalking,
+    kProjectile,
+    kPressure,
+    kCreatedTrick,
     kCount,
 };
 
 // Whether the skater may make `move`: false only while a career whose game lacked it runs.
 [[nodiscard]] bool move_allowed(Move move);
+
+// Whether global flag `flag` reads as on whatever its stored value: one of the active career's `switches` (THUG2's own
+// off switch of a move its game lacked).
+[[nodiscard]] bool flag_forced(int flag);
 
 // The career's moves and trick set taken on (its ported_careers entry, `entry`) / given up (THUG2's back). The career
 // id is for the log.

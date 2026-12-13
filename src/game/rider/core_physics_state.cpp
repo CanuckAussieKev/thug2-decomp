@@ -408,6 +408,10 @@ void SkaterPhysicsModule::update_focus_button()
 // 0x00500820
 void SkaterPhysicsModule::update_projectiles()
 {
+    // NOT ORIGINAL (round CAREERMOVES): no throwing in a ported career whose game had none (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kProjectile)) {
+        return;
+    }
     if ((throwing_.on != 0U) || (projectiles_.on == 0U) || (state_->flag(PoseFlag::kBailing).on != 0U)) {
         return;
     }

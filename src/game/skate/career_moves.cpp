@@ -2,6 +2,7 @@
 
 #include "game/skate/career_moves.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -26,10 +27,12 @@ uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 
 const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
+const uint32_t kSwitches = name_hash("switches");
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
 const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
-    "acid_drop", "spine_transfer", "skitch", "wallplant", "wallpush", "natas_spin", "point_rail", "focus", "walking",
+    "acid_drop", "spine_transfer", "skitch",     "wallplant",     "wallpush",      "natas_spin",
+    "point_rail", "focus",         "projectile", "pressure",      "created_trick",
 };
 
 // A global the trick set put in THUG2's place: the set's field (its value lent to the symbol), the symbol, and THUG2's
@@ -43,6 +46,10 @@ struct Installed {
 struct State {
     uint32_t career{};
     std::array<bool, static_cast<size_t>(Move::kCount)> refused{};
+    // the entry's switches: THUG2's global flags read as on, their constants' names and whether the log has said so
+    std::vector<int> forced_flags;
+    std::vector<uint32_t> forced_names;
+    std::vector<bool> forced_logged;
     uint32_t trick_set{};
     std::vector<Installed> installed;
 };
@@ -111,6 +118,25 @@ bool move_allowed(Move move)
     return s.career == 0U || !core::at(s.refused, static_cast<size_t>(move));
 }
 
+bool flag_forced(int flag)
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return false;
+    }
+    const auto it = std::ranges::find(s.forced_flags, flag);
+    if (it == s.forced_flags.end()) {
+        return false;
+    }
+    const auto i = static_cast<size_t>(it - s.forced_flags.begin());
+    if (!s.forced_logged.at(i)) { // (the first read a career: where the move would have started)
+        s.forced_logged.at(i) = true;
+        get_log("career moves: %s read as on - THUG2's switch of a move the career's game lacked",
+                script::find_checksum_name_or_unknown(s.forced_names.at(i)));
+    }
+    return true;
+}
+
 uint32_t trick_set_of(script::Struct* entry)
 {
     uint32_t set = 0;
@@ -141,8 +167,27 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     for (const char* move : lacked) {
         text += (text.empty() ? "" : " ") + std::string(move);
     }
-    get_log("career moves: career %08x - its game lacked %zu of THUG2's moves%s%s", career, lacked.size(),
+    get_log("career moves: career %08x - %zu of THUG2's engine-started moves refused%s%s", career, lacked.size(),
             lacked.empty() ? "" : ": ", text.c_str());
+    // THUG2's own off switches of the script-started moves its game lacked (a flag constant: its value is the flag)
+    script::Array* switches = nullptr;
+    if (moves && moves->fetch_list(kSwitches, &switches, 0) && switches) {
+        std::string names;
+        for (uint32_t i = 0; i < switches->extent(); ++i) {
+            const uint32_t name = switches->fetch_part(i);
+            const int flag = script::fetch_int_value(name);
+            if (flag <= 0) {
+                get_log("career moves: ERROR - switch %s isn't one of THUG2's global flag constants",
+                        script::find_checksum_name_or_unknown(name));
+                continue;
+            }
+            s.forced_flags.push_back(flag);
+            s.forced_names.push_back(name);
+            s.forced_logged.push_back(false);
+            names += (names.empty() ? "" : " ") + std::string(script::find_checksum_name_or_unknown(name));
+        }
+        get_log("career moves: THUG2's off switches on while it runs: %s", names.empty() ? "none" : names.c_str());
+    }
     s.trick_set = trick_set_of(entry);
     if (s.trick_set != 0U) {
         script::Struct* set = script::read_sub_struct(s.trick_set);
@@ -161,6 +206,9 @@ void drop_career_moves()
     remove_trick_set();
     s.career = 0;
     s.refused.fill(false);
+    s.forced_flags.clear();
+    s.forced_names.clear();
+    s.forced_logged.clear();
     s.trick_set = 0;
 }
 

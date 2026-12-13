@@ -63,10 +63,9 @@ class Context;
 // win (Objective::get_win, ContestObjective::get_win) gives its reward_params only while reward_given is false, and
 // the goals beaten count (GoalManager::complete_objective) counts a goal once. The file keeps the record (version 3);
 // an older file's beaten goals count as rewarded.
-// (round C4SPINE) A career whose source game had no walking (its entry's moves' walking=0) runs with THUG2's
-// own no-walking switch (the global flag FLAG_EXPERT_MODE_NO_WALKING) on, THUG2's setting put back when it ends.
-// (rounds GOALFLOW, CAREERMOVES) A career whose source game lacked one of THUG2's moves (the wallplants - the sticker
-// slap -, acid drops, spine transfers, skitching...) plays without it: career_moves.h move_allowed.
+// (rounds C4SPINE, GOALFLOW, CAREERMOVES) A career whose source game lacked one of THUG2's moves (walking, the
+// wallplants - the sticker slap -, acid drops, spine transfers, the freak out...) plays without it: career_moves.h
+// (move_allowed at an engine start point; flag_forced for THUG2's own off switches, FLAG_EXPERT_MODE_NO_WALKING...).
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
