@@ -398,6 +398,8 @@ void play_movie_file(const char* name)
     audio::halt_streams(-1); // (all of them)
     engine_parts().set_current_movie(media::movie().open(path.c_str(), 0));
     if (!engine_parts().current_movie()) {
+        // NOT ORIGINAL - said in the log (round PROVIDEO: a ported career's movie the game folder hasn't)
+        get_log("movie %s: not played - %s can't be opened", name, path.c_str());
         release_sound_manager();
         return;
     }
