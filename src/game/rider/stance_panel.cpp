@@ -16,6 +16,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "game/rider/core_physics.h"
+#include "game/skate/career_moves.h"
 #include "game/rider/skater_state.h"
 #include "base/core/down_cast.h"
 
@@ -112,7 +113,8 @@ int RiderStanceDisplay::invoke_method_by_name(uint32_t name, script::Struct* /*p
     case kInNollie:
         return (nollie_ != 0U) ? 1 : 0;
     case kPressureOn:
-        if (press_amount_ == 0U) {
+        // NOT ORIGINAL (round CAREERMOVES): no pressure stance in a ported career whose game had none (career_moves.h)
+        if (press_amount_ == 0U && ported_career::move_allowed(ported_career::Move::kPressure)) {
             press_amount_ = 1;
             entity()->announce(kSkaterEnterPressure, nullptr, 0.0F);
         }

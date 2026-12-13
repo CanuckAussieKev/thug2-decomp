@@ -45,6 +45,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/rider/rider_shared.h"
+#include "game/skate/career_moves.h"
 #include "engine/render/coll_obj.h"
 
 namespace skater {
@@ -546,7 +547,9 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
         if ((input->pad_primary().shoulder_right_a().held_down() != 0U) ||
             (input->pad_primary().shoulder_left_a().held_down() != 0U)) {
             const int elapsed = static_cast<int>(get_since(static_cast<uint32_t>(natas_.time)));
-            if (!(static_cast<double>(script::fetch_float(kNatasDelay)) * kMillisecondsPerSecond > static_cast<float>(elapsed))) {
+            // (not original: round CAREERMOVES - no Natas spin in a ported career whose game had none, career_moves.h)
+            if (ported_career::move_allowed(ported_career::Move::kNatasSpin) &&
+                !(static_cast<double>(script::fetch_float(kNatasDelay)) * kMillisecondsPerSecond > static_cast<float>(elapsed))) {
                 spin_on_point_rail(point);
                 return;
             }

@@ -51,6 +51,7 @@
 #include "game/skate/game_mode.h"
 #include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
+#include "game/skate/career_moves.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -144,9 +145,6 @@ struct State {
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
     career_rewards::Record rewards;                   // the active career's goals whose rewards were given
     int cash = 0;                                     // (round C4CASH) the active career's money
-    bool no_walking = false;       // (round C4SPINE) the active career's game had no walking: THUG2's switch turned on
-    bool thug2_no_walking = false; // the switch as THUG2 had it, put back when the career ends
-    bool no_sticker_slap = false;  // (round GOALFLOW) the active career's game had no sticker slap
 };
 
 State& state()
@@ -257,39 +255,6 @@ void use_career_soundtrack(uint32_t career)
         return;
     }
     audio::use_soundtrack(career, music);
-}
-
-// (round GOALTRICKS 2) The active career's assignable tricks: its entry's `tricks` (null without a career or them).
-script::Array* career_tricks_list()
-{
-    static const uint32_t kTricksList = name_hash("tricks");
-    script::Struct* entry = career_entry(state().career);
-    script::Array* tricks = nullptr;
-    return entry != nullptr && entry->fetch_list(kTricksList, &tricks, 0) ? tricks : nullptr;
-}
-
-// (round C4SPINE) Whether a career's source game had walking: its entry's `walking` (0: THPS2 - THPS4's careers,
-// make_menu_level's GAMES_WITHOUT_WALKING; none: it had). A career without plays with THUG2's own no-walking switch on
-// - the global flag FLAG_EXPERT_MODE_NO_WALKING, which THUG2's skater scripts read before every way off the board
-// (tricks.qb SetSkaterGroundTricks / the caveman and manual exits, walking_control.qb) - and puts THUG2's setting back
-// when it ends: one switch, the career's state, so THUG2's modes and the ported levels outside the careers walk.
-bool career_walks(uint32_t career)
-{
-    static const uint32_t kWalking = name_hash("walking");
-    script::Struct* entry = career_entry(career);
-    int walking = 1;
-    return !entry || !entry->fetch_int_value(kWalking, &walking, 0) || walking != 0;
-}
-int no_walking_flag() { return script::fetch_int_value(name_hash("FLAG_EXPERT_MODE_NO_WALKING")); }
-
-// (round GOALFLOW) Whether a career's source game had the sticker slap: its entry's `sticker_slap` (0: THPS2 - THPS4's
-// careers, make_menu_level's GAMES_WITHOUT_STICKER_SLAP; none: it had).
-bool career_slaps_stickers(uint32_t career)
-{
-    static const uint32_t kStickerSlap = name_hash("sticker_slap");
-    script::Struct* entry = career_entry(career);
-    int slap = 1;
-    return !entry || !entry->fetch_int_value(kStickerSlap, &slap, 0) || slap != 0;
 }
 
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
@@ -687,14 +652,7 @@ void end_active()
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     unload_pictures(); // (round GOALTRICKS 2)
-    if (s.no_walking) {
-        if (!s.thug2_no_walking) {
-            modules::Skate::sole()->career()->un_set_global_flag(no_walking_flag());
-        }
-        get_log("ported career: THUG2's walking setting back (%s)", s.thug2_no_walking ? "no walking" : "walking");
-    }
-    s.no_walking = false;
-    s.no_sticker_slap = false;
+    drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
 }
 
@@ -714,8 +672,6 @@ uint32_t flag_param(script::Struct* params)
 } // namespace
 
 uint32_t active_career() { return state().career; }
-
-script::Array* career_tricks() { return state().career != 0U ? career_tricks_list() : nullptr; }
 
 Thug2ProfileInPlace::Thug2ProfileInPlace()
 {
@@ -1048,8 +1004,6 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
     return true;
 }
 
-bool sticker_slap_allowed() { return state().career == 0U || !state().no_sticker_slap; }
-
 bool goal_offer_held(uint32_t goal)
 {
     if (state().career == 0U) {
@@ -1157,18 +1111,9 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     get_log("ported career %08x: THUG2's skater profile put aside (%s chosen, profile %08x)", career,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     put_career_profile(career, progress);
+    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs
+    use_career_moves(career_entry(career), career);
     use_career_physics(career);
-    s.no_walking = !career_walks(career) && no_walking_flag() > 0;
-    if (s.no_walking) {
-        objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
-        s.thug2_no_walking = info->get_global_flag(no_walking_flag());
-        info->set_global_flag(no_walking_flag());
-        get_log("ported career %08x: its game had no walking - THUG2's no-walking switch on", career);
-    }
-    s.no_sticker_slap = !career_slaps_stickers(career);
-    if (s.no_sticker_slap) {
-        get_log("ported career %08x: its game had no sticker slap - the air and vert wallplants off", career);
-    }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)

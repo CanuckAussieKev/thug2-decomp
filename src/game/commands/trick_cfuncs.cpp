@@ -25,9 +25,7 @@
 #include "game/rider/rider.h"
 #include "game/rider/trick_component.h"
 #include "game/skate/point_tally.h"
-#include "game/skate/ported_career.h"
 #include "engine/script/names.h"
-#include "platform/run_log.h"
 #include "engine/objects/compositemgr.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/create_a_trick.h"
@@ -335,19 +333,8 @@ bool cfunc_get_configurable_tricks_from_type(script::Struct* params, script::Con
             core::at(tricks, trick_count++) = name;
         }
     };
+    // (in a ported career ConfigurableTricks is its game's - the career's trick set, game/skate/career_moves.h)
     add_tricks(script::fetch_list(kEditableTrickList));
-    // NOT ORIGINAL (round GOALTRICKS 2) - and in a ported career the tricks it brings for its goals that THUG2 has no
-    // version of (ported_career::career_tricks), each one its level has loaded, by the same type and IsSpecial tests.
-    // Original behaviour: the global list only.
-    if (Array* career = ported_career::career_tricks()) {
-        const int before = trick_count;
-        add_tricks(career);
-        if (trick_count > before) {
-            const char* type_name = script::look_up_hash_name(type);
-            get_log("edit tricks: %d of the career's own tricks listed (type %s %08X%s)", trick_count - before,
-                    type_name ? type_name : "-", type, special ? ", special" : "");
-        }
-    }
     if (type == kGrabTrick || type == kFlipTrick) {
         objects::GameEntity* skater = local_skater();
         if (skater) {

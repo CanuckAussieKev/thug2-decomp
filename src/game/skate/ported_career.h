@@ -63,11 +63,9 @@ class Context;
 // win (Objective::get_win, ContestObjective::get_win) gives its reward_params only while reward_given is false, and
 // the goals beaten count (GoalManager::complete_objective) counts a goal once. The file keeps the record (version 3);
 // an older file's beaten goals count as rewarded.
-// (round C4SPINE) A career whose source game had no walking (its entry's walking=0: THPS2 - THPS4) runs with THUG2's
-// own no-walking switch (the global flag FLAG_EXPERT_MODE_NO_WALKING) on, THUG2's setting put back when it ends.
-// (round GOALFLOW) A career whose source game had no sticker slap (its entry's sticker_slap=0: THPS2 - THPS4 - the
-// air and vert wallplants that slap a sticker came with THUG1) plays without them: the skater's wall_plant and
-// vert_wallplant refuse while it runs (sticker_slap_allowed).
+// (rounds C4SPINE, GOALFLOW, CAREERMOVES) A career whose source game lacked one of THUG2's moves (walking, the
+// wallplants - the sticker slap -, acid drops, spine transfers, the freak out...) plays without it: career_moves.h
+// (move_allowed at an engine start point; flag_forced for THUG2's own off switches, FLAG_EXPERT_MODE_NO_WALKING...).
 // The engine calls goal_won when a goal is won in the portedcareer game mode (Objective::win's reward, where
 // career mode gives story cash and classic mode its counter) and ends the career when the game mode changes to any
 // other (MatchRules::apply_match_style): one path for every way out of it (the main menu, a network game...).
@@ -75,12 +73,6 @@ namespace ported_career {
 
 // The career being played (its id's checksum), 0: none.
 [[nodiscard]] uint32_t active_career();
-// (round GOALTRICKS 2) The tricks the active career brings for its goals that THUG2 has no version of (its entry's
-// `tricks`: THPS4's Judo Madonna, Rowley Darkslide...), null without them: Edit Tricks' lists (GetConfigurableTricksFromType)
-// show each one loaded - the level that brings it - in the list of its kind, so the player can bind it while the career
-// runs. The bindings are the career's own skater profile's (below): a binding to a brought trick never reaches THUG2's
-// modes.
-[[nodiscard]] script::Array* career_tricks();
 // (round CAREERPROFILE) A career's skater profile is its own (game/skate/career_profile.h: every skater's looks and info -
 // trick bindings, specials, the profile's stats -, the skater chosen, the custom graphic's layers): THUG2's is put aside
 // when the career begins and the career's made the live one - its file's (`profile`), or a new one: the game's new
@@ -88,7 +80,9 @@ namespace ported_career {
 // a file from before keeps its stats and bindings - for its whole life; it is written into the career's file with its
 // progress (every goal won, flag, run's end, its end, the game's quit) and THUG2's put back when it ends (every way: a
 // game mode change, PortedCareer_End, a THUG2 save loaded, PortedCareer_Begin of another). Edit Skater / Edit Tricks
-// inside a career change the career's; THUG2's saves written meanwhile hold THUG2's (Thug2ProfileInPlace).
+// inside a career change the career's; THUG2's saves written meanwhile hold THUG2's (Thug2ProfileInPlace). (round
+// CAREERMOVES) Its trick set - the source game's tricks, Edit Tricks' ConfigurableTricks among them - is in use while it
+// runs (career_moves.h).
 //
 // While one lives, THUG2's skater profile is in place - a THUG2 save written while a career runs (its pros, custom
 // skater, skater chosen and graphic: save_contents' kSaveOptionsAndPros) holds THUG2's own -, the career's put back
@@ -131,9 +125,6 @@ void game_quitting();
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
-// (round GOALFLOW) Whether the skater may slap a sticker (the air and vert wallplants): false while a career whose game
-// had none runs (above), true otherwise.
-[[nodiscard]] bool sticker_slap_allowed();
 // (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
 // keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
 // goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
