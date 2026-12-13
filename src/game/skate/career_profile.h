@@ -51,7 +51,13 @@ void apply_bindings(script::Struct* bindings);
 [[nodiscard]] uint32_t current_fingerprint();
 // The local skater, when there is one, given the live profile again: the game's load_pro_skater for the skater chosen
 // (its model, stats, trick bindings and stance - RefreshSkaterModel - with the board off in the menus, as choosing a
-// skater does).
+// skater does). (round QUITCRASH) Only while it plays in a session (commands::skater_takes_profile - as THUG2 gives the
+// skater a profile only from its menus in a running level): a skater kept between two games (a career ended by the
+// quit's game mode change, between LeaveServer and JoinServer) takes it when it joins the next (local_skater_joined); with
+// no skater, the next is built from the live profile.
 void refresh_skater();
+// The local skater taken into a game (modules::Skate::spawn_skater_entity): `built` - made new from the live profile -,
+// or kept from the last one, which takes a profile changed between the two now.
+void local_skater_joined(bool built);
 
 } // namespace career_profile

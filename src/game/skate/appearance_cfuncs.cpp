@@ -9,6 +9,8 @@
 #include "engine/objects/cutscene.h"
 #include "engine/objects/model_component.h"
 #include "engine/objects/entity_hub.h"
+#include "game/online/gamenet_manager.h"
+#include "game/online/net_game_state.h"
 #include "game/rider/rider.h"
 #include "game/rider/trick_component.h"
 #include "engine/script/cscript.h"
@@ -263,6 +265,12 @@ bool cfunc_refresh_skater_model(script::Struct* params, script::Context /*contex
         static_cast<objects::ObjectModule*>(skater_model)->tick_frame(); // (through the vtable: slot 1)
     }
     return true;
+}
+
+bool skater_takes_profile(int skater_index)
+{
+    auto* skater = core::down_cast<objects::Rider>(get_rider_at(skater_index));
+    return skater != nullptr && online::online_hub()->fetch_patron(skater->view_slot()) != nullptr;
 }
 
 // 0x005AFF30: EditPlayerAppearance [<n>] [profile=<p>] target=<script> [target_params=<s>] - the target script run
