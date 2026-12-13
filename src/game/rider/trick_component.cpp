@@ -73,6 +73,7 @@ constexpr uint32_t kTap = 0x7FA5CDBB; // Tap
 constexpr uint32_t kInOrder = 0x7D482318; // InOrder
 constexpr uint32_t kPressAndRelease = 0xFFB718BD; // PressAndRelease
 constexpr uint32_t kTapTwiceRelease = 0x2C434C90; // TapTwiceRelease
+constexpr uint32_t kTapOnceRelease = 0xD864A1A9; // TapOnceRelease (NOT ORIGINAL: THPS3 / THPS4 only)
 constexpr uint32_t kTripleInOrderSloppy = 0xC1AD35C0; // TripleInOrderSloppy
 constexpr uint32_t kTripleInOrderStrict = 0x3FE7C311; // TripleInOrderStrict
 constexpr uint32_t kTripleInOrder = 0xA2E042D7; // TripleInOrder
@@ -1247,6 +1248,17 @@ bool MoveExecutor::check_trigger(script::Struct* trigger, TriggerMasks trigger_m
     }
     case kTapTwiceRelease: { // TapTwiceRelease: the first pressed twice, then the second released
         static const auto kSteps = std::to_array<Step>({{.type = 2, .button = 1}, {.type = 1, .button = 0}, {.type = 1, .button = 0}});
+        return finish(match_steps(this, kSteps, buttons, {.ms = read_trigger(node, 2, buttons), .mask = mask}));
+    }
+    case kTapOnceRelease: { // NOT ORIGINAL - (round CAREERANIMS) TapOnceRelease: the first tapped, then the second
+        // released - a kind of THPS3's and THPS4's trick system THUG2's lacks (their JumpTricks0's No Comply, {TapOnceRelease
+        // Up X 300}). Only a ported career's trick set names it (THUG2's own data never does; the original falls to
+        // the default below: never fires). Read from the newest event back, as THPS3.exe's trigger check 0x004B3490
+        // (the case at 0x004B3E8B) and THPS4.exe's 0x004D69A0 (0x004D7C9B) do: a release of the second, a release of
+        // the first, then a press of the first - each matched one marked used, other events between skipped; the
+        // window run out: false; the events run out: the marks cleared - TapTwiceRelease's scan with the first
+        // button's middle step a release.
+        static const auto kSteps = std::to_array<Step>({{.type = 2, .button = 1}, {.type = 2, .button = 0}, {.type = 1, .button = 0}});
         return finish(match_steps(this, kSteps, buttons, {.ms = read_trigger(node, 2, buttons), .mask = mask}));
     }
     case kTripleInOrderSloppy: { // TripleInOrderSloppy: the first, second and third pressed in turn
