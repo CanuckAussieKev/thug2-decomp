@@ -57,6 +57,10 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "lip_facing_up_by_allow_angle",
     "rail_velocity_not_levelled",
     "rail_snap_straight_down_unaligned",
+    "same_grind_whole_rail",
+    "balance_start_by_kind_only",
+    "adjust_balance_manual_only",
+    "balance_cleared_at_reset",
 }};
 
 struct Profile {

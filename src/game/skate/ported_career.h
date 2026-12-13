@@ -217,6 +217,8 @@ bool cfunc_reset(script::Struct* params, script::Context context);      // Porte
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
 bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
+bool cfunc_can_import_save(script::Struct* params, script::Context context); // PortedCareer_CanImportSave
+bool cfunc_import_save(script::Struct* params, script::Context context);     // PortedCareer_ImportSave
 bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon
 bool cfunc_can_replay_goals(script::Struct* params, script::Context context);  // PortedCareer_CanReplayGoals (round C4REPLAY)
 bool cfunc_can_replay_goal(script::Struct* params, script::Context context);   // PortedCareer_CanReplayGoal

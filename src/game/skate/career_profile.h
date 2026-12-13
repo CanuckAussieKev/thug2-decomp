@@ -50,6 +50,11 @@ int apply_defaults(script::Struct* defaults);
 // and the goals' combo lookups see only the first max_specials, so a slot past them would do its trick unseen.
 // Returns how many bindings changed. No trick set in use: nothing changes.
 int keep_to_career_tricks(script::Struct* defaults);
+// (round SAVEIMPORT) A source game's save's bindings over the profile apply_defaults made - game/skate/career_import.h's
+// {skater=<name> skaters={<name>={trick_mapping={<key combo>=<trick> ..} specials=[{trickslot trickname} ..]} ..}}: each
+// key combo given replaces the skater's (the others keep the career's default), the special slots as apply_defaults puts
+// them; the skater chosen when it is one of the game's. A skater the roster hasn't is logged. Returns the skaters bound.
+int overlay_bindings(script::Struct* imported);
 // Key bindings ({trick_mapping={..} specials={..}} as the profile's info holds them - a career file from before this
 // round kept these) put on the skater chosen.
 void apply_bindings(script::Struct* bindings);

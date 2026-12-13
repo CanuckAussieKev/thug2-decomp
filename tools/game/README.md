@@ -15,6 +15,10 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   (a career copy of a level node replaces it) whose TriggerScript sets the model's lights without UseModelLights, or
   plays a stream on a LevelObject / GameObject without SupportStreams - the object is made without them and the command
   reads through null; also the level's own nodes the same way. Per level and in all.
+- `node tools/game/kill_node_audit.ts [<game folder>] [--json]` (round SHPRETRY) - every level's kill calls (KillSkater,
+  SK3_KillSkater / _Water / _Pungee) that look for their restart from the script's node: those with no node= /
+  nodename= / prefix= (each looks from no node when the kill is cut short - SK3_Killskater_Finish2 makes the skater run
+  Finish3 on its own script), and of them those in scripts that run on no node at all. Per file and in all.
 - `node tools/game/career_object_models.ts [<game folder>] [--json]` (round GOALITEMS) - the ported careers' goal
   objects (GameObjects other than ghosts: counter items, letters, cash, race arrows) that draw nothing: model "none" or
   a ported model path no folder holds. Per level, by Type, and in all.

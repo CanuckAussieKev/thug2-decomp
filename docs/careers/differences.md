@@ -11,6 +11,9 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **One save per career**, apart from THUG2's: a career's progress (goals, points, cash, stats, unlocked levels) is
   its own file, and THUG2's progress is put aside while you play it. The career saves itself after every goal won -
   there is no "save now?" question.
+- **Your THPS3 / THPS4 save can start the career**: the career's menu offers IMPORT THPS3 SAVE / IMPORT THPS4 SAVE
+  when the converted game's save is there - goals won, medals, unlocked levels, points, cash, stats, trick bindings and
+  the skater chosen come over (docs/careers/save-import.md). The source game's save is only read.
 - **A goal's rewards are given once per career** - on its first win. YOUR OPTIONS > RESET LEVEL GOALS puts a level's
   goals back to unplayed; won again, they show their success but give nothing more. A beaten goal can be played again
   (VIEW GOALS, RETRY LAST GOAL) without changing anything.
@@ -71,6 +74,10 @@ on is a difference you chose:
   YOUR STATS."), the stats screen opens, the pause menu marks EDIT STATS and each run starts with a reminder until
   they are spent.
 
+**Only the career's game's moves**: THUG2's own move tables and tricks the career's game had none of (its flips and
+rolls - Frontflip, Backflip, the FS / BS Rolls -, its extra tricks and trigger tables) are set aside while the career
+runs and come back when it ends.
+
 Not switchable: the career's trick lists and trick animations (its goals name their tricks), the moves made only from
 them (THPS3's lack of a powerslide), Edit Tricks, the stats screen's look, the pause menu and the goal flow.
 
@@ -125,10 +132,15 @@ lowered below its starting value either.
   did.
 - **The career has its own stats**: THPS3's nine, starting at THPS3's custom skater's stats and stat points, kept in
   its save; THUG2's stats come back when it ends.
-- **Competitions** end as THPS3's did: the final results, then the run ends.
-- **On-screen messages keep THPS3's own styles** - their place, size, fades and timing (goal_scripts.qb's
-  panel_message_goal...) - in THUG2's nearest fonts (THPS3's title and large fonts as THUG2's title font, its small
-  font as THUG2's small one).
+- **Competitions** end as THPS3's did: the final results, the medal, the levels it opened announced ("New Level
+  Unlocked"), then the run ends - you never get control back on the next run's clock. Between heats the skater waits at
+  the start until you press X, and each heat's clock counts down from its start.
+- **Levels opened by goals are announced at the run's end** (or after a competition's medal), with THPS3's own
+  announcement, as THPS3 did - not the moment the goal counts.
+- **On-screen messages keep THPS3's own styles and fonts** - their place, size, box, fades and timing
+  (goal_scripts.qb's panel_message_goal...) in THPS3's own fonts, read from your THPS3 install. As in THPS3, a new
+  message replaces the one in its place (its style's, or the shared one of messages without an id), so messages never
+  draw over each other.
 
 ### Left out
 
@@ -312,7 +324,7 @@ skate and network games keep THUG2's.
 | A wall ride's feeler ahead finding a face that isn't a wall | lands on it when it faces up (over 0.9) | always leaves the wall into the air (0x004A38C0) | as THUG2 |
 
 The same in the three engines (compared, no difference): the balance's update and start (THPS3.exe 0x00489E70 /
-0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail), the ground turn, braking, pushing, the kick
+0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail and the same-rail test), the ground turn, braking, pushing, the kick
 speed limit, the stance and rolling friction, the turn down a slope, the ground normal's blend, the start of vert air
 (the push out), the wall bounce and the wall's skatable angle. Not played (moves, not physics - the careers' moves
 already refuse those the games lacked): THUG2's manual turnaround script, the wall plant's ceiling grace, point rails.
@@ -339,3 +351,7 @@ already refuse those the games lacked): THUG2's manual turnaround script, the wa
 | A lip trick: how far the skater must face up | facing up at all; LipAllowAngle_Override for nodes flagged 1 | facing up by more than LipAllowAngle; no override (0x004A60F0) | as THUG2 (0x004C6750) |
 | Onto a rail fast (over 10 across) | the velocity turned level first (its speed kept), then along the rail: no height speed | along the rail as it is, the height speed kept (0x004A60F0) | as THUG2 (0x004C6750) |
 | Falling straight down onto a rail (no move across) | the rail counts as lining up: reached within Rail_Max_Snap | counts as not lining up: reached within half of it (0x004965D0) | as THUG2 (0x004B06C0) |
+| A grind on the rail of the combo's last grind | the same rail only on the very node ground before: Same_Grind_Add_Time added; anywhere else on it a new rail (New_Grind_Sub_Time taken off, the cheese dropped) | anywhere on that rail - its nodes linked either way - is the same rail (0x00496D70 from 0x00489C30) | as THPS3 (0x004B0DF0 from 0x0049C9B0) |
+| DoBalanceTrick (a balance trick's start) | a manual and a nose manual one kind (no new start between them); a tap (IsATap) starts none; ClearCheese clears the balance; balance args replace the params | a new start whenever the kind changes - manual and nose manual two kinds; no tap, ClearCheese or balance args (0x004B052E) | as THPS3 (0x004D2BB3) |
+| AdjustBalance | the balance in use | the manual's balance, whatever the trick (0x004B0220) | as THUG2 (0x004D29E2) |
+| The skater's reset (KillSkater, a restart) | the balances kept (cleared only on landing and bailing) | every balance cleared (0x004ACFE0 from 0x004AD380) | every balance cleared (0x004CEA60) |
