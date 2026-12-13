@@ -34,8 +34,9 @@ class Struct;
 // constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
 //   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
 //   freak_out      TANTRUM_OFF (TantrumCheck, the bail's button mash that ends in a freak out)
-// Moves started from a trick list (reverts, manuals, lip tricks, flatland, powerslides...) need no gate: the lists
-// are the career's own (below), so a list the source game had no entry for starts nothing.
+// Moves started from a move table or a trick structure (flips, grabs, flips and rolls, reverts, manuals, lip tricks,
+// flatland, powerslides, extra tricks, skate-to-walk...) need no gate and no move class: the closed trick namespace
+// (below) leaves only the source game's.
 //
 // Tricks. The career's trick set - its entry's `trick_set=<global>`, a structure make_menu_level makes from the source
 // game's scripts the converter stages (menu_level/career_tricks.ts: every trick structure, trick list, pro key map and
@@ -45,8 +46,12 @@ class Struct;
 // at the career's end. One state, read the one way every trick is looked up (the symbol table): the key bindings name
 // the source game's tricks, the trick lists the skater's scripts queue (AirTricks, GroundTricks, Reverts, ...) are the
 // source game's, Edit Tricks lists the source game's ConfigurableTricks, a goal's required trick is the source game's.
-// A trick list of THUG2's the source game hadn't is in the set as an empty list (career_tricks.ts's rule). The source
-// game's default key bindings are the career profile's (round CAREERPROFILE: the entry's skater_profile).
+// (round CAREERTRICKS) The career's trick namespace is closed: only what its game defines can start. A move table of
+// THUG2's the source game hadn't - a trick list, a trigger table, the flips and rolls the engine's check_flip_spin reads
+// (AerialFlips): any global array whose entries name pad buttons (career_tricks.ts isMoveTable) - is in the set as an
+// empty table, and THUG2's trick structures the set has none of (the entry's `trick_set_lacks`, a list of their names)
+// are taken out of the symbol table while the career runs, so they read as absent. The source game's default key
+// bindings are the career profile's (round CAREERPROFILE: the entry's skater_profile).
 namespace ported_career {
 
 enum class Move : uint8_t {
@@ -81,8 +86,8 @@ void drop_career_moves();
 
 // (round SPECIALS) Whether `trick` is one of the running career's game's: a field of its trick set (every trick structure,
 // list and key map the source game has). True with no trick set in use (THUG2's modes: every trick is THUG2's). The
-// trick set is what the career's game had, so a name it lacks - a THUG2 trick - is never the career's, though THUG2's
-// global of that name still resolves while the career runs (the set only stands in for the globals it has).
+// trick set is what the career's game had, so a name it lacks - a THUG2 trick - is never the career's (and, since round
+// CAREERTRICKS, THUG2's global of that name is set aside while the career runs).
 [[nodiscard]] bool career_has_trick(uint32_t trick);
 
 } // namespace ported_career
