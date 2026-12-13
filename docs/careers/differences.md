@@ -34,6 +34,9 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   THPS4's ten (with Hangtime and Flip Speed, no Run), on the stats screen with their game's labels and order. THUG2's
   physics and stats come back when the career ends; THUG2's own modes, free skate of the ported levels, network games
   and competitions always play on THUG2's. See "Skater physics" below.
+- **Movies are the source game's own or none**: a movie a career plays (THPS4's pro videos after a pro challenge) is
+  looked for only as its game's own file, `data\movies\bik\<game>_<name>.bik` (e.g. `thps4_hawk.bik`) - never THUG2's
+  movie of the same name. No such file: the movie is skipped (the log says so) and the level reloads as after it.
 - The pause menu resumes the music the way the source game did (THPS3 and THPS4 let the music play on after the pause
   menu, whatever had paused it).
 - **The pause menu is the source game's list**, in its order and with its words (THPS3's: CONTINUE, RETRY, EDIT TRICKS,

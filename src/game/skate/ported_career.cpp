@@ -24,6 +24,7 @@
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_texture.h"
 #include "engine/gfx/texture_dict.h"
+#include "engine/media/movie.h"
 #include "engine/memory/memory_report.h"
 #include "engine/objects/path_manager.h"
 #include "engine/objects/stream_component.h"
@@ -256,6 +257,21 @@ script::Struct* career_entry(uint32_t career)
         }
     }
     return nullptr;
+}
+
+// (round BATCH8) The career's movies: its game's own, or none - its entry's `movies` (its game's name, the pipeline's
+// ported_careers.ts) made the movie source (engine/media/movie.h): PlayMovie then plays data\movies\bik\<movies>_<name>.bik
+// only, never THUG2's movie of the base name. An entry without it: no movie of its own - every movie it names unplayed.
+void use_career_movies(uint32_t career)
+{
+    static const uint32_t kMovies = name_hash("movies");
+    const char* movies = nullptr;
+    script::Struct* entry = career_entry(career);
+    if (entry == nullptr || !entry->fetch_text(kMovies, &movies, 0) || movies == nullptr || *movies == '\0') {
+        movies = "none";
+    }
+    media::set_movie_source(movies);
+    get_log("ported career %08x: its movies are %s's own (data\\movies\\bik\\%s_<name>.bik)", career, movies, movies);
 }
 
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
@@ -818,6 +834,7 @@ void end_active()
     get_log("ported career: THUG2's skater profile back (%d skaters, %s chosen, profile %08x)", skaters,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
+    media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
     unload_pictures(); // (round GOALTRICKS 2)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
@@ -1294,6 +1311,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     use_career_physics(career);
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
+    use_career_movies(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
     modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;

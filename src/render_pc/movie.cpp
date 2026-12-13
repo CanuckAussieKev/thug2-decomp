@@ -391,6 +391,11 @@ void play_movie_file(const char* name)
         }
     }
     std::string path = R"(data\movies\bik\)";
+    // NOT ORIGINAL (round BATCH8): a ported career's movie is its game's own - <source>_<base name> (media::movie_source)
+    if (const std::string& source = media::movie_source(); !source.empty()) {
+        path += source;
+        path += '_';
+    }
     path += text.substr(start);
     path += ".bik";
 

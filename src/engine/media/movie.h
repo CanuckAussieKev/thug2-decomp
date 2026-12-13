@@ -19,6 +19,8 @@
 // Not installed, a call dereferences null: the codec is installed before any of the original's code runs.
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 #include "engine/audio/audio_handles.h"
 
@@ -100,5 +102,15 @@ protected:
 // The installed codec (app/ installs it before the original's code runs).
 Movie& movie();
 void install_movie(Movie& movie);
+
+// NOT ORIGINAL - whose movies PlayMovie names (round BATCH8). THUG2's PlayMovie plays data\movies\bik\<base name>.bik,
+// the name's folder dropped, so a source game's movie named in a ported career (THPS4's "movies\hawk", its pro
+// challenge's reward) played THUG2's movie of that base name. A career's movie is its game's own or none: while a
+// ported career runs, its entry's `movies` (its game's name, e.g. "thps4") is the source here and a movie resolves only
+// to data\movies\bik\<source>_<base name>.bik - where the source game's movies are to be installed; without that file
+// it isn't played (render_pc/movie.cpp play_movie_file logs it). Empty (THUG2's own modes): THUG2's movies, as the
+// original. Set by game/skate/ported_career.cpp at a career's begin, cleared at its end.
+void set_movie_source(std::string_view source);
+const std::string& movie_source();
 
 } // namespace media

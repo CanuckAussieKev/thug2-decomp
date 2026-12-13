@@ -1170,6 +1170,7 @@ int trigger_values_read(uint32_t kind)
     case kInOrder:
     case kPressAndRelease:
     case kTapTwiceRelease:
+    case kTapOnceRelease: // (round CAREERANIMS: two buttons and the time, as TapTwiceRelease)
     case kReleaseTwo:
     case kPressTwoAnyOrder:
     case kAirTrickLogic:
