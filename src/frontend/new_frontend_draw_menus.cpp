@@ -364,9 +364,15 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     // The right: the hints, the screen's other words, the selected item (its value under it), the title as the kicker.
     const float left = kRight;
     const float right = 1240.0F;
-    float bottom = get_hints(ctx, {text_tools::kHintSelect, text_tools::kHintChange, text_tools::kHintBack},
-                             {.left = left, .right = right}, kHintsBottom) -
-                   kListHintsGap;
+    // (round BATCH11: Left Right Change only for a row they change - Row::adjustable; a switch row that Accept flips,
+    // CAREER RULES', said A Select and Left Right Change, which did nothing)
+    const bool adjustable = v.selected >= 0 && core::at(v.rows, v.selected).adjustable;
+    std::vector<std::string> hints = {text_tools::kHintSelect};
+    if (adjustable) {
+        hints.emplace_back(text_tools::kHintChange);
+    }
+    hints.emplace_back(text_tools::kHintBack);
+    float bottom = get_hints(ctx, hints, {.left = left, .right = right}, kHintsBottom) - kListHintsGap;
     if (v.has_colour_) {
         // The colour chosen, as the skater shows it, with its numbers.
         const float swatch_top = bottom - 30.0F;
