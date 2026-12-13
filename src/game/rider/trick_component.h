@@ -186,7 +186,8 @@ public:
     // `mask`'s flags. When it is, its events get `mark_flags` and (mostly) the button map is set; when the events ran
     // out, the used marks are cleared. With `scaled`, a Press's time is stretched by the core physics' rate (+0x2E8)
     // below 1.
-    bool check_trigger(script::Struct* trigger, TriggerMasks trigger_masks, bool scaled);
+    // (NOT ORIGINAL: `trick`, the trick whose trigger it is, only names it in the short-trigger error)
+    bool check_trigger(script::Struct* trigger, TriggerMasks trigger_masks, bool scaled, script::Struct* trick = nullptr);
     // 0x00521930: the tricks of the list `list` whose trigger (or alternate trigger) was done are queued.
     void queue_done_tricks(uint32_t list, bool flag, uint32_t used);
     // 0x00521A10: the manual tricks list (+0x1230, when the balance component's +0x74) and the extra lists checked.

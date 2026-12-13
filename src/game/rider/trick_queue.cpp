@@ -93,9 +93,10 @@ constexpr double kMashedFastEnough = 1.5;      // 0x0064C578
 
 // The rest of the component (trick_component.cpp), under the names this code uses.
 bool trick_has_script(MoveExecutor* self, script::Struct* trick) { return self->is_trick_entry(trick); }
-bool trigger_done(MoveExecutor* self, script::Struct* trigger, uint32_t kind, int ignore, bool option)
+bool trigger_done(MoveExecutor* self, script::Struct* trigger, uint32_t kind, int ignore, bool option,
+                  script::Struct* trick = nullptr)
 {
-    return self->check_trigger(trigger, {.mark_flags_ = kind, .mask = static_cast<uint32_t>(ignore)}, option);
+    return self->check_trigger(trigger, {.mark_flags_ = kind, .mask = static_cast<uint32_t>(ignore)}, option, trick);
 }
 // (trick_named: `ignore` is the trick name to compare - the original kept the text's pointer in a word)
 bool matches_ignore(MoveExecutor* self, script::Struct* trick, const char* ignore)
@@ -591,8 +592,8 @@ void MoveExecutor::check_extra_grind_tricks(uint32_t array, bool special)
         script::Struct* trigger = skater::platform_structure(trick);
         script::Struct* alt_trigger = nullptr;
         trick->read_sub_struct(kAltTrigger, &alt_trigger, 0);
-        if (!trigger_done(this, trigger, kTriggerKindHeld, -kTriggerLookback, false) &&
-            !trigger_done(this, alt_trigger, kTriggerKindHeld, -kTriggerLookback, false)) {
+        if (!trigger_done(this, trigger, kTriggerKindHeld, -kTriggerLookback, false, trick) &&
+            !trigger_done(this, alt_trigger, kTriggerKindHeld, -kTriggerLookback, false, trick)) {
             continue;
         }
         grind_.array_ = array;
@@ -664,7 +665,8 @@ bool MoveExecutor::try_extra_tricks(ExtraTrickCall extra_call)
         script::Struct* trigger = skater::platform_structure(trick);
         script::Struct* alt_trigger = nullptr;
         trick->read_sub_struct(kAltTrigger, &alt_trigger, 0);
-        if (trigger_done(this, trigger, 2, -kTriggerLookback, false) || trigger_done(this, alt_trigger, 2, -kTriggerLookback, false)) {
+        if (trigger_done(this, trigger, 2, -kTriggerLookback, false, trick) ||
+            trigger_done(this, alt_trigger, 2, -kTriggerLookback, false, trick)) {
             if (try_trick(trick, kIsExtra, nullptr)) {
                 started = true;
             } else {
