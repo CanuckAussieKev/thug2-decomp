@@ -567,7 +567,10 @@ void SkaterPhysicsModule::follow_vert_wall()
     if (!found && feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
         found = true;
     }
-    for (int i = 0; !found && i < kLowerTries; ++i) {
+    // (NOT ORIGINAL, round PHYSDIFF: career_physics.h kVertWallNoLowering / kVertWallAnyNormal.)
+    using skater::career_physics::EngineDifference;
+    const bool no_lowering = skater::career_physics::differs(EngineDifference::kVertWallNoLowering);
+    for (int i = 0; !found && !no_lowering && i < kLowerTries; ++i) {
         start.y -= kLowerStep;
         end.y -= kLowerStep;
         if (feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
@@ -577,11 +580,12 @@ void SkaterPhysicsModule::follow_vert_wall()
     }
     const maths::Vec4& point = feelers_.feeler.contact_pos();
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
-    if (found && std::sqrt(std::fabs((static_cast<double>(wall.z) * normal.z) +
-                                     (static_cast<double>(wall.x) * normal.x))) > kNormalTolerance) {
+    if (found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) ||
+                  std::sqrt(std::fabs((static_cast<double>(wall.z) * normal.z) +
+                                      (static_cast<double>(wall.x) * normal.x))) > kNormalTolerance)) {
         // Still along the wall: stay on it (not below the height so far); its normal is the new wall normal,
         // and the skater is pushed off it by a script value.
-        const float height = point.y < vert_.takeoff.y ? vert_.takeoff.y : point.y;
+        const float height = (point.y < vert_.takeoff.y && !no_lowering) ? vert_.takeoff.y : point.y;
         const float hz = point.z;
         const float hw = point.w;
         vert_.takeoff.x = point.x;
@@ -616,9 +620,12 @@ bool SkaterPhysicsModule::land_on_hit(maths::Vec4& from, const maths::Vec4& carr
     const bool steep = feelers_.feeler.surface_dir().y < 0.1F;
     from = (carried + entity()->old_pos());
     // (Not yet, while something above says so - fast or steep, and the ride's timer past 500.)
+    // (NOT ORIGINAL, round PHYSDIFF: a career whose game never landed after stepping up, kAirStepUpWhenRising.)
+    const bool stepped = step_up(&from);
     const bool not_yet =
-        step_up(&from) && (entity()->vel().y > 10.0F || steep) &&
-        static_cast<uint32_t>(static_cast<objects::MovingSurfaceModule*>(ride_)->time_since_stop()) > 500;
+        stepped && ((skater::career_physics::differs(skater::career_physics::EngineDifference::kAirStepUpWhenRising)) ||
+                    ((entity()->vel().y > 10.0F || steep) &&
+                     static_cast<uint32_t>(static_cast<objects::MovingSurfaceModule*>(ride_)->time_since_stop()) > 500));
     if (!not_yet) {
         const maths::Vec4 normal = feelers_.feeler.surface_dir();
         entity()->at_point() = feelers_.feeler.contact_pos();
@@ -689,9 +696,12 @@ void SkaterPhysicsModule::do_air_physics()
     // Not original: THAW 0x005DF880 - on the bike no manual in the air, and its own pitch and spin (0x005D7CB0) for
     // the lean and spin (thaw_bmx_physics.cpp).
     const bool bike = thaw_bmx::live_now(this);
+    // NOT ORIGINAL (round PHYSDIFF): a career whose game spun before it leaned (career_physics.h kAirSpinBeforeLean).
+    const bool spin_first =
+        !bike && skater::career_physics::differs(skater::career_physics::EngineDifference::kAirSpinBeforeLean);
     if (bike) {
         thaw_bmx::on_air(this);
-    } else {
+    } else if (!spin_first) {
         lean_in_air();
     }
     check_flip_spin();
@@ -699,6 +709,9 @@ void SkaterPhysicsModule::do_air_physics()
         thaw_bmx::air_rotation(this);
     } else {
         get_spin();
+    }
+    if (spin_first) {
+        lean_in_air();
     }
     rotate_in_acid_drop();
     // (The original: flag +0x80 or both triggers. PartyMod's JZ -> JNZ at 0x0050CAC4 makes it either trigger.)
@@ -821,7 +834,8 @@ void SkaterPhysicsModule::do_air_physics()
         if (land_on_hit(from, carried, object)) {
             return;
         }
-    } else if (state_->flag(PoseFlag::kVertAir).on == 0U) {
+    } else if (state_->flag(PoseFlag::kVertAir).on == 0U &&
+               !skater::career_physics::differs(skater::career_physics::EngineDifference::kNoAirSideCollision)) {
         test_lateral_hits();
     }
 

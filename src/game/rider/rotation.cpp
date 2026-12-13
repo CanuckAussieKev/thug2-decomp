@@ -14,6 +14,7 @@
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/control_pad.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/controls.h"
 #include "game/rider/rider.h"
 #include "game/rider/thaw_bmx.h"
@@ -345,7 +346,10 @@ void SkaterPhysicsModule::break_vert(bool force)
         tuning_float_lookup(kBreakVertSlow, 1, object) * std::sqrt(static_cast<double>(length_sqr_stored));
     velocity[0] = static_cast<float>(velocity[0] - (slow * ground_.drawn_normal.x));
     velocity[2] = static_cast<float>(velocity[2] - (slow * ground_.drawn_normal.z));
-    velocity[1] = static_cast<float>(tuning_float_lookup(kBreakVertUpScale, 1, object) * velocity[1]);
+    // (NOT ORIGINAL, round PHYSDIFF: a career whose game kept the upward speed, kBreakVertKeepsUpSpeed.)
+    if (!career_physics::differs(career_physics::EngineDifference::kBreakVertKeepsUpSpeed)) {
+        velocity[1] = static_cast<float>(tuning_float_lookup(kBreakVertUpScale, 1, object) * velocity[1]);
+    }
     body_transform(object).pitch_locally(
         static_cast<float>(tuning_float_lookup(kBreakVertPitch, 1, object) * kRadiansPerDegree));
     state_->set_flag(PoseFlag::kVertAir, 0);

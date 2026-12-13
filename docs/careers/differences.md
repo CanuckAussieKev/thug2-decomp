@@ -279,3 +279,26 @@ The same in the three engines (compared, no difference): the balance's update an
 speed limit, the stance and rolling friction, the turn down a slope, the ground normal's blend, the start of vert air
 (the push out), the wall bounce and the wall's skatable angle. Not played (moves, not physics - the careers' moves
 already refuse those the games lacked): THUG2's manual turnaround script, the wall plant's ceiling grace, point rails.
+| The air's spin and lean, each frame | the lean, then the spin | the spin, then the lean (0x004A25A0) | the spin, then the lean (0x004C0B70) |
+| Pushing off a vert wall (up held) | the upward speed times physics_break_air_up_scale | the upward speed kept (0x0049D3F0) | as THUG2 (0x004B93A0) |
+| Following a vert wall in the air, the wall not found at the height so far | ten feelers lower down (3 apart); the height never lowered | off the wall at once; the height where the feeler hit (0x004A25A0) | as THUG2 (0x004C0B70) |
+| Following a vert wall in the air, the face found | kept only when its normal lies along the wall's (over 0.02) | any face (0x004A25A0) | any face (0x004C0B70) |
+| Stepping up onto a ledge from the air | also while falling; onto the hit point plus its normal; landed on anyway when slower than 10 up and not steep | only while rising more than 0.1 a frame, onto the hit point; never landed on after it (0x004A0640, 0x004A25A0) | as THUG2 (0x004BDDF0) |
+| Side feelers in the air (not vert) | as on the ground | none (0x004A1520 only from the ground update 0x004A2130) | as THUG2 (0x004BF170 from 0x004C0B70) |
+| Slid along a ceiling into something | on the hit, 0.001 off it along its normal | on the hit itself (0x004A0F20) | on the hit, a whole unit off it along its normal (0x004BEB80) |
+| A bonk in the air (not vert) | the facing nudged off the wall only; the skater left where it flew | the facing turned along the wall, then nudged; the skater back at the hit, Skater_Min_Distance_To_Wall off it (0x004A08A0) | as THPS3 (0x004BE050) |
+| Rising upright into a flat-topped wall in the air | snapped up onto the ledge | none (0x004A08A0) | as THUG2 (0x004BE050) |
+| A wall ride from the air | not while doing a trick or bailing | at any time (0x004A08A0) | at any time (0x004BE050, 0x004BF240) |
+| Leaning against a wall, left and right both held | timed from left's press | timed from right's press (0x004A1160) | timed from right's press (0x004BEDC0) |
+| The side feelers a script sets (left, right, forward, back) | a side probed only within 500 ms of the opposite side's hit | every side, every frame (0x004A1900) | as THUG2 (0x004BF830) |
+| Riding into a skatable face at an angle to the ground | onto the hit, 0.1 off it along its normal | onto the hit itself (0x004A03D0) | as THUG2 (0x004BDA70) |
+| A wall bounce on the ground (past Wall_Bounce_Dont_Slow_Angle), and into a corner | a flail only faster than Wall_Bounce_Dont_Flail_Speed | a flail at any speed (0x0049FF00) | as THUG2 (0x004BD370) |
+| Off the end of a rail, onto another rail | the nearest rail ahead looked for and grinded onto | straight off: the next rail only in a custom park (0x004A4610) | as THUG2 (0x004C3910) |
+| Grinding into something on the rail's last segment | off the rail at any face but those flagged 0x1000 (they count only in the park editor) | off the rail at any face (0x004A4A60) | as THUG2 (0x004C4030) |
+| Grinding on towards the next segment | a feeler ahead when the next segment climbs as this one does: off the rail at what it hits | no feeler: only in a custom park (0x004A4A60) | as THUG2 (0x004C4030) |
+| Grinding past a rail node onto a shorter segment | what went past the node dropped when the new segment is shorter than it | carried on along it (0x004A4A60) | carried on along it (0x004C4030) |
+| Soon after leaving a rail, onto another | only a rail lining up within Rail_Corner_Leave_Angle | any rail: the angle asked for only in a custom park (0x004A60F0) | as THUG2 (0x004C6750) |
+| Another rail within the rerail wait | new (no wait) only when its ends are all more than 6 from the last rail's | always new: the ends asked for only in a custom park (0x004A60F0) | as THUG2 (0x004C6750) |
+| A lip trick: how far the skater must face up | facing up at all; LipAllowAngle_Override for nodes flagged 1 | facing up by more than LipAllowAngle; no override (0x004A60F0) | as THUG2 (0x004C6750) |
+| Onto a rail fast (over 10 across) | the velocity turned level first (its speed kept), then along the rail: no height speed | along the rail as it is, the height speed kept (0x004A60F0) | as THUG2 (0x004C6750) |
+| Falling straight down onto a rail (no move across) | the rail counts as lining up: reached within Rail_Max_Snap | counts as not lining up: reached within half of it (0x004965D0) | as THUG2 (0x004B06C0) |

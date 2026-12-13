@@ -77,6 +77,81 @@ enum class EngineDifference : uint8_t {
     // A wall ride whose feeler ahead finds a face that isn't a wall leaves the wall into the air - no landing on a
     // top facing up (THPS3.exe 0x004A38C0).
     kWallrideNoTopLanding,
+    // In the air the spin before the lean (THPS3.exe 0x004A25A0: 0x0049C4C0 then 0x0049CB60; THPS4.exe 0x004C0B70:
+    // 0x004B80E0 then 0x004B8B90) - THUG2 leans first.
+    kAirSpinBeforeLean,
+    // Pushing off a vert wall (up held) leaves the upward speed as it is - no physics_break_air_up_scale (THPS3.exe
+    // 0x0049D3F0).
+    kBreakVertKeepsUpSpeed,
+    // Following a vert wall through the air: no search lower down (10 feelers 3 apart) when the wall isn't found,
+    // and the height taken from where the feeler hit (THPS3.exe 0x004A25A0) - THUG2 never goes below the height so far.
+    kVertWallNoLowering,
+    // Following a vert wall through the air: any face the feeler finds is the wall - no test that its normal lies
+    // along the wall's (THPS3.exe 0x004A25A0, THPS4.exe 0x004C0B70).
+    kVertWallAnyNormal,
+    // Stepping up onto a ledge from the air (Physics_Air_Snap_Up): only while rising more than 0.1 this frame, the feeler
+    // down from the skater's height only, the check across ending above the skater, onto the hit point itself; and a hit
+    // that stepped up is never landed on (THPS3.exe 0x004A0640, its caller 0x004A25A0).
+    kAirStepUpWhenRising,
+    // No side feelers (Skater_side_collide_length) in the air - only on the ground (THPS3.exe 0x004A1520 called from the
+    // ground update 0x004A2130 only, not from the air update 0x004A25A0).
+    kNoAirSideCollision,
+    // Slid along a ceiling into something: the skater put on the hit point itself, no 0.001 nudge off it (THPS3.exe
+    // 0x004A0F20).
+    kCeilingOntoHit,
+    // Slid along a ceiling into something: the skater put a whole unit off the hit along its normal, not 0.001
+    // (THPS4.exe 0x004BEB80).
+    kCeilingUnitOffHit,
+    // A bonk in the air (not vert) turns the facing along the wall at once (its height kept) and puts the skater back at
+    // the hit, Skater_Min_Distance_To_Wall off it (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050) - THUG2 leaves both to
+    // a late wallplant.
+    kBonkBacksOffWall,
+    // No snapping up onto a ledge from the air when rising upright against a flat-topped wall (THPS3.exe 0x004A08A0 has
+    // none).
+    kNoAirLedgeSnap,
+    // A wall ride tried from the air whatever the skater is doing - mid-trick or bailing too; THUG2 tries it (and its
+    // wallplant) only out of a trick and not bailing (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050 / 0x004BF240: no such
+    // test before the wall ride).
+    kWallrideWhileTricking,
+    // Leaning against a wall with left and right both held: the push timed from right's press, not left's (THPS3.exe
+    // 0x004A1160, THPS4.exe 0x004BEDC0).
+    kWallLeanPushRightTime,
+    // The script-set side feelers (side_.reach / push) probe every side each frame - no 500 ms test of the opposite
+    // side's last hit (THPS3.exe 0x004A1900).
+    kSideFeelersEverySide,
+    // Riding into a skatable face that isn't flat to the ground: the skater put on the hit itself, not 0.1 off it along
+    // its normal (THPS3.exe 0x004A03D0).
+    kWallAheadOntoHit,
+    // A wall bounce on the ground flails (FlailLeft / FlailRight) at any speed - no Wall_Bounce_Dont_Flail_Speed
+    // (THPS3.exe 0x0049FF00).
+    kWallBounceAlwaysFlails,
+    // Off the end of a rail: straight off it, no other rail looked for - the source game moved onto the next rail only in
+    // a custom park (THPS3.exe 0x004A4610: IsCustomPark, +0x60 of its park manager).
+    kNoRailCornerTransfer,
+    // Grinding into something on the rail's last segment: off the rail at any face, those flagged 0x1000 too
+    // (THPS3.exe 0x004A4A60).
+    kRailLeavesAtAnyFace,
+    // Grinding on towards the next segment: no feeler ahead at all - the source game looked ahead on a rail going on only
+    // in a custom park (THPS3.exe 0x004A4A60).
+    kNoRailFeelerGoingOn,
+    // Onto a rail's next segment: what went past the last segment's end carried on along it even when this segment is
+    // shorter (THPS3.exe 0x004A4A60, THPS4.exe 0x004C4030).
+    kRailOvershootAlwaysCarried,
+    // Soon after leaving a rail (within the rerail wait): another rail taken at any angle - the source game asked for
+    // one lining up within Rail_Corner_Leave_Angle only in a custom park (THPS3.exe 0x004A60F0).
+    kRegrindAnyAlignment,
+    // Another rail is a new rail (no rerail wait) whatever its ends - the source game asked them all to be more than 6
+    // from the last rail's only in a custom park (THPS3.exe 0x004A60F0).
+    kNoRailEndDistanceCheck,
+    // A lip trick only facing up by more than LipAllowAngle (THUG2: any way up), and no LipAllowAngle_Override for nodes
+    // flagged 1 (THPS3.exe 0x004A60F0).
+    kLipFacingUpByAllowAngle,
+    // Onto a rail fast (over 10 across): the velocity not turned level first - the speed along the rail and the height
+    // speed kept from the air velocity as it is (THPS3.exe 0x004A60F0).
+    kRailVelocityNotLevelled,
+    // Falling straight down onto a rail (no move across): the rail counted as not lining up at all - reached only within
+    // half Rail_Max_Snap (THPS3.exe 0x004965D0); THUG2 counts it as lining up.
+    kRailSnapStraightDownUnaligned,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).

@@ -122,7 +122,10 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
     auto alignment = static_cast<float>(std::cos(static_cast<double>(angle) * kDegrees));
     maths::Vec4 point;
     objects::GrindPoint* found = nullptr;
-    bool onto = rail_.manager->find_grind_rail(&start, &stop, &point, &found, rail_.node,
+    // (NOT ORIGINAL, round PHYSDIFF: straight off in a career whose game moved on only in custom parks,
+    // kNoRailCornerTransfer.)
+    const bool no_transfer = !in_park_editor() && skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailCornerTransfer);
+    bool onto = !no_transfer && rail_.manager->find_grind_rail(&start, &stop, &point, &found, rail_.node,
                                                {.min_alignment_ = alignment, .side = side}) &&
                 (found != nullptr) && found != rail_.node && (found->succ() != nullptr);
     if (onto && !in_park_editor()) {
@@ -454,7 +457,9 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
     const double sy = static_cast<double>(next_point.y) - node_point.y;
     const double sz = static_cast<double>(next_point.z) - node_point.z;
     const double length = std::sqrt(((sx * sx) + (sz * sz)) + (sy * sy));
-    if (length <= overshoot) {
+    // (NOT ORIGINAL, round PHYSDIFF: always carried in a career whose game did so, kRailOvershootAlwaysCarried.)
+    if (length <= overshoot &&
+        !skater::career_physics::differs(skater::career_physics::EngineDifference::kRailOvershootAlwaysCarried)) {
         overshoot = 0.0F;
     }
 
@@ -488,6 +493,11 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
     // Going on along the rail: only (not in the park editor) when the next segment climbs as this one does.
     if (!no_next_segment) {
         if (in_park_editor()) {
+            return;
+        }
+        // (NOT ORIGINAL, round PHYSDIFF: no feeler at all in a career whose game looked ahead so only in custom parks,
+        // kNoRailFeelerGoingOn.)
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailFeelerGoingOn)) {
             return;
         }
         const maths::Vec4 start_point = rail_.grind_point_in_world(start_node);
@@ -528,7 +538,9 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
         return;
     }
     // Something ahead: off the rail (not for faces flagged 0x10 at +0xF9, outside the park editor).
-    if (!in_park_editor() && core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kNoParkEdit)) {
+    // (NOT ORIGINAL, round PHYSDIFF: any face in a career whose game did so, kRailLeavesAtAnyFace.)
+    if (!in_park_editor() && !skater::career_physics::differs(skater::career_physics::EngineDifference::kRailLeavesAtAnyFace) &&
+        core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kNoParkEdit)) {
         return;
     }
     trigger_rail_script(kGrindOffEvents);

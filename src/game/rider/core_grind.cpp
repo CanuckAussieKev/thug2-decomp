@@ -193,7 +193,8 @@ void SkaterPhysicsModule::prepare_velocity(bool exactly_still, bool from_object)
         v.x = core::at(object->basis_frame().row, 2).x;
         object_of(this)->vel().z = core::at(object_of(this)->basis_frame().row, 2).z;
     }
-    if (!from_object) {
+    // (NOT ORIGINAL, round PHYSDIFF: onto a rail, not levelled in a career whose game didn't, kRailVelocityNotLevelled.)
+    if (!from_object && !(exactly_still && skater::career_physics::differs(skater::career_physics::EngineDifference::kRailVelocityNotLevelled))) {
         maths::Vec4& w = object_of(this)->vel();
         if ((static_cast<double>(w.z) * w.z) + (static_cast<double>(w.x) * w.x) > 100.0F) {
             w.align_to_plane(kUpAxis);
@@ -561,7 +562,10 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
     // A lip trick: going up, upright (the up within the horizontal angle), facing up, on a ramp near vertical, the
     // skater's right near level (the allow angle - its override for nodes flagged 1).
     auto allow = static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngle)) * kDegrees));
-    if ((node->flag_bits() & 1) != 0U) {
+    // (NOT ORIGINAL, round PHYSDIFF: facing up by more than the allow angle, no override, in a career whose game did
+    // so - kLipFacingUpByAllowAngle.)
+    const bool facing_by_allow = skater::career_physics::differs(skater::career_physics::EngineDifference::kLipFacingUpByAllowAngle);
+    if ((node->flag_bits() & 1) != 0U && !facing_by_allow) {
         allow =
             static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngleOverride)) * kDegrees));
     }
@@ -573,7 +577,7 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
     if (air_flags_.allow_lip_no_grind == 0U) {
         const objects::GameEntity* object = object_of(this);
         lip = object->vel().y > 0.0F && std::fabs(core::at(object->basis_frame().row, 1).y) < horizontal &&
-              core::at(object->basis_frame().row, 2).y > 0.0F && std::fabs(ground_.floor_normal.y) < ramp_vert &&
+              core::at(object->basis_frame().row, 2).y > (facing_by_allow ? allow : 0.0F) && std::fabs(ground_.floor_normal.y) < ramp_vert &&
               std::fabs(core::at(object->basis_frame().row, 0).y) < allow;
     }
     // (not original: THAW 0x005E1B31 - no lip trick on the bike)
@@ -619,15 +623,20 @@ void SkaterPhysicsModule::try_grind(bool always)
     maths::Vec4 now = object->at_point();
     // Soon after leaving a rail (within +0x23C of +0x234; not in the park editor), only a rail lining up.
     float min_alignment = 1.0F;
+    // (NOT ORIGINAL, round PHYSDIFF: any angle in a career whose game asked so only in custom parks,
+    // kRegrindAnyAlignment.)
     if (park_editing::ParkBuilderMode::sole()->editor_state() != kParkEditorLevel &&
+        !skater::career_physics::differs(skater::career_physics::EngineDifference::kRegrindAnyAlignment) &&
         static_cast<uint32_t>(frame_clock::game_clock_time_since(rail_.time)) < static_cast<uint32_t>(rail_.wait)) {
         min_alignment =
             static_cast<float>(std::cos(static_cast<double>(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees));
     }
     auto* manager = modules::Skate::sole()->rail_manager().get();
+    const bool straight_down_unaligned = skater::career_physics::differs(skater::career_physics::EngineDifference::kRailSnapStraightDownUnaligned);
     maths::Vec4 point;
     objects::GrindPoint* node = nullptr;
-    if (manager->find_grind_rail(&last, &now, &point, &node, nullptr, {.min_alignment_ = min_alignment, .side = 0})) {
+    if (manager->find_grind_rail(&last, &now, &point, &node, nullptr,
+                                 {.min_alignment_ = min_alignment, .side = 0, .straight_down_unaligned = straight_down_unaligned})) {
         const objects::GameEntity* skater = object_of(this);
         tracking_print(2, &skater->old_pos(), &skater->at_point());
         stop_riding(this);
@@ -654,7 +663,9 @@ void SkaterPhysicsModule::try_grind(bool always)
         maths::Vec4 local_now;
         inverse.xform(local_last, last);
         inverse.xform(local_now, now);
-        if (object_rails->find_grind_rail(&local_last, &local_now, &point, &node, nullptr, {.min_alignment_ = min_alignment, .side = 0})) {
+        if (object_rails->find_grind_rail(&local_last, &local_now, &point, &node, nullptr,
+                                          {.min_alignment_ = min_alignment, .side = 0,
+                                           .straight_down_unaligned = straight_down_unaligned})) {
             point.w = 1.0F;
             maths::Vec4 in_world;
             point = world.xform(in_world, point);

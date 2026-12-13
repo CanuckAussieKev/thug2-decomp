@@ -1069,7 +1069,8 @@ bool GrindRailHub::find_grind_rail(const maths::Vec4* start, const maths::Vec4* 
             auto alignment = static_cast<float>(std::fabs((static_cast<double>(seg_direction.x) * rail_dir.x) +
                                                           (static_cast<double>(seg_direction.z) * rail_dir.z) +
                                                           (static_cast<double>(seg_direction.y) * rail_dir.y)));
-            if (seg_direction.x == 0.0F && seg_direction.z == 0.0F && alignment == 0.0F) {
+            if (seg_direction.x == 0.0F && seg_direction.z == 0.0F && alignment == 0.0F &&
+                !rail_search.straight_down_unaligned) {
                 alignment = 1.0F;
             }
             auto score = static_cast<float>((kAlignmentBias - static_cast<double>(alignment)) * distance);
