@@ -6,7 +6,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { audit, CATEGORIES, category, DEFAULT_GAME, engineNames, readCareersOf } from "./career_audit.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { audit, CATEGORIES, category, DEFAULT_GAME, engineNames, readCareersOf, slotRefs } from "./career_audit.ts";
 
 test("category: the source games' files by what they are", () => {
     assert.equal(category("tricks.qb"), "skater: tricks & states");
@@ -24,6 +25,17 @@ test("category: the source games' files by what they are", () => {
     assert.equal(category("edit_tricks_menu.qb"), "menus");
     assert.equal(category("something_new.qb"), "other");
     assert.ok(CATEGORIES.every(([, re]) => !re.global));
+});
+
+test("slotRefs: the key combos a trick list's entries read, and nothing else they name", () => {
+    const entry = (slot: string, trick: string): Struct =>
+        new Struct([
+            [new Name(checksum("Trigger")), new Struct([[null, new Name(checksum("Press"))]])],
+            [new Name(checksum("TrickSlot")), new Name(checksum(slot))],
+            [new Name(checksum("Params")), new Struct([[new Name(checksum("Name")), new Name(checksum(trick))]])],
+        ]);
+    const got = slotRefs([entry("Lip_TriangleUR", "Trick_A"), [entry("Lip_TriangleU", "Trick_B")]], new Set());
+    assert.deepEqual([...got].sort(), [checksum("Lip_TriangleU"), checksum("Lip_TriangleUR")].sort());
 });
 
 test("engineNames: only names whose checksum the comment's text is", () => {
@@ -55,5 +67,10 @@ test("audit: every source global of each converted career has one class", { skip
         assert.ok(a.rows.length > 0, c.id);
         assert.equal(new Set(a.rows.map((r) => r.name.toLowerCase())).size, a.rows.length, `${c.id}: one row a name`);
         assert.ok(a.trickSetFields > 0, `${c.id}: the trick set is read`);
+        // (round GRINDMAP) every key combo Edit Tricks offers is one a trick list of the career reads
+        for (const b of a.bindings) {
+            assert.ok(b.offered > 0, `${c.id}: ${b.list} is read`);
+            assert.deepEqual(b.unread, [], `${c.id}: ${b.list} - bindings the skater never uses`);
+        }
     }
 });
