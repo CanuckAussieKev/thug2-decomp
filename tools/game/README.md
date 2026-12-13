@@ -15,6 +15,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   (a career copy of a level node replaces it) whose TriggerScript sets the model's lights without UseModelLights, or
   plays a stream on a LevelObject / GameObject without SupportStreams - the object is made without them and the command
   reads through null; also the level's own nodes the same way. Per level and in all.
+- `node tools/game/career_object_models.ts [<game folder>] [--json]` (round GOALITEMS) - the ported careers' goal
+  objects (GameObjects other than ghosts: counter items, letters, cash, race arrows) that draw nothing: model "none" or
+  a ported model path no folder holds. Per level, by Type, and in all.
 - `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
   folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
   against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed
