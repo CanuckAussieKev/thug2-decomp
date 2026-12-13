@@ -21,6 +21,7 @@
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_control.h"
 #include "game/rider/skater_state.h"
+#include "platform/run_log.h"
 
 namespace objects {
 
@@ -113,6 +114,9 @@ void CarContactModule::tick_frame()
                     .z = (pos.z - last_pos_.z) * inverse,
                     .w = 0.0F};
     }
+    if (!moved_) {
+        get_log("car-contact: vehicle %08x at (%.0f, %.0f, %.0f)", car->ident(), pos.x, pos.y, pos.z);
+    }
     last_pos_ = pos;
     moved_ = true;
 
@@ -176,6 +180,7 @@ void CarContactModule::hit(GameEntity* skater, const maths::Vec4& velocity) cons
     const float limit = skater->vel().y < 0.0F ? skater::career_physics::fetch_float(kMinCarHeightDownwards)
                                                 : skater::career_physics::fetch_float(kMinCarHeightDiff);
     if (state != kGroundState && height - above <= limit) {
+        get_log("car-contact: Carplant vehicle=%08x above=%.1f height=%.1f", car->ident(), above, height);
         skater->post_own_event(kCarplant, nullptr);
         return;
     }
@@ -203,6 +208,8 @@ void CarContactModule::hit(GameEntity* skater, const maths::Vec4& velocity) cons
         vel = away;
         vel *= (speed + kPushExtra) * kScale;
     }
+    get_log("car-contact: %s vehicle=%08x speed=%.1f state=%d", event == kCarBail ? "CarBail" : "FlailLeft",
+            car->ident(), speed, state);
     skater->post_own_event(event, nullptr);
     // Facing where he is sent: the at row the velocity, the right row up x at (THPS3's), made square again.
     maths::Mat4& facing = skater->basis_frame();
