@@ -90,7 +90,9 @@ lowered below its starting value either.
 - **Goals unlock in tiers within each level**: main goals -> pro goals -> Master goals.
   - *Main goals* are the level's ordinary goals.
   - *Pro goals* are THPS4's pro-specific challenges - all of the level's, playable by any skater (THPS4 showed each
-    challenge only to the skater whose pro it was).
+    challenge only to the skater whose pro it was), with your own Edit Tricks: a challenge asks for every trick it
+    checks to be bound (THPS4's "You do not have all the tricks" warning names the missing ones) and its trick list
+    spells each trick from your binding (THPS4 wrote some as presses of its pro's map - Kona's Fingerflip as Up + flip).
   - *Master goals* are THPS4's pro goals (the red-arrow goals, e.g. College's "Get all 4 Master's Lip Gaps").
   - Winning all of a level's main goals opens its pro goals ("PRO GOALS UNLOCKED!"); winning all its pro goals opens its
     Master goals ("MASTER GOALS UNLOCKED!"). Nothing else gates them - not the 90 goal points, not turning pro, not
