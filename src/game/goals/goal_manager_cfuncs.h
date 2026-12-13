@@ -35,6 +35,11 @@ bool cfunc_goal_manager_set_goal_timer(script::Struct* params, script::Context c
 bool cfunc_goal_manager_zero_goal_timer(script::Struct* params, script::Context context);    // 0x005595D0
 bool cfunc_goal_manager_pause_all_goals(script::Struct* params, script::Context context);    // 0x00559630
 bool cfunc_goal_manager_un_pause_all_goals(script::Struct* params, script::Context context); // 0x00559650
+// NOT ORIGINAL (round LEFTOUT34B): PauseClock / UnPauseClock - the run clock paused / resumed (goal_manager.h).
+bool cfunc_pause_clock(script::Struct* params, script::Context context);
+bool cfunc_un_pause_clock(script::Struct* params, script::Context context);
+// NOT ORIGINAL (round LEFTOUT34B): registers PauseClock / UnPauseClock (app/extensions.cpp register_added_script_commands).
+void register_run_clock_functions();
 bool cfunc_goal_manager_set_goal_flag(script::Struct* params, script::Context context);      // 0x00559670
 bool cfunc_goal_manager_has_seen_goal(script::Struct* params, script::Context context);      // 0x00559720
 bool cfunc_goal_manager_all_flags_set(script::Struct* params, script::Context context);      // 0x00559770
