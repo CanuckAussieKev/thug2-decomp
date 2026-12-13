@@ -47,6 +47,7 @@
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
 #include "game/skate/career_profile.h"
+#include "game/skate/career_hud.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/preload_cfuncs.h"
@@ -654,6 +655,7 @@ void end_active()
     unload_pictures(); // (round GOALTRICKS 2)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
+    modules::career_hud::refresh(); // (round CAREERHUD: THUG2's HUD data back)
 }
 
 uint32_t career_param(script::Struct* params)
@@ -700,6 +702,8 @@ void game_quitting()
         write_file();
     }
 }
+
+script::Struct* active_entry() { return state().career != 0U ? career_entry(state().career) : nullptr; }
 
 namespace {
 
@@ -1117,6 +1121,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
+    modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
 }
 
@@ -1293,7 +1298,10 @@ int career_cash() { return state().cash; }
 bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
 {
     context.args()->put_int(checksums::Name{kCashKey}, state().cash);
-    return state().career != 0U;
+    // (round CAREERHUD: true only for a career with money - its entry's goal_cash -, the condition the HUD's cash panel
+    // is made on; THPS3's career, which has none, showed THPS4's CASH / PRO PTS. panel)
+    script::Struct* entry = active_entry();
+    return entry != nullptr && entry->has_entry_named(kGoalCash);
 }
 
 // (round C4REPLAY) Whether a goal can be started from the pause menu's VIEW GOALS (REPLAY GOAL until round C4SPINE): a ported career is running, no
@@ -1704,6 +1712,7 @@ void register_script_functions()
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
         {.name = "PortedCareer_StatNames", .function = &cfunc_stat_names}, // (round CAREERPHYSICS)
+        {.name = "PortedCareer_HudScript", .function = &modules::career_hud::cfunc_hud_script}, // (round CAREERHUD)
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

@@ -51,7 +51,8 @@ class Context;
 //                                      ported_career_show_cash then redraws the HUD's cash. THPS4's cash: its goals'
 //                                      rewards (a goal's reward_cash, given with the goal's other rewards - once, the
 //                                      reward record's gate) and its cash icons. False without a career.
-//   PortedCareer_GetCash             - the career's money into the script's `cash` (true with a career).
+//   PortedCareer_GetCash             - the career's money into the script's `cash` (true with a career that has money:
+//                                      its entry's goal_cash).
 //   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
 //                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
 //                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes
@@ -104,6 +105,8 @@ private:
 void thug2_save_loading();
 // The game is quitting: an active career's file written (its progress and skater profile as they are now).
 void game_quitting();
+// The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
+[[nodiscard]] script::Struct* active_entry();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
