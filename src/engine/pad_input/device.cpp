@@ -13,6 +13,10 @@
 #include <memory>
 #include <new>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <array>
 
 #include "engine/memory/arena_alloc.h"
 #include "base/core/checksums.h"
@@ -697,6 +701,33 @@ const char* get_button_key_name(int button)
         core::at(key_name_result(), 2) = second;
         core::at(key_name_result(), 3) = '\0';
     }
+    return key_name_result().data();
+}
+
+std::string key_name_words(std::string_view name)
+{
+    static const auto kWords = std::to_array<std::pair<std::string_view, const char*>>({
+        {"ESC", "Esc"}, {"TAB", "Tab"}, {"BK", "Backspace"}, {"ENT", "Enter"}, {"LA", "Left Alt"}, {"RA", "Right Alt"},
+        {"LC", "Left Ctrl"}, {"RC", "Right Ctrl"}, {"LS", "Left Shift"}, {"RS", "Right Shift"}, {"SB", "Space"},
+        {"CL", "Caps Lock"}, {"NL", "Num Lock"}, {"SC", "Scroll Lock"}, {"PAU", "Pause"}, {"HO", "Home"}, {"UP", "Up"},
+        {"PUP", "Page Up"}, {"LFT", "Left"}, {"RGT", "Right"}, {"END", "End"}, {"DWN", "Down"}, {"PDN", "Page Down"},
+        {"INS", "Insert"}, {"DEL", "Delete"}, {"KPE", "Num Enter"}, {"ZBE", "Num Enter"},
+    });
+    for (const auto& [short_name, words] : kWords) {
+        if (name == short_name) {
+            return words;
+        }
+    }
+    if (name.size() == 3 && (name.starts_with("KP") || name.starts_with("ZB"))) {
+        return std::string("Num ") + name.back(); // (the keypad's: "KP7" -> "Num 7")
+    }
+    return std::string(name);
+}
+
+const char* get_button_key_words(int button)
+{
+    const std::string words = key_name_words(get_button_key_name(button));
+    text::format_to(key_name_result(), "%s", words.c_str());
     return key_name_result().data();
 }
 

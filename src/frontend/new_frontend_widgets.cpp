@@ -1219,27 +1219,8 @@ const char* direction_words(int button)
     }
 }
 
-// A key's name as the game spells it (input/key_names.cpp: "SB", "LA", "KP7"...) in words; a letter or any other name
-// as it is.
-std::string key_words(const std::string& name)
-{
-    static const auto kWords = std::to_array<std::pair<std::string_view, const char*>>({
-        {"ESC", "Esc"}, {"TAB", "Tab"}, {"BK", "Backspace"}, {"ENT", "Enter"}, {"LA", "Left Alt"}, {"RA", "Right Alt"},
-        {"LC", "Left Ctrl"}, {"RC", "Right Ctrl"}, {"LS", "Left Shift"}, {"RS", "Right Shift"}, {"SB", "Space"},
-        {"CL", "Caps Lock"}, {"NL", "Num Lock"}, {"SC", "Scroll Lock"}, {"PAU", "Pause"}, {"HO", "Home"}, {"UP", "Up"},
-        {"PUP", "Page Up"}, {"LFT", "Left"}, {"RGT", "Right"}, {"END", "End"}, {"DWN", "Down"}, {"PDN", "Page Down"},
-        {"INS", "Insert"}, {"DEL", "Delete"}, {"KPE", "Num Enter"}, {"ZBE", "Num Enter"},
-    });
-    for (const auto& [short_name, words] : kWords) {
-        if (name == short_name) {
-            return words;
-        }
-    }
-    if (name.size() == 3 && (name.starts_with("KP") || name.starts_with("ZB"))) {
-        return std::string("Num ") + name.back(); // (the keypad's: "KP7" -> "Num 7")
-    }
-    return name;
-}
+// A key's name as the game spells it in words (sio::key_name_words - one table with the game's own text, round BATCH9).
+std::string key_words(const std::string& name) { return sio::key_name_words(name); }
 
 } // namespace
 namespace internal {

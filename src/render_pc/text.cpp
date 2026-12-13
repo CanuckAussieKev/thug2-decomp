@@ -100,8 +100,9 @@ TypefaceData*& get_texture_font() { return text_state().texture_font_; }
 
 // A button tag's digit through the meta button map (0x0048D6A0, also used by 0x004AF8C0; not rewritten yet).
 char meta_button(char digit) { return render::button_glyph(digit); }
-// The name of the key a button is mapped to.
-const char* button_key_name(int button) { return sio::get_button_key_name(button); }
+// The name of the key a button is mapped to. NOT ORIGINAL (round BATCH9): in words ("Space", "Left Alt" - the new front
+// end's too, sio::key_name_words); the original spelled get_button_key_name's short names ("SB", "LA").
+const char* button_key_name(int button) { return sio::get_button_key_words(button); }
 
 // A button tag: "\b<d>" / "\m<d>" - its letter and its digit d.
 struct ButtonTag {
@@ -179,7 +180,10 @@ void TypefaceData::read_string_param(const char* text, maths::Size* size)
                     // the key's name, in this font (the map indexed by signed chars)
                     const auto& name_map = map_;
                     for (const char name : std::string_view(button_key_name(button))) {
-                        total += this->glyph(core::at(name_map, static_cast<signed char>(name))).w + glyph_gap_;
+                        // (NOT ORIGINAL, round BATCH9: a space in the key's words as draw_key_char draws it - the gap)
+                        total += (name == ' ' ? blank_gap_
+                                              : this->glyph(core::at(name_map, static_cast<signed char>(name))).w) +
+                                 glyph_gap_;
                     }
                     counted = false; // not the digit
                 }
