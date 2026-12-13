@@ -163,9 +163,12 @@ bool SkaterPhysicsModule::can_grind_rail(const void* rail, const void* /*unused*
     if (!last) {
         new_rail = true;
     } else if (!same_rail()) {
-        // Another rail. In a created park, only if its ends are all more than 6 from the last one's (pieces' rails
-        // meet end to end).
-        if (park_editing::ParkBuilderMode::sole()->editor_state() == kOff || !last->last_value() || !node->last_value()) {
+        // Another rail. Outside the park editor, only if its ends are all more than 6 from the last one's (pieces' rails
+        // continuing this one end to end are no new rail).
+        // (NOT ORIGINAL, round PHYSDIFF: always new in a career whose game asked the ends only in custom parks,
+        // kNoRailEndDistanceCheck.)
+        if (park_editing::ParkBuilderMode::sole()->editor_state() == kOff || !last->last_value() || !node->last_value() ||
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailEndDistanceCheck)) {
             new_rail = true;
         } else {
             // (Each pair in the original's order: this rail's end first, then the last one's.)
@@ -457,7 +460,10 @@ void SkaterPhysicsModule::find_nearest_wall_side()
 void SkaterPhysicsModule::check_side_feeler(const maths::Vec4* start, const maths::Vec4* end, uint32_t side)
 {
     // (The original's loop over the other three sides checks the opposite side's time each time round.)
-    for (uint32_t other = 0; other < 4; ++other) {
+    // (NOT ORIGINAL, round PHYSDIFF: no such test in a career whose game had none, kSideFeelersEverySide.)
+    const bool every_side =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSideFeelersEverySide);
+    for (uint32_t other = 0; other < 4 && !every_side; ++other) {
         if (other != side && get_since(static_cast<uint32_t>(core::at(side_hit_times_, side ^ 1))) > kSideHitMs) {
             return;
         }

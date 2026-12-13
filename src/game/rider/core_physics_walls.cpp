@@ -177,7 +177,11 @@ void SkaterPhysicsModule::lean_push_off_wall()
     // Skate_wall_lean_push_time.
     objects::PadSnapshot* pad = &input_->pad_primary();
     int held = 0;
-    if (pad->left_side().held_down() != 0U) {
+    // (NOT ORIGINAL, round PHYSDIFF: right's press first in a career whose game timed it so, kWallLeanPushRightTime.)
+    if (pad->right_side().held_down() != 0U && pad->left_side().held_down() != 0U &&
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kWallLeanPushRightTime)) {
+        held = time_since_press(&pad->right_side());
+    } else if (pad->left_side().held_down() != 0U) {
         held = time_since_press(&pad->left_side());
     } else if (pad->right_side().held_down() != 0U) {
         held = time_since_press(&pad->right_side());
@@ -282,7 +286,15 @@ bool SkaterPhysicsModule::keep_off_ceiling()
     end = {.x = along.x + position.x, .y = along.y + position.y, .z = along.z + position.z, .w = along.w + position.w};
     if (feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags,
                                     render::kNoFaceFlags)) { // (nudged along the new hit's normal)
-        entity()->at_point() = feelers_.feeler.contact_pos() + kCeilingNudge * feelers_.feeler.surface_dir();
+        // (NOT ORIGINAL, round PHYSDIFF: the career's game's distance off it, kCeilingOntoHit / kCeilingUnitOffHit.)
+        using skater::career_physics::EngineDifference;
+        float nudge = kCeilingNudge;
+        if (skater::career_physics::differs(EngineDifference::kCeilingOntoHit)) {
+            nudge = 0.0F;
+        } else if (skater::career_physics::differs(EngineDifference::kCeilingUnitOffHit)) {
+            nudge = 1.0F;
+        }
+        entity()->at_point() = feelers_.feeler.contact_pos() + nudge * feelers_.feeler.surface_dir();
     } else {
         entity()->at_point() = end;
     }
@@ -396,7 +408,10 @@ void SkaterPhysicsModule::check_wall_ahead()
             const maths::Vec4 out = {.x = normal.x * kWallPushOut, .y = normal.y * kWallPushOut, .z = normal.z * kWallPushOut,
                                      .w = normal.w * kWallPushOut};
             entity()->at_point() = feelers_.feeler.contact_pos();
-            entity()->at_point() += out;
+            // (NOT ORIGINAL, round PHYSDIFF: onto the hit itself in a career whose game did so, kWallAheadOntoHit.)
+            if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kWallAheadOntoHit)) {
+                entity()->at_point() += out;
+            }
             collision_events::note_path(this, collision_events::RouteWay::kWallAheadClimb,
                                         entity()->vel()); // (not original)
             return;
@@ -443,7 +458,9 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
         velocity.y = static_cast<float>(keep * velocity.y);
         velocity.z = static_cast<float>(keep * velocity.z);
         velocity.w = static_cast<float>(keep * velocity.w);
-        if (skater::career_physics::fetch_float(kDontFlailSpeed) < speed) {
+        // (NOT ORIGINAL, round PHYSDIFF: at any speed in a career whose game did so, kWallBounceAlwaysFlails.)
+        if (skater::career_physics::fetch_float(kDontFlailSpeed) < speed ||
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kWallBounceAlwaysFlails)) {
             const uint32_t left_turn = angle < 0.0F ? 1 : 0;
             const bool same =
                 (state_->flag(PoseFlag::kFlipped).on ^ left_turn) == 0; // (flag +0x28 against the turn's side)
@@ -526,7 +543,8 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     ground_.display_matrix = entity()->basis_frame();
     entity()->vel() *= kWallHitSlowdown;
     collision_events::note_path(this, collision_events::RouteWay::kWallAheadCorner, entry_velocity); // (not original)
-    if (skater::career_physics::fetch_float(kDontFlailSpeed) < moved) {
+    if (skater::career_physics::fetch_float(kDontFlailSpeed) < moved ||
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kWallBounceAlwaysFlails)) {
         object_of(this)->post_own_event(kFlailLeft, nullptr);
     }
 }

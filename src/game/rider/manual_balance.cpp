@@ -2,6 +2,7 @@
 
 #include "game/rider/career_physics.h"
 #include "game/rider/manual_balance.h"
+#include "platform/run_log.h"
 
 #include <algorithm>
 #include <cmath>
@@ -203,9 +204,11 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
             }
         }
         rail_ = static_cast<int>(static_cast<GrindPoint*>(rail)->label());
-        // A robot rail: a short run (under half a second) gets time and a nudge.
+        // A robot rail: a short run (under half a second) gets time and a nudge. (NOT ORIGINAL, round PHYSDIFF: not in
+        // a career whose game had none - career_physics.h kNoRobotRail.)
         const float run_time = score_display(points_held_)->robot_factor();
-        if (run_time < kRobotRunTime) {
+        if (run_time < kRobotRunTime &&
+            !skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRobotRail)) {
             auto inverse = static_cast<float>(1.0 / run_time);
             on_rail_seconds_ = static_cast<float>(
                 (script::fetch_float(kRobotRailAddTime) * static_cast<double>(inverse) * kHalf) + on_rail_seconds_);
@@ -284,6 +287,13 @@ void Balance::tick_frame()
         get_physics(balance_trick_, kInstableBase) + (instable_rate * static_cast<double>(on_rail_seconds_));
     const double grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
     lean_ = static_cast<float>(grown + (instable * lean_speed_ * frame * kFrames));
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+        get_log("balance-log: tick trick=%08x frame=%.6g on_rail=%.6g gravity=%.6g instable_rate=%.6g instable=%.9g lean=%.9g "
+                "lean_speed=%.9g cheese=%.6g",
+                get_trick_type(balance_trick_), static_cast<double>(frame), static_cast<double>(on_rail_seconds_),
+                static_cast<double>(gravity), static_cast<double>(instable_rate), instable, static_cast<double>(lean_),
+                static_cast<double>(lean_speed_), static_cast<double>(cheese_));
+    }
     const bool left = get_held(input_, left_button_);
     const bool right = get_held(input_, right_press_);
     if (!left && !right) {
