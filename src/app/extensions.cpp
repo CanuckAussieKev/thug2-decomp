@@ -26,6 +26,7 @@
 #include "frontend/mouse_menus.h"
 #include "frontend/new_frontend_extension.h"
 #include "game/commands/career_complete.h"
+#include "game/goals/goal_manager_cfuncs.h"
 #include "game/online/lan_test.h"
 #include "game/online/level_gate.h"
 #include "game/skate/ported_career.h"
@@ -137,6 +138,7 @@ void register_added_script_commands()
     ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
     sys::tool_gate::register_script_functions();                     // (the tools' career gate: Tools_Allowed)
     objects::object_vars::register_script_functions();               // (THPS3's / THPS4's Obj_VarSet... - round NODROP)
+    goals::register_run_clock_functions(); // (THPS3's / THPS4's PauseClock / UnPauseClock - round LEFTOUT34B)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

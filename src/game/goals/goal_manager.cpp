@@ -757,6 +757,7 @@ bool GoalManager::drop_objective(uint32_t id)
 void GoalManager::wipe_objectives()
 {
     previous_objective_ = 0;
+    set_run_clock_paused(false); // NOT ORIGINAL (round LEFTOUT34B): a level's run clock starts unpaused
     for (int i = 0; i < goals_.num(); ++i) {
         remove_objective_npc(goals_.get_by_index(i)->ped());
     }
@@ -823,5 +824,16 @@ int GoalManager::count_live_goals(bool all)
 
 // 0x005591B0
 GoalManager* get_objective_board() { return skate_calls::get_skate()->get_objective_board(); }
+
+// NOT ORIGINAL (round LEFTOUT34B) - the run clock's pause (goal_manager.h).
+namespace {
+bool& run_clock_pause()
+{
+    static bool paused = false;
+    return paused;
+}
+} // namespace
+bool run_clock_paused() { return run_clock_pause(); }
+void set_run_clock_paused(bool paused) { run_clock_pause() = paused; }
 
 } // namespace goals

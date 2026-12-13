@@ -19,6 +19,7 @@
 #include "engine/gfx/weather.h"
 #include "engine/gfx/screen_effects.h"
 #include "game/commands/game_cfuncs.h"
+#include "game/goals/goal_manager.h"
 #include "engine/gfx/engine_glue.h"
 #include "engine/sys/game_config.h"
 #include "base/core/down_cast.h"
@@ -67,9 +68,14 @@ bool cfunc_set_light_group(Struct* params, Context context)
 bool cfunc_is_alive(Struct* params, Context context) { return node_command(params, context, kNodeActionAlive); }
 
 // 0x005A53A0
+// NOT ORIGINAL (round LEFTOUT34B): with the flag `clock`, the run clock paused too (goals::set_run_clock_paused) - the
+// ported games' PauseSkaters (THPS3 0x0041E5D0, THPS4 0x0050D220), which their converters write with it.
 bool cfunc_pause_skaters(Struct* params, Context /*context*/)
 {
     const bool hide = params->has_bare_flag("hide");
+    if (params->has_bare_flag("clock")) {
+        goals::set_run_clock_paused(true);
+    }
     modules::Skate* skate = modules::Skate::sole();
     auto count = static_cast<uint32_t>(skate->count_riders());
     for (uint32_t i = 0; i < count; ++i) {
@@ -83,8 +89,12 @@ bool cfunc_pause_skaters(Struct* params, Context /*context*/)
 }
 
 // 0x005A5420
-bool cfunc_un_pause_skaters(Struct* /*params*/, Context /*context*/)
+// NOT ORIGINAL (round LEFTOUT34B): with the flag `clock`, the run clock resumed too (THPS3 0x0041E6E0, THPS4 0x0050D2B0).
+bool cfunc_un_pause_skaters(Struct* params, Context /*context*/)
 {
+    if (params->has_bare_flag("clock")) {
+        goals::set_run_clock_paused(false);
+    }
     modules::Skate* skate = modules::Skate::sole();
     auto count = static_cast<uint32_t>(skate->count_riders());
     for (uint32_t i = 0; i < count; ++i) {

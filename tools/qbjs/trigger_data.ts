@@ -78,6 +78,7 @@ export const ADDED_C_FUNCTIONS = [
     "NewFrontend_Item",
     "NewFrontend_Open",
     "PaintTrailsClear",
+    "PauseClock",
     "PhotoMode_Item",
     "PhotoMode_Start",
     "PortedCareer_Active",
@@ -112,6 +113,7 @@ export const ADDED_C_FUNCTIONS = [
     "ThawBmx_LoadTexture",
     "ThawBmx_WalkToBike",
     "Tools_Allowed",
+    "UnPauseClock",
 ];
 
 const C_FUNCTIONS = new Set([...CFUNC_NAMES, ...ADDED_C_FUNCTIONS].map(nameChecksum));
