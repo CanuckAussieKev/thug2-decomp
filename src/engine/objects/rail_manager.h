@@ -77,6 +77,11 @@ public:
 
     // 0x0057C200: whether it's the node `name`.
     [[nodiscard]] bool is_named(uint32_t name) const;
+    // NOT ORIGINAL (round BALREPEAT) - whether the node `name` is on this node's rail: this node, a node its next links
+    // reach, or (unless the next links came round in a loop) one its previous links reach. THPS3.exe 0x00496D70 /
+    // THPS4.exe 0x004B0DF0's same-rail test (THPS4's loop guard: a second walker at half speed), for a career whose
+    // game had it (EngineDifference kSameGrindWholeRail).
+    [[nodiscard]] bool on_same_rail(uint32_t name) const;
     // 0x0057CC30: which side of the rail has a wall: a feeler 8 long across the segment (horizontally), at a quarter
     // of the way to the next node and 6 below, cast both ways - a wall one way only: -1 or 1, flipped when the
     // segment runs against `direction`; else 0.

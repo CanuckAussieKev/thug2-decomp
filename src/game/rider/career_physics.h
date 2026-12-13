@@ -152,6 +152,22 @@ enum class EngineDifference : uint8_t {
     // Falling straight down onto a rail (no move across): the rail counted as not lining up at all - reached only within
     // half Rail_Max_Snap (THPS3.exe 0x004965D0); THUG2 counts it as lining up.
     kRailSnapStraightDownUnaligned,
+    // (round BALREPEAT) A grind on the rail of the last grind - any node linked to it either way, not just the same
+    // node - counts as the same rail (Same_Grind_Add_Time, the cheese kept): THPS3.exe 0x00496D70 / THPS4.exe
+    // 0x004B0DF0 walk the rail's next links, then its previous ones, from the node ground; THUG2's 0x0057C200 compares
+    // the node alone.
+    kSameGrindWholeRail,
+    // (round BALREPEAT) DoBalanceTrick starts a balance whenever the balance kind changes: a manual and a nose manual
+    // are two kinds, and its IsATap, ClearCheese and balance args aren't read (THPS3.exe 0x004B052E, THPS4.exe
+    // 0x004D2BB3: Tweak, ButtonA, ButtonB, Type and the flip / backwards flags only).
+    kBalanceStartByKindOnly,
+    // (round BALREPEAT) AdjustBalance changes the manual's balance whatever the balance trick is (THPS3.exe 0x004B0220:
+    // the skater's +0x46C balance always) - THUG2 the balance in use.
+    kAdjustBalanceManualOnly,
+    // (round BALREPEAT) The skater's reset (KillSkater, a restart) clears every balance - lean, its speed, the time, the
+    // cheese, the last rail (THPS3.exe 0x004ACFE0 from 0x004AD380, THPS4.exe 0x004CEA60); THUG2 clears them only on
+    // landing and bailing.
+    kBalanceClearedAtReset,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).

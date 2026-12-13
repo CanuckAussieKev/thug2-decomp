@@ -107,6 +107,44 @@ double span4(const std::array<float, 4>& values)
 // 0x0057C200
 bool GrindPoint::is_named(uint32_t name) const { return label_ == name; }
 
+// NOT ORIGINAL (round BALREPEAT) - see rail_manager.h.
+bool GrindPoint::on_same_rail(uint32_t name) const
+{
+    if (label_ == name) {
+        return true;
+    }
+    // (each walk ends at the rail's end, or when it meets the half-speed walker: a loop)
+    const GrindPoint* slow = this;
+    bool step = false;
+    for (const GrindPoint* node = succ_; node; node = node->succ_) {
+        if (node->label_ == name) {
+            return true;
+        }
+        if (node == slow) {
+            return false; // round a loop: every node seen
+        }
+        step = !step;
+        if (!step) {
+            slow = slow->succ_;
+        }
+    }
+    slow = this;
+    step = false;
+    for (const GrindPoint* node = last_value_; node; node = node->last_value_) {
+        if (node->label_ == name) {
+            return true;
+        }
+        if (node == slow) {
+            break;
+        }
+        step = !step;
+        if (!step) {
+            slow = slow->last_value_;
+        }
+    }
+    return false;
+}
+
 // 0x0057C260
 void box_of(const maths::Vec4* a, const maths::Vec4* b, maths::Vec4* min, maths::Vec4* max)
 {
