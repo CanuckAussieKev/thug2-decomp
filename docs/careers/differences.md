@@ -51,6 +51,10 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
   CHANGE LEVEL, OPTIONS, VIEW GAPS, YOUR OPTIONS, QUIT). YOUR OPTIONS is THUG2's own screen in every career; items for
   things THUG2 doesn't have (saving a replay, cheats) are left out.
 
+- **The menus wear the career's colours**: the new front end's look (accent colours, grit, wear, motion) follows the
+  career that is running - THPS3's and THPS4's careers have their own skins; the menus are still the new front end's,
+  not the source game's screens, and use THUG2's menu sounds and fonts.
+
 - **END COMPETITION scores the heat you are in** (THPS3's scored nothing for it and went straight to the standings):
   it is judged as END RUN judges it, every heat you haven't skated scores 0, then the standings and final results come
   as after the third heat. In the third heat it is the same as END RUN.
@@ -137,6 +141,11 @@ lowered below its starting value either.
   the start until you press X, and each heat's clock counts down from its start.
 - **Levels opened by goals are announced at the run's end** (or after a competition's medal), with THPS3's own
   announcement, as THPS3 did - not the moment the goal counts.
+- **Traffic is THUG2's cars**: THPS3's cars run their own THPS3 scripts (the snap to the road, the constant height),
+  but they are THUG2 car models driven by THUG2's Car_Generic01, silent; their paths' THPS3 waypoint scripts stay off.
+  Every THPS3 vehicle is solid (you land on it, or are pushed by it); a moving car doesn't knock you down as THPS3's did.
+- **Goal peds run their THPS3 scripts**, including the peds a goal's scripts start (Cruise Ship's flying ped), and
+  THPS3's own sounds play (each level's and the career's LoadSound files, converted from your THPS3 install).
 - **On-screen messages keep THPS3's own styles and fonts** - their place, size, box, fades and timing
   (goal_scripts.qb's panel_message_goal...) in THPS3's own fonts, read from your THPS3 install. As in THPS3, a new
   message replaces the one in its place (its style's, or the shared one of messages without an id), so messages never
