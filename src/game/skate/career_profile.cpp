@@ -15,6 +15,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include "game/skate/appearance_cfuncs.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skater_profile_cfuncs.h"
 #include "platform/run_log.h"
@@ -43,6 +44,14 @@ const uint32_t kUnassigned = name_hash("Unassigned"); // an empty special slot (
 constexpr uint32_t kFingerprintBytes = 1U << 17U; // (a skater's part: its face picture ~35 KB, the rest a few KB)
 
 objects::ProfileRoster* roster() { return objects::profile_roster(); }
+
+// (round QUITCRASH) The local skater kept between two games while the live profile changed: it takes the profile when it
+// joins the next (refresh_skater, local_skater_joined).
+bool& skater_behind()
+{
+    static bool behind = false;
+    return behind;
+}
 
 // (the profiles' own heap, as the roster reads a save into them - ProfileRoster::read_pros)
 struct ProfileHeap {
@@ -286,12 +295,36 @@ uint32_t current_fingerprint()
 
 void refresh_skater()
 {
-    if (objects::find_object(kSkater) == nullptr || current_skater() == 0U) {
+    if (current_skater() == 0U) {
         return;
     }
+    // (round QUITCRASH) only a skater in a session takes a profile (commands::skater_takes_profile); one between
+    // sessions - a career ended by the quit's game mode change, after LeaveServer - takes it when it joins the next
+    // (local_skater_joined); none at all: the next one is built from the live profile
+    if (!commands::skater_takes_profile(0)) {
+        skater_behind() = objects::find_object(kSkater) != nullptr;
+        if (skater_behind()) {
+            get_log("skater profile: the skater is between games - it takes %s's profile when it joins the next",
+                    script::find_checksum_name_or_unknown(current_skater()));
+        }
+        return;
+    }
+    skater_behind() = false;
     const script::StructPtr params = script::make_struct();
     params->put_name_key(checksums::Name{kName}, current_skater());
     script::launch_script("load_pro_skater", params.get(), nullptr, false);
+}
+
+void local_skater_joined(bool built)
+{
+    if (built) {
+        skater_behind() = false; // (built from the live profile)
+        return;
+    }
+    if (skater_behind()) {
+        get_log("skater profile: the skater joins a game - given %s's profile", script::find_checksum_name_or_unknown(current_skater()));
+        refresh_skater();
+    }
 }
 
 } // namespace career_profile

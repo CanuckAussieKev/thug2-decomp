@@ -2,11 +2,13 @@
 
 #include "game/rider/trick_component.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <utility>
 #include <array>
+#include <vector>
 
 #include "base/core/dbg.h"
 #include "engine/script/cscript.h"
@@ -29,6 +31,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/cursor.h"
 #include "base/core/checksums.h"
+#include "platform/run_log.h"
 
 namespace objects {
 namespace {
@@ -1151,10 +1154,75 @@ Scan scan_extra_grab(MoveExecutor* trick, const std::array<uint32_t, 3>& buttons
     return Scan::kFound;
 }
 
+// NOT ORIGINAL - safety (round TRIGCRASH): how many components check_trigger below reads after a trigger's kind - its
+// buttons (read_trigger's count), then its time; HoldThree reads three buttons and no time. 0 for a kind it doesn't
+// read (the default case). The pipeline's career_tricks.ts TRIGGER_VALUES holds the same counts.
+int trigger_values_read(uint32_t kind)
+{
+    switch (kind) {
+    case kPress:
+    case kBikePress:
+    case kRelease:
+    case kTap:
+    case kExtraGrabTrickLogic:
+        return 2;
+    case kInOrder:
+    case kPressAndRelease:
+    case kTapTwiceRelease:
+    case kReleaseTwo:
+    case kPressTwoAnyOrder:
+    case kAirTrickLogic:
+    case kPressTwo:
+    case kReleaseAndTap:
+    case kHoldThree:
+        return 3;
+    case kTripleInOrderSloppy:
+    case kTripleInOrderStrict:
+    case kTripleInOrder:
+    case kHoldTwoAndPress:
+    case kReleaseTwoAndPress:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+// NOT ORIGINAL - safety (round TRIGCRASH): whether `trigger` (its kind `kind`, its values from `node`) has fewer
+// values than its kind reads - read_trigger would read through the end of the list (the original crashes). The script
+// runtime keeps one of a structure's equal unnamed values (Struct::attach_module), so a source game's
+// {InOrder Square Square 200} is {InOrder Square 200} here; the converters key such repeats (a=Square b=Square, as
+// THUG2's own data does), so this only catches data that missed that. Logged once per trigger, with the trick's name.
+bool trigger_too_short(const script::Struct* trigger, const script::Component* kind, const script::Component* node,
+                       script::Struct* trick)
+{
+    const int wanted = trigger_values_read(kind->value.low_word());
+    int have = 0;
+    for (const script::Component* c = node; c && have < wanted; c = c->next) {
+        ++have;
+    }
+    if (have >= wanted) {
+        return false;
+    }
+    static std::vector<const script::Struct*> logged;
+    if (std::find(logged.begin(), logged.end(), trigger) != logged.end()) {
+        return true;
+    }
+    logged.push_back(trigger);
+    const char* name = nullptr;
+    script::Struct* params = nullptr;
+    if (trick && trick->read_sub_struct(kParams, &params, 0) && params) {
+        params->fetch_text(kName, &name, 0);
+    }
+    get_log("tricks: ERROR - trick %s: its trigger %s has %d value(s) after the kind, the kind reads %d - the trigger "
+            "refused (a repeated button the data didn't key?)",
+            name ? name : "(unnamed)", script::find_checksum_name_or_unknown(kind->value.low_word()), have, wanted);
+    return true;
+}
+
 } // namespace
 
 // 0x0051FDA0
-bool MoveExecutor::check_trigger(script::Struct* trigger, TriggerMasks trigger_masks, bool scaled)
+bool MoveExecutor::check_trigger(script::Struct* trigger, TriggerMasks trigger_masks, bool scaled, script::Struct* trick)
 {
     const auto mark_flags = trigger_masks.mark_flags_;
     const auto mask = trigger_masks.mask;
@@ -1166,6 +1234,11 @@ bool MoveExecutor::check_trigger(script::Struct* trigger, TriggerMasks trigger_m
         return false;
     }
     const script::Component* node = kind->next;
+    // NOT ORIGINAL - safety (round TRIGCRASH): a trigger shorter than its kind reads refused (logged once), not read
+    // through its end. Original behaviour: read_trigger reads on into whatever follows (a null component: a crash).
+    if (trigger_too_short(trigger, kind, node, trick)) {
+        return false;
+    }
     std::array<uint32_t, 3> buttons = {{0, 0, 0}};
     // The events marked used get `mark_flags`, the trigger's buttons become the map.
     auto succeed = [&] {
@@ -1336,8 +1409,8 @@ void MoveExecutor::queue_done_tricks(uint32_t list, bool flag, uint32_t used)
         script::Struct* trigger = skater::platform_structure(trick);
         script::Struct* alternate = nullptr;
         trick->read_sub_struct(kAltTrigger, &alternate, 0);
-        if (check_trigger(trigger, {.mark_flags_ = 1, .mask = mask}, false) ||
-            check_trigger(alternate, {.mark_flags_ = 1, .mask = mask}, false)) {
+        if (check_trigger(trigger, {.mark_flags_ = 1, .mask = mask}, false, trick) ||
+            check_trigger(alternate, {.mark_flags_ = 1, .mask = mask}, false, trick)) {
             queue_trick(checksums::Name{list}, i, flag);
         }
     }
@@ -1372,8 +1445,8 @@ void MoveExecutor::set_pending_trick(PendingList pending_list, bool flag)
         script::Struct* trigger = skater::platform_structure(trick);
         script::Struct* alternate = nullptr;
         trick->read_sub_struct(kAltTrigger, &alternate, 0);
-        if (!check_trigger(trigger, {.mark_flags_ = 4, .mask = mask}, false) &&
-            !check_trigger(alternate, {.mark_flags_ = 4, .mask = mask}, false)) {
+        if (!check_trigger(trigger, {.mark_flags_ = 4, .mask = mask}, false, trick) &&
+            !check_trigger(alternate, {.mark_flags_ = 4, .mask = mask}, false, trick)) {
             continue;
         }
         manual_.array_ = list;

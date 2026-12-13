@@ -42,6 +42,7 @@
 #include "engine/objects/vibration_component.h"
 #include "engine/script/preferences.h"
 #include "engine/script/host.h"
+#include "game/skate/career_profile.h"
 #include "game/skate/highscores.h"
 #include "engine/script/cscript.h"
 #include "game/commands/game_cfuncs.h"
@@ -275,12 +276,15 @@ gsl::owner<objects::Rider*> Skate::spawn_skater_entity(objects::RiderIdentity* p
         script::launch_script(kShowPanelStuff, nullptr, nullptr, false, nullptr);
         objects::Rider* skater = get_home_rider();
         if (skater) {
+            // NOT ORIGINAL (round QUITCRASH): the kept skater takes a profile changed while it was between games
             if (static_cast<uint8_t>(commands::cfunc_in_split_screen_game(nullptr, script::Context())) != 0U) {
                 if (skater->ident() == id) {
+                    career_profile::local_skater_joined(false);
                     return skater;
                 }
             } else {
                 if (skater->ident() == id) {
+                    career_profile::local_skater_joined(false);
                     return skater;
                 }
                 // The local skater given the new id (its place in the list by it, its particles, its score's).
@@ -294,6 +298,7 @@ gsl::owner<objects::Rider*> Skate::spawn_skater_entity(objects::RiderIdentity* p
                 script::launch_script(kInitSkaterParticles, nullptr, skater, false, nullptr);
                 memory::leave_heap_scope();
                 skater->get_points_total()->set_rider_number(static_cast<int16_t>(id));
+                career_profile::local_skater_joined(false);
                 return skater;
             }
         } else if (objects::Entity* camera = objects::MiscHub::look_up_entity(kSkaterCam0)) {
@@ -316,6 +321,9 @@ gsl::owner<objects::Rider*> Skate::spawn_skater_entity(objects::RiderIdentity* p
         memory::make_owned<objects::Rider>(viewport, core::down_cast<objects::EntityHub>(entity_hub_handle()), local,
                                            objects::Rider::RiderSlot{.id = id, .skater_number_ = heap}, 1);
     skater->init_from_profile(profile); // (no memory: a crash, as the original)
+    if (local && skater->view_slot() == 0) {
+        career_profile::local_skater_joined(true); // NOT ORIGINAL (round QUITCRASH: built from the live profile)
+    }
     if (static_cast<uint8_t>(commands::cfunc_in_split_screen_game(nullptr, script::Context())) != 0U) {
         const script::StructPtr params = script::make_struct();
         params->put_int(checksums::Name{kPlayer}, 0);

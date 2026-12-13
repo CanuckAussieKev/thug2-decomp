@@ -36,4 +36,12 @@ bool cfunc_set_player_appearance_color(script::Struct* params, script::Context c
 bool cfunc_set_player_appearance_scale(script::Struct* params, script::Context context);       // 0x005B0780
 bool cfunc_set_player_appearance_uv(script::Struct* params, script::Context context);          // 0x005B0920
 
+// NOT ORIGINAL (round QUITCRASH) - whether skater `skater_index` can be given a profile now (RefreshSkaterModel,
+// load_pro_skater, SelectCurrentSkater): it exists and plays in a session - its client app is up. Giving it a profile
+// sets its stance on its animations with its client app's clock, read unchecked (0x00511420, from 0x00580EB0); THUG2
+// gives the live skater a profile only from its menus in a running level (choosing a skater, Create-a-Skater, a save
+// loaded, story mode's quit resetting the skater - before LeaveServer), never between LeaveServer and JoinServer.
+// A profile changed when this is false is the skater's next session's (game/skate/career_profile.h refresh_skater).
+[[nodiscard]] bool skater_takes_profile(int skater_index);
+
 } // namespace commands
