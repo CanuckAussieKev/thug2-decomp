@@ -36,6 +36,8 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
 #include "engine/script/net_origin.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "formats/byte_stream.h"
 #include "wire/play_messages.h"
 #include "base/core/checked_index.h"
@@ -479,6 +481,10 @@ void stop_scripts_left_without_code()
 {
     for (Script* script = script_list_head(); script; script = script->following()) {
         if (!as_qb(script)->all_scripts_still_defined()) {
+            // NOT ORIGINAL - said in the log (round PROVIDEO: a ported career's script stopped by Cleanup half-way through
+            // a movie hand-off left a blank loading screen up, and nothing said why)
+            get_log("script: %s stopped - code it was running was unloaded",
+                    find_checksum_name_or_unknown(script->script_title()));
             as_qb(script)->reset_script_state();
             as_qb(script)->report_stopped();
         }
