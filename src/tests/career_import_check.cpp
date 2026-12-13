@@ -5,8 +5,14 @@
 // goal records (a won goal, a competition's medal, an open main goal, a tier goal never opened), the goal manager's
 // parameters, the stats (raised to the floor) and the key bindings (named entries only).
 //   thug2_career_import_check   (exit 0: all passed)
+//   thug2_career_import_check --read <career> <save>   a real save read with a career's spec - <career>: the career's
+//       entry (its save_import, levels' goals, stat_names, stat_floor) in the struct-buffer format with whole names - what
+//       imports printed, one fact a line (names as checksums), for comparing with the
+//       converters' reading of the same save (the player's save is only read).
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -19,7 +25,6 @@
 #include "engine/memory/memory_sizes.h"
 #include "engine/memory/slab_bank.h"
 #include "engine/script/cell.h"
-#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
@@ -347,10 +352,83 @@ void set_up()
 
 } // namespace
 
-int main()
+std::vector<uint8_t> file_bytes(const char* path)
+{
+    std::vector<uint8_t> out;
+    if (std::FILE* file = std::fopen(path, "rb")) {
+        std::array<uint8_t, 4096> chunk{};
+        for (size_t got = 0; (got = std::fread(chunk.data(), 1, chunk.size(), file)) > 0;) {
+            out.insert(out.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got));
+        }
+        std::fclose(file);
+    }
+    return out;
+}
+
+std::string hex(uint32_t name)
+{
+    std::array<char, 16> text{};
+    std::snprintf(text.data(), text.size(), "%08x", name);
+    return text.data();
+}
+
+int read_real(const char* career_path, const char* save_path)
+{
+    const std::vector<uint8_t> career_bytes = file_bytes(career_path);
+    const script::StructPtr entry = script::make_struct();
+    script::decode_from_bytes(entry.get(), career_bytes.data(), career_bytes.size(), script::BufferSource::kSaveFile);
+    script::Struct* spec = nullptr;
+    if (!entry->read_sub_struct(h("save_import"), &spec, 0) || spec == nullptr) {
+        std::printf("%s: no save_import\n", career_path);
+        return 1;
+    }
+    career_import::Imported imported;
+    std::string why;
+    if (!career_import::read(spec, entry.get(), file_bytes(save_path), &imported, &why)) {
+        std::printf("not read: %s\n", why.c_str());
+        return 1;
+    }
+    std::vector<std::string> lines;
+    for (const auto& [goal, medal] : imported.rewarded) {
+        lines.push_back("won " + hex(goal) + " " + std::to_string(medal));
+    }
+    for (script::Component* goal = imported.goals->step_to_entry(nullptr); goal; goal = imported.goals->step_to_entry(goal)) {
+        int beaten = 0;
+        script::Struct* data = nullptr;
+        imported.goals->read_sub_struct(goal->name, &data, 0);
+        if (data != nullptr && data->fetch_int_value(h("hasBeaten"), &beaten, 0) && beaten == 0) {
+            lines.push_back("open " + hex(goal->name));
+        }
+    }
+    for (const uint32_t flag : imported.flags) {
+        lines.push_back("flag " + hex(flag));
+    }
+    for (script::Struct* part : {imported.params.get(), imported.stats.get()}) {
+        for (script::Component* c = part->step_to_entry(nullptr); c; c = part->step_to_entry(c)) {
+            int value = 0;
+            part->fetch_int_value(c->name, &value, 0);
+            lines.push_back("value " + hex(c->name) + " " +
+                            std::to_string(value));
+        }
+    }
+    uint32_t skater = 0;
+    imported.profile->read_hash_value(h("skater"), &skater, 0);
+    lines.push_back("skater " + hex(skater));
+    std::sort(lines.begin(), lines.end());
+    for (const std::string& line : lines) {
+        std::printf("%s\n", line.c_str());
+    }
+    return 0;
+}
+
+int main(int argc, char** argv)
 {
     tests::no_error_dialogs();
     set_up();
+    const std::span<char*> args(argv, static_cast<size_t>(argc));
+    if (args.size() == 4 && std::strcmp(args[1], "--read") == 0) {
+        return read_real(args[2], args[3]);
+    }
     thps4();
     thps3();
     std::printf("career import check: %d checks, %d failed\n", g_checks, g_failures);
