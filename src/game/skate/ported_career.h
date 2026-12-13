@@ -195,7 +195,8 @@ struct CareerProgress {
 };
 [[nodiscard]] std::optional<CareerProgress> read_progress();
 
-// (round CAREERMENU) Career_Has item=progress | stats | reset_goals - condition: the game mode is a career with that data of its own
+// (round CAREERMENU) Career_Has item=progress | stats | reset_goals | rules (round CAREERRULES: a ported career whose entry
+// lists rules - YOUR OPTIONS' CAREER RULES) - condition: the game mode is a career with that data of its own
 // (YOUR OPTIONS' GAME PROGRESS / VIEW STATS - one menu for every career, each item the active career's): THUG2's story
 // and classic have both (theirs); a ported career has its progress (its own screen) and stats only when it owns stats
 // (its entry's `stats` - THPS3's, THPS4's: else the item is hidden, never THUG2's stats shown). Not a career: false.
@@ -235,6 +236,24 @@ bool cfunc_get_goal_total(script::Struct* params, script::Context context);
 // (round CAREERPHYSICS) PortedCareer_StatNames: stat_list - the stats screen's rows (the active career's own stats, else THUG2's
 // stat_names).
 bool cfunc_stat_names(script::Struct* params, script::Context context);
+// (round CAREERRULES) The CAREER RULES screen (YOUR OPTIONS - the overlay's ported_career_rules_menu_create, its rows the
+// active career's entry's `rules`; career_rules.h):
+//   PortedCareer_RuleOn rule=<name> - condition: the active career's rule is switched on.
+//   PortedCareer_SetRule rule=<name> [on=0|1] - the rule switched (flipped without on=), what it rules made to follow at
+//     once - the moves (career_moves.h), the HUD's data (career_hud.h; rebuild_hud=1 back: the script makes the panel
+//     again), THUG2 Physics: the physics and the stat set, the stats converted (convert_stats: no point made or lost) -
+//     and the career saved. points_returned=<n> back: the stat points the conversion gave back to spend (the script
+//     says so and opens the stats screen); they are then marked to set (PortedCareer_StatsToSet) until spent.
+//   PortedCareer_StatFloor name=<stat> - stat_floor: the lowest the stats screen lowers the stat to (stats_change_menu_
+//     left). THUG2's modes and careers without stats of their own: 0, THUG2's. A ported career: its game's floor (its
+//     entry's stat_floor - THPS3's and THPS4's custom skater: 0) for its own stats and the one at the same stat index;
+//     a stat its game hadn't (THUG2's flip_speed in THPS3's career) never below the base it was given at.
+//   PortedCareer_StatsToSet - condition: stat points the rules gave back are still unspent; points=<n> (the pause menu's
+//     marked EDIT STATS, the reminder at a run's start).
+bool cfunc_rule_on(script::Struct* params, script::Context context);
+bool cfunc_set_rule(script::Struct* params, script::Context context);
+bool cfunc_stat_floor(script::Struct* params, script::Context context);
+bool cfunc_stats_to_set(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).
