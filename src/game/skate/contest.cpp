@@ -168,10 +168,26 @@ void Contest::get_end() { ended_ = true; }
 // 0x005501F0
 bool Contest::is_ended() const { return ended_; }
 
+// NOT ORIGINAL (round THPS3PAUSE): see the header.
+void Contest::settle_early_end()
+{
+    if (!end_after_run_) {
+        return;
+    }
+    end_after_run_ = false;
+    ended_ = true;
+    sort_leaders();
+    for (int i = 0; i < kLeaders; ++i) {
+        if (core::at(leaders_, i).ident == 0) {
+            standing_ = i + 1;
+        }
+    }
+}
+
 // 0x00550200
 void Contest::sort_leaders()
 {
-    const int count = (ended_ ? 2 : runs_) + 1;
+    const int count = rounds_counted();
     for (int i = 0; i < kLeaders - 1; ++i) {
         int best = i;
         for (int j = i + 1; j < kLeaders; ++j) {
@@ -228,6 +244,7 @@ void Contest::kickoff(const ContestTargets& targets)
     gold_score_ = gold_score;
     bail_penalty_ = bail_penalty;
     ended_ = false;
+    end_after_run_ = false;
 
     objects::ProfileRoster* manager = objects::profile_roster();
     core::at(leaders_, 0).label = manager->fetch_active_account()->fetch_shown_name();
@@ -363,7 +380,7 @@ void Contest::show_leader_board()
         gsl::owner<script::Struct*> entry = script::new_struct();
         entry->append_word(kName, leader.label.c_str());
         debug::printf("m_current_round: %i\n", runs_);
-        entry->put_int(checksums::Name{kScore}, best_two(leader, runs_ + 1));
+        entry->put_int(checksums::Name{kScore}, best_two(leader, rounds_counted()));
         if (leader.ident == 0) {
             entry->put_name_key(checksums::Name{kNoName}, kPlayer);
         }
@@ -549,7 +566,7 @@ bool Contest::judge_counts(int judge) const
     return core::at(order, 0) == judge || core::at(order, 1) == judge || core::at(order, 2) == judge;
 }
 
-int Contest::board_points(int index) const { return best_two(core::at(leaders_, index), runs_ + 1); }
+int Contest::board_points(int index) const { return best_two(core::at(leaders_, index), rounds_counted()); }
 
 int Contest::run_points() const { return nearest_int(path_vertices_); }
 

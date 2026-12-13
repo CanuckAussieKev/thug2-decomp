@@ -174,6 +174,7 @@ bool cfunc_end_competition_run(script::Struct* /*params*/, script::Context /*con
     const int score = total_score(get_score_of(get_home_rider()));
     push_skater_info_heap();
     the_competition()->end_run(score);
+    the_competition()->settle_early_end(); // (NOT ORIGINAL: END COMPETITION of a ported career)
     the_competition()->show_leader_board();
     pop_heap();
     return true;
@@ -195,10 +196,16 @@ bool cfunc_round_is(script::Struct* params, script::Context /*context*/)
 }
 
 // 0x005AF400: EndCompetition (in the skater info heap). 0x005AF440: CompetitionEnded.
-bool cfunc_end_competition(script::Struct* /*params*/, script::Context /*context*/)
+bool cfunc_end_competition(script::Struct* params, script::Context /*context*/)
 {
     push_skater_info_heap();
-    the_competition()->get_end();
+    int after_run = 0; // (NOT ORIGINAL: `EndCompetition 1` - once the run under way is judged, the rest scoring 0)
+    params->fetch_int_value(0U, &after_run, 0);
+    if (after_run != 0) {
+        the_competition()->end_after_run();
+    } else {
+        the_competition()->get_end();
+    }
     pop_heap();
     return true;
 }
