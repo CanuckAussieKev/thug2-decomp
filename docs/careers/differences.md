@@ -74,6 +74,10 @@ on is a difference you chose:
   YOUR STATS."), the stats screen opens, the pause menu marks EDIT STATS and each run starts with a reminder until
   they are spent.
 
+**Only the career's game's moves**: THUG2's own move tables and tricks the career's game had none of (its flips and
+rolls - Frontflip, Backflip, the FS / BS Rolls -, its extra tricks and trigger tables) are set aside while the career
+runs and come back when it ends.
+
 Not switchable: the career's trick lists and trick animations (its goals name their tricks), the moves made only from
 them (THPS3's lack of a powerslide), Edit Tricks, the stats screen's look, the pause menu and the goal flow.
 
@@ -128,10 +132,15 @@ lowered below its starting value either.
   did.
 - **The career has its own stats**: THPS3's nine, starting at THPS3's custom skater's stats and stat points, kept in
   its save; THUG2's stats come back when it ends.
-- **Competitions** end as THPS3's did: the final results, then the run ends.
-- **On-screen messages keep THPS3's own styles** - their place, size, fades and timing (goal_scripts.qb's
-  panel_message_goal...) - in THUG2's nearest fonts (THPS3's title and large fonts as THUG2's title font, its small
-  font as THUG2's small one).
+- **Competitions** end as THPS3's did: the final results, the medal, the levels it opened announced ("New Level
+  Unlocked"), then the run ends - you never get control back on the next run's clock. Between heats the skater waits at
+  the start until you press X, and each heat's clock counts down from its start.
+- **Levels opened by goals are announced at the run's end** (or after a competition's medal), with THPS3's own
+  announcement, as THPS3 did - not the moment the goal counts.
+- **On-screen messages keep THPS3's own styles and fonts** - their place, size, box, fades and timing
+  (goal_scripts.qb's panel_message_goal...) in THPS3's own fonts, read from your THPS3 install. As in THPS3, a new
+  message replaces the one in its place (its style's, or the shared one of messages without an id), so messages never
+  draw over each other.
 
 ### Left out
 
