@@ -79,4 +79,10 @@ void drop_career_moves();
 // The career's trick set's name (its entry's trick_set), 0 without one.
 [[nodiscard]] uint32_t trick_set_of(script::Struct* entry);
 
+// (round SPECIALS) Whether `trick` is one of the running career's game's: a field of its trick set (every trick structure,
+// list and key map the source game has). True with no trick set in use (THUG2's modes: every trick is THUG2's). The
+// trick set is what the career's game had, so a name it lacks - a THUG2 trick - is never the career's, though THUG2's
+// global of that name still resolves while the career runs (the set only stands in for the globals it has).
+[[nodiscard]] bool career_has_trick(uint32_t trick);
+
 } // namespace ported_career

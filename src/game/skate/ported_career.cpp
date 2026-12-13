@@ -761,11 +761,14 @@ void put_career_profile(uint32_t career, const Progress& progress)
     } else {
         career_profile::apply_bindings(progress.old_bindings.get());
     }
+    // (round SPECIALS) only its game's tricks in its bindings - a saved profile's THUG2 tricks (a round GOALTRICKS file
+    // took the THUG2 skater's) given the source game's default of their key / slot (the career's trick set is in use)
+    const int kept = career_profile::keep_to_career_tricks(defaults);
     get_log("ported career %08x: its own skater profile in use (%s: %d skaters saved, %d given the career's bindings; "
-            "%s chosen, profile %08x), THUG2's put aside",
+            "%s chosen, profile %08x; %d binding(s) of tricks not its game's replaced), THUG2's put aside",
             career, saved > 0 ? "saved" : progress.old_bindings->is_vacant() ? "new" : "new, its saved bindings", saved,
             bound, script::find_checksum_name_or_unknown(career_profile::current_skater()),
-            career_profile::current_fingerprint());
+            career_profile::current_fingerprint(), kept);
 }
 
 void end_active()
@@ -1284,9 +1287,10 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     career_profile::write_record(s.thug2.profile.get());
     get_log("ported career %08x: THUG2's skater profile put aside (%s chosen, profile %08x)", career,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
-    put_career_profile(career, progress);
-    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs
+    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs; (round
+    // SPECIALS) before its profile, which is kept to the set's tricks
     use_career_moves(career_entry(career), career);
+    put_career_profile(career, progress);
     use_career_physics(career);
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);

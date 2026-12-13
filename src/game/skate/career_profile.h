@@ -41,6 +41,15 @@ void make_new();
 //   skaters={<template name>={trick_mapping={..} specials=[..]} ...} one skater's own, over the two above.
 // Returns how many skaters got bindings.
 int apply_defaults(script::Struct* defaults);
+// (round SPECIALS) Every skater's bindings kept to the running career's game's tricks (ported_career::career_has_trick):
+// a key map entry or special slot naming a trick the career's game hadn't - a THUG2 trick a profile kept from before
+// (a career file of round GOALTRICKS took the THUG2 skater's bindings; the record then carried them) - is given the
+// source game's default for that key / slot from `defaults` (the career's skater_profile, as apply_defaults puts it: the
+// skater's own over the career's), or emptied when it has none, isn't the career's either or its keys / trick another
+// slot holds. Each change logged. Special slots are checked all twelve: the trick component binds every slot, Edit Tricks
+// and the goals' combo lookups see only the first max_specials, so a slot past them would do its trick unseen.
+// Returns how many bindings changed. No trick set in use: nothing changes.
+int keep_to_career_tricks(script::Struct* defaults);
 // Key bindings ({trick_mapping={..} specials={..}} as the profile's info holds them - a career file from before this
 // round kept these) put on the skater chosen.
 void apply_bindings(script::Struct* bindings);

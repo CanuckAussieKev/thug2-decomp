@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "base/core/checked_index.h"
@@ -55,6 +56,7 @@ struct State {
     std::vector<bool> forced_logged;
     uint32_t trick_set{};
     std::vector<Installed> installed;
+    std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
 };
 
 State& state()
@@ -86,6 +88,7 @@ void install_trick_set(script::Struct* set)
         mine->value() = field->value;
         field->value.clear();
         s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
+        s.set_names.insert(field->name);
     }
     memory::leave_heap_scope();
     get_log("career moves: the career's trick set %s in use (%zu globals, %d of them THUG2's set aside)",
@@ -111,6 +114,7 @@ void remove_trick_set()
     }
     get_log("career moves: THUG2's tricks back (%zu globals)", s.installed.size());
     s.installed.clear();
+    s.set_names.clear();
 }
 
 } // namespace
@@ -143,6 +147,12 @@ bool flag_forced(int flag)
                 script::find_checksum_name_or_unknown(s.forced_names.at(i)));
     }
     return true;
+}
+
+bool career_has_trick(uint32_t trick)
+{
+    const State& s = state();
+    return s.set_names.empty() || s.set_names.contains(trick);
 }
 
 uint32_t trick_set_of(script::Struct* entry)
