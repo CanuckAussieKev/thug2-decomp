@@ -22,6 +22,23 @@ bool& audio_muted()
     return muted;
 }
 
+bool& mute_when_unfocused()
+{
+    static bool on = config_int("features", "mute_unfocused", 1) != 0;
+    return on;
+}
+
+bool& window_unfocused()
+{
+    static bool unfocused = false;
+    return unfocused;
+}
+
+bool audio_silent()
+{
+    return audio_muted() || (mute_when_unfocused() && window_unfocused());
+}
+
 namespace {
 
 // Calls `use` with the default playback device's GUID_NULL session volume of this process (COM set up for the call

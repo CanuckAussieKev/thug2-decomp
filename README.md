@@ -353,6 +353,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 |---|---|---|
 | `skip_intro_movies` | 0 | Skips the logo and intro movies at start-up |
 | `mute_audio` | 0 | Silences all sound from the first frame |
+| `mute_unfocused` | 1 | All sound (effects, music, streams, movies) goes silent while the game's window hasn't the focus (alt-tabbed) and returns with it; 0 keeps playing. Combined with `mute_audio`: that one stays silent regardless |
 | `continue_music` | 0 | The song playing carries on through level loads (the skate shop, CAS and the park editor included) and run starts instead of being stopped or skipped; the playlist goes on when it ends. Skip, music volume 0, movies and cutscenes still stop it |
 | `mouse_menus` | 1 | Mouse control of the menus (`debug_mouse=1` logs each click) |
 | `cursor_by_device` | 1 | A controller button hides the mouse cursor and a key, mouse movement or click shows it again (where there is one; the level editor keeps it); the controller doesn't rumble while you play with the keyboard, until a button on it is pressed |

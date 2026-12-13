@@ -23,6 +23,8 @@
 #include "base/core/dbg.h"
 #include "engine/audio/audio_device.h"
 #include "engine/audio/music_player.h"
+#include "engine/audio/muted_device.h"
+#include "platform/mute_audio.h"
 #include "engine/net/transport.h"
 #include "engine/memory/manager.h"
 #include "engine/gfx/gpu_context.h"
@@ -242,6 +244,14 @@ void handle_window_event(SDL_Event* event)
     }
     if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED && sys::app_active() && has_own_windows()) {
         return;
+    }
+    // Not PartyMod's - [features] mute_unfocused: the sound is silent while the window is out of focus, also while the
+    // game keeps drawing there (draws_unfocused below).
+    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST || event->type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        sound::window_unfocused() = event->type == SDL_EVENT_WINDOW_FOCUS_LOST;
+        audio::set_output_muted(sound::audio_silent());
+        get_log("audio: the window %s the focus - sound %s", sound::window_unfocused() ? "lost" : "got",
+                sound::audio_silent() ? "silent" : "on");
     }
     if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         render::engine_parts().set_device_lost(false);
