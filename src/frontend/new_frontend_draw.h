@@ -20,6 +20,7 @@ struct FontFiles {
     std::string display, mono, body;
     float condense = 1.0F;
     float bold = 0.0F;
+    float wear = 0.0F; // (round GAMEUI: the display face's wear, 0 - 1 - the skin's, new_frontend_style.h)
 };
 
 // The design's CSS font size (px at 1280 x 720) a font is baked for.
@@ -33,6 +34,7 @@ struct Bake {
 // False (logged) if a file can't be read - that face is left out and falls back to another.
 bool build_fonts(const FontFiles& files, float scale);
 float built_scale(); // (0: none built in the current context's atlas)
+float built_wear();  // (the display face's wear they were built with)
 // Forget the fonts built (their atlas is going: a context destroyed).
 void forget_fonts();
 
@@ -77,6 +79,7 @@ struct Extras {
     // The pause menu's: the level's name, its game's tab and colour (0: the house yellow), the session.
     std::string level_name_, level_kicker_;
     uint32_t level_colour_ = 0;
+    std::string level_art_; // (round GAMEUI: the level's own picture - the pause column is printed on it; "" none)
     Session session;
     // The options changed this run that are seen after a restart (one per Options::get_specs() entry), a note at the top.
     std::vector<bool> restart_pending_;

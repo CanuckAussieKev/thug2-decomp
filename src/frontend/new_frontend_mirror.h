@@ -363,9 +363,15 @@ public:
     [[nodiscard]] bool get_up() const { return up_dir_; }
     [[nodiscard]] const View& get_shown() const { return camera_view_; }
     [[nodiscard]] float row_amount(int row) const;
+    // (round GAMEUI) Seconds since the view shown came up - a new screen, not the same one changing (its parts'
+    // entrance); how many have come up (the open sound).
+    [[nodiscard]] float opened() const { return opened_; }
+    [[nodiscard]] int opens() const { return opens_; }
     void get_reset();
 
 private:
+    float opened_ = 0.0F;
+    int opens_ = 0;
     View camera_view_;
     bool up_dir_ = false;
     int seen_ = 0, gone_ = 0;

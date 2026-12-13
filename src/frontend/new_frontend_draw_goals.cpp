@@ -115,7 +115,7 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
                               get_col(kPaper, kBandAlpha * selected));
         ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kBandInset)),
                               ImVec2(f.get_x(kColumnLeft + kSelectBarW), f.get_y(top + row_h - kBandInset)),
-                              get_col(Menu::kHouseYellow, selected));
+                              get_col(accent(), selected));
     }
     const bool is_won = won(row.goal);
     const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen;
@@ -128,7 +128,7 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
     if (!marked) {
         // (no mark)
     } else if (is_won) {
-        get_cut(ctx.dl, mark, slant, get_col(Menu::kHouseYellow));
+        get_cut(ctx.dl, mark, slant, get_col(accent()));
     } else {
         get_cut(ctx.dl, mark, slant, get_col(dark ? kRule : kMuted2));
         const float inner = f.current_s(2.0F);
@@ -137,12 +137,12 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
     }
 
     // The state word (or the reward) on the right, then the goal's words in what is left.
-    Style state = mono12(is_won ? Menu::kHouseYellow : kMuted2);
+    Style state = mono12(is_won ? accent() : kMuted2);
     std::string word = state_word(row.goal);
     if (row.goal == mirror::GoalMark::kLocked && !row.cost.empty()) {
         // (a closed level of a career: what it costs in place of LOCKED - yellow while it can be had)
         word = row.cost;
-        state.colour = row.focusable ? Menu::kHouseYellow : kMuted;
+        state.colour = row.focusable ? accent() : kMuted;
     } else if (!row.value.empty() && row.goal != mirror::GoalMark::kLocked) {
         word = row.value;
         if (!is_won) {
@@ -164,7 +164,7 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
                      .y0 = f.get_y(mid) - f.current_s((kNoteTextSize * kHalf) + kNewChipPadY),
                      .x1 = x + w + f.current_s(kNewChipPadX),
                      .y1 = f.get_y(mid) + f.current_s((kNoteTextSize * kHalf) + kNewChipPadY)},
-                    {.top = f.current_s(kMarkInset), .bottom = 0.0F}, get_col(Menu::kHouseYellow));
+                    {.top = f.current_s(kMarkInset), .bottom = 0.0F}, get_col(accent()));
             state.colour = kGround;
         }
         draw_text(ctx.dl, state, f, {.x = x, .y = state_base}, word.c_str());
@@ -174,7 +174,7 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
     label.face = Face::kBody;
     label.css = kLabelSize;
     if (row.goal == mirror::GoalMark::kWonThisRun) {
-        label.colour = Menu::kHouseYellow;
+        label.colour = accent();
     } else if (is_won) {
         label.colour = kPaper;
     } else {
@@ -244,14 +244,14 @@ void standing_row(Ctx& ctx, const mirror::Row& row, int rank, float top)
                               get_col(kPaper, kBandAlpha));
         ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kBandInset)),
                               ImVec2(f.get_x(kColumnLeft + kSelectBarW), f.get_y(top + kStandRowH - kBandInset)),
-                              get_col(Menu::kHouseYellow));
+                              get_col(accent()));
     }
-    Style num = mono12(rank <= 3 ? Menu::kHouseYellow : kMuted2, false);
+    Style num = mono12(rank <= 3 ? accent() : kMuted2, false);
     draw_text(ctx.dl, num, f,
               {.x = f.get_x(kStandRankX),
                .y = datum(num, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight)},
               pad2(rank).c_str());
-    Style points = mono12(row.player ? Menu::kHouseYellow : kMuted);
+    Style points = mono12(row.player ? accent() : kMuted);
     const float points_w = get_measure(points, f, row.value.c_str());
     draw_text(ctx.dl, points, f,
               {.x = f.get_x(kListRight) - points_w,
@@ -260,7 +260,7 @@ void standing_row(Ctx& ctx, const mirror::Row& row, int rank, float top)
     Style label;
     label.face = Face::kBody;
     label.css = kLabelSize;
-    label.colour = row.player ? Menu::kHouseYellow : kPaper;
+    label.colour = row.player ? accent() : kPaper;
     const float label_base = datum(label, f, f.get_y(mid - (kLabelSize * kTextLineHeight * kHalf)), kTextLineHeight);
     float label_right = f.get_x(kListRight) - points_w - f.current_s(kStateGap);
     if (row.player) {
@@ -272,7 +272,7 @@ void standing_row(Ctx& ctx, const mirror::Row& row, int rank, float top)
                  .y0 = f.get_y(mid) - f.current_s((kNoteTextSize * kHalf) + kYouChipPadY),
                  .x1 = x + you_w + f.current_s(kYouChipPadX),
                  .y1 = f.get_y(mid) + f.current_s((kNoteTextSize * kHalf) + kYouChipPadY)},
-                {.top = f.current_s(kMarkInset), .bottom = 0.0F}, get_col(Menu::kHouseYellow));
+                {.top = f.current_s(kMarkInset), .bottom = 0.0F}, get_col(accent()));
         draw_text(ctx.dl, you, f,
                   {.x = x, .y = datum(you, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight)},
                   text_tools::kCompetitionYou);
@@ -299,7 +299,7 @@ float judge_tiles(Ctx& ctx, const mirror::View& v, float bottom)
                                .x1 = f.get_x(left + kJudgeTileW),
                                .y1 = f.get_y(tiles_bottom)};
         const Slant slant{.top = f.current_s(kMarkInset * 2.0F), .bottom = f.current_s(kMarkInset * 2.0F)};
-        get_cut(ctx.dl, tile, slant, get_col(counts ? Menu::kHouseYellow : kRule));
+        get_cut(ctx.dl, tile, slant, get_col(counts ? accent() : kRule));
         Style big;
         big.face = Face::kDisplay;
         big.css = kJudgeScoreSize;
@@ -421,13 +421,13 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         if (share > 0.0F) {
             ctx.dl->AddRectFilled(ImVec2(f.get_x(kSideLeft), f.get_y(bar_top)),
                                   ImVec2(f.get_x(kSideLeft + ((kSideRight - kSideLeft) * share)), f.get_y(bottom)),
-                                  get_col(Menu::kHouseYellow));
+                                  get_col(accent()));
         }
         Style big;
         big.face = Face::kDisplay;
         big.css = kCountSize;
         big.upper = true; // (the display face has capitals only)
-        big.colour = v.goals_won_ > 0 ? Menu::kHouseYellow : kMuted2;
+        big.colour = v.goals_won_ > 0 ? accent() : kMuted2;
         const float count_top = bar_top - kProgressGap - (kCountSize * kCountLineHeight);
         const std::string won_text = std::to_string(v.goals_won_);
         draw_text(ctx.dl, big, f,
@@ -466,14 +466,14 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         bottom = value_top - kKickerGap - kNoteTextSize - kCountKickerGap;
     }
     const float name_top = big_name(ctx, v.title, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
     std::string kicker = v.goals_career_     ? text_tools::kCareerKicker
                          : v.goals_progress_ ? text_tools::kProgressKicker
                                              : text_tools::kGoalsKicker;
     if (v.goals_end_run_) {
         kicker += std::string(" \xE2\x80\x94 ") + text_tools::kGoalsEndRun;
     }
-    get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+    get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = accent()});
 }
 
 
@@ -505,7 +505,7 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
     std::string kicker = text_tools::kCompetitionKicker;
     if (v.comp_final_) {
         // The final results: the place big (yellow with a medal), the medal's words under it.
-        Style medal = mono12(v.comp_place_ >= 1 && v.comp_place_ <= 3 ? Menu::kHouseYellow : kMuted, false);
+        Style medal = mono12(v.comp_place_ >= 1 && v.comp_place_ <= 3 ? accent() : kMuted, false);
         medal.face = Face::kBody;
         medal.css = kMedalSize * kHalf;
         const float medal_top = bottom - (medal.css * kTextLineHeight);
@@ -515,7 +515,7 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
         big.face = Face::kDisplay;
         big.css = kPlaceSize;
         big.upper = true;
-        big.colour = v.comp_place_ >= 1 && v.comp_place_ <= 3 ? Menu::kHouseYellow : kMuted2;
+        big.colour = v.comp_place_ >= 1 && v.comp_place_ <= 3 ? accent() : kMuted2;
         const float place_top = medal_top - kProgressGap - (kPlaceSize * kCountLineHeight);
         const std::string place = v.comp_place_ > 0 ? ordinal(v.comp_place_) : "-";
         draw_text(ctx.dl, big, f, {.x = f.get_x(kSideLeft), .y = datum(big, f, f.get_y(place_top), kCountLineHeight)},
@@ -535,7 +535,7 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
         big.face = Face::kDisplay;
         big.css = kCompScoreSize;
         big.upper = true;
-        big.colour = Menu::kHouseYellow;
+        big.colour = accent();
         const float score_top = bottom - (kCompScoreSize * kCountLineHeight);
         const std::string score = std::to_string(v.comp_points_);
         draw_text(ctx.dl, big, f, {.x = f.get_x(kSideLeft), .y = datum(big, f, f.get_y(score_top), kCountLineHeight)},
@@ -552,8 +552,8 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
                   " " + text_tools::kCompetitionOf + " 3";
     }
     const float name_top = big_name(ctx, v.title, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
-    get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
+    get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = accent()});
 }
 } // namespace internal
 } // namespace frontend::new_frontend::paint

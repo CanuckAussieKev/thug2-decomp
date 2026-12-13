@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the new front end's pure parts (ours): see new_frontend_model.h.
 
 #include "frontend/new_frontend_model.h"
+#include "frontend/new_frontend_style.h"
 #include "frontend/new_frontend_options.h"
 #include "base/core/ints.h"
 #include "base/core/parse_number.h"
@@ -621,8 +622,11 @@ float ease_out(float fraction)
 void RowAnim::tick(bool selected, float dt)
 {
     const float step = dt / kSelectSeconds;
+    rising_ = selected;
     value_ = selected ? std::min(1.0F, value_ + step) : std::max(0.0F, value_ - step);
 }
+
+float RowAnim::get_eased() const { return rising_ ? style::settle(value_) : ease_out(value_); }
 
 // --- the menus ----------------------------------------------------------------------------------------------------
 
@@ -901,7 +905,7 @@ uint32_t Menu::accent_colour() const
     if (shown_ == Screen::kLevels && catalogue_ && std::cmp_less(section_, catalogue_->sections().size())) {
         return core::at(catalogue_->sections(), section_).colour;
     }
-    return kHouseYellow;
+    return style::skin().accent;
 }
 
 void Menu::reset_rows()
@@ -916,6 +920,10 @@ void Menu::reset_rows()
 
 void Menu::get_show(Screen screen)
 {
+    if (screen != shown_) {
+        opened_ = 0.0F;
+        ++opens_;
+    }
     shown_ = screen;
     reset_rows();
     if (shown_ == Screen::kLevels) {
@@ -933,7 +941,7 @@ void Menu::cut_to(Screen screen)
 void Menu::get_go(Screen screen)
 {
     pile_.push_back(screen);
-    uint32_t colour = kHouseYellow;
+    uint32_t colour = style::skin().accent;
     if (screen == Screen::kLevels && catalogue_ && std::cmp_less(section_, catalogue_->sections().size())) {
         colour = core::at(catalogue_->sections(), section_).colour;
     }
@@ -960,7 +968,7 @@ void Menu::stack_off()
     }
     wipe_ = 0.0F;
     switched_ = false;
-    wipe_colour_ = kHouseYellow;
+    wipe_colour_ = style::skin().accent;
 }
 
 void Menu::unseal(Screen screen, LevelsFor levels)
@@ -1483,6 +1491,7 @@ ActStep Menu::tick(float dt)
 {
     dt = std::clamp(dt, 0.0F, kMaxStepSeconds); // (a long frame - a load, a hitch - doesn't skip the motion)
     clock_ += dt;
+    opened_ += dt;
     if (wipe_ >= 0.0F) {
         wipe_ += dt;
         if (!switched_ && wipe_ >= kWipeSeconds * kHalf) {

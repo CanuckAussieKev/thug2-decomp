@@ -17,6 +17,48 @@ kicker. Kinetic selection: only the selected line moves - translateX(24px) rotat
 are one diagonal wipe in the game's colour; confirming a level slices the big name along the cut and the loading
 screen comes up through the gap; art pans 2-3% over 10 s.
 
+## The style system: skins (round GAMEUI, 2026-12-14)
+
+The user found the B+C look "kind of professional" and asked for a skate game's attitude. Every screen now draws with
+one set of tokens - a **skin** (src/frontend/new_frontend_style.h) - and the shared parts read them; no screen has a
+look of its own.
+
+- **Tokens per skin:** accent and the ink on it, sticker paper and ink, neon (the kicker), ground, halftone ink; the
+  surfaces' strengths (grip-tape grain, halftone wash, film noise, the display face's wear); motion (the slam distance,
+  the rows' stagger, the entrance's length, the overshoot of every snap, the selected row's tilt and growth, the idle
+  drift's period, how often the neon stutters); the menu voice (which sound stands for each of the game's menu cues)
+  and the open sound.
+- **Skins:** `thug2` (the house: safety yellow on black, the most grit), `thps3` (its blue, pale paper, less grit, a
+  softer snap), `thps4` (its orange, heavier grit, the hardest slam). A ported career's overlay entry names its skin
+  (`skin=<game>`, thug2-content-pipeline ported_careers.ts) and the front end uses it while that career runs; anything
+  else is the house's. An id the engine doesn't know is logged once and drawn in the house's.
+- **Display face with attitude:** Anton, worn - specks and a rough edge baked into its big sizes (36 px and up) in the
+  atlas from noise in each glyph's own em units (the same marks at every size, each letter its own). The small type
+  (Plex Mono / Sans) stays clean. No new font file: nothing was downloaded (the repo's OFL set only).
+- **Textures:** three tiles made into the fonts' atlas at build time - grip-tape grain, a staggered halftone dot, film
+  noise. The list column is grip tape (dark grains and light glints drifting slowly) with a halftone wash in the
+  skin's ink toward its edge; dialog bands the same; the whole window a faint noise stepping 12 times a second.
+- **Stickers and tape:** a screen's title (the header) and the list's section dividers (EXTRAS) are stickers - the
+  display face on torn paper with a shadow, slapped on at -1 to -3 degrees (from the words: the same each frame);
+  the dialog's kicker too. The selected row is a strip of tape in the accent - torn ends, grit showing through, a
+  sheen along its top - in place of the slanted cut.
+- **Motion:** a screen's parts slam in from the left with the skin's overshoot (a back-out curve), the header first
+  and each row a stagger after the one above; the big name on the right comes the other way a beat later. The
+  selection snaps out over 0.18 s with the same bounce, tilts by the skin's degrees and grows a touch (6 %).
+- **Idle life:** the art drifts across its pan range over the skin's period (26 s); the kicker in the neon colour
+  stutters - three quick dips over a quarter second - every few seconds.
+- **Level-flavoured pause:** the pause column is printed faintly over the level's own picture (its level-select art,
+  levels.json), its edge washed and ruled in the level's game colour - from the level's data, no list.
+- **Sounds:** the game's menu sounds are cues; the skin voices them (engine/sound/menu_voice.h, read by PlaySound):
+  a choice is a board's clack (SK6_BoardGrab01), Back a short scrape (SK6_BoardScrapeLong02_11 pitched up), the
+  selection moving the game's own tick; a screen coming up plays the menus' fly-in quietly. Only sounds the game keeps
+  loaded in every mode. THPS3's / THPS4's own front-end sounds take their skins' places once their converter brings
+  them (until then they use the house's).
+- **Copy:** the game's pause items said shorter (RETRY, RETRY LAST, GOALS, END RUN, END GOAL, START RUN, CHANGE
+  SKATER); dialog kickers HOLD UP / HEADS UP / HANG TIGHT.
+
+Before / after captures of the main screens were taken in a workspace at 1280 x 720 (kept with the round's record, not in the repo).
+
 ## The ported careers' level list (round CAREERLAYOUT, 2026-12-11)
 
 The level list of THPS4's career and THPS3's (the CAREER menu's THPS4 / THPS3 items, the pause menu's change-level

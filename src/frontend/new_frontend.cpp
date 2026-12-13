@@ -68,6 +68,7 @@
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/engine_parts.h"
 #include "frontend/new_frontend_internal.h"
+#include "frontend/new_frontend_style.h"
 
 namespace frontend::new_frontend {
 // What the source file's anonymous namespace held that its pieces share (new_frontend_internal.h): visible as it was.
@@ -1942,6 +1943,36 @@ void tick_frame(modules::FrontEnd* front_end)
 
 bool owns_mouse() { return is_switched_on() && !showing() && menu_mirror().mirror_.get_up(); }
 
+namespace {
+
+// (round GAMEUI) The style's frame: its clock, the skin - the active ported career's entry names its own (`skin`, the
+// overlay's ported_careers - make_menu_level), else the house's -, the menu voice on while a screen of ours is up, and
+// the skin's open sound when one comes up.
+void update_style(float dt)
+{
+    static bool s_voice = false;
+    if (!s_voice) {
+        style::install_voice();
+        s_voice = true;
+    }
+    style::advance(dt);
+    const char* skin = nullptr;
+    if (script::Struct* entry = ported_career::active_entry()) {
+        entry->fetch_text(name_hash("skin"), &skin, 0);
+    }
+    style::use_skin(skin != nullptr ? skin : "");
+    const bool ours = showing() || menu_mirror().mirror_.get_up();
+    style::set_voice_on(ours);
+    static int s_opens = -1;
+    const int opens = menu_mirror().mirror_.opens() + menu_state().opens();
+    if (ours && s_opens >= 0 && opens != s_opens) {
+        style::play_open();
+    }
+    s_opens = opens;
+}
+
+} // namespace
+
 void before_screen_layout()
 {
     // (the level editor: Update steps ours aside and gives the original's elements back)
@@ -1954,6 +1985,7 @@ void before_screen_layout()
     const float dt = s_any ? std::clamp(std::chrono::duration<float>(clock - s_last).count(), 0.0F, 0.25F) : 0.0F;
     s_last = clock;
     s_any = true;
+    update_style(dt);
     const bool front_end = in_front_end() && !loading_screen_up();
     if (front_end && !screen_cover().front_end_was_) {
         screen_cover().awaiting_front_end_ = true;
@@ -2009,6 +2041,7 @@ paint::Extras pause_extras()
         extras.level_name_ = level->name;
         extras.level_kicker_ = section->tab;
         extras.level_colour_ = section->colour;
+        extras.level_art_ = current_art(*level);
     }
     extras.session.seconds = session_state().seconds;
     extras.session.best_combo_ = session_state().best_combo_;
@@ -2166,7 +2199,8 @@ void blit()
             draw_context().fonts_ = resolve_fonts();
             draw_context().fonts_resolved_ = true;
         }
-        if (scale != paint::built_scale()) {
+        draw_context().fonts_.wear = style::skin().wear;
+        if (scale != paint::built_scale() || draw_context().fonts_.wear != paint::built_wear()) {
             paint::build_fonts(draw_context().fonts_, scale);
             ui_backend::invalidate_context_objects(); // (the font texture made again)
             // (a face that couldn't be read is drawn in ImGui's own built-in font - build_fonts: the original's look
@@ -2223,6 +2257,7 @@ void blit()
             extras.level_name_ = pause.level_name_;
             extras.level_kicker_ = pause.level_kicker_;
             extras.level_colour_ = pause.level_colour_;
+            extras.level_art_ = pause.level_art_;
             extras.session = pause.session;
         }
         int rows = 0;

@@ -323,6 +323,14 @@ bool RenderModel::add_file_geom(const char* file_name, uint32_t name, bool via_r
                 assets->fetch_or_load_resource(file_name, assets::ResourceKind::kNone, 0, checksums::hash_from_text(tex_name.data()), false, false,
                                                assets->get_permanent_by_default(), &skin_params, nullptr));
         }
+        if (!scene) {
+            // NOT ORIGINAL (round BATCH11) - the file or its textures not loaded (the asset manager logged why): the
+            // model has no geom of it. The original read through the null scene (a crash in PreloadModels).
+            if (entry) {
+                memory::Hub::dealloc(entry);
+            }
+            return false;
+        }
         entry->asset_name_ = checksums::hash_from_text(file_name);
         ++num_asset_geoms_;
         entry->scene = nullptr;

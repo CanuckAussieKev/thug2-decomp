@@ -62,6 +62,8 @@
                     "src/engine/script/cscript.h",
                     "src/engine/script/names.h",
                     "src/engine/script/param_struct.h",
+                    "src/engine/sound/menu_voice.h",
+                    "src/engine/sound/sound_cfuncs.h",
                     "src/engine/sys/editor_mode.h",
                     "src/engine/ui/menu_element.h",
                     "src/engine/ui/menu_reading.h",

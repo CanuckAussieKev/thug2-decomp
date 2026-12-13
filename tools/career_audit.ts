@@ -5,7 +5,7 @@
 //
 // --game: the game folder whose staging folders hold the converted careers (default: the main install, read only);
 // --list: one of the classes below, or files (each source file by class), reached, held, tables, datarefs, physics,
-// anims, tricks, movetables, lacked, savekeys (the measures below); --json: everything, for a before / after diff.
+// anims, tricks, movetables, lacked, savekeys, bindings (the measures below); --json: everything, for a before / after diff.
 //
 // The career's script namespace is rebuilt as the game holds it while the career runs:
 //   THUG2's scripts (Data\pre\qb_scripts.prx), the overlay's script files over them (thug2-decomp-data\scripts - a
@@ -41,6 +41,8 @@
 //   lacked    THUG2's trick structures the entry's trick_set_lacks sets aside (absent while the career runs)
 //   savekeys  the source-only globals the entry's save_import names: save field / flag keys, counted apart from the
 //             career's code (round BATCH10B - from SAVEIMPORT on they had inflated `missing` reached-career)
+//   bindings  (round GRINDMAP) the key combos Edit Tricks offers to bind (EDIT_TRICKS_SLOTS) that no trick list the
+//             career reaches reads (a list entry's trickslot): a binding the skater would never use
 //
 // Nothing is decided per name: the classes come from the files and the file classes (CATEGORIES) from file names.
 
@@ -72,6 +74,7 @@ export interface Global {
     body: string; // normalised: equal bodies are the same code
     refs: Set<number>; // every name it holds
     trick?: boolean; // a trick structure (career_tricks.ts isTrick)
+    slots?: Set<number>; // the key combos its trick list entries read (their trickslot)
 }
 export type Class = "own" | "physics" | "prefixed" | "same" | "thug2" | "missing";
 export interface Row {
@@ -144,6 +147,19 @@ function scriptRefs(statements: qb.Statement[]): Set<number> {
     return out;
 }
 
+// The key combos a trick list's entries read: every name under a trickslot key (MoveExecutor's TrickSlot,
+// src/game/rider/trick_queue.cpp).
+const TRICKSLOT = qb.checksum("trickslot");
+export function slotRefs(v: QbValue, out: Set<number>): Set<number> {
+    if (v instanceof Struct) {
+        for (const [k, x] of v.entries) {
+            if (k?.value === TRICKSLOT && x instanceof Name) out.add(x.value);
+            else slotRefs(x, out);
+        }
+    } else if (Array.isArray(v)) for (const x of v) slotRefs(x, out);
+    return out;
+}
+
 function valueRefs(v: QbValue, out: Set<number>): Set<number> {
     if (v instanceof Name) out.add(v.value);
     else if (v instanceof Struct) for (const [, x] of v.entries) valueRefs(x, out);
@@ -176,6 +192,7 @@ export function readGlobals(
             file,
             body: qb.toNs(v, NO_NAMES),
             refs: valueRefs(v, new Set()),
+            slots: slotRefs(v, new Set()),
             ...(isTrick(v) ? { trick: true } : {}),
         });
     for (const [k, st] of f.scripts)
@@ -298,6 +315,7 @@ function careerLayer(
                         file: "trick_set",
                         body: qb.toNs(v, NO_NAMES),
                         refs: valueRefs(v, new Set()),
+                        slots: slotRefs(v, new Set()),
                     });
                 }
             // (round CAREERTRICKS) THUG2's trick structures set aside while the career runs: absent
@@ -473,7 +491,23 @@ export interface Audit {
     // keys, not references - `missing` are the source globals among them nothing answers to (the career's flags are
     // keyed by name, so they need none)
     saveImportKeys: { all: number; missing: string[] };
+    // (round GRINDMAP) each of Edit Tricks' key combo lists: how many it offers, and the ones no trick list the career
+    // reaches reads - their binding does nothing
+    bindings: { list: string; offered: number; unread: string[] }[];
 }
+
+// The key combo lists Edit Tricks offers to bind, a fact of THUG2's edit_tricks_menu.qb: create_edit_tricks_sub_menu's
+// key_combo_array for the grab / flip / lip lists, special_tricks_menu_create_menu_3's for each special type. (The
+// career's own Edit Tricks is THUG2's menu - the overlay changes only who may edit, career_pause.ts.)
+export const EDIT_TRICKS_SLOTS: readonly string[] = [
+    "edit_tricks_menu_grab_key_combos",
+    "edit_tricks_menu_flip_key_combos",
+    "edit_tricks_menu_lip_key_combos",
+    "special_trick_air_key_combos",
+    "special_trick_grind_key_combos",
+    "special_trick_lip_key_combos",
+    "special_trick_manual_key_combos",
+];
 
 // The move class a THUG2 physics value tunes, by its name holding the move's own word (acid_drop's "acid", skitch's
 // "skitch", walking's "walk"...) - the value of a move a career refuses is never read there.
@@ -644,6 +678,17 @@ export function audit(game: string, c: Career, engine: Set<number>): Audit {
             source: [...trickAnims].filter((n) => brought.has(n)).length,
             thug2: [...trickAnims].filter((n) => !brought.has(n)).sort(),
         },
+        bindings: EDIT_TRICKS_SLOTS.map((list) => {
+            const offered = [...(resolve(cs(list))?.refs ?? [])];
+            const read = new Set<number>();
+            for (const k of new Set([...fromCareer, ...fromEngine]))
+                for (const s of resolve(k)?.slots ?? []) read.add(s);
+            return {
+                list,
+                offered: offered.length,
+                unread: offered.filter((k) => !read.has(k)).map((k) => names.get(k) ?? `#${k.toString(16)}`),
+            };
+        }),
     };
 }
 
@@ -697,6 +742,9 @@ export function summary(a: Audit): string[] {
     lines.push(
         `   THUG2 physics values the source hasn't (kept as THUG2's): ${a.physicsKept.length} - of a refused move ${a.physicsKept.filter((p) => refused(p.move)).length}, of a move the career has ${a.physicsKept.filter((p) => p.move && !refused(p.move)).length}, of no move class ${a.physicsKept.filter((p) => !p.move).length}`,
     );
+    lines.push(
+        `   Edit Tricks key combos no trick list reads (a binding the skater never uses): ${a.bindings.reduce((n, b) => n + b.unread.length, 0)} of ${a.bindings.reduce((n, b) => n + b.offered, 0)} (${a.bindings.map((b) => `${b.list} ${b.unread.length}/${b.offered}`).join(", ")})`,
+    );
     lines.push(`   reached THUG2-only globals from the career's code: ${a.reachedThug2Only.length}`);
     lines.push(`   source-only names the career's code holds, not brought: ${a.missingFromCareer.length}`);
     const byTable = new Map<string, Map<string, number>>();
@@ -745,7 +793,7 @@ function main(argv: readonly string[]): number {
         else if (argv[k] === "--json") json = argv[++k] ?? exitWith("--json needs a file");
         else
             exitWith(
-                `usage: career_audit.ts [--game <folder>] [--career <id>] [--list <class|files|reached|held|tables|datarefs|physics|anims|tricks|movetables|lacked|savekeys>] [--json <file>] (not ${argv[k]})`,
+                `usage: career_audit.ts [--game <folder>] [--career <id>] [--list <class|files|reached|held|tables|datarefs|physics|anims|tricks|movetables|lacked|savekeys|bindings>] [--json <file>] (not ${argv[k]})`,
             );
     }
     const careers = readCareersOf(game).filter((c) => !only || c.id === only);
@@ -766,6 +814,7 @@ function main(argv: readonly string[]): number {
         else if (list === "lacked") for (const n of a.lacked) print(`   ${n}`);
         else if (list === "savekeys") for (const n of a.saveImportKeys.missing) print(`   ${n}`);
         else if (list === "movetables") for (const t of a.thug2Tables) print(`   ${t.name} (${t.entries})`);
+        else if (list === "bindings") for (const b of a.bindings) for (const n of b.unread) print(`   ${b.list}\t${n}`);
         else if (list === "anims") for (const n of a.anims.thug2) print(`   ${n}`);
         else if (list === "datarefs") for (const d of a.dataRefs) print(`   ${d.from}\t${d.name}\t${d.cls}`);
         else if (list === "tables") for (const t of a.tables) print(`   ${t.table}\t${t.name}\t${t.cls}`);

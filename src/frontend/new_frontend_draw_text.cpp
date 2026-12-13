@@ -134,6 +134,9 @@ struct NewFrontendDrawState {
     ImFontAtlas* atlas_ = nullptr; // (the atlas the fonts are in: another context's means none built here)
     float condense_ = 1.0F;
     float bold_ = 0.0F;
+    float wear_ = 0.0F;
+    std::array<int, kTileCount> tile_rects_{-1, -1, -1}; // (the atlas' custom rects of the surfaces' tiles)
+    std::array<TileUv, kTileCount> tiles_{};
 };
 
 NewFrontendDrawState& new_frontend_draw_state()
@@ -404,6 +407,128 @@ bool read_face_metrics(FaceLayout& face)
 
 } // namespace
 
+namespace {
+
+// --- the surfaces (round GAMEUI): tiles made here into the fonts' atlas, and the display face's wear ---
+
+constexpr std::array<int, kTileCount> kTileTexels = {128, 64, 128}; // grain, halftone, noise
+constexpr int kHalftoneCell = 16;                                    // (texels between two dots)
+constexpr float kHalftoneDot = 0.36F;                                // (a dot's radius, in cells)
+
+// An integer hash to 0 - 1 (the textures' randomness: the same every build).
+float hash01(uint32_t x, uint32_t y, uint32_t seed)
+{
+    uint32_t value = (x * 0x8DA6B343U) ^ (y * 0xD8163841U) ^ (seed * 0xCB1AB31FU);
+    value ^= value >> 13U;
+    value *= 0x5BD1E995U;
+    value ^= value >> 15U;
+    return static_cast<float>(value & 0xFFFFFFU) / static_cast<float>(0xFFFFFF);
+}
+
+// Smooth value noise at (x, y) in cells (bilinear between hashed corners, smoothstepped).
+float value_noise(float x, float y, uint32_t seed)
+{
+    const float fx = std::floor(x);
+    const float fy = std::floor(y);
+    const auto ix = static_cast<uint32_t>(static_cast<int32_t>(fx));
+    const auto iy = static_cast<uint32_t>(static_cast<int32_t>(fy));
+    float tx = x - fx;
+    float ty = y - fy;
+    tx = tx * tx * (3.0F - (2.0F * tx));
+    ty = ty * ty * (3.0F - (2.0F * ty));
+    const float a = hash01(ix, iy, seed);
+    const float b = hash01(ix + 1U, iy, seed);
+    const float c = hash01(ix, iy + 1U, seed);
+    const float d = hash01(ix + 1U, iy + 1U, seed);
+    return a + ((b - a) * tx) + ((c - a) * ty) + ((a - b - c + d) * tx * ty);
+}
+
+// A tile's alpha at texel (x, y) (white texels: the drawing colours them). Grain: grip tape's grit - sparse sharp
+// specks of a few sizes over a faint mottle; halftone: a staggered grid of round dots, soft-edged; noise: even
+// per-texel noise (a film's).
+uint8_t tile_alpha(Tile tile, int x, int y)
+{
+    const auto ux = static_cast<uint32_t>(x);
+    const auto uy = static_cast<uint32_t>(y);
+    float alpha = 0.0F;
+    switch (tile) {
+    case Tile::kGrain: {
+        const float speck = hash01(ux, uy, 11U);
+        const float clump = value_noise(static_cast<float>(x) / 6.0F, static_cast<float>(y) / 6.0F, 12U);
+        alpha = speck > 0.93F - (clump * 0.08F) ? 0.55F + (0.45F * hash01(ux, uy, 13U)) : 0.0F;
+        alpha = std::max(alpha, 0.12F * value_noise(static_cast<float>(x) / 3.0F, static_cast<float>(y) / 3.0F, 14U));
+        break;
+    }
+    case Tile::kHalftone: {
+        const int row = y / kHalftoneCell;
+        const float shift = (row % 2 != 0) ? 0.5F : 0.0F;
+        const float cx = (static_cast<float>(x) / static_cast<float>(kHalftoneCell)) + shift;
+        const float cy = static_cast<float>(y) / static_cast<float>(kHalftoneCell);
+        const float dx = cx - std::floor(cx) - 0.5F;
+        const float dy = cy - std::floor(cy) - 0.5F;
+        const float distance = std::sqrt((dx * dx) + (dy * dy));
+        alpha = std::clamp((kHalftoneDot - distance) * static_cast<float>(kHalftoneCell) * 0.9F, 0.0F, 1.0F);
+        break;
+    }
+    case Tile::kNoise:
+        alpha = hash01(ux, uy, 21U);
+        break;
+    }
+    return static_cast<uint8_t>(std::clamp(alpha, 0.0F, 1.0F) * 255.0F);
+}
+
+// The display face's wear in the atlas: each glyph of the big sizes eaten a little - specks out of the ink and a rough
+// edge - from noise in the glyph's own em units (the same marks at every size; each letter its own). `wear` 0 - 1;
+// the marks stay small next to the strokes (a deck graphic's print, never a gap that changes a letter).
+void wear_glyphs(ImFont* font, float em_px, float wear, std::span<uint8_t> rgba, int width)
+{
+    if (wear <= 0.0F || font == nullptr) {
+        return;
+    }
+    const auto atlas_w = static_cast<float>(width);
+    const auto atlas_h = static_cast<float>(rgba.size() / static_cast<size_t>(width) / 4U);
+    for (const ImFontGlyph& glyph : font->Glyphs) {
+        if (glyph.Visible == 0U) {
+            continue;
+        }
+        const int x0 = static_cast<int>(glyph.U0 * atlas_w);
+        const int y0 = static_cast<int>(glyph.V0 * atlas_h);
+        const int x1 = static_cast<int>(glyph.U1 * atlas_w);
+        const int y1 = static_cast<int>(glyph.V1 * atlas_h);
+        const uint32_t seed = glyph.Codepoint * 31U;
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                uint8_t& alpha_byte = core::at(rgba, ((static_cast<size_t>(y) * static_cast<size_t>(width)) + static_cast<size_t>(x)) * 4U + 3U);
+                if (alpha_byte == 0U) {
+                    continue;
+                }
+                const float gx = static_cast<float>(x - x0) / em_px;
+                const float gy = static_cast<float>(y - y0) / em_px;
+                // (specks: where a fine noise peaks; a coarser one decides where the print is worn at all)
+                const float patch = value_noise(gx * 3.0F, gy * 3.0F, seed + 1U);
+                const float fine = value_noise(gx * 22.0F, gy * 22.0F, seed + 2U);
+                const float speck = std::clamp((fine - (0.80F - (patch * 0.12F * wear))) * 9.0F, 0.0F, 1.0F) * wear;
+                // (the edge: alpha's ramp pushed by a fine noise - only where the glyph is partly covered)
+                float alpha = static_cast<float>(alpha_byte) / 255.0F;
+                const float rough = (value_noise(gx * 40.0F, gy * 40.0F, seed + 3U) - 0.5F) * wear * 0.9F;
+                alpha = std::clamp(alpha + (rough * alpha * (1.0F - alpha) * 4.0F), 0.0F, 1.0F);
+                alpha *= 1.0F - std::min(0.85F, speck);
+                alpha_byte = static_cast<uint8_t>(alpha * 255.0F);
+            }
+        }
+    }
+}
+
+} // namespace
+
+namespace internal {
+
+TileUv tile_uv(Tile tile) { return core::at(new_frontend_draw_state().tiles_, static_cast<int>(tile)); }
+
+} // namespace internal
+
+float built_wear() { return new_frontend_draw_state().wear_; }
+
 void forget_fonts()
 {
     new_frontend_draw_state().atlas_ = nullptr;
@@ -469,9 +594,47 @@ bool build_fonts(const FontFiles& files, float scale)
                                         core::at(kBakes, i).face == Face::kDisplay ? kDisplayRanges.data() : kTextRanges.data());
         core::at(new_frontend_draw_state().baked_, i) = {.font = font, .face = core::at(kBakes, i).face, .em_px_ = em};
     }
+    // (the surfaces' tiles: room in the atlas, filled once it is built)
+    for (int tile = 0; tile < kTileCount; ++tile) {
+        core::at(new_frontend_draw_state().tile_rects_, tile) =
+            atlas->AddCustomRectRegular(core::at(kTileTexels, tile), core::at(kTileTexels, tile));
+    }
     new_frontend_draw_state().scale_ = scale;
     new_frontend_draw_state().atlas_ = atlas;
+    new_frontend_draw_state().wear_ = std::clamp(files.wear, 0.0F, 1.0F);
     atlas->Build();
+    unsigned char* pixels = nullptr;
+    int atlas_w = 0;
+    int atlas_h = 0;
+    atlas->GetTexDataAsRGBA32(&pixels, &atlas_w, &atlas_h);
+    if (pixels != nullptr && atlas_w > 0 && atlas_h > 0) {
+        const std::span<uint8_t> rgba(pixels, static_cast<size_t>(atlas_w) * static_cast<size_t>(atlas_h) * 4U);
+        for (int tile = 0; tile < kTileCount; ++tile) {
+            const ImFontAtlasCustomRect* rect = atlas->GetCustomRectByIndex(core::at(new_frontend_draw_state().tile_rects_, tile));
+            if (rect == nullptr || !rect->IsPacked()) {
+                continue;
+            }
+            for (int y = 0; y < rect->Height; ++y) {
+                for (int x = 0; x < rect->Width; ++x) {
+                    const size_t at = ((static_cast<size_t>(rect->Y + y) * static_cast<size_t>(atlas_w)) + static_cast<size_t>(rect->X + x)) * 4U;
+                    core::at(rgba, at) = 255U;
+                    core::at(rgba, at + 1) = 255U;
+                    core::at(rgba, at + 2) = 255U;
+                    core::at(rgba, at + 3) = tile_alpha(static_cast<Tile>(tile), x, y);
+                }
+            }
+            TileUv& uv = core::at(new_frontend_draw_state().tiles_, tile);
+            atlas->CalcCustomRectUV(rect, &uv.uv0, &uv.uv1);
+            uv.texels = static_cast<float>(rect->Width);
+        }
+        // (the display face's big sizes worn - the list's and the titles'; the small ones stay clean for reading)
+        for (int i = 0; i < kBakeCount; ++i) {
+            const Baked& baked = core::at(new_frontend_draw_state().baked_, i);
+            if (baked.face == Face::kDisplay && core::at(kBakes, i).css >= kLevelType - 0.5F && core::at(stored_faces(), 0).ok) {
+                wear_glyphs(baked.font, baked.em_px_, new_frontend_draw_state().wear_, rgba, atlas_w);
+            }
+        }
+    }
     get_log("new front end: fonts for scale %.2f - atlas %dx%d", scale, atlas->TexWidth, atlas->TexHeight);
     return all;
 }

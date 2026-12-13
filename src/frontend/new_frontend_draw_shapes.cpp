@@ -18,6 +18,7 @@
 #include "base/maths/rect.h"
 #include "base/maths/vec2.h"
 #include "frontend/new_frontend_draw_internal.h"
+#include "frontend/new_frontend_style.h"
 #include "base/maths/trig.h"
 
 namespace frontend::new_frontend::paint {
@@ -52,16 +53,16 @@ void get_cut(ImDrawList* dl, const maths::Rect& box, Slant slant, ImU32 colour)
     dl->AddConvexPolyFilled(points.data(), 4, colour);
 }
 
-// The vertices added since `start` turned by `radians` about `pivot` and moved by `offset` - the row's
-// translateX(24px) rotate(-3deg) about its left centre.
-void xform(ImDrawList* dl, int start, maths::Vec2 pivot, float radians, maths::Vec2 offset)
+// The vertices added since `start` turned by `radians` and grown by `scale` about `pivot` and moved by `offset` - the
+// row's translateX(24px) rotate(-3deg) about its left centre.
+void xform(ImDrawList* dl, int start, maths::Vec2 pivot, float radians, maths::Vec2 offset, float scale)
 {
     const float px = pivot.x;
     const float py = pivot.y;
     const float dx = offset.x;
     const float dy = offset.y;
-    const float cosine = maths::runtime32::cos(radians);
-    const float sine = maths::runtime32::sin(radians);
+    const float cosine = maths::runtime32::cos(radians) * scale;
+    const float sine = maths::runtime32::sin(radians) * scale;
     // (a span over the vertices rather than core::at on the ImVector: MSVC 14.51's optimiser crashes on that loop)
     const std::span<ImDrawVert> vertices(dl->VtxBuffer.Data, static_cast<std::size_t>(dl->VtxBuffer.Size));
     for (ImDrawVert& vertex : vertices.subspan(static_cast<std::size_t>(start))) {
@@ -188,16 +189,23 @@ void scrim(ImDrawList* dl, const TickCycle& frame, const Art& art, ArtLook look)
         dl->PopTextureID();
     }
     const float dark = 0.8F * alpha;
+    const uint32_t ground = style::skin().ground;
     dl->AddRectFilled(ImVec2(frame.get_x(0.0F), frame.get_y(0.0F)),
-                      ImVec2(frame.get_x(kColumn), frame.get_y(kDesignHeight)), get_col(kGround, dark));
+                      ImVec2(frame.get_x(kColumn), frame.get_y(kDesignHeight)), get_col(ground, dark));
     dl->AddRectFilledMultiColor(ImVec2(frame.get_x(kColumn), frame.get_y(0.0F)),
-                                ImVec2(frame.get_x(x1), frame.get_y(kDesignHeight)), get_col(kGround, dark),
-                                get_col(kGround, 0.0F), get_col(kGround, 0.0F), get_col(kGround, dark));
+                                ImVec2(frame.get_x(x1), frame.get_y(kDesignHeight)), get_col(ground, dark),
+                                get_col(ground, 0.0F), get_col(ground, 0.0F), get_col(ground, dark));
+    // (round GAMEUI: the column is grip tape - grit and a halftone wash over the dark)
+    column_surface(dl, frame, alpha);
 }
 
 // The whole screen's art (full-bleed), the words' shade at the foot, the column's scrim.
 void backdrop(ImDrawList* dl, const TickCycle& frame, const Art& art, float pan)
 {
+    // (round GAMEUI: a still screen's art drifts slowly - the idle life; a panning one keeps its pan)
+    if (pan <= 0.0F) {
+        pan = style::drift();
+    }
     art_box(dl, art,
             {.x0 = frame.get_x(0.0F),
              .y0 = frame.get_y(0.0F),

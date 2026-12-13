@@ -50,6 +50,7 @@ constexpr float kRowFitSlack = 10.0F;
 constexpr float kLabelValueGap = 24.0F;
 constexpr float kListHintsGap = 12.0F;
 constexpr float kDividerRuleGap = 6.0F; // a divider row's rule over the row's foot
+constexpr float kDividerStickerRise = 34.0F; // (its sticker's top above the row's foot: it sits on the rule)
 constexpr float kTagRaise = 0.12F; // a row's tag sits this fraction of the text size above its baseline
 
 // A colour menu's slider track: the value a track without a colour starts at, a full turn of hue, the fill and the
@@ -156,7 +157,7 @@ void colour_track(Ctx& ctx, const mirror::View& v, const mirror::Row& row, bool 
         ctx.dl->AddRectFilled(ImVec2(px0, py0), ImVec2(px1, py1), get_col(kRule));
         ctx.dl->AddRectFilled(ImVec2(px0, py0),
                               ImVec2(px0 + ((px1 - px0) * std::clamp(row.track_at_, 0.0F, 1.0F)), py1),
-                              get_col(selected ? Menu::kHouseYellow : kTrackFillIdle));
+                              get_col(selected ? accent() : kTrackFillIdle));
     }
     ctx.dl->AddRect(ImVec2(px0, py0), ImVec2(px1, py1), get_col(kOpaqueBlack, kTrackOutlineAlpha), 0.0F, 0,
                     std::max(1.0F, ctx.f->current_s(1.0F)));
@@ -169,7 +170,7 @@ void colour_track(Ctx& ctx, const mirror::View& v, const mirror::Row& row, bool 
         ctx.dl->AddRectFilled(ImVec2(mx - half - 1.0F, top - 1.0F), ImVec2(mx + half + 1.0F, bottom + 1.0F),
                               get_col(kOpaqueBlack));
         ctx.dl->AddRectFilled(ImVec2(mx - half, top), ImVec2(mx + half, bottom),
-                              get_col(selected ? Menu::kHouseYellow : kMarkerIdle));
+                              get_col(selected ? accent() : kMarkerIdle));
     }
 }
 
@@ -178,7 +179,7 @@ void colour_track(Ctx& ctx, const mirror::View& v, const mirror::Row& row, bool 
 void draw_row_value(Ctx& ctx, const RowStyle& rs, Style& value, const mirror::Row& row, float top, bool selected,
                     bool under)
 {
-    value.colour = selected ? Menu::kHouseYellow : kMuted;
+    value.colour = selected ? accent() : kMuted;
     if (under) {
         const float line_top = top + rs.row_pad_top_ + (rs.name.css * rs.line_height_);
         draw_text(ctx.dl, value, *ctx.f,
@@ -269,7 +270,7 @@ void draw_editor_value(Ctx& ctx, const mirror::View& v, float left, float bottom
 {
     const mirror::Row* sel = v.selected >= 0 ? &core::at(v.rows, v.selected) : nullptr;
     if (sel && !sel->value.empty()) {
-        Style label_style = mono12(Menu::kHouseYellow, false);
+        Style label_style = mono12(accent(), false);
         label_style.css = kLabelTextSize;
         draw_text(ctx.dl, label_style, *ctx.f,
                   {.x = ctx.f->get_x(left),
@@ -331,8 +332,10 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
             continue;
         }
         const mirror::Row& row = core::at(v.rows, i);
+        const int order = i - static_cast<int>(first) + 1;
         get_row(ctx, rs, top, nullptr, row.label.c_str(),
-                {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
+                {.amount = tracker.row_amount(i), .cut = accent(), .dim = !row.focusable, .order = order});
+        const int value_start = ctx.dl->VtxBuffer.Size;
         if (!row.value.empty()) {
             draw_row_value(ctx, rs, value, row, top, i == v.selected, layout.values_under);
         }
@@ -351,6 +354,7 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
                 colour_track(ctx, v, row, i == v.selected, {.left = x0, .right = x1}, top + (row_h * kHalf));
             }
         }
+        enter_since(ctx, value_start, order);
         if (row.focusable && top >= list_top - 1.0F && top + row_h <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kColumnInner + kRowHitOverhang, top + row_h);
         }
@@ -360,9 +364,15 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     // The right: the hints, the screen's other words, the selected item (its value under it), the title as the kicker.
     const float left = kRight;
     const float right = 1240.0F;
-    float bottom = get_hints(ctx, {text_tools::kHintSelect, text_tools::kHintChange, text_tools::kHintBack},
-                             {.left = left, .right = right}, kHintsBottom) -
-                   kListHintsGap;
+    // (round BATCH11: Left Right Change only for a row they change - Row::adjustable; a switch row that Accept flips,
+    // CAREER RULES', said A Select and Left Right Change, which did nothing)
+    const bool adjustable = v.selected >= 0 && core::at(v.rows, v.selected).adjustable;
+    std::vector<std::string> hints = {text_tools::kHintSelect};
+    if (adjustable) {
+        hints.emplace_back(text_tools::kHintChange);
+    }
+    hints.emplace_back(text_tools::kHintBack);
+    float bottom = get_hints(ctx, hints, {.left = left, .right = right}, kHintsBottom) - kListHintsGap;
     if (v.has_colour_) {
         // The colour chosen, as the skater shows it, with its numbers.
         const float swatch_top = bottom - 30.0F;
@@ -387,7 +397,7 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     }
     const mirror::Row* sel = v.selected >= 0 ? &core::at(v.rows, v.selected) : nullptr;
     if (sel && !sel->value.empty()) {
-        Style label_style = mono12(Menu::kHouseYellow, false);
+        Style label_style = mono12(accent(), false);
         label_style.css = kLabelTextSize;
         const float top = bottom - (13.0F * 1.3F);
         draw_text(ctx.dl, label_style, *ctx.f,
@@ -396,9 +406,9 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
         bottom = top - kSelectedValueGap;
     }
     const float name_top = big_name(ctx, v.big_name_, 96.0F, {.left = left, .right = right}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
     get_kicker(ctx, v.title.empty() ? std::string(text_tools::kTitleMenu) : v.title,
-               {.x = left, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+               {.x = left, .y = name_top - kKickerGap}, {.colour = accent()});
     if (!v.lines.empty()) {
         paragraphs(ctx, v.lines, {.left = left, .right = right}, {.top = kColumnLeft, .lines = kPlainTextLines});
     }
@@ -499,7 +509,7 @@ void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     const float combo_right = kColumnLeft + kComboColumn;
     const float trick_left = combos ? combo_right + kTrickColumnGap : kColumnLeft + kTrickColumnGap;
     // The headings.
-    Style heading = mono12(Menu::kHouseYellow);
+    Style heading = mono12(accent());
     const float heading_top = rule + kTricksHeadingDrop;
     const float heading_base = datum(heading, f, f.get_y(heading_top), kTextLineHeight);
     if (combos) {
@@ -554,7 +564,7 @@ void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
             const float bar_right = kColumnLeft + ((kColumnRight - kColumnLeft) * amount);
             ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kTricksBarInset)),
                                   ImVec2(f.get_x(bar_right), f.get_y(top + kTricksRowHeight - kTricksBarInset)),
-                                  get_col(Menu::kHouseYellow));
+                                  get_col(accent()));
         }
         const uint32_t ink = get_mix(row.focusable ? kPaper : kMuted2, kGround, amount);
         name.colour = ink;
@@ -622,7 +632,10 @@ void pause_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width
         }
         const mirror::Row& row = core::at(v.rows, i);
         get_row(ctx, rs, top, nullptr, row.label.c_str(),
-                {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
+                {.amount = tracker.row_amount(i),
+                 .cut = accent(),
+                 .dim = !row.focusable,
+                 .order = i - static_cast<int>(first) + 1});
         if (row.focusable && top >= list_top - 1.0F && top + row_h <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kColumnInner + kRowHitOverhang, top + row_h);
         }
@@ -693,21 +706,21 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
         if (top < list_top - row_h || top > list_bottom) {
             continue;
         }
+        const int order = i - static_cast<int>(first) + 1;
         if (row.heading) {
-            // (a divider: its words in mono over a rule, no key - the goals screen's group heading)
-            Style note = mono12(kMuted2);
-            note.upper = true;
-            const float base = datum(note, *ctx.f,
-                                     ctx.f->get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kDividerRuleGap - 4.0F),
-                                     kTextLineHeight);
-            draw_text(ctx.dl, note, *ctx.f, {.x = ctx.f->get_x(rs.text_x_), .y = base}, row.label.c_str());
+            // (a divider: a section's sticker slapped over a rule, no key - round GAMEUI; was the goals screen's mono
+            // group heading)
+            const int start = ctx.dl->VtxBuffer.Size;
             const float rule_y = ctx.f->get_y(top + row_h - kDividerRuleGap);
             ctx.dl->AddLine(ImVec2(ctx.f->get_x(kColumnLeft), rule_y), ImVec2(ctx.f->get_x(kColumnInner), rule_y),
                             get_col(kRule), 1.0F);
+            sticker(ctx, row.label.c_str(), {.x = rs.text_x_, .y = top + row_h - kDividerStickerRise}, 0.0F, 1.0F);
+            enter_since(ctx, start, order);
             continue;
         }
         get_row(ctx, rs, top, nullptr, row.label.c_str(),
-                {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
+                {.amount = tracker.row_amount(i), .cut = accent(), .dim = !row.focusable, .order = order});
+        const int tag_start = ctx.dl->VtxBuffer.Size;
         if (!row.tag.empty()) {
             const Style tag = mono12(kMuted2);
             const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top + rs.row_pad_top_), rs.line_height_);
@@ -716,6 +729,7 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
             draw_text(ctx.dl, tag, *ctx.f, {.x = x, .y = base - ctx.f->current_s(rs.name.css * kTagRaise)},
                       row.tag.c_str());
         }
+        enter_since(ctx, tag_start, order);
         if (row.focusable && top >= list_top - 1.0F && top + row_h <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kColumnInner + kRowHitOverhang, top + row_h);
         }
@@ -755,8 +769,8 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
                     core::at(spans, resume_hint).second + kResumeHitPad, kHintsBottom + kResumeHitPad);
     }
     const float name_top = big_name(ctx, v.big_name_, 120.0F, {.left = left, .right = right}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
-    get_kicker(ctx, v.kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow, .alpha = 1.0F});
+                                    {.amount = 0.0F, .colour = accent()});
+    get_kicker(ctx, v.kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = accent(), .alpha = 1.0F});
 }
 
 // The on-screen keyboard restyled (Kind::Keyboard): the text typed big under the title, the keys as rows of mono boxes
@@ -791,12 +805,12 @@ void keyboard_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_widt
     const float cursor_x = entry_x + get_measure(typed_style, *ctx.f, typed.c_str()) + ctx.f->current_s(4.0F);
     ctx.dl->AddRectFilled(ImVec2(cursor_x, ctx.f->get_y(entry_top + kCursorTop)),
                           ImVec2(cursor_x + ctx.f->current_s(kCursorWidth), ctx.f->get_y(entry_top + kCursorBottom)),
-                          get_col(Menu::kHouseYellow));
+                          get_col(accent()));
     const float line = entry_top + 72.0F + 10.0F;
     ctx.dl->AddRectFilled(
         ImVec2(ctx.f->get_x(kColumnLeft), ctx.f->get_y(line)),
         ImVec2(ctx.f->get_x(kColumnRight), ctx.f->get_y(line) + std::max(1.0F, ctx.f->current_s(kEntryRuleThickness))),
-        get_col(Menu::kHouseYellow));
+        get_col(accent()));
     // The keys.
     Style key = mono12(kPaper, false);
     key.css = kKeyTextSize;
@@ -812,7 +826,7 @@ void keyboard_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_widt
             const bool sel = ints::as_signed(row) == v.key_row_ && ints::as_signed(k) == v.key_col_;
             ctx.dl->AddRectFilled(ImVec2(ctx.f->get_x(x), ctx.f->get_y(top)),
                                   ImVec2(ctx.f->get_x(x + w), ctx.f->get_y(top + key_height)),
-                                  sel ? get_col(Menu::kHouseYellow) : get_col(kGround, kKeyFillAlpha));
+                                  sel ? get_col(accent()) : get_col(kGround, kKeyFillAlpha));
             ctx.dl->AddRect(ImVec2(ctx.f->get_x(x), ctx.f->get_y(top)),
                             ImVec2(ctx.f->get_x(x + w), ctx.f->get_y(top + key_height)), get_col(kRule), 0.0F, 0,
                             std::max(1.0F, ctx.f->current_s(1.0F)));

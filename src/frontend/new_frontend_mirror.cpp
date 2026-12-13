@@ -194,8 +194,8 @@ const char* pause_label(uint32_t item_id, bool goal_active)
     if (item_id == name_hash("menu_retry_goal")) {
         return goal_active ? text_tools::kRetryGoal : text_tools::kRetryLastGoal;
     }
-    // (the overlay's own items - menu_newfe_restart, menu_newfe_options - are made with these words already; the rest
-    // keep the game's text: TEXT MESSAGES, VIEW GOALS, END CURRENT RUN...)
+    // (the overlay's own items - menu_newfe_restart, menu_newfe_options - are made with these words already; the game's
+    // own said shorter - round GAMEUI; the rest keep the game's text: TEXT MESSAGES...)
     static const auto kLabels = std::to_array<std::pair<uint32_t, const char*>>({
         {name_hash("menu_continue"), text_tools::kResume},
         {name_hash("menu_newfe_restart"), text_tools::kRestart},
@@ -206,6 +206,13 @@ const char* pause_label(uint32_t item_id, bool goal_active)
         {name_hash("menu_level_editor"), text_tools::kPauseLevelEditor},
         {name_hash("menu_newfe_options"), text_tools::kPauseOptions},
         {name_hash("menu_skateshop"), text_tools::kQuitToMenu},
+        {name_hash("menu_end_run"), text_tools::kEndRun},
+        {name_hash("menu_end_high_score_run"), text_tools::kEndRun},
+        {name_hash("menu_retry_high_score_run"), text_tools::kRetryGoal},
+        {name_hash("menu_start_high_score_run"), text_tools::kStartRun},
+        {name_hash("menu_end_current_goal"), text_tools::kEndGoal},
+        {name_hash("menu_change_pro"), text_tools::kChangeSkater},
+        {name_hash("menu_quit"), text_tools::kQuit},
     });
     for (const auto& [id, label] : kLabels) {
         if (id == item_id) {
@@ -1140,16 +1147,23 @@ bool Tracker::tick_frame(const View& now, float dt)
             if (seen_ >= (now.kind == Kind::kFreeze ? 1 : kFramesToShow)) {
                 up_dir_ = true;
                 rows_.clear();
+                opened_ = 0.0F;
+                ++opens_;
             }
         }
         if (up_dir_) {
             if (now.key != camera_view_.key || now.kind != camera_view_.kind) {
                 rows_.clear();
+                if (!camera_view_.rows.empty() || camera_view_.kind != Kind::kNone) {
+                    opened_ = 0.0F;
+                    ++opens_;
+                }
             }
             camera_view_ = now;
         }
     }
     if (up_dir_) {
+        opened_ += dt;
         rows_.resize(camera_view_.rows.size());
         for (size_t i = 0; i < rows_.size(); ++i) {
             core::at(rows_, i).tick(ints::as_signed(i) == camera_view_.selected, dt);
