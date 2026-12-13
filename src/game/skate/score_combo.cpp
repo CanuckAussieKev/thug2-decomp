@@ -26,6 +26,7 @@
 #include "engine/net/net_client.h"
 #include "game/online/net_game_state.h"
 #include "game/rider/rider.h"
+#include "game/skate/career_hud.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/skate_module_calls.h"
 #include "wire/skater_messages.h"
@@ -291,6 +292,9 @@ void PointTally::place_balance_gauge(bool on, float lean, bool manual)
     x = left ? x - meter_offset_.x() : x + meter_offset_.x();
     arrow->change_location(static_cast<float>(x), static_cast<float>(y), true);
     arrow->set_sprite_rotation(-meter_rotation_, true);
+    // (round CAREERHUD) a ported career's meter drawn as its source game drew it: its parts placed about the meter's
+    // middle (career_hud.h end_circles - THPS3's)
+    career_hud::place_meter_parts(meter, lean, left ? -meter_offset_.x() : meter_offset_.x(), meter_offset_.y(), manual);
 }
 
 // 0x00563370
@@ -362,6 +366,11 @@ void PointTally::tick_frame()
         size = 1.0F;
     } else if (size < 0.0F) {
         size = 0.0F;
+    }
+    // (round CAREERHUD) a ported career's special meter of segments (career_hud.h special_segments - THPS3's): the
+    // bar is then its end, left as it is
+    if (career_hud::show_special_segments(size, special_active_)) {
+        return;
     }
     frontend::UiWidget* element = bar.get_pull(); // (no check: as the original)
     element->change_scale(size, element->shown().scale_y_, false, false);

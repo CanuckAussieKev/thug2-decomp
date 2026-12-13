@@ -24,6 +24,7 @@
 #include "game/online/net_game_state.h"
 #include "game/rider/rider.h"
 #include "game/skate/career.h"
+#include "game/skate/career_hud.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/score_internal.h"
 #include "engine/gfx/viewport_list.h"
@@ -219,14 +220,15 @@ void PointTally::escape_spaces(std::span<char> out, const char* text)
 // 0x005612D0
 void PointTally::set_special_bar_colors()
 {
-    script::Array* colors = script::fetch_list(kSpecialBarColors);
+    // (round CAREERHUD: a ported career's own - its HUD profile's -, else THUG2's)
+    script::Array* colors = career_hud::special_bar_colors();
     for (uint32_t i = 0; i < 3; ++i) {
         auto* color = colors->array_at(i);
         for (uint32_t channel = 0; channel < 4; ++channel) {
             core::at(core::at(bar_colors_, i), channel) = static_cast<uint8_t>(color->fetch_part(channel));
         }
     }
-    special_rate_ = script::fetch_float(kSpecialBarInterpolatorRate);
+    special_rate_ = career_hud::special_bar_rate();
 }
 
 // 0x00561360
@@ -314,7 +316,7 @@ void PointTally::dispatch_trick_sequence(bool clear)
 // 0x00561730
 void PointTally::setup_balance_meter()
 {
-    script::Struct* info = script::read_sub_struct(kBalanceMeterInfo);
+    script::Struct* info = career_hud::balance_meter_info(); // (round CAREERHUD: a ported career's own, else THUG2's)
     script::Array* arrows = nullptr;
     info->fetch_list(kArrowPositions, &arrows, 0);
     arrow_count_ = static_cast<int>(arrows->extent()); // (no check: as the original)

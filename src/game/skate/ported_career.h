@@ -82,6 +82,8 @@ namespace ported_career {
 // begins (a new career starts with THUG2's as they are), kept in its file, and THUG2's put back when it ends - a binding
 // to a brought trick never reaches THUG2's modes.
 [[nodiscard]] script::Array* career_tricks();
+// The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
+[[nodiscard]] script::Struct* active_entry();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race

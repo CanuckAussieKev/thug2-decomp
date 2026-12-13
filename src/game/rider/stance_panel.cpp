@@ -11,6 +11,7 @@
 #include "engine/ui/screen_element_manager.h"
 #include "engine/ui/sprite_element.h"
 #include "game/rider/rider.h"
+#include "game/skate/career_hud.h"
 #include "engine/objects/car_physics.h"
 #include "engine/objects/node_components.h"
 #include "engine/objects/entity.h"
@@ -89,7 +90,20 @@ void RiderStanceDisplay::tick_frame()
         panel->change_opacity(0.0F, true);
         return;
     }
-    core::down_cast<frontend::ImageWidget>(panel)->set_texture(core::at(kStanceTextures, stance));
+    // (round CAREERHUD) a ported career's stance pictures (career_hud.h: its source game's - none hides the panel - and
+    // the word under the picture, its child, where the game had one)
+    uint32_t texture = core::at(kStanceTextures, stance);
+    uint32_t word = 0;
+    if (modules::career_hud::stance_textures(stance, &texture, &word)) {
+        if (texture == 0U) {
+            panel->change_opacity(0.0F, true);
+            return;
+        }
+        if (auto* child = core::down_cast<frontend::ImageWidget>(panel->eldest().get_pull()); child != nullptr && word != 0U) {
+            child->set_texture(word);
+        }
+    }
+    core::down_cast<frontend::ImageWidget>(panel)->set_texture(texture);
     panel->change_opacity(1.0F, true);
 }
 

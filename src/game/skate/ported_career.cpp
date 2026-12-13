@@ -47,6 +47,7 @@
 #include "game/rider/trick_component.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
+#include "game/skate/career_hud.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/preload_cfuncs.h"
@@ -686,6 +687,7 @@ void end_active()
     s.thug2.tricks->get_clear();
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     unload_pictures(); // (round GOALTRICKS 2)
+    modules::career_hud::refresh(); // (round CAREERHUD: THUG2's HUD data back)
     if (s.no_walking) {
         if (!s.thug2_no_walking) {
             modules::Skate::sole()->career()->un_set_global_flag(no_walking_flag());
@@ -714,6 +716,8 @@ uint32_t flag_param(script::Struct* params)
 uint32_t active_career() { return state().career; }
 
 script::Array* career_tricks() { return state().career != 0U ? career_tricks_list() : nullptr; }
+
+script::Struct* active_entry() { return state().career != 0U ? career_entry(state().career) : nullptr; }
 
 namespace {
 
@@ -1140,6 +1144,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
+    modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
 }
 
@@ -1725,6 +1730,7 @@ void register_script_functions()
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
         {.name = "PortedCareer_StatNames", .function = &cfunc_stat_names}, // (round CAREERPHYSICS)
+        {.name = "PortedCareer_HudScript", .function = &modules::career_hud::cfunc_hud_script}, // (round CAREERHUD)
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
