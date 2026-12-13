@@ -5,11 +5,16 @@
 //
 //   node tools/compat/col_two_sided_audit.ts <folder> [<folder>...] [--json <file>]
 //   node tools/compat/col_two_sided_audit.ts --compare <before folder> <after folder> [--objects]
+//   node tools/compat/col_two_sided_audit.ts --sides <source folder> <port folder> [--objects] [--json <file>]
 //
 // A folder is a converter's staging output (levels\<x>\<x>.col.xbx, plus <x>_network.col.xbx / <x>_outside_career.col.xbx
 // variants, counted on their own) or any folder holding such level folders (THUG2's Data\levels). Per file: collidable
 // faces and two-sided pairs. --compare: per level the pairs that exist before and not after (an object's pair lost a
-// side), with the objects named under --objects. Read only.
+// side), with the objects named under --objects. --sides (round ONESIDED): every surface the source has two-sided (both
+// windings collidable, found across the whole file in world positions) and what the port made of it - kept, one-sided
+// (one winding left: the skater passes one way) or gone; the source is the same converter's `--compat none` output (face
+// for face THPS4's / THUG1's ... own), a port's scoped variants (_network, _outside_career) are compared with its main
+// file's source. Read only.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -63,6 +68,85 @@ export function colFiles(folder: string): Map<string, string> {
     return found;
 }
 
+// --- --sides: what became of the source's two-sided surfaces (round ONESIDED) ------------------------------------------
+// The game's line test meets a face only from its front (render::ray_hits_triangle 0x0040B420; THPS4's 0x0041CFA0 is the
+// same test - a determinant below 1e-5 is no hit - and its loader 0x0046C750 adds no faces), so a surface stops the
+// skater from both sides only when both windings are there and collidable (0x10 not set: every feeler skips 0x10).
+// The pair is looked for in the whole file, world positions, across objects: a curtain's back may be another object.
+
+const BLOCKS = (f: thug2Col.Face): boolean => (f[0] & thug2Col.FACE_NON_COLLIDABLE) === 0;
+
+// A triangle's corners as a cyclic order of positions from its smallest corner on (`reverse`: the other winding).
+function worldKey(corners: string[], reverse: boolean): string {
+    const c = reverse ? [...corners].reverse() : corners;
+    const start = c.indexOf([...c].sort()[0]!);
+    return [...c.slice(start), ...c.slice(0, start)].join(";");
+}
+
+export interface SideFace {
+    object: number;
+    face: number;
+    flags: number;
+}
+
+/** Every face of a collision file by its corners (one winding): where it is, and whether it blocks. */
+export function facesByCorners(col: thug2Col.ColFile): Map<string, SideFace[]> {
+    const out = new Map<string, SideFace[]>();
+    for (const o of col.objects) {
+        o.faces.forEach((f, i) => {
+            const corners = [f[2], f[3], f[4]].map((v) => (o.verts[v] ?? []).map((x) => x.toFixed(3)).join(","));
+            if (new Set(corners).size < 3) return; // (a degenerate face: no surface, no side)
+            const key = worldKey(corners, false);
+            const list = out.get(key) ?? [];
+            list.push({ object: o.checksum, face: i, flags: f[0] });
+            out.set(key, list);
+        });
+    }
+    return out;
+}
+
+const reverseKey = (key: string): string => worldKey(key.split(";"), true);
+const blocking = (list: SideFace[] | undefined): boolean =>
+    (list ?? []).some((s) => BLOCKS([s.flags, 0, 0, 0, 0] as thug2Col.Face));
+
+export interface SidesResult {
+    twoSided: number; // the source's two-sided surfaces (both windings collidable)
+    kept: number; // ... still two-sided in the port
+    oneSided: number; // ... with one side left: a skater passes one way
+    gone: number; // ... with neither side collidable (no collision there at all)
+    rows: { key: string; objects: number[]; left: "front" | "back" | "none"; flags: number[] }[]; // one-sided ones
+}
+
+/** The source's two-sided surfaces and what the port made of them. */
+export function compareSides(source: thug2Col.ColFile, port: thug2Col.ColFile): SidesResult {
+    const a = facesByCorners(source);
+    const b = facesByCorners(port);
+    const r: SidesResult = { twoSided: 0, kept: 0, oneSided: 0, gone: 0, rows: [] };
+    for (const [key, list] of a) {
+        const back = reverseKey(key);
+        if (back <= key && a.has(back) && back !== key) continue; // (each surface once: from its smaller key)
+        if (!blocking(list) || !blocking(a.get(back))) continue;
+        r.twoSided++;
+        const front = blocking(b.get(key));
+        const rear = blocking(b.get(back));
+        if (front && rear) r.kept++;
+        else if (front || rear) {
+            r.oneSided++;
+            const all = [...(b.get(key) ?? []), ...(b.get(back) ?? []), ...list, ...(a.get(back) ?? [])];
+            r.rows.push({
+                key,
+                objects: [...new Set(all.map((s) => s.object))],
+                left: front ? "front" : "back",
+                flags: [...(b.get(key) ?? []), ...(b.get(back) ?? [])].map((s) => s.flags),
+            });
+        } else r.gone++;
+    }
+    return r;
+}
+
+// A port's collision file's source counterpart: a scoped variant (<x>_network, <x>_outside_career) is made from <x>.
+export const sourceName = (name: string): string => name.replace(/_(network|outside_career)(\.col\.xbx)$/i, "$2");
+
 const total = (m: Map<number, ObjectCount>): ObjectCount =>
     [...m.values()].reduce((a, c) => ({ solid: a.solid + c.solid, pairs: a.pairs + c.pairs }), { solid: 0, pairs: 0 });
 
@@ -70,9 +154,45 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     const { values, positionals } = parseArgs({
         args: [...argv],
         allowPositionals: true,
-        options: { compare: { type: "boolean" }, objects: { type: "boolean" }, json: { type: "string" } },
+        options: {
+            compare: { type: "boolean" },
+            sides: { type: "boolean" },
+            objects: { type: "boolean" },
+            json: { type: "string" },
+        },
     });
     const read = (file: string): thug2Col.ColFile => thug2Col.readCol(fs.readFileSync(file), file);
+    if (values.sides) {
+        const [a, b] = positionals;
+        if (!a || !b) throw new Error("--sides <source> <port>");
+        const source = colFiles(a);
+        const sum = { twoSided: 0, kept: 0, oneSided: 0, gone: 0 };
+        const table: Record<string, Omit<SidesResult, "rows"> & { objects: Record<string, number> }> = {};
+        for (const [name, file] of colFiles(b)) {
+            const src = source.get(sourceName(name));
+            if (src === undefined) continue;
+            const r = compareSides(read(src), read(file));
+            const byObject: Record<string, number> = {};
+            for (const row of r.rows) {
+                const k = row.objects.map((o) => o.toString(16).padStart(8, "0")).join("+");
+                byObject[k] = (byObject[k] ?? 0) + 1;
+            }
+            table[name] = { twoSided: r.twoSided, kept: r.kept, oneSided: r.oneSided, gone: r.gone, objects: byObject };
+            for (const k of ["twoSided", "kept", "oneSided", "gone"] as const) sum[k] += r[k];
+            if (r.twoSided && (r.oneSided || r.gone || values.objects)) {
+                console.log(
+                    `${name}: ${r.twoSided} two-sided in the source - kept ${r.kept}, one-sided ${r.oneSided}, gone ${r.gone}`,
+                );
+                if (values.objects)
+                    for (const [k, n] of Object.entries(byObject)) console.log(`    one-sided ${n}: ${k}`);
+            }
+        }
+        console.log(
+            `total: ${sum.twoSided} two-sided surfaces in the source - kept ${sum.kept}, one-sided ${sum.oneSided}, gone ${sum.gone}`,
+        );
+        if (values.json) fs.writeFileSync(values.json, `${JSON.stringify(table, null, 1)}\n`);
+        return 0;
+    }
     if (values.compare) {
         const [a, b] = positionals;
         if (!a || !b) throw new Error("--compare <before> <after>");
