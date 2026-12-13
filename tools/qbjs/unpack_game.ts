@@ -26,7 +26,7 @@
 // A .qb that doesn't translate is an error (listed; the exit code 1): the game reads no .qb - that file isn't loaded. <game>\thug2-decomp-backup\
 // unpacked.json lists what was moved and made, for --restore.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { make as makeSurfaceMaps } from "../pbr_maps/pbr_maps.ts";
@@ -69,6 +69,28 @@ function scriptFolders(root: string): string[] {
                 statSync(join(root, name)).isDirectory(),
         ),
     ];
+}
+
+// (round BATCH7) The folders of a source game's own scripts a converter stages in its folder's careers for the content
+// pipeline (each careers/<id>.json's trick_set.scripts - menu_level/career_tricks.ts makes the career's trick set from
+// them): another game's .qb files the game never loads, so not THUG2 scripts to unpack. Lower case, each ending in the
+// path separator.
+export function careerSourceScripts(folder: string): string[] {
+    const careers = join(folder, "careers");
+    if (!existsSync(careers) || !statSync(careers).isDirectory()) return [];
+    const out: string[] = [];
+    for (const name of readdirSync(careers)) {
+        if (!/\.json$/i.test(name)) continue;
+        let scripts: unknown;
+        try {
+            scripts = (JSON.parse(readFileSync(join(careers, name), "utf8")) as { trick_set?: { scripts?: unknown } })
+                .trick_set?.scripts;
+        } catch {
+            continue; // (not a career's json)
+        }
+        if (typeof scripts === "string" && scripts) out.push(`${join(careers, scripts).toLowerCase()}${sep}`);
+    }
+    return out;
 }
 
 // A .qb's TypeScript with its manifest line; null when it doesn't translate. `source`: its name in the runtime
@@ -278,8 +300,10 @@ export function unpack(
     // The loose .qb files: Data's and the overlays', each a .ts where it was - its text as tokens too (but a loose
     // file an archive's copy replaces below, and the check's).
     for (const folder of scriptFolders(root)) {
+        const sources = careerSourceScripts(join(root, folder));
         for (const path of walk(join(root, folder))) {
             if (!/\.qb$/i.test(path) || path.toLowerCase().startsWith(pre.toLowerCase())) continue;
+            if (sources.some((s) => path.toLowerCase().startsWith(s))) continue; // (a source game's, left as it is)
             const name = relative(join(root, folder), path).replace(/\//g, "\\").toLowerCase();
             const source = `${folder}\\${name}`;
             // (Anteara Mod - the overlay's anteara folder - is English only: its text stays in its scripts)

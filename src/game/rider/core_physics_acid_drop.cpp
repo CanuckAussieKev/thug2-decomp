@@ -29,6 +29,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/rider/rider_shared.h"
+#include "game/skate/career_moves.h"
 #include "base/core/checksums.h"
 #include "engine/render/coll_obj.h"
 #include <gsl/pointers>
@@ -116,6 +117,10 @@ bool SkaterPhysicsModule::hits_drop_wall(render::ProbeRay& feeler, const maths::
 bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, const maths::Vec4* last_position,
                                          maths::Vec4* velocity, AcidDrop* drop)
 {
+    // NOT ORIGINAL (round CAREERMOVES): no acid drop in a ported career whose game had none (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kAcidDrop)) {
+        return false;
+    }
     // Looking along the horizontal velocity (walking: the walking direction).
     maths::Vec4 direction{};
     if (thaw_bmx::live_now(this)) {
@@ -473,6 +478,11 @@ bool SkaterPhysicsModule::find_transfer_target(maths::Vec4* look, maths::Vec4* n
 // 0x00505F70
 bool SkaterPhysicsModule::try_spine_transfer()
 {
+    // NOT ORIGINAL (round CAREERMOVES): no spine (or hip) transfer in a ported career whose game had none
+    // (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kSpineTransfer)) {
+        return false;
+    }
     // The skater's up, flattened and normalised (the wall's way out), and the way back down the wall: against the
     // velocity, turned a quarter round about the horizontal across the wall.
     objects::GameEntity* object = object_of(this);

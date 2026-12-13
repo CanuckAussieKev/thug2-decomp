@@ -1,0 +1,297 @@
+// NOT ORIGINAL - a skater profile as one record (game/skate/career_profile.h).
+
+#include "game/skate/career_profile.h"
+
+#include <cstdint>
+#include <vector>
+
+#include "base/core/checksums.h"
+#include "engine/gfx/face_texture.h"
+#include "engine/gfx/model_appearance.h"
+#include "engine/memory/manager.h"
+#include "engine/objects/entity.h"
+#include "engine/script/context.h"
+#include "engine/script/cscript.h"
+#include "engine/script/names.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/struct_buffer.h"
+#include "game/skate/profile_manager.h"
+#include "game/skate/skater_profile_cfuncs.h"
+#include "platform/run_log.h"
+
+namespace career_profile {
+
+namespace {
+
+uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+const uint32_t kSkaters = name_hash("skaters");
+const uint32_t kCurrent = name_hash("current");
+const uint32_t kLayerInfos = name_hash("layer_infos");
+const uint32_t kLayerInfosGlobal = name_hash("edit_graphic_layer_infos");
+const uint32_t kAppearance = name_hash("appearance");
+const uint32_t kFaceTexture = name_hash("FaceTexture");
+const uint32_t kInfo = name_hash("info");
+const uint32_t kSkater = name_hash("skater");
+const uint32_t kName = name_hash("name");
+const uint32_t kTrickMapping = name_hash("trick_mapping");
+const uint32_t kSpecials = name_hash("specials");
+const uint32_t kTrickSlot = name_hash("trickslot"); // a special slot's key combo
+const uint32_t kTrickName = name_hash("trickname"); // a special slot's trick
+const uint32_t kUnassigned = name_hash("Unassigned"); // an empty special slot (RiderIdentity::SpecialTrick::is_vacant)
+
+constexpr uint32_t kFingerprintBytes = 1U << 17U; // (a skater's part: its face picture ~35 KB, the rest a few KB)
+
+objects::ProfileRoster* roster() { return objects::profile_roster(); }
+
+// (the profiles' own heap, as the roster reads a save into them - ProfileRoster::read_pros)
+struct ProfileHeap {
+    ProfileHeap() { memory::Hub::get_pull()->enter_heap_scope(memory::Hub::get_pull()->skater_info_heap()); }
+    ~ProfileHeap() { memory::Hub::get_pull()->leave_heap_scope(); }
+    ProfileHeap(const ProfileHeap&) = delete;
+    ProfileHeap& operator=(const ProfileHeap&) = delete;
+    ProfileHeap(ProfileHeap&&) = delete;
+    ProfileHeap& operator=(ProfileHeap&&) = delete;
+};
+
+// One skater's part of the record.
+void write_skater(objects::RiderIdentity* profile, script::Struct* out)
+{
+    out->put_sub_struct(kAppearance, &profile->appearance()->structure());
+    if (gfx::FaceSkin* face = profile->appearance()->face_skin(); face != nullptr && face->is_sound()) {
+        const script::StructPtr texture = script::make_struct();
+        face->save_to_structure(texture.get());
+        out->put_sub_struct(kFaceTexture, texture.get());
+    }
+    out->put_sub_struct(kInfo, profile->details_params());
+}
+
+// ...and read back (as ProfileRoster::read_custom_skater reads a save's custom skater, for every skater).
+void read_skater(objects::RiderIdentity* profile, script::Struct* from)
+{
+    script::Struct* part = nullptr;
+    if (from->read_sub_struct(kAppearance, &part, 0) && part != nullptr) {
+        // (as written: its random parts were chosen when it was made - chosen again, they would change and draw on the
+        // game's random numbers)
+        profile->set_appearance(part, false);
+    }
+    if (gfx::FaceSkin* face = profile->appearance()->face_skin()) {
+        script::Struct* texture = nullptr;
+        const bool found = from->read_sub_struct(kFaceTexture, &texture, 0) && texture != nullptr;
+        if (found) {
+            face->load_from_structure(texture);
+        }
+        face->mark_usable(found);
+    }
+    part = nullptr;
+    if (from->read_sub_struct(kInfo, &part, 0) && part != nullptr) {
+        profile->details_params()->get_clear();
+        profile->details_params()->append_structure_if_any(part);
+    }
+}
+
+// The graphic's layers (the global array of structures) made `saved`'s, element by element: the global keeps its own
+// storage (the game's scripts fill it the same way - edit_graphic_reset_layer_infos' SetArrayElement).
+void put_layer_infos(script::Array* saved)
+{
+    script::Array* layers = script::fetch_list(kLayerInfosGlobal);
+    if (layers == nullptr || saved == nullptr || layers->extent() != saved->extent() ||
+        layers->kind_tag() != script::QbValueKind::kStruct || saved->kind_tag() != script::QbValueKind::kStruct) {
+        return;
+    }
+    for (uint32_t i = 0; i < layers->extent(); ++i) {
+        script::Struct* layer = layers->struct_at(i);
+        layer->get_clear();
+        layer->append_structure_if_any(saved->struct_at(i));
+    }
+}
+
+// A skater's bindings from a career's defaults: its key map (whole) and special slots (in order; the slots past the
+// list emptied).
+bool put_bindings(objects::RiderIdentity* profile, script::Struct* bindings)
+{
+    bool any = false;
+    script::Struct* mapping = nullptr;
+    if (bindings->read_sub_struct(kTrickMapping, &mapping, 0) && mapping != nullptr) {
+        if (script::Struct* held = profile->fetch_details_params(kTrickMapping)) {
+            held->get_clear();
+            held->append_structure_if_any(mapping);
+        } else {
+            profile->details_params()->put_sub_struct(kTrickMapping, mapping);
+        }
+        any = true;
+    }
+    script::Array* specials = nullptr;
+    script::Struct* held = profile->get_specials();
+    script::Array* slots = nullptr;
+    if (bindings->fetch_list(kSpecials, &specials, 0) && specials != nullptr && held != nullptr &&
+        held->fetch_list(0U, &slots, 0) && slots != nullptr) {
+        for (uint32_t i = 0; i < slots->extent(); ++i) {
+            objects::RiderIdentity::SpecialTrick special;
+            special.trick() = kUnassigned;
+            special.keys() = kUnassigned;
+            if (i < specials->extent() && specials->kind_tag() == script::QbValueKind::kStruct) {
+                script::Struct* given = specials->struct_at(i);
+                given->read_hash_value(kTrickName, &special.trick(), 0);
+                given->read_hash_value(kTrickSlot, &special.keys(), 0);
+            }
+            profile->set_special_trick(static_cast<int>(i), &special, false);
+        }
+        any = true;
+    }
+    return any;
+}
+
+} // namespace
+
+void write_record(script::Struct* out)
+{
+    out->get_clear();
+    objects::ProfileRoster* profiles = roster();
+    if (profiles == nullptr) {
+        return;
+    }
+    const script::StructPtr skaters = script::make_struct();
+    const int count = profiles->templates().num();
+    for (int i = 0; i < count; ++i) {
+        uint32_t key = 0;
+        objects::RiderIdentity* profile = profiles->templates().get_by_index(i, &key);
+        if (profile == nullptr) {
+            continue;
+        }
+        const script::StructPtr skater = script::make_struct();
+        write_skater(profile, skater.get());
+        skaters->put_sub_struct(key, skater.get());
+    }
+    out->put_sub_struct(kSkaters, skaters.get());
+    out->put_name_key(checksums::Name{kCurrent}, current_skater());
+    if (script::Array* layers = script::fetch_list(kLayerInfosGlobal)) {
+        out->append_array_value(kLayerInfos, layers);
+    }
+}
+
+int read_record(script::Struct* record)
+{
+    objects::ProfileRoster* profiles = roster();
+    script::Struct* skaters = nullptr;
+    if (profiles == nullptr || !record->read_sub_struct(kSkaters, &skaters, 0) || skaters == nullptr) {
+        return 0;
+    }
+    int read = 0;
+    {
+        const ProfileHeap heap;
+        for (script::Component* skater = skaters->step_to_entry(nullptr); skater != nullptr;
+             skater = skaters->step_to_entry(skater)) {
+            objects::RiderIdentity* profile = profiles->get_template(skater->name);
+            script::Struct* saved = nullptr;
+            if (profile == nullptr || !skaters->read_sub_struct(skater->name, &saved, 0) || saved == nullptr) {
+                get_log("skater profile: ERROR - a saved skater %s the game hasn't - left out",
+                        script::find_checksum_name_or_unknown(skater->name));
+                continue;
+            }
+            read_skater(profile, saved);
+            ++read;
+        }
+    }
+    uint32_t current = 0;
+    if (record->read_hash_value(kCurrent, &current, 0) && profiles->get_template(current) != nullptr) {
+        profiles->set_current_skater(current);
+    }
+    script::Array* layers = nullptr;
+    if (record->fetch_list(kLayerInfos, &layers, 0)) {
+        put_layer_infos(layers);
+    }
+    return read;
+}
+
+void make_new()
+{
+    // (the game's own: ResetAllToDefaultProfile - each master_skater_list skater's template reset from its entry)
+    const script::StructPtr params = script::make_struct();
+    commands::cfunc_reset_all_to_default_profile(params.get(), script::Context());
+}
+
+int apply_defaults(script::Struct* defaults)
+{
+    objects::ProfileRoster* profiles = roster();
+    if (profiles == nullptr || defaults == nullptr) {
+        return 0;
+    }
+    int bound = 0;
+    script::Struct* own = nullptr;
+    defaults->read_sub_struct(kSkaters, &own, 0);
+    const int count = profiles->templates().num();
+    for (int i = 0; i < count; ++i) {
+        uint32_t key = 0;
+        objects::RiderIdentity* profile = profiles->templates().get_by_index(i, &key);
+        if (profile == nullptr) {
+            continue;
+        }
+        bool any = put_bindings(profile, defaults);
+        script::Struct* mine = nullptr;
+        if (own != nullptr && own->read_sub_struct(key, &mine, 0) && mine != nullptr) {
+            any = put_bindings(profile, mine) || any;
+        }
+        bound += any ? 1 : 0;
+    }
+    uint32_t skater = 0;
+    if (defaults->read_hash_value(kSkater, &skater, 0)) {
+        if (profiles->get_template(skater) != nullptr) {
+            profiles->set_current_skater(skater);
+        } else {
+            get_log("skater profile: ERROR - the career's skater %s isn't one of the game's - the skater chosen kept",
+                    script::find_checksum_name_or_unknown(skater));
+        }
+    }
+    return bound;
+}
+
+void apply_bindings(script::Struct* bindings)
+{
+    objects::ProfileRoster* profiles = roster();
+    objects::RiderIdentity* profile = profiles != nullptr ? profiles->fetch_account(0) : nullptr;
+    if (profile == nullptr || bindings == nullptr || bindings->is_vacant()) {
+        return;
+    }
+    for (const uint32_t part : {kTrickMapping, kSpecials}) {
+        script::Struct* saved = nullptr;
+        script::Struct* held = part == kSpecials ? profile->get_specials() : profile->fetch_details_params(part);
+        if (held != nullptr && bindings->read_sub_struct(part, &saved, 0) && saved != nullptr) {
+            held->get_clear();
+            held->append_structure_if_any(saved);
+        }
+    }
+}
+
+uint32_t current_skater()
+{
+    objects::ProfileRoster* profiles = roster();
+    objects::RiderIdentity* profile = profiles != nullptr ? profiles->fetch_account(0) : nullptr;
+    return profile != nullptr ? profile->fetch_title() : 0U;
+}
+
+uint32_t current_fingerprint()
+{
+    objects::ProfileRoster* profiles = roster();
+    objects::RiderIdentity* profile = profiles != nullptr ? profiles->fetch_account(0) : nullptr;
+    if (profile == nullptr) {
+        return 0U;
+    }
+    const script::StructPtr skater = script::make_struct();
+    write_skater(profile, skater.get());
+    std::vector<uint8_t> bytes(kFingerprintBytes);
+    const uint32_t size = script::emit_into_buffer(skater.get(), bytes.data(), kFingerprintBytes, false, nullptr);
+    return checksums::generate_crc_from_buffer(bytes.data(), static_cast<int>(size));
+}
+
+void refresh_skater()
+{
+    if (objects::find_object(kSkater) == nullptr || current_skater() == 0U) {
+        return;
+    }
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{kName}, current_skater());
+    script::launch_script("load_pro_skater", params.get(), nullptr, false);
+}
+
+} // namespace career_profile

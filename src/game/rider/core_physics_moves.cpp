@@ -39,6 +39,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
+#include "game/skate/career_moves.h"
 #include "engine/render/coll_obj.h"
 #include <bit>
 
@@ -304,6 +305,10 @@ void SkaterPhysicsModule::get_along_facing(maths::Vec4* velocity)
 // 0x004FF670
 bool SkaterPhysicsModule::wall_push_off()
 {
+    // NOT ORIGINAL (round CAREERMOVES): no wall push in a ported career whose game had none (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kWallpush)) {
+        return false;
+    }
     if (input_->pad_primary().button_wedge().held_down() == 0U) {
         return false;
     }

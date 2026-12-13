@@ -1409,8 +1409,10 @@ void get_show(Anchor anchor)
     const LevelsFor levels = new_frontend_state().open_levels_;
     new_frontend_state().open_root_ = root;
     new_frontend_state().shown_back_ = new_frontend_state().open_back_;
+    const uint32_t group = new_frontend_state().open_group_;
     new_frontend_state().open_screen_ = Screen::kMain;
     new_frontend_state().open_back_ = 0;
+    new_frontend_state().open_group_ = 0;
     hide_root(true);
     new_frontend_state().anchor_ = anchor;
     menu_mirror().left_original_ = nullptr;
@@ -1437,6 +1439,15 @@ void get_show(Anchor anchor)
                                new_frontend_state().saved_.last_level_, stack, levels);
     }
     load_option_values();
+    if (stack.back() == Screen::kOptions && group != 0U) {
+        // (an item that is one tab of the options - a career's SOUND OPTIONS: that tab up; Back still leaves the screen)
+        const std::vector<options::GroupSet>& tabs = options::bunches();
+        for (size_t tab = 0; tab < tabs.size(); ++tab) {
+            if (name_hash(core::at(tabs, tab).id) == group) {
+                menu_state().set_option_group(static_cast<int>(tab));
+            }
+        }
+    }
     // A fresh ini - no graphics choice made yet: the first time the options are opened, the guided setup comes up (once
     // a run; a choice, or the installer's, ends it for good - options::first_run).
     static bool s_guided_offered = false;
@@ -2091,7 +2102,7 @@ bool cfunc_item(script::Struct* params, script::Context /*context*/)
     return false;
 }
 
-// NewFrontend_Open screen=levels | editlevels | options [back=<script>]: our screen (the menu's item chose it: its own
+// NewFrontend_Open screen=levels | editlevels | options [back=<script>] [group=<options tab>]: our screen (the menu's item chose it: its own
 // sound played) - shown the next frame over whatever is up; closed with Back to the restyled menu it came from, or
 // `back` spawned (its menu went: the skate shop's).
 bool cfunc_show_new_frontend(script::Struct* params, script::Context /*context*/)
@@ -2102,6 +2113,8 @@ bool cfunc_show_new_frontend(script::Struct* params, script::Context /*context*/
         return false;
     }
     params->read_hash_value(name_hash("back"), &back, 0);
+    uint32_t group = 0;
+    params->read_hash_value(name_hash("group"), &group, 0);
     const bool levels = new_frontend_state().catalogue_ok_ && !new_frontend_state().catalogue_.sections().empty();
     if (screen == name_hash("levels") && levels) {
         new_frontend_state().open_screen_ = Screen::kLevels;
@@ -2115,6 +2128,7 @@ bool cfunc_show_new_frontend(script::Struct* params, script::Context /*context*/
         return false;
     }
     new_frontend_state().open_back_ = back;
+    new_frontend_state().open_group_ = screen == name_hash("options") ? group : 0U;
     get_log("new front end: %s asked for%s", get_screen_name(new_frontend_state().open_screen_),
             (back != 0U) ? " (with a back script)" : "");
     return true;

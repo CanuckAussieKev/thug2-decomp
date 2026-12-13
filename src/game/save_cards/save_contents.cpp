@@ -296,6 +296,8 @@ void write_save_contents(Struct* contents, uint32_t type)
             preferences_structure(online::online_hub()->settings().get_online_settings()));
         return;
     case kSaveOptionsAndPros: {
+        // (NOT ORIGINAL: THUG2's skater profile in place while a ported career runs - ported_career.h)
+        const ported_career::Thug2ProfileInPlace thug2_profile;
         gsl::owner<Struct*> global = script::new_struct();
         write_global_info(global);
         contents->append_struct_ref(kGlobalInfo, global);
@@ -368,6 +370,9 @@ void apply_loaded_contents(uint32_t type, Struct* contents, Script* script, Stru
         online::online_hub()->settings().get_online_settings()->set_preferences(contents);
         return;
     case kSaveOptionsAndPros: {
+        // (NOT ORIGINAL: a ported career ends first, so the save replaces THUG2's own progress and skaters -
+        // ported_career.h)
+        ported_career::thug2_save_loading();
         uint32_t& sections = sections_to_apply_when_loading();
         if ((sections & 1) != 0U) {
             debug::printf("APPLY_GLOBAL_INFO\n"); // "APPLY_GLOBAL_INFO\n"

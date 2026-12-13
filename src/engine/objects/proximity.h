@@ -30,19 +30,6 @@ enum class ProximShape : uint8_t {
     kSector = 4, // the sector's collision
 };
 
-// NOT ORIGINAL - the side of a proximity node that shows its things (the node's ShownSide: Inside or Outside), for a
-// node whose script only shows things on one side and takes them away on the other with nothing in their place - a
-// source game's hand-made distance cull of objects or sectors by where the camera is (THPS3's birds and peds, THPS4's
-// "framerate fighters"). The level converters write it from the node's script (thug2-thps3-level-converter,
-// thug2-thps4-level-converter: proxim_cull.ts); the original's nodes have none. Outside a net game nothing is culled by
-// distance (objects/dormancy.h): with one player (no net game, no split screen) such a node runs its script once, on
-// the showing side, and never again; otherwise it is the original's.
-enum class ProximShownSide : uint8_t {
-    kNone = 0, // (every original node: entered and left as the original)
-    kInside = 1,
-    kOutside = 2,
-};
-
 constexpr std::size_t kProximNodeToSectorOffset = 0x14;
 constexpr std::size_t kProximNodeActiveOffset = 0x54;
 constexpr std::size_t kProximNodeKindTagOffset = 0x68;
@@ -81,10 +68,6 @@ struct ProximNode {
     void set_kind_tag(int value) { kind_tag_ = value; }
     [[nodiscard]] ProximShape form() const { return form_; }
     void set_form(ProximShape value) { form_ = value; }
-    [[nodiscard]] ProximShownSide shown_side() const { return shown_side_; }
-    void set_shown_side(ProximShownSide value) { shown_side_ = value; }
-    [[nodiscard]] bool shown_run() const { return shown_run_; }
-    void set_shown_run(bool value) { shown_run_ = value; }
     float& radius() { return radius_; }
     [[nodiscard]] float radius() const { return radius_; }
     void set_reach_sq(float value) { reach_sq_ = value; }
@@ -109,9 +92,7 @@ private:
     uint32_t outside_{};    // +0x64: the update masks outside the shape (bits as proximity_notify's `mask`)
     int kind_tag_{};        // +0x68: what it reacts to (ProximType: 0, 1, 2), proximity_notify's `type`
     ProximShape form_{};    // +0x6C (the original's int: the rest is zero)
-    ProximShownSide shown_side_{}; // +0x6D (NOT ORIGINAL - the original's int's zero bytes: ProximShownSide)
-    bool shown_run_{};             // +0x6E (NOT ORIGINAL - the showing side's one run done)
-    uint8_t unknown6f_{};
+    std::array<uint8_t, 3> unknown6d_{};
     float radius_{};        // +0x70
     float reach_sq_{};      // +0x74
     void* sector_{};        // +0x78

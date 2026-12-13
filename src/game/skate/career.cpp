@@ -17,6 +17,7 @@
 #include "engine/script/context.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "base/core/checked_index.h"
@@ -176,6 +177,11 @@ void RiderStoryProgress::un_set_global_flag(int flag)
 }
 bool RiderStoryProgress::get_global_flag(int flag)
 {
+    // NOT ORIGINAL (round CAREERMOVES): THUG2's own off switch of a move the running ported career's game lacked reads
+    // as on - nothing stored, so the player's setting is untouched (career_moves.h)
+    if (ported_career::flag_forced(flag)) {
+        return true;
+    }
     if (saved_flag(flag)) {
         return (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0;
     }

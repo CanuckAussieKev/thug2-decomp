@@ -45,6 +45,7 @@
 #include "base/core/checked_index.h"
 #include "engine/objects/ride_tracker.h"
 #include "game/online/net_game_state.h"
+#include "game/skate/career_moves.h"
 
 namespace skater {
 
@@ -383,6 +384,10 @@ void SkaterPhysicsModule::Friction::update_free_revert()
 // 0x005007A0
 void SkaterPhysicsModule::update_focus_button()
 {
+    // NOT ORIGINAL (round CAREERMOVES): no focus in a ported career whose game had none (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kFocus)) {
+        return;
+    }
     objects::ControlButton* button = &input_->pad_primary().stick_click_left();
     if (focus_held_ != 0U) {
         if (button->held_down() == 0U) {
@@ -403,6 +408,10 @@ void SkaterPhysicsModule::update_focus_button()
 // 0x00500820
 void SkaterPhysicsModule::update_projectiles()
 {
+    // NOT ORIGINAL (round CAREERMOVES): no throwing in a ported career whose game had none (career_moves.h)
+    if (!ported_career::move_allowed(ported_career::Move::kProjectile)) {
+        return;
+    }
     if ((throwing_.on != 0U) || (projectiles_.on == 0U) || (state_->flag(PoseFlag::kBailing).on != 0U)) {
         return;
     }

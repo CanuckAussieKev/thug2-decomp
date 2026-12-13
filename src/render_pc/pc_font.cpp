@@ -64,7 +64,20 @@ void PcFont::change_colors(const uint32_t* colors)
 }
 
 // 0x004B3CB0
-void PcFont::flag_button_font(bool buttons) { screen_2d().glyph_typeface() = buttons ? font_ : nullptr; }
+// NOT ORIGINAL (round BATCH7): a font loaded without the button flag takes the button glyphs away only when it is the
+// button font itself. The original cleared them on every such load (LoadFont of any other font), so a font loaded after
+// startup's buttons_font - a ported career's HUD fonts (CAREERHUD) - left a text's button escape (\b, \m: the pause
+// menu's help line) with no glyph font and the measure read through null. One button font, changed only by its own
+// load.
+void PcFont::flag_button_font(bool buttons)
+{
+    TypefaceData*& glyphs = screen_2d().glyph_typeface();
+    if (buttons) {
+        glyphs = font_;
+    } else if (glyphs == font_) {
+        glyphs = nullptr;
+    }
+}
 
 // 0x004B3CD0
 void PcFont::unload_platform()

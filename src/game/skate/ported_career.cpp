@@ -44,13 +44,15 @@
 #include "game/online/net_game_state.h"
 #include "game/rider/career_physics.h"
 #include "game/rider/rider.h"
-#include "game/rider/trick_component.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
+#include "game/skate/career_profile.h"
+#include "game/skate/career_hud.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
+#include "game/skate/career_moves.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -80,10 +82,9 @@ const uint32_t kStats = name_hash("stats");
 const uint32_t kCareers = name_hash("ported_careers");
 const uint32_t kRewarded = name_hash("rewarded");
 const uint32_t kCashKey = name_hash("cash");
-const uint32_t kTricks = name_hash("tricks");             // (round GOALTRICKS 2) the career's key bindings, in its file
-const uint32_t kTrickMapping = name_hash("trick_mapping"); // a profile's key map
-const uint32_t kSpecials = name_hash("specials");         // a profile's special slots
-const uint32_t kTrickModule = name_hash("trick");         // the skater's trick component
+const uint32_t kTricks = name_hash("tricks"); // (round GOALTRICKS 2 - version 4 files) the career's key bindings
+const uint32_t kProfile = name_hash("profile"); // (round CAREERPROFILE - version 5) the career's skater profile
+const uint32_t kSkaterProfile = name_hash("skater_profile"); // a career entry's profile defaults
 const uint32_t kGoalCash = name_hash("goal_cash");
 const uint32_t kShowCashScript = name_hash("ported_career_show_cash");
 // (a goal's saved state - Objective::capture_save_block: beaten; a competition's - ContestObjective's: its medals and
@@ -96,7 +97,10 @@ const uint32_t kWinRecord = name_hash("win_record");
 // an older file's record is its beaten goals - career_rewards::from_saved_goals)
 // (version 4, round C4CASH: + cash - the career's money (THPS4's: its goals' and cash icons' pay). A version 3 file's
 // cash is what its rewarded goals paid: the career entry's goal_cash table, summed over its reward record)
-constexpr int kFileVersion = 4;
+// (version 5, round CAREERPROFILE: + profile - the career's own skater profile, game/skate/career_profile.h's record. An
+// older file's career gets a new one - the game's new skaters, the career's defaults - with the file's stats and the key
+// bindings a version 4 file kept (`tricks`) on its skater)
+constexpr int kFileVersion = 5;
 constexpr int kFirstReadVersion = 1;
 // THUG2's skater stats (stat_names - classic mode reads them from the career's info, Rider::set_stats_from_profile
 // 0x00580BE0), by stat index (physics.qb STATS_AIR = 0 ... STATS_MANUAL = 9), and the stat points to spend on them.
@@ -127,9 +131,10 @@ struct Progress {
     script::StructPtr stats = script::make_struct(); // the skater stats (by name; empty: none kept)
     career_rewards::Record rewards;                   // (a career's: its goals rewarded - none for THUG2's)
     int cash = 0;                                     // (a career's money)
-    // (round GOALTRICKS 2) the key bindings: {trick_mapping={...} specials={...}} as the skater profile holds them
-    // (empty: none kept)
-    script::StructPtr tricks = script::make_struct();
+    // (round CAREERPROFILE) the skater profile (career_profile.h's record; empty: none kept - a new one) and, from a
+    // version 4 file, the key bindings it kept instead ({trick_mapping={...} specials={...}})
+    script::StructPtr profile = script::make_struct();
+    script::StructPtr old_bindings = script::make_struct();
 };
 
 struct State {
@@ -137,13 +142,10 @@ struct State {
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     std::vector<uint32_t> stats;  // (round CAREERPHYSICS) the active career's stats (its stat_names' names)
     std::array<uint32_t, kStatSlots> stat_at{}; // the career's stat at each stat index (0: none)
-    Progress thug2;               // THUG2's, put aside while a career is active
+    Progress thug2;               // THUG2's, put aside while a career is active (its skater profile in thug2.profile)
     script::StructPtr flags = script::make_struct(); // the active career's flags (name -> 1)
     career_rewards::Record rewards;                   // the active career's goals whose rewards were given
     int cash = 0;                                     // (round C4CASH) the active career's money
-    bool no_walking = false;       // (round C4SPINE) the active career's game had no walking: THUG2's switch turned on
-    bool thug2_no_walking = false; // the switch as THUG2 had it, put back when the career ends
-    bool no_sticker_slap = false;  // (round GOALFLOW) the active career's game had no sticker slap
 };
 
 State& state()
@@ -213,45 +215,6 @@ void put_stats(script::Struct* from, const std::vector<uint32_t>& names)
     }
 }
 
-// (round GOALTRICKS 2) The skater's key bindings - the profile's trick_mapping and specials (what Edit Tricks sets,
-// what the skater's trick component reads: UpdateTrickMappings) - taken into `out` / put back from `from` (a part
-// `from` hasn't is left as it is) and given to the skater.
-void take_tricks(script::Struct* out)
-{
-    out->get_clear();
-    objects::RiderIdentity* profile = modules::Skate::fetch_account(0);
-    if (profile == nullptr) {
-        return;
-    }
-    if (script::Struct* mapping = profile->fetch_details_params(kTrickMapping)) {
-        out->put_sub_struct(kTrickMapping, mapping);
-    }
-    if (script::Struct* specials = profile->get_specials()) {
-        out->put_sub_struct(kSpecials, specials);
-    }
-}
-void put_tricks(script::Struct* from)
-{
-    objects::RiderIdentity* profile = modules::Skate::fetch_account(0);
-    if (profile == nullptr || from->is_vacant()) {
-        return;
-    }
-    for (const uint32_t part : {kTrickMapping, kSpecials}) {
-        script::Struct* saved = nullptr;
-        script::Struct* held = part == kSpecials ? profile->get_specials() : profile->fetch_details_params(part);
-        if (held != nullptr && from->read_sub_struct(part, &saved, 0) && saved != nullptr) {
-            held->get_clear();
-            held->append_structure_if_any(saved);
-        }
-    }
-    // (as UpdateTrickMappings: the skater's trick component given the profile's bindings)
-    if (objects::GameEntity* skater = modules::Skate::sole()->get_rider_at(0)) {
-        if (auto* tricks = core::down_cast<objects::MoveExecutor>(skater->fetch_module(kTrickModule))) {
-            tricks->apply_trick_bindings(profile);
-        }
-    }
-}
-
 // The stats as the log shows them: "air 5 hangtime 5 ..., 0 points" (`names`' order).
 std::string stats_text(script::Struct* stats, const std::vector<uint32_t>& names)
 {
@@ -293,39 +256,6 @@ void use_career_soundtrack(uint32_t career)
         return;
     }
     audio::use_soundtrack(career, music);
-}
-
-// (round GOALTRICKS 2) The active career's assignable tricks: its entry's `tricks` (null without a career or them).
-script::Array* career_tricks_list()
-{
-    static const uint32_t kTricksList = name_hash("tricks");
-    script::Struct* entry = career_entry(state().career);
-    script::Array* tricks = nullptr;
-    return entry != nullptr && entry->fetch_list(kTricksList, &tricks, 0) ? tricks : nullptr;
-}
-
-// (round C4SPINE) Whether a career's source game had walking: its entry's `walking` (0: THPS2 - THPS4's careers,
-// make_menu_level's GAMES_WITHOUT_WALKING; none: it had). A career without plays with THUG2's own no-walking switch on
-// - the global flag FLAG_EXPERT_MODE_NO_WALKING, which THUG2's skater scripts read before every way off the board
-// (tricks.qb SetSkaterGroundTricks / the caveman and manual exits, walking_control.qb) - and puts THUG2's setting back
-// when it ends: one switch, the career's state, so THUG2's modes and the ported levels outside the careers walk.
-bool career_walks(uint32_t career)
-{
-    static const uint32_t kWalking = name_hash("walking");
-    script::Struct* entry = career_entry(career);
-    int walking = 1;
-    return !entry || !entry->fetch_int_value(kWalking, &walking, 0) || walking != 0;
-}
-int no_walking_flag() { return script::fetch_int_value(name_hash("FLAG_EXPERT_MODE_NO_WALKING")); }
-
-// (round GOALFLOW) Whether a career's source game had the sticker slap: its entry's `sticker_slap` (0: THPS2 - THPS4's
-// careers, make_menu_level's GAMES_WITHOUT_STICKER_SLAP; none: it had).
-bool career_slaps_stickers(uint32_t career)
-{
-    static const uint32_t kStickerSlap = name_hash("sticker_slap");
-    script::Struct* entry = career_entry(career);
-    int slap = 1;
-    return !entry || !entry->fetch_int_value(kStickerSlap, &slap, 0) || slap != 0;
 }
 
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
@@ -414,8 +344,9 @@ bool write_file()
         take_stats(now.stats.get(), s.stats);
         file->put_sub_struct(kStats, now.stats.get());
     }
-    take_tricks(now.tricks.get());
-    file->put_sub_struct(kTricks, now.tricks.get());
+    career_profile::write_record(now.profile.get());
+    file->put_sub_struct(kProfile, now.profile.get());
+    const uint32_t profile_print = career_profile::current_fingerprint();
     std::vector<uint8_t> bytes(kFileBytes);
     const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
     if (size == 0U) {
@@ -432,9 +363,11 @@ bool write_file()
     }
     const auto took =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
-    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s) in %.1f ms",
+    get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s; profile %08x) "
+            "in %.1f ms",
             s.career, size, now.points, now.beaten, s.rewards.goals().size(), s.cash, s.own_stats ? "; stats " : "",
-            s.own_stats ? stats_text(now.stats.get(), s.stats).c_str() : "", static_cast<double>(took) / 1000.0);
+            s.own_stats ? stats_text(now.stats.get(), s.stats).c_str() : "", profile_print,
+            static_cast<double>(took) / 1000.0);
     return true;
 }
 
@@ -520,9 +453,13 @@ Progress read_file(uint32_t career, script::Struct* flags)
     if (file->read_sub_struct(kStats, &stats, 0) && stats) {
         progress.stats->append_structure_if_any(stats);
     }
-    script::Struct* tricks = nullptr; // (none in a file from before round GOALTRICKS 2: THUG2's bindings carried in)
-    if (file->read_sub_struct(kTricks, &tricks, 0) && tricks) {
-        progress.tricks->append_structure_if_any(tricks);
+    script::Struct* profile = nullptr; // (none in a file from before round CAREERPROFILE: a new one is made)
+    if (file->read_sub_struct(kProfile, &profile, 0) && profile) {
+        progress.profile->append_structure_if_any(profile);
+    }
+    script::Struct* tricks = nullptr; // (a version 4 file's key bindings - none before round GOALTRICKS 2)
+    if (version < 5 && file->read_sub_struct(kTricks, &tricks, 0) && tricks) {
+        progress.old_bindings->append_structure_if_any(tricks);
     }
     script::Struct* rewarded = nullptr;
     if (version >= 3 && file->read_sub_struct(kRewarded, &rewarded, 0) && rewarded) {
@@ -646,6 +583,32 @@ void unload_pictures()
     loaded_pictures().clear();
 }
 
+// (round CAREERPROFILE) The career's own skater profile made the live one (career_profile.h; THUG2's put aside first -
+// begin): every skater made new as the game makes them, the career's defaults over them (its entry's skater_profile: the skater chosen,
+// the source game's key bindings), then what the career saved over that - its whole profile (version 5), or the key
+// bindings a version 4 file kept. The skater is given it after the career's stats and physics are in place.
+void put_career_profile(uint32_t career, const Progress& progress)
+{
+    career_profile::make_new();
+    script::Struct* entry = career_entry(career);
+    script::Struct* defaults = nullptr;
+    int bound = 0;
+    if (entry != nullptr && entry->read_sub_struct(kSkaterProfile, &defaults, 0) && defaults != nullptr) {
+        bound = career_profile::apply_defaults(defaults);
+    }
+    int saved = 0;
+    if (!progress.profile->is_vacant()) {
+        saved = career_profile::read_record(progress.profile.get());
+    } else {
+        career_profile::apply_bindings(progress.old_bindings.get());
+    }
+    get_log("ported career %08x: its own skater profile in use (%s: %d skaters saved, %d given the career's bindings; "
+            "%s chosen, profile %08x), THUG2's put aside",
+            career, saved > 0 ? "saved" : progress.old_bindings->is_vacant() ? "new" : "new, its saved bindings", saved,
+            bound, script::find_checksum_name_or_unknown(career_profile::current_skater()),
+            career_profile::current_fingerprint());
+}
+
 void end_active()
 {
     State& s = state();
@@ -682,18 +645,17 @@ void end_active()
     s.stat_at.fill(0U);
     skater::career_physics::use(nullptr, ended);
     s.thug2.stats->get_clear();
-    put_tricks(s.thug2.tricks.get()); // (round GOALTRICKS 2: THUG2's key bindings back)
-    s.thug2.tricks->get_clear();
+    // (round CAREERPROFILE) THUG2's skater profile back - every skater, the one chosen, the graphic's layers - in place of
+    // the career's (written into its file above)
+    const int skaters = career_profile::read_record(s.thug2.profile.get());
+    s.thug2.profile->get_clear();
+    get_log("ported career: THUG2's skater profile back (%d skaters, %s chosen, profile %08x)", skaters,
+            script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     unload_pictures(); // (round GOALTRICKS 2)
-    if (s.no_walking) {
-        if (!s.thug2_no_walking) {
-            modules::Skate::sole()->career()->un_set_global_flag(no_walking_flag());
-        }
-        get_log("ported career: THUG2's walking setting back (%s)", s.thug2_no_walking ? "no walking" : "walking");
-    }
-    s.no_walking = false;
-    s.no_sticker_slap = false;
+    drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
+    career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
+    modules::career_hud::refresh(); // (round CAREERHUD: THUG2's HUD data back)
 }
 
 uint32_t career_param(script::Struct* params)
@@ -713,7 +675,35 @@ uint32_t flag_param(script::Struct* params)
 
 uint32_t active_career() { return state().career; }
 
-script::Array* career_tricks() { return state().career != 0U ? career_tricks_list() : nullptr; }
+Thug2ProfileInPlace::Thug2ProfileInPlace()
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return;
+    }
+    career_ = script::make_struct();
+    career_profile::write_record(career_.get());
+    career_profile::read_record(s.thug2.profile.get());
+    get_log("ported career %08x: THUG2's skater profile in place for THUG2's save", s.career);
+}
+
+Thug2ProfileInPlace::~Thug2ProfileInPlace()
+{
+    if (career_) {
+        career_profile::read_record(career_.get());
+    }
+}
+
+void thug2_save_loading() { end_active(); }
+
+void game_quitting()
+{
+    if (state().career != 0U) {
+        write_file();
+    }
+}
+
+script::Struct* active_entry() { return state().career != 0U ? career_entry(state().career) : nullptr; }
 
 namespace {
 
@@ -1018,8 +1008,6 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
     return true;
 }
 
-bool sticker_slap_allowed() { return state().career == 0U || !state().no_sticker_slap; }
-
 bool goal_offer_held(uint32_t goal)
 {
     if (state().career == 0U) {
@@ -1122,24 +1110,18 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
         get_log("ported career %08x: its stats on the skater (%s), THUG2's put aside (%s)", career,
                 stats_text(stats.get(), s.stats).c_str(), stats_text(s.thug2.stats.get(), kThug2Stats).c_str());
     }
-    // (round GOALTRICKS 2) the career's own key bindings - a new career (or a file from before) starts with THUG2's as
-    // they are -, THUG2's put aside: a binding the career makes (its brought tricks among them) stays the career's
-    take_tricks(s.thug2.tricks.get());
-    put_tricks(progress.tricks.get());
+    // (round CAREERPROFILE: THUG2's skater profile put aside)
+    career_profile::write_record(s.thug2.profile.get());
+    get_log("ported career %08x: THUG2's skater profile put aside (%s chosen, profile %08x)", career,
+            script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
+    put_career_profile(career, progress);
+    // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs
+    use_career_moves(career_entry(career), career);
     use_career_physics(career);
-    s.no_walking = !career_walks(career) && no_walking_flag() > 0;
-    if (s.no_walking) {
-        objects::RiderStoryProgress* info = modules::Skate::sole()->career().get();
-        s.thug2_no_walking = info->get_global_flag(no_walking_flag());
-        info->set_global_flag(no_walking_flag());
-        get_log("ported career %08x: its game had no walking - THUG2's no-walking switch on", career);
-    }
-    s.no_sticker_slap = !career_slaps_stickers(career);
-    if (s.no_sticker_slap) {
-        get_log("ported career %08x: its game had no sticker slap - the air and vert wallplants off", career);
-    }
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
+    career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
+    modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
 }
 
@@ -1204,6 +1186,8 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
         if (s.own_stats && start_stats(career, start.get())) {
             put_stats(start.get(), s.stats);
         }
+        put_career_profile(career, Progress{}); // (round CAREERPROFILE: its skater profile new too)
+        career_profile::refresh_skater();
     }
     get_log("ported career %08x: reset", career);
     return true;
@@ -1314,7 +1298,10 @@ int career_cash() { return state().cash; }
 bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
 {
     context.args()->put_int(checksums::Name{kCashKey}, state().cash);
-    return state().career != 0U;
+    // (round CAREERHUD: true only for a career with money - its entry's goal_cash -, the condition the HUD's cash panel
+    // is made on; THPS3's career, which has none, showed THPS4's CASH / PRO PTS. panel)
+    script::Struct* entry = active_entry();
+    return entry != nullptr && entry->has_entry_named(kGoalCash);
 }
 
 // (round C4REPLAY) Whether a goal can be started from the pause menu's VIEW GOALS (REPLAY GOAL until round C4SPINE): a ported career is running, no
@@ -1725,6 +1712,7 @@ void register_script_functions()
         {.name = "Career_Has", .function = &cfunc_career_has},
         {.name = "StatsInCareer", .function = &cfunc_stats_in_career},
         {.name = "PortedCareer_StatNames", .function = &cfunc_stat_names}, // (round CAREERPHYSICS)
+        {.name = "PortedCareer_HudScript", .function = &modules::career_hud::cfunc_hud_script}, // (round CAREERHUD)
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

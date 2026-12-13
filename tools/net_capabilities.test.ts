@@ -87,6 +87,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
+    "PortedCareer_HudScript", // (reads the career's HUD script for a THUG2 one into the script's own params)
     "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)
     "PortedCareer_StatNames", // (reads the stats screen's rows into the script's own params)
     "PreLoadStreamDone",

@@ -38,6 +38,7 @@
 #include "game/rider/skater_state.h"
 #include "engine/objects/input_component.h"
 #include "game/rider/core_physics.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/point_tally.h"
 #include "engine/objects/rail_manager.h"
 #include "base/core/down_cast.h"
@@ -426,7 +427,9 @@ void MoveExecutor::do_next_trick(uint32_t first, TrickParams trick_params_in)
     }
     script::Struct* mappings = trick_lists_;
     int created = 0;
-    if (mappings->fetch_int_value(slot, &created, 0)) {
+    // NOT ORIGINAL (round CAREERMOVES): no created trick in a ported career whose game had none (career_moves.h)
+    if (mappings->fetch_int_value(slot, &created, 0) &&
+        ported_career::move_allowed(ported_career::Move::kCreatedTrick)) {
         // A created trick: CreateATrick with its index.
         gsl::owner<script::Struct*> create_params = script::new_struct();
         create_params->put_int(checksums::Name{kTrickIndex}, created);
