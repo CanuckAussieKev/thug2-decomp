@@ -10,7 +10,8 @@
 // The career's script namespace is rebuilt as the game holds it while the career runs:
 //   THUG2's scripts (Data\pre\qb_scripts.prx), the overlay's script files over them (thug2-decomp-data\scripts - a
 //   file of the same path replaces THUG2's), then the career's own layer: its trick set's fields (installed over the
-//   globals of their names - src/game/skate/career_moves.h), its HUD profile's scripts (career_hud.h: the THUG2 script
+//   globals of their names - src/game/skate/career_moves.h; round CAREERSKATER: and its skater layer, the source game's
+//   skater scripts installed over THUG2's by name), its HUD profile's scripts (career_hud.h: the THUG2 script
 //   runs the profile's), its levels' .qb and <level>_career.qb (the staging folder's), and its physics profile
 //   (career_physics.h: the source game's physics.qb values).
 // Packed files are read from the game folder or, after tools/qbjs/unpack_game.ts, from its thug2-decomp-backup.
@@ -322,6 +323,19 @@ function careerLayer(
             const lacks = e.get(cs("trick_set_lacks"));
             const list = lacks instanceof Name ? f.globals.find(([k]) => k.value === lacks.value)?.[1] : undefined;
             if (Array.isArray(list)) for (const x of list) if (x instanceof Name) lacked.add(x.value);
+            // (round CAREERSKATER) the source game's skater layer: each name installed as the set's script of it
+            const sl = e.get(cs("skater_layer"));
+            const skater = sl instanceof Name ? f.globals.find(([k]) => k.value === sl.value)?.[1] : undefined;
+            if (skater instanceof Struct)
+                for (const [k, v] of skater.entries)
+                    if (k && v instanceof Name)
+                        layer.set(k.value, {
+                            name: names.get(k.value) ?? `#${k.value.toString(16)}`,
+                            kind: "script",
+                            file: "skater_layer",
+                            body: thug2.get(v.value)?.body ?? "",
+                            refs: new Set([v.value]),
+                        });
             const mv = e.get(cs("moves"));
             if (mv instanceof Struct)
                 for (const m of MOVES) {

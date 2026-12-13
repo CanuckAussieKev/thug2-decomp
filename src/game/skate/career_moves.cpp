@@ -15,6 +15,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/script/load.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
@@ -30,6 +31,7 @@ uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
 const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
+const uint32_t kSkaterLayer = name_hash("skater_layer");
 const uint32_t kSwitches = name_hash("switches");
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
@@ -60,6 +62,9 @@ struct State {
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
+    // (round CAREERSKATER) the source game's skater scripts installed over THUG2's of their names: the symbol made of the
+    // set's script (its code lent), and THUG2's set aside
+    std::vector<Installed> layer;
 };
 
 State& state()
@@ -114,11 +119,79 @@ void set_aside_lacked(script::Array* lacks)
     get_log("career moves: %zu of THUG2's tricks its game had none of set aside", s.set_aside.size());
 }
 
+// (round CAREERSKATER) The source game's skater layer installed: each field of the entry's skater_layer -
+// {<name>=<the set's script> ...}, make_menu_level's career_tricks.ts - gives `name` the set's script's code (lent, as the
+// trick set's values are), THUG2's script of the name taken out of the table and kept. So every caller of the name -
+// the engine, an exception, a trick's Scr, a Goto, THUG2's own scripts - runs the source game's script while the career
+// runs. As a .qb load redefining a script does (load.h): the name's cached code dropped and the scripts running or
+// calling it begun again (restart_changed_scripts: the new symbols are marked new).
+void install_skater_layer(script::Struct* layer)
+{
+    State& s = state();
+    script::ScriptStore* cache = script::script_store_instance();
+    int replaced = 0;
+    int missing = 0;
+    for (script::Component* field = layer->step_to_entry(nullptr); field; field = layer->step_to_entry(field)) {
+        uint32_t own_name = 0;
+        if (field->name == 0U || !layer->read_hash_value(field->name, &own_name, 0)) {
+            continue;
+        }
+        script::SymbolTableEntry* own = script::find_symbol(own_name);
+        if (!own || own->type() != script::QbValueKind::kScriptBody) {
+            ++missing;
+            continue;
+        }
+        script::SymbolTableEntry* thug2 = script::find_symbol(field->name);
+        if (thug2) {
+            script::unlink_symbol(thug2);
+            ++replaced;
+        }
+        script::SymbolTableEntry* mine = script::create_symbol(field->name);
+        mine->set_type(script::QbValueKind::kScriptBody);
+        mine->value().set_code(own->value().code());
+        s.layer.push_back({.field = nullptr, .career = mine, .thug2 = thug2});
+        if (cache) {
+            script::remove_from_script_cache(field->name);
+        }
+    }
+    script::restart_changed_scripts();
+    get_log("career moves: its game's skater layer in use (%zu scripts, %d of them THUG2's set aside)%s", s.layer.size(),
+            replaced, missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
+}
+
+// (round CAREERSKATER) The skater layer's symbols removed (their code is the set's scripts': not freed) and THUG2's
+// scripts linked in again, the scripts running or calling them begun again.
+void remove_skater_layer()
+{
+    State& s = state();
+    if (s.layer.empty()) {
+        return;
+    }
+    script::ScriptStore* cache = script::script_store_instance();
+    for (auto it = s.layer.rbegin(); it != s.layer.rend(); ++it) {
+        const uint32_t name = it->career->name_value();
+        it->career->value().clear();
+        it->career->set_type(script::QbValueKind::kInteger); // (the code is the set's script's)
+        script::clean_up_and_remove_symbol(it->career);
+        if (it->thug2) {
+            script::link_symbol(it->thug2);
+            it->thug2->unknown0() |= 1U; // (new again: restart_changed_scripts begins its callers again)
+        }
+        if (cache) {
+            script::remove_from_script_cache(name);
+        }
+    }
+    script::restart_changed_scripts();
+    get_log("career moves: THUG2's skater scripts back (%zu)", s.layer.size());
+    s.layer.clear();
+}
+
 // The trick set's globals removed (their values given back to the set's fields) and THUG2's linked in again, in the
 // reverse order.
 void remove_trick_set()
 {
     State& s = state();
+    remove_skater_layer();
     for (auto it = s.set_aside.rbegin(); it != s.set_aside.rend(); ++it) {
         script::link_symbol(*it);
     }
@@ -254,6 +327,12 @@ void use_career_moves(script::Struct* entry, uint32_t career)
             script::Array* lacks = lacks_name != 0U ? script::fetch_list(lacks_name) : nullptr;
             if (lacks) {
                 set_aside_lacked(lacks);
+            }
+            uint32_t layer_name = 0;
+            entry->read_hash_value(kSkaterLayer, &layer_name, 0);
+            script::Struct* layer = layer_name != 0U ? script::read_sub_struct(layer_name) : nullptr;
+            if (layer) {
+                install_skater_layer(layer);
             }
         } else {
             get_log("career moves: ERROR - the career's trick set %s isn't loaded - THUG2's tricks",

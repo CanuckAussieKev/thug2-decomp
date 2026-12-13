@@ -320,6 +320,12 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
         balance->set_lean_speed(static_cast<float>(speed));
         balance->set_lean_speed(
             static_cast<float>(((speed < 0.0 ? -1.0F : 1.0F) * static_cast<double>(speed_add)) + speed));
+        if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log - round CAREERSKATER)
+            get_log("balance-log: adjust trick=%08x time_add=%.6g speed_mult=%.6g -> on_rail=%.6g lean=%.9g lean_speed=%.9g",
+                    trick_, static_cast<double>(time_add), static_cast<double>(speed_mult),
+                    static_cast<double>(balance->on_rail_seconds()), static_cast<double>(balance->lean()),
+                    static_cast<double>(balance->lean_speed()));
+        }
         return 1;
     }
     case kSetWobbleDetails: {
