@@ -119,7 +119,7 @@ const uint32_t kStatNamesKey = name_hash("stat_names");
 const uint32_t kIndex = name_hash("stat_index");
 const uint32_t kPhysics = name_hash("physics");
 // (round CAREERRULES) the career's rules (career_rules.h) in its file, the stat points they gave back to set, and its
-// stat floor (its entry's stat_floor: the source game's lowest a stat of its own may be lowered to)
+// stat floor (its entry's stat_floor: the lowest any of the career's stats may be lowered to)
 const uint32_t kRulesKey = name_hash("rules");
 const uint32_t kStatsToSet = name_hash("stats_to_set");
 const uint32_t kStatFloorKey = name_hash("stat_floor");
@@ -1932,19 +1932,19 @@ bool cfunc_stat_floor(script::Struct* params, script::Context context)
     params->read_hash_value(kName, &stat, 0);
     int floor = 0; // (THUG2's stats screen's: stats_change_menu_left lowers to 0)
     if (s.career != 0U && s.own_stats && stat != 0U) {
+        // (every stat of the career, under its game's physics or THUG2's: its entry's stat_floor - the career's data,
+        // the converters' STAT_FLOOR)
+        script::Struct* entry = active_entry();
+        if (entry != nullptr) {
+            entry->fetch_int_value(kStatFloorKey, &floor, 0);
+        }
         const int index = index_of(s.stat_at, stat);
         const bool own = std::ranges::find(s.own_names, stat) != s.own_names.end() ||
                          (index >= 0 && core::at(s.own_at, static_cast<size_t>(index)) != 0U);
-        if (own) {
-            // (a stat of its game's set, or the one THUG2's set has at its index: its game's floor)
-            script::Struct* entry = active_entry();
-            if (entry != nullptr) {
-                entry->fetch_int_value(kStatFloorKey, &floor, 0);
-            }
-        } else {
-            // (a stat its game hadn't - THUG2's flip_speed in THPS3's career: never below the base it was given at, so
-            // lowering it makes no points)
-            floor = stat_base(s.career, stat);
+        if (!own) {
+            // (a stat its game hadn't - THUG2's flip_speed in THPS3's career: never below the base it was given at
+            // either, so lowering it makes no points)
+            floor = std::max(floor, stat_base(s.career, stat));
         }
     }
     context.args()->put_int(checksums::Name{kStatFloor}, floor);

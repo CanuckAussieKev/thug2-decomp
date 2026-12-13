@@ -245,9 +245,9 @@ bool cfunc_stat_names(script::Struct* params, script::Context context);
 //     and the career saved. points_returned=<n> back: the stat points the conversion gave back to spend (the script
 //     says so and opens the stats screen); they are then marked to set (PortedCareer_StatsToSet) until spent.
 //   PortedCareer_StatFloor name=<stat> - stat_floor: the lowest the stats screen lowers the stat to (stats_change_menu_
-//     left). THUG2's modes and careers without stats of their own: 0, THUG2's. A ported career: its game's floor (its
-//     entry's stat_floor - THPS3's and THPS4's custom skater: 0) for its own stats and the one at the same stat index;
-//     a stat its game hadn't (THUG2's flip_speed in THPS3's career) never below the base it was given at.
+//     left). THUG2's modes and careers without stats of their own: 0, THUG2's. A ported career: its entry's stat_floor
+//     for every stat, under either physics (the converters' STAT_FLOOR - 5, the user's choice; THPS3's and THPS4's own
+//     is 0); a stat its game hadn't (THUG2's flip_speed in THPS3's career) not below the base it was given at either.
 //   PortedCareer_StatsToSet - condition: stat points the rules gave back are still unspent; points=<n> (the pause menu's
 //     marked EDIT STATS, the reminder at a run's start).
 bool cfunc_rule_on(script::Struct* params, script::Context context);

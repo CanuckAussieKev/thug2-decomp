@@ -67,9 +67,11 @@ on is a difference you chose:
 Not switchable: the career's trick lists and trick animations (its goals name their tricks), the moves made only from
 them (THPS3's lack of a powerslide), Edit Tricks, the stats screen's look, the pause menu and the goal flow.
 
-The stats screen lowers a stat no further than the career's game did: 0 in THPS3 (its stats element's range) and for
-THPS4's custom skater, whose stats a career starts from (THPS4's pros could not go below their own starting stats). A
-stat the career's game hadn't, given under THUG2 PHYSICS, can't be lowered below its starting value.
+**Deliberate difference - the stat floor is 5:** in a ported career no stat can be lowered below 5, under the
+career's own physics or THUG2 PHYSICS. The source games let a stat go down to 0 (THPS3's stats element's range, and
+THPS4's custom skater, whose stats a career starts from; THPS4's pros stopped at their own starting stats); 5 is a
+choice made for the ports, not their games' rule. A stat the career's game hadn't, given under THUG2 PHYSICS, can't be
+lowered below its starting value either.
 
 ## THPS4
 
