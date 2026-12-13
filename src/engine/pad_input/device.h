@@ -10,6 +10,8 @@
 #include "engine/memory/task_list.h"
 #include <gsl/pointers>
 #include <array>
+#include <string>
+#include <string_view>
 
 // Serial I/O: the controller ports. A Device per port polls its pad (on PC: a DirectInput joystick, or the
 // keyboard bindings) into PS2-format control data, and drives its two vibration motors ("actuators").
@@ -234,6 +236,13 @@ void special_key_input(KeyEvent key_event);
 // bindings or fixed keys, depending on whether a menu is up or the keyboard is being typed on. A static
 // buffer.
 const char* get_button_key_name(int button);
+// NOT ORIGINAL (round BATCH9; the table was the new front end's since round FEFIX) A key's name as the game spells it
+// (platform key names: "SB", "LA", "LC", "KP7"...) in words - "Space", "Left Alt", "Left Ctrl", "Num 7"; a letter or
+// any other name as it is. One table: the new front end's hints and the game's own text spell keys alike.
+std::string key_name_words(std::string_view name);
+// NOT ORIGINAL (round BATCH9) get_button_key_name's key in words (key_name_words) - what the game's text draws where a
+// button tag is spelled with the keyboard in use (render_pc/text.cpp). A static buffer.
+const char* get_button_key_words(int button);
 
 // NOT ORIGINAL grouping - which screens decide how the keyboard is read, the original's one test (InputPort::pull_data
 // 0x005BD200 and get_button_key_name 0x005BCD50 each made it inline): `menu_keys` - the keyboard drives the menus, its

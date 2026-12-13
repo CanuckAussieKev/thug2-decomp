@@ -311,8 +311,9 @@ Rig* skeleton_of(objects::ObjectModule* component)
 
 // NOT ORIGINAL - a script asked for an animation its object's set hasn't: the original plays the set's Default (the
 // skeleton's bind pose - a person in a T-pose) without a word. Logged once per set and animation, with the script
-// that asked, so a ported level's missing animations can be found.
-void log_played_as_default(uint32_t set, uint32_t anim, const script::Script* script)
+// that asked, so a ported level's missing animations can be found. Since round WATERKILL the object holds the pose
+// it is in instead (play_anim_from_script); Default only when nothing it can show is playing.
+void log_played_as_default(uint32_t set, uint32_t anim, const script::Script* script, bool held)
 {
     static core::NoDestroy<std::unordered_set<uint64_t>> logged;
     std::unordered_set<uint64_t>& seen = logged.get();
@@ -323,8 +324,10 @@ void log_played_as_default(uint32_t set, uint32_t anim, const script::Script* sc
     const char* anim_name = script::look_up_hash_name(anim);
     const char* set_name = script::look_up_hash_name(set);
     const char* script_name = title ? script::look_up_hash_name(title) : nullptr;
-    get_log("anim: the set %08x (%s) has no animation %08x (%s) - played as Default, the bind pose (script %08x %s)",
-            set, set_name ? set_name : "?", anim, anim_name ? anim_name : "?", title, script_name ? script_name : "");
+    get_log("anim: the set %08x (%s) has no animation %08x (%s) - %s (script %08x %s)", set, set_name ? set_name : "?",
+            anim, anim_name ? anim_name : "?",
+            held ? "the pose it is in held" : "played as Default, the bind pose (nothing playing)", title,
+            script_name ? script_name : "");
 }
 
 } // namespace
@@ -1005,9 +1008,15 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     } else if (playing == anim && params->has_bare_flag(kNoRestart)) { // NoRestart
         return 0;
     }
+    // NOT ORIGINAL (round WATERKILL) - an animation the set hasn't: the original played Default, the bind pose (a skater
+    // in a T-pose falling into Alcatraz's bay: THUG2's own FlailingFall plays StretchtoFlailingFall / FlailingFall,
+    // clips THUG2 never shipped). The pose it is in is held instead - the playing animation, stopped where it is (a
+    // range of no length, held: a wait on it ends at once). Default only when nothing the set has is playing.
+    bool hold = false;
     if (!anim_length(lookup_key_ + anim)) {
-        log_played_as_default(lookup_key_, anim, script);
-        anim = kDefault;
+        hold = playing != 0U && anim_length(lookup_key_ + playing) != nullptr;
+        log_played_as_default(lookup_key_, anim, script, hold);
+        anim = hold ? playing : kDefault;
     }
 
     float blend = blend_period;
@@ -1069,6 +1078,12 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     range_from_params(&from, &to, current, length, params, script);
     int loop_type = 0;
     loop_type_from_params(&loop_type, params);
+    if (hold) { // (NOT ORIGINAL - see above: the pose it is in, held)
+        from = current;
+        to = current;
+        start = 0.0F;
+        loop_type = AnimTimeline::kHold;
+    }
     flag_4e_ = params->has_bare_flag(kDontInterrupt); // (wait for the playing one to complete)
     float duration = 0.0F;
     if (params->fetch_float(kDurationKey, &duration, 0)) {

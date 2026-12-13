@@ -37,6 +37,10 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **Movies are the source game's own or none**: a movie a career plays (THPS4's pro videos after a pro challenge) is
   looked for only as its game's own file, `data\movies\bik\<game>_<name>.bik` (e.g. `thps4_hawk.bik`) - never THUG2's
   movie of the same name. No such file: the movie is skipped (the log says so) and the level reloads as after it.
+- **Kill zones are the source game's own**: falling in the water or out of bounds runs the source game's script for
+  that zone, so during a goal it puts you back at the goal's own restart (THPS4 Alcatraz's tram goal: at the tram
+  again), as the source game did. Free skate and network games of the ported levels keep the levels' own kill zones
+  (THUGPRO's where THUGPRO changed them).
 - The pause menu resumes the music the way the source game did (THPS3 and THPS4 let the music play on after the pause
   menu, whatever had paused it).
 - **The pause menu is the source game's list**, in its order and with its words (THPS3's: CONTINUE, RETRY, EDIT TRICKS,
@@ -86,7 +90,9 @@ lowered below its starting value either.
 - **Goals unlock in tiers within each level**: main goals -> pro goals -> Master goals.
   - *Main goals* are the level's ordinary goals.
   - *Pro goals* are THPS4's pro-specific challenges - all of the level's, playable by any skater (THPS4 showed each
-    challenge only to the skater whose pro it was).
+    challenge only to the skater whose pro it was), with your own Edit Tricks: a challenge asks for every trick it
+    checks to be bound (THPS4's "You do not have all the tricks" warning names the missing ones) and its trick list
+    spells each trick from your binding (THPS4 wrote some as presses of its pro's map - Kona's Fingerflip as Up + flip).
   - *Master goals* are THPS4's pro goals (the red-arrow goals, e.g. College's "Get all 4 Master's Lip Gaps").
   - Winning all of a level's main goals opens its pro goals ("PRO GOALS UNLOCKED!"); winning all its pro goals opens its
     Master goals ("MASTER GOALS UNLOCKED!"). Nothing else gates them - not the 90 goal points, not turning pro, not
