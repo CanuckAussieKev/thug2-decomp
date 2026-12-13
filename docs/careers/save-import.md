@@ -6,7 +6,8 @@ career new and gives it what the save holds; with progress already saved it asks
 changes nothing and says so.
 
 What is read, and from where, is data: the converter writes it into the career's json as `save_import` (thps3_save.ts /
-thps4_save.ts in the converters, career_save.ts shared by both); the content pipeline puts it in the career's
+thps4_save.ts in the converters; the save format and the mapping in the converter core, level_port/save_buffer.ts and
+career_save.ts); the content pipeline puts it in the career's
 `ported_careers` entry; the engine reads it (src/game/skate/career_import.h, the commands PortedCareer_CanImportSave /
 PortedCareer_ImportSave in ported_career.cpp). Nothing in the engine names a game.
 
