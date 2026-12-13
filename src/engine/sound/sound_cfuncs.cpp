@@ -127,6 +127,9 @@ bool cfunc_play_sound(Struct* params, Context /*context*/)
         sound::VoicedSound voiced{.sound = sound, .volume = 100.0F, .pitch = pitch};
         voice(&voiced);
         if (voiced.sound != sound) {
+            if (voiced.absolute) {
+                left = right = 100.0F;
+            }
             left *= voiced.volume / 100.0F;
             right *= voiced.volume / 100.0F;
             sound = voiced.sound;

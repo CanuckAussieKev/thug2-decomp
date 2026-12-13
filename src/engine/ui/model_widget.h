@@ -73,6 +73,17 @@ public:
     // The fields other code reads and sets.
     [[nodiscard]] const std::array<float, 3>& angle() const { return angle_; }
 
+    // NOT ORIGINAL (round UISKATER) - where the models are seen now (a skinned one by its bones, else its geoms' box) as
+    // placed by the last tick_frame,
+    // through the element's viewport's camera - in half-widths of the view from its centre (x right, y up). False if
+    // there is no camera, no model with geometry yet, or a corner is behind the camera.
+    struct SeenBox {
+        float left = 0.0F, bottom = 0.0F, right = 0.0F, top = 0.0F;
+    };
+    [[nodiscard]] bool seen_box(SeenBox* out) const;
+    // NOT ORIGINAL (round UISKATER) - the models' geoms named `name` hidden or shown (Obj_HideGeom's). Whether any.
+    bool conceal_geom(uint32_t name, bool hide);
+
 private:
     // (Part of tick_frame: in the widescreen front end, how far an element spanning the 4:3 layout is stretched to
     // the window's edges - from its models' boxes, turned by `local` and scaled, as `view` sees them at `place`.)
@@ -124,6 +135,12 @@ void apply_angles(maths::Mat4* matrix, std::span<const float, 3> angles, int ord
 // camera's frame (x right, y up, z backward).
 void screen_to_world(const maths::Vec4* centre, maths::Mat4* out, int viewport, maths::Vec2 layout, float z,
                      maths::Vec4* local = nullptr);
+
+// NOT ORIGINAL (round UISKATER) - screen_to_world's mapping as the view sees it: where a point placed at `layout` on
+// the 640x480 layout (at any CameraZ) is seen through `viewport`'s camera, in half-widths of the view from its centre
+// (x right, y up) - and the layout point seen at `seen`. False without a camera.
+bool seen_for_layout(int viewport, maths::Vec2 layout, maths::Vec2* seen);
+bool layout_for_seen(int viewport, maths::Vec2 seen, maths::Vec2* layout);
 
 // The widescreen front end's rule for Element3d (not in the
 // original), given the element's model corners in its own frame (scaled, before the camera's orientation), its

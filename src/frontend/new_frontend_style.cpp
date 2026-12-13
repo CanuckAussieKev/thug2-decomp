@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "base/core/checksums.h"
 #include "base/core/checked_index.h"
 #include "base/maths/trig.h"
@@ -36,6 +37,7 @@ constexpr const char* kCueMove = "SK6_Menu_Move";
 constexpr const char* kCueSelect = "SK6_Menu_Select";
 constexpr const char* kCueBack = "SK6_Menu_Back";
 constexpr const char* kCuePauseExit = "DE_MenuBack";
+constexpr const char* kCueSideways = "MenuUp"; // (generic_menu_scroll_sideways_sound's: a value changed)
 constexpr const char* kBoardClack = "SK6_BoardGrab01";
 constexpr const char* kBoardScrape = "SK6_BoardScrapeLong02_11";
 constexpr const char* kFlyIn = "SK6_Menu_Fly_In";
@@ -130,11 +132,30 @@ constexpr Skin kThps4 = {
 
 constexpr std::array<const Skin*, 3> kSkins = {{&kHouse, &kThps3, &kThps4}};
 
+// (round UISKATER) A ported career's menu sound in place of a cue of the game's: `cue` the game's sound, `when_pitch`
+// the pitch its script asks (0: any - THUG2's generic_menu_up_or_down_sound plays SK6_Menu_Move at pitch 120 going up,
+// 100 going down), the career's sound and its own game's volume and pitch (absolute).
+struct CareerVoice {
+    uint32_t cue = 0;
+    float when_pitch = 0.0F;
+    uint32_t sound = 0;
+    float volume = 100.0F;
+    float pitch = 100.0F;
+};
+constexpr int kCareerVoices = 8;
+constexpr float kUpPitch = 120.0F;
+
 struct StyleState {
     const Skin* skin = &kHouse;
     std::string asked;   // (the id last asked for: an unknown one logged once)
+    const script::Struct* entry = nullptr; // (the career entry last read)
     float clock = 0.0F;  // seconds
     bool voice_on = false;
+    std::array<CareerVoice, kCareerVoices> career_voices{};
+    int career_voice_count = 0;
+    CareerVoice career_open{};
+    std::array<std::string, 2> career_fonts; // display, body
+    std::vector<std::string> loaded; // (the career sounds loaded: once each)
 };
 
 StyleState& style_state()
@@ -158,6 +179,17 @@ void voice_menu_sound(sound::VoicedSound* voiced)
 {
     if (!style_state().voice_on) {
         return;
+    }
+    const StyleState& state = style_state();
+    for (int i = 0; i < state.career_voice_count; ++i) {
+        const CareerVoice& voice = core::at(state.career_voices, i);
+        if (voice.cue == voiced->sound && (voice.when_pitch == 0.0F || std::fabs(voice.when_pitch - voiced->pitch) < 0.5F)) {
+            voiced->sound = voice.sound;
+            voiced->volume = voice.volume;
+            voiced->pitch = voice.pitch;
+            voiced->absolute = true;
+            return;
+        }
     }
     for (const Voice& voice : skin().voices) {
         if (voice.cue != nullptr && voice.sound != nullptr && checksums::hash_from_text(voice.cue) == voiced->sound) {
@@ -185,9 +217,113 @@ const Skin* find_skin(std::string_view id)
 
 const Skin& skin() { return *style_state().skin; }
 
-void use_skin(std::string_view id)
+namespace {
+
+// A career sound loaded (once - kept loaded, as the game's own menu sounds) and its name's checksum (the game finds a
+// sound by its file name's: the folders left out).
+uint32_t career_sound(StyleState& state, const char* file, float load_volume, float load_pitch)
+{
+    const std::string_view path(file);
+    const size_t slash = path.find_last_of("\\/");
+    const std::string name(slash == std::string_view::npos ? path : path.substr(slash + 1));
+    if (std::find(state.loaded.begin(), state.loaded.end(), path) == state.loaded.end()) {
+        script::Struct params;
+        params.append_word(0U, file);
+        params.push_float("vol", load_volume);
+        params.push_float("pitch", load_pitch);
+        commands::cfunc_load_sound(&params, script::Context());
+        params.get_clear();
+        state.loaded.emplace_back(path);
+    }
+    return checksums::hash_from_text(name.c_str());
+}
+
+// The career entry's own parts of the skin (use_skin): its fonts and its sounds - each role's cues (none of a role:
+// the skin's voice stays).
+void read_career_parts(StyleState& state, script::Struct* entry)
+{
+    state.career_voice_count = 0;
+    state.career_open = {};
+    state.career_fonts = {};
+    if (entry == nullptr) {
+        return;
+    }
+    script::Struct* fonts = nullptr;
+    if (entry->read_sub_struct("skin_fonts", &fonts, 0)) {
+        const char* path = nullptr;
+        if (fonts->fetch_text("display", &path, 0)) {
+            core::at(state.career_fonts, 0) = path;
+        }
+        if (fonts->fetch_text("body", &path, 0)) {
+            core::at(state.career_fonts, 1) = path;
+        }
+    }
+    script::Struct* sounds = nullptr;
+    if (!entry->read_sub_struct("menu_sounds", &sounds, 0)) {
+        get_log("new front end: the career's own fonts (%s / %s), no menu sounds of its own",
+                core::at(state.career_fonts, 0).empty() ? "-" : core::at(state.career_fonts, 0).c_str(),
+                core::at(state.career_fonts, 1).empty() ? "-" : core::at(state.career_fonts, 1).c_str());
+        return;
+    }
+    // (each role: the game's cues it stands for - the pitch the game's script asks, 0 any)
+    struct RoleCues {
+        const char* role;
+        std::array<const char*, 2> cues;
+        float when_pitch;
+    };
+    static constexpr std::array<RoleCues, 5> kRoles = {{
+        {.role = "up", .cues = {kCueMove, nullptr}, .when_pitch = kUpPitch},
+        {.role = "down", .cues = {kCueMove, nullptr}, .when_pitch = 0.0F},
+        {.role = "choose", .cues = {kCueSelect, nullptr}, .when_pitch = 0.0F},
+        {.role = "back", .cues = {kCueBack, kCuePauseExit}, .when_pitch = 0.0F},
+        {.role = "sideways", .cues = {kCueSideways, nullptr}, .when_pitch = 0.0F},
+    }};
+    const auto read_role = [&](const char* role, CareerVoice* out) {
+        script::Struct* part = nullptr;
+        const char* file = nullptr;
+        if (!sounds->read_sub_struct(role, &part, 0) || !part->fetch_text("file", &file, 0)) {
+            return false;
+        }
+        float load_volume = 100.0F;
+        float load_pitch = 100.0F;
+        part->fetch_float("load_vol", &load_volume, 0);
+        part->fetch_float("load_pitch", &load_pitch, 0);
+        out->sound = career_sound(state, file, load_volume, load_pitch);
+        part->fetch_float("vol", &out->volume, 0);
+        part->fetch_float("pitch", &out->pitch, 0);
+        return true;
+    };
+    for (const RoleCues& role : kRoles) {
+        CareerVoice voice;
+        if (!read_role(role.role, &voice)) {
+            continue;
+        }
+        for (const char* cue : role.cues) {
+            if (cue != nullptr && state.career_voice_count < kCareerVoices) {
+                voice.cue = checksums::hash_from_text(cue);
+                voice.when_pitch = role.when_pitch;
+                core::at(state.career_voices, state.career_voice_count++) = voice;
+            }
+        }
+    }
+    read_role("open", &state.career_open);
+    get_log("new front end: the career's own menu sounds (%d cues%s) and fonts (%s / %s)", state.career_voice_count,
+            state.career_open.sound != 0U ? ", an open sound" : "",
+            core::at(state.career_fonts, 0).empty() ? "-" : core::at(state.career_fonts, 0).c_str(),
+            core::at(state.career_fonts, 1).empty() ? "-" : core::at(state.career_fonts, 1).c_str());
+}
+
+} // namespace
+
+const std::string& skin_font(bool display) { return core::at(style_state().career_fonts, display ? 0 : 1); }
+
+void use_skin(std::string_view id, script::Struct* entry)
 {
     StyleState& state = style_state();
+    if (entry != state.entry) {
+        state.entry = entry;
+        read_career_parts(state, entry);
+    }
     if (id == state.asked) {
         return;
     }
@@ -258,6 +394,19 @@ void set_voice_on(bool on) { style_state().voice_on = on; }
 
 void play_open()
 {
+    const CareerVoice& career = style_state().career_open;
+    if (career.sound != 0U) {
+        script::Struct params;
+        params.put_name_key(checksums::Name{0U}, career.sound);
+        params.push_float("vol", career.volume);
+        params.push_float("pitch", career.pitch);
+        const bool was_on = style_state().voice_on;
+        style_state().voice_on = false; // (its own sound: not voiced again)
+        commands::cfunc_play_sound(&params, script::Context());
+        style_state().voice_on = was_on;
+        params.get_clear();
+        return;
+    }
     const Voice& open = skin().open;
     if (open.sound == nullptr) {
         return;

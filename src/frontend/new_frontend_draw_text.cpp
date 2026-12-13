@@ -26,6 +26,8 @@
 #include "base/maths/vec2.h"
 #include "base/maths/maths.h"
 #include "frontend/new_frontend_draw_internal.h"
+#include "formats/byte_stream.h"
+#include "formats/font_format.h"
 
 namespace frontend::new_frontend::paint {
 // What the source file's anonymous namespace held that its pieces share (new_frontend_draw_internal.h): visible as it
@@ -61,6 +63,8 @@ constexpr std::size_t kSfntTableRecordBytes = 16;
 constexpr std::size_t kHeadTableBytes = 54;
 constexpr uint32_t kTagHead = 0x68656164; // head
 constexpr uint32_t kTagHhea = 0x68686561; // hhea
+constexpr uint32_t kTagOs2 = 0x4F532F32;  // OS/2
+constexpr size_t kOs2CapHeightOffset = 88; // (sCapHeight: OS/2 version 2 and later)
 constexpr std::size_t kHeadUnitsPerEmOffset = 18;
 
 // The font loader's limits (the ini's condense and bold), and the letterbox bars' threshold.
@@ -113,8 +117,10 @@ constexpr int kBakeCount = static_cast<int>(sizeof(kBakes) / sizeof(core::at(kBa
 struct FaceLayout {
     std::vector<uint8_t> file; // (kept: the atlas doesn't own it - several sizes share it)
     float ascent = 0.8F, descent = -0.2F;
+    float cap_height = 0.7F; // (round UISKATER: a capital's height - a career's bitmap font is sized by it)
     bool ok = false;
 };
+constexpr float kCapOfAscent = 0.7F; // (a face without OS/2's cap height: its capitals about 0.7 of its ascent)
 std::array<FaceLayout, 3>& stored_faces()
 {
     static core::NoDestroy<std::array<FaceLayout, 3>> faces;
@@ -137,6 +143,7 @@ struct NewFrontendDrawState {
     float wear_ = 0.0F;
     std::array<int, kTileCount> tile_rects_{-1, -1, -1}; // (the atlas' custom rects of the surfaces' tiles)
     std::array<TileUv, kTileCount> tiles_{};
+    std::string bitmaps_; // (round UISKATER: the bitmap fonts built in - built_bitmaps)
 };
 
 NewFrontendDrawState& new_frontend_draw_state()
@@ -360,6 +367,7 @@ std::optional<FontMetrics> read_font_metrics(std::span<const uint8_t> data)
     const int tables = be16(data.subspan(4));
     std::span<const uint8_t> head;
     std::span<const uint8_t> hhea;
+    std::span<const uint8_t> os2;
     for (int i = 0; i < tables; ++i) {
         const size_t entry = 12 + (static_cast<size_t>(i) * 16);
         if (entry + kSfntTableRecordBytes > data.size()) {
@@ -374,6 +382,8 @@ std::optional<FontMetrics> read_font_metrics(std::span<const uint8_t> data)
             head = data.subspan(offset);
         } else if (name == kTagHhea) { // hhea
             hhea = data.subspan(offset);
+        } else if (name == kTagOs2) {
+            os2 = data.subspan(offset);
         }
     }
     if (head.empty() || hhea.empty()) {
@@ -383,8 +393,11 @@ std::optional<FontMetrics> read_font_metrics(std::span<const uint8_t> data)
     if (units_per_em <= 0.0F) {
         return std::nullopt;
     }
-    const FontMetrics metrics{.ascent = static_cast<float>(static_cast<int16_t>(be16(hhea.subspan(4)))) / units_per_em,
-                              .descent = static_cast<float>(static_cast<int16_t>(be16(hhea.subspan(6)))) / units_per_em};
+    FontMetrics metrics{.ascent = static_cast<float>(static_cast<int16_t>(be16(hhea.subspan(4)))) / units_per_em,
+                        .descent = static_cast<float>(static_cast<int16_t>(be16(hhea.subspan(6)))) / units_per_em};
+    if (os2.size() >= kOs2CapHeightOffset + 2 && be16(os2) >= 2) {
+        metrics.cap_height = static_cast<float>(static_cast<int16_t>(be16(os2.subspan(kOs2CapHeightOffset)))) / units_per_em;
+    }
     if (metrics.ascent <= 0.0F) {
         return std::nullopt;
     }
@@ -402,7 +415,141 @@ bool read_face_metrics(FaceLayout& face)
     }
     face.ascent = metrics->ascent;
     face.descent = metrics->descent;
+    face.cap_height = metrics->cap_height > 0.0F ? metrics->cap_height : face.ascent * kCapOfAscent;
     return true;
+}
+
+} // namespace
+
+namespace {
+
+// --- a ported career's bitmap fonts (round UISKATER): its game's menu fonts drawn by the new front end ---
+
+// A bitmap font (formats/font_format.h - the game's own .fnt.xbx, as render_pc/text.cpp reads it): its line height
+// and baseline, its page as RGBA (the palette's PS2 alpha doubled), and each character's glyph: its rectangle in the
+// page and how far its top is above the baseline.
+struct BitmapGlyph {
+    unsigned int codepoint = 0;
+    font_format::GlyphRect rect;
+    int above = 0; // (the glyph's baseline field: its top above the line's baseline)
+};
+struct BitmapFont {
+    int height = 0;
+    int width = 0, page_height = 0;
+    std::vector<uint32_t> rgba; // (R G B A bytes, little-endian: R lowest)
+    std::vector<BitmapGlyph> glyphs;
+    int space = 0; // (a space's width: the game's - its 'I''s)
+    int cap = 0;   // (a capital's height: its 'H''s, else its 'I''s - it is sized to the face's capitals by it)
+};
+
+std::optional<BitmapFont> read_bitmap_font(const std::string& path)
+{
+    std::vector<uint8_t> data;
+    if (path.empty() || !read_file(path, &data)) {
+        return std::nullopt;
+    }
+    util::ByteReader reader(data.data(), data.size());
+    font_format::Header header;
+    std::array<font_format::GlyphEntry, font_format::kMaxGlyphs> entries{};
+    font_format::Page page;
+    if (!font_format::read_header(reader, &header) || header.format != 1 ||
+        !font_format::read_glyph_entries(reader, header.glyph_count, entries) ||
+        !font_format::read_page(reader, &page)) {
+        return std::nullopt;
+    }
+    const uint32_t size = font_format::texel_count(page);
+    const std::span<const uint8_t> page_bytes = reader.rest();
+    if (!reader.skip(size + font_format::kPaletteSize)) {
+        return std::nullopt;
+    }
+    std::array<font_format::GlyphRect, font_format::kMaxGlyphs> rects{};
+    if (!font_format::read_glyph_rects(reader, header.glyph_count, rects)) {
+        return std::nullopt;
+    }
+    BitmapFont font;
+    font.height = static_cast<int>(header.height);
+    font.width = static_cast<int>(page.width);
+    font.page_height = static_cast<int>(page.height);
+    const std::span<const uint8_t> palette = page_bytes.subspan(size, font_format::kPaletteSize);
+    font.rgba.resize(static_cast<size_t>(font.width) * static_cast<size_t>(font.page_height));
+    for (size_t i = 0; i < font.rgba.size(); ++i) {
+        const size_t colour = size_t{core::at(page_bytes, i)} * 4U;
+        const uint32_t alpha = core::at(palette, colour + 3U);
+        const uint32_t doubled = alpha >= 0x80U ? 0xFFU : alpha << 1U;
+        core::at(font.rgba, i) = uint32_t{core::at(palette, colour)} | uint32_t{core::at(palette, colour + 1U)} << 8U |
+                                 uint32_t{core::at(palette, colour + 2U)} << 16U | doubled << 24U;
+    }
+    for (int i = 0; i < header.glyph_count; ++i) {
+        const int16_t code = font_format::glyph_code(core::at(entries, i));
+        const font_format::GlyphRect& rect = core::at(rects, i);
+        if (code < 0 || uint32_t{rect.x} + rect.w > page.width || uint32_t{rect.y} + rect.h > page.height) {
+            continue; // (a special glyph - the pad's buttons - or a rectangle off the page)
+        }
+        font.glyphs.push_back({.codepoint = static_cast<unsigned int>(code & 0xFF), .rect = rect,
+                               .above = core::at(entries, i).baseline});
+        if ((code & 0xFF) == 'I') {
+            font.space = rect.w;
+            if (font.cap == 0) {
+                font.cap = rect.h;
+            }
+        }
+        if ((code & 0xFF) == 'H') {
+            font.cap = rect.h;
+        }
+    }
+    return font;
+}
+
+// A bitmap glyph's room in the atlas: the bake it is for, the glyph, the scale from the font's pixels to the bake's.
+struct BitmapRect {
+    int rect = -1;
+    int bake = 0;
+    const BitmapFont* font = nullptr;
+    BitmapGlyph glyph;
+    float scale = 1.0F;
+};
+
+// The glyph's texels into its room: the page's rectangle resampled (bilinear) to the room's size.
+void fill_bitmap_glyph(const BitmapRect& placed, const ImFontAtlasCustomRect& rect, std::span<uint8_t> rgba, int atlas_w)
+{
+    const BitmapFont& font = *placed.font;
+    const font_format::GlyphRect& from = placed.glyph.rect;
+    const auto texel = [&](int x, int y) {
+        x = std::clamp(x, 0, std::max(0, static_cast<int>(from.w) - 1)) + from.x;
+        y = std::clamp(y, 0, std::max(0, static_cast<int>(from.h) - 1)) + from.y;
+        return core::at(font.rgba, (static_cast<size_t>(y) * static_cast<size_t>(font.width)) + static_cast<size_t>(x));
+    };
+    for (int y = 0; y < rect.Height; ++y) {
+        for (int x = 0; x < rect.Width; ++x) {
+            const float sx = ((static_cast<float>(x) + 0.5F) / placed.scale) - 0.5F;
+            const float sy = ((static_cast<float>(y) + 0.5F) / placed.scale) - 0.5F;
+            const int x0 = static_cast<int>(std::floor(sx));
+            const int y0 = static_cast<int>(std::floor(sy));
+            const float fx = sx - static_cast<float>(x0);
+            const float fy = sy - static_cast<float>(y0);
+            const std::array<uint32_t, 4> corners = {texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1),
+                                                     texel(x0 + 1, y0 + 1)};
+            const size_t at = ((static_cast<size_t>(rect.Y + y) * static_cast<size_t>(atlas_w)) +
+                               static_cast<size_t>(rect.X + x)) * 4U;
+            float alpha_sum = 0.0F;
+            std::array<float, 3> colour{};
+            const std::array<float, 4> weights = {(1.0F - fx) * (1.0F - fy), fx * (1.0F - fy), (1.0F - fx) * fy, fx * fy};
+            for (size_t c = 0; c < corners.size(); ++c) {
+                const float alpha = static_cast<float>(core::at(corners, c) >> 24U) * core::at(weights, c);
+                alpha_sum += alpha;
+                for (size_t channel = 0; channel < 3; ++channel) {
+                    core::at(colour, channel) +=
+                        static_cast<float>((core::at(corners, c) >> (8U * channel)) & 0xFFU) * alpha;
+                }
+            }
+            for (size_t channel = 0; channel < 3; ++channel) {
+                core::at(rgba, at + channel) =
+                    alpha_sum > 0.0F ? static_cast<uint8_t>(std::clamp(core::at(colour, channel) / alpha_sum, 0.0F, 255.0F))
+                                     : uint8_t{255};
+            }
+            core::at(rgba, at + 3U) = static_cast<uint8_t>(std::clamp(alpha_sum, 0.0F, 255.0F));
+        }
+    }
 }
 
 } // namespace
@@ -529,10 +676,13 @@ TileUv tile_uv(Tile tile) { return core::at(new_frontend_draw_state().tiles_, st
 
 float built_wear() { return new_frontend_draw_state().wear_; }
 
+const std::string& built_bitmaps() { return new_frontend_draw_state().bitmaps_; }
+
 void forget_fonts()
 {
     new_frontend_draw_state().atlas_ = nullptr;
     new_frontend_draw_state().scale_ = 0.0F;
+    new_frontend_draw_state().bitmaps_.clear();
     for (Baked& baked : new_frontend_draw_state().baked_) {
         baked = Baked{};
     }
@@ -594,6 +744,45 @@ bool build_fonts(const FontFiles& files, float scale)
                                         core::at(kBakes, i).face == Face::kDisplay ? kDisplayRanges.data() : kTextRanges.data());
         core::at(new_frontend_draw_state().baked_, i) = {.font = font, .face = core::at(kBakes, i).face, .em_px_ = em};
     }
+    // (round UISKATER: a career's bitmap fonts - each glyph a room of its own in the atlas, added to the display /
+    // body bakes after their own glyphs: a character it has is drawn from it, any other from the face. Sized to the
+    // bake: its capitals the face's capitals' height, so its words take about the room the face's would)
+    const std::array<std::optional<BitmapFont>, 2> bitmaps = {read_bitmap_font(files.display_bitmap),
+                                                             read_bitmap_font(files.body_bitmap)};
+    for (int which = 0; which < 2; ++which) {
+        const std::string& path = which == 0 ? files.display_bitmap : files.body_bitmap;
+        if (!path.empty() && !core::at(bitmaps, which)) {
+            get_log("new front end: can't read the career's font %s - the face's own", path.c_str());
+        }
+    }
+    std::vector<BitmapRect> bitmap_rects;
+    for (int i = 0; i < kBakeCount; ++i) {
+        const Face face = core::at(kBakes, i).face;
+        const std::optional<BitmapFont>& bitmap = core::at(bitmaps, face == Face::kDisplay ? 0 : 1);
+        ImFont* font = core::at(new_frontend_draw_state().baked_, i).font;
+        if (face == Face::kMono || !bitmap || bitmap->height <= 0 || font == nullptr) {
+            continue;
+        }
+        const FaceLayout& layout = core::at(stored_faces(), static_cast<int>(face));
+        const float em = core::at(new_frontend_draw_state().baked_, i).em_px_;
+        const float k = bitmap->cap > 0 ? em * layout.cap_height / static_cast<float>(bitmap->cap)
+                                        : em * (layout.ascent - layout.descent) / static_cast<float>(bitmap->height);
+        for (const BitmapGlyph& glyph : bitmap->glyphs) {
+            const int w = std::max(1, static_cast<int>(std::ceil(static_cast<float>(glyph.rect.w) * k)));
+            const int h = std::max(1, static_cast<int>(std::ceil(static_cast<float>(glyph.rect.h) * k)));
+            const int rect = atlas->AddCustomRectFontGlyph(font, static_cast<ImWchar>(glyph.codepoint), w, h,
+                                                           static_cast<float>(glyph.rect.w + 1) * k,
+                                                           ImVec2(0.0F, -static_cast<float>(glyph.above) * k));
+            bitmap_rects.push_back({.rect = rect, .bake = i, .font = &*bitmap, .glyph = glyph, .scale = k});
+        }
+        if (bitmap->space > 0) {
+            // (a space as wide as the game's: an empty texel)
+            const int rect = atlas->AddCustomRectFontGlyph(font, static_cast<ImWchar>(' '), 1, 1,
+                                                           static_cast<float>(bitmap->space + 1) * k, ImVec2(0.0F, 0.0F));
+            bitmap_rects.push_back({.rect = rect, .bake = i, .font = nullptr, .glyph = {}, .scale = k});
+        }
+    }
+    new_frontend_draw_state().bitmaps_ = files.display_bitmap + "|" + files.body_bitmap;
     // (the surfaces' tiles: room in the atlas, filled once it is built)
     for (int tile = 0; tile < kTileCount; ++tile) {
         core::at(new_frontend_draw_state().tile_rects_, tile) =
@@ -626,6 +815,31 @@ bool build_fonts(const FontFiles& files, float scale)
             TileUv& uv = core::at(new_frontend_draw_state().tiles_, tile);
             atlas->CalcCustomRectUV(rect, &uv.uv0, &uv.uv1);
             uv.texels = static_cast<float>(rect->Width);
+        }
+        // (the career's bitmap glyphs: their texels; their tops placed from the line's top - the baseline at the
+        // bake's ascent, as ImGui places the face's own)
+        for (const BitmapRect& placed : bitmap_rects) {
+            const ImFontAtlasCustomRect* rect = atlas->GetCustomRectByIndex(placed.rect);
+            if (rect == nullptr || !rect->IsPacked()) {
+                continue;
+            }
+            if (placed.font != nullptr) {
+                fill_bitmap_glyph(placed, *rect, rgba, atlas_w);
+            } else {
+                const size_t at = ((static_cast<size_t>(rect->Y) * static_cast<size_t>(atlas_w)) + static_cast<size_t>(rect->X)) * 4U;
+                core::at(rgba, at + 3U) = 0U;
+            }
+            // (the glyph made of this room: the font's last of its character - the one its lookup finds)
+            ImFont* font = core::at(new_frontend_draw_state().baked_, placed.bake).font;
+            for (int g = font->Glyphs.Size - 1; g >= 0; --g) {
+                ImFontGlyph& glyph = font->Glyphs[g];
+                if (glyph.Codepoint == rect->GlyphID) {
+                    const float ascent = IM_ROUND(font->Ascent);
+                    glyph.Y0 += ascent;
+                    glyph.Y1 += ascent;
+                    break;
+                }
+            }
         }
         // (the display face's big sizes worn - the list's and the titles'; the small ones stay clean for reading)
         for (int i = 0; i < kBakeCount; ++i) {

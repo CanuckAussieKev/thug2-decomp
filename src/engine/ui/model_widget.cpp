@@ -11,6 +11,7 @@
 #include <new>
 #include <array>
 #include <span>
+#include <vector>
 
 #include "engine/gfx/view_cam.h"
 #include "engine/gfx/model.h"
@@ -33,6 +34,8 @@
 #include "base/maths/shape_tests.h"
 #include "base/core/checked_index.h"
 #include "engine/script/degree_ratio.h"
+#include "engine/objects/skeleton_component.h"
+#include "engine/gfx/rig.h"
 #include "engine/gfx/renderer.h"
 #include "base/maths/vec2.h"
 #include <gsl/pointers>
@@ -121,6 +124,38 @@ const maths::BBox* model_bounding_box_if_any(objects::ObjectModule* component)
         return nullptr;
     }
     return geometry_bounding_box(geometry);
+}
+// NOT ORIGINAL (round UISKATER) - every geom's box together (a clone of a skater has a geom per part, none
+// unnamed). False when the model has no geometry yet.
+bool all_geoms_box(objects::ObjectModule* component, maths::BBox* out)
+{
+    render::RenderModel* model = core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get();
+    if (!model) {
+        return false;
+    }
+    bool any = false;
+    for (int i = 0;; ++i) {
+        render::Geom* geometry = model->fetch_geom(i);
+        if (geometry == nullptr) {
+            break;
+        }
+        const maths::BBox* box = geometry_bounding_box(geometry);
+        if (box == nullptr || box->min.x > box->max.x) {
+            continue;
+        }
+        if (!any) {
+            *out = *box;
+            any = true;
+            continue;
+        }
+        out->min.x = std::min(out->min.x, box->min.x);
+        out->min.y = std::min(out->min.y, box->min.y);
+        out->min.z = std::min(out->min.z, box->min.z);
+        out->max.x = std::max(out->max.x, box->max.x);
+        out->max.y = std::max(out->max.y, box->max.y);
+        out->max.z = std::max(out->max.z, box->max.z);
+    }
+    return any;
 }
 void set_model_viewports(objects::ObjectModule* component, uint32_t mask)
 {
@@ -562,6 +597,143 @@ float ModelWidget::layout_stretch(void* view, const maths::Vec4& scale, const ma
     const double tan_half_angle = std::tan(static_cast<double>(camera_angle(view)) * (3.14159265358979323846 / 360.0));
     const float stretch = widescreen_stretch(corners.data(), count, place, tan_half_angle);
     return stretch;
+}
+
+namespace {
+
+// (round UISKATER) The layout's scale to the view: the horizontal and vertical factors of screen_to_world (the
+// point's x and y in the camera's frame per unit of CameraZ, per layout px from the centre) over the tangent of half
+// the camera's horizontal angle - seen = (layout - centre) * factor. False without a camera.
+bool layout_factors(int viewport, double* across, double* down)
+{
+    void* camera = viewport_camera(viewport);
+    if (camera == nullptr) {
+        return false;
+    }
+    const double tan_half = std::tan(static_cast<double>(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
+    if (!(tan_half > 0.0)) {
+        return false;
+    }
+    double wide = 1.0;
+    if (static_cast<int32_t>(render::renderer().back_buffer_width()) > render::kLayoutWidthPixels) {
+        wide = wide_screen();
+    }
+    *across = static_cast<double>(render::fetch_view_ratio()) * aspect_to_layout() * wide * inv448() / tan_half;
+    *down = -wide * inv448() / tan_half;
+    return true;
+}
+
+} // namespace
+
+bool seen_for_layout(int viewport, maths::Vec2 layout, maths::Vec2* seen)
+{
+    double across = 0.0;
+    double down = 0.0;
+    if (!layout_factors(viewport, &across, &down)) {
+        return false;
+    }
+    seen->x = static_cast<float>((static_cast<double>(layout.x) - render::kLayoutCentreX) * across);
+    seen->y = static_cast<float>((static_cast<double>(layout.y) - render::kElementLayoutCentreY) * down);
+    return true;
+}
+
+bool layout_for_seen(int viewport, maths::Vec2 seen, maths::Vec2* layout)
+{
+    double across = 0.0;
+    double down = 0.0;
+    if (!layout_factors(viewport, &across, &down)) {
+        return false;
+    }
+    layout->x = static_cast<float>(render::kLayoutCentreX + (static_cast<double>(seen.x) / across));
+    layout->y = static_cast<float>(render::kElementLayoutCentreY + (static_cast<double>(seen.y) / down));
+    return true;
+}
+
+bool ModelWidget::conceal_geom(uint32_t name, bool hide)
+{
+    bool any = false;
+    for (int i = 0; i < model_total_; ++i) {
+        const ShapeMesh& model = core::at(models_, i);
+        objects::ObjectModule* component = model.object ? model.object->fetch_module(kModelModuleName) : nullptr;
+        render::RenderModel* mesh =
+            component != nullptr ? core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get() : nullptr;
+        if (mesh != nullptr && mesh->conceal_mesh(name, hide)) {
+            any = true;
+        }
+    }
+    return any;
+}
+
+bool ModelWidget::seen_box(SeenBox* out) const
+{
+    void* camera = viewport_camera(view_slot_);
+    if (camera == nullptr || model_total_ == 0) {
+        return false;
+    }
+    const double tan_half = std::tan(static_cast<double>(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
+    const maths::Mat4& view = *cam_orientation(camera);
+    const maths::Vec4& eye = *viewer_location(camera);
+    bool any = false;
+    for (int i = 0; i < model_total_; ++i) {
+        const ShapeMesh& model = core::at(models_, i);
+        if (!model.object) {
+            continue;
+        }
+        // (the points it is seen by: a skinned model's bones where its animation has put them - its geoms' boxes
+        // aren't kept up for a skinned model - else its geoms' box's corners)
+        std::vector<maths::Vec4> points;
+        auto* rig_module = model.object->fetch_module(objects::BoneRigModule::kType);
+        gfx::Rig* rig = rig_module != nullptr ? core::down_cast<objects::BoneRigModule>(rig_module)->bone_rig() : nullptr;
+        if (rig != nullptr) {
+            for (int bone = 0; bone < rig->get_num_bones(); ++bone) {
+                maths::Vec4 at{};
+                if (rig->get_bone_position(rig->get_bone(bone)->name, &at)) {
+                    points.push_back(at);
+                }
+            }
+        }
+        objects::ObjectModule* component = model.object->fetch_module(kModelModuleName);
+        maths::BBox whole{};
+        if (points.empty() && component != nullptr && all_geoms_box(component, &whole)) {
+            for (int corner_index = 0; corner_index < kBoxCorners; ++corner_index) {
+                points.push_back({.x = ((corner_index & 1) != 0) ? whole.max.x : whole.min.x,
+                                  .y = ((corner_index & 2) != 0) ? whole.max.y : whole.min.y,
+                                  .z = ((corner_index & 4) != 0) ? whole.max.z : whole.min.z,
+                                  .w = 1.0F});
+            }
+        }
+        const maths::Vec4 position = model.object->at_point();
+        const maths::Mat4& turn = model.object->display_matrix();
+        for (const maths::Vec4& point : points) {
+            const float x = point.x;
+            const float y = point.y;
+            const float z = point.z;
+            const maths::Vec4 away = {
+                .x = (x * core::at(turn.row, 0).x) + (y * core::at(turn.row, 1).x) + (z * core::at(turn.row, 2).x) + position.x - eye.x,
+                .y = (x * core::at(turn.row, 0).y) + (y * core::at(turn.row, 1).y) + (z * core::at(turn.row, 2).y) + position.y - eye.y,
+                .z = (x * core::at(turn.row, 0).z) + (y * core::at(turn.row, 1).z) + (z * core::at(turn.row, 2).z) + position.z - eye.z,
+                .w = 0.0F};
+            const auto along = [&away](const maths::Vec4& axis) {
+                return (static_cast<double>(away.x) * axis.x) + (static_cast<double>(away.y) * axis.y) +
+                       (static_cast<double>(away.z) * axis.z);
+            };
+            const double depth = -along(core::at(view.row, 2));
+            if (!(depth > 0.0)) {
+                return false;
+            }
+            const auto seen_x = static_cast<float>(along(core::at(view.row, 0)) / (depth * tan_half));
+            const auto seen_y = static_cast<float>(along(core::at(view.row, 1)) / (depth * tan_half));
+            if (!any) {
+                *out = {.left = seen_x, .bottom = seen_y, .right = seen_x, .top = seen_y};
+                any = true;
+            }
+            out->left = std::min(out->left, seen_x);
+            out->right = std::max(out->right, seen_x);
+            out->bottom = std::min(out->bottom, seen_y);
+            out->top = std::max(out->top, seen_y);
+        }
+    }
+    return any;
 }
 
 namespace {
