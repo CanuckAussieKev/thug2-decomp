@@ -51,7 +51,8 @@ class Context;
 //                                      ported_career_show_cash then redraws the HUD's cash. THPS4's cash: its goals'
 //                                      rewards (a goal's reward_cash, given with the goal's other rewards - once, the
 //                                      reward record's gate) and its cash icons. False without a career.
-//   PortedCareer_GetCash             - the career's money into the script's `cash` (true with a career).
+//   PortedCareer_GetCash             - the career's money into the script's `cash` (true with a career that has money:
+//                                      its entry's goal_cash).
 //   PortedCareer_AddNodes nodes=<global> - the career's own nodes of the level (the global array the career's .qb
 //                                      defines - load_level, before ParseNodeArray) appended to the level's node array:
 //                                      copied, hashed, Position made pos (z negated, as add_node_array), the prefixes

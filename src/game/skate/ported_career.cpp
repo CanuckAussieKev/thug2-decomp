@@ -1319,7 +1319,10 @@ int career_cash() { return state().cash; }
 bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
 {
     context.args()->put_int(checksums::Name{kCashKey}, state().cash);
-    return state().career != 0U;
+    // (round CAREERHUD: true only for a career with money - its entry's goal_cash -, the condition the HUD's cash panel
+    // is made on; THPS3's career, which has none, showed THPS4's CASH / PRO PTS. panel)
+    script::Struct* entry = active_entry();
+    return entry != nullptr && entry->has_entry_named(kGoalCash);
 }
 
 // (round C4REPLAY) Whether a goal can be started from the pause menu's VIEW GOALS (REPLAY GOAL until round C4SPINE): a ported career is running, no

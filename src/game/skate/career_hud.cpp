@@ -11,7 +11,6 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "engine/script/context.h"
-#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
@@ -152,7 +151,11 @@ void refresh()
     if (hud != nullptr) {
         hud->read_hash_value(kGame, &game, 0);
     }
-    get_log("career HUD: %s", hud != nullptr ? script::find_checksum_name_or_unknown(game) : "THUG2's");
+    if (hud != nullptr) {
+        get_log("career HUD: the career's game's (%08x)", game);
+    } else {
+        get_log("career HUD: THUG2's");
+    }
     Skate* skate = Skate::sole();
     for (int i = 0; skate != nullptr && i < skate->count_riders(); ++i) {
         auto* rider = core::down_cast<objects::Rider>(skate->get_rider_at(i));
