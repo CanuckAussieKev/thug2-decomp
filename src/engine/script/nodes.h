@@ -20,11 +20,13 @@ class Struct;
 namespace level_nodes {
 
 // --- a node, by its structure ---
+// (NOT ORIGINAL: a null node - one fetch_vertex didn't find - reads as a node with nothing in it: name 0, no links, no
+// place, no angles, the identity orientation. The original read its members through the null.)
 // 0x0045BE40: its name= (0 if none).
 uint32_t get_node_name(script::Struct* node);
 // 0x0045C020: how many links= it has (0 if none).
 THUG2_API uint32_t get_link_count(script::Struct* node);
-// 0x0045BE10: the name of its link `index` [it has to have links=: the original reads a null array otherwise].
+// 0x0045BE10: the name of its link `index` (0 when it has no links= - NOT ORIGINAL: the original read the null array).
 THUG2_API uint32_t fetch_link(script::Struct* node, int index);
 // 0x0045C420: the node its link `index` names (fetch_vertex, asserting).
 script::Struct* fetch_neighbour_node(script::Struct* node, int index);

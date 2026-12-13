@@ -1708,6 +1708,8 @@ bool Rider::invoke_method_by_name(uint32_t name, script::Struct* params, script:
             return true;
         }
         // The first restart linked from the script's node; none: the skate module's (unless in the park editor).
+        // (A script on no node - SK3_Killskater_Finish3 on the skater's own script, made to run by Finish2 when a kill
+        // is cut short, e.g. by a Retry - looks from node 0: a missing node, read as one without links (nodes.cpp).)
         auto from = static_cast<uint32_t>(script->list_link());
         const int count = static_cast<int>(level_nodes::get_link_count(from));
         int link_index = 0;
