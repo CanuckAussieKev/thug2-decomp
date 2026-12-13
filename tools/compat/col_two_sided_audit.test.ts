@@ -121,3 +121,23 @@ test("sourceName: a scoped variant's source is its level's main collision", () =
     assert.equal(sourceName("levels\\ap\\ap_outside_career.col.xbx"), "levels\\ap\\ap.col.xbx");
     assert.equal(sourceName("levels\\sch\\sch.col.xbx"), "levels\\sch\\sch.col.xbx");
 });
+
+test("compareSides: a port placed elsewhere (a whole-level move) and rounded a little differently still finds its faces", () => {
+    const tri = [
+        [0, 0, 0],
+        [10, 0, 0],
+        [0, 10, 0],
+    ];
+    const moved = tri.map(([x, y, z]) => [x! + 1000.02, y! - 0.03, z! + 500]);
+    const two = (verts: number[][]): thug2Col.ColFile => ({
+        pad: 0,
+        objects: [
+            object(9, verts, [
+                [0, 0, 0, 1, 2],
+                [0, 0, 0, 2, 1],
+            ]),
+        ],
+    });
+    const r = compareSides(two(tri), two(moved));
+    assert.deepEqual([r.twoSided, r.kept, r.oneSided, r.gone], [1, 1, 0, 0]);
+});

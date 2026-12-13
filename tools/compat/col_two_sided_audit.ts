@@ -11,7 +11,8 @@
 // variants, counted on their own) or any folder holding such level folders (THUG2's Data\levels). Per file: collidable
 // faces and two-sided pairs. --compare: per level the pairs that exist before and not after (an object's pair lost a
 // side), with the objects named under --objects. --sides (round ONESIDED): every surface the source has two-sided (both
-// windings collidable, found across the whole file in world positions) and what the port made of it - kept, one-sided
+// windings collidable, found across the whole file by position - corners within 0.1, the port's whole-level move taken
+// out) and what the port made of it - kept, one-sided
 // (one winding left: the skater passes one way) or gone; the source is the same converter's `--compat none` output (face
 // for face THPS4's / THUG1's ... own), a port's scoped variants (_network, _outside_career) are compared with its main
 // file's source. Read only.
@@ -74,72 +75,110 @@ export function colFiles(folder: string): Map<string, string> {
 // skater from both sides only when both windings are there and collidable (0x10 not set: every feeler skips 0x10).
 // The pair is looked for in the whole file, world positions, across objects: a curtain's back may be another object.
 
-const BLOCKS = (f: thug2Col.Face): boolean => (f[0] & thug2Col.FACE_NON_COLLIDABLE) === 0;
-
-// A triangle's corners as a cyclic order of positions from its smallest corner on (`reverse`: the other winding).
-function worldKey(corners: string[], reverse: boolean): string {
-    const c = reverse ? [...corners].reverse() : corners;
-    const start = c.indexOf([...c].sort()[0]!);
-    return [...c.slice(start), ...c.slice(0, start)].join(";");
-}
+const BLOCKS = (flags: number): boolean => (flags & thug2Col.FACE_NON_COLLIDABLE) === 0;
+// Corners this close are the same (two conversions of one face may round to the fixed-point grid differently).
+const NEAR = 0.1;
 
 export interface SideFace {
     object: number;
     face: number;
     flags: number;
+    corners: number[][];
 }
 
-/** Every face of a collision file by its corners (one winding): where it is, and whether it blocks. */
-export function facesByCorners(col: thug2Col.ColFile): Map<string, SideFace[]> {
-    const out = new Map<string, SideFace[]>();
-    for (const o of col.objects) {
-        o.faces.forEach((f, i) => {
-            const corners = [f[2], f[3], f[4]].map((v) => (o.verts[v] ?? []).map((x) => x.toFixed(3)).join(","));
-            if (new Set(corners).size < 3) return; // (a degenerate face: no surface, no side)
-            const key = worldKey(corners, false);
-            const list = out.get(key) ?? [];
-            list.push({ object: o.checksum, face: i, flags: f[0] });
-            out.set(key, list);
-        });
+// The faces of a collision file in cells of one unit by their centre.
+class FaceIndex {
+    readonly cells = new Map<string, SideFace[]>();
+    readonly all: SideFace[] = [];
+    constructor(col: thug2Col.ColFile, shift: readonly number[] = [0, 0, 0]) {
+        for (const o of col.objects) {
+            o.faces.forEach((f, i) => {
+                const corners = [f[2], f[3], f[4]].map((v) => [0, 1, 2].map((k) => (o.verts[v]?.[k] ?? 0) - shift[k]!));
+                if (corners.some((c, k) => corners.some((d, m) => m > k && same(c, d)))) return; // (degenerate: no side)
+                const s: SideFace = { object: o.checksum, face: i, flags: f[0], corners };
+                this.all.push(s);
+                const key = cell(centre(corners)).join(",");
+                const list = this.cells.get(key) ?? [];
+                list.push(s);
+                this.cells.set(key, list);
+            });
+        }
     }
-    return out;
+
+    // The faces on these corners in this cyclic order (any corner first).
+    find(corners: number[][]): SideFace[] {
+        const [x, y, z] = cell(centre(corners));
+        const out: SideFace[] = [];
+        for (let i = -1; i <= 1; i++)
+            for (let j = -1; j <= 1; j++)
+                for (let k = -1; k <= 1; k++)
+                    for (const s of this.cells.get(`${x! + i},${y! + j},${z! + k}`) ?? [])
+                        if ([0, 1, 2].some((r) => [0, 1, 2].every((n) => same(s.corners[(n + r) % 3]!, corners[n]!))))
+                            out.push(s);
+        return out;
+    }
 }
 
-const reverseKey = (key: string): string => worldKey(key.split(";"), true);
-const blocking = (list: SideFace[] | undefined): boolean =>
-    (list ?? []).some((s) => BLOCKS([s.flags, 0, 0, 0, 0] as thug2Col.Face));
+const same = (a: number[], b: number[]): boolean => a.every((x, k) => Math.abs(x - b[k]!) <= NEAR);
+const centre = (c: number[][]): number[] => [0, 1, 2].map((k) => (c[0]![k]! + c[1]![k]! + c[2]![k]!) / 3);
+const cell = (p: number[]): number[] => p.map((x) => Math.floor(x));
+const blocking = (list: readonly SideFace[]): boolean => list.some((s) => BLOCKS(s.flags));
 
 export interface SidesResult {
     twoSided: number; // the source's two-sided surfaces (both windings collidable)
     kept: number; // ... still two-sided in the port
     oneSided: number; // ... with one side left: a skater passes one way
     gone: number; // ... with neither side collidable (no collision there at all)
-    rows: { key: string; objects: number[]; left: "front" | "back" | "none"; flags: number[] }[]; // one-sided ones
+    rows: { corners: number[][]; objects: number[]; left: "front" | "back"; flags: number[] }[]; // one-sided ones
+    goneObjects: number[]; // the source objects of the gone ones
 }
 
 /** The source's two-sided surfaces and what the port made of them. */
+// Where the port's level lies against the source's: the move most objects of the same name made (a port may place the
+// level elsewhere - THAW's ports in THUGPRO's frame); none when they don't agree.
+export function levelShift(source: thug2Col.ColFile, port: thug2Col.ColFile): number[] {
+    const theirs = new Map(port.objects.map((o) => [o.checksum, o]));
+    const votes = new Map<string, number>();
+    for (const o of source.objects) {
+        const p = theirs.get(o.checksum);
+        if (!p || !o.verts.length || p.verts.length !== o.verts.length) continue;
+        const d = [0, 1, 2].map((k) => (p.verts[0]![k]! - o.verts[0]![k]!).toFixed(1)).join(",");
+        votes.set(d, (votes.get(d) ?? 0) + 1);
+    }
+    const [best] = [...votes].sort((x, y) => y[1] - x[1]);
+    return best === undefined ? [0, 0, 0] : best[0].split(",").map(Number);
+}
+
 export function compareSides(source: thug2Col.ColFile, port: thug2Col.ColFile): SidesResult {
-    const a = facesByCorners(source);
-    const b = facesByCorners(port);
-    const r: SidesResult = { twoSided: 0, kept: 0, oneSided: 0, gone: 0, rows: [] };
-    for (const [key, list] of a) {
-        const back = reverseKey(key);
-        if (back <= key && a.has(back) && back !== key) continue; // (each surface once: from its smaller key)
-        if (!blocking(list) || !blocking(a.get(back))) continue;
+    const a = new FaceIndex(source);
+    const b = new FaceIndex(port, levelShift(source, port));
+    const r: SidesResult = { twoSided: 0, kept: 0, oneSided: 0, gone: 0, rows: [], goneObjects: [] };
+    const seen = new Set<SideFace>();
+    for (const t of a.all) {
+        if (seen.has(t)) continue;
+        const reverse = [...t.corners].reverse();
+        const front = a.find(t.corners);
+        const back = a.find(reverse);
+        for (const s of [...front, ...back]) seen.add(s);
+        if (!blocking(front) || !blocking(back)) continue;
         r.twoSided++;
-        const front = blocking(b.get(key));
-        const rear = blocking(b.get(back));
-        if (front && rear) r.kept++;
-        else if (front || rear) {
+        const portFront = b.find(t.corners);
+        const portBack = b.find(reverse);
+        const f = blocking(portFront);
+        const k = blocking(portBack);
+        if (f && k) r.kept++;
+        else if (f || k) {
             r.oneSided++;
-            const all = [...(b.get(key) ?? []), ...(b.get(back) ?? []), ...list, ...(a.get(back) ?? [])];
             r.rows.push({
-                key,
-                objects: [...new Set(all.map((s) => s.object))],
-                left: front ? "front" : "back",
-                flags: [...(b.get(key) ?? []), ...(b.get(back) ?? [])].map((s) => s.flags),
+                corners: t.corners,
+                objects: [...new Set([...front, ...back, ...portFront, ...portBack].map((s) => s.object))],
+                left: f ? "front" : "back",
+                flags: [...portFront, ...portBack].map((s) => s.flags),
             });
-        } else r.gone++;
+        } else {
+            r.gone++;
+            r.goneObjects.push(...new Set([...front, ...back].map((s) => s.object)));
+        }
     }
     return r;
 }
@@ -167,7 +206,13 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         if (!a || !b) throw new Error("--sides <source> <port>");
         const source = colFiles(a);
         const sum = { twoSided: 0, kept: 0, oneSided: 0, gone: 0 };
-        const table: Record<string, Omit<SidesResult, "rows"> & { objects: Record<string, number> }> = {};
+        const table: Record<
+            string,
+            Omit<SidesResult, "rows" | "goneObjects"> & {
+                objects: Record<string, number>;
+                goneObjects: Record<string, number>;
+            }
+        > = {};
         for (const [name, file] of colFiles(b)) {
             const src = source.get(sourceName(name));
             if (src === undefined) continue;
@@ -177,7 +222,19 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
                 const k = row.objects.map((o) => o.toString(16).padStart(8, "0")).join("+");
                 byObject[k] = (byObject[k] ?? 0) + 1;
             }
-            table[name] = { twoSided: r.twoSided, kept: r.kept, oneSided: r.oneSided, gone: r.gone, objects: byObject };
+            const goneBy: Record<string, number> = {};
+            for (const o of r.goneObjects) {
+                const k = o.toString(16).padStart(8, "0");
+                goneBy[k] = (goneBy[k] ?? 0) + 1;
+            }
+            table[name] = {
+                twoSided: r.twoSided,
+                kept: r.kept,
+                oneSided: r.oneSided,
+                gone: r.gone,
+                objects: byObject,
+                goneObjects: goneBy,
+            };
             for (const k of ["twoSided", "kept", "oneSided", "gone"] as const) sum[k] += r[k];
             if (r.twoSided && (r.oneSided || r.gone || values.objects)) {
                 console.log(
