@@ -43,6 +43,7 @@
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_hub.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/highscores.h"
 #include "game/skate/skate_module.h"
@@ -205,6 +206,9 @@ int game_main(int argc, char** argv)
 
         memory::push_mem_profile("MainLoop");
         get_main_loop(mlp);
+        // NOT ORIGINAL (round CAREERPROFILE): a ported career's file written as the game quits - its progress and skater
+        // profile as they are now (game/skate/ported_career.h).
+        ported_career::game_quitting();
         // Originally from PartyMod Fixes: the process ends here (fast_exit, in place of the original's PopMemProfile() - PartyMod's call
         // at 0x004E2492). The
         // original went on to tear everything down and, unless quitting, start again from the top.

@@ -78,10 +78,38 @@ namespace ported_career {
 // (round GOALTRICKS 2) The tricks the active career brings for its goals that THUG2 has no version of (its entry's
 // `tricks`: THPS4's Judo Madonna, Rowley Darkslide...), null without them: Edit Tricks' lists (GetConfigurableTricksFromType)
 // show each one loaded - the level that brings it - in the list of its kind, so the player can bind it while the career
-// runs. The career's key bindings are its own: the skater profile's trick_mapping and specials are put aside when it
-// begins (a new career starts with THUG2's as they are), kept in its file, and THUG2's put back when it ends - a binding
-// to a brought trick never reaches THUG2's modes.
+// runs. The bindings are the career's own skater profile's (below): a binding to a brought trick never reaches THUG2's
+// modes.
 [[nodiscard]] script::Array* career_tricks();
+// (round CAREERPROFILE) A career's skater profile is its own (game/skate/career_profile.h: every skater's looks and info -
+// trick bindings, specials, the profile's stats -, the skater chosen, the custom graphic's layers): THUG2's is put aside
+// when the career begins and the career's made the live one - its file's (`profile`), or a new one: the game's new
+// skaters with the career's defaults (its entry's skater_profile - the skater chosen, the source game's key bindings);
+// a file from before keeps its stats and bindings - for its whole life; it is written into the career's file with its
+// progress (every goal won, flag, run's end, its end, the game's quit) and THUG2's put back when it ends (every way: a
+// game mode change, PortedCareer_End, a THUG2 save loaded, PortedCareer_Begin of another). Edit Skater / Edit Tricks
+// inside a career change the career's; THUG2's saves written meanwhile hold THUG2's (Thug2ProfileInPlace).
+//
+// While one lives, THUG2's skater profile is in place - a THUG2 save written while a career runs (its pros, custom
+// skater, skater chosen and graphic: save_contents' kSaveOptionsAndPros) holds THUG2's own -, the career's put back
+// after. Nothing without an active career.
+class Thug2ProfileInPlace {
+public:
+    Thug2ProfileInPlace();
+    ~Thug2ProfileInPlace();
+    Thug2ProfileInPlace(const Thug2ProfileInPlace&) = delete;
+    Thug2ProfileInPlace& operator=(const Thug2ProfileInPlace&) = delete;
+    Thug2ProfileInPlace(Thug2ProfileInPlace&&) = delete;
+    Thug2ProfileInPlace& operator=(Thug2ProfileInPlace&&) = delete;
+
+private:
+    script::StructPtr career_; // (the career's profile while THUG2's is in place; null: no career)
+};
+// A THUG2 save's options and skaters are about to be loaded: an active career ends first (saved, THUG2's progress and
+// profile back), so the load replaces THUG2's.
+void thug2_save_loading();
+// The game is quitting: an active career's file written (its progress and skater profile as they are now).
+void game_quitting();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race

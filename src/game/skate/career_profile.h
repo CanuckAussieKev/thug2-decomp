@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstdint>
+
+namespace script {
+class Struct;
+} // namespace script
+
+// NOT ORIGINAL (round CAREERPROFILE) - a skater profile as one record: everything that makes the player's skater, as
+// the profile roster holds it (game/skate/profile_manager.h). A ported career owns one (game/skate/ported_career.h): it
+// is made the live one for the career's whole life and THUG2's is put back when it ends, so nothing of a career's
+// skater - its looks, the skater chosen, its trick bindings and specials - reaches THUG2's modes, nor THUG2's the career.
+//
+// The record (a script structure - the career's file keeps it under `profile`, THUG2's is kept in memory while a career
+// runs):
+//   skaters={<template name>={appearance={...} FaceTexture={...} info={...}} ...}
+//       every skater template: its appearance (every one - THUG2's own save keeps only the custom skater's), its face
+//       picture when it has one, and its whole info (names, stance and push style, trick_mapping, specials, max_specials,
+//       the profile's stats and points, is_hidden, the tag and sticker textures' names, CASFileName...);
+//   current=<template name>            the skater chosen (the roster's first profile);
+//   layer_infos=[...]                  the custom graphic's layers (the edit_graphic_layer_infos global: Create-a-Graphic's
+//                                      work, which THUG2's save keeps with the custom skater).
+// The stats a career keeps on the career's info (its own stats: ported_career.h thug2_career_info) are the career's state
+// and travel beside it, not in the roster.
+namespace career_profile {
+
+// The live profile written into `out` (emptied first).
+void write_record(script::Struct* out);
+// `record` (write_record's form) made the live profile: each skater it holds read over its template (one the roster
+// hasn't is logged and left out), the skater chosen, the graphic's layers. Returns how many skaters it held.
+int read_record(script::Struct* record);
+// Every skater template made new, as the game makes them (ResetAllToDefaultProfile: each from its master_skater_list
+// entry - its default looks, stats, specials and its default_trick_mapping as its trick_mapping); the skater chosen
+// stays the one it was.
+void make_new();
+// A career's own defaults over a new profile - its ported_careers entry's `skater_profile` (the careers json's, written
+// by the converter; none: the new profile as make_new leaves it):
+//   skater=<template name>                         the skater chosen at the career's start;
+//   trick_mapping={<key combo>=<trick> ...}        every skater's key map (the profile's trick_mapping, whole);
+//   specials=[{trickslot=<key combo> trickname=<trick>} ...] every skater's special slots, in order (the rest emptied);
+//   skaters={<template name>={trick_mapping={..} specials=[..]} ...} one skater's own, over the two above.
+// Returns how many skaters got bindings.
+int apply_defaults(script::Struct* defaults);
+// Key bindings ({trick_mapping={..} specials={..}} as the profile's info holds them - a career file from before this
+// round kept these) put on the skater chosen.
+void apply_bindings(script::Struct* bindings);
+// The skater chosen's name (0: no roster).
+[[nodiscard]] uint32_t current_skater();
+// The skater chosen's looks and info as one number (a CRC of write_record's part for it - appearance, face picture,
+// info): the log's way to show which profile is live (0: no roster).
+[[nodiscard]] uint32_t current_fingerprint();
+// The local skater, when there is one, given the live profile again: the game's load_pro_skater for the skater chosen
+// (its model, stats, trick bindings and stance - RefreshSkaterModel - with the board off in the menus, as choosing a
+// skater does).
+void refresh_skater();
+
+} // namespace career_profile
