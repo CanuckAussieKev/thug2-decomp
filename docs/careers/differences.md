@@ -21,13 +21,13 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **One goal on offer at a time**: while a goal runs, the other goal givers stay where they are but have no arrow and
   don't offer their goals; both come back when the goal ends. (THPS4 kept offering every other goal during a goal.)
 - **No sticker slap** for careers of games without it (THPS2, THPS3, THPS4 - it came with THUG1): the air and vert
-  wallplants are off while the career runs.
+  wallplants are off while the career runs (CAREER RULES can bring it back).
 - **A stat point shows one message** - the source game's own ("3 of 5 Stat Points", "You got a stat point"), with its
   sound; THUG2's stat point message isn't added.
 - **No skating tools in career menus**: the pause menu has no level editor, BMX, teleports or debug items in a career,
   and their hotkeys are off.
 - **No walking** for careers of games without it (THPS2, THPS3, THPS4): the skater never steps off the board, as in
-  those games.
+  those games (CAREER RULES can bring it back).
 - **The source game's skater physics and stats**: while a career runs, the skater rides on its game's own physics -
   its physics.qb's values (speeds, jumps, spins, balance, gravity) and the ways its engine used them that THUG2's
   doesn't (hang time, below) - and has its game's stats, no others: THPS3's nine (with Hangtime, no Run or Flip Speed),
@@ -44,6 +44,34 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **END COMPETITION scores the heat you are in** (THPS3's scored nothing for it and went straight to the standings):
   it is judged as END RUN judges it, every heat you haven't skated scores 0, then the standings and final results come
   as after the third heat. In the third heat it is the same as END RUN.
+
+## Career rules (optional differences)
+
+A ported career's YOUR OPTIONS has CAREER RULES: a switch for each thing the career leaves out to play as its game did.
+All are off in a new career; each is kept in the career's own save, and none touches THUG2's own modes. Each one turned
+on is a difference you chose:
+
+- **One switch per THUG2 move the career's game lacked** - only those, so the list differs per career. THPS3: ACID
+  DROPS, SPINE TRANSFERS, SKITCHING, STICKER SLAP, WALL PUSHES, NATAS SPINS, POINT RAILS, FOCUS, THROWING, PRESSURE,
+  CREATED TRICKS, WALKING, FREAK OUT. THPS4: ACID DROPS, STICKER SLAP, WALL PUSHES, NATAS SPINS, POINT RAILS, FOCUS,
+  THROWING, PRESSURE, CREATED TRICKS, WALKING, FREAK OUT. On, the move works as in THUG2's modes.
+- **THUG2 HUD**: THUG2's score, meters and trick text in place of the career's game's.
+- **THUG2 PHYSICS**: THUG2's skater physics and THUG2's ten stats (with Run and Flip Speed) on the stats screen, spent
+  and used. Switching converts your stats both ways without making or losing a point: the stats both games have keep
+  their values, Hangtime and Run swap, a stat the other set has no place for (Flip Speed going back to THPS3's nine)
+  gives the points it has above its starting value back to spend, and a stat new to the set (Flip Speed in THPS3's
+  career) starts at the career's starting value. Points given back are announced at once ("N STAT POINTS RETURNED. SET
+  YOUR STATS."), the stats screen opens, the pause menu marks EDIT STATS and each run starts with a reminder until
+  they are spent.
+
+Not switchable: the career's trick lists and trick animations (its goals name their tricks), the moves made only from
+them (THPS3's lack of a powerslide), Edit Tricks, the stats screen's look, the pause menu and the goal flow.
+
+**Deliberate difference - the stat floor is 5:** in a ported career no stat can be lowered below 5, under the
+career's own physics or THUG2 PHYSICS. The source games let a stat go down to 0 (THPS3's stats element's range, and
+THPS4's custom skater, whose stats a career starts from; THPS4's pros stopped at their own starting stats); 5 is a
+choice made for the ports, not their games' rule. A stat the career's game hadn't, given under THUG2 PHYSICS, can't be
+lowered below its starting value either.
 
 ## THPS4
 

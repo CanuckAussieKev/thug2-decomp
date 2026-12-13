@@ -16,6 +16,7 @@
 #include "engine/ui/screen_element_manager.h"
 #include "engine/ui/sprite_element.h"
 #include "game/rider/rider.h"
+#include "game/skate/career_rules.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
@@ -113,6 +114,9 @@ void place_part(const frontend::ImageWidget* meter, frontend::ImageWidget* part,
 
 script::Struct* profile()
 {
+    if (ported_career::rules::on(ported_career::rules::thug2_hud())) {
+        return nullptr; // (round CAREERRULES: the player chose THUG2's HUD in the career's rules)
+    }
     script::Struct* entry = ported_career::active_entry();
     script::Struct* hud = nullptr;
     return entry != nullptr && entry->read_sub_struct(kHud, &hud, 0) ? hud : nullptr;

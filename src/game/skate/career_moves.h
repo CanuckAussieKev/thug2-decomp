@@ -15,8 +15,9 @@ class Struct;
 // fails on one no move class claims; the C++ start points are the engine's own pad reads (below). Each career's entry
 // in `ported_careers` carries `moves={<move>=0|1 ...}` - THUG2's move classes, 1 if the source game had it, from the
 // source game's own data (its physics.qb's tuning of the move, its scripts' commands, its trick lists) - and
-// `switches=[<flag constant> ...]`. A move its game lacked is refused at its one start point while the career runs;
-// THUG2's modes, free skate and network games are never touched.
+// `switches={<move>=<flag constant> ...}`. A move its game lacked is refused at its one start point while the career
+// runs, unless the player switched it back on in the career's rules (round CAREERRULES, career_rules.h); THUG2's modes,
+// free skate and network games are never touched.
 // Started by engine code - move_allowed at the start:
 //   acid_drop      SkaterPhysicsModule::find_acid_drop (skating and walking)
 //   spine_transfer SkaterPhysicsModule::try_spine_transfer (the spine and hip transfers)
@@ -63,11 +64,11 @@ enum class Move : uint8_t {
     kCount,
 };
 
-// Whether the skater may make `move`: false only while a career whose game lacked it runs.
+// Whether the skater may make `move`: false only while a career whose game lacked it runs (and its rule is off).
 [[nodiscard]] bool move_allowed(Move move);
 
 // Whether global flag `flag` reads as on whatever its stored value: one of the active career's `switches` (THUG2's own
-// off switch of a move its game lacked).
+// off switch of a move its game lacked) whose move's rule is off.
 [[nodiscard]] bool flag_forced(int flag);
 
 // The career's moves and trick set taken on (its ported_careers entry, `entry`) / given up (THUG2's back). The career
