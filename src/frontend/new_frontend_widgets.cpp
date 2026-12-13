@@ -26,6 +26,7 @@
 #include "engine/ui/text_element.h"
 #include "engine/gfx/font.h"
 #include "engine/gfx/glyphs.h"
+#include "engine/pad_input/sdl_input.h"
 #include "engine/pad_input/device.h"
 #include "base/core/str.h"
 #include "engine/script/param_struct.h"
@@ -81,7 +82,11 @@ constexpr std::size_t kTextLineSize = 160;
 constexpr int kKeyTextBudget = 256;             // a wide key: a container of a score of cap sprites before its words
 constexpr int kMinSingles = 20;                 // single-letter children that make a container a keyboard
 constexpr int kChildTextBudget = 32;
-constexpr int kButtonDown = 4;                  // the pad buttons a key names (render::button_for_tag)
+constexpr int kButtonY = 0;                     // the game's button numbers (pad_button_label_for)
+constexpr int kButtonX = 1;
+constexpr int kButtonB = 2;
+constexpr int kButtonA = 3;
+constexpr int kButtonDown = 4;
 constexpr int kButtonRight = 5;
 constexpr int kButtonLeft = 6;
 constexpr int kButtonUp = 7;
@@ -89,6 +94,15 @@ constexpr int kButtonDownRight = 10;
 constexpr int kButtonUpLeft = 11;
 constexpr int kButtonDownLeft = 12;
 constexpr int kButtonUpRight = 13;
+constexpr int kButtonStartPad = 8;
+constexpr int kButtonSelectPad = 9;
+constexpr int kButtonLeftTrigger = 14;
+constexpr int kButtonRightTrigger = 15;
+constexpr int kButtonLeftBumper = 16;
+constexpr int kButtonRightBumper = 17;
+constexpr int kButtonBothTriggers = 0x12;
+constexpr int kButtonAcceptKey = 22;
+constexpr int kButtonCancelKey = 23;
 
 // --- phase 3: the original screens restyled (new_frontend_mirror.h) ---
 
@@ -130,12 +144,31 @@ UiWidget* root_element()
     return manager ? manager->tree_root().get_pull() : nullptr;
 }
 
+// Whether a menu has items and none of them can take the focus: a row of words, not a menu - create_helper_text's key
+// hint bar (an HMenu of not_focusable texts under helper_text_anchor), a menu used as a layout. (Round FEFIX: the key
+// hint bar of a screen worked by its own pad handlers - THPS4's pro challenge intro - was taken for the menu being made
+// and drawn as a list of one row, its hint.)
+bool only_words(const UiWidget* menu)
+{
+    const UiWidget* child = first_child(menu);
+    if (!child) {
+        return false; // (nothing in it yet: a menu being made)
+    }
+    for (; child; child = get_next(child)) {
+        if (menu_reading::item_focusable(child)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 namespace internal {
 
 // The menu that takes the pad events now: of the focused menus, one in a dialog box first, else the last in the tree
 // (the newest screen). `inDialog`: it is in dialog_box_container. `coming`: a menu not taking them yet counts too, when
-// it is shown - the screen being made (the pause menu animates in for 13 frames before it takes the pad).
+// it is shown and has an item that can take the focus - the screen being made (the pause menu animates in for 13
+// frames before it takes the pad).
 UiWidget* active_menu(bool* in_dialog, bool coming)
 {
     const UiWidget* root = root_element();
@@ -163,7 +196,7 @@ UiWidget* active_menu(bool* in_dialog, bool coming)
         const bool here = top.in_dialog_ || id_of_element(widget) == kDialogContainer;
         top.element = get_next(widget);
         if (menu_reading::is_menu(widget) &&
-            (coming ? get_visible(widget) : menu_reading::menu_takes_pad_events(widget))) {
+            (coming ? get_visible(widget) && !only_words(widget) : menu_reading::menu_takes_pad_events(widget))) {
             found = widget;
             if (here) {
                 dialog = widget;
@@ -215,6 +248,31 @@ float absolute_y(const UiWidget* element)
         y += element->aim_point().y;
     }
     return y;
+}
+
+// The visible texts in `element` (itself included) for a screen with no menu: each one's top, its drawn height, the
+// text block it is a line of (round FEFIX - mirror::ScreenText); `skip`: subtrees left out.
+void collect_screen_texts(const UiWidget* element, std::vector<mirror::ScreenText>& out,
+                          const std::vector<const UiWidget*>& skip, int* budget)
+{
+    if (!element || --*budget <= 0 || !get_visible(element)) {
+        return;
+    }
+    if (std::ranges::find(skip, element) != skip.end()) {
+        return;
+    }
+    if (type_of(element) == text_type()) {
+        const auto* label = core::down_cast<const LabelWidget>(element);
+        if (label->chars() && (*label->chars() != '\0')) {
+            out.push_back({.text = label->chars(),
+                           .y = absolute_y(element),
+                           .size = static_cast<float>(element->get_layout_height()),
+                           .block = label->block_line() ? element->container().get_pull() : nullptr});
+        }
+    }
+    for (const UiWidget* child = first_child(element); child && *budget > 0; child = get_next(child)) {
+        collect_screen_texts(child, out, skip, budget);
+    }
 }
 
 // The visible texts in `element` (itself included) with their heights, in tree order; `skip`: subtrees left out.
@@ -284,6 +342,23 @@ void read_slider_marker(const UiWidget* widget, mirror::ItemRead* item)
             break;
         }
     }
+}
+
+// The texture of the first visible sprite in `element` (itself included), 0 none.
+uint32_t shown_texture(const UiWidget* element, int depth = 0)
+{
+    if (!element || depth > kMaxDumpDepth || !get_visible(element)) {
+        return 0;
+    }
+    if (type_of(element) == sprite_type()) {
+        return core::down_cast<const ImageWidget>(element)->texture();
+    }
+    for (const UiWidget* child = first_child(element); child; child = get_next(child)) {
+        if (const uint32_t texture = shown_texture(child, depth + 1)) {
+            return texture;
+        }
+    }
+    return 0;
 }
 
 // An item's checkbox ("checkbox" sprite shown: ticked when its "checkmark" is) and whether its value changes with Left /
@@ -409,8 +484,16 @@ std::string action_words(const UiWidget* item)
             }
         }
     }
-    // (the script's name in words: "create_view_cutscenes_menu" -> "create view cutscenes menu")
+    // (the script's name in words: "create_view_cutscenes_menu" -> "create view cutscenes menu"; without a handler
+    // with a known name, the item's own id - "menu_options" -, else the picture it shows - its first visible sprite's
+    // texture: an icon's name. Round FEFIX: no item is a bare number in the list any more)
     const char* name = handler.script != 0 ? script::look_up_hash_name(handler.script) : nullptr;
+    if (!name) {
+        name = script::look_up_hash_name(id_of_element(item));
+    }
+    if (!name) {
+        name = script::look_up_hash_name(shown_texture(item));
+    }
     std::string words = name ? name : "";
     std::ranges::replace(words, '_', ' ');
     return words;
@@ -518,6 +601,7 @@ void read_bindings(const UiWidget* menu, mirror::MenuRead& read)
     uint32_t type = 0;
     const bool with_extra = !(focus_params && focus_params->read_hash_value(kType, &type, 0) && type == kLipTricks);
     const bool specials = focus_script == kSpecialsFocus;
+    read.tricks_extra_ = with_extra && !specials;
     size_t index = 0;
     for (const UiWidget* child = first_child(menu); child && index < read.items.size();
          child = get_next(child), ++index) {
@@ -541,7 +625,37 @@ void read_bindings(const UiWidget* menu, mirror::MenuRead& read)
                 item.bound_ = goals::special_slot_words(slot - 1, &item.binding_, &item.binding_keys_);
             }
         }
+        read.tricks_ = read.tricks_ || item.bound_;
     }
+}
+
+// Whether a menu on `screen` other than `menu` has rows that stand for key bindings (Edit Tricks: its combo list or
+// special slots beside the trick picker / the specials' categories that take the pad).
+bool beside_bindings(const UiWidget* screen, const UiWidget* menu, int depth = 0)
+{
+    if (!screen || depth > kMaxDumpDepth) {
+        return false;
+    }
+    for (const UiWidget* child = first_child(screen); child; child = get_next(child)) {
+        if (child == menu) {
+            continue;
+        }
+        if (menu_reading::is_menu(child)) {
+            mirror::MenuRead other;
+            for (const UiWidget* item = first_child(child); item && std::cmp_less(other.items.size(), kMaxMenuChildren);
+                 item = get_next(item)) {
+                other.items.emplace_back();
+            }
+            read_bindings(child, other);
+            if (other.tricks_) {
+                return true;
+            }
+        }
+        if (beside_bindings(child, menu, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Whether a word of the screen is the original's copy of a bound row's words (its column beside the list).
@@ -656,6 +770,9 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
         }
     }
     read_bindings(menu, read);
+    if (!read.tricks_ && screen && screen != menu && beside_bindings(screen, menu)) {
+        read.tricks_ = true; // (the trick picker, the specials' categories: Edit Tricks' table too - round FEFIX)
+    }
     if (screen && screen != menu) {
         read_texts_beside(screen, skip, menu, read, budget);
     }
@@ -692,22 +809,29 @@ UiWidget* focused_screen()
     return found;
 }
 
-mirror::MenuRead read_screen(UiWidget* element)
+mirror::ScreenRead read_screen(UiWidget* element)
 {
-    mirror::MenuRead read;
+    mirror::ScreenRead read;
     if (!element) {
         return read;
     }
     read.found = true;
-    read.menu_id_ = id_of_element(element);
-    read.menu_key_ = element;
+    read.id = id_of_element(element);
+    read.key = element;
     read.in_level_ = !in_front_end();
-    if (UiWidget* title = game_screens::get_find(name_hash("title_text"))) {
-        if (type_of(title) == text_type() && core::down_cast<LabelWidget>(title)->chars() && get_visible(title)) {
-            read.title = core::down_cast<LabelWidget>(title)->chars();
+    // (its pad handlers)
+    if (const script::Script* script = static_cast<const objects::Entity*>(element)->own_script();
+        script && script->signal_routes()) {
+        for (const objects::SignalRouteTable::TableRow& row : script->signal_routes()->entries()) {
+            if (row.script == objects::kNullScript) {
+                continue;
+            }
+            read.choose = read.choose || row.type == modules::FrontEnd::kPadChoose ||
+                          row.type == modules::FrontEnd::kPadStart;
+            read.back = read.back || row.type == modules::FrontEnd::kPadBack;
         }
     }
-    // (its screen: the child of the root it is under - its words, top to bottom)
+    // (its screen: the child of the root it is under - its words with where they stand, the key hint bar's apart)
     const UiWidget* root = root_element();
     const UiWidget* screen = element;
     for (int guard = 0; screen && guard < kMaxParentDepth; ++guard) {
@@ -718,19 +842,13 @@ mirror::MenuRead read_screen(UiWidget* element)
         screen = parent;
     }
     std::vector<const UiWidget*> skip;
-    if (const UiWidget* helper = game_screens::get_find(name_hash("helper_text_anchor"))) {
+    if (const UiWidget* helper = game_screens::get_find(name_hash("helper_text_anchor")); helper && get_visible(helper)) {
         skip.push_back(helper);
+        int budget = kTextBudget;
+        collect_texts(helper, &read.hints, {}, &budget, true);
     }
-    std::vector<std::pair<std::string, float>> texts;
     int budget = kScreenBudget;
-    collect_texts_at(screen, &texts, skip, &budget);
-    for (const auto& [text, y] : texts) {
-        if (read.title.empty()) {
-            read.title = text;
-        } else {
-            read.extra_texts_.push_back(text);
-        }
-    }
+    collect_screen_texts(screen, read.texts, skip, &budget);
     return read;
 }
 
@@ -1052,18 +1170,12 @@ mirror::MenuRead read_keyboard(UiWidget* active)
     return read;
 }
 
-// A button tag as the game spells it (gfx/text.cpp's): the explicit buttons through the controller map when one is in
-// use, the meta buttons through the meta map; the arrow glyphs Up / Down / Left / Right, else the key's name.
-std::string pad_button_label_for(mirror::ButtonTag button_tag)
+} // namespace internal
+namespace {
+
+// The d-pad's directions in words (the game's arrow glyphs), null for any other button.
+const char* direction_words(int button)
 {
-    const char tag = button_tag.tag;
-    const char digit = button_tag.digit;
-    int button = 0;
-    if (tag == 'm' || tag == 'M') {
-        button = text::hex_digit_value(render::button_glyph(digit));
-    } else {
-        button = static_cast<int>(render::button_for_tag(digit));
-    }
     switch (button) {
     case kButtonDown:
         return text_tools::kKeyDown;
@@ -1074,19 +1186,137 @@ std::string pad_button_label_for(mirror::ButtonTag button_tag)
     case kButtonUp:
         return text_tools::kKeyUp;
     case kButtonDownRight:
-        return text_tools::
-            kKeyDownRight; // (the grab tricks' order: Down, Down-Left \bc, Down-Right \ba, ... Up-Left \bb,
+        return text_tools::kKeyDownRight; // (the grab tricks' order: Down, Down-Left \bc, Down-Right \ba, ... Up-Left
     case kButtonUpLeft:
-        return text_tools::kKeyUpLeft; // Up-Right \bd)
+        return text_tools::kKeyUpLeft; // \bb, Up-Right \bd)
     case kButtonDownLeft:
         return text_tools::kKeyDownLeft;
     case kButtonUpRight:
         return text_tools::kKeyUpRight;
     default:
+        return nullptr;
+    }
+}
+
+// A key's name as the game spells it (input/key_names.cpp: "SB", "LA", "KP7"...) in words; a letter or any other name
+// as it is.
+std::string key_words(const std::string& name)
+{
+    static const auto kWords = std::to_array<std::pair<std::string_view, const char*>>({
+        {"ESC", "Esc"}, {"TAB", "Tab"}, {"BK", "Backspace"}, {"ENT", "Enter"}, {"LA", "Left Alt"}, {"RA", "Right Alt"},
+        {"LC", "Left Ctrl"}, {"RC", "Right Ctrl"}, {"LS", "Left Shift"}, {"RS", "Right Shift"}, {"SB", "Space"},
+        {"CL", "Caps Lock"}, {"NL", "Num Lock"}, {"SC", "Scroll Lock"}, {"PAU", "Pause"}, {"HO", "Home"}, {"UP", "Up"},
+        {"PUP", "Page Up"}, {"LFT", "Left"}, {"RGT", "Right"}, {"END", "End"}, {"DWN", "Down"}, {"PDN", "Page Down"},
+        {"INS", "Insert"}, {"DEL", "Delete"}, {"KPE", "Num Enter"}, {"ZBE", "Num Enter"},
+    });
+    for (const auto& [short_name, words] : kWords) {
+        if (name == short_name) {
+            return words;
+        }
+    }
+    if (name.size() == 3 && (name.starts_with("KP") || name.starts_with("ZB"))) {
+        return std::string("Num ") + name.back(); // (the keypad's: "KP7" -> "Num 7")
+    }
+    return name;
+}
+
+} // namespace
+namespace internal {
+
+// A button tag in the new front end's words (round FEFIX). With a pad, the pad's button names its own hints use ("A
+// Select", "B Back", "LB RB Group"): the explicit tags (\b<d>) read without the keyboard's reading of m-t
+// (gfx/glyphs.cpp: m-p the face buttons, q-t the shoulders), the meta tags (\m<d>) through the meta map - THPS4's the
+// same as THUG2's (round FEFIX's audit). The game's button numbers: 0 grind, 1 flip, 2 grab, 3 ollie (input/device.cpp's
+// play_key) - Y X B A -, 4-7 and 10-13 the d-pad's, 8 Start, 9 Select, 14 / 15 the triggers, 16 / 17 the bumpers, 0x12
+// both triggers, 22 / 23 the keyboard's accept / cancel (A / B). With the keyboard (the game's own test: no glyphs then),
+// the key the button is on, as the game reads it, in words: the game's PC text spelled its short key names - "SB", "LA",
+// "LC" (the space bar, left Alt, left Ctrl) - that read as broken escapes. The d-pad's directions are words either way.
+std::string pad_button_label_for(mirror::ButtonTag button_tag)
+{
+    const char tag = button_tag.tag;
+    const char digit = button_tag.digit;
+    const bool keyboard = sio::using_keyboard() && !render::prefer_glyphs();
+    int button = 0;
+    if (tag == 'm' || tag == 'M') {
+        button = text::hex_digit_value(render::button_glyph(digit));
+    } else if (keyboard) {
+        button = static_cast<int>(render::button_for_tag(digit));
+    } else {
+        switch (digit) {
+        case 'm':
+        case 'M':
+            button = kButtonA;
+            break;
+        case 'n':
+        case 'N':
+            button = kButtonB;
+            break;
+        case 'o':
+        case 'O':
+            button = kButtonX;
+            break;
+        case 'p':
+        case 'P':
+            button = kButtonY;
+            break;
+        case 'q':
+        case 'Q':
+            button = kButtonLeftTrigger;
+            break;
+        case 'r':
+        case 'R':
+            button = kButtonRightTrigger;
+            break;
+        case 's':
+        case 'S':
+            button = kButtonLeftBumper;
+            break;
+        case 't':
+        case 'T':
+            button = kButtonRightBumper;
+            break;
+        default:
+            button = text::hex_digit_value(digit);
+            break;
+        }
+    }
+    if (const char* direction = direction_words(button)) {
+        return direction;
+    }
+    if (keyboard) {
+        const char* name = sio::get_button_key_name(button);
+        return key_words(name ? name : "");
+    }
+    switch (button) {
+    case kButtonY:
+        return text_tools::kPadY;
+    case kButtonX:
+        return text_tools::kPadX;
+    case kButtonB:
+    case kButtonCancelKey:
+        return text_tools::kPadB;
+    case kButtonA:
+    case kButtonAcceptKey:
+        return text_tools::kPadA;
+    case kButtonStartPad:
+        return text_tools::kPadStart;
+    case kButtonSelectPad:
+        return text_tools::kPadSelect;
+    case kButtonLeftTrigger:
+        return text_tools::kPadLT;
+    case kButtonRightTrigger:
+        return text_tools::kPadRT;
+    case kButtonLeftBumper:
+        return text_tools::kPadLB;
+    case kButtonRightBumper:
+        return text_tools::kPadRB;
+    case kButtonBothTriggers:
+        return text_tools::kPadBothTriggers;
+    default:
         break;
     }
     const char* name = sio::get_button_key_name(button);
-    return name ? name : "";
+    return key_words(name ? name : "");
 }
 
 } // namespace internal

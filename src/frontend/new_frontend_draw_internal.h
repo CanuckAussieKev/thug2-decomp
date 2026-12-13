@@ -56,15 +56,14 @@ constexpr float kTitleTextSize = 72.0F;
 
 constexpr float kVisibleThreshold = 0.001F; // an ease or fade below this counts as not started (or gone)
 
-// Row entrances and the numbered rows: the slide a row makes as it comes in; the main menu's rows and the level
-// list's (and the dialog's, which uses them) differ in how far their text and cut sit from the number.
+// Row entrances: the slide a row makes as it comes in; the main menu's rows and the level list's (and the dialog's,
+// which uses them) differ in how far their text sits inside the cut. Rows have no numbers (the user, 2026-12-13); a
+// list whose rows carry a marker (the Graphics tab's + / - group heads) keeps a gutter of kRowMarkerWidth for it.
 constexpr float kRowSlideDistance = 24.0F;
 
-constexpr float kRowNumberWidth = 26.0F;
+constexpr float kRowMarkerWidth = 40.0F;
 
 constexpr float kRowCutLeadIn = 6.0F; // how far the cut starts left of the text
-
-constexpr float kLevelRowNumberGap = 14.0F;
 
 constexpr float kLevelRowCutPad = 10.0F;
 
@@ -195,17 +194,17 @@ Style mono12(uint32_t colour, bool tracked = true);
 
 float get_header(Ctx& ctx, maths::Vec2 top_right, const char* left_text, bool back, const char* right_text);
 
-// A list row with the kinetic selection: number, name, the cut behind the name when selected - all turned and moved
-// by the selection's amount `e`. Design numbers: the row's top `top`, its line box `line_h`, the name's left `text_x_`,
-// the number's style, the cut's extents and insets.
+// A list row with the kinetic selection: name, the cut behind the name when selected - all turned and moved by the
+// selection's amount `e`. Design numbers: the row's top `top`, its line box `line_h`, the name's left `text_x_`, a
+// marker's style, the cut's extents and insets.
 struct RowStyle {
     Style name;
-    Style number;
+    Style marker; // (a row's marker, when it has one: + / -)
     float line_height_{}; // (a multiple of the name's size)
     float row_pad_top_{}; // (above the line box)
     float row_height_{};
     float text_x_{};                 // the name's left
-    float cut_left_{};               // the cut's left (the label span's left - 6)
+    float cut_left_{};               // the cut's left
     float cut_right_pad_{};          // past the name's right (span padding + 22 / 26)
     float cut_top_{}, cut_bottom_{}; // (fractions of the line box)
     float top_inset_{}, bottom_inset_{};
@@ -218,11 +217,14 @@ struct RowLook {
     bool dim;
 };
 
-void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* number, const char* label, RowLook look);
+// A row: its label (and a marker before it, when not empty) in the style, its cut as selected.
+void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* marker, const char* label, RowLook look);
 
 RowStyle main_row_style();
 
 RowStyle level_row_style();
+
+RowStyle with_marker_gutter(RowStyle rs);
 
 float big_name(Ctx& ctx, const std::string& name, float css, Band band, float bottom, Slice cut);
 
@@ -269,11 +271,16 @@ struct TextBlock {
     float top{};
     int lines{};
     uint32_t colour = kMuted;
+    float size = kBodyTextSize; // (the body text's size, design pixels)
 };
 
 float paragraphs(Ctx& ctx, const std::vector<std::string>& texts, Band band, TextBlock block);
 
 void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
+
+void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
+
+void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll);
 
 void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 

@@ -67,6 +67,28 @@ constexpr int kListBigRows = 6;
 constexpr int kPauseBigRows = 7;
 constexpr int kPlainTextLines = 10;
 constexpr std::size_t kSwatchNumbersBuffer = 48;
+// Edit Tricks' table: the combo column's width and the gap to the trick's, the headings' drop under the header rule
+// and the gap under them, a row's height and its bar's inset, the list's foot; the trick's and the combo's text sizes;
+// a combo's arrows, gaps and keys (padding, rise above the text, corners); an arrow's head, shaft and wings (shares of
+// its size); the game dimmed behind.
+constexpr float kComboColumn = 330.0F;
+constexpr float kTrickColumnGap = 40.0F;
+constexpr float kTricksHeadingDrop = 22.0F;
+constexpr float kTricksListGap = 14.0F;
+constexpr float kTricksRowHeight = 30.0F;
+constexpr float kTricksBarInset = 2.0F;
+constexpr float kTricksListBottom = 650.0F;
+constexpr float kTricksNameSize = 18.0F;
+constexpr float kComboTextSize = 13.0F;
+constexpr float kComboArrow = 15.0F;
+constexpr float kComboGap = 6.0F;
+constexpr float kKeyPad = 5.0F;
+constexpr float kKeyRise = 2.0F;
+constexpr float kKeyRounding = 3.0F;
+constexpr float kArrowHeadShare = 0.45F;
+constexpr float kArrowShaftShare = 0.14F;
+constexpr float kArrowWingShare = 0.55F;
+constexpr float kTricksGroundDim = 0.82F;
 constexpr float kSwatchNumbersX = 76.0F;
 constexpr float kSwatchNumbersDrop = 8.0F;
 constexpr float kSwatchGap = 12.0F;
@@ -260,7 +282,7 @@ void draw_editor_value(Ctx& ctx, const mirror::View& v, float left, float bottom
 } // namespace
 namespace internal {
 
-// A plain list: the pause menus' look - the screen dimmed, the column's scrim, the items numbered down the left (each
+// A plain list: the pause menus' look - the screen dimmed, the column's scrim, the items down the left (each
 // one's value in mono at the column's right), the selected item's name on the right with the screen's other words.
 void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll)
 {
@@ -309,13 +331,13 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
             continue;
         }
         const mirror::Row& row = core::at(v.rows, i);
-        get_row(ctx, rs, top, pad2(i + 1).c_str(), row.label.c_str(),
+        get_row(ctx, rs, top, nullptr, row.label.c_str(),
                 {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
         if (!row.value.empty()) {
             draw_row_value(ctx, rs, value, row, top, i == v.selected, layout.values_under);
         }
         if (row.track > 0 && row.focusable && !layout.values_under) {
-            // (between the label and the number: from past the widest label to a fixed width, at most; a selected row's
+            // (between the label and the value: from past the widest label to a fixed width, at most; a selected row's
             // label sits in its cut, shifted right by Row's 24 px - the track starts past the cut's end)
             const float value_w =
                 row.value.empty() ? 0.0F
@@ -382,7 +404,176 @@ void list_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
     }
 }
 
-// A level's pause menu restyled (Kind::Freeze): the game's items as numbered rows on the left (the main menu's type
+} // namespace internal
+namespace {
+
+// --- Edit Tricks' table (Kind::Tricks - round FEFIX) ---
+
+// A d-pad direction drawn as an arrow (0 up, clockwise by 45 degrees) centred at `centre`, `size` pixels long.
+void combo_arrow(ImDrawList* dl, ImVec2 centre, float size, int direction, ImU32 colour)
+{
+    const float angle = static_cast<float>(direction) * maths::kPi * 0.25F;
+    const ImVec2 along(std::sin(angle), -std::cos(angle)); // (screen y down: up is -y)
+    const ImVec2 across(-along.y, along.x);
+    const float half = size * kHalf;
+    const float head = size * kArrowHeadShare;
+    const ImVec2 tip(centre.x + (along.x * half), centre.y + (along.y * half));
+    const ImVec2 tail(centre.x - (along.x * half), centre.y - (along.y * half));
+    const ImVec2 neck(tip.x - (along.x * head), tip.y - (along.y * head));
+    dl->AddLine(tail, neck, colour, std::max(1.5F, size * kArrowShaftShare));
+    dl->AddTriangleFilled(tip, ImVec2(neck.x + (across.x * head * kArrowWingShare), neck.y + (across.y * head * kArrowWingShare)),
+                          ImVec2(neck.x - (across.x * head * kArrowWingShare), neck.y - (across.y * head * kArrowWingShare)),
+                          colour);
+}
+
+// A combo's width in pixels as combo_draw draws it.
+float combo_width(const TickCycle& f, const Style& style, const std::vector<mirror::ComboPart>& combo)
+{
+    float width = 0.0F;
+    for (const mirror::ComboPart& part : combo) {
+        if (width > 0.0F) {
+            width += f.current_s(kComboGap);
+        }
+        if (part.direction >= 0) {
+            width += f.current_s(kComboArrow);
+        } else if (!part.key.empty()) {
+            width += get_measure(style, f, part.key.c_str()) + (2.0F * f.current_s(kKeyPad));
+        } else {
+            width += get_measure(style, f, part.text.c_str());
+        }
+    }
+    return width;
+}
+
+// A combo drawn from pixel x `left`, its text's top at design y `top`: arrows for the directions, each button a key
+// (its name in a box - the button's glyph in the front end's type), the words between as they are.
+void combo_draw(Ctx& ctx, const Style& style, const std::vector<mirror::ComboPart>& combo, float left, float top)
+{
+    const TickCycle& f = *ctx.f;
+    const float line = kComboTextSize * kTextLineHeight;
+    const float base = datum(style, f, f.get_y(top), kTextLineHeight);
+    const float mid = f.get_y(top + (line * kHalf));
+    float x = left;
+    for (const mirror::ComboPart& part : combo) {
+        if (x > left) {
+            x += f.current_s(kComboGap);
+        }
+        if (part.direction >= 0) {
+            const float size = f.current_s(kComboArrow);
+            combo_arrow(ctx.dl, ImVec2(x + (size * kHalf), mid), size, part.direction, get_col(style.colour));
+            x += size;
+        } else if (!part.key.empty()) {
+            const float w = get_measure(style, f, part.key.c_str());
+            const float pad = f.current_s(kKeyPad);
+            ctx.dl->AddRect(ImVec2(x, f.get_y(top - kKeyRise)), ImVec2(x + w + (2.0F * pad), f.get_y(top + line + kKeyRise)),
+                            get_col(style.colour), f.current_s(kKeyRounding), 0, std::max(1.0F, f.current_s(1.0F)));
+            draw_text(ctx.dl, style, f, {.x = x + pad, .y = base}, part.key.c_str());
+            x += w + (2.0F * pad);
+        } else {
+            draw_text(ctx.dl, style, f, {.x = x, .y = base}, part.text.c_str());
+            x += get_measure(style, f, part.text.c_str());
+        }
+    }
+}
+
+} // namespace
+namespace internal {
+
+// Edit Tricks' lists (Kind::Tricks): a table across the screen, as the game's own (its Combo and Single tap / Double
+// tap columns) in the front end's type - the column headings, then a row a binding: its combo right-aligned in the
+// first column (the d-pad's arrows, each button a key), its trick in the second, whole; every row in view (it scrolls
+// only past what the screen holds), the selected row a full-width yellow bar. Nothing repeated big beside it, no
+// numbers; a heading row (the trick picker's groups) a note over a rule.
+void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll)
+{
+    const mirror::View& v = tracker.get_shown();
+    const TickCycle& f = *ctx.f;
+    if (v.over_game_) {
+        pause_ground(ctx, window_width, window_height, kTricksGroundDim);
+    } else {
+        ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
+    }
+    const float rule = get_header(ctx, {.x = kColumnRight, .y = 40.0F}, v.title.c_str(), true, nullptr);
+    const float combo_right = kColumnLeft + kComboColumn;
+    const float trick_left = combo_right + kTrickColumnGap;
+    // The headings.
+    Style heading = mono12(Menu::kHouseYellow);
+    const float heading_top = rule + kTricksHeadingDrop;
+    const float heading_base = datum(heading, f, f.get_y(heading_top), kTextLineHeight);
+    if (!v.columns_.empty()) {
+        const std::string& combo_heading = v.columns_.front();
+        draw_text(ctx.dl, heading, f,
+                  {.x = f.get_x(combo_right) - get_measure(heading, f, combo_heading.c_str()), .y = heading_base},
+                  combo_heading.c_str());
+    }
+    if (v.columns_.size() > 1) {
+        draw_text(ctx.dl, heading, f, {.x = f.get_x(trick_left), .y = heading_base}, core::at(v.columns_, 1).c_str());
+    }
+    const float list_top = heading_top + (kNoteTextSize * kTextLineHeight) + kTricksListGap;
+    ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(list_top - (kTricksListGap * kHalf))),
+                          ImVec2(f.get_x(kColumnRight), f.get_y(list_top - (kTricksListGap * kHalf)) +
+                                                            std::max(1.0F, f.current_s(1.0F))),
+                          get_col(kRule));
+    const float list_bottom = kTricksListBottom;
+    const int row_count = static_cast<int>(v.rows.size());
+    const int fit = std::max(1, static_cast<int>((list_bottom - list_top) / kTricksRowHeight));
+    float first = scroll ? *scroll : 0.0F;
+    if (v.selected >= 0) {
+        first = std::clamp(first, static_cast<float>(v.selected - fit + 1), static_cast<float>(v.selected));
+    }
+    first = std::clamp(first, 0.0F, static_cast<float>(std::max(0, row_count - fit)));
+    if (scroll) {
+        *scroll = first;
+    }
+    Style name;
+    name.face = Face::kBody;
+    name.css = kTricksNameSize;
+    Style combo = mono12(kMuted, false);
+    combo.css = kComboTextSize;
+    ctx.dl->PushClipRect(ImVec2(0.0F, f.get_y(list_top - kListClipAbove)),
+                         ImVec2(window_width, f.get_y(list_bottom + kListClipBelow)), true);
+    for (int i = 0; i < row_count; ++i) {
+        const float top = list_top + ((static_cast<float>(i) - first) * kTricksRowHeight);
+        if (top < list_top - kTricksRowHeight || top > list_bottom) {
+            continue;
+        }
+        const mirror::Row& row = core::at(v.rows, i);
+        if (row.heading) {
+            Style note = mono12(kMuted2);
+            const float base = datum(note, f, f.get_y(top + kTricksRowHeight - (kNoteTextSize * kTextLineHeight) - 6.0F),
+                                     kTextLineHeight);
+            draw_text(ctx.dl, note, f, {.x = f.get_x(trick_left), .y = base}, row.label.c_str());
+            const float rule_y = f.get_y(top + kTricksRowHeight - 2.0F);
+            ctx.dl->AddLine(ImVec2(f.get_x(kColumnLeft), rule_y), ImVec2(f.get_x(kColumnRight), rule_y), get_col(kRule), 1.0F);
+            continue;
+        }
+        const float amount = tracker.row_amount(i);
+        if (amount > kVisibleThreshold) {
+            const float bar_right = kColumnLeft + ((kColumnRight - kColumnLeft) * amount);
+            ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kTricksBarInset)),
+                                  ImVec2(f.get_x(bar_right), f.get_y(top + kTricksRowHeight - kTricksBarInset)),
+                                  get_col(Menu::kHouseYellow));
+        }
+        const uint32_t ink = get_mix(row.focusable ? kPaper : kMuted2, kGround, amount);
+        name.colour = ink;
+        combo.colour = get_mix(row.focusable ? kMuted : kMuted2, kGround, amount);
+        const float name_top = top + ((kTricksRowHeight - (kTricksNameSize * kTextLineHeight)) * kHalf);
+        draw_text(ctx.dl, name, f, {.x = f.get_x(trick_left), .y = datum(name, f, f.get_y(name_top), kTextLineHeight)},
+                  row.label.c_str());
+        if (!row.combo.empty()) {
+            const float combo_top = top + ((kTricksRowHeight - (kComboTextSize * kTextLineHeight)) * kHalf);
+            combo_draw(ctx, combo, row.combo, f.get_x(combo_right) - combo_width(f, combo, row.combo), combo_top);
+        }
+        if (row.focusable && top >= list_top - 1.0F && top + kTricksRowHeight <= list_bottom + 1.0F) {
+            ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kColumnRight, top + kTricksRowHeight);
+        }
+    }
+    ctx.dl->PopClipRect();
+    get_hints(ctx, {text_tools::kHintSelect, text_tools::kHintBack}, {.left = kColumnLeft, .right = kColumnRight},
+              kHintsBottom);
+}
+
+// A level's pause menu restyled (Kind::Freeze): the game's items as rows on the left (the main menu's type
 // while they fit, the level list's past that), the level and the session on the right - the pause design, the menu
 // itself the game's.
 void pause_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll)
@@ -428,7 +619,7 @@ void pause_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width
             continue;
         }
         const mirror::Row& row = core::at(v.rows, i);
-        get_row(ctx, rs, top, pad2(i + 1).c_str(), row.label.c_str(),
+        get_row(ctx, rs, top, nullptr, row.label.c_str(),
                 {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
         if (row.focusable && top >= list_top - 1.0F && top + row_h <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kColumnInner + kRowHitOverhang, top + row_h);
@@ -448,7 +639,7 @@ void pause_of_items(Ctx& ctx, const mirror::Tracker& tracker, float window_width
 }
 
 // A front end menu restyled (Kind::Menu): the main menu's look - the highlighted item's art full-bleed behind the
-// column, the game's items as numbered rows in big type (a note after a label), the item's line at the foot, its name
+// column, the game's items as rows in big type (a note after a label), the item's line at the foot, its name
 // big on the right under the kicker; the main menu's Continue hint (X: the last level played).
 void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
 {
@@ -494,18 +685,14 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
     ctx.dl->PushClipRect(ImVec2(ctx.f->get_x(0.0F), ctx.f->get_y(list_top - kListClipAbove)),
                          ImVec2(ctx.f->get_x(kColumn + kScrimFeather), ctx.f->get_y(list_bottom + kListClipBelow)),
                          true);
-    int number = 0; // (a divider has none: the choices count on)
     for (int i = 0; i < row_count; ++i) {
         const mirror::Row& row = core::at(v.rows, i);
-        if (!row.heading) {
-            ++number;
-        }
         const float top = list_top + ((static_cast<float>(i) - first) * row_h);
         if (top < list_top - row_h || top > list_bottom) {
             continue;
         }
         if (row.heading) {
-            // (a divider: its words in mono over a rule, no number, no key - the goals screen's group heading)
+            // (a divider: its words in mono over a rule, no key - the goals screen's group heading)
             Style note = mono12(kMuted2);
             note.upper = true;
             const float base = datum(note, *ctx.f,
@@ -517,7 +704,7 @@ void menu_of_items(Ctx& ctx, const mirror::Tracker& tracker, float* scroll)
                             get_col(kRule), 1.0F);
             continue;
         }
-        get_row(ctx, rs, top, pad2(number).c_str(), row.label.c_str(),
+        get_row(ctx, rs, top, nullptr, row.label.c_str(),
                 {.amount = tracker.row_amount(i), .cut = Menu::kHouseYellow, .dim = !row.focusable});
         if (!row.tag.empty()) {
             const Style tag = mono12(kMuted2);

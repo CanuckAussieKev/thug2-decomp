@@ -172,6 +172,10 @@ const char* kind_name(Kind kind)
         return "goals";
     case Kind::kCompetition:
         return "competition";
+    case Kind::kTricks:
+        return "tricks";
+    case Kind::kMessage:
+        return "message";
     }
     return "";
 }
@@ -343,6 +347,59 @@ std::string clean_text(const std::string& raw, bool newlines)
 
 void set_button_namer(ButtonNamer namer) { button_namer() = namer; }
 
+std::vector<ComboPart> combo_parts(const std::string& raw)
+{
+    static const auto kDirections = std::to_array<const char*>({text_tools::kKeyUp, text_tools::kKeyUpRight,
+                                                                 text_tools::kKeyRight, text_tools::kKeyDownRight,
+                                                                 text_tools::kKeyDown, text_tools::kKeyDownLeft,
+                                                                 text_tools::kKeyLeft, text_tools::kKeyUpLeft});
+    std::vector<ComboPart> parts;
+    std::string words;
+    auto flush = [&] {
+        const std::string tidy = collapse_spaces(words);
+        if (!tidy.empty()) {
+            parts.push_back({.text = tidy});
+        }
+        words.clear();
+    };
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const char character = core::at(raw, i);
+        if (character == '\\' && i + 1 < raw.size()) {
+            const char escape = core::at(raw, i + 1);
+            if ((escape == 'b' || escape == 'B' || escape == 'm' || escape == 'M') && i + 2 < raw.size()) {
+                flush();
+                const std::string name = button_namer()
+                                             ? button_namer()({.tag = escape, .digit = core::at(raw, i + 2)})
+                                             : std::string();
+                ComboPart part;
+                for (size_t k = 0; k < kDirections.size(); ++k) {
+                    if (name == core::at(kDirections, k)) {
+                        part.direction = static_cast<int>(k);
+                    }
+                }
+                if (part.direction < 0) {
+                    part.key = name;
+                }
+                if (part.direction >= 0 || !part.key.empty()) {
+                    parts.push_back(std::move(part));
+                }
+                i += 2;
+                continue;
+            }
+            if ((escape == 'c' || escape == 'C') && i + 2 < raw.size()) {
+                i += 2;
+                continue;
+            }
+            words += ' '; // (\n, \_ and the rest: a space)
+            ++i;
+            continue;
+        }
+        words += (character == '\n' || character == '\r' || character == '\t') ? ' ' : character;
+    }
+    flush();
+    return parts;
+}
+
 // The colour menus' ranges (colormenu.qb: colormenu_max_saturation 90, colormenu_min_value 12, colormenu_max_value 60;
 // Create-A-Graphic's value starts at 0).
 constexpr float kSatMax = 90.0F, kValMinCas = 12.0F, kValMax = 60.0F;
@@ -464,10 +521,10 @@ void add_item_rows(const MenuRead& read, View& view, bool dialog)
         }
         Row row = item_row(read, i, texts);
         if (row.label.empty()) {
-            // (an item without words - an icon, a 3D model: the words of what it does, else its number in the list)
+            // (an item without words - an icon, a 3D model: the words of what it does - ItemRead::action, which falls
+            // back on its id's and its picture's names -, else plainly that it can be chosen; never a number)
             const std::string action = clean_text(item.action);
-            row.label = !action.empty() ? caption(action)
-                                        : std::string(text_tools::kItemNumbered) + " " + std::to_string(i + 1);
+            row.label = !action.empty() ? caption(action) : std::string(text_tools::kItemWithoutWords);
         }
         if (ints::as_signed(i) == read.selected_index_) {
             view.selected = static_cast<int>(view.rows.size());
@@ -610,9 +667,8 @@ void build_front_end(const MenuRead& read, View& view)
         view.unsettled = true;
         return;
     }
-    if (view.main_menu_ && view.selected >= 0) {
-        view.kicker = std::string(text_tools::kMainKicker) + " \xE2\x80\x94 " +
-                      (view.selected + 1 < kDecimalBase ? "0" : "") + std::to_string(view.selected + 1);
+    if (view.main_menu_) {
+        view.kicker = text_tools::kMainKicker;
     } else {
         view.kicker = view.title;
     }
@@ -683,7 +739,7 @@ void read_colour(const MenuRead& read, View& view)
     }
 }
 
-// A plain list: its title, every item (in its own words, the words of what it does, else numbered), the screen's other
+// A plain list: its title, every item (in its own words, else the words of what it does), the screen's other
 // words. Nothing yet while it has no items, or none to show (the original still building it).
 View build_list(const MenuRead& read, const Policy& policy, View& view)
 {
@@ -716,6 +772,69 @@ View build_list(const MenuRead& read, const Policy& policy, View& view)
     view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
     read_colour(read, view);
     return view;
+}
+
+} // namespace
+
+namespace {
+
+// Edit Tricks' lists (Kind::Tricks): a binding's row its trick beside its combo; any other row (the trick picker's
+// tricks, the specials' categories) its words beside the combo its other texts spell (where the trick is bound now); a
+// row that can't be chosen a heading (the picker's "Grab Tricks", "Created Tricks").
+void build_tricks(const MenuRead& read, View& view)
+{
+    view.kind = Kind::kTricks;
+    view.title = clean_text(read.title);
+    if (view.title.empty()) {
+        view.title = text_tools::kTitleMenu;
+    }
+    view.columns_ = {text_tools::kColumnCombo, read.tricks_extra_ ? text_tools::kColumnTaps : text_tools::kColumnTrick};
+    for (size_t i = 0; i < read.items.size(); ++i) {
+        const ItemRead& item = core::at(read.items, i);
+        Row row;
+        row.index = static_cast<int>(i);
+        row.focusable = item.focusable;
+        if (item.bound_) {
+            row.label = clean_text(item.binding_);
+            std::string combo = item.binding_keys_;
+            for (size_t k = 0; combo.empty() && k < item.texts.size(); ++k) {
+                combo = core::at(item.texts, k);
+            }
+            row.combo = combo_parts(combo);
+        } else {
+            // (each text a combo - buttons and the words joining them, "+" / "/" - or words: the first words the
+            // label, every combo in the combo column - the specials' key combo list has combos only)
+            for (const std::string& raw : item.texts) {
+                if (clean_text(raw).empty()) {
+                    continue;
+                }
+                std::vector<ComboPart> parts = combo_parts(raw);
+                const bool buttons = std::ranges::any_of(parts, [](const ComboPart& part) { return part.text.empty(); });
+                const bool joins_only = std::ranges::all_of(parts, [](const ComboPart& part) {
+                    return part.text.find_first_not_of("+/ ") == std::string::npos;
+                });
+                if (buttons && joins_only) {
+                    row.combo.insert(row.combo.end(), parts.begin(), parts.end());
+                } else if (row.label.empty()) {
+                    row.label = clean_text(raw);
+                } else {
+                    row.combo.insert(row.combo.end(), parts.begin(), parts.end());
+                }
+            }
+            if (row.label.empty() && row.combo.empty()) {
+                if (!item.focusable) {
+                    continue; // (a decoration)
+                }
+                row.label = clean_text(item.action);
+            }
+            row.heading = !item.focusable;
+        }
+        if (row.label.empty() && row.combo.empty()) {
+            row.label = text_tools::kItemWithoutWords;
+        }
+        add_row(read, i, std::move(row), view);
+    }
+    view.big_name_ = view.selected >= 0 ? core::at(view.rows, view.selected).label : view.title;
 }
 
 } // namespace
@@ -755,6 +874,10 @@ View get_build(const MenuRead& read, const Policy& policy)
         build_skaters(read, view);
         return view;
     }
+    if (read.tricks_) {
+        build_tricks(read, view);
+        return view;
+    }
     return build_list(read, policy, view);
 }
 
@@ -779,8 +902,7 @@ View get_generic(const MenuRead& read, const Policy& policy)
                 continue;
             }
             const std::string action = clean_text(item.action);
-            row.label = !action.empty() ? caption(action)
-                                        : std::string(text_tools::kItemNumbered) + " " + std::to_string(i + 1);
+            row.label = !action.empty() ? caption(action) : std::string(text_tools::kItemWithoutWords);
         }
         add_row(read, i, std::move(row), view);
     }
@@ -861,6 +983,94 @@ View get_competition(const CompetitionRead& read)
         row.focusable = false;
         row.index = -1;
         view.rows.push_back(std::move(row));
+    }
+    view.big_name_ = view.title;
+    return view;
+}
+
+namespace {
+
+// A key hint's words in the hints' spelling: "A = Continue" -> "A Continue" (the game's "<button> = <words>").
+std::string hint_words(const std::string& raw)
+{
+    std::string text = clean_text(raw);
+    for (size_t at = text.find('='); at != std::string::npos; at = text.find('=')) {
+        text.replace(at, 1, " ");
+    }
+    return clean_text(text); // (the spaces collapsed again)
+}
+
+} // namespace
+
+View get_message(const ScreenRead& read)
+{
+    View view;
+    view.kind = Kind::kMessage;
+    view.key = read.key;
+    view.over_game_ = read.in_level_;
+    // The words: a text block's lines one paragraph, top to bottom, a repeat (a drop shadow) once.
+    struct Paragraph {
+        std::string text;
+        float y;
+        float size;
+    };
+    std::vector<Paragraph> paragraphs;
+    const void* block = nullptr;
+    for (const ScreenText& text : read.texts) {
+        const std::string clean = clean_text(text.text, true);
+        if (clean.empty()) {
+            continue;
+        }
+        if (text.block != nullptr && text.block == block && !paragraphs.empty()) {
+            paragraphs.back().text += " " + clean;
+            continue;
+        }
+        block = text.block;
+        paragraphs.push_back({.text = clean, .y = text.y, .size = text.size});
+    }
+    std::vector<Paragraph> unique;
+    for (Paragraph& paragraph : paragraphs) {
+        if (std::ranges::none_of(unique, [&](const Paragraph& seen) { return seen.text == paragraph.text; })) {
+            unique.push_back(std::move(paragraph));
+        }
+    }
+    std::ranges::stable_sort(unique, {}, &Paragraph::y);
+    // The title: the biggest (the first of equals); above it the kicker, below it the text.
+    size_t title = 0;
+    for (size_t i = 0; i < unique.size(); ++i) {
+        if (core::at(unique, i).size > core::at(unique, title).size) {
+            title = i;
+        }
+    }
+    if (unique.size() == 1) {
+        view.lines.push_back(core::at(unique, 0).text); // (one paragraph: a notice's words, no title)
+    } else {
+        for (size_t i = 0; i < unique.size(); ++i) {
+            const std::string& words = core::at(unique, i).text;
+            if (i == title) {
+                view.title = words;
+            } else if (i < title) {
+                view.kicker += (view.kicker.empty() ? "" : " \xC2\xB7 ") + words;
+            } else if (view.lines.size() < kMaxViewLines) {
+                view.lines.push_back(words);
+            }
+        }
+    }
+    if (view.kicker.empty()) {
+        view.kicker = text_tools::kDialogNotice;
+    }
+    for (const std::string& hint : read.hints) {
+        const std::string words = hint_words(hint);
+        if (!words.empty()) {
+            view.hints.push_back(words);
+        }
+    }
+    if (view.hints.empty() && read.choose) {
+        view.hints.emplace_back(text_tools::kHintContinue);
+    }
+    const std::string back_key = std::string(text_tools::kPadB) + " ";
+    if (read.back && std::ranges::none_of(view.hints, [&](const std::string& hint) { return hint.starts_with(back_key); })) {
+        view.hints.emplace_back(text_tools::kHintBack);
     }
     view.big_name_ = view.title;
     return view;
