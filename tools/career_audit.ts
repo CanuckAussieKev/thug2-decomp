@@ -5,7 +5,7 @@
 //
 // --game: the game folder whose staging folders hold the converted careers (default: the main install, read only);
 // --list: one of the classes below, or files (each source file by class), reached, held, tables, datarefs, physics,
-// anims, tricks, movetables (the measures below); --json: everything, for a before / after diff.
+// anims, tricks, movetables, lacked, savekeys (the measures below); --json: everything, for a before / after diff.
 //
 // The career's script namespace is rebuilt as the game holds it while the career runs:
 //   THUG2's scripts (Data\pre\qb_scripts.prx), the overlay's script files over them (thug2-decomp-data\scripts - a
@@ -38,6 +38,9 @@
 //   movetables THUG2's move tables (career_tricks.ts isMoveTable) the career doesn't stand in for - pad inputs that start a
 //             THUG2 move in it (round CAREERTRICKS); the entry's trick_set_lacks are absent
 //   physics   THUG2's physics.qb values the source's hasn't (kept as THUG2's), by the move class they tune
+//   lacked    THUG2's trick structures the entry's trick_set_lacks sets aside (absent while the career runs)
+//   savekeys  the source-only globals the entry's save_import names: save field / flag keys, counted apart from the
+//             career's code (round BATCH10B - from SAVEIMPORT on they had inflated `missing` reached-career)
 //
 // Nothing is decided per name: the classes come from the files and the file classes (CATEGORIES) from file names.
 
@@ -256,8 +259,10 @@ function careerLayer(
     moves: Map<string, number>;
     trickAnims: Set<string>;
     lacked: Set<number>;
+    saveKeys: Set<number>;
 } {
     const lacked = new Set<number>();
+    const saveKeys = new Set<number>();
     const moves = new Map<string, number>();
     const trickAnims = new Set<string>();
     const layer = new Map<number, Global>();
@@ -320,17 +325,24 @@ function careerLayer(
                             refs: new Set([v.value]),
                         });
                     }
+            // (round BATCH10B) the entry's save_import names the source save's fields and flags: keys the engine
+            // matches in the save and in the career's flags (career_import.h), never globals it looks up - counted
+            // apart, not as the career's code
+            const refs = new Set<number>();
+            for (const [k, v] of e.entries)
+                if (k?.value === cs("save_import")) valueRefs(v, saveKeys);
+                else valueRefs(v, refs);
             // the entry's other names (pause items...) are roots of the career's code
             layer.set(cs(`${c.id}_career_entry`), {
                 name: `${c.id}_career_entry`,
                 kind: "data",
                 file: "ported_careers",
                 body: "",
-                refs: valueRefs(e, new Set()),
+                refs,
             });
         }
     }
-    return { layer, hudOver, trickSetFields, moves, trickAnims, lacked };
+    return { layer, hudOver, trickSetFields, moves, trickAnims, lacked, saveKeys };
 }
 
 // The animation names a value holds (a name under a key with "anim" in it: Anim=, OutAnim=, Anims=[...]).
@@ -455,6 +467,12 @@ export interface Audit {
     // (round CAREERTRICKS) THUG2's move tables (career_tricks.ts isMoveTable) the career's layer doesn't stand in for,
     // with their entries: moves of THUG2's a pad input still starts in the career
     thug2Tables: { name: string; entries: number }[];
+    // (round BATCH10B) THUG2's trick structures the career's trick_set_lacks sets aside while it runs (absent there)
+    lacked: string[];
+    // (round BATCH10B) the names the career's save_import matches in the source save (its short names, flags, goals):
+    // keys, not references - `missing` are the source globals among them nothing answers to (the career's flags are
+    // keyed by name, so they need none)
+    saveImportKeys: { all: number; missing: string[] };
 }
 
 // The move class a THUG2 physics value tunes, by its name holding the move's own word (acid_drop's "acid", skitch's
@@ -519,7 +537,7 @@ export function audit(game: string, c: Career, engine: Set<number>): Audit {
     const base = new Set<number>();
     const thug2 = thug2Namespace(game, names, base);
     const source = sourceNamespace(game, c, names);
-    const { layer, trickSetFields, moves, trickAnims, lacked } = careerLayer(game, c, names, thug2);
+    const { layer, trickSetFields, moves, trickAnims, lacked, saveKeys } = careerLayer(game, c, names, thug2);
     const prefix = (c.json.script_prefix ?? `${c.id}_`).toLowerCase();
     const resolve = (k: number): Global | undefined => (lacked.has(k) ? undefined : (layer.get(k) ?? thug2.get(k)));
     const careerRoots = [...layer.keys()];
@@ -613,6 +631,14 @@ export function audit(game: string, c: Career, engine: Set<number>): Audit {
             .map(([, g]) => g.name)
             .sort(),
         thug2Tables: thug2Tables(game, layer, names),
+        lacked: [...lacked].map((k) => names.get(k) ?? `#${k.toString(16)}`).sort(),
+        saveImportKeys: {
+            all: saveKeys.size,
+            missing: [...saveKeys]
+                .filter((k) => source.has(k) && !resolve(k))
+                .map((k) => source.get(k)!.name)
+                .sort(),
+        },
         anims: {
             all: trickAnims.size,
             source: [...trickAnims].filter((n) => brought.has(n)).length,
@@ -658,6 +684,11 @@ export function summary(a: Audit): string[] {
         `   THUG2 move tables the set doesn't stand in for (moves a pad input starts): ${a.thug2Tables.length} ` +
             `(${a.thug2Tables.reduce((n, t) => n + t.entries, 0)} entries)` +
             (a.thug2Tables.length ? ` - ${a.thug2Tables.map((t) => t.name).join(" ")}` : ""),
+    );
+    lines.push(`   THUG2 trick structures set aside while the career runs (trick_set_lacks): ${a.lacked.length}`);
+    lines.push(
+        `   save_import keys (the source save's names, matched as keys - not the career's code): ${a.saveImportKeys.all}, ` +
+            `source-only globals among them ${a.saveImportKeys.missing.length}`,
     );
     lines.push(
         `   animations the career's tricks play: ${a.anims.all} - the source's ${a.anims.source}, THUG2's skater set by name ${a.anims.thug2.length}`,
@@ -714,7 +745,7 @@ function main(argv: readonly string[]): number {
         else if (argv[k] === "--json") json = argv[++k] ?? exitWith("--json needs a file");
         else
             exitWith(
-                `usage: career_audit.ts [--game <folder>] [--career <id>] [--list <class|files|reached|held|tables|datarefs|physics|anims|tricks>] [--json <file>] (not ${argv[k]})`,
+                `usage: career_audit.ts [--game <folder>] [--career <id>] [--list <class|files|reached|held|tables|datarefs|physics|anims|tricks|movetables|lacked|savekeys>] [--json <file>] (not ${argv[k]})`,
             );
     }
     const careers = readCareersOf(game).filter((c) => !only || c.id === only);
@@ -732,6 +763,8 @@ function main(argv: readonly string[]): number {
             for (const p of a.physicsKept)
                 print(`   ${p.name}\t${p.move ?? "-"}\t${p.move ? a.moves.get(p.move) : ""}`);
         else if (list === "tricks") for (const n of a.thug2Tricks) print(`   ${n}`);
+        else if (list === "lacked") for (const n of a.lacked) print(`   ${n}`);
+        else if (list === "savekeys") for (const n of a.saveImportKeys.missing) print(`   ${n}`);
         else if (list === "movetables") for (const t of a.thug2Tables) print(`   ${t.name} (${t.entries})`);
         else if (list === "anims") for (const n of a.anims.thug2) print(`   ${n}`);
         else if (list === "datarefs") for (const d of a.dataRefs) print(`   ${d.from}\t${d.name}\t${d.cls}`);
