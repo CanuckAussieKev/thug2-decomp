@@ -70,7 +70,7 @@ void log_missing_node(uint32_t name)
     }
     const char* text = script::look_up_hash_name(name);
     get_log(
-        "nodes: no node named 0x%08X%s%s%s in the level's node arrays - the caller expected one (it may crash on it)",
+        "nodes: no node named 0x%08X%s%s%s in the level's node arrays - the caller expected one (read as a node with nothing in it: nodes.cpp)",
         name, text ? " (" : "", text ? text : "", text ? ")" : "");
 }
 
