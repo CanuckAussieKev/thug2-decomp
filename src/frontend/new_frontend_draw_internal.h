@@ -13,6 +13,7 @@
 #include <vector>
 #include "frontend/new_frontend_mirror.h"
 #include "frontend/new_frontend_model.h"
+#include "frontend/new_frontend_style.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "base/maths/rect.h"
@@ -106,6 +107,15 @@ ImU32 get_col(uint32_t argb, float alpha = 1.0F);
 
 uint32_t get_mix(uint32_t a, uint32_t b, float blend);
 
+// --- the surfaces' tiles (round GAMEUI: made in the fonts' atlas - new_frontend_draw_text.cpp build_fonts) ---
+enum class Tile : uint8_t { kGrain, kHalftone, kNoise };
+constexpr int kTileCount = 3;
+struct TileUv {
+    ImVec2 uv0{}, uv1{};
+    float texels = 0.0F; // (its side; 0: not made)
+};
+TileUv tile_uv(Tile tile);
+
 // --- text ---
 
 constexpr float kStyleDefaultSize = 14.0F; // a Style's default CSS size, in design px
@@ -137,7 +147,7 @@ struct Slant {
 
 void get_cut(ImDrawList* dl, const maths::Rect& box, Slant slant, ImU32 colour);
 
-void xform(ImDrawList* dl, int start, maths::Vec2 pivot, float radians, maths::Vec2 offset);
+void xform(ImDrawList* dl, int start, maths::Vec2 pivot, float radians, maths::Vec2 offset, float scale = 1.0F);
 
 void get_arrow(ImDrawList* dl, maths::Vec2 at, float size, bool left, ImU32 colour, float* advance);
 
@@ -175,6 +185,8 @@ struct Ink {
     float alpha = 1.0F;
 };
 
+constexpr float kSettled = 1000.0F; // (a screen's age past every entrance)
+
 struct Ctx {
     ImDrawList* dl;
     // (views of the caller's data, while the frame is drawn)
@@ -182,6 +194,8 @@ struct Ctx {
     const Menu* menu;
     const Extras* extras;
     std::vector<Hit>* hits;
+    // (round GAMEUI) Seconds since the screen came up (its parts' entrance - style::entrance; large: settled).
+    float opened = kSettled;
     void get_hit(Hit::Kind kind, int index, float x0, float y0, float x1, float y1) const
     {
         if (hits) {
@@ -208,6 +222,7 @@ struct RowStyle {
     float cut_right_pad_{};          // past the name's right (span padding + 22 / 26)
     float cut_top_{}, cut_bottom_{}; // (fractions of the line box)
     float top_inset_{}, bottom_inset_{};
+    float pivot_x_ = kColumnLeft; // (the selection turns about this x - the row's left)
 };
 
 // A row's state: how far it is selected (0 - 1: the cut and the turn), its cut's colour, dimmed (not focusable).
@@ -215,10 +230,14 @@ struct RowLook {
     float amount;
     uint32_t cut;
     bool dim;
+    int order = -1; // (round GAMEUI: its place in the screen's stagger - style::entrance; -1: none)
 };
 
 // A row: its label (and a marker before it, when not empty) in the style, its cut as selected.
 void get_row(Ctx& ctx, const RowStyle& rs, float top, const char* marker, const char* label, RowLook look);
+// (round GAMEUI) The vertices drawn since `start` brought in with the screen as part `order` of its stagger.
+void enter_since(Ctx& ctx, int start, int order);
+void shift_since(Ctx& ctx, int start, style::Entrance in);
 
 RowStyle main_row_style();
 
@@ -265,6 +284,22 @@ void options_screen(Ctx& ctx, float window_width, float window_height);
 void levels_screen(Ctx& ctx, int* visible_rows);
 
 void wipe(ImDrawList* dl, const Menu& menu, maths::Size window);
+
+// --- the surfaces (round GAMEUI - new_frontend_draw_surfaces.cpp: the skin's textures and torn paper) ---
+// A tile repeated over `box` (window px) from `origin`, `texel` window px a texel, in `ink` fading to `alpha_right`.
+void tiled(ImDrawList* dl, Tile tile, const maths::Rect& box, maths::Vec2 origin, float texel, Ink ink, float alpha_right);
+// The list column's grip-tape grit and halftone wash; the whole window's film noise.
+void column_surface(ImDrawList* dl, const TickCycle& frame, float alpha);
+// A panel's band (window px - the dialogs'): grit over it, the halftone wash in the skin's ink from its right.
+void band_surface(Ctx& ctx, const maths::Rect& band);
+void noise_layer(Ctx& ctx, float window_width, float window_height);
+// A strip with torn ends (window px); the selection's tape (the strip, grit, a sheen).
+void torn_strip(ImDrawList* dl, const maths::Rect& box, uint32_t seed, ImU32 colour);
+void tape(Ctx& ctx, const maths::Rect& box, uint32_t colour, uint32_t seed);
+// A header sticker: its words on torn paper, slapped on at a slight angle; returns its right (design x).
+float sticker(Ctx& ctx, const char* text, maths::Vec2 at, float dx, float alpha);
+// The skin's accent (the selection, the cuts, the wipe) - every screen's, never a fixed colour.
+uint32_t accent();
 
 // Where paragraphs go: from design y `top`, at most `lines` lines, in `colour`.
 struct TextBlock {

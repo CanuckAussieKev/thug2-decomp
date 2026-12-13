@@ -145,7 +145,7 @@ float row_notes(Ctx& ctx, const options::RowState& state, float left, float bott
         if (line->empty()) {
             continue;
         }
-        const Style note = mono12(line == &state.conflict ? kConflictColour : Menu::kHouseYellow, false);
+        const Style note = mono12(line == &state.conflict ? kConflictColour : accent(), false);
         draw_text(ctx.dl, note, *ctx.f,
                   {.x = ctx.f->get_x(left), .y = datum(note, *ctx.f, ctx.f->get_y(bottom - kNoteLineBox), kTextLineHeight)},
                   line->c_str());
@@ -174,13 +174,13 @@ void guided_screen(Ctx& ctx)
     RowStyle rs = level_row_style();
     rs.name.css = kNameTextSize + 6.0F;
     rs.row_height_ = (rs.name.css * kTabLineHeight) + kOptionRowPad + kGuidedRowPad;
-    const Style tag = mono12(Menu::kHouseYellow, false);
+    const Style tag = mono12(accent(), false);
     for (size_t i = 0; i < choices.size(); ++i) {
         const float top = list_top + (static_cast<float>(i) * rs.row_height_);
         const int index = static_cast<int>(i);
         const options::GuidedChoice& choice = core::at(choices, i);
         get_row(ctx, rs, top, nullptr, choice.name.c_str(),
-                {.amount = menu.row_amount(index), .cut = Menu::kHouseYellow, .dim = false});
+                {.amount = menu.row_amount(index), .cut = accent(), .dim = false, .order = index + 1});
         if (choice.recommended) {
             const float base = datum(rs.name, *ctx.f, ctx.f->get_y(top), rs.line_height_);
             const float x = ctx.f->get_x(kColumnInner) - get_measure(tag, *ctx.f, text_tools::kGuidedRecommended);
@@ -214,9 +214,9 @@ void guided_screen(Ctx& ctx)
     }
     const std::string shown = in_range ? core::at(choices, menu.guided_row()).name : std::string(name);
     const float name_top =
-        big_name(ctx, shown, 96.0F, {.left = left, .right = right}, bottom, {.amount = 0.0F, .colour = Menu::kHouseYellow});
+        big_name(ctx, shown, 96.0F, {.left = left, .right = right}, bottom, {.amount = 0.0F, .colour = accent()});
     get_kicker(ctx, std::string(kicker) + " \xE2\x80\x94 " + name, {.x = left, .y = name_top - kKickerGap},
-               {.colour = Menu::kHouseYellow});
+               {.colour = accent()});
 }
 
 // The panel's line for a group's head: what the group covers and, for a group with levels, what its level means.
@@ -276,7 +276,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     std::vector<std::pair<std::string, uint32_t>> tabs;
     tabs.reserve(groups.size());
     for (const options::GroupSet& group : groups) {
-        tabs.emplace_back(group.name, Menu::kHouseYellow);
+        tabs.emplace_back(group.name, accent());
     }
     const float list_top = get_tabs(ctx, {.tabs = tabs, .selected = menu.option_group()}, rule + 14.0F) + 18.0F;
     const std::vector<int>& rows = menu.option_rows();
@@ -312,10 +312,10 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         }
         const char* marker = head ? (menu.group_open(here->level_group) ? "-" : "+") : nullptr;
         // (a short label for the row: the design's 40 px type in a 470 px column)
-        get_row(ctx, row_rs, top, marker, label, {.amount = menu.row_amount(i), .cut = Menu::kHouseYellow, .dim = dim});
+        get_row(ctx, row_rs, top, marker, label, {.amount = menu.row_amount(i), .cut = accent(), .dim = dim});
         const std::string shown = action ? std::string(text_tools::kGameOptionsValue) : row_value(menu, core::at(rows, i));
         const float base = datum(row_rs.name, *ctx.f, ctx.f->get_y(top), row_rs.line_height_);
-        value.colour = i == menu.option_row() ? Menu::kHouseYellow : kMuted;
+        value.colour = i == menu.option_row() ? accent() : kMuted;
         if (dim) {
             value.colour = kMuted2;
         }
@@ -356,7 +356,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     std::string const kicker =
         std::string(core::at(groups, menu.option_group()).name);
     if (action) {
-        get_button(ctx, {.x = left, .y = bottom}, text_tools::kOpen, Menu::kHouseYellow, true, Hit::Kind::kSkate, 1.0F);
+        get_button(ctx, {.x = left, .y = bottom}, text_tools::kOpen, accent(), true, Hit::Kind::kSkate, 1.0F);
         bottom -= (kHeadingTextSize * kButtonLineHeight) + kButtonVerticalPad + kPanelStackGap;
         draw_text(
             ctx.dl, body, *ctx.f,
@@ -391,7 +391,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
                          .x1 = ctx.f->get_x(x + w),
                          .y1 = ctx.f->get_y(bottom)},
                         {.top = ctx.f->current_s(kChoiceCutInset), .bottom = ctx.f->current_s(kChoiceCutInset)},
-                        get_col(Menu::kHouseYellow));
+                        get_col(accent()));
             } else {
                 ctx.dl->AddRect(ImVec2(ctx.f->get_x(x), ctx.f->get_y(y0)),
                                 ImVec2(ctx.f->get_x(x + w), ctx.f->get_y(bottom)), get_col(kRule), 0.0F, 0,
@@ -426,7 +426,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
                            .y = datum(key, *ctx.f, ctx.f->get_y(bottom - kNoteLineBox), kTextLineHeight)},
                           where.c_str());
             }
-            const Style note = mono12(pending ? Menu::kHouseYellow : kMuted2, false);
+            const Style note = mono12(pending ? accent() : kMuted2, false);
             if (!when.empty()) {
                 draw_text(ctx.dl, note, *ctx.f,
                           {.x = ctx.f->get_x(right) - get_measure(note, *ctx.f, when.c_str()),
@@ -453,8 +453,8 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
         name = spec.label;
     }
     const float name_top = big_name(ctx, name, 96.0F, {.left = left, .right = right}, bottom,
-                                    {.amount = 0.0F, .colour = Menu::kHouseYellow});
-    get_kicker(ctx, kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = Menu::kHouseYellow});
+                                    {.amount = 0.0F, .colour = accent()});
+    get_kicker(ctx, kicker, {.x = left, .y = name_top - kKickerGap}, {.colour = accent()});
     if (!ctx.extras->options_note_.empty()) {
         const Style note = mono12(kMuted2, false);
         draw_text(ctx.dl, note, *ctx.f,
@@ -513,7 +513,10 @@ void draw_level_column(Ctx& ctx, int* visible_rows, const Section* section, uint
         const float top = list_top + ((static_cast<float>(row) - scroll) * kLevelRowHeight);
         const bool locked = std::cmp_less(row, view->locked.size()) && core::at(view->locked, row);
         get_row(ctx, rs, top, nullptr, stage.name.c_str(),
-                {.amount = menu.row_amount(row), .cut = colour, .dim = locked});
+                {.amount = menu.row_amount(row),
+                 .cut = colour,
+                 .dim = locked,
+                 .order = row - static_cast<int>(std::floor(scroll)) + 1});
         if (top >= list_top - 1.0F && top + kLevelRowHeight <= list_bottom + 1.0F) {
             ctx.get_hit(Hit::Kind::kStageMap, row, kColumnLeft, top, kColumnInner + kRowHitOverhang,
                         top + kLevelRowHeight);
@@ -540,7 +543,7 @@ void levels_screen(Ctx& ctx, int* visible_rows)
     const Section* section = data && section_index >= 0 && std::cmp_less(section_index, data->sections().size())
                                  ? &core::at(data->sections(), section_index)
                                  : nullptr;
-    const uint32_t colour = section ? section->colour : Menu::kHouseYellow;
+    const uint32_t colour = section ? section->colour : accent();
     const StageMap* level = menu.selected_level();
     const float launch = menu.get_launch();
     const float grow = launch >= 0.0F ? ease_out(launch * 1.4F) : 0.0F;

@@ -146,23 +146,26 @@ Uv cover_uv(maths::Size image, maths::Size box, float pan);
 
 // --- motion --------------------------------------------------------------------------------------------------------
 
-constexpr float kSelectSeconds = 0.12F; // the selection snaps in (ease-out)
+constexpr float kSelectSeconds = 0.18F; // the selection snaps in (with the skin's bounce: round GAMEUI)
 constexpr float kWipeSeconds = 0.42F;   // a screen change: one diagonal wipe (the screen changes half-way)
 constexpr float kLaunchSeconds = 0.55F; // a level confirmed: the name sliced, the art up through the gap
 constexpr float kPanSeconds = 10.0F;    // the art pans across its range and back
 float ease_out(float fraction);         // cubic: 1 - (1 - t)^3, t clamped to 0..1
 
-// A row's selection amount: moves toward 1 (selected) or 0 at 1 / kSelectSeconds a second; drawn eased.
+// A row's selection amount: moves toward 1 (selected) or 0 at 1 / kSelectSeconds a second; drawn eased (going in, with
+// the skin's bounce; going out, plainly).
 struct RowAnim {
     // The fields other code reads and sets.
     void set_value(float value) { value_ = value; }
 
 private:
     float value_ = 0.0F;
+    bool rising_ = false;
 
 public:
     void tick(bool selected, float dt);
-    [[nodiscard]] float get_eased() const { return ease_out(value_); }
+    // (round GAMEUI: the skin's snap - past 1 and back, new_frontend_style.h settle)
+    [[nodiscard]] float get_eased() const;
 };
 
 // --- the menus -----------------------------------------------------------------------------------------------------
@@ -329,6 +332,10 @@ public:
     [[nodiscard]] bool occupied() const { return wipe_ >= 0.0F || launch_ >= 0.0F; }
     // The art's pan, 0..1..0 over kPanSeconds * 2.
     [[nodiscard]] float get_pan() const;
+    // (round GAMEUI) Seconds since the screen shown came up (its parts' entrance), and how many screens have come up
+    // (the open sound: a change of it).
+    [[nodiscard]] float opened() const { return opened_; }
+    [[nodiscard]] int opens() const { return opens_; }
     // The colour of the section shown (the house yellow outside the level select).
     [[nodiscard]] uint32_t accent_colour() const;
 
@@ -382,6 +389,8 @@ private:
     float wipe_ = -1.0F;
     bool switched_ = false;
     uint32_t wipe_colour_ = kHouseYellow;
+    float opened_ = 0.0F;
+    int opens_ = 0;
     float launch_ = -1.0F;
     std::string launch_load_;
     bool launch_fired_ = false;

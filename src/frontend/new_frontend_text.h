@@ -87,16 +87,21 @@ inline constexpr const char* kLobbies = "Lobbies";
 
 // --- the pause menu -----------------------------------------------------------------------------------------------
 inline constexpr const char* kResume = "Resume";
-inline constexpr const char* kRetryGoal = "Retry goal";
-inline constexpr const char* kRetryLastGoal = "Retry last goal";
+inline constexpr const char* kRetryGoal = "Retry";
+inline constexpr const char* kRetryLastGoal = "Retry last";
 inline constexpr const char* kRestart = "Restart";
 inline constexpr const char* kChangeLevel = "Change level";
 inline constexpr const char* kPauseLevelEditor = "Level editor";
 inline constexpr const char* kPauseOptions = "Options";
 inline constexpr const char* kPauseMenu = "Pause menu";
 inline constexpr const char* kQuitToMenu = "Quit to menu";
-inline constexpr const char* kViewGoals = "View goals";
+inline constexpr const char* kViewGoals = "Goals";
 inline constexpr const char* kYourOptions = "Your options";
+// (round GAMEUI: the game's own pause items, said shorter)
+inline constexpr const char* kEndRun = "End run";
+inline constexpr const char* kEndGoal = "End goal";
+inline constexpr const char* kStartRun = "Start run";
+inline constexpr const char* kChangeSkater = "Change skater";
 // The session row: "Best combo 20,005", "Gaps 3/14", "Time 01:52".
 inline constexpr const char* kLabelBestChain = "Best combo";
 inline constexpr const char* kGaps = "Gaps";
@@ -140,7 +145,7 @@ inline constexpr const char* kHintColumn = "Left Right Column";
 inline constexpr const char* kHintEditStat = "A Change";
 inline constexpr const char* kHintDone = "B Done";
 inline constexpr const char* kPointsLeft = "Points left";
-inline constexpr const char* kPleaseWait = "Please wait";
+inline constexpr const char* kPleaseWait = "Hang tight";
 // (the goals screen: its kicker, the count's word, each goal's state, its reward - "+500")
 inline constexpr const char* kGoalsKicker = "Goals";
 inline constexpr const char* kGoalsEndRun = "Run over";
@@ -211,8 +216,8 @@ inline constexpr const char* kOn = "On";
 // engine/config/settings_text.h)
 
 // --- restyled original screens --------------------------------------------------------------------------------------
-inline constexpr const char* kDialogConfirm = "Confirm";
-inline constexpr const char* kDialogNotice = "Notice";
+inline constexpr const char* kDialogConfirm = "Hold up";
+inline constexpr const char* kDialogNotice = "Heads up";
 inline constexpr const char* kSkater = "Skater";
 
 // --- graphics setup (the Options screen's Graphics tab: guided steps and the advanced list) -------------------------

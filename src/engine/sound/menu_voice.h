@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstdint>
+
+// NOT ORIGINAL - the menus' voice (round GAMEUI): the game's menu sounds are named cues - its scripts play SK6_Menu_Move,
+// SK6_Menu_Select, SK6_Menu_Back... with PlaySound - and the front end's style (src/frontend/new_frontend_style.h) may
+// voice a cue with another sound: the skin's (a board's clack for a choice, a scrape for Back). One hook, read by
+// PlaySound (sound_cfuncs.cpp) before it plays anything; none set, or a sound the hook doesn't name: played as asked.
+namespace sound {
+
+// A sound about to be played: its name's checksum, volume and pitch (percent) - the voice may change all three.
+struct VoicedSound {
+    uint32_t sound = 0;
+    float volume = 100.0F;
+    float pitch = 100.0F;
+};
+using MenuVoice = void (*)(VoicedSound* voiced);
+
+// The voice (null: none). The front end sets it once.
+void set_menu_voice(MenuVoice voice);
+[[nodiscard]] MenuVoice menu_voice();
+
+} // namespace sound

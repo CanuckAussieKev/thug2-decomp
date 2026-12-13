@@ -10,6 +10,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "engine/sound/sfx.h"
+#include "engine/sound/menu_voice.h"
 #include "base/core/checked_index.h"
 
 namespace commands {
@@ -121,6 +122,17 @@ bool cfunc_play_sound(Struct* params, Context /*context*/)
     }
     params->fetch_float(kPitch, &pitch, 0);
     params->read_hash_value(kId, &id, 0);
+    if (const sound::MenuVoice voice = sound::menu_voice()) {
+        // NOT ORIGINAL - a menu cue voiced by the front end's skin (menu_voice.h): its sound, volume and pitch
+        sound::VoicedSound voiced{.sound = sound, .volume = 100.0F, .pitch = pitch};
+        voice(&voiced);
+        if (voiced.sound != sound) {
+            left *= voiced.volume / 100.0F;
+            right *= voiced.volume / 100.0F;
+            sound = voiced.sound;
+            pitch = voiced.pitch;
+        }
+    }
     sound::VolumeRef volume;
     set_stereo(volume, {.left = left, .right = right});
     sound::AudioMixer::emit_sound(sound, &volume, {.pitch = pitch, .unique_id_ = id}, nullptr, 0);
@@ -295,3 +307,15 @@ bool cfunc_set_positional_sound_silence_override_mode(Struct* params, Context /*
 }
 
 } // namespace commands
+
+namespace sound {
+namespace {
+MenuVoice& voice_slot()
+{
+    static MenuVoice voice = nullptr;
+    return voice;
+}
+} // namespace
+void set_menu_voice(MenuVoice voice) { voice_slot() = voice; }
+MenuVoice menu_voice() { return voice_slot(); }
+} // namespace sound
