@@ -104,7 +104,8 @@ turns the pro challenges on.
 | `CurrentSkater` | the skater chosen, when THUG2 has a skater of that name |
 | goals won | counted as rewarded (no reward paid again: the save's cash already holds what they paid), goals beaten |
 
-Not imported: appearances and the custom skater's looks (THUG2's CAS parts differ), gap checklists, visited levels,
+Not imported: THPS3's other skaters' careers (the ported career is one career: the current skater's is taken - pick
+the skater in THPS3 before saving), appearances and the custom skater's looks (THUG2's CAS parts differ), gap checklists, visited levels,
 records and options, THPS4's `proSpecificChallenges` and `isPro` (the career's tiers decide), THPS3's deck and letter
 flags (`GOAL_DECK` is a deck unlock THUG2 has no counterpart of; the letters are the SKATE goal's).
 
