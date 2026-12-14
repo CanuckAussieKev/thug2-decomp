@@ -175,7 +175,8 @@ public:
     // 0x00493AB0: the first geom whose bone volumes give a value for the bone (0x0048BC40), that value; else 0.
     float get_bone_volume(gfx::Rig* skeleton, const maths::Mat4* world, uint32_t bone);
     // 0x00493B30 / 0x00493B90 / 0x00494B30: the strip-break flags of the geoms' scenes (+0xB0) together; each geom's
-    // strips broken by a mask; by the scenes' own flags (always true).
+    // strips broken by a mask; by the scenes' own flags (always true) - NOT ORIGINAL (round T3CAS2): a geom's flags from
+    // a version 3 skin break only the geoms before it (SubMesh::removes_earlier_only); with none, as the original.
     uint32_t get_strip_break_flags();
     void break_strips(uint32_t mask);
     // 0x00494700 (not a Ghidra function; what 0x0048A220 calls on the model at 0x006FA2F8): each geom's instance

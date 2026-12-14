@@ -49,6 +49,7 @@ bool read_breaks(PcMesh* mesh, Stream& in)
     if (skin.version >= 2) {
         mesh->set_bone_count(skin.bone_count);
     }
+    mesh->set_skin_version(skin.version); // NOT ORIGINAL - (round T3CAS2) version 3: its flags remove only earlier geoms'
     mesh->set_break_count(skin.break_count);
     if (mesh->break_count()) {
         mesh->set_breaks(new_breaks(mesh->break_count()));
