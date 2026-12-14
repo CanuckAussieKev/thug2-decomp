@@ -419,7 +419,9 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                               get_col(kRule));
         bottom = rule - kPanelStackGap;
     }
-    const float name_top = big_name(ctx, v.big_name_, 84.0F, {.left = left, .right = right}, bottom,
+    // (round CAREERUI: beside a career's notes the name smaller, so that they have the room)
+    const float name_size = v.career_notes_.empty() ? 84.0F : 84.0F * kHalf;
+    const float name_top = big_name(ctx, v.big_name_, name_size, {.left = left, .right = right}, bottom,
                                     {.amount = 0.0F, .colour = accent()});
     // (round CAREERUI) in a ported career, the highlighted skater's progress in it at the panel's top - the all-skaters
     // overview: choosing one is the switch

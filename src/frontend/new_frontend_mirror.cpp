@@ -957,6 +957,7 @@ View get_goals(const GoalsRead& read)
         row.goal = goal.mark;
         row.reward = goal.reward;
         row.focusable = goal.focusable;
+        row.chooses = goal.chooses;
         row.index = goal.index;
         row.value = goal.value;
         row.cost = goal.cost;
@@ -979,9 +980,9 @@ View get_goals(const GoalsRead& read)
         }
         view.rows.push_back(std::move(row));
     }
+    view.career_figures_ = read.figures; // (round CAREERUI: GAME PROGRESS' totals too, not only the career list's)
     if (read.career) {
         view.goals_career_ = true;
-        view.career_figures_ = read.figures;
     }
     view.career_skater_ = read.skater;
     view.career_notes_ = read.notes;

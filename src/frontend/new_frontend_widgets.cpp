@@ -568,12 +568,14 @@ std::vector<mirror::Note> skater_career_notes(uint32_t skater)
     std::vector<mirror::Note> notes;
     const std::optional<ported_career::SkaterProgress> one = ported_career::skater_progress(skater);
     if (!one) {
+        static uint32_t logged = 0;
+        if (logged != skater && ported_career::read_progress()) {
+            logged = skater;
+            get_log("new front end: the skater select's %08x isn't one of the career's skaters", skater);
+        }
         return notes;
     }
     notes.push_back({.label = text_tools::kNoteCareer});
-    if (one->current) {
-        notes.push_back({.label = text_tools::kNotePlayingAs, .text = one->display, .done = true});
-    }
     notes.push_back({.label = text_tools::kNoteGoals,
                      .text = std::to_string(one->goals_won) + " " + text_tools::kNoteOf + " " +
                              std::to_string(one->goals_total),

@@ -2869,11 +2869,14 @@ static void describe_career(script::Struct* entry, script::Array* levels, Career
     // the roster
     objects::ProfileRoster* roster = objects::profile_roster();
     for (int i = 0; roster != nullptr && i < roster->templates().num(); ++i) {
-        objects::RiderIdentity* profile = roster->get_template_at(i);
+        // (by its key in the roster - what the skater select's items and get_template name it by; its info's name
+        // differs for some skaters - THPS3's custom skater)
+        uint32_t key = 0;
+        objects::RiderIdentity* profile = roster->templates().get_by_index(i, &key);
         if (profile == nullptr) {
             continue;
         }
-        SkaterProgress one = progress_of(profile->fetch_title(), profile->details_params(), levels);
+        SkaterProgress one = progress_of(key, profile->details_params(), levels);
         if (one.current) {
             progress->skater = one.display;
             progress->pro_challenge.pro = one.display;

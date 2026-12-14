@@ -203,6 +203,7 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
 
 // --- a competition's screens (round C3COMP) ---
 
+constexpr float kNotesNameScale = 0.5F; // (round CAREERUI: the big name beside a career's notes)
 constexpr float kJudgeTileW = 64.0F;
 constexpr float kJudgeTileH = 64.0F;
 constexpr float kJudgeTileGap = 18.0F;
@@ -354,12 +355,15 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                                     ImVec2(f.get_x(kPanelRight + kPanelFeather), window_height),
                                     get_col(kGround, kPanelAlpha), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
                                     get_col(kGround, kPanelAlpha));
-    const std::string count = std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
-    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F},
-                                  v.goals_career_     ? text_tools::kCareerKicker
-                                  : v.goals_progress_ ? text_tools::kProgressKicker
-                                                      : text_tools::kGoalsKicker,
-                                  true, count.c_str());
+    // (round CAREERUI: a screen of its own words - the shop's - its header, no count)
+    const bool own_kicker = !v.goals_kicker_.empty();
+    const std::string count =
+        own_kicker ? std::string() : std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
+    const char* header = own_kicker           ? v.goals_kicker_.c_str()
+                         : v.goals_career_     ? text_tools::kCareerKicker
+                         : v.goals_progress_   ? text_tools::kProgressKicker
+                                               : text_tools::kGoalsKicker;
+    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F}, header, true, count.c_str());
 
     // The list (scrolled to keep the selected row in view).
     const int row_count = static_cast<int>(v.rows.size());
@@ -404,7 +408,9 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     } else if (v.goals_career_) {
         if (v.selected >= 0) {
             const mirror::Row& chosen = core::at(v.rows, v.selected);
-            if (chosen.goal != mirror::GoalMark::kLocked) {
+            if (!chosen.chooses) {
+                // (a row whose key does nothing - a closed level, a GAME PROGRESS row: no key hint)
+            } else if (chosen.goal != mirror::GoalMark::kLocked) {
                 if (chosen.focusable) {
                     hints.emplace_back(v.goals_select_hint_ ? text_tools::kHintSelect : text_tools::kHintPlayGoal);
                 }
@@ -482,12 +488,14 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         }
         bottom = value_top - kKickerGap - kNoteTextSize - kCountKickerGap;
     }
-    const float name_top = big_name(ctx, v.title, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
-                                    {.amount = 0.0F, .colour = accent()});
     // (round CAREERUI) a ported career's notes at the top of the right column: the skater, the selected row's notes,
-    // then the screen's own
-    if (!v.career_skater_.empty() || !v.career_notes_.empty() ||
-        (v.selected >= 0 && !core::at(v.rows, v.selected).notes.empty())) {
+    // then the screen's own - the name below them smaller, so that they have the room
+    const bool has_notes = !v.career_skater_.empty() || !v.career_notes_.empty() ||
+                           (v.selected >= 0 && !core::at(v.rows, v.selected).notes.empty());
+    const float name_size = has_notes ? kLevelNameSize * kNotesNameScale : kLevelNameSize;
+    const float name_top = big_name(ctx, v.title, name_size, {.left = kSideLeft, .right = kSideRight}, bottom,
+                                    {.amount = 0.0F, .colour = accent()});
+    if (has_notes) {
         std::vector<mirror::Note> notes;
         if (v.selected >= 0) {
             notes = core::at(v.rows, v.selected).notes;

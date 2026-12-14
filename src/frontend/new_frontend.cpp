@@ -1080,6 +1080,10 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
                 } else if (level->points_price > 0) {
                     goal.cost = std::to_string(level->points_price) + " " + text_tools::kCareerCostPoints;
                 }
+                // (the overlay makes a closed level a row to highlight; only one that can be bought now is chosen)
+                goal.chooses = (goal.cost_is_cash && career.cash >= level->cash_price) ||
+                               (!goal.cost_is_cash && level->points_price > 0 &&
+                                career.goal_points >= level->points_price);
             } else {
                 goal.value = std::to_string(level->goals_won) + "/" + std::to_string(level->goals_total);
                 if (level->goals_total > 0 && level->goals_won == level->goals_total) {

@@ -196,6 +196,7 @@ struct Row {
     std::string label;
     std::string value;
     bool focusable = true;
+    bool chooses = true;     // (round CAREERUI: the key does something - a closed level that can't be bought now doesn't)
     int index = 0;           // the menu's child index
     bool adjustable = false; // Left / Right change its value (the mouse clicks its sides)
     // A slider row's track: which (ItemRead::slider_kind_, 0 none) and where the marker stands on it, 0 .. 1.
@@ -328,6 +329,7 @@ struct GoalRead {
     int reward = 0;
     int index = -1;       // the menu's child index (the story's list; -1: no menu - classic's)
     bool focusable = true;
+    bool chooses = true;  // (Row::chooses)
     std::string value;    // (the progress screen: shown in place of the state word - "3/9", a level's goals; "" none)
     std::string cost;     // (a career's level list: see Row::cost)
     bool cost_is_cash = false;
