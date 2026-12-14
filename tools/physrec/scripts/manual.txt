@@ -1,0 +1,6 @@
+# A manual: up, down tapped (THPS3 / THPS4's manual), then the balance left to itself
+20
+3 up
+2
+3 down
+120

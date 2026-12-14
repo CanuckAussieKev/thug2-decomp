@@ -10,6 +10,8 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "engine/objects/entity.h"
+#include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
@@ -23,6 +25,7 @@ namespace skater::career_physics {
 namespace {
 
 constexpr uint32_t kSkaterPhysics = 0x8CBC89DD; // skater_physics
+constexpr uint32_t kTrick = 0x270F56E1;         // Trick (the component type)
 
 constexpr size_t kDifferenceCount = static_cast<size_t>(EngineDifference::kCount);
 // The profile's `engine` flags (the pipeline's career_physics.ts writes the converter's PHYSICS_ENGINE there).
@@ -75,6 +78,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "flip_mirrors_pose",
     "cheat_frame_time",
     "cheat_slomo",
+    "script_after_tricks",
+    "wait_since_start",
+    "wait_whole_ms",
 }};
 
 struct Profile {
@@ -105,6 +111,8 @@ void use(script::Struct* profile, uint32_t career)
     p.structure->get_clear();
     p.differences = {};
     p.in_use = profile != nullptr;
+    objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
+    script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
@@ -130,6 +138,19 @@ void use(script::Struct* profile, uint32_t career)
             }
         }
     }
+    // (round PHYSFIX: its scripts' timed waits counted as its game counted them)
+    script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
+                                : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
+                                                                           : script::TimedWaitRule::kOriginal);
+}
+
+bool skater_script_after_tricks(objects::GameEntity* object)
+{
+    if (!differs(EngineDifference::kScriptAfterTricks) || object->is_local_skater() == 0U) {
+        return false;
+    }
+    const objects::ObjectModule* trick = object->fetch_module(kTrick);
+    return trick != nullptr && (trick->flag_bits() & objects::kComponentFlagSuspended) == 0U;
 }
 
 bool differs(EngineDifference difference)

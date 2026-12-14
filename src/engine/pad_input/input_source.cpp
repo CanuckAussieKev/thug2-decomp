@@ -14,7 +14,7 @@ namespace input {
 
 namespace {
 
-constexpr size_t kMaxSources = 4;
+constexpr size_t kMaxSources = 6;
 
 // NOT ORIGINAL grouping - the sources app/ added, in their order. Made on first use, never destroyed (registry()).
 struct Registry {
@@ -34,7 +34,7 @@ std::span<Source* const> sources() { return std::span<Source* const>(registry().
 
 void add_source(Source& source)
 {
-    // (a fifth ends the game with core::at's report)
+    // (a seventh ends the game with core::at's report)
     core::at(registry().sources_, registry().count_++) = &source;
 }
 

@@ -836,6 +836,11 @@ void MoveExecutor::tick_frame()
         frame_clock::get_time() - static_cast<uint32_t>(grind_.time_) > static_cast<uint32_t>(grind_.duration_)) {
         grind_.pending_ = false;
     }
+    // NOT ORIGINAL (round PHYSFIX): a career whose game ran the skater's script here, after the trick checks
+    // (career_physics.h kScriptAfterTricks); GameEntity::tick_frame left it to us.
+    if (!entity()->tick_script_late()) {
+        return;
+    }
     update_bash();
     // NOT ORIGINAL - THAW's BMX (the feature on; THAW 0x4723D0 ends its update): the right stick centred or not, for
     // BikePress. Original behaviour: none.

@@ -227,6 +227,7 @@ add_library(thug2_game STATIC
     rider/collision_events.cpp
     rider/rail_pass_events.cpp
     rider/jump_log.cpp
+    rider/physics_observer.cpp
     rider/paint_brushes.cpp
     rider/core_jump.cpp
     rider/core_collision.cpp
