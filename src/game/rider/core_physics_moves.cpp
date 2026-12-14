@@ -40,6 +40,7 @@
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
 #include "game/skate/career_moves.h"
+#include "game/rider/flip_and_rotate.h"
 #include "engine/render/coll_obj.h"
 #include <bit>
 
@@ -78,6 +79,7 @@ constexpr uint32_t kBackwardsSpeed = 0x2BF71EEB;
 constexpr uint32_t kTurnRoundScript = 0x3A8D6AB2;
 constexpr uint32_t kNoTurnRoundScript = 0xB1C84B5A;
 constexpr uint32_t kBackwardsScript = 0xA496AEBD;
+constexpr uint32_t kSkaterFlipAndRotate = 0x488AF07A; // SkaterFlipAndRotate (a component)
 constexpr uint32_t kJumpReleaseEvent = 0x8FFEFB28;
 constexpr uint32_t kFlipSpins = 0xB75D73E5; // AerialFlips (the flips and rolls: Up Up, Down Down, Left Left, Right Right)
 constexpr uint32_t kSpinButton1 = 0x24715AF5;
@@ -378,8 +380,13 @@ void SkaterPhysicsModule::turn_round_if_backwards()
     if (!(least * least < length_sqr_unrounded(v))) {
         return;
     }
-    bool special = on_vehicle_ != 0U;
-    if (!special) {
+    // NOT ORIGINAL (round PHYS3): a ported career whose game turned round without THUG2's scripts (career_moves.h
+    // turnaround - THPS3.exe 0x0049D740, THPS4.exe 0x004BA3F0): the matrices turned round and the skater's flip toggled
+    // at once (their 0x0049D6D0 / the +0x33FC toggle - RiderSpinAndFlip::get_flip), in a manual too; no
+    // flip_skating_backwards, no manual_turnaround.
+    const bool scripted = ported_career::move_allowed(ported_career::Move::kTurnaround);
+    bool special = scripted && on_vehicle_ != 0U;
+    if (scripted && !special) {
         const uint32_t trick = balance_->trick();
         special = trick == kBalanceTrickA || trick == kBalanceTrickB;
     }
@@ -407,6 +414,10 @@ void SkaterPhysicsModule::turn_round_if_backwards()
     display_facing = -display_facing;
     maths::Vec4& display_right = core::at(ground_.display_matrix.row, 0);
     display_right = -display_right;
+    if (!scripted) {
+        core::down_cast<objects::RiderSpinAndFlip>(object_of(this)->fetch_module(kSkaterFlipAndRotate))->get_flip();
+        return;
+    }
     if (script::fetch_int_value(kNoTurnRoundScript) == 0) {
         script::launch_script(kTurnRoundScript, nullptr, static_cast<objects::Entity*>(object_of(this)), false,
                               nullptr);

@@ -175,6 +175,24 @@ enum class EngineDifference : uint8_t {
     // (+0x2730 / +0x2734 unless +0x3394). Their Ollie scripts don't StopBalanceTrick as THUG2's do: a manual ended by
     // the Ollied exception lets the jump read Up / Down again for the next manual.
     kExceptionEndsBalance,
+    // (round PHYS3) A bonk in the air: no push from a moving object hit - its velocity neither added to the skater's
+    // nor carried into its position (THPS3.exe 0x004A08A0 has no such step; THPS4.exe 0x004BE050 has it, as THUG2).
+    kBonkNoObjectPush,
+    // (round PHYS3) The ground turn's rate kept as a float (the 600 ms ramp's too), and the velocity turned by
+    // rate x frame unrounded - THUG2 turns it by the angle rounded to a float (THPS3.exe 0x0049C130, THPS4.exe
+    // 0x004B7DA0: the rate a float local, the velocity's sine and cosine of the x87 product, the matrices by the
+    // rounded product).
+    kGroundTurnFloatRate,
+    // (round PHYS3) Kept to the ground: acos of the turn between the ground's and the hit's planes taken unclamped -
+    // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
+    // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC, THPS4.exe 0x004BBD40's
+    // 0x00574AD0). Ported without the NaN: out of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach
+    // the Physics_Ground_Snap_Down minimum.
+    kGroundSnapAcosUnclamped,
+    // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
+    // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
+    // skips it while its turns run, as THUG2).
+    kUprightWhileRotating,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).
