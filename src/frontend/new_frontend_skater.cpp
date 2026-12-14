@@ -118,6 +118,9 @@ bool make(maths::Vec2 layout, uint32_t* source, uint8_t* source_changes)
         made->object_flags() |= UiWidget::kOwnPlace | UiWidget::kDirty;
         // (off the board: the clone has the skater's board geom too - the idle's board bones scaled away leave it)
         core::down_cast<ModelWidget>(made.get_pull())->conceal_geom(checksums::hash_from_text("board"), true);
+        // (round SKINDARK: dressed as the skater is drawn - the clone is made without its geoms' colours, the
+        // Create-a-Skater part colours; a rebuild of the skater's model, which colours it again, makes the clone again)
+        core::down_cast<ModelWidget>(made.get_pull())->copy_geom_tints(skater->ident());
     }
     get_log("new front end: the skater beside the pause menu - made");
     return made.get_pull() != nullptr;
