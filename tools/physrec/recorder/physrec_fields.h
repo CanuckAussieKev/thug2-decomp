@@ -9,7 +9,23 @@
 
 namespace physrec {
 
-enum class FieldType : uint8_t { kF32, kF64, kI32, kU32, kU16, kI16, kU8, kI8, kU64, kChecksum, kVec3, kVec4, kMat3, kFlags16, kBytes };
+enum class FieldType : uint8_t {
+    kF32,
+    kF64,
+    kI32,
+    kU32,
+    kU16,
+    kI16,
+    kU8,
+    kI8,
+    kU64,
+    kChecksum,
+    kVec3,
+    kVec4,
+    kMat3,
+    kFlags16,
+    kBytes
+};
 
 // A base: a pointer the hook gives (skater, payload, global = 0) or one read from another base + offset.
 struct Base {

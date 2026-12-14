@@ -47,10 +47,10 @@ using physrec::FieldType;
 // --- options (physrec.ini [physrec], or the file PHYSREC_INI names) ---
 struct Options {
     std::string out_dir;
-    std::string level;      // a level's load script (load_foun...): started straight from the front end
-    std::string record;     // "auto": from the level's start (settle_frames after it is up); "hotkey": F9
-    std::string script;     // an input script (automated runs)
-    std::string name;       // the run's file name (default: <game>_<level>_<date>_<time>)
+    std::string level;  // a level's load script (load_foun...): started straight from the front end
+    std::string record; // "auto": from the level's start (settle_frames after it is up); "hotkey": F9
+    std::string script; // an input script (automated runs)
+    std::string name;   // the run's file name (default: <game>_<level>_<date>_<time>)
     int settle_frames = 120;
     int tail_frames = 60;
     int start_delay = 240;   // front-end frames before the level is started
@@ -143,7 +143,8 @@ bool read_bytes(uintptr_t address, void* out, size_t bytes)
         return false;
     }
 }
-template <class T> T read(uintptr_t address, T fallback = T{})
+template <class T>
+T read(uintptr_t address, T fallback = T{})
 {
     T value = fallback;
     read_bytes(address, &value, sizeof(T));
@@ -169,8 +170,8 @@ bool redirect(uintptr_t site, uint8_t opcode, uintptr_t expected, const void* to
     int32_t rel = 0;
     if (!read_bytes(site, &op, 1) || !read_bytes(site + 1, &rel, 4) || op != opcode ||
         site + 5 + static_cast<uintptr_t>(rel) != expected) {
-        logf("patch refused: %s at 0x%08X isn't %s 0x%08X (another build of the exe?)", what, static_cast<unsigned>(site),
-             opcode == 0xE8 ? "CALL" : "JMP", static_cast<unsigned>(expected));
+        logf("patch refused: %s at 0x%08X isn't %s 0x%08X (another build of the exe?)", what,
+             static_cast<unsigned>(site), opcode == 0xE8 ? "CALL" : "JMP", static_cast<unsigned>(expected));
         return false;
     }
     std::array<uint8_t, 5> code{opcode};
@@ -205,10 +206,11 @@ constexpr uintptr_t kT3Clock = 0x00409830; // QueryPerformanceCounter's value (E
 constexpr uintptr_t kT3FrameMs = 0x00850FD0;
 constexpr uintptr_t kT3SkateModule = 0x008E1E90;
 constexpr uintptr_t kT3Checksum = 0x004110E0; // cdecl (const char*)
-constexpr uintptr_t kT3RunScript = 0x00428240; // cdecl (const char* name, params, 0, 0) - as SetGameState runs InitLevelLoadProcess
-constexpr uint32_t kT3GameTypeOffset = 0x148;  // 0x00438B70 (SetGameType)
+constexpr uintptr_t kT3RunScript =
+    0x00428240; // cdecl (const char* name, params, 0, 0) - as SetGameState runs InitLevelLoadProcess
+constexpr uint32_t kT3GameTypeOffset = 0x148;       // 0x00438B70 (SetGameType)
 constexpr uint32_t kT3RequestedLevelOffset = 0x48C; // 0x0043A530 (RequestLevel)
-constexpr uint32_t kT3FrameMs60 = 0x41855555; // 16.666666 - 0x00409870's start value
+constexpr uint32_t kT3FrameMs60 = 0x41855555;       // 16.666666 - 0x00409870's start value
 // THPS4.exe
 constexpr uintptr_t kT4UpdateCall = 0x004B3EE1, kT4Update = 0x004C8ED0;
 constexpr uintptr_t kT4InputCall = 0x004B3B2D, kT4Input = 0x004B35B0;
@@ -216,10 +218,10 @@ constexpr uintptr_t kT4FrameLengthCall = 0x0042946B, kT4FrameLength = 0x00543CA0
 constexpr uintptr_t kT4VblankLength = 0x00B1F310;
 constexpr uintptr_t kT4VblankFactor = 0x00589808; // 0x00543CA0: sum of the 4 frames' vblanks x this
 constexpr uintptr_t kT4SkateModule = 0x00AB5B48;
-constexpr uintptr_t kT4Checksum = 0x00413EB0;      // cdecl (const char*)
+constexpr uintptr_t kT4Checksum = 0x00413EB0;           // cdecl (const char*)
 constexpr uintptr_t kT4SetCurrentGameType = 0x004FA6F0; // thiscall (skate) - SetCurrentGameType 0x0050DB80
-constexpr uintptr_t kT4ChangeLevel = 0x004FA910;   // thiscall (skate, level) - "Skate::ChangeLevel(%d)"
-constexpr uint32_t kT4GameTypeOffset = 0x514;     // 0x004FB320 (SetGameType)
+constexpr uintptr_t kT4ChangeLevel = 0x004FA910;        // thiscall (skate, level) - "Skate::ChangeLevel(%d)"
+constexpr uint32_t kT4GameTypeOffset = 0x514;           // 0x004FB320 (SetGameType)
 
 using UpdateFn = void(__fastcall*)(void* skater);
 using T3InputFn = uint32_t(__fastcall*)(void* skater, void* edx, int mode, void* handler);
@@ -242,8 +244,8 @@ int g_script_total = 0;
 
 int wire_bit(const std::string& name)
 {
-    static const char* const kNames[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
-                                           "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
+    static const char* const kNames[16] = {"select", "l3", "r3", "start", "up",       "right",  "down",  "left",
+                                           "l2",     "r2", "l1", "r1",    "triangle", "circle", "cross", "square"};
     for (int i = 0; i < 16; ++i) {
         if (name == kNames[i]) {
             return i;
@@ -293,8 +295,11 @@ bool load_script(const std::string& path)
             if (eq != std::string::npos) {
                 const int value = std::atoi(word.c_str() + eq + 1);
                 const std::string key = word.substr(0, eq);
-                uint8_t* target = key == "lx" ? &step.lx : key == "ly" ? &step.ly : key == "rx" ? &step.rx
-                                : key == "ry" ? &step.ry : nullptr;
+                uint8_t* target = key == "lx"   ? &step.lx
+                                  : key == "ly" ? &step.ly
+                                  : key == "rx" ? &step.rx
+                                  : key == "ry" ? &step.ry
+                                                : nullptr;
                 if (target == nullptr || value < 0 || value > 255) {
                     logf("input script line %d: %s", number, word.c_str());
                     std::fclose(file);
@@ -360,8 +365,8 @@ uint16_t wire_from_payload(const uint8_t* payload)
     std::memcpy(&bits, payload + kPayloadButtons, 4);
     uint16_t wire = 0;
     for (int i = 0; i < 16; ++i) {
-        const bool held = kWireToPressure[i] < 0 ? (bits & (1U << kWireToPayload[i])) != 0U
-                                                 : payload[kWireToPressure[i]] != 0;
+        const bool held =
+            kWireToPressure[i] < 0 ? (bits & (1U << kWireToPayload[i])) != 0U : payload[kWireToPressure[i]] != 0;
         if (held) {
             wire = static_cast<uint16_t>(wire | (1U << i));
         }
@@ -389,12 +394,12 @@ int g_inputs = 0;
 void* g_skater = nullptr;
 std::array<uint8_t, kPayloadBytes> g_payload{};
 bool g_have_payload = false;
-int g_frame = 0;          // recorded frames
+int g_frame = 0; // recorded frames
 int g_settle = 0;
 int g_tail = 0;
-int g_ticks = 0;          // frame ends seen
+int g_ticks = 0; // frame ends seen
 int g_last_update_tick = -1;
-int g_fire_tick = -1;     // the level started at this tick
+int g_fire_tick = -1; // the level started at this tick
 int g_skate_seen_tick = -1;
 bool g_started_level = false;
 double g_time = 0.0;
@@ -586,9 +591,11 @@ void begin_run()
     header += ",\"level\":\"" + json_escape(g_options.level) + "\"";
     header += ",\"recorded\":\"" + now_text("%Y-%m-%d %H:%M:%S") + "\"";
     header += std::string(",\"lock_60\":") + (g_options.lock_60 ? "true" : "false");
+    header += ",\"settle_frames\":" + std::to_string(g_options.record == "auto" ? g_options.settle_frames : -1);
     header += ",\"script\":\"" + json_escape(g_options.script) + "\"";
-    header += ",\"input\":\"in.buttons: PS2 wire order (0 select,1 L3,2 R3,3 start,4 up,5 right,6 down,7 left,8 L2,9 R2,10 "
-              "L1,11 R1,12 triangle,13 circle,14 cross,15 square); in.lx/ly/rx/ry: the control data's stick bytes 0-3\"";
+    header +=
+        ",\"input\":\"in.buttons: PS2 wire order (0 select,1 L3,2 R3,3 start,4 up,5 right,6 down,7 left,8 L2,9 R2,10 "
+        "L1,11 R1,12 triangle,13 circle,14 cross,15 square); in.lx/ly/rx/ry: the control data's stick bytes 0-3\"";
     header += ",\"fields\":[";
     bool first = true;
     for (const physrec::Field& field : g_fields.fields) {
@@ -596,8 +603,8 @@ void begin_run()
         first = false;
         char offset[16];
         std::snprintf(offset, sizeof(offset), "0x%X", field.offset);
-        header += "{\"name\":\"" + json_escape(field.name) + "\",\"base\":\"" + json_escape(field.base) + "\",\"offset\":\"" +
-                  offset + "\",\"source\":\"" + json_escape(field.source) + "\"}";
+        header += "{\"name\":\"" + json_escape(field.name) + "\",\"base\":\"" + json_escape(field.base) +
+                  "\",\"offset\":\"" + offset + "\",\"source\":\"" + json_escape(field.source) + "\"}";
     }
     header += "]}";
     std::fprintf(g_out, "physrec 1\n%s\n", header.c_str());
@@ -648,9 +655,9 @@ void write_row(void* skater)
     std::snprintf(text, sizeof(text), "\t%.9g", g_time);
     row += text;
     const uint8_t* p = g_payload.data();
-    std::snprintf(text, sizeof(text), "\t%u\t%u\t%u\t%u\t%u", static_cast<unsigned>(g_have_payload ? wire_from_payload(p) : 0),
-                  static_cast<unsigned>(p[0]), static_cast<unsigned>(p[1]), static_cast<unsigned>(p[2]),
-                  static_cast<unsigned>(p[3]));
+    std::snprintf(text, sizeof(text), "\t%u\t%u\t%u\t%u\t%u",
+                  static_cast<unsigned>(g_have_payload ? wire_from_payload(p) : 0), static_cast<unsigned>(p[0]),
+                  static_cast<unsigned>(p[1]), static_cast<unsigned>(p[2]), static_cast<unsigned>(p[3]));
     row += text;
     std::snprintf(text, sizeof(text), "\t%u", g_input_result);
     row += text;
@@ -773,7 +780,8 @@ void after_update(void* skater)
             read_bytes(base_address(field.base, bases) + field.offset, pos, sizeof(pos));
         }
     }
-    const float moved = std::fabs(pos[0] - last_pos[0]) + std::fabs(pos[1] - last_pos[1]) + std::fabs(pos[2] - last_pos[2]);
+    const float moved =
+        std::fabs(pos[0] - last_pos[0]) + std::fabs(pos[1] - last_pos[1]) + std::fabs(pos[2] - last_pos[2]);
     std::memcpy(last_pos, pos, sizeof(pos));
     if (g_fire_tick >= 0 && g_ticks > g_fire_tick && moved > 300.0F) {
         logf("the skater moved %.0f in a frame (tick %d): the level's start", static_cast<double>(moved), g_ticks);
@@ -928,7 +936,8 @@ void start_level_now()
         const auto checksum = reinterpret_cast<ChecksumFn>(kT4Checksum);
         *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum("freeskate");
         reinterpret_cast<ThisFn>(kT4SetCurrentGameType)(reinterpret_cast<void*>(skate), nullptr);
-        reinterpret_cast<ThisArgFn>(kT4ChangeLevel)(reinterpret_cast<void*>(skate), nullptr, checksum(g_options.level.c_str()));
+        reinterpret_cast<ThisArgFn>(kT4ChangeLevel)(reinterpret_cast<void*>(skate), nullptr,
+                                                    checksum(g_options.level.c_str()));
         logf("THPS4: SetGameType freeskate, SetCurrentGameType, Skate::ChangeLevel %s", g_options.level.c_str());
     }
     g_started_level = true;
@@ -943,7 +952,8 @@ void frame_end()
         const uintptr_t phys = g_game == Game::kThps4 ? read<uintptr_t>(sk + 0x634) : sk;
         const uint32_t pos_at = g_game == Game::kThps4 ? 0 : 0x18;
         logf("status tick %d: %d skater updates, %d input steps, phase %d, skater %p pos %.1f %.1f %.1f state %d "
-             "disp %.1f %.1f %.1f", g_ticks, g_updates, g_inputs, static_cast<int>(g_phase), g_skater,
+             "disp %.1f %.1f %.1f",
+             g_ticks, g_updates, g_inputs, static_cast<int>(g_phase), g_skater,
              static_cast<double>(read<float>(phys + pos_at)), static_cast<double>(read<float>(phys + pos_at + 4)),
              static_cast<double>(read<float>(phys + pos_at + 8)),
              read<int>(sk + (g_game == Game::kThps4 ? 0x3520 : 0x8498)), static_cast<double>(read<float>(sk + 0x354)),
@@ -1072,7 +1082,8 @@ void install()
         ok = ok && redirect(kT4FrameLengthCall, 0xE8, kT4FrameLength, reinterpret_cast<const void*>(&t4_frame_length),
                             "frame length");
     }
-    logf(ok ? "hooks in place (record=%s, level=%s, lock_60=%d)" : "a hook failed - see above (record=%s level=%s lock=%d)",
+    logf(ok ? "hooks in place (record=%s, level=%s, lock_60=%d)"
+            : "a hook failed - see above (record=%s level=%s lock=%d)",
          g_options.record.c_str(), g_options.level.c_str(), g_options.lock_60 ? 1 : 0);
     g_phase = g_options.record == "hotkey" ? Phase::kIdle : Phase::kWaitLevel;
 }

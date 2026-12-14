@@ -813,6 +813,8 @@ void balance_displays_off(void* score)
 
 } // namespace
 
+void Rider::set_stat_override(int index, float value) { stat_overrides_.set(index, value); }
+
 // 0x00580BE0
 void Rider::set_stats_from_profile(RiderIdentity* profile)
 {

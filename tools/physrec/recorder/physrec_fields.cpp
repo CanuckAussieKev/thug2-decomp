@@ -27,11 +27,12 @@ bool parse_type(const std::string& text, FieldType* type, uint32_t* count)
         const char* text;
         FieldType type;
     };
-    static const Name kNames[] = {{"f32", FieldType::kF32}, {"f64", FieldType::kF64},     {"i32", FieldType::kI32},
-                                  {"u32", FieldType::kU32}, {"u16", FieldType::kU16},     {"i16", FieldType::kI16},
-                                  {"u8", FieldType::kU8},   {"i8", FieldType::kI8},       {"u64", FieldType::kU64},
-                                  {"cs", FieldType::kChecksum}, {"vec3", FieldType::kVec3}, {"vec4", FieldType::kVec4},
-                                  {"mat3", FieldType::kMat3}, {"flags16", FieldType::kFlags16}};
+    static const Name kNames[] = {
+        {"f32", FieldType::kF32},     {"f64", FieldType::kF64},        {"i32", FieldType::kI32},
+        {"u32", FieldType::kU32},     {"u16", FieldType::kU16},        {"i16", FieldType::kI16},
+        {"u8", FieldType::kU8},       {"i8", FieldType::kI8},          {"u64", FieldType::kU64},
+        {"cs", FieldType::kChecksum}, {"vec3", FieldType::kVec3},      {"vec4", FieldType::kVec4},
+        {"mat3", FieldType::kMat3},   {"flags16", FieldType::kFlags16}};
     for (const Name& name : kNames) {
         if (text == name.text) {
             *type = name.type;

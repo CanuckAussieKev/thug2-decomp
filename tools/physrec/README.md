@@ -1,0 +1,87 @@
+# physrec - the physics validation
+
+Records runs in the original THPS3 / THPS4, plays their inputs again in our port of that game's career, and
+compares the two frame by frame: the first frame each physics value leaves the original's, and what the skater was
+doing then.
+
+- `recorder/` - the recorder: a DLL put into THPS3.exe / THPS4.exe while they run (nothing written into the game
+  folder, no exe changed on disk) and the program that starts the game with it.
+- `src/devtools/physrec.h` (the game) - the replayer.
+- `compare.ts` - the comparer.
+
+## Building the recorder
+
+```
+tools\physrec\build_recorder.cmd
+```
+
+(32-bit, Visual Studio's x86 tools.) Out: `out\physrec\recorder\physrec_inject.exe`, `physrec_hook.dll` and the field
+lists `thps3.fields` / `thps4.fields`.
+
+## Recording
+
+```
+out\physrec\recorder\physrec_inject.exe C:\Games\THPS3\THPS3.exe
+out\physrec\recorder\physrec_inject.exe C:\Games\THPS4\Game\THPS4.exe --ini my_run.ini
+```
+
+The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[physrec]`:
+
+| key | default | what |
+| --- | --- | --- |
+| `out_dir` | `Documents\thug2-physrec` | where the runs go (`<name>.physrec`, `<name>.raw`) and the log `physrec_hook.log` |
+| `level` | (none: the menus) | a level to go straight into, free skate (`load_foun`, `load_sch`...): the DLL calls the game's own start (THPS3: SetGameType + the requested level + the `start_game` script; THPS4: SetGameType, SetCurrentGameType, Skate::ChangeLevel) - no menus |
+| `record` | `auto` | `auto`: the run starts once the level is up and the skater has settled; `hotkey`: F9 starts and stops it |
+| `settle_frames` | 120 | frames in the level before `auto` starts |
+| `script` | (none) | an input script (below) fed to the pad instead of yours |
+| `name` | the date and time | the run's file name |
+| `max_frames`, `tail_frames` | 0, 60 | a length limit; frames recorded after the script ends |
+| `quit_after` | 0 | 1: the game closes when the run is saved |
+| `lock_60` | 1 | each frame exactly 1/60 s (the games' frame timers fed a fixed frame; THPS3's button clock moved 1/60 s a frame) - a run that replays exactly |
+| `mute` | 1 | the game's sound off |
+| `window_display` | 0 | 2: the window on the second monitor, behind the others |
+
+Play normally to record your own runs (`record=hotkey`, F9 in the game). Note: the games write their own options and
+saves into their folders - record in a copy of the install if that matters (the proof runs used copies).
+
+### Input scripts
+
+One line per step: `<frames> [buttons held] [lx=0..255 ly= rx= ry=]` - buttons `select l3 r3 start up right down
+left l2 r2 l1 r1 triangle circle cross square`; `#` starts a comment. Examples in `scripts/`.
+
+### The file
+
+`physrec 1`, a JSON header (game, exe, level, the fields with the address each comes from), a tab-separated column line,
+one row a frame, `# end ...`. The fields are listed in `recorder/thps3.fields` / `thps4.fields` - add a line there
+(`<column> <base> <offset> <type> <source>`) to record more, no rebuild needed. Columns named like ours (`pos`, `vel`,
+`mat`, `state`, `dt`, `flipped`, `stat.n`, `in.*`) are compared; `t3.*` / `t4.*` are the game's own. The `.raw` file
+keeps the whole skater block's changes every frame (`dump` lines), for fields not named yet.
+
+## Replaying in our game
+
+In `thug2-decomp.ini`:
+
+```
+[debug]
+physrec_replay=C:\path\run.physrec
+physrec_dt=original        ; original: the original's frame lengths; fixed: our 1/60 s
+physrec_segment=0          ; N: the skater put back at the original's state every N seconds
+physrec_quit=1             ; close the game when the run has played
+```
+
+or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-quit]`. The game starts the
+recorded game's career (THPS3 or THPS4) in the recorded level, puts the skater at the recorded first frame's position,
+speed and facing with the recorded stats, and plays the recorded pad only (your keyboard and controller do nothing
+meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
+
+## Comparing
+
+```
+node tools/physrec/compare.ts <run.physrec> <run.ours-original.physrec> [--tol pos=0.5,vel=2] [--fields pos,vel]
+     [--all] [--segment N] [--json out.json]
+```
+
+Per field: OK, or the first frame it leaves its tolerance, the values, how many frames fail and the largest difference,
+with the skater's state (and which physics step that is in each game) and the buttons held. Then the first difference
+of all - where the runs part. Default tolerances: position 0.01, velocity 0.05, matrix 0.0001, dt 1e-7, the rest exact.
+Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.
