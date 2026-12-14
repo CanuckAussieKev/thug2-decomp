@@ -37,6 +37,8 @@ enum class Face : uint8_t { kDisplay, kMono, kBody };
 struct Bake {
     Face face;
     float css; // its CSS font-size (design px)
+    // (round FONT3) the skin's face only: never given a career's bitmap glyphs - what Style::skin_face roles draw from
+    bool skin_only = false;
 };
 
 // The fonts for `scale` (window px per design px) built into the current context's atlas (the atlas cleared first).
