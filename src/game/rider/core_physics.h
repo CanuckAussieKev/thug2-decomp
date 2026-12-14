@@ -681,8 +681,12 @@ public:
         maths::Vec4 point;
         maths::Vec4 normal;
     };
+    // NOT ORIGINAL (round PHYS4): which transfer targets the search takes - THUG2's any; a ported career whose game had
+    // no hip transfer spines only (a target `not_opposite` passed over, the search going on), one with the hip rule on
+    // but spines refused hips only (career_moves.h kSpineTransfer / kHipTransfer).
+    enum class TransferKinds : uint8_t { kAny, kSpines, kHips };
     bool find_vert_target(const maths::Vec4* direction, const maths::Vec4* facing, bool* not_opposite,
-                          VertTarget* target, bool* object_alive);
+                          VertTarget* target, bool* object_alive, TransferKinds kinds = TransferKinds::kAny);
     // 0x004FF200: the speed override (+0x3AC, a factor; 1 when off): turned on (+0x255, not in an acid drop or a
     // bail) when faster than 1.25 times the 0x2EACDDB3 stat - the factor the speed over that (at most 0xC6B38BE0),
     // the limits (+0x354, +0x358) lifted. Running down at 0xF9B006AA a second; while above 1 the max speed (+0x354)
@@ -1131,7 +1135,17 @@ private:
     bool walking_state(objects::RiderPoseState::PhysicsMode state);
     double fall_time(float height, float upward);
     bool find_transfer_target(maths::Vec4* look, maths::Vec4* normal, bool* hip,
-                          VertTarget* target, bool* object_hit);
+                          VertTarget* target, bool* object_hit, TransferKinds kinds = TransferKinds::kAny);
+    // NOT ORIGINAL (round PHYS4) - a career whose game had its own spine transfer (career_physics.h kSpineLean, THPS4:
+    // spine_lean.h) and no hip transfer: its search (THPS4.exe 0x004B93A0) - feelers down from the skater's height
+    // (no lift), 4000 down, every 6 from 10 to under 500 along `back`, for a vert face whose normal points against the
+    // wall's `wall_normal` (the wall feeler's, not flattened: a 3D dot product under 0). Whether one was found.
+    bool find_source_spine(const maths::Vec4& back, const maths::Vec4& wall_normal, VertTarget* target,
+                           bool* object_hit);
+    // NOT ORIGINAL (round PHYS4) - the same game's flight time to the skater's own height at upward speed `upward`
+    // (THPS4.exe 0x004B93A0): the fall stepped frame by frame from 0.000001 up until at or below it, less two frames,
+    // at least 0.1 s - not THUG2's closed form.
+    double source_spine_time(float upward);
     // (core_physics_turning.cpp)
     void turn_matrices(float angle);
     // (core_physics_wallplant.cpp)

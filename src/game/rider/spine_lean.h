@@ -27,7 +27,8 @@ namespace spine_lean {
 void start(const SkaterPhysicsModule* core, bool lean, const maths::Vec4& out, const maths::Vec4& target_normal);
 // Another drop starts (an acid drop): anything kept is dropped.
 void stop(const SkaterPhysicsModule* core);
-// The axis kept for `core`'s transfer, or null (THUG2's slerp turns the skater).
+// The axis kept for `core`'s transfer, or null (THUG2's slerp turns the skater; always null outside a career with
+// kSpineLean). Also read by the landing (round PHYS4: such a transfer lands as any landing).
 [[nodiscard]] const maths::Vec4* axis(const SkaterPhysicsModule* core);
 
 } // namespace spine_lean

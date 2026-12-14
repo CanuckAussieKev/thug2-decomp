@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "base/maths/vec4.h"
+#include "game/rider/career_physics.h"
 
 namespace skater::spine_lean {
 
@@ -45,6 +46,10 @@ void stop(const SkaterPhysicsModule* core) { axes().erase(core); }
 
 const maths::Vec4* axis(const SkaterPhysicsModule* core)
 {
+    // (round PHYS4) none outside such a career, whatever was kept: THUG2's modes never read one
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean)) {
+        return nullptr;
+    }
     auto it = axes().find(core);
     return it == axes().end() ? nullptr : &it->second;
 }
