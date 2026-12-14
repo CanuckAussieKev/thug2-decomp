@@ -1492,7 +1492,18 @@ void watch_net_level_select()
         new_frontend_state().open_back_ = 0;
     }
     if (!up) {
+        // (the menu keeps its own copy of the views beside a pointer to the catalogue: a menu still on the game's levels
+        // as they go drops its views with them, so no view names a section the emptied catalogue no longer has; ours
+        // showing them goes too - the game's select was left under it, not through our Back, which goes first)
+        if (menu_state().payload() == &new_frontend_state().game_levels_ && !new_frontend_state().game_views_.empty()) {
+            menu_state().set_views({});
+            if (new_frontend_state().state_ == State::kShown && menu_state().get_shown() == Screen::kLevels) {
+                get_log("new front end: the game's level select went from under ours - ours goes with it");
+                change_phase(State::kAway);
+            }
+        }
         new_frontend_state().game_levels_ = Catalogue{};
+        new_frontend_state().game_views_.clear();
         new_frontend_state().game_level_items_.clear();
     }
     if (!came_up || new_frontend_state().state_ == State::kShown || new_frontend_state().state_ == State::kLaunching ||
