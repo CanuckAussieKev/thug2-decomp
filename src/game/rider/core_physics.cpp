@@ -875,6 +875,14 @@ void SkaterPhysicsModule::land_from_air()
     } else {
         air_flags_.landed_from_air_vert = 0;
     }
+    // Not original - [debug] balance_log: what a landing tells the landing scripts (LandedFromVert sends THPS3's Land2
+    // to its revert window instead of a manual).
+    if (skater::career_physics::balance_log_on()) {
+        get_log("balance-log: landed vert_air=%u acid_drop=%u -> LandedFromVert=%u",
+                static_cast<unsigned>(flags->flag(PoseFlag::kVertAir).on),
+                static_cast<unsigned>(flags->flag(PoseFlag::kAcidDrop).on),
+                static_cast<unsigned>(air_flags_.landed_from_vert));
+    }
     air_flags_.came_down_off_spine = flags->flag(PoseFlag::kAcidDrop).on;
     set_surface_kind(feelers_.feeler.hit().terrain);
     if (on_vehicle_ == 0U) {

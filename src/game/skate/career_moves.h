@@ -52,6 +52,12 @@ class Struct;
 // empty table, and THUG2's trick structures the set has none of (the entry's `trick_set_lacks`, a list of their names)
 // are taken out of the symbol table while the career runs, so they read as absent. The source game's default key
 // bindings are the career profile's (round CAREERPROFILE: the entry's skater_profile).
+// (round CAREERSKATER) The skater itself is its game's too: the source game's skater layer - every script of its skater
+// files (tricks, air / ground / manual / lip / wall tricks, grind scripts, bails) and its skater kills (the scripts of
+// its shared level files that reach the engine's Killskater) - is in the overlay, those THUG2 has a script of the name of
+// defined as <id>_set_<name>; the entry's `skater_layer={<name>=<id>_set_<name> ...}` installs each over THUG2's by
+// name while the career runs (THUG2's set aside and put back, as the trick set's globals), so THPS3's Manual with its
+// FLAG_SKATER_MANUALCHEESE repeat rule, its Ollie, Land, bails and SK3_KillSkater_Water run - whoever calls the name.
 namespace ported_career {
 
 enum class Move : uint8_t {
