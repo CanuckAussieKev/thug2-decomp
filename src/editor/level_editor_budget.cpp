@@ -311,8 +311,8 @@ std::vector<Meter> get_meters()
           "the node manager's name hash 0x006F0D84 (HashNode 0x0045CE60): original 0x4000 slots, ours [memory] "
           "node_hash_slots");
     if (const level_nodes::NodeManager* manager = level_nodes::node_manager_instance().get()) {
-        count("Node arrays", {.used = static_cast<double>(manager->num()), .limit = static_cast<double>(level_nodes::NodeManager::kMaxArrays), .added = static_cast<double>(0)},
-              "CNodeManager's 20 node arrays (AddNodeArray 0x0045D520)");
+        count("Node arrays", {.used = static_cast<double>(manager->num()), .limit = static_cast<double>(0), .added = static_cast<double>(0)},
+              "the node manager's node arrays (AddNodeArray 0x0045D520): original 20, ours no fixed limit");
     }
     count("Editor trigger volumes", {.used = static_cast<double>(triggers::added_triggers().size()), .limit = static_cast<double>(0), .added = static_cast<double>(triggers::added_triggers().size())}, "the movable collision list (no fixed limit)");
     int faces = 0;

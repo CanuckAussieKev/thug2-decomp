@@ -12,7 +12,8 @@
 #include "base/core/checksums.h"
 
 // The node arrays the level's objects come from (level_nodes::CNodeManager, a reference-counted singleton at
-// 0x006F0D84 / 0x006F0D88): up to 20 named script arrays of node structures, and a hash from every node's name
+// 0x006F0D84 / 0x006F0D88): named script arrays of node structures (the original's 20 at most; the game's manager has
+// no limit - arrays()), and a hash from every node's name
 // to where it is (0x4000 slots, open addressing). From the disassembly of 0x0045CE60-0x0045D6E0; the node
 // functions (nodes.h) and the prefix tables (node_prefixes.h) sit just before it.
 namespace assets {
@@ -104,8 +105,14 @@ public:
     [[nodiscard]] const NodeSlot& walk() const { return walk_; }
     uint32_t& num() { return num_; }
     [[nodiscard]] uint32_t num() const { return num_; }
-    std::array<NodeArrayEntry, kMaxArrays>& arrays() { return arrays_; }
-    [[nodiscard]] const std::array<NodeArrayEntry, kMaxArrays>& arrays() const { return arrays_; }
+    // NOT ORIGINAL: the node arrays in use and room for more. The game's manager (create_node_manager's) keeps them
+    // in a list beside it that grows with the arrays added - the original's 20 slots were shared by the level, its sky
+    // and every vehicle model's .qb, and a level with many models ran out (an abort in add_node_array); any other
+    // manager (the self-tests' own) uses its arrays_ as the original, 20 at most.
+    THUG2_API std::span<NodeArrayEntry> arrays();
+    [[nodiscard]] THUG2_API std::span<const NodeArrayEntry> arrays() const;
+    // Room for `count` node arrays: the game's manager grows (true); another one has kMaxArrays.
+    THUG2_API bool make_room(uint32_t count);
 
 private:
     std::array<NodeSlot, kSlots> slots_{};          // +0x00000

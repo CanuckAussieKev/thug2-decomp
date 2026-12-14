@@ -68,6 +68,8 @@ public:
     // without a turn -, by at most 60 degrees a second) and the tilt (towards -acceleration / divisor, within the
     // limits, by at most rate * 60 a second).
     void update_angles();
+    // NOT ORIGINAL (round BATCH12): update_angles by THPS3's rules (use_thps3_wheels).
+    void update_thps3_angles();
     // 0x0041C0B0: refresh_bone_rig; with the body hidden, bone 0's matrix scaled to nothing.
     void update_bones();
     // The car's body tilt, its wheels' spin and their steering angle.
@@ -89,6 +91,12 @@ public:
     // each but the first then times its parent's matrix.
     static void refresh_bone_rig(BoneRigTarget rig_target, WheelPose wheel_pose);
 
+    // NOT ORIGINAL (round BATCH12): the wheels turned by THPS3's vehicle's rules (THPS3.exe 0x00484DB0 / 0x00484920)
+    // instead of the original's: the spin in whole degrees, the speed's whole part x 90 / 1496 a frame; the front
+    // wheels steered by ten times the path's arc step in degrees (at most 70 either way), moved towards it 5 degrees a
+    // frame; the body never tilted (THPS3 turns only the wheel frames).
+    void use_thps3_wheels() { thps3_wheels_ = true; }
+
     // --- the member functions scripts call (the table at 0x006846A8) ---
     // 0x0041B9E0 [0xA2331896]: the body shown when the unnamed integer isn't 0 (none: hidden). 1.
     int show_body(script::Struct* params, script::Script* script);
@@ -108,7 +116,10 @@ private:
     float tilt_rate_{};    // +0x3C 0xFD8BC8D6
     float tilt_divisor_{}; // +0x40 0xB2C7447B
     bool body_shown_{true}; // +0x44
-    std::array<uint8_t, 3> pad45{};
+    // NOT ORIGINAL (round BATCH12; in the original's padding): the wheels turn by THPS3's vehicle's rules (a node with
+    // THPS3Wheels - the THPS3 converter's vehicles; use_thps3_wheels).
+    bool thps3_wheels_{false}; // +0x45
+    std::array<uint8_t, 2> pad46{};
     void* mesh_instance_{}; // +0x48 the model component's model (+0x208)
     void* bone_rig_{};      // +0x4C the skeleton component's skeleton (+0x18)
     KinematicsModule* motion_{}; // +0x50 the motion component

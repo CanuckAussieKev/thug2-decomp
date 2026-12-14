@@ -120,7 +120,7 @@ bool add_copy_node(script::Struct* node)
         }
     }
     if (index < 0) {
-        if (manager->num() >= static_cast<uint32_t>(level_nodes::NodeManager::kMaxArrays)) {
+        if (!manager->make_room(manager->num() + 1)) {
             return false;
         }
         gsl::owner<script::Array*> made = script::new_array(); // (the node manager's, below)
@@ -679,7 +679,7 @@ std::vector<TableRow> copyable()
         return entries;
     }
     static const uint32_t kModel = checksums::hash_from_text("model");
-    for (uint32_t array_index = 0; array_index < manager->num() && array_index < level_nodes::NodeManager::kMaxArrays;
+    for (uint32_t array_index = 0; array_index < manager->num();
          ++array_index) {
         script::Array* nodes = core::at(manager->arrays(), array_index).node_entries_;
         if (!nodes || nodes->kind_tag() != script::QbValueKind::kStruct) {

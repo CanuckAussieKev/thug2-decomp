@@ -114,6 +114,19 @@ BigNodeArrays& big_node_arrays()
     return state.get();
 }
 
+// NOT ORIGINAL - the game's manager's node arrays (see NodeManager::arrays): a list that grows as arrays are added,
+// and the manager it belongs to (null: none). Made on first use, never destroyed.
+struct GrowingNodeArrays {
+    std::vector<NodeArrayEntry> entries_;
+    const NodeManager* owner_{};
+};
+
+GrowingNodeArrays& growing_node_arrays()
+{
+    static core::NoDestroy<GrowingNodeArrays> state;
+    return state.get();
+}
+
 bool is_big(const NodeManager* manager)
 {
     return manager == big_node_arrays().big_owner_ && !big_node_arrays().big_slots_.empty();
@@ -232,7 +245,7 @@ void NodeManager::unhash_node_array(uint32_t array)
         const uint32_t moved_array = slots.get_array(i);
         const int moved_node = slots.elem(i);
         slots.get_clear(i);
-        auto* node = core::at(arrays_, moved_array).node_entries_->struct_at(moved_node);
+        auto* node = core::at(arrays(), moved_array).node_entries_->struct_at(moved_node);
         uint32_t name = 0;
         node->read_hash_value(kName, &name, 1);
         uint32_t to = name & slots.get_mask();
@@ -252,7 +265,7 @@ Struct* NodeManager::fetch_vertex(uint32_t name, bool assert)
     for (uint32_t slot = name & slots.get_mask(); ((tries--) != 0U) && !slots.vacant(slot);
          slot = (slot + 1) & slots.get_mask()) {
         auto* node =
-            core::at(arrays_, slots.get_array(slot)).node_entries_->struct_at(slots.elem(slot));
+            core::at(arrays(), slots.get_array(slot)).node_entries_->struct_at(slots.elem(slot));
         uint32_t node_name = 0;
         node->read_hash_value(kName, &node_name, 1);
         if (node_name == name) {
@@ -286,7 +299,7 @@ void NodeManager::start_walk(uint32_t name)
     uint32_t slot = name & slots.get_mask();
     for (;;) {
         auto* node =
-            core::at(arrays_, slots.get_array(slot)).node_entries_->struct_at(slots.elem(slot));
+            core::at(arrays(), slots.get_array(slot)).node_entries_->struct_at(slots.elem(slot));
         uint32_t node_name = 0;
         node->read_hash_value(kName, &node_name, 1);
         if (node_name == name) {
@@ -312,7 +325,7 @@ Struct* NodeManager::get_next_node()
         return nullptr;
     }
     uint32_t array = walk.get_array();
-    Array* nodes = core::at(arrays_, array).node_entries_;
+    Array* nodes = core::at(arrays(), array).node_entries_;
     auto* node = nodes->struct_at(walk.elem());
     int next = walk.elem() + 1;
     if (!walk.big()) {
@@ -335,10 +348,10 @@ Array* NodeManager::get_last_node_array()
     // NOT ORIGINAL: the level editor's overlay array (set_editor_node_array) is passed over - callers mean the level's.
     uint32_t count = num_;
     while ((count != 0U) && (node_array_hooks().editor_array_ != 0U) &&
-           core::at(arrays_, count - 1).label_ == node_array_hooks().editor_array_) {
+           core::at(arrays(), count - 1).label_ == node_array_hooks().editor_array_) {
         --count;
     }
-    return (count != 0U) ? core::at(arrays_, count - 1).node_entries_ : nullptr;
+    return (count != 0U) ? core::at(arrays(), count - 1).node_entries_ : nullptr;
 }
 
 // 0x0045D150
@@ -347,10 +360,38 @@ uint32_t NodeManager::get_last_node_array_name()
     // NOT ORIGINAL: as get_last_node_array, the editor's overlay array passed over.
     uint32_t count = num_;
     while ((count != 0U) && (node_array_hooks().editor_array_ != 0U) &&
-           core::at(arrays_, count - 1).label_ == node_array_hooks().editor_array_) {
+           core::at(arrays(), count - 1).label_ == node_array_hooks().editor_array_) {
         --count;
     }
-    return (count != 0U) ? core::at(arrays_, count - 1).label_ : 0;
+    return (count != 0U) ? core::at(arrays(), count - 1).label_ : 0;
+}
+
+// NOT ORIGINAL (see node_manager.h)
+std::span<NodeArrayEntry> NodeManager::arrays()
+{
+    if (this == growing_node_arrays().owner_) {
+        return growing_node_arrays().entries_;
+    }
+    return arrays_;
+}
+
+std::span<const NodeArrayEntry> NodeManager::arrays() const
+{
+    if (this == growing_node_arrays().owner_) {
+        return growing_node_arrays().entries_;
+    }
+    return arrays_;
+}
+
+bool NodeManager::make_room(uint32_t count)
+{
+    if (this == growing_node_arrays().owner_) {
+        if (growing_node_arrays().entries_.size() < count) {
+            growing_node_arrays().entries_.resize(count, NodeArrayEntry{});
+        }
+        return true;
+    }
+    return count <= static_cast<uint32_t>(kMaxArrays);
 }
 
 // 0x0045D140
@@ -363,7 +404,7 @@ script::Array* NodeManager::get_owner_nodes() { return owner_ptr_->nodes(); }
 bool NodeManager::has_node_array(uint32_t name)
 {
     for (uint32_t i = 0; i < num_; ++i) {
-        if (core::at(arrays_, i).label_ == name) {
+        if (core::at(arrays(), i).label_ == name) {
             return true;
         }
     }
@@ -375,7 +416,7 @@ bool NodeManager::hash_node_in(checksums::Name array, uint32_t index, script::St
 {
     const uint32_t name = array.value();
     for (uint32_t i = 0; i < num_; ++i) {
-        if (core::at(arrays_, i).label_ == name) {
+        if (core::at(arrays(), i).label_ == name) {
             hash_node(i, index, node);
             return true;
         }
@@ -386,7 +427,7 @@ bool NodeManager::hash_node_in(checksums::Name array, uint32_t index, script::St
 // 0x0045D3A0
 void NodeManager::hash_nodes(uint32_t index)
 {
-    Array* nodes = core::at(arrays_, index).node_entries_;
+    Array* nodes = core::at(arrays(), index).node_entries_;
     for (uint32_t i = 0; i < nodes->extent(); ++i) {
         hash_node(index, i, nodes->struct_at(i));
     }
@@ -418,9 +459,14 @@ bool NodeManager::add_node_array(uint32_t name, bool flag)
         return false;
     }
     Array* nodes = script::fetch_list(name);
-    core::at(arrays_, num_).label_ = name;
-    core::at(arrays_, num_).node_entries_ = nodes;
-    core::at(arrays_, num_).flag_ = flag;
+    // NOT ORIGINAL: no room (only a manager other than the game's: the original wrote past its 20) - logged, not added.
+    if (!make_room(num_ + 1)) {
+        get_log("node manager: no room for the node array %08x (%u in use) - not added", name, num_);
+        return false;
+    }
+    core::at(arrays(), num_).label_ = name;
+    core::at(arrays(), num_).node_entries_ = nodes;
+    core::at(arrays(), num_).flag_ = flag;
     ++num_;
     hash_nodes(num_ - 1);
     add_node_array_prefixes(name);
@@ -449,7 +495,7 @@ bool NodeManager::remove_node_array(uint32_t name)
 {
     remove_node_array_prefixes(name);
     uint32_t index = 0;
-    while (index < num_ && core::at(arrays_, index).label_ != name) {
+    while (index < num_ && core::at(arrays(), index).label_ != name) {
         ++index;
     }
     if (index >= num_) {
@@ -458,7 +504,7 @@ bool NodeManager::remove_node_array(uint32_t name)
     unhash_node_array(index);
     --num_;
     if (index != num_) {
-        core::at(arrays_, index) = core::at(arrays_, num_);
+        core::at(arrays(), index) = core::at(arrays(), num_);
         Slots slots(this);
         for (uint32_t i = 0; i <= slots.get_mask(); ++i) {
             if (slots.get_array(i) == num_) {
@@ -519,6 +565,9 @@ NodeManager* create_node_manager(bool create)
     if (!sole() && create) {
         void* memory = memory::alloc_zeroed(sizeof(NodeManager), nullptr, 1);
         sole() = memory::HeapUnique<NodeManager>(memory ? memory::construct_in<NodeManager>(memory) : nullptr);
+        // NOT ORIGINAL: its node arrays in a list that grows (see NodeManager::arrays).
+        growing_node_arrays().owner_ = sole().get();
+        growing_node_arrays().entries_.clear();
         // NOT ORIGINAL: its name hash bigger than the original's (memory::sizes::node_hash_slots - see BigSlot).
         if (sole() && memory::sizes::node_hash_slots() > static_cast<uint32_t>(NodeManager::kSlots)) {
             use_big_name_hash(sole().get(), memory::sizes::node_hash_slots());
@@ -539,9 +588,13 @@ void release_node_manager()
     if (manager) {
         memory::Hub::dealloc(manager);
     }
-    // NOT ORIGINAL: its bigger name hash goes with it.
+    // NOT ORIGINAL: its bigger name hash and its node arrays' list go with it.
     if (manager == big_node_arrays().big_owner_) {
         use_big_name_hash(nullptr, 0);
+    }
+    if (manager != nullptr && manager == growing_node_arrays().owner_) {
+        growing_node_arrays().owner_ = nullptr;
+        std::vector<NodeArrayEntry>().swap(growing_node_arrays().entries_);
     }
     ref_tally() = 0;
 }

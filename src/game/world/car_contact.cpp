@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <utility>
 
 #include <gsl/pointers>
 
 #include "base/core/down_cast.h"
+#include "base/core/no_destroy.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
@@ -51,6 +53,31 @@ constexpr float kScale = 1.5F;
 constexpr float kKnockUp = 200.0F;
 constexpr int kGroundState = 0;
 constexpr int kAirState = 1;
+
+// THPS3's skater's car-hit gate (his +0x8390, a flag with its time): set in his every frame (0x004A8620, at 0x004A8B49)
+// while he is on the ground or not rising (his velocity's y <= 0), cleared by a hit (0x004AA4E0's first test - no
+// flag, no hit). Once a vehicle has met him he can't be met again until he is down or falling: knocked into the air he
+// isn't hit again on the way up. One per skater (by his id), shared by every vehicle; the skater's own gate is read
+// where the hit is tested (each vehicle's frame), from the state THPS3 set it by.
+std::unordered_map<uint32_t, bool>& hit_spent()
+{
+    static core::NoDestroy<std::unordered_map<uint32_t, bool>> spent;
+    return spent.get();
+}
+
+// (0x004A8B2C, in THPS3's skater's frame) the gate armed again while he is on the ground or not rising - here each
+// vehicle's frame, before its test: the same frame's state the hit reads.
+void rearm_hit(GameEntity* skater)
+{
+    auto found = hit_spent().find(skater->ident());
+    if (found == hit_spent().end() || !found->second) {
+        return;
+    }
+    auto* core = core::down_cast<skater::SkaterPhysicsModule>(skater->fetch_module(kSkaterCorePhysics));
+    if (core->state()->cur_phase() == kGroundState || skater->vel().y <= 0.0F) {
+        found->second = false;
+    }
+}
 
 float dot3(const maths::Vec4& a, const maths::Vec4& b) { return (a.x * b.x) + (a.y * b.y) + (a.z * b.z); }
 
@@ -130,6 +157,7 @@ void CarContactModule::tick_frame()
         if (skater == nullptr || skater->is_local_skater() == 0U) {
             continue;
         }
+        rearm_hit(skater);
         // (0x0048AB90) far apart: no test
         maths::Vec4 offset = skater->at_point();
         offset -= pos;
@@ -174,6 +202,12 @@ void CarContactModule::hit(GameEntity* skater, const maths::Vec4& velocity) cons
     }
     auto* core = core::down_cast<skater::SkaterPhysicsModule>(skater->fetch_module(kSkaterCorePhysics));
     const int state = core->state()->cur_phase();
+    // (the gate, 0x004AA4F4: no hit until it is armed again - rearm_hit -, then spent by this one)
+    bool& spent = hit_spent()[skater->ident()];
+    if (spent) {
+        return;
+    }
+    spent = true;
     const GameEntity* car = entity();
     const float height = box_max_.y - box_min_.y;
     const float above = std::max(0.0F, skater->at_point().y - (car->at_point().y + box_min_.y));

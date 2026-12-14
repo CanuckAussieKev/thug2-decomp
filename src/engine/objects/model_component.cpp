@@ -242,6 +242,13 @@ void MeshInstanceModule::get_draw_matrix(maths::Mat4* out)
     pos.y = shift_.y + pos.y;
     pos.z = shift_.z + pos.z;
     pos.w = shift_.w + pos.w;
+    // NOT ORIGINAL (round BATCH12): Obj_SetGroundOffset's offset along the up axis (THPS3's).
+    if (ground_offset_ != 0.0F) {
+        const maths::Vec4& up = core::at(out->row, 1);
+        pos.x += up.x * ground_offset_;
+        pos.y += up.y * ground_offset_;
+        pos.z += up.z * ground_offset_;
+    }
     pos.w = 1.0F;
 }
 

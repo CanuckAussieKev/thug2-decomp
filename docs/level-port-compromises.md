@@ -137,7 +137,8 @@ counts across all levels:
   axes, -x -z y) as THUG2's RigidBody_SetVelocities vel= on the bouncy object's rigid body; the spin THPS3 picks at
   random, its bounce sound and its "Bounce" exception are the rigid body's own (`thps3_levels/thps3_bouncy.ts`).
 - (TriggerType lip checks and DuplicateTrigger are translated.)
-- Clump animations (Obj_PlayAnim), Obj_SetGroundOffset (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=).
+- Clump animations (Obj_PlayAnim) (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=; Obj_SetGroundOffset
+  too since round BATCH12 - an engine member added for THPS3's cars: the model drawn that far up, feet unless `inches`).
 - Skater state and cutscenes (MakeSkaterGoto, SpawnSkaterScript, PlaySkaterCamAnim), panels.
 - The tutorials' lessons and goals.
 
@@ -148,9 +149,11 @@ counts across all levels:
 - Resting birds are THUG2 pigeons / seagulls (fly up within 15 ft); flying birds missing (Canada 55, Suburbia 8,
   Skater Island 23). Sharks are THUG2's.
 - Traffic: THUG2 look-alike cars (police -> veh_cop, vans / buses -> veh_van...). THPS3's spare cars, made by its car
-  scripts, missing (Burnside 44, LA 1).
+  scripts, missing (Burnside 44, LA 1). THPS3's vehicles (THPS3Wheels on the node) turn their wheels by THPS3's
+  formulas - spin by speed, steer toward the path's turn, the body never tilted - and meet the skater by THPS3's box
+  contact, a knock-down re-armed only once the skater is on the ground or falling (THPS3's skater +0x8390; round BATCH12).
 - Other vehicles (bullet trains, planes, boats, snowmobiles, karts) use their THPS3 models.
-- Foundry's bucket and Tokyo's bullet trains collide with THPS3's own drawn shape (PC-THPS3-15; THUGPRO's smaller bucket collision left out, 2026-10-21); THUGPRO's invisible carplant_collision boxes on Rio's cars and Suburbia's ice-cream truck are not brought (inert here: their trigger runs a THUGPRO script).
+- Foundry's bucket collides with THPS3's own drawn shape (PC-THPS3-15; THUGPRO's smaller bucket collision left out, 2026-10-21); Tokyo's bullet trains are THPS3 Vehicles with THPS3's box contact (the user's decision 2026-12-14). THUGPRO's Vehicle forms (TPN-THPS3-3: Tokyo's cars, planes and trains, Suburbia's truck and plane) only in network games - all of them AbsentInNetGames, so left out: THPS3's own everywhere; THUGPRO's invisible carplant_collision boxes on Rio's cars and Suburbia's ice-cream truck are not brought (inert here: their trigger runs a THUGPRO script).
 - Skinned game objects missing (Suburbia 2, LA 1).
 
 ## 5. THPS4

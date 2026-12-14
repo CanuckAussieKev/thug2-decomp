@@ -30,6 +30,9 @@ class Struct;
 // Approximations (THUG2 has no equivalent of these THPS3 numbers): the skater's height above the ground is his height
 // above the vehicle's base (THPS3 measured it to the ground under him: the vehicle has no collision, so that is the
 // road the vehicle stands on); the hit is taken only while he skates (THPS3's skater had no walking or driving).
+// THPS3's gate is kept (round BATCH12: his +0x8390, see hit_spent): a hit spends it until he is down or not rising;
+// the two other flags 0x004AA4E0 clears with it (his +0x8320 / +0x8330, his own physics' - THUG2's skater has other
+// state) are not.
 namespace objects {
 
 class CarContactModule final : public ObjectModule {

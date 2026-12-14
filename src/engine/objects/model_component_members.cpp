@@ -44,6 +44,9 @@ constexpr unsigned kFullByte = 0xFF;
 
 // The members (their names' checksums).
 constexpr uint32_t kSwitchOnAtomic = 0x07D0C128;
+constexpr uint32_t kObjSetGroundOffset = 0xBF9FFFE5; // Obj_SetGroundOffset (NOT ORIGINAL: THPS3's)
+constexpr uint32_t kInches = 0xF915B4F3;             // inches
+constexpr float kInchesPerFoot = 12.0F;              // (THPS3.exe 0x0058D780)
 constexpr uint32_t kObjUpdateBrightness = 0x1C16332E;
 constexpr uint32_t kObjGetModelName = 0x1C2E9E21;
 constexpr uint32_t kObjUpdateModel = 0x1C31AC56;
@@ -416,6 +419,19 @@ int MeshInstanceModule::invoke_method_by_name(uint32_t name, script::Struct* par
     case kObjGetBoneVolume:
         bone_volume(name, params, script);
         break;
+    case kObjSetGroundOffset: {
+        // NOT ORIGINAL (round BATCH12) - THPS3's Obj_SetGroundOffset (THPS3.exe 0x0048E551, its moving objects' member
+        // function: their +0x330): the model drawn this far along the object's up axis (0x0048A467) - the unnamed
+        // number in feet (x 12), in inches with `inches`. THUG2's own scripts never call it; THPS3's vehicle scripts do
+        // (Los Angeles' cars).
+        float offset = 0.0F;
+        params->fetch_float(0U, &offset, 0);
+        if (!params->has_bare_flag(kInches)) {
+            offset *= kInchesPerFoot;
+        }
+        ground_offset_ = offset;
+        break;
+    }
     default:
         return 2;
     }
@@ -637,6 +653,13 @@ void MeshInstanceModule::init_model_from_profile(script::Struct* params)
 void model_nx::set_lights_direction(void* lights, int index, const maths::Vec4* direction)
 {
     static_cast<render::ModelLights*>(lights)->put_light_aim(index, direction); // (the original's slot 2)
+}
+
+// NOT ORIGINAL (see model_component.h)
+void register_added_model_members()
+{
+    static constexpr std::array<const char*, 1> kAdded = {"Obj_SetGroundOffset"};
+    script::publish_method_table(kAdded);
 }
 
 } // namespace objects

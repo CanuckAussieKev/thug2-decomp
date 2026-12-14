@@ -20,6 +20,7 @@
 #include "engine/ext/extension.h"
 #include "engine/ext/plugin.h"
 #include "engine/pad_input/input_source.h"
+#include "engine/objects/model_component.h"
 #include "engine/objects/object_vars.h"
 #include "engine/sys/debug_mode.h"
 #include "engine/sys/tool_gate.h"
@@ -138,6 +139,7 @@ void register_added_script_commands()
     ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
     sys::tool_gate::register_script_functions();                     // (the tools' career gate: Tools_Allowed)
     objects::object_vars::register_script_functions();               // (THPS3's / THPS4's Obj_VarSet... - round NODROP)
+    objects::register_added_model_members();                         // (THPS3's Obj_SetGroundOffset - round BATCH12)
     goals::register_run_clock_functions(); // (THPS3's / THPS4's PauseClock / UnPauseClock - round LEFTOUT34B)
 }
 

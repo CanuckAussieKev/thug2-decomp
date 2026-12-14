@@ -756,8 +756,8 @@ bool get_sync()
         symbol->set_type(script::QbValueKind::kArray);
         symbol->value().set_array(level_editor_node_create_state().array_);
     }
-    if (manager->num() >= static_cast<uint32_t>(level_nodes::NodeManager::kMaxArrays)) {
-        get_log("level editor: the node manager's 20 node arrays are in use - added nodes not registered");
+    if (!manager->make_room(manager->num() + 1)) {
+        get_log("level editor: the node manager has no room for another node array - added nodes not registered");
         return false;
     }
     level_editor_node_create_state().level_array_ = manager->get_last_node_array_name(); // (the overlay passed over: the level's)

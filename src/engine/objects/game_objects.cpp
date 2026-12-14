@@ -74,6 +74,7 @@ constexpr uint32_t kObjectTypeCrown = 0xD2156C50;
 // NOT ORIGINAL (round T3CARS): a ported THPS3 vehicle's box (the THPS3 converter's node field) and the game's component
 // that meets the skater with it (game/world/car_contact.h, registered by the game: made here by its type)
 constexpr uint32_t kContactBoxMin = 0x47C0A0B3; // ContactBoxMin
+constexpr uint32_t kThps3Wheels = 0xAE81CAAD; // THPS3Wheels (a node flag)
 constexpr uint32_t kCarContact = 0x52C612B6;    // CarContact (a component)
 
 constexpr uint32_t kTriggerScript = 0x2CA8A299;    // TriggerScript
@@ -188,7 +189,12 @@ void spawn_automobile(script::Struct* params)
     gsl::owner<objects::GameEntity*> car{memory::make_owned<GameEntity>()};
     add_base_components(car);
     car->change_species(kObjectTypeCar);
-    car->attach_module(new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>());
+    gsl::owner<ObjectModule*> dynamics = new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>();
+    car->attach_module(dynamics);
+    // NOT ORIGINAL (round BATCH12): a THPS3 vehicle's wheels turn by THPS3's rules (the THPS3 converter's THPS3Wheels).
+    if (params->has_bare_flag(kThps3Wheels)) {
+        core::down_cast<AutomobileDynamicsModule>(dynamics)->use_thps3_wheels();
+    }
     // NOT ORIGINAL (round T3CARS): a THPS3 vehicle meets the skater as THPS3's did - its box (THPS3's vehicles have no
     // collision); a node without ContactBoxMin (every THUG2 vehicle) is made as the original makes it.
     script::VectorValue box{};
