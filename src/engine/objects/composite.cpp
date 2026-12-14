@@ -257,6 +257,31 @@ GameEntity::~GameEntity()
 
 // --- GameEntity: the frame ------------------------------------------------------------------------------
 
+namespace {
+GameEntity::LateScriptTest g_late_script_test = nullptr; // (not original - set_late_script_test)
+GameEntity* g_late_script_pending = nullptr;             // the object whose frame left its script to a component
+} // namespace
+
+void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
+
+bool GameEntity::script_runs_late() { return g_late_script_test != nullptr && g_late_script_test(this); }
+
+bool GameEntity::tick_script_late()
+{
+    if (g_late_script_pending != this) {
+        return (object_flags() & kObjectFlagDead) == 0U;
+    }
+    g_late_script_pending = nullptr;
+    if (own_script()) {
+        script::host().tick_frame(own_script());
+    }
+    if ((object_flags() & kObjectFlagDead) != 0U) {
+        return false;
+    }
+    own_update();
+    return true;
+}
+
 // 0x0045D920
 void GameEntity::tick_frame()
 {
@@ -264,13 +289,18 @@ void GameEntity::tick_frame()
         return;
     }
     if ((composite_flags_ & kCompositeFlagSuspended) == 0U) {
-        if (own_script()) {
-            script::host().tick_frame(own_script());
+        if (script_runs_late()) {
+            // (not original: a component runs them - tick_script_late; if none did, after the components)
+            g_late_script_pending = this;
+        } else {
+            if (own_script()) {
+                script::host().tick_frame(own_script());
+            }
+            if ((object_flags() & kObjectFlagDead) != 0U) {
+                return;
+            }
+            own_update();
         }
-        if ((object_flags() & kObjectFlagDead) != 0U) {
-            return;
-        }
-        own_update();
     }
     for (ObjectModule* component = attached_modules_; component; component = component->following()) {
         if ((component->flag_bits() & kComponentFlagSuspended) != 0U) {
@@ -279,6 +309,13 @@ void GameEntity::tick_frame()
         component->tick_frame();
         if ((object_flags() & kObjectFlagDead) != 0U) {
             break;
+        }
+    }
+    if (g_late_script_pending == this) {
+        if ((object_flags() & kObjectFlagDead) != 0U) {
+            g_late_script_pending = nullptr;
+        } else if (!tick_script_late()) {
+            return;
         }
     }
     at_point_.w = 1.0F;

@@ -15,6 +15,7 @@ state      skater 0x3520 i32   0x004C8ED0 switch: 0 ground, 1 air, 2 wall, 3 lip
 dt         phys   0x00E0 f32   0x004C8ED0 phys+0xE0 = 0x00543D70 (frame length), Matrix / Sim speed cheats
 flipped    skater 0x33FC u8    0x004B7A70 hands +0x33FC to the model's flip (0x00479570); 0x004C8ED0's switch icon
 goofy      skater 0x0698 u8    the skater's stance (1 goofy) - 0x004CD8F0 sets it; 0x004BC790 reads it: switch is flipped == goofy
+balance    skater 0x2730 u32   the balance trick's kind (0: none): the ground step 0x004BFE30 brakes or pushes only at 0; 0x004B5CF0 clears it
 t4.nollie  skater 0x3260 u8    0x004C8ED0 +0xC98: the nollie / fakie icon
 t4.disp_mat phys  0x0080 mat3  0x004C8ED0 phys+0x80: the display matrix
 t4.land_flag skater 0x36D7 u8  0x004C8ED0: set when the air step ended on the ground this frame

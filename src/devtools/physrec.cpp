@@ -36,6 +36,7 @@
 #include "engine/sys/stopwatch.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
+#include "game/rider/balance_trick.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_observer.h"
 #include "game/rider/rider.h"
@@ -422,6 +423,7 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     add(static_cast<double>(skater->no_kick()));
     add(skater->can_push_off() ? 1.0 : 0.0);
     add(rider != nullptr ? rider->get_scaled_physics(kKickSpeedStanding) : NAN);
+    add(skater->balance() != nullptr ? static_cast<double>(skater->balance()->trick()) : NAN);
     run.out += row + '\n';
 }
 
@@ -453,7 +455,7 @@ bool open_output()
     for (int i = 0; i < run.stats; ++i) {
         columns += "\tstat." + std::to_string(i);
     }
-    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit";
+    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance";
     run.out += columns + '\n';
     return true;
 }
@@ -525,6 +527,16 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         put_stats();
         put_state(skater, 0);
         get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
+        {
+            // (the skater's components updated after its physics, in order - their kind checksums)
+            std::string after;
+            for (const objects::ObjectModule* c = skater->following(); c != nullptr; c = c->following()) {
+                std::array<char, 16> tag = {};
+                std::snprintf(tag.data(), tag.size(), " %08X", c->kind_tag());
+                after += tag.data();
+            }
+            get_log("physrec: components after SkaterCorePhysics:%s", after.c_str());
+        }
         write_row(skater, 0);
         run.next = 1;
         set_frame_length(1);
