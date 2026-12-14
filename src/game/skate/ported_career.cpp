@@ -790,11 +790,13 @@ bool write_file()
     }
     const auto took =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
+    // (the skater's name a copy: the stats' names, looked up in the same call, reuse the lookup's buffer)
+    const std::string skater_name = s.skater != 0U ? script::find_checksum_name_or_unknown(s.skater) : "(one career)";
+    const std::string stats_now = s.own_stats ? stats_text(now.stats.get(), s.stats) : "";
     get_log("ported career %08x: saved (%u bytes, %d goal points, %d goals beaten, %zu rewarded, $%d%s%s; profile %08x; "
             "skater %s, %zu other skaters kept) in %.1f ms",
             s.career, size, now.points, now.beaten, s.rewards.goals().size(), s.cash, s.own_stats ? "; stats " : "",
-            s.own_stats ? stats_text(now.stats.get(), s.stats).c_str() : "", profile_print,
-            s.skater != 0U ? script::find_checksum_name_or_unknown(s.skater) : "(one career)", s.skaters.size(),
+            stats_now.c_str(), profile_print, skater_name.c_str(), s.skaters.size(),
             static_cast<double>(took) / 1000.0);
     return true;
 }
@@ -1239,6 +1241,60 @@ void follow_skater()
     write_file();
 }
 
+// (round B17FIX) A file from before careers were kept per skater: its stats were made from the career's one start (its
+// entry's `stats` - every skater started there) and the points spent on it since. Per skater, a skater starts from its
+// own (skater_start_stats - THPS3's pros their roster stats, as THPS3 started each skater's career): the skater it
+// becomes is put on its own start with the old file's spending on top - each stat's change from the old start added to
+// the skater's own -, a raise past the stats' top (Edit Stats' 10 bars) given back as stat points, so nothing earned
+// is lost. (The old start was the same for every skater: Hawk's Edit Stats showed THPS3's 5s on a migrated file where
+// the select screen showed his own 7s and 8s.)
+void rebase_old_stats(uint32_t skater)
+{
+    State& s = state();
+    if (!s.per.stats || !s.own_stats || s.stats != s.own_names) {
+        return; // (stats not per skater, or not in the career's own set now - left as the file had them)
+    }
+    const script::StructPtr now = script::make_struct();
+    take_stats(now.get(), s.stats);
+    const script::StructPtr old_start = script::make_struct();
+    const script::StructPtr own = script::make_struct();
+    if (!start_stats(s.career, old_start.get()) || !skater_start_stats(s.career, skater, own.get())) {
+        return;
+    }
+    constexpr int kStatTop = 10; // (Edit Stats' bars)
+    int points = 0;
+    int old_points = 0;
+    int own_points = 0;
+    now->fetch_int_value(kPointsAvailable, &points, 0);
+    old_start->fetch_int_value(kPointsAvailable, &old_points, 0);
+    own->fetch_int_value(kPointsAvailable, &own_points, 0);
+    points += own_points - old_points; // (the start's points: the skater's own instead of the old start's)
+    const script::StructPtr stats = script::make_struct();
+    for (const uint32_t stat : s.stats) {
+        int had = 0;
+        int started = 0;
+        int value = 0;
+        if (!now->fetch_int_value(stat, &had, 0)) {
+            continue;
+        }
+        if (!own->fetch_int_value(stat, &value, 0)) {
+            value = had;
+        } else if (old_start->fetch_int_value(stat, &started, 0)) {
+            value += had - started;
+        }
+        if (value > kStatTop) {
+            points += value - kStatTop;
+            value = kStatTop;
+        }
+        stats->put_int(checksums::Name{stat}, value);
+    }
+    stats->put_int(checksums::Name{kPointsAvailable}, std::max(points, 0));
+    put_skater_stats(stats.get(), false);
+    s.stats_to_set = false;
+    get_log("ported career %08x: %s's own start stats with the old file's spending on them (%s)", s.career,
+            std::string(script::find_checksum_name_or_unknown(skater)).c_str(), stats_text(stats.get(), s.stats).c_str());
+}
+
 // The career's live part given its skater as the career begins (its profile in place): a new career's is the skater
 // chosen's own start; a file's is the skater it names (the skater chosen then, unless the profile names another - that
 // one's part put in); a file from before careers were kept per skater (version 6 and older) is the skater chosen in it -
@@ -1260,6 +1316,7 @@ void begin_skater(const SavedSkaters& saved)
         get_log("ported career %08x: a file from before careers were kept per skater (version %d) - its progress is %s's, "
                 "the skater chosen in it",
                 s.career, saved.version, name.c_str());
+        rebase_old_stats(chosen);
         return;
     }
     s.skater = saved.skater;
@@ -1572,6 +1629,44 @@ script::Struct* tier_entry(int tier)
     return tiers->struct_at(static_cast<uint32_t>(tier - 1));
 }
 
+// (round B17FIX) The goals of a skater-own tier (one with skater_param - THPS4's pro challenges) in a level's entry
+// (`tier_goals`, a list per tier): each is one skater's own, so a skater's count of the career's goals has its own one of
+// them, not every skater's. skater_own_tiers: how many such tiers the career has - a skater's own goal in each (THPS4:
+// one pro challenge a skater - its game progress lists each skater's Complete / Not Finished; TOTAL GOALS n / 190 is its
+// nine levels' num_goals of 21 and the skater's one challenge - game_progress_menu.qb, gamemenu.qb).
+std::vector<uint32_t> skater_own_goals(script::Struct* level)
+{
+    static const uint32_t kTierGoals = name_hash("tier_goals");
+    std::vector<uint32_t> out;
+    script::Array* tier_goals = nullptr;
+    if (level == nullptr || !level->fetch_list(kTierGoals, &tier_goals, 0) || tier_goals == nullptr) {
+        return out;
+    }
+    for (uint32_t k = 0; k < tier_goals->extent(); ++k) {
+        script::Struct* tier = tier_entry(static_cast<int>(k) + 1);
+        script::Struct* listed = tier_goals->struct_at(k);
+        script::Array* ids = nullptr;
+        if (tier == nullptr || !tier->has_entry_named(kSkaterParam) || listed == nullptr ||
+            !listed->fetch_list(kGoals, &ids, 0) || ids == nullptr) {
+            continue;
+        }
+        for (uint32_t i = 0; i < ids->extent(); ++i) {
+            out.push_back(ids->fetch_part(i));
+        }
+    }
+    return out;
+}
+int skater_own_tiers()
+{
+    script::Array* tiers = active_goal_tiers();
+    int count = 0;
+    for (uint32_t k = 0; tiers != nullptr && k < tiers->extent(); ++k) {
+        script::Struct* tier = tiers->struct_at(k);
+        count += tier != nullptr && tier->has_entry_named(kSkaterParam) ? 1 : 0;
+    }
+    return count;
+}
+
 // Whether a goal of tier `tier` gives spendable points (the main tier always; a later one when its entry says so).
 bool tier_spendable(int tier)
 {
@@ -1742,12 +1837,17 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
     }
     script::Array* levels = nullptr;
     entry->fetch_list(kLevels, &levels, 0);
-    int total = 0;
+    // (round B17FIX: a skater's count - every goal but the skater-own tiers' others', and its own one in each, as THPS4's
+    // 190 was its levels' goals and the skater's pro challenge)
+    int total = skater_own_tiers();
     for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
         script::Struct* level = levels->struct_at(i);
         script::Array* goal_ids = nullptr;
         if (level != nullptr && level->fetch_list(kGoals, &goal_ids, 0) && goal_ids != nullptr) {
-            total += static_cast<int>(goal_ids->extent());
+            const std::vector<uint32_t> own = skater_own_goals(level);
+            for (uint32_t g = 0; g < goal_ids->extent(); ++g) {
+                total += std::ranges::find(own, goal_ids->fetch_part(g)) == own.end() ? 1 : 0;
+            }
         }
     }
     context.args()->put_int(checksums::Name{kGoalTotal}, total);
@@ -1898,7 +1998,8 @@ bool mode_is_ported()
 // (0x0059FE50): SetGameType changes no goal, and the scripts still running in the level until then - the quit's own
 // change_level, a goal's or the end of a run's spawned scripts (PlayClassicIntroCameras asking GoalManager_GetGoalParams
 // for its goals), the peds' and the skater's - find them all. A ported career ending at SetGameType took its goals,
-// stats, moves, roster and physics away under them (the quit crash: a goal not found, Objective::fetch_args on null).
+// stats, moves, roster and physics away under them (the trace of a THPS3 quit: change_level's GoalManager_LevelUnload,
+// Game_Update's GoalManager_UpdateAllGoals and create_panel_stuff's PortedCareer_HudScript all ran after the end).
 // So the career ends with its level: the mode changed in a level, it stays until that level's Cleanup (level_cleanup);
 // in the front end, where none of its level is loaded, at once.
 void game_mode_changed(bool ported)
@@ -2833,8 +2934,12 @@ SkaterProgress progress_of(uint32_t skater, script::Struct* details, script::Arr
         script::Array* goal_ids = nullptr;
         level->fetch_list(kGoals, &goal_ids, 0);
         int best = 0;
+        const std::vector<uint32_t> skaters_own = skater_own_goals(level); // (round B17FIX: counted below, its own one)
         for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
             const uint32_t goal = goal_ids->fetch_part(g);
+            if (std::ranges::find(skaters_own, goal) != skaters_own.end()) {
+                continue;
+            }
             const bool won = own ? record->given(goal) : ever_won(goal);
             if (competition != 0) {
                 const int medal = record->medal(goal);
@@ -2858,6 +2963,8 @@ SkaterProgress progress_of(uint32_t skater, script::Struct* details, script::Arr
         if (tier != nullptr && tier->has_entry_named(kSkaterParam) && !out.secret) {
             int marked = 0;
             out.own_goal = s.marks->fetch_int_value(skater, &marked, 0) && marked != 0 ? 1 : 0;
+            ++out.goals_total; // (round B17FIX: its own goal of the tier among its goals - THPS4's TOTAL GOALS)
+            out.goals_won += out.own_goal;
         }
     }
     return out;

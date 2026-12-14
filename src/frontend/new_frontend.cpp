@@ -1117,6 +1117,13 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         }
         out.goals.push_back(std::move(goal));
     }
+    // (round B17FIX) The career's count, as the skater select's: its levels' goals and the skater's own goal of a tier
+    // each skater has his own of (THPS4's TOTAL GOALS n / 190 - its levels' 21 each and the skater's pro challenge); a
+    // level's row stays the level's own count (THPS4's num_goals).
+    if (career.pro_challenge.has) {
+        ++out.total;
+        out.won += career.pro_challenge.done ? 1 : 0;
+    }
     mirror::View view = mirror::get_goals(out);
     view.key = list.key;
     if (progress_screen) {
