@@ -166,7 +166,6 @@ lowered below its starting value either.
 | Left out | Why | Where (the source game's files) |
 | --- | --- | --- |
 | the stat points' bob and the pros' named points (Possession / Demerit / Mullet... Points) | the pick-ups spin as THPS3's (Obj_RotX 90, Obj_RotZ 250) without the Obj_MoveToRelPos bob; the named points are the pros' and secret skaters' - the custom skater's are Stat Points | scripts/goal_scripts.qb Goal_STAT_POINT, Got_STAT_POINT |
-| deck icons (DECK_ICON1-3) | a deck unlock (GOAL_DECK, the skate shop's new deck), not a goal, and THUG2 has no deck unlock of the kind | scripts/goal_scripts.qb CreateDeckIcon, Goal_Deck_Icon |
 | the pro skaters' own letter lines, trick spots and pick-up sets | THPS3 picks them by its pro (SetUpSkaterDefaults, ProfileEquals trickstyle); THUG2's skaters aren't THPS3's pros - the custom skater's set and the street trick spot are used | scripts/goal_scripts.qb SetUpSkaterDefaults; StartRunScript (ProfileEquals trickstyle) |
 | pro videos and movies (Goal_CheckProVideoUnlock) | THPS3's unlockables outside the level list - the secrets (Goal_UnlockingSecrets: skaters, levels, cheats) are ported (round T3CAS5) | scripts/goal_scripts.qb Goal_CheckProVideoUnlock |
 <!-- careers_doc: end -->
