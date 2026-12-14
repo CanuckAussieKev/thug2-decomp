@@ -87,6 +87,10 @@ public:
     // clone of them (CloneFrom) shares their meshes' buffers, so it is good only while this is unchanged. False if the
     // object or its model isn't there.
     static bool source_geom_changes(uint32_t object, uint8_t* out);
+    // NOT ORIGINAL (round SKINDARK) - the whole-geom colours of object `object`'s model (the Create-a-Skater's part
+    // colours: GeomModulateColor) given to the models' geoms of the same part, as a clone of them (CloneFrom) is made
+    // without them. How many geoms were given one.
+    int copy_geom_tints(uint32_t object);
 
 private:
     // (Part of tick_frame: in the widescreen front end, how far an element spanning the 4:3 layout is stretched to

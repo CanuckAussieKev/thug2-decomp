@@ -60,6 +60,10 @@ public:
 
     // The fields other code reads and sets.
     [[nodiscard]] bool deck_turned() const { return deck_turned_; }
+    // NOT ORIGINAL (round PHYS5): the flip the skater's pose takes now - 1 / 0 the state component's flip in a ported
+    // career whose game mirrored the pose by it every frame (career_physics.h kFlipMirrorsPose), else -1 (each
+    // animation as it was played: THUG2's). The animations' FlipRotate controllers ask (game_hooks pose_flip).
+    [[nodiscard]] int pose_flip();
 
 private:
     bool deck_turned_{false};                   // +0x18

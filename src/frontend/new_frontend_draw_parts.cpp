@@ -197,6 +197,7 @@ RowStyle main_row_style()
     rs.name.face = Face::kDisplay;
     rs.name.css = kMainType;
     rs.name.upper = true;
+    rs.name.skin_face = true;
     rs.marker = mono12(kMuted, false);
     rs.marker.css = kLabelTextSize;
     rs.line_height_ = kMainRowLineHeight;
@@ -226,6 +227,7 @@ RowStyle level_row_style()
     rs.name.face = Face::kDisplay;
     rs.name.css = kLevelType;
     rs.name.upper = true;
+    rs.name.skin_face = true;
     rs.marker = mono12(kMuted2, false);
     rs.line_height_ = kTabLineHeight;
     rs.row_pad_top_ = 0.0F;

@@ -31,6 +31,8 @@ constexpr uint32_t kJumpUpEvent = 0xBBBEF674;
 // A release happened on the object `ident`: for the next kWindowFrames frames its scripts' starts and commands are
 // logged (at most kWindowLines lines). `why` names what opened it.
 void open_window(uint32_t ident, const char* why);
+// Whether the window is open on the object `ident` (round PHYS5: the skater's half adds its own lines while it is).
+bool watching(uint32_t ident);
 // Once a frame: follows the switch (the script observer on / off) and closes the window when it has run out.
 void tick();
 

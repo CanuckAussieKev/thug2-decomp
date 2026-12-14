@@ -46,6 +46,9 @@ public:
 
     // What it is (NOT ORIGINAL: the original compared the vtable).
     [[nodiscard]] virtual GeomKind kind() const { return GeomKind::kEngine; }
+    // NOT ORIGINAL (round SKINDARK) - `source`'s whole-geom colour (change_tint's, or none) given to this one: a clone
+    // (clone_for_model) is made with none. The engine's base has no colour to copy.
+    virtual void copy_tint_from(Geom* /*source*/) {}
 
     // 0x0048DD80: a copy (plat_replicate) - made with `instance` 1, else 2; given this one's collision faces (when it
     // has some), no colours (the low byte of `instance` tested, its whole word passed on). The copy (or null).
