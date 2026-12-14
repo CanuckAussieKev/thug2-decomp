@@ -71,6 +71,10 @@ constexpr uint32_t kCrownObject = 0xC015BC23;      // crown_object (its id)
 constexpr uint32_t kCarAddComponents = 0xF1753591; // car_add_components (a script)
 constexpr uint32_t kObjectTypeCar = 0x5C0312EB;    // OBJECT_TYPE_CAR
 constexpr uint32_t kObjectTypeCrown = 0xD2156C50;
+// NOT ORIGINAL (round T3CARS): a ported THPS3 vehicle's box (the THPS3 converter's node field) and the game's component
+// that meets the skater with it (game/world/car_contact.h, registered by the game: made here by its type)
+constexpr uint32_t kContactBoxMin = 0x47C0A0B3; // ContactBoxMin
+constexpr uint32_t kCarContact = 0x52C612B6;    // CarContact (a component)
 
 constexpr uint32_t kTriggerScript = 0x2CA8A299;    // TriggerScript
 constexpr uint32_t kParams = 0x7031F10C;           // params
@@ -185,6 +189,15 @@ void spawn_automobile(script::Struct* params)
     add_base_components(car);
     car->change_species(kObjectTypeCar);
     car->attach_module(new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>());
+    // NOT ORIGINAL (round T3CARS): a THPS3 vehicle meets the skater as THPS3's did - its box (THPS3's vehicles have no
+    // collision); a node without ContactBoxMin (every THUG2 vehicle) is made as the original makes it.
+    script::VectorValue box{};
+    if (params->fetch_vec(kContactBoxMin, &box, 0)) {
+        if (ObjectModule* contact = object_hub_slot()->spawn_module(kCarContact)) {
+            car->attach_module(contact);
+            contact->configure_from_data(params);
+        }
+    }
     level_nodes::fetch_place(params, &car->at_point());
     object_hub_slot()->enrol_subject(car);
     set_up_automobile(car, params);
