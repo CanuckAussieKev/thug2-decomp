@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/core/checksums.h"
+#include "engine/gfx/cas_options.h"
 #include "engine/gfx/face_texture.h"
 #include "engine/gfx/model_appearance.h"
 #include "engine/memory/manager.h"
@@ -44,6 +45,8 @@ const uint32_t kSpecials = name_hash("specials");
 const uint32_t kTrickSlot = name_hash("trickslot"); // a special slot's key combo
 const uint32_t kTrickName = name_hash("trickname"); // a special slot's trick
 const uint32_t kUnassigned = name_hash("Unassigned"); // an empty special slot (RiderIdentity::SpecialTrick::is_vacant)
+const uint32_t kDescId = name_hash("desc_id");
+constexpr uint32_t kCreatedGraphic = 0x79DAA2F9; // a part's desc_id for the created graphic (no option of the list)
 
 constexpr uint32_t kFingerprintBytes = 1U << 17U; // (a skater's part: its face picture ~35 KB, the rest a few KB)
 
@@ -79,16 +82,52 @@ void write_skater(objects::RiderIdentity* profile, script::Struct* out)
     out->put_sub_struct(kInfo, profile->details_params());
 }
 
-// ...and read back (as ProfileRoster::read_custom_skater reads a save's custom skater, for every skater).
-void read_skater(objects::RiderIdentity* profile, script::Struct* from)
+// (a copy each: the lookup's text is one buffer, written again by the next call)
+std::string name_of(uint32_t name) { return script::find_checksum_name_or_unknown(name); }
+
+// (round T4FIX) The first part of an appearance the Create-a-Skater set in use can't build - a part whose desc_id isn't
+// an option of the part's list (or there is no such list) - or 0 when it can build every part. A look is made with one
+// set's options: a ported career's saved looks made before it had its own set (THUG2's parts: a pro's one-piece body,
+// THUG2's heads...) name options its set hasn't, and the model built from them has only the parts that happen to share a
+// name (a body, a board) - so such a look isn't read back. (The created graphic is no option of a list.)
+uint32_t unbuildable_part(script::Struct* appearance)
+{
+    for (script::Component* part = appearance->step_to_entry(nullptr); part != nullptr;
+         part = appearance->step_to_entry(part)) {
+        script::Struct* slot = nullptr;
+        uint32_t descriptor_id = 0;
+        if (part->name == 0U || !appearance->read_sub_struct(part->name, &slot, 0) || slot == nullptr ||
+            !slot->read_hash_value(kDescId, &descriptor_id, 0) || descriptor_id == kCreatedGraphic) {
+            continue;
+        }
+        if (script::fetch_list(part->name) == nullptr ||
+            objects::find_cas_option({.part = part->name, .descriptor_id_ = descriptor_id}, false) == nullptr) {
+            return part->name;
+        }
+    }
+    return 0;
+}
+
+// ...and read back (as ProfileRoster::read_custom_skater reads a save's custom skater, for every skater). With
+// `set_in_use_only`, a saved look (and its face picture) the set in use can't build is left out: the skater keeps the
+// look make_new gave it - its roster entry's default_appearance, from the same set. False then.
+bool read_skater(objects::RiderIdentity* profile, uint32_t skater, script::Struct* from, bool set_in_use_only)
 {
     script::Struct* part = nullptr;
+    bool look_kept = true;
     if (from->read_sub_struct(kAppearance, &part, 0) && part != nullptr) {
-        // (as written: its random parts were chosen when it was made - chosen again, they would change and draw on the
-        // game's random numbers)
-        profile->set_appearance(part, false);
+        if (const uint32_t foreign = set_in_use_only ? unbuildable_part(part) : 0U; foreign != 0U) {
+            look_kept = false;
+            get_log("skater profile: %s's saved look was made with another Create-a-Skater set (its %s has no option of "
+                    "its desc_id here) - its default look kept",
+                    name_of(skater).c_str(), name_of(foreign).c_str());
+        } else {
+            // (as written: its random parts were chosen when it was made - chosen again, they would change and draw on
+            // the game's random numbers)
+            profile->set_appearance(part, false);
+        }
     }
-    if (gfx::FaceSkin* face = profile->appearance()->face_skin()) {
+    if (gfx::FaceSkin* face = look_kept ? profile->appearance()->face_skin() : nullptr) {
         script::Struct* texture = nullptr;
         const bool found = from->read_sub_struct(kFaceTexture, &texture, 0) && texture != nullptr;
         if (found) {
@@ -101,6 +140,7 @@ void read_skater(objects::RiderIdentity* profile, script::Struct* from)
         profile->details_params()->get_clear();
         profile->details_params()->append_structure_if_any(part);
     }
+    return look_kept;
 }
 
 // The graphic's layers (the global array of structures) made `saved`'s, element by element: the global keeps its own
@@ -218,9 +258,6 @@ bool special_taken(objects::RiderIdentity* profile, uint32_t slots, uint32_t ind
     return false;
 }
 
-// (a copy each: the lookup's text is one buffer, written again by the next call)
-std::string name_of(uint32_t name) { return script::find_checksum_name_or_unknown(name); }
-
 // One skater's key map kept to the career's tricks (keep_to_career_tricks).
 int keep_key_map(objects::RiderIdentity* profile, uint32_t skater, script::Struct* defaults, script::Struct* mine)
 {
@@ -334,7 +371,7 @@ void write_record(script::Struct* out)
     }
 }
 
-int read_record(script::Struct* record)
+int read_record(script::Struct* record, bool set_in_use_only)
 {
     objects::ProfileRoster* profiles = roster();
     script::Struct* skaters = nullptr;
@@ -342,6 +379,7 @@ int read_record(script::Struct* record)
         return 0;
     }
     int read = 0;
+    int looks_left_out = 0;
     {
         const ProfileHeap heap;
         for (script::Component* skater = skaters->step_to_entry(nullptr); skater != nullptr;
@@ -353,9 +391,13 @@ int read_record(script::Struct* record)
                         script::find_checksum_name_or_unknown(skater->name));
                 continue;
             }
-            read_skater(profile, saved);
+            looks_left_out += read_skater(profile, skater->name, saved, set_in_use_only) ? 0 : 1;
             ++read;
         }
+    }
+    if (looks_left_out != 0) {
+        get_log("skater profile: %d of %d saved looks made with another Create-a-Skater set - their default looks kept",
+                looks_left_out, read);
     }
     uint32_t current = 0;
     if (record->read_hash_value(kCurrent, &current, 0) && profiles->get_template(current) != nullptr) {
