@@ -523,12 +523,15 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         return;
     }
     const size_t frame = run.next;
+    if (segment_start(frame)) {
+        // (the segment starts again from the original's state: its first frame is the original's, the differences
+        // after it the segment's own - compare.ts --segment)
+        get_log("physrec: segment at frame %zu - ours was %s", frame, state_text(skater).c_str());
+        put_state(skater, frame);
+    }
     write_row(skater, frame);
     if (frame <= 3) {
         get_log("physrec: ours after frame %zu: %s", frame, state_text(skater).c_str());
-    }
-    if (segment_start(frame)) {
-        put_state(skater, frame); // (the segment starts again from the original's state)
     }
     put_stats();
     run.next = frame + 1;
