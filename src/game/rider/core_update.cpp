@@ -9,6 +9,7 @@
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/jump_log.h"
+#include "game/rider/physics_observer.h"
 #include "game/rider/rotate_component.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/sys/stopwatch.h"
@@ -29,6 +30,9 @@ constexpr uint32_t kLeftAir = 0x5E27200A;
 void SkaterPhysicsModule::tick_frame()
 {
     frame_.length = static_cast<float>(frame_clock::get_slomo_frame_seconds());
+    // NOT ORIGINAL (round CAREERFIX): a career whose game timed its skater by its cheats - slow motion, matrix, sim
+    // (career_physics.h kCheatSlomo / kCheatFrameTime); the original's length otherwise
+    frame_.length = career_physics::cheat_frame_length(frame_.length, state_of(this) == kAir);
     collision_events::checkpoint(this, "update-start"); // (not original)
     const bool bike = thaw_bmx::live_now(this);         // (not original: THAW's bike, thaw_bmx_physics.cpp)
     if (bike) {
@@ -115,6 +119,7 @@ void SkaterPhysicsModule::tick_frame()
     render::set_current_cache(nullptr);
     collision_events::end_frame(this); // (not original: [debug] collision_events)
     jump_log::end_frame(this);         // (not original: [debug] jump_log)
+    physics_observer::end_frame(this); // (not original: the physics validation's replayer, devtools/physrec.h)
 }
 
 } // namespace skater

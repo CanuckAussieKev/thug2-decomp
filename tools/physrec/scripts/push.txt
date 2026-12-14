@@ -1,0 +1,7 @@
+# Pushing and turning on the ground (tools/physrec/README.md "Input scripts"): <frames> [buttons held] [lx= ly= rx= ry=]
+30
+60 up             # pushing
+40 left           # turning left
+40 right          # turning right
+20 down           # braking
+60

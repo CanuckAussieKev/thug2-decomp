@@ -1,0 +1,6 @@
+# Two ollies: cross held, let go (the jump on the release)
+20
+12 cross
+70
+12 cross
+70

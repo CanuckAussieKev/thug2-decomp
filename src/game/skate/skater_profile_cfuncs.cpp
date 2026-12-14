@@ -476,6 +476,8 @@ bool cfunc_select_current_skater(script::Struct* params, script::Context /*conte
     if (skater) {
         skater->update_from_profile(profile);
     }
+    // NOT ORIGINAL (round PERSKATER): a ported career kept per skater follows the skater chosen (its own career in use)
+    ported_career::skater_chosen();
     return true;
 }
 
@@ -489,6 +491,7 @@ bool cfunc_award_stat_point(script::Struct* params, script::Context /*context*/)
         int points = 1;
         params->fetch_int_value(0U, &points, 0);
         career->add_to_info_471f_c_4d_d(points);
+        ported_career::stat_points_given(points); // (round PERSKATER: THPS4's go to every skater)
     } else {
         objects::RiderIdentity* profile = get_profile_from_params(nullptr);
         int points = 1;

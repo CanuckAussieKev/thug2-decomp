@@ -91,6 +91,9 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_SpendCash", kFiles}, // (round C4CASHLVL)
     {"PortedCareer_SetRule", kFiles}, // (round CAREERRULES: writes the career file)
     {"PortedCareer_CountWonGoal", kFiles}, // (round PROGOALS: the career's progress, saved with it)
+    {"PortedCareer_OpenGoalTier", kFiles}, // (round PERSKATER: the career's goal tiers, saved with it)
+    {"PortedCareer_MarkSkaterWon", kFiles},
+    {"PortedCareer_RecordRun", kFiles}, // (round CAREERUI: the level's records, saved with the career)
     {"PortedCareer_LoadTexture", kMemory}, // (round GOALTRICKS 2: the career's screen pictures)
     {"PortedCareer_UnloadTexture", kMemory},
     // NOT ORIGINAL (round FIX-TEXT, RT-A-07) - state changing commands the name search missed: the career and park

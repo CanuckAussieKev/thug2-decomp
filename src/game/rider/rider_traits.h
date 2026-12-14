@@ -33,6 +33,8 @@ public:
 
     [[nodiscard]] uint32_t stroke_kind() const { return stroke_kind_; }
     [[nodiscard]] bool goofy() const { return goofy_; }
+    // NOT ORIGINAL - the physics replay (devtools/physrec) puts the recorded skater's stance.
+    void set_goofy(bool goofy) { goofy_ = goofy; }
     [[nodiscard]] bool pro() const { return pro_; }
     std::array<char, kGivenNameBytes>& given_name() { return given_name_; }
     [[nodiscard]] const std::array<char, kGivenNameBytes>& given_name() const { return given_name_; }

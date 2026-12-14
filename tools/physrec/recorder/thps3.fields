@@ -1,0 +1,60 @@
+# THPS3.exe's per-frame values the physrec recorder logs (tools/physrec/README.md). Read by physrec_hook.dll at start-up:
+# a line added here is a new column in the next recording - no rebuild.
+#
+#   base <name> = <base> + <offset> *      a pointer read from <base> + <offset> (a new base; "*" dereferences)
+#   base <name> = <absolute address> *     a pointer read from a global
+#   <column> <base> <offset> <type> [source]
+#   dump <name> <base> <offset> <bytes>    the bytes written to the run's .raw file each frame (changes only)
+#
+# Bases the hook gives: skater (the skater object: ECX of its per-frame update 0x004A8620), payload (the skater's
+# input handler's control data - handler +0x18 - as the input step 0x00498800 read it this frame), global (0).
+# Types: f32 i32 u32 u16 i16 u8 i8 cs (a checksum, written as 0x%08x), f64, u64; vec3 / vec4 (.x .y .z [.w]); mat3
+# (3 rows 16 bytes apart: .0.0 .. .2.2). Columns named like the replayer's (pos, vel, mat, state, flipped, dt, stat.n)
+# are compared with our game's; the others (t3.*) are THPS3's own.
+
+base score = skater + 0x9268 *
+base skate = 0x008E1E90 *
+
+# the physics (0x004A8620: the state switch at +0x8498 runs ground 0x004A2130, air 0x004A25A0, wall 0x004A38C0, lip
+# 0x004A5B70, rail 0x004A4A60; the replay writer 0x00498800 stores +0x83F8 (position and matrix) and +0x334)
+mat        skater 0x0354 mat3  the physics matrix's rows (right, up, at): the push (0x0049E060) goes along its at, +0x374; the ground step turns it to the ground's normal at once
+pos        skater 0x0018 vec3  the object's position (moves by vel x dt; 0x00498800 records it quantised by 0x0058E9AC); +0x28 is the last frame's
+vel        skater 0x0334 vec3  0x004A8620 +0xCE (vel.y tested against the 'falling' limit); 0x00498800 records it
+state      skater 0x8498 i32   0x004A8620 switch: 0 ground, 1 air, 2 wall, 3 lip, 4 rail
+dt         skater 0x8808 f32   0x004A8620 +0x2202 = 0x00409B90 (slomo x frame_ms x 0.001), Matrix / Sim speed cheats
+flipped    skater 0x8310 u8    0x0049D6D0 toggles it (flag 4 of the flag table at +0x82D0); 0x0049D710 reads it as switch
+goofy      skater 0x059C u8    the skater's stance (1 goofy) - 0x004AB3A0 sets it at the skater's set-up; 0x0049D710 / 0x0049F530 read it: switch is flipped == goofy
+balance    skater 0x0464 u32   the balance trick's kind (0: none; a manual / nose manual / grind / lip checksum): the ground step 0x004A2130 brakes or pushes only at 0
+t3.flags   skater 0x82D0 flags16 0x00498800: the 16 flag records {u8 on, u64 time} 16 bytes apart (the replay stores them as a word)
+t3.disp_mat skater 0x83F8 mat3 the display matrix: 0x0049EAC0 copies the physics one (+0x354) with its up the blended normal (+0x87D4, from the old normal +0x87F4 to the new +0x87E4 over +0x880C); the replay writer 0x00498800 records it
+t3.vel_w   skater 0x0340 f32   0x00498800 (the 4th float of the velocity record)
+t3.v344    skater 0x0344 vec3  0x00498800 records +0x344 beside the velocity (meaning not read yet)
+t3.pos_w   skater 0x0024 f32   +0x18's 4th float
+t3.old_pos skater 0x0028 vec4  the position before this frame's step (0x00498800 records it as +0x18)
+t3.in_select skater 0x03C1 u8  0x00498700: the select-type button (payload +0x14 bit 0x100) held
+t3.land_flag skater 0x8743 u8  0x004A8620: set when the air step ended on the ground this frame
+t3.lip_air skater 0x03D5 u8    0x004A8620: left the lip into the air (1) / onto the ground (0)
+t3.paused  skater 0x00C0 u8    0x004A8620 +0x30: the update skipped (paused)
+stat.0     skater 0x83D0 f32   0x0049F3C0: stat n at +0x83D0 + 4n (-1: Skater_Default_Stats), +bonus while special
+stat.1     skater 0x83D4 f32
+stat.2     skater 0x83D8 f32
+stat.3     skater 0x83DC f32
+stat.4     skater 0x83E0 f32
+stat.5     skater 0x83E4 f32
+stat.6     skater 0x83E8 f32
+stat.7     skater 0x83EC f32
+stat.8     skater 0x83F0 f32
+stat.9     skater 0x83F4 f32
+special    score  0x0050 u8    0x0049F3C0: the score object (+0x9268) +0x50 - special active (stats +bonus)
+
+# world and time
+t3.frame_ms global 0x00850FD0 f32 0x00409970 (written at 0x00409AB9): the 4-frame average frame time in ms
+t3.slomo   global 0x005B4E68 f32  0x00409BC0: the slow motion factor
+t3.game_type skate 0x0148 cs   0x00438B70 (SetGameType)
+t3.level   skate  0x048C cs    0x0043A530 (RequestLevel): the level asked for
+
+# input as the skater's input step read it (0x00498800: stick bytes 0/1, a pressure per button 4-15, buttons +0x14)
+t3.pad     payload 0x0000 u8x24 the handler's control data (0x18 bytes)
+
+dump skater skater 0 0x9300
+dump score  score  0 0x200

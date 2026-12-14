@@ -152,27 +152,70 @@ void goal_won(uint32_t goal_id, int reward_points, int place = 0);
 // (round C4REPLAY) A goal already beaten won again: nothing is given (logged), it stays beaten.
 void goal_won_again(uint32_t goal_id);
 
-// (round PROGOALS) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag> title="..."
-// spendable=0|1} (THPS4's: pro_specific_challenge - its pro challenges, the PRO GOALS -, then pro_goal - its Master
-// goals). A goal is of the first tier whose flag its registration carries, else of the main tier (0). Within a level
-// the tiers open in order: once every goal of a tier (the main tier first) counts as won (ever_won), the next tier's
-// goals are unlocked. A goal of a later tier starts locked (Objective's constructor - THPS4's goal constructor
-// 0x004E5C10 locked pro_goal and pro_specific_challenge goals). Nothing else opens them: no points, no turning pro.
+// (rounds PROGOALS, PERSKATER) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag>
+// title="..." spendable=0|1 open_flag=<career flag> [skater_param=<goal parameter> skater_names=<global struct>]}
+// (THPS4's: pro_specific_challenge - its pro challenges -, then pro_goal - its Master goals). A goal is of the first tier
+// whose flag its registration carries, else of the main tier (0). A goal of a later tier starts locked (Objective's
+// constructor - THPS4's goal constructor 0x004E5C10 locked pro_goal and pro_specific_challenge goals) and is unlocked
+// when it was won before, or when its tier is open - the career's flag open_flag set (PortedCareer_OpenGoalTier: THPS4's
+// GoalManager_UnlockProSpecificChallenges at 90 goal points, GoalManager_TurnPro after the skater's pro challenge after
+// that, its goal_give_rewards' own steps, translated) - and, for a tier with skater_param, the goal is the skater chosen's
+// own (THPS4's pro challenges: each pro's own only, 0x004F1E70 / 0x004EBD40).
 // goal_tier: the tier of a goal by its parameters (0 without an active career or its tiers).
 [[nodiscard]] int goal_tier(script::Struct* goal_params);
-// The level's tiers opened as far as their goals allow: `initialize` - a goal won while the level runs - unlocks each
-// one as Objective::get_unlock does (its trigger made) and runs the overlay's ported_career_goal_tier_opened for each
-// tier opened (its message); else (GoalManager_LevelLoad, before the level's goals are initialized) only their locks
-// are taken off - the level's start initializes them with the others.
+// The level's tier goals given their locks as those rules say: `initialize` (a tier just opened) unlocks each as
+// Objective::get_unlock does (its trigger made); else (GoalManager_LevelLoad, before the level's goals are initialized -
+// THPS4's level load 0x004EBD40 -, or another skater chosen) their locks are taken off, or put back on a goal the rules
+// don't open (not one under way).
 void open_goal_tiers(bool initialize);
-// The game mode changed: one without is_ported_career (`ported` false) ends an active career.
+// (round PERSKATER) PortedCareer_OpenGoalTier tier=<n> (the tier and every earlier one opened, saved),
+// PortedCareer_GoalTierOpen tier=<n> (condition), PortedCareer_MarkSkaterWon skater=<name> (THPS4's
+// GoalManager_MarkProSpecificChallengeBeaten: the skater's own tier goal won, kept in the file's skater_marks).
+bool cfunc_open_goal_tier(script::Struct* params, script::Context context);
+bool cfunc_goal_tier_open(script::Struct* params, script::Context context);
+bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
+
+// (round PERSKATER) Careers kept per skater, as their source games kept them - the career entry's `per_skater`
+// {progress=0|1 stats=0|1 points_to_all=0|1 shared_flags=[..] start={<skater>={<stat>=<n> ..} ..}} (the converter's):
+//   progress=1: each skater its own career - goals won, goal points, goals beaten, rewards, cash and every flag but
+//     shared_flags (THPS3: each skater's Career, its global flags under FIRST_SHARED_GLOBAL_FLAG; those from it on - the
+//     secret levels, skaters, cheats, movies - shared, THPS3.exe 0x00420FE0). progress=0: one career for every skater
+//     (THPS4: one GoalManagerParams in a save).
+//   stats=1: each skater its own stats and stat points, a new one starting from its own (start.<skater>: the source
+//     game's roster's), else the career's `stats`; points_to_all=1: a stat point given goes to every skater (THPS4's
+//     goal_give_rewards over master_skater_list - stat_points_given).
+// The skater is the skater chosen (career_profile::current_skater): another chosen puts the last one's part aside and
+// the chosen one's in its place, both kept in the career's file (version 7 - `skater` and `skaters`).
+// skater_chosen: SelectCurrentSkater chose a skater - the career follows it.
+void skater_chosen();
+// AwardStatPoint gave the live skater `points`: in a career with points_to_all every other skater gets them too.
+void stat_points_given(int points);
+// The game mode changed: one without is_ported_career (`ported` false) ends an active career - at once in the front end;
+// in a level, with the level (level_cleanup): the career's goals, scripts and skater are the level's until its Cleanup
+// drops them, as the original's goals are (round B17FIX).
 void game_mode_changed(bool ported);
+// Cleanup (0x0059FE50) unloads the level: a career whose game mode was given up while in it ends now, before the level's
+// goals are dropped (round B17FIX).
+void level_cleanup();
 
 // (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
 // screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its
 // flag, or its unlock rule holding now - the overlay's ported_career_level_open, as the career's level list asks);
 // the goal points (THPS4's career points - per_goal - buy its levels) and, for a career with stats of its own, the stat
 // points left to spend. None without an active career or its ported_careers entry.
+// (round CAREERUI) A level's records in the career - what THPS3's level screen showed under the level (its best run's
+// score, best combo, the longest combo in tricks, the longest grind / manual / lip trick in hundredths of a second): the
+// best of every run ended in the level (PortedCareer_RecordRun at the run's end - what UpdateRecords reads for THUG2's
+// own records, kept in the career's file instead of THUG2's records).
+struct LevelRecords {
+    bool any = false;
+    int high_score = 0;
+    int best_combo = 0;
+    int longest_combo = 0;
+    int longest_grind = 0;
+    int longest_manual = 0;
+    int longest_lip = 0;
+};
 struct LevelProgress {
     std::string title;
     int goals_won = 0;
@@ -182,6 +225,67 @@ struct LevelProgress {
     // levels decide, as ported_career_price says), or the cash it is bought for (0: not a cash level).
     int points_price = 0;
     int cash_price = 0;
+    // (round CAREERUI) what the source game's level screens said of it, from the career's data:
+    //   why a closed level is closed - the goals still to win of a goals part of its rule (goals_needed), or of a part
+    //   whose levels are all competitions its medals (medals_needed - THPS3's "1 more medal needed"); the levels a
+    //   levels_open part waits for, by title (levels_first), with the source game's own words for it (locked_text -
+    //   THPS4's PreReq_message "Visit Kona and the Shipyard first."); a cash level is bought in the shop (in_shop).
+    int goals_needed = 0;
+    int medals_needed = 0;
+    std::vector<std::string> levels_first;
+    std::string locked_text;
+    bool in_shop = false;
+    //   its main goals alone (THPS4's num_am_goals - the level select's count until the skater turns pro; -1: a career
+    //   without goal tiers), a competition level's best medal (1 gold - 3 bronze, 0 none), its stat point pick-ups and
+    //   cash icons taken of those it has (the entry's stat_points / cash_icons flags), its deck taken (THPS3's deck icon:
+    //   deck_flag; deck_known false without one), its gaps found of those seen there (gaps_total 0: never visited -
+    //   THPS4's "0/??"), its records.
+    int am_goals_won = 0;
+    int am_goals_total = -1;
+    bool competition = false;
+    int medal = 0;
+    int stat_points_got = 0;
+    int stat_points_total = 0;
+    int cash_icons_got = 0;
+    int cash_icons_total = 0;
+    bool deck_known = false;
+    bool deck_got = false;
+    int gaps_found = 0;
+    int gaps_total = 0;
+    LevelRecords records;
+};
+// (round CAREERUI) A goal tier's state (its title, open, its goals won / listed over the career's levels).
+struct TierProgress {
+    std::string title;
+    bool open = false;
+    int won = 0;
+    int total = 0;
+};
+// (round CAREERUI) The skater chosen's own goal of a tier with skater_param (THPS4's pro challenge), as THPS4's level select
+// said it: the pro's name, where it is (the entry's pro_challenge.places - level_select_pro_challenge_info), the career
+// points still needed before the challenges open (pro_challenge.points - points_to_pro_challenge - less the total goal
+// points), open, won.
+struct ProChallenge {
+    bool has = false;
+    std::string pro;
+    std::string where;
+    int points_to_go = 0;
+    bool open = false;
+    bool done = false;
+};
+// (round CAREERUI) One skater of the career's roster (master_skater_list, in its order) as its progress stands: its goals
+// won of the career's non-competition goals, its medals (each competition level's title and best medal), its own tier
+// goal won (THPS4's pro challenge: 1 complete, 0 not finished, -1 a career without one or a secret skater), whether it is
+// the skater chosen. With per-skater progress each skater's own; else the career's.
+struct SkaterProgress {
+    uint32_t name = 0;
+    std::string display;
+    bool current = false;
+    bool secret = false;
+    int goals_won = 0;
+    int goals_total = 0;
+    std::vector<std::pair<std::string, int>> medals;
+    int own_goal = -1;
 };
 struct CareerProgress {
     std::string title;
@@ -192,8 +296,46 @@ struct CareerProgress {
     int cash = 0;
     bool own_stats = false;
     int stat_points_left = 0;
+    // (round CAREERUI) the skater chosen's name as the roster shows it; the total goal points (THPS4's TOTAL GOALS) and
+    // all the cash ever earned (TOTAL CASH); the goal tiers; turned pro (the last tier open - THPS4's isPro); the skater's
+    // own tier goal; every skater of the roster.
+    std::string skater;
+    int total_goal_points = 0;
+    int cash_earned = 0;
+    std::vector<TierProgress> tiers;
+    bool pro = false;
+    ProChallenge pro_challenge;
+    std::vector<SkaterProgress> skaters;
 };
 [[nodiscard]] std::optional<CareerProgress> read_progress();
+// (round CAREERUI) The active career's shop (its entry's `shop` - THPS4's secrets shop): each list's items as the shop shows
+// them - name (name2 while the money earned is short of total_cash), price, description, bought (its flag set), for sale
+// (not bought, not an empty list's line, its total_cash earned). None without a career or a shop.
+struct ShopItem {
+    std::string name;
+    int price = 0;
+    std::string description;
+    bool bought = false;
+    bool for_sale = false;
+};
+struct ShopList {
+    std::string title;
+    std::vector<ShopItem> items;
+};
+struct CareerShop {
+    std::string title;
+    std::vector<ShopList> lists;
+    int cash = 0;
+};
+[[nodiscard]] std::optional<CareerShop> read_shop();
+// (round CAREERUI) One roster skater's progress in the active career (the skater select's career lines), none without a
+// career or a skater of that name in its roster.
+[[nodiscard]] std::optional<SkaterProgress> skater_progress(uint32_t skater);
+// (round CAREERUI) PortedCareer_RecordRun - the run just ended (classic's end of run, before its menus) kept in the level's
+// records (LevelRecords): each value the best so far. False without a career or a career level loaded.
+bool cfunc_record_run(script::Struct* params, script::Context context);
+// (round CAREERUI: PortedCareer_GetCash total - the cash ever earned, THPS4's GoalManager_GetCash total: its TOTAL CASH
+// and its secret skater's $100,000 - into `cash` instead of the money held; cfunc_get_cash)
 
 // (round CAREERMENU) Career_Has item=progress | stats | reset_goals | rules (round CAREERRULES: a ported career whose entry
 // lists rules - YOUR OPTIONS' CAREER RULES) - condition: the game mode is a career with that data of its own
@@ -235,6 +377,7 @@ bool cfunc_count_won_goal(script::Struct* params, script::Context context);
 // levels list - into the script's `goal_total`; false without a career. THPS4's "got all goals" (goal_give_rewards:
 // the 190 goals THPS4 had) is checked against it: the career has fewer (its minigames aren't ported).
 bool cfunc_get_goal_total(script::Struct* params, script::Context context);
+bool cfunc_goals_won_more_than(script::Struct* params, script::Context context); // (round T3CAS5)
 // (round CAREERPHYSICS) PortedCareer_StatNames: stat_list - the stats screen's rows (the active career's own stats, else THUG2's
 // stat_names).
 bool cfunc_stat_names(script::Struct* params, script::Context context);

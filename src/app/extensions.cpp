@@ -14,6 +14,7 @@
 #include "devtools/console.h"
 #include "devtools/fps_counter.h"
 #include "devtools/demo.h"
+#include "devtools/physrec.h"
 #include "devtools/photo_mode.h"
 #include "devtools/extensions.h"
 #include "devtools/rt_check.h"
@@ -105,6 +106,7 @@ void register_extensions()
     ext::add(devtools::compare_split::extension());
     ext::add(devtools::demo::extension()); // (right after the start level: a demo starts its level at the same point of
                                            // the frame as -level does)
+    ext::add(devtools::physrec::extension()); // (round PHYSREC: a recorded THPS3 / THPS4 run replayed - devtools/physrec.h)
     ext::add(frontend::automation::extension());
     ext::add(frontend::test_view::extension());
     // (photo mode after the test views: its camera the one drawn - devtools/photo_mode.h)
@@ -148,6 +150,7 @@ void add_input_sources()
 {
     input::add_source(frontend::automation::input_source());
     input::add_source(devtools::demo::input_source());
+    input::add_source(devtools::physrec::input_source()); // (last: a physrec replay's pad replaces port 0's)
 }
 
 } // namespace app

@@ -287,7 +287,10 @@ void thps3()
     std::vector<uint32_t> levels(32, 0);
     levels[(2 * 2) + 1] = 1U << (51 - 32); // Canada's GOAL_STAT_POINT5
     // hawk (the first): flag 100 (shared) set; flag 10 not. The current skater (burnquist): 10 set, 100 not.
-    top->append_struct_ref(h("hawk"), skater(std::vector<uint32_t>(32, 0), std::vector<uint32_t>(32, 0), {0, 0, 0, 1U << 4, 0, 0, 0, 0}));
+    // (round PERSKATER: hawk has a goal of its own - Foundry's goal 2, which the current skater hasn't won)
+    std::vector<uint32_t> hawk_goals(32, 0);
+    hawk_goals[1 * 2] = 0x4U;
+    top->append_struct_ref(h("hawk"), skater(hawk_goals, std::vector<uint32_t>(32, 0), {0, 0, 0, 1U << 4, 0, 0, 0, 0}));
     top->append_struct_ref(h("burnquist"), skater(goals, levels, {1U << 10, 0, 0, 0, 0, 0, 0, 0}));
     top->put_name_key("CurrentSkater", h("burnquist"));
     std::vector<uint8_t> contents = emit(top);
@@ -329,6 +332,25 @@ void thps3()
     int value = 0;
     check(imported.stats->fetch_int_value(h("air"), &value, 0) && value == 6, "THPS3: the current skater's stats");
     check(imported.params->is_vacant(), "THPS3: no goal manager parameters");
+    // (round PERSKATER: every skater's own part - its own Career, the shared flags the first skater's)
+    check(imported.current == h("burnquist") && imported.skaters.size() == 2, "THPS3: both skaters' own parts read");
+    const career_import::SkaterImport* hawk = nullptr;
+    const career_import::SkaterImport* burnquist = nullptr;
+    for (const career_import::SkaterImport& one : imported.skaters) {
+        (one.skater == h("hawk") ? hawk : burnquist) = &one;
+    }
+    const auto part_has = [](const career_import::CareerPart* part, const char* flag) {
+        return part != nullptr && std::ranges::find(part->flags, h(flag)) != part->flags.end();
+    };
+    script::Struct* won = nullptr;
+    check(hawk != nullptr && hawk->career && hawk->goals_beaten == 1 &&
+              hawk->goals->read_sub_struct(h("foun_classic_goal_SickScore"), &won, 0),
+          "THPS3: another skater's own goals won");
+    check(part_has(hawk, "LEVEL_UNLOCKED_WAREHOUSE") && !part_has(hawk, "ported_career_open_can"),
+          "THPS3: another skater's own flags (and the shared ones)");
+    check(burnquist != nullptr && burnquist->goals_beaten == 3 && part_has(burnquist, "ported_career_open_can"),
+          "THPS3: the current skater's part is its career");
+    check(hawk != nullptr && hawk->stats->fetch_int_value(h("air"), &value, 0) && value == 6, "THPS3: another skater's stats");
     std::vector<uint8_t> untitled(file.begin() + 4, file.end());
     untitled.erase(std::remove(untitled.begin(), untitled.end(), uint8_t{0}), untitled.end());
     check(!career_import::read(spec, entry, untitled, &imported, &why), "THPS3: a file without its title refused");

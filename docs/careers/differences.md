@@ -11,6 +11,12 @@ port doesn't bring yet (listed under "Left out" - made from each career's own re
 - **One save per career**, apart from THUG2's: a career's progress (goals, points, cash, stats, unlocked levels) is
   its own file, and THUG2's progress is put aside while you play it. The career saves itself after every goal won -
   there is no "save now?" question.
+- **Progress per skater, as the source game kept it**: choosing another skater plays that skater's own part of the
+  career, and the career's file keeps every skater's. THPS3: each skater - every pro and the created skater - has its
+  own career (goals, medals, stat points, unlocked levels, its secret), while the secret levels, skaters, cheats and
+  movies unlocked are shared. THPS4: one career for every skater (goals, goal points, cash, levels bought, turning pro),
+  but each skater has its own stats - a pro starts from its own - and its own pro challenge; a stat point won goes to
+  every skater. A career saved before progress was kept per skater becomes the skater it was last played with.
 - **Your THPS3 / THPS4 save can start the career**: the career's menu offers IMPORT THPS3 SAVE / IMPORT THPS4 SAVE
   when the converted game's save is there - goals won, medals, unlocked levels, points, cash, stats, trick bindings and
   the skater chosen come over (docs/careers/save-import.md). The source game's save is only read.
@@ -104,21 +110,12 @@ lowered below its starting value either.
 - **Levels unlock exactly as in THPS4**: bought with goal points from THPS4's own level table (its costs and the levels
   that must be open first). Carnival and Chicago, which THPS4 sold for cash in its secrets shop, are sold in the
   career's level list at the shop's price.
-- **Goals unlock in tiers within each level**: main goals -> pro goals -> Master goals.
-  - *Main goals* are the level's ordinary goals.
-  - *Pro goals* are THPS4's pro-specific challenges - all of the level's, playable by any skater (THPS4 showed each
-    challenge only to the skater whose pro it was), with your own Edit Tricks: a challenge asks for every trick it
-    checks to be bound (THPS4's "You do not have all the tricks" warning names the missing ones) and its trick list
-    spells each trick from your binding (THPS4 wrote some as presses of its pro's map - Kona's Fingerflip as Up + flip).
-  - *Master goals* are THPS4's pro goals (the red-arrow goals, e.g. College's "Get all 4 Master's Lip Gaps").
-  - Winning all of a level's main goals opens its pro goals ("PRO GOALS UNLOCKED!"); winning all its pro goals opens its
-    Master goals ("MASTER GOALS UNLOCKED!"). Nothing else gates them - not the 90 goal points, not turning pro, not
-    other levels. In THPS4 the pro challenges opened at 90 goal points (only your pro's), and the Master goals - in every
-    level at once - when you won your pro's challenge after that.
-- **Pro and Master goals give no spendable goal points.** They still count as won goals - TOTAL GOALS, the 100% check,
-  each level's goals won. THPS4 reached them only after 90 points, when every level bought with points (6 levels at 8
-  points: 48) was already affordable, so their points never paced its level unlocks.
-- **There is no "turning pro"**: the career has no pro status; the tiers above replace it.
+- **Pro challenges and Master goals open as in THPS4**: at 90 goal points each skater's own pro challenges open (only
+  your pro's - the created skater has its own, "Movie Stunt Double"); winning your pro's challenge after that turns the
+  career pro and opens the Master goals (THPS4's pro goals, the red-arrow goals) in every level. Your pro challenge is
+  played with your own Edit Tricks: a challenge asks for every trick it checks to be bound (THPS4's "You do not have all
+  the tricks" warning names the missing ones) and its trick list spells each trick from your binding (THPS4 wrote some as
+  presses of its pro's map - Kona's Fingerflip as Up + flip).
 - The goal clock shows for every goal with a time limit, and RETRY LAST GOAL works for every goal, as in THPS4.
 - **"All goals" is the career's own total**: THPS4's "You beat all 190 goals" comes when every goal the career has is
   won (185 - its minigames and the tour aren't ported) and says that number.
@@ -156,6 +153,11 @@ lowered below its starting value either.
   (goal_scripts.qb's panel_message_goal...) in THPS3's own fonts, read from your THPS3 install. As in THPS3, a new
   message replaces the one in its place (its style's, or the shared one of messages without an id), so messages never
   draw over each other.
+- **Secrets are given as THPS3 gave them**: every competition's gold and all the goals give the next secret (Darth
+  Maul, Wolverine, the Warehouse, the cheats...) at the run's end, once for a pro and once more for a created skater -
+  but the career's progress is one for every skater, so the pro's secret is given once per career, not once per pro.
+- **Change Appearance locks what THPS3 locked for a pro**: the Face row (and THPS3's General page, not ported yet) can't
+  be changed on a pro skater; the pages are titled EDIT SKATER for a pro, CREATE SKATER otherwise.
 
 ### Left out
 
@@ -164,9 +166,8 @@ lowered below its starting value either.
 | Left out | Why | Where (the source game's files) |
 | --- | --- | --- |
 | the stat points' bob and the pros' named points (Possession / Demerit / Mullet... Points) | the pick-ups spin as THPS3's (Obj_RotX 90, Obj_RotZ 250) without the Obj_MoveToRelPos bob; the named points are the pros' and secret skaters' - the custom skater's are Stat Points | scripts/goal_scripts.qb Goal_STAT_POINT, Got_STAT_POINT |
-| deck icons (DECK_ICON1-3) | a deck unlock (GOAL_DECK, the skate shop's new deck), not a goal, and THUG2 has no deck unlock of the kind | scripts/goal_scripts.qb CreateDeckIcon, Goal_Deck_Icon |
 | the pro skaters' own letter lines, trick spots and pick-up sets | THPS3 picks them by its pro (SetUpSkaterDefaults, ProfileEquals trickstyle); THUG2's skaters aren't THPS3's pros - the custom skater's set and the street trick spot are used | scripts/goal_scripts.qb SetUpSkaterDefaults; StartRunScript (ProfileEquals trickstyle) |
-| pro videos, movies, secret levels and secret skaters (golds in every competition, 54 goals) | THPS3's unlockables outside the level list | scripts/goal_scripts.qb Goal_CheckProVideoUnlock, Goal_UnlockingSecrets |
+| pro videos and movies (Goal_CheckProVideoUnlock) | THPS3's unlockables outside the level list - the secrets (Goal_UnlockingSecrets: skaters, levels, cheats) are ported (round T3CAS5) | scripts/goal_scripts.qb Goal_CheckProVideoUnlock |
 <!-- careers_doc: end -->
 
 ## Skater physics

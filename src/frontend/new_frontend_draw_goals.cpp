@@ -52,6 +52,8 @@ constexpr float kProgressGap = 18.0F;
 constexpr float kHeadingRuleGap = 6.0F;  // a heading row's rule over the row's foot
 constexpr float kFigureSize = 52.0F;     // a career's figure (CASH, PRO PTS): its value
 constexpr float kFigureGap = 30.0F;
+// (round CAREERUI) the right column's notes: the skater's name, then a label / words table
+constexpr float kNotesTop = 22.0F;       // below the header's rule
 
 const char* state_word(mirror::GoalMark mark)
 {
@@ -105,7 +107,8 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
         const Style note = mono12(kMuted2);
         const float base = datum(note, f, f.get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kHeadingRuleGap - 4.0F), kTextLineHeight);
         draw_text(ctx.dl, note, f, {.x = f.get_x(kLabelX), .y = base}, row.label.c_str());
-        const float rule_y = f.get_y(top + row_h - kHeadingRuleGap);
+        // (a word-less heading - a career menu's divider - its rule through the row's middle)
+        const float rule_y = row.label.empty() ? f.get_y(mid) : f.get_y(top + row_h - kHeadingRuleGap);
         ctx.dl->AddLine(ImVec2(f.get_x(kColumnLeft), rule_y), ImVec2(f.get_x(kListRight), rule_y), get_col(kRule), 1.0F);
         return;
     }
@@ -118,7 +121,10 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
                               get_col(accent(), selected));
     }
     const bool is_won = won(row.goal);
-    const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen;
+    // (round T3CAS5: and a row that can't be chosen and has no state - a career menu's row the port doesn't run yet -
+    // looks as a locked one does)
+    const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen ||
+                      (row.goal == mirror::GoalMark::kNone && !row.focusable);
 
     const maths::Rect mark{.x0 = f.get_x(kMarkX),
                            .y0 = f.get_y(mid - (kMarkH * kHalf)),
@@ -186,10 +192,18 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
     const float label_base = datum(label, f, f.get_y(mid - (kLabelSize * kTextLineHeight * kHalf)), kTextLineHeight);
     const std::string text = fitted(label, f, row.label, label_right - f.get_x(kLabelX));
     draw_text(ctx.dl, label, f, {.x = f.get_x(kLabelX), .y = label_base}, text.c_str());
+    if (row.struck) {
+        // (round CAREERUI: THPS4's VIEW GOALS struck a won goal through - its goal_line)
+        const float line_y = f.get_y(mid) - f.current_s(1.0F);
+        const float line_right = f.get_x(kLabelX) + get_measure(label, f, text.c_str());
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(kLabelX), line_y), ImVec2(line_right, line_y + f.current_s(2.0F)),
+                              get_col(label.colour));
+    }
 }
 
 // --- a competition's screens (round C3COMP) ---
 
+constexpr float kNotesNameScale = 0.5F; // (round CAREERUI: the big name beside a career's notes)
 constexpr float kJudgeTileW = 64.0F;
 constexpr float kJudgeTileH = 64.0F;
 constexpr float kJudgeTileGap = 18.0F;
@@ -341,12 +355,15 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                                     ImVec2(f.get_x(kPanelRight + kPanelFeather), window_height),
                                     get_col(kGround, kPanelAlpha), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
                                     get_col(kGround, kPanelAlpha));
-    const std::string count = std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
-    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F},
-                                  v.goals_career_     ? text_tools::kCareerKicker
-                                  : v.goals_progress_ ? text_tools::kProgressKicker
-                                                      : text_tools::kGoalsKicker,
-                                  true, count.c_str());
+    // (round CAREERUI: a screen of its own words - the shop's - its header, no count)
+    const bool own_kicker = !v.goals_kicker_.empty();
+    const std::string count =
+        own_kicker ? std::string() : std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
+    const char* header = own_kicker           ? v.goals_kicker_.c_str()
+                         : v.goals_career_     ? text_tools::kCareerKicker
+                         : v.goals_progress_   ? text_tools::kProgressKicker
+                                               : text_tools::kGoalsKicker;
+    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F}, header, true, count.c_str());
 
     // The list (scrolled to keep the selected row in view).
     const int row_count = static_cast<int>(v.rows.size());
@@ -391,13 +408,19 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     } else if (v.goals_career_) {
         if (v.selected >= 0) {
             const mirror::Row& chosen = core::at(v.rows, v.selected);
-            if (chosen.goal != mirror::GoalMark::kLocked) {
-                hints.emplace_back(text_tools::kHintPlayGoal);
+            if (!chosen.chooses) {
+                // (a row whose key does nothing - a closed level, a GAME PROGRESS row: no key hint)
+            } else if (chosen.goal != mirror::GoalMark::kLocked) {
+                if (chosen.focusable) {
+                    hints.emplace_back(v.goals_select_hint_ ? text_tools::kHintSelect : text_tools::kHintPlayGoal);
+                }
             } else if (chosen.focusable) {
                 hints.emplace_back(chosen.cost_is_cash ? text_tools::kHintBuy : text_tools::kHintUnlock);
             }
         }
         hints.emplace_back(text_tools::kHintBack);
+    } else if (v.goals_progress_) {
+        hints.emplace_back(text_tools::kHintBack); // (round CAREERUI: GAME PROGRESS' rows choose nothing)
     } else if (v.selected >= 0) {
         hints.emplace_back(text_tools::kHintPlayGoal);
         hints.emplace_back(text_tools::kHintGoalList);
@@ -465,11 +488,26 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         }
         bottom = value_top - kKickerGap - kNoteTextSize - kCountKickerGap;
     }
-    const float name_top = big_name(ctx, v.title, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
+    // (round CAREERUI) a ported career's notes at the top of the right column: the skater, the selected row's notes,
+    // then the screen's own - the name below them smaller, so that they have the room
+    const bool has_notes = !v.career_skater_.empty() || !v.career_notes_.empty() ||
+                           (v.selected >= 0 && !core::at(v.rows, v.selected).notes.empty());
+    const float name_size = has_notes ? kLevelNameSize * kNotesNameScale : kLevelNameSize;
+    const float name_top = big_name(ctx, v.title, name_size, {.left = kSideLeft, .right = kSideRight}, bottom,
                                     {.amount = 0.0F, .colour = accent()});
-    std::string kicker = v.goals_career_     ? text_tools::kCareerKicker
-                         : v.goals_progress_ ? text_tools::kProgressKicker
-                                             : text_tools::kGoalsKicker;
+    if (has_notes) {
+        std::vector<mirror::Note> notes;
+        if (v.selected >= 0) {
+            notes = core::at(v.rows, v.selected).notes;
+        }
+        notes.insert(notes.end(), v.career_notes_.begin(), v.career_notes_.end());
+        career_notes(ctx, v.career_skater_, notes, {.left = kSideLeft, .right = kSideRight},
+                     {.x = rule + kNotesTop, .y = name_top - kKickerGap - 44.0F});
+    }
+    std::string kicker = !v.goals_kicker_.empty() ? v.goals_kicker_
+                         : v.goals_career_       ? std::string(text_tools::kCareerKicker)
+                         : v.goals_progress_     ? std::string(text_tools::kProgressKicker)
+                                                 : std::string(text_tools::kGoalsKicker);
     if (v.goals_end_run_) {
         kicker += std::string(" \xE2\x80\x94 ") + text_tools::kGoalsEndRun;
     }
@@ -557,3 +595,98 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
 }
 } // namespace internal
 } // namespace frontend::new_frontend::paint
+
+namespace frontend::new_frontend::paint::internal {
+namespace {
+// (round CAREERUI) the notes' measures (career_notes)
+constexpr float kNoteNameSize = 34.0F;
+constexpr float kNoteLineHeight = 0.95F;
+constexpr float kNoteLine = 22.0F;
+constexpr float kNoteLabels = 150.0F;
+constexpr float kNoteGroupGap = 10.0F;
+
+// `text` cut to fit `width` (window px) with an ellipsis.
+std::string note_fitted(const Style& style, const TickCycle& frame, const std::string& text, float width)
+{
+    if (get_measure(style, frame, text.c_str()) <= width) {
+        return text;
+    }
+    std::string out = text;
+    while (!out.empty() && get_measure(style, frame, (out + "...").c_str()) > width) {
+        out.pop_back();
+    }
+    return out + "...";
+}
+} // namespace
+
+// (round CAREERUI) A ported career's notes in the right column, from design y `top` down to `bottom` at most: the
+// skater the career is played with (a kicker over the name), then each note - its label in the mono labels' column, its
+// words in the body face (the accent when done, struck through when struck), a word-less note a group's heading in the
+// accent over a rule. Returns the y below the last.
+float career_notes_height(const std::vector<mirror::Note>& notes)
+{
+    float height = 0.0F;
+    for (const mirror::Note& note : notes) {
+        height += kNoteLine + (note.text.empty() ? kNoteGroupGap : 0.0F);
+    }
+    return height;
+}
+
+float career_notes(Ctx& ctx, const std::string& skater, const std::vector<mirror::Note>& notes, Band band,
+                   maths::Vec2 span)
+{
+    const TickCycle& f = *ctx.f;
+    float y = span.x;
+    const float bottom = span.y;
+    if (!skater.empty()) {
+        get_kicker(ctx, text_tools::kNotePlayingAs, {.x = band.left, .y = y + kNoteLine}, {.colour = kMuted});
+        Style name;
+        name.face = Face::kDisplay;
+        name.css = kNoteNameSize;
+        name.upper = true;
+        name.colour = kPaper;
+        y += kNoteLine;
+        draw_text(ctx.dl, name, f, {.x = f.get_x(band.left), .y = datum(name, f, f.get_y(y), kNoteLineHeight)},
+                  note_fitted(name, f, skater, f.current_s(band.right - band.left)).c_str());
+        y += (kNoteNameSize * kNoteLineHeight) + kNoteGroupGap;
+    }
+    Style words;
+    words.face = Face::kBody;
+    words.css = kBodyTextSize;
+    const Style label_style = mono12(kMuted);
+    for (const mirror::Note& note : notes) {
+        if (y + kNoteLine > bottom) {
+            break;
+        }
+        if (note.text.empty()) {
+            y += kNoteGroupGap;
+            get_kicker(ctx, note.label, {.x = band.left, .y = y + kNoteLine - 6.0F}, {.colour = accent()});
+            ctx.dl->AddRectFilled(ImVec2(f.get_x(band.left), f.get_y(y + kNoteLine - 1.0F)),
+                                  ImVec2(f.get_x(band.right), f.get_y(y + kNoteLine)), get_col(kRule));
+            y += kNoteLine;
+            continue;
+        }
+        if (note.wide) {
+            y = paragraphs(ctx, {note.text}, band, {.top = y, .lines = 3, .colour = kPaper}) + 6.0F;
+            continue;
+        }
+        draw_text(ctx.dl, label_style, f,
+                  {.x = f.get_x(band.left), .y = datum(label_style, f, f.get_y(y + 4.0F), 1.3F)},
+                  note_fitted(label_style, f, note.label, f.current_s(kNoteLabels - 8.0F)).c_str());
+        words.colour = note.done ? accent() : kPaper;
+        const float left = band.left + kNoteLabels;
+        const std::string shown = note_fitted(words, f, note.text, f.current_s(band.right - left));
+        const float base = datum(words, f, f.get_y(y + 2.0F), 1.3F);
+        draw_text(ctx.dl, words, f, {.x = f.get_x(left), .y = base}, shown.c_str());
+        if (note.struck) {
+            const float mid = f.get_y(y + 2.0F + (kBodyTextSize * 0.7F));
+            ctx.dl->AddRectFilled(ImVec2(f.get_x(left), mid),
+                                  ImVec2(f.get_x(left) + get_measure(words, f, shown.c_str()), mid + f.current_s(1.5F)),
+                                  get_col(words.colour));
+        }
+        y += kNoteLine;
+    }
+    return y;
+}
+
+} // namespace frontend::new_frontend::paint::internal

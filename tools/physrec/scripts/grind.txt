@@ -1,0 +1,7 @@
+# A grind: turned toward the rail, an ollie, triangle held over it
+10
+15 left
+12 cross
+4
+40 triangle
+60

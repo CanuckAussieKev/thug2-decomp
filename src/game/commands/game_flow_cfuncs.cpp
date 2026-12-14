@@ -48,6 +48,7 @@
 #include "game/skate/skate_module.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/point_tally.h"
+#include "game/skate/ported_career.h"
 #include "engine/script/script_startup.h"
 #include "game/goals/goal_manager.h"
 #include "engine/gfx/engine_imposters.h"
@@ -167,6 +168,7 @@ bool cfunc_cleanup(script::Struct* params, script::Context context)
 {
     const audio::continue_music::Hold keep_music; // NOT ORIGINAL - continue_music: the sound sweep leaves the song
     stubs::do_nothing(); // 0x0048C1B0
+    ported_career::level_cleanup(); // NOT ORIGINAL (round B17FIX): a career given up in this level ends with it
     goals::GoalManager* skater_info = goals::get_objective_board();
     skater_info->disengage_every_objective(false);
     skater_info->wipe_objectives();

@@ -46,6 +46,17 @@ enum class Kind : uint8_t {
 const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
                                   // "competition", "tricks", "message" ("" for None)
 
+// (round CAREERUI) One line of a career's notes in the goals screen's right column: a label and its words ("GOALS", "7 OF
+// 9"); `done` drawn in the accent, `struck` struck through (a pro challenge complete, a goal won - THPS4's strike-out),
+// a line without words a group's heading.
+struct Note {
+    std::string label;
+    std::string text;
+    bool done = false;
+    bool struck = false;
+    bool wide = false; // (no label: its words across the column, wrapped - a shop item's description)
+};
+
 // One child of the menu as read.
 struct ItemRead {
     uint32_t id = 0;
@@ -97,6 +108,7 @@ struct MenuRead {
     std::vector<std::string> extra_texts_;
     // The skater select: the selected skater's name as the original shows it (select_skater_name), the stats.
     std::string skater_name_;
+    std::vector<Note> skater_notes_; // (round CAREERUI: a ported career's progress of the skater highlighted)
     std::vector<std::pair<std::string, int>> stats; // (label, value 0-10)
     bool in_level_ = false;                         // (drawn over the game rather than over the front end)
     bool career_list_ = false;                      // (a ported career is active: its pause list is the source game's, its words stand)
@@ -184,6 +196,7 @@ struct Row {
     std::string label;
     std::string value;
     bool focusable = true;
+    bool chooses = true;     // (round CAREERUI: the key does something - a closed level that can't be bought now doesn't)
     int index = 0;           // the menu's child index
     bool adjustable = false; // Left / Right change its value (the mouse clicks its sides)
     // A slider row's track: which (ItemRead::slider_kind_, 0 none) and where the marker stands on it, 0 .. 1.
@@ -203,6 +216,8 @@ struct Row {
     std::string cost;
     bool cost_is_cash = false;
     bool heading = false;
+    std::vector<Note> notes; // (round CAREERUI: a ported career's row - what the right column says of it, selected)
+    bool struck = false;     // (round CAREERUI: struck through - a won goal in a ported career's VIEW GOALS)
     bool player = false; // (Kind::Competition: the player's row of the standings)
     std::vector<ComboPart> combo; // (Kind::Tricks: the row's key combo, empty none)
 };
@@ -249,6 +264,11 @@ struct View {
     // (Kind::Goals as a ported career's level list - round CAREERLAYOUT: selectable rows, and the career's figures)
     bool goals_career_ = false;
     std::vector<std::pair<std::string, std::string>> career_figures_;
+    // (round CAREERUI: the skater the career is played with, and the screen's own notes - the selected row's go first)
+    std::string career_skater_;
+    std::vector<Note> career_notes_;
+    std::string goals_kicker_;      // (the kicker in place of LEVELS - the shop's; "" none)
+    bool goals_select_hint_ = false; // (an open row's key selects - the shop's lists - rather than plays)
     // (Kind::Competition: its rows the standings - name, points; the heat judged (1-3), the five judges' scores and
     // which count (the three highest), the heat's points - their average -, the final results' place (0 none) and
     // whether it is them)
@@ -309,10 +329,13 @@ struct GoalRead {
     int reward = 0;
     int index = -1;       // the menu's child index (the story's list; -1: no menu - classic's)
     bool focusable = true;
+    bool chooses = true;  // (Row::chooses)
     std::string value;    // (the progress screen: shown in place of the state word - "3/9", a level's goals; "" none)
     std::string cost;     // (a career's level list: see Row::cost)
     bool cost_is_cash = false;
     bool heading = false;
+    std::vector<Note> notes; // (round CAREERUI)
+    bool struck = false;
 };
 struct GoalsRead {
     std::string level; // the level's name ("" none)
@@ -328,6 +351,10 @@ struct GoalsRead {
     // totals as figures on the screen's right - CASH, PRO PTS, STAT PTS -, each a (label, value) pair)
     bool career = false;
     std::vector<std::pair<std::string, std::string>> figures;
+    std::string skater;       // (round CAREERUI: View::career_skater_)
+    std::vector<Note> notes;  // (View::career_notes_)
+    std::string kicker;       // (View::goals_kicker_)
+    bool select_hint = false; // (View::goals_select_hint_)
 };
 View get_goals(const GoalsRead& read);
 

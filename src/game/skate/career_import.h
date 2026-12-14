@@ -36,17 +36,35 @@
 //                                             unless won);
 //   params={<career key>=<field> ...}         GoalManager_Params' fields taken (goal_points, total_goal_points, cash).
 // The skater: the save's current skater (CurrentSkater) - its stats (the career's stat names) and points_available, and
-// every source skater's key bindings and specials, by name onto THUG2's skater of that name (career_profile.h).
+// every source skater's key bindings and specials, by name onto THUG2's skater of that name (career_profile.h). (round
+// PERSKATER) And every skater's own part - its stats, and with career=skater its own career - for a career kept per
+// skater (ported_career.h).
 namespace career_import {
 
-struct Imported {
-    script::StructPtr goals = script::make_struct();   // goal id -> its saved state (goal_data's form)
-    std::vector<std::pair<uint32_t, int>> rewarded;    // the goals won (their medal - 0: none)
-    std::vector<uint32_t> flags;                       // the career's flags set
+// What a career's goal and flag bits gave: the goals won (goal_data's form), their medals, the flags set.
+struct CareerPart {
+    script::StructPtr goals = script::make_struct(); // goal id -> its saved state (goal_data's form)
+    std::vector<std::pair<uint32_t, int>> rewarded;  // the goals won (their medal - 0: none)
+    std::vector<uint32_t> flags;                     // the career's flags set
+    int goals_beaten = 0;
+};
+
+// (round PERSKATER) One source skater's own part: its career (`career` true - THPS3's career=skater: every skater's
+// Career, its shared flags the first skater's as for the current one) and its stats (both games: each skater's `info`).
+struct SkaterImport : CareerPart {
+    uint32_t skater = 0;
+    bool career = false;
+    script::StructPtr stats = script::make_struct(); // its stats and points_available (empty: none)
+};
+
+// The import: the current skater's career (THPS3) or the save's one career (THPS4) in the CareerPart fields, its stats,
+// and every skater's own part in `skaters` (the current one's too).
+struct Imported : CareerPart {
     script::StructPtr params = script::make_struct();  // goal_points / total_goal_points / cash, those the save has
     script::StructPtr stats = script::make_struct();   // the career's stats and points_available (empty: none)
     script::StructPtr profile = script::make_struct(); // {skater=<name> skaters={<name>={trick_mapping={..} specials=[..]}}}
-    int goals_beaten = 0;
+    uint32_t current = 0;                              // (round PERSKATER) the save's current skater
+    std::vector<SkaterImport> skaters;                 // (round PERSKATER)
     std::string file;
     std::vector<std::string> notes; // what was left out, for the log
 };

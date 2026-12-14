@@ -224,8 +224,44 @@ enum class EngineDifference : uint8_t {
     // animation unmirrored until the next one - a flip with no new animation turns the body round with the board
     // (the skater facing backwards on it), and the next animation's blend swings it back. engine/objects/flip_rotate.cpp.
     kFlipMirrorsPose,
+    // (round CAREERFIX) The cheats that time the skater (cheat_frame_length below): in the air (state 1) its frame times
+    // Matrix_speed while the CheatMatrix global is set or CHEAT_MATRIX is on, and times Sim_speed while CHEAT_SIM is on
+    // (THPS3.exe 0x004A8A21-0x004A8AAE, THPS4.exe 0x004C99A0-0x004C9A5D, each frame of the skater's update right after
+    // its frame length is read). THUG2's engine reads neither flag.
+    kCheatFrameTime,
+    // (round CAREERFIX) CHEAT_SLOMO: while it is on the whole game runs in slow motion at slomo_speed, and when it is off
+    // a slow motion still at slomo_speed goes back to 1 (THPS4.exe 0x004C98CE-0x004C996A: SetSlomo 0x00543DA0, then the
+    // skater's frame length 0x00543D70 - the frame times the slow motion). THUG2's engine reads no such flag.
+    kCheatSlomo,
+    // (round PHYSFIX) The skater's script runs after its trick checks (extra, queued, manual and extra grind tricks) and
+    // before the bash count and the physics: a trick its buttons queue this frame is started by the script's
+    // DoNextTrick that same frame (a manual's balance in place before the ground step brakes or pushes). THPS3.exe
+    // 0x004A8620: 0x0049B160 / 0x0049ACA0 / 0x0049AF40 / 0x0049B7E0, the script 0x00427940, the bash 0x004B4800, the
+    // state's step; THPS4.exe 0x004C8ED0: 0x004B6B70 / 0x004B66E0 / 0x004B6950 / 0x004B72E0, the script 0x00412B90, the
+    // bash 0x004D8210, the step. THUG2 runs the object's script first (GameEntity::tick_frame, 0x0045D920), then its
+    // components - Trick, then SkaterCorePhysics -, so such a trick starts a frame late. objects::MoveExecutor::tick_frame
+    // runs it (GameEntity::tick_script_late).
+    kScriptAfterTricks,
+    // (round PHYSFIX) A script's timed wait (Wait n seconds / frames - frames as n x 16.666666 ms, truncated) ends once
+    // the clock has run its length in whole ms since the wait began: at 60 Hz "Wait n frames" goes on n Updates later.
+    // THPS3.exe 0x00413830 (Wait) -> 0x00428000 (the start, 0x00409AE0: the wall clock in ms), checked by 0x00427940
+    // case 2. THUG2 counts float seconds down from the Update that set it (0x00473050): n - 1 Updates for most n.
+    // cscript.h TimedWaitRule::kSinceStart.
+    kWaitSinceStart,
+    // (round PHYSFIX) A script's timed wait counts down whole ms, each Update taking its frame time truncated to whole ms
+    // (16 at 60 Hz) - otherwise THUG2's count: "Wait 15 frames" (249 ms) goes on 15 Updates later, not 14. THPS4.exe
+    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol).
+    // cscript.h TimedWaitRule::kWholeMs.
+    kWaitWholeMs,
     kCount,
 };
+// NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
+// game timed it by its cheats (kCheatSlomo, kCheatFrameTime; `in_air`: the skater in the air state). `length` itself
+// with neither difference, so THUG2's skater is timed as the original.
+[[nodiscard]] float cheat_frame_length(float length, bool in_air);
+// NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
+// whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
+[[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).

@@ -375,6 +375,16 @@ public:
     // while suspended, and nothing more if that killed the object - then the Update of each component that isn't
     // suspended (stopping if the object dies); then at_point_.w = 1 and TELEPORTED cleared.
     void tick_frame();
+    // NOT ORIGINAL (round PHYSFIX) - an object whose script runs later in its frame than tick_frame's start: a test the
+    // game sets (null: none - every object's script first, as the original's). For an object it says yes to, tick_frame
+    // leaves the script (and own update) to a component, which calls tick_script_late at its point in the frame
+    // (a ported career's local skater: after its trick checks - career_physics.h kScriptAfterTricks).
+    using LateScriptTest = bool (*)(GameEntity* object);
+    static void set_late_script_test(LateScriptTest test);
+    [[nodiscard]] bool script_runs_late();
+    // NOT ORIGINAL - what tick_frame left to a component this frame (nothing otherwise): its script's Update and its
+    // own update, once (tick_frame runs them after the components if no component did). False: the object is dead.
+    bool tick_script_late();
     // 0x0045D990: hidden or not; when that changes, each component's conceal(hide).
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).

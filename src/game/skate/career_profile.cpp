@@ -139,8 +139,11 @@ bool read_skater(objects::RiderIdentity* profile, uint32_t skater, script::Struc
         face->mark_usable(found);
     }
     part = nullptr;
+    // (round B17FIX) The saved details over the skater's own - those the roster gave it (make_new, a lent roster): a
+    // field the roster has that a save of an older roster lacks stays the roster's. A ported career saved before its
+    // roster had every pro's details (THPS4 files from before PERSKATER: Caballero's, Campbell's and Glifberg's info
+    // without last_name) cleared them, and PlaySkaterStream copied the pro's missing last_name (strlen of null).
     if (from->read_sub_struct(kInfo, &part, 0) && part != nullptr) {
-        profile->details_params()->get_clear();
         profile->details_params()->append_structure_if_any(part);
     }
     return look_kept;

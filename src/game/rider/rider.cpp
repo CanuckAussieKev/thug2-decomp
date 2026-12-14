@@ -64,6 +64,7 @@
 #include "engine/objects/walk_lerp.h"
 #include "engine/sound/sfx.h"
 #include "game/skate/career.h"
+#include "game/skate/career_moves.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/end_run.h"
 #include "game/rider/flip_and_rotate.h"
@@ -108,6 +109,7 @@
 #include "engine/render/coll_obj.h"
 #include "game/rider/vehicle_sound.h"
 #include "engine/gfx/model.h"
+#include "engine/gfx/model_appearance.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include <gsl/pointers>
@@ -813,6 +815,8 @@ void balance_displays_off(void* score)
 
 } // namespace
 
+void Rider::set_stat_override(int index, float value) { stat_overrides_.set(index, value); }
+
 // 0x00580BE0
 void Rider::set_stats_from_profile(RiderIdentity* profile)
 {
@@ -840,6 +844,8 @@ void Rider::update_from_profile(RiderIdentity* profile)
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(core::at(manager->skater_heaps(), skater_number_));
     traits_.read_from(profile);
+    // NOT ORIGINAL (round T3CAS6): its body type as its game's Create-a-Skater names it, for ProfileEquals body_type
+    ported_career::note_body_type(skater_number_, &profile->appearance()->structure());
     if (is_local_skater() != 0U) {
         core_physics_->state()->set_flag(PoseFlag::kFlipped, traits_.goofy() ? 0 : 1);
         core::down_cast<RiderSpinAndFlip>(fetch_module(kSkaterFlipAndRotate))->apply_flip_to_anims();

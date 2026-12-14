@@ -5,6 +5,7 @@
 // run_sub_script pushes the whole state of the running level and return_from_script pops it; an interrupt is a call
 // run at once by a nested Update, marked so that its return ends that Update.
 
+#include <cmath>
 #include <cstdint>
 #include <span>
 
@@ -41,6 +42,10 @@ int game_clock() { return frame_clock::game_clock_elapsed(); }
 
 // Wait n seconds: the milliseconds as seconds (0.001f, 0x3A83126F at 0x006461D8).
 constexpr float kSecondsPerMs = 0.001F;
+// (NOT ORIGINAL, round PHYSFIX: update_career_timer's - a second in ms; half a ms in seconds, where a whole-ms clock
+// has reached the wait's length)
+constexpr double kMsPerSecond = 1000.0;
+constexpr double kHalfMs = 0.0005;
 
 // The checksum of `exception` (an event handler table element that is an exception handler).
 constexpr uint32_t kExceptionFlag = 0x80367192;
@@ -80,6 +85,10 @@ void QbScript::update_wait()
         }
         break;
     case BlockReason::kTimer: {
+        if (timed_wait_rule() != TimedWaitRule::kOriginal) {
+            update_career_timer(); // NOT ORIGINAL (round PHYSFIX - cscript.h TimedWaitRule)
+            break;
+        }
         const double frame =
             frame_clock::get_slomo_frame_seconds(); // (unrounded, as the original keeps it on the x87 stack)
         if (frame > suspend_clock_) {
@@ -119,6 +128,39 @@ void QbScript::update_wait()
     case BlockReason::kNothing:
         break;
     }
+}
+
+// NOT ORIGINAL (round PHYSFIX): a timed wait counted by a ported career's rule (cscript.h TimedWaitRule). The time
+// left stays in suspend_clock_ as seconds, as THUG2 keeps it.
+void QbScript::update_career_timer()
+{
+    if (timed_wait_rule() == TimedWaitRule::kSinceStart) {
+        // THPS3 (0x00427940 case 2): its clock in whole ms against the time the wait began - nothing has passed in
+        // the Update that set it; at a steady 60 Hz "Wait n frames" (n x 16.666666 ms, truncated) goes on n Updates
+        // later. (Its clock is the wall clock; ours the frame time, unscaled - a career runs at 60 Hz.)
+        if (suspend_clock_started_) {
+            suspend_clock_ = static_cast<float>(suspend_clock_ - frame_clock::get_frame_seconds());
+            if (suspend_clock_ < kHalfMs) {
+                suspend_reason_ = BlockReason::kNothing;
+            }
+        }
+        suspend_clock_started_ = true;
+        return;
+    }
+    // THPS4 (0x00411B60 case 2): THUG2's countdown, in whole ms - each Update takes its frame time truncated
+    // (16 ms at 60 Hz).
+    const auto frame_ms = static_cast<int64_t>(frame_clock::get_slomo_frame_seconds() * kMsPerSecond);
+    int64_t left = std::llround(static_cast<double>(suspend_clock_) * kMsPerSecond);
+    if (left < frame_ms) {
+        if (suspend_clock_started_) {
+            suspend_reason_ = BlockReason::kNothing;
+        }
+        left = 0;
+    } else {
+        left -= frame_ms;
+    }
+    suspend_clock_ = static_cast<float>(static_cast<double>(left) * kSecondsPerMs);
+    suspend_clock_started_ = true;
 }
 
 void QbScript::skip_wait()

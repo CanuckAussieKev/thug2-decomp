@@ -71,6 +71,19 @@ enum class BlockReason : uint8_t {
     kFrame = 11,       // like COUNTER, but at 0 only one such script per frame goes on (0x006F352C)
 };
 
+// NOT ORIGINAL (round PHYSFIX): how a timed wait (kTimer: Wait n seconds / frames) is counted. THUG2 counts float
+// seconds of slomo frame time (update_wait, 0x00473050). A ported career whose game counted otherwise sets its own
+// rule while it runs (game/rider/career_physics.h kWaitSinceStart / kWaitWholeMs).
+enum class TimedWaitRule : uint8_t {
+    kOriginal,   // THUG2's
+    kSinceStart, // done once the frame time since the wait began reaches its length (THPS3: the wall clock in ms,
+                 // 0x00428000 / 0x00427940 case 2 - not counted in the Update that set it)
+    kWholeMs,    // THUG2's countdown in whole milliseconds, each Update taking its frame time truncated to whole ms
+                 // (THPS4: 0x00412F70 / 0x00411B60 case 2)
+};
+void set_timed_wait_rule(TimedWaitRule rule);
+TimedWaitRule timed_wait_rule();
+
 constexpr size_t kRepeatFrameBytes = 0x10;
 constexpr size_t kRepeatFrameArgsSeenOffset = 0x8;
 constexpr size_t kRepeatFrameArgsExpectedOffset = 0x9;

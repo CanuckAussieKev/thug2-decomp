@@ -1,0 +1,49 @@
+# THPS4.exe's per-frame values the physrec recorder logs (the format: thps3.fields). Bases the hook gives: skater (ECX
+# of the skater's per-frame update 0x004C8ED0), payload (the input handler's control data as 0x004B35B0 read it),
+# global (0).
+
+base phys  = skater + 0x0634 *
+base score = skater + 0x3818 *
+base skate = 0x00AB5B48 *
+
+# the physics (0x004C8ED0: the state switch at +0x3520 runs ground 0x004BFE30, air 0x004C0B70, wall 0x004C2670, lip
+# 0x004C56E0, rail 0x004C4030; the physics record is the object at +0x634 (+0x18D*4))
+pos        phys   0x0000 vec3  0x004C8ED0 phys+0x00: the position (copied to the object's +0x40 after the step)
+vel        phys   0x0030 vec3  0x004C8ED0 phys+0x30 (y tested against the 'falling' limit; copied to +0x534)
+mat        phys   0x0040 mat3  0x004C8ED0 phys+0x40 / +0x50 / +0x60: the matrix (right, up, at)
+state      skater 0x3520 i32   0x004C8ED0 switch: 0 ground, 1 air, 2 wall, 3 lip, 4 rail
+dt         phys   0x00E0 f32   0x004C8ED0 phys+0xE0 = 0x00543D70 (frame length), Matrix / Sim speed cheats
+flipped    skater 0x33FC u8    0x004B7A70 hands +0x33FC to the model's flip (0x00479570); 0x004C8ED0's switch icon
+goofy      skater 0x0698 u8    the skater's stance (1 goofy) - 0x004CD8F0 sets it; 0x004BC790 reads it: switch is flipped == goofy
+balance    skater 0x2730 u32   the balance trick's kind (0: none): the ground step 0x004BFE30 brakes or pushes only at 0; 0x004B5CF0 clears it
+t4.nollie  skater 0x3260 u8    0x004C8ED0 +0xC98: the nollie / fakie icon
+t4.disp_mat phys  0x0080 mat3  0x004C8ED0 phys+0x80: the display matrix
+t4.land_flag skater 0x36D7 u8  0x004C8ED0: set when the air step ended on the ground this frame
+t4.frame_no skater 0x3810 i32  0x004C8ED0 +0xE04: counted each update
+t4.paused  skater 0x00DC u8    0x004C8ED0 +0x37: the update skipped (paused)
+stat.0     skater 0x34A4 f32   0x004BC5E0: stat n at +0x34A4 + 4n (-1: Skater_Default_Stats); skate +0x8D0 forces all
+stat.1     skater 0x34A8 f32
+stat.2     skater 0x34AC f32
+stat.3     skater 0x34B0 f32
+stat.4     skater 0x34B4 f32
+stat.5     skater 0x34B8 f32
+stat.6     skater 0x34BC f32
+stat.7     skater 0x34C0 f32
+stat.8     skater 0x34C4 f32
+stat.9     skater 0x34C8 f32
+stat.10    skater 0x34CC f32
+special    score  0x0060 u8    0x004BC5E0: the score object (+0x3818) +0x60 - special active (stats +bonus)
+t4.forced_stat skate 0x08D0 f32 0x004BC5E0: every stat forced unless 0
+
+# world and time
+t4.vblank_len global 0x00B1F310 f32 0x00543CA0: the frame length in vblank units (4-frame history x 0.25)
+t4.vblanks global 0x00B1F368 u32 0x00543AE0: vblanks counted (the ms clock 0x00543E40 reads it)
+t4.rand_seed global 0x005BAEB8 u32 0x00574F80: the C runtime rand()'s state
+t4.game_type skate 0x0514 cs   0x004FB320 (SetGameType)
+t4.level   skate  0x085C cs    0x004FB5A0 (RequestLevel)
+
+t4.pad     payload 0x0000 u8x24 0x004B35B0: the handler's control data (stick bytes 0/1, pressures 4-15, buttons +0x14)
+
+dump skater skater 0 0x3A00
+dump phys   phys   0 0x200
+dump score  score  0 0x200

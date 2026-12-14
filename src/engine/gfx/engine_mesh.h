@@ -63,7 +63,7 @@ private:
 constexpr std::size_t kSubMeshBoneCountOffset = 0xB0;
 constexpr std::size_t kSubMeshBoxOffset = 0x90;
 constexpr std::size_t kSubMeshHierarchyCountOffset = 0xB8;
-constexpr std::size_t kSubMeshBytes = 0xBC;
+constexpr std::size_t kSubMeshBytes = 0xC0; // (0xBC in the original: skin_version_ is ours)
 
 class SubMesh : public memory::HeapObject {
 public:
@@ -93,6 +93,14 @@ public:
     [[nodiscard]] TriMeshSource* hit_shape() const { return hit_shape_; }
     [[nodiscard]] uint32_t bone_count() const { return bone_count_; }
     void set_bone_count(uint32_t value) { bone_count_ = value; }
+    // NOT ORIGINAL - (round T3CAS2) whether its strip-break flags (bone_count_) take triangles only from the geoms added
+    // before it: a PC skin file of version kSkinOrderedRemoval (RenderModel::break_own_strips).
+    [[nodiscard]] bool removes_earlier_only() const { return skin_version_ >= kSkinOrderedRemoval; }
+    void set_skin_version(uint32_t value) { skin_version_ = value; }
+    // The skin file version whose flags remove only from earlier geoms - a ported career's Create-a-Skater part
+    // (THPS3's order: a part, as it is added, takes triangles from the parts already on the skater; THUG2's own
+    // version 2 parts take them from every part).
+    static constexpr uint32_t kSkinOrderedRemoval = 3;
     void set_hierarchy(HierarchyNode* value) { hierarchy_ = value; }
     void set_hierarchy_count(uint32_t value) { hierarchy_count_ = value; }
 
@@ -105,6 +113,7 @@ private:
     uint32_t bone_count_{0};    // +0xB0 (the PC skin file's, from version 2)
     HierarchyNode* hierarchy_{nullptr}; // +0xB4: its scene's
     uint32_t hierarchy_count_{0}; // +0xB8
+    uint32_t skin_version_{0};    // +0xBC NOT ORIGINAL - its PC skin file's version (0: none read)
     // The original's layout (checked inside the class: the members are private).
     static void check_layout()
     {

@@ -1,0 +1,739 @@
+// NOT ORIGINAL - devtools/physrec.h: the physics validation's replayer.
+
+#include "devtools/physrec.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <SDL3/SDL.h>
+
+#include "base/core/checked_index.h"
+#include "base/core/checksums.h"
+#include "base/core/down_cast.h"
+#include "base/maths/mat4.h"
+#include "base/maths/random.h"
+#include "base/maths/vec4.h"
+#include "devtools/automation.h"
+#include "engine/ext/extension.h"
+#include "engine/file/disk_files.h"
+#include "engine/gfx/screen.h"
+#include "engine/objects/entity.h"
+#include "engine/objects/rail_manager.h"
+#include "engine/pad_input/device.h"
+#include "engine/pad_input/input_source.h"
+#include "engine/script/cscript.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/qb.h"
+#include "engine/sys/stopwatch.h"
+#include "game/front_end/front_end.h"
+#include "game/front_end/start_level.h"
+#include "game/rider/balance_trick.h"
+#include "game/rider/core_physics.h"
+#include "game/rider/physics_observer.h"
+#include "game/rider/rider.h"
+#include "game/rider/rider_stat_overrides.h"
+#include "game/rider/skater_state.h"
+#include "game/skate/skate_module.h"
+#include "platform/process_flags.h"
+#include "platform/run_log.h"
+
+namespace devtools::physrec {
+
+namespace {
+
+constexpr uint32_t kSkater = 0x5B8AB877;  // Skater (the local skater's alias)
+constexpr int kRailState = 4;                     // the physics state on a rail
+constexpr uint32_t kKickSpeedStanding = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
+constexpr int kMenuSettleFrames = 60;     // the main menu runs this long before the career starts
+constexpr int kLevelSettleFrames = 120;   // skater updates in the level before the run starts
+constexpr float kPlacedDistance = 300.0F; // (x + y + z) a move in one update this long: the skater put somewhere
+constexpr int kStatCount = 16;            // (stat.0 ... as many as the recording has)
+constexpr std::size_t kValueSize = 260;
+constexpr double kFramesPerSecond = 60.0;
+constexpr int kWireBits = 16;
+constexpr int kNoPressure = -1;
+// PS2 wire order (the recording's in.buttons: 0 select, 1 L3, 2 R3, 3 start, 4 up, 5 right, 6 down, 7 left, 8 L2, 9 R2,
+// 10 L1, 11 R1, 12 triangle, 13 circle, 14 cross, 15 square) -> the control data's pressure byte.
+constexpr std::array<int, kWireBits> kPressureOf = {kNoPressure,
+                                                    kNoPressure,
+                                                    kNoPressure,
+                                                    kNoPressure,
+                                                    sio::kPressureUp,
+                                                    sio::kPressureRight,
+                                                    sio::kPressureDown,
+                                                    sio::kPressureLeft,
+                                                    sio::kPressureL2,
+                                                    sio::kPressureR2,
+                                                    sio::kPressureL1,
+                                                    sio::kPressureR1,
+                                                    sio::kPressureTriangle,
+                                                    sio::kPressureCircle,
+                                                    sio::kPressureCross,
+                                                    sio::kPressureSquare};
+constexpr int kByteBits = 8;
+constexpr uint32_t kByteMask = 0xFFU;
+
+enum class Phase { kOff, kWaitMenu, kWaitLevel, kSettle, kPlaying, kDone };
+enum class DtMode { kOriginal, kFixed };
+
+struct Recording {
+    std::string game;
+    std::string level;
+    int settle_frames = -1; // the recorder's: skater updates in the level before frame 0 (-1: not said - a hotkey run)
+    std::vector<std::string> columns;
+    std::map<std::string, int> column;
+    std::vector<std::vector<std::string>> rows;
+
+    [[nodiscard]] double value(size_t row, const char* name) const
+    {
+        const auto found = column.find(name);
+        if (found == column.end() || row >= rows.size()) {
+            return NAN;
+        }
+        const std::vector<std::string>& cells = core::at(rows, row);
+        if (static_cast<size_t>(found->second) >= cells.size()) {
+            return NAN;
+        }
+        const std::string& cell = core::at(cells, static_cast<size_t>(found->second));
+        if (cell.empty()) {
+            return NAN;
+        }
+        return std::strtod(cell.c_str(), nullptr);
+    }
+    [[nodiscard]] bool has(const char* name) const { return column.contains(name); }
+};
+
+struct State {
+    Phase phase = Phase::kOff;
+    DtMode dt = DtMode::kOriginal;
+    double segment_seconds = 0.0;
+    bool quit_at_end = false;
+    bool quit_sent = false;
+    std::string file;
+    std::string out_file;
+    Recording run;
+    int menu_frames = 0;
+    int settle = 0;
+    int settle_frames = kLevelSettleFrames; // skater updates in the level before frame 0
+    bool auto_kick = true;                  // the replay's auto kick (physrec_autokick)
+    bool player_auto_kick = false;          // the player's, put back at the end
+    maths::Vec4 last{};                     // (the skater's position at its last update, while waiting for the level)
+    bool have_last = false;
+    size_t next = 0; // the recorded frame the next skater update plays
+    int stats = 0;   // how many stat.n the recording has
+    std::string out; // ours, written when the run ends
+    bool writing = false;
+};
+
+State& state()
+{
+    static State run;
+    return run;
+}
+
+std::string from_ini(const char* key)
+{
+    std::array<char, kValueSize> value = {};
+    GetPrivateProfileStringA("debug", key, "", value.data(), static_cast<DWORD>(value.size()),
+                             game_folder_path("thug2-decomp.ini").c_str());
+    return value.data();
+}
+
+std::string option(const char* command_line_option, const char* ini_key)
+{
+    std::string value = frontend::begin_level::option_value(sys::startup_command_line(), command_line_option);
+    return value.empty() ? from_ini(ini_key) : value;
+}
+
+bool switch_on(const char* command_line_option, const char* ini_key)
+{
+    const std::string& line = sys::startup_command_line();
+    const std::string form = std::string("-") + command_line_option;
+    for (size_t at = line.find(form); at != std::string::npos; at = line.find(form, at + 1)) {
+        const size_t end = at + form.size();
+        if ((at == 0 || core::at(line, at - 1) == ' ' || core::at(line, at - 1) == '-') &&
+            (end == line.size() || core::at(line, end) == ' ' || core::at(line, end) == '"')) {
+            return true;
+        }
+    }
+    return from_ini(ini_key) == "1";
+}
+
+std::vector<std::string> split_tabs(const std::string& line)
+{
+    std::vector<std::string> cells;
+    size_t start = 0;
+    for (;;) {
+        const size_t tab = line.find('\t', start);
+        cells.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) {
+            return cells;
+        }
+        start = tab + 1;
+    }
+}
+
+// A JSON header's "<key>":"<text>" (the recorder writes no escapes in these).
+std::string header_text(const std::string& header, const char* key)
+{
+    const std::string form = std::string("\"") + key + "\":\"";
+    const size_t at = header.find(form);
+    if (at == std::string::npos) {
+        return {};
+    }
+    const size_t start = at + form.size();
+    const size_t end = header.find('"', start);
+    return header.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+bool load(const std::string& file, Recording* run, std::string* why)
+{
+    std::string text;
+    if (!fs::read_text(file, &text)) {
+        *why = "can't be read";
+        return false;
+    }
+    std::vector<std::string> lines;
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+        start = end + 1;
+    }
+    if (lines.size() < 3 || core::at(lines, 0).rfind("physrec 1", 0) != 0) {
+        *why = "isn't a physrec 1 file";
+        return false;
+    }
+    run->game = header_text(core::at(lines, 1), "game");
+    run->level = header_text(core::at(lines, 1), "level");
+    if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
+        run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
+    }
+    run->columns = split_tabs(core::at(lines, 2));
+    for (size_t i = 0; i < run->columns.size(); ++i) {
+        run->column[core::at(run->columns, i)] = static_cast<int>(i);
+    }
+    for (size_t i = 3; i < lines.size(); ++i) {
+        const std::string& line = core::at(lines, i);
+        if (!line.empty() && line.front() != '#') {
+            run->rows.push_back(split_tabs(line));
+        }
+    }
+    if (run->rows.empty() || !run->has("pos.x") || !run->has("in.buttons")) {
+        *why = "has no frames (or no pos / in.buttons columns)";
+        return false;
+    }
+    return true;
+}
+
+// The career that plays the recorded game, and its game mode (the overlay's ported_careers: THPS3's is portedclassic,
+// THPS4's portedcareer).
+struct Career {
+    const char* id;
+    const char* mode;
+};
+bool career_of(const std::string& game, Career* out)
+{
+    if (game == "THPS3") {
+        *out = {.id = "THPS3", .mode = "portedclassic"};
+        return true;
+    }
+    if (game == "THPS4") {
+        *out = {.id = "THPS4", .mode = "portedcareer"};
+        return true;
+    }
+    return false;
+}
+
+uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+bool is_script(uint32_t name)
+{
+    const script::SymbolTableEntry* symbol = script::resolve_symbol(name);
+    return (symbol != nullptr) && symbol->type() == script::QbValueKind::kScriptBody;
+}
+
+void start_career()
+{
+    State& run = state();
+    Career career{};
+    career_of(run.run.game, &career);
+    std::string level = run.run.level;
+    if (level.rfind("load_", 0) == 0 || level.rfind("Load_", 0) == 0) {
+        level = level.substr(frontend::begin_level::kLoadPrefixLength);
+    }
+    const std::string load = "Load_" + level;
+    get_log("physrec: %s's career %s (%s) in %s - PortedCareer_Begin, change_gamemode_portedcareer, "
+            "level_select_change_level",
+            run.run.game.c_str(), career.id, career.mode, load.c_str());
+    gsl::owner<script::Struct*> params = script::new_struct();
+    if (modules::Skate* skate = modules::Skate::sole()) {
+        run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
+        skate->set_auto_eject(0, run.auto_kick);
+    }
+    params->put_name_key(checksums::Name{name_hash("career")}, name_hash(career.id));
+    script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
+    params->get_clear();
+    params->put_name_key(checksums::Name{name_hash("mode")}, name_hash(career.mode));
+    script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
+                          "change_gamemode_portedcareer");
+    params->get_clear();
+    params->put_name_key(checksums::Name{name_hash("level")}, name_hash(load.c_str()));
+    script::spawn_script(name_hash("level_select_change_level"), params);
+    params->get_clear();
+    script::delete_struct(params);
+}
+
+// --- the skater ---
+
+objects::Rider* local_rider() { return core::down_cast<objects::Rider>(objects::find_object(kSkater)); }
+
+// The recorded frame's state put on the skater: position (and the last frame's, the same), velocity, the matrix's
+// right / up / at rows.
+void put_state(skater::SkaterPhysicsModule* skater, size_t row)
+{
+    const Recording& rec = state().run;
+    objects::GameEntity* entity = skater->entity();
+    const auto at = [&](const char* name) { return static_cast<float>(rec.value(row, name)); };
+    entity->at_point() = maths::Vec4{at("pos.x"), at("pos.y"), at("pos.z"), 1.0F};
+    entity->old_pos() = entity->at_point();
+    entity->vel() = maths::Vec4{at("vel.x"), at("vel.y"), at("vel.z"), 0.0F};
+    if (rec.has("mat.0.0")) {
+        std::array<char, 16> name = {};
+        for (int r = 0; r < 3; ++r) {
+            maths::Vec4& out = core::at(entity->basis_frame().row, static_cast<size_t>(r));
+            std::array<float, 3> v = {};
+            for (int c = 0; c < 3; ++c) {
+                std::snprintf(name.data(), name.size(), "mat.%d.%d", r, c);
+                core::at(v, static_cast<size_t>(c)) = at(name.data());
+            }
+            out = maths::Vec4{v[0], v[1], v[2], 0.0F};
+        }
+    }
+    // (the originals kick on their own: THPS3 always, THPS4 with its Autokick option - on in the recordings, a kick every
+    // 6 frames below the kick speed)
+    skater->set_auto_kick(state().auto_kick ? 1U : 0U);
+    // (the recorded skater's stance: which way round riding is switch - 0x0049F530 / 0x004BC790 scale by the switch
+    // stat when flipped == goofy)
+    const double goofy = rec.value(row, "goofy");
+    if (!std::isnan(goofy)) {
+        core::down_cast<objects::Rider>(entity)->traits().set_goofy(goofy != 0.0);
+    }
+    const double flipped = rec.value(row, "flipped");
+    if (!std::isnan(flipped)) {
+        skater->state()->set_flag(objects::PoseFlag::kFlipped, flipped != 0.0 ? 1U : 0U);
+    }
+}
+
+std::string state_text(skater::SkaterPhysicsModule* skater)
+{
+    objects::GameEntity* entity = skater->entity();
+    const auto vec = [](const maths::Vec4& v) {
+        std::array<char, 96> text = {};
+        std::snprintf(text.data(), text.size(), "(%.4f, %.4f, %.4f)", static_cast<double>(v.x),
+                      static_cast<double>(v.y), static_cast<double>(v.z));
+        return std::string(text.data());
+    };
+    const maths::Mat4& m = entity->basis_frame();
+    return "pos " + vec(entity->at_point()) + " vel " + vec(entity->vel()) + " right " + vec(core::at(m.row, 0)) +
+           " up " + vec(core::at(m.row, 1)) + " at " + vec(core::at(m.row, 2)) + " flipped " +
+           std::to_string(skater->state()->is_on(objects::PoseFlag::kFlipped)) + " state " +
+           std::to_string(skater->state()->cur_phase());
+}
+
+// The random streams as the original's skater update found them at that row (the recorder's rng.0-5: stream 1's add,
+// mul, value, then stream 2's), put before ours - its balance's shake draws from stream 1. Put at the end of the row
+// before's physics: whatever ours draws between then and the next row's balance tick shifts the draws.
+void put_random(size_t row)
+{
+    const Recording& r = state().run;
+    if (!r.has("rng.0") || row >= r.rows.size()) {
+        return;
+    }
+    maths::RandomStreams streams{};
+    for (size_t i = 0; i < streams.size(); ++i) {
+        const std::string name = "rng." + std::to_string(i);
+        core::at(streams, i) = static_cast<uint32_t>(r.value(row, name.c_str()));
+    }
+    maths::set_random_streams(streams);
+}
+
+void put_stats()
+{
+    State& run = state();
+    objects::Rider* rider = local_rider();
+    if (rider == nullptr) {
+        return;
+    }
+    std::array<char, 16> name = {};
+    for (int i = 0; i < run.stats; ++i) {
+        std::snprintf(name.data(), name.size(), "stat.%d", i);
+        rider->set_stat_override(i, static_cast<float>(run.run.value(0, name.data())));
+    }
+}
+
+void set_frame_length(size_t row)
+{
+    State& run = state();
+    if (run.dt != DtMode::kOriginal) {
+        frame_clock::set_slomo(1.0F);
+        return;
+    }
+    const double dt = run.run.value(row, "dt");
+    if (std::isnan(dt) || dt <= 0.0) {
+        frame_clock::set_slomo(1.0F);
+        return;
+    }
+    // (get_slomo_frame_seconds: slow motion times a 1/60 s frame as a float)
+    frame_clock::set_slomo(static_cast<float>(dt / static_cast<double>(1.0F / static_cast<float>(kFramesPerSecond))));
+}
+
+void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
+{
+    State& run = state();
+    objects::GameEntity* entity = skater->entity();
+    const objects::RiderPoseState* pose = skater->state();
+    std::string row = std::to_string(frame);
+    std::array<char, 64> text = {};
+    const auto add = [&](double value) {
+        std::snprintf(text.data(), text.size(), "\t%.9g", value);
+        row += text.data();
+    };
+    add(static_cast<double>(frame) / kFramesPerSecond);
+    for (const char* name : {"in.buttons", "in.lx", "in.ly", "in.rx", "in.ry"}) {
+        add(run.run.value(frame, name));
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            add(static_cast<double>(core::at(entity->basis_frame().row, static_cast<size_t>(r)).data()[c]));
+        }
+    }
+    const maths::Vec4& pos = entity->at_point();
+    const maths::Vec4& vel = entity->vel();
+    for (const float v : {pos.x, pos.y, pos.z, vel.x, vel.y, vel.z}) {
+        add(static_cast<double>(v));
+    }
+    add(static_cast<double>(pose->cur_phase()));
+    add(static_cast<double>(static_cast<float>(frame_clock::get_slomo_frame_seconds())));
+    add(static_cast<double>(pose->is_on(objects::PoseFlag::kFlipped)));
+    objects::Rider* rider = local_rider();
+    add(rider != nullptr && rider->traits().goofy() ? 1.0 : 0.0);
+    for (int i = 0; i < run.stats; ++i) {
+        add(rider != nullptr ? static_cast<double>(rider->fetch_tally(i)) : NAN);
+    }
+    // ours.* - our skater's own values the originals have no column for (what decides a push), for reading a difference
+    add(static_cast<double>(skater->auto_kick()));
+    add(static_cast<double>(skater->no_kick()));
+    add(skater->can_push_off() ? 1.0 : 0.0);
+    add(rider != nullptr ? rider->get_scaled_physics(kKickSpeedStanding) : NAN);
+    // (the balance kind: a checksum, written whole)
+    std::snprintf(text.data(), text.size(), "\t%u", skater->balance() != nullptr ? skater->balance()->trick() : 0U);
+    row += text.data();
+    // the rail node ground on and the next (their points; empty off a rail)
+    const objects::GrindPoint* rail = skater->rail_node();
+    const objects::GrindPoint* rail_next = rail != nullptr ? rail->succ() : nullptr;
+    for (const objects::GrindPoint* node : std::array<const objects::GrindPoint*, 2>{rail, rail_next}) {
+        for (int i = 0; i < 3; ++i) {
+            add(node != nullptr && pose->cur_phase() == kRailState ? static_cast<double>(node->at_point().data()[i]) : NAN);
+        }
+    }
+    run.out += row + '\n';
+}
+
+bool open_output()
+{
+    State& run = state();
+    std::string base = run.file;
+    const size_t dot = base.rfind(".physrec");
+    if (dot != std::string::npos) {
+        base.resize(dot);
+    }
+    run.out_file = base + (run.dt == DtMode::kOriginal ? ".ours-original.physrec" : ".ours-fixed.physrec");
+    run.out.clear();
+    run.writing = true;
+    std::array<char, kValueSize * 2> header = {};
+    std::snprintf(header.data(), header.size(),
+                  "physrec 1\n{\"format\":\"physrec\",\"version\":1,\"game\":\"THUG2\",\"replay_of\":\"%s\","
+                  "\"level\":\"%s\",\"dt\":\"%s\",\"segment\":%g}\n",
+                  run.run.game.c_str(), run.run.level.c_str(), run.dt == DtMode::kOriginal ? "original" : "fixed",
+                  run.segment_seconds);
+    run.out += header.data();
+    std::string columns = "frame\ttime\tin.buttons\tin.lx\tin.ly\tin.rx\tin.ry";
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            columns += "\tmat." + std::to_string(r) + "." + std::to_string(c);
+        }
+    }
+    columns += "\tpos.x\tpos.y\tpos.z\tvel.x\tvel.y\tvel.z\tstate\tdt\tflipped\tgoofy";
+    for (int i = 0; i < run.stats; ++i) {
+        columns += "\tstat." + std::to_string(i);
+    }
+    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z";
+    run.out += columns + '\n';
+    return true;
+}
+
+void finish(const char* why)
+{
+    State& run = state();
+    if (run.writing) {
+        run.writing = false;
+        run.out += "# end frames=" + std::to_string(run.next) + " why=" + why + '\n';
+        const fs::Written written = fs::write_text(run.out_file, run.out);
+        get_log("physrec: replay %s: %s (%zu frames, %s)", written.written && written.closed ? "saved" : "NOT SAVED",
+                run.out_file.c_str(), run.next, why);
+    }
+    frame_clock::set_slomo(1.0F);
+    if (modules::Skate* skate = modules::Skate::sole()) {
+        skate->set_auto_eject(0, run.player_auto_kick);
+    }
+    run.phase = Phase::kDone;
+}
+
+bool segment_start(size_t frame)
+{
+    const State& run = state();
+    if (run.segment_seconds <= 0.0) {
+        return false;
+    }
+    const auto every = static_cast<size_t>(std::lround(run.segment_seconds * kFramesPerSecond));
+    return every > 0 && frame % every == 0;
+}
+
+// At the end of every skater update.
+void skater_frame(skater::SkaterPhysicsModule* skater)
+{
+    State& run = state();
+    if (skater->entity() != static_cast<objects::GameEntity*>(local_rider())) {
+        return;
+    }
+    if (run.phase == Phase::kWaitLevel) {
+        // (the level is up at the update that puts the skater at the level's start - it moves further than a frame's
+        // motion can take it: the recorder's own test, tools/physrec/recorder)
+        const maths::Vec4& p = skater->entity()->at_point();
+        const bool placed =
+            run.have_last &&
+            std::fabs(p.x - run.last.x) + std::fabs(p.y - run.last.y) + std::fabs(p.z - run.last.z) > kPlacedDistance;
+        run.last = p;
+        run.have_last = true;
+        if (!placed) {
+            return;
+        }
+        run.phase = Phase::kSettle;
+        run.settle = 0;
+        get_log(
+            "physrec: the skater is put at the level's start (%.1f, %.1f, %.1f) (the recording's frame 0, %d updates "
+            "later: %.1f, %.1f, %.1f)",
+            static_cast<double>(p.x), static_cast<double>(p.y), static_cast<double>(p.z), run.settle_frames,
+            run.run.value(0, "pos.x"), run.run.value(0, "pos.y"), run.run.value(0, "pos.z"));
+        return;
+    }
+    if (run.phase == Phase::kSettle) {
+        if (++run.settle < run.settle_frames) {
+            return;
+        }
+        if (!open_output()) {
+            run.phase = Phase::kDone;
+            return;
+        }
+        get_log("physrec: ours before the run: %s", state_text(skater).c_str());
+        put_stats();
+        put_state(skater, 0);
+        get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
+        {
+            // (the skater's components updated after its physics, in order - their kind checksums)
+            std::string after;
+            for (const objects::ObjectModule* c = skater->following(); c != nullptr; c = c->following()) {
+                std::array<char, 16> tag = {};
+                std::snprintf(tag.data(), tag.size(), " %08X", c->kind_tag());
+                after += tag.data();
+            }
+            get_log("physrec: components after SkaterCorePhysics:%s", after.c_str());
+        }
+        write_row(skater, 0);
+        put_random(1);
+        run.next = 1;
+        set_frame_length(1);
+        run.phase = Phase::kPlaying;
+        get_log("physrec: playing %zu frames of %s (%s), dt %s", run.run.rows.size(), run.file.c_str(),
+                run.run.game.c_str(), run.dt == DtMode::kOriginal ? "the original's" : "fixed 1/60 s");
+        return;
+    }
+    if (run.phase != Phase::kPlaying) {
+        return;
+    }
+    const size_t frame = run.next;
+    if (segment_start(frame)) {
+        // (the segment starts again from the original's state: its first frame is the original's, the differences
+        // after it the segment's own - compare.ts --segment)
+        get_log("physrec: segment at frame %zu - ours was %s", frame, state_text(skater).c_str());
+        put_state(skater, frame);
+    }
+    write_row(skater, frame);
+    if (frame <= 3) {
+        get_log("physrec: ours after frame %zu: %s", frame, state_text(skater).c_str());
+    }
+    put_stats();
+    run.next = frame + 1;
+    put_random(run.next);
+    if (run.next >= run.run.rows.size()) {
+        finish("the recording ended");
+        return;
+    }
+    set_frame_length(run.next);
+}
+
+// Port 0's control data: the recorded frame's pad.
+void port_polled(input::PortPoll& poll)
+{
+    const State& run = state();
+    if (poll.port != 0 || run.phase != Phase::kPlaying || run.next >= run.run.rows.size() ||
+        poll.data.size() <= static_cast<size_t>(sio::kPressureR2) || !frontend::automation::online_refusal().empty()) {
+        return;
+    }
+    const auto wire = static_cast<uint32_t>(run.run.value(run.next, "in.buttons"));
+    const auto stick = [&](const char* name) {
+        const double v = run.run.value(run.next, name);
+        return static_cast<uint8_t>(std::isnan(v) ? 0x80 : static_cast<int>(v));
+    };
+    std::span<uint8_t> data = poll.data;
+    // (while the sources are read a button's bit is set while it is down - the device inverts the bytes after them:
+    // engine/pad_input/device.cpp)
+    data[sio::kControlButtonsHigh] = static_cast<uint8_t>(wire & kByteMask);
+    data[sio::kControlButtonsLow] = static_cast<uint8_t>((wire >> kByteBits) & kByteMask);
+    data[sio::kControlRightStickX] = stick("in.rx");
+    data[sio::kControlRightStickY] = stick("in.ry");
+    data[sio::kControlLeftStickX] = stick("in.lx");
+    data[sio::kControlLeftStickY] = stick("in.ly");
+    for (int bit = 0; bit < kWireBits; ++bit) {
+        const int pressure = core::at(kPressureOf, static_cast<size_t>(bit));
+        if (pressure != kNoPressure) {
+            data[static_cast<size_t>(pressure)] =
+                (wire & (1U << static_cast<unsigned>(bit))) != 0U ? static_cast<uint8_t>(sio::kFullPressure) : 0;
+        }
+    }
+    poll.connected = true;
+}
+
+void prepare()
+{
+    State& run = state();
+    run.file = option("physrec", "physrec_replay");
+    if (run.file.empty()) {
+        return;
+    }
+    const std::string dt = option("physrec-dt", "physrec_dt");
+    run.dt = dt == "fixed" ? DtMode::kFixed : DtMode::kOriginal;
+    const std::string segment = option("physrec-segment", "physrec_segment");
+    run.segment_seconds = segment.empty() ? 0.0 : std::strtod(segment.c_str(), nullptr);
+    run.quit_at_end = switch_on("physrec-quit", "physrec_quit");
+    const std::string settle = option("physrec-settle", "physrec_settle");
+    run.auto_kick = option("physrec-autokick", "physrec_autokick") != "0";
+    std::string why;
+    if (!load(run.file, &run.run, &why)) {
+        get_log("physrec: %s %s - no replay", run.file.c_str(), why.c_str());
+        return;
+    }
+    Career career{};
+    if (!career_of(run.run.game, &career)) {
+        get_log("physrec: %s was recorded in \"%s\" - only THPS3 / THPS4 recordings are replayed", run.file.c_str(),
+                run.run.game.c_str());
+        return;
+    }
+    // (frame 0 as many skater updates into the level as the recorder's - the two games start the level at the same
+    // point; at least one)
+    run.settle_frames = !settle.empty()              ? std::atoi(settle.c_str())
+                        : run.run.settle_frames >= 0 ? run.run.settle_frames
+                                                     : kLevelSettleFrames;
+    run.settle_frames = std::max(run.settle_frames, 1);
+    for (run.stats = 0; run.stats < kStatCount; ++run.stats) {
+        if (!run.run.has(("stat." + std::to_string(run.stats)).c_str())) {
+            break;
+        }
+    }
+    if (run.stats > static_cast<int>(objects::kStatOverrideCount)) {
+        // (THPS4 has 11 stats; the skater's overrides hold 10)
+        get_log("physrec: the recording has %d stats - the skater's first %d set (stat.%d on not compared)", run.stats,
+                static_cast<int>(objects::kStatOverrideCount), static_cast<int>(objects::kStatOverrideCount));
+        run.stats = static_cast<int>(objects::kStatOverrideCount);
+    }
+    skater::physics_observer::set(&skater_frame);
+    run.phase = Phase::kWaitMenu;
+    get_log("physrec: %s - %zu frames of %s in %s, dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
+            run.run.game.c_str(), run.run.level.c_str(), dt == "fixed" ? "fixed" : "original", run.segment_seconds,
+            run.quit_at_end ? ", quits at the end" : "");
+}
+
+void menu_tick(modules::FrontEnd* front_end)
+{
+    State& run = state();
+    if (run.phase == Phase::kWaitMenu) {
+        const bool menu = render::current_level() == 0 && !(front_end != nullptr && front_end->is_paused()) &&
+                          is_script(name_hash("main_menu_skate_now"));
+        run.menu_frames = menu ? run.menu_frames + 1 : 0;
+        if (run.menu_frames >= kMenuSettleFrames) {
+            run.phase = Phase::kWaitLevel;
+            start_career();
+        }
+        return;
+    }
+    if (run.phase == Phase::kDone && run.quit_at_end && !run.quit_sent) {
+        run.quit_sent = true;
+        get_log("physrec: done - quitting");
+        SDL_Event event = {};
+        event.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&event);
+    }
+}
+
+class PhysrecExtension final : public ext::Extension {
+public:
+    void prepare_input() override { prepare(); }
+    void menu_frame(modules::FrontEnd* front_end, bool /*game_owned*/) override { menu_tick(front_end); }
+    bool draws_unfocused() override { return state().phase != Phase::kOff && state().phase != Phase::kDone; }
+    bool holds_quit() override
+    {
+        if (state().phase == Phase::kPlaying) {
+            finish("the game was closed");
+        }
+        return false;
+    }
+};
+
+class PhysrecSource final : public input::Source {
+public:
+    void poll_port(input::PortPoll& poll) override { port_polled(poll); }
+};
+
+} // namespace
+
+ext::Extension& extension()
+{
+    static PhysrecExtension physrec;
+    return physrec;
+}
+
+input::Source& input_source()
+{
+    static PhysrecSource source;
+    return source;
+}
+
+} // namespace devtools::physrec

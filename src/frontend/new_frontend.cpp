@@ -654,8 +654,12 @@ mirror::Policy mirror_policy()
 {
     mirror::Policy policy;
     const std::string mode = game_screens::active_ruleset_label();
+    // (round T3CAS4: Create-a-Skater is up while its page tabs are - mainmenu_cas.qb build_cas_category_menu makes
+    // cas_category_anchor with the CAS skater and camera, its exits take it away: its skater is seen through the
+    // menus, as in every Create-a-mode, not covered by the front end's art)
     policy.editor = menu_mirror().left_original_ != nullptr || mode == "parkeditor" || mode == "creategoals" ||
-                    script_integer("in_cat_preview_mode") == 1;
+                    script_integer("in_cat_preview_mode") == 1 ||
+                    game_screens::get_find(name_hash("cas_category_anchor")) != nullptr;
     return policy;
 }
 
@@ -759,6 +763,11 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
     mirror::GoalsRead goals;
     goals.level = goals::view::level_name();
     goals.in_level = read.in_level_;
+    const std::optional<ported_career::CareerProgress> in_career = ported_career::read_progress();
+    const bool career = in_career.has_value();
+    if (career) {
+        goals.skater = in_career->skater;
+    }
     for (size_t i = 0; i < list.rows.size(); ++i) {
         const mirror::Row& row = core::at(list.rows, i);
         mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kNone, .reward = 0, .index = row.index,
@@ -769,6 +778,17 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
                 goal.mark = goal_mark(line->state);
                 goal.reward = line->reward;
                 goal.value = replay_value(*line);
+                if (career) {
+                    // (round CAREERUI: THPS4's VIEW GOALS - each goal's record, a won one struck through)
+                    const std::string record = line->record.empty() ? "N/A" : line->record;
+                    goal.notes.push_back({.label = text_tools::kNoteRecord,
+                                          .text = record,
+                                          .done = line->state == goals::view::GoalState::kWon});
+                    goal.struck = line->state == goals::view::GoalState::kWon;
+                    if (goal.struck && !line->record.empty() && line->record != "N/A" && goal.value.empty()) {
+                        goal.value = line->record;
+                    }
+                }
             }
         }
         if (std::cmp_equal(list.selected, i)) {
@@ -788,7 +808,9 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
 // shows them - the levels that can be played or still lie ahead in the career's order, then the closed ones bought with
 // cash. Drawn as the goals screen's list with its selection: each level its goals won / listed, or - closed - the lock and
 // its cost; the career's totals (pro pts, cash) on the right. The items keep the keys (play, unlock, buy); a level's data
-// is the career's (ported_career::read_progress), found by its title, the item's words.
+// is the career's (ported_career::read_progress), found by its title, the item's words. (round T3CAS4) In the front end
+// its game's own career menu rows follow (Change Appearance, Edit Tricks... - the overlay's ported_career_menu_rows): no
+// level's state.
 std::string upper_ascii(std::string text)
 {
     for (char& c : text) {
@@ -797,7 +819,181 @@ std::string upper_ascii(std::string text)
     return text;
 }
 
-mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& list)
+// (round CAREERUI) What the right column says of a career's level (the source games' level screens - THPS3's: goals
+// completed, deck, stat points, records, the medal; THPS4's level select and game progress: goals - the main ones until
+// the skater turns pro -, gaps, cash icons) and, closed, why - in the source game's words.
+std::string count_of(int got, int total) { return std::to_string(got) + "/" + std::to_string(total); }
+
+std::string secs(int hundredths)
+{
+    const int part = hundredths % 100;
+    return std::to_string(hundredths / 100) + (part < 10 ? ".0" : ".") + std::to_string(part) + " " +
+           text_tools::kNoteSecs;
+}
+
+// THPS3's "1 more goal needed" / "%d more goals needed" (`what`: goal, medal)
+std::string plural_needed(int n, const char* what)
+{
+    return n == 1 ? std::string("1 more ") + what + " needed"
+                  : std::to_string(n) + " more " + what + "s needed";
+}
+
+std::vector<mirror::Note> level_notes(const ported_career::CareerProgress& career,
+                                      const ported_career::LevelProgress& level)
+{
+    std::vector<mirror::Note> notes;
+    if (!level.open) {
+        // (THPS3's cassette menu: "1 more goal needed", "%d more goals needed", the medals' the same; THPS4's level select:
+        // the level's PreReq_message, "Buy this level in the secrets shop.", "%i Pro Points to unlock the next level")
+        if (level.goals_needed > 0) {
+            notes.push_back({.label = text_tools::kNoteLocked,
+                             .text = plural_needed(level.goals_needed, "goal")});
+        }
+        if (level.medals_needed > 0) {
+            notes.push_back({.label = notes.empty() ? text_tools::kNoteLocked : "",
+                             .text = plural_needed(level.medals_needed, "medal")});
+        }
+        if (!level.levels_first.empty()) {
+            std::string first = level.locked_text;
+            if (first.empty()) {
+                for (const std::string& title : level.levels_first) {
+                    first += (first.empty() ? "Open " : " + ") + title;
+                }
+            }
+            notes.push_back({.label = notes.empty() ? text_tools::kNoteLocked : "", .text = first});
+        }
+        if (level.in_shop) {
+            notes.push_back(
+                {.label = notes.empty() ? text_tools::kNoteLocked : "", .text = text_tools::kNoteBuyInShop});
+        } else if (level.points_price > 0 && level.levels_first.empty()) {
+            notes.push_back({.label = notes.empty() ? text_tools::kNoteLocked : "",
+                             .text = std::to_string(level.points_price) + " " + text_tools::kNoteProPointsNext});
+        }
+        // (a label-less line goes on under the one above: its label is the first's)
+        for (mirror::Note& note : notes) {
+            if (note.label.empty()) {
+                note.label = " ";
+            }
+        }
+    }
+    if (level.am_goals_total >= 0) {
+        const bool full = career.pro;
+        notes.push_back({.label = text_tools::kNoteGoals,
+                         .text = full ? count_of(level.goals_won, level.goals_total)
+                                      : count_of(level.am_goals_won, level.am_goals_total)});
+    } else if (level.goals_total > 0) {
+        notes.push_back({.label = text_tools::kNoteGoals,
+                         .text = std::to_string(level.goals_won) + " " + text_tools::kNoteOf + " " +
+                                 std::to_string(level.goals_total),
+                         .done = level.goals_won == level.goals_total});
+    }
+    if (level.competition) {
+        static constexpr std::array<const char*, 4> kMedals = {text_tools::kNoteNone, text_tools::kNoteGold,
+                                                               text_tools::kNoteSilver, text_tools::kNoteBronze};
+        notes.push_back({.label = text_tools::kNoteMedal,
+                         .text = core::at(kMedals, static_cast<size_t>(std::clamp(level.medal, 0, 3))),
+                         .done = level.medal > 0});
+    }
+    if (level.stat_points_total > 0) {
+        notes.push_back({.label = text_tools::kNoteStatPoints,
+                         .text = std::to_string(level.stat_points_got) + " " + text_tools::kNoteOf + " " +
+                                 std::to_string(level.stat_points_total),
+                         .done = level.stat_points_got == level.stat_points_total});
+    }
+    if (level.deck_known) {
+        notes.push_back({.label = text_tools::kNoteDeck,
+                         .text = level.deck_got ? text_tools::kNoteYes : text_tools::kNoteNo,
+                         .done = level.deck_got});
+    }
+    if (level.cash_icons_total > 0) {
+        notes.push_back({.label = text_tools::kNoteCashIcons,
+                         .text = count_of(level.cash_icons_got, level.cash_icons_total),
+                         .done = level.cash_icons_got == level.cash_icons_total});
+    }
+    if (career.has_cash || level.gaps_total > 0) {
+        // (THPS4's game progress: "0/??" for a level never visited)
+        notes.push_back({.label = text_tools::kNoteGaps,
+                         .text = level.gaps_total > 0 ? count_of(level.gaps_found, level.gaps_total) : "0/??",
+                         .done = level.gaps_total > 0 && level.gaps_found == level.gaps_total});
+    }
+    if (level.records.any) {
+        notes.push_back({.label = text_tools::kNoteRecords});
+        notes.push_back({.label = text_tools::kNoteHighScore, .text = std::to_string(level.records.high_score)});
+        notes.push_back({.label = text_tools::kNoteBestCombo, .text = std::to_string(level.records.best_combo)});
+        // (round CAREERFIX) THPS3's "Longest combo %3.2f secs": its record is the most tricks in a combo, shown as
+        // hundredths of a second - as THPS3 showed it
+        notes.push_back({.label = text_tools::kNoteLongestCombo, .text = secs(level.records.longest_combo)});
+        notes.push_back({.label = text_tools::kNoteLongestGrind, .text = secs(level.records.longest_grind)});
+        notes.push_back({.label = text_tools::kNoteLongestManual, .text = secs(level.records.longest_manual)});
+        notes.push_back({.label = text_tools::kNoteLongestLip, .text = secs(level.records.longest_lip)});
+    }
+    return notes;
+}
+
+// The career's own notes: the skater's pro challenge as THPS4's level select said it, the goal tiers' state.
+std::vector<mirror::Note> career_notes_of(const ported_career::CareerProgress& career)
+{
+    std::vector<mirror::Note> notes;
+    if (career.pro_challenge.has || !career.tiers.empty()) {
+        notes.push_back({.label = text_tools::kNoteCareer});
+    }
+    const ported_career::ProChallenge& pro = career.pro_challenge;
+    if (pro.has) {
+        mirror::Note line{.label = text_tools::kNoteProChallenge};
+        if (pro.done) {
+            line.text = pro.pro + text_tools::kNoteProChallengeOf;
+            line.done = true;
+            line.struck = true;
+        } else if (pro.open) {
+            line.text = pro.where.empty() ? std::string(text_tools::kNoteOpen) : pro.where;
+            line.done = true;
+        } else {
+            line.text = std::to_string(pro.points_to_go) + " " + text_tools::kNoteProPointsToUnlock;
+        }
+        notes.push_back(std::move(line));
+    }
+    if (!career.tiers.empty()) {
+        notes.push_back({.label = text_tools::kNoteStatus,
+                         .text = career.pro ? text_tools::kNotePro : text_tools::kNoteAmateur,
+                         .done = career.pro});
+        for (const ported_career::TierProgress& tier : career.tiers) {
+            notes.push_back({.label = tier.title,
+                             .text = tier.open ? text_tools::kNoteOpen : text_tools::kGoalLocked,
+                             .done = tier.open});
+        }
+    }
+    return notes;
+}
+
+// (round CAREERUI) The roster's skaters' progress as notes - THPS4's game progress' pro challenges ("Complete" / "Not
+// Finished", the secret skaters left out) or THPS3's (goals and medals).
+std::vector<mirror::Note> skaters_notes(const ported_career::CareerProgress& career)
+{
+    std::vector<mirror::Note> notes;
+    for (const ported_career::SkaterProgress& one : career.skaters) {
+        if (one.secret) {
+            continue;
+        }
+        if (one.own_goal >= 0) {
+            notes.push_back({.label = one.display,
+                             .text = one.own_goal == 1 ? text_tools::kNoteComplete : text_tools::kNoteNotFinished,
+                             .done = one.own_goal == 1});
+        }
+    }
+    return notes;
+}
+
+// The overlay's newfe_ported_career_menu (vmenu newfe_ported_career_vmenu) and (round CAREERUI) its GAME PROGRESS
+// (newfe_ported_progress_vmenu): one item per level, in the order the list shows them - the levels that can be played or
+// still lie ahead in the career's order, then the closed ones bought with cash. Drawn as the goals screen's list with its
+// selection: each level its goals won / listed, or - closed - the lock and its cost; the career's totals (pro pts, cash)
+// on the right, over the skater it is played with and what the source game's level screens said of the selected level
+// (level_notes) and of the career (career_notes_of). The items keep the keys (play, unlock, buy); a level's data is the
+// career's (ported_career::read_progress), found by its title, the item's words. (round T3CAS4) In the front end its
+// game's own career menu rows follow (Change Appearance, Edit Tricks... - the overlay's ported_career_menu_rows): no
+// level's state. GAME PROGRESS' rows choose nothing; its last, PRO CHALLENGES (a career whose goal tier is each
+// skater's own), lists every pro's.
+mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& list, bool progress_screen)
 {
     // (read every frame: the career's figures are its own state, read as it is - what its level scripts decide is made
     // again only when their inputs change, in ported_career::read_progress)
@@ -810,12 +1006,24 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
     out.level = career.title;
     out.in_level = read.in_level_;
     out.progress = true;
-    out.career = true;
-    if (career.per_goal > 0) {
-        out.figures.emplace_back(text_tools::kCareerProPts, std::to_string(career.goal_points));
-    }
-    if (career.has_cash) {
-        out.figures.emplace_back(text_tools::kCareerCash, "$" + std::to_string(career.cash));
+    out.career = !progress_screen;
+    out.skater = career.skater;
+    out.notes = career_notes_of(career);
+    if (progress_screen) {
+        // (THPS4's game progress: TOTAL GOALS - its goal points -, TOTAL CASH - all it earned)
+        if (career.per_goal > 0) {
+            out.figures.emplace_back(text_tools::kNoteTotalGoals, std::to_string(career.total_goal_points));
+        }
+        if (career.has_cash) {
+            out.figures.emplace_back(text_tools::kNoteTotalCash, "$" + std::to_string(career.cash_earned));
+        }
+    } else {
+        if (career.per_goal > 0) {
+            out.figures.emplace_back(text_tools::kCareerProPts, std::to_string(career.goal_points));
+        }
+        if (career.has_cash) {
+            out.figures.emplace_back(text_tools::kCareerCash, "$" + std::to_string(career.cash));
+        }
     }
     if (career.own_stats && career.stat_points_left > 0) {
         out.figures.emplace_back(text_tools::kCareerStatPts, std::to_string(career.stat_points_left));
@@ -831,7 +1039,25 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         return list;
     }
     bool cash_group = false;
+    // (round T3CAS5: a word-less item that can't be chosen - the career menu's divider, its source game's "-------" -
+    // isn't a row of the list's view, which leaves decorations out: it comes back from the menu's items as a heading
+    // with no words, its rule drawn where it stands)
+    int next_item = 0;
+    const auto dividers_before = [&read, &next_item, &out](int item) {
+        for (; next_item < item && std::cmp_less(next_item, read.items.size()); ++next_item) {
+            const mirror::ItemRead& it = core::at(read.items, static_cast<size_t>(next_item));
+            const bool wordless = std::ranges::all_of(it.texts, [](const std::string& t) { return t.empty(); });
+            if (!it.focusable && wordless) {
+                out.goals.push_back({.text = "", .mark = mirror::GoalMark::kNone, .reward = 0, .index = -1,
+                                     .focusable = false, .heading = true});
+            }
+        }
+        next_item = std::max(next_item, item + 1);
+    };
     for (const mirror::Row& row : list.rows) {
+        if (row.index >= 0) {
+            dividers_before(row.index);
+        }
         const ported_career::LevelProgress* level = nullptr;
         for (const ported_career::LevelProgress& candidate : career.levels) {
             if (upper_ascii(candidate.title) == upper_ascii(row.label)) {
@@ -843,9 +1069,10 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         if (level) {
             out.won += level->goals_won;
             out.total += level->goals_total;
+            goal.notes = level_notes(career, *level);
             if (!level->open) {
                 goal.mark = mirror::GoalMark::kLocked;
-                if (level->cash_price > 0) {
+                if (level->cash_price > 0 && !level->in_shop) {
                     goal.cost = "$" + std::to_string(level->cash_price);
                     goal.cost_is_cash = true;
                     if (!cash_group) {
@@ -856,89 +1083,134 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
                 } else if (level->points_price > 0) {
                     goal.cost = std::to_string(level->points_price) + " " + text_tools::kCareerCostPoints;
                 }
+                // (the overlay makes a closed level a row to highlight; only one that can be bought now is chosen)
+                goal.chooses = (goal.cost_is_cash && career.cash >= level->cash_price) ||
+                               (!goal.cost_is_cash && level->points_price > 0 &&
+                                career.goal_points >= level->points_price);
             } else {
                 goal.value = std::to_string(level->goals_won) + "/" + std::to_string(level->goals_total);
                 if (level->goals_total > 0 && level->goals_won == level->goals_total) {
                     goal.mark = mirror::GoalMark::kWon;
                 }
             }
+        } else if (progress_screen && row.focusable) {
+            // (GAME PROGRESS' PRO CHALLENGES: every pro's own challenge on the right)
+            goal.mark = mirror::GoalMark::kNone;
+            goal.notes = skaters_notes(career);
+            int complete = 0;
+            int listed = 0;
+            for (const ported_career::SkaterProgress& one : career.skaters) {
+                if (!one.secret && one.own_goal >= 0) {
+                    ++listed;
+                    complete += one.own_goal == 1 ? 1 : 0;
+                }
+            }
+            goal.value = count_of(complete, listed);
+        } else {
+            // (round T3CAS4: a row of its game's own career menu after the levels - Change Appearance, Edit Tricks...
+            // - no level's state; its divider, a word-less row, a gap)
+            goal.mark = mirror::GoalMark::kNone;
+            goal.heading = !row.focusable && row.label.empty();
         }
         if (std::cmp_equal(list.selected, &row - list.rows.data())) {
             out.selected = static_cast<int>(out.goals.size());
         }
         out.goals.push_back(std::move(goal));
     }
+    // (round B17FIX) The career's count, as the skater select's: its levels' goals and the skater's own goal of a tier
+    // each skater has his own of (THPS4's TOTAL GOALS n / 190 - its levels' 21 each and the skater's pro challenge); a
+    // level's row stays the level's own count (THPS4's num_goals).
+    if (career.pro_challenge.has) {
+        ++out.total;
+        out.won += career.pro_challenge.done ? 1 : 0;
+    }
     mirror::View view = mirror::get_goals(out);
     view.key = list.key;
-    log_goals("career list", view);
+    if (progress_screen) {
+        view.goals_career_ = false; // (no keys of its own: its rows choose nothing)
+    }
+    log_goals(progress_screen ? "career progress" : "career list", view);
     return view;
 }
 
-// --- a ported career's GAME PROGRESS (round CAREERMENU) ---
+// --- (round CAREERUI) a ported career's shop: THPS4's secrets shop ---
 
-// Its screen (the overlay's ported_career_progress_menu_create - YOUR OPTIONS' GAME PROGRESS in a ported career): a bare
-// root, ported_progress_root, whose pad handlers go back to YOUR OPTIONS. Drawn as the goals screen: the career's title,
-// each of its levels with its goals won / listed (LOCKED while closed), its points; the count its goals won.
-bool ported_progress_up() { return game_screens::get_find(name_hash("ported_progress_root")) != nullptr; }
-
-// (read once while it is up: a level's open test runs the overlay's script)
-std::optional<mirror::View>& ported_progress_shown()
+// The overlay's ported_career_shop (newfe_ported_shop_vmenu: the shop's lists, then Done) and ported_career_shop_list
+// (newfe_ported_shop_list_vmenu: a list's items, in order - bought ones and an empty list's line not focusable). Drawn as
+// the goals screen: each item with its price in the cost column (a closed row: the key buys), DONE once bought; the
+// highlighted one's description on the right; the cash in hand as the career's figure. The items keep the keys (the
+// overlay's dialogs: "Buy this item?", "You don't have enough Cash!").
+mirror::View shop_view(const mirror::MenuRead& read, const mirror::View& list, bool items)
 {
-    static core::NoDestroy<std::optional<mirror::View>> shown;
-    return shown.get();
-}
-
-mirror::View ported_progress_view()
-{
-    std::optional<mirror::View>& shown = ported_progress_shown();
-    // (the cash can change while it is up: the debug key - round C4POLISH)
-    static int s_cash = 0;
-    if (shown && s_cash != ported_career::career_cash()) {
-        shown.reset();
+    const std::optional<ported_career::CareerShop> shop = ported_career::read_shop();
+    if (!shop) {
+        return list;
     }
-    s_cash = ported_career::career_cash();
-    if (shown) {
-        return *shown;
-    }
-    mirror::GoalsRead read;
-    read.progress = true;
-    read.in_level = true;
-    if (const std::optional<ported_career::CareerProgress> career = ported_career::read_progress()) {
-        read.level = career->title;
-        for (const ported_career::LevelProgress& level : career->levels) {
-            mirror::GoalMark mark = mirror::GoalMark::kOpen;
-            if (!level.open) {
-                mark = mirror::GoalMark::kLocked;
-            } else if (level.goals_total > 0 && level.goals_won == level.goals_total) {
-                mark = mirror::GoalMark::kWon;
+    mirror::GoalsRead out;
+    out.level = shop->title;
+    out.in_level = read.in_level_;
+    out.career = true;
+    out.kicker = text_tools::kShopKicker;
+    out.select_hint = true;
+    out.figures.emplace_back(text_tools::kCareerCash, "$" + std::to_string(shop->cash));
+    // (the list shown: the one whose items are the rows, by name in order)
+    const ported_career::ShopList* shown = nullptr;
+    if (items) {
+        for (const ported_career::ShopList& one : shop->lists) {
+            const bool same = one.items.size() == list.rows.size() &&
+                              std::ranges::equal(one.items, list.rows, [](const auto& item, const mirror::Row& row) {
+                                  return upper_ascii(item.name) == upper_ascii(row.label);
+                              });
+            if (same) {
+                shown = &one;
             }
-            read.goals.push_back({.text = level.title, .mark = mark, .reward = 0, .index = -1, .focusable = false,
-                                  .value = std::to_string(level.goals_won) + "/" + std::to_string(level.goals_total)});
-            read.won += level.goals_won;
-            read.total += level.goals_total;
         }
-        if (career->per_goal > 0) {
-            read.goals.push_back({.text = text_tools::kProgressPoints, .mark = mirror::GoalMark::kNone, .reward = 0,
-                                  .index = -1, .focusable = false, .value = std::to_string(career->goal_points)});
+        if (shown == nullptr) {
+            return list;
         }
-        if (career->has_cash) {
-            read.goals.push_back({.text = text_tools::kProgressCash, .mark = mirror::GoalMark::kNone, .reward = 0,
-                                  .index = -1, .focusable = false, .value = "$" + std::to_string(career->cash)});
-        }
-        if (career->own_stats) {
-            read.goals.push_back({.text = text_tools::kProgressStatPoints, .mark = mirror::GoalMark::kNone,
-                                  .reward = 0, .index = -1, .focusable = false,
-                                  .value = std::to_string(career->stat_points_left)});
-        }
+        out.level = shown->title;
     }
-    mirror::View view = mirror::get_goals(read);
-    get_log("new front end: restyled - a ported career's progress \"%s\", %d/%d goals won, %zu rows", view.title.c_str(),
-            view.goals_won_, view.goals_total_, view.rows.size());
-    for (const mirror::Row& row : view.rows) {
-        get_log("new front end:   progress \"%s\" - %s%s", row.label.c_str(),
-                row.goal == mirror::GoalMark::kLocked ? "locked " : "", row.value.c_str());
+    for (size_t i = 0; i < list.rows.size(); ++i) {
+        const mirror::Row& row = core::at(list.rows, i);
+        mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kNone, .reward = 0, .index = row.index,
+                              .focusable = row.focusable};
+        if (shown != nullptr) {
+            const ported_career::ShopItem& item = core::at(shown->items, i);
+            if (item.bought) {
+                goal.mark = mirror::GoalMark::kWon;
+            } else if (item.for_sale) {
+                goal.mark = mirror::GoalMark::kLocked;
+                goal.cost = "$" + std::to_string(item.price);
+                goal.cost_is_cash = true;
+            }
+            if (!item.description.empty()) {
+                goal.notes.push_back({.label = "", .text = item.description, .wide = true});
+            }
+            if (item.price > 0) {
+                goal.notes.push_back({.label = text_tools::kNotePrice, .text = "$" + std::to_string(item.price),
+                                      .done = item.bought, .struck = item.bought});
+            }
+        } else {
+            // (a list of the shop: how many of its items are bought)
+            for (const ported_career::ShopList& one : shop->lists) {
+                if (upper_ascii(one.title) == upper_ascii(row.label)) {
+                    const auto bought = std::ranges::count_if(one.items, [](const auto& it) { return it.bought; });
+                    const auto sold = std::ranges::count_if(
+                        one.items, [](const auto& it) { return it.bought || it.for_sale || it.price > 0; });
+                    if (sold > 0) {
+                        goal.value = count_of(static_cast<int>(bought), static_cast<int>(sold));
+                    }
+                }
+            }
+        }
+        if (std::cmp_equal(list.selected, i)) {
+            out.selected = static_cast<int>(out.goals.size());
+        }
+        out.goals.push_back(std::move(goal));
     }
-    shown = view;
+    mirror::View view = mirror::get_goals(out);
+    view.key = list.key;
+    log_goals(items ? "career shop list" : "career shop", view);
     return view;
 }
 
@@ -1006,11 +1278,6 @@ mirror::View mirror_now()
     }
     if (competition_up() && !dialog_up()) {
         return competition_view();
-    }
-    if (!ported_progress_up()) {
-        ported_progress_shown().reset();
-    } else if (!dialog_up()) {
-        return ported_progress_view();
     }
     bool in_dialog = false;
     UiWidget* menu = active_menu(&in_dialog);
@@ -1113,7 +1380,16 @@ mirror::View mirror_now()
         return story_goals_view(read, view);
     }
     if (menu_id == name_hash("newfe_ported_career_vmenu") && view.kind == mirror::Kind::kLinkChain) {
-        return career_list_view(read, view);
+        return career_list_view(read, view, false);
+    }
+    if (menu_id == name_hash("newfe_ported_progress_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return career_list_view(read, view, true);
+    }
+    if (menu_id == name_hash("newfe_ported_shop_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return shop_view(read, view, false);
+    }
+    if (menu_id == name_hash("newfe_ported_shop_list_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return shop_view(read, view, true);
     }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know
@@ -1223,7 +1499,18 @@ void watch_net_level_select()
         new_frontend_state().open_back_ = 0;
     }
     if (!up) {
+        // (the menu keeps its own copy of the views beside a pointer to the catalogue: a menu still on the game's levels
+        // as they go drops its views with them, so no view names a section the emptied catalogue no longer has; ours
+        // showing them goes too - the game's select was left under it, not through our Back, which goes first)
+        if (menu_state().payload() == &new_frontend_state().game_levels_ && !new_frontend_state().game_views_.empty()) {
+            menu_state().set_views({});
+            if (new_frontend_state().state_ == State::kShown && menu_state().get_shown() == Screen::kLevels) {
+                get_log("new front end: the game's level select went from under ours - ours goes with it");
+                change_phase(State::kAway);
+            }
+        }
         new_frontend_state().game_levels_ = Catalogue{};
+        new_frontend_state().game_views_.clear();
         new_frontend_state().game_level_items_.clear();
     }
     if (!came_up || new_frontend_state().state_ == State::kShown || new_frontend_state().state_ == State::kLaunching ||
