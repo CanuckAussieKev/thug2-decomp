@@ -13,8 +13,10 @@
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "base/core/no_destroy.h"
+#include "engine/assets/resource_registry.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/script/cscript.h"
 #include "engine/script/load.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -32,6 +34,7 @@ const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
 const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
 const uint32_t kSkaterLayer = name_hash("skater_layer");
+const uint32_t kTrickAnims = name_hash("trick_anims");
 const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
@@ -188,6 +191,36 @@ void install_skater_layer(script::Struct* layer)
     script::restart_changed_scripts();
     get_log("career moves: its game's skater layer in use (%d scripts, %d of them THUG2's set aside)%s", installed,
             replaced, missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
+}
+
+// (round T3CAS7) The career's tricks' clips (its game's, retargeted onto THUG2's skater: the entry's `trick_anims`, the
+// load script make_menu_level's career_anims.ts writes) loaded with the career, as its skater layer is installed - not
+// with each level: the layer's scripts run wherever the career's skater is, the skate shop's too (its Create-a-Skater
+// idle, SkaterInit's idle on the skater select), and a clip they play that isn't loaded leaves the skater in no pose.
+// Permanent, on the bottom-up heap, once a session - as a skater skeleton's own clips (skater_rig::load_wanted) and the
+// game's start-up loads its skater's: a level's unload keeps them.
+void load_trick_anims(script::Struct* entry)
+{
+    static core::NoDestroy<std::unordered_set<uint32_t>> loaded;
+    uint32_t script_name = 0;
+    if (entry == nullptr || !entry->read_hash_value(kTrickAnims, &script_name, 0) || script_name == 0U ||
+        loaded.get().contains(script_name)) {
+        return;
+    }
+    if (!script::script_exists(script_name)) {
+        get_log("career moves: ERROR - the career's clips' load script %s isn't loaded",
+                script::find_checksum_name_or_unknown(script_name));
+        return;
+    }
+    assets::ResourceRegistry* assets = assets::asset_manager();
+    const bool permanent = assets->get_permanent_by_default();
+    assets->set_permanent_by_default(true);
+    memory::enter_heap_scope(memory::bottom_up_heap());
+    script::launch_script(script_name, nullptr, nullptr, false, nullptr);
+    memory::leave_heap_scope();
+    assets->set_permanent_by_default(permanent);
+    loaded.get().insert(script_name);
+    get_log("career moves: its tricks' clips loaded with the career (%s)", script::find_checksum_name_or_unknown(script_name));
 }
 
 // Every installed global removed - a set's value given back to its field, a layer script's code (the set's script's)
@@ -360,6 +393,7 @@ void use_career_moves(script::Struct* entry, uint32_t career)
             if (layer) {
                 install_skater_layer(layer);
             }
+            load_trick_anims(entry);
         } else {
             get_log("career moves: ERROR - the career's trick set %s isn't loaded - THUG2's tricks",
                     script::find_checksum_name_or_unknown(s.trick_set));
