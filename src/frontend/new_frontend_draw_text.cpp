@@ -424,6 +424,8 @@ bool read_face_metrics(FaceLayout& face)
 namespace {
 
 // --- a ported career's bitmap fonts (round UISKATER): its game's menu fonts drawn by the new front end ---
+// (Drawn in the skin's ink like the faces they stand in for - the user's decision 2026-12-14: the glyphs' own colours
+// aren't kept.)
 
 // A bitmap font (formats/font_format.h - the game's own .fnt.xbx, as render_pc/text.cpp reads it): its line height
 // and baseline, its page as RGBA (the palette's PS2 alpha doubled), and each character's glyph: its rectangle in the

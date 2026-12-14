@@ -43,8 +43,9 @@ constexpr const char* kBoardScrape = "SK6_BoardScrapeLong02_11";
 constexpr const char* kFlyIn = "SK6_Menu_Fly_In";
 
 // The house's voice: a choice is the board's clack, Back a short scrape (pitched up: shorter), the selection moving
-// the game's own tick; a screen comes in with the menus' fly-in, quiet. The ported careers' source games' own menu
-// sounds take their place once their converter brings them (none yet: the house's).
+// the game's own tick; a screen comes in with the menus' fly-in, quiet. A ported career's source game's own menu sounds
+// take their place role by role (read_career_parts); a role its game has no sound for keeps the house's (THPS3 has no
+// sideways or open sound) - the user's decision 2026-12-14.
 constexpr std::array<Voice, kVoices> kHouseVoices = {{
     {.cue = kCueSelect, .sound = kBoardClack, .volume = 90.0F, .pitch = 105.0F},
     {.cue = kCueBack, .sound = kBoardScrape, .volume = 55.0F, .pitch = 135.0F},
