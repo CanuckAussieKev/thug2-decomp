@@ -1184,6 +1184,7 @@ std::vector<Decl> declarations()
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
         debug("music_log", K::kSwitch, "0").live(O::kSelf), // (engine/audio/music_log.h)
+        debug("balance_log", K::kSwitch, "0").live(O::kSelf), // (round PHYSDIFF: game/rider/career_physics.h)
         debug("look_compare", K::kSwitch, "0").restart(t::kRestartStartUp), // (round LIVELOOK: app/look_compare.h)
         debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
         debug("cash_hotkey_amount", K::kNumber, "1000").need(on("cash_hotkey")).restart(t::kRestartStartUp),
@@ -1195,6 +1196,10 @@ std::vector<Decl> declarations()
         debug("latency_probe", K::kSwitch, "0").restart(t::kRestartStartUp),
         debug("load_test", K::kNumber, "0").live(O::kSelf),
         debug("rt_contract_check", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
+        // (round BATCH13: the new lighting's vertex-colour rules, read once - render_pc/rt_record.cpp, rt_world_paint.cpp)
+        debug("own_colours", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartStartUp),
+        debug("world_paint", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartStartUp),
+        debug("world_paint_regions", K::kSwitch, "0").need(on("world_paint")).restart(t::kRestartStartUp),
         debug("rt_opacity_micromaps", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartDevice),
         debug("rt_clutter", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
         debug("rt_particles", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
