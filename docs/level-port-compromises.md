@@ -227,9 +227,10 @@ nodes, run by THUG2's code.
   Create count as won (thug1_levels/drivable_cars.ts, from THUG1's data - no list). 9 cars: NJ's rally car, NY's
   Impala, FL's police car, SD's gardener's cart, HI's El Camino, VC's leaf blower and limo, RU's Lada, Hotter Than
   Hell's baja. THUGPRO's script edits that cut a car's way (its form names neither the car nor another script on the
-  way - 8, VC_startup and the limo's script among them) and its CreatedAtStart taken off a car (the baja) are taken
-  back for THUG1's. Moscow's Lada stays absent with THUGPRO's goals (TP-73): THUGPRO's RU_Goals no longer creates it;
-  with `--compat none` all 9 are there.
+  way - 8, VC_startup and the limo's script among them) run in network games only (the user's decision 2026-12-14):
+  each script is a dispatcher, `if InNetGame` THUGPRO's, else THUG1's. Its CreatedAtStart taken off a car (the baja) is
+  taken back in every mode (a node flag). THUGPRO's goals (TP-73) are followed, outside network games, by THUG1's car
+  creators its goals_script reached (Moscow's Lada: RU_CreateParkedCar). All 9 are there in free skate.
 - With Anteara Mod on, its own copies of the two files (THUG1's car scripts - given the same THUG2 edits by
   make_menu_level -, its own vehicle setups with LimoCar) are used instead.
 - The prompt and help texts keep THUG1's button codes (`\m5`, `\b3`...), which THUG2's font shows as other glyphs.
