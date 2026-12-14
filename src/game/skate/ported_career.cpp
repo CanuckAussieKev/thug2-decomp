@@ -1871,9 +1871,52 @@ void stat_points_given(int points)
             s.points_to_all_given);
 }
 
+namespace {
+
+// The front end's levels (the main menu and Create-a-Skater, as Skate::in_front_end_or_net_mode - 0x00565700 - names
+// them): no career's goals, scripts or level objects in them.
+constexpr uint32_t kLoadMainMenu = 0xE92ECAFEU; // Load_MainMenu
+constexpr uint32_t kLoadCas = 0xA368B4F1U;      // load_cas
+
+// A level the career runs is loaded (not the front end's).
+bool in_career_level()
+{
+    const uint32_t level = modules::Skate::sole()->level();
+    return level != 0U && level != kLoadMainMenu && level != kLoadCas;
+}
+
+// The current game mode is a ported career's.
+bool mode_is_ported()
+{
+    static const uint32_t kIsPortedCareer = name_hash("is_ported_career");
+    return goals::game_mode()->is_true(kIsPortedCareer);
+}
+
+} // namespace
+
+// (round B17FIX) The original's career mode keeps its level's goals until the level change's Cleanup drops them
+// (0x0059FE50): SetGameType changes no goal, and the scripts still running in the level until then - the quit's own
+// change_level, a goal's or the end of a run's spawned scripts (PlayClassicIntroCameras asking GoalManager_GetGoalParams
+// for its goals), the peds' and the skater's - find them all. A ported career ending at SetGameType took its goals,
+// stats, moves, roster and physics away under them (the quit crash: a goal not found, Objective::fetch_args on null).
+// So the career ends with its level: the mode changed in a level, it stays until that level's Cleanup (level_cleanup);
+// in the front end, where none of its level is loaded, at once.
 void game_mode_changed(bool ported)
 {
-    if (!ported) {
+    State& s = state();
+    if (ported || s.career == 0U) {
+        return;
+    }
+    if (in_career_level()) {
+        get_log("ported career %08x: the game mode is no career's now - it ends with the level", s.career);
+        return;
+    }
+    end_active();
+}
+
+void level_cleanup()
+{
+    if (state().career != 0U && !mode_is_ported()) {
         end_active();
     }
 }

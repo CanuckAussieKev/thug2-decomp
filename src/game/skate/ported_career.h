@@ -190,8 +190,13 @@ bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
 void skater_chosen();
 // AwardStatPoint gave the live skater `points`: in a career with points_to_all every other skater gets them too.
 void stat_points_given(int points);
-// The game mode changed: one without is_ported_career (`ported` false) ends an active career.
+// The game mode changed: one without is_ported_career (`ported` false) ends an active career - at once in the front end;
+// in a level, with the level (level_cleanup): the career's goals, scripts and skater are the level's until its Cleanup
+// drops them, as the original's goals are (round B17FIX).
 void game_mode_changed(bool ported);
+// Cleanup (0x0059FE50) unloads the level: a career whose game mode was given up while in it ends now, before the level's
+// goals are dropped (round B17FIX).
+void level_cleanup();
 
 // (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
 // screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its

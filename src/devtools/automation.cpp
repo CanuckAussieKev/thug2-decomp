@@ -1020,13 +1020,20 @@ void tick_frame(modules::FrontEnd* front_end)
     }
     std::erase_if(runner.holds_, [](const Runner::Hold& hold) { return hold.frames <= 0; });
     poll_file(runner);
+    // (round B17FIX) The game's input moves a menu once a frame: a command that gave the game input - a choose, a
+    // focus, a press or hold - ends the frame's commands; the next starts once the game has run a frame with it. Two
+    // chooses of END RUN in one frame, which no pad can do, queued two end-of-run sequences: the second's cameras ran on
+    // after the quit's level change had reset the screen elements (GoalManager_GetGoalParams on no goal - a crash).
+    const auto gives_input = [](Op op) { return op == Op::kChoose || op == Op::kFocus || op == Op::kPress || op == Op::kHold; };
+    bool input_given = runner.active && gives_input(runner.command.op);
     if (runner.active) {
         continue_command(runner, front_end);
     }
-    for (int i = 0; i < kMaxCommandsPerFrame && !runner.active && !runner.queue.empty(); ++i) {
+    for (int i = 0; i < kMaxCommandsPerFrame && !input_given && !runner.active && !runner.queue.empty(); ++i) {
         if (!kickoff(runner, front_end)) {
             break;
         }
+        input_given = gives_input(runner.command.op);
     }
     write_status(runner);
 }
