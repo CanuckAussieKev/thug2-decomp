@@ -4,10 +4,12 @@
 
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/collision_events.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/jump_log.h"
+#include "game/rider/rotate_component.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/sys/stopwatch.h"
 #include "engine/render/probe_ray.h"
@@ -78,6 +80,13 @@ void SkaterPhysicsModule::tick_frame()
     }
 
     collision_events::checkpoint(this, "state-physics"); // (not original)
+    // NOT ORIGINAL (round BATCH14): a career whose game turned the skater by a script's Rotate right after the state's
+    // update, before its grind test (career_physics.h kTurnsBeforeGrind) - the rotate component's turns stepped here,
+    // its own update then skipping them (THUG2 steps them in that component's update, after this one's).
+    if (rotate_ != nullptr && (rotate_->flag_bits() & objects::kComponentFlagSuspended) == 0U &&
+        career_physics::differs(career_physics::EngineDifference::kTurnsBeforeGrind)) {
+        rotate_->step_turns();
+    }
     update_speed_override();
     collision_events::checkpoint(this, "after-4FF200"); // (not original)
     try_grind(false);                                   // (inlined in the original)

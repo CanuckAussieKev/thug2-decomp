@@ -198,6 +198,11 @@ enum class EngineDifference : uint8_t {
     // while its up's y is above -0.05 - in place of THUG2's eased slerp to the target's orientation (THPS4.exe
     // 0x004B8B90 while its spine flag +0x347C is set; the axis +0xD0 set by 0x004B93A0). spine_lean.h.
     kSpineLean,
+    // (round BATCH14) A script's Rotate turns (the rotate component's) stepped right after the state's update, before
+    // the grind test - THUG2 steps them in the rotate component's own update, after the core physics' whole update
+    // (THPS3.exe 0x004A8620: the state, 0x004A5C20, then try_grind 0x004A60F0; THPS4.exe 0x004C8ED0: the state,
+    // 0x004C5970, then 0x004C6270).
+    kTurnsBeforeGrind,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).
