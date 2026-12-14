@@ -1662,6 +1662,48 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
     return true;
 }
 
+// PortedCareer_GoalsWonMoreThan <n> [competitions] (round T3CAS5): whether the goals ever won in the career's levels that
+// aren't competitions (or, with competitions, in its competition levels - their one goal is the medal) are more than n.
+// THPS3's GoalsGreaterThan (THPS3.exe 0x0041C760: the goals got in the levels without a competition) and
+// MedalsGreaterThan (0x0041C8E0: the competition levels with a medal) - its unlock tests, as the converter writes them
+// into the career's scripts. A level's entry says competition=1 when it is one.
+bool cfunc_goals_won_more_than(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kCompetitions = name_hash("competitions");
+    static const uint32_t kCompetition = name_hash("competition");
+    static const uint32_t kLevelsList = name_hash("levels");
+    State& s = state();
+    script::Struct* entry = s.career != 0U ? career_entry(s.career) : nullptr;
+    if (entry == nullptr) {
+        return false;
+    }
+    int more_than = 0;
+    params->fetch_int_value(0U, &more_than, 0);
+    const bool competitions = params->has_bare_flag(kCompetitions);
+    script::Array* levels = nullptr;
+    entry->fetch_list(kLevelsList, &levels, 0);
+    int won = 0;
+    for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        if (level == nullptr) {
+            continue;
+        }
+        int competition = 0;
+        level->fetch_int_value(kCompetition, &competition, 0);
+        if ((competition != 0) != competitions) {
+            continue;
+        }
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
+            if (ever_won(goal_ids->fetch_part(g))) {
+                ++won;
+            }
+        }
+    }
+    return won > more_than;
+}
+
 bool goal_offer_held(uint32_t goal)
 {
     if (state().career == 0U) {
@@ -2681,6 +2723,7 @@ void register_script_functions()
         {.name = "PortedCareer_GoalTierOpen", .function = &cfunc_goal_tier_open},
         {.name = "PortedCareer_MarkSkaterWon", .function = &cfunc_mark_skater_won},
         {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
+        {.name = "PortedCareer_GoalsWonMoreThan", .function = &cfunc_goals_won_more_than}, // (round T3CAS5)
         {.name = "PortedCareer_LoadTexture", .function = &cfunc_load_picture}, // (round GOALTRICKS 2)
         {.name = "PortedCareer_UnloadTexture", .function = &cfunc_unload_picture},
         {.name = "Career_Has", .function = &cfunc_career_has},

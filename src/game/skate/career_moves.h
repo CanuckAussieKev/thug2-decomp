@@ -110,6 +110,12 @@ void drop_career_moves();
 // skater is built from its game's parts; the roster's templates are made from its master_skater_list
 // (career_profile.h use_career_roster).
 [[nodiscard]] bool cas_set_in_use();
+// (round T3CAS6) A skater's body type as its game's Create-a-Skater names it: its appearance's body_type={value=<type>}
+// (a ported THPS3 career's appearances carry THPS3's; THUG2's have none - 0). Noted by Rider::update_from_profile (by
+// skater number); ProfileEquals body_type=<type> - THPS3's scripts' test (its skate shop's idles, SkateShopDummyAI) -
+// matches it. True for a description without body_type, so THUG2's ProfileEquals is unchanged.
+void note_body_type(int skater, script::Struct* appearance);
+[[nodiscard]] bool body_type_matches(int skater, script::Struct* params);
 // The career's trick set's name (its entry's trick_set), 0 without one.
 [[nodiscard]] uint32_t trick_set_of(script::Struct* entry);
 

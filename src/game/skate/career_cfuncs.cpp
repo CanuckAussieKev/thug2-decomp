@@ -12,6 +12,7 @@
 #include "engine/script/context.h"
 #include "game/skate/career.h"
 #include "game/skate/skate_module_calls.h"
+#include "game/skate/career_moves.h"
 #include "game/rider/rider.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -285,7 +286,10 @@ bool cfunc_profile_equals(script::Struct* params, script::Context context)
     if (context) {
         objects::Entity* object = context.entity().get_pull();
         if (object && object->kind_tag() == kSkaterType) {
-            return core::down_cast<objects::Rider>(object)->traits().matches_params(params);
+            auto* rider = core::down_cast<objects::Rider>(object);
+            // (NOT ORIGINAL, round T3CAS6: and body_type=<type>, a ported THPS3 career's - career_moves.h)
+            return rider->traits().matches_params(params) &&
+                   ported_career::body_type_matches(rider->get_skater_number(), params);
         }
     }
     if (!is_multiplayer()) {
@@ -295,7 +299,8 @@ bool cfunc_profile_equals(script::Struct* params, script::Context context)
     if (!skater) {
         return false;
     }
-    return skater->traits().matches_params(params);
+    return skater->traits().matches_params(params) &&
+           ported_career::body_type_matches(skater->get_skater_number(), params);
 }
 
 // 0x005AEFC0: IsCareerMode - the game mode's is_career.

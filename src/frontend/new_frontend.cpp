@@ -654,8 +654,12 @@ mirror::Policy mirror_policy()
 {
     mirror::Policy policy;
     const std::string mode = game_screens::active_ruleset_label();
+    // (round T3CAS4: Create-a-Skater is up while its page tabs are - mainmenu_cas.qb build_cas_category_menu makes
+    // cas_category_anchor with the CAS skater and camera, its exits take it away: its skater is seen through the
+    // menus, as in every Create-a-mode, not covered by the front end's art)
     policy.editor = menu_mirror().left_original_ != nullptr || mode == "parkeditor" || mode == "creategoals" ||
-                    script_integer("in_cat_preview_mode") == 1;
+                    script_integer("in_cat_preview_mode") == 1 ||
+                    game_screens::get_find(name_hash("cas_category_anchor")) != nullptr;
     return policy;
 }
 
@@ -788,7 +792,9 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
 // shows them - the levels that can be played or still lie ahead in the career's order, then the closed ones bought with
 // cash. Drawn as the goals screen's list with its selection: each level its goals won / listed, or - closed - the lock and
 // its cost; the career's totals (pro pts, cash) on the right. The items keep the keys (play, unlock, buy); a level's data
-// is the career's (ported_career::read_progress), found by its title, the item's words.
+// is the career's (ported_career::read_progress), found by its title, the item's words. (round T3CAS4) In the front end
+// its game's own career menu rows follow (Change Appearance, Edit Tricks... - the overlay's ported_career_menu_rows): no
+// level's state.
 std::string upper_ascii(std::string text)
 {
     for (char& c : text) {
@@ -831,7 +837,25 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         return list;
     }
     bool cash_group = false;
+    // (round T3CAS5: a word-less item that can't be chosen - the career menu's divider, its source game's "-------" -
+    // isn't a row of the list's view, which leaves decorations out: it comes back from the menu's items as a heading
+    // with no words, its rule drawn where it stands)
+    int next_item = 0;
+    const auto dividers_before = [&read, &next_item, &out](int item) {
+        for (; next_item < item && std::cmp_less(next_item, read.items.size()); ++next_item) {
+            const mirror::ItemRead& it = core::at(read.items, static_cast<size_t>(next_item));
+            const bool wordless = std::ranges::all_of(it.texts, [](const std::string& t) { return t.empty(); });
+            if (!it.focusable && wordless) {
+                out.goals.push_back({.text = "", .mark = mirror::GoalMark::kNone, .reward = 0, .index = -1,
+                                     .focusable = false, .heading = true});
+            }
+        }
+        next_item = std::max(next_item, item + 1);
+    };
     for (const mirror::Row& row : list.rows) {
+        if (row.index >= 0) {
+            dividers_before(row.index);
+        }
         const ported_career::LevelProgress* level = nullptr;
         for (const ported_career::LevelProgress& candidate : career.levels) {
             if (upper_ascii(candidate.title) == upper_ascii(row.label)) {
@@ -862,6 +886,11 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
                     goal.mark = mirror::GoalMark::kWon;
                 }
             }
+        } else {
+            // (round T3CAS4: a row of its game's own career menu after the levels - Change Appearance, Edit Tricks...
+            // - no level's state; its divider, a word-less row, a gap)
+            goal.mark = mirror::GoalMark::kNone;
+            goal.heading = !row.focusable && row.label.empty();
         }
         if (std::cmp_equal(list.selected, &row - list.rows.data())) {
             out.selected = static_cast<int>(out.goals.size());

@@ -153,6 +153,11 @@ lowered below its starting value either.
   (goal_scripts.qb's panel_message_goal...) in THPS3's own fonts, read from your THPS3 install. As in THPS3, a new
   message replaces the one in its place (its style's, or the shared one of messages without an id), so messages never
   draw over each other.
+- **Secrets are given as THPS3 gave them**: every competition's gold and all the goals give the next secret (Darth
+  Maul, Wolverine, the Warehouse, the cheats...) at the run's end, once for a pro and once more for a created skater -
+  but the career's progress is one for every skater, so the pro's secret is given once per career, not once per pro.
+- **Change Appearance locks what THPS3 locked for a pro**: the Face row (and THPS3's General page, not ported yet) can't
+  be changed on a pro skater; the pages are titled EDIT SKATER for a pro, CREATE SKATER otherwise.
 
 ### Left out
 
@@ -163,7 +168,7 @@ lowered below its starting value either.
 | the stat points' bob and the pros' named points (Possession / Demerit / Mullet... Points) | the pick-ups spin as THPS3's (Obj_RotX 90, Obj_RotZ 250) without the Obj_MoveToRelPos bob; the named points are the pros' and secret skaters' - the custom skater's are Stat Points | scripts/goal_scripts.qb Goal_STAT_POINT, Got_STAT_POINT |
 | deck icons (DECK_ICON1-3) | a deck unlock (GOAL_DECK, the skate shop's new deck), not a goal, and THUG2 has no deck unlock of the kind | scripts/goal_scripts.qb CreateDeckIcon, Goal_Deck_Icon |
 | the pro skaters' own letter lines, trick spots and pick-up sets | THPS3 picks them by its pro (SetUpSkaterDefaults, ProfileEquals trickstyle); THUG2's skaters aren't THPS3's pros - the custom skater's set and the street trick spot are used | scripts/goal_scripts.qb SetUpSkaterDefaults; StartRunScript (ProfileEquals trickstyle) |
-| pro videos, movies, secret levels and secret skaters (golds in every competition, 54 goals) | THPS3's unlockables outside the level list | scripts/goal_scripts.qb Goal_CheckProVideoUnlock, Goal_UnlockingSecrets |
+| pro videos and movies (Goal_CheckProVideoUnlock) | THPS3's unlockables outside the level list - the secrets (Goal_UnlockingSecrets: skaters, levels, cheats) are ported (round T3CAS5) | scripts/goal_scripts.qb Goal_CheckProVideoUnlock |
 <!-- careers_doc: end -->
 
 ## Skater physics

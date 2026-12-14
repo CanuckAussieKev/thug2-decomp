@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 #include "base/core/api.h"
 #include "base/core/layout_32bit.h"
@@ -175,7 +176,8 @@ public:
     // 0x00493AB0: the first geom whose bone volumes give a value for the bone (0x0048BC40), that value; else 0.
     float get_bone_volume(gfx::Rig* skeleton, const maths::Mat4* world, uint32_t bone);
     // 0x00493B30 / 0x00493B90 / 0x00494B30: the strip-break flags of the geoms' scenes (+0xB0) together; each geom's
-    // strips broken by a mask; by the scenes' own flags (always true).
+    // strips broken by a mask; by the scenes' own flags (always true) - NOT ORIGINAL (round T3CAS2): a geom's flags from
+    // a version 3 skin break only the geoms before it (SubMesh::removes_earlier_only); with none, as the original.
     uint32_t get_strip_break_flags();
     void break_strips(uint32_t mask);
     // 0x00494700 (not a Ghidra function; what 0x0048A220 calls on the model at 0x006FA2F8): each geom's instance
@@ -198,6 +200,9 @@ public:
     // the geom `name` (all, or ones without a name) - (0x0049FB20). Whether any was; script integer 0x2A648514 read
     // when none (a debug leftover).
     bool swap_texture(uint32_t name, const char* source, const char* dest);
+    // NOT ORIGINAL - (round T3CAS3) the same in the geoms whose name `take` accepts (a ported career's earlier parts:
+    // ModelAssembler::swap_texture's in=earlier).
+    bool swap_texture_where(const std::function<bool(uint32_t)>& take, const char* source, const char* dest);
     // 0x00493E80: the same with the texture dictionary's texture `dest` (0x0049F540, 0x0049F800); only geoms named
     // `name` (or all).
     bool replace_texture_with(uint32_t name, const char* source, uint32_t dest);

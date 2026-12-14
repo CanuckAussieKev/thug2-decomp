@@ -185,19 +185,27 @@ bool RenderModel::copy_bones(gfx::Rig* skeleton)
     return true;
 }
 
+namespace {
+// A geom's skin: its model file's mesh, else the asset manager's scene (null: neither).
+const SubMesh* geom_skin(const ModelGeom* entry)
+{
+    if (entry->scene) {
+        return entry->scene;
+    }
+    if (entry->asset_name_ != 0U) {
+        return static_cast<const SubMesh*>(assets::asset_manager()->get_asset_data(entry->asset_name_, 1));
+    }
+    return nullptr;
+}
+} // namespace
+
 // 0x00493B30
 uint32_t RenderModel::get_strip_break_flags()
 {
     uint32_t flags = 0;
     for (const ModelGeomNode* node = get_first(this); node != geom_ring_.head(); node = node->next) {
-        const ModelGeom* entry = table_row(node);
-        if (entry->scene) {
-            flags |= entry->scene->bone_count();
-        } else if (entry->asset_name_ != 0U) {
-            if (const auto* mesh =
-                    static_cast<const SubMesh*>(assets::asset_manager()->get_asset_data(entry->asset_name_, 1))) {
-                flags |= mesh->bone_count();
-            }
+        if (const SubMesh* mesh = geom_skin(table_row(node))) {
+            flags |= mesh->bone_count();
         }
     }
     return flags;
@@ -219,12 +227,30 @@ void RenderModel::clean_instance_strips()
     }
 }
 
-// 0x00494B30
+// 0x00494B30. NOT ORIGINAL (round T3CAS2): a geom's mask is every version 2 skin's flags (the original's: all of them)
+// and the flags of the version 3 skins after it in the list - THPS3's order (a ported career's Create-a-Skater: a part
+// takes triangles only from the parts added before it; the list is the order the parts were added in).
 bool RenderModel::break_own_strips()
 {
-    const uint32_t mask = get_strip_break_flags();
-    for (ModelGeomNode* node = get_first(this); node != geom_ring_.head(); node = node->next) {
-        break_geom_strips(get_geom(node), mask);
+    uint32_t everywhere = 0;
+    for (const ModelGeomNode* node = get_first(this); node != geom_ring_.head(); node = node->next) {
+        const SubMesh* mesh = geom_skin(table_row(node));
+        if (mesh && !mesh->removes_earlier_only()) {
+            everywhere |= mesh->bone_count();
+        }
+    }
+    if (!geom_ring_.head()) {
+        return true; // (no list: nothing to break)
+    }
+    // (from the last geom back - the list keeps the order they were added in: `later` holds the version 3 flags of the
+    // geoms after the one at hand)
+    uint32_t later = 0;
+    for (ModelGeomNode* node = geom_ring_.head()->prev; node != geom_ring_.head(); node = node->prev) {
+        break_geom_strips(get_geom(node), everywhere | later);
+        const SubMesh* mesh = geom_skin(table_row(node));
+        if (mesh && mesh->removes_earlier_only()) {
+            later |= mesh->bone_count();
+        }
     }
     return true;
 }

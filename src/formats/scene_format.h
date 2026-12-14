@@ -32,7 +32,8 @@
 //   count records of 0x84 bytes}}; u32 vertex type x2; u8 x3 (offsets in a vertex: the colour's, the normal's, ?);
 //   u8 has per-vertex bytes (then vertex count bytes); i32 level count (when > 1: count u32); u32 pixel shader
 //   (1: a chunk follows - u32 id, u32 size, size bytes).
-// - Skin (.cas): u32 version; when >= 2 u32 bone count; u32 break count, breaks of 12 bytes.
+// - Skin (.cas): u32 version; when >= 2 u32 bone count; u32 break count, breaks of 12 bytes. (NOT ORIGINAL - version 3:
+//   the same, its flags removing only from the geoms added before it - SubMesh::removes_earlier_only.)
 //
 // The loaders (pc_material_load.cpp, pc_scene.cpp, pc_mesh_load.cpp, scene_load.cpp, pc_mesh.cpp) read through
 // MemoryStream (a scene in memory: its size known) or FileStream (scene_file_stream.h); every count is checked
