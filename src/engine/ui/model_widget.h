@@ -83,6 +83,10 @@ public:
     [[nodiscard]] bool seen_box(SeenBox* out) const;
     // NOT ORIGINAL (round UISKATER) - the models' geoms named `name` hidden or shown (Obj_HideGeom's). Whether any.
     bool conceal_geom(uint32_t name, bool hide);
+    // NOT ORIGINAL (round T4FIX) - the change count of object `object`'s model's geoms (RenderModel::geom_changes): a
+    // clone of them (CloneFrom) shares their meshes' buffers, so it is good only while this is unchanged. False if the
+    // object or its model isn't there.
+    static bool source_geom_changes(uint32_t object, uint8_t* out);
 
 private:
     // (Part of tick_frame: in the widescreen front end, how far an element spanning the 4:3 layout is stretched to
