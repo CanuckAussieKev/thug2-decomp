@@ -67,7 +67,8 @@ public:
     // 0x00475FD0: script `name` has changed: its code is decompressed again (from the symbol table as it is
     // now), keeping its use count. The old code is freed - scripts still running it are restarted by the loader
     // (restart_changed_scripts). An entry that was unused gets a count of 0 but stays off the unused list, so it's
-    // never dropped (an original quirk, kept).
+    // never dropped (an original quirk, kept). NOT ORIGINAL: when `name` no longer names a script, its code is kept while
+    // scripts use it (the remover stops them: stop_scripts_left_without_code) and dropped now if unused.
     void mark_stale(uint32_t name);
     // NOT ORIGINAL (token_reader.h park_stored_randoms): script `name`'s definition is gone - its stored randoms
     // dropped, both those parked and those in its cached code (which may live on while a script still runs it).

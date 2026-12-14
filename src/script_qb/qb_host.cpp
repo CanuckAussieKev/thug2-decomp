@@ -85,6 +85,7 @@ public:
     }
     void relaunch_scripts_referring_to(uint32_t name) override { qb::relaunch_scripts_referring_to(name); }
     void stop_scripts_left_without_code() override { qb::stop_scripts_left_without_code(); }
+    void stop_scripts_referring_to(uint32_t name) override { qb::stop_scripts_referring_to(name); }
 
     // --- one script ---
     Script* create() override { return QbScript::create(); }
