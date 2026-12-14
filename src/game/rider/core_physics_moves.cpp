@@ -130,7 +130,7 @@ float least_of(float first, float second, float third) { return gfx::least_of(fi
 
 // 0x004FEE10
 bool SkaterPhysicsModule::find_vert_target(const maths::Vec4* direction, const maths::Vec4* facing, bool* not_opposite,
-                                           VertTarget* target, bool* object_alive)
+                                           VertTarget* target, bool* object_alive, TransferKinds kinds)
 {
     render::ProbeRay feeler;
     render::HitMeshCache cache;
@@ -173,7 +173,10 @@ bool SkaterPhysicsModule::find_vert_target(const maths::Vec4* direction, const m
             flat.make_unit();
             along = ((static_cast<double>(flat.z) * facing->z) + (static_cast<double>(flat.y) * facing->y)) +
                     (static_cast<double>(flat.x) * facing->x);
-            if (along <= kDestHeading) {
+            // (NOT ORIGINAL, round PHYS4: a career that refuses one kind of transfer passes its targets over - the
+            // header's TransferKinds; THUG2's modes take any.)
+            const bool hip = static_cast<float>(along) > kTargetOpposite;
+            if (along <= kDestHeading && (kinds == TransferKinds::kAny || hip == (kinds == TransferKinds::kHips))) {
                 found = true;
                 break;
             }

@@ -766,6 +766,7 @@ bool build_fonts(const FontFiles& files, float scale)
         }
     }
     std::vector<BitmapRect> bitmap_rects;
+    std::string kept_faces; // (round FONT2: the bakes past the bitmap font's largest - logged)
     for (int i = 0; i < kBakeCount; ++i) {
         const Face face = core::at(kBakes, i).face;
         const std::optional<BitmapFont>& bitmap = core::at(bitmaps, face == Face::kDisplay ? 0 : 1);
@@ -774,6 +775,17 @@ bool build_fonts(const FontFiles& files, float scale)
             continue;
         }
         const FaceLayout& layout = core::at(stored_faces(), static_cast<int>(face));
+        // (round FONT2) no bigger than its game drew it: a bake whose capitals (design px, 720 lines) would be taller
+        // than the font's capitals at its largest scale on its game's screen keeps the face's own glyphs - the skin's
+        // display / body face in the skin's ink. The source scale and screen are the entry's (career_skin.ts).
+        const float source_scale = face == Face::kDisplay ? files.display_bitmap_scale : files.body_bitmap_scale;
+        if (source_scale > 0.0F && files.bitmap_lines > 0.0F && bitmap->cap > 0) {
+            const float largest = static_cast<float>(bitmap->cap) * source_scale * (kDesignHeight / files.bitmap_lines);
+            if (core::at(kBakes, i).css * layout.cap_height > largest) {
+                kept_faces += text::format(" %s %.0f", face == Face::kDisplay ? "display" : "body", core::at(kBakes, i).css);
+                continue;
+            }
+        }
         const float em = core::at(new_frontend_draw_state().baked_, i).em_px_;
         const float k = bitmap->cap > 0 ? em * layout.cap_height / static_cast<float>(bitmap->cap)
                                         : em * (layout.ascent - layout.descent) / static_cast<float>(bitmap->height);
@@ -791,6 +803,9 @@ bool build_fonts(const FontFiles& files, float scale)
                                                            static_cast<float>(bitmap->space + 1) * k, ImVec2(0.0F, 0.0F));
             bitmap_rects.push_back({.rect = rect, .bake = i, .font = nullptr, .glyph = {}, .scale = k});
         }
+    }
+    if (!kept_faces.empty()) {
+        get_log("new front end: the career's fonts no bigger than their game drew them - the face's own at%s", kept_faces.c_str());
     }
     new_frontend_draw_state().bitmaps_ = files.display_bitmap + "|" + files.body_bitmap;
     // (the surfaces' tiles: room in the atlas, filled once it is built)

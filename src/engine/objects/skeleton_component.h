@@ -58,6 +58,12 @@ public:
     void configure_from_data(script::Struct* params) override;
     // 0x00431C70: a new skeleton (0x004A3D30) from the asset `name` (the asset manager's data; out of memory: none).
     void prepare_rig(uint32_t name);
+    // NOT ORIGINAL - (round T4CAS3) the object put on another skeleton (game/rider/skater_rig.h: a ported career's skater
+    // on its game's own): a new rig of the asset `name` (made in the current heap), the old one freed, its bone-skipping
+    // level of detail kept. False - the rig kept - when the asset isn't loaded.
+    bool change_rig(uint32_t name);
+    // NOT ORIGINAL - whether its rig is made from the skeleton asset `name`.
+    [[nodiscard]] bool uses_rig(uint32_t name) const;
     // 0x00431C60: the skeleton's position of `bone` (0x004A3870: its own space; whether the bone was found).
     bool get_local_bone_position(uint32_t bone, maths::Vec4* out);
     // 0x00432050: `out` = where `bone` is in the world (the skeleton's position - (0, 0, 0, 1) if the bone isn't found -

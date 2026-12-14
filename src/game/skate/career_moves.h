@@ -39,6 +39,10 @@ class Struct;
 //                  the velocity). THPS3.exe 0x0049D740 / THPS4.exe 0x004BA3F0 run no script: the matrices turned round
 //                  and the skater's flip toggled (0x0049D6D0 / +0x33FC), in a manual too. Refused, the turn round is
 //                  theirs.
+//   hip_transfer   SkaterPhysicsModule::try_spine_transfer's search (round PHYS4): a transfer to a hip (a vert face not
+//                  facing back at the wall) - THPS3 had no transfer at all, THPS4's search (0x004B93A0) takes only a
+//                  face whose normal points against the wall's, and runs SkaterAwardTransfer only; refused, the search
+//                  passes hips over (spine_transfer refused too: no transfer)
 // Started by THUG2's skater scripts behind one of THUG2's own off switches - the entry's `switches`, global flag
 // constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
 //   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
@@ -83,6 +87,7 @@ enum class Move : uint8_t {
     kCreatedTrick,
     kRecoverInAir,
     kTurnaround,
+    kHipTransfer,
     kCount,
 };
 

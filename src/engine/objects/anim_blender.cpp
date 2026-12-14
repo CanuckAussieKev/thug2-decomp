@@ -46,6 +46,7 @@ constexpr uint32_t kObjRemoveAnimSubset = 0xAFC2493E; // Obj_RemoveAnimSubset
 constexpr uint32_t kObjSetAnimSubsetWeight = 0xF1D4B29F; // Obj_SetAnimSubsetWeight
 constexpr uint32_t kObjAnimSubsetExists = 0xD58E2AD5; // Obj_AnimSubsetExists
 constexpr uint32_t kOBJEnableAnimBlending = 0x98A32669; // OBJ_EnableAnimBlending
+constexpr uint32_t kDefaultAnim = 0x1CA1FF20; // Default (the animation a channel plays at its set-up)
 constexpr uint32_t kObjSetAnimCycleMode = 0x58C52F64; // Obj_SetAnimCycleMode
 constexpr uint32_t kObjPlayAnimName = 0x2CB9AD09; // Obj_PlayAnim
 constexpr uint32_t kObjAnimComplete = 0x2889C6C9; // Obj_AnimComplete
@@ -469,6 +470,16 @@ void AnimBlenderComponent::reset_channels()
         memory::ListNode* following = is_head(next) ? nullptr : next;
         as_channel(node)->teardown(1);
         node = following;
+    }
+}
+
+// NOT ORIGINAL - (round T4CAS3)
+void AnimBlenderComponent::change_anim_set(uint32_t set)
+{
+    reset_channels();
+    if (Channel* channel = masked(lanes_.next())) {
+        channel->lookup_key() = set;
+        channel->play_animation(kDefaultAnim, 0.0F);
     }
 }
 

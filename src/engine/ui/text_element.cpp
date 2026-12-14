@@ -51,6 +51,7 @@ constexpr uint32_t kNoBlurEffect = 0x4B73E4F8, kHaloColor = 0x4F0E1182, kShadowO
 constexpr uint32_t kShadow = 0x8A897DD2, kShadowOffFlag = 0x95B5B9A0, kShadowRgba = 0x1E7BB1F5;
 constexpr uint32_t kRememberOverrideRgbaState = 0x0BF51A0C, kRestoreOverrideRgbaState = 0x61B7B58B;
 constexpr uint32_t kOverrideEncodedRgba = 0xB7686F92, kDontOverrideEncodedRgba = 0xD25BC6CD;
+constexpr uint32_t kPlainShadow = 0xE003EC73; // plain_shadow (NOT ORIGINAL - round FONT2)
 constexpr uint32_t kOverrideEncodedAlpha = 0x1A226DCD, kDontOverrideEncodedAlpha = 0xE1931201;
 constexpr uint32_t kCharProperties = 0x44B3B0F4, kIndex = 0x7F8C98FE, kOffset = 0xA6F5352F, kScale = 0x13B9DA7B;
 constexpr uint32_t kBlurAlphaPair = 0x21DE240C, kBlurBottomScales = 0x3E10436D;
@@ -598,6 +599,9 @@ void LabelWidget::change_traits(Struct* params)
     if (params->has_bare_flag(kDontOverrideEncodedRgba)) {
         override_rgba_ = false;
     }
+    if (params->has_bare_flag(kPlainShadow)) { // (NOT ORIGINAL - round FONT2)
+        plain_shadow_ = true;
+    }
     if (params->has_bare_flag(kOverrideEncodedAlpha)) {
         override_alpha_ = true;
     }
@@ -685,7 +689,7 @@ void LabelWidget::tick_frame()
             text_font(shadow_object, typeface_);
             text_pos(shadow_object, static_cast<float>(static_cast<double>(shadow_x_) + summed().left),
                      static_cast<float>(static_cast<double>(shadow_y_) + summed().top));
-            text_colour(shadow_object, shadow_rgba, override_rgba_);
+            text_colour(shadow_object, shadow_rgba, override_rgba_ || plain_shadow_);
             text_rotation(shadow_object, shown_angle, x, y);
             text_scale(shadow_object, summed().scale_x_, summed().scale_y_);
             change_glyph_text(shadow_object, chars_);
@@ -736,7 +740,7 @@ void LabelWidget::tick_frame()
             const uint32_t shadow_rgba = with_alpha(shadow, get_faded(core::at(shadow_rgba_, 3), summed().alpha));
             text_pos(shadow_object, static_cast<float>((static_cast<double>(scale_x) * shadow_x_) + x),
                      static_cast<float>((static_cast<double>(scale_y) * shadow_y_) + y));
-            text_colour(shadow_object, shadow_rgba, override_rgba_);
+            text_colour(shadow_object, shadow_rgba, override_rgba_ || plain_shadow_);
             text_scale(shadow_object, scale_x, scale_y);
             text_priority(shadow_object,
                           static_cast<float>(static_cast<double>(z_priority()) - behind - shadow_behind()));

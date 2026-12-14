@@ -76,6 +76,7 @@ private:
     bool override_rgba_{false};           // +0x1C0
     bool remembered_override_{false};     // +0x1C1
     bool override_alpha_{};               // +0x1C2
+    bool plain_shadow_{false};            // NOT ORIGINAL (round FONT2): plain_shadow, given to the lines (text_element.h)
 };
 
 } // namespace frontend

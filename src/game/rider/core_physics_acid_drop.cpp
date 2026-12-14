@@ -465,6 +465,12 @@ constexpr float kFlatTarget = 0.9F;            // 0x00649FE4 (also the drop's le
 constexpr float kFarTarget = 24.0F;            // 0x00645EE8
 constexpr float kLeastFallTime = 0.1F;         // 0x00645D74
 constexpr float kLeastTurn = 0.5235988F;       // 0x0064BD48 (30 degrees)
+// (round PHYS4) THPS4.exe 0x004B93A0's spine search and flight time (find_source_spine, source_spine_time)
+constexpr float kSourceSpineFirst = 10.0F;            // (0x41200000)
+constexpr float kSourceSpineStep = 6.0F;              // 0x0058AEA4
+constexpr float kSourceSpineLast = 500.0F;            // 0x0058AF7C
+constexpr float kSourceSpineStartHeight = 0.000001F; // (0x358637BD)
+constexpr int kSourceSpineMostSteps = 100000;
 
 } // namespace
 
@@ -472,10 +478,73 @@ constexpr float kLeastTurn = 0.5235988F;       // 0x0064BD48 (30 degrees)
 // (horizontal) normal `normal`: true with the point to land on (`target`), its normal, whether it's a hip and
 // whether the object hit is still there.
 bool SkaterPhysicsModule::find_transfer_target(maths::Vec4* look, maths::Vec4* normal, bool* hip,
-                          VertTarget* target, bool* object_hit)
+                          VertTarget* target, bool* object_hit, TransferKinds kinds)
 {
-    return find_vert_target(look, normal, hip, target,
-                                                                          object_hit);
+    return find_vert_target(look, normal, hip, target, object_hit, kinds);
+}
+
+// NOT ORIGINAL (round PHYS4) - THPS4.exe 0x004B93A0's search for a spine (core_physics.h).
+bool SkaterPhysicsModule::find_source_spine(const maths::Vec4& back, const maths::Vec4& wall_normal,
+                                            VertTarget* target, bool* object_hit)
+{
+    render::ProbeRay feeler;
+    for (float distance = kSourceSpineFirst;;) {
+        const maths::Vec4& position = entity()->at_point();
+        // (the original: the skater's position less the way out times the distance, the product rounded first)
+        maths::Vec4& start = feeler.line().start;
+        start = {.x = static_cast<float>(position.x + static_cast<double>(static_cast<float>(back.x * distance))),
+                 .y = static_cast<float>(position.y + static_cast<double>(static_cast<float>(back.y * distance))),
+                 .z = static_cast<float>(position.z + static_cast<double>(static_cast<float>(back.z * distance))),
+                 .w = static_cast<float>(position.w + static_cast<double>(static_cast<float>(back.w * distance)))};
+        feeler.line().end = start;
+        feeler.line().end.y = static_cast<float>(start.y - static_cast<double>(kFeelerDepth));
+        if (feeler.get_hit_shape(true, false) != 0 && core::any(feeler.hit().face_flags_ & render::FaceFlag::kVert)) {
+            const maths::Vec4& n = feeler.surface_dir();
+            const double against = ((static_cast<double>(wall_normal.z) * n.z) + (static_cast<double>(wall_normal.y) * n.y)) +
+                                   (static_cast<double>(wall_normal.x) * n.x);
+            if (against < 0.0) {
+                target->point = feeler.contact_pos();
+                target->normal = feeler.surface_dir();
+                *object_hit = feeler.hit_object_alive();
+                drop_frame::note_target(this, *object_hit ? feeler.get_hit_object() : nullptr); // (drop_frame.h)
+                return true;
+            }
+        }
+        distance = static_cast<float>(static_cast<double>(distance) + kSourceSpineStep);
+        if (!(distance < kSourceSpineLast)) {
+            return false;
+        }
+    }
+}
+
+// NOT ORIGINAL (round PHYS4) - THPS4.exe 0x004B93A0's flight time (core_physics.h). The gravity is the one the transfer
+// flies under (its spine flag's: the vert hang - THUG2's acid drop flag gives the same, as fall_time).
+double SkaterPhysicsModule::source_spine_time(float upward)
+{
+    set_timed_flag(this, PoseFlag::kAcidDrop, 1);
+    const auto gravity = static_cast<float>(current_gravity(this));
+    set_timed_flag(this, PoseFlag::kAcidDrop, 0);
+    const float frame = frame_.length;
+    // (x87 in the original: every running value kept unrounded)
+    const double half_fall = static_cast<double>(gravity) * frame * frame * 0.5;
+    const double fall = static_cast<double>(gravity) * frame;
+    double height = kSourceSpineStartHeight;
+    double speed = upward;
+    double time = 0.0;
+    // (the original steps until it is down - forever if the gravity doesn't pull down: a cap here, NOT ORIGINAL)
+    for (int step = 0; step < kSourceSpineMostSteps; ++step) {
+        height = (height + (static_cast<double>(frame) * speed)) + half_fall;
+        speed += fall;
+        time += frame;
+        if (!(height > 0.0)) {
+            break;
+        }
+    }
+    time -= static_cast<double>(frame) + frame;
+    if (time < kLeastFallTime) {
+        time = kLeastFallTime;
+    }
+    return time;
 }
 
 // 0x00505F70
@@ -483,9 +552,19 @@ bool SkaterPhysicsModule::try_spine_transfer()
 {
     // NOT ORIGINAL (round CAREERMOVES): no spine (or hip) transfer in a ported career whose game had none
     // (career_moves.h)
-    if (!ported_career::move_allowed(ported_career::Move::kSpineTransfer)) {
+    // (round PHYS4) and a hip transfer only where its game had one (or its rule is on): the search passes the refused
+    // kind over
+    const bool spines = ported_career::move_allowed(ported_career::Move::kSpineTransfer);
+    const bool hips = ported_career::move_allowed(ported_career::Move::kHipTransfer);
+    if (!spines && !hips) {
         return false;
     }
+    const TransferKinds kinds = !hips ? TransferKinds::kSpines : !spines ? TransferKinds::kHips : TransferKinds::kAny;
+    // NOT ORIGINAL (round PHYS4): a career whose game had its own spine transfer and no hip transfer (career_physics.h
+    // kSpineLean - THPS4.exe 0x004B93A0) looks for its spine its game's way: the wall feeler takes vert faces only
+    // (none passed over), the search is find_source_spine's, and there is no second look along the wall.
+    const bool source_search =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean) && kinds == TransferKinds::kSpines;
     // The skater's up, flattened and normalised (the wall's way out), and the way back down the wall: against the
     // velocity, turned a quarter round about the horizontal across the wall.
     objects::GameEntity* object = object_of(this);
@@ -531,9 +610,13 @@ bool SkaterPhysicsModule::try_spine_transfer()
                           .w = static_cast<float>(static_cast<double>(ahead.w) + position.w)};
     feeler.line().end = feeler.line().start;
     feeler.line().end.y = static_cast<float>(feeler.line().end.y - static_cast<double>(kFeelerDepth));
+    if (source_search) {
+        feeler.set_excluded({.ignore = render::kNoFaceFlags, .require = render::FaceFlag::kVert});
+    }
     if (feeler.get_hit_shape(true, false) == 0) {
         return false;
     }
+    const maths::Vec4 wall_normal = feeler.surface_dir(); // (round PHYS4: as hit, for find_source_spine)
     const float wall_x = feeler.contact_pos().x;
     const float wall_z = feeler.contact_pos().z;
     maths::Vec4 normal = {
@@ -546,9 +629,13 @@ bool SkaterPhysicsModule::try_spine_transfer()
     maths::Vec4 look = back;
     maths::Vec4 target_normal{};
     VertTarget aim{.point = target, .normal = target_normal};
-    bool found = find_transfer_target(&look, &normal, &hip, &aim, &object_hit);
+    bool found = source_search ? find_source_spine(back, wall_normal, &aim, &object_hit)
+                              : find_transfer_target(&look, &normal, &hip, &aim, &object_hit, kinds);
     target = aim.point;
     target_normal = aim.normal;
+    if (!found && source_search) {
+        return false;
+    }
     if (!found) {
         const objects::PadInputModule* input = input_;
         if ((input->pad_primary().left_side().held_down() == 0U) ==
@@ -566,7 +653,7 @@ bool SkaterPhysicsModule::try_spine_transfer()
         }
         look.make_unit();
         aim = {.point = target, .normal = target_normal};
-        found = find_transfer_target(&look, &normal, &hip, &aim, &object_hit);
+        found = find_transfer_target(&look, &normal, &hip, &aim, &object_hit, kinds);
         target = aim.point;
         target_normal = aim.normal;
         if (!found) {
@@ -609,23 +696,36 @@ bool SkaterPhysicsModule::try_spine_transfer()
     };
     auto reach = static_cast<float>(static_cast<double>(distance) + 1.0F);
     auto rise = static_cast<float>(position.y - static_cast<double>(height));
-    auto time = static_cast<float>(fall_time(rise, object_velocity.y));
+    // (round PHYS4: a spine of the career whose game had its own spine transfer (kSpineLean, THPS4 - whichever search
+    // found it) flies its game's way: source_spine_time's stepped flight, its speed test - the speed against the
+    // rounded speed needed -, no retry flag when blocked, its lean (spine_lean.h) and its landing)
+    const bool source_spine =
+        !hip && skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean);
+    const double flight = source_spine ? source_spine_time(object_velocity.y) : 0.0;
+    auto time = static_cast<float>(source_spine ? flight : fall_time(rise, object_velocity.y));
     time = std::max(time, kLeastFallTime);
-    const double inverse_time = 1.0 / time;
+    const double inverse_time = 1.0 / (source_spine ? flight : static_cast<double>(time));
     auto per_second = static_cast<float>(inverse_time);
     if (reach > kFarTarget) { // (fast enough to get there in the time?)
         const double speed = inverse_time * reach;
-        if (length_sqr_unrounded(object_velocity) < speed * speed) {
+        const bool too_slow = source_spine ? std::sqrt(length_sqr_unrounded(object_velocity)) <
+                                                 static_cast<double>(static_cast<float>(per_second * static_cast<double>(reach)))
+                                           : length_sqr_unrounded(object_velocity) < speed * speed;
+        if (too_slow) {
             back_to_own_frame();
             return false;
         }
     }
 
     // Nothing in the way to it: the transfer (blocked: flagged for break_vert, which tries again).
+    if (source_search) { // (a fresh feeler in THPS4: the wall feeler's vert-only mask gone)
+        feeler.set_excluded({.ignore = render::kDefaultIgnoredFaceFlags, .require = render::kNoFaceFlags});
+    }
     feeler.line().start = position;
     feeler.line().end = {.x = target.x, .y = position.y, .z = target.z, .w = target.w};
     if (feeler.get_hit_shape(true, false) != 0) {
-        transfer_blocked_ = 1;
+        // (round PHYS4: THPS4's spine leaves no flag to try again - it tries while its buttons are held)
+        transfer_blocked_ = source_spine ? 0 : 1;
         back_to_own_frame();
         return true;
     }
@@ -684,8 +784,7 @@ bool SkaterPhysicsModule::try_spine_transfer()
     }
     // NOT ORIGINAL (round BATCH14): a career whose game leaned over the spine at a constant rate instead of the slerp
     // (career_physics.h kSpineLean - THPS4, which had no hip transfer: a hip keeps the slerp) - spine_lean.h.
-    spine_lean::start(this, !hip && skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean),
-                      out, target_normal);
+    spine_lean::start(this, source_spine, out, target_normal);
 
     // The arc there in the fall's time: its horizontal velocity into the flags block, as the acid drop's.
     drop_target_height_ = height;
