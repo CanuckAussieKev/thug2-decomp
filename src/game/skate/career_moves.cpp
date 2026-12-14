@@ -30,6 +30,7 @@ uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
 const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
 const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
+const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kSwitches = name_hash("switches");
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
@@ -56,6 +57,7 @@ struct State {
     std::vector<uint32_t> forced_moves;
     std::vector<bool> forced_logged;
     uint32_t trick_set{};
+    uint32_t cas_set{}; // (round CAREERCAS) its game's Create-a-Skater set in use (0: THUG2's)
     std::vector<Installed> installed;
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
@@ -72,11 +74,14 @@ State& state()
 // field's value is lent to its symbol as it is (as a .qb's global is made, script/load.cpp parse_symbol_definition) and
 // given back at the end - not copied: a copy (duplicate_component) keeps one of a structure's repeated flags, and a
 // trigger names its buttons as flags - {TripleInOrder Up Up Triangle 400} would lose an Up.
-void install_trick_set(script::Struct* set)
+// (round CAREERCAS) `tricks`: the trick set's - its names the career's tricks (career_has_trick); the Create-a-Skater
+// set's globals are put in place the same way, not tricks.
+void install_set(script::Struct* set, bool tricks)
 {
     State& s = state();
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
     int replaced = 0;
+    int installed = 0;
     for (script::Component* field = set->step_to_entry(nullptr); field; field = set->step_to_entry(field)) {
         if (field->name == 0U) {
             continue;
@@ -91,11 +96,15 @@ void install_trick_set(script::Struct* set)
         mine->value() = field->value;
         field->value.clear();
         s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
-        s.set_names.insert(field->name);
+        if (tricks) {
+            s.set_names.insert(field->name);
+        }
+        ++installed;
     }
     memory::leave_heap_scope();
-    get_log("career moves: the career's trick set %s in use (%zu globals, %d of them THUG2's set aside)",
-            script::find_checksum_name_or_unknown(s.trick_set), s.installed.size(), replaced);
+    get_log("career moves: the career's %s %s in use (%d globals, %d of them THUG2's set aside)",
+            tricks ? "trick set" : "Create-a-Skater set",
+            script::find_checksum_name_or_unknown(tricks ? s.trick_set : s.cas_set), installed, replaced);
 }
 
 // (round CAREERTRICKS) THUG2's trick structures the set has none of (the entry's trick_set_lacks: a list make_menu_level
@@ -135,7 +144,8 @@ void remove_trick_set()
             script::link_symbol(it->thug2);
         }
     }
-    get_log("career moves: THUG2's tricks back (%zu globals)", s.installed.size());
+    get_log("career moves: THUG2's tricks%s back (%zu globals)", s.cas_set != 0U ? " and Create-a-Skater" : "",
+            s.installed.size());
     s.installed.clear();
     s.set_names.clear();
 }
@@ -248,7 +258,7 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     if (s.trick_set != 0U) {
         script::Struct* set = script::read_sub_struct(s.trick_set);
         if (set) {
-            install_trick_set(set);
+            install_set(set, true);
             uint32_t lacks_name = 0;
             entry->read_hash_value(kTrickSetLacks, &lacks_name, 0);
             script::Array* lacks = lacks_name != 0U ? script::fetch_list(lacks_name) : nullptr;
@@ -260,7 +270,21 @@ void use_career_moves(script::Struct* entry, uint32_t career)
                     script::find_checksum_name_or_unknown(s.trick_set));
         }
     }
+    // (round CAREERCAS) its game's Create-a-Skater: its parts, body shapes, pros' looks and roster in THUG2's place (the
+    // roster's templates follow: career_profile::use_career_roster)
+    uint32_t cas = 0;
+    if (entry != nullptr && entry->read_hash_value(kCasSet, &cas, 0) && cas != 0U) {
+        if (script::Struct* set = script::read_sub_struct(cas)) {
+            s.cas_set = cas;
+            install_set(set, false);
+        } else {
+            get_log("career moves: ERROR - the career's Create-a-Skater set %s isn't loaded - THUG2's",
+                    script::find_checksum_name_or_unknown(cas));
+        }
+    }
 }
+
+bool cas_set_in_use() { return state().cas_set != 0U; }
 
 void drop_career_moves()
 {
@@ -273,6 +297,7 @@ void drop_career_moves()
     s.forced_moves.clear();
     s.forced_logged.clear();
     s.trick_set = 0;
+    s.cas_set = 0;
 }
 
 } // namespace ported_career
