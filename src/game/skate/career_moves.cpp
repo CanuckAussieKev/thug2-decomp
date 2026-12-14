@@ -38,7 +38,8 @@ const uint32_t kSwitches = name_hash("switches");
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
 const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
     "acid_drop", "spine_transfer", "skitch",     "wallplant",     "wallpush",      "natas_spin",
-    "point_rail", "focus",         "projectile", "pressure",      "created_trick",
+    "point_rail", "focus",         "projectile", "pressure",      "created_trick", "recover_in_air",
+    "turnaround",
 };
 
 // A global a career's set put in THUG2's place: the set's field (its value lent to the symbol; null for a skater-layer

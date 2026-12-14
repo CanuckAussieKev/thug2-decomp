@@ -163,12 +163,23 @@ export function slotRefs(v: QbValue, out: Set<number>): Set<number> {
 
 function valueRefs(v: QbValue, out: Set<number>): Set<number> {
     if (v instanceof Name) out.add(v.value);
+    else if (v instanceof qb.StructScript) for (const k of scriptRefs(v.statements)) out.add(k);
     else if (v instanceof Struct) for (const [, x] of v.entries) valueRefs(x, out);
     else if (Array.isArray(v)) for (const x of v) valueRefs(x, out);
     return out;
 }
 
 const NO_NAMES = new Map<number, string>();
+
+// A global's value as text for comparing bodies: its NeverScript, a script held in a structure (a Create-a-Skater
+// part's disqualify_script) by its statements.
+function valueBody(v: QbValue): string {
+    if (v instanceof qb.StructScript) return `script {${scriptBody(v.statements)}}`;
+    if (!qb.holdsScript(v)) return qb.toNs(v, NO_NAMES);
+    if (Array.isArray(v)) return `[${v.map(valueBody).join(" ")}]`;
+    const entries = (v as Struct).entries;
+    return `{${entries.map(([k, x]) => (k === null ? valueBody(x) : `${qb.nameText(k.value, NO_NAMES)}=${valueBody(x)}`)).join(" ")}}`;
+}
 
 // Every global of a .qb file, by checksum. `names` collects the file's checksum texts.
 export function readGlobals(
@@ -191,7 +202,7 @@ export function readGlobals(
             name: text(k.value),
             kind: "data",
             file,
-            body: qb.toNs(v, NO_NAMES),
+            body: valueBody(v),
             refs: valueRefs(v, new Set()),
             slots: slotRefs(v, new Set()),
             ...(isTrick(v) ? { trick: true } : {}),
@@ -314,7 +325,7 @@ function careerLayer(
                         name: names.get(k.value) ?? `#${k.value.toString(16)}`,
                         kind: "data",
                         file: "trick_set",
-                        body: qb.toNs(v, NO_NAMES),
+                        body: valueBody(v),
                         refs: valueRefs(v, new Set()),
                         slots: slotRefs(v, new Set()),
                     });

@@ -67,8 +67,12 @@ on is a difference you chose:
 
 - **One switch per THUG2 move the career's game lacked** - only those, so the list differs per career. THPS3: ACID
   DROPS, SPINE TRANSFERS, SKITCHING, STICKER SLAP, WALL PUSHES, NATAS SPINS, POINT RAILS, FOCUS, THROWING, PRESSURE,
-  CREATED TRICKS, WALKING, FREAK OUT. THPS4: ACID DROPS, STICKER SLAP, WALL PUSHES, NATAS SPINS, POINT RAILS, FOCUS,
-  THROWING, PRESSURE, CREATED TRICKS, WALKING, FREAK OUT. On, the move works as in THUG2's modes.
+  CREATED TRICKS, AIR RECOVERY, MANUAL TURNAROUNDS, WALKING, FREAK OUT. THPS4: ACID DROPS, STICKER SLAP, WALL PUSHES,
+  NATAS SPINS, POINT RAILS, FOCUS, THROWING, PRESSURE, CREATED TRICKS, MANUAL TURNAROUNDS, WALKING, FREAK OUT. On, the
+  move works as in THUG2's modes. AIR RECOVERY is turning upright in the air with both triggers (THPS3 had none);
+  MANUAL TURNAROUNDS is THUG2's way of turning a skater rolling backwards round - its turn-round scripts, in a manual
+  the spin to face the way it rolls. Off, the skater is turned round at once and switches stance, in a manual too, as
+  THPS3 and THPS4 did (THPS3.exe 0x0049D740, THPS4.exe 0x004BA3F0).
 - **THUG2 HUD**: THUG2's score, meters and trick text in place of the career's game's.
 - **THUG2 PHYSICS**: THUG2's skater physics and THUG2's ten stats (with Run and Flip Speed) on the stats screen, spent
   and used. Switching converts your stats both ways without making or losing a point: the stats both games have keep
@@ -333,10 +337,11 @@ skate and network games keep THUG2's.
 | A wall ride's feeler ahead finding a face that isn't a wall | lands on it when it faces up (over 0.9) | always leaves the wall into the air (0x004A38C0) | as THUG2 |
 
 The same in the three engines (compared, no difference): the balance's update and start (THPS3.exe 0x00489E70 /
-0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail and the same-rail test), the ground turn, braking, pushing, the kick
+0x00489C30, THPS4.exe 0x0049CBF0 / 0x0049C9B0 - but the robot rail and the same-rail test), the ground turn (but its rounding, below), braking, pushing, the kick
 speed limit, the stance and rolling friction, the turn down a slope, the ground normal's blend, the start of vert air
 (the push out), the wall bounce and the wall's skatable angle. Not played (moves, not physics - the careers' moves
-already refuse those the games lacked): THUG2's manual turnaround script, the wall plant's ceiling grace, point rails.
+already refuse those the games lacked): the wall plant's ceiling grace, point rails. THUG2's manual turnaround and
+recover in the air are moves with their own career rules (above).
 | The air's spin and lean, each frame | the lean, then the spin | the spin, then the lean (0x004A25A0) | the spin, then the lean (0x004C0B70) |
 | Pushing off a vert wall (up held) | the upward speed times physics_break_air_up_scale | the upward speed kept (0x0049D3F0) | as THUG2 (0x004B93A0) |
 | Following a vert wall in the air, the wall not found at the height so far | ten feelers lower down (3 apart); the height never lowered | off the wall at once; the height where the feeler hit (0x004A25A0) | as THUG2 (0x004C0B70) |
@@ -364,3 +369,10 @@ already refuse those the games lacked): THUG2's manual turnaround script, the wa
 | DoBalanceTrick (a balance trick's start) | a manual and a nose manual one kind (no new start between them); a tap (IsATap) starts none; ClearCheese clears the balance; balance args replace the params | a new start whenever the kind changes - manual and nose manual two kinds; no tap, ClearCheese or balance args (0x004B052E) | as THPS3 (0x004D2BB3) |
 | AdjustBalance | the balance in use | the manual's balance, whatever the trick (0x004B0220) | as THUG2 (0x004D29E2) |
 | The skater's reset (KillSkater, a restart) | the balances kept (cleared only on landing and bailing) | every balance cleared (0x004ACFE0 from 0x004AD380) | every balance cleared (0x004CEA60) |
+| An exception the skater takes (Ollied, GroundGone, a bail...) during a balance trick | the balance trick kept | the balance trick ended, but the one SetExceptionThatPreservesBalanceTrick names (0x0049A550) | as THPS3 (0x004B5CF0) |
+| A bonk in the air into a moving object | the object's velocity pushes the skater (added, and carried into its position) when it moves into the skater | no push (0x004A08A0) | as THUG2 (0x004BE050) |
+| The ground turn's step | the rate x the frame rounded to a float, the velocity turned by that | the rate a float (the 600 ms ramp too), the velocity turned by rate x frame unrounded, the matrices by it rounded (0x0049C130) | as THPS3 (0x004B7DA0) |
+| Kept to the ground when the turn between the ground and the hit rounds past 1 | acos clamped: the reach is Physics_Ground_Snap_Down, so a skater further off leaves the ground | acos unclamped: its reach NaN, every test with it false, so the skater stays on the ground (0x0049ED30) - played without the NaN | as THPS3 (0x004BBD40) |
+| Kept upright in the air while the display turns about x or z (a script's Rotate) | not kept upright | kept upright (only vert air stops it; 0x004A25A0) | as THUG2 (0x004C0B70) |
+| A spine transfer's turn over the spine | an eased slerp to the target's orientation over the fall's time | no spine transfer (SPINE TRANSFERS rule) | a constant lean about the horizontal across the way from the skater's up to the target's normal, Physics_Spine_Lean_stat x frame each frame while the skater's up points less than a little down (y above -0.05) (0x004B8B90; the axis from 0x004B93A0). THPS4 had no hip transfer: a hip transfer keeps THUG2's slerp |
+| A script's Rotate turn (the skater turned over time) in the frame | stepped after the physics' whole update (the rotate component's own) - after the grind test | stepped right after the state's update, before the grind test (0x004A8620 -> 0x004A5C20, then 0x004A60F0) | as THPS3 (0x004C8ED0 -> 0x004C5970, then 0x004C6270) |

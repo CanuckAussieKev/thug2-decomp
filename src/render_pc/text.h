@@ -104,6 +104,11 @@ public:
     static TypefaceData* read_in(const char* name);
     // 0x004CFA80: take `font` off the font list and free it (not its texture). cdecl.
     static void offload(TypefaceData* font);
+    // NOT ORIGINAL (round BATCH14) - every loaded font's sharp page (font_format::kSharpPageMark) made again in blocks
+    // of the back buffer's whole display factor when its size has changed since the page was made (a resolution
+    // change: called when the device is restored after a reset). The glyphs' texture coordinates are fractions of the
+    // page: unchanged.
+    static void remagnify_sharp_pages();
 private:
     // The original's layout (checked inside the class: the members are private).
     static void check_layout()

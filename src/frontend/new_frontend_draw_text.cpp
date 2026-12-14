@@ -442,6 +442,7 @@ struct BitmapFont {
     std::vector<BitmapGlyph> glyphs;
     int space = 0; // (a space's width: the game's - its 'I''s)
     int cap = 0;   // (a capital's height: its 'H''s, else its 'I''s - it is sized to the face's capitals by it)
+    bool sharp = false; // (round FONTFIX: font_format::kSharpPageMark - its texels scaled up as square blocks)
 };
 
 std::optional<BitmapFont> read_bitmap_font(const std::string& path)
@@ -472,6 +473,7 @@ std::optional<BitmapFont> read_bitmap_font(const std::string& path)
     font.height = static_cast<int>(header.height);
     font.width = static_cast<int>(page.width);
     font.page_height = static_cast<int>(page.height);
+    font.sharp = page.sharp;
     const std::span<const uint8_t> palette = page_bytes.subspan(size, font_format::kPaletteSize);
     font.rgba.resize(static_cast<size_t>(font.width) * static_cast<size_t>(font.page_height));
     for (size_t i = 0; i < font.rgba.size(); ++i) {
@@ -511,7 +513,9 @@ struct BitmapRect {
     float scale = 1.0F;
 };
 
-// The glyph's texels into its room: the page's rectangle resampled (bilinear) to the room's size.
+// The glyph's texels into its room: the page's rectangle resampled (bilinear) to the room's size. A sharp page's
+// (round FONTFIX) scaled up as sharp bilinear: each texel a square block, only the blocks' edges blended - a room pixel
+// takes its neighbour texel's share only where it straddles the texels' border.
 void fill_bitmap_glyph(const BitmapRect& placed, const ImFontAtlasCustomRect& rect, std::span<uint8_t> rgba, int atlas_w)
 {
     const BitmapFont& font = *placed.font;
@@ -527,8 +531,12 @@ void fill_bitmap_glyph(const BitmapRect& placed, const ImFontAtlasCustomRect& re
             const float sy = ((static_cast<float>(y) + 0.5F) / placed.scale) - 0.5F;
             const int x0 = static_cast<int>(std::floor(sx));
             const int y0 = static_cast<int>(std::floor(sy));
-            const float fx = sx - static_cast<float>(x0);
-            const float fy = sy - static_cast<float>(y0);
+            float fx = sx - static_cast<float>(x0);
+            float fy = sy - static_cast<float>(y0);
+            if (font.sharp && placed.scale > 1.0F) {
+                fx = std::clamp(((fx - 0.5F) * placed.scale) + 0.5F, 0.0F, 1.0F);
+                fy = std::clamp(((fy - 0.5F) * placed.scale) + 0.5F, 0.0F, 1.0F);
+            }
             const std::array<uint32_t, 4> corners = {texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1),
                                                      texel(x0 + 1, y0 + 1)};
             const size_t at = ((static_cast<size_t>(rect.Y + y) * static_cast<size_t>(atlas_w)) +

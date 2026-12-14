@@ -40,6 +40,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "engine/render/coll_obj.h"
+#include "game/skate/career_moves.h"
 
 namespace skater {
 
@@ -407,7 +408,12 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
     if (facing_into_hit > 0.0F && turn > 0.0F && turn < limit) {
         keep = false;
     }
-    if (keep && along > 0.0F) {
+    // (NOT ORIGINAL, round PHYS3: a career whose game took acos unclamped - past [-1, 1] its reach was NaN and the
+    // skater kept to the ground; career_physics.h kGroundSnapAcosUnclamped.)
+    using skater::career_physics::EngineDifference;
+    const bool unclamped_nan = (turn > 1.0F || turn < -1.0F) &&
+                               skater::career_physics::differs(EngineDifference::kGroundSnapAcosUnclamped);
+    if (keep && along > 0.0F && !unclamped_nan) {
         // How far the skater could have dropped this frame at that angle (at least a physics value).
         const float cosine = turn > 1.0F ? 1.0F : std::max(turn, -1.0F);
         const maths::Vec4& skater_position = object->at_point();
@@ -715,7 +721,9 @@ void SkaterPhysicsModule::do_air_physics()
     }
     rotate_in_acid_drop();
     // (The original: flag +0x80 or both triggers. PartyMod's JZ -> JNZ at 0x0050CAC4 makes it either trigger.)
-    if ((state_->flag(PoseFlag::kRecoverInAir).on != 0U) || triggers_held(input)) {
+    // (NOT ORIGINAL, round PHYS3: not in a ported career whose game had no recover in the air - career_moves.h.)
+    if (((state_->flag(PoseFlag::kRecoverInAir).on != 0U) || triggers_held(input)) &&
+        ported_career::move_allowed(ported_career::Move::kRecoverInAir)) {
         recover_in_air();
     }
     // Not original: THAW 0x005DF98B - on the bike the tire tap (looked for, or carried on), and while it's on the
@@ -725,8 +733,12 @@ void SkaterPhysicsModule::do_air_physics()
     }
     {
         // (the rotate component's turns about x and z)
+        // (NOT ORIGINAL, round PHYS3: a career whose game kept upright while the display turned -
+        // kUprightWhileRotating.)
+        const bool turns_stop_it =
+            !skater::career_physics::differs(skater::career_physics::EngineDifference::kUprightWhileRotating);
         if ((state_->flag(PoseFlag::kVertAir).on == 0U) && (state_->flag(PoseFlag::kAcidDrop).on == 0U) &&
-            !core::at(rotate_->turns(), 0).active && !core::at(rotate_->turns(), 2).active &&
+            (!turns_stop_it || (!core::at(rotate_->turns(), 0).active && !core::at(rotate_->turns(), 2).active)) &&
             !(bike && thaw_bmx::tire_tapping(this))) {
             keep_upright();
         }

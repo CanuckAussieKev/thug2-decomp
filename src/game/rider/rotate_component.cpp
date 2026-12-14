@@ -15,6 +15,7 @@
 #include "engine/objects/node_components.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -79,6 +80,18 @@ void RiderTurning::seal()
 
 // 0x00517DC0
 void RiderTurning::tick_frame()
+{
+    // NOT ORIGINAL (round BATCH14): the core physics steps the turns in a career whose game did it before the grind
+    // test (career_physics.h kTurnsBeforeGrind) - SkaterPhysicsModule::tick_frame, earlier in the component list.
+    if (core_physics_ != nullptr && (core_physics_->flag_bits() & kComponentFlagSuspended) == 0U &&
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kTurnsBeforeGrind)) {
+        return;
+    }
+    step_turns();
+}
+
+// 0x00517DC0's body
+void RiderTurning::step_turns()
 {
     for (int axis = 0; axis < 3; ++axis) {
         Turn& turn = core::at(turns_, axis);

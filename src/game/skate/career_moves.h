@@ -30,6 +30,15 @@ class Struct;
 //   projectile     SkaterPhysicsModule::update_projectiles (throwing)
 //   pressure       RiderStanceDisplay's PressureOn (the pressure stance: L2 in a manual, the nollie toggle's third)
 //   created_trick  MoveExecutor's trick slot mapped to a created trick (CreateATrick)
+//   recover_in_air SkaterPhysicsModule::recover_in_air's call in the air update (both triggers: turned upright before
+//                  landing - round PHYS3; THPS3.exe's air update 0x004A25A0 has none, THPS4.exe's 0x004C0B70 calls
+//                  its 0x004B8870)
+//   turnaround     SkaterPhysicsModule::turn_round_if_backwards' scripts (round PHYS3): THUG2 turns a skater rolling
+//                  backwards round by its scripts - flip_skating_backwards (in a balance trick also BoardRotate and the
+//                  nollie manual swap) and, in a manual whose trick isn't a board's, manual_turnaround (turned to face
+//                  the velocity). THPS3.exe 0x0049D740 / THPS4.exe 0x004BA3F0 run no script: the matrices turned round
+//                  and the skater's flip toggled (0x0049D6D0 / +0x33FC), in a manual too. Refused, the turn round is
+//                  theirs.
 // Started by THUG2's skater scripts behind one of THUG2's own off switches - the entry's `switches`, global flag
 // constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
 //   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
@@ -72,6 +81,8 @@ enum class Move : uint8_t {
     kProjectile,
     kPressure,
     kCreatedTrick,
+    kRecoverInAir,
+    kTurnaround,
     kCount,
 };
 
