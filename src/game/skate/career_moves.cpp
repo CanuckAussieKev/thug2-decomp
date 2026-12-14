@@ -34,6 +34,16 @@ const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
 const uint32_t kSkaterLayer = name_hash("skater_layer");
 const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kSwitches = name_hash("switches");
+const uint32_t kBodyType = name_hash("body_type");
+const uint32_t kValue = name_hash("value");
+constexpr std::size_t kBodyTypeSkaters = 8;
+
+// (round T3CAS6) each skater's body type (note_body_type), by skater number
+std::array<uint32_t, kBodyTypeSkaters>& body_types()
+{
+    static std::array<uint32_t, kBodyTypeSkaters> types{};
+    return types;
+}
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
 const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
@@ -370,6 +380,31 @@ void use_career_moves(script::Struct* entry, uint32_t career)
 }
 
 bool cas_set_in_use() { return state().cas_set != 0U; }
+
+void note_body_type(int skater, script::Struct* appearance)
+{
+    if (skater < 0 || static_cast<std::size_t>(skater) >= kBodyTypeSkaters) {
+        return;
+    }
+    uint32_t type = 0;
+    script::Struct* body = nullptr;
+    if (appearance != nullptr && appearance->read_sub_struct(kBodyType, &body, 0) && body != nullptr) {
+        body->read_hash_value(kValue, &type, 0);
+    }
+    core::at(body_types(), static_cast<std::size_t>(skater)) = type;
+}
+
+bool body_type_matches(int skater, script::Struct* params)
+{
+    uint32_t wanted = 0;
+    if (!params->read_hash_value(kBodyType, &wanted, 0)) {
+        return true;
+    }
+    if (skater < 0 || static_cast<std::size_t>(skater) >= kBodyTypeSkaters) {
+        return false;
+    }
+    return core::at(body_types(), static_cast<std::size_t>(skater)) == wanted;
+}
 
 void drop_career_moves()
 {
