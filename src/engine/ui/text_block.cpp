@@ -46,6 +46,7 @@ constexpr uint32_t kHaloColor = 0x4F0E1182, kShadowOffs = 0x2A1FE0CC, kShadow = 
 constexpr uint32_t kShadowOffFlag = 0x95B5B9A0, kShadowRgba = 0x1E7BB1F5;
 constexpr uint32_t kRememberOverrideRgbaState = 0x0BF51A0C, kRestoreOverrideRgbaState = 0x61B7B58B;
 constexpr uint32_t kOverrideEncodedRgba = 0xB7686F92, kDontOverrideEncodedRgba = 0xD25BC6CD;
+constexpr uint32_t kPlainShadow = 0xE003EC73; // plain_shadow (NOT ORIGINAL - round FONT2)
 constexpr uint32_t kOverrideEncodedAlpha = 0x1A226DCD, kDontOverrideEncodedAlpha = 0xE1931201;
 
 constexpr int kLineBuffers = 30; // lines while they are made
@@ -410,6 +411,7 @@ void ParagraphWidget::update_lines()
         line->set_shadow_y(shadow_y_);
         std::memcpy(line->shadow_rgba().data(), shadow_rgba_.data(), 4);
         line->set_override_rgba(override_rgba_);
+        line->set_plain_shadow(plain_shadow_);
         child.assign_value(line_from(child->following().get_pull()));
     }
 }
@@ -485,6 +487,9 @@ void ParagraphWidget::change_traits(Struct* params)
     }
     if (params->has_bare_flag(kDontOverrideEncodedRgba)) {
         override_rgba_ = false;
+    }
+    if (params->has_bare_flag(kPlainShadow)) { // (NOT ORIGINAL - round FONT2)
+        plain_shadow_ = true;
     }
     if (params->has_bare_flag(kOverrideEncodedAlpha)) {
         override_alpha_ = true;

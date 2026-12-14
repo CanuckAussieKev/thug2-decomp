@@ -71,6 +71,10 @@ struct Skin {
 void use_skin(std::string_view id, script::Struct* entry = nullptr);
 // The career's bitmap font for the display face (`display`) or the body ("": none - the skin's own faces).
 [[nodiscard]] const std::string& skin_font(bool display);
+// (round FONT2) The largest scale the career's game drew that font with (the entry's skin_fonts display_scale /
+// body_scale; 0: not given) and the height of the screen it placed it on (screen_lines; 0: not given).
+[[nodiscard]] float skin_font_scale(bool display);
+[[nodiscard]] float skin_font_lines();
 
 // The style's clock: seconds since the front end first drew (advance once a frame).
 void advance(float dt);

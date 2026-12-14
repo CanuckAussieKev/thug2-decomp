@@ -68,6 +68,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "upright_while_rotating",
     "spine_lean",
     "turns_before_grind",
+    "turn_fixed_rate",
 }};
 
 struct Profile {

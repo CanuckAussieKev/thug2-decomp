@@ -119,6 +119,9 @@ public:
     void set_up_mesh_from_profile(void* profile, bool via_resource_store, int tex_dict_offset, checksums::Name build_script_name);
     // 0x00421360 (vtable slot 14): another model; its lights' brightness and bounding sphere taken.
     void change_mesh(render::RenderModel* model);
+    // NOT ORIGINAL - (round T4CAS3) the model given its object's skeleton component's rig again (the rig changed:
+    // BoneRigModule::change_rig), as configure_from_data gives it.
+    void follow_rig();
 
     // 0x00420D10: the model from the structure (see the class comment), then (with the object's
     // kCompositeFlagHidden?) Update and the lights, the bounding sphere into enclosing_ball_ and the bone volumes.

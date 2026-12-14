@@ -18,9 +18,12 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include "game/rider/rider.h"
+#include "game/rider/skater_rig.h"
 #include "game/skate/appearance_cfuncs.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/profile_manager.h"
+#include "game/skate/skate_module.h"
 #include "game/skate/skater_profile_cfuncs.h"
 #include "platform/run_log.h"
 
@@ -585,6 +588,9 @@ void refresh_skater()
         return;
     }
     skater_behind() = false;
+    // (round T4CAS3: on the skeleton the installed skater_asset_info names - a ported career's game's own, THUG2's again
+    // at its end - before its model is built from the profile, so the parts are skinned to it: skater_rig.h)
+    skater::skater_rig::follow(modules::Skate::sole()->get_home_rider());
     const script::StructPtr params = script::make_struct();
     params->put_name_key(checksums::Name{kName}, current_skater());
     script::launch_script("load_pro_skater", params.get(), nullptr, false);

@@ -120,6 +120,10 @@ public:
     void first_channel_47e_280(float a, uint32_t b);
     void first_channel_47e_450(std::span<const float, kBlendParamCount> a, uint32_t b);
     void set_flag_4c(bool value);
+    // NOT ORIGINAL - (round T4CAS3) its animations found in another set (its object's skeleton changed: game/rider/
+    // skater_rig.h): the channels reset (reset_channels: only the first kept, its timelines gone - nothing of the old set
+    // plays on), the first's anim set `set`, Default played as the channel's set-up plays it.
+    void change_anim_set(uint32_t set);
     // 0x00419AB0 / 0x00419AD0 (not a Ghidra function): its +0x50 (the anim set) / +0x58; 0 without one.
     uint32_t get_anim_set();
     uint32_t get_first_channel58();

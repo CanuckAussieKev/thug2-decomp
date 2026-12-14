@@ -39,7 +39,7 @@ const uint32_t kSwitches = name_hash("switches");
 const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
     "acid_drop", "spine_transfer", "skitch",     "wallplant",     "wallpush",      "natas_spin",
     "point_rail", "focus",         "projectile", "pressure",      "created_trick", "recover_in_air",
-    "turnaround",
+    "turnaround", "hip_transfer",
 };
 
 // A global a career's set put in THUG2's place: the set's field (its value lent to the symbol; null for a skater-layer

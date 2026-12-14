@@ -80,6 +80,7 @@
                     "src/game/goals/trick_bindings.h",
                     "src/game/online/level_gate.h",
                     "src/game/online/net_game_state.h",
+                    "src/game/rider/skater_rig.h",
                     "src/game/rider/thaw_bmx.h",
                     "src/game/skate/career.h",
                     "src/game/skate/game_mode.h",

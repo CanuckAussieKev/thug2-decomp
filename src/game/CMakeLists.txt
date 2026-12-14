@@ -95,6 +95,7 @@ add_library(thug2_game STATIC
     skate/appearance_guard.cpp
     rider/rider.cpp
     rider/career_physics.cpp
+    rider/skater_rig.cpp
     rider/skater_query_cfuncs.cpp
     world/avoid.cpp
     world/ped_logic.cpp

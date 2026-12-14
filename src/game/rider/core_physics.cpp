@@ -2,6 +2,7 @@
 // Contains code from PartyMod (MIT, (c) 2024 PARTYMANX) - see THIRD_PARTY_NOTICES.md (PartyMod's changes in it).
 
 #include "game/rider/career_physics.h"
+#include "game/rider/spine_lean.h"
 #include "game/rider/core_physics.h"
 
 #include <algorithm>
@@ -920,7 +921,9 @@ void SkaterPhysicsModule::land_from_air()
             // (Landing straight down with button +0x40 held: no bounce.)
             velocity.y = 0.0F; // (the original stores the word 0)
         } else {
-            if (state_->flag(PoseFlag::kAcidDrop).on == 0U) {
+            // (NOT ORIGINAL, round PHYS4: THPS4's spine transfer lands as any landing - the velocity flattened onto the
+            // ground, no heading of the transfer's, no least speed: THPS4.exe 0x004C0B70's landing. spine_lean.h.)
+            if (state_->flag(PoseFlag::kAcidDrop).on == 0U || spine_lean::axis(this) != nullptr) {
                 velocity.flatten_onto_plane(normal);
             } else {
                 // Landing from a wall ride: along +0x490's direction in the ground's plane, unless that turns
