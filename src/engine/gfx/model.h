@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 #include "base/core/api.h"
 #include "base/core/layout_32bit.h"
@@ -199,6 +200,9 @@ public:
     // the geom `name` (all, or ones without a name) - (0x0049FB20). Whether any was; script integer 0x2A648514 read
     // when none (a debug leftover).
     bool swap_texture(uint32_t name, const char* source, const char* dest);
+    // NOT ORIGINAL - (round T3CAS3) the same in the geoms whose name `take` accepts (a ported career's earlier parts:
+    // ModelAssembler::swap_texture's in=earlier).
+    bool swap_texture_where(const std::function<bool(uint32_t)>& take, const char* source, const char* dest);
     // 0x00493E80: the same with the texture dictionary's texture `dest` (0x0049F540, 0x0049F800); only geoms named
     // `name` (or all).
     bool replace_texture_with(uint32_t name, const char* source, uint32_t dest);
