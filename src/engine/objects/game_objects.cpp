@@ -7,6 +7,7 @@
 
 #include "base/core/layout_32bit.h"
 #include "engine/memory/mem.h"
+#include "platform/run_log.h"
 #include "engine/util/text_store.h"
 #include "engine/gfx/model.h"
 #include "engine/gfx/model_utils.h"
@@ -150,6 +151,13 @@ void spawn_pedestrian(script::Struct* params)
     level_nodes::fetch_place(params, &ped->at_point());
     add_node_components(ped, params);
     script::launch_script(kPedAddComponents, params, ped, false, nullptr);
+    // NOT ORIGINAL: a ped whose skeleton isn't loaded (BoneRigModule::prepare_rig logged it) is refused - taken away
+    // before anything reads its rig - instead of crashing.
+    if (auto* rig = core::down_cast<BoneRigModule>(ped->fetch_module(kSkeleton)); rig != nullptr && rig->bone_rig() == nullptr) {
+        get_log("ERROR - ped %08x refused: its skeleton isn't loaded", ped->ident());
+        ped->flag_as_dead();
+        return;
+    }
     ped->seal();
     script::launch_script(kPedInitModel, params, ped, false, nullptr);
     auto* motion = core::down_cast<KinematicsModule>(ped->fetch_module(kMotion));

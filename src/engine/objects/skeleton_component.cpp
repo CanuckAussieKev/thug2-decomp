@@ -28,6 +28,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "platform/crt.h"
+#include "platform/run_log.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "engine/gfx/engine_parts.h"
@@ -145,6 +146,14 @@ BoneRigModule::~BoneRigModule()
 void BoneRigModule::prepare_rig(uint32_t name)
 {
     void* asset = assets::asset_manager()->get_asset_data(name, 0);
+    // NOT ORIGINAL: a skeleton that isn't loaded (a level's data naming a rig it never loads) leaves the object without
+    // one - logged - where the original made a rig of no data and crashed (gfx::Rig::Rig). Whoever makes the object
+    // refuses it (spawn_pedestrian).
+    if (asset == nullptr) {
+        get_log("ERROR - skeleton %08x is not loaded: the object %08x gets none", name, entity()->ident());
+        bone_rig_ = nullptr;
+        return;
+    }
     void* memory = memory::alloc(sizeof(gfx::Rig));
     bone_rig_ = memory ? memory::construct_in<gfx::Rig>(memory, static_cast<gfx::RigData*>(asset)) : nullptr;
 }

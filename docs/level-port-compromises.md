@@ -303,14 +303,18 @@ and VC's SJ kill zone (trp_death_SJ) kills, sending you to TRG_Restart_SJ.
 - Peds are THAW's own people (its profiles' parts, skeletons, animation sets; random profiles as 6 variants per
   level), walking THAW's waypoints or standing with THUG2's ped AI. Every one THAW places is made, when THAW makes it:
   at the start, from a node flag, or by a script (goal and story peds too). A node of THUGPRO's names a THUG2 profile.
-- THAW's "life node" spots get a standing ped each (all of them; one ped where THAW makes Num_Objects).
+- THAW's "life node" spots get a standing ped each (all 148, made at the start as THAW's PedlifeSpawner makes them -
+  Num_Objects is 1 on every one -, absent in network games, where THAW's spawner doesn't run; THUGPRO taking Vans
+  Park's 10 off at the start changes network games only - round BATCH12). The mission peds' profiles
+  (scripts\mission_peds.qb: M_Ped_SkateClub, M_Pro_Trujillo...) are THAW's own too.
 - Animals (pigeons, wolves...) and parked bikes: THAW's own, on their own skeletons, with THAW's own scripts.
 - Cars: THUG2's car of the same name, else a sedan; those whose script drives follow THAW's paths with THAW's own
   Car_Generic01 (brought as THAW_Car_Generic01), the others parked.
 - The props' bounce bursts (dirthit01 / dirthit02): THAW's own particle systems.
 - Game objects with THAW models (chairs, tables, barricades, goal letters) missing.
 - Particle boxes there at the start are converted, with THUG2's particle texture of the same name or a stand-in.
-- THAW's own sounds are silent.
+- THAW's own sounds are silent, except the bouncy objects' and the sounds the level's scripts play by name that THAW's
+  sound files have - its cars' CarLoop / Car_Tire_Rolling_Loop (global_sfx; round BATCH12).
 
 ## 8. What an authentic copy needs
 
