@@ -50,6 +50,7 @@ namespace devtools::physrec {
 namespace {
 
 constexpr uint32_t kSkater = 0x5B8AB877;  // Skater (the local skater's alias)
+constexpr uint32_t kKickSpeedStanding = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
 constexpr int kMenuSettleFrames = 60;     // the main menu runs this long before the career starts
 constexpr int kLevelSettleFrames = 120;   // skater updates in the level before the run starts
 constexpr float kPlacedDistance = 300.0F; // (x + y + z) a move in one update this long: the skater put somewhere
@@ -325,6 +326,12 @@ void put_state(skater::SkaterPhysicsModule* skater, size_t row)
     // (the originals kick on their own: THPS3 always, THPS4 with its Autokick option - on in the recordings, a kick every
     // 6 frames below the kick speed)
     skater->set_auto_kick(state().auto_kick ? 1U : 0U);
+    // (the recorded skater's stance: which way round riding is switch - 0x0049F530 / 0x004BC790 scale by the switch
+    // stat when flipped == goofy)
+    const double goofy = rec.value(row, "goofy");
+    if (!std::isnan(goofy)) {
+        core::down_cast<objects::Rider>(entity)->traits().set_goofy(goofy != 0.0);
+    }
     const double flipped = rec.value(row, "flipped");
     if (!std::isnan(flipped)) {
         skater->state()->set_flag(objects::PoseFlag::kFlipped, flipped != 0.0 ? 1U : 0U);
@@ -406,9 +413,15 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     add(static_cast<double>(static_cast<float>(frame_clock::get_slomo_frame_seconds())));
     add(static_cast<double>(pose->is_on(objects::PoseFlag::kFlipped)));
     objects::Rider* rider = local_rider();
+    add(rider != nullptr && rider->traits().goofy() ? 1.0 : 0.0);
     for (int i = 0; i < run.stats; ++i) {
         add(rider != nullptr ? static_cast<double>(rider->fetch_tally(i)) : NAN);
     }
+    // ours.* - our skater's own values the originals have no column for (what decides a push), for reading a difference
+    add(static_cast<double>(skater->auto_kick()));
+    add(static_cast<double>(skater->no_kick()));
+    add(skater->can_push_off() ? 1.0 : 0.0);
+    add(rider != nullptr ? rider->get_scaled_physics(kKickSpeedStanding) : NAN);
     run.out += row + '\n';
 }
 
@@ -436,10 +449,11 @@ bool open_output()
             columns += "\tmat." + std::to_string(r) + "." + std::to_string(c);
         }
     }
-    columns += "\tpos.x\tpos.y\tpos.z\tvel.x\tvel.y\tvel.z\tstate\tdt\tflipped";
+    columns += "\tpos.x\tpos.y\tpos.z\tvel.x\tvel.y\tvel.z\tstate\tdt\tflipped\tgoofy";
     for (int i = 0; i < run.stats; ++i) {
         columns += "\tstat." + std::to_string(i);
     }
+    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit";
     run.out += columns + '\n';
     return true;
 }
