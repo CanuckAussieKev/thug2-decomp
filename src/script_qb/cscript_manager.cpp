@@ -498,4 +498,17 @@ void stop_scripts_left_without_code()
     }
 }
 
+// NOT ORIGINAL (round CAREERFIX - host.h): a definition given up with nothing in its place - every script running it, at
+// any level of its calls, stopped as the walk above stops one (its cached code's uses given back) and said in the log.
+void stop_scripts_referring_to(uint32_t name)
+{
+    for (Script* script = script_list_head(); script; script = script->following()) {
+        if (script_refers_to(script, name)) {
+            get_log("script: %s stopped - it ran %s, whose definition was given up",
+                    find_checksum_name_or_unknown(script->script_title()), find_checksum_name_or_unknown(name));
+            halt(script);
+        }
+    }
+}
+
 } // namespace script::qb

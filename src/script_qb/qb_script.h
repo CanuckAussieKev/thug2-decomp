@@ -238,5 +238,7 @@ void delete_finished_scripts();
 // 0x0046ED20, for a script that changed); every script whose code is gone stopped (unload_qb 0x0046EEC0).
 void relaunch_scripts_referring_to(uint32_t name);
 void stop_scripts_left_without_code();
+// NOT ORIGINAL (round CAREERFIX - host.h): every script with `name` at any level stopped.
+void stop_scripts_referring_to(uint32_t name);
 
 } // namespace script::qb

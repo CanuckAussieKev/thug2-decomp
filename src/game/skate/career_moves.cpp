@@ -15,6 +15,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/script/host.h"
 #include "engine/script/load.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -51,6 +52,7 @@ struct Installed {
     script::Component* field{};
     script::SymbolTableEntry* career{};
     script::SymbolTableEntry* thug2{};
+    uint32_t lent_from{}; // (round CAREERFIX) a layer script's: the set's script whose code it runs
 };
 
 struct State {
@@ -170,6 +172,7 @@ void install_skater_layer(script::Struct* layer)
         script::SymbolTableEntry* mine = put_in_place(field->name, nullptr, replaced);
         mine->set_type(script::QbValueKind::kScriptBody);
         mine->value().set_code(own->value().code());
+        state().installed.back().lent_from = own_name;
         ++installed;
         if (cache) {
             script::remove_from_script_cache(field->name);
@@ -182,7 +185,7 @@ void install_skater_layer(script::Struct* layer)
 
 // Every installed global removed - a set's value given back to its field, a layer script's code (the set's script's)
 // let go unfreed - and THUG2's linked in again, in the reverse order; the scripts running or calling a layer name begun
-// again with THUG2's script (marked new for restart_changed_scripts).
+// again with THUG2's script (marked new for restart_changed_scripts); those running a name only the career had stopped.
 void remove_trick_set()
 {
     State& s = state();
@@ -196,6 +199,20 @@ void remove_trick_set()
     script::ScriptStore* cache = script::script_store_instance();
     size_t globals = 0;
     size_t scripts = 0;
+    std::vector<uint32_t> gone; // (the layer's names THUG2 has no script of)
+    // (round CAREERFIX) the set's scripts the layer lent its code from, but not those that are themselves a layer name
+    std::vector<uint32_t> lent;
+    {
+        std::unordered_set<uint32_t> facing;
+        for (const Installed& one : s.installed) {
+            facing.insert(one.career->name_value());
+        }
+        for (const Installed& one : s.installed) {
+            if (one.lent_from != 0U && !facing.contains(one.lent_from) && std::ranges::find(lent, one.lent_from) == lent.end()) {
+                lent.push_back(one.lent_from);
+            }
+        }
+    }
     for (auto it = s.installed.rbegin(); it != s.installed.rend(); ++it) {
         const uint32_t name = it->career->name_value();
         if (it->field) {
@@ -213,15 +230,33 @@ void remove_trick_set()
         if (it->field == nullptr) {
             if (it->thug2) {
                 it->thug2->unknown0() |= 1U; // (new again: restart_changed_scripts begins its callers again)
-            }
-            if (cache) {
-                script::remove_from_script_cache(name);
+                if (cache) {
+                    script::remove_from_script_cache(name);
+                }
+            } else {
+                gone.push_back(name);
             }
         }
     }
     if (scripts != 0U) {
+        // (round CAREERFIX) No script runs the career's skater layer once it is given up - on any object, the skater's,
+        // a ped's, a screen element's, at any level of its calls. First those running or calling a name THUG2 has are
+        // begun again on THUG2's script (from their bottom level: one begun on a name THUG2 hasn't stops - bind_script);
+        // then every script still running a layer name only the career's game had, or one of the set's scripts the layer
+        // lent (spawned under its own name), is stopped as unload_qb stops those left without code - its uses of the
+        // cached code given back, and a gone name's code then dropped (ScriptStore::mark_stale). Before, that code was
+        // freed under the scripts still running it.
         script::restart_changed_scripts();
-        get_log("career moves: THUG2's skater scripts back (%zu)", scripts);
+        for (const uint32_t name : gone) {
+            script::host().stop_scripts_referring_to(name);
+            if (cache) {
+                script::remove_from_script_cache(name);
+            }
+        }
+        for (const uint32_t name : lent) {
+            script::host().stop_scripts_referring_to(name);
+        }
+        get_log("career moves: THUG2's skater scripts back (%zu; %zu only its game had given up)", scripts, gone.size());
     }
     get_log("career moves: THUG2's tricks%s back (%zu globals)", s.cas_set != 0U ? " and Create-a-Skater" : "", globals);
     s.installed.clear();
