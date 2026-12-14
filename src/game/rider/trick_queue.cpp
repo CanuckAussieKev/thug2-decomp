@@ -21,6 +21,7 @@
 #include "engine/script/host.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "engine/script/names.h"
 #include "game/skate/profile_manager.h"
 #include "game/rider/controls.h"
 #include "game/rider/flip_and_rotate.h"
@@ -625,7 +626,14 @@ void MoveExecutor::update_extra_grind_tricks()
 uint32_t MoveExecutor::fetch_skip_mask(uint32_t array, const char* ignore)
 {
     script::Array* tricks = script::fetch_list(array);
-    const int count = static_cast<int>(tricks->extent()); // (the original doesn't check the array exists)
+    // NOT ORIGINAL - the original doesn't check the array exists and reads through null; a list no script defines
+    // (a ported career's skater layer naming one) skips nothing, as try_extra_tricks already does for it
+    if (!tricks) {
+        debug::printf("ERROR - extra tricks: no list %s to skip ignored tricks in\n",
+                      script::find_checksum_name_or_unknown(array));
+        return 0;
+    }
+    const int count = static_cast<int>(tricks->extent());
     uint32_t mask = 0;
     for (int i = 0; i < count; ++i) {
         if (matches_ignore(this, tricks->struct_at(i), ignore)) {
