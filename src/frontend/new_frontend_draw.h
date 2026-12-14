@@ -25,6 +25,11 @@ struct FontFiles {
     // "" none): their glyphs drawn in place of the display / body face's own, the face's kept for any character the
     // bitmap font hasn't.
     std::string display_bitmap, body_bitmap;
+    // (round FONT2) The largest each was drawn at in its own game: the scale its menus gave it on a screen of
+    // `bitmap_lines` lines (0: not known - every size). A bake whose capitals would be taller than the font's were there
+    // keeps its face's own glyphs: a bitmap font is never blown up past what its game showed.
+    float display_bitmap_scale = 0.0F, body_bitmap_scale = 0.0F;
+    float bitmap_lines = 0.0F;
 };
 
 // The design's CSS font size (px at 1280 x 720) a font is baked for.
