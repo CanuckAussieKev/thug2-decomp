@@ -421,6 +421,12 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     }
     const float name_top = big_name(ctx, v.big_name_, 84.0F, {.left = left, .right = right}, bottom,
                                     {.amount = 0.0F, .colour = accent()});
+    // (round CAREERUI) in a ported career, the highlighted skater's progress in it at the panel's top - the all-skaters
+    // overview: choosing one is the switch
+    if (!v.career_notes_.empty()) {
+        career_notes(ctx, "", v.career_notes_, {.left = left, .right = right},
+                     {.x = strip_top + kColumnLeft + 24.0F, .y = name_top - kKickerGap - 44.0F});
+    }
     std::string kicker = text_tools::kSkater;
     if (v.selected >= 0 && !core::at(v.rows, v.selected).focusable) {
         kicker += std::string(" \xC2\xB7 ") + text_tools::kLocked;

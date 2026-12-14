@@ -140,6 +140,51 @@ void GoalManager::revoke_every_clear()
 }
 
 // 0x0055E050
+// A won goal's record as VIEW GOALS shows it (win_record_string): a competition's place ("1st place"), a score's
+// points with the language's separators, a time's m:ss.cc; none for a goal whose record_type is neither (the menu's
+// no_record). (Split out of append_objective_list_entries - round CAREERUI: the new front end's VIEW GOALS reads it too.)
+std::optional<std::string> objective_record_text(Objective* goal)
+{
+    script::Struct* params = goal->fetch_args();
+    std::array<char, kRecordTextSize> record{};
+    int value = 0;
+    if (goal->is_contest_objective()) {
+        params->fetch_int_value(kWinRecord, &value, 0);
+        text::format_to(record, "%i", value);               // "%i"
+        const char* suffix = "";
+        if (value == 1) {
+            suffix = "st place"; // "st place"
+        } else if (value == 2) {
+            suffix = "nd place"; // "nd place"
+        } else if (value == 3) {
+            suffix = "rd place"; // "rd place"
+        }
+        std::size_t length = std::strlen(record.data());
+        text::format_to(std::span<char>(record).subspan(length), "%s", suffix);
+        return std::string(record.data());
+    }
+    uint32_t type = 0;
+    if (!params->read_hash_value(kRecordType, &type, 0)) {
+        return std::nullopt;
+    }
+    if (type == kScore) {
+        params->fetch_int_value(kWinRecord, &value, 0);
+        text::format_to(record, "%s", // "%s"
+                        text::format_with_separators(value, {game_config::get_language()}));
+        return std::string(record.data());
+    }
+    if (type == kTime) {
+        int ms = 0;
+        params->fetch_int_value(kWinRecord, &ms, 0);
+        const int total_seconds = ms / 1000;
+        const int minutes = total_seconds / 60;
+        text::format_to(record, "%i:%02i.%02i", minutes, total_seconds - (minutes * kSecondsPerMinute),
+                        (ms % kMillisecondsPerSecond) / kMillisecondsPerCentisecond); // "%i:%02i.%02i"
+        return std::string(record.data());
+    }
+    return std::string(); // (a record type of another kind: empty - the original appends nothing, not even no_record)
+}
+
 void GoalManager::append_objective_list_entries()
 {
     const int count = goals_.num(); // (read once)
@@ -202,42 +247,11 @@ void GoalManager::append_objective_list_entries()
         item->put_name_key(checksums::Name{kGoalIdChecksum}, goal->get_objective_key());
         item->append_word(kText, text);
         if (goal->has_won()) {
-            std::array<char, kRecordTextSize> record{};
-            int value = 0;
-            if (goal->is_contest_objective()) {
-                params->fetch_int_value(kWinRecord, &value, 0);
-                text::format_to(record, "%i", value);               // "%i"
-                const char* suffix = "";
-                if (value == 1) {
-                    suffix = "st place"; // "st place"
-                } else if (value == 2) {
-                    suffix = "nd place"; // "nd place"
-                } else if (value == 3) {
-                    suffix = "rd place"; // "rd place"
-                }
-                std::size_t length = std::strlen(record.data());
-                text::format_to(std::span<char>(record).subspan(length), "%s", suffix);
-                item->append_word(kRecordText, record.data());
-            } else {
-                uint32_t type = 0;
-                if (params->read_hash_value(kRecordType, &type, 0)) {
-                    if (type == kScore) {
-                        params->fetch_int_value(kWinRecord, &value, 0);
-                        text::format_to(record, "%s", // "%s"
-                                        text::format_with_separators(value, {game_config::get_language()}));
-                        item->append_word(kRecordText, record.data());
-                    } else if (type == kTime) {
-                        int ms = 0;
-                        params->fetch_int_value(kWinRecord, &ms, 0);
-                        const int total_seconds = ms / 1000;
-                        const int minutes = total_seconds / 60;
-                        text::format_to(record, "%i:%02i.%02i", minutes, total_seconds - (minutes * kSecondsPerMinute),
-                                        (ms % kMillisecondsPerSecond) / kMillisecondsPerCentisecond); // "%i:%02i.%02i"
-                        item->append_word(kRecordText, record.data());
-                    }
-                } else {
-                    item->put_name_key(checksums::Name{0U}, kNoRecord);
-                }
+            const std::optional<std::string> record = objective_record_text(goal);
+            if (record && !record->empty()) {
+                item->append_word(kRecordText, record->c_str());
+            } else if (!record) {
+                item->put_name_key(checksums::Name{0U}, kNoRecord);
             }
         }
         script::launch_script(kViewGoalsMenuAddItem, item.get(), nullptr, false, nullptr);

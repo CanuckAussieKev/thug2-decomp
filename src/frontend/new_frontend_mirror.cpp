@@ -739,6 +739,7 @@ void build_skaters(const MenuRead& read, View& view)
     }
     view.stats = read.stats;
     view.title = text_tools::kTitleSkaters;
+    view.career_notes_ = read.skater_notes_;
 }
 
 // A colour menu: hue, saturation and value all there - the numbers back from the markers' places.
@@ -961,6 +962,8 @@ View get_goals(const GoalsRead& read)
         row.cost = goal.cost;
         row.cost_is_cash = goal.cost_is_cash;
         row.heading = goal.heading;
+        row.notes = goal.notes;
+        row.struck = goal.struck;
         // (a word-less row is left out - except a heading: a word-less one is a divider, its rule drawn - round T3CAS5)
         if (row.label.empty() && !row.heading) {
             continue;
@@ -980,6 +983,10 @@ View get_goals(const GoalsRead& read)
         view.goals_career_ = true;
         view.career_figures_ = read.figures;
     }
+    view.career_skater_ = read.skater;
+    view.career_notes_ = read.notes;
+    view.goals_kicker_ = read.kicker;
+    view.goals_select_hint_ = read.select_hint;
     if (read.progress) {
         view.goals_progress_ = true;
         view.goals_won_ = read.won;

@@ -560,6 +560,38 @@ void read_dialog_texts(UiWidget* menu, mirror::MenuRead& read, int& budget)
 }
 
 // The skater select's skater name and the selected skater's stats.
+// (round CAREERUI) In a ported career, the skater's progress in it - the all-skaters overview THPS3's skater select and
+// THPS4's game progress gave: its goals won of the career's (each skater its own in a career kept per skater), its
+// competition medals (THPS3), its pro challenge (THPS4: Complete / Not Finished). None outside a career.
+std::vector<mirror::Note> skater_career_notes(uint32_t skater)
+{
+    std::vector<mirror::Note> notes;
+    const std::optional<ported_career::SkaterProgress> one = ported_career::skater_progress(skater);
+    if (!one) {
+        return notes;
+    }
+    notes.push_back({.label = text_tools::kNoteCareer});
+    if (one->current) {
+        notes.push_back({.label = text_tools::kNotePlayingAs, .text = one->display, .done = true});
+    }
+    notes.push_back({.label = text_tools::kNoteGoals,
+                     .text = std::to_string(one->goals_won) + " " + text_tools::kNoteOf + " " +
+                             std::to_string(one->goals_total),
+                     .done = one->goals_total > 0 && one->goals_won == one->goals_total});
+    for (const auto& [level, medal] : one->medals) {
+        static constexpr std::array<const char*, 4> kMedals = {text_tools::kNoteNone, text_tools::kNoteGold,
+                                                               text_tools::kNoteSilver, text_tools::kNoteBronze};
+        notes.push_back({.label = level, .text = core::at(kMedals, static_cast<size_t>(std::clamp(medal, 0, 3))),
+                         .done = medal > 0});
+    }
+    if (one->own_goal >= 0) {
+        notes.push_back({.label = text_tools::kNoteProChallenge,
+                         .text = one->own_goal == 1 ? text_tools::kNoteComplete : text_tools::kNoteNotFinished,
+                         .done = one->own_goal == 1});
+    }
+    return notes;
+}
+
 void read_skater_select(mirror::MenuRead& read)
 {
     if (UiWidget* name = game_screens::get_find(name_hash("select_skater_name"))) {
@@ -569,6 +601,7 @@ void read_skater_select(mirror::MenuRead& read)
     }
     if (read.selected_index_ >= 0 && std::cmp_less(read.selected_index_, read.items.size())) {
         read.stats = skater_stats(core::at(read.items, read.selected_index_).id);
+        read.skater_notes_ = skater_career_notes(core::at(read.items, read.selected_index_).id);
     }
 }
 

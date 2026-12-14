@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <optional>
+#include <string>
 
 #include "engine/memory/arena_alloc.h"
 #include "engine/lists/lookup_table.h"
@@ -286,5 +288,8 @@ GoalManager* get_objective_board();
 // level's goals removed).
 bool run_clock_paused();
 void set_run_clock_paused(bool paused);
+
+// A won goal's record as VIEW GOALS shows it (goal_manager_update.cpp): none for a goal without a record_type.
+std::optional<std::string> objective_record_text(Objective* goal);
 
 } // namespace goals

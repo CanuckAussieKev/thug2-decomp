@@ -311,6 +311,12 @@ struct TextBlock {
 
 float paragraphs(Ctx& ctx, const std::vector<std::string>& texts, Band band, TextBlock block);
 
+// (round CAREERUI) A ported career's notes in a side column (`band`), from design y span.x down to span.y at most: the
+// skater it is played with (a kicker over the name; none: "") and each note - its label in mono, its words in the body
+// face (the accent when done, struck through when struck), a word-less note a group's heading. Returns the y below them.
+float career_notes(Ctx& ctx, const std::string& skater, const std::vector<mirror::Note>& notes, Band band,
+                   maths::Vec2 span);
+
 void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
 void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);

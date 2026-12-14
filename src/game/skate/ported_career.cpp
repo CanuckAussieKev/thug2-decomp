@@ -56,6 +56,8 @@
 #include "game/skate/career_import.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/gap_checklist.h"
+#include "game/skate/point_tally.h"
 #include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/career_moves.h"
@@ -94,6 +96,14 @@ const uint32_t kProfile = name_hash("profile"); // (round CAREERPROFILE - versio
 const uint32_t kSkaterProfile = name_hash("skater_profile"); // a career entry's profile defaults
 const uint32_t kGoalCash = name_hash("goal_cash");
 const uint32_t kShowCashScript = name_hash("ported_career_show_cash");
+// (round CAREERUI) what the career's screens show besides its progress, under `extras` in its file (no version: a file
+// without it has none yet): level_gaps={<load script>={total=<n> found={<gap>=1 ..}}} - each level's gaps as last seen
+// there and every one ever landed; level_records={<load script>={high_score best_combo longest_combo longest_grind
+// longest_manual longest_lip}}; cash_earned - every dollar the career paid (THPS4's TOTAL CASH)
+const uint32_t kExtrasKey = name_hash("extras");
+const uint32_t kLevelGapsKey = name_hash("level_gaps");
+const uint32_t kLevelRecordsKey = name_hash("level_records");
+const uint32_t kCashEarnedKey = name_hash("cash_earned");
 // (a goal's saved state - Objective::capture_save_block: beaten; a competition's - ContestObjective's: its medals and
 // the best place as its record)
 const uint32_t kHasBeaten = name_hash("hasBeaten");
@@ -204,6 +214,8 @@ struct State {
     std::map<uint32_t, SkaterCareer> skaters;
     int points_to_all_given = 0;
     script::StructPtr marks = script::make_struct();
+    // (round CAREERUI) the file's `extras` (kExtrasKey): the levels' gaps and records, the cash ever earned
+    script::StructPtr extras = script::make_struct();
 };
 
 State& state()
@@ -639,6 +651,75 @@ SkaterCareer read_skater(script::Struct* in)
     return out;
 }
 
+// (round CAREERUI) The active career's level entry whose load script is `load_script` (null: none of its levels).
+script::Struct* career_level(uint32_t load_script)
+{
+    static const uint32_t kLevels = name_hash("levels");
+    static const uint32_t kLoadScript = name_hash("load_script");
+    script::Struct* entry = career_entry(state().career);
+    script::Array* levels = nullptr;
+    if (entry == nullptr || load_script == 0U || !entry->fetch_list(kLevels, &levels, 0) || levels == nullptr) {
+        return nullptr;
+    }
+    for (uint32_t i = 0; i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        uint32_t load = 0;
+        if (level != nullptr && level->read_hash_value(kLoadScript, &load, 0) && load == load_script) {
+            return level;
+        }
+    }
+    return nullptr;
+}
+
+// `extras`' sub-structure `key` (made when it isn't there).
+script::Struct* extras_part(uint32_t key)
+{
+    script::Struct* part = nullptr;
+    if (!state().extras->read_sub_struct(key, &part, 0) || part == nullptr) {
+        const script::StructPtr made = script::make_struct();
+        state().extras->put_sub_struct(key, made.get());
+        state().extras->read_sub_struct(key, &part, 0);
+    }
+    return part;
+}
+
+// (round CAREERUI) The loaded career level's gaps noted in the career's extras: how many the level has (the skate module's
+// checklist - every EndGap its scripts reach, built at its load) and every gap landed there, kept by name (a ported
+// level has no slot of its own in the career's gap checklists - those are THUG2's 21 levels' -, so the career keeps
+// them). Nothing without a career level loaded or before its checklist is built.
+void note_level_gaps()
+{
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    auto* gaps = static_cast<goals::GapTally*>(modules::Skate::sole()->fetch_gap_list());
+    if (s.career == 0U || career_level(level) == nullptr || gaps == nullptr || !gaps->built()) {
+        return;
+    }
+    static const uint32_t kTotal = name_hash("total");
+    static const uint32_t kFound = name_hash("found");
+    script::Struct* all = extras_part(kLevelGapsKey);
+    script::Struct* noted = nullptr;
+    if (!all->read_sub_struct(level, &noted, 0) || noted == nullptr) {
+        const script::StructPtr made = script::make_struct();
+        all->put_sub_struct(level, made.get());
+        all->read_sub_struct(level, &noted, 0);
+    }
+    const int total = gaps->total_of();
+    noted->put_int(checksums::Name{kTotal}, total);
+    const script::StructPtr found = script::make_struct();
+    script::Struct* before = nullptr;
+    if (noted->read_sub_struct(kFound, &before, 0) && before != nullptr) {
+        found->append_structure_if_any(before);
+    }
+    for (int i = 0; i < total; ++i) {
+        const char* gap = gaps->get_gap_title(i);
+        if (gap != nullptr && *gap != '\0' && gaps->count_gaps_found(i) > 0) {
+            found->put_int(checksums::Name{name_hash(gap)}, 1);
+        }
+    }
+    noted->put_sub_struct(kFound, found.get());
+}
+
 // The active career's progress written to its file.
 bool write_file()
 {
@@ -690,6 +771,8 @@ bool write_file()
     }
     file->put_int(checksums::Name{kPointsToAllKey}, s.points_to_all_given);
     file->put_sub_struct(kMarksKey, s.marks.get());
+    note_level_gaps();
+    file->put_sub_struct(kExtrasKey, s.extras.get());
     const uint32_t profile_print = career_profile::current_fingerprint();
     std::vector<uint8_t> bytes(kFileBytes);
     const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
@@ -760,6 +843,7 @@ struct SavedSkaters {
     std::map<uint32_t, SkaterCareer> others;
     int points_to_all_given = 0;
     script::StructPtr marks = script::make_struct();
+    script::StructPtr extras = script::make_struct(); // (round CAREERUI)
     int version = 0; // (the file's - 0: no file read, a new career)
 };
 
@@ -866,6 +950,13 @@ Progress read_file(uint32_t career, script::Struct* flags, SavedSkaters* saved)
         if (file->read_sub_struct(kMarksKey, &marks, 0) && marks) {
             saved->marks->append_structure_if_any(marks);
         }
+    }
+    script::Struct* extras = nullptr;
+    if (file->read_sub_struct(kExtrasKey, &extras, 0) && extras) {
+        saved->extras->append_structure_if_any(extras);
+    } else if (progress.cash > 0) {
+        // (a file from before the career kept what it earned: its money in hand, at least)
+        saved->extras->put_int(checksums::Name{kCashEarnedKey}, progress.cash);
     }
     get_log("ported career %08x: loaded (version %d, %d goal points, %d goals beaten, %zu rewarded, $%d; skater %s, %zu "
             "other skaters)",
@@ -1193,6 +1284,7 @@ void end_active()
     s.skaters.clear();
     s.points_to_all_given = 0;
     s.marks->get_clear();
+    s.extras->get_clear();
     // (the level's goals are the career's: dropped as the level change's Cleanup drops them - 0x0059FE50 -, so a later
     // GoalManager_LevelUnload - skutils' change_level after the game mode changed - can't write their states into
     // THUG2's)
@@ -1807,6 +1899,8 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     s.points_to_all_given = saved.points_to_all_given;
     s.marks->get_clear();
     s.marks->append_structure_if_any(saved.marks.get());
+    s.extras->get_clear();
+    s.extras->append_structure_if_any(saved.extras.get());
     s.skater = 0;
     put(progress);
     s.rewards = progress.rewards;
@@ -1934,6 +2028,7 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
         s.skaters.clear();
         s.points_to_all_given = 0;
         s.marks->get_clear();
+        s.extras->get_clear();
         s.skater = 0;
         const uint32_t chosen = career_profile::current_skater();
         if (keeps_per_skater() && chosen != 0U) {
@@ -2139,6 +2234,9 @@ bool cfunc_add_cash(script::Struct* params, script::Context /*context*/)
         return false;
     }
     s.cash += amount;
+    int earned = 0;
+    s.extras->fetch_int_value(kCashEarnedKey, &earned, 0);
+    s.extras->put_int(checksums::Name{kCashEarnedKey}, earned + amount);
     get_log("ported career %08x: $%d added - $%d now", s.career, amount, s.cash);
     write_file();
     if (script::script_exists(kShowCashScript)) {
@@ -2190,9 +2288,16 @@ bool add_debug_cash(int amount)
 int career_cash() { return state().cash; }
 
 // The career's money into the script's `cash` (the way GoalManager_GetNumberOfGoalPoints gives goal_points).
-bool cfunc_get_cash(script::Struct* /*params*/, script::Context context)
+bool cfunc_get_cash(script::Struct* params, script::Context context)
 {
-    context.args()->put_int(checksums::Name{kCashKey}, state().cash);
+    // (round CAREERUI: `total` - the cash ever earned, as THPS4's GoalManager_GetCash total)
+    static const uint32_t kTotal = name_hash("total");
+    int cash = state().cash;
+    if (params->has_bare_flag(kTotal)) {
+        cash = 0;
+        state().extras->fetch_int_value(kCashEarnedKey, &cash, 0);
+    }
+    context.args()->put_int(checksums::Name{kCashKey}, cash);
     // (round CAREERHUD: true only for a career with money - its entry's goal_cash -, the condition the HUD's cash panel
     // is made on; THPS3's career, which has none, showed THPS4's CASH / PRO PTS. panel)
     script::Struct* entry = active_entry();
@@ -2402,6 +2507,505 @@ bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+// --- (round CAREERUI) what the career's screens show besides the counts --------------------------------------------------
+
+namespace {
+
+const uint32_t kLevelKey = name_hash("level");
+const uint32_t kLoadScriptKey = name_hash("load_script");
+const uint32_t kTitleKey = name_hash("title");
+const uint32_t kLevelsKey = name_hash("levels");
+const uint32_t kCompetitionKey = name_hash("competition");
+
+// Whether a career flag is set.
+bool flag_set(uint32_t flag)
+{
+    int value = 0;
+    return flag != 0U && state().flags->fetch_int_value(flag, &value, 0) && value != 0;
+}
+
+// The level of `levels` whose `level` is `name` (a unlock rule's from / open_levels name), null: none.
+script::Struct* level_named(script::Array* levels, const char* name)
+{
+    for (uint32_t i = 0; levels != nullptr && name != nullptr && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        const char* own = nullptr;
+        if (level != nullptr && level->fetch_text(kLevelKey, &own, 0) && own != nullptr &&
+            checksums::hash_from_text(own) == checksums::hash_from_text(name)) {
+            return level;
+        }
+    }
+    return nullptr;
+}
+
+// The goals won (ever: ported_career_level_open counts them so) over the levels a rule part names (`from`), and whether
+// those levels are all competitions (then each goal won is a medal - THPS3's).
+struct WonOver {
+    int won = 0;
+    bool competitions = true;
+};
+WonOver won_over(script::Array* levels, script::Array* from)
+{
+    WonOver out;
+    out.competitions = from != nullptr && from->extent() > 0U;
+    for (uint32_t i = 0; from != nullptr && i < from->extent(); ++i) {
+        script::Struct* level = level_named(levels, from->fetch_text(i));
+        if (level == nullptr) {
+            continue;
+        }
+        int competition = 0;
+        level->fetch_int_value(kCompetitionKey, &competition, 0);
+        out.competitions = out.competitions && competition != 0;
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
+            out.won += ever_won(goal_ids->fetch_part(g)) ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+// One part of a closed level's unlock rule (unlock=goals / levels_open / points / cash) put into its reasons.
+void reason_of_part(script::Struct* part, script::Array* levels, LevelProgress* row)
+{
+    static const uint32_t kUnlock = name_hash("unlock");
+    static const uint32_t kGoalsKind = name_hash("goals");
+    static const uint32_t kLevelsOpenKind = name_hash("levels_open");
+    static const uint32_t kCashKind = name_hash("cash");
+    static const uint32_t kGoalsNeeded = name_hash("goals_needed");
+    static const uint32_t kFrom = name_hash("from");
+    static const uint32_t kOpenLevels = name_hash("open_levels");
+    static const uint32_t kOpenFlagOfLevel = name_hash("flag");
+    uint32_t kind = 0;
+    part->read_hash_value(kUnlock, &kind, 0);
+    if (kind == kGoalsKind) {
+        int needed = 0;
+        part->fetch_int_value(kGoalsNeeded, &needed, 0);
+        script::Array* from = nullptr;
+        part->fetch_list(kFrom, &from, 0);
+        const WonOver over = won_over(levels, from);
+        const int left = std::max(0, needed - over.won);
+        if (over.competitions) {
+            row->medals_needed = std::max(row->medals_needed, left);
+        } else {
+            row->goals_needed = std::max(row->goals_needed, left);
+        }
+    } else if (kind == kLevelsOpenKind) {
+        script::Array* names = nullptr;
+        part->fetch_list(kOpenLevels, &names, 0);
+        for (uint32_t i = 0; names != nullptr && i < names->extent(); ++i) {
+            script::Struct* level = level_named(levels, names->fetch_text(i));
+            uint32_t flag = 0;
+            const char* title = nullptr;
+            if (level != nullptr && level->read_hash_value(kOpenFlagOfLevel, &flag, 0) && !flag_set(flag) &&
+                level->fetch_text(kTitleKey, &title, 0) && title != nullptr) {
+                row->levels_first.emplace_back(title);
+            }
+        }
+    } else if (kind == kCashKind) {
+        row->in_shop = active_entry() != nullptr && active_entry()->has_entry_named(name_hash("shop"));
+    }
+}
+
+// How many of a level's flag list (`key`: stat_points, cash_icons) are set.
+void count_flags(script::Struct* level, uint32_t key, int* got, int* total)
+{
+    script::Array* flags = nullptr;
+    if (!level->fetch_list(key, &flags, 0) || flags == nullptr) {
+        return;
+    }
+    *total = static_cast<int>(flags->extent());
+    for (uint32_t i = 0; i < flags->extent(); ++i) {
+        *got += flag_set(flags->fetch_part(i)) ? 1 : 0;
+    }
+}
+
+// A goal list's goals (`ids`) as a set.
+std::vector<uint32_t> ids_of(script::Array* ids)
+{
+    std::vector<uint32_t> out;
+    for (uint32_t i = 0; ids != nullptr && i < ids->extent(); ++i) {
+        out.push_back(ids->fetch_part(i));
+    }
+    return out;
+}
+
+} // namespace
+
+static void describe_level(script::Struct* level, script::Array* levels, LevelProgress* row)
+{
+    static const uint32_t kUnlock = name_hash("unlock");
+    static const uint32_t kAll = name_hash("all");
+    static const uint32_t kParts = name_hash("parts");
+    static const uint32_t kLockedText = name_hash("locked_text");
+    static const uint32_t kStatPoints = name_hash("stat_points");
+    static const uint32_t kCashIcons = name_hash("cash_icons");
+    static const uint32_t kDeckFlag = name_hash("deck_flag");
+    static const uint32_t kTierGoals = name_hash("tier_goals");
+    static const uint32_t kTotal = name_hash("total");
+    static const uint32_t kFound = name_hash("found");
+    State& s = state();
+    // why it is closed
+    if (!row->open) {
+        uint32_t kind = 0;
+        level->read_hash_value(kUnlock, &kind, 0);
+        script::Array* parts = nullptr;
+        if (kind == kAll && level->fetch_list(kParts, &parts, 0) && parts != nullptr) {
+            for (uint32_t i = 0; i < parts->extent(); ++i) {
+                if (script::Struct* part = parts->struct_at(i)) {
+                    reason_of_part(part, levels, row);
+                }
+            }
+        } else {
+            reason_of_part(level, levels, row);
+        }
+        const char* text = nullptr;
+        if (!row->levels_first.empty() && level->fetch_text(kLockedText, &text, 0) && text != nullptr) {
+            row->locked_text = text;
+        }
+    }
+    // its goals by tier: the main goals alone, and the full count (the tiers whose goals aren't one skater's own -
+    // THPS4's num_am_goals / num_goals)
+    script::Array* tier_goals = nullptr;
+    script::Array* tiers = active_goal_tiers();
+    if (tiers != nullptr && level->fetch_list(kTierGoals, &tier_goals, 0) && tier_goals != nullptr) {
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        std::vector<uint32_t> in_tiers;
+        std::vector<uint32_t> skater_own;
+        for (uint32_t k = 0; k < tier_goals->extent(); ++k) {
+            script::Struct* tier_list = tier_goals->struct_at(k);
+            script::Array* ids = nullptr;
+            if (tier_list == nullptr || !tier_list->fetch_list(kGoals, &ids, 0)) {
+                continue;
+            }
+            const std::vector<uint32_t> listed = ids_of(ids);
+            in_tiers.insert(in_tiers.end(), listed.begin(), listed.end());
+            script::Struct* tier = tier_entry(static_cast<int>(k) + 1);
+            if (tier != nullptr && tier->has_entry_named(kSkaterParam)) {
+                skater_own.insert(skater_own.end(), listed.begin(), listed.end());
+            }
+        }
+        row->am_goals_total = 0;
+        int full_won = 0;
+        int full_total = 0;
+        for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
+            const uint32_t goal = goal_ids->fetch_part(g);
+            const bool won = ever_won(goal);
+            if (std::ranges::find(skater_own, goal) != skater_own.end()) {
+                continue;
+            }
+            ++full_total;
+            full_won += won ? 1 : 0;
+            if (std::ranges::find(in_tiers, goal) == in_tiers.end()) {
+                ++row->am_goals_total;
+                row->am_goals_won += won ? 1 : 0;
+            }
+        }
+        row->goals_won = full_won;
+        row->goals_total = full_total;
+    }
+    // a competition's best medal
+    int competition = 0;
+    level->fetch_int_value(kCompetitionKey, &competition, 0);
+    row->competition = competition != 0;
+    if (row->competition) {
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
+            const int medal = s.rewards.medal(goal_ids->fetch_part(g));
+            if (career_rewards::is_medal(medal) && (row->medal == 0 || medal < row->medal)) {
+                row->medal = medal;
+            }
+        }
+    }
+    count_flags(level, kStatPoints, &row->stat_points_got, &row->stat_points_total);
+    count_flags(level, kCashIcons, &row->cash_icons_got, &row->cash_icons_total);
+    uint32_t deck = 0;
+    if (level->read_hash_value(kDeckFlag, &deck, 0) && deck != 0U) {
+        row->deck_known = true;
+        row->deck_got = flag_set(deck);
+    }
+    // its gaps and records, as the career noted them
+    uint32_t load = 0;
+    level->read_hash_value(kLoadScriptKey, &load, 0);
+    script::Struct* gaps = nullptr;
+    script::Struct* noted = nullptr;
+    if (load != 0U && s.extras->read_sub_struct(kLevelGapsKey, &gaps, 0) && gaps != nullptr &&
+        gaps->read_sub_struct(load, &noted, 0) && noted != nullptr) {
+        noted->fetch_int_value(kTotal, &row->gaps_total, 0);
+        script::Struct* found = nullptr;
+        if (noted->read_sub_struct(kFound, &found, 0) && found != nullptr) {
+            for (script::Component* gap = found->step_to_entry(nullptr); gap; gap = found->step_to_entry(gap)) {
+                ++row->gaps_found;
+            }
+        }
+    }
+    script::Struct* records = nullptr;
+    script::Struct* mine = nullptr;
+    if (load != 0U && s.extras->read_sub_struct(kLevelRecordsKey, &records, 0) && records != nullptr &&
+        records->read_sub_struct(load, &mine, 0) && mine != nullptr) {
+        row->records.any = true;
+        mine->fetch_int_value(name_hash("high_score"), &row->records.high_score, 0);
+        mine->fetch_int_value(name_hash("best_combo"), &row->records.best_combo, 0);
+        mine->fetch_int_value(name_hash("longest_combo"), &row->records.longest_combo, 0);
+        mine->fetch_int_value(name_hash("longest_grind"), &row->records.longest_grind, 0);
+        mine->fetch_int_value(name_hash("longest_manual"), &row->records.longest_manual, 0);
+        mine->fetch_int_value(name_hash("longest_lip"), &row->records.longest_lip, 0);
+    }
+}
+
+namespace {
+
+// A roster skater's progress as the career keeps it: the live progress for the skater chosen (or for every skater
+// when the career is one for all), else its stashed part.
+SkaterProgress progress_of(uint32_t skater, script::Struct* details, script::Array* levels)
+{
+    static const uint32_t kIsSecret = name_hash("is_secret");
+    static const uint32_t kDisplayName = name_hash("display_name");
+    State& s = state();
+    SkaterProgress out;
+    out.name = skater;
+    const char* display = nullptr;
+    if (details != nullptr && details->fetch_text(kDisplayName, &display, 0) && display != nullptr) {
+        out.display = display;
+    }
+    out.secret = details != nullptr && details->has_entry_named(kIsSecret);
+    out.current = skater == career_profile::current_skater();
+    const auto stashed = s.skaters.find(skater);
+    const bool own = keeps_per_skater() && !out.current;
+    const career_rewards::Record* record =
+        own ? (stashed != s.skaters.end() ? &stashed->second.rewards : nullptr) : &s.rewards;
+    static const career_rewards::Record kNone;
+    if (record == nullptr) {
+        record = &kNone;
+    }
+    for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        if (level == nullptr) {
+            continue;
+        }
+        int competition = 0;
+        level->fetch_int_value(kCompetitionKey, &competition, 0);
+        script::Array* goal_ids = nullptr;
+        level->fetch_list(kGoals, &goal_ids, 0);
+        int best = 0;
+        for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
+            const uint32_t goal = goal_ids->fetch_part(g);
+            const bool won = own ? record->given(goal) : ever_won(goal);
+            if (competition != 0) {
+                const int medal = record->medal(goal);
+                if (career_rewards::is_medal(medal) && (best == 0 || medal < best)) {
+                    best = medal;
+                }
+            } else {
+                ++out.goals_total;
+                out.goals_won += won ? 1 : 0;
+            }
+        }
+        const char* title = nullptr;
+        if (competition != 0 && level->fetch_text(kTitleKey, &title, 0) && title != nullptr) {
+            out.medals.emplace_back(title, best);
+        }
+    }
+    // its own tier goal (a tier with skater_param: THPS4's pro challenge) - complete when marked
+    script::Array* tiers = active_goal_tiers();
+    for (uint32_t k = 0; tiers != nullptr && k < tiers->extent(); ++k) {
+        script::Struct* tier = tiers->struct_at(k);
+        if (tier != nullptr && tier->has_entry_named(kSkaterParam) && !out.secret) {
+            int marked = 0;
+            out.own_goal = s.marks->fetch_int_value(skater, &marked, 0) && marked != 0 ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+static void describe_career(script::Struct* entry, script::Array* levels, CareerProgress* progress)
+{
+    static const uint32_t kPointsToOpen = name_hash("points_to_open");
+    static const uint32_t kPlaces = name_hash("places");
+    static const uint32_t kPointsKey = name_hash("points");
+    State& s = state();
+    goals::GoalManager* manager = goals::get_objective_board();
+    progress->total_goal_points = manager->total_goal_points();
+    s.extras->fetch_int_value(kCashEarnedKey, &progress->cash_earned, 0);
+    // the tiers
+    script::Array* tiers = active_goal_tiers();
+    for (uint32_t k = 0; tiers != nullptr && k < tiers->extent(); ++k) {
+        script::Struct* tier = tiers->struct_at(k);
+        if (tier == nullptr) {
+            continue;
+        }
+        TierProgress row;
+        const char* title = nullptr;
+        if (tier->fetch_text(kTitleKey, &title, 0) && title != nullptr) {
+            row.title = title;
+        }
+        row.open = tier_open(static_cast<int>(k) + 1);
+        progress->tiers.push_back(row);
+        if (tier->has_entry_named(kSkaterParam)) {
+            // the skater chosen's own goal of the tier (THPS4's pro challenge on its level select)
+            ProChallenge& pro = progress->pro_challenge;
+            pro.has = true;
+            pro.open = row.open;
+            int marked = 0;
+            pro.done = s.marks->fetch_int_value(career_profile::current_skater(), &marked, 0) && marked != 0;
+            int points = 0;
+            tier->fetch_int_value(kPointsToOpen, &points, 0);
+            pro.points_to_go = std::max(0, points - progress->total_goal_points);
+            script::Struct* places = nullptr;
+            const char* where = nullptr;
+            if (tier->read_sub_struct(kPlaces, &places, 0) && places != nullptr &&
+                places->fetch_text(career_profile::current_skater(), &where, 0) && where != nullptr) {
+                pro.where = where;
+            }
+        }
+    }
+    progress->pro = !progress->tiers.empty() && progress->tiers.back().open;
+    (void)kPointsKey;
+    (void)entry;
+    // the roster
+    objects::ProfileRoster* roster = objects::profile_roster();
+    for (int i = 0; roster != nullptr && i < roster->templates().num(); ++i) {
+        objects::RiderIdentity* profile = roster->get_template_at(i);
+        if (profile == nullptr) {
+            continue;
+        }
+        SkaterProgress one = progress_of(profile->fetch_title(), profile->details_params(), levels);
+        if (one.current) {
+            progress->skater = one.display;
+            progress->pro_challenge.pro = one.display;
+        }
+        progress->skaters.push_back(std::move(one));
+    }
+}
+
+std::optional<CareerShop> read_shop()
+{
+    static const uint32_t kShop = name_hash("shop");
+    static const uint32_t kLists = name_hash("lists");
+    static const uint32_t kItems = name_hash("items");
+    static const uint32_t kName2 = name_hash("name2");
+    static const uint32_t kTotalCash = name_hash("total_cash");
+    static const uint32_t kPrice = name_hash("price");
+    static const uint32_t kDescription = name_hash("description");
+    static const uint32_t kKind = name_hash("kind");
+    static const uint32_t kNone = name_hash("none");
+    script::Struct* entry = active_entry();
+    script::Struct* shop = nullptr;
+    if (entry == nullptr || !entry->read_sub_struct(kShop, &shop, 0) || shop == nullptr) {
+        return std::nullopt;
+    }
+    State& s = state();
+    CareerShop out;
+    out.cash = s.cash;
+    int earned = 0;
+    s.extras->fetch_int_value(kCashEarnedKey, &earned, 0);
+    const char* text = nullptr;
+    if (shop->fetch_text(kTitleKey, &text, 0) && text != nullptr) {
+        out.title = text;
+    }
+    script::Array* lists = nullptr;
+    shop->fetch_list(kLists, &lists, 0);
+    for (uint32_t k = 0; lists != nullptr && k < lists->extent(); ++k) {
+        script::Struct* list = lists->struct_at(k);
+        if (list == nullptr) {
+            continue;
+        }
+        ShopList one;
+        if (list->fetch_text(kTitleKey, &text, 0) && text != nullptr) {
+            one.title = text;
+        }
+        script::Array* items = nullptr;
+        list->fetch_list(kItems, &items, 0);
+        for (uint32_t n = 0; items != nullptr && n < items->extent(); ++n) {
+            script::Struct* item = items->struct_at(n);
+            if (item == nullptr) {
+                continue;
+            }
+            ShopItem row;
+            if (item->fetch_text(name_hash("name"), &text, 0) && text != nullptr) {
+                row.name = text;
+            }
+            item->fetch_int_value(kPrice, &row.price, 0);
+            if (item->fetch_text(kDescription, &text, 0) && text != nullptr) {
+                row.description = text;
+            }
+            uint32_t kind = 0;
+            item->read_hash_value(kKind, &kind, 0);
+            uint32_t flag = 0;
+            row.bought = item->read_hash_value(kFlag, &flag, 0) && flag_set(flag);
+            int total = 0;
+            const bool short_of = item->fetch_int_value(kTotalCash, &total, 0) && earned < total;
+            if (short_of && item->fetch_text(kName2, &text, 0) && text != nullptr) {
+                row.name = text;
+            }
+            row.for_sale = kind != kNone && !row.bought && !short_of;
+            one.items.push_back(std::move(row));
+        }
+        out.lists.push_back(std::move(one));
+    }
+    return out;
+}
+
+std::optional<SkaterProgress> skater_progress(uint32_t skater)
+{
+    const std::optional<CareerProgress> progress = read_progress();
+    if (!progress) {
+        return std::nullopt;
+    }
+    for (const SkaterProgress& one : progress->skaters) {
+        if (one.name == skater) {
+            return one;
+        }
+    }
+    return std::nullopt;
+}
+
+// PortedCareer_RecordRun: the run's records into the loaded career level's (each the best so far), saved.
+bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
+{
+    static const uint32_t kBalance = 0x589E5FB3; // SkaterBalanceTrick
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    if (s.career == 0U || career_level(level) == nullptr || skater == nullptr) {
+        return false;
+    }
+    modules::PointTally* score = skater->get_points_total();
+    auto* balance = core::down_cast<objects::RiderTeeterMoves>(skater->fetch_module(kBalance));
+    const auto hundredths = [](float seconds) { return static_cast<int>(static_cast<double>(seconds) * 100.0); };
+    const std::array<std::pair<const char*, int>, 5> run = {{
+        {"high_score", score->get_total_score()},
+        {"best_combo", score->top_chain()},
+        {"longest_grind", hundredths(balance->grind().best_time())},
+        {"longest_manual", hundredths(balance->manual().best_time())},
+        {"longest_lip", hundredths(balance->lip().best_time())},
+    }};
+    script::Struct* all = extras_part(kLevelRecordsKey);
+    script::Struct* mine = nullptr;
+    if (!all->read_sub_struct(level, &mine, 0) || mine == nullptr) {
+        const script::StructPtr made = script::make_struct();
+        all->put_sub_struct(level, made.get());
+        all->read_sub_struct(level, &mine, 0);
+    }
+    bool better = false;
+    for (const auto& [key, value] : run) {
+        int best = 0;
+        const bool had = mine->fetch_int_value(name_hash(key), &best, 0);
+        if (!had || value > best) {
+            mine->put_int(checksums::Name{name_hash(key)}, value);
+            better = better || value > best;
+        }
+    }
+    if (better) {
+        write_file();
+    }
+    return true;
+}
+
 // --- the active career's data, scoped (round CAREERMENU) ---------------------------------------------------------------
 
 std::optional<CareerProgress> read_progress()
@@ -2521,8 +3125,10 @@ std::optional<CareerProgress> read_progress()
             row.points_price = decided.points_price;
             level->fetch_int_value(kCashPrice, &row.cash_price, 0);
         }
+        describe_level(level, levels, &row);
         progress.levels.push_back(std::move(row));
     }
+    describe_career(entry, levels, &progress);
     return progress;
 }
 
@@ -2722,6 +3328,7 @@ void register_script_functions()
         {.name = "PortedCareer_OpenGoalTier", .function = &cfunc_open_goal_tier}, // (round PERSKATER)
         {.name = "PortedCareer_GoalTierOpen", .function = &cfunc_goal_tier_open},
         {.name = "PortedCareer_MarkSkaterWon", .function = &cfunc_mark_skater_won},
+        {.name = "PortedCareer_RecordRun", .function = &cfunc_record_run}, // (round CAREERUI)
         {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
         {.name = "PortedCareer_GoalsWonMoreThan", .function = &cfunc_goals_won_more_than}, // (round T3CAS5)
         {.name = "PortedCareer_LoadTexture", .function = &cfunc_load_picture}, // (round GOALTRICKS 2)
