@@ -41,6 +41,7 @@
 #include "game/rider/rider.h"
 #include "game/rider/rider_stat_overrides.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
 
@@ -120,6 +121,8 @@ struct State {
     int menu_frames = 0;
     int settle = 0;
     int settle_frames = kLevelSettleFrames; // skater updates in the level before frame 0
+    bool auto_kick = true;                  // the replay's auto kick (physrec_autokick)
+    bool player_auto_kick = false;          // the player's, put back at the end
     maths::Vec4 last{};                     // (the skater's position at its last update, while waiting for the level)
     bool have_last = false;
     size_t next = 0; // the recorded frame the next skater update plays
@@ -276,6 +279,10 @@ void start_career()
             "level_select_change_level",
             run.run.game.c_str(), career.id, career.mode, load.c_str());
     gsl::owner<script::Struct*> params = script::new_struct();
+    if (modules::Skate* skate = modules::Skate::sole()) {
+        run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
+        skate->set_auto_eject(0, run.auto_kick);
+    }
     params->put_name_key(checksums::Name{name_hash("career")}, name_hash(career.id));
     script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
     params->get_clear();
@@ -315,6 +322,9 @@ void put_state(skater::SkaterPhysicsModule* skater, size_t row)
             out = maths::Vec4{v[0], v[1], v[2], 0.0F};
         }
     }
+    // (the originals kick on their own: THPS3 always, THPS4 with its Autokick option - on in the recordings, a kick every
+    // 6 frames below the kick speed)
+    skater->set_auto_kick(state().auto_kick ? 1U : 0U);
     const double flipped = rec.value(row, "flipped");
     if (!std::isnan(flipped)) {
         skater->state()->set_flag(objects::PoseFlag::kFlipped, flipped != 0.0 ? 1U : 0U);
@@ -445,6 +455,9 @@ void finish(const char* why)
                 run.out_file.c_str(), run.next, why);
     }
     frame_clock::set_slomo(1.0F);
+    if (modules::Skate* skate = modules::Skate::sole()) {
+        skate->set_auto_eject(0, run.player_auto_kick);
+    }
     run.phase = Phase::kDone;
 }
 
@@ -571,6 +584,7 @@ void prepare()
     run.segment_seconds = segment.empty() ? 0.0 : std::strtod(segment.c_str(), nullptr);
     run.quit_at_end = switch_on("physrec-quit", "physrec_quit");
     const std::string settle = option("physrec-settle", "physrec_settle");
+    run.auto_kick = option("physrec-autokick", "physrec_autokick") != "0";
     std::string why;
     if (!load(run.file, &run.run, &why)) {
         get_log("physrec: %s %s - no replay", run.file.c_str(), why.c_str());

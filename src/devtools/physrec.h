@@ -19,6 +19,13 @@ class Source;
 //                    [debug] physrec_segment=<seconds>         (-physrec-segment: the skater put back at the original's
 //                                                               state at the start of each segment; 0: only at frame 0)
 //                    [debug] physrec_quit=1                    (-physrec-quit: the game closes when the run has played)
+//                    [debug] physrec_settle=<updates>          (-physrec-settle: frame 0 this many skater updates after
+//                                                               the skater is put at the level's start; default the
+//                                                               recorder's settle_frames - 120)
+//                    [debug] physrec_autokick=0                (-physrec-autokick 0: the replay's skater doesn't kick on
+//                                                               its own; default 1, as the originals: THPS3 always,
+//                                                               THPS4 with its Autokick option; the player's own setting
+//                                                               is put back at the end)
 //
 // Once the main menu is up the recorded game's ported career starts (THPS3: career THPS3, game mode portedclassic;
 // THPS4: THPS4, portedcareer - as its NEW CAREER does) in the recorded level (the header's `level`: Load_<level>).

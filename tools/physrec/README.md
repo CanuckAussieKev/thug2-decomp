@@ -67,9 +67,12 @@ physrec_replay=C:\path\run.physrec
 physrec_dt=original        ; original: the original's frame lengths; fixed: our 1/60 s
 physrec_segment=0          ; N: the skater put back at the original's state every N seconds
 physrec_quit=1             ; close the game when the run has played
+physrec_settle=120         ; frame 0 this many skater updates after the level's start (default: the recorder's)
+physrec_autokick=1         ; the skater kicks on its own, as in the originals (0: not)
 ```
 
-or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-quit]`. The game starts the
+or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-settle N] [-physrec-autokick 0]
+[-physrec-quit]`. The game starts the
 recorded game's career (THPS3 or THPS4) in the recorded level, puts the skater at the recorded first frame's position,
 speed and facing with the recorded stats, and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
