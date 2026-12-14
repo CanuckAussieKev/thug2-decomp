@@ -99,7 +99,9 @@ bool make(maths::Vec2 layout, uint32_t* source, uint8_t* source_changes)
     // says a model is made)
     params.put_name_key("CloneModel", skater->ident());
     params.put_name_key("CloneFrom", skater->ident());
-    params.put_name_key("animName", checksums::hash_from_text("default"));
+    // (round T4SKIN: Ped_M_Idle1 by name - what THUG2's SkateshopAI plays the main menu's skater; every skater set has
+    // it, THUG2's and a ported career's own - THPS4's `default` is its skeleton's bind pose, arms out)
+    params.put_name_key("animName", checksums::hash_from_text("Ped_M_Idle1"));
     params.insert_pair(checksums::Name{checksums::hash_from_text("pos")}, layout);
     params.push_float("CameraZ", kCameraZ);
     params.push_float("scale", kFirstScale);
