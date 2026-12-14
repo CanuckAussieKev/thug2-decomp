@@ -387,8 +387,17 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     label.css = kLabelTextSize;
     Style number = mono12(kPaper, false);
     number.css = kLabelTextSize;
-    const float row_h = 26.0F;
     const int stats = static_cast<int>(v.stats.size());
+    // (round CAREERFIX) the stats' rows closer together when a career's notes need the room - every note shown (THPS3's
+    // three competition medals), the rows 26 at most, 18 at least
+    float row_h = 26.0F;
+    const float notes_top = strip_top + kColumnLeft + 24.0F;
+    const float name_size = v.career_notes_.empty() ? 84.0F : 84.0F * kHalf;
+    if (!v.career_notes_.empty() && stats > 0) {
+        const float room = bottom - 12.0F - kPanelStackGap - (name_size * 0.85F) - kKickerGap - 44.0F - notes_top -
+                           career_notes_height(v.career_notes_);
+        row_h = std::clamp(room / static_cast<float>(stats), 18.0F, 26.0F);
+    }
     const float table_top = bottom - (row_h * static_cast<float>(stats));
     for (int i = 0; i < stats; ++i) {
         const float top = table_top + (row_h * static_cast<float>(i));
@@ -419,15 +428,14 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                               get_col(kRule));
         bottom = rule - kPanelStackGap;
     }
-    // (round CAREERUI: beside a career's notes the name smaller, so that they have the room)
-    const float name_size = v.career_notes_.empty() ? 84.0F : 84.0F * kHalf;
+    // (round CAREERUI: beside a career's notes the name smaller, so that they have the room - name_size above)
     const float name_top = big_name(ctx, v.big_name_, name_size, {.left = left, .right = right}, bottom,
                                     {.amount = 0.0F, .colour = accent()});
     // (round CAREERUI) in a ported career, the highlighted skater's progress in it at the panel's top - the all-skaters
     // overview: choosing one is the switch
     if (!v.career_notes_.empty()) {
         career_notes(ctx, "", v.career_notes_, {.left = left, .right = right},
-                     {.x = strip_top + kColumnLeft + 24.0F, .y = name_top - kKickerGap - 44.0F});
+                     {.x = notes_top, .y = name_top - kKickerGap - 44.0F});
     }
     std::string kicker = text_tools::kSkater;
     if (v.selected >= 0 && !core::at(v.rows, v.selected).focusable) {

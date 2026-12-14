@@ -2980,9 +2980,13 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
     modules::PointTally* score = skater->get_points_total();
     auto* balance = core::down_cast<objects::RiderTeeterMoves>(skater->fetch_module(kBalance));
     const auto hundredths = [](float seconds) { return static_cast<int>(static_cast<double>(seconds) * 100.0); };
-    const std::array<std::pair<const char*, int>, 5> run = {{
+    // (round CAREERFIX) longest_combo as THPS3 kept it: the most tricks in one of the run's combos (its score's trick
+    // count, the multiplier - 0x00435805 counts each trick, 0x00456300 keeps the most at the combo's end, 0x0043A8A0
+    // records it), which its level screen shows as hundredths of a second (0x00445CDF: "Longest combo %3.2f secs")
+    const std::array<std::pair<const char*, int>, 6> run = {{
         {"high_score", score->get_total_score()},
         {"best_combo", score->top_chain()},
+        {"longest_combo", score->best_tricks()},
         {"longest_grind", hundredths(balance->grind().best_time())},
         {"longest_manual", hundredths(balance->manual().best_time())},
         {"longest_lip", hundredths(balance->lip().best_time())},

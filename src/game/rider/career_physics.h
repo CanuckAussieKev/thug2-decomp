@@ -215,8 +215,21 @@ enum class EngineDifference : uint8_t {
     // big as the others: no last step cut to end on the angle (THPS3.exe 0x004A5C20, THPS4.exe 0x004C5970; the turn's
     // degrees and duration kept as Rotate read them - THPS4.exe 0x004D08E0). rotate_component.cpp.
     kTurnFixedRate,
+    // (round CAREERFIX) The cheats that time the skater (cheat_frame_length below): in the air (state 1) its frame times
+    // Matrix_speed while the CheatMatrix global is set or CHEAT_MATRIX is on, and times Sim_speed while CHEAT_SIM is on
+    // (THPS3.exe 0x004A8A21-0x004A8AAE, THPS4.exe 0x004C99A0-0x004C9A5D, each frame of the skater's update right after
+    // its frame length is read). THUG2's engine reads neither flag.
+    kCheatFrameTime,
+    // (round CAREERFIX) CHEAT_SLOMO: while it is on the whole game runs in slow motion at slomo_speed, and when it is off
+    // a slow motion still at slomo_speed goes back to 1 (THPS4.exe 0x004C98CE-0x004C996A: SetSlomo 0x00543DA0, then the
+    // skater's frame length 0x00543D70 - the frame times the slow motion). THUG2's engine reads no such flag.
+    kCheatSlomo,
     kCount,
 };
+// NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
+// game timed it by its cheats (kCheatSlomo, kCheatFrameTime; `in_air`: the skater in the air state). `length` itself
+// with neither difference, so THUG2's skater is timed as the original.
+[[nodiscard]] float cheat_frame_length(float length, bool in_air);
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).

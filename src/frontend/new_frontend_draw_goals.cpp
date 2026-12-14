@@ -623,6 +623,15 @@ std::string note_fitted(const Style& style, const TickCycle& frame, const std::s
 // skater the career is played with (a kicker over the name), then each note - its label in the mono labels' column, its
 // words in the body face (the accent when done, struck through when struck), a word-less note a group's heading in the
 // accent over a rule. Returns the y below the last.
+float career_notes_height(const std::vector<mirror::Note>& notes)
+{
+    float height = 0.0F;
+    for (const mirror::Note& note : notes) {
+        height += kNoteLine + (note.text.empty() ? kNoteGroupGap : 0.0F);
+    }
+    return height;
+}
+
 float career_notes(Ctx& ctx, const std::string& skater, const std::vector<mirror::Note>& notes, Band band,
                    maths::Vec2 span)
 {

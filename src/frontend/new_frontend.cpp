@@ -920,6 +920,9 @@ std::vector<mirror::Note> level_notes(const ported_career::CareerProgress& caree
         notes.push_back({.label = text_tools::kNoteRecords});
         notes.push_back({.label = text_tools::kNoteHighScore, .text = std::to_string(level.records.high_score)});
         notes.push_back({.label = text_tools::kNoteBestCombo, .text = std::to_string(level.records.best_combo)});
+        // (round CAREERFIX) THPS3's "Longest combo %3.2f secs": its record is the most tricks in a combo, shown as
+        // hundredths of a second - as THPS3 showed it
+        notes.push_back({.label = text_tools::kNoteLongestCombo, .text = secs(level.records.longest_combo)});
         notes.push_back({.label = text_tools::kNoteLongestGrind, .text = secs(level.records.longest_grind)});
         notes.push_back({.label = text_tools::kNoteLongestManual, .text = secs(level.records.longest_manual)});
         notes.push_back({.label = text_tools::kNoteLongestLip, .text = secs(level.records.longest_lip)});

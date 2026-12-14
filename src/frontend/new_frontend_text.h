@@ -204,6 +204,7 @@ inline constexpr const char* kNoteGaps = "Gaps";
 inline constexpr const char* kNoteRecords = "Records";
 inline constexpr const char* kNoteHighScore = "High score";
 inline constexpr const char* kNoteBestCombo = "Best combo";
+inline constexpr const char* kNoteLongestCombo = "Longest combo";
 inline constexpr const char* kNoteLongestGrind = "Longest grind";
 inline constexpr const char* kNoteLongestManual = "Longest manual";
 inline constexpr const char* kNoteLongestLip = "Longest lip trick";

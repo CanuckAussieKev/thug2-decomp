@@ -29,6 +29,9 @@ constexpr uint32_t kLeftAir = 0x5E27200A;
 void SkaterPhysicsModule::tick_frame()
 {
     frame_.length = static_cast<float>(frame_clock::get_slomo_frame_seconds());
+    // NOT ORIGINAL (round CAREERFIX): a career whose game timed its skater by its cheats - slow motion, matrix, sim
+    // (career_physics.h kCheatSlomo / kCheatFrameTime); the original's length otherwise
+    frame_.length = career_physics::cheat_frame_length(frame_.length, state_of(this) == kAir);
     collision_events::checkpoint(this, "update-start"); // (not original)
     const bool bike = thaw_bmx::live_now(this);         // (not original: THAW's bike, thaw_bmx_physics.cpp)
     if (bike) {

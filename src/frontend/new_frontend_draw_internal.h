@@ -316,6 +316,8 @@ float paragraphs(Ctx& ctx, const std::vector<std::string>& texts, Band band, Tex
 // face (the accent when done, struck through when struck), a word-less note a group's heading. Returns the y below them.
 float career_notes(Ctx& ctx, const std::string& skater, const std::vector<mirror::Note>& notes, Band band,
                    maths::Vec2 span);
+// (round CAREERFIX) The design height career_notes takes for `notes` with no skater line (a wide note counted as one line).
+float career_notes_height(const std::vector<mirror::Note>& notes);
 
 void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
