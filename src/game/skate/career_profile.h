@@ -28,7 +28,12 @@ namespace career_profile {
 void write_record(script::Struct* out);
 // `record` (write_record's form) made the live profile: each skater it holds read over its template (one the roster
 // hasn't is logged and left out), the skater chosen, the graphic's layers. Returns how many skaters it held.
-int read_record(script::Struct* record);
+// (round T4FIX) `set_in_use_only`: a ported career's own record read into its roster, its Create-a-Skater set installed -
+// a saved look that set can't build (a part's desc_id no option of its list: made with another set, as a career's looks
+// saved before it had its own set were made with THUG2's) is left out, with its face picture: the skater keeps the look
+// make_new gave it, its roster entry's default_appearance. Other records (THUG2's, read into THUG2's roster) are read as
+// written - the set installed meanwhile isn't theirs.
+int read_record(script::Struct* record, bool set_in_use_only = false);
 // Every skater template made new, as the game makes them (ResetAllToDefaultProfile: each from its master_skater_list
 // entry - its default looks, stats, specials and its default_trick_mapping as its trick_mapping); the skater chosen
 // stays the one it was.
