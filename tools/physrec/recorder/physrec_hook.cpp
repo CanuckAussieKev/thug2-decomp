@@ -389,6 +389,14 @@ std::string g_run_name;
 enum class Phase : uint8_t { kIdle, kWaitLevel, kSettle, kRecording, kTail, kDone };
 Phase g_phase = Phase::kIdle;
 uint32_t g_input_result = 0; // what the input step returned (THPS3: the frame's buttons, 0x00498800)
+// The random streams as the skater's update found them (the replay puts them before its own: the balance's shake draws
+// from stream 1) - add, mul, value of stream 1, then of stream 2, as our random_streams() lists them. THPS3: Rnd
+// 0x0040E470 (value 0x008590EC, mul 0x008510C8, add 0x008510CC), 0x0040E4C0 (0x008510C4 / 0x008510D0 / 0x008510D4),
+// seeded by 0x0040E430; THPS4: 0x00402BF0 (0x005C6920 / 0x005C691C / 0x005C6918), 0x00402C40 (0x005C6914 / 0x005C6910 /
+// 0x005C690C), seeded by 0x00402BB0.
+constexpr std::array<uintptr_t, 6> kT3Random = {0x008510CC, 0x008510C8, 0x008590EC, 0x008510D4, 0x008510D0, 0x008510C4};
+constexpr std::array<uintptr_t, 6> kT4Random = {0x005C6918, 0x005C691C, 0x005C6920, 0x005C690C, 0x005C6910, 0x005C6914};
+std::array<uint32_t, 6> g_random_before{};
 int g_updates = 0;
 int g_inputs = 0;
 void* g_skater = nullptr;
@@ -614,6 +622,9 @@ void begin_run()
             g_columns.push_back(column);
         }
     }
+    for (int i = 0; i < 6; ++i) {
+        g_columns.push_back("rng." + std::to_string(i));
+    }
     std::string line;
     for (size_t i = 0; i < g_columns.size(); ++i) {
         line += (i == 0 ? "" : "\t") + g_columns[i];
@@ -663,6 +674,10 @@ void write_row(void* skater)
     row += text;
     for (const physrec::Field& field : g_fields.fields) {
         append_field(row, field, bases);
+    }
+    for (const uint32_t word : g_random_before) {
+        std::snprintf(text, sizeof(text), "\t%u", word);
+        row += text;
     }
     std::fprintf(g_out, "%s\n", row.c_str());
     if (g_raw_out != nullptr) {
@@ -825,13 +840,22 @@ void after_update(void* skater)
     }
 }
 
+void note_random(const std::array<uintptr_t, 6>& words)
+{
+    for (size_t i = 0; i < words.size(); ++i) {
+        g_random_before[i] = read<uint32_t>(words[i]);
+    }
+}
+
 void __fastcall t3_update(void* skater)
 {
+    note_random(kT3Random);
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
     after_update(skater);
 }
 void __fastcall t4_update(void* skater)
 {
+    note_random(kT4Random);
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
     after_update(skater);
 }

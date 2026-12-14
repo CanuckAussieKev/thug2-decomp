@@ -11,6 +11,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
 #include "engine/objects/entity.h"
+#include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
@@ -73,6 +74,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turn_fixed_rate",
     "flip_mirrors_pose",
     "script_after_tricks",
+    "wait_since_start",
+    "wait_whole_ms",
 }};
 
 struct Profile {
@@ -98,6 +101,7 @@ void use(script::Struct* profile, uint32_t career)
     p.differences = {};
     p.in_use = profile != nullptr;
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
+    script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
@@ -123,6 +127,10 @@ void use(script::Struct* profile, uint32_t career)
             }
         }
     }
+    // (round PHYSFIX: its scripts' timed waits counted as its game counted them)
+    script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
+                                : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
+                                                                           : script::TimedWaitRule::kOriginal);
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

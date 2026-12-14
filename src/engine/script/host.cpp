@@ -19,7 +19,17 @@ Host*& installed()
     return runtime;
 }
 
+TimedWaitRule& the_timed_wait_rule()
+{
+    static TimedWaitRule rule = TimedWaitRule::kOriginal;
+    return rule;
+}
+
 } // namespace
+
+// NOT ORIGINAL (round PHYSFIX) - cscript.h
+void set_timed_wait_rule(TimedWaitRule rule) { the_timed_wait_rule() = rule; }
+TimedWaitRule timed_wait_rule() { return the_timed_wait_rule(); }
 
 Host& host() { return *installed(); }
 

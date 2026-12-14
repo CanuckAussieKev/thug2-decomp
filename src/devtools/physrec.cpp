@@ -22,12 +22,14 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/maths/mat4.h"
+#include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "devtools/automation.h"
 #include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/rail_manager.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/script/cscript.h"
@@ -51,6 +53,7 @@ namespace devtools::physrec {
 namespace {
 
 constexpr uint32_t kSkater = 0x5B8AB877;  // Skater (the local skater's alias)
+constexpr int kRailState = 4;                     // the physics state on a rail
 constexpr uint32_t kKickSpeedStanding = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
 constexpr int kMenuSettleFrames = 60;     // the main menu runs this long before the career starts
 constexpr int kLevelSettleFrames = 120;   // skater updates in the level before the run starts
@@ -355,6 +358,23 @@ std::string state_text(skater::SkaterPhysicsModule* skater)
            std::to_string(skater->state()->cur_phase());
 }
 
+// The random streams as the original's skater update found them at that row (the recorder's rng.0-5: stream 1's add,
+// mul, value, then stream 2's), put before ours - its balance's shake draws from stream 1. Put at the end of the row
+// before's physics: whatever ours draws between then and the next row's balance tick shifts the draws.
+void put_random(size_t row)
+{
+    const Recording& r = state().run;
+    if (!r.has("rng.0") || row >= r.rows.size()) {
+        return;
+    }
+    maths::RandomStreams streams{};
+    for (size_t i = 0; i < streams.size(); ++i) {
+        const std::string name = "rng." + std::to_string(i);
+        core::at(streams, i) = static_cast<uint32_t>(r.value(row, name.c_str()));
+    }
+    maths::set_random_streams(streams);
+}
+
 void put_stats()
 {
     State& run = state();
@@ -423,7 +443,17 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     add(static_cast<double>(skater->no_kick()));
     add(skater->can_push_off() ? 1.0 : 0.0);
     add(rider != nullptr ? rider->get_scaled_physics(kKickSpeedStanding) : NAN);
-    add(skater->balance() != nullptr ? static_cast<double>(skater->balance()->trick()) : NAN);
+    // (the balance kind: a checksum, written whole)
+    std::snprintf(text.data(), text.size(), "\t%u", skater->balance() != nullptr ? skater->balance()->trick() : 0U);
+    row += text.data();
+    // the rail node ground on and the next (their points; empty off a rail)
+    const objects::GrindPoint* rail = skater->rail_node();
+    const objects::GrindPoint* rail_next = rail != nullptr ? rail->succ() : nullptr;
+    for (const objects::GrindPoint* node : std::array<const objects::GrindPoint*, 2>{rail, rail_next}) {
+        for (int i = 0; i < 3; ++i) {
+            add(node != nullptr && pose->cur_phase() == kRailState ? static_cast<double>(node->at_point().data()[i]) : NAN);
+        }
+    }
     run.out += row + '\n';
 }
 
@@ -455,7 +485,7 @@ bool open_output()
     for (int i = 0; i < run.stats; ++i) {
         columns += "\tstat." + std::to_string(i);
     }
-    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance";
+    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z";
     run.out += columns + '\n';
     return true;
 }
@@ -538,6 +568,7 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
             get_log("physrec: components after SkaterCorePhysics:%s", after.c_str());
         }
         write_row(skater, 0);
+        put_random(1);
         run.next = 1;
         set_frame_length(1);
         run.phase = Phase::kPlaying;
@@ -561,6 +592,7 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
     }
     put_stats();
     run.next = frame + 1;
+    put_random(run.next);
     if (run.next >= run.run.rows.size()) {
         finish("the recording ended");
         return;

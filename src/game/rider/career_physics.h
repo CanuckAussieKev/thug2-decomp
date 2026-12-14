@@ -233,6 +233,17 @@ enum class EngineDifference : uint8_t {
     // components - Trick, then SkaterCorePhysics -, so such a trick starts a frame late. objects::MoveExecutor::tick_frame
     // runs it (GameEntity::tick_script_late).
     kScriptAfterTricks,
+    // (round PHYSFIX) A script's timed wait (Wait n seconds / frames - frames as n x 16.666666 ms, truncated) ends once
+    // the clock has run its length in whole ms since the wait began: at 60 Hz "Wait n frames" goes on n Updates later.
+    // THPS3.exe 0x00413830 (Wait) -> 0x00428000 (the start, 0x00409AE0: the wall clock in ms), checked by 0x00427940
+    // case 2. THUG2 counts float seconds down from the Update that set it (0x00473050): n - 1 Updates for most n.
+    // cscript.h TimedWaitRule::kSinceStart.
+    kWaitSinceStart,
+    // (round PHYSFIX) A script's timed wait counts down whole ms, each Update taking its frame time truncated to whole ms
+    // (16 at 60 Hz) - otherwise THUG2's count: "Wait 15 frames" (249 ms) goes on 15 Updates later, not 14. THPS4.exe
+    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol).
+    // cscript.h TimedWaitRule::kWholeMs.
+    kWaitWholeMs,
     kCount,
 };
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career

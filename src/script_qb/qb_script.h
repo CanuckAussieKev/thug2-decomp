@@ -128,6 +128,8 @@ public:
     // --- waiting, call stack, events (group C: cscript_wait.cpp) ---
     // 0x00473050: count down / check this Update's wait (see BlockReason).
     void update_wait();
+    // NOT ORIGINAL (round PHYSFIX): update_wait's timed wait under a ported career's rule (cscript.h TimedWaitRule).
+    void update_career_timer();
     // NOT ORIGINAL - the script check (script_check.h): a wait for time or frames ends at the next Update - nothing in
     // a check's run sees time pass but its waits.
     void skip_wait();
