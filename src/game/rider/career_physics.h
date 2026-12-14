@@ -197,12 +197,24 @@ enum class EngineDifference : uint8_t {
     // way from its own flattened up to the target's flattened normal, by Physics_Spine_Lean_stat x frame each frame
     // while its up's y is above -0.05 - in place of THUG2's eased slerp to the target's orientation (THPS4.exe
     // 0x004B8B90 while its spine flag +0x347C is set; the axis +0xD0 set by 0x004B93A0). spine_lean.h.
+    // (round PHYS4) And the rest of that game's spine transfer (0x004B93A0): its search while the hip transfer is
+    // refused (THPS4 had none; HIP TRANSFERS on, THUG2's search, which finds hips) - find_source_spine: no lift, any
+    // vert face facing against the wall, no second look along the wall, the wall feeler vert faces only -, and for
+    // every spine its stepped flight time (source_spine_time) and speed test, no retry flag when the way is blocked,
+    // and its landing (the velocity flattened onto the ground, no heading of the transfer's). Its gravity (the vert hang, Physics_Vert_hang_Stat, while the spine flag is set - 0x004C07E0) and
+    // its steering at the target (0x004C0B70: the flight's horizontal velocity added, cut to 0.1 falling below the
+    // target's height) are THUG2's already.
     kSpineLean,
     // (round BATCH14) A script's Rotate turns (the rotate component's) stepped right after the state's update, before
     // the grind test - THUG2 steps them in the rotate component's own update, after the core physics' whole update
     // (THPS3.exe 0x004A8620: the state, 0x004A5C20, then try_grind 0x004A60F0; THPS4.exe 0x004C8ED0: the state,
     // 0x004C5970, then 0x004C6270).
     kTurnsBeforeGrind,
+    // (round PHYS4) A script's Rotate over time turns by a fixed step each frame - (degrees / duration) x frame, in
+    // radians - for as many frames as its time lasts (the frames' time counted up to the duration), the last step as
+    // big as the others: no last step cut to end on the angle (THPS3.exe 0x004A5C20, THPS4.exe 0x004C5970; the turn's
+    // degrees and duration kept as Rotate read them - THPS4.exe 0x004D08E0). rotate_component.cpp.
+    kTurnFixedRate,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).
