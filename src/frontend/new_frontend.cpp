@@ -837,7 +837,25 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         return list;
     }
     bool cash_group = false;
+    // (round T3CAS5: a word-less item that can't be chosen - the career menu's divider, its source game's "-------" -
+    // isn't a row of the list's view, which leaves decorations out: it comes back from the menu's items as a heading
+    // with no words, its rule drawn where it stands)
+    int next_item = 0;
+    const auto dividers_before = [&read, &next_item, &out](int item) {
+        for (; next_item < item && std::cmp_less(next_item, read.items.size()); ++next_item) {
+            const mirror::ItemRead& it = core::at(read.items, static_cast<size_t>(next_item));
+            const bool wordless = std::ranges::all_of(it.texts, [](const std::string& t) { return t.empty(); });
+            if (!it.focusable && wordless) {
+                out.goals.push_back({.text = "", .mark = mirror::GoalMark::kNone, .reward = 0, .index = -1,
+                                     .focusable = false, .heading = true});
+            }
+        }
+        next_item = std::max(next_item, item + 1);
+    };
     for (const mirror::Row& row : list.rows) {
+        if (row.index >= 0) {
+            dividers_before(row.index);
+        }
         const ported_career::LevelProgress* level = nullptr;
         for (const ported_career::LevelProgress& candidate : career.levels) {
             if (upper_ascii(candidate.title) == upper_ascii(row.label)) {

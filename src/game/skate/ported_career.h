@@ -235,6 +235,7 @@ bool cfunc_count_won_goal(script::Struct* params, script::Context context);
 // levels list - into the script's `goal_total`; false without a career. THPS4's "got all goals" (goal_give_rewards:
 // the 190 goals THPS4 had) is checked against it: the career has fewer (its minigames aren't ported).
 bool cfunc_get_goal_total(script::Struct* params, script::Context context);
+bool cfunc_goals_won_more_than(script::Struct* params, script::Context context); // (round T3CAS5)
 // (round CAREERPHYSICS) PortedCareer_StatNames: stat_list - the stats screen's rows (the active career's own stats, else THUG2's
 // stat_names).
 bool cfunc_stat_names(script::Struct* params, script::Context context);

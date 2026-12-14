@@ -105,7 +105,8 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
         const Style note = mono12(kMuted2);
         const float base = datum(note, f, f.get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kHeadingRuleGap - 4.0F), kTextLineHeight);
         draw_text(ctx.dl, note, f, {.x = f.get_x(kLabelX), .y = base}, row.label.c_str());
-        const float rule_y = f.get_y(top + row_h - kHeadingRuleGap);
+        // (a word-less heading - a career menu's divider - its rule through the row's middle)
+        const float rule_y = row.label.empty() ? f.get_y(mid) : f.get_y(top + row_h - kHeadingRuleGap);
         ctx.dl->AddLine(ImVec2(f.get_x(kColumnLeft), rule_y), ImVec2(f.get_x(kListRight), rule_y), get_col(kRule), 1.0F);
         return;
     }
@@ -118,7 +119,10 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
                               get_col(accent(), selected));
     }
     const bool is_won = won(row.goal);
-    const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen;
+    // (round T3CAS5: and a row that can't be chosen and has no state - a career menu's row the port doesn't run yet -
+    // looks as a locked one does)
+    const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen ||
+                      (row.goal == mirror::GoalMark::kNone && !row.focusable);
 
     const maths::Rect mark{.x0 = f.get_x(kMarkX),
                            .y0 = f.get_y(mid - (kMarkH * kHalf)),

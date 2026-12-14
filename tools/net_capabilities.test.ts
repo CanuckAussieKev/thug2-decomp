@@ -83,6 +83,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
     "PortedCareer_GetGoalTotal", // (a read of the career's goal count: nothing changed)
+    "PortedCareer_GoalsWonMoreThan", // (round T3CAS5: a read of the goals the career has won)
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanImportSave", // (round SAVEIMPORT: whether the source game's save is there)
     "PortedCareer_CanReplayGoals",

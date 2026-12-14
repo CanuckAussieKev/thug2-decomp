@@ -961,7 +961,8 @@ View get_goals(const GoalsRead& read)
         row.cost = goal.cost;
         row.cost_is_cash = goal.cost_is_cash;
         row.heading = goal.heading;
-        if (row.label.empty()) {
+        // (a word-less row is left out - except a heading: a word-less one is a divider, its rule drawn - round T3CAS5)
+        if (row.label.empty() && !row.heading) {
             continue;
         }
         if (std::cmp_equal(read.selected, i)) {

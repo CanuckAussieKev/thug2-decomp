@@ -96,6 +96,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_StatNames",
     "PortedCareer_GetFlag",
     "PortedCareer_GetGoalTotal",
+    "PortedCareer_GoalsWonMoreThan",
     "PortedCareer_GoalEverWon",
     "PortedCareer_HasSave",
     "PortedCareer_ImportSave",
