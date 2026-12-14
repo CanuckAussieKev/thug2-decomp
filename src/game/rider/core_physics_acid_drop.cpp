@@ -20,7 +20,9 @@
 #include "game/rider/walk_hang.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/drop_frame.h"
+#include "game/rider/spine_lean.h"
 #include "game/rider/thaw_bmx.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/walk_physics.h"
@@ -438,6 +440,7 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
     drop_.time = 0.0F;
     drop_.duration = time;
     drop_.last_matrix = start;
+    spine_lean::stop(this); // (NOT ORIGINAL, round BATCH14: an acid drop turns by its slerp - spine_lean.h)
 
     // SkaterAcidDropTriggered with DropHeight (how far above the hit's height the skater is).
     gsl::owner<script::Struct*> params = script::new_struct();
@@ -679,6 +682,10 @@ bool SkaterPhysicsModule::try_spine_transfer()
     if (core::at(halfway.row, 1).y < 0.0F) { // (the short way round turns upside down: the long way)
         slerp.flip_heading();
     }
+    // NOT ORIGINAL (round BATCH14): a career whose game leaned over the spine at a constant rate instead of the slerp
+    // (career_physics.h kSpineLean - THPS4, which had no hip transfer: a hip keeps the slerp) - spine_lean.h.
+    spine_lean::start(this, !hip && skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean),
+                      out, target_normal);
 
     // The arc there in the fall's time: its horizontal velocity into the flags block, as the acid drop's.
     drop_target_height_ = height;

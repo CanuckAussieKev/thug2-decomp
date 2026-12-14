@@ -34,6 +34,7 @@
 #include "render_pc/pc_lights.h"
 #include "render_pc/pc_mesh.h"  // IWYU pragma: keep - PcMesh to SubMesh
 #include "render_pc/render_state.h"
+#include "render_pc/text.h"
 #include "render_pc/pc_scene.h" // IWYU pragma: keep - PcScene to WorldScene
 #include "render_pc/pc_primitive.h"
 #include "render_pc/pc_texture.h"
@@ -85,6 +86,8 @@ public:
             recreate_buffers();
         }
         create_render_targets();
+        // NOT ORIGINAL (round BATCH14): the sharp font pages in blocks for the back buffer's new size.
+        TypefaceData::remagnify_sharp_pages();
     }
     bool reset() override
     {

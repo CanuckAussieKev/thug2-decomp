@@ -47,10 +47,13 @@ public:
     void configure_from_data(script::Struct* params) override;
     // 0x00517D20 (vtable +0x0C): the core physics component found.
     void seal() override;
-    // 0x00517DC0 (vtable +0x04): each active turn steps by the frame's time (the last step cut to end exactly), the
-    // object's and the core physics' matrices turned by it about the axis; with none left the component suspends
-    // itself.
+    // 0x00517DC0 (vtable +0x04): step_turns - (NOT ORIGINAL, round BATCH14) unless the core physics steps them from its
+    // own update this frame: in a career whose game turned before its grind test (career_physics.h
+    // kTurnsBeforeGrind), while the core physics isn't suspended.
     void tick_frame() override;
+    // (0x00517DC0's body) Each active turn steps by the frame's time (the last step cut to end exactly), the object's
+    // and the core physics' matrices turned by it about the axis; with none left the component suspends itself.
+    void step_turns();
     // 0x00517EA0 (vtable +0x30): Rotate (1); 2 for any other name.
     int invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script) override;
 

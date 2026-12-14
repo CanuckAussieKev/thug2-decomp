@@ -281,8 +281,9 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
             entity()->at_point() = (point - raise) + normal * distance;
         }
         // A moving object that was hit pushes the skater along (when it's moving into the skater).
+        // (NOT ORIGINAL, round PHYS3: not in a career whose game had no such push - kBonkNoObjectPush.)
         auto& feeler = feelers_.feeler;
-        if (feeler.hit_object_alive()) {
+        if (feeler.hit_object_alive() && !career_physics::differs(EngineDifference::kBonkNoObjectPush)) {
             const maths::Vec4 carried = feeler.get_hit_object()->vel();
             const double into =
                 ((static_cast<double>(carried.z) * hit_normal->z) + (static_cast<double>(carried.y) * hit_normal->y)) +
