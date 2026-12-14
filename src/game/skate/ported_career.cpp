@@ -764,7 +764,8 @@ void unload_pictures()
 // (round CAREERPROFILE) The career's own skater profile made the live one (career_profile.h; THUG2's put aside first -
 // begin): every skater made new as the game makes them, the career's defaults over them (its entry's skater_profile: the skater chosen,
 // the source game's key bindings), then what the career saved over that - its whole profile (version 5), or the key
-// bindings a version 4 file kept. The skater is given it after the career's stats and physics are in place.
+// bindings a version 4 file kept - (round T4FIX) of its saved looks only those its Create-a-Skater set can build
+// (career_profile::read_record). The skater is given it after the career's stats and physics are in place.
 void put_career_profile(uint32_t career, const Progress& progress)
 {
     career_profile::make_new();
@@ -776,7 +777,7 @@ void put_career_profile(uint32_t career, const Progress& progress)
     }
     int saved = 0;
     if (!progress.profile->is_vacant()) {
-        saved = career_profile::read_record(progress.profile.get());
+        saved = career_profile::read_record(progress.profile.get(), true);
     } else {
         career_profile::apply_bindings(progress.old_bindings.get());
     }
