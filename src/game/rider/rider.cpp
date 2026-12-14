@@ -1,6 +1,7 @@
 // Pieces of the skater object, 0x0057FE30-0x00580BD8. See rider.h.
 
 #include "game/rider/rider.h"
+#include "game/rider/skater_rig.h"
 #include "game/rider/career_physics.h"
 #include "base/core/layout_32bit.h"
 #include "game/rider/rider_created_tricks.h"
@@ -195,9 +196,6 @@ constexpr uint32_t kSkaterCamera = 0x5E43A604; // SkaterCamera
 constexpr uint32_t kWalkCamera = 0xC7D37EC2; // WalkCamera
 constexpr uint32_t kCameraTarget = 0x4C48DA58; // CameraTarget
 constexpr uint32_t kWalk = 0x726E85AA; // Walk
-constexpr uint32_t kTHPS6Human = 0x9FE476E2; // THPS6_Human
-constexpr uint32_t kSkaterAssetInfo = 0x962E5CF7; // skater_asset_info
-constexpr uint32_t kSkaterSkeleton = 0xCEEFD662; // skater_skeleton
 constexpr uint32_t kAnimBlender = 0x7149B753; // AnimBlender
 constexpr uint32_t kSkeletonName = 0x09794932; // SkeletonName
 constexpr uint32_t kAnimEventTableName = 0x5B8C6DC2; // AnimEventTableName
@@ -1164,12 +1162,11 @@ void Rider::prepare_all(RiderIdentity* profile)
         core::down_cast<RiderChaseView>(camera->fetch_module(kSkaterCamera))->change_regime({.mode = 2, .time = 0.0F});
         memory::Hub::get_pull()->leave_heap_scope();
     }
-    // Its script; its anim set (skater_asset_info's skater_skeleton, else thps6_human).
+    // Its script; its anim set (skater_asset_info's skater_skeleton, else thps6_human). (NOT ORIGINAL - round T4CAS3:
+    // read by skater_rig.h, which also loads a skeleton the info names that isn't loaded yet - a ported career's own)
     set_own_script(script::host().create());
-    uint32_t skeleton = kTHPS6Human;
-    if (script::Struct* asset_info = script::read_sub_struct(kSkaterAssetInfo)) {
-        asset_info->read_hash_value(kSkaterSkeleton, &skeleton, 0);
-    }
+    skater::skater_rig::load_wanted();
+    const uint32_t skeleton = skater::skater_rig::wanted_skeleton();
     add_motion_components(this);
     add_component_from_structure(this, [skeleton](script::Struct* params) {
         Expects(params != nullptr);

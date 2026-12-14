@@ -12,6 +12,7 @@
 #include "engine/ui/model_widget.h"
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
+#include "game/rider/skater_rig.h"
 #include "platform/run_log.h"
 
 namespace frontend::new_frontend::skater {
@@ -72,7 +73,7 @@ void take_away()
     state() = SkaterState{};
 }
 
-// The element made: the skater's model cloned on the human skeleton playing the main menu skater's idle, hidden (alpha
+// The element made: the skater's model cloned on the skater's skeleton playing the main menu skater's idle, hidden (alpha
 // 0) until it has been seen and fitted. False if there is no skater.
 bool make(maths::Vec2 layout)
 {
@@ -84,7 +85,8 @@ bool make(maths::Vec2 layout)
     params.put_name_key("type", kElement3d);
     params.put_name_key("parent", checksums::hash_from_text("root_window"));
     params.put_name_key("id", id_hash());
-    params.put_name_key("SkeletonName", checksums::hash_from_text("thps6_human"));
+    // (round T4CAS3: the skeleton the skater is on - a ported career's game's own while it runs: skater_rig.h)
+    params.put_name_key("SkeletonName", ::skater::skater_rig::wanted_skeleton());
     // (CloneFrom: the model component's own clone - every geom of the skater's model; the element's CloneModel only
     // says a model is made)
     params.put_name_key("CloneModel", skater->ident());

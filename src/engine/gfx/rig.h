@@ -172,6 +172,7 @@ public:
     [[nodiscard]] RigData* payload() const { return payload_; }
     [[nodiscard]] uint32_t lod() const { return lod_; }
     void set_max_lod(uint32_t value) { max_lod_ = value; }
+    [[nodiscard]] uint32_t max_lod() const { return max_lod_; }
     [[nodiscard]] int bone_total() const { return bone_total_; }
 
 private:

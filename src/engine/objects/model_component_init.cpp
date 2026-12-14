@@ -165,6 +165,14 @@ void MeshInstanceModule::configure_from_data(script::Struct* params)
     set_up_mesh(params);
 }
 
+// NOT ORIGINAL - (round T4CAS3)
+void MeshInstanceModule::follow_rig()
+{
+    if (ObjectModule* skeleton = entity()->fetch_module(kSkeleton); skeleton != nullptr && mesh_instance_) {
+        mesh_instance_->choose_rig(skeleton_of(skeleton));
+    }
+}
+
 // 0x004219F0
 void MeshInstanceModule::tick_frame()
 {
