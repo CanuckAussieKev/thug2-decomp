@@ -1,0 +1,12 @@
+# A short automated run (tools/physrec/README.md "Input scripts"): <frames> <buttons held> [lx= ly= rx= ry=]
+# (sticks 0..255, 128 centred; buttons: select l3 r3 start up right down left l2 r2 l1 r1 triangle circle cross square)
+30
+60 up                 # pushing (up held)
+30 right              # turning right
+20 cross              # crouching for the ollie
+50                    # the ollie (cross let go), in the air, landing
+30 lx=255             # the left stick right
+30 lx=0 ly=0          # the left stick up-left
+30 rx=255             # the right stick right
+40 up down            # a manual (up then down - THPS3's manual is up, down)
+60
