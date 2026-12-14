@@ -203,6 +203,7 @@ void RenderModel::drop_geoms()
     }
     erase_geoms(this, get_first(this), geom_ring_.head());
     geom_total_ = 0;
+    ++geom_changes_; // (not original)
     num_file_geoms_ = 0;
     num_asset_geoms_ = 0;
 }
@@ -229,6 +230,7 @@ void RenderModel::detach_geom(uint32_t name)
         --num_asset_geoms_;
     }
     --geom_total_;
+    ++geom_changes_; // (not original)
     memory::Hub::dealloc(entry);
     if (node != geom_ring_.head()) {
         node->prev->next = node->next;
@@ -266,6 +268,7 @@ bool RenderModel::add_asset_geom(GeomNames geom_names, bool multicolor, bool def
         set_geom_lights(entry->geom, lights_ptr_.get());
     }
     ++geom_total_;
+    ++geom_changes_; // (not original)
     if (display_mode_ != 0 && allows_display_mode(0)) {
         display_mode_ = 0;
     }
@@ -359,6 +362,7 @@ bool RenderModel::add_file_geom(const char* file_name, uint32_t name, bool via_r
         set_geom_lights(entry->geom, lights_ptr_.get());
     }
     ++geom_total_;
+    ++geom_changes_; // (not original)
     if (display_mode_ != 0 && allows_display_mode(0)) {
         display_mode_ = 0;
     }
@@ -391,6 +395,7 @@ bool RenderModel::add_geom(Geom* geom, uint32_t name, bool default_heap)
     entry->asset_name_ = 0;
     insert_geom(this, geom_ring_.head(), &entry);
     ++geom_total_;
+    ++geom_changes_; // (not original)
     if (display_mode_ != 0 && allows_display_mode(0)) {
         display_mode_ = 0;
     }

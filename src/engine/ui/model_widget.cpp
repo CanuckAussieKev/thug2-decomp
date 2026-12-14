@@ -664,6 +664,19 @@ bool ModelWidget::conceal_geom(uint32_t name, bool hide)
     return any;
 }
 
+bool ModelWidget::source_geom_changes(uint32_t object, uint8_t* out)
+{
+    auto* entity = core::down_cast<objects::GameEntity>(objects::EntityHub::look_up_entity(object));
+    objects::ObjectModule* component = entity != nullptr ? entity->fetch_module(kModelModuleName) : nullptr;
+    const render::RenderModel* mesh =
+        component != nullptr ? core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get() : nullptr;
+    if (mesh == nullptr) {
+        return false;
+    }
+    *out = mesh->geom_changes();
+    return true;
+}
+
 bool ModelWidget::seen_box(SeenBox* out) const
 {
     void* camera = viewport_camera(view_slot_);

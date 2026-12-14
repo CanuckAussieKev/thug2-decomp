@@ -45,6 +45,10 @@ struct SkaterState {
     maths::Vec2 layout{};                             // (its pos: the layout point it is placed at)
     int settle = 0; // (frames before the next fitting step is seen)
     int steps = 0;
+    // (round T4FIX) The skater it was cloned from and its model's geom change count then: the clone shares the
+    // geoms' mesh buffers, which any rebuild of that model frees - so a change takes the clone away (made again).
+    uint32_t source = 0;
+    uint8_t source_changes = 0;
 };
 
 SkaterState& state()
@@ -75,10 +79,14 @@ void take_away()
 
 // The element made: the skater's model cloned on the skater's skeleton playing the main menu skater's idle, hidden (alpha
 // 0) until it has been seen and fitted. False if there is no skater.
-bool make(maths::Vec2 layout)
+bool make(maths::Vec2 layout, uint32_t* source, uint8_t* source_changes)
 {
     auto* skater = core::down_cast<objects::GameEntity>(objects::find_object(kSkater));
     if (skater == nullptr || skater->is_local_skater() == 0U) {
+        return false;
+    }
+    *source = skater->ident();
+    if (!ModelWidget::source_geom_changes(*source, source_changes)) {
         return false;
     }
     script::Struct params;
@@ -135,15 +143,26 @@ void update(bool wanted, float window_width, float window_height, const WindowBo
     if (skater.made && model == nullptr) {
         state() = SkaterState{}; // (taken away by the game's own scripts - a level change: made again below)
     }
+    uint8_t changes = 0;
+    if (skater.made && model != nullptr &&
+        (!ModelWidget::source_geom_changes(skater.source, &changes) || changes != skater.source_changes)) {
+        get_log("new front end: the skater beside the pause menu - its skater's model was rebuilt");
+        take_away(); // (made again below, from the model as it is now)
+        model = nullptr;
+    }
     const maths::Vec2 centre = to_seen((spot.left + spot.right) * 0.5F, (spot.top + spot.bottom) * 0.5F,
                                        window_width, window_height);
     if (!skater.made) {
         maths::Vec2 layout{};
-        if (!layout_for_seen(0, centre, &layout) || !make(layout)) {
+        uint32_t source = 0;
+        uint8_t source_changes = 0;
+        if (!layout_for_seen(0, centre, &layout) || !make(layout, &source, &source_changes)) {
             return;
         }
         skater.made = true;
         skater.layout = layout;
+        skater.source = source;
+        skater.source_changes = source_changes;
         return;
     }
     if (model == nullptr) {

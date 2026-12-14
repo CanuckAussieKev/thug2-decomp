@@ -251,6 +251,9 @@ public:
     [[nodiscard]] uint32_t source_path() const { return source_path_; }
     [[nodiscard]] uint8_t flag_bits() const { return flag_bits_; }
     [[nodiscard]] int16_t geom_total() const { return geom_total_; }
+    // NOT ORIGINAL: a count of the changes to the geom list (each geom added or deleted - a model rebuilt), wrapping at
+    // 256. Whoever holds a copy of the geoms (a clone shares their meshes' buffers) sees a change here and lets go.
+    [[nodiscard]] uint8_t geom_changes() const { return geom_changes_; }
 
 private:
     int display_mode_;           // +0x04
@@ -263,7 +266,7 @@ private:
     uint32_t source_path_;       // +0x30: the first geom's (a checksum; "none" when made)
     maths::Vec4 enclosing_ball_{}; // +0x34 (with kModelSphereValid)
     uint8_t flag_bits_;          // +0x44
-    uint8_t pad45{};
+    uint8_t geom_changes_{};     // +0x45 NOT ORIGINAL (the original's padding): geom_changes()
     int16_t geom_total_;      // +0x46
     int16_t num_file_geoms_{};  // +0x48: geoms with a scene of their own
     int16_t num_asset_geoms_{}; // +0x4A: geoms with the asset manager's scene
