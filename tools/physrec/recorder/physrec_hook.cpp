@@ -864,15 +864,24 @@ void __fastcall t4_update(void* skater)
 LARGE_INTEGER g_qpc_start{};
 LARGE_INTEGER g_qpc_frequency{};
 uint64_t g_virtual_frames = 0;
+LARGE_INTEGER g_last_frame_end{}; // real time of the last frame end
+// The clock moves 1/60 s a frame end - but loops that end no game frame (the intro movies, a level load) wait on it
+// for real time to pass: past 50 ms with no frame end, it follows real time, and the next frame end keeps what passed.
+uint64_t clock_stall(LONGLONG now)
+{
+    const LONGLONG idle = now - g_last_frame_end.QuadPart;
+    const LONGLONG limit = g_qpc_frequency.QuadPart / 20;
+    return idle > limit ? static_cast<uint64_t>(idle - limit) : 0U;
+}
 uint64_t __cdecl t3_clock()
 {
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
     if (!g_options.lock_60) {
-        LARGE_INTEGER now{};
-        QueryPerformanceCounter(&now);
         return static_cast<uint64_t>(now.QuadPart);
     }
     return static_cast<uint64_t>(g_qpc_start.QuadPart) +
-           g_virtual_frames * static_cast<uint64_t>(g_qpc_frequency.QuadPart) / 60U;
+           g_virtual_frames * static_cast<uint64_t>(g_qpc_frequency.QuadPart) / 60U + clock_stall(now.QuadPart);
 }
 
 // --- the frame's end ---
@@ -1024,6 +1033,9 @@ void frame_end()
         end_run("the skater stopped updating (level left)");
     }
     if (g_options.lock_60) {
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        g_qpc_start.QuadPart += static_cast<LONGLONG>(clock_stall(now.QuadPart));
         ++g_virtual_frames;
         if (g_game == Game::kThps3) {
             *reinterpret_cast<uint32_t*>(kT3FrameMs) = kT3FrameMs60;
@@ -1031,6 +1043,7 @@ void frame_end()
             *reinterpret_cast<float*>(kT4VblankLength) = 4.0F * read<float>(kT4VblankFactor);
         }
         pace_60();
+        QueryPerformanceCounter(&g_last_frame_end);
     }
 }
 
@@ -1073,6 +1086,7 @@ void install()
 {
     QueryPerformanceFrequency(&g_qpc_frequency);
     QueryPerformanceCounter(&g_qpc_start);
+    g_last_frame_end = g_qpc_start;
     // which game: the skater update's call site
     uint8_t op = 0;
     if (read_bytes(kT3UpdateCall, &op, 1) && op == 0xE8 &&
