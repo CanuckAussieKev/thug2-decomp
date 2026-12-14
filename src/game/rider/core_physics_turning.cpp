@@ -155,6 +155,21 @@ void SkaterPhysicsModule::turn_on_ground()
     if (rate == 0.0) {
         return;
     }
+    // NOT ORIGINAL (round PHYS3): a career whose game kept the rate a float and turned the velocity by the unrounded
+    // rate x frame (career_physics.h kGroundTurnFloatRate - THPS3.exe 0x0049C130, THPS4.exe 0x004B7DA0).
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundTurnFloatRate)) {
+        const auto rate_kept = static_cast<float>(rate);
+        if (rate_kept == 0.0F) {
+            return;
+        }
+        const double product = static_cast<double>(rate_kept) * frame_.length; // (exact: two floats)
+        last_spin_backside_ = rate_kept > 0.0F ? 1 : 0;
+        if (lock_velocity_ == 0U) {
+            turn_velocity(entity()->vel(), product);
+        }
+        turn_matrices(static_cast<float>(product));
+        return;
+    }
     const double step = rate * frame_.length;
     auto angle = static_cast<float>(step);
     last_spin_backside_ = step > 0.0 ? 1 : 0;
