@@ -94,6 +94,12 @@ Profile& state()
 void use(script::Struct* profile, uint32_t career)
 {
     Profile& p = state();
+    // (round CAREERFIX) a career that ran the game in its cheat's slow motion gives it back at normal speed, as its game
+    // did when the cheat went off (kCheatSlomo): THUG2 reads no such cheat
+    if (p.in_use && core::at(p.differences, static_cast<size_t>(EngineDifference::kCheatSlomo)) &&
+        frame_clock::get_time_scale() == fetch_float(checksums::hash_from_text("slomo_speed"))) {
+        frame_clock::set_slomo(1.0F);
+    }
     p.values->get_clear();
     p.structure->get_clear();
     p.differences = {};
