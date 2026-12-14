@@ -158,6 +158,33 @@ void BoneRigModule::prepare_rig(uint32_t name)
     bone_rig_ = memory ? memory::construct_in<gfx::Rig>(memory, static_cast<gfx::RigData*>(asset)) : nullptr;
 }
 
+// NOT ORIGINAL - (round T4CAS3)
+bool BoneRigModule::change_rig(uint32_t name)
+{
+    if (assets::asset_manager()->get_asset_data(name, 0) == nullptr) {
+        get_log("ERROR - skeleton %08x is not loaded: the object %08x keeps its own", name, entity()->ident());
+        return false;
+    }
+    gfx::Rig* old = bone_rig_;
+    prepare_rig(name);
+    if (bone_rig_ == nullptr) {
+        bone_rig_ = old;
+        return false;
+    }
+    if (old != nullptr) {
+        bone_rig_->set_max_lod(old->max_lod());
+        old->~Rig();
+        memory::Hub::dealloc(old);
+    }
+    return true;
+}
+
+bool BoneRigModule::uses_rig(uint32_t name) const
+{
+    void* asset = assets::asset_manager()->get_asset_data(name, 0);
+    return bone_rig_ != nullptr && asset != nullptr && static_cast<void*>(bone_rig_->payload()) == asset;
+}
+
 // 0x00431CF0
 void BoneRigModule::configure_from_data(script::Struct* params)
 {

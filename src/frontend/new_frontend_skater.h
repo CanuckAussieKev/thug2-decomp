@@ -4,8 +4,8 @@
 // pause menu and the plain lists and menus under it - a career's pause menus too) the player's skater stands to the
 // right of the list, off the board, idling as the main menu's skater does: a 3D model element of the game's own kind
 // (Element3d - THUG2's pause_show_deck makes one of the skater's deck the same way) cloning the skater's model on the
-// human skeleton with the main menu skater's idle (element3d_add_components: animName `default` - Ped_M_Idle1, the
-// board's bones scaled away). It is placed and sized from where the camera sees it: its box fitted to the screen's
+// human skeleton with the main menu skater's idle (element3d_add_components: animName Ped_M_Idle1 - SkateshopAI's, in
+// every skater set; the board concealed). It is placed and sized from where the camera sees it: its box fitted to the screen's
 // spot once it has been seen, hidden until then. The dim over the level is cut away around it (paint::pause_ground).
 // Nothing in network games' own rules changes: the element is the local player's alone, drawn in viewport 0. The user's
 // decisions 2026-12-14: a ported career's pause menus show him too; the front end's own lists (not over a level - their
