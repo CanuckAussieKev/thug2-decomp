@@ -55,6 +55,8 @@ constexpr uint32_t kTimeAdd = 0x3A4E9413, kLeanAdd = 0x0B4CECC1, kPaceBoost = 0x
                    kTweak = 0x2BFD3D35, kButtonA = 0x4F1A0B01, kButtonB = 0xD6135ABB, kTypeName = 0x7321A8D6,
                    kIsATap = 0x2335E1E1, kDoFlipCheck = 0x1304E677, kPlayRangeAnimBackwards = 0x08FE31ED,
                    kClearCheese = 0xBBDB0F78;
+// NOT ORIGINAL (round CAREERSKATER2): THPS3's / THPS4's skater member SetExceptionThatPreservesBalanceTrick <exception>.
+constexpr uint32_t kSetExceptionThatPreservesBalanceTrick = 0xD9814B93;
 // The wobble's values (each a structure for get_scaled_value).
 constexpr std::array<uint32_t, 5> kWobbleNames = {{0xFD266A26 /* WobbleAmpA */, 0x642F3B9C /* WobbleAmpB */,
                                       0x0F43FD49 /* WobbleK1 */, 0x964AACF3 /* WobbleK2 */,
@@ -264,6 +266,30 @@ void RiderTeeterMoves::set_wobble(script::Struct* wobble)
     anim_blender_ptr_->first_channel_47e_450(values, 1);
 }
 
+// NOT ORIGINAL (round CAREERSKATER2) - see balance_trick.h. THPS3.exe 0x0049A5DE-0x0049A60B: an exception whose name
+// isn't +0x654 sets the balance kind and started to 0 and the panel's two meters off (0x00459A20 / 0x00459A60 with 0, 0);
+// halt() does that (its Balance::halt per balance: the same panel's meters off, and the balance's buttons, read only
+// while its kind is the one at hand, cleared - a new DoBalanceTrick sets them again).
+void RiderTeeterMoves::end_balance_at_exception(script::Script* script, uint32_t exception)
+{
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kExceptionEndsBalance)) {
+        return;
+    }
+    auto* object = dynamic_cast<GameEntity*>(script->entity().get_pull());
+    if (object == nullptr) {
+        return;
+    }
+    auto* balance = static_cast<RiderTeeterMoves*>(object->fetch_module(kType));
+    if (balance == nullptr || exception == balance->balance_keeping_exception_) {
+        return;
+    }
+    if (skater::career_physics::balance_log_on() && (balance->trick_ != 0U || balance->started_)) {
+        get_log("balance-log: exception %08x ends the balance trick %08x (started=%d)", exception, balance->trick_,
+                balance->started_ ? 1 : 0);
+    }
+    balance->halt();
+}
+
 // 0x004F9420
 int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* /*script*/)
 {
@@ -358,6 +384,12 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
     }
     case kStopBalanceTrick:
         halt();
+        return 1;
+    case kSetExceptionThatPreservesBalanceTrick:
+        // NOT ORIGINAL (round CAREERSKATER2): THPS3.exe 0x004B1752 (the unnamed name into +0x654), THPS4.exe 0x004D455B
+        // (+0x3394). Read only by end_balance_at_exception, in a career whose game had it.
+        balance_keeping_exception_ = 0;
+        params->read_hash_value(0U, &balance_keeping_exception_, 0);
         return 1;
     case kDoBalanceTrick: {
         clear_params();

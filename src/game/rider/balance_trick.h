@@ -51,7 +51,8 @@ public:
     // 0x004F9080 (vtable slot 3): the anim blender component (0x7149B753).
     void seal() override;
     // 0x004F9420 (vtable slot 12): SwitchOffBalanceMeter, SwitchOnBalanceMeter, StartBalanceTrick, AdjustBalance,
-    // SetWobbleDetails, StopBalanceTrick, DoBalanceTrick; 2 for other names.
+    // SetWobbleDetails, StopBalanceTrick, DoBalanceTrick; 2 for other names. NOT ORIGINAL (round CAREERSKATER2): and
+    // SetExceptionThatPreservesBalanceTrick (THPS3's / THPS4's).
     int invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script) override;
     // 0x004F8D70 (the member function in_balance_move, from the table; not a Ghidra function): whether one was
     // started (StartBalanceTrick). Its parameters aren't read.
@@ -78,6 +79,11 @@ public:
     // 0x004F9200 (not a Ghidra function): the wobble from `wobble` (WobbleAmpA / B, WobbleK1 / 2, SpazFactor - each a
     // structure scaled for the skater) given to the anim blender; the skater's script made first if it has none.
     void set_wobble(script::Struct* wobble);
+
+    // NOT ORIGINAL (round CAREERSKATER2) - the exception hook (engine/objects/signal.h set_exception_hook): in a career
+    // whose game did so (career_physics.h kExceptionEndsBalance), an exception about to replace the skater's script
+    // ends its balance trick unless it is SetExceptionThatPreservesBalanceTrick's.
+    static void end_balance_at_exception(script::Script* script, uint32_t exception);
 
     // The balance of the current type (null for none).
     Balance* at_hand();
@@ -106,6 +112,9 @@ private:
     Balance lip_;                            // +0xD4
     Balance skitch_;                         // +0x12C
     AnimBlenderComponent* anim_blender_ptr_{nullptr}; // +0x184
+    // NOT ORIGINAL (round CAREERSKATER2): SetExceptionThatPreservesBalanceTrick's exception (career_physics.h
+    // kExceptionEndsBalance) - THPS3's skater +0x654, THPS4's +0x3394.
+    uint32_t balance_keeping_exception_{};
 
     // at_hand's choice, for both constnesses
     template <typename Self>

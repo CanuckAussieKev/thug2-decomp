@@ -27,6 +27,7 @@
 #include "engine/media/movie.h"
 #include "engine/memory/memory_report.h"
 #include "engine/objects/path_manager.h"
+#include "engine/objects/signal.h"
 #include "engine/objects/stream_component.h"
 #include "engine/script/cell.h"
 #include "engine/script/context.h"
@@ -43,6 +44,7 @@
 #include "game/goals/goal_manager.h"
 #include "game/goals/objective.h"
 #include "game/online/net_game_state.h"
+#include "game/rider/balance_trick.h"
 #include "game/rider/career_physics.h"
 #include "game/rider/rider.h"
 #include "game/skate/profile_manager.h"
@@ -2034,6 +2036,16 @@ bool cfunc_set_rule(script::Struct* params, script::Context context)
     return true;
 }
 
+// NOT ORIGINAL (round CAREERSKATER2) - THPS3's / THPS4's skater member IsGrind (THPS3.exe 0x004B1EA5, THPS4.exe
+// 0x004D4E15): whether its parameters hold the bare flag Grind - their Grind script's `if IsGrind <type>` (sparks on a
+// grind, none on a slide). A command THUG2 hasn't: only the careers' skater scripts call it (the pipeline's
+// career_tricks.ts CAREER_ENGINE_COMMANDS keeps their calls).
+bool cfunc_is_grind(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kGrind = name_hash("Grind");
+    return params->has_bare_flag(kGrind);
+}
+
 bool cfunc_stat_floor(script::Struct* params, script::Context context)
 {
     static const uint32_t kStatFloor = name_hash("stat_floor");
@@ -2113,9 +2125,11 @@ void register_script_functions()
         {.name = "PortedCareer_SetRule", .function = &cfunc_set_rule},
         {.name = "PortedCareer_StatFloor", .function = &cfunc_stat_floor},
         {.name = "PortedCareer_StatsToSet", .function = &cfunc_stats_to_set},
+        {.name = "IsGrind", .function = &cfunc_is_grind}, // (round CAREERSKATER2)
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
+    objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)
 }
 

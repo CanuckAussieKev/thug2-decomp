@@ -98,6 +98,12 @@ private:
     int busy_ = 0;                              // +0x18 raised by the tracker while it asks this listener (0x00462F00)
 };
 
+// NOT ORIGINAL (round CAREERSKATER2): a hook the game sets (game/rider/career_physics.h - a ported career's engine
+// differences): told of each exception about to replace a script (its event type), before the script's OnExceptionRun
+// script runs. Null (the default): nothing - the original's behaviour.
+using ExceptionHook = void (*)(script::Script* script, uint32_t exception);
+void set_exception_hook(ExceptionHook hook);
+
 // A script's event handlers (Scripts::CScript::signal_routes_, 0x10 bytes, on the front-end heap).
 // Entries are never taken out while the table might be running them: removing one sets its script to
 // kNullScript (and frees its parameters); Compact drops those later.

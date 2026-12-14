@@ -67,6 +67,7 @@ export const ADDED_C_FUNCTIONS = [
     "Demo_Play",
     "Demo_Record",
     "Demo_Stop",
+    "IsGrind", // (round CAREERSKATER2: THPS3's / THPS4's, for the ported careers' skater scripts)
     "LevelEditor_Available",
     "LevelEditor_EditedLevels",
     "LevelEditor_EditorMode",
