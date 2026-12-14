@@ -65,6 +65,9 @@ public:
     static constexpr uint32_t kFlag1000000 = 0x1000000; // (0x1F2C6E1D)
     static constexpr uint32_t kFlipH = 0x2000000;       // flip_h
     static constexpr uint32_t kFlipV = 0x4000000;       // flip_v
+    // NOT ORIGINAL (round UISKATER) - placed on the screen by itself: its parent's place, scale, angle and alpha not
+    // applied (as a pos3D element's) - an element of ours under root_window that stays while the game's own are hidden.
+    static constexpr uint32_t kOwnPlace = 0x8000000;
     static constexpr uint32_t kPriority = 0x10000000;   // Priority > 0 (pad events with priorities)
 
     // 0x004A8F90: vtable 0x0064A090, no parent / children / siblings, the three states alike (alpha 1, scale 1, rgba

@@ -365,9 +365,53 @@ std::string art_by_id(const Catalogue* data, const std::string& id)
 // The pause screens' ground: the game dimmed, the left column nearly opaque. `dim`: how much (an editor's view less).
 // (round GAMEUI) The level flavours it, from its own data: the column is printed over the level's picture (its
 // loading screen, softened under the dark) and the level's colour washes in from the column's edge.
+namespace {
+
+// (round UISKATER) The dim over the level with the skater beside the list cut out of it: the box it is seen in (a
+// margin round it) left clear - by its fade in - and a feathered edge out to the full dim.
+constexpr float kSkaterCutMargin = 18.0F;  // design px round its box
+constexpr float kSkaterCutFeather = 60.0F; // design px of the edge
+
+void dim_around_skater(Ctx& ctx, float window_width, float window_height, float dim)
+{
+    const Extras::Spot& spot = ctx.extras->skater_spot_;
+    const TickCycle& f = *ctx.f;
+    const float margin = f.current_s(kSkaterCutMargin);
+    const float feather = f.current_s(kSkaterCutFeather);
+    const ImVec2 hole_min(spot.left - margin, spot.top - margin);
+    const ImVec2 hole_max(spot.right + margin, spot.bottom + margin);
+    const ImVec2 out_min(hole_min.x - feather, hole_min.y - feather);
+    const ImVec2 out_max(hole_max.x + feather, hole_max.y + feather);
+    const ImU32 full = get_col(kGround, dim);
+    const ImU32 inner = get_col(kGround, dim * (1.0F - std::clamp(spot.amount, 0.0F, 1.0F)));
+    ImDrawList* dl = ctx.dl;
+    // (outside the edge: the full dim)
+    dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, out_min.y), full);
+    dl->AddRectFilled(ImVec2(0.0F, out_max.y), ImVec2(window_width, window_height), full);
+    dl->AddRectFilled(ImVec2(0.0F, out_min.y), ImVec2(out_min.x, out_max.y), full);
+    dl->AddRectFilled(ImVec2(out_max.x, out_min.y), ImVec2(window_width, out_max.y), full);
+    // (the edge: sides, then corners - each from the full dim outside to the hole's)
+    dl->AddRectFilledMultiColor(ImVec2(hole_min.x, out_min.y), ImVec2(hole_max.x, hole_min.y), full, full, inner, inner);
+    dl->AddRectFilledMultiColor(ImVec2(hole_min.x, hole_max.y), ImVec2(hole_max.x, out_max.y), inner, inner, full, full);
+    dl->AddRectFilledMultiColor(ImVec2(out_min.x, hole_min.y), ImVec2(hole_min.x, hole_max.y), full, inner, inner, full);
+    dl->AddRectFilledMultiColor(ImVec2(hole_max.x, hole_min.y), ImVec2(out_max.x, hole_max.y), inner, full, full, inner);
+    dl->AddRectFilledMultiColor(out_min, hole_min, full, full, inner, full);
+    dl->AddRectFilledMultiColor(ImVec2(hole_max.x, out_min.y), ImVec2(out_max.x, hole_min.y), full, full, full, inner);
+    dl->AddRectFilledMultiColor(ImVec2(out_min.x, hole_max.y), ImVec2(hole_min.x, out_max.y), full, inner, full, full);
+    dl->AddRectFilledMultiColor(hole_max, out_max, inner, full, full, full);
+    // (the hole)
+    dl->AddRectFilled(hole_min, hole_max, inner);
+}
+
+} // namespace
+
 void pause_ground(Ctx& ctx, float window_width, float window_height, float dim)
 {
-    ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround, dim));
+    if (ctx.extras->skater_spot_.on) {
+        dim_around_skater(ctx, window_width, window_height, dim);
+    } else {
+        ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround, dim));
+    }
     scrim(ctx.dl, *ctx.f, Art{}, {.pan = 0.0F, .alpha = 1.0F});
     const TickCycle& f = *ctx.f;
     // (the level's picture printed faintly into the column alone - a photocopy under the grit, drifting)
