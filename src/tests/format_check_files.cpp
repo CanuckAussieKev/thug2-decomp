@@ -1016,6 +1016,7 @@ constexpr size_t kFontMapEntryBytes = 6;
 
 struct FontStats {
     int files = 0, glyphs = 0, specials = 0, specials_past_map = 0;
+    int sharp = 0; // (round FONTFIX: pages marked font_format::kSharpPageMark - converted fonts)
 };
 
 FontStats& font_stats()
@@ -1037,6 +1038,7 @@ void check_font(const std::string& name, const uint8_t* data, size_t size)
     check(font_format::read_glyph_entries(reader, header.glyph_count, entries), name + ": character map");
     font_format::Page page;
     check(font_format::read_page(reader, &page), name + ": page");
+    font_stats().sharp += page.sharp ? 1 : 0;
     const uint64_t texels = font_format::texel_count(page);
     reader.skip(static_cast<size_t>(texels + font_format::kPaletteSize));
     std::vector<font_format::GlyphRect> rects(font_format::kMaxGlyphs);
@@ -1378,8 +1380,8 @@ int run(const std::filesystem::path& data)
                 "skins %d (%d strip breaks)\n",
                 scene_stats().files, scene_stats().materials, scene_stats().sectors, scene_stats().meshes, scene_stats().skinned_meshes,
                 scene_stats().trailing, scene_stats().skins, scene_stats().breaks);
-    text::print("fonts: %d (%d glyphs; %d special glyphs, %d past the special map)\n", font_stats().files,
-                font_stats().glyphs, font_stats().specials, font_stats().specials_past_map);
+    text::print("fonts: %d (%d glyphs; %d special glyphs, %d past the special map; %d sharp)\n", font_stats().files,
+                font_stats().glyphs, font_stats().specials, font_stats().specials_past_map, font_stats().sharp);
     text::print("sound effects: %d (%d looping; %d with less data than they decode, %d formats past 0x14 bytes);"
                 " format sizes:",
                 wave_stats().files, wave_stats().looping, wave_stats().short_data, wave_stats().long_format);

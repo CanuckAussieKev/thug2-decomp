@@ -3,6 +3,7 @@
 
 #include "render_pc/text.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -85,6 +86,34 @@ namespace {
 constexpr float get_bits(uint32_t bits) { return std::bit_cast<float>(bits); }
 constexpr float kEffectScale = get_bits(0x38800000); // 0x006487C8, 1 / 16384
 constexpr float kMinusHalf = get_bits(0xBF000000);   // 0x0064642C
+
+// NOT ORIGINAL (round FONTFIX) - how many times larger a sharp page is made (read_in): the whole screen pixels a texel
+// covers at scale 1 - the smaller display factor rounded down, 1 to 8.
+constexpr double kMaxSharpMagnify = 8.0;
+uint32_t sharp_page_magnify()
+{
+    const double factor = std::min(renderer().display_factor_x(), renderer().display_factor_y());
+    return static_cast<uint32_t>(std::clamp(std::floor(factor), 1.0, kMaxSharpMagnify));
+}
+
+// NOT ORIGINAL (round FONTFIX) - a page's colours into the locked texture `magnify` times larger, each texel a block of
+// magnify x magnify (the rows at the locked pitch).
+void write_blocks(const GpuLockedRect& locked, std::span<const uint32_t> colours, font_format::Page page, uint32_t magnify)
+{
+    const std::size_t row_texels = std::size_t{page.width} * magnify;
+    const auto pitch = static_cast<std::size_t>(locked.pitch);
+    const std::span<uint8_t> texture(static_cast<uint8_t*>(locked.bits), pitch * page.height * magnify);
+    std::vector<uint32_t> row(row_texels);
+    for (uint32_t line = 0; line < page.height; ++line) {
+        for (std::size_t column = 0; column < row_texels; ++column) {
+            core::at(row, column) = core::at(colours, (std::size_t{line} * page.width) + (column / magnify));
+        }
+        for (uint32_t copy = 0; copy < magnify; ++copy) {
+            const std::size_t at = ((std::size_t{line} * magnify) + copy) * pitch;
+            std::memcpy(texture.subspan(at, row_texels * 4).data(), row.data(), row_texels * 4);
+        }
+    }
+}
 
 // The 640x480 -> back buffer conversion (set up by init_direct_3d).
 
@@ -654,9 +683,15 @@ TypefaceData* TypefaceData::read_in(const char* name)
     // (0x80 and over: opaque), and the pixels written through it (the rows packed: the pitch isn't used).
     const uint32_t width = page.width;
     const uint32_t height = page.height;
+    // NOT ORIGINAL (round FONTFIX) - a sharp page (font_format::kSharpPageMark: another game's bitmap font) is made
+    // `magnify` times larger, each texel a block of magnify x magnify, so the filter that scales it to the screen
+    // blends only the blocks' edges: its pixels stay square at any size (sharp bilinear) where the plain page smears
+    // them. The blocks are the whole number of screen pixels a texel covers at scale 1 (the display factor, rounded
+    // down: never shrunk). The glyphs' texture coordinates are fractions of the page, the same at any size.
+    const uint32_t magnify = page.sharp ? sharp_page_magnify() : 1U;
     GpuTexture* texture = nullptr;
-    const long created = gpu().create_texture({.width = width,
-                                               .height = height,
+    const long created = gpu().create_texture({.width = width * magnify,
+                                               .height = height * magnify,
                                                .levels = 1,
                                                .usage = 0,
                                                .format = gpu_value::kFormatA8R8G8B8,
@@ -685,7 +720,11 @@ TypefaceData* TypefaceData::read_in(const char* name)
     if (gpu().lock_texture(texture, 0, &locked, nullptr, 0) != gpu_value::kResultOk) {
         return nullptr;
     }
-    std::memcpy(locked.bits, pixels, std::size_t{size} * 4);
+    if (magnify == 1U) {
+        std::memcpy(locked.bits, pixels, std::size_t{size} * 4);
+    } else {
+        write_blocks(locked, std::span<const uint32_t>(pixels, size), {.width = width, .height = height}, magnify);
+    }
     gpu().unlock_texture(texture, 0);
     indices.reset();
     game_pixels.reset();

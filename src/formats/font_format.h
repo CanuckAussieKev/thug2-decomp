@@ -13,9 +13,9 @@
 // A font (little-endian): a 0x14-byte header {u32 (not read), u8 character map format (1 or 2) + 3 bytes, u32 glyph
 // count, u32 height, u32 base}; each glyph's character map entry (6 bytes: u16 baseline, then format 1 an i16
 // character - or, negative, -1 - special glyph index - format 2 up to four character bytes, 0xFF ending them); the
-// page's header (0x10 bytes: +4 u16 width, +6 u16 height; +8 / +0xC the HD menu UI's mark and scale); its texels
-// (one palette index each, the count rounded up to 4 - an HD page: 4 bytes each, no palette); the palette (256 RGBA,
-// PS2 alpha); 4 bytes, then each glyph's rectangle in the page (u16 x, y, width, height).
+// page's header (0x10 bytes: +4 u16 width, +6 u16 height, +8 u16 8 - bits a texel; +0xC kSharpPageMark or unread); its
+// texels (one palette index each, the count rounded up to 4); the palette (256 RGBA, PS2 alpha); 4 bytes, then each
+// glyph's rectangle in the page (u16 x, y, width, height).
 //
 // Read by render::TypefaceData::read_in (render_pc/text.cpp).
 namespace font_format {
@@ -45,8 +45,14 @@ struct GlyphEntry {
     return static_cast<int16_t>(core::at(entry.codes, 0) | core::at(entry.codes, 1) << kBitsPerByte);
 }
 
+// (NOT ORIGINAL - round FONTFIX) The page header's +0xC on a page whose texels are magnified as whole texels - a
+// bitmap font of another game converted by the content pipeline (menu_level/ported_career_hud.ts nativeFont, which also
+// leaves a transparent texel round every glyph): "SHRP". The game's own fonts have other bytes there.
+constexpr uint32_t kSharpPageMark = 0x50524853;
+
 struct Page {
     uint32_t width = 0, height = 0;
+    bool sharp = false; // (+0xC is kSharpPageMark)
 };
 
 struct GlyphRect {
