@@ -156,6 +156,8 @@ struct StyleState {
     int career_voice_count = 0;
     CareerVoice career_open{};
     std::array<std::string, 2> career_fonts; // display, body
+    std::array<float, 2> career_font_scales{}; // (round FONT2: the largest its game drew each with; 0 not given)
+    float career_font_lines = 0.0F;            // (the source game's screen height those are on)
     std::vector<std::string> loaded; // (the career sounds loaded: once each)
 };
 
@@ -246,6 +248,8 @@ void read_career_parts(StyleState& state, script::Struct* entry)
     state.career_voice_count = 0;
     state.career_open = {};
     state.career_fonts = {};
+    state.career_font_scales = {};
+    state.career_font_lines = 0.0F;
     if (entry == nullptr) {
         return;
     }
@@ -258,6 +262,9 @@ void read_career_parts(StyleState& state, script::Struct* entry)
         if (fonts->fetch_text("body", &path, 0)) {
             core::at(state.career_fonts, 1) = path;
         }
+        fonts->fetch_float("display_scale", &core::at(state.career_font_scales, 0), 0);
+        fonts->fetch_float("body_scale", &core::at(state.career_font_scales, 1), 0);
+        fonts->fetch_float("screen_lines", &state.career_font_lines, 0);
     }
     script::Struct* sounds = nullptr;
     if (!entry->read_sub_struct("menu_sounds", &sounds, 0)) {
@@ -317,6 +324,10 @@ void read_career_parts(StyleState& state, script::Struct* entry)
 } // namespace
 
 const std::string& skin_font(bool display) { return core::at(style_state().career_fonts, display ? 0 : 1); }
+
+float skin_font_scale(bool display) { return core::at(style_state().career_font_scales, display ? 0 : 1); }
+
+float skin_font_lines() { return style_state().career_font_lines; }
 
 void use_skin(std::string_view id, script::Struct* entry)
 {

@@ -118,6 +118,7 @@ public:
     std::array<uint8_t, 4>& shadow_rgba() { return shadow_rgba_; }
     [[nodiscard]] const std::array<uint8_t, 4>& shadow_rgba() const { return shadow_rgba_; }
     void set_override_rgba(bool value) { override_rgba_ = value; }
+    void set_plain_shadow(bool value) { plain_shadow_ = value; }
     void set_shadow_y(float value) { shadow_y_ = value; }
     // NOT ORIGINAL - whether this is one of a text block's lines (made by ParagraphWidget::change_caption): the block
     // works on those children only (text_block.h).
@@ -140,6 +141,10 @@ private:
     bool override_alpha_{};               // +0x1A6 override_encoded_alpha
     bool block_line_{false};              // +0x1A7 NOT ORIGINAL (the original's padding): a text block's line
     float inner_align_h_{0.0F}, inner_align_v_{0.0F}; // +0x1A8
+    // NOT ORIGINAL (round FONT2) - plain_shadow: the shadow drawn in shadow_rgba only, the text's colour codes ("\c1"...)
+    // not applied to it (the original's shadow takes them, as the text does, unless override_encoded_rgba fixes both).
+    // A ported career's HUD sets it where its game drew every shadow black under coloured text (THPS3.exe 0x004F8560).
+    bool plain_shadow_{false};
 };
 
 } // namespace frontend

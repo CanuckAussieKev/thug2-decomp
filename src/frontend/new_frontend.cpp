@@ -2244,6 +2244,9 @@ void blit()
         };
         draw_context().fonts_.display_bitmap = overlay_file(style::skin_font(true));
         draw_context().fonts_.body_bitmap = overlay_file(style::skin_font(false));
+        draw_context().fonts_.display_bitmap_scale = style::skin_font_scale(true);
+        draw_context().fonts_.body_bitmap_scale = style::skin_font_scale(false);
+        draw_context().fonts_.bitmap_lines = style::skin_font_lines();
         if (scale != paint::built_scale() || draw_context().fonts_.wear != paint::built_wear() ||
             draw_context().fonts_.display_bitmap + "|" + draw_context().fonts_.body_bitmap != paint::built_bitmaps()) {
             paint::build_fonts(draw_context().fonts_, scale);
