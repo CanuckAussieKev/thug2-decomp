@@ -215,6 +215,15 @@ enum class EngineDifference : uint8_t {
     // big as the others: no last step cut to end on the angle (THPS3.exe 0x004A5C20, THPS4.exe 0x004C5970; the turn's
     // degrees and duration kept as Rotate read them - THPS4.exe 0x004D08E0). rotate_component.cpp.
     kTurnFixedRate,
+    // (round PHYS5) The skater's pose mirrored by its flip as it is now, every frame - the animation playing included:
+    // a flip (Flip, FlipAndRotate, the turn round when rolling backwards...) mirrors the skater at once, and a blend into
+    // the next animation runs between two mirrored poses. THPS3.exe 0x00504080 (the model's flip +0x264 set) mirrors the
+    // built bone matrices at once (0x00502D00) and its pose builder 0x00504B10 reads the flip each frame; THPS4.exe's
+    // pose builder 0x00478C50 reads the channel's flip bit (+0x20000000, set by 0x00479570) each frame. THUG2 mirrors
+    // each animation by the flip it was played with (its FlipRotate controller's `flipped`): a flip leaves the running
+    // animation unmirrored until the next one - a flip with no new animation turns the body round with the board
+    // (the skater facing backwards on it), and the next animation's blend swings it back. engine/objects/flip_rotate.cpp.
+    kFlipMirrorsPose,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).

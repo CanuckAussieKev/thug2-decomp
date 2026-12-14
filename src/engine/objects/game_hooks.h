@@ -88,6 +88,10 @@ struct GameHooks {
     void (*park_editor_camera)();
     // Whether a skater's flip-and-rotate component has the deck turned round.
     bool (*deck_turned)(ObjectModule* flip_and_rotate);
+    // NOT ORIGINAL (round PHYS5): the flip a skater's pose is mirrored by now - 1 / 0 - when its animations take the
+    // skater's flip as it is rather than as each was played with (a ported career whose game mirrored the pose by the
+    // flip every frame: game/rider/career_physics.h kFlipMirrorsPose); -1: each animation its own (THUG2's).
+    int (*pose_flip)(ObjectModule* flip_and_rotate);
     // A projectile's collision component told of its hit (0x004F2F40).
     void (*projectile_hit)(ObjectModule* projectile);
     // A trick-object rail node registered as a trick object of its cluster (0x005896D0 / 0x00589080 on 0x007CE500).

@@ -419,12 +419,14 @@ void SkaterPhysicsModule::turn_round_if_backwards()
     display_right = -display_right;
     if (!scripted) {
         core::down_cast<objects::RiderSpinAndFlip>(object_of(this)->fetch_module(kSkaterFlipAndRotate))->get_flip();
+        jump_log::turned_round(this, "the career's scriptless flip"); // (not original: [debug] jump_log)
         return;
     }
     if (script::fetch_int_value(kNoTurnRoundScript) == 0) {
         script::launch_script(kTurnRoundScript, nullptr, static_cast<objects::Entity*>(object_of(this)), false,
                               nullptr);
     }
+    jump_log::turned_round(this, "THUG2's flip_skating_backwards"); // (not original: [debug] jump_log)
 }
 
 // 0x004FFB10

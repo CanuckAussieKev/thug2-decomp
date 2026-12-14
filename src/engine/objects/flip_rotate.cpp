@@ -74,7 +74,15 @@ bool FlipRotateComponent::fetch_pose(gfx::Stance* pose)
             rotation.make_unit(1.0F); // (to length 1)
         }
     }
-    if (!mirrored_) {
+    // NOT ORIGINAL (round PHYS5): a skater whose pose takes its flip as it is now (a ported career's game -
+    // game/rider/career_physics.h kFlipMirrorsPose) is mirrored by that, whatever this animation was played with.
+    bool mirrored = mirrored_;
+    if (flip_and_rotate && game_hooks().pose_flip) {
+        if (const int now = game_hooks().pose_flip(flip_and_rotate); now >= 0) {
+            mirrored = now != 0;
+        }
+    }
+    if (!mirrored) {
         return true;
     }
     // The pose as it was (rotations past the bone count: no turn), then each bone from its mirror image.

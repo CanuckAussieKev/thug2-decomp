@@ -17,6 +17,9 @@
 //        should start the ollie; "exception" replaces the running script, "interrupt" runs on top of it
 //   "script started ..." / "command ..."  for 90 frames after a release, the scripts started on the skater and the commands
 //        its scripts run - what took over from the ollie.
+//   (round PHYS5) "watching ... (landed)", then "orientation ..." each frame of the window: a landing's scripts and
+//        commands, and per frame the object's facing, the display matrices' headings, the velocity's, the flip; "turned
+//        round ..." when rolling backwards turned the skater round.
 
 #include <cstdint>
 
@@ -35,6 +38,8 @@ void end_frame(SkaterPhysicsModule* skater);
 void release_check(SkaterPhysicsModule* skater, bool crouched, bool button_down, bool taken);
 // The Jump member was called (core physics): `refused` names the check that stopped it (null: it jumped).
 void jump_member(SkaterPhysicsModule* skater, const char* refused, int charge_ms, float speed);
+// (round PHYS5) The skater was turned round for rolling backwards (turn_round_if_backwards); `how` names the path.
+void turned_round(SkaterPhysicsModule* skater, const char* how);
 // The walking jump: `factor` the jump's height factor, `refused` null when it jumped.
 void walk_jump(const objects::FootMovement* walker, const char* where, const char* refused, float factor);
 

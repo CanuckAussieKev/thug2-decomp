@@ -136,6 +136,8 @@ bool is_jump_event(uint32_t type)
     return type == kJumpDownEvent || type == kJumpUpEvent || type == kOllied || type == kSkaterJump;
 }
 
+bool watching(uint32_t ident) { return on() && window().until != 0U && frame() <= window().until && window().ident == ident; }
+
 void open_window(uint32_t ident, const char* why)
 {
     if (!on()) {
