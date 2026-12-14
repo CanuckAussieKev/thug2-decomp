@@ -8,11 +8,14 @@
 // PlaySound (sound_cfuncs.cpp) before it plays anything; none set, or a sound the hook doesn't name: played as asked.
 namespace sound {
 
-// A sound about to be played: its name's checksum, volume and pitch (percent) - the voice may change all three.
+// A sound about to be played: its name's checksum, volume and pitch (percent) - the voice may change all three. The
+// volume is a share of the one the script asked for, unless the voice makes it `absolute` (round UISKATER: a ported
+// career's menu sound plays at its own game's volume, whatever THUG2's script asked).
 struct VoicedSound {
     uint32_t sound = 0;
     float volume = 100.0F;
     float pitch = 100.0F;
+    bool absolute = false;
 };
 using MenuVoice = void (*)(VoicedSound* voiced);
 

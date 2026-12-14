@@ -58,6 +58,15 @@ int overlay_bindings(script::Struct* imported);
 // Key bindings ({trick_mapping={..} specials={..}} as the profile's info holds them - a career file from before this
 // round kept these) put on the skater chosen.
 void apply_bindings(script::Struct* bindings);
+// (round CAREERCAS) A career whose game's Create-a-Skater is in use (ported_career::cas_set_in_use - its parts, pros
+// and master_skater_list installed) skates with its game's roster: use_career_roster sets THUG2's skater templates
+// aside whole and makes the career's from the installed master_skater_list (objects::ProfileRoster::lend_roster), before
+// the career's profile is made over them; drop_career_roster deletes them and puts THUG2's back, before THUG2's profile
+// is read again; thug2_roster_in_place(true) puts THUG2's in place for a moment (a THUG2 save while the career runs),
+// (false) the career's again. Nothing happens without a Create-a-Skater set / a lent roster.
+void use_career_roster();
+void drop_career_roster();
+void thug2_roster_in_place(bool thug2);
 // The skater chosen's name (0: no roster).
 [[nodiscard]] uint32_t current_skater();
 // The skater chosen's looks and info as one number (a CRC of write_record's part for it - appearance, face picture,

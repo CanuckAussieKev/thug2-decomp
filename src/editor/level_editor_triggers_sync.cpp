@@ -762,7 +762,7 @@ void on_array_removed(uint32_t name)
 
 bool array_loaded(level_nodes::NodeManager* manager, uint32_t name)
 {
-    for (uint32_t i = 0; i < manager->num() && i < static_cast<uint32_t>(level_nodes::NodeManager::kMaxArrays); ++i) {
+    for (uint32_t i = 0; i < manager->num(); ++i) {
         if (core::at(manager->arrays(), i).label_ == name) {
             return true;
         }

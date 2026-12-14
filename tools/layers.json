@@ -67,6 +67,7 @@
                     "src/engine/sys/editor_mode.h",
                     "src/engine/ui/menu_element.h",
                     "src/engine/ui/menu_reading.h",
+                    "src/engine/ui/model_widget.h",
                     "src/engine/ui/screen_element.h",
                     "src/engine/ui/screen_element_manager.h",
                     "src/engine/ui/sprite_element.h",

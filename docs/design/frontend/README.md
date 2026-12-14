@@ -52,8 +52,24 @@ look of its own.
 - **Sounds:** the game's menu sounds are cues; the skin voices them (engine/sound/menu_voice.h, read by PlaySound):
   a choice is a board's clack (SK6_BoardGrab01), Back a short scrape (SK6_BoardScrapeLong02_11 pitched up), the
   selection moving the game's own tick; a screen coming up plays the menus' fly-in quietly. Only sounds the game keeps
-  loaded in every mode. THPS3's / THPS4's own front-end sounds take their skins' places once their converter brings
-  them (until then they use the house's).
+  loaded in every mode. A ported career's menus sound like its own game (round UISKATER): make_menu_level
+  (thug2-content-pipeline menu_level/career_skin.ts) reads the source install's front end - THPS3's menusounds.qb
+  (the select / accept / back scripts its exe calls by name), THPS4's gamemenu.qb (generic_menu_* sounds) and its
+  dialog box's animate-in - converts those files into the overlay (sounds\<game>\menu) and lists them in the career's
+  entry (`menu_sounds={up= down= choose= back= sideways= open=}`, each with the source's volume and pitch). The style
+  plays them for the game's cues at the source's own volume; a role the source game has no sound for keeps the house's
+  (THPS3 has no sideways or open sound); THPS4's open sound is its dialog box's animate-in.
+- **The careers' own fonts (round UISKATER):** the same entry's `skin_fonts={display= body=}` names the source game's
+  menu fonts converted to the game's .fnt.xbx (THPS3's title / large, THPS4's menu title and item fonts). The front
+  end bakes each bitmap glyph into its atlas over the display / body face at every size (scaled to the face's line,
+  resampled), so a ported career's menus are lettered in its game's own fonts, drawn in the skin's ink (not the
+  glyphs' own colours); a character the bitmap font lacks falls back to the face.
+- **The skater beside the pause menus (round UISKATER):** over a level, the pause menu and the plain lists and menus
+  under it show the player's skater standing right of the list, off the board, idling as the main menu's skater does
+  (src/frontend/new_frontend_skater.cpp: an Element3d cloning the skater's model on the human skeleton with the
+  `default` idle, as THUG2's own pause deck is made). It is fitted to its spot (design x 900-1180, y 80-520: its feet above the big name) from
+  where the camera sees its box, then faded in; the pause dim is cut away round it with a feathered edge. A ported
+  career's pause menus show him too; the front end's own lists (not over a level: their ground is opaque) don't.
 - **Copy:** the game's pause items said shorter (RETRY, RETRY LAST, GOALS, END RUN, END GOAL, START RUN, CHANGE
   SKATER); dialog kickers HOLD UP / HEADS UP / HANG TIGHT.
 

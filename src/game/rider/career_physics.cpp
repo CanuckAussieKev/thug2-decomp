@@ -61,6 +61,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "balance_start_by_kind_only",
     "adjust_balance_manual_only",
     "balance_cleared_at_reset",
+    "exception_ends_balance",
 }};
 
 struct Profile {

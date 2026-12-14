@@ -21,6 +21,10 @@ struct FontFiles {
     float condense = 1.0F;
     float bold = 0.0F;
     float wear = 0.0F; // (round GAMEUI: the display face's wear, 0 - 1 - the skin's, new_frontend_style.h)
+    // (round UISKATER) A ported career's own menu fonts - its game's bitmap fonts (THUG2's .fnt.xbx form; full paths,
+    // "" none): their glyphs drawn in place of the display / body face's own, the face's kept for any character the
+    // bitmap font hasn't.
+    std::string display_bitmap, body_bitmap;
 };
 
 // The design's CSS font size (px at 1280 x 720) a font is baked for.
@@ -35,6 +39,8 @@ struct Bake {
 bool build_fonts(const FontFiles& files, float scale);
 float built_scale(); // (0: none built in the current context's atlas)
 float built_wear();  // (the display face's wear they were built with)
+// (the bitmap fonts they were built with: display_bitmap + "|" + body_bitmap)
+const std::string& built_bitmaps();
 // Forget the fonts built (their atlas is going: a context destroyed).
 void forget_fonts();
 
@@ -91,6 +97,14 @@ struct Extras {
     const Catalogue* catalogue = nullptr;
     std::string continue_name_;
     bool show_ini_keys_ = false; // ([frontend] show_ini_keys=1: the options show their ini section and key)
+    // (round UISKATER) Where the skater beside the list is seen (window px; new_frontend_skater.h) - the pause
+    // screens' dim is cut away around it; `amount` its fade in.
+    struct Spot {
+        bool on = false;
+        float left = 0.0F, top = 0.0F, right = 0.0F, bottom = 0.0F;
+        float amount = 0.0F;
+    };
+    Spot skater_spot_;
 };
 
 // The whole window: the screen the menu shows, the wipe and the launch over it. `hits` gets what the mouse can point
@@ -132,6 +146,12 @@ constexpr float kColumn = 430.0F;
 constexpr float kColumnInner = 400.0F;
 constexpr float kScrimFeather = 70.0F;
 constexpr float kRight = 470.0F;
+// (round UISKATER) The skater's spot beside the list over a level: right of the screen's words, its feet above the
+// big name's line - the box its model's is fitted to (height; centred in it).
+constexpr float kSkaterSpotLeft = 900.0F;
+constexpr float kSkaterSpotRight = 1180.0F;
+constexpr float kSkaterSpotTop = 80.0F;
+constexpr float kSkaterSpotBottom = 520.0F;
 // The list type: the main menu's (the design's 78, smaller for the narrower column) and the level list's (40).
 constexpr float kMainType = 64.0F;
 constexpr float kLevelType = 36.0F;
@@ -139,10 +159,12 @@ constexpr float kMainRowHeight = (kMainType * 0.92F) + 4.0F; // (line-height 0.9
 constexpr float kLevelRowHeight = kLevelType * 1.05F;        // (line-height 1.05)
 
 // A TrueType file's vertical metrics as stb_truetype scales it: hhea's ascender / descender over head's units_per_em
-// (descent negative). None if it isn't a font file it can read.
+// (descent negative). None if it isn't a font file it can read. (round UISKATER) Its capitals' height too, OS/2's
+// sCapHeight over units_per_em (0 when the file has none).
 struct FontMetrics {
     float ascent;
     float descent;
+    float cap_height = 0.0F;
 };
 std::optional<FontMetrics> read_font_metrics(std::span<const uint8_t> data);
 

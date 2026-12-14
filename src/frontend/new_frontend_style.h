@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 // NOT ORIGINAL - the new front end's style system (round GAMEUI): one set of tokens every screen draws with - the
@@ -10,6 +11,10 @@
 // and the menu sounds. A set of tokens is a skin; the house skin is THUG2's, and a ported career's entry names its own
 // (the overlay's ported_careers entry `skin` - data, never a per-screen branch). Nothing here draws: the paint code
 // (new_frontend_draw_*) reads the tokens; new_frontend.cpp picks the skin and runs the clock.
+namespace script {
+class Struct;
+}
+
 namespace frontend::new_frontend::style {
 
 // A menu sound: the game's menu sound name it voices (its PlaySound checksum's name) and the skin's sound for it.
@@ -56,9 +61,16 @@ struct Skin {
 // The skins (the house first).
 [[nodiscard]] const Skin& house_skin();
 [[nodiscard]] const Skin* find_skin(std::string_view id);
-// The skin in use, and the one asked for (empty or unknown: the house's - an unknown id logged once).
+// The skin in use, and the one asked for (empty or unknown: the house's - an unknown id logged once). `entry`: the
+// ported career's entry naming it (null: none) - its own parts of the skin, its game's (round UISKATER; the overlay's
+// ported_careers, thug2-content-pipeline career_skin.ts): `skin_fonts` {display= body=} its game's menu fonts (bitmap
+// fonts, data paths) and `menu_sounds` {<role>={file= vol= pitch= load_vol= load_pitch=}} its game's menu sounds -
+// up / down (the highlight moving), choose, back, sideways (a value changed), open (a screen coming up). The sounds are
+// loaded once (kept loaded); a role the entry hasn't keeps the skin's voice.
 [[nodiscard]] const Skin& skin();
-void use_skin(std::string_view id);
+void use_skin(std::string_view id, script::Struct* entry = nullptr);
+// The career's bitmap font for the display face (`display`) or the body ("": none - the skin's own faces).
+[[nodiscard]] const std::string& skin_font(bool display);
 
 // The style's clock: seconds since the front end first drew (advance once a frame).
 void advance(float dt);

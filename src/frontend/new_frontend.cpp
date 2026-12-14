@@ -42,6 +42,7 @@
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
 #include "frontend/new_frontend_text.h"
+#include "engine/file/data_overlay.h"
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
 #include "game/goals/goal_view.h"
@@ -69,6 +70,7 @@
 #include "engine/gfx/engine_parts.h"
 #include "frontend/new_frontend_internal.h"
 #include "frontend/new_frontend_style.h"
+#include "frontend/new_frontend_skater.h"
 
 namespace frontend::new_frontend {
 // What the source file's anonymous namespace held that its pieces share (new_frontend_internal.h): visible as it was.
@@ -1957,10 +1959,11 @@ void update_style(float dt)
     }
     style::advance(dt);
     const char* skin = nullptr;
-    if (script::Struct* entry = ported_career::active_entry()) {
+    script::Struct* entry = ported_career::active_entry();
+    if (entry != nullptr) {
         entry->fetch_text(name_hash("skin"), &skin, 0);
     }
-    style::use_skin(skin != nullptr ? skin : "");
+    style::use_skin(skin != nullptr ? skin : "", entry);
     const bool ours = showing() || menu_mirror().mirror_.get_up();
     style::set_voice_on(ours);
     static int s_opens = -1;
@@ -1971,12 +1974,36 @@ void update_style(float dt)
     s_opens = opens;
 }
 
+// (round UISKATER) The skater beside the list (new_frontend_skater.h): while a list screen restyled from the game's -
+// the pause menu, a plain list, a menu - is up over a level (not an editor's), standing in its spot right of the list.
+void update_skater(float dt, bool allowed)
+{
+    int w = 0;
+    int height = 0;
+    ui_backend::window_size(&w, &height);
+    bool wanted = false;
+    const mirror::Tracker& tracker = menu_mirror().mirror_;
+    if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && current_load_state() != 0U &&
+        current_load_state() != kLoadMainMenu) {
+        const mirror::View& v = tracker.get_shown();
+        wanted = v.over_game_ && !v.editor &&
+                 (v.kind == mirror::Kind::kFreeze || v.kind == mirror::Kind::kLinkChain || v.kind == mirror::Kind::kMenu);
+    }
+    const TickCycle frame = fit_frame(static_cast<float>(w), static_cast<float>(height));
+    const skater::WindowBox spot = {.left = frame.get_x(paint::kSkaterSpotLeft),
+                                    .top = frame.get_y(paint::kSkaterSpotTop),
+                                    .right = frame.get_x(paint::kSkaterSpotRight),
+                                    .bottom = frame.get_y(paint::kSkaterSpotBottom)};
+    skater::update(wanted, static_cast<float>(w), static_cast<float>(height), spot, dt);
+}
+
 } // namespace
 
 void before_screen_layout()
 {
     // (the level editor: Update steps ours aside and gives the original's elements back)
     if (!is_switched_on() || (ext::game_owner() != nullptr)) {
+        update_skater(0.0F, false);
         return;
     }
     static std::chrono::steady_clock::time_point s_last;
@@ -1986,6 +2013,7 @@ void before_screen_layout()
     s_last = clock;
     s_any = true;
     update_style(dt);
+    update_skater(dt, true);
     const bool front_end = in_front_end() && !loading_screen_up();
     if (front_end && !screen_cover().front_end_was_) {
         screen_cover().awaiting_front_end_ = true;
@@ -2091,6 +2119,15 @@ namespace {
 paint::Extras restyle_extras()
 {
     paint::Extras extras = pause_extras();
+    // (round UISKATER: where the skater beside the list is seen - the dim cut away around it)
+    int w = 0;
+    int height = 0;
+    ui_backend::window_size(&w, &height);
+    skater::WindowBox seen;
+    if (skater::seen(static_cast<float>(w), static_cast<float>(height), &seen)) {
+        extras.skater_spot_ = {.on = true, .left = seen.left, .top = seen.top, .right = seen.right, .bottom = seen.bottom,
+                               .amount = seen.amount};
+    }
     extras.art = art_for;
     extras.catalogue = new_frontend_state().catalogue_ok_ ? &new_frontend_state().catalogue_ : nullptr;
     extras.continue_name_ = continue_level_name();
@@ -2200,7 +2237,15 @@ void blit()
             draw_context().fonts_resolved_ = true;
         }
         draw_context().fonts_.wear = style::skin().wear;
-        if (scale != paint::built_scale() || draw_context().fonts_.wear != paint::built_wear()) {
+        // (round UISKATER: a ported career's own menu fonts - its game's bitmap fonts in the overlay, its entry's
+        // skin_fonts - while it runs)
+        const auto overlay_file = [](const std::string& path) {
+            return path.empty() ? std::string() : data_overlay::get_folder() + "\\" + path;
+        };
+        draw_context().fonts_.display_bitmap = overlay_file(style::skin_font(true));
+        draw_context().fonts_.body_bitmap = overlay_file(style::skin_font(false));
+        if (scale != paint::built_scale() || draw_context().fonts_.wear != paint::built_wear() ||
+            draw_context().fonts_.display_bitmap + "|" + draw_context().fonts_.body_bitmap != paint::built_bitmaps()) {
             paint::build_fonts(draw_context().fonts_, scale);
             ui_backend::invalidate_context_objects(); // (the font texture made again)
             // (a face that couldn't be read is drawn in ImGui's own built-in font - build_fonts: the original's look

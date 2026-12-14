@@ -13,6 +13,7 @@
 #include "engine/gfx/model_appearance.h"
 #include <gsl/pointers>
 #include <array>
+#include <utility>
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 
@@ -353,6 +354,89 @@ void ProfileRoster::get_release()
     memory::destroy_then_clear(stored_profile_roster()); // (its destructor, then its block given back)
     ref_tally() = 0;
 }
+
+// NOT ORIGINAL - (round CAREERCAS) a lent roster (profile_manager.h): the roster set aside - its templates' table, its
+// profiles in use and which is current - while the other is in place.
+namespace {
+struct AsideRoster {
+    bool held{};
+    ProfileTable templates{};
+    std::array<RiderIdentity*, 2> profiles{};
+    int cursor{};
+};
+AsideRoster& aside_roster()
+{
+    static core::NoDestroy<AsideRoster> instance;
+    return instance.get();
+}
+// Every template of `table` deleted and dropped from it (the destructor's loop), and its nodes freed.
+void delete_templates(ProfileTable& table)
+{
+    for (uint32_t left = table.num(); left != 0; --left) {
+        uint32_t key = 0;
+        if (RiderIdentity* profile = table.get_by_index(0, &key)) {
+            profile->erase_one();
+        }
+        table.drop_out(key);
+    }
+    table.free_nodes();
+}
+} // namespace
+
+void ProfileRoster::lend_roster(script::Array* list)
+{
+    AsideRoster& aside = aside_roster();
+    if (aside.held || list == nullptr || list->extent() < 2) {
+        return;
+    }
+    aside.held = true;
+    aside.templates = templates_;
+    aside.profiles = profiles_;
+    aside.cursor = cursor_pos_;
+    templates_.set_num(0);
+    templates_.set_first(nullptr);
+    templates_.set_cursor(nullptr);
+    for (uint32_t i = 0; i < list->extent(); ++i) {
+        add_template(list->struct_at(i));
+    }
+    memory::Hub::get_pull()->enter_heap_scope(profile_heap());
+    uint32_t key = 0;
+    core::at(profiles_, 0) = templates_.get_by_index(0, &key);
+    gsl::owner<RiderIdentity*> made = new_profile(); // (the lent roster's)
+    core::at(profiles_, 1) = made;
+    made->copy_from(templates_.get_by_index(1, &key));
+    memory::Hub::get_pull()->leave_heap_scope();
+    cursor_pos_ = 0;
+}
+
+void ProfileRoster::exchange_rosters()
+{
+    AsideRoster& aside = aside_roster();
+    if (!aside.held) {
+        return;
+    }
+    std::swap(aside.templates, templates_);
+    std::swap(aside.profiles, profiles_);
+    std::swap(aside.cursor, cursor_pos_);
+}
+
+void ProfileRoster::return_roster()
+{
+    AsideRoster& aside = aside_roster();
+    if (!aside.held) {
+        return;
+    }
+    delete_templates(templates_);
+    if (RiderIdentity* copy = core::at(profiles_, 1)) {
+        copy->erase_one();
+    }
+    templates_ = aside.templates;
+    profiles_ = aside.profiles;
+    cursor_pos_ = aside.cursor;
+    aside = AsideRoster{};
+}
+
+bool ProfileRoster::roster_lent() const { return aside_roster().held; }
 
 // NOT ORIGINAL - a profile kept aside and copied back (profile_manager.h): made and copied in the profiles' heap, as
 // the roster makes and copies its own.

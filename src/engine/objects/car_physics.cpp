@@ -150,9 +150,63 @@ void AutomobileDynamicsModule::seal()
     wheel_base_ = static_cast<float>(std::fabs(std::sqrt((dz * dz) + (dy * dy) + (dx * dx))));
 }
 
+// NOT ORIGINAL (round BATCH12) - THPS3's vehicle's wheels (THPS3.exe 0x00484DB0 and its frame callback 0x00484920; see
+// use_thps3_wheels): one frame's spin and steering, from the speed and the path follower's arc step.
+namespace {
+constexpr int kThps3SpinPerSpeed = 90;           // (0x00484E50: the speed's whole part x 90 ...)
+constexpr int kThps3SpinDivisor = 1496;          // (... / 1496, 0x00484E56's reciprocal multiply)
+constexpr int kThps3FullTurn = 360;              // (0x00484E73)
+constexpr float kThps3Pi = 3.14159274F;          // 0x0058E630
+constexpr float kThps3TurnPerDegree = 1.0F / 360.0F; // 0x0058D77C
+constexpr float kThps3SteerScale = 10.0F;        // 0x0058DAC0
+constexpr float kThps3MaxSteer = 70.0F;          // 0x0058E64C / 0x0058E648
+constexpr float kThps3SteerStep = 5.0F;          // (0x00484F1E: 0x0040E580's step)
+
+// 0x0040E580: `current` moved towards `target` by `step` at most.
+float thps3_approach(float target, float current, float step)
+{
+    const float most = std::fabs(step);
+    if (current <= target) {
+        return most < target - current ? current + most : target;
+    }
+    return most < current - target ? current - most : target;
+}
+} // namespace
+
+void AutomobileDynamicsModule::update_thps3_angles()
+{
+    // (0x00484E2E: a vehicle standing still keeps its wheels as they are)
+    if (motion_speed(motion_) == 0.0F) {
+        return;
+    }
+    // (0x00484E45: the whole degrees, kept by C's remainder - a turn backwards stays negative)
+    int spin = static_cast<int>(wheel_spin_) + ((static_cast<int>(motion_speed(motion_)) * kThps3SpinPerSpeed) / kThps3SpinDivisor);
+    if (spin >= kThps3FullTurn || spin < 0) {
+        spin %= kThps3FullTurn;
+    }
+    wheel_spin_ = static_cast<float>(spin);
+    const PathFollower* follower = motion_path_follower(motion_);
+    if (follower == nullptr) {
+        steer_ = 0.0F;
+    } else {
+        float target = (-follower->step() / ((kThps3Pi + kThps3Pi) * kThps3TurnPerDegree)) * kThps3SteerScale;
+        if (std::fabs(target) > kThps3MaxSteer) {
+            target = target < 0.0F ? -kThps3MaxSteer : kThps3MaxSteer;
+        }
+        target_steer_ = target;
+        steer_ = thps3_approach(target_steer_, steer_, kThps3SteerStep);
+    }
+    lean_angle_ = 0.0F;
+}
+
 // 0x0041BB30
 void AutomobileDynamicsModule::update_angles()
 {
+    // NOT ORIGINAL (round BATCH12): a THPS3 vehicle's wheels by THPS3's rules.
+    if (thps3_wheels_) {
+        update_thps3_angles();
+        return;
+    }
     KinematicsModule* motion = motion_;
     // The spin, kept within 0-360 (the steps taken on the FPU stack, from the stored value).
     const double frames = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;

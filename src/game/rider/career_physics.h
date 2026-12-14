@@ -168,6 +168,13 @@ enum class EngineDifference : uint8_t {
     // cheese, the last rail (THPS3.exe 0x004ACFE0 from 0x004AD380, THPS4.exe 0x004CEA60); THUG2 clears them only on
     // landing and bailing.
     kBalanceClearedAtReset,
+    // (round CAREERSKATER2) An exception taken by the skater (SetException's Ex fired: Ollied, GroundGone, OffMeterTop...)
+    // ends its balance trick - no balance kind, not started, the meter off - unless it is the one
+    // SetExceptionThatPreservesBalanceTrick named (their SkaterInit: MadeOtherSkaterBail). THPS3.exe 0x0049A550 (the
+    // skater's exceptions run each frame: +0x464 / +0x468 cleared unless the exception is +0x654), THPS4.exe 0x004B5CF0
+    // (+0x2730 / +0x2734 unless +0x3394). Their Ollie scripts don't StopBalanceTrick as THUG2's do: a manual ended by
+    // the Ollied exception lets the jump read Up / Down again for the next manual.
+    kExceptionEndsBalance,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).

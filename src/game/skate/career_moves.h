@@ -52,6 +52,12 @@ class Struct;
 // empty table, and THUG2's trick structures the set has none of (the entry's `trick_set_lacks`, a list of their names)
 // are taken out of the symbol table while the career runs, so they read as absent. The source game's default key
 // bindings are the career profile's (round CAREERPROFILE: the entry's skater_profile).
+// (round CAREERSKATER) The skater itself is its game's too: the source game's skater layer - every script of its skater
+// files (tricks, air / ground / manual / lip / wall tricks, grind scripts, bails) and its skater kills (the scripts of
+// its shared level files that reach the engine's Killskater) - is in the overlay, those THUG2 has a script of the name of
+// defined as <id>_set_<name>; the entry's `skater_layer={<name>=<id>_set_<name> ...}` installs each over THUG2's by
+// name while the career runs (THUG2's set aside and put back, as the trick set's globals), so THPS3's Manual with its
+// FLAG_SKATER_MANUALCHEESE repeat rule, its Ollie, Land, bails and SK3_KillSkater_Water run - whoever calls the name.
 namespace ported_career {
 
 enum class Move : uint8_t {
@@ -81,6 +87,13 @@ enum class Move : uint8_t {
 void use_career_moves(script::Struct* entry, uint32_t career);
 void drop_career_moves();
 
+// (round CAREERCAS) Whether the running career's game's Create-a-Skater set is in use: its entry's `cas_set=<global>`
+// (make_menu_level's menu_level/career_cas.ts - the source game's part lists, body shapes and bone groups, the pros'
+// appearances and master_skater_list, its models and textures in the overlay), installed over THUG2's globals of the
+// same names as the trick set is and given back with it. THUG2's model builder and CAS menus read those globals, so the
+// skater is built from its game's parts; the roster's templates are made from its master_skater_list
+// (career_profile.h use_career_roster).
+[[nodiscard]] bool cas_set_in_use();
 // The career's trick set's name (its entry's trick_set), 0 without one.
 [[nodiscard]] uint32_t trick_set_of(script::Struct* entry);
 

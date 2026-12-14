@@ -36,6 +36,12 @@ constexpr uint32_t kParamsName = 0x7031F10C;
 constexpr uint32_t kGroupName = 0x923FBB3A;
 constexpr uint32_t kExceptionFlag = 0x80367192;
 
+ExceptionHook& exception_hook()
+{
+    static ExceptionHook hook = nullptr; // (NOT ORIGINAL: set_exception_hook)
+    return hook;
+}
+
 // The tracker (0x006F0FC0, tracker.h): which scripts listen for which event types, the event listeners, the
 // event log.
 void tracker_add_listener(uint32_t type, Script* script) { get_tracker()->add_listener(type, script); }
@@ -67,6 +73,8 @@ void free_params(SignalRouteTable::TableRow& entry)
 }
 
 } // namespace
+
+void set_exception_hook(ExceptionHook hook) { exception_hook() = hook; }
 
 // 0x0045F7F0
 Signal::Signal(uint32_t type, uint32_t source, uint32_t target, Struct* data)
@@ -449,6 +457,10 @@ void SignalRouteTable::forward_trigger(Signal* event, Script* script)
             }
 
             if ((entry->flags & TableRow::kFlagReplacesRunning) != 0) {
+                // NOT ORIGINAL (round CAREERSKATER2): the game told first (set_exception_hook).
+                if (exception_hook() != nullptr) {
+                    exception_hook()(script, event->kind_tag());
+                }
                 // An exception: first the script's OnExceptionRun script (once) as an interrupt, given an
                 // unnamed checksum 1 (the exception bit); then the handler replaces what the script runs.
                 if (script->get_on_exception_script() != 0U) {

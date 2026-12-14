@@ -40,14 +40,14 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Where the camera goes through (face flag 0x80: THUG2's "camera passes through"; THPS3 / THPS4's "camera collides") | Original (flag inverted) | Original (flag inverted) | Original (kept; inverted in DJ, PH, SC and the skate shop, which THUG1 shipped with the old meaning) | Original (kept) |
 | Level scripts (gaps, triggers, moving things) | Original, translated | Original, translated | Original, translated (node array nearly whole) | Original, translated |
 | Gap checks that test how you landed (TriggerType) | Translated to THUG2's form | Translated to THUG2's form | Translated to THUG2's form | Translated (THAW's Smack / Natas / AcidDrop / STALL: no THUG2 event, left out - false) |
-| Peds: model | Original (THPS3's own models, `thug2-thps3-level-converter/thps3_levels/thps3_peds.ts`); pros and crowds: THUG2 stand-ins (`--thug2-peds`: all stand-ins) | Stand-in (THUG2 people) | Original profile where THUG2 has it, else a random THUG2 one | Stand-in (THUG2 people, chosen by keyword) |
-| Peds: where they stand or walk | Original | Original (walkers only; others stand) | Original | Original; ambient "life node" spots get standing peds (max 24) |
-| Peds: AI and animations | THUG2's ped AI playing THPS3's own animations on THPS3's skeletons (each animation it asks for: THPS3's of that name or role) | Stand-in | THUG2's ped AI (THUG1's is its predecessor); THUG1-only animations dropped | Stand-in |
-| Story and goal peds | Missing | Missing | Missing | Missing |
+| Peds: model | Original (THPS3's own models, `thug2-thps3-level-converter/thps3_levels/thps3_peds.ts`); pros and crowds: THUG2 stand-ins (`--thug2-peds`: all stand-ins) | Stand-in (THUG2 people) | Original profile where THUG2 has it, else a random THUG2 one | Original (THAW's own profiles, skins, skeletons and animations - `thug2-thaw-level-converter/thaw/thaw_peds.ts`) |
+| Peds: where they stand or walk | Original | Original (walkers only; others stand) | Original | Original; ambient "life node" spots get a standing ped each (all of them) |
+| Peds: AI and animations | THUG2's ped AI playing THPS3's own animations on THPS3's skeletons (each animation it asks for: THPS3's of that name or role) | Stand-in | THUG2's ped AI (THUG1's is its predecessor); THUG1-only animations dropped | THUG2's ped AI playing THAW's own animations on THAW's skeletons (each animation it asks for: THAW's of that name or role, else THAW's idle) |
+| Story and goal peds | Missing | Missing | Missing | Original (made when THAW makes them: a node flag or a script) |
 | Crowds | Stand-in (THUG2 standing peds) | n/a | Missing (SJ's MonsterPed crowd) | n/a |
-| Animals | Stand-in (THUG2 pigeons, seagulls, sharks); flying birds missing | Pigeons as THUG2's own (Chicago, London, San Francisco: THPS4's script is THUG2's Pigeon_Generic); the rest missing (Zoo's among them) | Missing (dogs, sharks crash THUG2's ped AI) | Missing (pigeons) |
+| Animals | Stand-in (THUG2 pigeons, seagulls, sharks); flying birds missing | Pigeons as THUG2's own (Chicago, London, San Francisco: THPS4's script is THUG2's Pigeon_Generic); the rest missing (Zoo's among them) | Missing (dogs, sharks crash THUG2's ped AI) | Original (THAW's pigeons, wolves...: own skeleton and animations, no ped AI, THAW's own scripts) |
 | Traffic cars: model | Stand-in (THUG2 look-alike) | THUG2's car of the same name, else a sedan | Original (THUG2 ships most of THUG1's cars) | THUG2's car of the same name, else a sedan |
-| Traffic cars: driving | THUG2's Car_Generic01 on the original roads | Same (only the skate shop and Chicago have any; College none) | Same | Same |
+| Traffic cars: driving | THUG2's Car_Generic01 on the original roads | Same (only the skate shop and Chicago have any; College none) | Same | THAW's own Car_Generic01 (as THAW_Car_Generic01) on THAW's roads |
 | Other vehicles (trains, trams, boats, rides) | Original models | Original models; skinned ones body only (no wheels, orientation guessed) | Original where THUG2 has the model and skeleton | Santa Monica's ferris cars: original (THAW's model, its rails); story vehicles missing |
 | Moving objects (fans, doors, presses) | Original models, moved by their scripts | Original | Original | Original (now drawn at their nodes, not the origin) |
 | Bouncy objects (cones, trash cans, boxes) | THUG2 rigid bodies (THPS3's BouncyObjects as THUG2's Bouncy level objects): knocked about by the skater; their scripted bursts (BouncyObj_Go) as the rigid body's RigidBody_SetVelocities - THPS3's velocity, its spin and bounce sound THUG2's | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
@@ -137,7 +137,8 @@ counts across all levels:
   axes, -x -z y) as THUG2's RigidBody_SetVelocities vel= on the bouncy object's rigid body; the spin THPS3 picks at
   random, its bounce sound and its "Bounce" exception are the rigid body's own (`thps3_levels/thps3_bouncy.ts`).
 - (TriggerType lip checks and DuplicateTrigger are translated.)
-- Clump animations (Obj_PlayAnim), Obj_SetGroundOffset (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=).
+- Clump animations (Obj_PlayAnim) (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=; Obj_SetGroundOffset
+  too since round BATCH12 - an engine member added for THPS3's cars: the model drawn that far up, feet unless `inches`).
 - Skater state and cutscenes (MakeSkaterGoto, SpawnSkaterScript, PlaySkaterCamAnim), panels.
 - The tutorials' lessons and goals.
 
@@ -148,9 +149,11 @@ counts across all levels:
 - Resting birds are THUG2 pigeons / seagulls (fly up within 15 ft); flying birds missing (Canada 55, Suburbia 8,
   Skater Island 23). Sharks are THUG2's.
 - Traffic: THUG2 look-alike cars (police -> veh_cop, vans / buses -> veh_van...). THPS3's spare cars, made by its car
-  scripts, missing (Burnside 44, LA 1).
+  scripts, missing (Burnside 44, LA 1). THPS3's vehicles (THPS3Wheels on the node) turn their wheels by THPS3's
+  formulas - spin by speed, steer toward the path's turn, the body never tilted - and meet the skater by THPS3's box
+  contact, a knock-down re-armed only once the skater is on the ground or falling (THPS3's skater +0x8390; round BATCH12).
 - Other vehicles (bullet trains, planes, boats, snowmobiles, karts) use their THPS3 models.
-- Foundry's bucket and Tokyo's bullet trains collide with THPS3's own drawn shape (PC-THPS3-15; THUGPRO's smaller bucket collision left out, 2026-10-21); THUGPRO's invisible carplant_collision boxes on Rio's cars and Suburbia's ice-cream truck are not brought (inert here: their trigger runs a THUGPRO script).
+- Foundry's bucket collides with THPS3's own drawn shape (PC-THPS3-15; THUGPRO's smaller bucket collision left out, 2026-10-21); Tokyo's bullet trains are THPS3 Vehicles with THPS3's box contact (the user's decision 2026-12-14). THUGPRO's Vehicle forms (TPN-THPS3-3: Tokyo's cars, planes and trains, Suburbia's truck and plane) only in network games - all of them AbsentInNetGames, so left out: THPS3's own everywhere; THUGPRO's invisible carplant_collision boxes on Rio's cars and Suburbia's ice-cream truck are not brought (inert here: their trigger runs a THUGPRO script).
 - Skinned game objects missing (Suburbia 2, LA 1).
 
 ## 5. THPS4
@@ -224,9 +227,10 @@ nodes, run by THUG2's code.
   Create count as won (thug1_levels/drivable_cars.ts, from THUG1's data - no list). 9 cars: NJ's rally car, NY's
   Impala, FL's police car, SD's gardener's cart, HI's El Camino, VC's leaf blower and limo, RU's Lada, Hotter Than
   Hell's baja. THUGPRO's script edits that cut a car's way (its form names neither the car nor another script on the
-  way - 8, VC_startup and the limo's script among them) and its CreatedAtStart taken off a car (the baja) are taken
-  back for THUG1's. Moscow's Lada stays absent with THUGPRO's goals (TP-73): THUGPRO's RU_Goals no longer creates it;
-  with `--compat none` all 9 are there.
+  way - 8, VC_startup and the limo's script among them) run in network games only (the user's decision 2026-12-14):
+  each script is a dispatcher, `if InNetGame` THUGPRO's, else THUG1's. Its CreatedAtStart taken off a car (the baja) is
+  taken back in every mode (a node flag). THUGPRO's goals (TP-73) are followed, outside network games, by THUG1's car
+  creators its goals_script reached (Moscow's Lada: RU_CreateParkedCar). All 9 are there in free skate.
 - With Anteara Mod on, its own copies of the two files (THUG1's car scripts - given the same THUG2 edits by
   make_menu_level -, its own vehicle setups with LimoCar) are used instead.
 - The prompt and help texts keep THUG1's button codes (`\m5`, `\b3`...), which THUG2's font shows as other glyphs.
@@ -297,14 +301,21 @@ and VC's SJ kill zone (trp_death_SJ) kills, sending you to TRG_Restart_SJ.
   start. Split screen: the wheel stands still too (THAW's check), the cars stay at their nodes with their own rails.
 
 **Life**
-- Peds are THUG2 people picked by words in THAW's profile (female, skater, guard...), walking THAW's waypoints or
-  standing. Only those there in free skate (CreatedAtStart / permanent).
-- THAW's "life node" spots get a standing ped each, at most 24 per level.
-- Animals missing.
-- Cars: THUG2's car of the same name, else a sedan; those whose script drives follow THAW's paths, the others parked.
+- Peds are THAW's own people (its profiles' parts, skeletons, animation sets; random profiles as 6 variants per
+  level), walking THAW's waypoints or standing with THUG2's ped AI. Every one THAW places is made, when THAW makes it:
+  at the start, from a node flag, or by a script (goal and story peds too). A node of THUGPRO's names a THUG2 profile.
+- THAW's "life node" spots get a standing ped each (all 148, made at the start as THAW's PedlifeSpawner makes them -
+  Num_Objects is 1 on every one -, absent in network games, where THAW's spawner doesn't run; THUGPRO taking Vans
+  Park's 10 off at the start changes network games only - round BATCH12). The mission peds' profiles
+  (scripts\mission_peds.qb: M_Ped_SkateClub, M_Pro_Trujillo...) are THAW's own too.
+- Animals (pigeons, wolves...) and parked bikes: THAW's own, on their own skeletons, with THAW's own scripts.
+- Cars: THUG2's car of the same name, else a sedan; those whose script drives follow THAW's paths with THAW's own
+  Car_Generic01 (brought as THAW_Car_Generic01), the others parked.
+- The props' bounce bursts (dirthit01 / dirthit02): THAW's own particle systems.
 - Game objects with THAW models (chairs, tables, barricades, goal letters) missing.
 - Particle boxes there at the start are converted, with THUG2's particle texture of the same name or a stand-in.
-- THAW's own sounds are silent.
+- THAW's own sounds are silent, except the bouncy objects' and the sounds the level's scripts play by name that THAW's
+  sound files have - its cars' CarLoop / Car_Tire_Rolling_Loop (global_sfx; round BATCH12).
 
 ## 8. What an authentic copy needs
 

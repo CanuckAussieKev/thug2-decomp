@@ -8,6 +8,7 @@
 #include "game/park_editing/goal_editor.h"
 #include "game/park_editing/rail_editor.h"
 #include "game/world/avoid.h"
+#include "game/world/car_contact.h"
 #include "engine/objects/bbox_component.h"
 #include "engine/objects/camera_component.h"
 #include "engine/objects/camera_lookaround.h"
@@ -216,6 +217,9 @@ constexpr auto kComponentTypes = std::to_array<ComponentType>({
     {.type = 0x208353AC, .create = &create_with<&objects::MatrixComponent::fabricate>, .register_functions_ = nullptr},
     {.type = 0x0301D67C, .create = &create_with<&objects::FamComponent::fabricate>,
      .register_functions_ = &objects::FamComponent::publish_method_table},
+    // NOT ORIGINAL (round T3CARS): a ported THPS3 vehicle meeting the skater (spawn_automobile adds it)
+    {.type = objects::CarContactModule::kType, .create = &create_with<&objects::CarContactModule::fabricate>,
+     .register_functions_ = nullptr}, // CarContact
 });
 
 } // namespace

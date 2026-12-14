@@ -685,7 +685,7 @@ void UiWidget::update_layout()
     }
     object_flags() &= ~kChildrenDirty;
     if (changed) {
-        if (parent && ((object_flags() & kPos3d) == 0U)) {
+        if (parent && ((object_flags() & (kPos3d | kOwnPlace)) == 0U)) {
             summed_.scale_x_ = static_cast<float>(static_cast<double>(parent->summed_.scale_x_) * shown_.scale_x_);
             summed_.scale_y_ = static_cast<float>(static_cast<double>(parent->summed_.scale_y_) * shown_.scale_y_);
             parent = container_.get_pull();

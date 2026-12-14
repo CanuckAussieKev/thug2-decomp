@@ -312,7 +312,7 @@ std::vector<ArraySignature> get_signature()
     if (!manager) {
         return signature;
     }
-    for (uint32_t i = 0; i < manager->num() && i < level_nodes::NodeManager::kMaxArrays; ++i) {
+    for (uint32_t i = 0; i < manager->num(); ++i) {
         const level_nodes::NodeArrayEntry& entry = core::at(manager->arrays(), i);
         signature.push_back({.label = entry.label_, .extent = entry.node_entries_ ? entry.node_entries_->extent() : 0, .nodes = entry.node_entries_});
     }
@@ -476,7 +476,7 @@ void get_scan()
     static const uint32_t kTriggerScript = name_hash("TriggerScript");
     FamilyOrders orders;
     ++node_walk().generation_;
-    for (uint32_t array_index = 0; array_index < manager->num() && array_index < level_nodes::NodeManager::kMaxArrays;
+    for (uint32_t array_index = 0; array_index < manager->num();
          ++array_index) {
         script::Array* nodes = core::at(manager->arrays(), array_index).node_entries_;
         if (!nodes || nodes->kind_tag() != script::QbValueKind::kStruct) {

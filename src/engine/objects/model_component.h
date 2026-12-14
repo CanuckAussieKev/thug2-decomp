@@ -199,6 +199,12 @@ private:
     uint32_t linked_entity_label_{};     // +0x230 refObjectName: a level object's sector
     bool level_object_{};                // +0x234
     bool sector_model_{false};           // +0x235 init_from_sector's
+    // NOT ORIGINAL (round BATCH12): Obj_SetGroundOffset's - the model drawn this far along the object's up axis.
+    float ground_offset_{0.0F};
 };
+
+// NOT ORIGINAL (round BATCH12) - the model component's members the original hasn't, as member-function symbols:
+// Obj_SetGroundOffset (THPS3's - MeshInstanceModule::invoke_method_by_name).
+void register_added_model_members();
 
 } // namespace objects

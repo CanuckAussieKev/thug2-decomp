@@ -7,6 +7,7 @@
 
 #include "base/core/layout_32bit.h"
 #include "engine/memory/mem.h"
+#include "platform/run_log.h"
 #include "engine/util/text_store.h"
 #include "engine/gfx/model.h"
 #include "engine/gfx/model_utils.h"
@@ -71,6 +72,11 @@ constexpr uint32_t kCrownObject = 0xC015BC23;      // crown_object (its id)
 constexpr uint32_t kCarAddComponents = 0xF1753591; // car_add_components (a script)
 constexpr uint32_t kObjectTypeCar = 0x5C0312EB;    // OBJECT_TYPE_CAR
 constexpr uint32_t kObjectTypeCrown = 0xD2156C50;
+// NOT ORIGINAL (round T3CARS): a ported THPS3 vehicle's box (the THPS3 converter's node field) and the game's component
+// that meets the skater with it (game/world/car_contact.h, registered by the game: made here by its type)
+constexpr uint32_t kContactBoxMin = 0x47C0A0B3; // ContactBoxMin
+constexpr uint32_t kThps3Wheels = 0xAE81CAAD; // THPS3Wheels (a node flag)
+constexpr uint32_t kCarContact = 0x52C612B6;    // CarContact (a component)
 
 constexpr uint32_t kTriggerScript = 0x2CA8A299;    // TriggerScript
 constexpr uint32_t kParams = 0x7031F10C;           // params
@@ -145,6 +151,13 @@ void spawn_pedestrian(script::Struct* params)
     level_nodes::fetch_place(params, &ped->at_point());
     add_node_components(ped, params);
     script::launch_script(kPedAddComponents, params, ped, false, nullptr);
+    // NOT ORIGINAL: a ped whose skeleton isn't loaded (BoneRigModule::prepare_rig logged it) is refused - taken away
+    // before anything reads its rig - instead of crashing.
+    if (auto* rig = core::down_cast<BoneRigModule>(ped->fetch_module(kSkeleton)); rig != nullptr && rig->bone_rig() == nullptr) {
+        get_log("ERROR - ped %08x refused: its skeleton isn't loaded", ped->ident());
+        ped->flag_as_dead();
+        return;
+    }
     ped->seal();
     script::launch_script(kPedInitModel, params, ped, false, nullptr);
     auto* motion = core::down_cast<KinematicsModule>(ped->fetch_module(kMotion));
@@ -184,7 +197,21 @@ void spawn_automobile(script::Struct* params)
     gsl::owner<objects::GameEntity*> car{memory::make_owned<GameEntity>()};
     add_base_components(car);
     car->change_species(kObjectTypeCar);
-    car->attach_module(new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>());
+    gsl::owner<ObjectModule*> dynamics = new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>();
+    car->attach_module(dynamics);
+    // NOT ORIGINAL (round BATCH12): a THPS3 vehicle's wheels turn by THPS3's rules (the THPS3 converter's THPS3Wheels).
+    if (params->has_bare_flag(kThps3Wheels)) {
+        core::down_cast<AutomobileDynamicsModule>(dynamics)->use_thps3_wheels();
+    }
+    // NOT ORIGINAL (round T3CARS): a THPS3 vehicle meets the skater as THPS3's did - its box (THPS3's vehicles have no
+    // collision); a node without ContactBoxMin (every THUG2 vehicle) is made as the original makes it.
+    script::VectorValue box{};
+    if (params->fetch_vec(kContactBoxMin, &box, 0)) {
+        if (ObjectModule* contact = object_hub_slot()->spawn_module(kCarContact)) {
+            car->attach_module(contact);
+            contact->configure_from_data(params);
+        }
+    }
     level_nodes::fetch_place(params, &car->at_point());
     object_hub_slot()->enrol_subject(car);
     set_up_automobile(car, params);
