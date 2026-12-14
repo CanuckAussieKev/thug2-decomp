@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/core/checksums.h"
+#include "engine/script/param_struct.h"
 #include "base/core/ints.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -413,6 +414,17 @@ constexpr float kSatMax = 90.0F, kValMinCas = 12.0F, kValMax = 60.0F;
 
 namespace {
 
+// (round T3CAS3) A colour menu's range as the menu has it - its global (a ported career's Create-a-Skater set gives its
+// game's: THPS3's saturation 0 - 56, value 20 - 80), else THUG2's above.
+float colour_range(const char* name, float thug2)
+{
+    const uint32_t key = checksums::hash_from_text(name);
+    return script::find_symbol(key) != nullptr ? static_cast<float>(script::fetch_int_value(key)) : thug2;
+}
+float sat_max() { return colour_range("colormenu_max_saturation", kSatMax); }
+float val_min_cas() { return colour_range("colormenu_min_value", kValMinCas); }
+float val_max() { return colour_range("colormenu_max_value", kValMax); }
+
 // The label of a row's texts: the first text with a letter in it (a gap list's row is score, name, times); the rest
 // its value.
 size_t label_index(const std::vector<std::string>& texts)
@@ -445,10 +457,11 @@ void add_slider(const MenuRead& read, const ItemRead& item, size_t item_index, R
     if (item.slider_kind_ == 1) {
         text::format_to(number, "%d", maths::round_non_negative<int>(item.slider_at_ * kDegreesPerTurn));
     } else if (item.slider_kind_ == 2) {
-        text::format_to(number, "%d%%", maths::round_non_negative<int>(item.slider_at_ * kSatMax));
+        text::format_to(number, "%d%%", maths::round_non_negative<int>(item.slider_at_ * (read.graphic_editor_ ? kSatMax : sat_max())));
     } else if (item.slider_kind_ == 3) {
-        const float low = read.graphic_editor_ ? 0.0F : kValMinCas;
-        text::format_to(number, "%d%%", maths::round_non_negative<int>(low + (item.slider_at_ * (kValMax - low))));
+        const float low = read.graphic_editor_ ? 0.0F : val_min_cas();
+        const float high = read.graphic_editor_ ? kValMax : val_max();
+        text::format_to(number, "%d%%", maths::round_non_negative<int>(low + (item.slider_at_ * (high - low))));
     } else {
         show = ints::as_signed(item_index) == read.selected_index_;
         text::format_to(number, "%d%%", maths::round_non_negative<int>(item.slider_at_ * 100.0F));
@@ -726,6 +739,7 @@ void build_skaters(const MenuRead& read, View& view)
     }
     view.stats = read.stats;
     view.title = text_tools::kTitleSkaters;
+    view.career_notes_ = read.skater_notes_;
 }
 
 // A colour menu: hue, saturation and value all there - the numbers back from the markers' places.
@@ -738,11 +752,12 @@ void read_colour(const MenuRead& read, View& view)
         }
     }
     if (core::at(at, 1) >= 0.0F && core::at(at, 2) >= 0.0F && core::at(at, 3) >= 0.0F) {
-        const float low = read.graphic_editor_ ? 0.0F : kValMinCas;
+        const float low = read.graphic_editor_ ? 0.0F : val_min_cas();
+        const float high = read.graphic_editor_ ? kValMax : val_max();
         view.has_colour_ = true;
         view.hue = std::min(core::at(at, 1) * kDegreesPerTurn, kMaxHue);
-        view.sat = core::at(at, 2) * kSatMax;
-        view.val = low + (core::at(at, 3) * (kValMax - low));
+        view.sat = core::at(at, 2) * (read.graphic_editor_ ? kSatMax : sat_max());
+        view.val = low + (core::at(at, 3) * (high - low));
     }
 }
 
@@ -942,12 +957,16 @@ View get_goals(const GoalsRead& read)
         row.goal = goal.mark;
         row.reward = goal.reward;
         row.focusable = goal.focusable;
+        row.chooses = goal.chooses;
         row.index = goal.index;
         row.value = goal.value;
         row.cost = goal.cost;
         row.cost_is_cash = goal.cost_is_cash;
         row.heading = goal.heading;
-        if (row.label.empty()) {
+        row.notes = goal.notes;
+        row.struck = goal.struck;
+        // (a word-less row is left out - except a heading: a word-less one is a divider, its rule drawn - round T3CAS5)
+        if (row.label.empty() && !row.heading) {
             continue;
         }
         if (std::cmp_equal(read.selected, i)) {
@@ -961,10 +980,14 @@ View get_goals(const GoalsRead& read)
         }
         view.rows.push_back(std::move(row));
     }
+    view.career_figures_ = read.figures; // (round CAREERUI: GAME PROGRESS' totals too, not only the career list's)
     if (read.career) {
         view.goals_career_ = true;
-        view.career_figures_ = read.figures;
     }
+    view.career_skater_ = read.skater;
+    view.career_notes_ = read.notes;
+    view.goals_kicker_ = read.kicker;
+    view.goals_select_hint_ = read.select_hint;
     if (read.progress) {
         view.goals_progress_ = true;
         view.goals_won_ = read.won;

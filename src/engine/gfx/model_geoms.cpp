@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <array>
 #include <iterator>
+#include <utility>
 
 #include "engine/assets/resource_entry.h"
 #include "engine/assets/resource_registry.h"
@@ -127,10 +129,24 @@ uint32_t color_byte(float value)
 {
     return static_cast<uint8_t>(maths::round_non_negative<int64_t>(static_cast<double>(value) * kByteMaxDouble));
 }
+// NOT ORIGINAL - (round T3CAS3) the colour byte that leaves a texture as it is, in the Create-a-Skater set in use: a
+// ported career's set may say its game's (`cas_colour_unchanged`: THPS3's 255 - RenderWare's material colour, THPS3.exe
+// 0x004FAF80 the HSV colour x 255 modulating the texture), THUG2's is 0x80 (PcGeom::change_tint's neutral). A colour is
+// scaled so that its game's "as it is" is THUG2's: v x 0x80 / that (HSV's channels are all v's multiples).
+constexpr uint32_t kThug2Unchanged = 0x80;
+float v_in_thug2_scale(float v)
+{
+    const int unchanged = script::fetch_int_value(checksums::hash_from_text("cas_colour_unchanged"));
+    if (unchanged <= 0 || std::cmp_equal(unchanged, kThug2Unchanged)) {
+        return v;
+    }
+    return static_cast<float>(static_cast<double>(v) * kThug2Unchanged / unchanged);
+}
+
 uint32_t rgba_from_hsv(float hue, float saturation, float v)
 {
     std::array<float, 3> rgb{};
-    hsv_to_rgb({{hue, saturation, v}}, &rgb);
+    hsv_to_rgb({{hue, saturation, v_in_thug2_scale(v)}}, &rgb);
     return color_byte(core::at(rgb, 0)) | (color_byte(core::at(rgb, 1)) << kByte1Shift) | (color_byte(core::at(rgb, 2)) << kByte2Shift) |
            kOpaqueAlphaBits;
 }
@@ -540,6 +556,30 @@ bool RenderModel::swap_texture(uint32_t name, const char* source, const char* de
     }
     if (!replaced) {
         script::fetch_int_value(kTextureReplaceDebug);
+    }
+    end_texture_swap();
+    return replaced;
+}
+
+// NOT ORIGINAL - (round T3CAS3) swap_texture in the geoms `take` accepts by name.
+bool RenderModel::swap_texture_where(const std::function<bool(uint32_t)>& take, const char* source, const char* dest)
+{
+    bool replaced = false;
+    begin_texture_swap();
+    std::array<char, kPathBytes> from{};
+    get_png_name(from.data(), source);
+    std::array<char, kPathBytes> to{};
+    copy_string(to.data(), dest);
+    text::to_lower_text(to.data());
+    if (char* extension = std::strstr(to.data(), ".png")) {
+        *extension = 0;
+    }
+    for (const ModelGeomNode* node = get_first(this); node != geom_ring_.head(); node = node->next) {
+        const ModelGeom* entry = table_row(node);
+        if (take(entry->name) && entry->textures &&
+            (entry->textures)->replace_texture_from_file({.name = from.data(), .file = to.data()})) {
+            replaced = true;
+        }
     }
     end_texture_swap();
     return replaced;

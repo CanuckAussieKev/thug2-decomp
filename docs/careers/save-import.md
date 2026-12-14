@@ -97,17 +97,22 @@ turns the pro challenges on.
 | --- | --- |
 | THPS3: a `GoalFlags` bit of a level the career has | the goal `<level>_classic_goal_<Kind>` won (`GOAL_HIGHSCORE` -> HighScore ... `GOAL_TAPE` -> SecretTape); a competition's medal bits -> its goal won with its best place (gold 1, silver 2, bronze 3) |
 | THPS3: `LevelFlags` `GOAL_STAT_POINT<n>` | the career's flag `<level>_stat_point_<n>` (the stat point stays collected) |
-| THPS4: a goal record of a goal the career has | won (`hasBeaten`), with its medal (`gotGold` / `gotSilver` / `gotBronze`) and record; an unwon main goal the save had open stays open. A pro challenge or Master goal (the career's goal tiers) is imported only when won - the tiers open them as the career's rules say |
+| THPS4: a goal record of a goal the career has | won (`hasBeaten`), with its medal (`gotGold` / `gotSilver` / `gotBronze`) and record; an unwon main goal the save had open stays open. A pro challenge or Master goal (the career's goal tiers) is imported only when won - the tiers open the others as THPS4 did (below) |
 | global flags | each flag the game's scripts pass to SetGlobalFlag / GetGlobalFlag, and each level's own unlock flag, by its name - a converted level's `LEVEL_UNLOCKED_<x>` as the level's open flag `ported_career_open_<level>`. A flag the scripts also clear (UnSetGlobalFlag) is state, not progress - a notice waiting to be shown, a cheat switched on, an option - and is left out. Cheats and movies unlocked come over as flags |
 | THPS4: `goalPoints`, `totalGoalPointsEarned`, `cash` | the career's goal points, points earned and cash (THPS3: one point per goal won, as the career counts them) |
+| THPS4: `proChallengesUnlocked`, `isPro` | the career's flags PRO_CHALLENGES_UNLOCKED, TURNED_PRO - its pro challenges and Master goals open as THPS4 had them (0x004EBD40) |
 | the current skater's `info` stats and `points_available` | the career's stats (its own stat names); a stat below the career's floor (5) is raised to it - the career can't hold one lower |
+| every other skater's `info` stats and `points_available` | that skater's own stats in the career (a career that keeps stats per skater - both), the same floor |
+| THPS3: every other skater's `Career` | that skater's own career - its goals won, medals, stat points and its own global flags (under 100); the shared ones (100 on) are the first skater's, as for the current skater |
 | every skater's `trick_mapping` (its named key combos) and `specials` | the THUG2 skater of the same name's bindings, over the career's defaults; a trick the career's game hasn't is given the default back. The unnamed entries (THPS3's key-map groups, `- = HawkLip`) are the defaults the career already has |
 | `CurrentSkater` | the skater chosen, when THUG2 has a skater of that name |
 | goals won | counted as rewarded (no reward paid again: the save's cash already holds what they paid), goals beaten |
 
-Not imported: THPS3's other skaters' careers (the ported career is one career: the current skater's is taken - pick
-the skater in THPS3 before saving), appearances and the custom skater's looks (THUG2's CAS parts differ), gap checklists, visited levels,
-records and options, THPS4's `proSpecificChallenges` and `isPro` (the career's tiers decide), THPS3's deck and letter
+Each skater's part is kept per skater as the source game kept it (docs/careers/differences.md "Progress per skater"):
+the current skater's is the one in play, the others' come into play when their skater is chosen.
+
+Not imported: appearances and the custom skater's looks (THUG2's CAS parts differ), gap checklists, visited levels,
+records and options, THPS4's `proSpecificChallenges` (which pros won their challenge: the goals won say it), THPS3's deck and letter
 flags (`GOAL_DECK` is a deck unlock THUG2 has no counterpart of; the letters are the SKATE goal's).
 
 ## Exporting back to the vanilla game (design - not built)
@@ -118,14 +123,14 @@ What a vanilla game does with a save that records each of the ported career's di
 | difference | what the vanilla game does with it |
 | --- | --- |
 | THPS4's container | refuses a wrong summary CRC ("damaged") or version ("BadVersion" - 0x00515270): an export must write both CRCs and version 24, and the summary (cash, NumGoalsBeaten, filename) |
-| pro challenges open to any skater (no 90-point step) | a won pro challenge stays won for any skater (0x004E8B30 restores `hasBeaten` with no pro check): harmless. One open but unwon is locked again unless the current skater is its pro (the same function): harmless. `proChallengesUnlocked` 1 below 90 points is taken as it is (0x004EBD40 sets the flag): THPS4 then offers the current pro's challenge early - not breaking, but a state THPS4 reaches only at 90 points |
-| Main -> Pro -> Master tiers | a won Master goal stays won (any `pro_goal`); an open one (`isLocked` 0) is taken as open with `isPro` 0 - there is no check (0x004E8B30): Master goals playable without the skater having turned pro, which THPS4 never does. `isPro` 1 opens every Master goal (0x004EBD40), as THPS4 does after GoalManager_TurnPro |
+| pro challenges and Master goals | opened by THPS4's own steps (the career's goal tiers, round PERSKATER): the career's flags PRO_CHALLENGES_UNLOCKED / TURNED_PRO are `proChallengesUnlocked` / `isPro`, its skater marks `proSpecificChallenges` - written as they are, nothing vanilla couldn't reach. (Careers saved while rounds PROGOALS / GOALOUTRO opened them level by level may hold pro challenges or Master goals won without those steps: a won goal stays won in vanilla for anyone - 0x004E8B30 restores `hasBeaten` with no pro check -, harmless) |
+| per-skater stats | THPS4 kept each skater's `info`: written to each skater's own |
 | CAREER RULES switches | no field of the save holds them; a component the reader doesn't know is passed over (0x004EBD40's records: a name with no goal finds none). What the rules changed does reach the save: under THUG2 PHYSICS the career's stats are THUG2's ten - an export writes the career's own stats (its game's set), not the rule's |
 | stat floor 5 | the save's stats are read back as they are (the skater's `info`, 0x004BCAB0 / THPS4's pro structure) and 5 is within what the games' stats screens hold (THPS4's gamemenu.qb stats_menu_change_stat lowers a stat to 0 at the least; THPS3's stats element 0x004D3640): harmless. It records stats a vanilla skater might never have had (THPS4's Hawk starts with Ollie 3; here it is 5) |
 
 THPS3 has no checksum, no tiers and no pro challenges: the differences there are the stat floor and the rules (as
-above), and its per-skater careers - an export writes the current skater's `Career` (flags from 100 on into the first
-skater's, as 0x00420FE0 reads them).
+above). Its careers are per skater as in THPS3: an export writes each skater's own `Career` (the shared flags, from 100
+on, into the first skater's, as 0x00420FE0 reads them).
 
 Options for each difference:
 1. **Write as is**: every goal, flag, point and stat as the career has them. THPS4 loads it; pro challenges open to

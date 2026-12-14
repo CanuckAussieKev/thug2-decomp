@@ -170,6 +170,11 @@ std::optional<GoalLine> read_goal(uint32_t id)
         line.state = GoalState::kUnseen;
     }
     mark_won_before(goal, line);
+    if (line.state == GoalState::kWon) {
+        line.record = objective_record_text(goal).value_or("N/A");
+    } else {
+        line.record = "N/A";
+    }
     return line;
 }
 

@@ -11,6 +11,9 @@
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
 #include "engine/script/param_struct.h"
+#include "engine/sys/stopwatch.h"
+#include "game/skate/career.h"
+#include "game/skate/skate_module.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -70,6 +73,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turns_before_grind",
     "turn_fixed_rate",
     "flip_mirrors_pose",
+    "cheat_frame_time",
+    "cheat_slomo",
 }};
 
 struct Profile {
@@ -90,6 +95,12 @@ Profile& state()
 void use(script::Struct* profile, uint32_t career)
 {
     Profile& p = state();
+    // (round CAREERFIX) a career that ran the game in its cheat's slow motion gives it back at normal speed, as its game
+    // did when the cheat went off (kCheatSlomo): THUG2 reads no such cheat
+    if (p.in_use && core::at(p.differences, static_cast<size_t>(EngineDifference::kCheatSlomo)) &&
+        frame_clock::get_time_scale() == fetch_float(checksums::hash_from_text("slomo_speed"))) {
+        frame_clock::set_slomo(1.0F);
+    }
     p.values->get_clear();
     p.structure->get_clear();
     p.differences = {};
@@ -125,6 +136,48 @@ bool differs(EngineDifference difference)
 {
     const Profile& p = state();
     return p.in_use && core::at(p.differences, static_cast<size_t>(difference));
+}
+
+float cheat_frame_length(float length, bool in_air)
+{
+    const bool slomo = differs(EngineDifference::kCheatSlomo);
+    const bool timed = differs(EngineDifference::kCheatFrameTime);
+    if (!slomo && !timed) {
+        return length;
+    }
+    // (the source games' names - their physics.qb's numbers, their cheats' flag constants, THPS3's / THPS4's CheatMatrix)
+    static const uint32_t kCheatSlomoFlag = checksums::hash_from_text("CHEAT_SLOMO");
+    static const uint32_t kCheatSimFlag = checksums::hash_from_text("CHEAT_SIM");
+    static const uint32_t kCheatMatrixFlag = checksums::hash_from_text("CHEAT_MATRIX");
+    static const uint32_t kCheatMatrixGlobal = checksums::hash_from_text("CheatMatrix");
+    static const uint32_t kSlomoSpeed = checksums::hash_from_text("slomo_speed");
+    static const uint32_t kMatrixSpeed = checksums::hash_from_text("Matrix_speed");
+    static const uint32_t kSimSpeed = checksums::hash_from_text("Sim_speed");
+    objects::RiderStoryProgress* career = modules::Skate::sole()->career().get();
+    // (the flag's bit read as the source games' skater did - 0x004B5310 / 0x004DCA80 -, not is_code_on, which also
+    // marks a net game's cheat flag)
+    const auto on = [career](uint32_t cheat) {
+        const int flag = script::fetch_int_value(cheat);
+        return flag > 0 && career != nullptr && career->get_global_flag(flag);
+    };
+    if (slomo) {
+        const float speed = fetch_float(kSlomoSpeed);
+        if (on(kCheatSlomoFlag)) {
+            frame_clock::set_slomo(speed);
+        } else if (frame_clock::get_time_scale() == speed) {
+            frame_clock::set_slomo(1.0F);
+        }
+        length = static_cast<float>(frame_clock::get_slomo_frame_seconds());
+    }
+    if (timed) {
+        if (in_air && (script::fetch_int_value(kCheatMatrixGlobal) != 0 || on(kCheatMatrixFlag))) {
+            length *= fetch_float(kMatrixSpeed);
+        }
+        if (on(kCheatSimFlag)) {
+            length *= fetch_float(kSimSpeed);
+        }
+    }
+    return length;
 }
 
 bool balance_log_on()

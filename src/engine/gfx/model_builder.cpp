@@ -22,7 +22,9 @@
 #include "engine/script/param_struct.h"
 #include "engine/objects/entity.h"
 #include <gsl/pointers>
+#include <algorithm>
 #include <array>
+#include <vector>
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/engine_parts.h"
@@ -469,9 +471,38 @@ bool ModelAssembler::swap_texture(uint32_t part)
         option->fetch_text(core::at(names, 1), &with, 1);
         uint32_t in = part;
         option->read_hash_value(core::at(names, 2), &in, 0);
+        if (in == earlier_parts()) {
+            result = swap_in_earlier_parts(part, source, with);
+            continue;
+        }
         result = built_model()->swap_texture(in, source, with);
     }
     return result;
+}
+
+// NOT ORIGINAL - (round T3CAS3) `in=earlier`: a ported career's part (THPS3's) replaces a texture as its game did - in
+// the parts added before it and its own, not in a part added after (THPS3 runs an option's ReplaceSkinTexture as the
+// part is added, in editable_cas_options' order: InitSkaterModel 0x004B6FC0). The order is master_editable_list's - the
+// order the parts' geoms were added (process_cas_command ModelAddGeom).
+uint32_t ModelAssembler::earlier_parts() { return checksums::hash_from_text("earlier"); }
+
+bool ModelAssembler::swap_in_earlier_parts(uint32_t part, const char* source, const char* with)
+{
+    script::Array* list = script::fetch_list(checksums::hash_from_text("master_editable_list"));
+    std::vector<uint32_t> earlier;
+    if (list) {
+        for (uint32_t i = 0; i < list->extent(); ++i) {
+            uint32_t name = 0;
+            if (script::Struct* entry = list->struct_at(i); entry && entry->read_hash_value(kPart, &name, 0)) {
+                earlier.push_back(name);
+                if (name == part) {
+                    break;
+                }
+            }
+        }
+    }
+    return built_model()->swap_texture_where(
+        [&earlier](uint32_t geom) { return std::ranges::find(earlier, geom) != earlier.end(); }, source, with);
 }
 
 // 0x00489A30

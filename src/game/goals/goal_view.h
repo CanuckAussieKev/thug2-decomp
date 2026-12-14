@@ -29,6 +29,9 @@ struct GoalLine {
     // (round CAREERRESET) not beaten now, but won before in the ported career and rewarded (its level's goals reset:
     // ported_career::reward_given) - its screen marks it, and its reward isn't shown: it won't be given again
     bool won_before = false;
+    // (round CAREERUI) its record as THPS4's VIEW GOALS column showed it - a won goal's (objective_record_text), else
+    // "N/A"; "" a goal won without a record
+    std::string record;
 };
 
 // The run's goals, as classic_mode_view_goals lists them: the goal manager's goals in its order, without the timed run

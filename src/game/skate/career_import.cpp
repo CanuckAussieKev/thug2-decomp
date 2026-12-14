@@ -186,7 +186,7 @@ std::vector<uint32_t> career_goals(script::Struct* entry)
 
 // A won goal's saved state as the goal manager keeps it (goal_data: Objective::restore_save_block; a competition's
 // ContestObjective's - its gotBronze always written: missing, it reads as a medal).
-void put_won(Imported* out, uint32_t goal, int medal)
+void put_won(CareerPart* out, uint32_t goal, int medal)
 {
     if (out->goals->has_entry_named(goal)) {
         return;
@@ -205,7 +205,7 @@ void put_won(Imported* out, uint32_t goal, int medal)
 
 // THPS4's goal manager records (GoalManagerParams.<goal id> - 0x004E8CE0 writes each): a won goal, and a main goal
 // the source had opened (a tier goal is never imported open unless won - the career's tiers open them).
-void read_goal_records(script::Struct* spec, script::Struct* top, const std::vector<uint32_t>& goals, Imported* out)
+void read_goal_records(script::Struct* spec, script::Struct* top, const std::vector<uint32_t>& goals, CareerPart* out)
 {
     script::Struct* records = struct_in(top, kGoalManagerParams);
     script::Array* tiers = list_in(spec, kTierGoals);
@@ -286,7 +286,7 @@ void read_bindings(script::Struct* top, uint32_t current, Imported* out)
 }
 
 // The current skater's stats - the career's stat names - and points_available (raised to the career's stat floor).
-void read_stats(script::Struct* entry, script::Struct* skater_info, Imported* out)
+void read_stats(script::Struct* entry, script::Struct* skater_info, script::Struct* stats, std::vector<std::string>* notes)
 {
     script::Array* names = list_in(entry, kStatNames);
     if (names == nullptr || skater_info == nullptr) {
@@ -300,16 +300,71 @@ void read_stats(script::Struct* entry, script::Struct* skater_info, Imported* ou
         script::Struct* row = names->struct_at(i);
         if (row != nullptr && row->read_hash_value(kStatName, &stat, 0) && skater_info->fetch_int_value(stat, &value, 0)) {
             if (value < floor) {
-                out->notes.push_back(text::format("%s %d raised to the career's floor %d",
+                notes->push_back(text::format("%s %d raised to the career's floor %d",
                                                   script::find_checksum_name_or_unknown(stat), value, floor));
                 value = floor;
             }
-            out->stats->put_int(checksums::Name{stat}, value);
+            stats->put_int(checksums::Name{stat}, value);
         }
     }
     int points = 0;
     if (skater_info->fetch_int_value(kPointsAvailable, &points, 0)) {
-        out->stats->put_int(checksums::Name{kPointsAvailable}, points);
+        stats->put_int(checksums::Name{kPointsAvailable}, points);
+    }
+}
+
+// (round PERSKATER) The bit arrays of one career (`career`: a skater's Career - THPS3 -, or the save's - THPS4) read into
+// `out`: its global flags (from shared_from on, the first skater's career's - THPS3, 0x00420FE0), its goals won, its level
+// flags.
+struct Bits {
+    script::Struct* spec = nullptr;
+    int level_words = 0;
+    int shared_from = -1;
+    script::Struct* first_career = nullptr;
+};
+void read_bits(const Bits& b, script::Struct* career, const std::vector<uint32_t>& goals, CareerPart* out)
+{
+    script::Array* flag_map = list_in(b.spec, kGlobalFlags);
+    for (uint32_t i = 0; flag_map != nullptr && i < flag_map->extent(); ++i) {
+        script::Struct* row = flag_map->struct_at(i);
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row == nullptr || !row->fetch_int_value(kBit, &bit, 0) || !row->read_hash_value(kFlag, &flag, 0)) {
+            continue;
+        }
+        script::Struct* from = b.shared_from >= 0 && bit >= b.shared_from && b.first_career != nullptr ? b.first_career : career;
+        if (bit_set(list_in(from, kGlobalFlagWords), static_cast<uint32_t>(bit))) {
+            out->flags.push_back(flag);
+        }
+    }
+    script::Array* goal_bits = list_in(b.spec, kGoalBits);
+    for (uint32_t i = 0; goal_bits != nullptr && i < goal_bits->extent(); ++i) {
+        script::Struct* row = goal_bits->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        int medal = 0;
+        uint32_t goal = 0;
+        if (row == nullptr || !row->fetch_int_value(kLevel, &level, 0) || !row->fetch_int_value(kBit, &bit, 0) ||
+            !row->read_hash_value(kGoal, &goal, 0)) {
+            continue;
+        }
+        row->fetch_int_value(kMedal, &medal, 0);
+        if (bit_set(list_in(career, kGoalFlags), static_cast<uint32_t>((level * b.level_words * static_cast<int>(kWordBits)) + bit)) &&
+            std::ranges::find(goals, goal) != goals.end()) {
+            put_won(out, goal, medal); // (a competition's medal bits from the best: put_won keeps the first)
+        }
+    }
+    script::Array* level_bits = list_in(b.spec, kLevelFlagBits);
+    for (uint32_t i = 0; level_bits != nullptr && i < level_bits->extent(); ++i) {
+        script::Struct* row = level_bits->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row != nullptr && row->fetch_int_value(kLevel, &level, 0) && row->fetch_int_value(kBit, &bit, 0) &&
+            row->read_hash_value(kFlag, &flag, 0) &&
+            bit_set(list_in(career, kLevelFlags), static_cast<uint32_t>((level * b.level_words * static_cast<int>(kWordBits)) + bit))) {
+            out->flags.push_back(flag);
+        }
     }
 }
 
@@ -384,49 +439,9 @@ bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> 
     spec->fetch_int_value(kLevelWords, &level_words, 0);
     spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
 
-    script::Array* flag_map = list_in(spec, kGlobalFlags);
-    for (uint32_t i = 0; flag_map != nullptr && i < flag_map->extent(); ++i) {
-        script::Struct* row = flag_map->struct_at(i);
-        int bit = 0;
-        uint32_t flag = 0;
-        if (row == nullptr || !row->fetch_int_value(kBit, &bit, 0) || !row->read_hash_value(kFlag, &flag, 0)) {
-            continue;
-        }
-        script::Struct* from = shared_from >= 0 && bit >= shared_from && first_career != nullptr ? first_career : career;
-        if (bit_set(list_in(from, kGlobalFlagWords), static_cast<uint32_t>(bit))) {
-            out->flags.push_back(flag);
-        }
-    }
     const std::vector<uint32_t> goals = career_goals(entry);
-    script::Array* goal_bits = list_in(spec, kGoalBits);
-    for (uint32_t i = 0; goal_bits != nullptr && i < goal_bits->extent(); ++i) {
-        script::Struct* row = goal_bits->struct_at(i);
-        int level = 0;
-        int bit = 0;
-        int medal = 0;
-        uint32_t goal = 0;
-        if (row == nullptr || !row->fetch_int_value(kLevel, &level, 0) || !row->fetch_int_value(kBit, &bit, 0) ||
-            !row->read_hash_value(kGoal, &goal, 0)) {
-            continue;
-        }
-        row->fetch_int_value(kMedal, &medal, 0);
-        if (bit_set(list_in(career, kGoalFlags), static_cast<uint32_t>((level * level_words * static_cast<int>(kWordBits)) + bit)) &&
-            std::ranges::find(goals, goal) != goals.end()) {
-            put_won(out, goal, medal); // (a competition's medal bits from the best: put_won keeps the first)
-        }
-    }
-    script::Array* level_bits = list_in(spec, kLevelFlagBits);
-    for (uint32_t i = 0; level_bits != nullptr && i < level_bits->extent(); ++i) {
-        script::Struct* row = level_bits->struct_at(i);
-        int level = 0;
-        int bit = 0;
-        uint32_t flag = 0;
-        if (row != nullptr && row->fetch_int_value(kLevel, &level, 0) && row->fetch_int_value(kBit, &bit, 0) &&
-            row->read_hash_value(kFlag, &flag, 0) &&
-            bit_set(list_in(career, kLevelFlags), static_cast<uint32_t>((level * level_words * static_cast<int>(kWordBits)) + bit))) {
-            out->flags.push_back(flag);
-        }
-    }
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first_career};
+    read_bits(bits, career, goals, out);
     int records = 0;
     if (spec->fetch_int_value(kGoalRecords, &records, 0) && records != 0) {
         read_goal_records(spec, top.get(), goals, out);
@@ -444,8 +459,29 @@ bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> 
             out->params->put_int(checksums::Name{key->name}, value);
         }
     }
-    read_stats(entry, struct_in(skater, kInfo), out);
+    read_stats(entry, struct_in(skater, kInfo), out->stats.get(), &out->notes);
     read_bindings(top.get(), current, out);
+
+    // (round PERSKATER) every skater's own part: its stats (each skater's `info`), and with career=skater its own Career
+    // - shared flags the first skater's, as for the current skater (THPS3.exe 0x004BB370 / 0x00420FE0)
+    out->current = current;
+    for (script::Component* part = top->step_to_entry(nullptr); part; part = top->step_to_entry(part)) {
+        script::Struct* one = struct_in(top.get(), part->name);
+        script::Struct* info = struct_in(one, kInfo);
+        if (part->name == 0U || info == nullptr) {
+            continue;
+        }
+        SkaterImport own;
+        own.skater = part->name;
+        std::vector<std::string> unused;
+        read_stats(entry, info, own.stats.get(), &unused);
+        script::Struct* own_career = where == kSkaterCareer ? struct_in(one, kSkaterCareerStruct) : nullptr;
+        if (own_career != nullptr) {
+            own.career = true;
+            read_bits(bits, own_career, goals, &own);
+        }
+        out->skaters.push_back(std::move(own));
+    }
     return true;
 }
 

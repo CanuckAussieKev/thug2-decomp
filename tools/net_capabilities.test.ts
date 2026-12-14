@@ -83,10 +83,12 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
     "PortedCareer_GetGoalTotal", // (a read of the career's goal count: nothing changed)
+    "PortedCareer_GoalsWonMoreThan", // (round T3CAS5: a read of the goals the career has won)
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanImportSave", // (round SAVEIMPORT: whether the source game's save is there)
     "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",
+    "PortedCareer_GoalTierOpen", // (round PERSKATER: a read of whether a goal tier is open)
     "PortedCareer_HasSave",
     "PortedCareer_HudScript", // (reads the career's HUD script for a THUG2 one into the script's own params)
     "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)

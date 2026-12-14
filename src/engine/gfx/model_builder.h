@@ -54,6 +54,10 @@ public:
     // 0x00489C50 (slot 15): the part's texture replacements (replace / with / in, then 1-6). The last one's result
     // (false: none, or no part).
     static bool swap_texture(uint32_t part);
+    // NOT ORIGINAL - (round T3CAS3) a replacement with in=earlier: in the geoms of the parts master_editable_list has
+    // before `part` and `part`'s own (a ported THPS3 part - THPS3's order).
+    static uint32_t earlier_parts();
+    static bool swap_in_earlier_parts(uint32_t part, const char* source, const char* with);
     // 0x0048ADD0 (slot 16): a part that is a CreatedGraphic: its temporary texture drawn into the cag_workspace
     // texture (scaled, turned, over the deck's base texture), which replaces the model's logo texture. The
     // replacement's result (false: no such part).

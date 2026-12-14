@@ -28,8 +28,8 @@ static_assert(sizeof(StripBreak) == kStripBreakBytes, "layout must match the ori
 // 0x004B7AF0 (Ghidra never made it: qsort's comparison): by the records' second word.
 int compare_strip_breaks(const void* a, const void* b);
 
-constexpr std::size_t kPcMeshSceneOffset = 0xC4;
-constexpr std::size_t kPcMeshBytes = 0xC8;
+constexpr std::size_t kPcMeshSceneOffset = 0xC8; // (0xC4 / 0xC8 in the original: the engine's SubMesh has one more
+constexpr std::size_t kPcMeshBytes = 0xCC;       // word of ours, skin_version_)
 
 // The PC mesh (0xC8 bytes, vtable 0x0064A490; the engine's SubMesh - its hierarchy the scene's, SHierarchyNode).
 class PcMesh final : public SubMesh {
@@ -53,9 +53,9 @@ public:
     [[nodiscard]] PcScene* scene() const { return scene_; }
 
 private:
-    StripBreak* breaks_{};    // +0xBC
-    uint32_t break_count_{}; // +0xC0
-    PcScene* scene_{};        // +0xC4: the scene loaded with it (a model file's)
+    StripBreak* breaks_{};    // +0xC0 (the original's +0xBC; each of these one word on)
+    uint32_t break_count_{}; // +0xC4
+    PcScene* scene_{};        // +0xC8: the scene loaded with it (a model file's)
 
 public:
 
