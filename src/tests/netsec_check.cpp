@@ -115,6 +115,7 @@ public:
     void component_destroyed_all_scripts(objects::ObjectModule*) override {}
     void relaunch_scripts_referring_to(uint32_t) override {}
     void stop_scripts_left_without_code() override {}
+    void stop_scripts_referring_to(uint32_t) override {}
     Script* create() override { return nullptr; }
     void destroy(Script*) override {}
     void bind_script(Script*, uint32_t, Struct*, objects::Entity*) override {}

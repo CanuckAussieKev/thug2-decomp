@@ -98,6 +98,10 @@ public:
     // 0x0046ED20, for a script that changed); every script whose code is gone stopped (unload_qb, 0x0046EEC0).
     virtual void relaunch_scripts_referring_to(uint32_t name) = 0;
     virtual void stop_scripts_left_without_code() = 0;
+    // NOT ORIGINAL (round CAREERFIX): every script with `name` at any level stopped - a definition given up with nothing
+    // in its place (a ported career's skater layer script only its game had: career_moves.cpp), as unload_qb's walk
+    // stops the scripts left without code, but only those that ran the name.
+    virtual void stop_scripts_referring_to(uint32_t name) = 0;
 
     // --- one script (an object's, a component's or a command's; section 8) ---
     // A new script (from the script pool, else the current heap; null when there's no memory) / one torn down and

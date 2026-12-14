@@ -223,6 +223,18 @@ void ScriptStore::mark_stale(uint32_t name)
         return;
     }
     const int usage = entry->usage;
+    // NOT ORIGINAL: `name` no longer names a script - its definition removed (a ported career's skater layer given up,
+    // career_moves.cpp; a temporary load's own script). There is nothing to decompress again: the original read through
+    // the null fetch_script gives here. Code still in use stays until the last of its scripts lets go of it - the
+    // remover stops the scripts left without code (host().stop_scripts_left_without_code, as unload_qb does), whose
+    // release_script puts it on the unused list; a later definition of the name marks it stale again. Unused code goes now.
+    if (const SymbolTableEntry* symbol = resolve_symbol(name); !symbol || symbol->type() != QbValueKind::kScriptBody) {
+        if (usage == 0) {
+            delete_entry(entry);
+        }
+        drop_parked_randoms(name);
+        return;
+    }
     delete_entry(entry);
     drop_parked_randoms(name); // NOT ORIGINAL (token_reader.h): a new definition starts afresh
     fetch_script(name);
