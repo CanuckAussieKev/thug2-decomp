@@ -13,6 +13,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 #include <array>
 #include <gsl/assert>
@@ -36,6 +37,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/gpu.h"
+#include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/screen_2d.h"
 #include "engine/gfx/engine_parts.h"
@@ -88,12 +90,32 @@ constexpr float kEffectScale = get_bits(0x38800000); // 0x006487C8, 1 / 16384
 constexpr float kMinusHalf = get_bits(0xBF000000);   // 0x0064642C
 
 // NOT ORIGINAL (round FONTFIX) - how many times larger a sharp page is made (read_in): the whole screen pixels a texel
-// covers at scale 1 - the smaller display factor rounded down, 1 to 8.
+// covers at scale 1 - the smaller display factor rounded down, 1 to 8. (round BATCH14) From the device's back buffer:
+// the smaller of width / 640 and height / 480 is the smaller display factor whether the layout is letterboxed or not
+// (set_letterbox fits 4:3 inside it), and it is right before set_letterbox has run after a reset.
 constexpr double kMaxSharpMagnify = 8.0;
+constexpr double kLayoutWide = 640.0;
+constexpr double kLayoutHigh = 480.0;
 uint32_t sharp_page_magnify()
 {
-    const double factor = std::min(renderer().display_factor_x(), renderer().display_factor_y());
+    const GpuSettings now = gpu_context().settings();
+    const double factor = std::min(now.width / kLayoutWide, now.height / kLayoutHigh);
     return static_cast<uint32_t>(std::clamp(std::floor(factor), 1.0, kMaxSharpMagnify));
+}
+
+// NOT ORIGINAL (round BATCH14) - each loaded font's sharp page: its colours (unmagnified) and the magnify its texture
+// was made at, kept to make the texture again at another size (TypefaceData::remagnify_sharp_pages). Dropped when the
+// font is taken off the list.
+struct SharpPage {
+    std::vector<uint32_t> colours;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t magnify = 1;
+};
+std::unordered_map<TypefaceData*, SharpPage>& sharp_pages()
+{
+    static core::NoDestroy<std::unordered_map<TypefaceData*, SharpPage>> pages;
+    return pages.get();
 }
 
 // NOT ORIGINAL (round FONTFIX) - a page's colours into the locked texture `magnify` times larger, each texel a block of
@@ -726,6 +748,13 @@ TypefaceData* TypefaceData::read_in(const char* name)
         write_blocks(locked, std::span<const uint32_t>(pixels, size), {.width = width, .height = height}, magnify);
     }
     gpu().unlock_texture(texture, 0);
+    if (page.sharp) { // (NOT ORIGINAL, round BATCH14: kept to make it again at another size)
+        const std::span<const uint32_t> colours(pixels, size);
+        sharp_pages()[font] = {.colours = std::vector<uint32_t>(colours.begin(), colours.end()),
+                               .width = width,
+                               .height = height,
+                               .magnify = magnify};
+    }
     indices.reset();
     game_pixels.reset();
 
@@ -764,8 +793,43 @@ void TypefaceData::offload(TypefaceData* font)
             }
         }
     }
+    sharp_pages().erase(font); // (NOT ORIGINAL, round BATCH14)
     memory::dealloc(font->chars);
     memory::dealloc(font);
+}
+
+// NOT ORIGINAL (round BATCH14)
+void TypefaceData::remagnify_sharp_pages()
+{
+    const uint32_t magnify = sharp_page_magnify();
+    for (auto& [font, page] : sharp_pages()) {
+        if (page.magnify == magnify) {
+            continue;
+        }
+        GpuTexture* texture = nullptr;
+        if (gpu().create_texture({.width = page.width * magnify,
+                                  .height = page.height * magnify,
+                                  .levels = 1,
+                                  .usage = 0,
+                                  .format = gpu_value::kFormatA8R8G8B8,
+                                  .pool = gpu_value::kPoolManaged},
+                                 &texture) != gpu_value::kResultOk) {
+            continue; // (the old blocks kept)
+        }
+        GpuLockedRect locked;
+        if (gpu().lock_texture(texture, 0, &locked, nullptr, 0) != gpu_value::kResultOk) {
+            gpu().release_texture(texture);
+            continue;
+        }
+        write_blocks(locked, page.colours, {.width = page.width, .height = page.height}, magnify);
+        gpu().unlock_texture(texture, 0);
+        TypefaceData* typeface = font;
+        if (typeface->texture_ != nullptr) {
+            gpu().release_texture(typeface->texture_);
+        }
+        typeface->texture_ = texture;
+        page.magnify = magnify;
+    }
 }
 
 } // namespace render
