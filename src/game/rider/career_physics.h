@@ -193,6 +193,11 @@ enum class EngineDifference : uint8_t {
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
     // skips it while its turns run, as THUG2).
     kUprightWhileRotating,
+    // (round BATCH14) A spine transfer leans the skater over at a constant rate - about the horizontal axis across the
+    // way from its own flattened up to the target's flattened normal, by Physics_Spine_Lean_stat x frame each frame
+    // while its up's y is above -0.05 - in place of THUG2's eased slerp to the target's orientation (THPS4.exe
+    // 0x004B8B90 while its spine flag +0x347C is set; the axis +0xD0 set by 0x004B93A0). spine_lean.h.
+    kSpineLean,
     kCount,
 };
 // Whether the career in use's game had `difference` (false with no profile in use).

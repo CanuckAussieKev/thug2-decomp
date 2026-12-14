@@ -19,6 +19,7 @@
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/manual_balance.h"
 #include "game/rider/rider.h"
+#include "game/rider/spine_lean.h"
 #include "game/rider/thaw_bmx.h"
 #include "game/rider/balance_trick.h"
 #include "game/skate/point_tally.h"
@@ -51,6 +52,8 @@ constexpr uint32_t kAirLeanStat = 0xCBFDD841;          // Physics_Air_Lean_stat
 constexpr uint32_t kAirNoLeanTime = 0x5F70EF46;        // Physics_Air_No_Lean_Time
 constexpr uint32_t kAirRampLeanTime = 0x12CD2D14;      // Physics_Air_Ramp_Lean_Time
 constexpr uint32_t kRecoverRateStat = 0xE7116A96;      // Physics_recover_rate_stat
+constexpr uint32_t kSpineLeanStat = 0x110A1742;        // Physics_Spine_Lean_stat (a ported career's: spine_lean.h)
+constexpr float kSpineLeanLowestUp = -0.05F;            // (THPS4.exe 0x0058AF80) the lean stops once the up's y is this
 constexpr uint32_t kUprightSidewaysSpeed = 0xABD57877; // skater_upright_sideways_speed (degrees a second)
 
 constexpr float kRadiansPerDegree = 0.0174532924F;       // 0x00645464
@@ -316,6 +319,18 @@ void SkaterPhysicsModule::lean_in_air()
 void SkaterPhysicsModule::rotate_in_acid_drop()
 {
     if (state_->flag(PoseFlag::kAcidDrop).on == 0U) {
+        return;
+    }
+    // NOT ORIGINAL (round BATCH14): a spine transfer in a career whose game leaned over the spine (career_physics.h
+    // kSpineLean, spine_lean.h - THPS4.exe 0x004B8B90): the skater's matrix turned about the transfer's axis by
+    // -(Physics_Spine_Lean_stat x frame) while its up's y is above -0.05; no slerp.
+    if (const maths::Vec4* axis = spine_lean::axis(this)) {
+        maths::Mat4& matrix = entity()->basis_frame();
+        if (core::at(matrix.row, 1).y > kSpineLeanLowestUp) {
+            auto angle = static_cast<float>(-(stat_value(object_of(this), kSpineLeanStat) * frame_.length));
+            matrix.spin_by(*axis, angle);
+            ground_.display_matrix = matrix;
+        }
         return;
     }
     const double elapsed = static_cast<double>(frame_.length) + drop_.time;
