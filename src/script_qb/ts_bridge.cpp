@@ -718,6 +718,10 @@ JSValue native_define_script(JSContext* c, JSValueConst /*self*/, int /*argc*/, 
                                       0x01,
                                       token_byte(QbToken::kScriptEnd)};
     SymbolTableEntry* existing = find_symbol(name);
+    if (existing && definition_held(name)) { // NOT ORIGINAL (round CAREERCAS2): the career's script stays
+        note_definition_held(name, e.loading_file.c_str());
+        return JS_UNDEFINED;
+    }
     if (existing) {
         replace_symbol_for_definition(existing, e.loading_temporary);
     }
@@ -735,6 +739,16 @@ void define_global(uint32_t name, QbValueKind kind, Cell& cell)
 {
     Engine& e = engine();
     SymbolTableEntry* existing = find_symbol(name);
+    if (existing && definition_held(name)) { // NOT ORIGINAL (round CAREERCAS2): a career's set holds it - the value let go
+        gsl::owner<Component*> dropped = new_component();
+        dropped->value = cell;
+        cell.clear();
+        set_value_kind(*dropped, kind);
+        release_component(dropped);
+        free_component(dropped);
+        note_definition_held(name, e.loading_file.c_str());
+        return;
+    }
     if (existing) {
         replace_symbol_for_definition(existing, e.loading_temporary);
     }

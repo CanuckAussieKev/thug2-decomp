@@ -832,6 +832,7 @@ void end_active()
     s.thug2.stats->get_clear();
     // (round CAREERPROFILE) THUG2's skater profile back - every skater, the one chosen, the graphic's layers - in place of
     // the career's (written into its file above)
+    career_profile::drop_career_roster(); // (round CAREERCAS: THUG2's roster back first - the record names its skaters)
     const int skaters = career_profile::read_record(s.thug2.profile.get());
     s.thug2.profile->get_clear();
     get_log("ported career: THUG2's skater profile back (%d skaters, %s chosen, profile %08x)", skaters,
@@ -869,6 +870,7 @@ Thug2ProfileInPlace::Thug2ProfileInPlace()
     }
     career_ = script::make_struct();
     career_profile::write_record(career_.get());
+    career_profile::thug2_roster_in_place(true); // (round CAREERCAS: THUG2's skaters, when the career has its own)
     career_profile::read_record(s.thug2.profile.get());
     get_log("ported career %08x: THUG2's skater profile in place for THUG2's save", s.career);
 }
@@ -876,6 +878,7 @@ Thug2ProfileInPlace::Thug2ProfileInPlace()
 Thug2ProfileInPlace::~Thug2ProfileInPlace()
 {
     if (career_) {
+        career_profile::thug2_roster_in_place(false);
         career_profile::read_record(career_.get());
     }
 }
@@ -1310,6 +1313,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     // (round CAREERMOVES) the career's moves and trick set - its game's tricks in THUG2's place while it runs; (round
     // SPECIALS) before its profile, which is kept to the set's tricks
     use_career_moves(career_entry(career), career);
+    career_profile::use_career_roster(); // (round CAREERCAS: its game's roster, when its Create-a-Skater is in use)
     put_career_profile(career, progress);
     use_career_physics(career);
     get_log("ported career %08x: begun - THUG2's progress put aside", career);

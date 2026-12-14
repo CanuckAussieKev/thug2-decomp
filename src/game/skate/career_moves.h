@@ -87,6 +87,13 @@ enum class Move : uint8_t {
 void use_career_moves(script::Struct* entry, uint32_t career);
 void drop_career_moves();
 
+// (round CAREERCAS) Whether the running career's game's Create-a-Skater set is in use: its entry's `cas_set=<global>`
+// (make_menu_level's menu_level/career_cas.ts - the source game's part lists, body shapes and bone groups, the pros'
+// appearances and master_skater_list, its models and textures in the overlay), installed over THUG2's globals of the
+// same names as the trick set is and given back with it. THUG2's model builder and CAS menus read those globals, so the
+// skater is built from its game's parts; the roster's templates are made from its master_skater_list
+// (career_profile.h use_career_roster).
+[[nodiscard]] bool cas_set_in_use();
 // The career's trick set's name (its entry's trick_set), 0 without one.
 [[nodiscard]] uint32_t trick_set_of(script::Struct* entry);
 

@@ -19,6 +19,7 @@
 // sio/device.cpp's get_menu_port reads, 0x00553E90). One instance, made by Create (0x0057C0D0) and released by Release
 // (0x0057C120), counted, at 0x007CE4B4 / 0x007CE4B8.
 namespace script {
+class Array;
 class Struct;
 }
 namespace gfx {
@@ -181,6 +182,16 @@ public:
     // deletes it.
     static ProfileRoster* fabricate(bool create);
     static void get_release();
+
+    // NOT ORIGINAL - (round CAREERCAS) a ported career's own roster (career_profile.h use_career_roster): the templates
+    // and the profiles in use set aside whole, and the career's made from `list` (its game's master_skater_list, each
+    // entry a template as init_pro_skaters makes them); the first player's profile the first template, the second's a
+    // copy of the second. exchange_rosters swaps the two (THUG2's in place for a THUG2 save while the career runs);
+    // return_roster deletes the career's and puts THUG2's back. Nothing happens without a lent roster.
+    void lend_roster(script::Array* list);
+    void exchange_rosters();
+    void return_roster();
+    [[nodiscard]] bool roster_lent() const;
 
     // The fields other code reads and sets.
     ProfileTable& templates() { return templates_; }

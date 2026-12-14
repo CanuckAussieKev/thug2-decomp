@@ -54,5 +54,15 @@ void set_qb_standalone_hook(QbStandaloneHook hook);
 // Whether one is set (an unpacked game: a file with no .qb may still be defined - NodeTableResource::read_in).
 bool has_qb_standalone_hook();
 void replace_symbol_for_definition(SymbolTableEntry* existing, bool temporary);
+// NOT ORIGINAL (round CAREERCAS2) - names whose global a file may not define again: a ported career's sets lend the
+// game's globals of their names their own values while the career runs (game/skate/career_moves.h - the trick set, the
+// skater layer's scripts (round BATCH13: one list, one hold), the Create-a-Skater set), and a file loaded meanwhile -
+// THUG2's Create-a-Skater screens' mainmenu_cas.qb with its edit_skater_head_options..., a level's script of a layer
+// name - keeps the career's (its definition read and dropped). The game sets the hook; none: every definition goes in, as the original.
+using DefinitionHeldHook = bool (*)(uint32_t name);
+void set_definition_held_hook(DefinitionHeldHook hook);
+bool definition_held(uint32_t name);
+// A held name's definition from `filename` dropped: said once in the log per name and file.
+void note_definition_held(uint32_t name, const char* filename);
 
 } // namespace script

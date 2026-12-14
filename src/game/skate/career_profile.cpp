@@ -38,6 +38,7 @@ const uint32_t kFaceTexture = name_hash("FaceTexture");
 const uint32_t kInfo = name_hash("info");
 const uint32_t kSkater = name_hash("skater");
 const uint32_t kName = name_hash("name");
+const uint32_t kMasterSkaterList = name_hash("master_skater_list");
 const uint32_t kTrickMapping = name_hash("trick_mapping");
 const uint32_t kSpecials = name_hash("specials");
 const uint32_t kTrickSlot = name_hash("trickslot"); // a special slot's key combo
@@ -365,6 +366,40 @@ int read_record(script::Struct* record)
         put_layer_infos(layers);
     }
     return read;
+}
+
+void use_career_roster()
+{
+    objects::ProfileRoster* profiles = roster();
+    if (profiles == nullptr || !ported_career::cas_set_in_use() || profiles->roster_lent()) {
+        return;
+    }
+    script::Array* list = script::fetch_list(kMasterSkaterList);
+    profiles->lend_roster(list);
+    get_log("skater profile: the career's roster in use (%d skaters of its master_skater_list), THUG2's %s",
+            profiles->templates().num(), profiles->roster_lent() ? "set aside" : "kept - ERROR, its list is short");
+}
+
+void thug2_roster_in_place(bool thug2)
+{
+    objects::ProfileRoster* profiles = roster();
+    static bool thug2_in_place = false;
+    if (profiles == nullptr || !profiles->roster_lent() || thug2_in_place == thug2) {
+        return;
+    }
+    profiles->exchange_rosters();
+    thug2_in_place = thug2;
+}
+
+void drop_career_roster()
+{
+    objects::ProfileRoster* profiles = roster();
+    if (profiles == nullptr || !profiles->roster_lent()) {
+        return;
+    }
+    thug2_roster_in_place(false); // (the career's in place: it is the one deleted)
+    profiles->return_roster();
+    get_log("skater profile: THUG2's roster back (%d skaters)", profiles->templates().num());
 }
 
 void make_new()

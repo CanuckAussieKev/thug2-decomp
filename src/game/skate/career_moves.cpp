@@ -32,6 +32,7 @@ const uint32_t kMoves = name_hash("moves");
 const uint32_t kTrickSet = name_hash("trick_set");
 const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
 const uint32_t kSkaterLayer = name_hash("skater_layer");
+const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kSwitches = name_hash("switches");
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
@@ -40,8 +41,11 @@ const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
     "point_rail", "focus",         "projectile", "pressure",      "created_trick",
 };
 
-// A global the trick set put in THUG2's place: the set's field (its value lent to the symbol), the symbol, and THUG2's
-// set aside (null where THUG2 had none).
+// A global a career's set put in THUG2's place: the set's field (its value lent to the symbol; null for a skater-layer
+// script, whose code is lent from the set's script), the symbol, and THUG2's set aside (null where THUG2 had none).
+// (round BATCH13) One list for the trick set, the skater layer and the Create-a-Skater set: every name in it is held
+// (script/load.h definition_held), so a file loaded while the career runs - a level's script of a layer name, THUG2's
+// CAS screens' option lists - keeps the career's; all given back together, in the reverse order.
 struct Installed {
     script::Component* field{};
     script::SymbolTableEntry* career{};
@@ -58,13 +62,14 @@ struct State {
     std::vector<uint32_t> forced_moves;
     std::vector<bool> forced_logged;
     uint32_t trick_set{};
+    uint32_t cas_set{}; // (round CAREERCAS) its game's Create-a-Skater set in use (0: THUG2's)
     std::vector<Installed> installed;
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
-    // (round CAREERSKATER) the source game's skater scripts installed over THUG2's of their names: the symbol made of the
-    // set's script (its code lent), and THUG2's set aside
-    std::vector<Installed> layer;
+    // (round CAREERCAS2) every installed global's name: a file loaded while the career runs keeps the career's value
+    // (script/load.h definition_held - THUG2's CAS screens' mainmenu_cas.qb defines edit_skater_head_options...)
+    std::unordered_set<uint32_t> held;
 };
 
 State& state()
@@ -77,30 +82,50 @@ State& state()
 // field's value is lent to its symbol as it is (as a .qb's global is made, script/load.cpp parse_symbol_definition) and
 // given back at the end - not copied: a copy (duplicate_component) keeps one of a structure's repeated flags, and a
 // trigger names its buttons as flags - {TripleInOrder Up Up Triangle 400} would lose an Up.
-void install_trick_set(script::Struct* set)
+// (round CAREERCAS) `tricks`: the trick set's - its names the career's tricks (career_has_trick); the Create-a-Skater
+// set's globals are put in place the same way, not tricks.
+bool held_by_career(uint32_t name) { return state().held.contains(name); }
+
+// (round BATCH13) A name put in the career's hands: THUG2's symbol of it taken out of the table and kept, a new one made
+// for the career's value or code, the name held against later definitions. `field`: see Installed.
+script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, int& replaced)
+{
+    State& s = state();
+    script::set_definition_held_hook(&held_by_career);
+    script::SymbolTableEntry* thug2 = script::find_symbol(name);
+    if (thug2) {
+        script::unlink_symbol(thug2);
+        ++replaced;
+    }
+    script::SymbolTableEntry* mine = script::create_symbol(name);
+    s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
+    s.held.insert(name);
+    return mine;
+}
+
+void install_set(script::Struct* set, bool tricks)
 {
     State& s = state();
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
     int replaced = 0;
+    int installed = 0;
     for (script::Component* field = set->step_to_entry(nullptr); field; field = set->step_to_entry(field)) {
         if (field->name == 0U) {
             continue;
         }
-        script::SymbolTableEntry* thug2 = script::find_symbol(field->name);
-        if (thug2) {
-            script::unlink_symbol(thug2);
-            ++replaced;
-        }
-        script::SymbolTableEntry* mine = script::create_symbol(field->name);
+        script::SymbolTableEntry* mine = put_in_place(field->name, field, replaced);
         mine->set_type(script::value_kind(*field));
         mine->value() = field->value;
         field->value.clear();
-        s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
-        s.set_names.insert(field->name);
+        if (tricks) {
+            s.set_names.insert(field->name);
+        }
+        ++installed;
     }
     memory::leave_heap_scope();
-    get_log("career moves: the career's trick set %s in use (%zu globals, %d of them THUG2's set aside)",
-            script::find_checksum_name_or_unknown(s.trick_set), s.installed.size(), replaced);
+    get_log("career moves: the career's %s %s in use (%d globals, %d of them THUG2's set aside)",
+            tricks ? "trick set" : "Create-a-Skater set",
+            script::find_checksum_name_or_unknown(tricks ? s.trick_set : s.cas_set), installed, replaced);
 }
 
 // (round CAREERTRICKS) THUG2's trick structures the set has none of (the entry's trick_set_lacks: a list make_menu_level
@@ -127,9 +152,9 @@ void set_aside_lacked(script::Array* lacks)
 // calling it begun again (restart_changed_scripts: the new symbols are marked new).
 void install_skater_layer(script::Struct* layer)
 {
-    State& s = state();
     script::ScriptStore* cache = script::script_store_instance();
     int replaced = 0;
+    int installed = 0;
     int missing = 0;
     for (script::Component* field = layer->step_to_entry(nullptr); field; field = layer->step_to_entry(field)) {
         uint32_t own_name = 0;
@@ -141,57 +166,25 @@ void install_skater_layer(script::Struct* layer)
             ++missing;
             continue;
         }
-        script::SymbolTableEntry* thug2 = script::find_symbol(field->name);
-        if (thug2) {
-            script::unlink_symbol(thug2);
-            ++replaced;
-        }
-        script::SymbolTableEntry* mine = script::create_symbol(field->name);
+        script::SymbolTableEntry* mine = put_in_place(field->name, nullptr, replaced);
         mine->set_type(script::QbValueKind::kScriptBody);
         mine->value().set_code(own->value().code());
-        s.layer.push_back({.field = nullptr, .career = mine, .thug2 = thug2});
+        ++installed;
         if (cache) {
             script::remove_from_script_cache(field->name);
         }
     }
     script::restart_changed_scripts();
-    get_log("career moves: its game's skater layer in use (%zu scripts, %d of them THUG2's set aside)%s", s.layer.size(),
+    get_log("career moves: its game's skater layer in use (%d scripts, %d of them THUG2's set aside)%s", installed,
             replaced, missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
 }
 
-// (round CAREERSKATER) The skater layer's symbols removed (their code is the set's scripts': not freed) and THUG2's
-// scripts linked in again, the scripts running or calling them begun again.
-void remove_skater_layer()
-{
-    State& s = state();
-    if (s.layer.empty()) {
-        return;
-    }
-    script::ScriptStore* cache = script::script_store_instance();
-    for (auto it = s.layer.rbegin(); it != s.layer.rend(); ++it) {
-        const uint32_t name = it->career->name_value();
-        it->career->value().clear();
-        it->career->set_type(script::QbValueKind::kInteger); // (the code is the set's script's)
-        script::clean_up_and_remove_symbol(it->career);
-        if (it->thug2) {
-            script::link_symbol(it->thug2);
-            it->thug2->unknown0() |= 1U; // (new again: restart_changed_scripts begins its callers again)
-        }
-        if (cache) {
-            script::remove_from_script_cache(name);
-        }
-    }
-    script::restart_changed_scripts();
-    get_log("career moves: THUG2's skater scripts back (%zu)", s.layer.size());
-    s.layer.clear();
-}
-
-// The trick set's globals removed (their values given back to the set's fields) and THUG2's linked in again, in the
-// reverse order.
+// Every installed global removed - a set's value given back to its field, a layer script's code (the set's script's)
+// let go unfreed - and THUG2's linked in again, in the reverse order; the scripts running or calling a layer name begun
+// again with THUG2's script (marked new for restart_changed_scripts).
 void remove_trick_set()
 {
     State& s = state();
-    remove_skater_layer();
     for (auto it = s.set_aside.rbegin(); it != s.set_aside.rend(); ++it) {
         script::link_symbol(*it);
     }
@@ -199,18 +192,40 @@ void remove_trick_set()
     if (s.installed.empty()) {
         return;
     }
+    script::ScriptStore* cache = script::script_store_instance();
+    size_t globals = 0;
+    size_t scripts = 0;
     for (auto it = s.installed.rbegin(); it != s.installed.rend(); ++it) {
-        it->field->value = it->career->value();
+        const uint32_t name = it->career->name_value();
+        if (it->field) {
+            it->field->value = it->career->value();
+            ++globals;
+        } else {
+            ++scripts;
+        }
         it->career->value().clear();
         it->career->set_type(script::QbValueKind::kInteger); // (nothing of its own left to free)
         script::clean_up_and_remove_symbol(it->career);
         if (it->thug2) {
             script::link_symbol(it->thug2);
         }
+        if (it->field == nullptr) {
+            if (it->thug2) {
+                it->thug2->unknown0() |= 1U; // (new again: restart_changed_scripts begins its callers again)
+            }
+            if (cache) {
+                script::remove_from_script_cache(name);
+            }
+        }
     }
-    get_log("career moves: THUG2's tricks back (%zu globals)", s.installed.size());
+    if (scripts != 0U) {
+        script::restart_changed_scripts();
+        get_log("career moves: THUG2's skater scripts back (%zu)", scripts);
+    }
+    get_log("career moves: THUG2's tricks%s back (%zu globals)", s.cas_set != 0U ? " and Create-a-Skater" : "", globals);
     s.installed.clear();
     s.set_names.clear();
+    s.held.clear();
 }
 
 } // namespace
@@ -321,7 +336,7 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     if (s.trick_set != 0U) {
         script::Struct* set = script::read_sub_struct(s.trick_set);
         if (set) {
-            install_trick_set(set);
+            install_set(set, true);
             uint32_t lacks_name = 0;
             entry->read_hash_value(kTrickSetLacks, &lacks_name, 0);
             script::Array* lacks = lacks_name != 0U ? script::fetch_list(lacks_name) : nullptr;
@@ -339,7 +354,21 @@ void use_career_moves(script::Struct* entry, uint32_t career)
                     script::find_checksum_name_or_unknown(s.trick_set));
         }
     }
+    // (round CAREERCAS) its game's Create-a-Skater: its parts, body shapes, pros' looks and roster in THUG2's place (the
+    // roster's templates follow: career_profile::use_career_roster)
+    uint32_t cas = 0;
+    if (entry != nullptr && entry->read_hash_value(kCasSet, &cas, 0) && cas != 0U) {
+        if (script::Struct* set = script::read_sub_struct(cas)) {
+            s.cas_set = cas;
+            install_set(set, false);
+        } else {
+            get_log("career moves: ERROR - the career's Create-a-Skater set %s isn't loaded - THUG2's",
+                    script::find_checksum_name_or_unknown(cas));
+        }
+    }
 }
+
+bool cas_set_in_use() { return state().cas_set != 0U; }
 
 void drop_career_moves()
 {
@@ -352,6 +381,7 @@ void drop_career_moves()
     s.forced_moves.clear();
     s.forced_logged.clear();
     s.trick_set = 0;
+    s.cas_set = 0;
 }
 
 } // namespace ported_career
