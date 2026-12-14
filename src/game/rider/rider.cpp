@@ -1269,18 +1269,21 @@ void Rider::prepare_all(RiderIdentity* profile)
     add_rigid_body_pusher(this);
     // Its controls' tag (a custom skater's own, if it has one) and sticker.
     script::Struct* info = profile->details_params();
+    // NOT ORIGINAL (round CAREERCAS2): a roster without tag pictures - a ported career's game's (THPS4's had no
+    // tagging; its master_skater_list names none) - leaves the component's own tag; the original asserted and loaded a
+    // null name
     const char* tag = nullptr;
-    info->fetch_text(kTagTexture, &tag, 1); // tag_texture
+    const bool has_tag = info->fetch_text(kTagTexture, &tag, 0); // tag_texture
     ObjectModule* controls = fetch_module(kTagging);
     if (traits_.label() == kCustomSkater) {
         int has_custom_tag = 0;
-        info->fetch_int_value(kHasCustomTag, &has_custom_tag, 1);
+        info->fetch_int_value(kHasCustomTag, &has_custom_tag, 0);
         if (has_custom_tag != 0) {
             core::down_cast<TaggingComponent>(controls)->apply_custom_tag_texture();
-        } else {
+        } else if (has_tag) {
             core::down_cast<TaggingComponent>(controls)->set_graffiti_texture(tag);
         }
-    } else {
+    } else if (has_tag) {
         core::down_cast<TaggingComponent>(controls)->set_graffiti_texture(tag);
     }
     const char* sticker = nullptr;

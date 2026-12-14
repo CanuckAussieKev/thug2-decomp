@@ -17,6 +17,7 @@
 #include "engine/memory/mem.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/load.h"
 #include "engine/script/qb.h"
 #include "game/skate/career_rules.h"
 #include "platform/run_log.h"
@@ -62,6 +63,9 @@ struct State {
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
+    // (round CAREERCAS2) every installed global's name: a file loaded while the career runs keeps the career's value
+    // (script/load.h definition_held - THUG2's CAS screens' mainmenu_cas.qb defines edit_skater_head_options...)
+    std::unordered_set<uint32_t> held;
 };
 
 State& state()
@@ -76,9 +80,12 @@ State& state()
 // trigger names its buttons as flags - {TripleInOrder Up Up Triangle 400} would lose an Up.
 // (round CAREERCAS) `tricks`: the trick set's - its names the career's tricks (career_has_trick); the Create-a-Skater
 // set's globals are put in place the same way, not tricks.
+bool held_by_career(uint32_t name) { return state().held.contains(name); }
+
 void install_set(script::Struct* set, bool tricks)
 {
     State& s = state();
+    script::set_definition_held_hook(&held_by_career);
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
     int replaced = 0;
     int installed = 0;
@@ -96,6 +103,7 @@ void install_set(script::Struct* set, bool tricks)
         mine->value() = field->value;
         field->value.clear();
         s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
+        s.held.insert(field->name);
         if (tricks) {
             s.set_names.insert(field->name);
         }
@@ -148,6 +156,7 @@ void remove_trick_set()
             s.installed.size());
     s.installed.clear();
     s.set_names.clear();
+    s.held.clear();
 }
 
 } // namespace

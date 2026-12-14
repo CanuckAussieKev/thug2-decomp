@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -26,6 +27,7 @@
 #include "engine/script/tokens.h"
 #include "engine/util/lzss.h"
 #include "formats/byte_stream.h"
+#include "platform/run_log.h"
 #include "engine/sys/game_config.h"
 #include "base/core/ints.h"
 #include "base/core/checked_index.h"
@@ -103,6 +105,24 @@ bool has_qb_standalone_hook() { return qb_standalone_hook() != nullptr; }
 void replace_symbol_for_definition(SymbolTableEntry* existing, bool temporary)
 {
     get_replace(existing, temporary ? 1 : 0);
+}
+
+namespace {
+DefinitionHeldHook& definition_held_hook()
+{
+    static DefinitionHeldHook hook = nullptr;
+    return hook;
+}
+} // namespace
+void set_definition_held_hook(DefinitionHeldHook hook) { definition_held_hook() = hook; }
+bool definition_held(uint32_t name) { return definition_held_hook() != nullptr && definition_held_hook()(name); }
+void note_definition_held(uint32_t name, const char* filename)
+{
+    static std::unordered_set<uint64_t> said;
+    if (said.insert((static_cast<uint64_t>(name) << 32U) | checksums::hash_from_text(filename)).second) {
+        get_log("script: %s's %s kept - a ported career's set holds it (the file's definition dropped)", filename,
+                find_checksum_name_or_unknown(name));
+    }
 }
 
 // 0x00472240
@@ -228,6 +248,15 @@ void read_qb_file(const char* filename, std::span<const uint8_t> file, int /*unu
             cursor = skip_newline_tokens(cursor + kTokenWithWordBytes);
             cursor = skip_newline_tokens(cursor + 1); // (past the '=')
             SymbolTableEntry* existing = find_symbol(name);
+            if (existing && definition_held(name)) {
+                // NOT ORIGINAL (round CAREERCAS2): the career's value stays - the definition read into a symbol of no
+                // other use and removed
+                constexpr uint32_t kDroppedDefinition = 0x5A1D0C3EU; // (no name of the game's)
+                cursor = parse_symbol_definition(cursor, kDroppedDefinition, filename);
+                clean_up_and_remove_symbol(find_symbol(kDroppedDefinition));
+                note_definition_held(name, filename);
+                break;
+            }
             if (existing) {
                 get_replace(existing, static_cast<int>(temporary));
             }

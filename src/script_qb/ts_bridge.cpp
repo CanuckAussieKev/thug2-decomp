@@ -762,6 +762,13 @@ JSValue native_define_global(JSContext* c, JSValueConst /*self*/, int /*argc*/, 
         free_component(value);
         return throw_error(c, error);
     }
+    if (find_symbol(name) && definition_held(name)) { // NOT ORIGINAL (round CAREERCAS2): a career's set holds it
+        set_value_kind(*value, kind);
+        release_component(value);
+        free_component(value);
+        note_definition_held(name, engine().loading_file.c_str());
+        return JS_UNDEFINED;
+    }
     define_global(name, kind, value->value);
     free_component(value);
     return JS_UNDEFINED;
