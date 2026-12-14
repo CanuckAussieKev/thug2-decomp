@@ -34,6 +34,7 @@ import {
     SKATER_LAYER_FILES,
     TRIGGER_VALUES,
 } from "./pipeline/menu_level/career_tricks.ts";
+import { loadScriptName } from "./pipeline/thps4_skater/own_skeleton.ts";
 
 const cs = qb.checksum;
 const NAME = cs("name");
@@ -250,9 +251,12 @@ export function inventory(input: InventoryInput): TrickInventory {
     if (Array.isArray(lk)) for (const x of lk) if (x instanceof Name) lacked.add(x.value);
 
     // the career's clips (its load script's LoadAnim descChecksums) and the source skater set's
+    // (round BATCH15) or, when the career's skater is on its game's own skeleton (round T4CAS3), that skeleton's load
+    // script (own_skeleton.ts loadScriptName): its clips keep their own names, no per-career prefix
     const loaded = new Set<number>();
     const DESC = cs("descChecksum");
-    for (const line of levels.scripts.get(cs(loadScript(id))) ?? [])
+    const ownLoad = levels.scripts.get(cs(loadScriptName(id)));
+    for (const line of [...(levels.scripts.get(cs(loadScript(id))) ?? []), ...(ownLoad ?? [])])
         for (let i = 0; i + 2 < line.length; i++)
             if (line[i]![0] === 0x16 && line[i]![1].readUInt32LE(0) === DESC && line[i + 2]![0] === 0x16)
                 loaded.add(line[i + 2]![1].readUInt32LE(0));
@@ -425,7 +429,7 @@ export function inventory(input: InventoryInput): TrickInventory {
                 out.noSourceClip.push(nameOf(a));
                 continue;
             }
-            const own = cs(animName(id, nameOf(a)));
+            const own = ownLoad ? a : cs(animName(id, nameOf(a)));
             if (careerAnims.has(own) && loaded.has(own)) out.own++;
             else if (careerAnims.has(a) && !loaded.has(own)) out.unloaded.push(nameOf(a));
             else out.notOwn.push(nameOf(a));
