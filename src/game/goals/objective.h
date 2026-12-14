@@ -186,6 +186,9 @@ public:
     // NOT ORIGINAL (round GOALOUTRO): its own lock taken off, nothing run (round PROGOALS: a ported career's goal tier
     // opened at the level's load - ported_career::open_goal_tiers; the level's start initializes it).
     void drop_lock() { flag_bits_ &= ~Objective::Flags::kLocked; }
+    // NOT ORIGINAL (round PERSKATER): locked again - a ported career's tier goal its rules no longer open
+    // (ported_career::open_goal_tiers: another skater chosen, a file from before the tiers' rules).
+    void set_lock() { flag_bits_ |= Objective::Flags::kLocked; }
     // 0x00554250 / 0x00554260 / 0x00554270: the Graffiti, special and tetris flags.
     bool is_graffiti();
     bool is_special();
