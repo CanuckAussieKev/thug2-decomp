@@ -273,6 +273,10 @@ void read_qb_file(const char* filename, std::span<const uint8_t> file, int /*unu
             const std::span<const uint8_t> code = code_between(start, cursor);
             const uint32_t checksum = calculate_script_checksum(start);
             SymbolTableEntry* existing = find_symbol(name);
+            if (existing && definition_held(name)) { // NOT ORIGINAL (round CAREERCAS2): the career's script stays
+                note_definition_held(name, filename);
+                break;
+            }
             if (existing) {
                 // (an unchanged script is left as it is)
                 if (existing->type() == QbValueKind::kScriptBody &&
