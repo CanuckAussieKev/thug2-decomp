@@ -111,6 +111,9 @@ constexpr auto kBakes = std::to_array<Bake>({
     {.face = Face::kBody, .css = 14.0F},
     {.face = Face::kMono, .css = 20.0F},
     {.face = Face::kBody, .css = 48.0F}, // (the restyled keyboard's keys and the text typed)
+    // (round FONT3: the menu items' two sizes in the skin's own face - never a career's bitmap font)
+    {.face = Face::kDisplay, .css = kMainType, .skin_only = true},
+    {.face = Face::kDisplay, .css = kLevelType, .skin_only = true},
 });
 constexpr int kBakeCount = static_cast<int>(sizeof(kBakes) / sizeof(core::at(kBakes, 0)));
 
@@ -131,6 +134,8 @@ struct Baked {
     ImFont* font = nullptr;
     Face face = Face::kBody;
     float em_px_ = 0.0F; // the em in window px it was baked for
+    bool skin_only_ = false; // (a bake for skin_face roles)
+    bool bitmap_ = false;    // (a career's bitmap glyphs were added to it)
 };
 // NOT ORIGINAL grouping - new_frontend_draw.cpp's state (were globals). Made on first use, never destroyed
 // (new_frontend_draw_state()).
@@ -184,11 +189,15 @@ uint32_t be32(std::span<const uint8_t> bytes)
            core::at(bytes, 2) << kBitsPerByte | core::at(bytes, 3);
 }
 
-const Baked* font_for(Face face, float css)
+const Baked* font_for(Face face, float css, bool skin_face = false)
 {
     const Baked* best = nullptr;
     for (const Baked& baked : new_frontend_draw_state().baked_) {
         if (!baked.font || baked.face != face) {
+            continue;
+        }
+        // (round FONT3: a skin_face role takes the bakes without bitmap glyphs, the others the bakes made for them)
+        if (skin_face ? baked.bitmap_ : baked.skin_only_) {
             continue;
         }
         // (the smallest bake at least as large, else the largest)
@@ -205,10 +214,10 @@ const Baked* font_for(Face face, float css)
         }
     }
     if (!best && face != Face::kBody) {
-        return font_for(Face::kBody, css); // (a face that couldn't load: the body's)
+        return font_for(Face::kBody, css, skin_face); // (a face that couldn't load: the body's)
     }
     if (!best && face != Face::kMono) {
-        return font_for(Face::kMono, css);
+        return font_for(Face::kMono, css, skin_face);
     }
     return best;
 }
@@ -235,7 +244,7 @@ struct Gauges {
 };
 Gauges metrics_of(const Style& style, const TickCycle& frame)
 {
-    Gauges gauges = {.baked = font_for(style.face, style.css), .k = 1.0F, .x_scale_ = 1.0F, .bold_px_ = 0.0F};
+    Gauges gauges = {.baked = font_for(style.face, style.css, style.skin_face), .k = 1.0F, .x_scale_ = 1.0F, .bold_px_ = 0.0F};
     if (gauges.baked) {
         gauges.k = frame.current_s(style.css) / gauges.baked->em_px_;
     }
@@ -318,7 +327,7 @@ void draw_text(ImDrawList* dl, const Style& style, const TickCycle& frame, maths
 // The baseline of a line box at window y `top` for the style at `lineHeight` (a multiple of its size).
 float datum(const Style& style, const TickCycle& frame, float top, float line_height)
 {
-    const Baked* baked = font_for(style.face, style.css);
+    const Baked* baked = font_for(style.face, style.css, style.skin_face);
     const FaceLayout& data = data_of(baked ? baked->face : style.face);
     return top + frame.current_s(baseline_in_line(data.ascent, data.descent, style.css, line_height));
 }
@@ -737,7 +746,7 @@ bool build_fonts(const FontFiles& files, float scale)
             ImFontConfig fallback;
             fallback.SizePixels = em;
             text::format_to(fallback.Name, "fe %d %.0f built-in", static_cast<int>(core::at(kBakes, i).face), core::at(kBakes, i).css);
-            core::at(new_frontend_draw_state().baked_, i) = {.font = atlas->AddFontDefault(&fallback), .face = core::at(kBakes, i).face, .em_px_ = em};
+            core::at(new_frontend_draw_state().baked_, i) = {.font = atlas->AddFontDefault(&fallback), .face = core::at(kBakes, i).face, .em_px_ = em, .skin_only_ = core::at(kBakes, i).skin_only};
             continue;
         }
         ImFontConfig config;
@@ -752,7 +761,7 @@ bool build_fonts(const FontFiles& files, float scale)
         ImFont* font =
             atlas->AddFontFromMemoryTTF(face.file.data(), static_cast<int>(face.file.size()), pixel_height, &config,
                                         core::at(kBakes, i).face == Face::kDisplay ? kDisplayRanges.data() : kTextRanges.data());
-        core::at(new_frontend_draw_state().baked_, i) = {.font = font, .face = core::at(kBakes, i).face, .em_px_ = em};
+        core::at(new_frontend_draw_state().baked_, i) = {.font = font, .face = core::at(kBakes, i).face, .em_px_ = em, .skin_only_ = core::at(kBakes, i).skin_only};
     }
     // (round UISKATER: a career's bitmap fonts - each glyph a room of its own in the atlas, added to the display /
     // body bakes after their own glyphs: a character it has is drawn from it, any other from the face. Sized to the
@@ -771,7 +780,7 @@ bool build_fonts(const FontFiles& files, float scale)
         const Face face = core::at(kBakes, i).face;
         const std::optional<BitmapFont>& bitmap = core::at(bitmaps, face == Face::kDisplay ? 0 : 1);
         ImFont* font = core::at(new_frontend_draw_state().baked_, i).font;
-        if (face == Face::kMono || !bitmap || bitmap->height <= 0 || font == nullptr) {
+        if (face == Face::kMono || !bitmap || bitmap->height <= 0 || font == nullptr || core::at(kBakes, i).skin_only) {
             continue;
         }
         const FaceLayout& layout = core::at(stored_faces(), static_cast<int>(face));
@@ -786,6 +795,7 @@ bool build_fonts(const FontFiles& files, float scale)
                 continue;
             }
         }
+        core::at(new_frontend_draw_state().baked_, i).bitmap_ = true;
         const float em = core::at(new_frontend_draw_state().baked_, i).em_px_;
         const float k = bitmap->cap > 0 ? em * layout.cap_height / static_cast<float>(bitmap->cap)
                                         : em * (layout.ascent - layout.descent) / static_cast<float>(bitmap->height);

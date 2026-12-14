@@ -3,9 +3,11 @@
 #include "game/rider/jump_log.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 
+#include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "engine/objects/control_pad.h"
 #include "engine/objects/entity.h"
@@ -107,7 +109,32 @@ std::string snapshot(SkaterPhysicsModule* skater)
         static_cast<int>(input->input_events()), static_cast<int>(objects::PadInputModule::is_input_blocked()),
         handlers_of(object).c_str());
 }
+// (round PHYS5) A row's heading about the world's up, degrees (0: +z).
+int heading_of(const maths::Vec4& row) { return static_cast<int>(std::lround(std::atan2(row.x, row.z) * 57.29577951308232)); }
+
+// (round PHYS5) The skater's orientation this frame: the object's facing, the core physics' display matrix's, the drawn
+// matrix's, the velocity's heading and how much of it is along the facing, and the flip.
+std::string orientation(SkaterPhysicsModule* skater)
+{
+    const objects::GameEntity* object = skater->entity();
+    const maths::Vec4& v = object->vel();
+    const maths::Vec4& at = core::at(object->basis_frame().row, 2);
+    const float speed = std::sqrt((v.x * v.x) + (v.y * v.y) + (v.z * v.z));
+    const float along = speed > 0.0F ? ((v.x * at.x) + (v.y * at.y) + (v.z * at.z)) / speed : 0.0F;
+    return text::format("facing=%d display=%d drawn=%d vel=%d speed=%.0f along=%+.2f flipped=%d state=%s",
+                        heading_of(at), heading_of(core::at(skater->display_matrix().row, 2)),
+                        heading_of(core::at(object->display_matrix().row, 2)), heading_of(v), speed, along,
+                        static_cast<int>(skater->state()->is_on(PoseFlag::kFlipped) != 0U),
+                        state_name(skater->state()->cur_phase()));
+}
 } // namespace
+
+void turned_round(SkaterPhysicsModule* skater, const char* how)
+{
+    if (log::on()) {
+        log::line(text::format("turned round (rolling backwards, %s): %s", how, orientation(skater).c_str()));
+    }
+}
 
 void end_frame(SkaterPhysicsModule* skater)
 {
@@ -132,6 +159,13 @@ void end_frame(SkaterPhysicsModule* skater)
         log::line(text::format("skater %s: %s", crouched ? "CROUCH begins" : "CROUCH ends", snapshot(skater).c_str()));
     } else if (crouched && (state != before.state || mode != before.mode)) {
         log::line(text::format("skater state changes while crouched: %s", snapshot(skater).c_str()));
+    }
+    // (round PHYS5) A landing opens the window: the scripts that take over and the orientation each frame.
+    if (state == 0 && before.state == 1) {
+        log::open_window(skater->entity()->ident(), "landed");
+    }
+    if (log::watching(skater->entity()->ident())) {
+        log::line(text::format("orientation %s", orientation(skater).c_str()));
     }
     before = {.crouched = crouched, .button_down = button_down, .state = state, .mode = mode};
 }

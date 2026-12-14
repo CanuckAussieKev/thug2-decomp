@@ -127,6 +127,9 @@ struct Style {
     bool upper = false;
     uint32_t colour = kPaper;
     float alpha = 1.0F;
+    // (round FONT3) the skin's own typeface whatever the size - never the career's bitmap font. A role whose size
+    // changes with its content (the menu items: 64, or 36 past seven rows) keeps one face by it.
+    bool skin_face = false;
 };
 
 float get_measure(const Style& style, const TickCycle& frame, const char* text);

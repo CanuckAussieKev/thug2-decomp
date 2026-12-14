@@ -152,6 +152,9 @@ public:
     uint32_t* plat_get_color(uint32_t* out) override;
     // 0x004B4970 (vtable slot 8): no colour.
     void wipe_tint() override;
+    // NOT ORIGINAL (round SKINDARK) - `other_geom`'s colour: its instance's (flag 4 and the RGBA) onto this one's instance,
+    // or each mesh's (flag 4 and its tint) onto this one's mesh of the same place.
+    void copy_tint_from(Geom* other_geom) override;
     // 0x004B49C0 (vtable slot 9): the colour of a material's pass (the instance's meshes'). Whether any was set.
     bool change_material_tint(uint32_t checksum, int pass, colour::Packed tint) override;
     // 0x004B4870 (vtable slot 11) / 0x004B4120 (vtable slot 12): the viewport mask (each mesh's +0x1B gets its byte);

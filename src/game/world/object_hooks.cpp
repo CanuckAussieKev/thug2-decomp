@@ -65,6 +65,8 @@ bool deck_turned(ObjectModule* flip_and_rotate)
     return core::down_cast<RiderSpinAndFlip>(flip_and_rotate)->deck_turned();
 }
 
+int pose_flip(ObjectModule* flip_and_rotate) { return core::down_cast<RiderSpinAndFlip>(flip_and_rotate)->pose_flip(); }
+
 void projectile_hit(ObjectModule* projectile) { core::down_cast<ShotImpactModule>(projectile)->mark_hit(); }
 
 void add_trick_object(uint32_t node_name, uint32_t cluster)
@@ -119,6 +121,7 @@ void install_game_hooks()
         .park_editor_state = &park_editor_state,
         .park_editor_camera = &park_editor_camera,
         .deck_turned = &deck_turned,
+        .pose_flip = &pose_flip,
         .projectile_hit = &projectile_hit,
         .add_trick_object = &add_trick_object,
         .walk = {.ladder_bottom = &ladder_bottom,

@@ -15,6 +15,7 @@
 #include "engine/script/param_struct.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/sys/game_clock.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "engine/objects/control_pad.h"
 #include "game/rider/skitch.h"
@@ -142,6 +143,16 @@ void RiderSpinAndFlip::get_flip()
         return;
     }
     apply_flip_to_anims();
+}
+
+// NOT ORIGINAL (round PHYS5): see the header.
+int RiderSpinAndFlip::pose_flip()
+{
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kFlipMirrorsPose)) {
+        return -1;
+    }
+    auto* state = core::down_cast<objects::RiderPoseState>(entity()->fetch_module(kSkaterState));
+    return state->flag(PoseFlag::kFlipped).on != 0U ? 1 : 0;
 }
 
 // 0x00511570

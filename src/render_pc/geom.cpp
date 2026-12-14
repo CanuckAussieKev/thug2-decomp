@@ -453,6 +453,29 @@ void PcGeom::wipe_tint()
     }
 }
 
+// NOT ORIGINAL (round SKINDARK)
+void PcGeom::copy_tint_from(Geom* other_geom)
+{
+    if (other_geom == nullptr || other_geom->kind() != GeomKind::kPc) {
+        return;
+    }
+    auto* from = core::down_cast<PcGeom>(other_geom);
+    if (instance_ && from->instance_) {
+        instance_->color() = from->instance_->color();
+        instance_->flags() = (instance_->flags() & ~4U) | (from->instance_->flags() & 4U);
+        return;
+    }
+    if (!meshes_ || !from->meshes_) {
+        return;
+    }
+    for (uint32_t i = 0; i < mesh_count_ && i < from->mesh_count_; ++i) {
+        MeshRef* mesh = core::at(mesh_run(), i);
+        MeshRef* other = core::at(from->mesh_run(), i);
+        mesh_tint(mesh) = mesh_tint(other);
+        mesh->flags() = (mesh->flags() & ~4U) | (other->flags() & 4U);
+    }
+}
+
 // 0x004B49C0
 bool PcGeom::change_material_tint(uint32_t checksum, int pass, colour::Packed tint)
 {

@@ -677,6 +677,40 @@ bool ModelWidget::source_geom_changes(uint32_t object, uint8_t* out)
     return true;
 }
 
+int ModelWidget::copy_geom_tints(uint32_t object)
+{
+    auto* entity = core::down_cast<objects::GameEntity>(objects::EntityHub::look_up_entity(object));
+    objects::ObjectModule* component = entity != nullptr ? entity->fetch_module(kModelModuleName) : nullptr;
+    render::RenderModel* source =
+        component != nullptr ? core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get() : nullptr;
+    if (source == nullptr) {
+        return 0;
+    }
+    int copied = 0;
+    for (int m = 0; m < model_total_; ++m) {
+        const ShapeMesh& model = core::at(models_, m);
+        objects::ObjectModule* own = model.object ? model.object->fetch_module(kModelModuleName) : nullptr;
+        render::RenderModel* mesh =
+            own != nullptr ? core::down_cast<objects::MeshInstanceModule>(own)->mesh_instance().get() : nullptr;
+        if (mesh == nullptr) {
+            continue;
+        }
+        // (the clone has the source's geoms in its order, each under its part's name: the geom of the same place, if
+        // its name agrees, else the one of that name)
+        for (int i = 0; i < source->fetch_geom_total(); ++i) {
+            const uint32_t part = source->fetch_part_label(i);
+            render::Geom* into = i < mesh->fetch_geom_total() && mesh->fetch_part_label(i) == part
+                                     ? mesh->fetch_geom(i)
+                                     : mesh->get_geom_by_name(part);
+            if (into != nullptr) {
+                into->copy_tint_from(source->fetch_geom(i));
+                ++copied;
+            }
+        }
+    }
+    return copied;
+}
+
 bool ModelWidget::seen_box(SeenBox* out) const
 {
     void* camera = viewport_camera(view_slot_);
