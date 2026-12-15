@@ -367,6 +367,9 @@ bool cfunc_can_replay_goal(script::Struct* params, script::Context context);   /
 bool cfunc_pick_replay_goal(script::Struct* params, script::Context context);  // PortedCareer_PickReplayGoal
 
 bool cfunc_add_cash(script::Struct* params, script::Context context);   // PortedCareer_AddCash
+// (round T4MINI) `amount` (> 0) added to the active career's cash (PortedCareer_AddCash's): saved, the HUD's cash
+// redrawn. False without a career. THPS4's minigames pay through it (goal_minigame.h).
+bool add_cash(int amount);
 bool cfunc_get_cash(script::Struct* params, script::Context context);   // PortedCareer_GetCash
 bool cfunc_spend_cash(script::Struct* params, script::Context context); // PortedCareer_SpendCash
 // (round PROGOALS) PortedCareer_CountWonGoal: a won goal of a tier that pays no spendable points counted - the total

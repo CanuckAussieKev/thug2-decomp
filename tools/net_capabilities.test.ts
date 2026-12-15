@@ -96,6 +96,18 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_StatFloor", // (reads a stat's floor into the script's own params)
     "PortedCareer_StatsToSet", // (a read of the points to set; clears the career's reminder once they're spent)
     "PortedCareer_StatNames", // (reads the stats screen's rows into the script's own params)
+    "PortedCareer_AddMinigameTime", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_BetAccepted", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_BetIsActive", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_BetOffered", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_BetRefused", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_CheckMinigameRecord", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_DeactivateAllMinigames", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_EndBetAttempt", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_InitializeAllMinigames", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_MoveBettingGuyNow", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_StartBetAttempt", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
+    "PortedCareer_WinBet", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
     "PreLoadStreamDone",
     "PrintSkaterStats",
     "PrintSkaterStats2",

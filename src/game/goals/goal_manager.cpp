@@ -814,7 +814,9 @@ int GoalManager::count_live_goals(bool all)
                               ? static_cast<Objective*>(active_goals_.get_node_at(i)->data())
                               : nullptr;
         Expects(goal != nullptr);
-        const bool counts = goal->is_online_objective() ? all : all || goal->is_operative();
+        // (round T4MINI: not a goal that doesn't count as running - THPS4's minigames, goal_minigame.h)
+        const bool counts =
+            goal->is_online_objective() ? all : all || (goal->is_operative() && goal->counts_as_running_goal());
         if (counts) {
             ++counted;
         }

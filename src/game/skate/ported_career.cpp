@@ -52,6 +52,7 @@
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
 #include "game/skate/career_profile.h"
+#include "game/goals/goal_minigame.h"
 #include "game/skate/career_hud.h"
 #include "game/skate/career_import.h"
 #include "game/skate/career_rewards.h"
@@ -1904,7 +1905,7 @@ bool goal_offer_held(uint32_t goal)
     goals::GoalManager* manager = goals::get_objective_board();
     for (int i = 0; i < manager->goals().num(); ++i) {
         goals::Objective* other = manager->goals().get_by_index(i);
-        if (other->is_operative() && other->get_objective_key() != goal) {
+        if (other->is_operative() && other->counts_as_running_goal() && other->get_objective_key() != goal) {
             return true;
         }
     }
@@ -2371,9 +2372,14 @@ bool cfunc_reset_level_goals(script::Struct* /*params*/, script::Context /*conte
 // ported_career_show_cash then redraws the HUD's cash.
 bool cfunc_add_cash(script::Struct* params, script::Context /*context*/)
 {
-    State& s = state();
     int amount = 0;
     params->fetch_int_value(0U, &amount, 1);
+    return add_cash(amount);
+}
+
+bool add_cash(int amount)
+{
+    State& s = state();
     if (s.career == 0U || amount <= 0) {
         return false;
     }
@@ -3499,6 +3505,20 @@ void register_script_functions()
         {.name = "PortedCareer_StatFloor", .function = &cfunc_stat_floor},
         {.name = "PortedCareer_StatsToSet", .function = &cfunc_stats_to_set},
         {.name = "IsGrind", .function = &cfunc_is_grind}, // (round CAREERSKATER2)
+        // (round T4MINI) THPS4's minigame and betting guy commands - goal_minigame.h
+        {.name = "PortedCareer_AwardMinigameCash", .function = &goals::cfunc_award_minigame_cash},
+        {.name = "PortedCareer_AddMinigameTime", .function = &goals::cfunc_add_minigame_time},
+        {.name = "PortedCareer_CheckMinigameRecord", .function = &goals::cfunc_check_minigame_record},
+        {.name = "PortedCareer_InitializeAllMinigames", .function = &goals::cfunc_initialize_all_minigames},
+        {.name = "PortedCareer_DeactivateAllMinigames", .function = &goals::cfunc_deactivate_all_minigames},
+        {.name = "PortedCareer_BetIsActive", .function = &goals::cfunc_bet_is_active},
+        {.name = "PortedCareer_BetOffered", .function = &goals::cfunc_bet_offered},
+        {.name = "PortedCareer_BetAccepted", .function = &goals::cfunc_bet_accepted},
+        {.name = "PortedCareer_BetRefused", .function = &goals::cfunc_bet_refused},
+        {.name = "PortedCareer_MoveBettingGuyNow", .function = &goals::cfunc_move_betting_guy_now},
+        {.name = "PortedCareer_WinBet", .function = &goals::cfunc_win_bet},
+        {.name = "PortedCareer_StartBetAttempt", .function = &goals::cfunc_start_bet_attempt},
+        {.name = "PortedCareer_EndBetAttempt", .function = &goals::cfunc_end_bet_attempt},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
