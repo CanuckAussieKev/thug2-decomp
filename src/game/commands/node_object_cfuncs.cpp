@@ -63,6 +63,7 @@
 #include "game/online/net_game_state.h"
 #include "engine/script/script_state.h"
 #include "engine/script/context.h"
+#include "platform/run_log.h"
 
 namespace {
 // A node command's missing-action marker (only whether an object has the id), the colour a node gets by default.
@@ -299,6 +300,9 @@ bool cfunc_center_camera(script::Struct* params, script::Context /*context*/)
 // objects. False for any other class (triggers too).
 bool create_from_node(script::Struct* node)
 {
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     const uint32_t name = level_nodes::get_node_name(node);
     if (skips_node(node)) {
         return true;
@@ -761,6 +765,9 @@ bool is_object_class(uint32_t node_class)
 bool set_node_hidden(uint32_t name, bool hide, int second_viewport)
 {
     script::Struct* node = level_nodes::fetch_vertex(name, true);
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     if (skips_node(node)) {
         return true;
     }
@@ -805,6 +812,9 @@ bool set_node_hidden(uint32_t name, bool hide, int second_viewport)
 bool node_is_alive(uint32_t name)
 {
     script::Struct* node = level_nodes::fetch_vertex(name, true);
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     uint32_t node_class = 0;
     node->read_hash_value(kClass, &node_class, 0);
     if (node_class == kClassClimbingNode || node_class == kClassRailNode) {
@@ -841,15 +851,25 @@ bool set_node_color(uint32_t name, script::Struct* params)
     const uint32_t rgba = (static_cast<uint32_t>(value) & 0xFF) | (static_cast<uint32_t>(value) >> 8 & 0xFF) << 8 |
                           (static_cast<uint32_t>(value) >> 16 & 0xFF) << 16 | 0x80U << 24;
     script::Struct* node = level_nodes::fetch_vertex(name, true);
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     uint32_t node_class = 0;
     node->read_hash_value(kClass, &node_class, 0);
     if (node_class == kClassLevelObject) {
         uint32_t object_name = 0;
         if (node->read_hash_value(kName, &object_name, 0)) {
             auto* object = core::down_cast<objects::GameEntity>(objects::ObjectHubBase::look_up_entity(object_name));
-            // (neither checked for null, as in the original)
-            core::down_cast<objects::MeshInstanceModule>(object->fetch_module(kMODEL))
-                ->change_tint(rgba); // "model"
+            // NOT ORIGINAL (round CAREERPLAY2) - checked: a level object's node whose object isn't made (killed, or
+            // never created) or has no model; the original read both through null
+            auto* model = object == nullptr
+                              ? nullptr
+                              : core::down_cast<objects::MeshInstanceModule>(object->fetch_module(kMODEL)); // "model"
+            if (model == nullptr) {
+                get_log("nodes: SetObjectColor - no object %08X with a model - nothing coloured", object_name);
+                return true;
+            }
+            model->change_tint(rgba);
         }
         return true;
     }
@@ -879,6 +899,9 @@ bool shatter_node(uint32_t name)
         return true;
     }
     script::Struct* node = level_nodes::fetch_vertex(name, true);
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     if (skips_node(node)) {
         return true;
     }
@@ -905,6 +928,9 @@ bool set_node_terrain(uint32_t name, script::Struct* params)
     uint32_t terrain = 0; // (unset in the original when missing - an asserted parameter)
     params->read_hash_value(kTerrain, &terrain, 1);
     script::Struct* node = level_nodes::fetch_vertex(name, true);
+    if (!node) { // NOT ORIGINAL (round CAREERPLAY2) - no node of the name (fetch_vertex logged it): nothing done
+        return false;
+    }
     uint32_t node_class = 0;
     node->read_hash_value(kClass, &node_class, 0);
     if (node_class != kClassLevelGeometry) {
@@ -927,7 +953,14 @@ bool node_command(checksums::Name node, int action, script::Context context, scr
 {
     const uint32_t name = node.value();
     online::Hub* game_net = online::net_game_state().online_hub();
-    if ((game_net->is_network_game() != 0) && skips_node(level_nodes::fetch_vertex(name, true))) {
+    // NOT ORIGINAL (round CAREERPLAY2) - a node command on a name the level's node arrays haven't: logged
+    // (fetch_vertex), nothing done - every action read the missing node as a node (the original's crash; THPS4's deck
+    // page's IsAlive / create / Hide of its shop's TRG_Deck_Main where the front end is up)
+    script::Struct* const node_struct = level_nodes::fetch_vertex(name, true);
+    if (!node_struct) {
+        return false;
+    }
+    if ((game_net->is_network_game() != 0) && skips_node(node_struct)) {
         return false;
     }
     int second_viewport = 0;
