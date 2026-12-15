@@ -51,6 +51,7 @@
 #include "game/rider/rider.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
+#include "game/skate/career_cas_file.h"
 #include "game/skate/career_profile.h"
 #include "game/skate/career_hud.h"
 #include "game/skate/career_import.h"
@@ -2251,6 +2252,75 @@ size_t import_other_skaters(const career_import::Imported& imported, int per_goa
 }
 } // namespace
 
+// (round T3LOAD) A saved skater file's part (career_cas_file.h) - the live skater's own career replaced by it: with
+// per-skater progress its goals won (rewards counted given, goal points per goal won), its own flags (the shared ones
+// kept), no cash; with per-skater stats its stats. Saved, the HUD told.
+void put_loaded_skater(const career_import::SkaterImport& part)
+{
+    static const uint32_t kPerGoal = name_hash("per_goal");
+    State& s = state();
+    if (s.career == 0U) {
+        return;
+    }
+    if (s.per.progress && part.career) {
+        int per_goal = 0;
+        career_entry(s.career)->fetch_int_value(kPerGoal, &per_goal, 0);
+        Progress progress;
+        progress.goals->append_structure_if_any(part.goals.get());
+        progress.beaten = part.goals_beaten;
+        progress.points = part.goals_beaten * per_goal;
+        progress.total_points = progress.points;
+        put(progress);
+        s.rewards.clear();
+        for (const auto& [goal, medal] : part.rewarded) {
+            s.rewards.put(goal, medal);
+        }
+        std::vector<uint32_t> own;
+        for (script::Component* flag = s.flags->step_to_entry(nullptr); flag; flag = s.flags->step_to_entry(flag)) {
+            if (flag->name != 0U && !shared_flag(flag->name)) {
+                own.push_back(flag->name);
+            }
+        }
+        for (const uint32_t flag : own) {
+            s.flags->erase_module(flag);
+        }
+        for (const uint32_t flag : part.flags) {
+            if (!shared_flag(flag)) {
+                s.flags->put_int(checksums::Name{flag}, 1);
+            }
+        }
+        s.cash = 0;
+    }
+    if (s.per.stats && s.own_stats && !part.stats->is_vacant()) {
+        put_skater_stats(part.stats.get(), false);
+        s.stats_to_set = false;
+    }
+    open_goal_tiers(false);
+    const std::string stats_now = s.own_stats ? "; stats " + stats_text(part.stats.get(), s.stats) : "";
+    get_log("ported career %08x: a saved skater's career in use - %d goals won, %zu flags%s", s.career,
+            part.goals_beaten, part.flags.size(), stats_now.c_str());
+    write_file();
+    modules::career_hud::refresh();
+}
+
+void live_skater_part(std::map<uint32_t, int>* won, script::Struct* flags, script::Struct* stats)
+{
+    State& s = state();
+    for (const auto& [goal, medal] : s.rewards.goals()) {
+        (*won)[goal] = medal;
+    }
+    for (script::Component* flag = s.flags->step_to_entry(nullptr); flag; flag = s.flags->step_to_entry(flag)) {
+        int value = 0;
+        if (flag->name != 0U && !shared_flag(flag->name) && s.flags->fetch_int_value(flag->name, &value, 0) &&
+            value != 0) {
+            flags->put_int(checksums::Name{flag->name}, 1);
+        }
+    }
+    if (s.own_stats) {
+        take_stats(stats, s.stats);
+    }
+}
+
 bool cfunc_can_import_save(script::Struct* params, script::Context /*context*/)
 {
     return !career_import::find_save(import_spec(career_param(params))).empty();
@@ -3499,6 +3569,10 @@ void register_script_functions()
         {.name = "PortedCareer_StatFloor", .function = &cfunc_stat_floor},
         {.name = "PortedCareer_StatsToSet", .function = &cfunc_stats_to_set},
         {.name = "IsGrind", .function = &cfunc_is_grind}, // (round CAREERSKATER2)
+        {.name = "PortedCareer_CasFiles", .function = &career_cas_file::cfunc_cas_files}, // (round T3LOAD)
+        {.name = "PortedCareer_CasFileExists", .function = &career_cas_file::cfunc_cas_file_exists},
+        {.name = "PortedCareer_SaveCas", .function = &career_cas_file::cfunc_save_cas},
+        {.name = "PortedCareer_LoadCas", .function = &career_cas_file::cfunc_load_cas},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

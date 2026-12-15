@@ -65,21 +65,25 @@ uint32_t written_since(const util::ByteWriter& out, size_t start)
     return static_cast<uint32_t>(out.position() - start);
 }
 
+// NOT ORIGINAL (round T3LOAD) - the name lists a write shortens names with while emit_into_buffer's NameLists overload
+// runs (another game's - THPS3's saves); null: the game's own.
+const NameLists* g_write_names = nullptr;
+
 // 0x00479840: the type byte and the name (shortened when the name is in one of the two arrays).
 void write_name_and_type(util::ByteWriter& out, StoredType stored, checksums::Name component)
 {
     const uint32_t name = component.value();
     const uint8_t type = core::to_underlying(stored);
-    Array* short_names = fetch_list(kShortNames);
-    for (int i = 0; i < ints::as_signed(short_names->extent()); ++i) {
+    Array* short_names = g_write_names != nullptr ? g_write_names->short_names : fetch_list(kShortNames);
+    for (int i = 0; short_names != nullptr && i < ints::as_signed(short_names->extent()); ++i) {
         if (short_names->fetch_part(i) == name) {
             out.u8(static_cast<uint8_t>(type | kShortNameFlag));
             out.u8(static_cast<uint8_t>(i));
             return;
         }
     }
-    Array* medium_names = fetch_list(kMediumNames);
-    for (int i = 0; i < ints::as_signed(medium_names->extent()); ++i) {
+    Array* medium_names = g_write_names != nullptr ? g_write_names->medium_names : fetch_list(kMediumNames);
+    for (int i = 0; medium_names != nullptr && i < ints::as_signed(medium_names->extent()); ++i) {
         if (medium_names->fetch_part(i) == name) {
             out.u8(static_cast<uint8_t>(type | kMediumNameFlag));
             out.u16(static_cast<uint16_t>(i));
@@ -366,6 +370,15 @@ uint32_t emit_into_buffer(Struct* structure, uint8_t* buffer, uint32_t size, boo
 {
     util::ByteWriter out(buffer, size);
     return emit_structure(out, structure, static_cast<int>(assert), callback);
+}
+
+uint32_t emit_into_buffer(Struct* structure, uint8_t* buffer, uint32_t size, const NameLists& names)
+{
+    g_write_names = &names;
+    util::ByteWriter out(buffer, size);
+    const uint32_t written = emit_structure(out, structure, 0, nullptr);
+    g_write_names = nullptr;
+    return written;
 }
 
 // 0x0047A070

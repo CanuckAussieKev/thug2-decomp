@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "engine/script/param_struct.h"
+#include "game/skate/career_import.h"
 
 namespace script {
 class Context;
@@ -188,6 +190,12 @@ bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
 // the chosen one's in its place, both kept in the career's file (version 7 - `skater` and `skaters`).
 // skater_chosen: SelectCurrentSkater chose a skater - the career follows it.
 void skater_chosen();
+// (round T3LOAD) A saved skater file loaded onto the skater chosen (game/skate/career_cas_file.h): its own career
+// replaced by the file's part - with per-skater progress its goals won (rewards given, goal points per goal), its own
+// flags (shared ones kept), no cash; with per-skater stats its stats -, then saved. live_skater_part: the live skater's
+// own part for such a file - its goals won (goal -> medal), its own flags set, its stats (the career's own).
+void put_loaded_skater(const career_import::SkaterImport& part);
+void live_skater_part(std::map<uint32_t, int>* won, script::Struct* flags, script::Struct* stats);
 // AwardStatPoint gave the live skater `points`: in a career with points_to_all every other skater gets them too.
 void stat_points_given(int points);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career - at once in the front end;

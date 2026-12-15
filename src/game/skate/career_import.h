@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 #include <utility>
@@ -75,5 +76,27 @@ struct Imported : CareerPart {
 // The save's bytes read and mapped onto the career (`entry`: its ported_careers entry - its levels' goals and its
 // stat names). False (`why` says) when the file isn't the spec's format or is damaged.
 bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> bytes, Imported* out, std::string* why);
+
+// (round T3LOAD) A file in the spec's container (name_header only - THPS3's: its title, then the structure) decoded with
+// the spec's short names into `out`, its title in `title`. False (`why` says) when it isn't the format or is damaged.
+bool decode_file(script::Struct* spec, std::span<const uint8_t> bytes, script::Struct* out, std::string* title,
+                 std::string* why);
+// The other way: `top` as such a file's bytes - `title`, its terminator, then the structure (names shortened with the
+// spec's list, as THPS3.exe's 0x0042A070 writes them). Empty when it doesn't fit `max_bytes`.
+[[nodiscard]] std::string encode_file(script::Struct* spec, const char* title, script::Struct* top, uint32_t max_bytes);
+// (round T3LOAD) One source skater's structure ({version_number Appearance info Career DeckFlags} - THPS3.exe
+// 0x004BC950) read as a skater's own part: its Career's bits (career=skater specs) and its info's stats. Every global
+// flag is read from its own Career (a saved skater's file holds it alone).
+void read_one_skater(script::Struct* spec, script::Struct* entry, script::Struct* skater, SkaterImport* out);
+// Its key bindings and specials ({trick_mapping specials} of the structure's skater `skater`) in the form
+// career_profile::overlay_bindings takes ({skater=<name> skaters={<name>={trick_mapping specials}}}), added to `out`.
+void read_skater_bindings(script::Struct* top, uint32_t skater, script::Struct* out);
+// The other way: a skater's own part (`won` its goals won - goal id -> a competition's medal, 1 gold to 3 bronze, 0
+// otherwise -, `flags` the flags it has set) as its Career ({GoalFlags LevelFlags GlobalFlags}: `goal_words`,
+// `level_words_total` and `global_words` 32-bit words - THPS3.exe 0x004BB370 writes 32, 32 and 8) - only the bits the
+// spec maps: each goal won its bit (a competition its medal's), each flag its bit. Bits from shared_flags_from on are
+// left clear (the first skater's career holds those - 0x00420FE0).
+void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
+                      int level_words_total, int global_words, script::Struct* out);
 
 } // namespace career_import

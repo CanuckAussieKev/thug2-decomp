@@ -86,6 +86,8 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_GoalsWonMoreThan", // (round T3CAS5: a read of the goals the career has won)
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanImportSave", // (round SAVEIMPORT: whether the source game's save is there)
+    "PortedCareer_CasFiles", // (round T3LOAD: a read of the saved skater files)
+    "PortedCareer_CasFileExists",
     "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",
     "PortedCareer_GoalTierOpen", // (round PERSKATER: a read of whether a goal tier is open)

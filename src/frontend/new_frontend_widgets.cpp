@@ -812,6 +812,20 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
         return read;
     }
     if (skaters) {
+        // (round T3LOAD) the screen's Load Skater: its pad_option handler - THUG2's skateshop.qb gives it one
+        // (ss_overwrite_warning), which in a ported career is its game's Load Skater (ported_careers.ts) - there only
+        // with its game's saved skaters (its entry's cas_files, game/skate/career_cas_file.h)
+        static const uint32_t kPadOption = name_hash("pad_option");
+        static const uint32_t kCasFiles = name_hash("cas_files");
+        script::Struct* career = ported_career::active_entry();
+        const bool career_loads = career == nullptr || career->has_entry_named(kCasFiles);
+        if (const script::Script* script = static_cast<const objects::Entity*>(menu)->own_script();
+            career_loads && script && script->signal_routes()) {
+            read.load_skater_ = std::ranges::any_of(
+                script->signal_routes()->entries(), [](const objects::SignalRouteTable::TableRow& entry) {
+                    return entry.type == kPadOption && entry.script != objects::kNullScript;
+                });
+        }
         read_skater_select(read);
         return read;
     }

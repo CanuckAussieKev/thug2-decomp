@@ -485,4 +485,139 @@ bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> 
     return true;
 }
 
+bool decode_file(script::Struct* spec, std::span<const uint8_t> bytes, script::Struct* out, std::string* title,
+                 std::string* why)
+{
+    uint32_t container = 0;
+    if (spec == nullptr || !spec->read_hash_value(kContainer, &container, 0) || container != kNameHeader) {
+        *why = "not a name_header file";
+        return false;
+    }
+    std::span<const uint8_t> contents;
+    if (!contents_of(spec, bytes, &contents, why)) {
+        return false;
+    }
+    title->assign(reinterpret_cast<const char*>(bytes.data()), bytes.size() - contents.size() - 1);
+    const script::NameLists names{.short_names = list_in(spec, kNames), .medium_names = nullptr};
+    if (!script::struct_buffer_readable(contents, script::BufferSource::kSaveFile, names)) {
+        *why = "its structure is damaged";
+        return false;
+    }
+    script::decode_from_bytes(out, contents.data(), contents.size(), script::BufferSource::kSaveFile, names);
+    return true;
+}
+
+std::string encode_file(script::Struct* spec, const char* title, script::Struct* top, uint32_t max_bytes)
+{
+    const script::NameLists names{.short_names = list_in(spec, kNames), .medium_names = nullptr};
+    std::vector<uint8_t> buffer(max_bytes);
+    const uint32_t size = script::emit_into_buffer(top, buffer.data(), max_bytes, names);
+    if (size == 0U) {
+        return {};
+    }
+    std::string out(title);
+    out.push_back('\0');
+    out.append(reinterpret_cast<const char*>(buffer.data()), size);
+    return out;
+}
+
+void read_one_skater(script::Struct* spec, script::Struct* entry, script::Struct* skater, SkaterImport* out)
+{
+    int level_words = 0;
+    spec->fetch_int_value(kLevelWords, &level_words, 0);
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = -1, .first_career = nullptr};
+    script::Struct* career = struct_in(skater, kSkaterCareerStruct);
+    if (career != nullptr) {
+        out->career = true;
+        read_bits(bits, career, career_goals(entry), out);
+    }
+    std::vector<std::string> notes;
+    read_stats(entry, struct_in(skater, kInfo), out->stats.get(), &notes);
+}
+
+void read_skater_bindings(script::Struct* top, uint32_t skater, script::Struct* out)
+{
+    Imported made;
+    read_bindings(top, skater, &made);
+    out->append_structure_if_any(made.profile.get());
+}
+
+namespace {
+void set_bit(std::vector<uint32_t>* words, int bit)
+{
+    const auto word = static_cast<size_t>(bit) >> 5U;
+    if (bit >= 0 && word < words->size()) {
+        (*words)[word] |= 1U << (static_cast<uint32_t>(bit) & kBitInWord);
+    }
+}
+void put_words(script::Struct* out, uint32_t name, const std::vector<uint32_t>& words)
+{
+    const script::ArrayPtr array = script::make_array();
+    array->configure_size_kind(static_cast<uint32_t>(words.size()), script::QbValueKind::kInteger);
+    for (size_t i = 0; i < words.size(); ++i) {
+        array->set_element(static_cast<uint32_t>(i), words[i]);
+    }
+    out->append_array_value(name, array.get());
+}
+} // namespace
+
+void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
+                      int level_words_total, int global_words, script::Struct* out)
+{
+    int level_words = 0;
+    int shared_from = -1;
+    spec->fetch_int_value(kLevelWords, &level_words, 0);
+    spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
+    std::vector<uint32_t> goal_flags(static_cast<size_t>(std::max(goal_words, 0)));
+    std::vector<uint32_t> level_flags(static_cast<size_t>(std::max(level_words_total, 0)));
+    std::vector<uint32_t> global_flags(static_cast<size_t>(std::max(global_words, 0)));
+    const auto has_flag = [flags](uint32_t flag) {
+        int value = 0;
+        return flags != nullptr && flags->fetch_int_value(flag, &value, 0) && value != 0;
+    };
+    script::Array* flag_map = list_in(spec, kGlobalFlags);
+    for (uint32_t i = 0; flag_map != nullptr && i < flag_map->extent(); ++i) {
+        script::Struct* row = flag_map->struct_at(i);
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row != nullptr && row->fetch_int_value(kBit, &bit, 0) && row->read_hash_value(kFlag, &flag, 0) &&
+            (shared_from < 0 || bit < shared_from) && has_flag(flag)) {
+            set_bit(&global_flags, bit);
+        }
+    }
+    const int level_bits = level_words * static_cast<int>(kWordBits);
+    script::Array* goal_bits = list_in(spec, kGoalBits);
+    for (uint32_t i = 0; goal_bits != nullptr && i < goal_bits->extent(); ++i) {
+        script::Struct* row = goal_bits->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        int medal = 0;
+        uint32_t goal = 0;
+        if (row == nullptr || !row->fetch_int_value(kLevel, &level, 0) || !row->fetch_int_value(kBit, &bit, 0) ||
+            !row->read_hash_value(kGoal, &goal, 0)) {
+            continue;
+        }
+        row->fetch_int_value(kMedal, &medal, 0);
+        const auto found = won.find(goal);
+        // (a competition's row per medal: the bit of the medal won)
+        if (found != won.end() && found->second == medal) {
+            set_bit(&goal_flags, (level * level_bits) + bit);
+        }
+    }
+    script::Array* level_map = list_in(spec, kLevelFlagBits);
+    for (uint32_t i = 0; level_map != nullptr && i < level_map->extent(); ++i) {
+        script::Struct* row = level_map->struct_at(i);
+        int level = 0;
+        int bit = 0;
+        uint32_t flag = 0;
+        if (row != nullptr && row->fetch_int_value(kLevel, &level, 0) && row->fetch_int_value(kBit, &bit, 0) &&
+            row->read_hash_value(kFlag, &flag, 0) && has_flag(flag)) {
+            set_bit(&level_flags, (level * level_bits) + bit);
+        }
+    }
+    put_words(out, kGoalFlags, goal_flags);
+    put_words(out, kLevelFlags, level_flags);
+    put_words(out, kGlobalFlagWords, global_flags);
+}
+
 } // namespace career_import
