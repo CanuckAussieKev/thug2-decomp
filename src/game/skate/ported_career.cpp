@@ -1406,6 +1406,20 @@ uint32_t flag_param(script::Struct* params)
 
 uint32_t active_career() { return state().career; }
 
+bool is_front_end_level(uint32_t load)
+{
+    static const uint32_t kFrontEnd = name_hash("front_end");
+    script::Array* careers = script::fetch_list(kCareers);
+    for (uint32_t i = 0; careers && load != 0U && i < careers->extent(); ++i) {
+        script::Struct* entry = careers->struct_at(i);
+        uint32_t front_end = 0;
+        if (entry && entry->read_hash_value(kFrontEnd, &front_end, 0) && front_end == load) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Thug2ProfileInPlace::Thug2ProfileInPlace()
 {
     State& s = state();

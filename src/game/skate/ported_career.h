@@ -136,6 +136,10 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
+// (round CAREERSHOP2) Whether `load` (a level's load script) is a career's front-end level - an entry's front_end (THPS4's
+// skate shop, where its menus run): a front end, not a level played (the new front end's Continue keeps the last level
+// played - new_frontend_data.cpp note_level_loaded).
+[[nodiscard]] bool is_front_end_level(uint32_t load);
 // (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
 // keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
 // goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when

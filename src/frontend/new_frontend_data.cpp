@@ -21,6 +21,7 @@
 #include "engine/script/cscript.h"
 #include "game/online/level_gate.h"
 #include "game/skate/gap_checklist.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -291,7 +292,10 @@ void note_level_loaded()
         return;
     }
     new_frontend_state().last_load_ = load;
-    if ((load == 0U) || load == kLoadMainMenu || !new_frontend_state().catalogue_ok_) {
+    // (round CAREERSHOP2: a career's front-end level - THPS4's skate shop, where its menus run - is a front end like
+    // THUG2's main menu, no level played)
+    if ((load == 0U) || load == kLoadMainMenu || ported_career::is_front_end_level(load) ||
+        !new_frontend_state().catalogue_ok_) {
         return;
     }
     for (const Section& section : new_frontend_state().catalogue_.sections()) {

@@ -37,6 +37,7 @@ const uint32_t kTrickSetLacks = name_hash("trick_set_lacks");
 const uint32_t kSkaterLayer = name_hash("skater_layer");
 const uint32_t kTrickAnims = name_hash("trick_anims");
 const uint32_t kCasSet = name_hash("cas_set");
+const uint32_t kFrontEndLayer = name_hash("front_end_layer");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
 const uint32_t kValue = name_hash("value");
@@ -166,7 +167,7 @@ void set_aside_lacked(script::Array* lacks)
 // the engine, an exception, a trick's Scr, a Goto, THUG2's own scripts - runs the source game's script while the career
 // runs. As a .qb load redefining a script does (load.h): the name's cached code dropped and the scripts running or
 // calling it begun again (restart_changed_scripts: the new symbols are marked new).
-void install_skater_layer(script::Struct* layer)
+void install_skater_layer(script::Struct* layer, const char* what = "skater layer")
 {
     script::ScriptStore* cache = script::script_store_instance();
     int replaced = 0;
@@ -192,8 +193,8 @@ void install_skater_layer(script::Struct* layer)
         }
     }
     script::restart_changed_scripts();
-    get_log("career moves: its game's skater layer in use (%d scripts, %d of them THUG2's set aside)%s", installed,
-            replaced, missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
+    get_log("career moves: its game's %s in use (%d scripts, %d of them THUG2's set aside)%s", what, installed, replaced,
+            missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
 }
 
 // (round T3CAS7) The career's tricks' clips (its game's, retargeted onto THUG2's skater: the entry's `trick_anims`, the
@@ -432,6 +433,19 @@ void use_career_moves(script::Struct* entry, uint32_t career)
         } else {
             get_log("career moves: ERROR - the career's trick set %s isn't loaded - THUG2's tricks",
                     script::find_checksum_name_or_unknown(s.trick_set));
+        }
+    }
+    // (round CAREERSHOP2) its front-end layer: a career whose game's front end ran in a level of its own (THPS4's skate
+    // shop) - THUG2's front-end statements that address THUG2's main-menu level (its skater's nodes, lights, spinning
+    // menu, Create-a-Skater's camera) lent its game's in their names, as the skater layer's are (make_menu_level's
+    // career_front_end.ts)
+    uint32_t front_end_name = 0;
+    if (entry != nullptr && entry->read_hash_value(kFrontEndLayer, &front_end_name, 0) && front_end_name != 0U) {
+        if (script::Struct* layer = script::read_sub_struct(front_end_name)) {
+            install_skater_layer(layer, "front-end layer");
+        } else {
+            get_log("career moves: ERROR - the career's front-end layer %s isn't loaded - THUG2's front end's statements",
+                    script::find_checksum_name_or_unknown(front_end_name));
         }
     }
     // (round CAREERCAS) its game's Create-a-Skater: its parts, body shapes, pros' looks and roster in THUG2's place (the

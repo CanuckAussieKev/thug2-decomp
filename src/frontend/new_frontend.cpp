@@ -2380,6 +2380,10 @@ std::string continue_level_name()
     if (new_frontend_state().saved_.last_level_.empty() || !new_frontend_state().catalogue_ok_) {
         return {};
     }
+    // (round CAREERSHOP2: a career's front-end level kept by a build from before - no level played)
+    if (ported_career::is_front_end_level(name_hash(new_frontend_state().saved_.last_level_.c_str()))) {
+        return {};
+    }
     const std::optional<LevelPlace> place = new_frontend_state().catalogue_.get_find(new_frontend_state().saved_.last_level_);
     if (!place) {
         return {};
