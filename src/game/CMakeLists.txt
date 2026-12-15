@@ -46,6 +46,7 @@ add_library(thug2_game STATIC
     goals/goal_view.cpp
     goals/goal_ped.cpp
     goals/goal_net_types.cpp
+    goals/goal_minigame.cpp
     goals/goal_skate_line.cpp
     skate/game_mode.cpp
     goals/goal_types.cpp

@@ -93,6 +93,7 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_CountWonGoal", kFiles}, // (round PROGOALS: the career's progress, saved with it)
     {"PortedCareer_OpenGoalTier", kFiles}, // (round PERSKATER: the career's goal tiers, saved with it)
     {"PortedCareer_MarkSkaterWon", kFiles},
+    {"PortedCareer_AwardMinigameCash", kFiles}, // (round T4MINI: a minigame's cash, saved with the career)
     {"PortedCareer_RecordRun", kFiles}, // (round CAREERUI: the level's records, saved with the career)
     {"PortedCareer_LoadTexture", kMemory}, // (round GOALTRICKS 2: the career's screen pictures)
     {"PortedCareer_UnloadTexture", kMemory},
