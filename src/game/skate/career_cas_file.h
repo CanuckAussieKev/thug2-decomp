@@ -45,13 +45,23 @@ struct File {
 [[nodiscard]] std::vector<File> list();
 
 // Script commands (registered by ported_career::register_script_functions):
-// PortedCareer_CasFiles - files=[{title file own} ...]; false with none.
+// PortedCareer_CasFiles [own] [icon_kb=<n>] - files=[{title file own} ...] (own: the port's only), free_kb, needed_kb
+// (THPS3's files menu's lines); false with none.
 bool cfunc_cas_files(script::Struct* params, script::Context context);
 // PortedCareer_CasFileExists name="<name>" - the port's file of that name is there.
 bool cfunc_cas_file_exists(script::Struct* params, script::Context context);
-// PortedCareer_SaveCas name="<name>" - the current skater (not a pro) written as the port's file of that name.
+// PortedCareer_SaveCas name="<name>" [replace="<path>"] - the current skater (not a pro) written as the port's file of
+// that name (DeckFlags from its decks got - cas_files.deck_flags); `replace`: a file of the port's deleted after.
 bool cfunc_save_cas(script::Struct* params, script::Context context);
 // PortedCareer_LoadCas file="<path>" - a file of list() loaded onto the custom skater (the skater chosen after).
 bool cfunc_load_cas(script::Struct* params, script::Context context);
+// (round T3LOAD2) THPS3's appearance commands on the set's parts (source_looks: categories, reset, randomize, a body's
+// default_profile and exceptions):
+// PortedCareer_ResetAppearance player=<n> - ResetDefaultAppearance (THPS3.exe 0x004BDA50).
+bool cfunc_reset_appearance(script::Struct* params, script::Context context);
+// PortedCareer_RandomizeAppearance player=<n> - RandomizeAppearance (0x004BDBC0).
+bool cfunc_randomize_appearance(script::Struct* params, script::Context context);
+// PortedCareer_ApplyAppearance player=<n> appearance=<name> - an appearance put on as THPS3 does (0x004B6090).
+bool cfunc_apply_appearance(script::Struct* params, script::Context context);
 
 } // namespace career_cas_file

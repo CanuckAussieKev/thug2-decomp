@@ -98,6 +98,9 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_UnloadTexture", kMemory},
     {"PortedCareer_SaveCas", kFiles}, // (round T3LOAD: writes a saved skater file)
     {"PortedCareer_LoadCas", kFiles}, // (round T3LOAD: the skater chosen and its career, saved)
+    {"PortedCareer_ResetAppearance", kProfile}, // (round T3LOAD2: the skater's appearance changed)
+    {"PortedCareer_RandomizeAppearance", kProfile},
+    {"PortedCareer_ApplyAppearance", kProfile},
     // NOT ORIGINAL (round FIX-TEXT, RT-A-07) - state changing commands the name search missed: the career and park
     // state the next save keeps, a forced level change, preferences and input. No script a peer may start (the 0x48 /
     // 0x49 allowlists: create_console_message, the levels' NetEnabled triggers and gap scripts) calls them; `Change`

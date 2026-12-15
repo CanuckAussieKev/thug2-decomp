@@ -3573,6 +3573,9 @@ void register_script_functions()
         {.name = "PortedCareer_CasFileExists", .function = &career_cas_file::cfunc_cas_file_exists},
         {.name = "PortedCareer_SaveCas", .function = &career_cas_file::cfunc_save_cas},
         {.name = "PortedCareer_LoadCas", .function = &career_cas_file::cfunc_load_cas},
+        {.name = "PortedCareer_ResetAppearance", .function = &career_cas_file::cfunc_reset_appearance}, // (round T3LOAD2)
+        {.name = "PortedCareer_RandomizeAppearance", .function = &career_cas_file::cfunc_randomize_appearance},
+        {.name = "PortedCareer_ApplyAppearance", .function = &career_cas_file::cfunc_apply_appearance},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
