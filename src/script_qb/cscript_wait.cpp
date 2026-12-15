@@ -46,6 +46,15 @@ constexpr float kSecondsPerMs = 0.001F;
 // has reached the wait's length)
 constexpr double kMsPerSecond = 1000.0;
 
+// NOT ORIGINAL (round RIOHANG) - THPS3's wait clock (TimedWaitRule::kSinceStart): the vblank clock in ms plus the time
+// THPS3's wall clock would have run on through the spins of scripts run at once (update_career_timer).
+uint32_t& since_start_spun_ms()
+{
+    static uint32_t spun = 0;
+    return spun;
+}
+uint32_t since_start_clock() { return frame_clock::get_time() + since_start_spun_ms(); }
+
 // The checksum of `exception` (an event handler table element that is an exception handler).
 constexpr uint32_t kExceptionFlag = 0x80367192;
 
@@ -141,8 +150,18 @@ void QbScript::update_career_timer()
         // a career runs at 60 Hz. Round PHYS16: it was a countdown of frame lengths, one per Update - a script run
         // twice in the frame it started waiting, as a trigger's script spawned from the skater's collision is, counted
         // that frame: SK3_Killskater_Finish's "wait 0.25 seconds" ended a frame early.)
-        const uint32_t elapsed = frame_clock::get_time() - suspend_arg_;
-        if (static_cast<int64_t>(elapsed) >= std::llround(static_cast<double>(suspend_clock_) * kMsPerSecond)) {
+        // (Round RIOHANG: a script run to its end at once - launch_script, THPS3's RunScript 0x00428180: both spin
+        // the script's update until it ends - waits it out in the spin: THPS3's wall clock (0x00409AE0, the
+        // performance counter in ms) runs on while it spins, so its wait ends after its length in real time. Ours
+        // stands still within a frame - the spin never ended (a THPS3 competition's goal_comp_activate, "wait 0.1
+        // seconds", hung the game entering Rio). The clock is put on by what is left of the wait, as THPS3's had run
+        // on by then for every script waiting - the frame itself isn't held up as THPS3's was.)
+        const auto length = static_cast<uint32_t>(std::llround(static_cast<double>(suspend_clock_) * kMsPerSecond));
+        const uint32_t elapsed = since_start_clock() - suspend_arg_;
+        if (elapsed < length && script_run_at_once() == this) {
+            since_start_spun_ms() += length - elapsed;
+        }
+        if (since_start_clock() - suspend_arg_ >= length) {
             suspend_reason_ = BlockReason::kNothing;
         }
         suspend_clock_started_ = true;
@@ -213,7 +232,7 @@ void QbScript::lull(int ms)
     suspend_clock_started_ = false;
     suspend_clock_ = static_cast<float>(static_cast<double>(static_cast<uint32_t>(ms)) * kSecondsPerMs);
     if (timed_wait_rule() == TimedWaitRule::kSinceStart) {
-        suspend_arg_ = frame_clock::get_time(); // NOT ORIGINAL (round PHYS16): the start, for update_career_timer
+        suspend_arg_ = since_start_clock(); // NOT ORIGINAL (round PHYS16): the start, for update_career_timer
     }
 }
 

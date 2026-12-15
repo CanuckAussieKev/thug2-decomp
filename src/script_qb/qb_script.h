@@ -185,6 +185,9 @@ uint32_t& next_script_unique_id();
 bool& updating_spawned_scripts();
 bool& delete_spawned_scripts_pending();
 bool& one_per_frame_released(); // kSuspendOnFrame
+// NOT ORIGINAL (round RIOHANG) - the script launch_script is running to its end now (its spin; null: none): a ported
+// career's wait rule lets its source game's clock run on through the spin (cscript_wait.cpp update_career_timer).
+QbScript*& script_run_at_once();
 // (also: the CScript pool pair 0x006F3548 - param_struct.h, made by qb.cpp's create_script_pools; the script cache
 // 0x006F3558 - cache.h; the object tracker 0x006F0FC0; online::Hub 0x007CCE14; the game clock offset 0x00696D60)
 
