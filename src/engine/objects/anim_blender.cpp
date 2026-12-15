@@ -409,6 +409,12 @@ gfx::BlendChannel* AnimBlenderComponent::find_channel(uint32_t id)
     return nullptr;
 }
 
+gfx::BlendChannel* AnimBlenderComponent::first_channel()
+{
+    memory::ListNode* node = lanes_.next();
+    return is_over(node) ? nullptr : as_channel(node);
+}
+
 // 0x00419FD0 (the original first looks for a channel with the id and drops the result)
 gfx::BlendChannel* AnimBlenderComponent::add_channel(uint32_t id, bool at_front)
 {

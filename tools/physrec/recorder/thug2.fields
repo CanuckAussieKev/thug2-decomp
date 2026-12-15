@@ -35,5 +35,11 @@ t2.skatestyle entity 0x010C cs the profile's skatestyle
 t2.slomo   global 0x00684FC8 f32 the slow-motion factor (0x005BEAA0: the frame length is it x 1/60 s)
 t2.vblanks global 0x007D1EC8 u32 the vblank count (0x005BE700: one a main-loop pass) - the button timings' clock
 
+# (round PHYS11) the skater's camera (skatercam0: the base camera, the object 0x00580880 gives - walking, its WalkCamera
+# component moves it; on the board, its skater camera). The row is taken in the skater's update, before the camera's
+# own: its place and orientation as the last frame left them.
+cam_pos    camera 0x004C vec3  the camera object's position
+cam_mat    camera 0x006C mat3  the camera object's matrix rows
+
 dump core  core   0x0000 0x0800
 dump pose  pose   0x0000 0x0100

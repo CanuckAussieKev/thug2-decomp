@@ -55,6 +55,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `replay` | (none) | a recorded run (`.physrec`) to play back in the original game itself: below |
 | `replay_start` | 0 | with `replay`: start from the run's frame k (its state put there) |
 | `replay_random` | 1 | with `replay`: the run's random streams (`rng.*`) put each frame (0: the game's own) |
+| `skip_movies` | 1 | the game's PlayMovie script command returns at once (in memory): no start-up logos or intro movies, no movie a level plays |
 
 Play normally to record your own runs (`record=hotkey`, F9 in the game). Note: the games write their own options and
 saves into their folders - record in a copy of the install if that matters (the proof runs used copies).
@@ -82,7 +83,18 @@ set (the skater's trick mapping structure, key combo -> trick checksums, special
 ### Input scripts
 
 One line per step: `<frames> [buttons held] [lx=0..255 ly= rx= ry=]` - buttons `select l3 r3 start up right down
-left l2 r2 l1 r1 triangle circle cross square`; `#` starts a comment. Examples in `scripts/`.
+left l2 r2 l1 r1 triangle circle cross square`, and for THUG2 `black white` (the control data's extra buttons byte,
+wire bits 16 / 17: black is the PC game's step off the board and back on, SwitchControl_Trigger's Xbox trigger); `#`
+starts a comment. Examples in `scripts/` (`walk.txt`: THUG2 off the board, walking, a jump, back on).
+
+THUG2's rows: the row is taken at the end of the adjust-physics update, or - while the skater walks (its core physics
+and adjust physics suspended) - at the end of the Walk component's update. Its `rng.*` are the streams as the skater's
+core physics update (or, walking, the Walk update) found them - before the frame's balance shake; the header says
+`"rng_at":"core_physics"` and the replayer puts them there too. THUG2 runs recorded before (no `rng_at`) noted them at
+the adjust-physics update, after the balance: re-record them. `cam_pos` / `cam_mat` (round PHYS11) are the skater's camera
+object (skatercam0: on foot its WalkCamera moves it, on the board its skater camera) as the last frame left it - the
+camera updates after the skater, so a row holds the camera of the frame before; ours writes the same, and they are
+compared (tolerances 0.01 / 0.0001).
 
 ### The file
 
@@ -118,6 +130,10 @@ speed and facing with the recorded stats - with the header's `skater` as the car
 whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
 written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
+Besides the compared columns it has our own `ours.*` (not compared): what decides a push, the rail nodes, vert
+ground / air, and (round PHYS12) `ours.anim_t` / `ours.anim_end` - the first animation channel's time and end as the row is
+taken, before that frame's animation update - and `ours.wait` / `ours.script`, the skater's script's wait (its BlockReason:
+6 the animation) and name checksum.
 
 ## Comparing
 
@@ -130,4 +146,7 @@ Per field: OK, or the first frame it leaves its tolerance, the values, how many 
 with the skater's state (and which physics step that is in each game) and the buttons held. Then the first difference
 of all - where the runs part. Frame 0's `in.*` and `dt` are not compared: frame 0 is the update before the run (the
 replayer puts its state after it). Default tolerances: position 0.01, velocity 0.05, matrix 0.0001, dt 1e-7, the rest exact.
+Ours' header says the `game_type` it ran in (`freeskate` / `career`); when the recording's says another, the verdict
+line ends with a NOTE - a level's scripts differ between the two (objects created, moving, killed), so such a run can
+part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.

@@ -235,7 +235,8 @@ bool SkaterPhysicsModule::turn_down_slope()
     maths::Vec4 down = {.x = 0.0F, .y = -1.0F, .z = 0.0F, .w = 1.0F};
     down.flatten_onto_plane(ground_.floor_normal);
     object = object_of(this);
-    const maths::X87 off = maths::get_turn_around_axis(heading, down, core::at(object->basis_frame().row, 1));
+    // (NOT ORIGINAL, round PHYS11: unclamped in a career whose game took acos so - kTurnAngleAcosUnclamped.)
+    const maths::X87 off = skater::career_physics::turn_around_axis(heading, down, core::at(object->basis_frame().row, 1));
     auto angle = static_cast<float>(off);
     const float sign = off < 0.0 ? -1.0F : 1.0F;
     const maths::X87 turn = maths::X87(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;

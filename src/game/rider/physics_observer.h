@@ -4,7 +4,7 @@
 // devtools/physrec.h). The skater's adjust-physics component calls end_frame at the end of each of its updates
 // (RiderPhysicsTweaks::tick_frame, after the core physics' frame and its ground feeler: round PHYS8 - where the
 // originals' skater updates end, THPS3 0x004A8620 / THPS4 0x004C8ED0, after 0x004A7120 / 0x004C7D00); a dev tool set
-// as the observer reads the skater's state there. Nothing is set unless a tool asks: the update is the original's either way.
+// as the observer reads the skater's state there (and, set_begin, at the start of the core physics' update). Nothing is set unless a tool asks: the update is the original's either way.
 
 namespace skater {
 class SkaterPhysicsModule;
@@ -18,5 +18,17 @@ using Observer = void (*)(SkaterPhysicsModule* skater);
 void set(Observer observer);
 // Once a frame, at the end of a skater's update.
 void end_frame(SkaterPhysicsModule* skater);
+
+// (round PHYS10) The observer called at the start of a skater's core physics update, before its balance and moves
+// (null: none).
+void set_begin(Observer observer);
+void begin_frame(SkaterPhysicsModule* skater);
+
+// (round PHYS10) A walking skater's frame (the Walk component's update - the core physics and adjust-physics updates
+// are suspended while it walks): the observers' begin / end. The observer itself tells whether the skater's own
+// physics already began / ended this frame. `skater`: the walker's core physics (may be null).
+void set_walk(Observer begin, Observer end);
+void walk_begin_frame(SkaterPhysicsModule* skater);
+void walk_end_frame(SkaterPhysicsModule* skater);
 
 } // namespace skater::physics_observer

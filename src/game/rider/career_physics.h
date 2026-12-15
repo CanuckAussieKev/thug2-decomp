@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/mat4.h"
 #include "base/maths/x87.h"
 #include <cstdint>
 
@@ -280,6 +281,31 @@ enum class EngineDifference : uint8_t {
     // step off the frame's start by one of five offsets a try, nudge the reversed velocity by (0.101, 0.101, 0.1001) and
     // skip it only on a rail or lip in the park editor's play.
     kUberFrigStraightBack,
+    // (round PHYS10) Rolling backwards on the ground (the velocity, made unit, against the facing) after the ground step's
+    // turn: the physics and display matrices put back to the display matrix the skater's update began with - the frame's
+    // turn undone -, then the velocity along that facing (THPS3.exe 0x0049E5E0 at 0x0049E6A8-0x0049E70F, from the ground
+    // step 0x004A2130 only; the matrix saved at 0x004A8816, before the trick checks and the script). THUG2 (0x004FF590)
+    // and THPS4 (0x004BB780) only turn the velocity along the facing, keeping the turn.
+    kGroundBackwardsUndoesTurn,
+    // (round PHYS11) The turn from one direction to another about an axis taken by acos unclamped: when the unit vectors'
+    // dot product came out past 1 by rounding the angle was NaN - and every turn built on it (the side collisions'
+    // turn along a wall, the turn down a slope, the turn to face along a vert ramp) took its whole rate for the frame,
+    // the way positive (each caller's sign test and its "the angle is smaller than the step" test false with NaN).
+    // THPS3.exe 0x0040FFB0 (_CIacos at 0x004100F9; callers 0x004A1A00 at 0x004A1DEC, 0x0049DA80 at 0x0049DB4D,
+    // 0x0049C4C0 at 0x0049C895), THPS4.exe 0x00405730 (0x00574AD0 at 0x004058CF). THUG2 (0x00406630) clamps the cosine
+    // to [-1, 1]: the angle 0, the step 0. turn_around_axis below.
+    kTurnAngleAcosUnclamped,
+    // (round PHYS12) An animation played moved on one frame at once: the play (THPS3.exe 0x005043F0, PlayAnim's
+    // 0x0048D570 -> 0x00482110) ends by running the animation's frame step (0x005291B0 with 0x00502EE0 at 0x005045AE)
+    // - the time on by the frame's length x speed, the blends out faded - and the skater update's end steps it again
+    // (0x004A8E10 -> 0x004A9060 -> 0x00503D40): a new animation is 2 frames in after its first frame, THUG2's 1, and
+    // its WaitAnim / AnimFinished come a frame sooner. Every animated object (the step is in the animation's own
+    // play). gfx::set_play_steps_at_once. (Round PHYS10's wait_anim_after_advance - THPS3's WaitAnim checked after the
+    // time moved - was this frame seen from the wait: THPS3 checks the skater's WaitAnim (0x004A8894-0x004A891F, after
+    // the script, before the update's step) against the last frame's time as THUG2 does (0x0047E030, before the
+    // timelines move), and its WaitAnimFinished (skutils.qb: AnimFinished polled by the script) as THUG2's wait type 6
+    // asked at the script's Update (0x00419980).)
+    kPlayAnimStepsAtOnce,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -306,8 +332,16 @@ inline constexpr float kSnowboardFlipSpeed = 500.0F;
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
 // whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
 [[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);
+// NOT ORIGINAL (round PHYS10) - kGroundBackwardsUndoesTurn's matrix: the local skater's display matrix as its update
+// began (noted by its Trick component's update, before the trick checks and the script - where THPS3.exe 0x004A8816
+// saved it).
+void note_update_start_display(const maths::Mat4& display);
+[[nodiscard]] const maths::Mat4& update_start_display();
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
+// NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped
+// (NaN past the cosine's range) in a career whose game had kTurnAngleAcosUnclamped.
+[[nodiscard]] maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 

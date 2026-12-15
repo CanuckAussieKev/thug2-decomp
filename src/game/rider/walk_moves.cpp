@@ -4,6 +4,7 @@
 
 #include "base/maths/x87.h"
 #include "base/core/layout_32bit.h"
+#include "game/rider/physics_observer.h"
 #include "game/rider/walk_physics.h"
 #include "game/rider/jump_log.h"
 
@@ -574,6 +575,17 @@ void FootMovement::go_to_air_for(void* /*unused*/) { go_to_air(); }
 // 0x0052D4B0
 void FootMovement::tick_frame()
 {
+    // (not original: the physics validation's replayer, devtools/physrec.h - a walking skater's frame begins and ends
+    // here, the core physics and adjust-physics components being suspended)
+    struct WalkFrame {
+        skater::SkaterPhysicsModule* core;
+        explicit WalkFrame(skater::SkaterPhysicsModule* c) : core(c) { skater::physics_observer::walk_begin_frame(core); }
+        ~WalkFrame() { skater::physics_observer::walk_end_frame(core); }
+        WalkFrame(const WalkFrame&) = delete;
+        WalkFrame& operator=(const WalkFrame&) = delete;
+        WalkFrame(WalkFrame&&) = delete;
+        WalkFrame& operator=(WalkFrame&&) = delete;
+    } const observed(core_physics_);
     if (jump_held_ && (input_->pad_primary().stick_click_left().held_down() == 0U)) {
         jump_held_ = false;
     }

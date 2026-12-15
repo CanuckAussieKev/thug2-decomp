@@ -9,6 +9,7 @@
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/jump_log.h"
+#include "game/rider/physics_observer.h"
 #include "game/rider/rotate_component.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/sys/stopwatch.h"
@@ -28,6 +29,7 @@ constexpr uint32_t kLeftAir = 0x5E27200A;
 // 0x00510830
 void SkaterPhysicsModule::tick_frame()
 {
+    physics_observer::begin_frame(this); // (not original: the physics validation's replayer, devtools/physrec.h)
     frame_.length = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     // NOT ORIGINAL (round CAREERFIX): a career whose game timed its skater by its cheats - slow motion, matrix, sim
     // (career_physics.h kCheatSlomo / kCheatFrameTime); the original's length otherwise

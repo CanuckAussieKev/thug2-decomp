@@ -167,7 +167,7 @@ bool KinematicsModule::update_move_to()
     std::array<float, 4> back{};
     get_back(entity(), back);
     if (!(move_.acceleration == 0.0F)) {
-        const maths::X87 speed = (frame_clock::get_slomo_frame_seconds() * 60.0 * move_.acceleration) + move_speed_;
+        const maths::X87 speed = (maths::X87(frame_clock::get_slomo_frame_seconds()) * 60.0 * move_.acceleration) + move_speed_;
         move_speed_ = static_cast<float>(speed);
         if (speed >= move_.max_speed) { // (not with a NaN)
             move_speed_ = move_.max_speed;
