@@ -94,6 +94,7 @@ add_library(thug2_game STATIC
     skate/career_cheats.cpp
     skate/ported_career.cpp
     skate/front_end_rotation.cpp
+    skate/resident_front_end.cpp
     skate/ported_career_cash_key.cpp
     skate/skater_profile.cpp
     skate/appearance_guard.cpp

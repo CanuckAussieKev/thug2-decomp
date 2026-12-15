@@ -29,6 +29,7 @@
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/render_device.h"
+#include "engine/gfx/resident_scenes.h"
 
 namespace render {
 
@@ -124,6 +125,12 @@ WorldScene* get_sky_scene() { return first_scene(true); }
 // 0x0048C810
 bool unload_all_scenes()
 {
+    // NOT ORIGINAL - (round RESIDENTFE) a level change that keeps its scenes parks them (resident_scenes.h); any other
+    // unloads the parked ones with the level's
+    if (resident_scenes::park_or_drop_parked()) {
+        clear_debug_lines();
+        return true;
+    }
     const memory::ListNode* node = head_of_scene_list();
     if (!is_head(node) && node) {
         for (bool again = true; again; again = (node != nullptr)) {
@@ -308,6 +315,7 @@ uint64_t& scene_loads()
 } // namespace
 
 uint64_t world_scene_loads() { return scene_loads(); }
+void note_scene_arrived(bool is_sky) { scene_loads() += is_sky ? 0U : 1U; }
 
 // 0x0048CCB0
 WorldScene* load_scene(const char* name, TextureSet* textures, bool with_super_sectors, bool is_sky, bool mesh_flag,
