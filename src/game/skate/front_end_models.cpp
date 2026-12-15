@@ -14,10 +14,12 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
+#include "base/core/down_cast.h"
 #include "base/maths/mat4.h"
 #include "base/maths/trig.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/view_cam.h"
+#include "engine/gfx/view_frame.h"
 #include "engine/gfx/viewport.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
@@ -49,6 +51,10 @@ constexpr float kLayoutWidth = 640.0F;
 constexpr float kLayoutHeight = 448.0F;
 constexpr float kLayoutMiddle = 320.0F;
 constexpr float kFourByThree = 0.75F; // (the camera's angle is the horizontal one at 4:3)
+// (round CASSETTE3, port decision D-95d) THPS3's screen - 4:3, its edges where a cassette standing across them was cut:
+// the models are drawn cut at the view's centred 4:3 frame (engine/gfx/view_frame.h). (Round CASSETTE2 concealed a
+// model whose middle was off that frame instead.)
+constexpr float kFrameAspect = 4.0F / 3.0F;
 
 constexpr int kMaxModels = 32;
 
@@ -65,7 +71,6 @@ struct Model {
     int delay = 0;  // (+0x3F4 / +0x404)
     int step = 0;   // (+0x418)
     int frames = 0; // (+0x41C)
-    bool off_frame = false; // (round CASSETTE2: concealed - outside THPS3's 4:3 screen, in_frame)
 };
 
 struct Level {
@@ -166,30 +171,6 @@ bool unproject(const std::array<float, 3>& screen, maths::Vec4* out)
     return true;
 }
 
-// (round CASSETTE2, port decision D-95a) Whether a world point is on THPS3's screen - the centred 4:3 view of the
-// camera's angle (unproject's): its layout x within 0 - 640, in front of the camera. THPS3 drew at 4:3, so a cassette
-// whose middle was past its screen's edge was off it (at most its half showing); the wider view a widescreen raster
-// draws would show the cassettes on either side of the NumVisible ones - they are concealed instead. (Its middle on the
-// screen, a cassette at the edge shows whole: THPS3's frame cut it there.) True without a camera.
-bool in_frame(const maths::Vec4& point)
-{
-    gfx::ViewCam* view = camera();
-    if (view == nullptr) {
-        return true;
-    }
-    const maths::Mat4& m = *view->fetch_mat();
-    const maths::Vec4& at = *view->fetch_location();
-    const maths::Vec4 rel{.x = point.x - at.x, .y = point.y - at.y, .z = point.z - at.z, .w = 0.0F};
-    const auto dot = [&rel](const maths::Vec4& v) { return (rel.x * v.x) + (rel.y * v.y) + (rel.z * v.z); };
-    const float depth = -dot(core::at(m.row, 2));
-    const float tan_across = std::tan(view->h_fov() * maths::kPi / 360.0F);
-    if (depth <= 0.0F || tan_across <= 0.0F) {
-        return false;
-    }
-    const float x = ((dot(core::at(m.row, 0)) / (depth * tan_across)) + 1.0F) * kLayoutMiddle;
-    return x >= 0.0F && x <= kLayoutWidth;
-}
-
 // THPS3 0x004860A0: the model faced to the camera - its x the camera's "right" (RenderWare's camera right: the view's
 // left), its y the camera's "at" (away from it), its z the camera's "up" turned down.
 maths::Mat4 facing()
@@ -276,6 +257,7 @@ bool moving()
 void close_models()
 {
     State& s = state();
+    render::view_frame::clear();
     for (int i = 0; i < s.count; ++i) {
         Model& model = core::at(s.models, i);
         if (model.object) {
@@ -552,6 +534,7 @@ void tick_frame()
         return;
     }
     const maths::Mat4 face = facing();
+    std::vector<render::Geom*> framed;
     for (int i = 0; i < s.count; ++i) {
         Model& model = core::at(s.models, i);
         // (THPS3 0x00485D90)
@@ -586,18 +569,16 @@ void tick_frame()
             break;
         }
         if (model.object) {
-            const bool off = !in_frame(model.position);
-            if (off != model.off_frame) {
-                model.object->conceal(off);
-                model.off_frame = off;
-            }
             model.object->at_point() = model.position;
             model.object->display_matrix() = face;
             if (objects::ObjectModule* component = model.object->fetch_module(kModelModule)) {
                 component->tick_frame();
+                render::view_frame::geoms_of(core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get(),
+                                             &framed);
             }
         }
     }
+    render::view_frame::set_geoms(framed, kFrameAspect);
     // (0x00444060: fanned out and still - the pad taken)
     if (s.fanning_out && !moving()) {
         s.fanning_out = false;
@@ -667,6 +648,8 @@ PanelLook panel_look()
         look.pip = text;
     }
     look.pip_spacing = number(panel, "pip_spacing", 0.0F);
+    read_numbers(panel, "pip_lit", &look.pip_lit);
+    read_numbers(panel, "pip_unlit", &look.pip_unlit);
     return look;
 }
 

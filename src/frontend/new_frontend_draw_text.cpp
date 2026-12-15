@@ -696,26 +696,41 @@ struct PagedFont {
     std::optional<BitmapFont> font;
     uint64_t texture = 0;
 };
-std::vector<std::pair<std::string, PagedFont>>& paged_fonts()
+// (round CASSETTE3: keyed by the file and the texel scale - BitmapLine::texel_scale)
+struct PagedKey {
+    std::string path;
+    std::array<float, 3> scale{};
+    bool operator==(const PagedKey&) const = default;
+};
+std::vector<std::pair<PagedKey, PagedFont>>& paged_fonts()
 {
-    static core::NoDestroy<std::vector<std::pair<std::string, PagedFont>>> fonts;
+    static core::NoDestroy<std::vector<std::pair<PagedKey, PagedFont>>> fonts;
     return fonts.get();
 }
-const PagedFont& paged_font(const std::string& path)
+// A texel's channel (0 - 255) times `scale`, held to 255.
+uint32_t scaled_channel(uint32_t channel, float scale)
 {
+    return static_cast<uint32_t>(std::clamp((static_cast<float>(channel) * scale) + 0.5F, 0.0F, 255.0F));
+}
+const PagedFont& paged_font(const std::string& path, const std::array<float, 3>& scale)
+{
+    const PagedKey key{.path = path, .scale = scale};
     for (const auto& [file, font] : paged_fonts()) {
-        if (file == path) {
+        if (file == key) {
             return font;
         }
     }
     PagedFont made;
     made.font = read_bitmap_font(path);
     if (made.font) {
-        // (its R G B A texels as the picture's B G R A)
+        // (its R G B A texels as the picture's B G R A, each colour channel times its scale)
         std::vector<uint32_t> bgra(made.font->rgba.size());
         for (size_t i = 0; i < bgra.size(); ++i) {
             const uint32_t c = core::at(made.font->rgba, i);
-            core::at(bgra, i) = (c & 0xFF00FF00U) | ((c & 0xFFU) << 16U) | ((c >> 16U) & 0xFFU);
+            const uint32_t r = scaled_channel(c & 0xFFU, std::get<0>(scale));
+            const uint32_t g = scaled_channel((c >> 8U) & 0xFFU, std::get<1>(scale));
+            const uint32_t b = scaled_channel((c >> 16U) & 0xFFU, std::get<2>(scale));
+            core::at(bgra, i) = (c & 0xFF000000U) | (r << 16U) | (g << 8U) | b;
         }
         made.texture = ui_backend::create_texture(made.font->width, made.font->page_height, ui_backend::PixelLayout::kBgra32,
                                                   bgra.data(),
@@ -723,7 +738,7 @@ const PagedFont& paged_font(const std::string& path)
     } else {
         get_log("new front end: can't read the font %s", path.c_str());
     }
-    paged_fonts().emplace_back(path, std::move(made));
+    paged_fonts().emplace_back(key, std::move(made));
     return paged_fonts().back().second;
 }
 
@@ -733,7 +748,7 @@ namespace internal {
 
 float bitmap_line(ImDrawList* dl, const std::string& path, const BitmapLine& line, const char* text)
 {
-    const PagedFont& paged = paged_font(path);
+    const PagedFont& paged = paged_font(path, line.texel_scale);
     if (!paged.font || paged.texture == 0U || paged.font->glyphs.empty()) {
         return 0.0F;
     }

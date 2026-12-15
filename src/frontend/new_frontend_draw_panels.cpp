@@ -311,10 +311,7 @@ constexpr float kModelsPipGap = 4.0F;
 constexpr float kModelsMedalRadius = 9.0F;
 // THPS3's layout units of a line of its goals_text lines (small.fnt at scale 1: its rows 103 - 80 apart in the panel)
 constexpr float kModelsSourceLine = 23.0F;
-// THPS3's pips (THPS3.exe 0x004D3180, a statsmenuelement's own colours when its struct gives none: the pip 128 128 128
-// alpha 115, an unlit one its gray 75 79 95 alpha 35) and its medal icons' size (32 x 32, the pictures' own)
-constexpr std::array<int, 4> kModelsPipLit = {128, 128, 128, 115};
-constexpr std::array<int, 4> kModelsPipUnlit = {75, 79, 95, 35};
+// THPS3's medal icons' size (32 x 32, the pictures' own)
 constexpr float kModelsMedalSize = 32.0F;
 
 // A piece of THPS3's layout: its box's left and width, its top (640 x 480 units).
@@ -324,11 +321,23 @@ struct SourceBox {
     float w;
 };
 
-// A colour as THPS3 gave it (128 full) as ImGui's.
-uint32_t source_colour(const std::array<int, 4>& rgba)
+// (round CASSETTE3) A colour as THPS3 draws it on a sprite or a glyph (THPS3.exe 0x004F6110 / 0x004F62A0, its text and
+// its icons alike): the texture times twice the colour, held to 1 (stage 0's colour MODULATE2X - 128 leaves a texel as it
+// is, more brightens it), and the colour's alpha doubled (128 opaque) times the texel's. ImGui multiplies a texel by a
+// colour of at most 1, so the colour's part goes into the texels (`scale`, held to 1 there: ui_backend::load_sprite,
+// BitmapLine::texel_scale) and the vertex colour is white with the doubled alpha.
+struct SourceTint {
+    std::array<float, 3> scale{};
+    uint32_t colour = 0;
+};
+SourceTint source_tint(const std::array<int, 4>& rgba)
 {
-    const auto c = [&rgba](size_t i) { return static_cast<uint32_t>(std::clamp(core::at(rgba, i) * 2, 0, 255)); };
-    return c(0) | (c(1) << 8U) | (c(2) << 16U) | (c(3) << 24U);
+    constexpr float kTwiceOverFull = 2.0F / 255.0F;
+    const auto alpha = static_cast<uint32_t>(std::clamp(std::get<3>(rgba) * 2, 0, 255));
+    return {.scale = {static_cast<float>(std::get<0>(rgba)) * kTwiceOverFull,
+                      static_cast<float>(std::get<1>(rgba)) * kTwiceOverFull,
+                      static_cast<float>(std::get<2>(rgba)) * kTwiceOverFull},
+            .colour = 0x00FFFFFFU | (alpha << 24U)};
 }
 
 // A point of THPS3's layout in window px.
@@ -358,9 +367,11 @@ void panel_text(Ctx& ctx, const ported_career::front_end_models::PanelText& look
     if (!look.font.empty()) {
         BitmapLine line;
         line.texel = ctx.f->current_s(look.scale * kModelsScreenScale);
-        line.colour = source_colour(look.rgba);
+        const SourceTint tint = source_tint(look.rgba);
+        line.colour = tint.colour;
+        line.texel_scale = tint.scale;
         line.shadow = {.x = look.shadow_x, .y = look.shadow_y};
-        line.shadow_colour = source_colour({0, 0, 0, core::at(look.rgba, 3)});
+        line.shadow_colour = tint.colour & 0xFF000000U; // (black, the text's alpha)
         const float width = bitmap_line(nullptr, look.font, line, text);
         if (width > 0.0F) {
             const ImVec2 at = source_point(ctx, box.x + (box.w * kHalf), box.y);
@@ -375,7 +386,8 @@ void panel_text(Ctx& ctx, const ported_career::front_end_models::PanelText& look
 // A picture of THPS3's (images\<name>) over `box` of its layout, in its colour (false: no such picture).
 bool source_picture(Ctx& ctx, const std::string& name, maths::Rect box, const std::array<int, 4>& rgba)
 {
-    const Art art = name.empty() ? Art{} : art_for(*ctx.extras, name);
+    const SourceTint tint = source_tint(rgba);
+    const Art art = name.empty() || ctx.extras->sprite == nullptr ? Art{} : ctx.extras->sprite(name, tint.scale);
     if (art.texture == 0U) {
         return false;
     }
@@ -383,7 +395,7 @@ bool source_picture(Ctx& ctx, const std::string& name, maths::Rect box, const st
     const ImVec2 b = source_point(ctx, box.x1, box.y1);
     const float v0 = art.bottom_up_ ? 1.0F : 0.0F;
     ctx.dl->AddImage(static_cast<ImTextureID>(art.texture), a, b, ImVec2(0.0F, v0), ImVec2(1.0F, 1.0F - v0),
-                     source_colour(rgba));
+                     tint.colour);
     return true;
 }
 
@@ -402,7 +414,7 @@ void models_pips(Ctx& ctx, const mirror::ModelsPanel& panel)
         for (int i = 0; i < kModelsPips; ++i) {
             const float x = x0 + (static_cast<float>(i) * (w + look.pip_spacing));
             source_picture(ctx, look.pip, {.x0 = x, .y0 = y0, .x1 = x + w, .y1 = y0 + h},
-                           i < panel.stat_points ? kModelsPipLit : kModelsPipUnlit);
+                           i < panel.stat_points ? look.pip_lit : look.pip_unlit);
         }
         return;
     }

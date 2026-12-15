@@ -301,9 +301,11 @@ paint::Art load_image_file(const std::string& name)
     return {.texture = picture.texture, .width = picture.width, .height = picture.height, .bottom_up_ = picture.bottom_up};
 }
 
-paint::Art art_for(const std::string& image)
+// A picture from the cache (`key` its entry), made by `load` when it isn't there.
+template <typename Load>
+paint::Art cached_art(const std::string& key, const std::string& image, Load load)
 {
-    auto it = art_state().find(image);
+    auto it = art_state().find(key);
     if (it == art_state().end()) {
         if (art_state().size() >= kArtCached) {
             auto oldest = art_state().begin();
@@ -316,15 +318,33 @@ paint::Art art_for(const std::string& image)
             art_state().erase(oldest);
         }
         CachedArt cached;
-        cached.art = load_image_file(image);
+        cached.art = load();
         cached.failed = (cached.art.texture == 0U);
         if (cached.failed) {
             get_log("new front end: no picture images\\%s.img.xbx", image.c_str());
         }
-        it = art_state().emplace(image, cached).first;
+        it = art_state().emplace(key, cached).first;
     }
     it->second.used = ++art_clock();
     return it->second.art;
+}
+
+paint::Art art_for(const std::string& image)
+{
+    return cached_art(image, image, [&image] { return load_image_file(image); });
+}
+
+// (round CASSETTE3) A sprite's picture with its colour scale in its texels (ui_backend::load_sprite) - cached with the
+// pictures, one entry for each scale.
+paint::Art sprite_for(const std::string& image, const std::array<float, 3>& scale)
+{
+    const std::string key = image + "|" + std::to_string(std::get<0>(scale)) + "," + std::to_string(std::get<1>(scale)) +
+                            "," + std::to_string(std::get<2>(scale));
+    return cached_art(key, image, [&image, &scale] {
+        const ui_backend::Picture picture = ui_backend::load_sprite(image, scale);
+        return paint::Art{.texture = picture.texture, .width = picture.width, .height = picture.height,
+                          .bottom_up_ = picture.bottom_up};
+    });
 }
 
 // --- the options ---
@@ -2514,6 +2534,7 @@ paint::Extras restyle_extras()
                                .amount = seen.amount};
     }
     extras.art = art_for;
+    extras.sprite = sprite_for;
     extras.catalogue = new_frontend_state().catalogue_ok_ ? &new_frontend_state().catalogue_ : nullptr;
     extras.continue_name_ = continue_level_name();
     return extras;
@@ -2679,6 +2700,7 @@ void blit()
         paint::Extras extras;
         extras.skater_name_ = new_frontend_state().skater_name_;
         extras.art = art_for;
+        extras.sprite = sprite_for;
         extras.records = records_for;
         extras.levels_missing_ = !new_frontend_state().catalogue_ok_;
         extras.restart_pending_ = edit_session().restart_pending_;

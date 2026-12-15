@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include "base/core/api.h"
@@ -78,6 +79,10 @@ struct Picture {
     bool bottom_up{};
 };
 THUG2_API Picture load_picture(const std::string& name, int shrink);
+// (round CASSETTE3) A sprite's picture (a menu's icon): the image file with its own alpha, each colour channel times
+// `scale` (held to 255) - a source game's colour that brightens a picture (THPS3 modulates by twice the colour) drawn
+// with the scale in its texels. Bottom first, as load_picture's.
+Picture load_sprite(const std::string& name, const std::array<float, 3>& scale);
 
 // An off-screen picture (the Add palette's preview, level_editor_preview.h): a square colour target of `size` pixels
 // with its own depth surface, made on first use (again when the size changes) and freed by free_offscreen and with the

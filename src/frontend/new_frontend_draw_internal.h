@@ -6,6 +6,7 @@
 // sees them as it saw them there.
 
 #include "frontend/new_frontend_draw.h"
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -149,6 +150,10 @@ struct BitmapLine {
     uint32_t colour = 0xFFFFFFFFU;
     maths::Vec2 shadow{};
     uint32_t shadow_colour = 0U;
+    // (round CASSETTE3) the page's texel colours times this, each channel clamped to 1, before the colour above: a source
+    // game's colour that brightens its glyphs (THPS3 modulates by twice the colour - 128 is the glyph's own) - its own
+    // page made for each scale drawn
+    std::array<float, 3> texel_scale{1.0F, 1.0F, 1.0F};
 };
 float bitmap_line(ImDrawList* dl, const std::string& path, const BitmapLine& line, const char* text);
 

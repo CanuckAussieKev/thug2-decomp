@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -60,6 +61,8 @@ struct Art {
     bool bottom_up_ = false; // (its rows bottom first: the game's loading screens - drawn with v from 1 at the top)
 };
 using ArtLookup = Art (*)(const std::string& image);
+// (round CASSETTE3) A sprite's picture, its own alpha kept and its colour channels times the scale (held to 1).
+using SpriteLookup = Art (*)(const std::string& image, const std::array<float, 3>& scale);
 
 // What the career keeps for a level (-1: not known - not shown).
 struct Highscores {
@@ -100,6 +103,7 @@ struct Extras {
     std::vector<bool> restart_pending_;
     std::string options_note_;
     ArtLookup art = nullptr;
+    SpriteLookup sprite = nullptr;
     RecordsLookup records = nullptr;
     bool levels_missing_ = false; // (no levels.json: Free Skate can't open)
     // (a restyled front end menu - Kind::Menu: the levels' data for the items' art, the main menu's Continue level)

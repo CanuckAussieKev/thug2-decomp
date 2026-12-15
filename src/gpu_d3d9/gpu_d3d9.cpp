@@ -528,6 +528,25 @@ protected:
         const D3DVIEWPORT9 value = d3d_value(viewport);
         return d3d()->SetViewport(&value);
     }
+    // NOT ORIGINAL - (round CASSETTE3) the cut at the viewport's centred frame: its scissor rectangle
+    void send_frame_aspect(float aspect) override
+    {
+        if (aspect <= 0.0F) {
+            d3d()->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+            return;
+        }
+        GpuViewport viewport;
+        if (FAILED(d3d()->GetViewport(d3d_viewport(&viewport)))) {
+            return;
+        }
+        const std::array<uint32_t, 2> columns = frame_columns(viewport, aspect);
+        const RECT area{.left = static_cast<LONG>(std::get<0>(columns)),
+                        .top = static_cast<LONG>(viewport.y),
+                        .right = static_cast<LONG>(std::get<0>(columns) + std::get<1>(columns)),
+                        .bottom = static_cast<LONG>(viewport.y + viewport.height)};
+        d3d()->SetScissorRect(&area);
+        d3d()->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+    }
     long send_save_state(void** api) override
     {
         IDirect3DStateBlock9* block = nullptr;

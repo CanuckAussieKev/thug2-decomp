@@ -21,7 +21,8 @@
 // plus the slot's Z, unprojected through the camera; here through the centred 4:3 view of the camera's horizontal angle
 // at 4:3, the angle the scene is drawn with). A move is a straight line over N frames (0x00485D90, cases 1-4: a delay
 // counted down first; a move to the screen re-aims at its point every frame, the camera may still move), one frame of
-// the front end's input logic a step (THPS3's frame).
+// the front end's input logic a step (THPS3's frame). Drawn cut at the view's centred 4:3 frame - THPS3's screen, whose
+// edge cut a cassette standing across it (round CASSETTE3, engine/gfx/view_frame.h).
 //
 // The screen's events (0x00444180) as commands, the career's scripts saying when (ported_careers.ts):
 //   FrontEndModels_Open career=<id>      - the models made (THPS3: BuildCassetteMenu's elements, 0x00445F30), at the
@@ -54,7 +55,9 @@ void tick_frame();
 // pipeline's career_menu.ts levelSelectPanel, career_skin.ts): its heading's and its lines' text - each a bitmap font
 // (an overlay path, "" none: the skin's faces) at its scale on the source screen, its colour (as the game's: 128 full)
 // and its shadow's offset (the source's text drawers: THPS3's title and goals_text) -, the best medal's pictures and
-// colours (gold, silver, bronze, none: images\ names, "" none) and the stat points' pip picture and spacing.
+// colours (gold, silver, bronze, none: images\ names, "" none) and the stat points' pip picture and spacing, and (round
+// CASSETTE3) the pips' colours, lit and unlit (the source element's own - THPS3's statsmenuelement: its highlight colour
+// for a point got, its gray for one not).
 struct PanelText {
     std::string font;
     float scale = 1.0F;
@@ -69,6 +72,8 @@ struct PanelLook {
     std::array<std::array<int, 4>, 4> medal_rgba{};
     std::string pip;
     float pip_spacing = 0.0F;
+    std::array<int, 4> pip_lit{128, 128, 128, 128};
+    std::array<int, 4> pip_unlit{128, 128, 128, 0};
 };
 // The look of the career whose screens are up (an empty one when its entry has none).
 [[nodiscard]] PanelLook panel_look();
