@@ -3,6 +3,9 @@
 // NOT ORIGINAL - the collision queries' state shared between their files (the original's globals). The header is the
 // render subsystem's own: other subsystems use its functions (set_current_cache).
 
+#include <cstdint>
+
+#include "base/maths/vec4.h"
 #include "engine/memory/arena_alloc.h"
 
 namespace render {
@@ -27,5 +30,27 @@ private:
     HitMeshCache* current_cache_{};
 };
 CollisionState& collision_state();
+
+// NOT ORIGINAL (round PHYS7) - the line tests' triangle maths:
+//   kThug2 - THUG2's (ray_hits_triangle 0x0040B420's test, the hit face's normal made unit by its length);
+//   kRenderWare - RenderWare 3's, as THPS3's collision did it (THPS3.exe 0x0051D690, the world's triangles):
+//     - the line meets a triangle up to 1e-5 of its size past each edge and each end of the line (the bounds
+//       -1e-5 x det and (1 + 1e-5) x det; THUG2: 0 and 1.00001 x det), any determinant over 1e-8 (THUG2: 0.03) - on a
+//       seam between two faces both are met, and the nearer is the hit (the later one when they tie);
+//     - every operation in floats: THPS3's x87 ran at Direct3D's 24-bit precision, as THUG2's did
+//       (base/maths/fpu_precision.h) - worked in doubles, a seam's other face comes out nearer;
+//     - the hit point along the line as THPS3.exe's world-line callback 0x004126C0 works it;
+//     - the normal made unit by the inverse square root of its squared length read from a 4096-entry table
+//       (THPS3.exe 0x00558BB0, the table made at 0x00558D00): unit only to about 6e-5 - flat ground's up comes out
+//       1.00009 or so, and the skater's up row with it (its other intersection tests and the atomics' use the same).
+// A ported career sets it while its game's engine is in use (game/rider/career_physics.h kRenderWareCollision).
+enum class CollisionMaths : uint8_t {
+    kThug2,
+    kRenderWare,
+};
+void set_collision_maths(CollisionMaths rule);
+[[nodiscard]] CollisionMaths collision_maths();
+// A face normal (unnormalised) made unit by the rule in use.
+void make_face_normal_unit(maths::Vec4& normal);
 
 } // namespace render

@@ -533,6 +533,10 @@ bool SkaterPhysicsModule::step_up(const maths::Vec4* point)
         return false;
     }
     if (rising_only && !(position.y - point->y > kStepUpLift)) {
+        // (round PHYS7) Not rising: THPS3.exe 0x004A0640 returns at 0x004A076D without putting back the landing
+        // feeler it had saved (the skater's own, +0x867C, which this down feeler used): the landing (0x004A25A0) then
+        // takes this hit - at the skater's x, z on the ground, the whole frame's move kept.
+        feelers_.feeler.get_assign(feeler);
         return false;
     }
     if (!(feeler.surface_dir().y > kStepUpGround)) {

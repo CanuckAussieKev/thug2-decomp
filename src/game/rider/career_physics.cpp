@@ -11,6 +11,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
 #include "engine/objects/entity.h"
+#include "engine/render/collision_state.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
@@ -81,6 +82,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "script_after_tricks",
     "wait_since_start",
     "wait_whole_ms",
+    "ground_step_runs_on",
+    "renderware_collision",
 }};
 
 struct Profile {
@@ -113,6 +116,7 @@ void use(script::Struct* profile, uint32_t career)
     p.in_use = profile != nullptr;
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
+    render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
@@ -142,6 +146,10 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
                                 : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
                                                                            : script::TimedWaitRule::kOriginal);
+    // (round PHYS7: its collision's line-triangle maths as its game's)
+    render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
+                                     ? render::CollisionMaths::kRenderWare
+                                     : render::CollisionMaths::kThug2);
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

@@ -91,7 +91,10 @@ enum class EngineDifference : uint8_t {
     kVertWallAnyNormal,
     // Stepping up onto a ledge from the air (Physics_Air_Snap_Up): only while rising more than 0.1 this frame, the feeler
     // down from the skater's height only, the check across ending above the skater, onto the hit point itself; and a hit
-    // that stepped up is never landed on (THPS3.exe 0x004A0640, its caller 0x004A25A0).
+    // that stepped up is never landed on (THPS3.exe 0x004A0640, its caller 0x004A25A0). The down feeler is the skater's
+    // own: when it hits while the skater isn't rising, it is left as the landing's (0x004A076D skips the restore), so
+    // the landing is on the ground straight below the skater's new position, not where its move crossed the ground.
+    // (The rest: round PHYS7.)
     kAirStepUpWhenRising,
     // No side feelers (Skater_side_collide_length) in the air - only on the ground (THPS3.exe 0x004A1520 called from the
     // ground update 0x004A2130 only, not from the air update 0x004A25A0).
@@ -253,6 +256,18 @@ enum class EngineDifference : uint8_t {
     // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol).
     // cscript.h TimedWaitRule::kWholeMs.
     kWaitWholeMs,
+    // (round PHYS7) The ground update goes on to its end on the frame the ground ends under the skater: the turn, the
+    // velocity along the facing, the side collisions, the lean off a wall, the turn round and the jump test still run
+    // after the move left it in the air (THPS3.exe 0x004A2130: no state test after its move loop - 0x0049C130,
+    // 0x0049E5E0, 0x004A1520, 0x004A1160, 0x0049D740, 0x0049F330). THUG2 (0x0050EE70) and THPS4 (0x004BFE30: +0x3520)
+    // return there: the skater leaves the edge with the velocity the ground's plane gave it, off its facing.
+    kGroundStepRunsOn,
+    // (round PHYS7) The collision's line-triangle maths RenderWare's: a line meets a face up to 1e-5 of its size past
+    // its edges (on a seam both faces, the nearer the hit), worked in floats (its x87 at Direct3D's 24 bits), and the
+    // face's normal made unit by RenderWare's table inverse square root - unit only to about 6e-5, the skater's up taken
+    // from the ground's normal as it is (THPS3.exe 0x0051D690 -> 0x00558BB0; the table 0x00558D00; the hit point
+    // 0x004126C0). render::CollisionMaths::kRenderWare (engine/render/collision_state.h).
+    kRenderWareCollision,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
