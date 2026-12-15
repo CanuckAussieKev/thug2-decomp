@@ -314,6 +314,14 @@ void mirror_mouse(modules::FrontEnd* front_end)
                 continue_last_level(front_end);
                 return;
             }
+            // (round T3LOAD) the skater select's E Load skater - the hint's key: the screen's pad_option, its Load
+            // Skater (only when it takes one - the hint is shown then)
+            if (skaters && menu_mirror().mirror_.get_shown().load_skater_hint_ && !widget.repeat &&
+                widget.key == SDL_SCANCODE_E) {
+                static const uint32_t kPadOption = 0xCB5C11FA; // "pad_option"
+                modules::send_menu_pad_event(front_end, kPadOption);
+                return;
+            }
             break;
         case input::EventType::kPadButtonDown:
             if (menu_mirror().mirror_.get_shown().main_menu_ && widget.pad_button == SDL_GAMEPAD_BUTTON_WEST) {

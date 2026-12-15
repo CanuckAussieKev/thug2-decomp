@@ -14,6 +14,7 @@
 
 #include "base/core/no_destroy.h"
 #include "base/maths/fpu_precision.h"
+#include "base/maths/x87.h"
 
 namespace core {
 
@@ -46,8 +47,10 @@ public:
         {
             const std::scoped_lock lock(mutex_);
             // the caller's floating-point state taken by every worker for the job: the same arithmetic on every thread
-            // (a 32-bit build's game thread runs its x87 at 24 bits - maths/fpu_precision.h)
+            // (a 32-bit build's game thread runs its x87 at 24 bits - maths/fpu_precision.h; a ported career's game
+            // thread its x87 registers' values - maths/x87.h)
             fpu_word_ = maths::fpu_word();
+            x87_single_ = maths::x87_single();
             sse_word_ = _mm_getcsr();
             work_ = &work;
             count_ = count;
@@ -78,6 +81,7 @@ private:
             std::size_t count = 0;
             unsigned int fpu_word = 0;
             unsigned int sse_word = 0;
+            bool x87_single = false;
             {
                 std::unique_lock lock(mutex_);
                 wake_.wait(lock, [this, seen] { return generation_ != seen; });
@@ -86,10 +90,12 @@ private:
                 count = count_;
                 fpu_word = fpu_word_;
                 sse_word = sse_word_;
+                x87_single = x87_single_;
             }
             if (work != nullptr) {
                 maths::restore_fpu_word(fpu_word);
                 _mm_setcsr(sse_word);
+                maths::set_x87_single(x87_single);
                 take(*work, count);
             }
             {
@@ -108,6 +114,7 @@ private:
     std::size_t count_ = 0;
     unsigned int fpu_word_ = 0;
     unsigned int sse_word_ = 0;
+    bool x87_single_ = false;
     std::atomic<std::size_t> next_{0};
     std::size_t busy_ = 0;
     uint64_t generation_ = 0;

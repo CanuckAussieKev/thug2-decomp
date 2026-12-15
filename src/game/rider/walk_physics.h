@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include <cstdint>
 
 #include "base/maths/mat4.h"
@@ -121,7 +122,7 @@ public:
     void clamp_skater_speed(uint32_t stop_anim);
     // 0x005284C0 (`this` isn't used): gravity (walk_parameters); with the moon cheat on, half of it (the cheat
     // told, the global 0x007CE4FD set).
-    static double get_gravity();
+    static maths::X87 get_gravity();
     // 0x00528280 (stdcall; `this` isn't used): the ground below `position`: `feeler` from feeler_height x 2 above
     // to stand_pos_search_depth below; its point (true) or `position` (false) into `out`.
     static bool find_stand_position(const maths::Vec4* position, maths::Vec4* out, render::ProbeRay* feeler);
@@ -132,7 +133,7 @@ public:
     void turn_facing_to_velocity();
     // 0x00526430 (returns unrounded in ST0): `speed` on a steep slope (the ground normal's y at most 0.95) when
     // faster than walk_speed: slowed by how much `direction` runs along the slope.
-    double adjust_speed_for_slope(float speed, const maths::Vec4* direction);
+    maths::X87 adjust_speed_for_slope(float speed, const maths::Vec4* direction);
     // 0x00527420: the up vector (+0x58) eased back upright at lerp_upright_rate (when +0x72C is 0); snapped when
     // nearly there.
     void update_upright();
@@ -154,7 +155,7 @@ public:
     void update_control();
     // 0x00528120 (returns unrounded in ST0): the speed the push asks for: up to walk_speed at walk_point, then up
     // to the run speed (0x0043DAA0); +0x17A4 says which.
-    double get_control_speed();
+    maths::X87 get_control_speed();
 
     // 0x00526850: in the air, once the jump's delay (+0x1898) has run out: the velocity (less what the jump carries
     // along, +0x1888) eased toward the push across the jump's direction and along it (jump_adjust_speed,
@@ -292,13 +293,13 @@ public:
     static float get_param(uint32_t name);
     // 0x0043DAA0: the running speed: run_speed to combo_run_speed by the blend at +0x1868 (unrounded, as the
     // original leaves it in ST0).
-    [[nodiscard]] double run_speed() const;
+    [[nodiscard]] maths::X87 run_speed() const;
     // 0x0043DC00: how far below the rail the skater's origin hangs on a ladder-like rail: (1 - its +0x20) *
     // hang_vert_origin_offset when the node at +0x1778's +0x208 has flag 8, else 0 (unrounded).
-    double hang_height_offset();
+    maths::X87 hang_height_offset();
     // 0x0043DC60: the hang's critical point above the origin: hang_critical_point_vert_offset - hang_vert_origin_offset
     // * max_cas_scaling (unrounded).
-    static double critical_point_up();
+    static maths::X87 critical_point_up();
     // The animation-end callbacks: 0x0043DB00 (pulled up onto a ledge: walking again, the feeler's hit given to the
     // triggers and the movable contact), 0x0043DB90 (dropped from a hang: in the air, its facing kept), 0x0043DCF0
     // (dropped onto a rail: hanging - the offset, the rail script, tagging allowed again).

@@ -1,5 +1,6 @@
 // A vector times a full 4x4 matrix (maths::Vec4::multiply_by, base/maths/vec4.h).
 
+#include "base/maths/x87.h"
 #include "base/core/checked_index.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
@@ -10,10 +11,10 @@ namespace maths {
 // then x / y in the order below)
 Vec4& Vec4::multiply_by(const Mat4& matrix)
 {
-    const double vx = x;
-    const double vy = y;
-    const double vz = z;
-    const double vw = w;
+    const maths::X87 vx = x;
+    const maths::X87 vy = y;
+    const maths::X87 vz = z;
+    const maths::X87 vw = w;
     const auto& rows = matrix.row;
     x = static_cast<float>((((vw * core::at(rows, 3).x) + (vz * core::at(rows, 2).x)) + (vy * core::at(rows, 1).x)) +
                            (vx * core::at(rows, 0).x));

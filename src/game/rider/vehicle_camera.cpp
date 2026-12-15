@@ -1,6 +1,7 @@
 // The VehicleCamera component (GameObjects::CarView): see vehicle_camera.h. From the disassembly of
 // 0x00524420-0x00524C1E (0x00524420 isn't a Ghidra function).
 
+#include "base/maths/x87.h"
 #include "game/rider/vehicle_camera.h"
 
 #include <algorithm>
@@ -67,7 +68,7 @@ gfx::ViewCam* camera_of(GameEntity* object)
 maths::Vec4 get_behind(const maths::Vec4& position, float distance, const maths::Mat4& orientation)
 {
     const maths::Vec4& at = core::at(orientation.row, 2);
-    const double x = static_cast<double>(distance) * at.x;
+    const maths::X87 x = maths::X87(distance) * at.x;
     const float y = distance * at.y;
     const float z = distance * at.z;
     const float w = distance * at.w;
@@ -129,10 +130,10 @@ void CarView::update_target_direction()
     float y = 0.0F;
     float z = -velocity[2];
     const float w = -velocity[3];
-    const double length = std::sqrt((static_cast<double>(z) * z) + (static_cast<double>(x) * x));
+    const maths::X87 length = maths::x87fn::sqrt((maths::X87(z) * z) + (maths::X87(x) * x));
     auto speed = static_cast<float>(length);
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         x = static_cast<float>(x * inverse);
         y = static_cast<float>(0.0F * inverse);
         z = static_cast<float>(z * inverse);
@@ -143,19 +144,19 @@ void CarView::update_target_direction()
         }
         return;
     }
-    double scale = static_cast<double>(speed) * kSpeedScale;
-    scale = std::min(scale, 1.0);
+    maths::X87 scale = maths::X87(speed) * kSpeedScale;
+    scale = std::min(scale, maths::X87(1.0));
     const maths::Vec4& at = core::at(subject_->basis_frame().row, 2);
-    const double back_x = -at.x;
-    const double back_y = -at.y;
-    const double back_z = -at.z;
+    const maths::X87 back_x = -at.x;
+    const maths::X87 back_y = -at.y;
+    const maths::X87 back_z = -at.z;
     auto along = static_cast<float>(((back_z * z) + (back_y * y) + (back_x * x)) * scale);
     target_direction_ = {.x = -at.x, .y = -at.y, .z = -at.z, .w = -at.w};
     target_direction_.y = 0.0F;
     target_direction_.make_unit();
     if (along > 0.0F) {
-        target_direction_.x = static_cast<float>((static_cast<double>(x) * along) + target_direction_.x);
-        target_direction_.y = static_cast<float>((static_cast<double>(y) * along) + target_direction_.y);
+        target_direction_.x = static_cast<float>((maths::X87(x) * along) + target_direction_.x);
+        target_direction_.y = static_cast<float>((maths::X87(y) * along) + target_direction_.y);
         target_direction_.z = (z * along) + target_direction_.z;
         target_direction_.w = (w * along) + target_direction_.w;
         target_direction_.make_unit();
@@ -177,9 +178,9 @@ void CarView::apply_to_camera()
 // 0x00524780
 void CarView::update_orientation()
 {
-    const double heading = free_look_->heading();
-    double rotated_x = 0.0;
-    double rotated_z = 0.0;
+    const maths::X87 heading = free_look_->heading();
+    maths::X87 rotated_x = 0.0;
+    maths::X87 rotated_z = 0.0;
     maths::spin_by(heading, direction_.x, direction_.z, &rotated_x, &rotated_z);
     auto right = static_cast<float>(rotated_z);
     auto forward = static_cast<float>(rotated_x);
@@ -189,7 +190,7 @@ void CarView::update_orientation()
     core::at(orientation_.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     const maths::Vec4& subject = subject_->at_point();
     const float back = right * reach_;
-    anchor_point_.x = static_cast<float>((static_cast<double>(forward) * reach_) + subject.x);
+    anchor_point_.x = static_cast<float>((maths::X87(forward) * reach_) + subject.x);
     anchor_point_.y = level_y_ + subject.y;
     anchor_point_.z = back + subject.z;
     anchor_point_.w = subject.w + 1.0F;
@@ -220,9 +221,9 @@ void CarView::tick_frame()
 {
     camera_of(entity())->remember_prev_pos();
     update_target_direction();
-    const double dot = (static_cast<double>(direction_.z) * target_direction_.z) +
-                       (static_cast<double>(direction_.y) * target_direction_.y) +
-                       (static_cast<double>(direction_.x) * target_direction_.x);
+    const maths::X87 dot = (maths::X87(direction_.z) * target_direction_.z) +
+                       (maths::X87(direction_.y) * target_direction_.y) +
+                       (maths::X87(direction_.x) * target_direction_.x);
     auto cosine = static_cast<float>(dot);
     if (dot > 1.0) {
         cosine = 1.0F;
@@ -234,14 +235,14 @@ void CarView::tick_frame()
     if (obtuse) {
         angle = maths::kPi - angle;
     }
-    const bool left = (static_cast<double>(direction_.z) * target_direction_.x) -
-                          (static_cast<double>(target_direction_.z) * direction_.x) >
+    const bool left = (maths::X87(direction_.z) * target_direction_.x) -
+                          (maths::X87(target_direction_.z) * direction_.x) >
                       0.0;
-    double step = frame_clock::get_slomo_frame_seconds() * lerp_ * angle;
-    step = std::min<double>(step, angle);
-    const double turn = (left ? 1.0F : -1.0F) * step;
-    double x = 0.0;
-    double z = 0.0;
+    maths::X87 step = frame_clock::get_slomo_frame_seconds() * lerp_ * angle;
+    step = std::min<maths::X87>(step, angle);
+    const maths::X87 turn = (left ? 1.0F : -1.0F) * step;
+    maths::X87 x = 0.0;
+    maths::X87 z = 0.0;
     maths::spin_by(turn, direction_.x, direction_.z, &x, &z);
     direction_.x = static_cast<float>(x);
     direction_.z = static_cast<float>(z);

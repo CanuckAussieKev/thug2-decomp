@@ -857,6 +857,25 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
         return read;
     }
     if (skaters) {
+        // (round T3LOAD) the screen's Load Skater: its pad_option handler - THUG2's skateshop.qb gives it one
+        // (ss_overwrite_warning), which in a ported career is its game's Load Skater (ported_careers.ts) - there only
+        // when its game's skater select had one (round T3LOAD2: its entry's cas_files with select_load,
+        // game/skate/career_cas_file.h - THPS3's had none)
+        static const uint32_t kPadOption = name_hash("pad_option");
+        static const uint32_t kCasFiles = name_hash("cas_files");
+        static const uint32_t kSelectLoad = name_hash("select_load");
+        script::Struct* career = ported_career::active_entry();
+        script::Struct* cas_files = nullptr;
+        const bool career_loads =
+            career == nullptr ||
+            (career->read_sub_struct(kCasFiles, &cas_files, 0) && cas_files != nullptr && cas_files->has_bare_flag(kSelectLoad));
+        if (const script::Script* script = static_cast<const objects::Entity*>(menu)->own_script();
+            career_loads && script && script->signal_routes()) {
+            read.load_skater_ = std::ranges::any_of(
+                script->signal_routes()->entries(), [](const objects::SignalRouteTable::TableRow& entry) {
+                    return entry.type == kPadOption && entry.script != objects::kNullScript;
+                });
+        }
         read_skater_select(read);
         return read;
     }

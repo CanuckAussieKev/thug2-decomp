@@ -26,6 +26,7 @@
 #include "formats/collision_format.h"
 #include "engine/render/coll_line.h"
 #include "engine/render/coll_obj.h"
+#include "engine/render/coll_rw_tree.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 #include "base/core/checked_index.h"
@@ -250,6 +251,7 @@ bool WorldScene::unload_collision()
         packs::offload(pip_name_.data());
         core::at(pip_name_, 0) = 0;
     }
+    render::rw_trees::unload(this); // (not original: round PHYS9)
     return true;
 }
 

@@ -1,5 +1,6 @@
 // The skater's core physics component: the skater against walls ahead (in the air) and to the sides.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 #include "base/maths/vec4.h"
@@ -30,9 +31,9 @@ constexpr float kStepUpVelocityY = 10.0F;
 constexpr float kUprightY = 0.5F;
 constexpr float kBarelyUpNormalY = 0.01F;
 constexpr float kSnapLimit = 4.0F;
-constexpr double kSnapLimitD = 4.0;
+constexpr maths::X87 kSnapLimitD = 4.0;
 constexpr float kSnapDrop = 2.0F;
-constexpr double kSnapDropD = 2.0;
+constexpr maths::X87 kSnapDropD = 2.0;
 constexpr float kMinSurfaceY = 0.05F;
 constexpr float kCeilingNormalY = 0.1F;
 constexpr float kPushFraction = 0.1F;
@@ -69,14 +70,14 @@ bool SkaterPhysicsModule::snap_up_ledge(render::ProbeRay& hit, objects::GameEnti
     hit.line().end.y = hit.line().end.y + snap;
     if (hit.get_hit_shape(true, false) == 0) {
         if (snap > kSnapLimit) {
-            double lower = 0.0;
+            maths::X87 lower = 0.0;
             for (bool again = true; again; again = lower > kSnapLimitD) {
                 hit.line().start.y = hit.line().start.y - kSnapDrop;
                 hit.line().end.y = hit.line().end.y - kSnapDrop;
                 if (hit.get_hit_shape(true, false) != 0) {
                     break;
                 }
-                lower = static_cast<double>(snap) - kSnapDropD;
+                lower = maths::X87(snap) - kSnapDropD;
                 snap = static_cast<float>(lower);
             } // (the unrounded value compared)
         }
@@ -96,13 +97,13 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
     // The move's direction (x, y, z normalised - z's difference kept unrounded, as the original does; w as it is).
     const maths::Vec4& position = object->at_point();
     const float move_w = position.w - from->w;
-    const double dz = static_cast<double>(position.z) - from->z;
+    const maths::X87 dz = maths::X87(position.z) - from->z;
     const float dy = position.y - from->y;
     const float dx = position.x - from->x;
     maths::Vec4 direction = {.x = dx, .y = dy, .z = static_cast<float>(dz), .w = 0.0F};
-    const double length = std::sqrt(((static_cast<double>(dx) * dx) + (static_cast<double>(dy) * dy)) + (dz * dz));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(dx) * dx) + (maths::X87(dy) * dy)) + (dz * dz));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         direction.x = static_cast<float>(dx * scale);
         direction.y = static_cast<float>(dy * scale);
         direction.z = static_cast<float>(dz * scale);
@@ -124,7 +125,7 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
     const float ahead_y = direction.y * reach;
     const float ahead_x = reach * direction.x;
     const maths::Vec4& now = entity()->at_point();
-    const double raised_w = static_cast<double>(raise.w) + now.w; // (unrounded)
+    const maths::X87 raised_w = maths::X87(raise.w) + now.w; // (unrounded)
     const float raised_z = raise.z + now.z;
     const float raised_y = raise.y + now.y;
     const float raised_x = raise.x + now.x;
@@ -142,9 +143,9 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
     if (feelers_.hit_skatable != 0U) {
         // Something to skate on: only a wall when it's unlike the ground (and not facing up).
         const maths::Vec4& ground = ground_.floor_normal;
-        const double dot = ((static_cast<double>(normal.z) * ground.z) + (static_cast<double>(normal.y) * ground.y)) +
-                           (static_cast<double>(normal.x) * ground.x);
-        if (!(dot < static_cast<double>(kSteepDot)) || !(normal.y < kFloorLeanY)) {
+        const maths::X87 dot = ((maths::X87(normal.z) * ground.z) + (maths::X87(normal.y) * ground.y)) +
+                           (maths::X87(normal.x) * ground.x);
+        if (!(dot < maths::X87(kSteepDot)) || !(normal.y < kFloorLeanY)) {
             return false;
         }
     }
@@ -192,10 +193,10 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         skater_position.w = point.w - raise.w;
         const float distance = tuning_float_lookup(kMinDistanceToWall, object);
         maths::Vec4& off_wall_position = entity()->at_point();
-        off_wall_position.x = static_cast<float>((static_cast<double>(distance) * normal.x) + off_wall_position.x);
-        off_wall_position.y = static_cast<float>((static_cast<double>(normal.y) * distance) + off_wall_position.y);
-        off_wall_position.z = static_cast<float>((static_cast<double>(normal.z) * distance) + off_wall_position.z);
-        off_wall_position.w = static_cast<float>((static_cast<double>(normal.w) * distance) + off_wall_position.w);
+        off_wall_position.x = static_cast<float>((maths::X87(distance) * normal.x) + off_wall_position.x);
+        off_wall_position.y = static_cast<float>((maths::X87(normal.y) * distance) + off_wall_position.y);
+        off_wall_position.z = static_cast<float>((maths::X87(normal.z) * distance) + off_wall_position.z);
+        off_wall_position.w = static_cast<float>((maths::X87(normal.w) * distance) + off_wall_position.w);
         maths::Vec4& velocity = entity()->vel();
         if (bit_mark(this, PoseFlag::kAcidDrop) != 0U) {
             velocity.align_to_plane(*hit_normal);
@@ -285,9 +286,9 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         auto& feeler = feelers_.feeler;
         if (feeler.hit_object_alive() && !career_physics::differs(EngineDifference::kBonkNoObjectPush)) {
             const maths::Vec4 carried = feeler.get_hit_object()->vel();
-            const double into =
-                ((static_cast<double>(carried.z) * hit_normal->z) + (static_cast<double>(carried.y) * hit_normal->y)) +
-                (static_cast<double>(carried.x) * hit_normal->x);
+            const maths::X87 into =
+                ((maths::X87(carried.z) * hit_normal->z) + (maths::X87(carried.y) * hit_normal->y)) +
+                (maths::X87(carried.x) * hit_normal->x);
             if (into > 0.0) {
                 const float frame = frame_.length;
                 objects::GameEntity* carried_skater = object_of(this);
@@ -330,8 +331,8 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
     const maths::Vec4& right = core::at(entity()->basis_frame().row, 0);
     const float out_y = (side * right.y) * reach;
     const float out_x = (side * right.x) * reach;
-    auto out_w = static_cast<float>(static_cast<double>(side) * right.w * reach);
-    auto out_z = static_cast<float>(static_cast<double>(side) * right.z * reach);
+    auto out_w = static_cast<float>(maths::X87(side) * right.w * reach);
+    auto out_z = static_cast<float>(maths::X87(side) * right.z * reach);
     maths::Vec4& end = feelers_.probe_end;
     end.x = out_x + start.x;
     end.y = out_y + start.y;
@@ -355,10 +356,10 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         // the extra air reach).
         const maths::Vec4& point = feelers_.feeler.contact_pos();
         maths::Vec4 into = {.x = point.x - start.x, .y = point.y - start.y, .z = point.z - start.z, .w = point.w - start.w};
-        const double distance =
-            std::sqrt(((static_cast<double>(into.z) * into.z) + (static_cast<double>(into.y) * into.y)) +
-                      (static_cast<double>(into.x) * into.x));
-        const double depth = distance - (static_cast<double>(reach) - length);
+        const maths::X87 distance =
+            maths::x87fn::sqrt(((maths::X87(into.z) * into.z) + (maths::X87(into.y) * into.y)) +
+                      (maths::X87(into.x) * into.x));
+        const maths::X87 depth = distance - (maths::X87(reach) - length);
         overlap = static_cast<float>(depth);
         if (!(depth > 0.0)) {
             return false;
@@ -375,9 +376,9 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         return false;
     }
     // On the ground: a near-vertical wall puts the skater back where it was (+0x98) ...
-    const double facing_up = ((static_cast<double>(normal.z) * up.z) + (static_cast<double>(normal.y) * up.y)) +
-                             (static_cast<double>(normal.x) * up.x);
-    if (!(facing_up < static_cast<double>(kFacingUpLimit)) || !(facing_up > static_cast<double>(-kFacingUpLimit))) {
+    const maths::X87 facing_up = ((maths::X87(normal.z) * up.z) + (maths::X87(normal.y) * up.y)) +
+                             (maths::X87(normal.x) * up.x);
+    if (!(facing_up < maths::X87(kFacingUpLimit)) || !(facing_up > maths::X87(-kFacingUpLimit))) {
         return false;
     }
     const maths::Vec4 entry_velocity = entity()->vel(); // (not original: for note_path)

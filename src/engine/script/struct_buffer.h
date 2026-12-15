@@ -64,6 +64,9 @@ struct NameLists {
     Array* medium_names = nullptr;
 };
 [[nodiscard]] NameLists game_name_lists();
+// NOT ORIGINAL (round T3LOAD) - emit_into_buffer (no assert, no callback) shortening names with other lists than the
+// game's - THPS3's (its saved skaters, game/skate/career_cas_file.h); a null list: names never shortened by it.
+uint32_t emit_into_buffer(Struct* structure, uint8_t* buffer, uint32_t size, const NameLists& names);
 const uint8_t* decode_from_bytes(Struct* structure, const uint8_t* buffer, size_t size,
                                  BufferSource source = BufferSource::kPeer);
 // (round SAVEIMPORT) The same with other name lists than the game's.

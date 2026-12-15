@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include <span>
 
 #include "base/maths/vec4.h"
@@ -48,7 +49,7 @@ struct TriangleNearest {
 // point is: v0 + s (v1 - v0) + t (v2 - v0) (*s, *t when not null). Returned unrounded (the original leaves it in
 // ST0 and some callers compare it before storing). One region keeps the original's slip: below the first edge's
 // start (s < 0, t >= 0) e is compared with c without its sign flipped, so it always clamps along the second edge.
-double point_triangle_distance_squared(const maths::Vec4& point, const maths::Vec4& v0, const maths::Vec4& v1,
+maths::X87 point_triangle_distance_squared(const maths::Vec4& point, const maths::Vec4& v0, const maths::Vec4& v1,
                                        const maths::Vec4& v2, TriangleNearest nearest);
 
 // Where the nearest points' results go: the squared distance and the parameters.
@@ -65,7 +66,7 @@ struct SegmentNearest {
 // a segment (nearly) parallel to the triangle tries all three edges and both ends. Some results come back rounded
 // to float, some not, as the original's. `normal` isn't read. A segment crossing the triangle's interior prints
 // "uh oh..." and returns 0 (*along, *s, *t where it crosses).
-double segment_triangle_distance_squared(const maths::Seg& segment, const maths::Vec4& normal, const maths::Vec4& v0,
+maths::X87 segment_triangle_distance_squared(const maths::Seg& segment, const maths::Vec4& normal, const maths::Vec4& v0,
                                          const maths::Vec4& v1, const maths::Vec4& v2, SegmentNearest nearest);
 
 // A parallelogram: a corner and its two sides (the rect queries' shape).

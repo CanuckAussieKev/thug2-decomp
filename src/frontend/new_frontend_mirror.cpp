@@ -725,6 +725,7 @@ void build_skaters(const MenuRead& read, View& view)
 {
     view.kind = Kind::kSkaters;
     view.horizontal = true;
+    view.load_skater_hint_ = read.load_skater_;
     for (size_t i = 0; i < read.items.size(); ++i) {
         const ItemRead& item = core::at(read.items, i);
         Row row;

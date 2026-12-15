@@ -1,5 +1,6 @@
 // The skater's balance trick component (GameObjects::RiderTeeterMoves): see balance_trick.h.
 
+#include "base/maths/x87.h"
 #include "game/rider/career_physics.h"
 #include "game/rider/balance_trick.h"
 
@@ -336,16 +337,16 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
             skater::career_physics::differs(skater::career_physics::EngineDifference::kAdjustBalanceManualOnly)
                 ? &manual_
                 : at_hand();
-        const double time = (static_cast<double>(time_mult) * balance->on_rail_seconds()) + time_add;
+        const maths::X87 time = (maths::X87(time_mult) * balance->on_rail_seconds()) + time_add;
         balance->set_on_rail_seconds(time < 0.0 ? 0.0F : static_cast<float>(time));
         // The lean and its speed scaled, then pushed further the way they lean.
-        const double lean = static_cast<double>(lean_mult) * balance->lean();
+        const maths::X87 lean = maths::X87(lean_mult) * balance->lean();
         balance->set_lean(static_cast<float>(lean));
-        balance->set_lean(static_cast<float>(((lean < 0.0 ? -1.0F : 1.0F) * static_cast<double>(lean_add)) + lean));
-        const double speed = static_cast<double>(speed_mult) * balance->lean_speed();
+        balance->set_lean(static_cast<float>(((lean < 0.0 ? -1.0F : 1.0F) * maths::X87(lean_add)) + lean));
+        const maths::X87 speed = maths::X87(speed_mult) * balance->lean_speed();
         balance->set_lean_speed(static_cast<float>(speed));
         balance->set_lean_speed(
-            static_cast<float>(((speed < 0.0 ? -1.0F : 1.0F) * static_cast<double>(speed_add)) + speed));
+            static_cast<float>(((speed < 0.0 ? -1.0F : 1.0F) * maths::X87(speed_add)) + speed));
         if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log - round CAREERSKATER)
             get_log("balance-log: adjust trick=%08x time_add=%.6g speed_mult=%.6g -> on_rail=%.6g lean=%.9g lean_speed=%.9g",
                     trick_, static_cast<double>(time_add), static_cast<double>(speed_mult),

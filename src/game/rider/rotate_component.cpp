@@ -1,5 +1,6 @@
 // The skater's rotate component (GameObjects::RiderTurning): see rotate_component.h.
 
+#include "base/maths/x87.h"
 #include "game/rider/rotate_component.h"
 
 #include <cmath>
@@ -53,13 +54,13 @@ constexpr float kInverse180 = 0.00555555569F; // (THPS3.exe 0x0058E9CC, THPS4.ex
 constexpr float kDegreesInHalfTurn = 180.0F; // (THPS4.exe 0x00589308)
 
 // A turn set up from `degrees` over `duration` seconds.
-void start_turn(RiderTurning::Turn& turn, double degrees, float duration)
+void start_turn(RiderTurning::Turn& turn, maths::X87 degrees, float duration)
 {
     turn.duration = duration;
     turn.turned = 0.0F;
     turn.active = true;
     turn.rate = static_cast<float>(degrees / duration * kRadiansPerDegree);
-    turn.remaining = static_cast<float>(std::fabs(degrees * kRadiansPerDegree));
+    turn.remaining = static_cast<float>(maths::x87fn::fabs(degrees * kRadiansPerDegree));
     core::at(turn.pad11, 0) = 0;
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kTurnFixedRate)) {
         turn.remaining = static_cast<float>(degrees);
@@ -70,9 +71,9 @@ void start_turn(RiderTurning::Turn& turn, double degrees, float duration)
 // (round PHYS4) A fixed-rate turn's step this frame (THPS4.exe 0x004C5970: (degrees / duration) x frame x pi / 180 on
 // the x87, rounded once; THPS3.exe 0x004A5C20 multiplies by pi before the frame - the same product), its time counted;
 // its time up, it ends after this step. The step, uncut.
-float fixed_rate_step(RiderTurning::Turn& turn, double frame)
+float fixed_rate_step(RiderTurning::Turn& turn, maths::X87 frame)
 {
-    const auto step = static_cast<float>(static_cast<double>(turn.remaining) / turn.duration * frame * kPi * kInverse180);
+    const auto step = static_cast<float>(maths::X87(turn.remaining) / turn.duration * frame * kPi * kInverse180);
     const auto elapsed = static_cast<float>(frame + turn.turned);
     turn.turned = elapsed;
     if (turn.duration <= elapsed) {
@@ -134,15 +135,15 @@ void RiderTurning::step_turns()
             turn_by(core_matrix(core_physics_), rotation);
             continue;
         }
-        const double exact = frame_clock::get_slomo_frame_seconds() * turn.rate;
+        const maths::X87 exact = maths::X87(frame_clock::get_slomo_frame_seconds()) * turn.rate;
         auto step = static_cast<float>(exact);
-        auto turned = static_cast<float>(std::fabs(exact) + turn.turned);
+        auto turned = static_cast<float>(maths::x87fn::fabs(exact) + turn.turned);
         turn.turned = turned;
         if (!(turned < turn.remaining)) {
             // The last step: cut so the turn ends exactly.
             turn.active = false;
-            const double sign = step < 0.0F ? -1.0 : 1.0;
-            step = static_cast<float>(step - ((static_cast<double>(turned) - turn.remaining) * sign));
+            const maths::X87 sign = step < 0.0F ? -1.0 : 1.0;
+            step = static_cast<float>(step - ((maths::X87(turned) - turn.remaining) * sign));
         }
         maths::Mat4 rotation;
         maths::build_axis_angle_matrix(rotation, {.axis = axis, .angle = step});
@@ -165,9 +166,9 @@ int RiderTurning::invoke_method_by_name(uint32_t name, script::Struct* params, s
         // Over time: the duration in seconds (seconds / second), frames (frames / frame) or ms.
         if (!params->has_bare_flag(kSeconds) && !params->has_bare_flag(kSecond)) {
             if (params->has_bare_flag(kFrames) || params->has_bare_flag(kFrame)) {
-                duration = static_cast<float>(static_cast<double>(duration) * kSecondsPerFrame);
+                duration = static_cast<float>(maths::X87(duration) * kSecondsPerFrame);
             } else {
-                duration = static_cast<float>(static_cast<double>(duration) * kSecondsPerMs);
+                duration = static_cast<float>(maths::X87(duration) * kSecondsPerMs);
             }
         }
         if (params->fetch_float(kX, &core::at(turns_, 0).remaining, 0)) {
@@ -186,13 +187,13 @@ int RiderTurning::invoke_method_by_name(uint32_t name, script::Struct* params, s
             level_nodes::fetch_place(level_nodes::fetch_vertex(node, true), &pos);
             const maths::Vec4& at = entity()->at_point();
             const maths::Vec4 to_node = {.x = pos.x - at.x, .y = pos.y - at.y, .z = pos.z - at.z, .w = pos.w - at.w};
-            const double radians = maths::get_angle_in_plane(entity()->basis_frame(), to_node, 2, 1);
+            const maths::X87 radians = maths::get_angle_in_plane(entity()->basis_frame(), to_node, 2, 1);
             // (NOT ORIGINAL, round PHYS4: a fixed-rate career's game converted by 180 / pi - THPS4.exe 0x004D3F4A -
             // into the float degrees it kept)
-            const double degrees =
+            const maths::X87 degrees =
                 skater::career_physics::differs(skater::career_physics::EngineDifference::kTurnFixedRate)
-                    ? static_cast<double>(static_cast<float>(static_cast<double>(kDegreesInHalfTurn) / kPi * radians))
-                    : static_cast<double>(static_cast<float>(radians)) * kDegreesPerRadian;
+                    ? maths::X87(static_cast<float>(maths::X87(kDegreesInHalfTurn) / kPi * radians))
+                    : maths::X87(static_cast<float>(radians)) * kDegreesPerRadian;
             start_turn(core::at(turns_, 1), degrees, duration);
         }
         hold_off(false);
@@ -202,12 +203,12 @@ int RiderTurning::invoke_method_by_name(uint32_t name, script::Struct* params, s
     float degrees = 0.0F;
     if (params->fetch_float(kX, &degrees, 0)) {
         maths::Mat4 rotation;
-        maths::make_pitch_matrix(rotation, static_cast<float>(static_cast<double>(degrees) * kRadiansPerDegree));
+        maths::make_pitch_matrix(rotation, static_cast<float>(maths::X87(degrees) * kRadiansPerDegree));
         turn_by(entity()->basis_frame(), rotation);
     } else if (params->fetch_float(kY, &degrees, 0)) {
-        entity()->basis_frame().yaw_locally(static_cast<float>(static_cast<double>(degrees) * kRadiansPerDegree));
+        entity()->basis_frame().yaw_locally(static_cast<float>(maths::X87(degrees) * kRadiansPerDegree));
     } else if (params->fetch_float(kZ, &degrees, 0)) {
-        entity()->basis_frame().roll_in_own_frame(static_cast<float>(static_cast<double>(degrees) * kRadiansPerDegree));
+        entity()->basis_frame().roll_in_own_frame(static_cast<float>(maths::X87(degrees) * kRadiansPerDegree));
     } else {
         // Turned round: the at and right rows reversed (their w kept), and the core physics' flag at +0x34C flipped.
         maths::Vec4& at_row = core::at(entity()->basis_frame().row, 2);

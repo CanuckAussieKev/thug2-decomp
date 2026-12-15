@@ -23,6 +23,8 @@
 #include "engine/lists/key_map.h"
 #include "engine/render/coll_grid.h"
 #include "engine/render/coll_obj.h"
+#include "engine/render/coll_rw_tree.h"
+#include "platform/run_log.h"
 #include "engine/render/coll_static.h"
 #include "engine/script/param_struct.h"
 #include "engine/gfx/weather.h"
@@ -317,7 +319,34 @@ bool WorldScene::load_collision_file(const char* name, int flag)
         return false;
     }
     add_collision_data(data, static_cast<size_t>(packs::get_file_size(pip_name_.data())), flag); // (not original: sized)
+    load_rw_trees(name);
     return true;
+}
+
+// NOT ORIGINAL (round PHYS9) - THPS3's collision trees beside the level's collision (levels/<L>/<L>.rwtree.xbx - the
+// THPS3 converter's; engine/render/coll_rw_tree.h): with the collision file they were made for only - a mode's second
+// collision file (above) has other faces.
+void WorldScene::load_rw_trees(const char* name)
+{
+    render::rw_trees::unload(this);
+    std::array<char, kSceneNameSize> base{};
+    text::format_to(base, "levels\\%s\\%s.col.%s", name, name, platform_suffix());
+    std::array<char, kSceneNameSize> trees{};
+    text::format_to(trees, "levels\\%s\\%s.rwtree.%s", name, name, platform_suffix());
+    std::array<char, fs::kLoosePathSize> path{};
+    if (std::strcmp(base.data(), pip_name_.data()) != 0 || !fs::file_system().loose_override(trees.data(), path)) {
+        return;
+    }
+    const auto* data = static_cast<const uint8_t*>(packs::read_in(trees.data(), false, nullptr, nullptr, nullptr));
+    if (data == nullptr) {
+        return;
+    }
+    if (!render::rw_trees::load(this, data, static_cast<size_t>(packs::get_file_size(trees.data())))) {
+        get_log("%s: not a collision-tree file this game reads - left out", trees.data());
+    } else {
+        get_log("%s: %u of THPS3's collision trees", trees.data(), render::rw_trees::count(this));
+    }
+    packs::offload(trees.data());
 }
 
 // 0x0049D780 (the original's four list heads on its stack, and its SEH frame)

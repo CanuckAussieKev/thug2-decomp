@@ -1,5 +1,6 @@
 // The balance of a balance trick, 0x00579850-0x0057A177. See manual_balance.h.
 
+#include "base/maths/x87.h"
 #include "game/rider/career_physics.h"
 #include "game/rider/manual_balance.h"
 #include "platform/run_log.h"
@@ -37,7 +38,7 @@ namespace objects {
 
 namespace {
 constexpr float kRobotRunTime = 0.5F;
-constexpr double kHalf = 0.5;
+constexpr maths::X87 kHalf = 0.5;
 constexpr float kBailFraction = 0.9F;
 constexpr float kCheeseFloor = 0.01F;
 constexpr int kShakeRange = 50;
@@ -82,11 +83,11 @@ constexpr uint32_t kLeanRndSpeed = 0x32EB3308;
 constexpr uint32_t kBalanceSafeButtonPeriod = 0x8CC8F176;
 constexpr uint32_t kBalanceIgnoreButtonPeriod = 0x07DA1621;
 
-constexpr double kFrames = 60.0; // 0x00645EA0 (frames a second)
+constexpr maths::X87 kFrames = 60.0; // 0x00645EA0 (frames a second)
 
 uint32_t get_clock() { return static_cast<uint32_t>(frame_clock::game_clock_elapsed() + clock_offset()); }
 // A physics value (0x004F90A0 on the balance trick component).
-double get_physics(RiderTeeterMoves* balance_trick, uint32_t name) { return balance_trick->get_physics_value(name); }
+maths::X87 get_physics(RiderTeeterMoves* balance_trick, uint32_t name) { return balance_trick->get_physics_value(name); }
 uint32_t& get_trick_type(RiderTeeterMoves* balance_trick) { return balance_trick->trick(); }
 modules::PointTally* score_display(RiderPointKeeper* score) { return score->points_held(); }
 // The score's two balance displays (0x00563370 / 0x00563390): on or off, and the lean shown.
@@ -204,7 +205,7 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
                 on_rail_seconds_ =
                     static_cast<float>(get_physics(balance_trick_, kSameGrindAddTime) + on_rail_seconds_);
             } else {
-                const double time = on_rail_seconds_ - get_physics(balance_trick_, kNewGrindSubTime);
+                const maths::X87 time = on_rail_seconds_ - get_physics(balance_trick_, kNewGrindSubTime);
                 on_rail_seconds_ = static_cast<float>(time);
                 if (time < 0.0) {
                     on_rail_seconds_ = 0.0F;
@@ -220,20 +221,20 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
             !skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRobotRail)) {
             auto inverse = static_cast<float>(1.0 / run_time);
             on_rail_seconds_ = static_cast<float>(
-                (script::fetch_float(kRobotRailAddTime) * static_cast<double>(inverse) * kHalf) + on_rail_seconds_);
+                (script::fetch_float(kRobotRailAddTime) * maths::X87(inverse) * kHalf) + on_rail_seconds_);
             float side = -1.0F;
             if (!(lean_speed_ < 0.0F)) {
                 side = 1.0F;
             }
             lean_ = static_cast<float>(
-                (script::fetch_float(kRobotRailNudge) * static_cast<double>(inverse) * side * kHalf) + lean_);
+                (script::fetch_float(kRobotRailNudge) * maths::X87(inverse) * side * kHalf) + lean_);
         }
     }
     auto repeat_min = static_cast<float>(get_physics(balance_trick_, kRepeatMin));
-    if (std::fabs(lean_speed_) != 0.0F) {
-        const double speed = get_physics(balance_trick_, kRepeatMultiplier) * lean_speed_;
+    if (maths::x87fn::fabs(lean_speed_) != 0.0F) {
+        const maths::X87 speed = get_physics(balance_trick_, kRepeatMultiplier) * lean_speed_;
         lean_speed_ = static_cast<float>(speed);
-        if (std::fabs(speed) < repeat_min) {
+        if (maths::x87fn::fabs(speed) < repeat_min) {
             lean_speed_ = static_cast<float>((speed < 0.0 ? -1.0 : 1.0) * repeat_min);
         }
     } else {
@@ -245,16 +246,16 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
             lean_speed_ = -lean_speed_;
         }
     }
-    const double lean = get_physics(balance_trick_, kLeanRepeatMultiplier) * lean_;
+    const maths::X87 lean = get_physics(balance_trick_, kLeanRepeatMultiplier) * lean_;
     lean_ = static_cast<float>(lean);
     lean_ = static_cast<float>(((lean < 0.0 ? -1.0 : 1.0) * cheese_) + lean);
-    const double bail = get_physics(balance_trick_, kLeanBailAngle);
-    if (std::fabs(lean_) > bail) {
+    const maths::X87 bail = get_physics(balance_trick_, kLeanBailAngle);
+    if (maths::x87fn::fabs(lean_) > bail) {
         // Kept just inside the bail angle, leaning the way it speeds.
         auto limit = static_cast<float>(kBailFraction * bail);
         lean_ = limit;
-        double side = lean_speed_ < 0.0F ? -1.0 : 1.0;
-        lean_ = static_cast<float>(std::fabs(limit) * side);
+        maths::X87 side = lean_speed_ < 0.0F ? -1.0 : 1.0;
+        lean_ = static_cast<float>(maths::x87fn::fabs(limit) * side);
         side = lean_speed_ < 0.0F ? -1.0 : 1.0;
         lean_speed_ = static_cast<float>(side * bail);
     }
@@ -282,30 +283,30 @@ void Balance::tick_frame()
     // The cheese wears off.
     if (cheese_ > kCheeseFloor) {
         auto cheese = static_cast<float>(get_physics(balance_trick_, kCheese));
-        const double wear = cheese / get_physics(balance_trick_, kCheeseFrames) * frame * kFrames;
-        const double left = cheese_ - wear;
+        const maths::X87 wear = cheese / get_physics(balance_trick_, kCheeseFrames) * frame * kFrames;
+        const maths::X87 left = cheese_ - wear;
         cheese_ = static_cast<float>(left);
         if (left < 0.0) {
             cheese_ = 0.0F;
         }
     }
     score_display(points_held_)->tweak_trick(static_cast<int>(trick_));
-    clock_ = static_cast<float>(static_cast<double>(frame) + clock_);
-    on_rail_seconds_ = static_cast<float>(static_cast<double>(frame) + on_rail_seconds_);
+    clock_ = static_cast<float>(maths::X87(frame) + clock_);
+    on_rail_seconds_ = static_cast<float>(maths::X87(frame) + on_rail_seconds_);
     ObjectModule* stats = skater_->fetch_module(kStatsManager);
     core::down_cast<AttributeTracker>(stats)->check_balance_time(checksums::Name{get_trick_type(balance_trick_)}, clock_, 0);
     // The lean speeds up.
     auto gravity = static_cast<float>(get_physics(balance_trick_, kLeanGravityStat));
     auto instable_rate = static_cast<float>(get_physics(balance_trick_, kInstableRate));
-    const double instable =
-        get_physics(balance_trick_, kInstableBase) + (instable_rate * static_cast<double>(on_rail_seconds_));
-    const double grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
+    const maths::X87 instable =
+        get_physics(balance_trick_, kInstableBase) + (instable_rate * maths::X87(on_rail_seconds_));
+    const maths::X87 grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
     lean_ = static_cast<float>(grown + (instable * lean_speed_ * frame * kFrames));
     if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
         get_log("balance-log: tick trick=%08x frame=%.6g on_rail=%.6g gravity=%.6g instable_rate=%.6g instable=%.9g lean=%.9g "
                 "lean_speed=%.9g cheese=%.6g",
                 get_trick_type(balance_trick_), static_cast<double>(frame), static_cast<double>(on_rail_seconds_),
-                static_cast<double>(gravity), static_cast<double>(instable_rate), instable, static_cast<double>(lean_),
+                static_cast<double>(gravity), static_cast<double>(instable_rate), instable.value(), static_cast<double>(lean_),
                 static_cast<double>(lean_speed_), static_cast<double>(cheese_));
     }
     const bool left = get_held(input_, left_button_);
@@ -338,7 +339,7 @@ void Balance::tick_frame()
             static_cast<float>((get_physics(balance_trick_, kLeanAcc) * scale * frame * kFrames) + lean_speed_);
     } else {
         // No button: a random shake.
-        const float speed = std::fabs(lean_speed_);
+        const float speed = maths::x87fn::fabs(lean_speed_);
         if (get_physics(balance_trick_, kLeanMinSpeed) > speed) {
             const int range = static_cast<int>(get_physics(balance_trick_, kLeanRndSpeed)) | 1;
             auto shake = static_cast<float>(maths::rnd(range));
@@ -352,7 +353,7 @@ void Balance::tick_frame()
         skater_->set_own_script(script::host().create());
     }
     // Past the bail angle: the skater falls.
-    const float lean = std::fabs(lean_);
+    const float lean = maths::x87fn::fabs(lean_);
     if (get_physics(balance_trick_, kLeanBailAngle) < lean) {
         skater_->post_own_event(lean_ > 0.0F ? kOffMeterTop : kOffMeterBottom, nullptr);
         lean_ = 0.0F;
@@ -368,7 +369,7 @@ void Balance::tick_frame()
             }
         }
         if (ObjectModule* blender = skater_->fetch_module(kAnimBlender)) {
-            const double position = flip ? 4096.0 - lean_ : lean_ + 4096.0;
+            const maths::X87 position = flip ? 4096.0 - lean_ : lean_ + 4096.0;
             core::down_cast<AnimBlenderComponent>(blender)->first_channel_47e_280(
                 static_cast<float>(position * kPositionToUnits), 1);
         }

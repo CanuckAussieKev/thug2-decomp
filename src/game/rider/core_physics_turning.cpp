@@ -4,9 +4,11 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
+#include "base/core/checksums.h"
 #include "base/maths/mat4.h"
 #include "base/core/enum_ops.h"
 #include "base/maths/rotation_blend.h"
@@ -75,12 +77,12 @@ constexpr float kUprightRight = 1.2F;                    // 0x0064BD40
 constexpr float kUprightLeft = -1.2F;                    // 0x0064BD3C
 
 // The velocity turned by `angle` about the y axis, as the original's inline x87 code.
-void turn_velocity(maths::Vec4& velocity, double angle)
+void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
 {
-    const double sine = std::sin(angle);
-    const double cosine = std::cos(angle);
-    const double x = velocity.x;
-    const double z = velocity.z;
+    const maths::X87 sine = maths::x87fn::sin(angle);
+    const maths::X87 cosine = maths::x87fn::cos(angle);
+    const maths::X87 x = velocity.x;
+    const maths::X87 z = velocity.z;
     velocity.x = static_cast<float>((cosine * x) + (sine * z));
     velocity.z = static_cast<float>((cosine * z) + -(x * sine));
 }
@@ -104,17 +106,17 @@ void SkaterPhysicsModule::turn_for_rail_jump()
         // Not original: THAW 0x005CF010 - on the bike the stick's left / right (THAW's LEFTLEFT / LEFTRIGHT).
         const thaw_bmx::BikeState* bike = thaw_bmx::state_of(this, false);
         if (bike && bike->stick_left_.down) {
-            angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
+            angle = static_cast<float>(maths::X87(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
         } else if (bike && bike->stick_right_.down) {
             angle =
-                static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
+                static_cast<float>(maths::X87(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
         } else {
             return;
         }
     } else if (input->pad_primary().left_side().held_down() != 0U) {
-        angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
+        angle = static_cast<float>(maths::X87(skater::career_physics::fetch_float(kRailJumpAngle)) * kRadiansPerDegree);
     } else if (input->pad_primary().right_side().held_down() != 0U) {
-        angle = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
+        angle = static_cast<float>(maths::X87(skater::career_physics::fetch_float(kRailJumpAngle)) * kMinusDegreesToRadians);
     } else {
         return;
     }
@@ -136,7 +138,7 @@ void SkaterPhysicsModule::turn_on_ground()
     // ramps up over the first 600 ms the button is held.
     objects::ControlButton* button = nullptr;
     bool sharp = false;
-    double rate = 0.0;
+    maths::X87 rate = 0.0;
     if (pad->left_side().held_down() != 0U) {
         button = &pad->left_side();
         sharp = pad->btn_down().held_down() != 0;
@@ -144,7 +146,7 @@ void SkaterPhysicsModule::turn_on_ground()
     } else if (pad->right_side().held_down() != 0U) {
         button = &pad->right_side();
         sharp = pad->btn_down().held_down() != 0;
-        rate = -static_cast<double>(tuning_float_lookup(sharp ? kGroundSharpRotation : kGroundRotation, object));
+        rate = -maths::X87(tuning_float_lookup(sharp ? kGroundSharpRotation : kGroundRotation, object));
     } else {
         return;
     }
@@ -152,8 +154,16 @@ void SkaterPhysicsModule::turn_on_ground()
         auto full = static_cast<float>(rate);
         if (speed < kSlowGroundTurnSpeed) {
             const int held = time_since_press(button);
-            rate = held < kSlowTurnHeldMs ? static_cast<double>(held) * full * kSlowGroundTurnRate : full;
+            rate = held < kSlowTurnHeldMs ? maths::X87(held) * full * kSlowGroundTurnRate : full;
         }
+    }
+    // NOT ORIGINAL (round T3CHEATS2): THPS3's snowboard cheat (career_physics.h SourceCheat - 0x0049C130): the rate times
+    // Snowboard_turn_multiplier, the board turned and the velocity left as it was (it slides round to the facing:
+    // get_along_facing)
+    static const uint32_t kSnowboardTurn = checksums::hash_from_text("Snowboard_turn_multiplier");
+    const bool snowboard = skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kSnowboard);
+    if (snowboard) {
+        rate = static_cast<double>(static_cast<float>(skater::career_physics::fetch_float(kSnowboardTurn) * rate));
     }
     if (rate == 0.0) {
         return;
@@ -165,18 +175,18 @@ void SkaterPhysicsModule::turn_on_ground()
         if (rate_kept == 0.0F) {
             return;
         }
-        const double product = static_cast<double>(rate_kept) * frame_.length; // (exact: two floats)
+        const maths::X87 product = maths::X87(rate_kept) * frame_.length; // (exact: two floats)
         last_spin_backside_ = rate_kept > 0.0F ? 1 : 0;
-        if (lock_velocity_ == 0U) {
+        if (lock_velocity_ == 0U && !snowboard) {
             turn_velocity(entity()->vel(), product);
         }
         turn_matrices(static_cast<float>(product));
         return;
     }
-    const double step = rate * frame_.length;
+    const maths::X87 step = rate * frame_.length;
     auto angle = static_cast<float>(step);
     last_spin_backside_ = step > 0.0 ? 1 : 0;
-    if (lock_velocity_ == 0U) {
+    if (lock_velocity_ == 0U && !snowboard) {
         turn_velocity(entity()->vel(), angle);
     }
     turn_matrices(angle);
@@ -193,19 +203,19 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     }
     const maths::Vec4& side = core::at(entity()->basis_frame().row, 0);
     auto cosine =
-        static_cast<float>((static_cast<double>(side.z) * normal->z) + (static_cast<double>(side.y) * normal->y) +
-                           (static_cast<double>(normal->x) * side.x));
+        static_cast<float>((maths::X87(side.z) * normal->z) + (maths::X87(side.y) * normal->y) +
+                           (maths::X87(normal->x) * side.x));
     if (cosine > 1.0F) {
         cosine = 1.0F;
     } else if (cosine < -1.0F) {
         cosine = -1.0F;
     }
-    const double unrounded = std::acos(static_cast<double>(cosine)); // (the C runtime's, 0x00623630)
+    const maths::X87 unrounded = maths::x87fn::acos(maths::X87(cosine)); // (the C runtime's, 0x00623630)
     auto angle = static_cast<float>(unrounded);
     if (unrounded > kHalfPi) {
         angle = angle - maths::kPi;
     }
-    const double amount = static_cast<double>(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
+    const maths::X87 amount = maths::X87(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
     turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
     turn_matrices(*turn);
@@ -225,12 +235,12 @@ bool SkaterPhysicsModule::turn_down_slope()
     maths::Vec4 down = {.x = 0.0F, .y = -1.0F, .z = 0.0F, .w = 1.0F};
     down.flatten_onto_plane(ground_.floor_normal);
     object = object_of(this);
-    const double off = maths::get_turn_around_axis(heading, down, core::at(object->basis_frame().row, 1));
+    const maths::X87 off = maths::get_turn_around_axis(heading, down, core::at(object->basis_frame().row, 1));
     auto angle = static_cast<float>(off);
     const float sign = off < 0.0 ? -1.0F : 1.0F;
-    const double turn = static_cast<double>(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;
+    const maths::X87 turn = maths::X87(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;
     auto step = static_cast<float>(turn);
-    if (std::fabs(static_cast<double>(angle)) < std::fabs(turn)) {
+    if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
         step = angle;
     }
     turn_matrices(step);
@@ -251,9 +261,9 @@ void SkaterPhysicsModule::natas_spin()
     }
     balance_->lip().tick_frame();
     const float factor = script::fetch_float(kNatasSpinFactor);
-    const double balance = std::fabs(static_cast<double>(balance_->get_lean()));
+    const maths::X87 balance = maths::x87fn::fabs(maths::X87(balance_->get_lean()));
     // The spin slows the further off balance.
-    double rate = factor - (balance / (kNatasSpinScale / static_cast<double>(factor))) + kNatasSpinBase;
+    maths::X87 rate = factor - (balance / (kNatasSpinScale / maths::X87(factor))) + kNatasSpinBase;
     if (natas_.counter_clockwise != 0U) {
         rate = -rate;
     }
@@ -261,13 +271,13 @@ void SkaterPhysicsModule::natas_spin()
     auto step = static_cast<float>(rate * frame_.length);
     turn_matrices(step);
     float& total = trick_->spin_total();
-    total = static_cast<float>((static_cast<double>(step) * kDegreesPerRadian) + total);
+    total = static_cast<float>((maths::X87(step) * kDegreesPerRadian) + total);
     // Shown as an integer - but (as Spin) not while short of a whole turn by more than the slop.
     objects::RiderPoseState* flags = state_;
     bool show = true;
     if ((flags->flag(PoseFlag::kVertAir).on != 0U) && (flags->flag(PoseFlag::kAcidDrop).on == 0U)) {
-        const float size = std::fabs(total);
-        const double snap = 360.0F - static_cast<double>(tuning_float_lookup(kSpinCountSlop, object_of(this))) + 0.1F;
+        const float size = maths::x87fn::fabs(total);
+        const maths::X87 snap = 360.0F - maths::X87(tuning_float_lookup(kSpinCountSlop, object_of(this))) + 0.1F;
         show = snap <= size;
     }
     if (show) {
@@ -305,11 +315,11 @@ void SkaterPhysicsModule::lean_in_air()
     const float start = skater::career_physics::fetch_float(kAirNoLeanTime);
     const float end = skater::career_physics::fetch_float(kAirRampLeanTime);
     auto time = static_cast<float>(held);
-    if (static_cast<double>(held) < start || static_cast<double>(held) == start) {
+    if (maths::X87(held) < start || maths::X87(held) == start) {
         return;
     }
     if (time < end) {
-        lean = static_cast<float>((static_cast<double>(time) - start) * lean / (static_cast<double>(end) - start));
+        lean = static_cast<float>((maths::X87(time) - start) * lean / (maths::X87(end) - start));
     }
     entity()->basis_frame().pitch_locally(lean * frame_.length);
     ground_.display_matrix.pitch_locally(lean * frame_.length);
@@ -333,9 +343,9 @@ void SkaterPhysicsModule::rotate_in_acid_drop()
         }
         return;
     }
-    const double elapsed = static_cast<double>(frame_.length) + drop_.time;
+    const maths::X87 elapsed = maths::X87(frame_.length) + drop_.time;
     drop_.time = static_cast<float>(elapsed);
-    double progress = elapsed / drop_.duration;
+    maths::X87 progress = elapsed / drop_.duration;
     if (progress > 1.0) {
         progress = 1.0F;
     }
@@ -404,17 +414,17 @@ void SkaterPhysicsModule::keep_upright()
     const maths::Vec4& forward = core::at(object->basis_frame().row, 2);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     // (NOT ORIGINAL, round PHYSDIFF: at any tilt in a career whose game had no tilt test - kUprightAtAnyTilt.)
-    if (std::fabs(forward.y) > kUprightMaxTilt && !skater::career_physics::differs(skater::career_physics::EngineDifference::kUprightAtAnyTilt)) {
+    if (maths::x87fn::fabs(forward.y) > kUprightMaxTilt && !skater::career_physics::differs(skater::career_physics::EngineDifference::kUprightAtAnyTilt)) {
         return;
     }
     // Leaning sideways (the up vector across the facing): rolled back at skater_upright_sideways_speed.
-    const double sideways = (static_cast<double>(forward.x) * up.z) + (-static_cast<double>(forward.z) * up.x) +
-                            (static_cast<double>(up.y) * 0.0F);
-    double angle = 0.0;
-    if (sideways > static_cast<double>(frame_.length) * kUprightRight) {
-        angle = static_cast<double>(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length;
-    } else if (sideways < static_cast<double>(frame_.length) * kUprightLeft) {
-        angle = -(static_cast<double>(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length);
+    const maths::X87 sideways = (maths::X87(forward.x) * up.z) + (-maths::X87(forward.z) * up.x) +
+                            (maths::X87(up.y) * 0.0F);
+    maths::X87 angle = 0.0;
+    if (sideways > maths::X87(frame_.length) * kUprightRight) {
+        angle = maths::X87(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length;
+    } else if (sideways < maths::X87(frame_.length) * kUprightLeft) {
+        angle = -(maths::X87(skater::career_physics::fetch_float(kUprightSidewaysSpeed)) * kRadiansPerDegree * frame_.length);
     } else {
         return;
     }

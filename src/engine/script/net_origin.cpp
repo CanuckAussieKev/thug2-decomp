@@ -93,9 +93,19 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_CountWonGoal", kFiles}, // (round PROGOALS: the career's progress, saved with it)
     {"PortedCareer_OpenGoalTier", kFiles}, // (round PERSKATER: the career's goal tiers, saved with it)
     {"PortedCareer_MarkSkaterWon", kFiles},
+    {"PortedCareer_AwardMinigameCash", kFiles}, // (round T4MINI: a minigame's cash, saved with the career)
     {"PortedCareer_RecordRun", kFiles}, // (round CAREERUI: the level's records, saved with the career)
     {"PortedCareer_LoadTexture", kMemory}, // (round GOALTRICKS 2: the career's screen pictures)
     {"PortedCareer_UnloadTexture", kMemory},
+    {"PortedCareer_SaveCas", kFiles}, // (round T3LOAD: writes a saved skater file)
+    {"PortedCareer_LoadCas", kFiles}, // (round T3LOAD: the skater chosen and its career, saved)
+    {"PortedCareer_TryCheatString", kFiles}, // (round T3CHEATS: a code's script writes the career, saved)
+    {"PortedCareer_SetGoalBit", kFiles},
+    {"PortedCareer_SetLevelFlagBit", kFiles},
+    {"PortedCareer_UnSetGoal", kFiles}, // (round T3CHEATS2: a goal unbeaten, the career saved)
+    {"PortedCareer_ResetAppearance", kProfile}, // (round T3LOAD2: the skater's appearance changed)
+    {"PortedCareer_RandomizeAppearance", kProfile},
+    {"PortedCareer_ApplyAppearance", kProfile},
     // NOT ORIGINAL (round FIX-TEXT, RT-A-07) - state changing commands the name search missed: the career and park
     // state the next save keeps, a forced level change, preferences and input. No script a peer may start (the 0x48 /
     // 0x49 allowlists: create_console_message, the levels' NetEnabled triggers and gap scripts) calls them; `Change`

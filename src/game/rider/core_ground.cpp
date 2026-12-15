@@ -1,5 +1,6 @@
 // The skater's core physics component: the ground state's update.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -79,7 +80,7 @@ void SkaterPhysicsModule::do_ground_physics()
 
     // The heading (+0x348, degrees round from the facing).
     objects::GameEntity* object = object_of(this);
-    const double heading = static_cast<double>(maths::fast_a_cos(core::at(object->basis_frame().row, 2).x)) * kDegreesPerRadian;
+    const maths::X87 heading = maths::X87(maths::fast_a_cos(core::at(object->basis_frame().row, 2).x)) * kDegreesPerRadian;
     last_ground_.heading = static_cast<float>(heading);
     if (core::at(object->basis_frame().row, 2).z < 0.0F) {
         last_ground_.heading = static_cast<float>(kFullTurn - heading);
@@ -108,7 +109,7 @@ void SkaterPhysicsModule::do_ground_physics()
         const float gy = gravity.y * frame_length;
         const float gz = gravity.z * frame_length;
         const float gw = gravity.w * frame_length;
-        v.x = static_cast<float>((static_cast<double>(gravity.x) * frame_length) + v.x);
+        v.x = static_cast<float>((maths::X87(gravity.x) * frame_length) + v.x);
         v.y = gy + v.y;
         v.z = gz + v.z;
         v.w = gw + v.w;
@@ -258,14 +259,14 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
             maths::Vec4& end = feelers_.feeler.line().end;
             start.z = up_z + position.z;
             start.w = up_w + position.w;
-            start.x = static_cast<float>((static_cast<double>(up.x) * kSkitchFeelUp) + position.x);
+            start.x = static_cast<float>((maths::X87(up.x) * kSkitchFeelUp) + position.x);
             start.y = up_y + position.y;
             const float down_y = up.y * kSkitchFeelDown;
             const float down_z = up.z * kSkitchFeelDown;
             const float down_w = up.w * kSkitchFeelDown;
             end.z = position.z - down_z;
             end.w = position.w - down_w;
-            end.x = static_cast<float>(position.x - (static_cast<double>(up.x) * kSkitchFeelDown));
+            end.x = static_cast<float>(position.x - (maths::X87(up.x) * kSkitchFeelDown));
             end.y = position.y - down_y;
             if (get_feel(this, render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
                 const uint8_t terrain = feelers_.feeler.hit().terrain;
@@ -278,36 +279,36 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
         collision_events::checkpoint(this, "ground-check"); // (not original)
         // How far it got against the step.
         const maths::Vec4& now = entity()->at_point();
-        const double dx = static_cast<double>(now.x) - before.x;
-        const double dy = static_cast<double>(now.y) - before.y;
-        const double dz = static_cast<double>(now.z) - before.z;
-        const double moved = std::sqrt(((dx * dx) + (dz * dz)) + (dy * dy));
+        const maths::X87 dx = maths::X87(now.x) - before.x;
+        const maths::X87 dy = maths::X87(now.y) - before.y;
+        const maths::X87 dz = maths::X87(now.z) - before.z;
+        const maths::X87 moved = maths::x87fn::sqrt(((dx * dx) + (dz * dz)) + (dy * dy));
         auto step_length = static_cast<float>(
-            std::sqrt(((static_cast<double>(step.z) * step.z) + (static_cast<double>(step.y) * step.y)) +
-                      (static_cast<double>(step.x) * step.x)));
-        if (again || state_of(this) != kGround || !(moved < static_cast<double>(step_length) - kStepSlack)) {
+            maths::x87fn::sqrt(((maths::X87(step.z) * step.z) + (maths::X87(step.y) * step.y)) +
+                      (maths::X87(step.x) * step.x)));
+        if (again || state_of(this) != kGround || !(moved < maths::X87(step_length) - kStepSlack)) {
             return;
         }
         // The rest: along the velocity (x, y the unrounded unit vector, z rounded), the step's length, scaled by
         // what's left of it.
         const maths::Vec4& v = entity()->vel();
-        double vx = v.x;
-        double vy = v.y;
+        maths::X87 vx = v.x;
+        maths::X87 vy = v.y;
         float vz = v.z;
         const float vw = v.w;
-        const double length = std::sqrt(((static_cast<double>(vz) * vz) + (vy * vy)) + (vx * vx));
+        const maths::X87 length = maths::x87fn::sqrt(((maths::X87(vz) * vz) + (vy * vy)) + (vx * vx));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const maths::X87 inverse = 1.0 / length;
             vx *= inverse;
             vy *= inverse;
             vz = static_cast<float>(vz * inverse);
         }
         again = true;
         auto sx = static_cast<float>(vx * step_length);
-        const double sy = vy * step_length;
-        const double sz = static_cast<double>(vz) * step_length;
+        const maths::X87 sy = vy * step_length;
+        const maths::X87 sz = maths::X87(vz) * step_length;
         const float sw = vw * step_length;
-        const double left = 1.0 - (moved / step_length);
+        const maths::X87 left = 1.0 - (moved / step_length);
         auto left_rounded = static_cast<float>(left);
         step.x = static_cast<float>(left * sx);
         step.y = static_cast<float>(sy * left_rounded);

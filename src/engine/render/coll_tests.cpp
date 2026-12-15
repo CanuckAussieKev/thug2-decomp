@@ -1,5 +1,6 @@
 // The collision code's intersection tests.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_tests.h"
 
 #include <cmath>
@@ -12,7 +13,7 @@
 
 namespace render {
 
-constexpr double kCrossTermFactor = 2.0; // the quadratic form's mixed terms are doubled
+constexpr maths::X87 kCrossTermFactor = 2.0; // the quadratic form's mixed terms are doubled
 
 namespace {
 
@@ -23,7 +24,7 @@ constexpr float kParallel = 1e-11F;
 // to it (0x006453D4).
 constexpr float kParallelSegment = 1e-4F;
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
 
 // A plane distance this small counts as on the plane (0x006453B8).
 constexpr float kOnPlane = 0.00001F;
@@ -41,22 +42,22 @@ float get_component(const maths::Vec4& v, int axis)
 // does it for P (and for Q on v0 v2): the x and w parts of (b - a) da rounded before the division, y and z not.
 maths::Vec4 edge_crossing(const maths::Vec4& a, const maths::Vec4& b, float da, float db)
 {
-    const double difference = static_cast<double>(da) - db;
-    if (!(std::fabs(difference) > kOnPlane)) {
+    const maths::X87 difference = maths::X87(da) - db;
+    if (!(maths::x87fn::fabs(difference) > kOnPlane)) {
         return a;
     }
-    const double ex = static_cast<double>(b.x) - a.x;
-    const double ey = static_cast<double>(b.y) - a.y;
+    const maths::X87 ex = maths::X87(b.x) - a.x;
+    const maths::X87 ey = maths::X87(b.y) - a.y;
     const float ez = get_difference(b.z, a.z);
     const float ew = get_difference(b.w, a.w);
     auto sx = static_cast<float>(ex * da);
-    auto sw = static_cast<float>(static_cast<double>(ew) * da);
+    auto sw = static_cast<float>(maths::X87(ew) * da);
     auto inverse = static_cast<float>(1.0 / difference);
     maths::Vec4 point{};
-    point.x = static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(sx) * inverse)) + a.x);
-    point.y = static_cast<float>(static_cast<double>(static_cast<float>(ey * da * inverse)) + a.y);
-    point.z = static_cast<float>((static_cast<double>(ez) * da * inverse) + a.z);
-    point.w = static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(sw) * inverse)) + a.w);
+    point.x = static_cast<float>(maths::X87(static_cast<float>(maths::X87(sx) * inverse)) + a.x);
+    point.y = static_cast<float>(maths::X87(static_cast<float>(ey * da * inverse)) + a.y);
+    point.z = static_cast<float>((maths::X87(ez) * da * inverse) + a.z);
+    point.w = static_cast<float>(maths::X87(static_cast<float>(maths::X87(sw) * inverse)) + a.w);
     return point;
 }
 
@@ -64,26 +65,26 @@ maths::Vec4 edge_crossing(const maths::Vec4& a, const maths::Vec4& b, float da, 
 // (maths::operator/), added to a.
 maths::Vec4 edge_crossing_scaled(const maths::Vec4& a, const maths::Vec4& b, float da, float db)
 {
-    const double difference = static_cast<double>(da) - db;
-    if (!(std::fabs(difference) > kOnPlane)) {
+    const maths::X87 difference = maths::X87(da) - db;
+    if (!(maths::x87fn::fabs(difference) > kOnPlane)) {
         return a;
     }
     const float ez = get_difference(b.z, a.z);
     const float ew = get_difference(b.w, a.w);
-    const maths::Vec4 scaled{.x = static_cast<float>((static_cast<double>(b.x) - a.x) * da),
-                             .y = static_cast<float>((static_cast<double>(b.y) - a.y) * da),
-                             .z = static_cast<float>(static_cast<double>(ez) * da),
-                             .w = static_cast<float>(static_cast<double>(ew) * da)};
+    const maths::Vec4 scaled{.x = static_cast<float>((maths::X87(b.x) - a.x) * da),
+                             .y = static_cast<float>((maths::X87(b.y) - a.y) * da),
+                             .z = static_cast<float>(maths::X87(ez) * da),
+                             .w = static_cast<float>(maths::X87(ew) * da)};
     const maths::Vec4 step = maths::operator/(scaled, static_cast<float>(difference));
     return {.x = a.x + step.x, .y = step.y + a.y, .z = step.z + a.z, .w = step.w + a.w};
 }
 
 // Whether a point is on the rect's side of a side's line: the line value at or above 0 when the rect lies towards
 // positive values, else at or below.
-bool get_inside(bool towards_positive, double value) { return towards_positive ? value >= 0.0 : value <= 0.0; }
+bool get_inside(bool towards_positive, maths::X87 value) { return towards_positive ? value >= 0.0 : value <= 0.0; }
 
 // A corner's distance from the rect's plane, 0 when it's within kOnPlane of it.
-float snap_to_plane(float distance) { return std::fabs(distance) < kOnPlane ? 0.0F : distance; }
+float snap_to_plane(float distance) { return maths::x87fn::fabs(distance) < kOnPlane ? 0.0F : distance; }
 
 // NOT ORIGINAL (round PHYS7) - CollisionMaths::kRenderWare's line-triangle test, as THPS3.exe 0x0051D690 (RenderWare's
 // world-sector line test) works it out: the same one-sided test as THUG2's with RenderWare's bounds - a determinant
@@ -152,15 +153,15 @@ bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, c
     const float e2y = get_difference(v2.y, v0.y);
     const float e2z = get_difference(v2.z, v0.z);
     // p = direction x edge2
-    const double px = (static_cast<double>(e2z) * direction.y) - (static_cast<double>(e2y) * direction.z);
-    const double py = (static_cast<double>(e2x) * direction.z) - (static_cast<double>(e2z) * direction.x);
-    const double pz = (static_cast<double>(e2y) * direction.x) - (static_cast<double>(e2x) * direction.y);
-    const double determinant = ((leg_alpha.z * pz) + (px * leg_alpha.x)) + (py * leg_alpha.y);
+    const maths::X87 px = (maths::X87(e2z) * direction.y) - (maths::X87(e2y) * direction.z);
+    const maths::X87 py = (maths::X87(e2x) * direction.z) - (maths::X87(e2z) * direction.x);
+    const maths::X87 pz = (maths::X87(e2y) * direction.x) - (maths::X87(e2x) * direction.y);
+    const maths::X87 determinant = ((leg_alpha.z * pz) + (px * leg_alpha.x)) + (py * leg_alpha.y);
     if (determinant < kMinDeterminant) {
         return false;
     }
     auto det = static_cast<float>(determinant);
-    auto bound = static_cast<float>(static_cast<double>(det) * kBoundSlack);
+    auto bound = static_cast<float>(maths::X87(det) * kBoundSlack);
     const maths::Vec4 offset{.x = get_difference(start.x, v0.x), .y = get_difference(start.y, v0.y),
                              .z = get_difference(start.z, v0.z), .w = get_difference(start.w, v0.w)};
     auto u = static_cast<float>(((offset.z * pz) + (offset.y * py)) + (offset.x * px));
@@ -168,13 +169,13 @@ bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, c
         return false;
     }
     const maths::Vec4 cross = maths::cross_vec(offset, leg_alpha);
-    const double v = ((static_cast<double>(cross.z) * direction.z) + (static_cast<double>(cross.x) * direction.x)) +
-                     (static_cast<double>(cross.y) * direction.y);
+    const maths::X87 v = ((maths::X87(cross.z) * direction.z) + (maths::X87(cross.x) * direction.x)) +
+                     (maths::X87(cross.y) * direction.y);
     if (v < 0.0 || u + v > bound) {
         return false;
     }
-    const double along = (1.0 / det) * (((static_cast<double>(cross.z) * e2z) + (static_cast<double>(cross.y) * e2y)) +
-                                        (static_cast<double>(cross.x) * e2x));
+    const maths::X87 along = (1.0 / det) * (((maths::X87(cross.z) * e2z) + (maths::X87(cross.y) * e2y)) +
+                                        (maths::X87(cross.x) * e2x));
     *hit_distance = static_cast<float>(along);
     return along <= 1.0 && !(along < 0.0);
 }
@@ -183,27 +184,27 @@ bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, c
 bool line_hits_sphere(const maths::Vec4& start, const maths::Vec4& base, const CollSphere& sphere,
                       const maths::Vec4& end, float* hit_distance, float limit)
 {
-    const double dx = static_cast<double>(end.x) - base.x;
-    const double dy = static_cast<double>(end.y) - base.y;
-    const double dz = static_cast<double>(end.z) - base.z;
+    const maths::X87 dx = maths::X87(end.x) - base.x;
+    const maths::X87 dy = maths::X87(end.y) - base.y;
+    const maths::X87 dz = maths::X87(end.z) - base.z;
     const float mx = get_difference(sphere.centre.x, start.x);
     const float my = get_difference(sphere.centre.y, start.y);
     const float mz = get_difference(sphere.centre.z, start.z);
     // the line's distance from the centre, squared, times its length squared: |m x d|^2
-    const double cx = (my * dz) - (mz * dy);
-    const double cy = (mz * dx) - (dz * mx);
-    const double cz = (mx * dy) - (my * dx);
-    auto radius2 = static_cast<float>(static_cast<double>(sphere.radius) * sphere.radius);
+    const maths::X87 cx = (my * dz) - (mz * dy);
+    const maths::X87 cy = (mz * dx) - (dz * mx);
+    const maths::X87 cz = (mx * dy) - (my * dx);
+    auto radius2 = static_cast<float>(maths::X87(sphere.radius) * sphere.radius);
     auto length2 = static_cast<float>(((dz * dz) + (dx * dx)) + (dy * dy));
-    const double crossed2 = ((cz * cz) + (cy * cy)) + (cx * cx);
-    if (static_cast<double>(length2) * radius2 < crossed2) {
+    const maths::X87 crossed2 = ((cz * cz) + (cy * cy)) + (cx * cx);
+    if (maths::X87(length2) * radius2 < crossed2) {
         return false;
     }
-    const double coef_b = ((mz * dz) + (my * dy)) + (mx * dx);
-    const double coef_c =
-        (((static_cast<double>(mz) * mz) + (static_cast<double>(my) * my)) + (static_cast<double>(mx) * mx)) - radius2;
-    const double inverse = 1.0 / std::sqrt(std::fabs((coef_b * coef_b) - (coef_c * length2)));
-    const double along = (inverse * coef_c) / (1.0 - (inverse * coef_b));
+    const maths::X87 coef_b = ((mz * dz) + (my * dy)) + (mx * dx);
+    const maths::X87 coef_c =
+        (((maths::X87(mz) * mz) + (maths::X87(my) * my)) + (maths::X87(mx) * mx)) - radius2;
+    const maths::X87 inverse = 1.0 / maths::x87fn::sqrt(maths::x87fn::fabs((coef_b * coef_b) - (coef_c * length2)));
+    const maths::X87 along = (inverse * coef_c) / (1.0 - (inverse * coef_b));
     *hit_distance = static_cast<float>(along);
     return !(along > limit);
 }
@@ -219,11 +220,11 @@ bool segments_cross_2d(Ray2 a, Ray2 b, float* along_first)
     const auto ay = a.y;
     const auto adx = a.dx;
     const auto ady = a.dy;
-    const double dx = static_cast<double>(ax) - bx;
-    const double dy = static_cast<double>(ay) - by;
+    const maths::X87 dx = maths::X87(ax) - bx;
+    const maths::X87 dy = maths::X87(ay) - by;
     auto numerator = static_cast<float>((bdx * dy) - (dx * bdy));
     auto u_numerator = static_cast<float>((dy * adx) - (dx * ady));
-    const double denominator_exact = (static_cast<double>(adx) * bdy) - (static_cast<double>(ady) * bdx);
+    const maths::X87 denominator_exact = (maths::X87(adx) * bdy) - (maths::X87(ady) * bdx);
     auto denominator = static_cast<float>(denominator_exact);
     // each numerator between 0 and the denominator, whichever its sign (NaN passes)
     auto within = [](float numerator, float den, bool positive) {
@@ -238,14 +239,14 @@ bool segments_cross_2d(Ray2 a, Ray2 b, float* along_first)
     if (!within(u_numerator, denominator, denominator > 0.0F)) {
         return false;
     }
-    *along_first = std::fabs(denominator) < kParallel ? 0.0F : numerator / denominator;
+    *along_first = maths::x87fn::fabs(denominator) < kParallel ? 0.0F : numerator / denominator;
     return true;
 }
 
 namespace {
 
 // "less" as most of point_triangle_distance_squared's tests read the flags: NaN counts as less.
-bool below(double x, double y) { return !(x >= y); }
+bool below(maths::X87 x, maths::X87 y) { return !(x >= y); }
 
 // point_triangle_distance_squared's quadratic (a = |e0|^2, b = e0.e1, c = |e1|^2, d = e0.D, e = e1.D, f = |D|^2), its
 // region parameters, and the nearest point's (s, t) with the distance squared there - found region by region.
@@ -255,13 +256,13 @@ struct TriangleQuadratic {
     float dot_c{};
     float dot_d{};
     float dot_e{};
-    double dot_f{};
+    maths::X87 dot_f{};
     float det{};
     float param_s{};
-    double param_t{};
+    maths::X87 param_t{};
     float so = 0.0F;
     float to = 0.0F;
-    double result = 0.0; // (dot_f until a region sets it)
+    maths::X87 result = 0.0; // (dot_f until a region sets it)
 
     // the endings the regions share
     void at_v1() // s = 1, t = 0
@@ -278,27 +279,27 @@ struct TriangleQuadratic {
     }
     void along_edge0() // t = 0, s = -d / a
     {
-        const double quotient = -(static_cast<double>(dot_d) / dot_a);
+        const maths::X87 quotient = -(maths::X87(dot_d) / dot_a);
         so = static_cast<float>(quotient);
         result = dot_f + (quotient * dot_d);
     }
     void along_edge1() // s = 0, t = -e / c
     {
-        const double quotient = -(static_cast<double>(dot_e) / dot_c);
+        const maths::X87 quotient = -(maths::X87(dot_e) / dot_c);
         to = static_cast<float>(quotient);
         result = dot_f + (quotient * dot_e);
     }
     // the general quadratic at (so, to) - its first t term from `t_term`, which is to or the unrounded 1 - so
-    void general(double t_term)
+    void general(maths::X87 t_term)
     {
-        const double first = (((t_term * dot_c) + (static_cast<double>(so) * dot_b)) + (2.0 * dot_e)) * to;
-        const double second =
-            (((static_cast<double>(to) * dot_b) + (static_cast<double>(so) * dot_a)) + (2.0 * dot_d)) * so;
+        const maths::X87 first = (((t_term * dot_c) + (maths::X87(so) * dot_b)) + (2.0 * dot_e)) * to;
+        const maths::X87 second =
+            (((maths::X87(to) * dot_b) + (maths::X87(so) * dot_a)) + (2.0 * dot_d)) * so;
         result = dot_f + (first + second);
     }
-    [[nodiscard]] double denominator() const
+    [[nodiscard]] maths::X87 denominator() const
     {
-        return (static_cast<double>(dot_a) - (kCrossTermFactor * dot_b)) + dot_c;
+        return (maths::X87(dot_a) - (kCrossTermFactor * dot_b)) + dot_c;
     }
 
     // s + t <= det: regions 4, 3, 5 and 0 (inside).
@@ -343,7 +344,7 @@ struct TriangleQuadratic {
                 at_v1();
             }
         } else { // region 0: inside
-            const double inverse = 1.0 / det;
+            const maths::X87 inverse = 1.0 / det;
             so = static_cast<float>(param_s * inverse);
             to = static_cast<float>(param_t * inverse);
             general(to);
@@ -352,14 +353,14 @@ struct TriangleQuadratic {
     // region 2
     void region2()
     {
-        auto near0 = static_cast<float>(static_cast<double>(dot_d) + dot_b);
-        const double close_a = static_cast<double>(dot_e) + dot_c;
+        auto near0 = static_cast<float>(maths::X87(dot_d) + dot_b);
+        const maths::X87 close_a = maths::X87(dot_e) + dot_c;
         if (close_a > near0) {
-            const double numerator = close_a - near0;
-            const double den = denominator();
+            const maths::X87 numerator = close_a - near0;
+            const maths::X87 den = denominator();
             if (below(numerator, den)) {
                 so = static_cast<float>(numerator / den);
-                const double rest = 1.0 - so;
+                const maths::X87 rest = 1.0 - so;
                 to = static_cast<float>(rest);
                 general(rest);
             } else {
@@ -379,11 +380,11 @@ struct TriangleQuadratic {
     // region 6
     void region6()
     {
-        auto near0 = static_cast<float>(static_cast<double>(dot_e) + dot_b);
-        const double close_a = static_cast<double>(dot_d) + dot_a;
+        auto near0 = static_cast<float>(maths::X87(dot_e) + dot_b);
+        const maths::X87 close_a = maths::X87(dot_d) + dot_a;
         if (close_a > near0) {
-            const double numerator = close_a - near0;
-            const double den = denominator();
+            const maths::X87 numerator = close_a - near0;
+            const maths::X87 den = denominator();
             if (below(numerator, den)) {
                 to = static_cast<float>(numerator / den);
                 so = static_cast<float>(1.0 - to);
@@ -405,13 +406,13 @@ struct TriangleQuadratic {
     // region 1
     void region1()
     {
-        const double numerator = ((static_cast<double>(dot_e) + dot_c) - dot_b) - dot_d;
+        const maths::X87 numerator = ((maths::X87(dot_e) + dot_c) - dot_b) - dot_d;
         auto numerator_rounded = static_cast<float>(numerator);
         if (numerator <= 0.0) {
             at_v2();
         } else if (below(numerator_rounded, denominator())) {
             so = static_cast<float>(numerator_rounded / denominator());
-            const double rest = 1.0 - so;
+            const maths::X87 rest = 1.0 - so;
             to = static_cast<float>(rest);
             general(rest);
         } else {
@@ -424,36 +425,36 @@ struct TriangleQuadratic {
 
 // 0x0040B860 (a = |e0|^2, b = e0.e1, c = |e1|^2, d = e0.D, e = e1.D, f = |D|^2 with e0 = v1 - v0, e1 = v2 - v0,
 // D = v0 - point; rounded where the original's x87 code stores, a few terms kept unrounded as it keeps them)
-double point_triangle_distance_squared(const maths::Vec4& point, const maths::Vec4& v0, const maths::Vec4& v1,
+maths::X87 point_triangle_distance_squared(const maths::Vec4& point, const maths::Vec4& v0, const maths::Vec4& v1,
                                        const maths::Vec4& v2, TriangleNearest nearest)
 {
     auto* const out = nearest.out;
     auto* const t_out = nearest.t_out_;
-    const double dx = static_cast<double>(v0.x) - point.x;
-    const double dy = static_cast<double>(v0.y) - point.y;
-    const double dz = static_cast<double>(v0.z) - point.z;
-    const double e0x_exact = static_cast<double>(v1.x) - v0.x;
-    const double e0y_exact = static_cast<double>(v1.y) - v0.y;
-    const double e0z_exact = static_cast<double>(v1.z) - v0.z;
+    const maths::X87 dx = maths::X87(v0.x) - point.x;
+    const maths::X87 dy = maths::X87(v0.y) - point.y;
+    const maths::X87 dz = maths::X87(v0.z) - point.z;
+    const maths::X87 e0x_exact = maths::X87(v1.x) - v0.x;
+    const maths::X87 e0y_exact = maths::X87(v1.y) - v0.y;
+    const maths::X87 e0z_exact = maths::X87(v1.z) - v0.z;
     auto e0x = static_cast<float>(e0x_exact);
     auto e0y = static_cast<float>(e0y_exact);
     auto e0z = static_cast<float>(e0z_exact);
-    const double e1x_exact = static_cast<double>(v2.x) - v0.x;
+    const maths::X87 e1x_exact = maths::X87(v2.x) - v0.x;
     auto e1x = static_cast<float>(e1x_exact);
     const float e1y = get_difference(v2.y, v0.y);
     const float e1z = get_difference(v2.z, v0.z);
-    auto dot_a = static_cast<float>(((e0z_exact * e0z) + (e0y_exact * e0y_exact)) + (static_cast<double>(e0x) * e0x));
+    auto dot_a = static_cast<float>(((e0z_exact * e0z) + (e0y_exact * e0y_exact)) + (maths::X87(e0x) * e0x));
     auto dot_b =
-        static_cast<float>(((static_cast<double>(e0z) * e1z) + (static_cast<double>(e0y) * e1y)) + (e0x * e1x_exact));
-    auto dot_c = static_cast<float>(((static_cast<double>(e1z) * e1z) + (static_cast<double>(e1y) * e1y)) +
-                                    (static_cast<double>(e1x) * e1x));
+        static_cast<float>(((maths::X87(e0z) * e1z) + (maths::X87(e0y) * e1y)) + (e0x * e1x_exact));
+    auto dot_c = static_cast<float>(((maths::X87(e1z) * e1z) + (maths::X87(e1y) * e1y)) +
+                                    (maths::X87(e1x) * e1x));
     auto dot_d = static_cast<float>(((e0z * dz) + (e0y_exact * dy)) + (e0x * dx));
     auto dot_e = static_cast<float>(((e1z * dz) + (e1y * dy)) + (e1x * dx));
-    const double dot_f = ((dx * dx) + (dz * dz)) + (dy * dy);
+    const maths::X87 dot_f = ((dx * dx) + (dz * dz)) + (dy * dy);
     auto det =
-        static_cast<float>(std::fabs((static_cast<double>(dot_c) * dot_a) - (static_cast<double>(dot_b) * dot_b)));
-    auto param_s = static_cast<float>((static_cast<double>(dot_e) * dot_b) - (static_cast<double>(dot_d) * dot_c));
-    const double param_t = (static_cast<double>(dot_d) * dot_b) - (static_cast<double>(dot_e) * dot_a);
+        static_cast<float>(maths::x87fn::fabs((maths::X87(dot_c) * dot_a) - (maths::X87(dot_b) * dot_b)));
+    auto param_s = static_cast<float>((maths::X87(dot_e) * dot_b) - (maths::X87(dot_d) * dot_c));
+    const maths::X87 param_t = (maths::X87(dot_d) * dot_b) - (maths::X87(dot_e) * dot_a);
 
     TriangleQuadratic quadratic{.dot_a = dot_a,
                                 .dot_b = dot_b,
@@ -480,7 +481,7 @@ double point_triangle_distance_squared(const maths::Vec4& point, const maths::Ve
     if (t_out) {
         *t_out = quadratic.to;
     }
-    return std::fabs(quadratic.result);
+    return maths::x87fn::fabs(quadratic.result);
 }
 
 namespace {
@@ -501,7 +502,7 @@ struct SegmentTriangleSearch {
     float param_t = 0.0F;
     float best = 0.0F;
 
-    [[nodiscard]] double finish(double result) const
+    [[nodiscard]] maths::X87 finish(maths::X87 result) const
     {
         if (along_out) {
             *along_out = along;
@@ -515,11 +516,11 @@ struct SegmentTriangleSearch {
         return result;
     }
     // The segment against one triangle edge, and against the triangle from one of its ends.
-    [[nodiscard]] double edge(const maths::Vec4& a, const maths::Vec4& b, float* segment_t, float* edge_t) const
+    [[nodiscard]] maths::X87 edge(const maths::Vec4& a, const maths::Vec4& b, float* segment_t, float* edge_t) const
     {
         return segment.distance_sqr_to_line(maths::Seg(a, b), segment_t, edge_t);
     }
-    [[nodiscard]] double from_point(const maths::Vec4& point, float* point_s, float* point_t) const
+    [[nodiscard]] maths::X87 from_point(const maths::Vec4& point, float* point_s, float* point_t) const
     {
         return point_triangle_distance_squared(point, v0, v1, v2, {.out = point_s, .t_out_ = point_t});
     }
@@ -529,7 +530,7 @@ struct SegmentTriangleSearch {
     {
         float segment_t = 0.0F;
         float edge_t = 0.0F;
-        const double distance = edge(v0, v1, &segment_t, &edge_t);
+        const maths::X87 distance = edge(v0, v1, &segment_t, &edge_t);
         if (distance < best) {
             best = static_cast<float>(distance);
             along = segment_t;
@@ -541,7 +542,7 @@ struct SegmentTriangleSearch {
     {
         float segment_t = 0.0F;
         float edge_t = 0.0F;
-        const double distance = edge(v0, v2, &segment_t, &edge_t);
+        const maths::X87 distance = edge(v0, v2, &segment_t, &edge_t);
         if (distance < best) {
             best = static_cast<float>(distance);
             along = segment_t;
@@ -553,7 +554,7 @@ struct SegmentTriangleSearch {
     {
         float segment_t = 0.0F;
         float edge_t = 0.0F;
-        const double distance = edge(v1, v2, &segment_t, &edge_t);
+        const maths::X87 distance = edge(v1, v2, &segment_t, &edge_t);
         auto rest = static_cast<float>(1.0 - edge_t);
         if (distance < best) {
             best = static_cast<float>(distance);
@@ -563,7 +564,7 @@ struct SegmentTriangleSearch {
         }
     }
     // Last, one of the segment's ends (rounded before it's compared), and the result.
-    double finish_with_end(bool at_end)
+    maths::X87 finish_with_end(bool at_end)
     {
         const maths::Vec4 point = at_end ? segment.end : segment.start;
         float point_s = 0.0F;
@@ -579,7 +580,7 @@ struct SegmentTriangleSearch {
     }
 
     // A segment (nearly) parallel to the triangle: the nearest of the edges and the segment's ends.
-    double search_parallel()
+    maths::X87 search_parallel()
     {
         best = static_cast<float>(edge(v0, v1, &along, &param_s));
         param_t = 0.0F;
@@ -587,7 +588,7 @@ struct SegmentTriangleSearch {
         try_edge12();
         float point_s = 0.0F;
         float point_t = 0.0F;
-        const double distance = from_point(start, &point_s, &point_t);
+        const maths::X87 distance = from_point(start, &point_s, &point_t);
         if (distance < best) {
             best = static_cast<float>(distance);
             along = 0.0F;
@@ -597,7 +598,7 @@ struct SegmentTriangleSearch {
         return finish_with_end(true);
     }
     // The crossing is off the segment: the nearer of the nearest edges and the segment's end.
-    double search_off_segment(bool beyond_edge12, bool below_edge02, bool below_edge01)
+    maths::X87 search_off_segment(bool beyond_edge12, bool below_edge02, bool below_edge01)
     {
         const bool at_end = !(along < 0.0F);
         if (!beyond_edge12) {
@@ -611,7 +612,7 @@ struct SegmentTriangleSearch {
                 best = static_cast<float>(edge(v0, v1, &along, &param_s));
                 param_t = 0.0F;
             } else {
-                const double distance = from_point(at_end ? segment.end : start, &param_s, &param_t);
+                const maths::X87 distance = from_point(at_end ? segment.end : start, &param_s, &param_t);
                 along = at_end ? 1.0F : 0.0F;
                 return finish(distance);
             }
@@ -630,12 +631,12 @@ struct SegmentTriangleSearch {
         return finish_with_end(at_end);
     }
     // The crossing is on the segment: the nearest edges (rounded before they're compared).
-    double search_on_segment(bool beyond_edge12, bool below_edge02, bool below_edge01)
+    maths::X87 search_on_segment(bool beyond_edge12, bool below_edge02, bool below_edge01)
     {
         if (!beyond_edge12) {
             if (below_edge02) {
                 if (!below_edge01) {
-                    const double distance = edge(v0, v2, &along, &param_t);
+                    const maths::X87 distance = edge(v0, v2, &along, &param_t);
                     param_s = 0.0F;
                     return finish(distance);
                 }
@@ -653,7 +654,7 @@ struct SegmentTriangleSearch {
                 return finish(best);
             }
             if (below_edge01) {
-                const double distance = edge(v0, v1, &along, &param_s);
+                const maths::X87 distance = edge(v0, v1, &along, &param_s);
                 param_t = 0.0F;
                 return finish(distance);
             }
@@ -661,7 +662,7 @@ struct SegmentTriangleSearch {
             return finish(0.0F);
         }
         if (!below_edge02 && !below_edge01) {
-            const double distance = edge(v1, v2, &along, &param_t);
+            const maths::X87 distance = edge(v1, v2, &along, &param_t);
             param_s = static_cast<float>(1.0 - param_t);
             return finish(distance);
         }
@@ -690,7 +691,7 @@ struct SegmentTriangleSearch {
 
 // 0x0040BDC0 (with e1 = v1 - v0, e2 = v2 - v0, d = end - start, D = v0 - start: the 3x3 system for the segment's
 // t and the triangle's s, t solved by Cramer's rule; rounded where the original's x87 code stores)
-double segment_triangle_distance_squared(const maths::Seg& segment, const maths::Vec4& /*normal*/,
+maths::X87 segment_triangle_distance_squared(const maths::Seg& segment, const maths::Vec4& /*normal*/,
                                          const maths::Vec4& v0, const maths::Vec4& v1, const maths::Vec4& v2,
                                          SegmentNearest nearest)
 {
@@ -698,9 +699,9 @@ double segment_triangle_distance_squared(const maths::Seg& segment, const maths:
     auto* const t_out = nearest.t_out_;
     auto* const along_out = nearest.along_out_;
     const maths::Vec4& start = segment.start;
-    const double rel_x = static_cast<double>(v0.x) - start.x;
-    const double rel_y = static_cast<double>(v0.y) - start.y;
-    const double rel_z = static_cast<double>(v0.z) - start.z;
+    const maths::X87 rel_x = maths::X87(v0.x) - start.x;
+    const maths::X87 rel_y = maths::X87(v0.y) - start.y;
+    const maths::X87 rel_z = maths::X87(v0.z) - start.z;
     const float dx = get_difference(segment.end.x, start.x);
     const float dy = get_difference(segment.end.y, start.y);
     const float dz = get_difference(segment.end.z, start.z);
@@ -710,7 +711,7 @@ double segment_triangle_distance_squared(const maths::Seg& segment, const maths:
     const float e2x = get_difference(v2.x, v0.x);
     const float e2y = get_difference(v2.y, v0.y);
     const float e2z = get_difference(v2.z, v0.z);
-    auto product = [](float a, float b) { return static_cast<double>(a) * b; };
+    auto product = [](float a, float b) { return maths::X87(a) * b; };
 
     const auto dd = static_cast<float>((product(dz, dz) + product(dy, dy)) + product(dx, dx));
     const auto de1 = static_cast<float>((product(e1z, -dz) + product(e1y, -dy)) + product(-dx, e1x)); // -(d.e1)
@@ -723,10 +724,10 @@ double segment_triangle_distance_squared(const maths::Seg& segment, const maths:
     const auto e_2d = static_cast<float>(((rel_z * e2z) + (e2y * rel_y)) + (e2x * rel_x));
 
     // The triangle's normal (unnormalised), to tell a segment (nearly) parallel to it.
-    const double nx = product(e2y, e1z) - product(e1y, e2z);
-    const double ny = product(e1x, e2z) - product(e1z, e2x);
-    const double nz = product(e1y, e2x) - product(e2y, e1x);
-    const double dn = ((dz * nz) + (dy * ny)) + (nx * dx);
+    const maths::X87 nx = product(e2y, e1z) - product(e1y, e2z);
+    const maths::X87 ny = product(e1x, e2z) - product(e1z, e2x);
+    const maths::X87 nz = product(e1y, e2x) - product(e2y, e1x);
+    const maths::X87 dn = ((dz * nz) + (dy * ny)) + (nx * dx);
     const bool parallel = !(((((nx * nx) + (nz * nz)) + (ny * ny)) * dd) * kParallelSegment <= dn * dn);
 
     SegmentTriangleSearch search{.segment = segment,
@@ -742,17 +743,17 @@ double segment_triangle_distance_squared(const maths::Seg& segment, const maths:
     }
 
     // Where the segment's line crosses the triangle's plane.
-    const double cofactor11 = (static_cast<double>(e2e2) * e1e1) - (static_cast<double>(e1e2) * e1e2);
+    const maths::X87 cofactor11 = (maths::X87(e2e2) * e1e1) - (maths::X87(e1e2) * e1e2);
     const auto cofactor12 = static_cast<float>(product(e1e2, de2) - product(e2e2, de1));
     const auto cofactor13 = static_cast<float>(product(e1e2, de1) - product(e1e1, de2));
     const auto cofactor23 = static_cast<float>(product(de2, de1) - product(e1e2, dd));
-    const double inverse = 1.0 / ((product(cofactor13, de2) + product(cofactor12, de1)) + (cofactor11 * dd));
+    const maths::X87 inverse = 1.0 / ((product(cofactor13, de2) + product(cofactor12, de1)) + (cofactor11 * dd));
     const auto rhs_d = static_cast<float>(-(d_d * inverse));
     const auto rhs1 = static_cast<float>(-(e_1d * inverse));
-    const double rhs2_exact = -(inverse * e_2d);
+    const maths::X87 rhs2_exact = -(inverse * e_2d);
     const auto rhs2 = static_cast<float>(rhs2_exact);
     search.along = static_cast<float>(((rhs2_exact * cofactor13) + product(rhs1, cofactor12)) + (rhs_d * cofactor11));
-    const double exact =
+    const maths::X87 exact =
         (((product(e2e2, dd) - product(de2, de2)) * rhs1) + product(rhs2, cofactor23)) + product(rhs_d, cofactor12);
     search.param_s = static_cast<float>(exact);
     search.param_t = static_cast<float>((((product(e1e1, dd) - product(de1, de1)) * rhs2) + product(rhs1, cofactor23)) +
@@ -778,21 +779,21 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
     const maths::Vec4& side_b = rect.side_b_;
     // the rect's plane: n = a x b, and the triangle's corners' distances from it
     auto nx =
-        static_cast<float>((static_cast<double>(side_b.z) * side_a.y) - (static_cast<double>(side_b.y) * side_a.z));
+        static_cast<float>((maths::X87(side_b.z) * side_a.y) - (maths::X87(side_b.y) * side_a.z));
     auto ny =
-        static_cast<float>((static_cast<double>(side_a.z) * side_b.x) - (static_cast<double>(side_b.z) * side_a.x));
+        static_cast<float>((maths::X87(side_a.z) * side_b.x) - (maths::X87(side_b.z) * side_a.x));
     auto nz =
-        static_cast<float>((static_cast<double>(side_b.y) * side_a.x) - (static_cast<double>(side_a.y) * side_b.x));
-    const double plane_offset = -(((static_cast<double>(ny) * origin.y) + (static_cast<double>(nz) * origin.z)) +
-                                  (static_cast<double>(nx) * origin.x));
+        static_cast<float>((maths::X87(side_b.y) * side_a.x) - (maths::X87(side_a.y) * side_b.x));
+    const maths::X87 plane_offset = -(((maths::X87(ny) * origin.y) + (maths::X87(nz) * origin.z)) +
+                                  (maths::X87(nx) * origin.x));
     auto d0 = static_cast<float>(
-        (((static_cast<double>(nz) * v0.z) + (static_cast<double>(ny) * v0.y)) + (static_cast<double>(nx) * v0.x)) +
+        (((maths::X87(nz) * v0.z) + (maths::X87(ny) * v0.y)) + (maths::X87(nx) * v0.x)) +
         plane_offset);
     auto d1 = static_cast<float>(
-        (((static_cast<double>(nx) * v1.x) + (static_cast<double>(ny) * v1.y)) + (static_cast<double>(nz) * v1.z)) +
+        (((maths::X87(nx) * v1.x) + (maths::X87(ny) * v1.y)) + (maths::X87(nz) * v1.z)) +
         plane_offset);
     auto d2 = static_cast<float>(
-        (((static_cast<double>(nx) * v2.x) + (static_cast<double>(nz) * v2.z)) + (static_cast<double>(ny) * v2.y)) +
+        (((maths::X87(nx) * v2.x) + (maths::X87(nz) * v2.z)) + (maths::X87(ny) * v2.y)) +
         plane_offset);
     if (d0 > 0.0F && d1 > 0.0F && d2 > 0.0F) {
         return false;
@@ -827,9 +828,9 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
     }
 
     // in the plane the normal is largest across
-    const float ax = std::fabs(nx);
-    const float ay = std::fabs(ny);
-    const float az = std::fabs(nz);
+    const float ax = maths::x87fn::fabs(nx);
+    const float ay = maths::x87fn::fabs(ny);
+    const float az = maths::x87fn::fabs(nz);
     int axis_i = 1;
     int axis_j = 2;
     if (ax < az && ay < az) {
@@ -852,11 +853,11 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
 
     // each end against the sides' lines: side 0 (o along a), side 1 (o + b along a) ...
     const float neg_a1 = -a1;
-    auto c0 = static_cast<float>((static_cast<double>(a1) * o2) - (static_cast<double>(a2) * o1));
-    const double p_along_a = (static_cast<double>(neg_a1) * p2) + (static_cast<double>(a2) * p1);
-    const double q_along_a = (static_cast<double>(neg_a1) * q2) + (static_cast<double>(q1) * a2);
+    auto c0 = static_cast<float>((maths::X87(a1) * o2) - (maths::X87(a2) * o1));
+    const maths::X87 p_along_a = (maths::X87(neg_a1) * p2) + (maths::X87(a2) * p1);
+    const maths::X87 q_along_a = (maths::X87(neg_a1) * q2) + (maths::X87(q1) * a2);
     auto q_along_af = static_cast<float>(q_along_a);
-    const double b_side = (static_cast<double>(neg_a1) * b2) + (static_cast<double>(b1) * a2);
+    const maths::X87 b_side = (maths::X87(neg_a1) * b2) + (maths::X87(b1) * a2);
     auto b_sidef = static_cast<float>(b_side);
     const bool p_in0 = get_inside(b_side > 0.0, c0 + p_along_a);
     const bool q_in0 = get_inside(b_side > 0.0, static_cast<float>(q_along_a + c0));
@@ -865,7 +866,7 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
     }
     const float far2 = b2 + o2;
     const float far1 = b1 + o1;
-    auto c1 = static_cast<float>((static_cast<double>(far2) * a1) - (static_cast<double>(far1) * a2));
+    auto c1 = static_cast<float>((maths::X87(far2) * a1) - (maths::X87(far1) * a2));
     const bool p_in1 = b_sidef < 0.0F ? p_along_a + c1 >= 0.0 : p_along_a + c1 <= 0.0;
     const float q_end1 = q_along_af + c1;
     const bool quat_src_a = b_sidef < 0.0F ? q_end1 >= 0.0F : q_end1 <= 0.0F;
@@ -874,11 +875,11 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
     }
     // ... side 2 (o along b), side 3 (o + a along b)
     const float neg_b1 = -b1;
-    auto c2 = static_cast<float>((static_cast<double>(b1) * o2) - (static_cast<double>(b2) * o1));
-    const double p_along_b = (static_cast<double>(neg_b1) * p2) + (static_cast<double>(p1) * b2);
-    const double q_along_b = (static_cast<double>(neg_b1) * q2) + (static_cast<double>(q1) * b2);
+    auto c2 = static_cast<float>((maths::X87(b1) * o2) - (maths::X87(b2) * o1));
+    const maths::X87 p_along_b = (maths::X87(neg_b1) * p2) + (maths::X87(p1) * b2);
+    const maths::X87 q_along_b = (maths::X87(neg_b1) * q2) + (maths::X87(q1) * b2);
     auto q_along_bf = static_cast<float>(q_along_b);
-    const double a_side = (static_cast<double>(neg_b1) * a2) + (static_cast<double>(b2) * a1);
+    const maths::X87 a_side = (maths::X87(neg_b1) * a2) + (maths::X87(b2) * a1);
     auto a_sidef = static_cast<float>(a_side);
     const bool p_in2 = get_inside(a_side > 0.0, c2 + p_along_b);
     const bool quat_src_b = get_inside(a_side > 0.0, static_cast<float>(q_along_b + c2));
@@ -887,7 +888,7 @@ bool rect_hits_triangle(const CollRect& rect, const maths::Vec4& v0, const maths
     }
     const float far4 = a2 + o2;
     const float far3 = a1 + o1;
-    auto c3 = static_cast<float>((static_cast<double>(far4) * b1) - (static_cast<double>(far3) * b2));
+    auto c3 = static_cast<float>((maths::X87(far4) * b1) - (maths::X87(far3) * b2));
     const bool p_in3 = a_sidef < 0.0F ? p_along_b + c3 >= 0.0 : p_along_b + c3 <= 0.0;
     const float q_end3 = q_along_bf + c3;
     const bool q_in3 = a_sidef < 0.0F ? q_end3 >= 0.0F : q_end3 <= 0.0F;

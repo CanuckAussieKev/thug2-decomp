@@ -46,6 +46,7 @@ add_library(thug2_game STATIC
     goals/goal_view.cpp
     goals/goal_ped.cpp
     goals/goal_net_types.cpp
+    goals/goal_minigame.cpp
     goals/goal_skate_line.cpp
     skate/game_mode.cpp
     goals/goal_types.cpp
@@ -89,6 +90,8 @@ add_library(thug2_game STATIC
     skate/career_rules.cpp
     skate/career_profile.cpp
     skate/career_import.cpp
+    skate/career_cas_file.cpp
+    skate/career_cheats.cpp
     skate/ported_career.cpp
     skate/ported_career_cash_key.cpp
     skate/skater_profile.cpp

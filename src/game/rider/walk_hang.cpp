@@ -1,6 +1,7 @@
 // The walk component's hanging, ladder and rail-climbing code (see walk_hang.h). Floating point follows the
 // original's x87 code: values it keeps on the x87 stack are doubles here, values it stores are floats.
 
+#include "base/maths/x87.h"
 #include "game/rider/walk_hang.h"
 #include "engine/objects/walk_lerp.h"
 
@@ -45,13 +46,13 @@
 #include "base/maths/trig.h"
 
 namespace {
-constexpr double kQuarterPi = 0.78539818525314331;
+constexpr maths::X87 kQuarterPi = 0.78539818525314331;
 constexpr float kQuarterPiF = 0.78539818525314331F;
-constexpr double kHalfPi = 1.5707963705062866;
-constexpr double kRadiansPerDegree = 0.017453292384743690;
+constexpr maths::X87 kHalfPi = 1.5707963705062866;
+constexpr maths::X87 kRadiansPerDegree = 0.017453292384743690;
 constexpr int kModelScaledFlag = 8;
 constexpr int kRailJoinKind = 0x28;
-constexpr double kCoincidentDot = 0.86599999666213989;
+constexpr maths::X87 kCoincidentDot = 0.86599999666213989;
 constexpr int kSourceLineBadAngle = 0x4F2;         // the source lines the original reports its messages from
 constexpr int kSourceLineCoincidentRail = 0x4FC;
 constexpr float kRailStepAcross = 12.0F; // inches
@@ -61,7 +62,7 @@ constexpr int kProbeSides = 7;
 constexpr float kProbeBehind = 6.0F;
 constexpr float kMaxUpSpeed = 50.0F;
 constexpr float kAlongStep = 2.0F;
-constexpr double kMaxTurnCos = 0.87000000476837158;
+constexpr maths::X87 kMaxTurnCos = 0.87000000476837158;
 constexpr float kMaxRailHeightGap = 12.0F;
 constexpr int kFlagRight = 0x80;
 constexpr int kFlagLeft = 0x40;
@@ -305,7 +306,7 @@ objects::GrindPoint* ladder_other_end(objects::GrindPoint* node)
 }
 
 // 0x006468F8: 60 degrees (a double)
-constexpr double kSixtyDegrees = 1.0471975511965976;
+constexpr maths::X87 kSixtyDegrees = 1.0471975511965976;
 
 } // namespace
 
@@ -315,7 +316,7 @@ constexpr double kSixtyDegrees = 1.0471975511965976;
 int walk::turned_round(const objects::PadSnapshot* pad)
 {
     if (core::at(pad->lock(), 1) == 0 && core::at(pad->polar(), 1).length != 0.0F &&
-        maths::kPi - std::fabs(static_cast<double>(core::at(pad->polar(), 1).angle)) < kQuarterPi) {
+        maths::kPi - maths::x87fn::fabs(maths::X87(core::at(pad->polar(), 1).angle)) < kQuarterPi) {
         return 1;
     }
     return 0;
@@ -330,15 +331,15 @@ float objects::FootMovement::get_param(uint32_t name)
 }
 
 // 0x0043DAA0
-double objects::FootMovement::run_speed() const
+maths::X87 objects::FootMovement::run_speed() const
 {
     const float combo = get_param(kComboRunSpeed);
     const float run = get_param(kRunSpeed);
-    return ((static_cast<double>(combo) - run) * run_adjustment_) + run;
+    return ((maths::X87(combo) - run) * run_adjustment_) + run;
 }
 
 // 0x0043DC00
-double objects::FootMovement::hang_height_offset()
+maths::X87 objects::FootMovement::hang_height_offset()
 {
     const render::RenderModel* model = model_->mesh_instance().get();
     if ((model->flag_bits() & kModelScaledFlag) == 0) { // (kModelScaled)
@@ -350,12 +351,12 @@ double objects::FootMovement::hang_height_offset()
 }
 
 // 0x0043DC60
-double objects::FootMovement::critical_point_up()
+maths::X87 objects::FootMovement::critical_point_up()
 {
     const float vert = get_param(kHangCriticalPointVertOffset);
     const float scaling = get_param(kMaxCasScaling);
     const float origin = get_param(kHangVertOriginOffset);
-    return vert - (static_cast<double>(origin) * scaling);
+    return vert - (maths::X87(origin) * scaling);
 }
 
 // 0x0043DB00
@@ -406,20 +407,20 @@ bool objects::FootMovement::side_clear(render::ProbeRay* feeler, const RailHit& 
     const maths::Vec4& point = hang.point;
     const maths::Vec4& out = hang.facing;
     // the critical point (the y left unrounded, as the original keeps it on the x87 stack), moved along the side
-    auto cx = static_cast<float>((static_cast<double>(horiz) * out.x) + point.x);
-    const double cy = (static_cast<double>(horiz) * out.y) + point.y;
+    auto cx = static_cast<float>((maths::X87(horiz) * out.x) + point.x);
+    const maths::X87 cy = (maths::X87(horiz) * out.y) + point.y;
     const float hz = horiz * out.z;
     const float hw = horiz * out.w;
-    auto cz = static_cast<float>(static_cast<double>(hz) + point.z);
-    auto cw = static_cast<float>(static_cast<double>(hw) + point.w);
+    auto cz = static_cast<float>(maths::X87(hz) + point.z);
+    auto cw = static_cast<float>(maths::X87(hw) + point.w);
     maths::Seg& line = feeler->line();
     line.start.w = cw + sw;
     line.start.x = cx + sx;
     line.start.y = static_cast<float>(cy + sy);
-    line.start.z = static_cast<float>(static_cast<double>(cz) + sz);
+    line.start.z = static_cast<float>(maths::X87(cz) + sz);
     line.end = line.start;
     const float origin = get_param(kHangVertOriginOffset);
-    line.start.y = static_cast<float>(static_cast<double>(line.start.y) - origin + critical_point_up());
+    line.start.y = static_cast<float>(maths::X87(line.start.y) - origin + critical_point_up());
     const float up = get_param(kHangObstructionFeelerUp);
     line.end.y = up + line.end.y;
     if (feeler->get_hit_shape(true, false) != 0) {
@@ -442,21 +443,21 @@ void objects::FootMovement::face_hang_rail(float distance, bool from_end, const 
     const maths::Vec4 delta = {
         .x = point_b.x - point_a.x, .y = point_b.y - point_a.y, .z = point_b.z - point_a.z, .w = point_b.w - point_a.w};
     const float xx = delta.x * delta.x;
-    const double length =
-        std::sqrt((static_cast<double>(delta.z) * delta.z) + (static_cast<double>(delta.y) * delta.y) + xx);
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(delta.z) * delta.z) + (maths::X87(delta.y) * delta.y) + xx);
     if (distance > length) {
         distance = static_cast<float>(length);
     }
-    const double fraction = distance / length;
+    const maths::X87 fraction = distance / length;
     hang_.along = static_cast<float>(fraction);
     if (from_end) {
         hang_.along = static_cast<float>(1.0 - fraction);
     }
     // across the rail, flat
     maths::Vec4 across = {.x = -delta.z, .y = 0.0F, .z = delta.x, .w = 0.0F};
-    const double across_length = std::sqrt((static_cast<double>(across.x) * across.x) + xx);
+    const maths::X87 across_length = maths::x87fn::sqrt((maths::X87(across.x) * across.x) + xx);
     if (across_length > 0.0) {
-        const double scale = 1.0 / across_length;
+        const maths::X87 scale = 1.0 / across_length;
         across.x = static_cast<float>(across.x * scale);
         across.y = static_cast<float>(0.0 * scale);
         across.z = static_cast<float>(scale * delta.x);
@@ -464,16 +465,16 @@ void objects::FootMovement::face_hang_rail(float distance, bool from_end, const 
     const maths::Vec4 reversed = {.x = -delta.x, .y = -delta.y, .z = -delta.z, .w = -delta.w};
     const maths::Vec4& along = from_end ? reversed : delta;
     const maths::Vec4& facing = facing_;
-    const double turn = (static_cast<double>(direction->z) * facing.x) - (static_cast<double>(facing.z) * direction->x);
-    const double side = (static_cast<double>(across.x) * along.z) - (static_cast<double>(across.z) * along.x);
+    const maths::X87 turn = (maths::X87(direction->z) * facing.x) - (maths::X87(facing.z) * direction->x);
+    const maths::X87 side = (maths::X87(across.x) * along.z) - (maths::X87(across.z) * along.x);
     if (side * turn < 0.0) {
         across.x = -across.x;
         across.y = -across.y;
         across.z = -across.z;
     }
-    const double dot = (static_cast<double>(across.z) * facing.z) + (static_cast<double>(across.y) * facing.y) +
-                       (static_cast<double>(across.x) * facing.x);
-    if (std::cos(kSixtyDegrees) > dot) {
+    const maths::X87 dot = (maths::X87(across.z) * facing.z) + (maths::X87(across.y) * facing.y) +
+                       (maths::X87(across.x) * facing.x);
+    if (maths::x87fn::cos(kSixtyDegrees) > dot) {
         walk_camera_->apply_queued_change();
     }
     facing_ = {.x = across.x, .y = across.y, .z = across.z, .w = 1.0F};
@@ -534,15 +535,15 @@ bool objects::FootMovement::next_hang_rail(float* fraction, objects::GrindPoint*
     maths::Vec4 there = {
         .x = point_b.x - point_a.x, .y = point_b.y - point_a.y, .z = point_b.z - point_a.z, .w = point_b.w - point_a.w};
     there.make_unit();
-    double tx = there.x;
-    double ty = there.y;
-    double tz = there.z;
+    maths::X87 tx = there.x;
+    maths::X87 ty = there.y;
+    maths::X87 tz = there.z;
     if (!same_way) {
         tx *= -1.0F;
         ty *= -1.0F;
         tz *= -1.0F;
     }
-    const double dot = (here.z * tz) + (ty * here.y) + (tx * here.x);
+    const maths::X87 dot = (here.z * tz) + (ty * here.y) + (tx * here.x);
     if (dot < -kCoincidentDot) {
         debug::printf("M:%s:%i: %s\n", "omponents\\WalkHangUtil.cpp", kSourceLineBadAngle, "BAD ANGLE ON COINCIDENT RAIL");
         return false;
@@ -567,13 +568,13 @@ bool objects::FootMovement::pull_up(maths::Vec4* target)
         const float across = -facing_.z;
         const maths::Vec4 first = ground;
         const float facing_x = facing_.x;
-        target->x = static_cast<float>((static_cast<double>(across) * kRailStepAcross) + target->x);
-        target->z = static_cast<float>((static_cast<double>(facing_x) * kRailStepAcross) + target->z);
+        target->x = static_cast<float>((maths::X87(across) * kRailStepAcross) + target->x);
+        target->z = static_cast<float>((maths::X87(facing_x) * kRailStepAcross) + target->z);
         target->w = target->w + kRailStepAcross;
         found = find_stand_position(target, &ground, &ledge);
         if (!found) {
-            target->x = static_cast<float>(target->x - (static_cast<double>(across) * kRailStepBack));
-            target->z = static_cast<float>(target->z - (static_cast<double>(facing_x) * kRailStepBack));
+            target->x = static_cast<float>(target->x - (maths::X87(across) * kRailStepBack));
+            target->z = static_cast<float>(target->z - (maths::X87(facing_x) * kRailStepBack));
             target->w = target->w - kRailStepBack;
             found = find_stand_position(target, &ground, &ledge);
             if (!found) {
@@ -584,21 +585,21 @@ bool objects::FootMovement::pull_up(maths::Vec4* target)
     // seven feelers round the ground point, half the push feeler's length out (an x87 sine and cosine each)
     render::ProbeRay probe;
     const float push = get_param(kPushFeelerLength);
-    auto half_push = static_cast<float>(static_cast<double>(push) * kHalfF);
+    auto half_push = static_cast<float>(maths::X87(push) * kHalfF);
     const float height = get_param(kProbeElevation);
-    auto no_rise = static_cast<float>(static_cast<double>(half_push) * 0.0F);
+    auto no_rise = static_cast<float>(maths::X87(half_push) * 0.0F);
     const maths::Vec4& facing = facing_;
     for (int i = 0; i < kProbeSides; ++i) {
-        const double angle = static_cast<double>(i) * 0.89759790897369385;
-        const double cosine = std::cos(angle);
-        const double sine = std::sin(angle);
-        probe.line().start = {.x = ground.x, .y = static_cast<float>(static_cast<double>(ground.y) + height), .z = ground.z, .w = ground.w};
+        const maths::X87 angle = maths::X87(i) * 0.89759790897369385;
+        const maths::X87 cosine = maths::x87fn::cos(angle);
+        const maths::X87 sine = maths::x87fn::sin(angle);
+        probe.line().start = {.x = ground.x, .y = static_cast<float>(maths::X87(ground.y) + height), .z = ground.z, .w = ground.w};
         auto dx = static_cast<float>((cosine * facing.x) - (sine * facing.z));
-        const double dz = (sine * facing.x) + (cosine * facing.z);
-        auto out_x = static_cast<float>(static_cast<double>(dx) * half_push);
+        const maths::X87 dz = (sine * facing.x) + (cosine * facing.z);
+        auto out_x = static_cast<float>(maths::X87(dx) * half_push);
         auto out_z = static_cast<float>(dz * half_push);
         const float rise = no_rise + ground.y;
-        probe.line().end = {.x = out_x + ground.x, .y = static_cast<float>(static_cast<double>(rise) + height), .z = out_z + ground.z,
+        probe.line().end = {.x = out_x + ground.x, .y = static_cast<float>(maths::X87(rise) + height), .z = out_z + ground.z,
                            .w = ground.w + half_push};
         if (probe.get_hit_shape(true, false) != 0) {
             return false;
@@ -606,13 +607,13 @@ bool objects::FootMovement::pull_up(maths::Vec4* target)
     }
     // and from behind the skater, up past the obstruction height, to just above the ground point
     const maths::Vec4& pos = pos_;
-    probe.line().start = {.x = static_cast<float>((static_cast<double>(facing.x) * -kProbeBehind) + pos.x),
-                          .y = static_cast<float>(pos.y + (static_cast<double>(facing.y) * -kProbeBehind)),
+    probe.line().start = {.x = static_cast<float>((maths::X87(facing.x) * -kProbeBehind) + pos.x),
+                          .y = static_cast<float>(pos.y + (maths::X87(facing.y) * -kProbeBehind)),
                           .z = pos.z + (facing.z * -kProbeBehind),
                           .w = pos.w + (facing.w * -kProbeBehind)};
     const float top = get_param(kHangVertOriginOffset);
     const float obstruction = get_param(kPullUpObstructionHeight);
-    probe.line().start.y = static_cast<float>(static_cast<double>(probe.line().start.y) + obstruction + top);
+    probe.line().start.y = static_cast<float>(maths::X87(probe.line().start.y) + obstruction + top);
     probe.line().end = {.x = ground.x, .y = ground.y + 1.0F, .z = ground.z, .w = ground.w};
     if (probe.get_hit_shape(true, false) != 0) {
         return false;
@@ -633,7 +634,7 @@ bool objects::FootMovement::pull_up(maths::Vec4* target)
     transition_.waiting = 1;
     transition_.start_offset = model_lift_;
     transition_.display_offset = 0.0F;
-    const double back = -(static_cast<double>(get_param(kPullUpOffsetForward)) + 6.0F);
+    const maths::X87 back = -(maths::X87(get_param(kPullUpOffsetForward)) + 6.0F);
     auto back_f = static_cast<float>(back);
     maths::Vec4& offset = critical_point_offset_;
     offset = {.x = back_f * facing.x, .y = back_f * facing.y, .z = back_f * facing.z, .w = static_cast<float>(back * facing.w)};
@@ -652,11 +653,11 @@ bool objects::FootMovement::drop_to_hang()
         return false;
     }
     const float factor = get_param(kDropToHangSpeedFactor);
-    const double speed = run_speed() * factor;
+    const maths::X87 speed = run_speed() * factor;
     const maths::Vec4& velocity = vel_;
-    const double moving = (static_cast<double>(velocity.x) * velocity.x) +
-                          (static_cast<double>(velocity.y) * velocity.y) +
-                          (static_cast<double>(velocity.z) * velocity.z);
+    const maths::X87 moving = (maths::X87(velocity.x) * velocity.x) +
+                          (maths::X87(velocity.y) * velocity.y) +
+                          (maths::X87(velocity.z) * velocity.z);
     if (speed * speed < moving) {
         return false;
     }
@@ -734,18 +735,18 @@ bool objects::FootMovement::shimmy_blocked(const maths::Vec4* out, float along, 
                                            const maths::Vec4* move, maths::Vec4 segment, objects::GrindPoint* start,
                                            objects::GrindPoint* end)
 {
-    const double dot = (static_cast<double>(segment.y) * move->y) + (static_cast<double>(segment.x) * move->x) +
-                       (static_cast<double>(segment.z) * move->z);
+    const maths::X87 dot = (maths::X87(segment.y) * move->y) + (maths::X87(segment.x) * move->x) +
+                       (maths::X87(segment.z) * move->z);
     const bool towards_end = dot < 0.0 ? left : !left;
     maths::Vec4 sideways = left ? *move : maths::Vec4{.x = -move->x, .y = -move->y, .z = -move->z, .w = -move->w};
     maths::Vec4 outwards = *out;
-    const double fraction = towards_end ? 1.0 - along : along;
-    const double segment_length =
-        std::sqrt((static_cast<double>(segment.z) * segment.z) + (static_cast<double>(segment.y) * segment.y) +
-                  (static_cast<double>(segment.x) * segment.x));
+    const maths::X87 fraction = towards_end ? 1.0 - along : along;
+    const maths::X87 segment_length =
+        maths::x87fn::sqrt((maths::X87(segment.z) * segment.z) + (maths::X87(segment.y) * segment.y) +
+                  (maths::X87(segment.x) * segment.x));
     auto distance = static_cast<float>(segment_length * fraction);
     const float side_length = get_param(kHangMoveCollisionSideLength);
-    if (static_cast<double>(side_length) + 1.0F > distance) {
+    if (maths::X87(side_length) + 1.0F > distance) {
         // near the segment's end: look along the next segment instead, if it doesn't turn too far
         along = (towards_end ? kAlongStep : -kAlongStep) + along;
         HangSegment onto_rail{.start = nullptr, .end = nullptr};
@@ -758,13 +759,13 @@ bool objects::FootMovement::shimmy_blocked(const maths::Vec4* out, float along, 
             maths::Vec4 point_b{};
             get_rails_of(this)->get_absolute_pos(&point_a, next_end);
             get_rails_of(this)->get_absolute_pos(&point_b, next_start);
-            const double dw = static_cast<double>(point_b.w) - point_a.w;
+            const maths::X87 dw = maths::X87(point_b.w) - point_a.w;
             const float dz = point_b.z - point_a.z;
             const float dx = point_b.x - point_a.x;
             maths::Vec4 next = {.x = dx * sign, .y = 0.0F, .z = dz * sign, .w = static_cast<float>(dw * sign)};
             next.make_unit();
-            const double turn = (static_cast<double>(next.y) * out->y) + (static_cast<double>(next.z) * out->z) +
-                                (static_cast<double>(next.x) * out->x);
+            const maths::X87 turn = (maths::X87(next.y) * out->y) + (maths::X87(next.z) * out->z) +
+                                (maths::X87(next.x) * out->x);
             if (turn < 0.0 && turn > -kMaxTurnCos) {
                 sideways = next;
                 if (left) {
@@ -783,16 +784,16 @@ bool objects::FootMovement::shimmy_blocked(const maths::Vec4* out, float along, 
     line.start = *point;
     line.start.y = line.start.y + get_param(kHangMoveCollisionUp);
     const float back = get_param(kHangMoveCollisionBack);
-    line.start.x = static_cast<float>(line.start.x - (static_cast<double>(back) * out->x));
-    line.start.y = static_cast<float>(line.start.y - (static_cast<double>(back) * out->y));
-    line.start.z = static_cast<float>(line.start.z - (static_cast<double>(back) * out->z));
-    line.start.w = static_cast<float>(line.start.w - (static_cast<double>(back) * out->w));
+    line.start.x = static_cast<float>(line.start.x - (maths::X87(back) * out->x));
+    line.start.y = static_cast<float>(line.start.y - (maths::X87(back) * out->y));
+    line.start.z = static_cast<float>(line.start.z - (maths::X87(back) * out->z));
+    line.start.w = static_cast<float>(line.start.w - (maths::X87(back) * out->w));
     // `v` times `scale` added to the end (each product unrounded, as the x87 code adds it)
     auto add_scaled = [&line](float scale, const maths::Vec4& v) {
-        line.end.x = static_cast<float>((static_cast<double>(scale) * v.x) + line.end.x);
-        line.end.y = static_cast<float>((static_cast<double>(scale) * v.y) + line.end.y);
-        line.end.z = static_cast<float>((static_cast<double>(scale) * v.z) + line.end.z);
-        line.end.w = static_cast<float>((static_cast<double>(scale) * v.w) + line.end.w);
+        line.end.x = static_cast<float>((maths::X87(scale) * v.x) + line.end.x);
+        line.end.y = static_cast<float>((maths::X87(scale) * v.y) + line.end.y);
+        line.end.z = static_cast<float>((maths::X87(scale) * v.z) + line.end.z);
+        line.end.w = static_cast<float>((maths::X87(scale) * v.w) + line.end.w);
     };
     // sideways at the hang point's height, at the side height and at half of it
     line.end = line.start;
@@ -808,7 +809,7 @@ bool objects::FootMovement::shimmy_blocked(const maths::Vec4* out, float along, 
     }
     line.end = line.start;
     line.end.y =
-        static_cast<float>((static_cast<double>(get_param(kHangMoveCollisionSideHeight)) * kHalfF) + line.end.y);
+        static_cast<float>((maths::X87(get_param(kHangMoveCollisionSideHeight)) * kHalfF) + line.end.y);
     add_scaled(get_param(kHangMoveCollisionSideLength), sideways);
     if (feeler.get_hit_shape(true, false) != 0) {
         return true;
@@ -831,7 +832,7 @@ bool objects::FootMovement::shimmy_blocked(const maths::Vec4* out, float along, 
     // half the side height down, out and sideways (each step rounded: the original's vector operators)
     line.end = line.start;
     line.end.y =
-        static_cast<float>(line.end.y - (static_cast<double>(get_param(kHangMoveCollisionSideHeight)) * kHalfF));
+        static_cast<float>(line.end.y - (maths::X87(get_param(kHangMoveCollisionSideHeight)) * kHalfF));
     line.end += get_param(kHangCriticalPointHorizOffset) * outwards;
     line.end += get_param(kHangMoveCollisionSideLength) * sideways;
     return feeler.get_hit_shape(true, false) != 0;
@@ -852,7 +853,7 @@ void objects::FootMovement::place_on_hang()
     // out from the rail along the facing (x's product left unrounded, as the x87 code adds it)
     const float out = hang_.out;
     maths::Vec4& facing = facing_;
-    const double out_x = static_cast<double>(out) * facing.x;
+    const maths::X87 out_x = maths::X87(out) * facing.x;
     const float out_y = out * facing.y;
     const float out_z = out * facing.z;
     const float out_w = out * facing.w;
@@ -878,10 +879,10 @@ void objects::FootMovement::place_on_hang()
     rails->get_absolute_pos(&point_b, hang_rail_.node);
     maths::Vec4 along = {.x = point_b.x - point_a.x, .y = 0.0F, .z = point_b.z - point_a.z, .w = point_b.w - point_a.w};
     along.make_unit();
-    double side = (static_cast<double>(along.x) * facing.z) + (static_cast<double>(-along.z) * facing.x);
+    maths::X87 side = (maths::X87(along.x) * facing.z) + (maths::X87(-along.z) * facing.x);
     const float facing_y = facing.y;
     facing.y = 0.0F;
-    side = side + (static_cast<double>(facing_y) * 0.0F);
+    side = side + (maths::X87(facing_y) * 0.0F);
     if (side > 0.0) {
         facing.x = -along.z;
         facing.z = along.x;
@@ -917,10 +918,10 @@ bool objects::FootMovement::hang_clear(render::ProbeRay* feeler, const maths::Ve
     // the hang point: below the rail and out from it; room to shimmy either way from there
     rail->point.y = rail->point.y - get_param(kHangVertOriginOffset);
     const float horiz = get_param(kHangHorizOriginOffset);
-    rail->point.x = static_cast<float>((static_cast<double>(horiz) * rail->facing.x) + rail->point.x);
-    rail->point.y = static_cast<float>((static_cast<double>(horiz) * rail->facing.y) + rail->point.y);
-    rail->point.z = static_cast<float>((static_cast<double>(horiz) * rail->facing.z) + rail->point.z);
-    rail->point.w = static_cast<float>((static_cast<double>(horiz) * rail->facing.w) + rail->point.w);
+    rail->point.x = static_cast<float>((maths::X87(horiz) * rail->facing.x) + rail->point.x);
+    rail->point.y = static_cast<float>((maths::X87(horiz) * rail->facing.y) + rail->point.y);
+    rail->point.z = static_cast<float>((maths::X87(horiz) * rail->facing.z) + rail->point.z);
+    rail->point.w = static_cast<float>((maths::X87(horiz) * rail->facing.w) + rail->point.w);
     if (shimmy_blocked(&rail->facing, rail->along, &rail->point, true, &side, segment, rail->node,
                        rail->node->succ())) {
         return false;
@@ -978,9 +979,9 @@ void objects::FootMovement::shimmy(float move)
                                  .w = start_pos->w - end_pos->w};
     const bool left = move > 0.0F;
     // (the differences unrounded here, as the x87 code keeps them)
-    const double dot = (static_cast<double>(side.x) * (static_cast<double>(start_pos->x) - end_pos->x)) +
-                       ((static_cast<double>(start_pos->z) - end_pos->z) * old_facing.x) +
-                       ((static_cast<double>(start_pos->y) - end_pos->y) * 0.0F);
+    const maths::X87 dot = (maths::X87(side.x) * (maths::X87(start_pos->x) - end_pos->x)) +
+                       ((maths::X87(start_pos->z) - end_pos->z) * old_facing.x) +
+                       ((maths::X87(start_pos->y) - end_pos->y) * 0.0F);
     const bool towards_end = dot < 0.0 ? left : !left;
     if (shimmy_blocked(&facing, along, &pos, left, &side, segment, start, end)) {
         hang_.climb_scale = 0.0F;
@@ -989,15 +990,15 @@ void objects::FootMovement::shimmy(float move)
     }
 
     // along the rail by the move
-    const double length_squared = (static_cast<double>(segment.x) * segment.x) +
-                                  (static_cast<double>(segment.y) * segment.y) +
-                                  (static_cast<double>(segment.z) * segment.z);
+    const maths::X87 length_squared = (maths::X87(segment.x) * segment.x) +
+                                  (maths::X87(segment.y) * segment.y) +
+                                  (maths::X87(segment.z) * segment.z);
     auto length_squared_f = static_cast<float>(length_squared);
-    double step = std::fabs(move) / std::sqrt(length_squared);
+    maths::X87 step = maths::x87fn::fabs(move) / maths::x87fn::sqrt(length_squared);
     if (!towards_end) {
         step = -step;
     }
-    const double moved = step + along;
+    const maths::X87 moved = step + along;
     along = static_cast<float>(moved);
     // past an end: onto the next rail (the rest of the way along it), or stopped at the end
     const bool past_end = moved < 0.0 || moved > 1.0;
@@ -1017,10 +1018,10 @@ void objects::FootMovement::shimmy(float move)
     } else {
         if (past_end) {
             const float fraction = along;
-            const double non_negative = fraction < 0.0F ? 0.0 : fraction;
-            const double clamped = fraction > 1.0F ? 1.0 : non_negative;
-            const double over = static_cast<double>(along) - clamped;
-            auto rest = static_cast<float>(std::fabs(over) * std::sqrt(static_cast<double>(length_squared_f)));
+            const maths::X87 non_negative = fraction < 0.0F ? 0.0 : fraction;
+            const maths::X87 clamped = fraction > 1.0F ? 1.0 : non_negative;
+            const maths::X87 over = maths::X87(along) - clamped;
+            auto rest = static_cast<float>(maths::x87fn::fabs(over) * maths::x87fn::sqrt(maths::X87(length_squared_f)));
             maths::Vec4 reversed{};
             const maths::Vec4* direction = &segment;
             if (!towards_end) {
@@ -1062,7 +1063,7 @@ bool objects::FootMovement::check_rail(const maths::Vec4* start, const maths::Ve
         if (on_rail->y > on_line->y) {
             return false;
         }
-        if (std::fabs(static_cast<double>(on_rail->y) - on_line->y) > kMaxRailHeightGap) {
+        if (maths::x87fn::fabs(maths::X87(on_rail->y) - on_line->y) > kMaxRailHeightGap) {
             return false;
         }
     }
@@ -1071,7 +1072,7 @@ bool objects::FootMovement::check_rail(const maths::Vec4* start, const maths::Ve
     const float dx = end->x - start->x;
     maths::Vec4 direction = {.x = dx, .y = end->y - start->y, .z = dz, .w = end->w - start->w};
     direction.make_unit();
-    if (std::fabs(direction.y) > std::sin(static_cast<double>(get_param(kHangMaxRailAscent)) * kRadiansPerDegree)) {
+    if (maths::x87fn::fabs(direction.y) > maths::x87fn::sin(maths::X87(get_param(kHangMaxRailAscent)) * kRadiansPerDegree)) {
         return false;
     }
 
@@ -1085,13 +1086,13 @@ bool objects::FootMovement::check_rail(const maths::Vec4* start, const maths::Ve
         out.y = -out.y;
         out.z = -out.z;
     };
-    const double towards = (static_cast<double>(facing.z) * out.z) + (static_cast<double>(facing.y) * out.y) +
-                           (static_cast<double>(facing.x) * out.x);
+    const maths::X87 towards = (maths::X87(facing.z) * out.z) + (maths::X87(facing.y) * out.y) +
+                           (maths::X87(facing.x) * out.x);
     if (away ? towards > 0.0 : towards < 0.0) {
         flip();
     }
     // a one-sided rail (flag 0x80: hung from one side, 0x40: the other) turns it round
-    bool on_right = (static_cast<double>(direction.x) * out.z) - (static_cast<double>(direction.z) * out.x) > 0.0;
+    bool on_right = (maths::X87(direction.x) * out.z) - (maths::X87(direction.z) * out.x) > 0.0;
     const uint32_t flags = rail->node->flag_bits();
     if ((((flags & kFlagRight) != 0U) && on_right) || (((flags & kFlagLeft) != 0U) && !on_right)) {
         flip();
@@ -1119,23 +1120,23 @@ bool objects::FootMovement::check_rail(const maths::Vec4* start, const maths::Ve
 
     // up and out from the rail; the animation: WALL when a feeler out from the hang point, raised, hits
     rail->up = rail->point.y - on_rail->y;
-    rail->out = static_cast<float>((((static_cast<double>(rail->point.y) - on_rail->y) * out.y) +
-                                    ((static_cast<double>(rail->point.z) - on_rail->z) * out.z)) +
-                                   ((static_cast<double>(rail->point.x) - on_rail->x) * out.x));
+    rail->out = static_cast<float>((((maths::X87(rail->point.y) - on_rail->y) * out.y) +
+                                    ((maths::X87(rail->point.z) - on_rail->z) * out.z)) +
+                                   ((maths::X87(rail->point.x) - on_rail->x) * out.x));
     const float horiz = get_param(kHangCriticalPointHorizOffset);
     const float hx = horiz * out.x;
     const float hy = horiz * out.y;
     const float hz = horiz * out.z;
-    const double hw = static_cast<double>(horiz) * out.w;
+    const maths::X87 hw = maths::X87(horiz) * out.w;
     maths::Seg& line = feeler.line();
     line.start = {.x = hx + rail->point.x, .y = hy + rail->point.y, .z = hz + rail->point.z, .w = static_cast<float>(hw + rail->point.w)};
     line.start.y = line.start.y + get_param(kHangInitAnimFeelerHeight);
     line.end = line.start;
     const float length = get_param(kHangInitAnimFeelerLength);
-    line.end.x = static_cast<float>((static_cast<double>(length) * out.x) + line.end.x);
-    line.end.y = static_cast<float>((static_cast<double>(length) * out.y) + line.end.y);
-    line.end.z = static_cast<float>((static_cast<double>(length) * out.z) + line.end.z);
-    line.end.w = static_cast<float>((static_cast<double>(length) * out.w) + line.end.w);
+    line.end.x = static_cast<float>((maths::X87(length) * out.x) + line.end.x);
+    line.end.y = static_cast<float>((maths::X87(length) * out.y) + line.end.y);
+    line.end.z = static_cast<float>((maths::X87(length) * out.z) + line.end.z);
+    line.end.w = static_cast<float>((maths::X87(length) * out.w) + line.end.w);
     rail->anim = (feeler.get_hit_shape(true, false) != 0) ? kAnimWall : kAnimSwing;
     return true;
 }
@@ -1162,18 +1163,18 @@ void objects::FootMovement::update_hang()
     const objects::PadInputModule* input = input_;
     if (control_full_) {
         if (core::at(input->pad_primary().lock(), 0) == 0 && core::at(input->pad_primary().polar(), 1).length != 0.0F &&
-            std::fabs(core::at(input->pad_primary().polar(), 1).angle) < kQuarterPiF) {
+            maths::x87fn::fabs(core::at(input->pad_primary().polar(), 1).angle) < kQuarterPiF) {
             // pushed forward: a pull-up, pull_up_offset_forward ahead - then half that
             const float forward = get_param(kPullUpOffsetForward);
-            maths::Vec4 target = {.x = static_cast<float>((static_cast<double>(forward) * facing.x) + pos.x),
-                                  .y = static_cast<float>((static_cast<double>(forward) * facing.y) + pos.y),
+            maths::Vec4 target = {.x = static_cast<float>((maths::X87(forward) * facing.x) + pos.x),
+                                  .y = static_cast<float>((maths::X87(forward) * facing.y) + pos.y),
                                   .z = (forward * facing.z) + pos.z,
                                   .w = (forward * facing.w) + pos.w};
             target.y = get_param(kPullUpOffsetUp) + target.y;
             if (pull_up(&target)) {
                 return;
             }
-            const double half = static_cast<double>(get_param(kPullUpOffsetForward)) * 0.5F;
+            const maths::X87 half = maths::X87(get_param(kPullUpOffsetForward)) * 0.5F;
             target = {.x = static_cast<float>(half * facing.x) + pos.x,
                       .y = static_cast<float>(half * facing.y) + pos.y,
                       .z = static_cast<float>(half * facing.z) + pos.z,
@@ -1195,22 +1196,22 @@ void objects::FootMovement::update_hang()
     }
 
     // the shimmy's speed: the control's sideways part (within hang_vert_control_tolerance of straight sideways)
-    auto sideways = static_cast<float>(kHalfPi - std::fabs(core::at(input->pad_primary().polar(), 1).angle));
+    auto sideways = static_cast<float>(kHalfPi - maths::x87fn::fabs(core::at(input->pad_primary().polar(), 1).angle));
     const float tolerance = get_param(kHangVertControlTolerance);
     float wanted = 0.0F;
-    if (std::cos(static_cast<double>(tolerance) * kRadiansPerDegree) > std::fabs(sideways)) {
+    if (maths::x87fn::cos(maths::X87(tolerance) * kRadiansPerDegree) > maths::x87fn::fabs(sideways)) {
         const float direction = core::at(input->pad_primary().polar(), 1).angle > 0.0F ? 1.0F : -1.0F;
         const float speed = get_param(kHangMoveSpeedParam);
-        wanted = static_cast<float>(static_cast<double>(direction) * control_.deflection * speed);
+        wanted = static_cast<float>(maths::X87(direction) * control_.deflection * speed);
     }
     const float rate = get_param(kHangMoveLerpRate);
     float& move_speed = hang_.climb_scale;
     move_speed = static_cast<float>(
-        move_speed + ((static_cast<double>(wanted) - move_speed) * (static_cast<double>(rate) * frame_.length)));
+        move_speed + ((maths::X87(wanted) - move_speed) * (maths::X87(rate) * frame_.length)));
     const float speed_now = move_speed;
     const float cutoff = get_param(kHangMoveCutoff);
-    if (std::fabs(speed_now) > cutoff) {
-        speed_ = std::fabs(move_speed);
+    if (maths::x87fn::fabs(speed_now) > cutoff) {
+        speed_ = maths::x87fn::fabs(move_speed);
         shimmy(move_speed * frame_.length);
         place_on_hang();
         return;
@@ -1266,8 +1267,8 @@ void objects::FootMovement::end_onto_ladder_bottom()
     const float dy = other_pos->y - node_pos->y;
     const float dz = other_pos->z - node_pos->z;
     const float up = get_param(kLadderBottomOffsetUp);
-    const double length =
-        std::sqrt((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy) + (static_cast<double>(dx) * dx));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(dz) * dz) + (maths::X87(dy) * dy) + (maths::X87(dx) * dx));
     hang_.along = static_cast<float>(up / length);
     change_phase(3);
     tell_physics_node(this);
@@ -1282,12 +1283,12 @@ void objects::FootMovement::end_onto_ladder_top()
     maths::Vec4 point_b{};
     const maths::Vec4* node_pos = get_rails_of(this)->get_absolute_pos(&point_a, node);
     const maths::Vec4* other_pos = get_rails_of(this)->get_absolute_pos(&point_b, other);
-    const double dx = static_cast<double>(other_pos->x) - node_pos->x;
-    const double dy = static_cast<double>(other_pos->y) - node_pos->y;
-    const double dz = static_cast<double>(other_pos->z) - node_pos->z;
-    auto length = static_cast<float>(std::sqrt((dz * dz) + (dy * dy) + (dx * dx)));
+    const maths::X87 dx = maths::X87(other_pos->x) - node_pos->x;
+    const maths::X87 dy = maths::X87(other_pos->y) - node_pos->y;
+    const maths::X87 dz = maths::X87(other_pos->z) - node_pos->z;
+    auto length = static_cast<float>(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx)));
     const float up = get_param(kLadderTopOffsetUp);
-    hang_.along = static_cast<float>((static_cast<double>(length) - up) / length);
+    hang_.along = static_cast<float>((maths::X87(length) - up) / length);
     change_phase(3);
     tell_physics_node(this);
 }
@@ -1311,7 +1312,7 @@ bool objects::FootMovement::check_ladder_top(const maths::Vec4* bottom, const ma
     const float oy = offset * up.y;
     const float oz = offset * up.z;
     const float ow = offset * up.w;
-    ladder->point = {.x = static_cast<float>(top->x - (static_cast<double>(offset) * up.x)),
+    ladder->point = {.x = static_cast<float>(top->x - (maths::X87(offset) * up.x)),
                      .y = top->y - oy,
                      .z = top->z - oz,
                      .w = top->w - ow};
@@ -1319,8 +1320,8 @@ bool objects::FootMovement::check_ladder_top(const maths::Vec4* bottom, const ma
     const maths::Vec4& at = core::at(orientation->row, 2);
     const float cz = climb * at.z;
     const float cw = climb * at.w;
-    ladder->point.x = static_cast<float>(ladder->point.x - (static_cast<double>(climb) * at.x));
-    ladder->point.y = static_cast<float>(ladder->point.y - (static_cast<double>(climb) * at.y));
+    ladder->point.x = static_cast<float>(ladder->point.x - (maths::X87(climb) * at.x));
+    ladder->point.y = static_cast<float>(ladder->point.y - (maths::X87(climb) * at.y));
     ladder->point.z = ladder->point.z - cz;
     ladder->point.w = ladder->point.w - cw;
     ladder->facing = at;
@@ -1334,9 +1335,9 @@ bool objects::FootMovement::check_ladder_line(const maths::Vec4* bottom, const m
 {
     // upright enough (its height as part of its length; no length: the height itself)
     const float dy = top->y - bottom->y;
-    const double dz = static_cast<double>(top->z) - bottom->z;
-    const double dx = static_cast<double>(top->x) - bottom->x;
-    const double length = std::sqrt((dx * dx) + (static_cast<double>(dy) * dy) + (dz * dz));
+    const maths::X87 dz = maths::X87(top->z) - bottom->z;
+    const maths::X87 dx = maths::X87(top->x) - bottom->x;
+    const maths::X87 length = maths::x87fn::sqrt((dx * dx) + (maths::X87(dy) * dy) + (dz * dz));
     float up_y = dy;
     if (length > 0.0) {
         up_y = static_cast<float>(dy * (1.0 / length));
@@ -1345,10 +1346,10 @@ bool objects::FootMovement::check_ladder_line(const maths::Vec4* bottom, const m
         return false;
     }
     // the line meets it between ladder_bottom_offset_up above the bottom and ladder_top_offset_up below the top
-    if ((static_cast<double>(up_y) * get_param(kLadderBottomOffsetUp)) + bottom->y > on_ladder->y) {
+    if ((maths::X87(up_y) * get_param(kLadderBottomOffsetUp)) + bottom->y > on_ladder->y) {
         return false;
     }
-    if (top->y - (static_cast<double>(up_y) * get_param(kLadderTopOffsetUp)) < on_ladder->y) {
+    if (top->y - (maths::X87(up_y) * get_param(kLadderTopOffsetUp)) < on_ladder->y) {
         return false;
     }
     // the point ladder_climb_offset out of it there, if nothing is in the way
@@ -1361,7 +1362,7 @@ bool objects::FootMovement::check_ladder_line(const maths::Vec4* bottom, const m
     ladder->point = {.x = on_ladder->x - cx,
                      .y = on_ladder->y - cy,
                      .z = on_ladder->z - cz,
-                     .w = static_cast<float>(on_ladder->w - (static_cast<double>(climb) * at.w))};
+                     .w = static_cast<float>(on_ladder->w - (maths::X87(climb) * at.w))};
     render::ProbeRay feeler;
     feeler.line().start = pos_;
     feeler.line().end = ladder->point;
@@ -1383,8 +1384,8 @@ void objects::FootMovement::climb_off_bottom()
     const maths::Vec4& facing = facing_;
     const float fz = forward * facing.z;
     const float fw = forward * facing.w;
-    maths::Vec4 target = {.x = static_cast<float>(pos.x - (static_cast<double>(forward) * facing.x)),
-                          .y = static_cast<float>(pos.y - (static_cast<double>(forward) * facing.y)),
+    maths::Vec4 target = {.x = static_cast<float>(pos.x - (maths::X87(forward) * facing.x)),
+                          .y = static_cast<float>(pos.y - (maths::X87(forward) * facing.y)),
                           .z = pos.z - fz,
                           .w = pos.w - fw};
     target.y = target.y - get_param(kLadderBottomOffsetUp);
@@ -1424,9 +1425,9 @@ bool objects::FootMovement::check_ladder_bottom(const maths::Vec4* bottom, const
     const float max_angle = get_param(kMaxOntoLadderAngle);
     const maths::Vec4& at = core::at(orientation->row, 2);
     const maths::Vec4& facing = facing_;
-    const double dot = (static_cast<double>(at.z) * facing.z) + (static_cast<double>(at.y) * facing.y) +
-                       (static_cast<double>(at.x) * facing.x);
-    if (dot < std::cos(static_cast<double>(max_angle) * kRadiansPerDegree)) {
+    const maths::X87 dot = (maths::X87(at.z) * facing.z) + (maths::X87(at.y) * facing.y) +
+                       (maths::X87(at.x) * facing.x);
+    if (dot < maths::x87fn::cos(maths::X87(max_angle) * kRadiansPerDegree)) {
         return false;
     }
     // ladder_bottom_offset_up above the bottom, ladder_climb_offset out of the ladder
@@ -1438,12 +1439,12 @@ bool objects::FootMovement::check_ladder_bottom(const maths::Vec4* bottom, const
     ladder->point = {.x = ox + bottom->x,
                      .y = oy + bottom->y,
                      .z = oz + bottom->z,
-                     .w = static_cast<float>((static_cast<double>(offset) * up.w) + bottom->w)};
+                     .w = static_cast<float>((maths::X87(offset) * up.w) + bottom->w)};
     const float climb = get_param(kLadderClimbOffset);
-    ladder->point.x = static_cast<float>(ladder->point.x - (static_cast<double>(climb) * at.x));
-    ladder->point.y = static_cast<float>(ladder->point.y - (static_cast<double>(climb) * at.y));
-    ladder->point.z = static_cast<float>(ladder->point.z - (static_cast<double>(climb) * at.z));
-    ladder->point.w = static_cast<float>(ladder->point.w - (static_cast<double>(climb) * at.w));
+    ladder->point.x = static_cast<float>(ladder->point.x - (maths::X87(climb) * at.x));
+    ladder->point.y = static_cast<float>(ladder->point.y - (maths::X87(climb) * at.y));
+    ladder->point.z = static_cast<float>(ladder->point.z - (maths::X87(climb) * at.z));
+    ladder->point.w = static_cast<float>(ladder->point.w - (maths::X87(climb) * at.w));
     // nothing between the skater and 6 behind that point
     render::ProbeRay feeler;
     feeler.line().start = pos_;
@@ -1453,7 +1454,7 @@ bool objects::FootMovement::check_ladder_bottom(const maths::Vec4* bottom, const
     feeler.line().end = {.x = ladder->point.x - bx,
                          .y = ladder->point.y - by,
                          .z = ladder->point.z - bz,
-                         .w = static_cast<float>(ladder->point.w - (static_cast<double>(at.w) * kLadderStep))};
+                         .w = static_cast<float>(ladder->point.w - (maths::X87(at.w) * kLadderStep))};
     if (feeler.get_hit_shape(true, false) != 0) {
         return false;
     }
@@ -1474,7 +1475,7 @@ void objects::FootMovement::climb_off_top()
     maths::Vec4 target = {.x = fx + pos.x,
                           .y = fy + pos.y,
                           .z = fz + pos.z,
-                          .w = static_cast<float>((static_cast<double>(forward) * facing.w) + pos.w)};
+                          .w = static_cast<float>((maths::X87(forward) * facing.w) + pos.w)};
     target.y = target.y + get_param(kLadderTopOffsetUp);
     render::ProbeRay ledge;
     const bool found = find_stand_position(&target, &target, &ledge);
@@ -1578,8 +1579,8 @@ void objects::FootMovement::climb_ladder()
     // the control's up / down part (its angle's cosine) at ladder_move_speed
     const float speed = get_param(kLadderMoveSpeed);
     const objects::PadInputModule* input = input_;
-    const double move_speed = std::cos(static_cast<double>(core::at(input->pad_primary().polar(), 1).angle)) *
-                              control_.deflection * static_cast<double>(speed);
+    const maths::X87 move_speed = maths::x87fn::cos(maths::X87(core::at(input->pad_primary().polar(), 1).angle)) *
+                              control_.deflection * maths::X87(speed);
     speed_ = static_cast<float>(move_speed);
     auto move = static_cast<float>(move_speed * frame_.length);
     GrindPoint* node = hang_rail_.node;
@@ -1592,24 +1593,24 @@ void objects::FootMovement::climb_ladder()
                                .y = other_pos->y - node_pos->y,
                                .z = other_pos->z - node_pos->z,
                                .w = other_pos->w - node_pos->w};
-    const double length =
-        std::sqrt((static_cast<double>(delta.z) * delta.z) + (static_cast<double>(delta.y) * delta.y) +
-                  (static_cast<double>(delta.x) * delta.x));
-    const double step = move / length;
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(delta.z) * delta.z) + (maths::X87(delta.y) * delta.y) +
+                  (maths::X87(delta.x) * delta.x));
+    const maths::X87 step = move / length;
     const bool up = step > 0.0;
     float& along = hang_.along;
     along = static_cast<float>(step + along);
     auto length_f = static_cast<float>(length);
     // off the bottom or the top
     const float bottom_up = get_param(kLadderBottomOffsetUp);
-    const double inverse = 1.0 / length_f;
+    const maths::X87 inverse = 1.0 / length_f;
     auto inverse_f = static_cast<float>(inverse);
     if (inverse * bottom_up > along) {
         climb_off_bottom();
         return;
     }
     const float top_up = get_param(kLadderTopOffsetUp);
-    if ((static_cast<double>(length_f) - top_up) * inverse_f < along) {
+    if ((maths::X87(length_f) - top_up) * inverse_f < along) {
         climb_off_top();
         return;
     }
@@ -1627,7 +1628,7 @@ void objects::FootMovement::climb_ladder()
     const maths::Vec4 out = {.x = climb * facing.x, .y = climb * facing.y, .z = climb * facing.z, .w = climb * facing.w};
     const maths::Vec4 part = {.x = delta.x * along, .y = delta.y * along, .z = delta.z * along, .w = delta.w * along};
     node_pos = get_rails_of(this)->get_absolute_pos(&point_a, hang_rail_.node);
-    const double x = static_cast<double>(part.x) + node_pos->x;
+    const maths::X87 x = maths::X87(part.x) + node_pos->x;
     const float y = part.y + node_pos->y;
     const float z = part.z + node_pos->z;
     const float w = part.w + node_pos->w;
@@ -1636,7 +1637,7 @@ void objects::FootMovement::climb_ladder()
     pos.w = w - out.w;
     pos.x = static_cast<float>(x - out.x);
     pos.y = y - out.y;
-    speed_ = std::fabs(speed_);
+    speed_ = maths::x87fn::fabs(speed_);
 }
 
 // 0x004425B0
@@ -1649,9 +1650,9 @@ void objects::FootMovement::update_ladder()
     jump_unsteered_ = false;
     // the control within ladder_control_tolerance of up or down: climbing
     const objects::PadInputModule* input = input_;
-    auto upright = static_cast<float>(kHalfPi - std::fabs(core::at(input->pad_primary().polar(), 1).angle));
+    auto upright = static_cast<float>(kHalfPi - maths::x87fn::fabs(core::at(input->pad_primary().polar(), 1).angle));
     const float tolerance = get_param(kLadderControlTolerance);
-    if (std::cos(static_cast<double>(tolerance) * kRadiansPerDegree) < std::fabs(upright)) {
+    if (maths::x87fn::cos(maths::X87(tolerance) * kRadiansPerDegree) < maths::x87fn::fabs(upright)) {
         climb_ladder();
         return;
     }

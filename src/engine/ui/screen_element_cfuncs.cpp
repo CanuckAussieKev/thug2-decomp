@@ -32,6 +32,8 @@
 #include "engine/script/context.h"
 #include "engine/script/script_errors.h"
 #include "base/core/format.h"
+#include "platform/run_log.h"
+#include "engine/script/names.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
@@ -218,6 +220,15 @@ ElementPtr* UiTree::spawn_part(ElementPtr* out, checksums::Name kind, uint32_t i
         break;
     default:
         break;
+    }
+    // NOT ORIGINAL (round B19FIX): an id another element already has - said in the log. Ids must be unique: the
+    // original stacked both under the id (look-ups found either; the tracker now drops each one's own entry when it
+    // goes - EventWaitBoard::remove_object). A menu whose rows' ids come from their text (add_roundbar_menu_item) makes
+    // one when two rows have the same text.
+    if (id != kUnassignedId && dynamic_cast<UiWidget*>(objects::get_tracker()->look_up_object(id)) != nullptr) {
+        const char* name = script::look_up_hash_name(id);
+        get_log("screen element: ERROR - id %s (%08X) is already another element's - two elements share it",
+                name ? name : "?", id);
     }
     element->change_serial(id);
     enrol_subject(element.get_pull());

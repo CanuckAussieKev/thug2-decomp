@@ -3,6 +3,7 @@
 // Shared pieces of the motion component's source files (motion_*.cpp): checksums, the original's x87 helpers,
 // and the calls into its code that has no source here.
 
+#include "base/maths/x87.h"
 #include <bit>
 #include <cstdint>
 
@@ -34,6 +35,6 @@ constexpr uint32_t kLockObj = 0x5CB5CB7E;           // the lockobj component
 constexpr float get_bits(uint32_t bits) { return std::bit_cast<float>(bits); }
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits of the 64-bit result.
-inline int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+inline int truncate(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 } // namespace objects::motion_detail

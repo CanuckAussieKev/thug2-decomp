@@ -83,6 +83,7 @@ public:
     [[nodiscard]] int record_points() const { return record_points_; }
     void set_record_points(int value) { record_points_ = value; }
     [[nodiscard]] int seconds_remaining() const { return seconds_remaining_; }
+    void add_milliseconds_remaining(int milliseconds) { seconds_remaining_ += milliseconds; } // (round T4MINI)
     [[nodiscard]] int num_flags_set() const { return num_flags_set_; }
     Flags& flag_bits() { return flag_bits_; }
     [[nodiscard]] Flags flag_bits() const { return flag_bits_; }
@@ -216,8 +217,9 @@ public:
     void mark_viewed();
     void choose_one();
     void unpick();
-    // 0x00554460 (vtable +0x64): can_retry_goal.
-    bool may_try_again();
+    // 0x00554460 (vtable +0x64): can_retry_goal. (Virtual since round T4MINI, as in the original's vtable: THPS4's
+    // minigames are never retried - goal_minigame.h.)
+    virtual bool may_try_again();
     // 0x00554470: current_time 0. 0x00554480: unless paused, current_time counted up by the frame (ms), and its
     // seconds and hundredths (current_time_seconds, current_time_fraction).
     void reset_current_time();
@@ -235,11 +237,15 @@ public:
     bool get_objective_list_caption(const char** text);
     // 0x00554590
     bool end_of_run_started();
-    // 0x005545A0 (vtable +0x20): not unlimited_Time.
-    bool has_time_limit();
+    // 0x005545A0 (vtable +0x20): not unlimited_Time. (Virtual since round T4MINI, as in the original's vtable: THPS4's
+    // minigames answer it their own way - goal_minigame.h.)
+    virtual bool has_time_limit();
     // 0x005545F0 (vtable +0x28): whether the HUD shows its clock (the time display's first such active goal): the
     // 0xA302D7CD component.
     virtual bool shows_clock();
+    // NOT ORIGINAL (round T4MINI): whether, while active, it counts as a running goal to GoalManager_HasActiveGoals
+    // (count_live_goals) and the ported career's goal offers - THPS4's minigames don't (goal_minigame.h).
+    virtual bool counts_as_running_goal() { return true; }
     // (slot 9: the shared "true") Whether the timer beeps in its last seconds.
     virtual bool timer_beeps() { return true; }
     // 0x00554610 (vtable +0x18) / 0x00554770 (vtable +0x1C): the saved state (hasBeaten, isLocked, hasSeen, the

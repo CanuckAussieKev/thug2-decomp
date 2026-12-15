@@ -2,6 +2,7 @@
 // 0x00529F62 (0x00525E40, 0x00525E90, 0x00525EA0, 0x00525F60, 0x00526060, 0x00528580-0x00528740 and 0x00528890
 // aren't Ghidra functions).
 
+#include "base/maths/x87.h"
 #include "game/rider/walk_physics.h"
 
 #include <cmath>
@@ -128,9 +129,9 @@ uint32_t get_state_name(int state) { return core::at(kWalkStateNames, state); }
 RiderStoryProgress* get_career() { return modules::Skate::sole()->career().get(); }
 
 // asin of `value` in degrees (x 57.29578), negated when `negate`, rounded to float once.
-float asin_degrees(double value, bool negate)
+float asin_degrees(maths::X87 value, bool negate)
 {
-    const double angle = std::asin(value);
+    const maths::X87 angle = maths::x87fn::asin(value);
     return static_cast<float>((negate ? -angle : angle) * kDegrees);
 }
 
@@ -141,10 +142,10 @@ struct FlatXz {
     float z;
 };
 
-FlatXz turn_flat(double angle, FlatXz from)
+FlatXz turn_flat(maths::X87 angle, FlatXz from)
 {
-    const double cosine = static_cast<float>(std::cos(angle));
-    const double sine = std::sin(angle);
+    const maths::X87 cosine = static_cast<float>(maths::x87fn::cos(angle));
+    const maths::X87 sine = maths::x87fn::sin(angle);
     return {.x = static_cast<float>((cosine * from.x) - (sine * from.z)),
             .z = static_cast<float>((sine * from.x) + (cosine * from.z))};
 }
@@ -234,10 +235,10 @@ void FootMovement::change_phase(int state)
             objects::PadSnapshot* pad = &input_->pad_primary();
             float debounce = walk_parameter(kHangControlDebounceTime);
             uint32_t now = frame_clock::get_time();
-            core::at(pad->lock(), 0) = now - truncate(static_cast<double>(debounce) * kHangDebounceScale);
+            core::at(pad->lock(), 0) = now - truncate(maths::X87(debounce) * kHangDebounceScale);
             debounce = walk_parameter(kHangControlDebounceTime);
             now = frame_clock::get_time();
-            core::at(pad->lock(), 1) = now - truncate(static_cast<double>(debounce) * kHangDebounceScale);
+            core::at(pad->lock(), 1) = now - truncate(maths::X87(debounce) * kHangDebounceScale);
         }
     }
 }
@@ -288,7 +289,7 @@ maths::Vec4* FootMovement::get_facing(maths::Vec4* out)
 maths::Vec4* FootMovement::get_turned_facing(maths::Vec4* out, int index)
 {
     const maths::Vec4& facing = facing_;
-    const FlatXz turned = turn_flat(static_cast<double>(index) * kSeventhTurn, {.x = facing.x, .z = facing.z});
+    const FlatXz turned = turn_flat(maths::X87(index) * kSeventhTurn, {.x = facing.x, .z = facing.z});
     const float x = turned.x;
     const float z = turned.z;
     out->y = 0.0F;
@@ -303,12 +304,12 @@ void FootMovement::update_run_adjustment()
 {
     const modules::PointTally* score =
         core::down_cast<RiderPointKeeper>(entity()->fetch_module(kSkaterScore))->points_held();
-    if (truncate(static_cast<double>(score->pot()) * score->multiplier()) > 0) {
+    if (truncate(maths::X87(score->pot()) * score->multiplier()) > 0) {
         run_adjustment_ = 1.0F;
         return;
     }
     const float rate = walk_parameter(kRunAdjustRate);
-    double adjustment = run_adjustment_ - (frame_clock::get_slomo_frame_seconds() * rate);
+    maths::X87 adjustment = run_adjustment_ - (frame_clock::get_slomo_frame_seconds() * rate);
     if (adjustment < 0.0) {
         adjustment = 0.0F;
     }
@@ -336,7 +337,7 @@ void FootMovement::clamp_skater_speed(uint32_t stop_anim)
 }
 
 // 0x005284C0
-double FootMovement::get_gravity()
+maths::X87 FootMovement::get_gravity()
 {
     RiderStoryProgress* career = get_career();
     if (!career->is_code_on(kCheatMoon)) {
@@ -344,7 +345,7 @@ double FootMovement::get_gravity()
     }
     get_career()->set_global_flag(script::fetch_int_value(kCheatMoon));
     online::net_game_state().set_cheat_flag(true);
-    return static_cast<double>(walk_parameter(kGravity)) * kHalf;
+    return maths::X87(walk_parameter(kGravity)) * kHalf;
 }
 
 // 0x00528280
@@ -352,7 +353,7 @@ bool FootMovement::find_stand_position(const maths::Vec4* position, maths::Vec4*
 {
     const float height = walk_parameter(kProbeElevation);
     feeler->line().start = *position;
-    feeler->line().start.y = static_cast<float>(static_cast<double>(height) + height + feeler->line().start.y);
+    feeler->line().start.y = static_cast<float>(maths::X87(height) + height + feeler->line().start.y);
     feeler->line().end = *position;
     feeler->line().end.y = feeler->line().end.y - walk_parameter(kStandPosSearchDepth);
     if (feeler->get_hit_shape(true, false) != 0) {
@@ -435,7 +436,7 @@ bool FootMovement::walk_get_hang_init_anim_type(script::Struct* /*params*/, scri
 bool FootMovement::walk_get_state_duration(script::Struct* /*params*/, script::Script* script) const
 {
     auto elapsed = static_cast<uint32_t>(clock_since(phase_.changed_at));
-    script->args()->push_float(checksums::Name{kStateDuration}, static_cast<float>(static_cast<double>(elapsed) * kMs));
+    script->args()->push_float(checksums::Name{kStateDuration}, static_cast<float>(maths::X87(elapsed) * kMs));
     return true;
 }
 
@@ -465,18 +466,18 @@ bool FootMovement::walk_get_hang_angle(script::Struct* /*params*/, script::Scrip
     const maths::Vec4* to_point = rails->get_absolute_pos(&to, hang_rail_.next_node);
     float dx = to_point->x - from_point->x;
     float dy = to_point->y - from_point->y;
-    const double dz_full = static_cast<double>(to_point->z) - from_point->z;
+    const maths::X87 dz_full = maths::X87(to_point->z) - from_point->z;
     auto dz = static_cast<float>(dz_full);
     // (z's square from its unrounded difference times its rounded one, as the original's x87 code)
-    const double length = std::sqrt(((dz_full * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx));
+    const maths::X87 length = maths::x87fn::sqrt(((dz_full * dz) + (maths::X87(dy) * dy)) + (maths::X87(dx) * dx));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         dx = static_cast<float>(dx * inverse);
         dy = static_cast<float>(dy * inverse);
         dz = static_cast<float>(dz * inverse);
     }
     const maths::Vec4& facing = facing_;
-    const bool negate = (static_cast<double>(dz) * facing.x) - (static_cast<double>(dx) * facing.z) < 0.0;
+    const bool negate = (maths::X87(dz) * facing.x) - (maths::X87(dx) * facing.z) < 0.0;
     script->args()->push_float(checksums::Name{kHangAngle}, asin_degrees(dy, negate));
     return true;
 }

@@ -38,6 +38,7 @@ constexpr const char* kCueSelect = "SK6_Menu_Select";
 constexpr const char* kCueBack = "SK6_Menu_Back";
 constexpr const char* kCuePauseExit = "DE_MenuBack";
 constexpr const char* kCueSideways = "MenuUp"; // (generic_menu_scroll_sideways_sound's: a value changed)
+constexpr const char* kCueRefuse = "GUI_Buzzer01"; // (generic_menu_buzzer_sound's: a choice refused)
 constexpr const char* kBoardClack = "SK6_BoardGrab01";
 constexpr const char* kBoardScrape = "SK6_BoardScrapeLong02_11";
 constexpr const char* kFlyIn = "SK6_Menu_Fly_In";
@@ -279,12 +280,13 @@ void read_career_parts(StyleState& state, script::Struct* entry)
         std::array<const char*, 2> cues;
         float when_pitch;
     };
-    static constexpr std::array<RoleCues, 5> kRoles = {{
+    static constexpr std::array<RoleCues, 6> kRoles = {{
         {.role = "up", .cues = {kCueMove, nullptr}, .when_pitch = kUpPitch},
         {.role = "down", .cues = {kCueMove, nullptr}, .when_pitch = 0.0F},
         {.role = "choose", .cues = {kCueSelect, nullptr}, .when_pitch = 0.0F},
         {.role = "back", .cues = {kCueBack, kCuePauseExit}, .when_pitch = 0.0F},
         {.role = "sideways", .cues = {kCueSideways, nullptr}, .when_pitch = 0.0F},
+        {.role = "refuse", .cues = {kCueRefuse, nullptr}, .when_pitch = 0.0F},
     }};
     const auto read_role = [&](const char* role, CareerVoice* out) {
         script::Struct* part = nullptr;

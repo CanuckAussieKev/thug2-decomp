@@ -3,6 +3,7 @@
 // initialiser, 0x00640E30). The x87 roundings are kept: values the original stores are rounded to float, the ones it
 // keeps on the FPU stack are worked in double.
 
+#include "base/maths/x87.h"
 #include "engine/objects/motion_path.h"
 
 #include <cstdint>
@@ -114,7 +115,7 @@ void get_speed(script::Struct* params, float* value, uint32_t feet, uint32_t inc
     if (params->has_bare_flag(inches)) {
         return;
     }
-    *value = static_cast<float>(static_cast<double>(*value) * kMilesToInches * kPerHourToPerSecond);
+    *value = static_cast<float>(maths::X87(*value) * kMilesToInches * kPerHourToPerSecond);
 }
 
 // The script waits on the component (CScript::set_wait_on_component).
@@ -148,13 +149,13 @@ void KinematicsModule::update_path_speed()
         if (path_stop_.covered >= path_.stop_distance) {
             return; // (NaN goes on)
         }
-        auto covered = static_cast<float>((static_cast<double>(step_seconds_) * path_.speed) + path_stop_.covered);
+        auto covered = static_cast<float>((maths::X87(step_seconds_) * path_.speed) + path_stop_.covered);
         path_stop_.covered = covered;
         if (path_.stop_distance == 0.0F || covered >= path_.stop_distance) {
             path_.speed = 0.0F;
             return;
         }
-        const double fraction = static_cast<double>(covered) / path_.stop_distance;
+        const maths::X87 fraction = maths::X87(covered) / path_.stop_distance;
         path_.speed =
             static_cast<float>(((1.0 - fraction) * path_stop_.start_speed) + (fraction * path_stop_.min_speed));
         return;
@@ -165,7 +166,7 @@ void KinematicsModule::update_path_speed()
             path_.speed = path_.max_speed;
             return;
         }
-        const double velocity = (static_cast<double>(step_seconds_) * path_.acceleration) + path_.speed;
+        const maths::X87 velocity = (maths::X87(step_seconds_) * path_.acceleration) + path_.speed;
         path_.speed = static_cast<float>(velocity);
         if (velocity > path_.max_speed) {
             path_.speed = path_.max_speed;
@@ -180,7 +181,7 @@ void KinematicsModule::update_path_speed()
         path_.speed = path_.max_speed;
         return;
     }
-    const double velocity = path_.speed - (static_cast<double>(step_seconds_) * path_.deceleration);
+    const maths::X87 velocity = path_.speed - (maths::X87(step_seconds_) * path_.deceleration);
     path_.speed = static_cast<float>(velocity);
     if (velocity < path_.max_speed) {
         path_.speed = path_.max_speed;

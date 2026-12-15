@@ -3,6 +3,7 @@
 // 0x004ED220, 0x004ED2A0, 0x004EDD80, 0x004EDDA0, 0x004EDE00, 0x004EDE20, 0x004EDEA0, 0x004EDEC0, 0x004EE100,
 // 0x004EE230, 0x004EE280, 0x004F20E0, 0x004F24E0 and 0x004F2770, and 0x004EDC10, aren't Ghidra functions).
 
+#include "base/maths/x87.h"
 #include "game/world/ped_logic.h"
 
 #include <cstdint>
@@ -579,10 +580,10 @@ bool PedestrianBrainModule::ped_apply_speed_boost(script::Struct* params, script
 {
     float boost = kDefaultBoost;
     if (params->fetch_float(kPercent, &boost, 0)) {
-        boost = static_cast<float>((static_cast<double>(boost) * kPercentScale) + 1.0);
+        boost = static_cast<float>((maths::X87(boost) * kPercentScale) + 1.0);
     }
     if (KinematicsModule* motion = get_motion(entity())) {
-        const double speed = static_cast<double>(boost) * motion->path_max_speed();
+        const maths::X87 speed = maths::X87(boost) * motion->path_max_speed();
         motion->set_path_max_speed(static_cast<float>(speed));
         if (speed > kMaxBoostedSpeed) {
             motion->set_path_max_speed(kMaxBoostedSpeed);

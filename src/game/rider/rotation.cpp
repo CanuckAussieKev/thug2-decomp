@@ -4,6 +4,7 @@
 // rounded to float only where the original stores them.
 // Contains code from PartyMod (MIT, (c) 2024 PARTYMANX) - see THIRD_PARTY_NOTICES.md (PartyMod's changes in it).
 
+#include "base/maths/x87.h"
 #include "game/rider/rotation.h"
 
 #include <bit>
@@ -77,7 +78,7 @@ int get_now() { return frame_clock::game_clock_elapsed() + objects::clock_offset
 
 // A physics value from script: the skater's physics structure's `name`, else the
 // global (asserted when `required`).
-double tuning_float_lookup(uint32_t name, int required, objects::GameEntity* object)
+maths::X87 tuning_float_lookup(uint32_t name, int required, objects::GameEntity* object)
 {
     return objects::read_tuning_float(checksums::Name{name}, required, object);
 }
@@ -86,7 +87,7 @@ int tuning_int_lookup(uint32_t name, int required, objects::GameEntity* object)
     return objects::read_tuning_int(checksums::Name{name}, required, object);
 }
 // A value set by the skater's stats (0x00580790: script range scaled by the stat level, unrounded).
-double stat_value(objects::GameEntity* object, uint32_t name)
+maths::X87 stat_value(objects::GameEntity* object, uint32_t name)
 {
     return core::down_cast<objects::Rider>(object)->get_scaled_physics(name); // (rounded to a float by ours)
 }
@@ -96,7 +97,7 @@ double stat_value(objects::GameEntity* object, uint32_t name)
 int get_held_time(objects::ControlButton* button) { return button->get_held_millis(); }
 float get_held_seconds(objects::ControlButton* button)
 {
-    return static_cast<float>(static_cast<double>(static_cast<uint32_t>(get_held_time(button))));
+    return static_cast<float>(maths::X87(static_cast<uint32_t>(get_held_time(button))));
 }
 // Forget a button's press this frame.
 void take_press(objects::ControlButton* button) { button->reset_activation(); }
@@ -131,7 +132,7 @@ void SkaterPhysicsModule::get_spin()
     }
 
     float speed = 0.0F;
-    auto frame_length = [this] { return static_cast<double>(frame_.length); };
+    auto frame_length = [this] { return maths::X87(frame_.length); };
     const bool spinning = tap_spin_ != 0U ? read_tap_spin(pad, speed) : read_held_spin(pad, speed);
 
     // The second pair of spin buttons: the speed ramps up from 0 at one held time to full at another.
@@ -147,17 +148,17 @@ void SkaterPhysicsModule::get_spin()
     }
 
     last_spin_backside_ = static_cast<uint8_t>(speed > 0.0F);
-    auto step = static_cast<float>(static_cast<double>(speed) * frame_length());
+    auto step = static_cast<float>(maths::X87(speed) * frame_length());
     body_transform(object).yaw_locally(step);
     ground_.display_matrix.yaw_locally(step);
     float& total = trick_->spin_total();
-    total = static_cast<float>((static_cast<double>(step) * kDegreesPerRadian) + total);
+    total = static_cast<float>((maths::X87(step) * kDegreesPerRadian) + total);
     // Shown as an integer (the C runtime's _ftol2: truncated) - except when the flags say not to and the total
     // is short of a whole turn by more than the snap (360 - snap + 0.1).
     flags = state_;
     if ((flags->flag(PoseFlag::kVertAir).on != 0U) && (flags->flag(PoseFlag::kAcidDrop).on == 0U)) {
-        auto size = static_cast<float>(std::fabs(static_cast<double>(total)));
-        const double snap = 360.0F - tuning_float_lookup(kRotationSnap, 1, object) + 0.1F;
+        auto size = static_cast<float>(maths::x87fn::fabs(maths::X87(total)));
+        const maths::X87 snap = 360.0F - tuning_float_lookup(kRotationSnap, 1, object) + 0.1F;
         if (!(snap <= size)) {
             return;
         }
@@ -176,21 +177,21 @@ bool SkaterPhysicsModule::read_tap_spin(objects::PadSnapshot* pad, float& speed)
     if (pad->shoulder_left_a().fired() != 0U) {
         take_press(&pad->shoulder_left_a());
         if (pad->shoulder_right_a().held_down() == 0U) {
-            queued = static_cast<float>(static_cast<double>(queued) + maths::kPi);
+            queued = static_cast<float>(maths::X87(queued) + maths::kPi);
         }
     }
     if (pad->shoulder_right_a().fired() != 0U) {
         take_press(&pad->shoulder_right_a());
         if (pad->shoulder_left_a().held_down() == 0U) {
-            queued = static_cast<float>(static_cast<double>(queued) - maths::kPi);
+            queued = static_cast<float>(maths::X87(queued) - maths::kPi);
         }
     }
     if (queued != 0.0F) {
         spinning = true;
         speed = queued < 0.0F ? -1.0F : 1.0F;
-        const double turn = stat_value(object, kTapSpinSpeed) * speed;
-        const double step = turn * static_cast<double>(frame_.length);
-        if (std::fabs(queued) < std::fabs(step)) {
+        const maths::X87 turn = stat_value(object, kTapSpinSpeed) * speed;
+        const maths::X87 step = turn * maths::X87(frame_.length);
+        if (maths::x87fn::fabs(queued) < maths::x87fn::fabs(step)) {
             queued = 0.0F;
         } else {
             queued = static_cast<float>(queued - step);
@@ -255,8 +256,8 @@ void SkaterPhysicsModule::read_second_spin(objects::PadSnapshot* pad, float& spe
         }
     }
     auto start = static_cast<float>(tuning_float_lookup(kSpinRampStart, 1, object));
-    const double end = tuning_float_lookup(kSpinRampEnd, 1, object);
-    const double held_time = held;
+    const maths::X87 end = tuning_float_lookup(kSpinRampEnd, 1, object);
+    const maths::X87 held_time = held;
     if (held_time <= start) {
         speed = 0.0F;
     }
@@ -273,18 +274,18 @@ void SkaterPhysicsModule::face_ramp(float& speed)
     objects::RiderPoseState* flags = state_;
     if ((flags->flag(PoseFlag::kVertAir).on != 0U) && (flags->flag(PoseFlag::kSpin).on != 0U)) {
         const float tilt = maths::confine(core::at(object->basis_frame().row, 2).y, -1.0F, 1.0F);
-        auto angle = static_cast<float>(std::acos(static_cast<double>(tilt))); // (the C runtime's, 0x00623630)
+        auto angle = static_cast<float>(maths::x87fn::acos(maths::X87(tilt))); // (the C runtime's, 0x00623630)
         if (tuning_float_lookup(kFaceRampMaxTilt, 1, object) * kRadiansPerDegree > angle) {
             state_->set_flag(PoseFlag::kSpin, 0);
         } else {
             auto off = static_cast<float>(maths::get_turn_around_axis(
                 core::at(object->basis_frame().row, 2), vert_.facing, core::at(object->basis_frame().row, 1)));
             auto rate = static_cast<float>(tuning_float_lookup(kFaceRampSpeed, 1, object));
-            const double turn = static_cast<double>(maths::get_sign(off)) * rate;
+            const maths::X87 turn = maths::X87(maths::get_sign(off)) * rate;
             speed = static_cast<float>(turn);
-            if (std::fabs(off) < std::fabs(turn * static_cast<double>(frame_.length))) {
+            if (maths::x87fn::fabs(off) < maths::x87fn::fabs(turn * maths::X87(frame_.length))) {
                 // (the last bit: exactly what's left)
-                speed = static_cast<float>(off / static_cast<double>(frame_.length));
+                speed = static_cast<float>(off / maths::X87(frame_.length));
                 state_->set_flag(PoseFlag::kSpin, 0);
             }
         }
@@ -325,8 +326,8 @@ void SkaterPhysicsModule::break_vert(bool force)
             ground_.display_matrix = body_transform(object);
             return;
         }
-        velocity[0] = static_cast<float>(velocity[0] - (static_cast<double>(ground_.drawn_normal.x) * kBreakVertPush));
-        velocity[2] = static_cast<float>(velocity[2] - (static_cast<double>(ground_.drawn_normal.z) * kBreakVertPush));
+        velocity[0] = static_cast<float>(velocity[0] - (maths::X87(ground_.drawn_normal.x) * kBreakVertPush));
+        velocity[2] = static_cast<float>(velocity[2] - (maths::X87(ground_.drawn_normal.z) * kBreakVertPush));
         body_transform(object).pitch_locally(
             static_cast<float>(tuning_float_lookup(kBreakVertPitch, 1, object) * kRadiansPerDegree));
         state_->set_flag(PoseFlag::kVertAir, 0);
@@ -338,12 +339,12 @@ void SkaterPhysicsModule::break_vert(bool force)
     }
 
     // Slowed away from the wall by the speed times a script value; the upward speed scaled.
-    double length_sqr =
-        (static_cast<double>(velocity[0]) * velocity[0]) + (static_cast<double>(velocity[1]) * velocity[1]);
-    length_sqr += static_cast<double>(velocity[2]) * velocity[2];
+    maths::X87 length_sqr =
+        (maths::X87(velocity[0]) * velocity[0]) + (maths::X87(velocity[1]) * velocity[1]);
+    length_sqr += maths::X87(velocity[2]) * velocity[2];
     auto length_sqr_stored = static_cast<float>(length_sqr);
-    const double slow =
-        tuning_float_lookup(kBreakVertSlow, 1, object) * std::sqrt(static_cast<double>(length_sqr_stored));
+    const maths::X87 slow =
+        tuning_float_lookup(kBreakVertSlow, 1, object) * maths::x87fn::sqrt(maths::X87(length_sqr_stored));
     velocity[0] = static_cast<float>(velocity[0] - (slow * ground_.drawn_normal.x));
     velocity[2] = static_cast<float>(velocity[2] - (slow * ground_.drawn_normal.z));
     // (NOT ORIGINAL, round PHYSDIFF: a career whose game kept the upward speed, kBreakVertKeepsUpSpeed.)

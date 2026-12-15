@@ -1,5 +1,6 @@
 // The rect queries and the rect feeler. See coll_rect.h.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_rect.h"
 
 #include <cmath>
@@ -44,7 +45,7 @@ HitMeshCache*& rect_cache()
 constexpr float kSamePoint = 0.1F; // 0x00645D74
 constexpr float kParallel = 0.99F; // 0x00645450
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
 
 // The scene grid holding the rect (0x0048C940; null: none) and the grids along a line (0x0048C980).
 CollGrid* grid_of(const CollRect* /*unused*/) { return get_first_coll_grid(); }
@@ -64,20 +65,20 @@ void add_rect_hit(RectHits* hits, const maths::Vec4& v0, const maths::Vec4& v1, 
 {
     const uint32_t checksum = sector.value();
     RectHit& hit = core::at(hits->hits, hits->count);
-    const double e2x = static_cast<double>(v2.x) - v0.x;
-    const double e2y = static_cast<double>(v2.y) - v0.y;
-    const double e2z = static_cast<double>(v2.z) - v0.z;
+    const maths::X87 e2x = maths::X87(v2.x) - v0.x;
+    const maths::X87 e2y = maths::X87(v2.y) - v0.y;
+    const maths::X87 e2z = maths::X87(v2.z) - v0.z;
     const float e1x = get_difference(v1.x, v0.x);
     const float e1y = get_difference(v1.y, v0.y);
-    const double e1z = static_cast<double>(v1.z) - v0.z;
+    const maths::X87 e1z = maths::X87(v1.z) - v0.z;
     maths::Vec4 normal{.x = static_cast<float>((e1y * e2z) - (e1z * e2y)),
                        .y = static_cast<float>((e1z * e2x) - (e2z * e1x)),
                        .z = static_cast<float>((e2y * e1x) - (e1y * e2x)),
                        .w = 0.0F};
     hit.normal = normal.make_unit();
-    const double length_squared =
-        ((static_cast<double>(hit.normal.x) * hit.normal.x) + (static_cast<double>(hit.normal.y) * hit.normal.y)) +
-        (static_cast<double>(hit.normal.z) * hit.normal.z);
+    const maths::X87 length_squared =
+        ((maths::X87(hit.normal.x) * hit.normal.x) + (maths::X87(hit.normal.y) * hit.normal.y)) +
+        (maths::X87(hit.normal.z) * hit.normal.z);
     if (length_squared <= 0.0) {
         return;
     }
@@ -168,15 +169,15 @@ struct VectorTurn : maths::Vec4 {
     }
 };
 
-bool get_near(float a, float b) { return std::fabs(static_cast<double>(a) - b) <= kSamePoint; }
+bool get_near(float a, float b) { return maths::x87fn::fabs(maths::X87(a) - b) <= kSamePoint; }
 bool same_point(const maths::Vec4& a, const maths::Vec4& b)
 {
     return get_near(a.x, b.x) && get_near(a.y, b.y) && get_near(a.z, b.z);
 }
 
-double dot3(float ax, float ay, float az, float bx, float by, float bz)
+maths::X87 dot3(float ax, float ay, float az, float bx, float by, float bz)
 {
-    return ((static_cast<double>(ax) * bx) + (static_cast<double>(ay) * by)) + (static_cast<double>(az) * bz);
+    return ((maths::X87(ax) * bx) + (maths::X87(ay) * by)) + (maths::X87(az) * bz);
 }
 
 } // namespace
@@ -212,8 +213,8 @@ bool collide_rect_with_statics(const CollRect* rect, RectHits* hits, HitMeshCach
         {.x = side_a.x + origin.x, .y = side_a.y + origin.y, .z = side_a.z + origin.z, .w = side_a.w + origin.w});
     box.append_spot(
         {.x = origin.x + side_b.x, .y = side_b.y + origin.y, .z = side_b.z + origin.z, .w = side_b.w + origin.w});
-    box.append_spot({.x = static_cast<float>((static_cast<double>(origin.x) + side_a.x) + side_b.x),
-                     .y = static_cast<float>((static_cast<double>(side_a.y) + origin.y) + side_b.y),
+    box.append_spot({.x = static_cast<float>((maths::X87(origin.x) + side_a.x) + side_b.x),
+                     .y = static_cast<float>((maths::X87(side_a.y) + origin.y) + side_b.y),
                      .z = (side_a.z + origin.z) + side_b.z,
                      .w = (side_a.w + origin.w) + side_b.w});
     const bool use_cache = (cache != nullptr) && cache->box().get_holds(box);
@@ -246,7 +247,7 @@ bool collide_rect_with_statics(const CollRect* rect, RectHits* hits, HitMeshCach
     // the rect's diagonal
     maths::Seg diagonal;
     diagonal.start = origin;
-    diagonal.end = {.x = static_cast<float>((static_cast<double>(side_a.x) + origin.x) + side_b.x),
+    diagonal.end = {.x = static_cast<float>((maths::X87(side_a.x) + origin.x) + side_b.x),
                     .y = (side_a.y + origin.y) + side_b.y,
                     .z = (side_a.z + origin.z) + side_b.z,
                     .w = (side_a.w + origin.w) + side_b.w};
@@ -284,8 +285,8 @@ bool CollStaticInstance::collide_with_rect(const CollRect* rect, const maths::BB
         {.x = side_a.x + origin.x, .y = side_a.y + origin.y, .z = side_a.z + origin.z, .w = side_a.w + origin.w});
     box.append_spot(
         {.x = side_b.x + origin.x, .y = side_b.y + origin.y, .z = side_b.z + origin.z, .w = side_b.w + origin.w});
-    box.append_spot({.x = static_cast<float>(side_b.x + (static_cast<double>(side_a.x) + origin.x)),
-                     .y = static_cast<float>((static_cast<double>(side_a.y) + origin.y) + side_b.y),
+    box.append_spot({.x = static_cast<float>(side_b.x + (maths::X87(side_a.x) + origin.x)),
+                     .y = static_cast<float>((maths::X87(side_a.y) + origin.y) + side_b.y),
                      .z = (side_a.z + origin.z) + side_b.z,
                      .w = (side_a.w + origin.w) + side_b.w});
     return rect_against_faces(this, &local, &box, hits, this);
@@ -362,11 +363,11 @@ void BoxProbe::join_hits()
                  .y = get_difference(p1.y, p0.y),
                  .z = get_difference(p1.z, p0.z),
                  .w = get_difference(p1.w, p0.w)};
-        const double length =
-            std::sqrt(((static_cast<double>(delta.y) * delta.y) + (static_cast<double>(delta.x) * delta.x)) +
-                      (static_cast<double>(delta.z) * delta.z));
+        const maths::X87 length =
+            maths::x87fn::sqrt(((maths::X87(delta.y) * delta.y) + (maths::X87(delta.x) * delta.x)) +
+                      (maths::X87(delta.z) * delta.z));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const maths::X87 inverse = 1.0 / length;
             delta.x = static_cast<float>(inverse * delta.x);
             delta.y = static_cast<float>(inverse * delta.y);
             delta.z = static_cast<float>(inverse * delta.z);
@@ -407,7 +408,7 @@ void BoxProbe::join_hits()
                      other.normal.y) < kParallel) {
                 continue;
             }
-            if (std::fabs(dot3(core::at(direction, j).x, core::at(direction, j).z, core::at(direction, k).y,
+            if (maths::x87fn::fabs(dot3(core::at(direction, j).x, core::at(direction, j).z, core::at(direction, k).y,
                                core::at(direction, k).x, core::at(direction, k).z, core::at(direction, j).y)) <
                 kParallel) {
                 continue;
