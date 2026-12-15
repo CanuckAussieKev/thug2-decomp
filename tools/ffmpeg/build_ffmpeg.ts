@@ -1,6 +1,8 @@
 // NOT ORIGINAL - builds the FFmpeg DLLs the FFmpeg movie codec and the demos' video export load (src/media_ffmpeg):
 // FFmpeg 7.1.5, LGPL 2.1 or later only (no --enable-gpl, no --enable-nonfree: no x264 / x265), with nothing in it but
-// what the game needs - the Bink demuxer and the Bink video and audio decoders (THUG2's movies, music and streams),
+// what the game needs - the Bink demuxer and the Bink video and audio decoders (THUG2's movies, music and streams), the
+// MPEG program stream demuxer with the MPEG-1 video and MP2 audio decoders and their parsers (THPS3's movies, played in
+// its ported career - round T3CHEATS3),
 // swscale for the frames' colours and sizes, and for a demo saved as a video (src/media_ffmpeg/ffmpeg_video.h) the MP4
 // muxer, the file protocol and three encoders: h264_nvenc (NVIDIA's hardware encoder, through the MIT-licensed
 // nv-codec-headers - header only, the driver's nvEncodeAPI DLL loaded at run time), h264_mf (Windows' own Media
@@ -58,7 +60,7 @@ const CROSS: Record<Arch, { arch: string; prefix: string }> = {
     x64: { arch: "x86_64", prefix: "x86_64-w64-mingw32-" },
 };
 
-// configure's flags: everything off, then the Bink demuxer and decoders back on, and the video export's encoders,
+// configure's flags: everything off, then the Bink demuxer and decoders back on (and the MPEG program stream ones), and the video export's encoders,
 // muxer and read-back. `pkgConfig`: the pkg-config stand-in that answers for nv-codec-headers.
 export function configureFlags(arch: Arch, prefix: string, pkgConfig = "pkg-config"): string[] {
     const cross = CROSS[arch];
@@ -83,9 +85,9 @@ export function configureFlags(arch: Arch, prefix: string, pkgConfig = "pkg-conf
         "--disable-debug",
         "--enable-w32threads",
         "--enable-protocol=file",
-        "--enable-demuxer=bink,mov",
-        "--enable-decoder=bink,binkaudio_dct,binkaudio_rdft,h264,mpeg4",
-        "--enable-parser=h264,mpeg4video",
+        "--enable-demuxer=bink,mov,mpegps",
+        "--enable-decoder=bink,binkaudio_dct,binkaudio_rdft,h264,mpeg4,mpeg1video,mp2",
+        "--enable-parser=h264,mpeg4video,mpegvideo,mpegaudio",
         "--enable-muxer=mp4",
         "--enable-encoder=h264_nvenc,h264_mf,mpeg4",
         "--enable-mediafoundation",
@@ -207,6 +209,9 @@ async function main(): Promise<number> {
         `grep -E "^(License|External libraries|Enabled (decoders|demuxers|encoders|muxers))" -A2 "$work/configure.log" || true`,
         // (the export's encoders must all be there: a missing toolchain header would leave one out silently)
         `for e in H264_NVENC H264_MF MPEG4; do grep -q "define CONFIG_\${e}_ENCODER 1" config_components.h || { echo "no $e encoder"; exit 1; }; done`,
+        // (and the movies' demuxers and decoders)
+        `for d in BINK MPEG1VIDEO MP2; do grep -q "define CONFIG_\${d}_DECODER 1" config_components.h || { echo "no $d decoder"; exit 1; }; done`,
+        `grep -q "define CONFIG_MPEGPS_DEMUXER 1" config_components.h || { echo "no MPEG program stream demuxer"; exit 1; }`,
         `grep -q 'define FFMPEG_LICENSE "LGPL version 2.1 or later"' config.h || { echo "not an LGPL configuration"; exit 1; }`,
         `make -j${Number(values.jobs)} > "$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }`,
         `make install DESTDIR="$work/staged" > "$work/install.log" 2>&1 || { tail -40 "$work/install.log"; exit 1; }`,

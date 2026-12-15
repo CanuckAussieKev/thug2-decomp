@@ -329,7 +329,8 @@ void use_career_movies(uint32_t career)
         movies = "none";
     }
     media::set_movie_source(movies);
-    get_log("ported career %08x: its movies are %s's own (data\\movies\\bik\\%s_<name>.bik)", career, movies, movies);
+    get_log("ported career %08x: its movies are %s's own (movies\\bik\\%s_<name> - the overlay's .bik / .mpg, else the game's .bik)",
+            career, movies, movies);
 }
 
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
@@ -3691,6 +3692,7 @@ void register_script_functions()
         {.name = "PortedCareer_ResetAppearance", .function = &career_cas_file::cfunc_reset_appearance}, // (round T3LOAD2)
         {.name = "PortedCareer_RandomizeAppearance", .function = &career_cas_file::cfunc_randomize_appearance},
         {.name = "PortedCareer_ApplyAppearance", .function = &career_cas_file::cfunc_apply_appearance},
+        {.name = "PortedCareer_SetNeversoftSkater", .function = &career_cas_file::cfunc_set_neversoft_skater},
         {.name = "PortedCareer_DeckUnlocked", .function = &career_cas_file::cfunc_deck_unlocked}, // (round T3LOAD3)
         {.name = "PortedCareer_AllSkatersUnlocked", .function = &career_cas_file::cfunc_all_skaters_unlocked},
         {.name = "PortedCareer_TryCheatString", .function = &career_cheats::cfunc_try_cheat_string}, // (round T3CHEATS)

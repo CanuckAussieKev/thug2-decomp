@@ -1,4 +1,4 @@
-// NOT ORIGINAL - a Bink file played through FFmpeg (ffmpeg_playback.h).
+// NOT ORIGINAL - a Bink file (or an MPEG program stream) played through FFmpeg (ffmpeg_playback.h).
 
 #include "media_ffmpeg/ffmpeg_playback.h"
 
@@ -62,6 +62,15 @@ uint32_t word_at(std::span<const uint8_t> bytes, size_t at)
 bool is_bink_header(std::span<const uint8_t> header)
 {
     return core::at(header, 0) == 'B' && core::at(header, 1) == 'I' && core::at(header, 2) == 'K';
+}
+
+// (round T3CHEATS3, D-91) An MPEG program stream: its pack start code 00 00 01 BA - THPS3's movies (Data\MOVIES\*.mpg:
+// MPEG-1 video, MP2 sound).
+constexpr uint8_t kPackStartCode = 0xBA; // (the pack header's start code after the 00 00 01 prefix)
+bool is_program_stream_header(std::span<const uint8_t> header)
+{
+    return core::at(header, 0) == 0 && core::at(header, 1) == 0 && core::at(header, 2) == 1 &&
+           core::at(header, 3) == kPackStartCode;
 }
 
 } // namespace
@@ -241,15 +250,20 @@ bool Playback::start(const void* source, uint32_t flags, audio::SoundOutput* out
 {
     const char* name = (flags & kFromMemory) != 0U ? "a Bink file in memory" : static_cast<const char*>(source);
     std::array<uint8_t, kHeaderBytes> header{};
-    if (!input_->header(header) || !is_bink_header(header)) {
-        get_log("ffmpeg: %s isn't a Bink file", name);
+    const bool read = input_->header(header);
+    const bool bink = read && is_bink_header(header);
+    program_stream_ = read && !bink && (flags & kFromMemory) == 0U && is_program_stream_header(header);
+    if (!bink && !program_stream_) {
+        get_log("ffmpeg: %s isn't a Bink file or an MPEG program stream", name);
         return false;
     }
-    width = word_at(header, kWidthAt);
-    height = word_at(header, kHeightAt);
-    frames = word_at(header, kFramesAt);
-    frame_rate_ = word_at(header, kRateAt);
-    frame_rate_div_ = word_at(header, kRateDivAt);
+    if (bink) {
+        width = word_at(header, kWidthAt);
+        height = word_at(header, kHeightAt);
+        frames = word_at(header, kFramesAt);
+        frame_rate_ = word_at(header, kRateAt);
+        frame_rate_div_ = word_at(header, kRateDivAt);
+    }
     frame_num_ = 1;
     last_frame_num_ = kNoFrame;
 
@@ -270,11 +284,17 @@ bool Playback::start(const void* source, uint32_t flags, audio::SoundOutput* out
     format->pb = io_;
     format->flags |= AVFMT_FLAG_CUSTOM_IO;
     // (FFmpeg frees the context when the open fails)
-    if (api_->format_open_input(&format, nullptr, api_->find_input_format("bink"), nullptr) < 0) {
-        get_log("ffmpeg: FFmpeg's Bink demuxer can't read %s", name);
+    // (FFmpeg's demuxer for the file's kind: "bink", or "mpeg" - its MPEG program stream demuxer)
+    if (api_->format_open_input(&format, nullptr, api_->find_input_format(bink ? "bink" : "mpeg"), nullptr) < 0) {
+        get_log("ffmpeg: FFmpeg's %s demuxer can't read %s", bink ? "Bink" : "MPEG program stream", name);
         return false;
     }
     format_ = format;
+    // (a program stream's tracks are found by reading into it; their packets stay queued for the first reads)
+    if (program_stream_ && api_->find_stream_info(format_, nullptr) < 0) {
+        get_log("ffmpeg: %s - its tracks weren't found", name);
+        return false;
+    }
     const std::span<AVStream*> streams(format_->streams, format_->nb_streams);
     const auto video = std::ranges::find_if(
         streams, [](const AVStream* stream) { return stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO; });
@@ -283,8 +303,12 @@ bool Playback::start(const void* source, uint32_t flags, audio::SoundOutput* out
         return false;
     }
     video_stream_ = (*video)->index;
+    if (program_stream_ && !program_stream_header(**video)) {
+        get_log("ffmpeg: %s - no frame size or rate", name);
+        return false;
+    }
     if (!open_decoder()) {
-        get_log("ffmpeg: no Bink video decoder for %s", name);
+        get_log("ffmpeg: no video decoder for %s", name);
         return false;
     }
     packet_ = api_->packet_alloc();
@@ -294,6 +318,34 @@ bool Playback::start(const void* source, uint32_t flags, audio::SoundOutput* out
     }
     open_sound(output);
     return true;
+}
+
+// (round T3CHEATS3) A program stream's header as a Bink file's would give it: the frame size and rate from the video
+// track, the frames counted by reading the file through (it has no count; the demuxer then back at the start).
+bool Playback::program_stream_header(const AVStream& video)
+{
+    width = static_cast<uint32_t>(std::max(video.codecpar->width, 0));
+    height = static_cast<uint32_t>(std::max(video.codecpar->height, 0));
+    const AVRational rate = video.avg_frame_rate.num > 0 ? video.avg_frame_rate : video.r_frame_rate;
+    if (width == 0 || height == 0 || rate.num <= 0 || rate.den <= 0) {
+        return false;
+    }
+    frame_rate_ = static_cast<uint32_t>(rate.num);
+    frame_rate_div_ = static_cast<uint32_t>(rate.den);
+    AVPacket* packet = api_->packet_alloc();
+    if (!packet) {
+        return false;
+    }
+    uint32_t count = 0;
+    while (api_->read_frame(format_, packet) >= 0) {
+        if (packet->stream_index == video.index) {
+            ++count;
+        }
+        api_->packet_unref(packet);
+    }
+    api_->packet_free(&packet);
+    frames = count;
+    return count != 0 && api_->seek_frame(format_, -1, 0, AVSEEK_FLAG_BYTE) >= 0;
 }
 
 void Playback::open_sound(audio::SoundOutput* output)
@@ -338,7 +390,12 @@ bool Playback::open_decoder()
 
 void Playback::rewind()
 {
-    api_->seek_frame(format_, video_stream_, 0, AVSEEK_FLAG_BACKWARD); // (the demuxer's own seek: to the first frame)
+    // (the demuxer's own seek: to the first frame; a program stream's to its first byte)
+    if (program_stream_) {
+        api_->seek_frame(format_, -1, 0, AVSEEK_FLAG_BYTE);
+    } else {
+        api_->seek_frame(format_, video_stream_, 0, AVSEEK_FLAG_BACKWARD);
+    }
     api_->flush_buffers(video_);
     if (sound_) {
         sound_->start_again(); // (the sound plays on from the first frame's)

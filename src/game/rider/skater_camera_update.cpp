@@ -29,6 +29,8 @@
 #include "game/rider/skater_state.h"
 #include "game/rider/physics_control.h"
 #include "engine/objects/camera_component.h"
+#include "engine/objects/game_hooks.h"
+#include "engine/objects/movie_manager.h"
 #include "game/rider/balance_trick.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -177,8 +179,13 @@ void RiderChaseView::tick_frame()
     place_view(view, chase, camera_component);
     // NOT ORIGINAL (round T3CHEATS2): THPS3's first-person cheat (career_physics.h SourceCheat - 0x004A7CF0, after its
     // chase camera): the view the skater's drawn matrix (THUG2's view looks along -row 2, right -row 0), at the
-    // skater's position + up x 72 + facing x 24. The chase's own state (orientation_) runs on underneath.
-    if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kFirstPerson)) {
+    // skater's position + up x 72 + facing x 24. The chase's own state (orientation_) runs on underneath. (D-90, round
+    // T3CHEATS3) Not while the skater's camera plays a camera animation: THPS3's skater camera mode 0xE is the one its
+    // PlaySkaterCamAnim (0x0041CBC0 -> 0x004BA6D0, which sets +0x1C = 0xE) puts it in, and 0x004A7CF0 leaves the
+    // camera alone then - THUG2's skater camera animations are the skate module's camera movies (movie_cfuncs.cpp).
+    objects::VideoHub* camera_movies = objects::game_hooks().camera_movies();
+    if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kFirstPerson) &&
+        (camera_movies == nullptr || !camera_movies->any_movies())) {
         constexpr float kHeadUp = 72.0F;      // (0x0058E9E0)
         constexpr float kHeadForward = 24.0F; // (0x0058EA34)
         const maths::Mat4& drawn =

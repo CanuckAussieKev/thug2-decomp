@@ -1,7 +1,8 @@
 #pragma once
 
 // NOT ORIGINAL - FFmpeg's functions the movie codec calls (ffmpeg_movie.cpp, ffmpeg_playback.cpp): libavformat's
-// Bink demuxer, libavcodec's Bink video (and, for the movies' sound, Bink audio) decoder, libavutil's frames and
+// Bink demuxer (and MPEG program stream demuxer - a ported game's movies), libavcodec's Bink video (MPEG-1 video) and,
+// for the movies' sound, Bink audio (MP2) decoder, libavutil's frames and
 // memory, libswscale's colour conversion. FFmpeg is the LGPL build of FFmpeg 7.1 made by tools/ffmpeg/build_ffmpeg.ts -
 // avformat-61.dll, avcodec-61.dll, avutil-59.dll and swscale-8.dll next to the exe -, loaded by name at run time (no import library is linked: the
 // DLLs stay replaceable, and an exe without them still starts, with no movies and no music or sound streams). Only src/media_ffmpeg
@@ -32,6 +33,7 @@ struct Api {
     decltype(&::avio_alloc_context) io_alloc_context{};
     decltype(&::avio_context_free) io_context_free{};
     decltype(&::av_find_input_format) find_input_format{};
+    decltype(&::avformat_find_stream_info) find_stream_info{}; // (an MPEG program stream's tracks)
     decltype(&::avformat_alloc_context) format_alloc_context{};
     decltype(&::avformat_open_input) format_open_input{};
     decltype(&::avformat_close_input) format_close_input{};
