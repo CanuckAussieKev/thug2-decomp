@@ -208,6 +208,7 @@ void GpuStateBlock::reset()
     pass_tint = {1.0F, 1.0F, 1.0F, 0.0F};
     surface_coat = {}; // (NOT ORIGINAL - round SKIN)
     own_colour = false; // (NOT ORIGINAL - round VCOLOUR)
+    frame_aspect = 0.0F; // (NOT ORIGINAL - round CASSETTE3)
     vertex_shader = nullptr;
     for (auto& constant : vertex_constants) {
         constant.fill(0.0F);

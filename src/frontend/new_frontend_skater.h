@@ -9,7 +9,8 @@
 // spot once it has been seen, hidden until then. The dim over the level is cut away around it (paint::pause_ground).
 // Nothing in network games' own rules changes: the element is the local player's alone, drawn in viewport 0. The user's
 // decisions 2026-12-14: a ported career's pause menus show him too; the front end's own lists (not over a level - their
-// ground is opaque) have none.
+// ground is opaque) have none. (round CASSETTE2) Nor have a career's front-end level's own lists (THPS3's shop, THPS4's -
+// their own skater stands in the level); its pause menu (THPS4's practice) has him.
 namespace frontend::new_frontend::skater {
 
 // A box in window px.

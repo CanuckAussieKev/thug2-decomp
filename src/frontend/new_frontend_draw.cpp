@@ -156,6 +156,9 @@ void restyled(const mirror::Tracker& tracker, const TickCycle& frame, float wind
     case mirror::Kind::kMessage:
         message_screen(ctx, tracker, window_width, window_height);
         break;
+    case mirror::Kind::kLevelModels:
+        level_models_screen(ctx, tracker);
+        break;
     case mirror::Kind::kNone:
         break;
     }

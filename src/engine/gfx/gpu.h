@@ -369,6 +369,11 @@ struct GpuStateBlock {
     // neutral, as the rays' rt::kOwnColour). Set for a mesh's draw by render_pc's ray-tracing record (rt_record.h
     // own_colour), cleared after it.
     bool own_colour = false;
+    // NOT ORIGINAL - (round CASSETTE3) the draw is cut at the edges of the viewport's centred frame of this width / height
+    // (another game's screen within ours: a ported career's front-end models, cut at that game's 4:3 frame edge as its
+    // screen's edge cut them - port decision D-95d); 0: not cut. A dynamic state (the backend's scissor), not part of the
+    // translation. Set for an instance's draws by render_pc (engine/gfx/view_frame.h), cleared after them.
+    float frame_aspect = 0.0F;
     GpuVertexShader* vertex_shader{};
     std::array<std::array<float, 4>, kGpuVertexConstantCount> vertex_constants{};
     GpuMaterial material{};
@@ -724,6 +729,29 @@ public:
     void set_surface_coat(const std::array<float, 4>& coat) { block_.surface_coat = coat; }
     // NOT ORIGINAL - (round VCOLOUR) the next draws' vertex colour their material's (GpuStateBlock::own_colour)
     void set_own_colour(bool own) { block_.record_own_colour(own); }
+    // NOT ORIGINAL - (round CASSETTE3) the next draws cut at the viewport's centred frame of `aspect` (GpuStateBlock::
+    // frame_aspect; 0: not cut)
+    void set_frame_aspect(float aspect)
+    {
+        block_.frame_aspect = aspect;
+        send_frame_aspect(aspect);
+    }
+    // The horizontal extent of the viewport's centred frame of `aspect` (left, width in pixels): the whole viewport where
+    // `aspect` is 0 or not narrower than it.
+    [[nodiscard]] static std::array<uint32_t, 2> frame_columns(const GpuViewport& viewport, float aspect)
+    {
+        const float wide = static_cast<float>(viewport.height) * aspect;
+        if (aspect <= 0.0F || wide >= static_cast<float>(viewport.width)) {
+            return {viewport.x, viewport.width};
+        }
+        const auto width = static_cast<uint32_t>(wide + 0.5F);
+        return {viewport.x + ((viewport.width - width) / 2U), width};
+    }
+
+protected:
+    // (round CASSETTE3) A device that cuts as it is told (Direct3D 9: its scissor rectangle at once); one that reads the
+    // block at each draw (Vulkan) has nothing to do.
+    virtual void send_frame_aspect(float aspect) { (void)aspect; }
 
 private:
     GpuStateBlock block_;

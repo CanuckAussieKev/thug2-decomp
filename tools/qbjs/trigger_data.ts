@@ -62,11 +62,39 @@ export const ADDED_C_FUNCTIONS = [
     "Career100_Apply",
     "Career100_Available",
     "Career_Has",
+    // (round SKATERUI2: THPS4's particle commands, for the ported career's skater particle systems -
+    // src/game/skate/career_particles.cpp)
+    "CreateParticleSystem",
+    "DestroyParticleSystem",
+    "EmptyParticleSystem",
+    "ParticleExists",
+    "ParticlesOff",
+    "ParticlesOn",
+    "SetScript",
+    "ShouldEmitParticles",
+    // (round T3PARTICLES: THPS3's skater particles, for the ported career's skater layer -
+    // src/game/skate/career_engine_particles.cpp)
+    "CareerBloodParticlesOff",
+    "CareerBloodParticlesOn",
+    "CareerSparksOff",
+    "CareerSparksOn",
     "Demo_GetEntry",
     "Demo_Item",
     "Demo_Play",
     "Demo_Record",
     "Demo_Stop",
+    "CurrentSkaterProfileIs", // (round COMBINEDFE: THPS3's front end - game/skate/front_end_rotation.h)
+    "DisableSkaterRotation",
+    "EnableSkaterRotation",
+    "FrontEndModels_FanIn", // (round CASSETTE: a career's level select of 3D models - game/skate/front_end_models.h)
+    "FrontEndModels_FanOut",
+    "FrontEndModels_Moving",
+    "FrontEndModels_Open",
+    "FrontEndModels_Ready",
+    "FrontEndModels_Selected",
+    "FrontEndModels_Sound",
+    "FrontEndModels_Step",
+    "FrontEndModels_Close",
     "IsGrind", // (round CAREERSKATER2: THPS3's / THPS4's, for the ported careers' skater scripts)
     "LevelEditor_Available",
     "LevelEditor_EditedLevels",
@@ -82,6 +110,7 @@ export const ADDED_C_FUNCTIONS = [
     "PauseClock",
     "PhotoMode_Item",
     "PhotoMode_Start",
+    "ResetSkaterRotation", // (round COMBINEDFE)
     "PortedCareer_Active",
     "PortedCareer_AddCash",
     // (round T4MINI) THPS4's minigame and betting guy commands

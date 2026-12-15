@@ -2,6 +2,7 @@
 // game type, the level asked for / opened / changed, the preferences, the script commands that drive them.
 
 #include "game/skate/skate_module.h"
+#include "game/skate/resident_front_end.h"
 #include "engine/net/net_lists.h"
 #include <windows.h>
 
@@ -315,7 +316,9 @@ void Skate::enter_stage(uint32_t level)
     ported_career::front_end_level_launched(level); // (NOT ORIGINAL, round CAREERSHOP2: a career's front-end layer)
     if (level != kLoadNothing) {
         count_stage(true); // (NOT ORIGINAL, round TPFIX2: stage_counts)
+        ported_career::resident_front_end::level_launching(level); // (NOT ORIGINAL, round RESIDENTFE)
         script::launch_script(level, nullptr, nullptr, false, nullptr);
+        ported_career::resident_front_end::level_launched(level); // (NOT ORIGINAL, round RESIDENTFE)
     }
     level_launched_ = true;
     level_ = level;

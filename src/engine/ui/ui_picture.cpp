@@ -1,6 +1,8 @@
 // NOT ORIGINAL - a game picture as a texture for our UI layers (ui_backend.h: load_picture) - the new front end's
 // loading screens and the level editor's level list.
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -61,11 +63,24 @@ Texels shrunk(const Texels& texels, uint32_t shrink)
     return out;
 }
 
-} // namespace
+// How a picture's texels are taken: opaque (a full-bleed picture) or with their own alpha (a sprite - round CASSETTE3),
+// and its colour channels times `scale` (held to 255).
+struct TexelRule {
+    bool opaque = true;
+    std::array<float, 3> scale{1.0F, 1.0F, 1.0F};
+};
+
+uint8_t scaled(uint8_t channel, float scale)
+{
+    if (scale == 1.0F) {
+        return channel;
+    }
+    return static_cast<uint8_t>(std::clamp((static_cast<float>(channel) * scale) + 0.5F, 0.0F, 255.0F));
+}
 
 // The image file (the game's .img.xbx: a 32-byte header, a palette for 8-bit images, the texels - swizzled when both
 // sides are powers of two) as a texture.
-Picture load_picture(const std::string& name, int shrink)
+Picture load(const std::string& name, int shrink, const TexelRule& rule)
 {
     const std::string path = "images\\" + name + ".img.xbx";
     file::Hdl file = file::unseal(path.c_str(), "rb");
@@ -137,11 +152,11 @@ Picture load_picture(const std::string& name, int shrink)
     for (std::size_t i = 0; i < count; ++i) {
         const std::span<const uint8_t> px =
             palettized ? palette.subspan(std::size_t{core::at(rows_data, i)} * kTexelBytes) : rows_data.subspan(i * kTexelBytes);
-        core::at(bgra, (i * kTexelBytes) + 0) = core::at(px, 0);
-        core::at(bgra, (i * kTexelBytes) + 1) = core::at(px, 1);
-        core::at(bgra, (i * kTexelBytes) + 2) = core::at(px, 2);
-        // (a full-bleed picture: opaque - the files' alpha is the PS2's half scale)
-        core::at(bgra, (i * kTexelBytes) + 3) = kOpaqueAlpha;
+        core::at(bgra, (i * kTexelBytes) + 0) = scaled(core::at(px, 0), std::get<2>(rule.scale));
+        core::at(bgra, (i * kTexelBytes) + 1) = scaled(core::at(px, 1), std::get<1>(rule.scale));
+        core::at(bgra, (i * kTexelBytes) + 2) = scaled(core::at(px, 2), std::get<0>(rule.scale));
+        // (a full-bleed picture: opaque - the files' alpha is the PS2's half scale; a sprite keeps its own)
+        core::at(bgra, (i * kTexelBytes) + 3) = rule.opaque ? kOpaqueAlpha : core::at(px, 3);
     }
     Texels made{.bgra = std::move(bgra), .width = width, .height = height};
     if (shrink > 1 && width / static_cast<uint32_t>(shrink) > 0 && height / static_cast<uint32_t>(shrink) > 0) {
@@ -153,6 +168,15 @@ Picture load_picture(const std::string& name, int shrink)
                                      made.bgra.data(),
                                      {.row_bytes_ = static_cast<int>(made.width * kTexelBytes), .rows = static_cast<int>(made.height)});
     return picture;
+}
+
+} // namespace
+
+Picture load_picture(const std::string& name, int shrink) { return load(name, shrink, {}); }
+
+Picture load_sprite(const std::string& name, const std::array<float, 3>& scale)
+{
+    return load(name, 1, {.opaque = false, .scale = scale});
 }
 
 } // namespace frontend::ui_backend

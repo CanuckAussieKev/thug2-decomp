@@ -3,6 +3,7 @@
 // the per-player settings, the module's script, its destructor.
 
 #include "game/skate/skate_module.h"
+#include "game/skate/resident_front_end.h"
 
 #include <memory>
 #include <cstdint>
@@ -582,6 +583,7 @@ void Skate::change_level(uint32_t level)
     params->add_component_of_type(kLevel, script::QbValueKind::kName, level);
     script::launch_script(kRequestLevel, params, nullptr, false, nullptr);
     script::free_struct(params);
+    ported_career::resident_front_end::level_changing(level_, level); // (NOT ORIGINAL, round RESIDENTFE)
     previous_level_ = level_;
     level_ = level;
     params = script::new_struct();
@@ -590,6 +592,7 @@ void Skate::change_level(uint32_t level)
         params->add_component_of_type(0, script::QbValueKind::kName, kPreserveSkaters);
     }
     commands::cfunc_cleanup(params, script::Context());
+    ported_career::resident_front_end::cleaned_up(); // (NOT ORIGINAL, round RESIDENTFE)
     script::free_struct(params);
     stage_switched_ = true;
     game_flow_->get_request(kChangeLevelGameFlow);

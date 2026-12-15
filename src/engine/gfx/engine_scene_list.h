@@ -71,6 +71,9 @@ WorldScene* build_world_scene(const char* name, TextureSet* textures, bool with_
 // NOT ORIGINAL - (round CS) the level scenes (not skies) loaded so far, from a file or from memory: what tells a level loaded
 // again from the one before it (engine/gfx/day_clock.cpp; the same scene's checksum both times).
 uint64_t world_scene_loads();
+// NOT ORIGINAL - (round RESIDENTFE) a scene put back in the list from the resident set (resident_scenes.h): counted as a
+// load (a level arriving again).
+void note_scene_arrived(bool is_sky);
 WorldScene* load_scene(const char* name, TextureSet* textures, bool with_super_sectors, bool is_sky, bool mesh_flag,
                        int unused);
 // 0x0048CD80: a scene loaded from geometry in memory (`size` bytes) and registered under `name` (the same way).

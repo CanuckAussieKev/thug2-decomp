@@ -14,6 +14,8 @@
 #include "engine/memory/arena_alloc.h"
 #include "engine/memory/manager.h"
 #include "engine/gfx/engine_scene_list.h"
+#include "engine/gfx/resident_scenes.h"
+#include "base/core/down_cast.h"
 #include "engine/gfx/surface_material.h"
 #include "render_pc/sub_mesh.h"
 #include "render_pc/mesh_list.h"
@@ -244,6 +246,14 @@ void release_buffers()
         }
         node = next;
     }
+    // NOT ORIGINAL - (round RESIDENTFE) the parked scenes' too (engine/gfx/resident_scenes.h: loaded, out of the list)
+    render::resident_scenes::for_each_parked([](WorldScene* scene) {
+        if (SceneRef* meshes = core::down_cast<PcScene>(scene)->meshes()) {
+            if (GpuVertexBuffer* arena = arena_buffer(meshes)) {
+                gpu().release_vertex_buffer(arena);
+            }
+        }
+    });
     for (const BufferNode* node = index_buffer_list(); node; node = node->next) {
         auto* ib = static_cast<IdxStore*>(node->buffer);
         if (!ib) {
@@ -259,9 +269,7 @@ void release_buffers()
 // 0x004D68C0
 void recreate_buffers()
 {
-    for (memory::ListNode* node = first_scene_node_bytes(); node;) {
-        memory::ListNode* next = next_scene_node(node);
-        SceneRef* meshes = scene_meshes(node);
+    const auto recreate_arena = [](SceneRef* meshes) {
         if (meshes && arena_buffer(meshes)) {
             const GpuVertexBuffer* old = arena_buffer(meshes);
             gpu().create_vertex_buffer(meshes->unknown80(), gpu_value::kUsageWriteOnly, 0, gpu_value::kPoolDefault,
@@ -273,8 +281,15 @@ void recreate_buffers()
                 }
             }
         }
+    };
+    for (memory::ListNode* node = first_scene_node_bytes(); node;) {
+        memory::ListNode* next = next_scene_node(node);
+        recreate_arena(scene_meshes(node));
         node = next;
     }
+    // NOT ORIGINAL - (round RESIDENTFE) the parked scenes' too (engine/gfx/resident_scenes.h)
+    render::resident_scenes::for_each_parked(
+        [&recreate_arena](WorldScene* scene) { recreate_arena(core::down_cast<PcScene>(scene)->meshes()); });
     for (const BufferNode* node = vertex_buffer_list(); node; node = node->next) {
         if (node->buffer) {
             static_cast<VertexBuffer*>(node->buffer)->recreate();

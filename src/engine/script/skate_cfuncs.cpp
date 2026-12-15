@@ -20,6 +20,8 @@
 #include "engine/sys/stopwatch.h"
 #include "engine/sys/model_viewer.h"
 #include "engine/gfx/loading_console.h"
+#include "engine/gfx/resident_scenes.h"
+#include "platform/run_log.h"
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/engine_effects.h"
 #include "engine/script/script_startup.h"
@@ -365,6 +367,13 @@ bool cfunc_display_loading_screen(script::Struct* params, script::Context /*cont
     params->fetch_text(0U, &image, 0);
     const bool blank = params->has_bare_flag(kBlank);
     const bool freeze = params->has_bare_flag(kFreeze);
+    // NOT ORIGINAL - (round RESIDENTFE) a change between levels that keep their scenes loads none: no loading screen
+    // (engine/gfx/resident_scenes.h)
+    if (render::resident_scenes::soft_switch()) {
+        get_log("resident scenes: a soft switch - the loading screen %s not shown", image);
+        return true;
+    }
+    get_log("loading screen: %s%s%s shown", image, freeze ? " (the frame kept)" : "", blank ? " (blank)" : "");
     render::display_loading_screen(image, freeze, blank);
     gfx::loading_console::screen_shown(freeze, blank); // not original: the loading console (gfx/loading_console.h)
     float seconds = 0.0F;                              // (the original leaves it unset - unused then)
@@ -377,6 +386,10 @@ bool cfunc_display_loading_screen(script::Struct* params, script::Context /*cont
 // 0x0059F550: HideLoadingScreen (0x004908C0).
 bool cfunc_hide_loading_screen(script::Struct* /*params*/, script::Context /*context*/)
 {
+    // NOT ORIGINAL - (round RESIDENTFE) a soft switch's time: from its level change to this hide
+    if (const double ms = render::resident_scenes::switch_ended(); ms >= 0.0) {
+        get_log("resident scenes: soft switch done - %.0f ms from the level change to the level's hide", ms);
+    }
     gfx::loading_console::screen_hidden(); // not original: the loading console (gfx/loading_console.h)
     render::remove_loading_screen();
     return true;

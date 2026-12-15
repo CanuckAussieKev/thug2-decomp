@@ -427,13 +427,15 @@ void read_value_sprites(const UiWidget* element, mirror::ItemRead* item, int* bu
     }
 }
 
-// The skater select's stats for the template `name`: stat_names' short_string (else string) and the template's value.
+// The skater select's stats for the template `name`: the skater's stat set (ported_career::stat_names - a ported
+// career's own stats, its game's; round SKATERUI: THPS3's select listed THUG2's RUN and FLIP, at 0) - each one's
+// short_string (else string) and the template's value.
 std::vector<std::pair<std::string, int>> skater_stats(uint32_t name)
 {
     std::vector<std::pair<std::string, int>> stats;
     objects::ProfileRoster* manager = objects::profile_roster();
     objects::RiderIdentity* profile = manager ? manager->get_template(name) : nullptr;
-    script::Array* names = script::fetch_list(name_hash("stat_names"));
+    script::Array* names = ported_career::stat_names();
     if (!profile || !names || names->kind_tag() != script::QbValueKind::kStruct) {
         return stats;
     }

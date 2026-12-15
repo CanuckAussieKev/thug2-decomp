@@ -6,6 +6,7 @@
 // sees them as it saw them there.
 
 #include "frontend/new_frontend_draw.h"
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -137,6 +138,24 @@ float get_measure(const Style& style, const TickCycle& frame, const char* text);
 void draw_text(ImDrawList* dl, const Style& style, const TickCycle& frame, maths::Vec2 at, const char* text);
 
 float datum(const Style& style, const TickCycle& frame, float top, float line_height);
+
+// (round CASSETTE2) A line in a career's own bitmap font (THUG2's .fnt.xbx form, a full path) drawn as its game drew it -
+// the source screen's text the new front end puts at the source's places (THPS3's cassette panel): `texel` window px a
+// font texel, its capitals' top at `at` (window px), in `colour` (ImGui's), its shadow `shadow` times the font's first
+// glyph's size away in `shadow_colour`. Its width (window px; dl null: measured only); 0, nothing drawn, when the font
+// can't be read. (paint::release_bitmap_lines frees the fonts' pages.)
+struct BitmapLine {
+    float texel = 1.0F;
+    maths::Vec2 at{};
+    uint32_t colour = 0xFFFFFFFFU;
+    maths::Vec2 shadow{};
+    uint32_t shadow_colour = 0U;
+    // (round CASSETTE3) the page's texel colours times this, each channel clamped to 1, before the colour above: a source
+    // game's colour that brightens its glyphs (THPS3 modulates by twice the colour - 128 is the glyph's own) - its own
+    // page made for each scale drawn
+    std::array<float, 3> texel_scale{1.0F, 1.0F, 1.0F};
+};
+float bitmap_line(ImDrawList* dl, const std::string& path, const BitmapLine& line, const char* text);
 
 std::vector<std::string> get_wrap(const Style& style, const TickCycle& frame, const std::string& text, float width);
 
@@ -325,6 +344,8 @@ float career_notes_height(const std::vector<mirror::Note>& notes);
 void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
 void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
+
+void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker);
 
 void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll);
 
