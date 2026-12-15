@@ -165,11 +165,11 @@ void MeshInstanceModule::configure_from_data(script::Struct* params)
     set_up_mesh(params);
 }
 
-// NOT ORIGINAL - (round T4CAS3)
+// NOT ORIGINAL - (round T4CAS3; round SHADOWCRASH: RenderModel::follow_rig - choose_rig takes a rig only once)
 void MeshInstanceModule::follow_rig()
 {
     if (ObjectModule* skeleton = entity()->fetch_module(kSkeleton); skeleton != nullptr && mesh_instance_) {
-        mesh_instance_->choose_rig(skeleton_of(skeleton));
+        mesh_instance_->follow_rig(skeleton_of(skeleton));
     }
 }
 

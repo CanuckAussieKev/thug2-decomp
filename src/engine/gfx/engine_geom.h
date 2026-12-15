@@ -110,6 +110,9 @@ public:
     virtual bool upload_skinning_palette(const maths::Mat4* transform, std::span<const maths::Mat4> bones, int a, int b);        // [28] 0x0048DC10 PlatRenderSetup: true
     virtual void copy_bones(const maths::Mat4* /*unused*/, int /*unused*/) {} // [29] (ignores its two arguments)
     virtual void set_bones(maths::Mat4* /*unused*/, int /*unused*/) {}        // [30] (the same)
+    // NOT ORIGINAL - (round SHADOWCRASH) its model moved onto another rig (RenderModel::follow_rig): it draws with
+    // `bones` (`count` of them) - or, when it keeps bones of its own (a clone's), its own grown to `count`.
+    virtual void follow_bones(maths::Mat4* bones, int count) { set_bones(bones, count); }
     virtual bool break_strips(uint32_t mask);           // [31] 0x0048DC40 PlatHidePolys: true
     virtual uint32_t plat_get_num_render_polys();       // [33] 0x0048DC80: 0
     virtual uint32_t fetch_vertex_tally();              // [36] 0x0048DC60: 0

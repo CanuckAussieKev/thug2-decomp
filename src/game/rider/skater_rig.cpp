@@ -90,8 +90,7 @@ void follow(objects::GameEntity* skater)
     if (!changed) {
         return;
     }
-    model->follow_rig();
-    blender->change_anim_set(wanted);
+    blender->change_anim_set(wanted); // (change_rig moved the model onto the new rig)
     get_log("skater rig: skater %d on skeleton %s (its animations that set's)", number, name_of(wanted));
 }
 

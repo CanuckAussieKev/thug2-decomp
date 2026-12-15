@@ -703,6 +703,29 @@ void PcGeom::set_bones(maths::Mat4* bones, int count)
     }
 }
 
+// NOT ORIGINAL - (round SHADOWCRASH)
+void PcGeom::follow_bones(maths::Mat4* bones, int count)
+{
+    if (!instance_) {
+        return;
+    }
+    if ((instance_->flags() & 1) == 0U) {
+        set_bones(bones, count);
+        return;
+    }
+    if (!instance_->bones() || count <= instance_->bone_count_) {
+        return; // (no bones of its own, or room enough)
+    }
+    auto* own = static_cast<maths::Mat4*>(memory::alloc((count + 1) * sizeof(maths::Mat4)));
+    const std::span<maths::Mat4> own_run(own, static_cast<size_t>(count) + 1);
+    for (int i = 0; i < count; ++i) {
+        get_identity(&core::at(own_run, i));
+    }
+    memory::Hub::dealloc(instance_->bones());
+    instance_->set_bones(own);
+    instance_->set_bone_count(count);
+}
+
 // 0x004B4840
 bool PcGeom::break_strips(uint32_t mask)
 {
