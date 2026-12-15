@@ -7,4 +7,4 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
 cd /d %~dp0..\..
 cmake -S tools\physrec\recorder -B out\physrec\recorder -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl.exe || exit /b 1
 cmake --build out\physrec\recorder -j 2 || exit /b 1
-out\physrec\recorder\physrec_fields_check.exe tools\physrec\recorder\thps3.fields tools\physrec\recorder\thps4.fields || exit /b 1
+out\physrec\recorder\physrec_fields_check.exe tools\physrec\recorder\thps3.fields tools\physrec\recorder\thps4.fields tools\physrec\recorder\thug2.fields || exit /b 1

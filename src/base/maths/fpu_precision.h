@@ -7,7 +7,9 @@
 // there on; until the device was made it ran at the C runtime's 53. The game itself never sets the control word.
 // The renderers call use_device_fpu_precision where the device is made and reset, so the game's maths runs as the
 // original's whatever the renderer (Vulkan leaves the x87 alone; Direct3D 9 has already loaded the same word: no
-// change). Other threads keep the C runtime's default, as the original's did. 64-bit builds do their float maths in
+// change), and the decompiled code's x87 values (maths::X87, base/maths/x87.h) are rounded to 24 bits on that thread
+// from then on - in every mode, THUG2's own and the ported careers' alike. Other threads keep the C runtime's default,
+// as the original's did. 64-bit builds do their float maths in
 // SSE, which has no precision to set: nothing happens there (the x86 build's are SSE2 too: where a game's maths
 // ran at 24 bits, the decompiled code's x87 values - maths::X87, base/maths/x87.h - are rounded in code).
 namespace maths {

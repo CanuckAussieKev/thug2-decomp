@@ -1,0 +1,39 @@
+# THUG2's per-frame values the physrec recorder logs, from the reference build (the format: thps3.fields). Bases the
+# hook gives: skater (the skater's adjust-physics component: ECX of its per-frame update 0x004F8C40, the last of the
+# skater's physics each frame - it ends with the ground feeler that keeps the skater over the ground), control (the
+# port 0 device's control data, +0x1C of the device 0x005BD200 fills), global (0).
+#
+# The skater's frame length is the slow-motion factor x 1/60 s (0x005BEAA0) - one game frame a main-loop pass whatever
+# the real time (0x0044EEF0 counts one vblank a pass: 0x005BE700): no `dt` column, t2.slomo instead.
+
+base entity = skater + 0x000C *
+base core   = skater + 0x0020 *
+base pose   = skater + 0x0030 *
+
+# the physics (the object: +0x4C position, +0x5C the last frame's, +0x6C the matrix, +0xAC velocity, +0xC0 the display
+# matrix - 0x004F8C40 copies the position into the last frame's at its end)
+pos        entity 0x004C vec3  the object's position
+vel        entity 0x00AC vec3  the object's velocity
+mat        entity 0x006C mat3  the object's matrix rows (right, up, at)
+state      pose   0x0018 u8    the skater's physics state (the state component +0x18): 0 ground, 1 air, 2 wall, 3 lip, 4 rail, 5 wallplant
+flipped    pose   0x0028 u8    the timed flag 1 (switch): the state component's flags {u8 on, u32 time} 8 bytes apart from +0x20
+goofy      entity 0x0110 u8    the skater's stance (its profile's, the object's +0x108 block +0x08)
+stat.0     entity 0x0290 f32   the skater's ten stats as its profile set them (-1: Skater_Default_Stats) - 0x0057FE30 sets them
+stat.1     entity 0x0294 f32
+stat.2     entity 0x0298 f32
+stat.3     entity 0x029C f32
+stat.4     entity 0x02A0 f32
+stat.5     entity 0x02A4 f32
+stat.6     entity 0x02A8 f32
+stat.7     entity 0x02AC f32
+stat.8     entity 0x02B0 f32
+stat.9     entity 0x02B4 f32
+t2.old_pos entity 0x005C vec3  the last frame's position
+t2.disp_mat entity 0x00C0 mat3 the display matrix
+t2.pushstyle entity 0x0108 cs  the profile's pushstyle (the object's +0x108)
+t2.skatestyle entity 0x010C cs the profile's skatestyle
+t2.slomo   global 0x00684FC8 f32 the slow-motion factor (0x005BEAA0: the frame length is it x 1/60 s)
+t2.vblanks global 0x007D1EC8 u32 the vblank count (0x005BE700: one a main-loop pass) - the button timings' clock
+
+dump core  core   0x0000 0x0800
+dump pose  pose   0x0000 0x0100

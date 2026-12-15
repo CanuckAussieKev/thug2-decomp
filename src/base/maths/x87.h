@@ -9,9 +9,8 @@
 //
 // The originals' maths ran on the x87, whose registers keep a value between operations; the decompiled code writes
 // that value as a double. What the x87 rounded each operation's result to was its precision control:
-//   - 53 bits: the C runtime's default word; every double here is a plain double while it is in force (the default,
-//     and what THUG2's own modes use for now - though THUG2's game thread ran at 24 bits too, fpu_precision.h: its
-//     physics is not yet proven against the original at that precision);
+//   - 53 bits: the C runtime's default word; every double here is a plain double while it is in force (a thread's
+//     default; the game thread's until its device is made, fpu_precision.h);
 //   - 24 bits: Direct3D's word - a device made without its FPU-preserve flag loads it into the x87 of the thread that
 //     made the device. THPS3's RenderWare cleared the precision bits itself when it opened its device (THPS3.exe
 //     0x0054F0AD-0x0054F0C3 and 0x0054FE0D-0x0054FE19: AND 0xFCFF), THPS4 made its Direct3D 8 device with 0x44 / 0x24

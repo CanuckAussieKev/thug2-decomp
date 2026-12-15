@@ -1,5 +1,7 @@
 #include "base/maths/fpu_precision.h"
 
+#include "base/maths/x87.h"
+
 #if defined(_M_IX86) || defined(__i386__)
 #include <cfloat> // IWYU pragma: keep - float.h's __control87_2 and its _PC_ / _RC_ / _IC_ / _MCW_ values
 #endif
@@ -19,6 +21,10 @@ constexpr unsigned int kX87Fields = _MCW_PC | _MCW_RC | _MCW_IC | _MCW_EM;
 
 void use_device_fpu_precision()
 {
+    // (round PHYS9) the decompiled code's x87 values rounded to 24 bits on this thread from here on, in every mode, as
+    // the original's were - proven against the reference build's skater (devtools/physrec.h: its THUG2 runs; the
+    // rounding is done in code, base/maths/x87.h, whatever the build's own FPU does)
+    set_x87_single(true);
 #if defined(_M_IX86) || defined(__i386__)
     // 24 bits, round to nearest, projective infinity, every exception masked - the x87 word 0x007F.
     static_assert(_RC_NEAR == 0 && _IC_PROJECTIVE == 0); // (round to nearest, projective: the fields' zeros)

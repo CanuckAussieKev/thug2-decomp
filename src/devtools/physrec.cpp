@@ -24,6 +24,7 @@
 #include "base/maths/mat4.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "devtools/automation.h"
 #include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
@@ -127,6 +128,11 @@ struct Recording {
 struct State {
     Phase phase = Phase::kOff;
     bool free_skate = true; // the run played in free skate with the career's skater (else in the career itself)
+    // (round PHYS9) a run of THUG2's reference build: played in THUG2's own free skate - no career, the skater the game
+    // has (its stats put as recorded) - and the game thread's x87 precision as physrec_x87 says (on: 24 bits, off: the
+    // decompiled code's 53; empty: the game's own rule)
+    bool thug2 = false;
+    std::string x87;
     DtMode dt = DtMode::kOriginal;
     double segment_seconds = 0.0;
     bool quit_at_end = false;
@@ -375,6 +381,20 @@ void start_career()
         level = level.substr(frontend::begin_level::kLoadPrefixLength);
     }
     const std::string load = "Load_" + level;
+    if (run.thug2) {
+        // (round PHYS9) THUG2's own: the level as -level starts it, free skate, THUG2's skater physics
+        get_log("physrec: THUG2's free skate in %s - the level as -level starts it", load.c_str());
+        if (modules::Skate* skate = modules::Skate::sole()) {
+            run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
+            skate->set_auto_eject(0, run.auto_kick);
+        }
+        std::string why;
+        if (!frontend::begin_level::read_in(load.c_str(), &why)) {
+            get_log("physrec: the level didn't start (%s) - no replay", why.c_str());
+            run.phase = Phase::kDone;
+        }
+        return;
+    }
     if (modules::Skate* skate = modules::Skate::sole()) {
         run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
         skate->set_auto_eject(0, run.auto_kick);
@@ -534,7 +554,11 @@ void put_stats()
     std::array<char, 16> name = {};
     for (int i = 0; i < run.stats; ++i) {
         std::snprintf(name.data(), name.size(), "stat.%d", i);
-        rider->set_stat_override(i, static_cast<float>(run.run.value(0, name.data())));
+        const auto value = static_cast<float>(run.run.value(0, name.data()));
+        if (run.thug2 && value < 0.0F) {
+            continue; // (THUG2's recorder writes the profile's stat: -1, none - the default stats then, as ours)
+        }
+        rider->set_stat_override(i, value);
     }
 }
 
@@ -657,7 +681,7 @@ void finish(const char* why)
     if (modules::Skate* skate = modules::Skate::sole()) {
         skate->set_auto_eject(0, run.player_auto_kick);
     }
-    if (run.free_skate && !run.quit_at_end) {
+    if (run.free_skate && !run.thug2 && !run.quit_at_end) {
         ported_career::end_skater_layer(); // (THUG2's skater back; quitting, the game's end ends it)
     }
     run.phase = Phase::kDone;
@@ -712,6 +736,11 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         get_log("physrec: ours before the run: %s", state_text(skater).c_str());
         put_stats();
         put_state(skater, 0);
+        if (!run.x87.empty()) {
+            // (round PHYS9) the game thread's x87 maths at 24 bits or 53 for the run (base/maths/x87.h)
+            maths::set_x87_single(run.x87 == "on");
+            get_log("physrec: the game thread's x87 precision %s for the run", run.x87 == "on" ? "24 bits" : "53 bits");
+        }
         get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
         {
             // (the skater's components updated after its physics, in order - their kind checksums)
@@ -809,8 +838,10 @@ void prepare()
         return;
     }
     Career career{};
-    if (!career_of(run.run.game, &career)) {
-        get_log("physrec: %s was recorded in \"%s\" - only THPS3 / THPS4 recordings are replayed", run.file.c_str(),
+    run.thug2 = run.run.game == "THUG2";
+    run.x87 = option("physrec-x87", "physrec_x87");
+    if (!run.thug2 && !career_of(run.run.game, &career)) {
+        get_log("physrec: %s was recorded in \"%s\" - only THUG2 / THPS3 / THPS4 recordings are replayed", run.file.c_str(),
                 run.run.game.c_str());
         return;
     }
@@ -822,6 +853,11 @@ void prepare()
     run.settle_frames = !settle.empty()              ? std::atoi(settle.c_str())
                         : run.run.settle_frames >= 0 ? run.run.settle_frames
                                                      : kLevelSettleFrames;
+    if (run.thug2 && settle.empty() && run.run.settle_frames >= 0) {
+        // (round PHYS9: THUG2's recorder takes the level as up at the first skater update after the load's pause - one
+        // update before the one that puts the skater at the level's start, which ours waits for)
+        --run.settle_frames;
+    }
     run.settle_frames = std::max(run.settle_frames, 1);
     for (run.stats = 0; run.stats < kStatCount; ++run.stats) {
         if (!run.run.has(("stat." + std::to_string(run.stats)).c_str())) {

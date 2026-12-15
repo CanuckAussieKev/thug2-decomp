@@ -120,9 +120,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
-    // (round PHYS8) the game thread's x87 maths at 24 bits while a ported career's game runs, as those games' were
-    // (base/maths/x87.h: THPS3's RenderWare and THPS4's Direct3D 8 device set it); THUG2's own at the decompiled code's 53
-    maths::set_x87_single(p.in_use);
+    // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
+    // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
