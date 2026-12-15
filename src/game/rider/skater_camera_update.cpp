@@ -338,7 +338,7 @@ void RiderChaseView::tilt_and_turn(maths::Mat4& orient, const ChaseFrame& chase)
     float& air_tilt = air_tilt_;
     bool wall_ride = false;
     if (physics_state == 1) {
-        const maths::X87 tilt = (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * air_tilt_rate()) + air_tilt;
+        const maths::X87 tilt = (maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * air_tilt_rate()) + air_tilt;
         air_tilt = static_cast<float>(tilt);
         if (tilt > kAirTiltMaxValue) {
             air_tilt = std::bit_cast<float>(kAirTiltMax);
@@ -346,14 +346,14 @@ void RiderChaseView::tilt_and_turn(maths::Mat4& orient, const ChaseFrame& chase)
     } else {
         if (air_tilt > 0.0F) {
             const maths::X87 tilt =
-                air_tilt - (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * tilt_recovery());
+                air_tilt - (maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * tilt_recovery());
             air_tilt = static_cast<float>(tilt);
             if (tilt < 0.0) {
                 air_tilt = 0.0F;
             }
         } else if (air_tilt < 0.0F) {
             const maths::X87 tilt =
-                (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * tilt_recovery()) + air_tilt;
+                (maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * tilt_recovery()) + air_tilt;
             air_tilt = static_cast<float>(tilt);
             if (tilt > 0.0) {
                 air_tilt = 0.0F;

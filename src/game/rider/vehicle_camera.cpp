@@ -238,7 +238,7 @@ void CarView::tick_frame()
     const bool left = (maths::X87(direction_.z) * target_direction_.x) -
                           (maths::X87(target_direction_.z) * direction_.x) >
                       0.0;
-    maths::X87 step = frame_clock::get_slomo_frame_seconds() * lerp_ * angle;
+    maths::X87 step = maths::X87(frame_clock::get_slomo_frame_seconds()) * lerp_ * angle;
     step = std::min<maths::X87>(step, angle);
     const maths::X87 turn = (left ? 1.0F : -1.0F) * step;
     maths::X87 x = 0.0;

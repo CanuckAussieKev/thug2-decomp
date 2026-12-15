@@ -122,7 +122,7 @@ void RiderChaseView::apply_shake(maths::Vec4* position, const maths::Mat4* orien
     position->y = y + y1;
     position->z = z + z1;
     position->w = static_cast<float>(w + (across * row1.w));
-    const maths::X87 now = shake_left_ - frame_clock::get_slomo_frame_seconds();
+    const maths::X87 now = shake_left_ - maths::X87(frame_clock::get_slomo_frame_seconds());
     shake_left_ = static_cast<float>(now);
     if (now < 0.0) {
         shake_left_ = 0.0F;

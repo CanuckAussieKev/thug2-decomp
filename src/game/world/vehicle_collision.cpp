@@ -350,7 +350,7 @@ void DrivableModule::update_righting()
     maths::ArcRotationBlender blend{}; // (on the stack without a constructor in the original: zeroed here)
     maths::ArcRotationBlender* slerp = &blend;
     slerp->set_matrices(basis_frame_, target);
-    const maths::X87 fraction = frame_clock::get_slomo_frame_seconds() / slerp->angle() * kRightingRate;
+    const maths::X87 fraction = maths::X87(frame_clock::get_slomo_frame_seconds()) / slerp->angle() * kRightingRate;
     slerp->fetch_mat(basis_frame_, fraction > 1.0 ? 1.0F : static_cast<float>(fraction));
     maths::Vec4 quat{};
     matrix_to_quat(&quat, &basis_frame_);
