@@ -130,6 +130,10 @@ speed and facing with the recorded stats - with the header's `skater` as the car
 whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
 written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
+Besides the compared columns it has our own `ours.*` (not compared): what decides a push, the rail nodes, vert
+ground / air, and (round PHYS12) `ours.anim_t` / `ours.anim_end` - the first animation channel's time and end as the row is
+taken, before that frame's animation update - and `ours.wait` / `ours.script`, the skater's script's wait (its BlockReason:
+6 the animation) and name checksum.
 
 ## Comparing
 

@@ -174,7 +174,8 @@ void AnimBlenderComponent::tick_frame()
     for (;;) {
         if (!(channel->ongoing() >= kMinWeight) && count != 0) {
             // a channel after the first with (next to) no weight: only reset
-            channel->update_blend_and_timelines();
+            channel->update_blend();
+            channel->update_timelines();
             core::at(gfx::blend_sets(), count) = static_cast<uint32_t>(channel->rank());
             if (!(highest_set > core::at(gfx::blend_sets(), count))) {
                 highest_set = core::at(gfx::blend_sets(), count);
@@ -406,6 +407,12 @@ gfx::BlendChannel* AnimBlenderComponent::find_channel(uint32_t id)
         }
     }
     return nullptr;
+}
+
+gfx::BlendChannel* AnimBlenderComponent::first_channel()
+{
+    memory::ListNode* node = lanes_.next();
+    return is_over(node) ? nullptr : as_channel(node);
 }
 
 // 0x00419FD0 (the original first looks for a channel with the id and drops the result)

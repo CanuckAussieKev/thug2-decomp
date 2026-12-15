@@ -29,6 +29,7 @@
 #include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
+#include "engine/objects/anim_blender.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/rail_manager.h"
 #include "engine/pad_input/device.h"
@@ -44,6 +45,7 @@
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_observer.h"
 #include "game/rider/rider.h"
+#include "game/rider/skater_camera_component.h"
 #include "game/rider/rider_stat_overrides.h"
 #include "game/rider/skater_state.h"
 #include "game/skate/career_profile.h"
@@ -61,6 +63,8 @@ constexpr int kRailState = 4;                     // the physics state on a rail
 constexpr int kGroundState = 0;
 constexpr int kAirState = 1;
 constexpr uint32_t kKickSpeedStanding = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
+constexpr uint32_t kAnimBlender = 0x7149B753;       // animblender (a component)
+constexpr uint32_t kSkaterCameraModule = 0x5E43A604; // SkaterCamera (the camera object's component)
 constexpr int kMenuSettleFrames = 60;     // the main menu runs this long before the career starts
 constexpr int kLevelSettleFrames = 120;   // skater updates in the level before the run starts
 constexpr float kPlacedDistance = 300.0F; // (x + y + z) a move in one update this long: the skater put somewhere
@@ -653,6 +657,23 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
                     : NAN);
         }
     }
+    // (round PHYS12) the playing animation's time and end (the first channel's - what WaitAnim / WaitAnimFinished wait
+    // on - as the row is taken, before this frame's animation update), and the skater's script: what it waits on (its
+    // BlockReason) and its script's name
+    auto* blender = core::down_cast<objects::AnimBlenderComponent>(entity->fetch_module(kAnimBlender));
+    gfx::BlendChannel* channel = blender != nullptr ? blender->first_channel() : nullptr;
+    float anim_start = NAN;
+    float anim_time = NAN;
+    float anim_end = NAN;
+    if (channel != nullptr) {
+        objects::get_channel_times(channel, &anim_start, &anim_time, &anim_end);
+    }
+    add(static_cast<double>(anim_time));
+    add(static_cast<double>(anim_end));
+    const script::Script* own = entity->own_script();
+    add(own != nullptr ? static_cast<double>(static_cast<int>(own->suspend_reason())) : NAN);
+    std::snprintf(text.data(), text.size(), "\t%u", own != nullptr ? own->script_title() : 0U);
+    row += text.data();
     run.out += row + '\n';
 }
 
@@ -691,6 +712,7 @@ bool open_output()
             columns += "\tcam_mat." + std::to_string(r) + "." + std::to_string(c);
         }
     }
+    columns += "\tours.anim_t\tours.anim_end\tours.wait\tours.script";
     run.out += columns + '\n';
     return true;
 }
@@ -764,7 +786,24 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         }
         get_log("physrec: ours before the run: %s", state_text(skater).c_str());
         put_stats();
+        const maths::Vec4 started = skater->entity()->at_point();
         put_state(skater, 0);
+        // (round PHYS12) a skater put far from where the level started it: the skater camera put behind it at once (its
+        // 3 instant frames, as when it was bound) - the camera's follow dragged it there through the level, the
+        // replay's pictures dark (the camera inside the floor). Near (the recordings that start where the level does):
+        // left to follow, as the recording's camera did.
+        const maths::Vec4& put = skater->entity()->at_point();
+        const bool put_far = std::fabs(put.x - started.x) + std::fabs(put.y - started.y) + std::fabs(put.z - started.z) >
+                         kPlacedDistance;
+        if (objects::Rider* rider = local_rider(); rider != nullptr && put_far) {
+            if (objects::Entity* camera = rider->get_skater_camera(); camera != nullptr) {
+                auto* view = core::down_cast<objects::RiderChaseView>(
+                    core::down_cast<objects::GameEntity>(camera)->fetch_module(kSkaterCameraModule));
+                if (view != nullptr) {
+                    view->bind_rider(rider);
+                }
+            }
+        }
         if (!run.x87.empty()) {
             // (round PHYS9) the game thread's x87 maths at 24 bits or 53 for the run (base/maths/x87.h)
             maths::set_x87_single(run.x87 == "on");

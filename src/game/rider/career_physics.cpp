@@ -91,8 +91,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "ground_kept_at_contact",
     "uber_frig_straight_back",
     "ground_backwards_undoes_turn",
-    "wait_anim_after_advance",
     "turn_angle_acos_unclamped",
+    "play_anim_steps_at_once",
 }};
 
 struct Profile {
@@ -108,8 +108,8 @@ Profile& state()
     return instance.get();
 }
 
-// (round PHYS10) kWaitAnimAfterAdvance's rule: the local skater only (THPS3.exe checks the skater's own in its update).
-bool skater_wait_anim_after_advance(objects::GameEntity* owner) { return owner->is_local_skater() != 0U; }
+// (round PHYS12) kPlayAnimStepsAtOnce's rule: every object (THPS3.exe steps in the animation's own play).
+bool any_play_steps_at_once(objects::GameEntity* /*owner*/) { return true; }
 
 } // namespace
 
@@ -129,7 +129,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
-    gfx::set_wait_after_advance(nullptr);                          // (round PHYS10: the profile's below)
+    gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -161,9 +161,8 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
                                 : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
                                                                            : script::TimedWaitRule::kOriginal);
-    // (round PHYS10: the skater's WaitAnim checked as its game checked it)
-    gfx::set_wait_after_advance(differs(EngineDifference::kWaitAnimAfterAdvance) ? &skater_wait_anim_after_advance
-                                                                                 : nullptr);
+    // (round PHYS12: an animation played stepped at once as its game stepped it)
+    gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare

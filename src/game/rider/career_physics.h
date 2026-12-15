@@ -287,12 +287,6 @@ enum class EngineDifference : uint8_t {
     // step 0x004A2130 only; the matrix saved at 0x004A8816, before the trick checks and the script). THUG2 (0x004FF590)
     // and THPS4 (0x004BB780) only turn the velocity along the facing, keeping the turn.
     kGroundBackwardsUndoesTurn,
-    // (round PHYS10) The skater's WaitAnim checked against its animation's time already moved on this frame: THPS3.exe
-    // checks it in the skater's update right after the script (0x004A8894-0x004A891F: the time from 0x00482050 against
-    // the wait at +0x62C), a frame after THPS3's animation moved - so the script goes on a frame sooner than THUG2's
-    // check in the blend channel's update (0x0047E030), before the channel's timelines move (0x0047E1B0).
-    // gfx::set_wait_after_advance.
-    kWaitAnimAfterAdvance,
     // (round PHYS11) The turn from one direction to another about an axis taken by acos unclamped: when the unit vectors'
     // dot product came out past 1 by rounding the angle was NaN - and every turn built on it (the side collisions'
     // turn along a wall, the turn down a slope, the turn to face along a vert ramp) took its whole rate for the frame,
@@ -301,6 +295,17 @@ enum class EngineDifference : uint8_t {
     // 0x0049C4C0 at 0x0049C895), THPS4.exe 0x00405730 (0x00574AD0 at 0x004058CF). THUG2 (0x00406630) clamps the cosine
     // to [-1, 1]: the angle 0, the step 0. turn_around_axis below.
     kTurnAngleAcosUnclamped,
+    // (round PHYS12) An animation played moved on one frame at once: the play (THPS3.exe 0x005043F0, PlayAnim's
+    // 0x0048D570 -> 0x00482110) ends by running the animation's frame step (0x005291B0 with 0x00502EE0 at 0x005045AE)
+    // - the time on by the frame's length x speed, the blends out faded - and the skater update's end steps it again
+    // (0x004A8E10 -> 0x004A9060 -> 0x00503D40): a new animation is 2 frames in after its first frame, THUG2's 1, and
+    // its WaitAnim / AnimFinished come a frame sooner. Every animated object (the step is in the animation's own
+    // play). gfx::set_play_steps_at_once. (Round PHYS10's wait_anim_after_advance - THPS3's WaitAnim checked after the
+    // time moved - was this frame seen from the wait: THPS3 checks the skater's WaitAnim (0x004A8894-0x004A891F, after
+    // the script, before the update's step) against the last frame's time as THUG2 does (0x0047E030, before the
+    // timelines move), and its WaitAnimFinished (skutils.qb: AnimFinished polled by the script) as THUG2's wait type 6
+    // asked at the script's Update (0x00419980).)
+    kPlayAnimStepsAtOnce,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
