@@ -7,7 +7,7 @@
 //   - the editor camera's keep-out flag (game/world/editor_camera.cpp: a trigger whose script kills, teleports or is a
 //     boundary).
 // A script's declaration: for each function of DECLARED_FUNCTIONS, the arguments of every call to it the script makes
-// - directly or through the scripts it calls (their arguments passed on), SetEventHandler's scr= handlers and (EndGap's
+// - directly or through the scripts it calls (their arguments passed on), SetEventHandler's and Obj_SetObjectException's scr= handlers and (EndGap's
 // only) EndGap's gapscript= -, in the order reached, as values (Shatter's and ShatterAndDie's: the calls alone - their
 // arguments, the pieces' scatter, often drawn at random, aren't the trigger's data); and whether it keeps the editor
 // camera out. No declared value depends on a random draw (the tool reports one that would - randomDependent).
@@ -189,10 +189,72 @@ export const ADDED_C_FUNCTIONS = [
     "UnPauseClock",
 ];
 
+// The member functions this project adds to THUG2's (NOT ORIGINAL - published by name in src, script::publish_method_table
+// with a list of names: trigger_data.test.ts checks the list against the sources): a statement starting with one is
+// prepared as a member function's - the walks step over its arguments (a THPS4 trigger script's
+// `Obj_SetObjectException { ex = ... scr = <script> }` would otherwise be read from inside its structure).
+export const ADDED_MEMBERS = [
+    "Obj_SetGroundOffset", // (engine/objects/model_component_members.cpp)
+    // (engine/objects/object_exceptions.cpp: THPS4's exceptions kept on the object)
+    "Obj_SetObjectException",
+    "Obj_ClearObjectException",
+    "Obj_ClearObjectExceptions",
+    // (engine/objects/object_vars.cpp)
+    "Obj_VarSet",
+    "Obj_VarGet",
+    "Obj_VarInc",
+    "Obj_VarDec",
+    "Obj_VarNeg",
+    "Obj_VarAdd",
+    "Obj_VarEQ",
+    "Obj_VarGT",
+    "Obj_VarLT",
+    "Obj_VarPrint",
+    // (engine/objects/shadow_component.cpp)
+    "SwitchOffShadow",
+    "SwitchOnShadow",
+    // (game/rider/thaw_bmx.cpp - published with thaw_bmx=1)
+    "SkaterOnBike",
+    "SkaterOffBike",
+    "IsSkaterOnBike",
+    "BikeIsInOverGrind",
+    "GetBikeManualAngle",
+    "ResetBikeManualAngle",
+    "BikeInManual",
+    "BikeInXup",
+    "BikeEnterXup",
+    "BikeExitXup",
+    "BikeInTireTap",
+    "BikeEnterSkid",
+    "BikeExitSkid",
+    "bikeinskid",
+    "BikeCanSkid",
+    "BikeExitTireTap",
+    "exitbikeendo",
+    "EnterWheelieFromAir",
+    "ThawBmxLoadAssets",
+    "DisplayPitchGreaterThan",
+    "LandedFromTireTap",
+    "InTireTap",
+    "PitchingForward",
+    "PitchingBackward",
+    "ShouldRunStallScript",
+    "ClearStallScriptFlag",
+    "ExitStallBoost",
+    "OnStall",
+    "ThawBmxSteerAnim",
+    "LookaroundOnDPad_On",
+    "LookaroundOnDPad_Off",
+];
+
 const C_FUNCTIONS = new Set([...CFUNC_NAMES, ...ADDED_C_FUNCTIONS].map(nameChecksum));
-const MEMBERS = new Set([...TABLE_MEMBERS.map(([n]) => n >>> 0), ...NAMED_MEMBERS.map(([n]) => nameChecksum(n))]);
+const MEMBERS = new Set([
+    ...TABLE_MEMBERS.map(([n]) => n >>> 0),
+    ...[...NAMED_MEMBERS.map(([n]) => n), ...ADDED_MEMBERS].map(nameChecksum),
+]);
 
 const SET_EVENT_HANDLER = nameChecksum("SetEventHandler");
+const SET_OBJECT_EXCEPTION = nameChecksum("Obj_SetObjectException"); // (one of ADDED_MEMBERS)
 const END_GAP = nameChecksum("EndGap");
 const GAP_SCRIPT = nameChecksum("gapscript");
 const SCR = nameChecksum("scr");
@@ -655,6 +717,13 @@ export class TriggerData {
                             if (n === target) found.push(declared(params));
                             else t = skipToEndOfStatement(b, t);
                             walk(n, params, depth + 1);
+                        } else if (k === "member" && n === SET_OBJECT_EXCEPTION && n !== target) {
+                            // (NOT ORIGINAL - the handler of an exception kept on the object followed as
+                            // SetEventHandler's scr=: nodes.cpp kSetObjectException)
+                            const { params, end } = parse(c, t, parent);
+                            t = end;
+                            const handler = readName(params, SCR);
+                            if (handler) walk(handler, null, depth + 1);
                         } else if (k === "function" || k === "member") {
                             if (n !== target) {
                                 t = skipToEndOfStatement(b, t);

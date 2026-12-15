@@ -45,6 +45,8 @@ constexpr uint32_t kOrientation = 0xC97F3AA9; // orientation
 constexpr uint32_t kScr = 0xA6D2D890;         // scr (SetEventHandler's script)
 constexpr uint32_t kEndGap = 0xE5399FB2;      // EndGap
 constexpr uint32_t kGapScript = 0x7C9E51AB;   // gapscript
+// NOT ORIGINAL - THPS4's exception setter, a member function of this project (objects/object_exceptions.h)
+constexpr uint32_t kSetObjectException = 0xD44AB774; // Obj_SetObjectException
 constexpr int kDeepestLevel = 5;
 
 NodeManager* hub() { return node_manager_instance().get(); }
@@ -281,6 +283,18 @@ script::Tokens follow_name_call(script::Tokens token, const NameCall& walk)
         callback(params, call.address());
         break;
     case script::QbValueKind::kNativeMethod:
+        if (name == kSetObjectException && name != target) {
+            // NOT ORIGINAL - the handler of an exception kept on the object is followed as SetEventHandler's scr= is
+            // (THUG2's Obj_SetException, a script, sets its handler with SetEventHandler - the walk followed it there).
+            params->get_clear();
+            token = script::parse_arguments(params, token, parent_params);
+            uint32_t handler = 0;
+            params->read_hash_value(kScr, &handler, 0);
+            if (handler != 0U) {
+                for_each_script_call({.script = handler, .target = target}, callback, nullptr, depth + 1);
+            }
+            break;
+        }
         if (name != target) {
             token = script::skip_to_end_of_statement(token);
             break;
