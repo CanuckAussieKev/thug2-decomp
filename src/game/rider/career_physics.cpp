@@ -117,16 +117,32 @@ Profile& state()
 // (round PHYS12) kPlayAnimStepsAtOnce's rule: every object (THPS3.exe steps in the animation's own play).
 bool any_play_steps_at_once(objects::GameEntity* /*owner*/) { return true; }
 
-// (round PHYS17) kExceptionsAtObjectStep's rule: the local skater's own script (the object whose exception step is
-// modelled - run_skater_exception_step).
-bool skater_exception_waits(script::Script* script)
+// (round PHYS17) kExceptionsAtObjectStep's rule: an object's own script (round PHYS18: every object's - THPS3's objects
+// all have the exception step: the skater's at 0x004A8B22, run_skater_exception_step; the others' at 0x0048B661,
+// object_exception_step). A script of no object has no exceptions to wait.
+bool object_exception_waits(script::Script* script)
 {
     const objects::Entity* object = script->entity().get_pull();
-    if (object == nullptr || object->own_script() != script) {
-        return false;
+    return object != nullptr && object->own_script() == script &&
+           dynamic_cast<const objects::GameEntity*>(object) != nullptr;
+}
+
+// (round PHYS18) kExceptionsAtObjectStep's step for every object but the local skater (whose step comes in its update,
+// after the rail and lip test: run_skater_exception_step): at the end of its frame. THPS3's moving objects
+// (0x0048B630, from 0x00489410 / 0x004891C0 / 0x00494ED0) update their script (0x00427940), test their radii (0x0048F5B0:
+// SkaterInRadius / SkaterOutOfRadius posted), run the exception step (+0x2C, 0x0048F820) and then move; ours' radius
+// events come from the ObjectProximity component, so the step after the components runs them the frame they're posted,
+// as THPS3's (a newly bound script's moves start the next frame: one frame after THPS3's). In table order (THPS3's
+// object records are in the order they were set).
+void object_exception_step(objects::GameEntity* object)
+{
+    if (object->is_local_skater() != 0U) {
+        return;
     }
-    const auto* game_object = dynamic_cast<const objects::GameEntity*>(object);
-    return game_object != nullptr && game_object->is_local_skater() != 0U;
+    script::Script* script = static_cast<objects::Entity*>(object)->own_script();
+    if (script != nullptr && script->signal_routes() != nullptr) {
+        script->signal_routes()->run_triggered(script, nullptr);
+    }
 }
 
 } // namespace
@@ -149,6 +165,7 @@ void use(script::Struct* profile, uint32_t career)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
+    objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -183,7 +200,10 @@ void use(script::Struct* profile, uint32_t career)
     // (round PHYS12: an animation played stepped at once as its game stepped it)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
     // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
-    objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &skater_exception_waits : nullptr);
+    // (round PHYS18: every object's)
+    objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);
+    objects::GameEntity::set_exception_step(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_step
+                                                                                              : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare

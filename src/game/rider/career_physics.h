@@ -351,7 +351,9 @@ enum class EngineDifference : uint8_t {
     // the skater reaches a lip; THPS3's lip (0x004A60F0 binds LipTrick and runs it at once: ClearExceptions) dropped
     // the waiting Ollie, ours had run it in the air step - its ClearEventBuffer took the right press the lip trick
     // would have used (FS Noseblunt for THPS3's BS Footplant). The skater's: objects::set_exception_wait_rule and
-    // SignalRouteTable::run_triggered after the rail test (core_update.cpp); other objects' exceptions still run at once.
+    // SignalRouteTable::run_triggered after the rail test (core_update.cpp). (round PHYS18) Every other object's too: THPS3's
+    // moving objects run their step in their update (0x0048B630 at 0x0048B661, after their script and their radius test)
+    // - ours at the end of the object's frame (GameEntity::set_exception_step).
     kExceptionsAtObjectStep,
     kCount,
 };

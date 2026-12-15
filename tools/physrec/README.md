@@ -133,6 +133,11 @@ speed and facing with the recorded stats - with the header's `skater` as the car
 whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
 written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
+The recorded random streams (`rng.*`) are put where the recorder noted them: a THUG2 run's at the start of the skater's
+core physics (`rng_at`), a THPS3 / THPS4 run's where its skater's update began - ours' Trick component's update, before
+the trick checks and the career's script (round PHYS18; put at the end of the row before, the draws of the objects
+updated in between - THUG2's ped AI, which drives the port's people - shifted the skater's balance draws). Ours writes
+`special` (the special on) as the originals do.
 Besides the compared columns it has our own `ours.*` (not compared): what decides a push, the rail nodes, vert
 ground / air, and (round PHYS12) `ours.anim_t` / `ours.anim_end` - the first animation channel's time and end as the row is
 taken, before that frame's animation update - and `ours.wait` / `ours.script`, the skater's script's wait (its BlockReason:

@@ -24,6 +24,12 @@ void end_frame(SkaterPhysicsModule* skater);
 void set_begin(Observer observer);
 void begin_frame(SkaterPhysicsModule* skater);
 
+// (round PHYS18) The observer called where a career's skater update begins as its game's did - the Trick component's
+// update, before the trick checks and the skater's script (THPS3 0x004A8620 / THPS4 0x004C8ED0 begin there: their
+// script runs after the trick checks, career_physics.h kScriptAfterTricks) - (null: none). `skater`: its core physics.
+void set_update_begin(Observer observer);
+void update_begin_frame(SkaterPhysicsModule* skater);
+
 // (round PHYS10) A walking skater's frame (the Walk component's update - the core physics and adjust-physics updates
 // are suspended while it walks): the observers' begin / end. The observer itself tells whether the skater's own
 // physics already began / ended this frame. `skater`: the walker's core physics (may be null).

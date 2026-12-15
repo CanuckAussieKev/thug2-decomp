@@ -25,6 +25,11 @@ Observer& the_begin_observer()
     static Observer observer = nullptr;
     return observer;
 }
+Observer& the_update_begin_observer()
+{
+    static Observer observer = nullptr;
+    return observer;
+}
 } // namespace
 
 void set(Observer observer) { the_observer() = observer; }
@@ -62,6 +67,15 @@ void begin_frame(SkaterPhysicsModule* skater)
 {
     if (the_begin_observer() != nullptr) {
         the_begin_observer()(skater);
+    }
+}
+
+void set_update_begin(Observer observer) { the_update_begin_observer() = observer; }
+
+void update_begin_frame(SkaterPhysicsModule* skater)
+{
+    if (skater != nullptr && the_update_begin_observer() != nullptr) {
+        the_update_begin_observer()(skater);
     }
 }
 

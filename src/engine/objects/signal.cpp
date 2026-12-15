@@ -579,11 +579,9 @@ void SignalRouteTable::run_triggered(Script* script, script::Array* order)
                                         jump_log::name_of(entry.script).c_str(),
                                         jump_log::name_of(script->script_title()).c_str()));
         }
-        const uint32_t handler = entry.script;
-        Struct* params = entry.params;
-        altered_ = false;
+        const uint32_t type = entry.type;
         if (exception_hook() != nullptr) {
-            exception_hook()(script, entry.type);
+            exception_hook()(script, type);
         }
         if (script->get_on_exception_script() != 0U) {
             gsl::owner<Struct*> exception_params = script::new_struct();
@@ -593,8 +591,21 @@ void SignalRouteTable::run_triggered(Script* script, script::Array* order)
             script::host().preempt(script, on_exception, exception_params);
             free_struct(exception_params);
         }
-        if (alive_ && !altered_ && entry.script == handler) {
-            script::host().bind_script(script, handler, params, script->entity().get_pull());
+        // (round PHYS18) The exception's record is read again after the OnExceptionRun script, as 0x0048F650 does - its
+        // script and parameters as that script left them: an OnExceptionRun that sets the exceptions again (Landout's
+        // OnGroundExceptions_NoClear) leaves the record's script, and THPS3 runs it. THPS3's records are fixed slots, one
+        // per exception type; ours is the row of that type (the table may have moved).
+        const TableRow* now = nullptr;
+        if (alive_) {
+            for (int k = 0; k < num_; ++k) {
+                if (core::at(entries(), k).type == type) {
+                    now = &core::at(entries(), k);
+                    break;
+                }
+            }
+        }
+        if (now != nullptr && now->script != kNullScript) {
+            script::host().bind_script(script, now->script, now->params, script->entity().get_pull());
             script::host().tick_frame(script);
         }
         if (!alive_) {

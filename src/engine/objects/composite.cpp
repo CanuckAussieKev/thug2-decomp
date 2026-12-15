@@ -260,9 +260,11 @@ GameEntity::~GameEntity()
 namespace {
 GameEntity::LateScriptTest g_late_script_test = nullptr; // (not original - set_late_script_test)
 GameEntity* g_late_script_pending = nullptr;             // the object whose frame left its script to a component
+GameEntity::ExceptionStep g_exception_step = nullptr;    // (not original - set_exception_step)
 } // namespace
 
 void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
+void GameEntity::set_exception_step(ExceptionStep step) { g_exception_step = step; }
 
 bool GameEntity::script_runs_late() { return g_late_script_test != nullptr && g_late_script_test(this); }
 
@@ -317,6 +319,9 @@ void GameEntity::tick_frame()
         } else if (!tick_script_late()) {
             return;
         }
+    }
+    if (g_exception_step != nullptr && (object_flags() & kObjectFlagDead) == 0U) {
+        g_exception_step(this); // (not original: set_exception_step)
     }
     at_point_.w = 1.0F;
     composite_flags_ &= ~kCompositeFlagTeleported;

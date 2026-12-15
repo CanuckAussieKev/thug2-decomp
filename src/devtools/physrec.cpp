@@ -51,6 +51,7 @@
 #include "game/rider/rider_stat_overrides.h"
 #include "game/rider/skater_state.h"
 #include "game/skate/career_profile.h"
+#include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
@@ -281,6 +282,15 @@ bool load(const std::string& file, Recording* run, std::string* why)
     run->level = header_text(core::at(lines, 1), "level");
     run->game_type = header_text(core::at(lines, 1), "game_type");
     run->rng_at = header_text(core::at(lines, 1), "rng_at");
+    if (run->rng_at.empty() && run->game != "THUG2") {
+        // (round PHYS18) THPS3 / THPS4: the recorder notes the streams at the start of the skater's whole update
+        // (0x004A8620 / 0x004C8ED0), before its trick checks, its script and its physics draw - ours' counterpart is
+        // the start of the Trick component's update (skater_update_begins; the career's script runs there, after the
+        // tricks: career_physics.h kScriptAfterTricks). Put at the end of the row before instead, they reached the
+        // skater after every object updated between - the draws of THUG2's ped AI (driving the port's people) shifted
+        // the skater's balance draws.
+        run->rng_at = "skater_update";
+    }
     read_skater(core::at(lines, 1), run);
     if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
         run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
@@ -632,6 +642,11 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
         // (the base, as the originals' fields hold it - the special's bonus is added where a stat is read)
         add(rider != nullptr ? static_cast<double>(rider->base_stat(i)) : NAN);
     }
+    // (round PHYS18) the special on - the originals' `special` (it adds its bonus to every stat read)
+    {
+        const modules::PointTally* tally = rider != nullptr ? rider->get_points_total() : nullptr;
+        add(tally != nullptr ? (tally->special_active() ? 1.0 : 0.0) : NAN);
+    }
     // ours.* - our skater's own values the originals have no column for (what decides a push), for reading a difference
     add(static_cast<double>(skater->auto_kick()));
     add(static_cast<double>(skater->no_kick()));
@@ -716,6 +731,7 @@ bool open_output()
     for (int i = 0; i < run.stats; ++i) {
         columns += "\tstat." + std::to_string(i);
     }
+    columns += "\tspecial";
     columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z\tours.on_vert\tours.vert_air";
     columns += "\tcam_pos.x\tcam_pos.y\tcam_pos.z";
     for (int r = 0; r < 3; ++r) {
@@ -869,11 +885,30 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
 }
 
 // (round PHYS10) At the start of the skater's core physics update: a run that noted its random streams there gets them
-// put there - the frame's balance shake then draws what the original's drew.
+// put there - the frame's balance shake then draws what the original's drew. (round PHYS18) A THPS3 / THPS4 run's, noted
+// where its skater's update began, are put at skater_update_begins - here only if that didn't run this frame.
 void skater_frame_begins(skater::SkaterPhysicsModule* skater)
 {
     State& run = state();
-    if (run.phase != Phase::kPlaying || run.run.rng_at != "core_physics" ||
+    if (run.phase != Phase::kPlaying || (run.run.rng_at != "core_physics" && run.run.rng_at != "skater_update") ||
+        skater->entity() != static_cast<objects::GameEntity*>(local_rider())) {
+        return;
+    }
+    if (run.run.rng_at == "skater_update" && run.random_put_at == frame_clock::fetch_retrace_count()) {
+        return;
+    }
+    run.random_put_at = frame_clock::fetch_retrace_count();
+    put_random(run.next);
+}
+
+// (round PHYS18) Where the skater's update begins as the original's did (its Trick component's update, before the trick
+// checks and the script): a THPS3 / THPS4 run's random streams, noted there by the recorder, are put - the script's
+// draws (a balance trick's start) and the physics' then draw what the original's drew, whatever the other objects drew
+// before (THUG2's ped AI drives the port's people: its draws aren't the original's).
+void skater_update_begins(skater::SkaterPhysicsModule* skater)
+{
+    State& run = state();
+    if (run.phase != Phase::kPlaying || run.run.rng_at != "skater_update" ||
         skater->entity() != static_cast<objects::GameEntity*>(local_rider())) {
         return;
     }
@@ -987,6 +1022,7 @@ void prepare()
     }
     skater::physics_observer::set(&skater_frame);
     skater::physics_observer::set_begin(&skater_frame_begins);
+    skater::physics_observer::set_update_begin(&skater_update_begins);
     skater::physics_observer::set_walk(&walk_frame_begins, &walk_frame_ends);
     run.phase = Phase::kWaitMenu;
     get_log("physrec: %s - %zu frames of %s in %s (%s), dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
