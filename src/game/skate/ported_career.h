@@ -107,6 +107,11 @@ private:
 void thug2_save_loading();
 // The game is quitting: an active career's file written (its progress and skater profile as they are now).
 void game_quitting();
+// (round T3CHEATS4) Whether career `career`'s flag `flag` (both checksums) is set - for its current skater (the one it
+// was last played with), or with `any_skater` for any of its skaters (a career keeping flags per skater). The live
+// state when it is the active career, else its file's; false without either. (The level select's source-game locks:
+// THPS3's levelmenu.qb add_level_menu_item - a level open once its unlock flag is set for any pro.)
+[[nodiscard]] bool saved_flag(uint32_t career, uint32_t flag, bool any_skater);
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
 // (round CAREERUI2) The career whose screens are up - one career, one look on every one of its screens (the front end's

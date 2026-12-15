@@ -126,8 +126,6 @@ lowered below its starting value either.
 <!-- made by tools/careers_doc.ts from the career's left_out records - don't edit by hand -->
 | Left out | Why | Where (the source game's files) |
 | --- | --- | --- |
-| sch: AddMinigame_Timer x1; sch: Sch_AddMinigame_Pong x1; sch: Sch_AddMinigame_Wires x1; sch: AddMinigame_Fountain x1; sch: AddMinigame_Fountain2 x1; sch: AddMinigame_trickspot x1; sch: AddMinigame_TimedCombo x1; sf2: SF2_AddMinigame_Generic x1; alc: AddMinigame_Height x1; alc: Alc_AddMinigame_TimedCombo x1; alc: Alc_AddMinigame_Baseball x1; lon: Lon_AddMinigame_Pimp x1; zoo: Zoo_AddMinigame_Eggdrop x1; zoo: Zoo_AddMinigame_RhinoBet x1; zoo: Zoo_AddMinigame_MonkeyPoo x1; zoo: AddMinigame_Height x1; cnv: CNV_AddMinigame_Sawing x1; cnv: CNV_AddMinigame_Shooting x1 | minigames and betting: THUG2 has no bet / minigame commands (StartBetAttempt, AddMinigameTime...) | scripts/goal_utilities.qb; levels/sch/sch_scripts.qb; levels/sf2/sf2_scripts.qb; levels/alc/alc_scripts.qb; levels/lon/lon_scripts.qb; levels/zoo/zoo_scripts.qb; levels/cnv/cnv_scripts.qb |
-| kon: AddGoal_Tour x1 | the tour: THUG2 has no tour goal | scripts/goal_utilities.qb |
 | level Created Park | not converted (no THPS4 level folder for it, or Created Park) | scripts/gamemenu.qb level_select_menu_level_info[9] (:4177) |
 <!-- careers_doc: end -->
 

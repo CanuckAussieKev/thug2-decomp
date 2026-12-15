@@ -207,10 +207,25 @@ bool respect_locks() { return GetPrivateProfileIntA("frontend", "respect_locks",
 // (level_select_should_use_seen_flags - free skate and single session use the seen flags), else its flag; no flag:
 // open. Every level when respect_locks is off - except for a network game (`game_rules`): its level select keeps the
 // game's rules always, as the game's own does.
-bool get_unlocked(const StageMap& level, bool game_rules)
+// (round T3CHEATS4) A ported level whose source game locked it (career_lock) goes by that game's rule instead outside a
+// network game: open once its career's flag is set for any of the career's skaters (THPS3's levelmenu.qb
+// add_level_menu_item / CheckForAnyPro_Unlock); while locked `*hidden` when it is a secret level, or when it has a
+// special flag the career's current skater hasn't set.
+bool get_unlocked(const StageMap& level, bool game_rules, bool* hidden)
 {
+    *hidden = false;
     if ((!game_rules && !respect_locks()) || script_integer("all_levels_unlocked") == 1) {
         return true;
+    }
+    if (!game_rules && !level.lock_career_.empty()) {
+        const uint32_t career = name_hash(level.lock_career_.c_str());
+        if (ported_career::saved_flag(career, name_hash(level.lock_flag_.c_str()), true)) {
+            return true;
+        }
+        *hidden = level.lock_secret_ ||
+                  (!level.lock_special_flag_.empty() &&
+                   !ported_career::saved_flag(career, name_hash(level.lock_special_flag_.c_str()), false));
+        return false;
     }
     const int flag = script_integer(level.seen_flag_.empty() ? level.flag : level.seen_flag_);
     objects::RiderStoryProgress* career = get_career();
@@ -227,9 +242,10 @@ std::vector<SectionView> get_views(bool game_rules)
         SectionView view;
         for (size_t i = 0; i < section.levels.size(); ++i) {
             const StageMap& level = core::at(section.levels, i);
-            const bool unlocked = get_unlocked(level, game_rules);
+            bool hidden = false;
+            const bool unlocked = get_unlocked(level, game_rules, &hidden);
             // (the game's select drops hide_when_locked outside a career when it uses the seen flags: listed, locked)
-            if (!unlocked && level.hide_when_locked_ && level.seen_flag_.empty()) {
+            if (!unlocked && (hidden || (level.hide_when_locked_ && level.seen_flag_.empty()))) {
                 continue;
             }
             // NOT ORIGINAL: a network game's level not every player in the session can play - locked, with why

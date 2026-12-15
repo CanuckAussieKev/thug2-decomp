@@ -77,7 +77,21 @@ uint32_t shown_colour(const UiWidget* widget)
 
 // The texture with this checksum (the texture dictionary 0x00700F1C's lookup, 0x0049F540) and its size
 // (through the jumps 0x0049F3C0 / 0x0049F3D0).
-void* find_texture(uint32_t checksum) { return render::engine_parts().game_texture_dict()->fetch_skin(checksum); }
+void* loaded_texture(uint32_t checksum) { return render::engine_parts().game_texture_dict()->fetch_skin(checksum); }
+MissingTextureSupplier& missing_texture_supplier()
+{
+    static MissingTextureSupplier supplier = nullptr;
+    return supplier;
+}
+// (round CAREERSHOP3: one not loaded, the game's supplier's - set_missing_texture_supplier)
+void* find_texture(uint32_t checksum)
+{
+    void* found = loaded_texture(checksum);
+    if (found == nullptr && missing_texture_supplier() != nullptr) {
+        found = missing_texture_supplier()(checksum);
+    }
+    return found;
+}
 uint16_t texels_across(void* texture) { return render::texels_across(texture); }
 uint16_t texels_down(void* texture) { return render::texels_down(texture); }
 
@@ -93,6 +107,8 @@ void* new_window2d(int x, int y, int w, int height)
 void free_window2d(void* window) { render::free_window_2d(static_cast<render::ScreenWindow*>(window)); }
 
 } // namespace
+
+void set_missing_texture_supplier(MissingTextureSupplier supplier) { missing_texture_supplier() = supplier; }
 
 // --- TextureElement -------------------------------------------------------------------------------------------
 

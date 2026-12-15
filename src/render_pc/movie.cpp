@@ -38,6 +38,8 @@
 #include "platform/process_flags.h"
 #include "platform/test_workspace.h"
 #include "engine/media/movie.h"
+#include "engine/file/data_overlay.h"
+#include "engine/file/file_load.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
@@ -369,6 +371,22 @@ bool skip_pressed(sio::Hub* input, std::array<uint16_t, 4>& seen_up)
 } // namespace
 
 // 0x0044FDC0
+// NOT ORIGINAL (round T3CHEATS3, D-91): a ported career's movie (`ported`) as its converter brought it into the data
+// overlay (movies\bik\<source>_<name>, its game's own file: .bik, or THPS3's MPEG program stream .mpg - the FFmpeg
+// codec plays both), else the game folder's .bik.
+namespace {
+std::string movie_path(const std::string& path, bool ported)
+{
+    std::array<char, file::kOverlayPathSize> overlay{};
+    for (const char* extension : {".bik", ".mpg"}) {
+        if (ported && frontend::data_overlay::get_overlay_path((path + extension).c_str(), overlay)) {
+            return overlay.data();
+        }
+    }
+    return path + ".bik";
+}
+} // namespace
+
 void play_movie_file(const char* name)
 {
     if (!media::movie().use_sound_output(audio::get_sound_device())) {
@@ -392,12 +410,13 @@ void play_movie_file(const char* name)
     }
     std::string path = R"(data\movies\bik\)";
     // NOT ORIGINAL (round BATCH8): a ported career's movie is its game's own - <source>_<base name> (media::movie_source)
-    if (const std::string& source = media::movie_source(); !source.empty()) {
+    const std::string& source = media::movie_source();
+    if (!source.empty()) {
         path += source;
         path += '_';
     }
     path += text.substr(start);
-    path += ".bik";
+    path = movie_path(path, !source.empty());
 
     audio::stop_music();
     audio::halt_streams(-1); // (all of them)
@@ -545,7 +564,10 @@ bool play_movie(script::Struct* params, script::Context context)
     if (!params->fetch_text(0U, &name, 1)) {
         return false;
     }
-    if (skip_intro_movies() && (is_intro_movie(name) || from_start_up_script(context.script()))) {
+    // (round T3CHEATS3: the intro names are THUG2's movies - in a ported career a name is its game's own movie, played
+    // from its movies screen: THPS3's ATVI / NSlogo logos are rows there, not the start-up's intro)
+    const bool thug2_intro = media::movie_source().empty() && is_intro_movie(name);
+    if (skip_intro_movies() && (thug2_intro || from_start_up_script(context.script()))) {
         get_log("skipping intro movie %s (thug2-decomp.ini [features] skip_intro_movies)", name);
         return true;
     }
