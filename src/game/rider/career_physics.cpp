@@ -93,6 +93,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "ground_backwards_undoes_turn",
     "turn_angle_acos_unclamped",
     "play_anim_steps_at_once",
+    "bash_sets_speed",
 }};
 
 struct Profile {
