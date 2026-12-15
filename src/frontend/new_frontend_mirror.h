@@ -88,6 +88,10 @@ struct ItemRead {
     // none). Its row's value; the original's text column beside the list is not read for it.
     bool bound_ = false;
     std::string binding_, binding_keys_;
+    // NOT ORIGINAL (round CAREERSHOP) - a bought item: its focus / unfocus handler's params carry `bought`, the source
+    // game's own mark (THPS4's secrets shop and Secret Gear rows - secrets_menu.qb, edit_skater_menu_add_secret_item -
+    // drew those rows green by it). Its row says so (text_tools::kOwned).
+    bool owned_ = false;
 };
 
 // What the glue read: the menu that takes the pad events now (the deepest focused one) and what is around it.

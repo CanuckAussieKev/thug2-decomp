@@ -514,6 +514,27 @@ std::string action_words(const UiWidget* item)
 } // namespace internal
 namespace {
 
+// NOT ORIGINAL (round CAREERSHOP) - whether an item's focus / unfocus handler's params carry `bought`: the source game's
+// own mark of a bought item (THPS4's secrets_menu.qb rows, its edit_skater_menu_add_secret_item - focus_params =
+// {bought}: the row drawn green).
+bool marked_bought(const UiWidget* item)
+{
+    static const uint32_t kFocusEvent = name_hash("focus");
+    static const uint32_t kUnfocusEvent = name_hash("unfocus");
+    static const uint32_t kBought = name_hash("bought");
+    const script::Script* script = static_cast<const objects::Entity*>(item)->own_script();
+    if (!script || !script->signal_routes()) {
+        return false;
+    }
+    for (const objects::SignalRouteTable::TableRow& entry : script->signal_routes()->entries()) {
+        if ((entry.type == kFocusEvent || entry.type == kUnfocusEvent) && entry.params &&
+            entry.params->has_bare_flag(kBought)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // A menu's item: its id, whether it takes the focus, its texts; its graphic and its value's sprites (not on the
 // skater select, where it's the skater's name); the words of what it does (round NEWUI) when it has none.
 mirror::ItemRead read_menu_item(const UiWidget* child, bool skaters, bool selected, int& budget)
@@ -521,6 +542,7 @@ mirror::ItemRead read_menu_item(const UiWidget* child, bool skaters, bool select
     mirror::ItemRead item;
     item.id = id_of_element(child);
     item.focusable = menu_reading::item_focusable(child);
+    item.owned_ = !skaters && marked_bought(child);
     collect_texts(child, &item.texts, {}, &budget, false);
     if (!skaters && !selected) {
         int sprite_budget = kSpriteBudget;

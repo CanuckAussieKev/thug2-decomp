@@ -513,6 +513,10 @@ Row item_row(const MenuRead& read, size_t item_index, const std::vector<std::str
         row.value += (row.value.empty() ? "" : " \xC2\xB7 ") +
                      std::string(item.checkbox != 0 ? text_tools::kOn : text_tools::kOff);
     }
+    // (round CAREERSHOP: a bought item - the source's own mark, ItemRead::owned_ - says so after its price)
+    if (item.owned_) {
+        row.value += (row.value.empty() ? "" : " \xC2\xB7 ") + std::string(text_tools::kOwned);
+    }
     row.adjustable = item.adjustable;
     if (item.slider_at_ >= 0.0F) {
         add_slider(read, item, item_index, row);
