@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include "engine/objects/camera_util.h"
 #include "engine/objects/entity.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_camera_component.h"
 #include "engine/sys/stopwatch.h"
@@ -95,9 +97,9 @@ void get_multiply(maths::Mat4* out, const maths::Mat4* a, const maths::Mat4* b) 
 // a x b (the original's cross product, inlined: each component a difference of two products) into `out`; w 0.
 void perpendicular(maths::Vec4& out, const maths::Vec4& a, const maths::Vec4& b)
 {
-    const double x = (static_cast<double>(a.y) * b.z) - (static_cast<double>(a.z) * b.y);
-    const double y = (static_cast<double>(a.z) * b.x) - (static_cast<double>(a.x) * b.z);
-    const double z = (static_cast<double>(a.x) * b.y) - (static_cast<double>(a.y) * b.x);
+    const maths::X87 x = (maths::X87(a.y) * b.z) - (maths::X87(a.z) * b.y);
+    const maths::X87 y = (maths::X87(a.z) * b.x) - (maths::X87(a.x) * b.z);
+    const maths::X87 z = (maths::X87(a.x) * b.y) - (maths::X87(a.y) * b.x);
     out.w = 0.0F;
     out.x = static_cast<float>(x);
     out.y = static_cast<float>(y);
@@ -105,9 +107,9 @@ void perpendicular(maths::Vec4& out, const maths::Vec4& a, const maths::Vec4& b)
 }
 
 // The rows' agreement: (z * z' + y * y') + x * x'.
-double dot_zyx(const maths::Vec4& a, const maths::Vec4& b)
+maths::X87 dot_zyx(const maths::Vec4& a, const maths::Vec4& b)
 {
-    return ((static_cast<double>(a.z) * b.z) + (static_cast<double>(a.y) * b.y)) + (static_cast<double>(a.x) * b.x);
+    return ((maths::X87(a.z) * b.z) + (maths::X87(a.y) * b.y)) + (maths::X87(a.x) * b.x);
 }
 
 } // namespace
@@ -174,6 +176,23 @@ void RiderChaseView::tick_frame()
     std::memcpy(orientation_.data(), &view, sizeof(orientation_));
 
     place_view(view, chase, camera_component);
+    // NOT ORIGINAL (round T3CHEATS2): THPS3's first-person cheat (career_physics.h SourceCheat - 0x004A7CF0, after its
+    // chase camera): the view the skater's drawn matrix (THUG2's view looks along -row 2, right -row 0), at the
+    // skater's position + up x 72 + facing x 24. The chase's own state (orientation_) runs on underneath.
+    if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kFirstPerson)) {
+        constexpr float kHeadUp = 72.0F;      // (0x0058E9E0)
+        constexpr float kHeadForward = 24.0F; // (0x0058EA34)
+        const maths::Mat4& drawn =
+            (rider_ref_->is_local_skater() != 0U) ? *skater_display_matrix(rider_ref_) : rider_ref_->display_matrix();
+        core::at(view.row, 0) = -core::at(drawn.row, 0);
+        core::at(view.row, 1) = core::at(drawn.row, 1);
+        core::at(view.row, 2) = -core::at(drawn.row, 2);
+        maths::Vec4 head = rider_ref_->at_point();
+        head += kHeadUp * core::at(drawn.row, 1);
+        head += kHeadForward * core::at(drawn.row, 2);
+        head.w = 1.0F;
+        camera_component->entity()->at_point() = head;
+    }
 }
 
 // The orientation to look along: the skater's (its display matrix), or on a wall ride and while +0x2EC holds
@@ -205,15 +224,15 @@ void RiderChaseView::follow_skater(maths::Mat4& orient, ChaseFrame& chase)
                 maths::Vec4 flat(facing.x, 0.0F, facing.z, facing.w);
                 flat.make_unit();
                 const maths::Vec4& wall = wall_facing_;
-                double was = std::atan2(static_cast<double>(wall.z), static_cast<double>(wall.x));
-                double now = std::atan2(static_cast<double>(flat.z), static_cast<double>(flat.x));
+                maths::X87 was = maths::x87fn::atan2(maths::X87(wall.z), maths::X87(wall.x));
+                maths::X87 now = maths::x87fn::atan2(maths::X87(flat.z), maths::X87(flat.x));
                 if (was < 0.0) {
                     was += maths::kTwoPi;
                 }
                 if (now < 0.0) {
                     now += maths::kTwoPi;
                 }
-                if (std::fabs(now - was) > kTurnedAngle) {
+                if (maths::x87fn::fabs(now - was) > kTurnedAngle) {
                     turned = true;
                 }
             }
@@ -227,10 +246,10 @@ void RiderChaseView::ease_roll(const ChaseFrame& chase)
     const int physics_state = chase.physics_state;
     const bool instant = chase.instant;
     // The roll: on a rail on the skater's model, the balance's lean.
-    double roll = 0.0;
+    maths::X87 roll = 0.0;
     if (physics_state == 4 && (rider_ref_->is_local_skater() != 0U)) {
         auto* balance = core::down_cast<RiderTeeterMoves>(rider_ref_->fetch_module(kBalanceTrick));
-        roll = static_cast<double>(balance_roll_scale()) * balance->grind().lean();
+        roll = maths::X87(balance_roll_scale()) * balance->grind().lean();
     }
     float& roll_now = roll_;
     if (roll_now != roll) {
@@ -253,8 +272,8 @@ void RiderChaseView::face_velocity(maths::Mat4& orient, const ChaseFrame& chase)
     const float velocity_x = skater->vel().x;
     const bool look_down = get_look_down();
     if (!(control && control->is_halted())) {
-        const double horizontal =
-            std::sqrt((static_cast<double>(velocity_x) * velocity_x) + (static_cast<double>(velocity_z) * velocity_z));
+        const maths::X87 horizontal =
+            maths::x87fn::sqrt((maths::X87(velocity_x) * velocity_x) + (maths::X87(velocity_z) * velocity_z));
         bool along = false;
         if (horizontal > kSlowHorizontal) {
             along = !look_down;
@@ -277,16 +296,16 @@ void RiderChaseView::face_velocity(maths::Mat4& orient, const ChaseFrame& chase)
                     facing += pose->drop_velocity();
                 }
                 facing.make_unit();
-                double ux = 0.0;
-                double uy = 0.0;
-                double uz = 0.0;
-                double uw = 0.0;
-                double up_part = 0.0;
+                maths::X87 ux = 0.0;
+                maths::X87 uy = 0.0;
+                maths::X87 uz = 0.0;
+                maths::X87 uw = 0.0;
+                maths::X87 up_part = 0.0;
                 if (physics_state == 1) {
                     ux = 0.0, uy = 1.0, uz = 0.0, uw = 1.0;
                     if ((pose->flag(PoseFlag::kAcidDrop).on != 0U) && facing.y < 0.0F) {
                         up_part = static_cast<float>(
-                            (((static_cast<double>(facing.z) * 0.0) + (static_cast<double>(facing.x) * 0.0)) +
+                            (((maths::X87(facing.z) * 0.0) + (maths::X87(facing.x) * 0.0)) +
                              facing.y) *
                             kAirLookDown);
                     } else {
@@ -305,8 +324,8 @@ void RiderChaseView::face_velocity(maths::Mat4& orient, const ChaseFrame& chase)
                 // The facing less its part along that up.
                 auto kw = static_cast<float>(uw * up_part);
                 auto kz = static_cast<float>(uz * up_part);
-                const double ky = uy * up_part;
-                const double kx = ux * up_part;
+                const maths::X87 ky = uy * up_part;
+                const maths::X87 kx = ux * up_part;
                 facing.x = static_cast<float>(facing.x - kx);
                 facing.y = static_cast<float>(facing.y - ky);
                 facing.z -= kz;
@@ -337,21 +356,21 @@ void RiderChaseView::tilt_and_turn(maths::Mat4& orient, const ChaseFrame& chase)
     float& air_tilt = air_tilt_;
     bool wall_ride = false;
     if (physics_state == 1) {
-        const double tilt = (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * air_tilt_rate()) + air_tilt;
+        const maths::X87 tilt = (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * air_tilt_rate()) + air_tilt;
         air_tilt = static_cast<float>(tilt);
         if (tilt > kAirTiltMaxValue) {
             air_tilt = std::bit_cast<float>(kAirTiltMax);
         }
     } else {
         if (air_tilt > 0.0F) {
-            const double tilt =
+            const maths::X87 tilt =
                 air_tilt - (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * tilt_recovery());
             air_tilt = static_cast<float>(tilt);
             if (tilt < 0.0) {
                 air_tilt = 0.0F;
             }
         } else if (air_tilt < 0.0F) {
-            const double tilt =
+            const maths::X87 tilt =
                 (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * tilt_recovery()) + air_tilt;
             air_tilt = static_cast<float>(tilt);
             if (tilt > 0.0) {
@@ -380,11 +399,11 @@ void RiderChaseView::tilt_and_turn(maths::Mat4& orient, const ChaseFrame& chase)
             const maths::Vec4 world_up(0.0F, 1.0F, 0.0F, 1.0F);
             maths::Vec4 across = maths::cross_vec(core::at(skater->basis_frame().row, 1), world_up);
             across.make_unit();
-            const double side = ((static_cast<double>(across.z) * core::at(skater->basis_frame().row, 2).z) +
-                                 (static_cast<double>(across.y) * core::at(skater->basis_frame().row, 2).y)) +
-                                (static_cast<double>(core::at(skater->basis_frame().row, 2).x) * across.x);
+            const maths::X87 side = ((maths::X87(across.z) * core::at(skater->basis_frame().row, 2).z) +
+                                 (maths::X87(across.y) * core::at(skater->basis_frame().row, 2).y)) +
+                                (maths::X87(core::at(skater->basis_frame().row, 2).x) * across.x);
             const float sign = side < 0.0 ? 1.0F : -1.0F; // (-1 when facing along it, or not a number)
-            orient.yaw_locally(static_cast<float>(static_cast<double>(sign) * wallride_offset_angle_));
+            orient.yaw_locally(static_cast<float>(maths::X87(sign) * wallride_offset_angle_));
         }
     }
     if (!lip_tilted) {
@@ -413,18 +432,18 @@ void RiderChaseView::look_along_lip(maths::Mat4& orient, const ChaseFrame& chase
             side.make_unit();
             const maths::Vec4& position = rider_ref_->at_point();
             const maths::Vec4& facing = core::at(orient.row, 2);
-            const double back_w = static_cast<double>(facing.w) * kLipBack;
-            const double back_z = static_cast<double>(facing.z) * kLipBack;
-            auto back_y = static_cast<float>(facing.y * static_cast<double>(kLipBack));
-            auto back_x = static_cast<float>(facing.x * static_cast<double>(kLipBack));
+            const maths::X87 back_w = maths::X87(facing.w) * kLipBack;
+            const maths::X87 back_z = maths::X87(facing.z) * kLipBack;
+            auto back_y = static_cast<float>(facing.y * maths::X87(kLipBack));
+            auto back_x = static_cast<float>(facing.x * maths::X87(kLipBack));
             auto start_w = static_cast<float>(position.w - back_w);
-            const double start_z = position.z - back_z;
+            const maths::X87 start_z = position.z - back_z;
             const float origin_coord_y = position.y - back_y;
             const maths::Vec4 start(position.x - back_x, origin_coord_y, static_cast<float>(start_z), start_w);
-            const double reach_w = static_cast<double>(side.w) * kLipReach;
-            auto reach_z = static_cast<float>(side.z * static_cast<double>(kLipReach));
-            auto reach_y = static_cast<float>(side.y * static_cast<double>(kLipReach));
-            auto reach_x = static_cast<float>(side.x * static_cast<double>(kLipReach));
+            const maths::X87 reach_w = maths::X87(side.w) * kLipReach;
+            auto reach_z = static_cast<float>(side.z * maths::X87(kLipReach));
+            auto reach_y = static_cast<float>(side.y * maths::X87(kLipReach));
+            auto reach_x = static_cast<float>(side.x * maths::X87(kLipReach));
             const maths::Vec4 end(start.x - reach_x, start.y - reach_y, static_cast<float>(start_z) - reach_z,
                                   static_cast<float>(start_w - reach_w));
             feeler.set_excluded({.ignore = render::kCameraIgnoredFaceFlags, .require = render::kNoFaceFlags});
@@ -487,9 +506,9 @@ void RiderChaseView::slerp_view(maths::Mat4& view, const maths::Mat4& orient, co
         view = goal;
     }
     auto* slerp = arc_blender_;
-    const bool aligned = ((static_cast<double>(core::at(goal.row, 0).x) * core::at(view.row, 0).x) +
-                          (static_cast<double>(core::at(goal.row, 0).y) * core::at(view.row, 0).y) +
-                          (static_cast<double>(core::at(goal.row, 0).z) * core::at(view.row, 0).z)) > kAligned &&
+    const bool aligned = ((maths::X87(core::at(goal.row, 0).x) * core::at(view.row, 0).x) +
+                          (maths::X87(core::at(goal.row, 0).y) * core::at(view.row, 0).y) +
+                          (maths::X87(core::at(goal.row, 0).z) * core::at(view.row, 0).z)) > kAligned &&
                          dot_zyx(core::at(goal.row, 1), core::at(view.row, 1)) > kAligned &&
                          dot_zyx(core::at(goal.row, 2), core::at(view.row, 2)) > kAligned;
     if (!aligned) {
@@ -500,23 +519,23 @@ void RiderChaseView::slerp_view(maths::Mat4& view, const maths::Mat4& orient, co
             slerp->fetch_mat(view, static_cast<float>(frame_blend(vert_air_slerp_, seconds)));
             settle_time_ = 1.0F / kSettleDivisor;
         } else if (state_ref_->cur_phase() == 0 && settle_time_ >= seconds) {
-            settle_time_ = static_cast<float>(settle_time_ - static_cast<double>(seconds));
+            settle_time_ = static_cast<float>(settle_time_ - maths::X87(seconds));
             slerp->fetch_mat(view, static_cast<float>(frame_blend(vert_air_landed_slerp_, seconds)));
         } else {
             settle_time_ = 0.0F;
             slerp->fetch_mat(view, static_cast<float>(frame_blend(slerp_, seconds)));
             // How far the facing turned this frame: a sharper turn than the last slows the slerp from the last view.
-            const double turn = ((static_cast<double>(last_facing_z) * core::at(view.row, 2).z) +
-                                 (static_cast<double>(last_facing_x) * core::at(view.row, 2).x)) +
-                                (static_cast<double>(last_facing_y) * core::at(view.row, 2).y);
-            const double limit = static_cast<double>(turn_cosine_) * kCosineDecay;
+            const maths::X87 turn = ((maths::X87(last_facing_z) * core::at(view.row, 2).z) +
+                                 (maths::X87(last_facing_x) * core::at(view.row, 2).x)) +
+                                (maths::X87(last_facing_y) * core::at(view.row, 2).y);
+            const maths::X87 limit = maths::X87(turn_cosine_) * kCosineDecay;
             if (turn >= limit || turn != turn) {
                 turn_cosine_ = static_cast<float>(turn);
             } else {
                 auto rate = static_cast<float>(turn / limit * slerp_);
                 slerp->set_matrices(from, goal);
                 slerp->fetch_mat(view, static_cast<float>(frame_blend(rate, seconds)));
-                turn_cosine_ = static_cast<float>(turn_cosine_ * static_cast<double>(kCosineDecay));
+                turn_cosine_ = static_cast<float>(turn_cosine_ * maths::X87(kCosineDecay));
             }
         }
     }
@@ -546,10 +565,10 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
     }
     {
         const maths::Vec4& at = core::at(view.row, 2);
-        const double bx = static_cast<double>(distance) * at.x;
-        const double by = static_cast<double>(distance) * at.y;
-        auto bz = static_cast<float>(static_cast<double>(distance) * at.z);
-        auto bw = static_cast<float>(static_cast<double>(distance) * at.w);
+        const maths::X87 bx = maths::X87(distance) * at.x;
+        const maths::X87 by = maths::X87(distance) * at.y;
+        auto bz = static_cast<float>(maths::X87(distance) * at.z);
+        auto bw = static_cast<float>(maths::X87(distance) * at.w);
         target.x = static_cast<float>(target.x + bx);
         target.y = static_cast<float>(target.y + by);
         target.z += bz;
@@ -557,10 +576,10 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
     }
     maths::Vec4 lift{};
     {
-        const double ux = static_cast<double>(up.x) * height;
-        const double uy = static_cast<double>(height) * up.y;
-        const double uz = static_cast<double>(height) * up.z;
-        auto uw = static_cast<float>(static_cast<double>(height) * up.w);
+        const maths::X87 ux = maths::X87(up.x) * height;
+        const maths::X87 uy = maths::X87(height) * up.y;
+        const maths::X87 uz = maths::X87(height) * up.z;
+        auto uw = static_cast<float>(maths::X87(height) * up.w);
         lift = maths::Vec4(static_cast<float>(ux), static_cast<float>(uy), static_cast<float>(uz), uw);
         target.x += lift.x;
         target.y = static_cast<float>(target.y + uy);
@@ -568,8 +587,8 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
         target.w += uw;
     }
     const maths::Vec4& position = rider_ref_->at_point();
-    const double eye_y = static_cast<double>(lift.y) + position.y;
-    const double eye_z = static_cast<double>(lift.z) + position.z;
+    const maths::X87 eye_y = maths::X87(lift.y) + position.y;
+    const maths::X87 eye_z = maths::X87(lift.z) + position.z;
     const maths::Vec4 eye(lift.x + position.x, static_cast<float>(eye_y), static_cast<float>(eye_z),
                           lift.w + position.w);
     maths::Vec4 look{};
@@ -605,10 +624,10 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
     }
     if (avoid) {
         const maths::Vec4& at = core::at(view.row, 2);
-        auto bx = static_cast<float>(static_cast<double>(distance) * at.x);
-        const double by = static_cast<double>(distance) * at.y;
-        const double bz = static_cast<double>(distance) * at.z;
-        auto bw = static_cast<float>(static_cast<double>(distance) * at.w);
+        auto bx = static_cast<float>(maths::X87(distance) * at.x);
+        const maths::X87 by = maths::X87(distance) * at.y;
+        const maths::X87 bz = maths::X87(distance) * at.z;
+        auto bw = static_cast<float>(maths::X87(distance) * at.w);
         const maths::Vec4 focus(target.x - bx, static_cast<float>(target.y - by), static_cast<float>(target.z - bz),
                                 target.w - bw);
         avoid_camera_collisions(&target, &view, &focus, &eye, true, true);

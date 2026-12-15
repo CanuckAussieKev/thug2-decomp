@@ -1,6 +1,7 @@
 // The WalkCamera component (GameObjects::FootView): see walk_camera.h. From the disassembly of
 // 0x00524C20-0x00525E3F (and 0x00525F70).
 
+#include "base/maths/x87.h"
 #include "game/rider/walk_camera.h"
 
 #include <bit>
@@ -58,14 +59,14 @@ constexpr float kTiltBase = 0.4000000059604645F;  // 0x0064BAF8
 // The right stick's turn of the facing (0x00525468-): the sine rounded to float: x' = z * sin + cos * x,
 // z' = -(sin * x) + z * cos.
 // (the facing's x and z turned; its y and w kept)
-void turn_by_stick(double angle, maths::Vec4* facing)
+void turn_by_stick(maths::X87 angle, maths::Vec4* facing)
 {
     float* x = &facing->x;
     float* z = &facing->z;
-    const double sine = static_cast<float>(std::sin(angle));
-    const double cosine = std::cos(angle);
-    const double old_x = *x;
-    const double old_z = *z;
+    const maths::X87 sine = static_cast<float>(maths::x87fn::sin(angle));
+    const maths::X87 cosine = maths::x87fn::cos(angle);
+    const maths::X87 old_x = *x;
+    const maths::X87 old_z = *z;
     *x = static_cast<float>((old_z * sine) + (cosine * old_x));
     *z = static_cast<float>((old_z * cosine) - (sine * old_x));
 }
@@ -76,13 +77,13 @@ void turn_by_stick(double angle, maths::Vec4* facing)
 maths::Vec4* lerp_by_range(maths::Vec4* out, const maths::Vec4* a, const maths::Vec4* b, float value, float low,
                            float high)
 {
-    const double dx = static_cast<double>(b->x) - a->x;
-    const double dy = static_cast<double>(b->y) - a->y;
+    const maths::X87 dx = maths::X87(b->x) - a->x;
+    const maths::X87 dy = maths::X87(b->y) - a->y;
     const float dz = b->z - a->z;
     const float dw = b->w - a->w;
-    auto fraction = static_cast<float>((static_cast<double>(value) - low) / (static_cast<double>(high) - low));
+    auto fraction = static_cast<float>((maths::X87(value) - low) / (maths::X87(high) - low));
     auto sx = static_cast<float>(dx * fraction);
-    const double sy = dy * fraction;
+    const maths::X87 sy = dy * fraction;
     const float sz = dz * fraction;
     const float sw = dw * fraction;
     const float x = sx + a->x;
@@ -230,9 +231,9 @@ void FootView::fetch_goal(maths::Vec4* out, bool instant)
         const float y = aim_point_.y;
         const float z = aim_point_.z;
         aim_point_.w = 1.0F;
-        aim_point_.x = static_cast<float>(((static_cast<double>(skater.x) - x) * across) + x);
-        aim_point_.y = static_cast<float>(((static_cast<double>(skater.y) - y) * up) + y);
-        aim_point_.z = static_cast<float>(((static_cast<double>(skater.z) - z) * across) + z);
+        aim_point_.x = static_cast<float>(((maths::X87(skater.x) - x) * across) + x);
+        aim_point_.y = static_cast<float>(((maths::X87(skater.y) - y) * up) + y);
+        aim_point_.z = static_cast<float>(((maths::X87(skater.z) - z) * across) + z);
     }
     *out = aim_point_;
 }
@@ -249,18 +250,18 @@ FootView::ZoomOffsets FootView::get_zoomed_offsets()
     if (free_look_->turning() && factor_bits != kFloatOneBits) {
         factor = free_look_->factor();
     }
-    const double zoom = ((static_cast<double>(factor) - zoom_) * skater_camera_->zoom_ease_rate()) + zoom_;
+    const maths::X87 zoom = ((maths::X87(factor) - zoom_) * skater_camera_->zoom_ease_rate()) + zoom_;
     zoom_ = static_cast<float>(zoom);
-    const double behind = zoom * skater_camera_->behind();
+    const maths::X87 behind = zoom * skater_camera_->behind();
     *distance = static_cast<float>(behind);
     const float tilt = free_look_->lean_angle();
     if (tilt < 0.0F) {
         *distance = static_cast<float>(
-            ((((static_cast<double>(tilt) + kTiltOffset) * kTiltScale) * kTiltRange) + kTiltBase) * behind);
+            ((((maths::X87(tilt) + kTiltOffset) * kTiltScale) * kTiltRange) + kTiltBase) * behind);
     }
     const float above = skater_camera_->above();
     if (zoom_ < 1.0F) {
-        *height = static_cast<float>(((static_cast<double>(above) - kNearHeight) * zoom_) + kNearHeight);
+        *height = static_cast<float>(((maths::X87(above) - kNearHeight) * zoom_) + kNearHeight);
     } else {
         *height = above;
     }
@@ -273,10 +274,10 @@ void FootView::swing_facing(maths::Vec4& facing, const maths::Vec4& skater_facin
 {
     bool swing = false;
     if (turn == 0.0F) {
-        auto cosine = static_cast<float>((static_cast<double>(skater_facing.x) * facing.x) +
-                                         (static_cast<double>(skater_facing.z) * facing.z) +
-                                         (static_cast<double>(skater_facing.y) * facing.y));
-        if (!(std::cos(static_cast<double>(get_param(kLockAngle)) * kDegrees) > cosine)) {
+        auto cosine = static_cast<float>((maths::X87(skater_facing.x) * facing.x) +
+                                         (maths::X87(skater_facing.z) * facing.z) +
+                                         (maths::X87(skater_facing.y) * facing.y));
+        if (!(maths::x87fn::cos(maths::X87(get_param(kLockAngle)) * kDegrees) > cosine)) {
             float full = 0.0F;
             float least = 0.0F;
             if (!walk_->using_dpad()) {
@@ -287,8 +288,8 @@ void FootView::swing_facing(maths::Vec4& facing, const maths::Vec4& skater_facin
                 least = get_param(kDpadMinSlerpSpeed);
             }
             const maths::Vec4& velocity = skater_->vel();
-            const double speed = std::sqrt((static_cast<double>(velocity.x) * velocity.x) +
-                                           (static_cast<double>(velocity.z) * velocity.z));
+            const maths::X87 speed = maths::x87fn::sqrt((maths::X87(velocity.x) * velocity.x) +
+                                           (maths::X87(velocity.z) * velocity.z));
             auto speed_f = static_cast<float>(speed);
             if (!(speed < full)) {
                 swing = true;
@@ -343,19 +344,19 @@ void FootView::tick_frame()
         swing_facing(facing, skater_facing, turn);
     }
     if (!(turn == 0.0F) && !flush_) {
-        turn_by_stick(static_cast<double>(get_param(kFacingControl)) * turn, &facing);
+        turn_by_stick(maths::X87(get_param(kFacingControl)) * turn, &facing);
     }
     if (override_) {
         const float x = forced_heading_.x;
         facing.y = forced_heading_.y;
         facing.z = forced_heading_.z;
         facing.w = forced_heading_.w;
-        const double heading = free_look_->heading();
-        auto sine = static_cast<float>(std::sin(heading));
-        auto cosine = static_cast<float>(std::cos(heading));
+        const maths::X87 heading = free_look_->heading();
+        auto sine = static_cast<float>(maths::x87fn::sin(heading));
+        auto cosine = static_cast<float>(maths::x87fn::cos(heading));
         const float z = facing.z;
-        auto turned_z = static_cast<float>(-(static_cast<double>(sine) * x) + (static_cast<double>(z) * cosine));
-        facing.x = static_cast<float>((static_cast<double>(z) * sine) + (static_cast<double>(cosine) * x));
+        auto turned_z = static_cast<float>(-(maths::X87(sine) * x) + (maths::X87(z) * cosine));
+        facing.x = static_cast<float>((maths::X87(z) * sine) + (maths::X87(cosine) * x));
         facing.z = turned_z;
     }
 
@@ -376,8 +377,8 @@ void FootView::tick_frame()
         matrix = look;
     } else {
         auto aligned = [](const maths::Vec4& a, const maths::Vec4& b) {
-            return (static_cast<double>(a.z) * b.z) + (static_cast<double>(a.y) * b.y) +
-                       (static_cast<double>(a.x) * b.x) >
+            return (maths::X87(a.z) * b.z) + (maths::X87(a.y) * b.y) +
+                       (maths::X87(a.x) * b.x) >
                    kAligned;
         };
         if (aligned(core::at(look.row, 0), core::at(matrix.row, 0)) && aligned(core::at(look.row, 1), core::at(matrix.row, 1)) &&
@@ -394,7 +395,7 @@ void FootView::tick_frame()
             script::read_sub_struct(kParameters)->fetch_float(kMatrixSlerpRate, &base, 1);
             float rate = base;
             if (walk_->running()) {
-                rate = static_cast<float>(static_cast<double>(get_param(kRunSlerpFactor)) * base);
+                rate = static_cast<float>(maths::X87(get_param(kRunSlerpFactor)) * base);
             }
             const int state = walk_->get_state();
             if (state == 4 || state == 3) {
@@ -402,16 +403,16 @@ void FootView::tick_frame()
             }
             if (!(turn == 0.0F) && !flush_) {
                 const float control = get_param(kControlSlerpFactor);
-                rate = static_cast<float>(static_cast<double>(control) * std::fabs(turn) * rate);
+                rate = static_cast<float>(maths::X87(control) * maths::x87fn::fabs(turn) * rate);
             }
             if (flush_) {
                 walk_->set_locked_to_heading(true);
-                rate = static_cast<float>(static_cast<double>(get_param(kFlushSlerpFactor)) * rate);
+                rate = static_cast<float>(maths::X87(get_param(kFlushSlerpFactor)) * rate);
             }
             if (override_) {
                 if (flush_) {
                     const float flush = get_param(kFlushSlerpFactor);
-                    rate = static_cast<float>(static_cast<double>(get_param(kMatrixSlerpRate)) * flush);
+                    rate = static_cast<float>(maths::X87(get_param(kMatrixSlerpRate)) * flush);
                 } else {
                     rate = override_rate_;
                 }
@@ -420,8 +421,8 @@ void FootView::tick_frame()
             const maths::Vec4& now = core::at(matrix.row, 2);
             const maths::Vec4& before = core::at(orientation_.row, 2);
             turn_cosine_ =
-                static_cast<float>((static_cast<double>(now.z) * before.z) + (static_cast<double>(now.y) * before.y) +
-                                   (static_cast<double>(now.x) * before.x));
+                static_cast<float>((maths::X87(now.z) * before.z) + (maths::X87(now.y) * before.y) +
+                                   (maths::X87(now.x) * before.x));
         }
     }
     orientation_ = matrix;
@@ -432,22 +433,22 @@ void FootView::tick_frame()
     const ZoomOffsets offsets = get_zoomed_offsets();
     const float height = offsets.height;
     const float distance = offsets.distance;
-    const double up_x = static_cast<double>(skater_up.x) * height;
-    const double up_y = static_cast<double>(skater_up.y) * height;
-    const double up_z = static_cast<double>(skater_up.z) * height;
-    const double up_w = static_cast<double>(skater_up.w) * height;
+    const maths::X87 up_x = maths::X87(skater_up.x) * height;
+    const maths::X87 up_y = maths::X87(skater_up.y) * height;
+    const maths::X87 up_z = maths::X87(skater_up.z) * height;
+    const maths::X87 up_w = maths::X87(skater_up.w) * height;
     auto up_xf = static_cast<float>(up_x);
     auto up_zf = static_cast<float>(up_z);
     auto up_wf = static_cast<float>(up_w);
     const maths::Vec4& look_at = core::at(matrix.row, 2);
-    const double back_x = static_cast<double>(distance) * look_at.x;
-    const double back_y = static_cast<double>(distance) * look_at.y;
+    const maths::X87 back_x = maths::X87(distance) * look_at.x;
+    const maths::X87 back_y = maths::X87(distance) * look_at.y;
     const float back_z = distance * look_at.z;
     const float back_w = distance * look_at.w;
     auto step_x = static_cast<float>(back_x + up_xf);
     auto step_y = static_cast<float>(back_y + up_y);
-    const double step_z = back_z + up_z;
-    const double step_w = static_cast<double>(back_w) + up_wf;
+    const maths::X87 step_z = back_z + up_z;
+    const maths::X87 step_w = maths::X87(back_w) + up_wf;
     target.x = step_x + target.x;
     target.y = target.y + step_y;
     target.z = static_cast<float>(target.z + step_z);
@@ -462,16 +463,16 @@ void FootView::tick_frame()
     aim_at.make_unit();
     const maths::Vec4 up = core::at(matrix.row, 1);
     maths::Vec4& right = core::at(aim.row, 0);
-    right = {.x = static_cast<float>((static_cast<double>(up.y) * aim_at.z) - (static_cast<double>(up.z) * aim_at.y)),
-             .y = static_cast<float>((static_cast<double>(up.z) * aim_at.x) - (static_cast<double>(up.x) * aim_at.z)),
-             .z = static_cast<float>((static_cast<double>(up.x) * aim_at.y) - (static_cast<double>(up.y) * aim_at.x)),
+    right = {.x = static_cast<float>((maths::X87(up.y) * aim_at.z) - (maths::X87(up.z) * aim_at.y)),
+             .y = static_cast<float>((maths::X87(up.z) * aim_at.x) - (maths::X87(up.x) * aim_at.z)),
+             .z = static_cast<float>((maths::X87(up.x) * aim_at.y) - (maths::X87(up.y) * aim_at.x)),
              .w = 0.0F};
     right.make_unit();
     maths::Vec4& aim_up = core::at(aim.row, 1);
     aim_up = {
-        .x = static_cast<float>((static_cast<double>(right.z) * aim_at.y) - (static_cast<double>(right.y) * aim_at.z)),
-        .y = static_cast<float>((static_cast<double>(right.x) * aim_at.z) - (static_cast<double>(right.z) * aim_at.x)),
-        .z = static_cast<float>((static_cast<double>(right.y) * aim_at.x) - (static_cast<double>(right.x) * aim_at.y)),
+        .x = static_cast<float>((maths::X87(right.z) * aim_at.y) - (maths::X87(right.y) * aim_at.z)),
+        .y = static_cast<float>((maths::X87(right.x) * aim_at.z) - (maths::X87(right.z) * aim_at.x)),
+        .z = static_cast<float>((maths::X87(right.y) * aim_at.x) - (maths::X87(right.x) * aim_at.y)),
         .w = 0.0F};
     aim_up.make_unit();
     core::at(matrix.row, 0) = {.x = -right.x, .y = -right.y, .z = -right.z, .w = -right.w};
@@ -483,8 +484,8 @@ void FootView::tick_frame()
     core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
 
     // The collision check pulls the camera toward the point `distance` ahead of it (and the walk's offset).
-    const double ahead_x = static_cast<double>(distance) * core::at(matrix.row, 2).x;
-    const double ahead_y = static_cast<double>(distance) * core::at(matrix.row, 2).y;
+    const maths::X87 ahead_x = maths::X87(distance) * core::at(matrix.row, 2).x;
+    const maths::X87 ahead_y = maths::X87(distance) * core::at(matrix.row, 2).y;
     const float ahead_z = distance * core::at(matrix.row, 2).z;
     const float ahead_w = distance * core::at(matrix.row, 2).w;
     const maths::Vec4 clear = {.x = static_cast<float>(target.x - ahead_x), .y = static_cast<float>(target.y - ahead_y),

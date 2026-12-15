@@ -1,6 +1,7 @@
 // The motion component (GameObjects::KinematicsModule, motion.h): its life, the script's wait on it, and its simpler
 // member functions - storing positions and nodes, constant height, random links, hovering, speed, jumping.
 
+#include "base/maths/x87.h"
 #include <cstddef>
 #include <array>
 #include <algorithm>
@@ -187,16 +188,16 @@ void KinematicsModule::update_hover()
     auto period = static_cast<uint32_t>(hover_.period);
     const uint32_t in_period = static_cast<uint32_t>(game_clock()) % period;
     const int doubled = static_cast<int>(in_period * 2);
-    auto phase = static_cast<double>(doubled);
+    auto phase = maths::X87(doubled);
     if (doubled < 0) {
         phase += maths::kUnsignedWrap; // (the count taken as unsigned)
     }
-    phase = phase * static_cast<double>(maths::kPi) / static_cast<double>(hover_.period); // (pi)
-    auto offset = static_cast<float>(std::sin(phase) * static_cast<double>(hover_.height));
+    phase = phase * maths::X87(maths::kPi) / maths::X87(hover_.period); // (pi)
+    auto offset = static_cast<float>(maths::x87fn::sin(phase) * maths::X87(hover_.height));
     hover_.bob = offset;
     const float height = entity()->at_point().y;
     hover_.base = height;
-    entity()->at_point().y = static_cast<float>(static_cast<double>(offset) + height);
+    entity()->at_point().y = static_cast<float>(maths::X87(offset) + height);
 }
 
 // --- script member functions ---
@@ -249,7 +250,7 @@ bool KinematicsModule::obj_hover(script::Struct* params, script::Script* /*scrip
     params->fetch_float(kAmp, &hover_.height, 0);
     float frequency = 1.0F;
     params->fetch_float(kFreq, &frequency, 0);
-    int period = truncate(static_cast<double>(kMillisecondsPerSecond) / frequency); // (1000)
+    int period = truncate(maths::X87(kMillisecondsPerSecond) / frequency); // (1000)
     hover_.period = period;
     // (a tenth either way: period - period / 10 + Rnd(period * 2 / 10), in the original's 32-bit arithmetic)
     const int twice = static_cast<int>(static_cast<uint32_t>(period) * 20U);
@@ -274,25 +275,25 @@ bool KinematicsModule::obj_get_speed(script::Struct* params, script::Script* scr
     } else if (entity()->fetch_module(kLockObj) &&
                ((core::down_cast<PinnedObjectModule>(entity()->fetch_module(kLockObj))->lock_flags() &
                  kLockFlagLocked) != 0)) {
-        auto dx = static_cast<float>(static_cast<double>(entity()->at_point().x) - entity()->old_pos().x);
-        auto dy = static_cast<float>(static_cast<double>(entity()->at_point().y) - entity()->old_pos().y);
-        auto dz = static_cast<float>(static_cast<double>(entity()->at_point().z) - entity()->old_pos().z);
-        const double frame = frame_clock::get_slomo_frame_seconds();
+        auto dx = static_cast<float>(maths::X87(entity()->at_point().x) - entity()->old_pos().x);
+        auto dy = static_cast<float>(maths::X87(entity()->at_point().y) - entity()->old_pos().y);
+        auto dz = static_cast<float>(maths::X87(entity()->at_point().z) - entity()->old_pos().z);
+        const maths::X87 frame = frame_clock::get_slomo_frame_seconds();
         if (!(frame == 0.0)) {
-            const double moved = std::sqrt(((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy)) +
-                                           (static_cast<double>(dx) * dx));
+            const maths::X87 moved = maths::x87fn::sqrt(((maths::X87(dz) * dz) + (maths::X87(dy) * dy)) +
+                                           (maths::X87(dx) * dx));
             speed = static_cast<float>(moved / frame);
         }
     } else {
         const maths::Vec4& v = entity()->vel();
-        speed = static_cast<float>(std::sqrt(((static_cast<double>(v.x) * v.x) + (static_cast<double>(v.y) * v.y)) +
-                                             (static_cast<double>(v.z) * v.z)));
+        speed = static_cast<float>(maths::x87fn::sqrt(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) +
+                                             (maths::X87(v.z) * v.z)));
     }
     if (!params->has_bare_flag(kIps)) {
         // (inches per second to feet per second, else to miles per hour)
         const float scale =
             params->has_bare_flag(kFps) ? get_bits(0x3DAAAAAB) : get_bits(0x3D68BA2E); // 1 / 12, 1 / 17.6
-        speed = static_cast<float>(static_cast<double>(speed) * scale);
+        speed = static_cast<float>(maths::X87(speed) * scale);
     }
     script->args()->push_float("Speed", speed);
     return true;
@@ -319,7 +320,7 @@ bool KinematicsModule::obj_jump(script::Struct* params, script::Script* /*script
     if (heading) {
         // (the heading's y scales the speed up, then goes)
         jump_.has_heading = true;
-        jump_.speed = static_cast<float>(static_cast<double>(jump_.direction.y) * jump_.speed);
+        jump_.speed = static_cast<float>(maths::X87(jump_.direction.y) * jump_.speed);
         jump_.direction.y = 0.0F;
     } else {
         jump_.has_heading = false;

@@ -72,6 +72,9 @@ void apply_bindings(script::Struct* bindings);
 void use_career_roster();
 void drop_career_roster();
 void thug2_roster_in_place(bool thug2);
+// NOT ORIGINAL (round PHYS8) - the key map (its info's trick_mapping) of the skater template `skater`, or null (no roster,
+// no such skater).
+[[nodiscard]] script::Struct* skater_trick_mapping(uint32_t skater);
 // The skater chosen's name (0: no roster).
 [[nodiscard]] uint32_t current_skater();
 // The skater chosen's looks and info as one number (a CRC of write_record's part for it - appearance, face picture,

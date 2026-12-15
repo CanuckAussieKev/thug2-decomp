@@ -2,6 +2,7 @@
 // the walking sticker slap, the ground below ("uber frig"), the critical point's offset, the jump over an
 // obstruction, the wallplant and the grind. From the disassembly of 0x005264F0-0x00527BD3 and 0x00529160-0x00529CDD.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -88,7 +89,7 @@ constexpr const char* kAdjustmentFormat = "D:%s:%i: required_pos_adjustment = %g
 constexpr const char* kOffsetFormat = "D:%s:%i: m_critical_point_offset = %g, %g, %g\n";
 constexpr const char* kTrackingFormat = "Tracking%d %.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n";
 
-double get_frame_length(FootMovement* walk) { return walk->frame_length(); }
+maths::X87 get_frame_length(FootMovement* walk) { return walk->frame_length(); }
 
 } // namespace
 
@@ -99,9 +100,9 @@ void FootMovement::update_curb_float()
     maths::Vec4 ahead = facing_;
     ahead.flatten_onto_plane(floor_normal_);
     ahead.y = std::max(ahead.y, 0.0F);
-    const double length =
-        std::sqrt(((static_cast<double>(ahead.z) * ahead.z) + (static_cast<double>(ahead.x) * ahead.x)) +
-                  (static_cast<double>(ahead.y) * ahead.y));
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(ahead.z) * ahead.z) + (maths::X87(ahead.x) * ahead.x)) +
+                  (maths::X87(ahead.y) * ahead.y));
     if (length > 0.0) {
         auto inverse = static_cast<float>(kOne / length);
         ahead.x = inverse * ahead.x;
@@ -113,13 +114,13 @@ void FootMovement::update_curb_float()
     render::ProbeRay feeler;
     const maths::Vec4& pos = pos_;
     feeler.line().start = {
-        .x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) + kHalf), .z = pos.z, .w = 0.0F};
+        .x = pos.x, .y = static_cast<float>(maths::X87(pos.y) + kHalf), .z = pos.z, .w = 0.0F};
     const float reach = walk_parameter(kCurbFloatFeelerLength);
     const float reach_y = ahead.y * reach;
     const float reach_x = reach * ahead.x;
     feeler.line().end = {.x = reach_x + pos.x,
-                         .y = static_cast<float>((static_cast<double>(reach_y) + pos.y) + kHalf),
-                         .z = static_cast<float>((static_cast<double>(ahead.z) * reach) + pos.z),
+                         .y = static_cast<float>((maths::X87(reach_y) + pos.y) + kHalf),
+                         .z = static_cast<float>((maths::X87(ahead.z) * reach) + pos.z),
                          .w = 0.0F};
     if (feeler.get_hit_shape(true, false) == 0) {
         return;
@@ -130,30 +131,30 @@ void FootMovement::update_curb_float()
     const maths::Vec4 over = {.x = (ahead.x * kHalf) + feeler.contact_pos().x,
                               .y = (ahead.y * kHalf) + feeler.contact_pos().y,
                               .z = (ahead.z * kHalf) + feeler.contact_pos().z,
-                              .w = static_cast<float>((static_cast<double>(ahead.w) * kHalf) + feeler.contact_pos().w)};
+                              .w = static_cast<float>((maths::X87(ahead.w) * kHalf) + feeler.contact_pos().w)};
     feeler.line().end = over;
     feeler.line().start = over;
-    feeler.line().start.y = static_cast<float>(static_cast<double>(walk_parameter(kSnapUpHeight)) + pos.y);
+    feeler.line().start.y = static_cast<float>(maths::X87(walk_parameter(kSnapUpHeight)) + pos.y);
     if (feeler.get_hit_shape(true, false) == 0) {
         return;
     }
 
     // Its height, less the nearer it is, eased toward - unless the float is settled, there's no push and it's
     // slower than min_curb_height_adjust_vel (the original reads it through 0x0043DA70).
-    auto target = static_cast<float>((static_cast<double>(feeler.contact_pos().y) - pos.y) *
-                                     (kOne - static_cast<double>(distance)));
+    auto target = static_cast<float>((maths::X87(feeler.contact_pos().y) - pos.y) *
+                                     (kOne - maths::X87(distance)));
     float& curb = curb_.offset;
     const maths::Vec4& vel = vel_;
-    bool settled = std::fabs(curb) < kCurbStill && control_.deflection == 0.0F;
+    bool settled = maths::x87fn::fabs(curb) < kCurbStill && control_.deflection == 0.0F;
     if (settled) {
-        const double least = walk_parameter(kMinCurbHeightAdjustVel);
-        const double speed_squared = ((static_cast<double>(vel.x) * vel.x) + (static_cast<double>(vel.y) * vel.y)) +
-                                     (static_cast<double>(vel.z) * vel.z);
+        const maths::X87 least = walk_parameter(kMinCurbHeightAdjustVel);
+        const maths::X87 speed_squared = ((maths::X87(vel.x) * vel.x) + (maths::X87(vel.y) * vel.y)) +
+                                     (maths::X87(vel.z) * vel.z);
         settled = least * least > speed_squared;
     }
     if (!settled) {
-        const double rate = static_cast<double>(walk_parameter(kCurbFloatLerpUpRate)) * get_frame_length(this);
-        curb = static_cast<float>(((static_cast<double>(target) - curb) * rate) + curb);
+        const maths::X87 rate = maths::X87(walk_parameter(kCurbFloatLerpUpRate)) * get_frame_length(this);
+        curb = static_cast<float>(((maths::X87(target) - curb) * rate) + curb);
     }
     curb_.floating = true;
 }
@@ -167,14 +168,14 @@ void FootMovement::check_ceiling()
     const float height = walk_parameter(kWalkerHeight);
     float top = height;
     if (up_speed_ < 0.0F) {
-        top = static_cast<float>(static_cast<double>(height) - kFallingHead);
+        top = static_cast<float>(maths::X87(height) - kFallingHead);
     }
 
     // A feeler up from just above the feet to the head.
     render::ProbeRay feeler;
     maths::Vec4& pos = pos_;
-    feeler.line().start = {.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) + kHeadClearance), .z = pos.z, .w = pos.w};
-    feeler.line().end = {.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) + top), .z = pos.z, .w = pos.w};
+    feeler.line().start = {.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) + kHeadClearance), .z = pos.z, .w = pos.w};
+    feeler.line().end = {.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) + top), .z = pos.z, .w = pos.w};
     if (feeler.get_hit_shape(true, false) == 0) {
         return;
     }
@@ -183,8 +184,8 @@ void FootMovement::check_ceiling()
     maths::Vec4& vel = vel_;
     vel.y = up_speed_;
     const maths::Vec4& normal = feeler.surface_dir();
-    if (((static_cast<double>(normal.y) * vel.y) + (static_cast<double>(normal.z) * vel.z)) +
-            (static_cast<double>(normal.x) * vel.x) <
+    if (((maths::X87(normal.y) * vel.y) + (maths::X87(normal.z) * vel.z)) +
+            (maths::X87(normal.x) * vel.x) <
         0.0) {
         vel.flatten_onto_plane(normal);
     }
@@ -221,12 +222,12 @@ void FootMovement::check_sticker_slap()
     const maths::Vec4& facing = facing_;
     maths::Vec4& start = feeler.line().start;
     start = pos_;
-    start.y = static_cast<float>(static_cast<double>(start.y) + walk_parameter(kProbeElevation));
+    start.y = static_cast<float>(maths::X87(start.y) + walk_parameter(kProbeElevation));
     const float reach = walk_parameter(kFeelerLength);
     feeler.line().end = {.x = (reach * facing.x) + start.x,
                          .y = (reach * facing.y) + start.y,
                          .z = (reach * facing.z) + start.z,
-                         .w = static_cast<float>((static_cast<double>(reach) * facing.w) + start.w)};
+                         .w = static_cast<float>((maths::X87(reach) * facing.w) + start.w)};
     if (feeler.get_hit_shape(false, false) == 0) {
         return;
     }
@@ -236,7 +237,7 @@ void FootMovement::check_sticker_slap()
         return;
     }
     auto since_as_float = [](int then) {
-        return static_cast<float>(static_cast<double>(static_cast<uint32_t>(clock_since(then))));
+        return static_cast<float>(maths::X87(static_cast<uint32_t>(clock_since(then))));
     };
     const float since_wallplant = since_as_float(static_cast<int>(core_physics_->wallplant_time()));
     if (script::fetch_float(kDisallowRewallplant) > since_wallplant) {
@@ -256,7 +257,7 @@ void FootMovement::check_sticker_slap()
 // 0x00527080
 void FootMovement::update_ground_below()
 {
-    auto depth = static_cast<float>(static_cast<double>(script::fetch_float(kUberFrigCurrentHeight)) * kTwelve);
+    auto depth = static_cast<float>(maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kTwelve);
     const maths::Vec4& pos = pos_;
     const maths::Vec4& offset = critical_point_offset_;
 
@@ -264,20 +265,20 @@ void FootMovement::update_ground_below()
     render::ProbeRay down;
     const float y = pos.y + offset.y;
     const maths::Vec4 point = {.x = pos.x + offset.x, .y = y, .z = pos.z + offset.z, .w = pos.w + offset.w};
-    down.line().start = {.x = point.x, .y = static_cast<float>(static_cast<double>(y) + kOne), .z = point.z, .w = point.w};
-    down.line().end = {.x = point.x, .y = static_cast<float>(static_cast<double>(y) - depth), .z = point.z, .w = point.w};
+    down.line().start = {.x = point.x, .y = static_cast<float>(maths::X87(y) + kOne), .z = point.z, .w = point.w};
+    down.line().end = {.x = point.x, .y = static_cast<float>(maths::X87(y) - depth), .z = point.z, .w = point.w};
     const bool below = down.get_hit_shape(true, false) != 0;
 
     // From 12 higher (faces flagged 0x20 only): down to just under that ground, or as deep.
     render::ProbeRay shade;
     shade.set_excluded({.ignore = render::kNoFaceFlags, .require = kShadeRequireFlags});
-    shade.line().start = {.x = point.x, .y = static_cast<float>((static_cast<double>(pos.y) + offset.y) + kTwelve), .z = point.z,
+    shade.line().start = {.x = point.x, .y = static_cast<float>((maths::X87(pos.y) + offset.y) + kTwelve), .z = point.z,
                          .w = point.w};
     if (below) {
-        shade.line().end = {.x = down.contact_pos().x, .y = static_cast<float>(static_cast<double>(down.contact_pos().y) - kOne),
+        shade.line().end = {.x = down.contact_pos().x, .y = static_cast<float>(maths::X87(down.contact_pos().y) - kOne),
                            .z = down.contact_pos().z, .w = down.contact_pos().w};
     } else {
-        shade.line().end = {.x = point.x, .y = static_cast<float>(static_cast<double>(shade.line().start.y) - depth), .z = point.z,
+        shade.line().end = {.x = point.x, .y = static_cast<float>(maths::X87(shade.line().start.y) - depth), .z = point.z,
                            .w = point.w};
     }
     // The model shaded by the face hit (its vertex value).
@@ -290,7 +291,7 @@ void FootMovement::update_ground_below()
 
     if (below) {
         // The height above it (the skater state's +0x11C), the shadow on it.
-        skater_state_->set_height_above_ground(static_cast<float>(static_cast<double>(pos.y) - down.contact_pos().y));
+        skater_state_->set_height_above_ground(static_cast<float>(maths::X87(pos.y) - down.contact_pos().y));
         auto* shadow = core::down_cast<GroundShadowModule>(entity()->fetch_module(kShadow));
         shadow->change_place(&down.contact_pos());
         shadow->set_normal(&down.surface_dir());
@@ -321,8 +322,8 @@ void FootMovement::ease_critical_point_offset()
 {
     maths::Vec4& offset = critical_point_offset_;
     auto length_squared =
-        static_cast<float>(((static_cast<double>(offset.x) * offset.x) + (static_cast<double>(offset.y) * offset.y)) +
-                           (static_cast<double>(offset.z) * offset.z));
+        static_cast<float>(((maths::X87(offset.x) * offset.x) + (maths::X87(offset.y) * offset.y)) +
+                           (maths::X87(offset.z) * offset.z));
     if (length_squared == 0.0F) {
         return;
     }
@@ -332,15 +333,15 @@ void FootMovement::ease_critical_point_offset()
     }
 
     // Eased out at 1000 a second.
-    const double step = get_frame_length(this) * kOffsetEaseRate;
+    const maths::X87 step = get_frame_length(this) * kOffsetEaseRate;
     const maths::Vec4 old = offset;
-    const double length = std::sqrt(static_cast<double>(length_squared));
+    const maths::X87 length = maths::x87fn::sqrt(maths::X87(length_squared));
     if (step < length) {
-        const double scale = step / length;
-        const double kx = scale * offset.x;
-        const double ky = scale * offset.y;
-        const double kz = scale * offset.z;
-        const double kw = scale * offset.w;
+        const maths::X87 scale = step / length;
+        const maths::X87 kx = scale * offset.x;
+        const maths::X87 ky = scale * offset.y;
+        const maths::X87 kz = scale * offset.z;
+        const maths::X87 kw = scale * offset.w;
         offset.x = static_cast<float>(offset.x - kx);
         offset.y = static_cast<float>(offset.y - ky);
         offset.z = static_cast<float>(offset.z - kz);
@@ -372,8 +373,8 @@ void FootMovement::ease_critical_point_offset()
     if (push_.on) {
         const maths::Vec4 point = pos + offset;
         const maths::Vec4& normal = push_.normal;
-        const double past = (((static_cast<double>(point.z) * normal.z) + (static_cast<double>(point.y) * normal.y)) +
-                             (static_cast<double>(point.x) * normal.x)) -
+        const maths::X87 past = (((maths::X87(point.z) * normal.z) + (maths::X87(point.y) * normal.y)) +
+                             (maths::X87(point.x) * normal.x)) -
                             push_.plane_distance;
         if (past > 0.0) {
             pos -= static_cast<float>(past) * normal;
@@ -389,9 +390,9 @@ void FootMovement::plan_jump_over_obstruction()
     maths::Vec4& start = feeler.line().start;
     maths::Vec4& end = feeler.line().end;
     start = pos_;
-    start.y = static_cast<float>(static_cast<double>(start.y) + walk_parameter(kWalkerHeight));
+    start.y = static_cast<float>(maths::X87(start.y) + walk_parameter(kWalkerHeight));
     end = start;
-    end.y = static_cast<float>(static_cast<double>(end.y) + walk_parameter(kJumpObstructionCheckHeight));
+    end.y = static_cast<float>(maths::X87(end.y) + walk_parameter(kJumpObstructionCheckHeight));
     if (feeler.get_hit_shape(false, false) == 0) {
         return;
     }
@@ -400,10 +401,10 @@ void FootMovement::plan_jump_over_obstruction()
     const float height = feeler.contact_pos().y - start.y;
     const maths::Vec4& facing = facing_;
     for (maths::Vec4* v : {&start, &end}) {
-        v->x = static_cast<float>(v->x - (static_cast<double>(back) * facing.x));
-        v->y = static_cast<float>(v->y - (static_cast<double>(back) * facing.y));
-        v->z = static_cast<float>(v->z - (static_cast<double>(back) * facing.z));
-        v->w = static_cast<float>(v->w - (static_cast<double>(back) * facing.w));
+        v->x = static_cast<float>(v->x - (maths::X87(back) * facing.x));
+        v->y = static_cast<float>(v->y - (maths::X87(back) * facing.y));
+        v->z = static_cast<float>(v->z - (maths::X87(back) * facing.z));
+        v->w = static_cast<float>(v->w - (maths::X87(back) * facing.w));
     }
     if (feeler.get_hit_shape(false, false) != 0) {
         return;
@@ -411,21 +412,21 @@ void FootMovement::plan_jump_over_obstruction()
 
     // A ledge: the jump to it - the time to rise `height` at the vertical speed under gravity, and the speed back
     // toward it to cover `back` in that time.
-    const double gravity = get_gravity();
-    const double rise = up_speed_;
-    const double discriminant = (rise * rise) - ((gravity * height) + (gravity * height));
+    const maths::X87 gravity = get_gravity();
+    const maths::X87 rise = up_speed_;
+    const maths::X87 discriminant = (rise * rise) - ((gravity * height) + (gravity * height));
     if (!(discriminant > 0.0)) {
         return;
     }
-    const double inverse = kOne / gravity;
-    const double time = (rise - std::sqrt(static_cast<double>(static_cast<float>(discriminant)))) * inverse;
-    const double speed = -(back / time);
+    const maths::X87 inverse = kOne / gravity;
+    const maths::X87 time = (rise - maths::x87fn::sqrt(maths::X87(static_cast<float>(discriminant)))) * inverse;
+    const maths::X87 speed = -(back / time);
     auto speed_f = static_cast<float>(speed);
     jump_.velocity = {.x = speed_f * facing.x,
                       .y = speed_f * facing.y,
                       .z = speed_f * facing.z,
                       .w = static_cast<float>(speed * facing.w)};
-    jump_.target_height = static_cast<float>(static_cast<double>(height) + pos_.y);
+    jump_.target_height = static_cast<float>(maths::X87(height) + pos_.y);
     jump_.duration = static_cast<float>(((inverse * rise) + (inverse * rise)) - time);
 }
 
@@ -441,7 +442,7 @@ void FootMovement::try_wallplant()
         return;
     }
     auto since_as_float = [](int then) {
-        return static_cast<float>(static_cast<double>(static_cast<uint32_t>(clock_since(then))));
+        return static_cast<float>(maths::X87(static_cast<uint32_t>(clock_since(then))));
     };
     const float since_wallplant = since_as_float(static_cast<int>(core_physics_->wallplant_time()));
     if (script::fetch_float(kDisallowRewallplant) > since_wallplant) {
@@ -468,18 +469,18 @@ void FootMovement::try_wallplant()
     // Off the wall: the way pushed (or the jump's way) mirrored off it, up by the hold of X.
     maths::Vec4 direction = control_.deflection == 0.0F ? jump_.heading : control_.heading;
     const maths::Vec4& normal = contact->normal;
-    const double into =
-        ((static_cast<double>(direction.z) * normal.z) + (static_cast<double>(direction.y) * normal.y)) +
-        (static_cast<double>(direction.x) * normal.x);
+    const maths::X87 into =
+        ((maths::X87(direction.z) * normal.z) + (maths::X87(direction.y) * normal.y)) +
+        (maths::X87(direction.x) * normal.x);
     if (into < 0.0) {
         direction -= maths::operator*(static_cast<float>(into + into), normal);
     }
     const float rise = walk_parameter(kVertWallJumpSpeed);
     const float hold = walk_parameter(kHoldTimeForMaxJump);
-    const double held = static_cast<double>(static_cast<uint32_t>(pad->pos_x().get_held_millis())) / hold;
+    const maths::X87 held = maths::X87(static_cast<uint32_t>(pad->pos_x().get_held_millis())) / hold;
     const float strength = held > kOne ? kOne : static_cast<float>(held);
     const float least = walk_parameter(kMinJumpFactor);
-    up_speed_ = static_cast<float>((((kOne - static_cast<double>(least)) * strength) + least) * rise);
+    up_speed_ = static_cast<float>((((kOne - maths::X87(least)) * strength) + least) * rise);
     const float across = walk_parameter(kHorizWallJumpSpeed);
     vel_ = {.x = across * direction.x, .y = direction.y * across, .z = direction.z * across, .w = direction.w * across};
     jump_.heading = facing_;
@@ -558,9 +559,9 @@ bool FootMovement::try_grind()
     }
     render::ProbeRay feeler(&pos, &point);
     if (feeler.get_hit_shape(true, false) != 0) {
-        const double dz = static_cast<double>(point.z) - feeler.contact_pos().z;
-        const double dy = static_cast<double>(point.y) - feeler.contact_pos().y;
-        const double dx = static_cast<double>(point.x) - feeler.contact_pos().x;
+        const maths::X87 dz = maths::X87(point.z) - feeler.contact_pos().z;
+        const maths::X87 dy = maths::X87(point.y) - feeler.contact_pos().y;
+        const maths::X87 dx = maths::X87(point.x) - feeler.contact_pos().x;
         if (((dx * dx) + (dy * dy)) + (dz * dz) > kGrindClearance) {
             return false;
         }

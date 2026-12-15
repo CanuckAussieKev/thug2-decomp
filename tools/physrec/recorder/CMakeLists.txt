@@ -25,6 +25,6 @@ add_executable(physrec_fields_check physrec_fields_check.cpp physrec_fields.cpp)
 target_compile_options(physrec_fields_check PRIVATE /EHsc)
 
 # the field lists beside the DLL
-foreach(list thps3.fields thps4.fields)
+foreach(list thps3.fields thps4.fields thug2.fields)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${list} ${CMAKE_CURRENT_BINARY_DIR}/${list} COPYONLY)
 endforeach()

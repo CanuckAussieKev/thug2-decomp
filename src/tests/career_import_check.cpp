@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <span>
 #include <string>
 #include <vector>
@@ -130,7 +131,7 @@ int goal_value(const career_import::Imported& imported, const char* goal, const 
     }
     return value;
 }
-int medal_of(const career_import::Imported& imported, const char* goal)
+int medal_of(const career_import::CareerPart& imported, const char* goal)
 {
     for (const auto& [g, medal] : imported.rewarded) {
         if (g == h(goal)) {
@@ -354,6 +355,49 @@ void thps3()
     std::vector<uint8_t> untitled(file.begin() + 4, file.end());
     untitled.erase(std::remove(untitled.begin(), untitled.end(), uint8_t{0}), untitled.end());
     check(!career_import::read(spec, entry, untitled, &imported, &why), "THPS3: a file without its title refused");
+
+    // (round T3LOAD) a saved skater file (THPS3's .cas): its Career written from a skater's own part and read back, the
+    // file's title and structure through the container
+    const std::map<uint32_t, int> won_goals = {{h("foun_classic_goal_HighScore"), 0}, {h("rio_classic_goal_Competition"), 1}};
+    const script::StructPtr own_flags = script::make_struct();
+    own_flags->put_int("ported_career_open_can", 1);
+    own_flags->put_int("LEVEL_UNLOCKED_WAREHOUSE", 1);
+    script::Struct* written = script::new_struct();
+    career_import::write_one_career(spec, won_goals, own_flags.get(), 32, 32, 8, written);
+    script::Array* goal_words = nullptr;
+    script::Array* global_words = nullptr;
+    check(written->fetch_list(h("GoalFlags"), &goal_words, 0) && goal_words->extent() == 32 &&
+              goal_words->fetch_part(1 * 2) == 0x1U && goal_words->fetch_part(3 * 2) == 0x4U,
+          "THPS3 .cas: a won goal's bit, a competition's medal's bit");
+    check(written->fetch_list(h("GlobalFlags"), &global_words, 0) && global_words->extent() == 8 &&
+              global_words->fetch_part(0) == (1U << 10) && global_words->fetch_part(3) == 0U,
+          "THPS3 .cas: an own flag written, a shared one (from 100) not");
+    script::Struct* one = script::new_struct();
+    one->put_int("version_number", 1);
+    one->append_struct_ref(h("Career"), written);
+    one->append_struct_ref(h("info"), row({{"air", 7}}));
+    script::Struct* cas_top = script::new_struct();
+    cas_top->append_struct_ref(h("custom"), one);
+    const std::string cas = career_import::encode_file(spec, "Kev", cas_top, 1U << 16);
+    check(cas.size() > 4 && cas.compare(0, 4, std::string("Kev\0", 4)) == 0, "THPS3 .cas: the name typed as its title");
+    const script::StructPtr decoded = script::make_struct();
+    std::string title;
+    check(career_import::decode_file(spec, std::span(reinterpret_cast<const uint8_t*>(cas.data()), cas.size()),
+                                     decoded.get(), &title, &why) &&
+              title == "Kev",
+          "THPS3 .cas: the file read back (" + why + ")");
+    script::Struct* custom = nullptr;
+    career_import::SkaterImport part;
+    check(decoded->read_sub_struct(h("custom"), &custom, 0) && custom != nullptr, "THPS3 .cas: the custom skater in it");
+    if (custom != nullptr) {
+        career_import::read_one_skater(spec, entry, custom, &part);
+    }
+    check(part.career && part.goals_beaten == 2 && medal_of(part, "rio_classic_goal_Competition") == 1,
+          "THPS3 .cas: its goals won read back (the competition's gold)");
+    check(std::ranges::find(part.flags, h("ported_career_open_can")) != part.flags.end() &&
+              std::ranges::find(part.flags, h("LEVEL_UNLOCKED_WAREHOUSE")) == part.flags.end(),
+          "THPS3 .cas: its own flags read back, no shared one");
+    check(part.stats->fetch_int_value(h("air"), &value, 0) && value == 7, "THPS3 .cas: its stats read back");
 }
 
 void set_up()

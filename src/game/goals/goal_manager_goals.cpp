@@ -12,6 +12,7 @@
 #include "game/goals/goal_net_types.h"
 #include "game/goals/goal_names.h"
 #include "game/goals/goal_types.h"
+#include "game/goals/goal_minigame.h"
 #include "game/online/gamenet_commands.h"
 #include "game/online/gamenet_manager.h"
 #include "engine/script/cscript.h"
@@ -85,6 +86,11 @@ gsl::owner<Objective*> make_goal(script::Struct* params)
     }
     if (params->has_bare_flag(kNetFlag)) {
         return new OnlineObjective(params);
+    }
+    // NOT ORIGINAL (round T4MINI): a ported THPS4 career's minigame (THUG2's goals never carry the flag; THPS4's AddGoal
+    // 0x004EA4E0 tests it after the competition, before the other kinds) - goal_minigame.h.
+    if (MinigameObjective::is_minigame(params)) {
+        return new MinigameObjective(params);
     }
     if (params->has_bare_flag(kRaceFlag)) {
         return new RaceObjective(params);

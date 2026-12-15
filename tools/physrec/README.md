@@ -1,10 +1,11 @@
 # physrec - the physics validation
 
-Records runs in the original THPS3 / THPS4, plays their inputs again in our port of that game's career, and
+Records runs in the original THPS3 / THPS4 (and THUG2's reference build), plays their inputs again in our port of
+that game's career (THUG2's: its own free skate), and
 compares the two frame by frame: the first frame each physics value leaves the original's, and what the skater was
 doing then.
 
-- `recorder/` - the recorder: a DLL put into THPS3.exe / THPS4.exe while they run (nothing written into the game
+- `recorder/` - the recorder: a DLL put into THPS3.exe / THPS4.exe / the reference build while they run (nothing written into the game
   folder, no exe changed on disk) and the program that starts the game with it.
 - `src/devtools/physrec.h` (the game) - the replayer.
 - `compare.ts` - the comparer.
@@ -16,14 +17,25 @@ tools\physrec\build_recorder.cmd
 ```
 
 (32-bit, Visual Studio's x86 tools.) Out: `out\physrec\recorder\physrec_inject.exe`, `physrec_hook.dll` and the field
-lists `thps3.fields` / `thps4.fields`.
+lists `thps3.fields` / `thps4.fields` / `thug2.fields`.
 
 ## Recording
 
 ```
 out\physrec\recorder\physrec_inject.exe C:\Games\THPS3\THPS3.exe
 out\physrec\recorder\physrec_inject.exe C:\Games\THPS4\Game\THPS4.exe --ini my_run.ini
+out\physrec\recorder\physrec_inject.exe <a copy of THUG2's reference build's folder>\<its exe> --ini my_run.ini --at-entry
 ```
+
+THUG2's reference build needs `--at-entry`: the DLL goes in before the game's own code runs (the process started
+suspended, held at its entry point in memory), because the game makes its window and device before its main loop.
+In it the recorder, in memory only: makes the window 640 x 480 and windowed (the device's Windowed flag and size),
+not topmost and never activated, keeps the game running when it isn't the active window (its WM_ACTIVATE handler's
+minimise / pause skipped), and puts the pad's recorded state into port 0's control data after the game's own read
+(THUG2's PS2-format data, the pressures from the buttons). THUG2's main loop counts one refresh a pass and its skater's
+frame is the slow-motion factor x 1/60 s, so its runs need no clock lock (`lock_60` only paces it). `level` there is
+the level's load script (`load_bo`...): the DLL runs SetGameType freeskate + SetCurrentGameType and spawns
+`level_select_change_level` (as our `-level` does). Don't record in the game folder you play from: use a copy.
 
 The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[physrec]`:
 
@@ -64,7 +76,8 @@ columns into the pad from frame 1 on and records again as `<run>.orig-replay.phy
 Then `compare.ts <run> <run.orig-replay>`. With `replay_start=k` the replay starts at frame k (`<run>.from<k>.orig-replay`,
 with `max_frames` a part of it: a new run of the original from a spot of a long one - a wall ride, a lip trick); with
 `script=` too, the script's pad from there instead (`<run>.from<k>`). The header says `replay_of`; every run's header
-also says its `game_type` (freeskate, career...).
+also says its `game_type` (freeskate, career...) and its `skater`: the profile's name checksum, its stance and its trick
+set (the skater's trick mapping structure, key combo -> trick checksums, specials first).
 
 ### Input scripts
 
@@ -93,13 +106,17 @@ physrec_quit=1             ; close the game when the run has played
 physrec_settle=120         ; frame 0 this many skater updates after the level's start (default: the recorder's)
 physrec_autokick=1         ; the skater kicks on its own, as in the originals (0: not)
 physrec_mode=freeskate     ; freeskate: the career's skater, physics and stats in free skate; career: the career itself
+physrec_x87=               ; on / off: the game thread's x87 values at 24 / 53 bits for the run (empty: the game's own - 24)
 ```
 
 or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-settle N] [-physrec-autokick 0]
-[-physrec-mode career|freeskate] [-physrec-quit]`. The game starts the recorded level with the recorded game's skater,
+[-physrec-mode career|freeskate] [-physrec-x87 on|off] [-physrec-quit]`. A THUG2 run plays in THUG2's own free skate
+(the level as `-level` starts it, the skater the game has, the recorded stats where the profile set any). The game starts the recorded level with the recorded game's skater,
 physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_type` is `career` or `-physrec-mode
 career` asks for the career itself (its first-visit intros then play first); nothing is saved - puts the skater at the recorded first frame's position,
-speed and facing with the recorded stats, and plays the recorded pad only (your keyboard and controller do nothing
+speed and facing with the recorded stats - with the header's `skater` as the career's chosen skater and its trick set,
+whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
+written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
 
 ## Comparing

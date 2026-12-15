@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "engine/script/param_struct.h"
+#include "game/skate/career_import.h"
 
 namespace script {
 class Context;
@@ -136,6 +138,10 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 // stats' home - GetStatValue, AwardStatPoint, Rider::set_stats_from_profile, and the scripts' StatsInCareer (the
 // stats screen: classic's, which raises a stat for a point).
 [[nodiscard]] bool stats_in_career();
+// (round CAREERSHOP2) Whether `load` (a level's load script) is a career's front-end level - an entry's front_end (THPS4's
+// skate shop, where its menus run): a front end, not a level played (the new front end's Continue keeps the last level
+// played - new_frontend_data.cpp note_level_loaded).
+[[nodiscard]] bool is_front_end_level(uint32_t load);
 // (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
 // keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
 // goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
@@ -159,6 +165,9 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 void goal_won(uint32_t goal_id, int reward_points, int place = 0);
 // (round C4REPLAY) A goal already beaten won again: nothing is given (logged), it stays beaten.
 void goal_won_again(uint32_t goal_id);
+// (round T3CHEATS) A goal set won by the career's game's own career write (THPS3's SetGoal - its cheats): beaten, its
+// rewards counted given (none run), a competition's better medal kept, counted once; saved. Nothing without a career.
+void goal_set_won(uint32_t goal_id, int medal);
 
 // (rounds PROGOALS, PERSKATER) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag>
 // title="..." spendable=0|1 open_flag=<career flag> [skater_param=<goal parameter> skater_names=<global struct>]}
@@ -196,6 +205,12 @@ bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
 // the chosen one's in its place, both kept in the career's file (version 7 - `skater` and `skaters`).
 // skater_chosen: SelectCurrentSkater chose a skater - the career follows it.
 void skater_chosen();
+// (round T3LOAD) A saved skater file loaded onto the skater chosen (game/skate/career_cas_file.h): its own career
+// replaced by the file's part - with per-skater progress its goals won (rewards given, goal points per goal), its own
+// flags (shared ones kept), no cash; with per-skater stats its stats -, then saved. live_skater_part: the live skater's
+// own part for such a file - its goals won (goal -> medal), its own flags set, its stats (the career's own).
+void put_loaded_skater(const career_import::SkaterImport& part);
+void live_skater_part(std::map<uint32_t, int>* won, script::Struct* flags, script::Struct* stats);
 // AwardStatPoint gave the live skater `points`: in a career with points_to_all every other skater gets them too.
 void stat_points_given(int points);
 // The game mode changed: one without is_ported_career (`ported` false) ends an active career - at once in the front end;
@@ -374,6 +389,11 @@ bool cfunc_reset(script::Struct* params, script::Context context);      // Porte
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
 bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
+// (round T3CHEATS2) PortedCareer_UnSetGoal name=<goal> - THPS3's UnSetGoal (its ResetLevelGoals): the goal unbeaten at
+// once - its won state and its saved state dropped, the goals beaten and the career's goal points counted down by what its
+// win counted (the career's per_goal; GoalManager::revoke_every_clear's three counts) - the level not loaded again; its
+// reward record kept (won again: not given twice). Nothing without a career; false when the goal wasn't beaten.
+bool cfunc_unset_goal(script::Struct* params, script::Context context);
 bool cfunc_can_import_save(script::Struct* params, script::Context context); // PortedCareer_CanImportSave
 bool cfunc_import_save(script::Struct* params, script::Context context);     // PortedCareer_ImportSave
 bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon
@@ -382,6 +402,9 @@ bool cfunc_can_replay_goal(script::Struct* params, script::Context context);   /
 bool cfunc_pick_replay_goal(script::Struct* params, script::Context context);  // PortedCareer_PickReplayGoal
 
 bool cfunc_add_cash(script::Struct* params, script::Context context);   // PortedCareer_AddCash
+// (round T4MINI) `amount` (> 0) added to the active career's cash (PortedCareer_AddCash's): saved, the HUD's cash
+// redrawn. False without a career. THPS4's minigames pay through it (goal_minigame.h).
+bool add_cash(int amount);
 bool cfunc_get_cash(script::Struct* params, script::Context context);   // PortedCareer_GetCash
 bool cfunc_spend_cash(script::Struct* params, script::Context context); // PortedCareer_SpendCash
 // (round PROGOALS) PortedCareer_CountWonGoal: a won goal of a tier that pays no spendable points counted - the total

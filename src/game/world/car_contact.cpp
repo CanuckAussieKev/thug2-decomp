@@ -1,6 +1,7 @@
 // NOT ORIGINAL (round T3CARS) - a THPS3 vehicle meeting the skater: see car_contact.h. From THPS3.exe's 0x00484C00,
 // 0x0048AB90 and 0x004AA4E0.
 
+#include "base/maths/x87.h"
 #include "game/world/car_contact.h"
 
 #include <algorithm>
@@ -124,7 +125,7 @@ void CarContactModule::configure_from_data(script::Struct* params)
     const float dx = box_max_.x - box_min_.x;
     const float dy = box_max_.y - box_min_.y;
     const float dz = box_max_.z - box_min_.z;
-    radius_ = 0.5F * std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    radius_ = 0.5F * maths::x87fn::sqrt((dx * dx) + (dy * dy) + (dz * dz));
 }
 
 void CarContactModule::tick_frame()
@@ -133,7 +134,7 @@ void CarContactModule::tick_frame()
     const maths::Vec4& pos = car->at_point();
     // (0x00484C00: the move since the last frame over the frame's length)
     maths::Vec4 velocity{.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 0.0F};
-    const double frame = frame_clock::get_slomo_frame_seconds();
+    const maths::X87 frame = frame_clock::get_slomo_frame_seconds();
     if (moved_ && frame > 0.0) {
         const auto inverse = static_cast<float>(1.0 / frame);
         velocity = {.x = (pos.x - last_pos_.x) * inverse,
@@ -161,12 +162,12 @@ void CarContactModule::tick_frame()
         // (0x0048AB90) far apart: no test
         maths::Vec4 offset = skater->at_point();
         offset -= pos;
-        if (std::sqrt(dot3(offset, offset)) > 2.0F * (radius_ + kSkaterRadius)) {
+        if (maths::x87fn::sqrt(dot3(offset, offset)) > 2.0F * (radius_ + kSkaterRadius)) {
             continue;
         }
         // The point: 6 towards the vehicle (horizontally), 36 up; the segment along the skater's up axis.
         maths::Vec4 towards{.x = -offset.x, .y = 0.0F, .z = -offset.z, .w = 0.0F};
-        const float across = std::sqrt(dot3(towards, towards));
+        const float across = maths::x87fn::sqrt(dot3(towards, towards));
         if (across > 0.0F) {
             towards *= kTowards / across;
         }
@@ -223,11 +224,11 @@ void CarContactModule::hit(GameEntity* skater, const maths::Vec4& velocity) cons
                      .y = 0.0F,
                      .z = skater->at_point().z - car->at_point().z,
                      .w = 0.0F};
-    const float across = std::sqrt(dot3(away, away));
+    const float across = maths::x87fn::sqrt(dot3(away, away));
     if (across > 0.0F) {
         away *= 1.0F / across;
     }
-    float speed = std::sqrt(dot3(velocity, velocity));
+    float speed = maths::x87fn::sqrt(dot3(velocity, velocity));
     skater->at_point().y += kLift;
     maths::Vec4& vel = skater->vel();
     uint32_t event = kFlailLeft;
@@ -249,7 +250,7 @@ void CarContactModule::hit(GameEntity* skater, const maths::Vec4& velocity) cons
     maths::Mat4& facing = skater->basis_frame();
     maths::Vec4 at = vel;
     at.w = 0.0F;
-    const float length = std::sqrt(dot3(at, at));
+    const float length = maths::x87fn::sqrt(dot3(at, at));
     if (length > 0.0F) {
         at *= 1.0F / length;
         const maths::Vec4& up = facing.row[1];

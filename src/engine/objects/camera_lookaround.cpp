@@ -1,6 +1,7 @@
 // The CameraLookAround component (GameObjects::FreeLookModule): see camera_lookaround.h. From the
 // disassembly of 0x004E3F60-0x004E4336 (0x004E3FA0 isn't a Ghidra function).
 
+#include "base/maths/x87.h"
 #include "engine/objects/camera_lookaround.h"
 
 #include <cmath>
@@ -43,7 +44,7 @@ constexpr float kEase = 3.75F;                    // 0x0064B2C0
 
 // Where an angle eases to and the frame's share of the way.
 struct EaseStep {
-    double target{};
+    maths::X87 target{};
     float frame{};
 };
 
@@ -52,10 +53,10 @@ void get_ease(float& angle, EaseStep ease_step)
 {
     const auto target = ease_step.target;
     const auto frame = ease_step.frame;
-    const double difference = target - angle;
+    const maths::X87 difference = target - angle;
     auto rounded = static_cast<float>(difference);
-    if (std::fabs(difference) > kNear) {
-        angle = static_cast<float>((static_cast<double>(rounded) * frame * kEase) + angle);
+    if (maths::x87fn::fabs(difference) > kNear) {
+        angle = static_cast<float>((maths::X87(rounded) * frame * kEase) + angle);
     } else {
         angle = static_cast<float>(target);
     }
@@ -99,9 +100,9 @@ void FreeLookModule::turn_to(LookTurn look_turn)
     turning_ = true;
     target_tilt_ = tilt;
     if (time > 0.0F) {
-        const double inverse = 1.0 / time;
-        heading_rate_ = static_cast<float>((static_cast<double>(heading) - heading_) * inverse);
-        tilt_rate_ = static_cast<float>((static_cast<double>(tilt) - lean_angle_) * inverse);
+        const maths::X87 inverse = 1.0 / time;
+        heading_rate_ = static_cast<float>((maths::X87(heading) - heading_) * inverse);
+        tilt_rate_ = static_cast<float>((maths::X87(tilt) - lean_angle_) * inverse);
     }
     seconds_remaining_ = time;
     factor_ = factor;
@@ -135,16 +136,16 @@ void FreeLookModule::tick_frame()
         get_ease(heading_, {.target = in.heading, .frame = frame});
     } else if (!locked_ && !turning_) {
         const float stick_y = core::at(pad->scaled_stick(), 1);
-        const double tilt = static_cast<double>(stick_y) * (stick_y < 0.0F ? kUpScale : kDownScale) * kTiltScale;
+        const maths::X87 tilt = maths::X87(stick_y) * (stick_y < 0.0F ? kUpScale : kDownScale) * kTiltScale;
         get_ease(lean_angle_, {.target = tilt, .frame = frame});
-        const double heading = static_cast<double>(core::at(pad->scaled_stick(), 0)) * kHeadingScale;
+        const maths::X87 heading = maths::X87(core::at(pad->scaled_stick(), 0)) * kHeadingScale;
         get_ease(heading_, {.target = heading, .frame = frame});
     }
     auto step = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     if (turning_ && seconds_remaining_ > 0.0F) {
         if (seconds_remaining_ > step) {
-            heading_ = static_cast<float>((static_cast<double>(step) * heading_rate_) + heading_);
-            lean_angle_ = static_cast<float>((static_cast<double>(step) * tilt_rate_) + lean_angle_);
+            heading_ = static_cast<float>((maths::X87(step) * heading_rate_) + heading_);
+            lean_angle_ = static_cast<float>((maths::X87(step) * tilt_rate_) + lean_angle_);
             seconds_remaining_ = seconds_remaining_ - step;
         } else {
             heading_ = target_heading_;

@@ -1,5 +1,6 @@
 // NOT ORIGINAL (round CAREERPHYSICS) - a ported career's skater physics (game/rider/career_physics.h).
 
+#include "base/maths/x87.h"
 #include "game/rider/career_physics.h"
 
 #include <array>
@@ -16,6 +17,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
+#include "game/skate/career_cheats.h"
 #include "game/skate/skate_module.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
@@ -84,6 +86,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "wait_whole_ms",
     "ground_step_runs_on",
     "renderware_collision",
+    "ground_kept_at_contact",
+    "uber_frig_straight_back",
 }};
 
 struct Profile {
@@ -117,6 +121,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
+    // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
+    // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
@@ -186,6 +192,10 @@ float cheat_frame_length(float length, bool in_air)
     // (the flag's bit read as the source games' skater did - 0x004B5310 / 0x004DCA80 -, not is_code_on, which also
     // marks a net game's cheat flag)
     const auto on = [career](uint32_t cheat) {
+        // (round T3CHEATS: a career that owns its cheats decides - its own flag, career_cheats.h)
+        if (bool career_on = false; career_cheats::career_decides(cheat, &career_on)) {
+            return career_on;
+        }
         const int flag = script::fetch_int_value(cheat);
         return flag > 0 && career != nullptr && career->get_global_flag(flag);
     };
@@ -280,12 +290,33 @@ script::Struct* stat_range(uint32_t name)
     return nullptr;
 }
 
-double scaled(objects::GameEntity* skater, uint32_t name)
+maths::X87 scaled(objects::GameEntity* skater, uint32_t name)
 {
     if (script::Struct* range = stat_range(name)) {
         return core::down_cast<objects::Rider>(skater)->get_scaled_value(range);
     }
     return fetch_float(name);
+}
+
+bool source_cheat_on(SourceCheat cheat)
+{
+    static constexpr std::array<uint32_t, 4> kNames = {
+        0x9BC667B5U, // CHEAT_SNOWBOARD
+        0xF80B91B5U, // CHEAT_GIANT
+        0x406E5A16U, // CHEAT_KID
+        0xCA459091U, // CHEAT_FIRST_PERSON
+    };
+    return career_cheats::cheat_on(core::at(kNames, static_cast<size_t>(cheat)));
+}
+
+float source_cheat_draw_scale()
+{
+    constexpr float kGiantScale = 2.0F; // (0x004A7930: the scale doubled)
+    constexpr float kKidScale = 0.3F;   // (0x0058EA30)
+    if (source_cheat_on(SourceCheat::kGiant)) {
+        return kGiantScale;
+    }
+    return source_cheat_on(SourceCheat::kKid) ? kKidScale : 1.0F;
 }
 
 } // namespace skater::career_physics

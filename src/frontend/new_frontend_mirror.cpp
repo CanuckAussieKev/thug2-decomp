@@ -513,6 +513,10 @@ Row item_row(const MenuRead& read, size_t item_index, const std::vector<std::str
         row.value += (row.value.empty() ? "" : " \xC2\xB7 ") +
                      std::string(item.checkbox != 0 ? text_tools::kOn : text_tools::kOff);
     }
+    // (round CAREERSHOP: a bought item - the source's own mark, ItemRead::owned_ - says so after its price)
+    if (item.owned_) {
+        row.value += (row.value.empty() ? "" : " \xC2\xB7 ") + std::string(text_tools::kOwned);
+    }
     row.adjustable = item.adjustable;
     if (item.slider_at_ >= 0.0F) {
         add_slider(read, item, item_index, row);
@@ -721,6 +725,7 @@ void build_skaters(const MenuRead& read, View& view)
 {
     view.kind = Kind::kSkaters;
     view.horizontal = true;
+    view.load_skater_hint_ = read.load_skater_;
     for (size_t i = 0; i < read.items.size(); ++i) {
         const ItemRead& item = core::at(read.items, i);
         Row row;

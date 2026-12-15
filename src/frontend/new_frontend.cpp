@@ -1120,12 +1120,14 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         }
         out.goals.push_back(std::move(goal));
     }
-    // (round B17FIX) The career's count, as the skater select's: its levels' goals and the skater's own goal of a tier
-    // each skater has his own of (THPS4's TOTAL GOALS n / 190 - its levels' 21 each and the skater's pro challenge); a
-    // level's row stays the level's own count (THPS4's num_goals).
-    if (career.pro_challenge.has) {
-        ++out.total;
-        out.won += career.pro_challenge.done ? 1 : 0;
+    // (round T4MINI2) The career's count is the engine's one count (ported_career progress_of, as the skater select's and
+    // PortedCareer_GetGoalTotal): with one career for all skaters every goal of every level, each pro's own challenge
+    // among them (THPS4's TOTAL GOALS n / 190); a level's row stays the level's own count (THPS4's num_goals).
+    for (const ported_career::SkaterProgress& one : career.skaters) {
+        if (one.current) {
+            out.won = one.goals_won;
+            out.total = one.goals_total;
+        }
     }
     mirror::View view = mirror::get_goals(out);
     view.key = list.key;
@@ -2250,7 +2252,10 @@ void update_style(float dt)
     }
     style::advance(dt);
     const char* skin = nullptr;
-    script::Struct* entry = ported_career::shown_entry();
+    // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever career
+    // state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's skin)
+    const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
+    script::Struct* entry = main_menu ? nullptr : ported_career::shown_entry();
     if (entry != nullptr) {
         entry->fetch_text(name_hash("skin"), &skin, 0);
     }
@@ -2375,6 +2380,10 @@ paint::Extras pause_extras()
 std::string continue_level_name()
 {
     if (new_frontend_state().saved_.last_level_.empty() || !new_frontend_state().catalogue_ok_) {
+        return {};
+    }
+    // (round CAREERSHOP2: a career's front-end level kept by a build from before - no level played)
+    if (ported_career::is_front_end_level(name_hash(new_frontend_state().saved_.last_level_.c_str()))) {
         return {};
     }
     const std::optional<LevelPlace> place = new_frontend_state().catalogue_.get_find(new_frontend_state().saved_.last_level_);

@@ -378,11 +378,13 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     // The panel: the stats as a mono table with bars, the name over it, the kicker.
     const float left = panel + 40.0F;
     const float right = 1232.0F;
+    // (round T3LOAD: Load Skater only when the screen takes it - its pad_option; a ported career's is its game's, or none)
+    std::vector<std::string> hints = {text_tools::kHintSkater, text_tools::kHintAccept, text_tools::kHintBack};
+    if (v.load_skater_hint_) {
+        hints.emplace_back(text_tools::kHintLoadSkater);
+    }
     float bottom =
-        get_hints(
-            ctx, {text_tools::kHintSkater, text_tools::kHintAccept, text_tools::kHintBack, text_tools::kHintLoadSkater},
-            {.left = kColumnLeft, .right = kColumnRight}, kPanelHintsBottom) -
-        kSkaterHintsLift;
+        get_hints(ctx, hints, {.left = kColumnLeft, .right = kColumnRight}, kPanelHintsBottom) - kSkaterHintsLift;
     Style label = mono12(kMuted, false);
     label.css = kLabelTextSize;
     Style number = mono12(kPaper, false);

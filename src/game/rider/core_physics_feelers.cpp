@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -132,8 +133,8 @@ bool SkaterPhysicsModule::Feelers::probe_touches_zone(render::FaceFlag ignore, r
         return true;
     } else {
         // Neither: skatable unless steeper than Wall_Non_Skatable_Angle (its sine above the normal's y).
-        const double limit =
-            std::sin(static_cast<double>(skater::career_physics::fetch_float(kWallNonSkatableAngle)) * kRadiansPerDegree);
+        const maths::X87 limit =
+            maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kWallNonSkatableAngle)) * kRadiansPerDegree);
         skatable = !(limit > normal_y);
     }
     hit_skatable = skatable ? 1 : 0;
@@ -183,10 +184,10 @@ bool SkaterPhysicsModule::can_grind_rail(const void* rail, const void* /*unused*
             const maths::Vec4 d3 = between(node, last_previous);
             last_previous = rail_.node->last_value();
             const maths::Vec4 d4 = between(node->last_value(), last_previous);
-            new_rail = std::fabs(length_unrounded(d1)) > kRailEndDistance &&
-                       std::fabs(length_unrounded(d2)) > kRailEndDistance &&
-                       std::fabs(length_unrounded(d3)) > kRailEndDistance &&
-                       std::fabs(length_unrounded(d4)) > kRailEndDistance;
+            new_rail = maths::x87fn::fabs(length_unrounded(d1)) > kRailEndDistance &&
+                       maths::x87fn::fabs(length_unrounded(d2)) > kRailEndDistance &&
+                       maths::x87fn::fabs(length_unrounded(d3)) > kRailEndDistance &&
+                       maths::x87fn::fabs(length_unrounded(d4)) > kRailEndDistance;
         }
     }
     if (new_rail) {
@@ -219,7 +220,7 @@ int SkaterPhysicsModule::near_ground(script::Struct* params, script::Script* /*s
     const objects::GameEntity* object = object_of(this);
     const maths::Vec4& side = core::at(object->basis_frame().row, 0);
     const maths::Vec4& position = object->at_point();
-    const double x = static_cast<double>(side.x) * kNearGroundReach; // (left unrounded)
+    const maths::X87 x = maths::X87(side.x) * kNearGroundReach; // (left unrounded)
     const float y = side.y * kNearGroundReach;
     const float z = side.z * kNearGroundReach;
     const float w = side.w * kNearGroundReach;
@@ -261,7 +262,7 @@ int SkaterPhysicsModule::skate_in_able(script::Struct* params, script::Script* /
         end = entity()->at_point();
         end.y = end.y - down;
         const maths::Vec4& up = core::at(entity()->basis_frame().row, 1);
-        start.x = static_cast<float>(end.x - (static_cast<double>(back) * up.x));
+        start.x = static_cast<float>(end.x - (maths::X87(back) * up.x));
         start.y = end.y - (back * up.y);
         start.z = end.z - (back * up.z);
         start.w = end.w - (back * up.w);
@@ -270,7 +271,7 @@ int SkaterPhysicsModule::skate_in_able(script::Struct* params, script::Script* /
             down = tuning_float_lookup(kLipExtraDownOffset, object);
             const maths::Vec4& position = entity()->at_point();
             const maths::Vec4& up2 = core::at(entity()->basis_frame().row, 1);
-            start.x = static_cast<float>(position.x - (static_cast<double>(back) * up2.x));
+            start.x = static_cast<float>(position.x - (maths::X87(back) * up2.x));
             start.y = position.y - (back * up2.y);
             start.z = position.z - (back * up2.z);
             start.w = position.w - (back * up2.w);
@@ -287,14 +288,14 @@ int SkaterPhysicsModule::skate_in_able(script::Struct* params, script::Script* /
     const maths::Vec4& side = core::at(entity()->basis_frame().row, 0);
     const maths::Vec4& position = entity()->at_point();
     maths::Vec4 near_side;
-    near_side.x = static_cast<float>((static_cast<double>(across) * side.x) + position.x);
-    near_side.y = static_cast<float>((static_cast<double>(across) * side.y) + position.y);
+    near_side.x = static_cast<float>((maths::X87(across) * side.x) + position.x);
+    near_side.y = static_cast<float>((maths::X87(across) * side.y) + position.y);
     near_side.z = (across * side.z) + position.z;
     near_side.w = (across * side.w) + position.w;
     const float down = tuning_float_lookup(kDownOffset, object);
     near_side.y = near_side.y - down;
     const maths::Vec4& side2 = core::at(entity()->basis_frame().row, 0);
-    const double twice = static_cast<double>(across) + across;
+    const maths::X87 twice = maths::X87(across) + across;
     maths::Vec4 far_side;
     far_side.x = static_cast<float>(near_side.x - (twice * side2.x));
     far_side.y = near_side.y - static_cast<float>(twice * side2.y);
@@ -443,7 +444,7 @@ void SkaterPhysicsModule::find_nearest_wall_side()
     for (const auto& side : kSides) {
         const maths::Vec4& row = side.axis == kAxisX ? core::at(entity()->basis_frame().row, 0) : core::at(entity()->basis_frame().row, 2);
         const maths::Vec4& start = feeler.line().start;
-        const double distance = side.distance;
+        const maths::X87 distance = side.distance;
         maths::Vec4& end = feeler.line().end;
         end.x = static_cast<float>((distance * row.x) + start.x);
         end.y = static_cast<float>((distance * row.y) + start.y);
@@ -493,7 +494,7 @@ void SkaterPhysicsModule::check_side_feelers()
     side_.nearest = 1.0F;
     // The feelers start at the side collision height up the skater.
     const objects::GameEntity* object = object_of(this);
-    const double height = skater::career_physics::fetch_float(kSideCollideHeight);
+    const maths::X87 height = skater::career_physics::fetch_float(kSideCollideHeight);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4& position = entity()->at_point();
     maths::Vec4 base;
@@ -505,11 +506,11 @@ void SkaterPhysicsModule::check_side_feelers()
     // Sides 0 and 1: along the side row and back; 2 and 3: along the forward row and back.
     for (uint32_t side = 0; side < 4; ++side) {
         const maths::Vec4& row = side < 2 ? core::at(entity()->basis_frame().row, 0) : core::at(entity()->basis_frame().row, 2);
-        const double reach = side_.reach;
+        const maths::X87 reach = side_.reach;
         auto x = static_cast<float>(reach * row.x);
         auto y = static_cast<float>(reach * row.y);
         auto z = static_cast<float>(reach * row.z);
-        const double w = reach * row.w; // (left unrounded)
+        const maths::X87 w = reach * row.w; // (left unrounded)
         maths::Vec4 end;
         if (side % 2 == 0) {
             end.x = x + base.x;
@@ -539,8 +540,8 @@ void SkaterPhysicsModule::check_side_feelers()
     object = object_of(this);
     const maths::Vec4& forward = core::at(object->basis_frame().row, 2);
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
-    const double into = (static_cast<double>(forward.z) * normal.z) + (static_cast<double>(forward.y) * normal.y) +
-                        (static_cast<double>(forward.x) * normal.x);
+    const maths::X87 into = (maths::X87(forward.z) * normal.z) + (maths::X87(forward.y) * normal.y) +
+                        (maths::X87(forward.x) * normal.x);
     if (!(into < 0.0)) {
         return;
     }
@@ -548,9 +549,9 @@ void SkaterPhysicsModule::check_side_feelers()
     along.align_to_plane(normal);
     auto angle = static_cast<float>(
         maths::get_turn_around_axis(core::at(entity()->basis_frame().row, 2), along, core::at(entity()->basis_frame().row, 1)));
-    const double turn = static_cast<double>(maths::get_sign(angle)) * side_.turn * frame_.length;
+    const maths::X87 turn = maths::X87(maths::get_sign(angle)) * side_.turn * frame_.length;
     auto step = static_cast<float>(turn);
-    if (std::fabs(static_cast<double>(angle)) < std::fabs(turn)) {
+    if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
         step = angle;
     }
     entity()->basis_frame().yaw_locally(step);

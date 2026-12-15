@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include <cstdint>
 #include <array>
 
@@ -696,7 +697,7 @@ public:
     // 0x004FF470: the gravity: Physics_... 0xFAA40754 over the script value 0xC31CA696 (in vert air or an acid
     // drop: 0x441C38A0); the moon cheat (0x9C8C6DF1: its global flag set, 0x007CE4FD) times 0x0EC128F0; while
     // falling, times the script value 0xBE33A41E when that's set. Returned unrounded when multiplied last.
-    double get_gravity();
+    maths::X87 get_gravity();
     // 0x004FF590 (RET 4): `velocity` made to point along the facing (or against it, when it was going backwards),
     // keeping its length - unless it's barely moving.
     void get_along_facing(maths::Vec4* velocity);
@@ -1133,7 +1134,7 @@ private:
     bool feel_ahead(script::Struct* params, render::ProbeRay& feeler, bool raise) const;
     // (core_physics_acid_drop.cpp)
     bool walking_state(objects::RiderPoseState::PhysicsMode state);
-    double fall_time(float height, float upward);
+    maths::X87 fall_time(float height, float upward);
     bool find_transfer_target(maths::Vec4* look, maths::Vec4* normal, bool* hip,
                           VertTarget* target, bool* object_hit, TransferKinds kinds = TransferKinds::kAny);
     // NOT ORIGINAL (round PHYS4) - a career whose game had its own spine transfer (career_physics.h kSpineLean, THPS4:
@@ -1145,7 +1146,7 @@ private:
     // NOT ORIGINAL (round PHYS4) - the same game's flight time to the skater's own height at upward speed `upward`
     // (THPS4.exe 0x004B93A0): the fall stepped frame by frame from 0.000001 up until at or below it, less two frames,
     // at least 0.1 s - not THUG2's closed form.
-    double source_spine_time(float upward);
+    maths::X87 source_spine_time(float upward);
     // (core_physics_turning.cpp)
     void turn_matrices(float angle);
     // (core_physics_wallplant.cpp)

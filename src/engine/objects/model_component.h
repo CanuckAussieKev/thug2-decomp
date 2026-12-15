@@ -166,6 +166,8 @@ public:
     std::array<ModelSpinAxis, 3>& twist_rate() { return twist_rate_; }
     [[nodiscard]] const std::array<ModelSpinAxis, 3>& twist_rate() const { return twist_rate_; }
     void set_flip(bool value) { flip_ = value; }
+    // NOT ORIGINAL (round T3CHEATS2): draw_scale_
+    void set_draw_scale(float scale) { draw_scale_ = scale; }
     void set_shift(const maths::Vec4& value) { shift_ = value; }
     std::unique_ptr<render::RenderModel>& mesh_instance() { return mesh_instance_; }
     [[nodiscard]] const std::unique_ptr<render::RenderModel>& mesh_instance() const { return mesh_instance_; }
@@ -204,6 +206,9 @@ private:
     bool sector_model_{false};           // +0x235 init_from_sector's
     // NOT ORIGINAL (round BATCH12): Obj_SetGroundOffset's - the model drawn this far along the object's up axis.
     float ground_offset_{0.0F};
+    // NOT ORIGINAL (round T3CHEATS2): the model drawn this many times its size about the object's position (1: as it is) -
+    // set_draw_scale; a source game's size cheats (THPS3's Giant / Kid).
+    float draw_scale_{1.0F};
 };
 
 // NOT ORIGINAL (round BATCH12) - the model component's members the original hasn't, as member-function symbols:

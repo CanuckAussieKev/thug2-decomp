@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include "base/core/api.h"
 
 namespace maths {
@@ -92,19 +93,19 @@ Vec4 cross_vec(const Vec4& a, const Vec4& b);
 // v times 1 / divisor (all four components).
 Vec4 operator/(const Vec4& v, float divisor);
 // 0x00423680: the distance between two points (x, y, z: z, x, then y squared and added; unrounded).
-double get_distance(const Vec4& a, const Vec4& b);
+maths::X87 get_distance(const Vec4& a, const Vec4& b);
 // Whether a and b are more than `degrees` apart (false if either is shorter than 0.5).
 bool is_angle_beyond(const Vec4& a, const Vec4& b, float degrees);
 
 // 0x0041A820 (cdecl): the squared distance between the points a and b (x87: (dx * dx + dz * dz) + dy * dy, not
 // rounded to float).
-double get_distance_squared(const Vec4& a, const Vec4& b);
+maths::X87 get_distance_squared(const Vec4& a, const Vec4& b);
 
 // The angle between a and b in degrees (0 to 180; a zero vector counts as itself).
-double read_turn_angle(const Vec4& a, const Vec4& b);
+maths::X87 read_turn_angle(const Vec4& a, const Vec4& b);
 // The angle in radians (-pi to pi) from a to b seen along `axis`: both projected onto the plane across it,
 // negative when b is clockwise of a.
-double get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis);
+maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis);
 
 // A pair of points. Name not confirmed yet: only its constructor (0x00402600) has been seen so far.
 struct Seg {
@@ -122,7 +123,7 @@ struct Seg {
     // start + s * (end - start) on this segment and other.start + t * (other.end - other.start) on the other;
     // s and t (both in [0, 1]) are written out when the pointers are given. Returned as double: the original
     // leaves it in ST0 unrounded and some callers compare it before storing (ours is computed in floats).
-    double distance_sqr_to_line(const Seg& other, float* s_out = nullptr, float* t_out = nullptr) const;
+    maths::X87 distance_sqr_to_line(const Seg& other, float* s_out = nullptr, float* t_out = nullptr) const;
 };
 
 // Closest points between lines `a` and `b`: point_a = a.start + s * (a.end - a.start), point_b likewise with

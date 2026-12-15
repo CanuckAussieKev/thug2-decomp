@@ -24,6 +24,7 @@
 #include "base/maths/mat4.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "devtools/automation.h"
 #include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
@@ -33,6 +34,7 @@
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/script/cscript.h"
+#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "engine/sys/stopwatch.h"
@@ -44,6 +46,7 @@
 #include "game/rider/rider.h"
 #include "game/rider/rider_stat_overrides.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_profile.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
@@ -95,6 +98,10 @@ struct Recording {
     std::string level;
     std::string game_type; // the recorder's game type when the run began (freeskate, career...; "" before it said)
     int settle_frames = -1; // the recorder's: skater updates in the level before frame 0 (-1: not said - a hotkey run)
+    // (round PHYS8) the header's "skater": the recorded game's skater - its profile's name (0: not said - a run from
+    // before the recorder wrote it) and its trick set, key combo -> trick, in the order the game's structure held them
+    uint32_t skater = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> trick_set;
     std::vector<std::string> columns;
     std::map<std::string, int> column;
     std::vector<std::vector<std::string>> rows;
@@ -121,6 +128,11 @@ struct Recording {
 struct State {
     Phase phase = Phase::kOff;
     bool free_skate = true; // the run played in free skate with the career's skater (else in the career itself)
+    // (round PHYS9) a run of THUG2's reference build: played in THUG2's own free skate - no career, the skater the game
+    // has (its stats put as recorded) - and the game thread's x87 precision as physrec_x87 says (on: 24 bits, off: the
+    // decompiled code's 53; empty: the game's own rule)
+    bool thug2 = false;
+    std::string x87;
     DtMode dt = DtMode::kOriginal;
     double segment_seconds = 0.0;
     bool quit_at_end = false;
@@ -202,6 +214,33 @@ std::string header_text(const std::string& header, const char* key)
     return header.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
+// (round PHYS8) The header's "skater":{"name":"0x..","goofy":n,"trick_mapping":{"0x<key>":"0x<trick>",...}} (the
+// recorder's skater_json): the name and the trick set.
+void read_skater(const std::string& header, Recording* run)
+{
+    const size_t at = header.find("\"skater\":{");
+    if (at == std::string::npos) {
+        return;
+    }
+    run->skater = static_cast<uint32_t>(std::strtoul(header_text(header.substr(at), "name").c_str(), nullptr, 16));
+    const size_t mapping = header.find("\"trick_mapping\":{", at);
+    if (mapping == std::string::npos) {
+        return;
+    }
+    const size_t end = header.find('}', mapping);
+    for (size_t pos = header.find('"', mapping + std::strlen("\"trick_mapping\":{")); pos != std::string::npos && pos < end;) {
+        char* next = nullptr;
+        const auto key = static_cast<uint32_t>(std::strtoul(header.c_str() + pos + 1, &next, 16));
+        const size_t value_at = header.find('"', header.find(':', pos));
+        if (value_at == std::string::npos || value_at > end) {
+            break;
+        }
+        const auto trick = static_cast<uint32_t>(std::strtoul(header.c_str() + value_at + 1, nullptr, 16));
+        run->trick_set.emplace_back(key, trick);
+        pos = header.find('"', header.find('"', value_at + 1) + 1);
+    }
+}
+
 bool load(const std::string& file, Recording* run, std::string* why)
 {
     std::string text;
@@ -229,6 +268,7 @@ bool load(const std::string& file, Recording* run, std::string* why)
     run->game = header_text(core::at(lines, 1), "game");
     run->level = header_text(core::at(lines, 1), "level");
     run->game_type = header_text(core::at(lines, 1), "game_type");
+    read_skater(core::at(lines, 1), run);
     if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
         run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
     }
@@ -276,6 +316,61 @@ bool is_script(uint32_t name)
     return (symbol != nullptr) && symbol->type() == script::QbValueKind::kScriptBody;
 }
 
+// (round PHYS8) The recorded skater made the career's chosen one, with the recorded trick set (a key combo the skater's
+// key map has goes into it, any other is a special slot, in the recorded order): the run skates the skater it was
+// recorded with, whatever the career's save chose (career_profile::overlay_bindings, then the skater built from that
+// profile). A run without the header's skater keeps the save's - logged. False (no replay) when the recorded skater
+// isn't one of the career's.
+bool put_recorded_skater()
+{
+    const Recording& rec = state().run;
+    if (rec.skater == 0U) {
+        get_log("physrec: the run doesn't say its skater (recorded before the recorder wrote it) - the career's saved "
+                "skater %s plays it", script::find_checksum_name_or_unknown(career_profile::current_skater()));
+        return true;
+    }
+    const script::StructPtr record = script::make_struct();
+    const script::StructPtr given = script::make_struct();
+    const script::StructPtr mapping = script::make_struct();
+    std::vector<std::pair<uint32_t, uint32_t>> slots;
+    script::Struct* held = career_profile::skater_trick_mapping(rec.skater);
+    for (const auto& [key, trick] : rec.trick_set) {
+        uint32_t existing = 0;
+        if (held != nullptr && held->read_hash_value(key, &existing, 0)) {
+            mapping->put_name_key(checksums::Name{key}, trick);
+        } else {
+            slots.emplace_back(key, trick);
+        }
+    }
+    given->put_sub_struct(name_hash("trick_mapping"), mapping.get());
+    if (!slots.empty()) {
+        const script::ArrayPtr specials = script::make_array();
+        specials->configure_size_kind(static_cast<uint32_t>(slots.size()), script::QbValueKind::kStruct);
+        for (size_t i = 0; i < slots.size(); ++i) {
+            gsl::owner<script::Struct*> slot = script::new_struct();
+            slot->put_name_key(checksums::Name{name_hash("trickslot")}, core::at(slots, i).first);
+            slot->put_name_key(checksums::Name{name_hash("trickname")}, core::at(slots, i).second);
+            specials->set_struct(static_cast<uint32_t>(i), slot);
+        }
+        given->append_array_value(name_hash("specials"), specials.get());
+    }
+    const script::StructPtr skaters = script::make_struct();
+    skaters->put_sub_struct(rec.skater, given.get());
+    record->put_name_key(checksums::Name{name_hash("skater")}, rec.skater);
+    record->put_sub_struct(name_hash("skaters"), skaters.get());
+    const int bound = career_profile::overlay_bindings(record.get());
+    if (bound == 0 || career_profile::current_skater() != rec.skater) {
+        get_log("physrec: the recorded skater %s isn't one of the career's - no replay",
+                script::find_checksum_name_or_unknown(rec.skater));
+        state().phase = Phase::kDone;
+        return false;
+    }
+    career_profile::refresh_skater();
+    get_log("physrec: the recorded skater %s plays it (%zu key combos, %zu special slots from the recording)",
+            script::find_checksum_name_or_unknown(rec.skater), rec.trick_set.size() - slots.size(), slots.size());
+    return true;
+}
+
 void start_career()
 {
     State& run = state();
@@ -286,6 +381,20 @@ void start_career()
         level = level.substr(frontend::begin_level::kLoadPrefixLength);
     }
     const std::string load = "Load_" + level;
+    if (run.thug2) {
+        // (round PHYS9) THUG2's own: the level as -level starts it, free skate, THUG2's skater physics
+        get_log("physrec: THUG2's free skate in %s - the level as -level starts it", load.c_str());
+        if (modules::Skate* skate = modules::Skate::sole()) {
+            run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
+            skate->set_auto_eject(0, run.auto_kick);
+        }
+        std::string why;
+        if (!frontend::begin_level::read_in(load.c_str(), &why)) {
+            get_log("physrec: the level didn't start (%s) - no replay", why.c_str());
+            run.phase = Phase::kDone;
+        }
+        return;
+    }
     if (modules::Skate* skate = modules::Skate::sole()) {
         run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
         skate->set_auto_eject(0, run.auto_kick);
@@ -297,7 +406,8 @@ void start_career()
         get_log("physrec: %s's skater (career %s) in free skate, %s - begin_skater_layer, then the level as -level starts it",
                 run.run.game.c_str(), career.id, load.c_str());
         std::string why;
-        if (!ported_career::begin_skater_layer(name_hash(career.id)) || !frontend::begin_level::read_in(load.c_str(), &why)) {
+        if (!ported_career::begin_skater_layer(name_hash(career.id)) || !put_recorded_skater() ||
+            !frontend::begin_level::read_in(load.c_str(), &why)) {
             get_log("physrec: the free skate start failed (%s) - no replay", why.c_str());
             run.phase = Phase::kDone;
         }
@@ -310,6 +420,7 @@ void start_career()
     params->put_name_key(checksums::Name{name_hash("career")}, name_hash(career.id));
     script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
     params->get_clear();
+    put_recorded_skater();
     params->put_name_key(checksums::Name{name_hash("mode")}, name_hash(career.mode));
     script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
                           "change_gamemode_portedcareer");
@@ -443,7 +554,11 @@ void put_stats()
     std::array<char, 16> name = {};
     for (int i = 0; i < run.stats; ++i) {
         std::snprintf(name.data(), name.size(), "stat.%d", i);
-        rider->set_stat_override(i, static_cast<float>(run.run.value(0, name.data())));
+        const auto value = static_cast<float>(run.run.value(0, name.data()));
+        if (run.thug2 && value < 0.0F) {
+            continue; // (THUG2's recorder writes the profile's stat: -1, none - the default stats then, as ours)
+        }
+        rider->set_stat_override(i, value);
     }
 }
 
@@ -566,7 +681,7 @@ void finish(const char* why)
     if (modules::Skate* skate = modules::Skate::sole()) {
         skate->set_auto_eject(0, run.player_auto_kick);
     }
-    if (run.free_skate && !run.quit_at_end) {
+    if (run.free_skate && !run.thug2 && !run.quit_at_end) {
         ported_career::end_skater_layer(); // (THUG2's skater back; quitting, the game's end ends it)
     }
     run.phase = Phase::kDone;
@@ -621,6 +736,11 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         get_log("physrec: ours before the run: %s", state_text(skater).c_str());
         put_stats();
         put_state(skater, 0);
+        if (!run.x87.empty()) {
+            // (round PHYS9) the game thread's x87 maths at 24 bits or 53 for the run (base/maths/x87.h)
+            maths::set_x87_single(run.x87 == "on");
+            get_log("physrec: the game thread's x87 precision %s for the run", run.x87 == "on" ? "24 bits" : "53 bits");
+        }
         get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
         {
             // (the skater's components updated after its physics, in order - their kind checksums)
@@ -718,8 +838,10 @@ void prepare()
         return;
     }
     Career career{};
-    if (!career_of(run.run.game, &career)) {
-        get_log("physrec: %s was recorded in \"%s\" - only THPS3 / THPS4 recordings are replayed", run.file.c_str(),
+    run.thug2 = run.run.game == "THUG2";
+    run.x87 = option("physrec-x87", "physrec_x87");
+    if (!run.thug2 && !career_of(run.run.game, &career)) {
+        get_log("physrec: %s was recorded in \"%s\" - only THUG2 / THPS3 / THPS4 recordings are replayed", run.file.c_str(),
                 run.run.game.c_str());
         return;
     }
@@ -731,6 +853,11 @@ void prepare()
     run.settle_frames = !settle.empty()              ? std::atoi(settle.c_str())
                         : run.run.settle_frames >= 0 ? run.run.settle_frames
                                                      : kLevelSettleFrames;
+    if (run.thug2 && settle.empty() && run.run.settle_frames >= 0) {
+        // (round PHYS9: THUG2's recorder takes the level as up at the first skater update after the load's pause - one
+        // update before the one that puts the skater at the level's start, which ours waits for)
+        --run.settle_frames;
+    }
     run.settle_frames = std::max(run.settle_frames, 1);
     for (run.stats = 0; run.stats < kStatCount; ++run.stats) {
         if (!run.run.has(("stat." + std::to_string(run.stats)).c_str())) {

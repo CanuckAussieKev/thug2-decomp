@@ -1,5 +1,6 @@
 // The skater's core physics component: the wall ride state's update.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -50,8 +51,8 @@ void add_scaled(maths::Vec4& to, const maths::Vec4& normal, float scale)
 {
     const float z = normal.z * scale;
     const float w = normal.w * scale;
-    to.x = static_cast<float>((static_cast<double>(normal.x) * scale) + to.x);
-    to.y = static_cast<float>((static_cast<double>(normal.y) * scale) + to.y);
+    to.x = static_cast<float>((maths::X87(normal.x) * scale) + to.x);
+    to.y = static_cast<float>((maths::X87(normal.y) * scale) + to.y);
     to.z = z + to.z;
     to.w = w + to.w;
 }
@@ -111,20 +112,20 @@ void SkaterPhysicsModule::step_wall_ride()
     const float gravity = tuning_float_lookup(kWallRideGravity, object);
     {
         const float frame_length = frame_.length;
-        const double half = static_cast<double>(frame_length) * frame_length * 0.5F;
-        const double zero_half = 0.0F * half;
+        const maths::X87 half = maths::X87(frame_length) * frame_length * 0.5F;
+        const maths::X87 zero_half = 0.0F * half;
         auto zero_half_rounded = static_cast<float>(zero_half);
         auto gravity_half = static_cast<float>(half * gravity);
         auto half_rounded = static_cast<float>(half);
         const maths::Vec4& v = entity()->vel();
-        const double tx = static_cast<double>(frame_length) * v.x;
+        const maths::X87 tx = maths::X87(frame_length) * v.x;
         const float ty = frame_length * v.y;
         const float tz = frame_length * v.z;
         const float tw = frame_length * v.w;
         auto mx = static_cast<float>(tx + zero_half_rounded);
         const float my = ty + gravity_half;
-        const double mz = zero_half + tz;
-        const double mw = static_cast<double>(tw) + half_rounded;
+        const maths::X87 mz = zero_half + tz;
+        const maths::X87 mw = maths::X87(tw) + half_rounded;
         maths::Vec4& position = entity()->at_point();
         position.x = mx + position.x;
         position.y = my + position.y;
@@ -135,7 +136,7 @@ void SkaterPhysicsModule::step_wall_ride()
         position.z = carried.z + position.z;
         position.w = carried.w + position.w;
         const float tt = frame_.length;
-        const double zero_t = 0.0F * static_cast<double>(tt);
+        const maths::X87 zero_t = 0.0F * maths::X87(tt);
         const float fall = tt * gravity;
         maths::Vec4& u = entity()->vel();
         u.x = static_cast<float>(zero_t) + u.x;
@@ -146,12 +147,12 @@ void SkaterPhysicsModule::step_wall_ride()
 
     // Up the wall: the wall's level tangent (normalised) crossed with its normal.
     const maths::Vec4& wall = wall_.normal;
-    double tangent_z = wall.z;
-    double tangent_x = -static_cast<double>(wall.x);
+    maths::X87 tangent_z = wall.z;
+    maths::X87 tangent_x = -maths::X87(wall.x);
     float tangent_y = 0.0F;
-    const double tangent_length = std::sqrt((tangent_z * tangent_z) + (tangent_x * tangent_x));
+    const maths::X87 tangent_length = maths::x87fn::sqrt((tangent_z * tangent_z) + (tangent_x * tangent_x));
     if (tangent_length > 0.0) {
-        const double inverse = 1.0 / tangent_length;
+        const maths::X87 inverse = 1.0 / tangent_length;
         tangent_z *= inverse;
         tangent_y = static_cast<float>(0.0 * inverse);
         tangent_x *= inverse;
@@ -164,13 +165,13 @@ void SkaterPhysicsModule::step_wall_ride()
     // Turned towards up the wall when not heading up it enough (a turn's cosine at most).
     float turn = skater::career_physics::fetch_float(kWallRideTurnSpeed);
     const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
-    const double heading = ((static_cast<double>(up_wall.z) * facing.z) + (static_cast<double>(up_wall.y) * facing.y)) +
-                           (static_cast<double>(up_wall.x) * facing.x);
-    const bool turning = !(heading > kHeadingUp) && !(heading > 0.0 && heading > std::cos(static_cast<double>(turn)));
+    const maths::X87 heading = ((maths::X87(up_wall.z) * facing.z) + (maths::X87(up_wall.y) * facing.y)) +
+                           (maths::X87(up_wall.x) * facing.x);
+    const bool turning = !(heading > kHeadingUp) && !(heading > 0.0 && heading > maths::x87fn::cos(maths::X87(turn)));
     if (turning) {
         const maths::Vec4& right = core::at(entity()->basis_frame().row, 0);
-        const double side = ((static_cast<double>(up_wall.z) * right.z) + (static_cast<double>(up_wall.y) * right.y)) +
-                            (static_cast<double>(up_wall.x) * right.x);
+        const maths::X87 side = ((maths::X87(up_wall.z) * right.z) + (maths::X87(up_wall.y) * right.y)) +
+                            (maths::X87(up_wall.x) * right.x);
         if (side <= 0.0) {
             turn = -turn;
         }
@@ -185,9 +186,9 @@ void SkaterPhysicsModule::step_wall_ride()
         const maths::Vec4& forward = core::at(skater->basis_frame().row, 2);
         const maths::Vec4& u = core::at(skater->basis_frame().row, 1);
         maths::Vec4& right_row = core::at(skater->basis_frame().row, 0);
-        auto rx = static_cast<float>((static_cast<double>(forward.z) * u.y) - (static_cast<double>(forward.y) * u.z));
-        auto ry = static_cast<float>((static_cast<double>(forward.x) * u.z) - (static_cast<double>(forward.z) * u.x));
-        auto rz = static_cast<float>((static_cast<double>(forward.y) * u.x) - (static_cast<double>(forward.x) * u.y));
+        auto rx = static_cast<float>((maths::X87(forward.z) * u.y) - (maths::X87(forward.y) * u.z));
+        auto ry = static_cast<float>((maths::X87(forward.x) * u.z) - (maths::X87(forward.z) * u.x));
+        auto rz = static_cast<float>((maths::X87(forward.y) * u.x) - (maths::X87(forward.x) * u.y));
         right_row.w = 0.0F;
         right_row.z = rz;
         right_row.x = rx;
@@ -203,11 +204,11 @@ void SkaterPhysicsModule::step_wall_ride()
         const maths::Vec4& old = skater->old_pos();
         maths::Vec4 move = {
             .x = position.x - old.x, .y = position.y - old.y, .z = position.z - old.z, .w = position.w - old.w};
-        const double moved =
-            std::sqrt(((static_cast<double>(move.z) * move.z) + (static_cast<double>(move.y) * move.y)) +
-                      (static_cast<double>(move.x) * move.x));
+        const maths::X87 moved =
+            maths::x87fn::sqrt(((maths::X87(move.z) * move.z) + (maths::X87(move.y) * move.y)) +
+                      (maths::X87(move.x) * move.x));
         if (moved > 0.0) {
-            const double inverse = 1.0 / moved;
+            const maths::X87 inverse = 1.0 / moved;
             move.x = static_cast<float>(move.x * inverse);
             move.y = static_cast<float>(move.y * inverse);
             move.z = static_cast<float>(inverse * move.z);
@@ -216,7 +217,7 @@ void SkaterPhysicsModule::step_wall_ride()
         maths::Vec4& end = feelers_.probe_end;
         end = entity()->at_point();
         const float reach = tuning_float_lookup(kForwardLength, object_of(this));
-        const double ahead_x = static_cast<double>(move.x) * reach;
+        const maths::X87 ahead_x = maths::X87(move.x) * reach;
         const float ahead_y = reach * move.y;
         const float ahead_z = reach * move.z;
         const float ahead_w = reach * move.w;
@@ -228,15 +229,15 @@ void SkaterPhysicsModule::step_wall_ride()
     if (get_feel(this, render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
         const maths::Vec4 hit = feelers_.feeler.surface_dir();
         const maths::Vec4& w = wall_.normal;
-        const double along_wall = ((static_cast<double>(hit.z) * w.z) + (static_cast<double>(hit.y) * w.y)) +
-                                  (static_cast<double>(hit.x) * w.x);
+        const maths::X87 along_wall = ((maths::X87(hit.z) * w.z) + (maths::X87(hit.y) * w.y)) +
+                                  (maths::X87(hit.x) * w.x);
         const maths::Vec4& point = feelers_.feeler.contact_pos();
         maths::Vec4& position = entity()->at_point();
         position.z = hit.z + point.z;
         position.w = hit.w + point.w;
         position.x = hit.x + point.x;
         position.y = hit.y + point.y;
-        if ((feelers_.hit_wall != 0U) && !(std::fabs(along_wall) < kAlongWallMin)) {
+        if ((feelers_.hit_wall != 0U) && !(maths::x87fn::fabs(along_wall) < kAlongWallMin)) {
             // Round a corner: the new wall.
             wall_.normal = hit;
             turn_to_normal(wall_.normal);
@@ -363,7 +364,7 @@ void SkaterPhysicsModule::step_wall_ride()
         const float y = out * w.y;
         const float z = out * w.z;
         const float ww = out * w.w;
-        v.x = static_cast<float>((static_cast<double>(out) * w.x) + v.x);
+        v.x = static_cast<float>((maths::X87(out) * w.x) + v.x);
         v.y = y + v.y;
         v.z = z + v.z;
         v.w = ww + v.w;
