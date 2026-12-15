@@ -2273,6 +2273,65 @@ bool cfunc_has_save(script::Struct* params, script::Context /*context*/)
     return fs::read_text(file_of(career), &text) && !text.empty();
 }
 
+// (the first file version with `skaters` - round PERSKATER)
+constexpr int kSkatersVersion = 7;
+
+bool saved_flag(uint32_t career, uint32_t flag, bool any_skater)
+{
+    if (career == 0U || flag == 0U) {
+        return false;
+    }
+    const auto has = [flag](script::Struct* flags) {
+        int value = 0;
+        return flags != nullptr && flags->fetch_int_value(flag, &value, 0) && value != 0;
+    };
+    const State& live = state();
+    if (live.career == career && !live.skater_only) {
+        if (has(live.flags.get())) {
+            return true;
+        }
+        return any_skater &&
+               std::ranges::any_of(live.skaters, [&has](const auto& one) { return has(one.second.flags.get()); });
+    }
+    // (the file as read_file reads it - its top-level flags the current skater's, `skaters` the others' - quietly: the
+    // level select asks each time it lists the levels)
+    std::string text;
+    if (!fs::read_text(file_of(career), &text) || text.empty()) {
+        return false;
+    }
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    if (!script::struct_buffer_readable(bytes, script::BufferSource::kSaveFile)) {
+        return false;
+    }
+    const script::StructPtr file = script::make_struct();
+    script::decode_from_bytes(file.get(), bytes.data(), bytes.size(), script::BufferSource::kSaveFile);
+    int version = 0;
+    uint32_t saved_career = 0;
+    file->fetch_int_value(kVersion, &version, 0);
+    file->read_hash_value(kCareer, &saved_career, 0);
+    if (version < kFirstReadVersion || version > kFileVersion || saved_career != career) {
+        return false;
+    }
+    script::Struct* flags = nullptr;
+    if (file->read_sub_struct(kFlags, &flags, 0) && has(flags)) {
+        return true;
+    }
+    script::Struct* others = nullptr;
+    if (!any_skater || version < kSkatersVersion || !file->read_sub_struct(kSkatersKey, &others, 0) ||
+        others == nullptr) {
+        return false;
+    }
+    for (script::Component* one = others->step_to_entry(nullptr); one; one = others->step_to_entry(one)) {
+        script::Struct* record = nullptr;
+        script::Struct* own = nullptr;
+        if (one->name != 0U && others->read_sub_struct(one->name, &record, 0) && record &&
+            record->read_sub_struct(kFlags, &own, 0) && has(own)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // (round SAVEIMPORT) Importing the source game's own save (game/skate/career_import.h): PortedCareer_CanImportSave
 // career=<id> - the career's entry has a save_import and the save it names is there; PortedCareer_ImportSave
 // career=<id> - the save read first (nothing changes when it can't be: false, logged), then the career begun, made new
