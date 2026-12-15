@@ -994,6 +994,7 @@ View get_goals(const GoalsRead& read)
     view.career_notes_ = read.notes;
     view.goals_kicker_ = read.kicker;
     view.goals_select_hint_ = read.select_hint;
+    view.goals_uncounted_ = read.uncounted;
     if (read.progress) {
         view.goals_progress_ = true;
         view.goals_won_ = read.won;

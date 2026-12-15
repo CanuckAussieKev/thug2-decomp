@@ -767,6 +767,7 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
     const bool career = in_career.has_value();
     if (career) {
         goals.skater = in_career->skater;
+        goals.uncounted = !ported_career::view_goals_counted(); // (round T4GOALS4)
     }
     for (size_t i = 0; i < list.rows.size(); ++i) {
         const mirror::Row& row = core::at(list.rows, i);

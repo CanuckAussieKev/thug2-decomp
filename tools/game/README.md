@@ -209,6 +209,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     (the giver's accept script - THUG2's goal_accept_trigger or the career's own, THPS4's thps4_goal_accept_trigger -
     with the goal's params and force_start; a locked goal unlocked first, said in the result); its intro plays as the
     giver's does (skip it with `press x`).
+    `bail [script]` makes the skater bail (its script goes to `script`, default DoingTrickBail - in a career with a
+    script prefix the career's own), as a real bail would: what a goal does after a bail, without skating one.
   - **Following the skater:** `trace <frames>` writes `<folder>\thug2-decomp-trace.txt` - a line every game frame
     for the next 1-36000 frames: frame, position, velocity, the up row's y, the SkaterState state (0 ground, 1 air,
     2 wall, 3 lip, 4 rail, 5 wallplant) and physics (0 skating, 1 walking), bailing, doing a trick, the combo so far

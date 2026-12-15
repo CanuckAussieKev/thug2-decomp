@@ -315,6 +315,26 @@ bool run_goal(Runner& runner, const OrderCode& command)
     return true;
 }
 
+// NOT ORIGINAL (round T4GOALS4) - bail [script]: the local skater's script goes to a bail script (default
+// DoingTrickBail; a career with a script_prefix runs its own - ported_career::hook_script), as MakeSkaterGoto does: what
+// a goal that a bail ends (a combo's letters, a gap) does after a real bail can be checked without skating one.
+bool run_bail(Runner& runner, const OrderCode& command)
+{
+    if ((current_load_state() == 0U) || in_front_end() || !skater_present()) {
+        get_fail(runner, "not in a level with the skater", false);
+        return true;
+    }
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    const uint32_t bail = ported_career::hook_script(command.target.c_str(), name_hash(command.target));
+    if (!skater || !script::script_exists(bail)) {
+        get_fail(runner, "no skater or no script " + command.target, false);
+        return true;
+    }
+    skater->switch_to_script(bail, nullptr);
+    get_finish(runner, std::string("ok (") + script::find_checksum_name_or_unknown(bail) + ")");
+    return true;
+}
+
 // NOT ORIGINAL - rtprobe / colprobe (ray tracing, R2): one ray through the ray-traced scene, or through the game's
 // collision - the same arguments, so the two can be compared. (x, y, z) along (dx, dy, dz) up to `max`.
 struct ProbeLine {
@@ -551,6 +571,8 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         return run_score(runner, command);
     case Op::kGoal:
         return run_goal(runner, command);
+    case Op::kBail:
+        return run_bail(runner, command);
     case Op::kViewCam:
         return run_view_cam(runner, command);
     case Op::kRayProbe:

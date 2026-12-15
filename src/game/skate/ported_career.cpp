@@ -3576,6 +3576,18 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
 
 // --- the active career's data, scoped (round CAREERMENU) ---------------------------------------------------------------
 
+// (round T4GOALS4) ported_career.h
+bool view_goals_counted()
+{
+    static const uint32_t kViewGoalsCount = name_hash("view_goals_count");
+    script::Struct* entry = state().career != 0U ? career_entry(state().career) : nullptr;
+    int counted = 1;
+    if (entry != nullptr) {
+        entry->fetch_int_value(kViewGoalsCount, &counted, 0);
+    }
+    return counted != 0;
+}
+
 std::optional<CareerProgress> read_progress()
 {
     State& s = state();

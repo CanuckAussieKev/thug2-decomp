@@ -633,6 +633,17 @@ bool parse_goal(const CommandWords& words, OrderCode& command, std::string* erro
     return true;
 }
 
+bool parse_bail(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    command.op = Op::kBail;
+    const std::vector<std::string>& tokens = *words.tokens;
+    if (tokens.size() > 2 || (tokens.size() == 2 && !is_identifier(::core::at(tokens, 1)))) {
+        return fail_with(error, "bail [script]");
+    }
+    command.target = tokens.size() == 2 ? ::core::at(tokens, 1) : std::string("DoingTrickBail");
+    return true;
+}
+
 bool parse_screenshot(const CommandWords& words, OrderCode& command, std::string* error)
 {
     command.op = Op::kScreenshot;
@@ -702,6 +713,7 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "press", .parse = parse_press},
     {.keyword = "score", .parse = parse_score},
     {.keyword = "goal", .parse = parse_goal},
+    {.keyword = "bail", .parse = parse_bail},
     {.keyword = "wait", .parse = parse_wait},
     {.keyword = "waitfor", .parse = parse_waitfor},
     {.keyword = "level", .parse = parse_level},

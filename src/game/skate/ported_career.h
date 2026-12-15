@@ -344,6 +344,10 @@ struct CareerProgress {
     std::vector<SkaterProgress> skaters;
 };
 [[nodiscard]] std::optional<CareerProgress> read_progress();
+// (round T4GOALS4) Whether the active career's VIEW GOALS counts the goals won - its entry's `view_goals_count` (0: the
+// source game's list had no count - THPS4's GoalManager_AddViewGoalsList 0x004EC440 / create_view_goals_menu list the
+// goals with their records only). True without a career or the field (THUG2's goals screen counts).
+[[nodiscard]] bool view_goals_counted();
 // (round CAREERUI) The active career's shop (its entry's `shop` - THPS4's secrets shop): each list's items as the shop shows
 // them - name (name2 while the money earned is short of total_cash), price, description, bought (its flag set), for sale
 // (not bought, not an empty list's line, its total_cash earned). None without a career or a shop.
