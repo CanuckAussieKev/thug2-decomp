@@ -3,6 +3,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -32,10 +33,10 @@ constexpr uint32_t kBrakeAcceleration = 0xE5D73F6F; // Physics_Brake_Acceleratio
 // The length of (x, y, z) as the original works it out: (x * x + y * y) + z * z, rounded to a float.
 float speed_of(const maths::Vec4& v)
 {
-    const double x = v.x;
-    const double y = v.y;
-    const double z = v.z;
-    return static_cast<float>(std::sqrt((x * x) + (y * y) + (z * z)));
+    const maths::X87 x = v.x;
+    const maths::X87 y = v.y;
+    const maths::X87 z = v.z;
+    return static_cast<float>(maths::x87fn::sqrt((x * x) + (y * y) + (z * z)));
 }
 
 
@@ -65,7 +66,7 @@ void SkaterPhysicsModule::clamp_skater_speed()
     float& timer = limits_.time;
     if (timer != 0.0F) {
         if (timer != -1.0F && timer != -kTimerForLevel) { // (-1: for good; -2: for the level)
-            const double left = static_cast<double>(timer) - frame_.length;
+            const maths::X87 left = maths::X87(timer) - frame_.length;
             timer = static_cast<float>(left);
             if (left < 0.0) {
                 limits_.time = 0.0F;
@@ -88,7 +89,7 @@ void SkaterPhysicsModule::clamp_skater_speed()
 
     float& rolling = friction_.special_time;
     if (rolling != 0.0F) {
-        const double left = static_cast<double>(rolling) - frame_.length;
+        const maths::X87 left = maths::X87(rolling) - frame_.length;
         rolling = static_cast<float>(left);
         if (left <= 0.0) {
             friction_.special_time = 0.0F;
@@ -111,7 +112,7 @@ void SkaterPhysicsModule::get_brake()
     }
     objects::GameEntity* object = object_of(this);
     const float speed = speed_of(object->vel());
-    const double slowing = static_cast<double>(tuning_float_lookup(kBrakeAcceleration, object)) * frame_.length;
+    const maths::X87 slowing = maths::X87(tuning_float_lookup(kBrakeAcceleration, object)) * frame_.length;
     if (slowing + slowing > speed) {
         // Less than two frames' worth left: stopped.
         entity()->vel() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -119,7 +120,7 @@ void SkaterPhysicsModule::get_brake()
     }
     maths::Vec4 slow = entity()->vel();
     set_length(slow, static_cast<float>(
-                         -(static_cast<double>(tuning_float_lookup(kBrakeAcceleration, object)) * frame_.length)));
+                         -(maths::X87(tuning_float_lookup(kBrakeAcceleration, object)) * frame_.length)));
     maths::Vec4& velocity = entity()->vel();
     velocity.x = slow.x + velocity.x;
     velocity.y = slow.y + velocity.y;

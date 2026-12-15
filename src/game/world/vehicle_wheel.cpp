@@ -1,5 +1,6 @@
 // The vehicle component's member function registration and wheel settings (game/world/vehicle_wheel.h).
 
+#include "base/maths/x87.h"
 #include "game/world/vehicle_wheel.h"
 
 #include <cstdint>
@@ -65,7 +66,7 @@ void read_miles_per_hour(script::Struct* params, uint32_t name, float& value)
         return;
     }
     params->fetch_float(name, &value, 0);
-    value = static_cast<float>(static_cast<double>(value) * kInchesPerMile * kHoursPerSecond);
+    value = static_cast<float>(maths::X87(value) * kInchesPerMile * kHoursPerSecond);
 }
 
 void read_feet(script::Struct* params, uint32_t name, float& value)

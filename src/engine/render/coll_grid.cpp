@@ -1,5 +1,6 @@
 // A scene's collision grid. See coll_grid.h.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_grid.h"
 
 #include <cmath>
@@ -48,7 +49,7 @@ GridQuery& grid_query()
 constexpr int kMostFound = 0x7FF;
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits of the 64-bit result.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 int confine(int value, int size)
 {
@@ -189,11 +190,11 @@ CollGridCell::~CollGridCell()
 void CollGrid::prepare_all(const maths::BBox* bounds)
 {
     box_ = *bounds;
-    cell_span_x_ = static_cast<float>((static_cast<double>(bounds->max.x) - bounds->min.x) * kCellFraction);
-    cell_depth_ = static_cast<float>((static_cast<double>(bounds->max.z) - bounds->min.z) * kCellFraction);
-    double x = bounds->min.x;
+    cell_span_x_ = static_cast<float>((maths::X87(bounds->max.x) - bounds->min.x) * kCellFraction);
+    cell_depth_ = static_cast<float>((maths::X87(bounds->max.z) - bounds->min.z) * kCellFraction);
+    maths::X87 x = bounds->min.x;
     for (auto& column : cells_) {
-        double z = bounds->min.z;
+        maths::X87 z = bounds->min.z;
         for (auto& cell : column) {
             maths::BBox& box = cell.box();
             box.min = {.x = static_cast<float>(x), .y = -kUnboundedHeight, .z = static_cast<float>(z), .w = 0.0F};
@@ -241,11 +242,11 @@ void CollGrid::get_fill(std::span<StaticCollider> statics)
         int& z1 = cells.z1;
         const maths::BBox* box = cuboid(object);
         auto inverse_width = static_cast<float>(1.0 / cell_span_x_);
-        x0 = truncate((static_cast<double>(box->min.x) - box_.min.x) * inverse_width);
-        x1 = truncate((static_cast<double>(box->max.x) - box_.min.x) * inverse_width);
-        const double inverse_depth = 1.0 / cell_depth_;
-        z0 = truncate((static_cast<double>(box->min.z) - box_.min.z) * inverse_depth);
-        z1 = truncate((static_cast<double>(box->max.z) - box_.min.z) * inverse_depth);
+        x0 = truncate((maths::X87(box->min.x) - box_.min.x) * inverse_width);
+        x1 = truncate((maths::X87(box->max.x) - box_.min.x) * inverse_width);
+        const maths::X87 inverse_depth = 1.0 / cell_depth_;
+        z0 = truncate((maths::X87(box->min.z) - box_.min.z) * inverse_depth);
+        z1 = truncate((maths::X87(box->max.z) - box_.min.z) * inverse_depth);
         if (x1 >= kSize) {
             x1 = kSize - 1;
         }
@@ -362,12 +363,12 @@ void CollGrid::tick_frame(memory::ListNode* added, memory::ListNode* removed, me
 std::span<HitMesh* const> CollGrid::objects_in_box(const maths::BBox* box)
 {
     const uint8_t stamp = ++grid_query().stamp_;
-    const double inverse_width = 1.0 / cell_span_x_;
-    int x0 = truncate((static_cast<double>(box->min.x) - box_.min.x - kQueryBoxMargin) * inverse_width);
+    const maths::X87 inverse_width = 1.0 / cell_span_x_;
+    int x0 = truncate((maths::X87(box->min.x) - box_.min.x - kQueryBoxMargin) * inverse_width);
     auto inverse_depth = static_cast<float>(1.0 / cell_depth_);
-    int z0 = truncate((static_cast<double>(box->min.z) - box_.min.z - kQueryBoxMargin) * inverse_depth);
-    int x1 = truncate((static_cast<double>(box->max.x) - box_.min.x + kQueryBoxMargin) * inverse_width);
-    int z1 = truncate((static_cast<double>(box->max.z) - box_.min.z + kQueryBoxMargin) * inverse_depth);
+    int z0 = truncate((maths::X87(box->min.z) - box_.min.z - kQueryBoxMargin) * inverse_depth);
+    int x1 = truncate((maths::X87(box->max.x) - box_.min.x + kQueryBoxMargin) * inverse_width);
+    int z1 = truncate((maths::X87(box->max.z) - box_.min.z + kQueryBoxMargin) * inverse_depth);
     x0 = confine(x0, columns_);
     z0 = confine(z0, rows_);
     x1 = confine(x1, columns_);
@@ -393,39 +394,39 @@ std::span<HitMesh* const> CollGrid::objects_in_box(const maths::BBox* box)
 // length, its x part again unrounded; the longer line's w left unset by the original)
 std::span<HitMesh* const> CollGrid::objects_along_line(const maths::Seg* line, int* count)
 {
-    double dx = static_cast<double>(line->end.x) - line->start.x;
+    maths::X87 dx = maths::X87(line->end.x) - line->start.x;
     float dy = line->end.y - line->start.y;
     float dz = line->end.z - line->start.z;
     auto dxf = static_cast<float>(dx);
-    const double length =
-        std::sqrt((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy) + (static_cast<double>(dxf) * dxf));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(dz) * dz) + (maths::X87(dy) * dy) + (maths::X87(dxf) * dxf));
     if (length > 0.0) {
         auto inverse = static_cast<float>(1.0 / static_cast<float>(length));
-        dx = static_cast<double>(dxf) * inverse;
-        dy = static_cast<float>(static_cast<double>(dy) * inverse);
-        dz = static_cast<float>(static_cast<double>(dz) * inverse);
+        dx = maths::X87(dxf) * inverse;
+        dy = static_cast<float>(maths::X87(dy) * inverse);
+        dz = static_cast<float>(maths::X87(dz) * inverse);
     }
-    const double ex = dx * 0.5F;
-    const double ey = static_cast<double>(dy) * 0.5F;
-    auto ez = static_cast<float>(static_cast<double>(dz) * kHalf);
+    const maths::X87 ex = dx * 0.5F;
+    const maths::X87 ey = maths::X87(dy) * 0.5F;
+    auto ez = static_cast<float>(maths::X87(dz) * kHalf);
     maths::Seg longer{};
     longer.start = {.x = static_cast<float>(line->start.x - ex),
                     .y = static_cast<float>(line->start.y - ey),
-                    .z = static_cast<float>(static_cast<double>(line->start.z) - ez),
+                    .z = static_cast<float>(maths::X87(line->start.z) - ez),
                     .w = 0.0F};
     longer.end = {.x = static_cast<float>(ex + line->end.x),
                   .y = static_cast<float>(ey + line->end.y),
-                  .z = static_cast<float>(static_cast<double>(ez) + line->end.z),
+                  .z = static_cast<float>(maths::X87(ez) + line->end.z),
                   .w = 0.0F};
 
-    const double inverse_width = 1.0 / cell_span_x_;
-    int x0 = truncate((static_cast<double>(longer.start.x) - box_.min.x) * inverse_width);
+    const maths::X87 inverse_width = 1.0 / cell_span_x_;
+    int x0 = truncate((maths::X87(longer.start.x) - box_.min.x) * inverse_width);
     auto inverse_depth = static_cast<float>(1.0 / cell_depth_);
-    int z0 = truncate((static_cast<double>(longer.start.z) - box_.min.z) * inverse_depth);
+    int z0 = truncate((maths::X87(longer.start.z) - box_.min.z) * inverse_depth);
     x0 = confine(x0, columns_);
     z0 = confine(z0, rows_);
-    int x1 = truncate((static_cast<double>(longer.end.x) - box_.min.x) * inverse_width);
-    int z1 = truncate((static_cast<double>(longer.end.z) - box_.min.z) * inverse_depth);
+    int x1 = truncate((maths::X87(longer.end.x) - box_.min.x) * inverse_width);
+    int z1 = truncate((maths::X87(longer.end.z) - box_.min.z) * inverse_depth);
     x1 = confine(x1, columns_);
     z1 = confine(z1, rows_);
     if (x1 < x0) {

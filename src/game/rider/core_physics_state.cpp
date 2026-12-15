@@ -3,6 +3,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -370,7 +371,7 @@ void SkaterPhysicsModule::Friction::update_free_revert()
     }
     auto start = static_cast<uint32_t>(special_start);
     const uint32_t wait =
-        ftol(static_cast<double>(script::fetch_float(kTimeBeforeFreeRevert)) * kMillisecondsPerSecond);
+        ftol(maths::X87(script::fetch_float(kTimeBeforeFreeRevert)) * kMillisecondsPerSecond);
     if (get_since(start) <= wait) {
         return;
     }
@@ -443,7 +444,7 @@ void SkaterPhysicsModule::update_model_rotation()
         return;
     }
     auto* model = core::down_cast<objects::MeshInstanceModule>(object_of(this)->fetch_module(kModel));
-    const double left = static_cast<double>(model_rotation_.frames_left) - model_rotation_.slomo_speed;
+    const maths::X87 left = maths::X87(model_rotation_.frames_left) - model_rotation_.slomo_speed;
     model_rotation_.frames_left = static_cast<float>(left); // (compared below unrounded)
     Expects(model != nullptr);
     auto reset_rotations = [model] { model->cancel_rotate_display(); };
@@ -497,14 +498,14 @@ int SkaterPhysicsModule::get_air_time_left(script::Struct* /*params*/, script::S
 {
     const objects::GameEntity* object = object_of(this);
     const float y = object->at_point().y;
-    auto drop = static_cast<float>(y - (static_cast<double>(y) - state_->height_above_ground()));
+    auto drop = static_cast<float>(y - (maths::X87(y) - state_->height_above_ground()));
     const float upward = object->vel().y;
-    const double down = -current_gravity(this);
+    const maths::X87 down = -current_gravity(this);
     // Solving y + upward * t - down * t^2 / 2 = the take-off height.
-    const double discriminant = (static_cast<double>(upward) * upward) + (2.0 * (down * drop));
+    const maths::X87 discriminant = (maths::X87(upward) * upward) + (2.0 * (down * drop));
     float left = 0.0F;
     if (discriminant >= 0.0 || discriminant != discriminant) {
-        const double time_to_land = (std::sqrt(discriminant) + upward) / down;
+        const maths::X87 time_to_land = (maths::x87fn::sqrt(discriminant) + upward) / down;
         left = time_to_land < 0.0 ? 0.0F : static_cast<float>(time_to_land);
     } else {
         left = kNeverLands;

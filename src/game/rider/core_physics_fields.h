@@ -4,6 +4,7 @@
 // only partly known: its fields are reached by offset). Used by core_physics_state.cpp, core_physics_speed.cpp and
 // the other files of 0x00500020-0x00508773.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 #include <gsl/assert>
@@ -83,13 +84,13 @@ inline int physics_integer(uint32_t name, void* object, int required = 1)
 }
 // A value set by the skater's stats (0x00580790, thiscall on the object: a script range scaled by the stat level).
 // (Ours returns a float.)
-inline double stat_value(void* object, uint32_t name)
+inline maths::X87 stat_value(void* object, uint32_t name)
 {
     return static_cast<objects::Rider*>(object)->get_scaled_physics(name);
 }
 // 0x004FF470: the gravity (a physics value over a script one; in some states times another). It may come back
 // unrounded (a product left on the x87 stack).
-inline double current_gravity(SkaterPhysicsModule* component) { return component->get_gravity(); }
+inline maths::X87 current_gravity(SkaterPhysicsModule* component) { return component->get_gravity(); }
 // 0x004FDED0: the physics state (+0x18 of the flags) changed to `state`, with what goes with it.
 inline void change_phase(SkaterPhysicsModule* component, int state) { component->set_physics_state(state); }
 
@@ -104,16 +105,16 @@ inline void take_press(objects::ControlButton* button) { button->reset_activatio
 
 // A vector's squared length and length as the original's Vec4::magnitude_squared (0x004023A0) / Length (0x004023C0)
 // leave them on the x87 stack: x * x + y * y + z * z, unrounded.
-inline double length_sqr_unrounded(const maths::Vec4& v)
+inline maths::X87 length_sqr_unrounded(const maths::Vec4& v)
 {
-    const double x = v.x;
-    const double y = v.y;
-    const double z = v.z;
+    const maths::X87 x = v.x;
+    const maths::X87 y = v.y;
+    const maths::X87 z = v.z;
     return (x * x) + (y * y) + (z * z);
 }
-inline double length_unrounded(const maths::Vec4& v) { return std::sqrt(length_sqr_unrounded(v)); }
+inline maths::X87 length_unrounded(const maths::Vec4& v) { return maths::x87fn::sqrt(length_sqr_unrounded(v)); }
 
 // The C runtime's _ftol2 (0x006236FC): truncated to a 64-bit integer, the low half kept.
-inline uint32_t ftol(double value) { return static_cast<uint32_t>(static_cast<int64_t>(value)); }
+inline uint32_t ftol(maths::X87 value) { return static_cast<uint32_t>(static_cast<int64_t>(value)); }
 
 } // namespace skater::physics

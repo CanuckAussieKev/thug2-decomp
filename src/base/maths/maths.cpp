@@ -1,3 +1,4 @@
+#include "base/maths/x87.h"
 #include "base/maths/maths.h"
 #include "base/core/checked_index.h"
 #include "base/maths/trig.h"
@@ -72,7 +73,7 @@ float fast_a_cos(float value)
 {
     // Abramowitz & Stegun 4.4.45: acos(x) ~= sqrt(1 - x) * polynomial(x) for x >= 0.
     auto positive = [](float x) {
-        return ((((((kAcosA3 * x) + kAcosA2) * x) - kAcosA1) * x) + kAcosA0) * std::sqrt(1.0F - x);
+        return ((((((kAcosA3 * x) + kAcosA2) * x) - kAcosA1) * x) + kAcosA0) * maths::x87fn::sqrt(1.0F - x);
     };
     return value < 0.0F ? kPi - positive(-value) : positive(value);
 }
@@ -80,22 +81,22 @@ float fast_a_cos(float value)
 // 0x004049B0 (x87: the arctangent FPATAN's, the polynomial worked on the FPU and rounded once, as the callers store)
 float fast_atan2(float y, float x)
 {
-    if (std::fabs(x) < std::fabs(y)) {
-        return static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)));
+    if (maths::x87fn::fabs(x) < maths::x87fn::fabs(y)) {
+        return static_cast<float>(maths::x87fn::atan2(maths::X87(y), maths::X87(x)));
     }
 
     // atan(r) = pi/4 + atan((r - 1) / (r + 1)), with r = |y / x| <= 1, so the polynomial only needs t in [-1, 0].
     const bool x_below_zero = x < 0.0F;
     const bool y_not_positive = y <= 0.0F;
-    const double ratio = (y_not_positive ? -static_cast<double>(y) : y) / (x_below_zero ? -static_cast<double>(x) : x);
-    const double quotient = (ratio - 1.0) / (ratio + 1.0);
-    const double t2 = quotient * quotient;
-    double series = (((quotient * kAtanC15 * t2) + (quotient * kAtanC13)) * t2) - (quotient * kAtanC11);
+    const maths::X87 ratio = (y_not_positive ? -maths::X87(y) : y) / (x_below_zero ? -maths::X87(x) : x);
+    const maths::X87 quotient = (ratio - 1.0) / (ratio + 1.0);
+    const maths::X87 t2 = quotient * quotient;
+    maths::X87 series = (((quotient * kAtanC15 * t2) + (quotient * kAtanC13)) * t2) - (quotient * kAtanC11);
     series = (((series * t2) + (quotient * kAtanC9)) * t2) - (quotient * kAtanC7);
     series = (((series * t2) + (quotient * kAtanC5)) * t2) - (quotient * kAtanC3);
     series = (series * t2) + (quotient * kAtanC1);
 
-    double result = 0.0;
+    maths::X87 result = 0.0;
     if (x_below_zero) {
         result = y_not_positive ? (series + kQuarterPi) - kPiF : kThreeQuarterPi - series;
     } else {
@@ -109,7 +110,7 @@ float keep_within(float value, Within within)
 {
     const auto target = within.target;
     const auto distance = within.distance;
-    const float limit = std::fabs(distance);
+    const float limit = maths::x87fn::fabs(distance);
     if (value >= target) {
         if (limit < value - target) {
             return target + limit;
@@ -161,9 +162,9 @@ void fill_sine_table()
 {
     auto& table = sin_table();
     for (int i = 0; i < kSinTableSize; ++i) {
-        const double angle = static_cast<double>(i) * kSinTableStep; // (the FPU's product, not rounded to float)
-        core::at(table, i).sin = static_cast<float>(std::sin(angle));
-        core::at(table, i).cos = static_cast<float>(std::cos(angle));
+        const maths::X87 angle = maths::X87(i) * kSinTableStep; // (the FPU's product, not rounded to float)
+        core::at(table, i).sin = static_cast<float>(maths::x87fn::sin(angle));
+        core::at(table, i).cos = static_cast<float>(maths::x87fn::cos(angle));
     }
     for (int i = 0; i < kSinTableSize - 1; ++i) {
         core::at(table, i).sin_delta_ = core::at(table, i + 1).sin - core::at(table, i).sin;

@@ -1,6 +1,7 @@
 // The skater camera component's (skater_camera_component.h) destructor body, Finalize, the state taken over from
 // another camera, the distances' lerps and its camera modes. From the disassembly of 0x004F9970-0x004F9E7E.
 
+#include "base/maths/x87.h"
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -82,14 +83,14 @@ void RiderChaseView::change_phase(const WalkCameraState* state)
 void RiderChaseView::update_lerps()
 {
     if (behind_time_ > 0.0F) {
-        behind_time_ = static_cast<float>(static_cast<double>(behind_time_) - one_frame());
-        behind_ = static_cast<float>(static_cast<double>(behind_step_) + behind_);
+        behind_time_ = static_cast<float>(maths::X87(behind_time_) - one_frame());
+        behind_ = static_cast<float>(maths::X87(behind_step_) + behind_);
     } else {
         behind_time_ = 0.0F;
     }
     if (above_time_ > 0.0F) {
-        above_time_ = static_cast<float>(static_cast<double>(above_time_) - one_frame());
-        above_ = static_cast<float>(static_cast<double>(above_step_) + above_);
+        above_time_ = static_cast<float>(maths::X87(above_time_) - one_frame());
+        above_ = static_cast<float>(maths::X87(above_step_) + above_);
     } else {
         above_time_ = 0.0F;
     }
@@ -144,28 +145,28 @@ void RiderChaseView::change_regime(CameraRegime camera_regime)
     zoom_ease_rate_ = zoom_lerp;
     const char* name = nullptr;
     params->fetch_text(kName, &name, 0);
-    origin_offset_ = static_cast<float>(static_cast<double>(offset) * kFeet);
+    origin_offset_ = static_cast<float>(maths::X87(offset) * kFeet);
     horiz_fov_ = fov;
     lean_angle_ = tilt;
-    const double behind_feet = static_cast<double>(behind) * kFeet;
+    const maths::X87 behind_feet = maths::X87(behind) * kFeet;
     if (time > 0.0F) {
         // lerped there a frame (1/60 s) at a time
         auto behind_target = static_cast<float>(behind_feet);
-        auto above_target = static_cast<float>(static_cast<double>(above) * kFeet);
+        auto above_target = static_cast<float>(maths::X87(above) * kFeet);
         behind_time_ = time;
         above_time_ = time;
-        const double per_frame = static_cast<double>(one_frame()) / time;
-        behind_step_ = static_cast<float>((static_cast<double>(behind_target) - behind_) * per_frame);
-        above_step_ = static_cast<float>((static_cast<double>(above_target) - above_) * per_frame);
+        const maths::X87 per_frame = maths::X87(one_frame()) / time;
+        behind_step_ = static_cast<float>((maths::X87(behind_target) - behind_) * per_frame);
+        above_step_ = static_cast<float>((maths::X87(above_target) - above_) * per_frame);
     } else {
         behind_ = static_cast<float>(behind_feet);
         behind_time_ = 0.0F;
         above_time_ = 0.0F;
-        above_ = static_cast<float>(static_cast<double>(above) * kFeet);
+        above_ = static_cast<float>(maths::X87(above) * kFeet);
     }
     // The camera component's camera (+0x18): its field of view (half across a vertical split).
     gfx::ViewCam* view = core::down_cast<objects::ViewpointModule>(camera)->view_camera().get();
-    view->change_h_fov(screen == 1 ? static_cast<float>(static_cast<double>(fov) * kHalf) : fov);
+    view->change_h_fov(screen == 1 ? static_cast<float>(maths::X87(fov) * kHalf) : fov);
     float heading = 0.0F;
     switch (mode) {
     case kModeBackA:

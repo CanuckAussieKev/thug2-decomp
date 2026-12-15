@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 
@@ -7,7 +8,7 @@ namespace objects {
 
 // 0x004E4340: a per-frame blend `rate` (as at 60 frames a second) for a frame of `seconds`:
 // rate * 60 * seconds / (1 - rate + rate * 60 * seconds). The camera components' smoothing.
-double frame_blend(float rate, float seconds);
+maths::X87 frame_blend(float rate, float seconds);
 
 // 0x004E4360: the camera kept clear of the world. `position` is pulled in toward `target` where the collision
 // feeler (ignoring faces flagged 0x90) hits between them (to 2 short of the hit, at least 13.9 out along the

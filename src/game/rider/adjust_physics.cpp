@@ -1,5 +1,6 @@
 // The skater's adjust-physics component (adjust_physics.h). From the disassembly of 0x004F8420.
 
+#include "base/maths/x87.h"
 #include "game/rider/adjust_physics.h"
 
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include "engine/objects/ride_tracker.h"
 #include "engine/objects/shadow_component.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/skater_state.h"
 #include "game/rider/thaw_bmx.h"
@@ -105,13 +107,13 @@ void RiderPhysicsTweaks::keep_above_ground()
     start = position;
     end = position;
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
-    start.x = static_cast<float>((static_cast<double>(up.x) * kUpNudge) + start.x);
-    start.y = static_cast<float>((static_cast<double>(up.y) * kUpNudge) + start.y);
-    start.z = static_cast<float>((static_cast<double>(up.z) * kUpNudge) + start.z);
-    start.w = static_cast<float>((static_cast<double>(up.w) * kUpNudge) + start.w);
-    start.y = static_cast<float>(static_cast<double>(start.y) + kFeelerAbove);
-    end.y = static_cast<float>(static_cast<double>(end.y) -
-                               (static_cast<double>(script::fetch_float(kUberFrigCurrentHeight)) * kFeet));
+    start.x = static_cast<float>((maths::X87(up.x) * kUpNudge) + start.x);
+    start.y = static_cast<float>((maths::X87(up.y) * kUpNudge) + start.y);
+    start.z = static_cast<float>((maths::X87(up.z) * kUpNudge) + start.z);
+    start.w = static_cast<float>((maths::X87(up.w) * kUpNudge) + start.w);
+    start.y = static_cast<float>(maths::X87(start.y) + kFeelerAbove);
+    end.y = static_cast<float>(maths::X87(end.y) -
+                               (maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kFeet));
     // Not original: THAW 0x005C2820 - on the bike the feeler starts higher (thaw_bmx_physics.cpp).
     const float raise = skater::thaw_bmx::live_now(core) ? skater::thaw_bmx::stuck_check_raise(core) : 0.0F;
     if (raise != 0.0F) {
@@ -124,9 +126,18 @@ void RiderPhysicsTweaks::keep_above_ground()
         // Nothing at all: the uber frig (not in the park editor's play while in states 3 / 4): back where the frame
         // began (a little off it each try), going the other way; out of the air states, into the air.
         int state = state_of(core);
-        if (!((state == 4 || state == 3) && park_editor->editor_state() == kParkEditorTestPlay)) {
+        // (round PHYS8: a ported career's game - THPS3.exe 0x004A76CF - back at the frame's start itself, going
+        // exactly the other way, and never on a rail outside its park editor's play (state 4 and the
+        // editor's +0x60 clear skip it, 0x004A76BB): kUberFrigStraightBack)
+        const bool straight_back =
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kUberFrigStraightBack);
+        const bool test_play = park_editor->editor_state() == kParkEditorTestPlay;
+        const bool skipped = straight_back ? state == 4 && !test_play : (state == 4 || state == 3) && test_play;
+        if (!skipped) {
             uber_frigged_ = 1;
-            if (uber_frig_tries_ < kUberFrigTries) {
+            if (straight_back) {
+                position = core->safe_pos();
+            } else if (uber_frig_tries_ < kUberFrigTries) {
                 const auto& offset = core::at(kUberFrigOffsets, uber_frig_tries_++);
                 const maths::Vec4& from = core->safe_pos();
                 position = {.x = core::at(offset, 0) + from.x, .y = from.y + core::at(offset, 1), .z = from.z + core::at(offset, 2),
@@ -135,7 +146,11 @@ void RiderPhysicsTweaks::keep_above_ground()
                 uber_frig_tries_ = 0;
             }
             maths::Vec4& velocity = object->vel();
-            velocity = {.x = -velocity.x + kNudgeXy, .y = -velocity.y + kNudgeXy, .z = -velocity.z + kNudgeZ, .w = -velocity.w + kOne};
+            if (straight_back) {
+                velocity = {.x = -velocity.x, .y = -velocity.y, .z = -velocity.z, .w = -velocity.w};
+            } else {
+                velocity = {.x = -velocity.x + kNudgeXy, .y = -velocity.y + kNudgeXy, .z = -velocity.z + kNudgeZ, .w = -velocity.w + kOne};
+            }
             state = state_of(core);
             if (state != 0 && state != 1) {
                 change_phase(core, 1);
@@ -151,10 +166,15 @@ void RiderPhysicsTweaks::keep_above_ground()
 
     // Kept just over the ground.
     {
-        const double over = static_cast<double>(position.y) - core->feeler().contact_pos().y;
+        const maths::X87 over = maths::X87(position.y) - core->feeler().contact_pos().y;
         state_ref_->set_height_above_ground(static_cast<float>(over));
-        if (over < kLeastHeight) {
-            position.y = static_cast<float>(static_cast<double>(core->feeler().contact_pos().y) + kLeastHeight);
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundKeptAtContact)) {
+            // (round PHYS8: a ported career's game - THPS3.exe 0x004A7395 - puts it on the hit once it's under -0.001)
+            if (over < -kLeastHeight) {
+                position.y = core->feeler().contact_pos().y;
+            }
+        } else if (over < kLeastHeight) {
+            position.y = static_cast<float>(maths::X87(core->feeler().contact_pos().y) + kLeastHeight);
         }
     }
     shadow_handle_->change_place(&core->feeler().contact_pos());
@@ -169,7 +189,7 @@ void RiderPhysicsTweaks::keep_above_ground()
         // at half the speed the other way (a lip: out of it, into the air, 2 up); hardly moved: onto it.
         render::ProbeRay feeler;
         feeler.set_excluded({.ignore = kAdjustIgnoreFlags, .require = render::kNoFaceFlags});
-        const maths::Vec4 from = {.x = position.x, .y = static_cast<float>(static_cast<double>(position.y) + kFloorProbeHeight),
+        const maths::Vec4 from = {.x = position.x, .y = static_cast<float>(maths::X87(position.y) + kFloorProbeHeight),
                                   .z = position.z, .w = position.w};
         feeler.change_origin(&from);
         maths::Vec4 to = {.x = up.x + position.x, .y = position.y + up.y, .z = position.z + up.z, .w = position.w + up.w};
@@ -181,24 +201,24 @@ void RiderPhysicsTweaks::keep_above_ground()
         if (feeler.get_hit_shape(true, false) != 0) {
             const maths::Vec4 off = {.x = position.x - feeler.contact_pos().x, .y = position.y - feeler.contact_pos().y,
                                      .z = position.z - feeler.contact_pos().z, .w = position.w - feeler.contact_pos().w};
-            const double near = (static_cast<double>(off.x) * off.x) + (static_cast<double>(off.y) * off.y) +
-                                (static_cast<double>(off.z) * off.z);
+            const maths::X87 near = (maths::X87(off.x) * off.x) + (maths::X87(off.y) * off.y) +
+                                (maths::X87(off.z) * off.z);
             if (near < kFloorNear) {
                 position = feeler.contact_pos();
             } else {
                 const maths::Vec4& began = core->safe_pos();
                 const maths::Vec4 moved = {.x = position.x - began.x, .y = position.y - began.y, .z = position.z - began.z,
                                            .w = position.w - began.w};
-                const double moved_sqr = (static_cast<double>(moved.x) * moved.x) +
-                                         (static_cast<double>(moved.y) * moved.y) +
-                                         (static_cast<double>(moved.z) * moved.z);
+                const maths::X87 moved_sqr = (maths::X87(moved.x) * moved.x) +
+                                         (maths::X87(moved.y) * moved.y) +
+                                         (maths::X87(moved.z) * moved.z);
                 position = moved_sqr < kOne ? feeler.contact_pos() : began;
                 maths::Vec4& velocity = object->vel();
                 velocity = {.x = kBounce * velocity.x, .y = kBounce * velocity.y, .z = kBounce * velocity.z, .w = kBounce * velocity.w};
                 if (state_of(core) == 4) {
                     change_phase(core, 1);
                     static_cast<Entity*>(object)->post_own_event(kUnderTheFloor, nullptr);
-                    position.y = static_cast<float>(static_cast<double>(position.y) + kLift);
+                    position.y = static_cast<float>(maths::X87(position.y) + kLift);
                 }
             }
         }

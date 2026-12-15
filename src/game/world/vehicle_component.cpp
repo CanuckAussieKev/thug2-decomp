@@ -4,6 +4,7 @@
 // destructor 0x00437CF0 aren't Ghidra functions). Float arithmetic follows the original's x87 code: double (53 bits)
 // where it stays on the stack, rounded to float where it is stored.
 
+#include "base/maths/x87.h"
 #include "game/world/vehicle_component.h"
 #include "base/core/layout_32bit.h"
 #include "engine/gfx/model.h"
@@ -141,8 +142,8 @@ void DrivableModule::update_wheel_rotations()
 {
     for (int i = chassis_.wheel_count - 1; i >= 0; --i) {
         Wheel& wheel = core::at(wheels_, i);
-        const double rotation =
-            ((static_cast<double>(wheel.spin) - (static_cast<double>(wheel.torque) * step_length_ * kHalf)) *
+        const maths::X87 rotation =
+            ((maths::X87(wheel.spin) - (maths::X87(wheel.torque) * step_length_ * kHalf)) *
              step_length_) +
             wheel.rotation;
         wheel.rotation = static_cast<float>(rotation);
@@ -155,10 +156,10 @@ void DrivableModule::update_wheel_rotations()
 }
 
 // 0x00435250
-double DrivableModule::get_tyre_friction(Wheel* wheel, float slip) const
+maths::X87 DrivableModule::get_tyre_friction(Wheel* wheel, float slip) const
 {
     if (controls_.handbrake) {
-        double friction = 0.0;
+        maths::X87 friction = 0.0;
         if (controls_.throttle) {
             friction = wheel->parking_grip_powered_;
             wheel->state = DrivableModule::WheelState::kHandbrakeThrottle;
@@ -172,10 +173,10 @@ double DrivableModule::get_tyre_friction(Wheel* wheel, float slip) const
         }
         return friction;
     }
-    const double scale = controls_.brake ? 2.0 : 1.0; // (0x00645448 / 0x006453A8)
+    const maths::X87 scale = controls_.brake ? 2.0 : 1.0; // (0x00645448 / 0x006453A8)
     if (slip < wheel->min_static_grip_vel_) {
         wheel->state = DrivableModule::WheelState::kStaticSlow;
-        return static_cast<double>(wheel->static_friction_) / wheel->min_static_grip_vel_ * slip;
+        return maths::X87(wheel->static_friction_) / wheel->min_static_grip_vel_ * slip;
     }
     if (slip < wheel->max_static_grip_vel_) {
         wheel->state = DrivableModule::WheelState::kStatic;
@@ -183,9 +184,9 @@ double DrivableModule::get_tyre_friction(Wheel* wheel, float slip) const
     }
     if (slip < wheel->min_dynamic_grip_vel_) {
         wheel->state = DrivableModule::WheelState::kStaticToDynamic;
-        const double blend = (static_cast<double>(wheel->static_friction_) - wheel->dynamic_friction_) *
-                             (static_cast<double>(slip) - wheel->max_static_grip_vel_) /
-                             (static_cast<double>(wheel->min_dynamic_grip_vel_) - wheel->max_static_grip_vel_);
+        const maths::X87 blend = (maths::X87(wheel->static_friction_) - wheel->dynamic_friction_) *
+                             (maths::X87(slip) - wheel->max_static_grip_vel_) /
+                             (maths::X87(wheel->min_dynamic_grip_vel_) - wheel->max_static_grip_vel_);
         return (scale * wheel->dynamic_friction_) + blend;
     }
     wheel->state = DrivableModule::WheelState::kDynamic;
@@ -197,11 +198,11 @@ int DrivableModule::Drivetrain::get_gear(float spin) const
 {
     const float upshift = upshift_speed;
     int gear = 0;
-    if (!(static_cast<double>(core::at(ratios, 0)) * final_drive_ratio * spin > upshift)) {
+    if (!(maths::X87(core::at(ratios, 0)) * final_drive_ratio * spin > upshift)) {
         return gear;
     }
     while (gear < gear_count - 1) {
-        const double engine = static_cast<double>(core::at(ratios, gear + 1)) * final_drive_ratio * spin;
+        const maths::X87 engine = maths::X87(core::at(ratios, gear + 1)) * final_drive_ratio * spin;
         ++gear;
         if (!(engine > upshift)) {
             break;
@@ -213,7 +214,7 @@ int DrivableModule::Drivetrain::get_gear(float spin) const
 // 0x00435520
 void DrivableModule::step_vehicle_speeds()
 {
-    const double inv_mass = mass_.inverse;
+    const maths::X87 inv_mass = mass_.inverse;
     vel_.z = static_cast<float>(inv_mass * linear_momentum_.z);
     vel_.w = static_cast<float>(inv_mass * linear_momentum_.w);
     vel_.x = static_cast<float>(inv_mass * linear_momentum_.x);
@@ -228,15 +229,15 @@ maths::Vec4* DrivableModule::get_point_velocity(maths::Vec4* out, const maths::V
 {
     // The angular velocity across the offset, plus the velocity.
     auto x =
-        static_cast<float>((static_cast<double>(offset->z) * rotvel_.y) - (static_cast<double>(offset->y) * rotvel_.z));
+        static_cast<float>((maths::X87(offset->z) * rotvel_.y) - (maths::X87(offset->y) * rotvel_.z));
     auto y =
-        static_cast<float>((static_cast<double>(rotvel_.z) * offset->x) - (static_cast<double>(rotvel_.x) * offset->z));
+        static_cast<float>((maths::X87(rotvel_.z) * offset->x) - (maths::X87(rotvel_.x) * offset->z));
     auto z =
-        static_cast<float>((static_cast<double>(rotvel_.x) * offset->y) - (static_cast<double>(rotvel_.y) * offset->x));
+        static_cast<float>((maths::X87(rotvel_.x) * offset->y) - (maths::X87(rotvel_.y) * offset->x));
     const float w = vel_.w;
-    out->x = static_cast<float>(static_cast<double>(x) + vel_.x);
-    out->y = static_cast<float>(static_cast<double>(y) + vel_.y);
-    out->z = static_cast<float>(static_cast<double>(z) + vel_.z);
+    out->x = static_cast<float>(maths::X87(x) + vel_.x);
+    out->y = static_cast<float>(maths::X87(y) + vel_.y);
+    out->z = static_cast<float>(maths::X87(z) + vel_.z);
     out->w = w;
     return out;
 }
@@ -244,19 +245,19 @@ maths::Vec4* DrivableModule::get_point_velocity(maths::Vec4* out, const maths::V
 // 0x00435640
 void DrivableModule::add_force_at_point(const maths::Vec4* force, const maths::Vec4* point, uint32_t /*unused*/)
 {
-    forces_.force.x = static_cast<float>(static_cast<double>(forces_.force.x) + force->x);
-    forces_.force.y = static_cast<float>(static_cast<double>(force->y) + forces_.force.y);
-    forces_.force.z = static_cast<float>(static_cast<double>(force->z) + forces_.force.z);
-    forces_.force.w = static_cast<float>(static_cast<double>(force->w) + forces_.force.w);
+    forces_.force.x = static_cast<float>(maths::X87(forces_.force.x) + force->x);
+    forces_.force.y = static_cast<float>(maths::X87(force->y) + forces_.force.y);
+    forces_.force.z = static_cast<float>(maths::X87(force->z) + forces_.force.z);
+    forces_.force.w = static_cast<float>(maths::X87(force->w) + forces_.force.w);
     // The lever from the centre of mass; its torque's x and y rounded, z not.
-    const double rx = static_cast<double>(point->x) - com_offset_.x;
-    const double ry = static_cast<double>(point->y) - com_offset_.y;
-    const double rz = static_cast<double>(point->z) - com_offset_.z;
+    const maths::X87 rx = maths::X87(point->x) - com_offset_.x;
+    const maths::X87 ry = maths::X87(point->y) - com_offset_.y;
+    const maths::X87 rz = maths::X87(point->z) - com_offset_.z;
     auto tx = static_cast<float>((ry * force->z) - (rz * force->y));
     auto ty = static_cast<float>((rz * force->x) - (rx * force->z));
-    const double tz = (rx * force->y) - (ry * force->x);
-    forces_.torque.x = static_cast<float>(static_cast<double>(tx) + forces_.torque.x);
-    forces_.torque.y = static_cast<float>(static_cast<double>(ty) + forces_.torque.y);
+    const maths::X87 tz = (rx * force->y) - (ry * force->x);
+    forces_.torque.x = static_cast<float>(maths::X87(tx) + forces_.torque.x);
+    forces_.torque.y = static_cast<float>(maths::X87(ty) + forces_.torque.y);
     forces_.torque.z = static_cast<float>(tz + forces_.torque.z);
     // (the colour was for a debug line, compiled out)
 }
@@ -264,34 +265,34 @@ void DrivableModule::add_force_at_point(const maths::Vec4* force, const maths::V
 // 0x00435710
 void DrivableModule::Forces::add_at_offset(const maths::Vec4* added, const maths::Vec4* offset)
 {
-    force.x = static_cast<float>(static_cast<double>(force.x) + added->x);
-    force.y = static_cast<float>(static_cast<double>(added->y) + force.y);
-    force.z = static_cast<float>(static_cast<double>(added->z) + force.z);
-    force.w = static_cast<float>(static_cast<double>(added->w) + force.w);
+    force.x = static_cast<float>(maths::X87(force.x) + added->x);
+    force.y = static_cast<float>(maths::X87(added->y) + force.y);
+    force.z = static_cast<float>(maths::X87(added->z) + force.z);
+    force.w = static_cast<float>(maths::X87(added->w) + force.w);
     // The torque: x and y unrounded, z rounded.
-    const double tx = (static_cast<double>(offset->y) * added->z) - (static_cast<double>(added->y) * offset->z);
-    const double ty = (static_cast<double>(offset->z) * added->x) - (static_cast<double>(added->z) * offset->x);
+    const maths::X87 tx = (maths::X87(offset->y) * added->z) - (maths::X87(added->y) * offset->z);
+    const maths::X87 ty = (maths::X87(offset->z) * added->x) - (maths::X87(added->z) * offset->x);
     auto tz =
-        static_cast<float>((static_cast<double>(added->y) * offset->x) - (static_cast<double>(offset->y) * added->x));
+        static_cast<float>((maths::X87(added->y) * offset->x) - (maths::X87(offset->y) * added->x));
     torque.x = static_cast<float>(tx + torque.x);
     torque.y = static_cast<float>(ty + torque.y);
-    torque.z = static_cast<float>(static_cast<double>(tz) + torque.z);
+    torque.z = static_cast<float>(maths::X87(tz) + torque.z);
 }
 
 // 0x004357C0
 void DrivableModule::apply_impulse_at_offset(const maths::Vec4* impulse, const maths::Vec4* offset)
 {
-    linear_momentum_.x = static_cast<float>(static_cast<double>(linear_momentum_.x) + impulse->x);
-    linear_momentum_.y = static_cast<float>(static_cast<double>(impulse->y) + linear_momentum_.y);
-    linear_momentum_.z = static_cast<float>(static_cast<double>(impulse->z) + linear_momentum_.z);
-    linear_momentum_.w = static_cast<float>(static_cast<double>(impulse->w) + linear_momentum_.w);
-    const double tx = (static_cast<double>(offset->y) * impulse->z) - (static_cast<double>(impulse->y) * offset->z);
-    const double ty = (static_cast<double>(offset->z) * impulse->x) - (static_cast<double>(impulse->z) * offset->x);
-    auto tz = static_cast<float>((static_cast<double>(impulse->y) * offset->x) -
-                                 (static_cast<double>(offset->y) * impulse->x));
+    linear_momentum_.x = static_cast<float>(maths::X87(linear_momentum_.x) + impulse->x);
+    linear_momentum_.y = static_cast<float>(maths::X87(impulse->y) + linear_momentum_.y);
+    linear_momentum_.z = static_cast<float>(maths::X87(impulse->z) + linear_momentum_.z);
+    linear_momentum_.w = static_cast<float>(maths::X87(impulse->w) + linear_momentum_.w);
+    const maths::X87 tx = (maths::X87(offset->y) * impulse->z) - (maths::X87(impulse->y) * offset->z);
+    const maths::X87 ty = (maths::X87(offset->z) * impulse->x) - (maths::X87(impulse->z) * offset->x);
+    auto tz = static_cast<float>((maths::X87(impulse->y) * offset->x) -
+                                 (maths::X87(offset->y) * impulse->x));
     rotmom_.x = static_cast<float>(tx + rotmom_.x);
     rotmom_.y = static_cast<float>(ty + rotmom_.y);
-    rotmom_.z = static_cast<float>(static_cast<double>(tz) + rotmom_.z);
+    rotmom_.z = static_cast<float>(maths::X87(tz) + rotmom_.z);
     step_vehicle_speeds();
 }
 
@@ -306,9 +307,9 @@ void DrivableModule::kick_randomly_along(const maths::Vec4* along)
     float dy = 0.0F;
     float dz = along->z;
     float const dw = along->w;
-    const double length = std::sqrt((static_cast<double>(dz) * dz) + (static_cast<double>(dx) * dx));
+    const maths::X87 length = maths::x87fn::sqrt((maths::X87(dz) * dz) + (maths::X87(dx) * dx));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         dx = static_cast<float>(dx * scale);
         dy = static_cast<float>(0.0 * scale);
         dz = static_cast<float>(dz * scale);
@@ -318,51 +319,51 @@ void DrivableModule::kick_randomly_along(const maths::Vec4* along)
     // The push: along the direction (0x3DB3FA83 * (1 + +-0.5)), sideways (0x39E99FEC * +-1.5), up
     // (0x738500FD * (1 + +-0.2)).
     auto forward_scale = static_cast<float>(maths::signed_spread(kForwardSpread) + 1.0);
-    auto forward = static_cast<float>(script::fetch_float(kVehiclePhysicsNetcollForwardImpulse) * static_cast<double>(forward_scale));
+    auto forward = static_cast<float>(script::fetch_float(kVehiclePhysicsNetcollForwardImpulse) * maths::X87(forward_scale));
     const float side_scale = script::fetch_float(0x39E99FEC);
-    const double side = static_cast<double>(maths::signed_spread(1.5F)) * side_scale;
-    const double side_x = sideways * side;
+    const maths::X87 side = maths::X87(maths::signed_spread(1.5F)) * side_scale;
+    const maths::X87 side_x = sideways * side;
     auto side_y = static_cast<float>(side * 0.0);
     auto side_z = static_cast<float>(dx * side);
     auto side_w = static_cast<float>(side);
-    auto push_x = static_cast<float>((static_cast<double>(dx) * forward) + side_x);
+    auto push_x = static_cast<float>((maths::X87(dx) * forward) + side_x);
     auto push_y =
-        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(dy) * forward)) + side_y);
+        static_cast<float>(maths::X87(static_cast<float>(maths::X87(dy) * forward)) + side_y);
     auto push_z =
-        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(dz) * forward)) + side_z);
+        static_cast<float>(maths::X87(static_cast<float>(maths::X87(dz) * forward)) + side_z);
     auto push_w =
-        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(dw) * forward)) + side_w);
+        static_cast<float>(maths::X87(static_cast<float>(maths::X87(dw) * forward)) + side_w);
     auto up_scale = static_cast<float>(maths::signed_spread(kUpSpread) + 1.0);
     push_y =
-        static_cast<float>(static_cast<double>(push_y) +
-                           (script::fetch_float(kVehiclePhysicsNetcollUpwardsImpulse) * static_cast<double>(up_scale)));
+        static_cast<float>(maths::X87(push_y) +
+                           (script::fetch_float(kVehiclePhysicsNetcollUpwardsImpulse) * maths::X87(up_scale)));
 
     // The spin: about the up axis (0x14DDB3EF * +-1.5) and about the sideways one (0x4088E6EC * (1 + +-0.8)).
     const float yaw_scale = script::fetch_float(0x14DDB3EF);
-    auto yaw = static_cast<float>(static_cast<double>(maths::signed_spread(kYawSpread)) * yaw_scale);
+    auto yaw = static_cast<float>(maths::X87(maths::signed_spread(kYawSpread)) * yaw_scale);
     auto roll_scale = static_cast<float>(maths::signed_spread(kRollSpread) + 1.0);
-    const double roll = static_cast<double>(script::fetch_float(0x4088E6EC)) * roll_scale;
-    const double spin_x = sideways * roll;
+    const maths::X87 roll = maths::X87(script::fetch_float(0x4088E6EC)) * roll_scale;
+    const maths::X87 spin_x = sideways * roll;
     auto spin_y = static_cast<float>((roll * 0.0) + yaw);
     auto spin_z = static_cast<float>(dx * roll);
     auto spin_w = static_cast<float>(roll);
 
     // Into the momenta: the push times the mass, the spin times the first moment of inertia (for every axis).
-    const double mass = 1.0 / mass_.inverse;
+    const maths::X87 mass = 1.0 / mass_.inverse;
     auto mom_y = static_cast<float>(push_y * mass);
     auto mom_z = static_cast<float>(push_z * mass);
     auto mom_w = static_cast<float>(push_w * mass);
     linear_momentum_.x = static_cast<float>((push_x * mass) + linear_momentum_.x);
-    linear_momentum_.y = static_cast<float>(static_cast<double>(mom_y) + linear_momentum_.y);
-    linear_momentum_.z = static_cast<float>(static_cast<double>(mom_z) + linear_momentum_.z);
-    linear_momentum_.w = static_cast<float>(static_cast<double>(mom_w) + linear_momentum_.w);
+    linear_momentum_.y = static_cast<float>(maths::X87(mom_y) + linear_momentum_.y);
+    linear_momentum_.z = static_cast<float>(maths::X87(mom_z) + linear_momentum_.z);
+    linear_momentum_.w = static_cast<float>(maths::X87(mom_w) + linear_momentum_.w);
     auto moment = static_cast<float>(1.0 / core::at(mass_.inverse_moments, 0));
-    auto turn_z = static_cast<float>(static_cast<double>(spin_z) * moment);
-    auto rot_w = static_cast<float>(static_cast<double>(spin_w) * moment);
+    auto turn_z = static_cast<float>(maths::X87(spin_z) * moment);
+    auto rot_w = static_cast<float>(maths::X87(spin_w) * moment);
     rotmom_.x = static_cast<float>((spin_x * moment) + rotmom_.x);
-    rotmom_.y = static_cast<float>((static_cast<double>(spin_y) * moment) + rotmom_.y);
-    rotmom_.z = static_cast<float>(static_cast<double>(turn_z) + rotmom_.z);
-    rotmom_.w = static_cast<float>(static_cast<double>(rot_w) + rotmom_.w);
+    rotmom_.y = static_cast<float>((maths::X87(spin_y) * moment) + rotmom_.y);
+    rotmom_.z = static_cast<float>(maths::X87(turn_z) + rotmom_.z);
+    rotmom_.w = static_cast<float>(maths::X87(rot_w) + rotmom_.w);
     step_vehicle_speeds();
     kick_time_ = script::fetch_float(kVehiclePhysicsArtificialCollisionDuration);
     awake_ = 1;
@@ -384,22 +385,22 @@ bool DrivableModule::get_kick(script::Struct* params, script::Script* /*script*/
     params->fetch_vec("angular", &angular, 0);
     linear = basis_frame_.rotate_vector(turned, linear);
     angular = basis_frame_.rotate_vector(turned, angular);
-    const double mass = 1.0 / mass_.inverse;
+    const maths::X87 mass = 1.0 / mass_.inverse;
     auto mom_y = static_cast<float>(linear.y * mass);
     auto mom_z = static_cast<float>(linear.z * mass);
     auto mom_w = static_cast<float>(linear.w * mass);
     linear_momentum_.x = static_cast<float>((linear.x * mass) + linear_momentum_.x);
-    linear_momentum_.y = static_cast<float>(static_cast<double>(mom_y) + linear_momentum_.y);
-    linear_momentum_.z = static_cast<float>(static_cast<double>(mom_z) + linear_momentum_.z);
-    linear_momentum_.w = static_cast<float>(static_cast<double>(mom_w) + linear_momentum_.w);
-    const double moment = 1.0 / core::at(mass_.inverse_moments, 0);
+    linear_momentum_.y = static_cast<float>(maths::X87(mom_y) + linear_momentum_.y);
+    linear_momentum_.z = static_cast<float>(maths::X87(mom_z) + linear_momentum_.z);
+    linear_momentum_.w = static_cast<float>(maths::X87(mom_w) + linear_momentum_.w);
+    const maths::X87 moment = 1.0 / core::at(mass_.inverse_moments, 0);
     auto spin_about_y = static_cast<float>(angular.y * moment);
     auto turn_z = static_cast<float>(angular.z * moment);
     auto rot_w = static_cast<float>(angular.w * moment);
     rotmom_.x = static_cast<float>((angular.x * moment) + rotmom_.x);
-    rotmom_.y = static_cast<float>(static_cast<double>(spin_about_y) + rotmom_.y);
-    rotmom_.z = static_cast<float>(static_cast<double>(turn_z) + rotmom_.z);
-    rotmom_.w = static_cast<float>(static_cast<double>(rot_w) + rotmom_.w);
+    rotmom_.y = static_cast<float>(maths::X87(spin_about_y) + rotmom_.y);
+    rotmom_.z = static_cast<float>(maths::X87(turn_z) + rotmom_.z);
+    rotmom_.w = static_cast<float>(maths::X87(rot_w) + rotmom_.w);
     step_vehicle_speeds();
     return true;
 }
@@ -416,7 +417,7 @@ bool DrivableModule::wake(script::Struct* /*params*/, script::Script* /*script*/
 bool DrivableModule::adjust_gravity(script::Struct* params, script::Script* /*script*/)
 {
     params->fetch_float(kPercent, &gravity_.scale, 1);
-    gravity_.scale = static_cast<float>(static_cast<double>(gravity_.scale) * kHundredth);
+    gravity_.scale = static_cast<float>(maths::X87(gravity_.scale) * kHundredth);
     params->fetch_float(kDuration, &gravity_.time, 1);
     debug::printf(kDebugFormat, kDebugFile, kSourceLineVehicle,
                   "Initiating vehicle gravity override"); // "Initiating vehicle gravity override"
@@ -474,10 +475,10 @@ const float kMaxStep = std::bit_cast<float>(0x3D088889U);        // 0x00646430: 
 const float kStepsPerSecond = std::bit_cast<float>(0x426FFFFFU); // 0x006467D0: 59.999996
 const float kRimHalfWidth = std::bit_cast<float>(0x40766666U);   // 0x006467CC: 3.85
 const float kSpokeAngle = std::bit_cast<float>(0x3F060A90U);     // 0x006467C8: pi / 6
-const double kTwoTo32 = 4294967296.0;                            // 0x006453B4
+const maths::X87 kTwoTo32 = 4294967296.0;                            // 0x006453B4
 
 // A count as the original loads it (FILD, then 2^32 added when negative: unsigned).
-double as_unsigned(int value) { return value < 0 ? value + kTwoTo32 : value; }
+maths::X87 as_unsigned(int value) { return value < 0 ? value + kTwoTo32 : value; }
 
 // 0x00434F20 (the previous range; stdcall): a wheel's parameters from a structure.
 void read_wheel(DrivableModule::Wheel* wheel, script::Struct* params) { read_wheel_settings(wheel, params); }
@@ -544,7 +545,7 @@ void DrivableModule::configure_from_data(script::Struct* params)
     }
     if (params->has_entry_named(kMass)) { // mass
         params->fetch_float(kMass, &mass_.inverse, 0);
-        mass_.inverse = static_cast<float>(static_cast<double>(kGravity) / mass_.inverse);
+        mass_.inverse = static_cast<float>(maths::X87(kGravity) / mass_.inverse);
     }
     if (params->has_entry_named(kMomentOfInertia)) { // moment_of_inertia (its w into +0x168)
         maths::Vec4 moments{.x = core::at(mass_.inverse_moments, 0),
@@ -555,7 +556,7 @@ void DrivableModule::configure_from_data(script::Struct* params)
         mass_.inverse_moments = {{moments.x, moments.y, moments.z}};
         mass_.moment_w = moments.w;
         for (float& moment : mass_.inverse_moments) {
-            moment = static_cast<float>(static_cast<double>(kGravity) / moment);
+            moment = static_cast<float>(maths::X87(kGravity) / moment);
         }
     }
     params->fetch_float(kBodyRestitution, &response_.restitution, 0);
@@ -569,7 +570,7 @@ void DrivableModule::configure_from_data(script::Struct* params)
     air_align_.when_slow = params->has_bare_flag(kVertCorrection);
     if (params->has_entry_named(kMaxSteeringAngle)) { // max_steering_angle (degrees)
         params->fetch_float(kMaxSteeringAngle, &chassis_.max_steering_angle, 0);
-        chassis_.max_steering_angle = static_cast<float>(static_cast<double>(chassis_.max_steering_angle) * kToRadians);
+        chassis_.max_steering_angle = static_cast<float>(maths::X87(chassis_.max_steering_angle) * kToRadians);
     }
     params->fetch_float(kConstantRotationalDamping, &damping_.yaw, 0);
     params->fetch_float(kQuadraticRotationalDamping, &damping_.spin, 0);
@@ -598,27 +599,27 @@ void DrivableModule::configure_from_data(script::Struct* params)
                 edge.x = vector->x();
                 edge.y = vector->y();
                 edge.z = vector->z();
-                edge.x = static_cast<float>(static_cast<double>(edge.x) - collider.corner.x);
-                edge.y = static_cast<float>(static_cast<double>(edge.y) - collider.corner.y);
-                edge.z = static_cast<float>(static_cast<double>(edge.z) - collider.corner.z);
-                edge.w = static_cast<float>(static_cast<double>(edge.w) - collider.corner.w);
+                edge.x = static_cast<float>(maths::X87(edge.x) - collider.corner.x);
+                edge.y = static_cast<float>(maths::X87(edge.y) - collider.corner.y);
+                edge.z = static_cast<float>(maths::X87(edge.z) - collider.corner.z);
+                edge.w = static_cast<float>(maths::X87(edge.w) - collider.corner.w);
             }
-            auto length_squared = [](double x, double y, double z) { return ((x * x) + (y * y)) + (z * z); };
+            auto length_squared = [](maths::X87 x, maths::X87 y, maths::X87 z) { return ((x * x) + (y * y)) + (z * z); };
             const maths::Vec4& origin = collider.corner;
             const maths::Vec4& edge_a = core::at(collider.edges, 0);
             const maths::Vec4& edge_b = core::at(collider.edges, 1);
-            const double s0 = length_squared(origin.x, origin.y, origin.z);
-            const double s1 =
-                length_squared(static_cast<double>(origin.x) + edge_a.x, static_cast<double>(edge_a.y) + origin.y,
-                               static_cast<double>(edge_a.z) + origin.z);
-            auto s2 = static_cast<float>(length_squared(static_cast<double>(origin.x) + edge_b.x,
-                                                        static_cast<double>(edge_b.y) + origin.y,
-                                                        static_cast<double>(edge_b.z) + origin.z));
-            sum = static_cast<float>(((std::sqrt(s0) + sum) + std::sqrt(s1)) + std::sqrt(static_cast<double>(s2)));
-            core::at(collider.lengths, 0) = static_cast<float>(std::sqrt(length_squared(edge_a.y, edge_a.z, edge_a.x)));
-            core::at(collider.lengths, 1) = static_cast<float>(std::sqrt(length_squared(edge_b.y, edge_b.z, edge_b.x)));
+            const maths::X87 s0 = length_squared(origin.x, origin.y, origin.z);
+            const maths::X87 s1 =
+                length_squared(maths::X87(origin.x) + edge_a.x, maths::X87(edge_a.y) + origin.y,
+                               maths::X87(edge_a.z) + origin.z);
+            auto s2 = static_cast<float>(length_squared(maths::X87(origin.x) + edge_b.x,
+                                                        maths::X87(edge_b.y) + origin.y,
+                                                        maths::X87(edge_b.z) + origin.z));
+            sum = static_cast<float>(((maths::x87fn::sqrt(s0) + sum) + maths::x87fn::sqrt(s1)) + maths::x87fn::sqrt(maths::X87(s2)));
+            core::at(collider.lengths, 0) = static_cast<float>(maths::x87fn::sqrt(length_squared(edge_a.y, edge_a.z, edge_a.x)));
+            core::at(collider.lengths, 1) = static_cast<float>(maths::x87fn::sqrt(length_squared(edge_b.y, edge_b.z, edge_b.x)));
         }
-        auto distance = static_cast<float>((static_cast<double>(sum) * kThird / count) - kCameraBack);
+        auto distance = static_cast<float>((maths::X87(sum) * kThird / count) - kCameraBack);
         core::down_cast<Rider>(local_skater())->set_42b_d60(distance);
     }
 
@@ -629,16 +630,16 @@ void DrivableModule::configure_from_data(script::Struct* params)
         params->read_sub_struct(kEngine, &engine, 1);
         if (engine->has_entry_named(kDriveTorque)) {
             engine->fetch_float(kDriveTorque, &drivetrain_.engine_torque, 0);
-            drivetrain_.engine_torque = static_cast<float>(static_cast<double>(drivetrain_.engine_torque) * kFeet);
+            drivetrain_.engine_torque = static_cast<float>(maths::X87(drivetrain_.engine_torque) * kFeet);
         }
         if (engine->has_entry_named(kDragTorque)) {
             engine->fetch_float(kDragTorque, &drivetrain_.engine_braking, 0);
-            drivetrain_.engine_braking = static_cast<float>(static_cast<double>(drivetrain_.engine_braking) * kFeet);
+            drivetrain_.engine_braking = static_cast<float>(maths::X87(drivetrain_.engine_braking) * kFeet);
         }
         if (engine->has_entry_named(kUpshiftRpm)) {
             engine->fetch_float(kUpshiftRpm, &drivetrain_.upshift_speed, 0);
             drivetrain_.upshift_speed =
-                static_cast<float>(static_cast<double>(drivetrain_.upshift_speed) * kRpmToRadians);
+                static_cast<float>(maths::X87(drivetrain_.upshift_speed) * kRpmToRadians);
         }
         engine->fetch_float(kDifferentialRatio, &drivetrain_.final_drive_ratio, 0);
         engine->fetch_float(kReverseTorqueRatio, &drivetrain_.reverse_ratio, 0);
@@ -729,7 +730,7 @@ void DrivableModule::configure_from_data(script::Struct* params)
         wheel.torque = 0.0F;
         for (int k = kLastLoadIndex; k >= 0; --k) {
             core::at(wheel.load_history_, k) =
-                static_cast<float>(static_cast<double>(kGravity) / mass_.inverse / as_unsigned(chassis_.wheel_count));
+                static_cast<float>(maths::X87(kGravity) / mass_.inverse / as_unsigned(chassis_.wheel_count));
         }
     }
     load_index_ = 0;
@@ -774,19 +775,19 @@ void DrivableModule::seal()
         }
     }
     chassis_.wheelbase = static_cast<float>(
-        std::fabs(static_cast<double>(wheel_place(geometry, left).y) - wheel_place(geometry, fixed).y));
+        maths::x87fn::fabs(maths::X87(wheel_place(geometry, left).y) - wheel_place(geometry, fixed).y));
     chassis_.track = static_cast<float>(
-        std::fabs(static_cast<double>(wheel_place(geometry, left).x) - wheel_place(geometry, right).x));
+        maths::x87fn::fabs(maths::X87(wheel_place(geometry, left).x) - wheel_place(geometry, right).x));
     // The suspension: the wheel's place raised by its diameter; its rest extension down from there, sagged by its
     // share of the weight.
     for (int i = chassis_.wheel_count - 1; i >= 0; --i) {
         Wheel& wheel = core::at(wheels_, i);
-        const double y = wheel.offset.y;
-        const double raised = (static_cast<double>(wheel.radius) + wheel.radius) + y;
+        const maths::X87 y = wheel.offset.y;
+        const maths::X87 raised = (maths::X87(wheel.radius) + wheel.radius) + y;
         wheel.offset.y = static_cast<float>(raised);
         wheel.rest_y_ = static_cast<float>(
             (y - raised) -
-            (static_cast<double>(kGravity) / (as_unsigned(chassis_.wheel_count) * wheel.spring_rate_ * mass_.inverse)));
+            (maths::X87(kGravity) / (as_unsigned(chassis_.wheel_count) * wheel.spring_rate_ * mass_.inverse)));
     }
     // The colliders' lowest point.
     float lowest = core::at(colliders_, 0).corner.y;
@@ -794,7 +795,7 @@ void DrivableModule::seal()
         const Collider& collider = core::at(colliders_, i);
         lowest = std::min(lowest, collider.corner.y);
         for (const maths::Vec4& edge : collider.edges) {
-            const double end = static_cast<double>(edge.y) + collider.corner.y;
+            const maths::X87 end = maths::X87(edge.y) + collider.corner.y;
             if (end < lowest) {
                 lowest = static_cast<float>(end);
             }
@@ -810,18 +811,18 @@ void DrivableModule::seal()
         anim_blender_ptr_ = rider_ref_->fetch_module(kAnimBlender);
     }
     // Everything made relative to the wheels' centre (x, z) and the colliders' lowest point.
-    double sum_x = 0.0;
-    double sum_z = 0.0;
+    maths::X87 sum_x = 0.0;
+    maths::X87 sum_z = 0.0;
     for (int i = chassis_.wheel_count - 1; i >= 0; --i) {
         sum_x += core::at(wheels_, i).offset.x;
         sum_z += core::at(wheels_, i).offset.z;
     }
-    const double share = 1.0 / as_unsigned(chassis_.wheel_count);
+    const maths::X87 share = 1.0 / as_unsigned(chassis_.wheel_count);
     auto centre_x = static_cast<float>(sum_x * share);
-    const double centre_z = sum_z * share;
+    const maths::X87 centre_z = sum_z * share;
     auto recentre = [centre_x, centre_z, lowest](maths::Vec4& v) {
-        v.x = static_cast<float>(static_cast<double>(v.x) - centre_x);
-        v.y = static_cast<float>(static_cast<double>(v.y) - lowest);
+        v.x = static_cast<float>(maths::X87(v.x) - centre_x);
+        v.y = static_cast<float>(maths::X87(v.y) - lowest);
         v.z = static_cast<float>(v.z - centre_z);
     };
     for (int i = chassis_.wheel_count - 1; i >= 0; --i) {
@@ -869,11 +870,11 @@ void DrivableModule::tick_frame()
     }
     auto frame = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     if (kick_time_ > 0.0F) {
-        kick_time_ = static_cast<float>(static_cast<double>(kick_time_) - frame);
+        kick_time_ = static_cast<float>(maths::X87(kick_time_) - frame);
     }
     if (!(gravity_.time == 0.0F)) {
         // Vehicle_AdjustGravity's override: over when its time is up or two wheels touch.
-        const double left = static_cast<double>(gravity_.time) - frame;
+        const maths::X87 left = maths::X87(gravity_.time) - frame;
         gravity_.time = static_cast<float>(left);
         if (left <= 0.0 || static_cast<uint32_t>(wheels_in_contact_) > 1) {
             debug::printf(kDebugFormat, kDebugFile, kSourceLineVehicleB,
@@ -887,9 +888,9 @@ void DrivableModule::tick_frame()
     if (!(frame >= kMaxStep)) {
         step_length_ = frame;
     } else {
-        steps = static_cast<int>(static_cast<int64_t>(std::ceil(static_cast<double>(frame) * kStepsPerSecond)));
+        steps = static_cast<int>(static_cast<int64_t>(std::ceil((maths::X87(frame) * kStepsPerSecond).value())));
         steps = std::min(steps, kMaxSteps);
-        step_length_ = static_cast<float>(frame / static_cast<double>(steps));
+        step_length_ = static_cast<float>(frame / maths::X87(steps));
     }
     while (steps != 0) {
         --steps;
@@ -915,10 +916,10 @@ void DrivableModule::tick_frame()
         if (wheels_in_contact_ != 0) {
             airborne_.wheels_off = 0.0F;
         } else {
-            airborne_.wheels_off = static_cast<float>(static_cast<double>(step_length_) + airborne_.wheels_off);
+            airborne_.wheels_off = static_cast<float>(maths::X87(step_length_) + airborne_.wheels_off);
         }
         if (wheels_in_contact_ == 0 && !(collision_impulse_ > 0.0F)) {
-            airborne_.free_fall = static_cast<float>(static_cast<double>(step_length_) + airborne_.free_fall);
+            airborne_.free_fall = static_cast<float>(maths::X87(step_length_) + airborne_.free_fall);
         } else {
             airborne_.free_fall = 0.0F;
         }
@@ -972,7 +973,7 @@ void DrivableModule::refresh_bone_rig()
         maths::matrix_multiply(&bone, &maths::make_pitch_matrix(turn, -wheel.rotation), &bone);
         core::at(bone.row, 3) = wheel.offset;
         const float drop = wheel.y > wheel.max_drawn_y_ ? wheel.max_drawn_y_ : wheel.y;
-        core::at(bone.row, 3).y = static_cast<float>(static_cast<double>(drop) + core::at(bone.row, 3).y);
+        core::at(bone.row, 3).y = static_cast<float>(maths::X87(drop) + core::at(bone.row, 3).y);
         core::at(bone.row, 3).w = 1.0F;
     }
 }
@@ -981,26 +982,26 @@ void DrivableModule::refresh_bone_rig()
 maths::Vec4* DrivableModule::get_wheel_rim_point(maths::Vec4* out, const Wheel* wheel, int spoke, bool outer)
 {
     maths::Vec4 point;
-    point.x = static_cast<float>((outer ? 1.0F : -1.0F) * static_cast<double>(kRimHalfWidth));
-    const double angle = (static_cast<double>(spoke) * kSpokeAngle) + wheel->rotation;
-    point.y = static_cast<float>(std::cos(angle) * wheel->radius);
-    point.z = static_cast<float>(std::sin(angle) * wheel->radius);
+    point.x = static_cast<float>((outer ? 1.0F : -1.0F) * maths::X87(kRimHalfWidth));
+    const maths::X87 angle = (maths::X87(spoke) * kSpokeAngle) + wheel->rotation;
+    point.y = static_cast<float>(maths::x87fn::cos(angle) * wheel->radius);
+    point.z = static_cast<float>(maths::x87fn::sin(angle) * wheel->radius);
     point.w = 1.0F;
     const maths::Vec4 up{.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
     maths::Mat4 steer;
     maths::build_axis_angle_matrix(steer, up, wheel->steering);
     maths::Vec4 turned;
     steer.rotate_vector(turned, point);
-    const maths::Vec4 placed{.x = static_cast<float>(static_cast<double>(turned.x) + wheel->offset.x),
-                             .y = static_cast<float>((static_cast<double>(turned.y) + wheel->y) + wheel->offset.y),
-                             .z = static_cast<float>(static_cast<double>(turned.z) + wheel->offset.z),
-                             .w = static_cast<float>(static_cast<double>(turned.w) + wheel->offset.w)};
+    const maths::Vec4 placed{.x = static_cast<float>(maths::X87(turned.x) + wheel->offset.x),
+                             .y = static_cast<float>((maths::X87(turned.y) + wheel->y) + wheel->offset.y),
+                             .z = static_cast<float>(maths::X87(turned.z) + wheel->offset.z),
+                             .w = static_cast<float>(maths::X87(turned.w) + wheel->offset.w)};
     maths::Vec4 world;
     basis_frame_.rotate_vector(world, placed);
-    out->x = static_cast<float>(static_cast<double>(at_point_.x) + world.x);
-    out->y = static_cast<float>(static_cast<double>(at_point_.y) + world.y);
-    out->z = static_cast<float>(static_cast<double>(at_point_.z) + world.z);
-    out->w = static_cast<float>(static_cast<double>(at_point_.w) + world.w);
+    out->x = static_cast<float>(maths::X87(at_point_.x) + world.x);
+    out->y = static_cast<float>(maths::X87(at_point_.y) + world.y);
+    out->z = static_cast<float>(maths::X87(at_point_.z) + world.z);
+    out->w = static_cast<float>(maths::X87(at_point_.w) + world.w);
     return out;
 }
 
@@ -1083,23 +1084,23 @@ void DrivableModule::glide_to_node(script::Struct* node)
     matrix_from_angles(&matrix, &angles);
     // How far the body's origin sits above the ground: the wheels' rest heights (sagged by their share of the
     // weight) less their radii, averaged (always four wheels).
-    const double count = as_unsigned(chassis_.wheel_count);
-    double height = 0.0;
+    const maths::X87 count = as_unsigned(chassis_.wheel_count);
+    maths::X87 height = 0.0;
     for (int i = 3; i >= 0; --i) {
         const Wheel& wheel = core::at(wheels_, i);
-        const double rest =
-            (static_cast<double>(kGravity) / (static_cast<double>(wheel.spring_rate_) * mass_.inverse * count)) +
+        const maths::X87 rest =
+            (maths::X87(kGravity) / (maths::X87(wheel.spring_rate_) * mass_.inverse * count)) +
             wheel.offset.y + wheel.rest_y_;
         height = (height + rest) - wheel.radius;
     }
     auto above = static_cast<float>(height * kQuarter);
     // The ground under the node (from 24 above to 240 below).
-    const maths::Vec4 start{.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) + kAbove), .z = pos.z,
-                            .w = static_cast<float>(static_cast<double>(pos.w) + 1.0)};
-    const maths::Vec4 end{.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) - kBelow), .z = pos.z, .w = start.w};
+    const maths::Vec4 start{.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) + kAbove), .z = pos.z,
+                            .w = static_cast<float>(maths::X87(pos.w) + 1.0)};
+    const maths::Vec4 end{.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) - kBelow), .z = pos.z, .w = start.w};
     render::ProbeRay feeler(&start, &end);
     if (feeler.get_hit_shape(false, false) != 0) {
-        pos.y = static_cast<float>(static_cast<double>(feeler.contact_pos().y) - above);
+        pos.y = static_cast<float>(maths::X87(feeler.contact_pos().y) - above);
     }
     // The node marks the fixed axle (the first fixed wheel from the last): back along the node's facing by its place.
     int fixed = -1;
@@ -1109,7 +1110,7 @@ void DrivableModule::glide_to_node(script::Struct* node)
             break;
         }
     }
-    const double back = core::at(wheels_, fixed).offset.z;
+    const maths::X87 back = core::at(wheels_, fixed).offset.z;
     const maths::Vec4& at = core::at(matrix.row, 2);
     at_point_.x = pos.x = static_cast<float>(pos.x - (at.x * back));
     at_point_.y = pos.y = static_cast<float>(pos.y - (at.y * back));
@@ -1181,25 +1182,25 @@ bool DrivableModule::place_before_camera(script::Struct* /*params*/, script::Scr
     at_point_ = eye;
     // 144 along the camera's up, then 144 back along its at (12 feet each, scaled twice - as the original).
     const maths::Vec4& up = core::at(view.row, 1);
-    const double up_x = static_cast<double>(up.x) * kFeet;
-    const double up_y = static_cast<double>(up.y) * kFeet;
-    auto up_z = static_cast<float>(static_cast<double>(up.z) * kFeet);
-    auto up_w = static_cast<float>(static_cast<double>(up.w) * kFeet);
-    at_point_.x = static_cast<float>(static_cast<double>(static_cast<float>(up_x * kFeet)) + at_point_.x);
+    const maths::X87 up_x = maths::X87(up.x) * kFeet;
+    const maths::X87 up_y = maths::X87(up.y) * kFeet;
+    auto up_z = static_cast<float>(maths::X87(up.z) * kFeet);
+    auto up_w = static_cast<float>(maths::X87(up.w) * kFeet);
+    at_point_.x = static_cast<float>(maths::X87(static_cast<float>(up_x * kFeet)) + at_point_.x);
     at_point_.y = static_cast<float>((up_y * kFeet) + at_point_.y);
-    at_point_.z = static_cast<float>((static_cast<double>(up_z) * kFeet) + at_point_.z);
+    at_point_.z = static_cast<float>((maths::X87(up_z) * kFeet) + at_point_.z);
     at_point_.w =
-        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(up_w) * kFeet)) + at_point_.w);
+        static_cast<float>(maths::X87(static_cast<float>(maths::X87(up_w) * kFeet)) + at_point_.w);
     const maths::Vec4& at = core::at(view.row, 2);
-    const double at_x = static_cast<double>(at.x) * kFeet;
-    const double at_y = static_cast<double>(at.y) * kFeet;
-    auto at_z = static_cast<float>(static_cast<double>(at.z) * kFeet);
-    auto at_w = static_cast<float>(static_cast<double>(at.w) * kFeet);
-    at_point_.x = static_cast<float>(static_cast<double>(at_point_.x) - static_cast<float>(at_x * kFeet));
+    const maths::X87 at_x = maths::X87(at.x) * kFeet;
+    const maths::X87 at_y = maths::X87(at.y) * kFeet;
+    auto at_z = static_cast<float>(maths::X87(at.z) * kFeet);
+    auto at_w = static_cast<float>(maths::X87(at.w) * kFeet);
+    at_point_.x = static_cast<float>(maths::X87(at_point_.x) - static_cast<float>(at_x * kFeet));
     at_point_.y = static_cast<float>(at_point_.y - (at_y * kFeet));
-    at_point_.z = static_cast<float>(at_point_.z - (static_cast<double>(at_z) * kFeet));
+    at_point_.z = static_cast<float>(at_point_.z - (maths::X87(at_z) * kFeet));
     at_point_.w =
-        static_cast<float>(static_cast<double>(at_point_.w) - static_cast<float>(static_cast<double>(at_w) * kFeet));
+        static_cast<float>(maths::X87(at_point_.w) - static_cast<float>(maths::X87(at_w) * kFeet));
     entity()->at_point() = at_point_;
     // Facing away from the camera.
     core::at(basis_frame_.row, 0) = {.x = -core::at(view.row, 0).x, .y = -core::at(view.row, 0).y, .z = -core::at(view.row, 0).z, .w = -core::at(view.row, 0).w};

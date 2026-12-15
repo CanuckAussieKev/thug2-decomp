@@ -172,6 +172,8 @@ public:
     // their grid), each given to its sector (a new one, shown, if there's none of its name) and the sector put in the
     // grid (0x40); the weather told (0x004A1090) when the script integer 0xBA1E4254 is set. True.
     bool add_collision_data(uint8_t* data, size_t size, int flag);
+    // NOT ORIGINAL (round PHYS9) - THPS3's collision trees beside the collision file just loaded (engine_scene_sectors.cpp).
+    void load_rw_trees(const char* name);
     // 0x0049DF70: the collision file "levels\<name>\<name>.col.<ext>" (its name kept) loaded and added. Whether it
     // was there.
     bool load_collision_file(const char* name, int flag);

@@ -138,7 +138,7 @@ const maths::Mat4* cam_orientation(void* camera) { return static_cast<gfx::ViewC
 // The objects' sound parts: the "object" the sound manager is given is the object's sound component.
 double get_extent(void* extent, const maths::Vec4* from)
 {
-    return maths::get_distance(*static_cast<const maths::Vec4*>(extent), *from);
+    return static_cast<double>(maths::get_distance(*static_cast<const maths::Vec4*>(extent), *from));
 }
 bool object_sound_extent(objects::AudioEmitterModule* object, void* camera, void* out)
 {
@@ -835,7 +835,7 @@ void apply_voice_settings(int index, VolumeRef* volume, float pitch)
             output().orient_listener(get_listener(), {.x = front.x, .y = front.y, .z = front.z});
             const maths::Vec4 heard = -core::at(cam_orientation(camera)->row, 2);
             const maths::Vec4 seen = -core::at(cam_orientation(viewport)->row, 2);
-            const double angle = maths::read_turn_angle(heard, seen);
+            const auto angle = static_cast<double>(maths::read_turn_angle(heard, seen));
             relative.rotate_about_y(static_cast<float>(angle * kRadiansPerDegree));
         } else {
             const maths::Vec4 front = -core::at(cam_orientation(camera)->row, 2);

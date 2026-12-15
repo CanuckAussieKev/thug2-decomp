@@ -2,6 +2,7 @@
 // push-back, the jump's steering, the collision cache, and its object's position, orientation and velocity. From the
 // disassembly of 0x00526260-0x00529F62.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -57,7 +58,7 @@ constexpr float kDegrees = 57.2957763671875F;      // 0x00645468
 // |acos(value)| in degrees, rounded to float once.
 float acos_degrees(float value)
 {
-    return static_cast<float>(std::fabs(std::acos(static_cast<double>(value)) * kDegrees));
+    return static_cast<float>(maths::x87fn::fabs(maths::x87fn::acos(maths::X87(value)) * kDegrees));
 }
 
 // a + (b - a) * t.
@@ -66,7 +67,7 @@ maths::Vec4* get_lerp(maths::Vec4* out, const maths::Vec4* a, const maths::Vec4*
     return walk::get_lerp(out, a, b, fraction);
 }
 
-double get_frame_length(FootMovement* walk) { return walk->frame_length(); }
+maths::X87 get_frame_length(FootMovement* walk) { return walk->frame_length(); }
 
 } // namespace
 
@@ -75,8 +76,8 @@ void FootMovement::turn_facing_to_velocity()
 {
     const maths::Vec4& vel = vel_;
     auto speed =
-        static_cast<float>(std::sqrt(((static_cast<double>(vel.x) * vel.x) + (static_cast<double>(vel.y) * vel.y)) +
-                                     (static_cast<double>(vel.z) * vel.z)));
+        static_cast<float>(maths::x87fn::sqrt(((maths::X87(vel.x) * vel.x) + (maths::X87(vel.y) * vel.y)) +
+                                     (maths::X87(vel.z) * vel.z)));
     if (speed < walk_parameter(kWallTurnSpeedThreshold)) {
         return;
     }
@@ -84,15 +85,15 @@ void FootMovement::turn_facing_to_velocity()
     direction.make_unit();
     // The turn this frame: wall_turn_factor a second at max_wall_turn_speed_threshold and above, less from the
     // threshold up.
-    double rate = 0.0;
+    maths::X87 rate = 0.0;
     if (speed > walk_parameter(kMaxWallTurnSpeedThreshold)) {
-        rate = static_cast<double>(walk_parameter(kWallTurnFactor)) * get_frame_length(this);
+        rate = maths::X87(walk_parameter(kWallTurnFactor)) * get_frame_length(this);
     } else {
         const float most = walk_parameter(kMaxWallTurnSpeedThreshold);
         const float least = walk_parameter(kWallTurnSpeedThreshold);
         const float factor = walk_parameter(kWallTurnFactor);
-        rate = (static_cast<double>(speed) - least) / (static_cast<double>(most) - least) *
-               (static_cast<double>(factor) * get_frame_length(this));
+        rate = (maths::X87(speed) - least) / (maths::X87(most) - least) *
+               (maths::X87(factor) * get_frame_length(this));
     }
     maths::Vec4& facing = facing_;
     if (rate >= kOne) {
@@ -106,7 +107,7 @@ void FootMovement::turn_facing_to_velocity()
 }
 
 // 0x00526430
-double FootMovement::adjust_speed_for_slope(float speed, const maths::Vec4* direction)
+maths::X87 FootMovement::adjust_speed_for_slope(float speed, const maths::Vec4* direction)
 {
     const maths::Vec4& normal = floor_normal_;
     if (normal.y > kSteepSlope) {
@@ -118,9 +119,9 @@ double FootMovement::adjust_speed_for_slope(float speed, const maths::Vec4* dire
     // On a steep slope, faster than walking: slowed by how much the direction runs up or down it.
     maths::Vec4 downhill = {.x = normal.x, .y = 0.0F, .z = normal.z, .w = normal.w};
     downhill.make_unit();
-    const double along = std::fabs(
-        ((static_cast<double>(downhill.z) * direction->z) + (static_cast<double>(downhill.y) * direction->y)) +
-        (static_cast<double>(downhill.x) * direction->x));
+    const maths::X87 along = maths::x87fn::fabs(
+        ((maths::X87(downhill.z) * direction->z) + (maths::X87(downhill.y) * direction->y)) +
+        (maths::X87(downhill.x) * direction->x));
     return ((kOne - along) + (along * normal.y)) * speed;
 }
 
@@ -150,10 +151,10 @@ void FootMovement::update_upright()
 void FootMovement::set_transition_facing(const maths::Vec4* facing, float rate)
 {
     const maths::Vec4& current = facing_;
-    const double turn = std::atan2(static_cast<double>(facing->x), static_cast<double>(facing->z)) -
-                        std::atan2(static_cast<double>(current.x), static_cast<double>(current.z));
+    const maths::X87 turn = maths::x87fn::atan2(maths::X87(facing->x), maths::X87(facing->z)) -
+                        maths::x87fn::atan2(maths::X87(current.x), maths::X87(current.z));
     transition_.turn = static_cast<float>(turn);
-    if (std::fabs(turn) > maths::kPi) { // the shorter way round
+    if (maths::x87fn::fabs(turn) > maths::kPi) { // the shorter way round
         transition_.turn = static_cast<float>(turn - ((turn < 0.0 ? -1.0F : kOne) * maths::kTwoPi));
     }
     transition_.facing = *facing;
@@ -163,14 +164,14 @@ void FootMovement::set_transition_facing(const maths::Vec4* facing, float rate)
 // 0x005277B0
 void FootMovement::refresh_hit_cache()
 {
-    auto reach = static_cast<float>(static_cast<double>(walk_parameter(kFeelerLength)) + kOne);
+    auto reach = static_cast<float>(maths::X87(walk_parameter(kFeelerLength)) + kOne);
     const float height = walk_parameter(kWalkerHeight);
     float below = walk_parameter(kSnapDownHeight);
-    auto above = static_cast<float>(static_cast<double>(height) + kOne);
+    auto above = static_cast<float>(maths::X87(height) + kOne);
     const maths::Vec4& pos = static_cast<GameEntity*>(entity())->at_point();
     maths::BBox box;
     box.max = {.x = pos.x + reach, .y = pos.y + above, .z = pos.z + reach, .w = pos.w};
-    below = static_cast<float>(static_cast<double>(below) + kOne);
+    below = static_cast<float>(maths::X87(below) + kOne);
     box.min = {.x = pos.x - reach, .y = pos.y - below, .z = pos.z - reach, .w = pos.w};
     render::HitMeshCache& cache = hit_cache_;
     cache.tick_frame(box);
@@ -185,9 +186,9 @@ void FootMovement::restore_display_offset()
         return;
     }
     const float rate = walk_parameter(kDisplayOffsetRestoreRate);
-    const double step = frame_clock::get_slomo_frame_seconds() * rate;
+    const maths::X87 step = frame_clock::get_slomo_frame_seconds() * rate;
     float& offset = model_lift_;
-    offset = static_cast<float>((-static_cast<double>(offset) * step) + offset);
+    offset = static_cast<float>((-maths::X87(offset) * step) + offset);
 }
 
 // 0x00527C50
@@ -203,15 +204,15 @@ void FootMovement::update_push()
     }
     const maths::Vec4& normal = push_.normal;
     auto distance =
-        static_cast<float>((((static_cast<double>(normal.z) * pos.z) + (static_cast<double>(normal.y) * pos.y)) +
-                            (static_cast<double>(normal.x) * pos.x)) -
+        static_cast<float>((((maths::X87(normal.z) * pos.z) + (maths::X87(normal.y) * pos.y)) +
+                            (maths::X87(normal.x) * pos.x)) -
                            push_.plane_distance);
     if (!(-walk_parameter(kPushFeelerLength) < distance)) {
         return;
     }
     // Within reach of the plane: pushed away from it, and the velocity into it taken away.
-    const double push = static_cast<double>(walk_parameter(kPushStrength)) * get_frame_length(this);
-    const double push_x = push * normal.x; // (x's kept unrounded, as the original's register)
+    const maths::X87 push = maths::X87(walk_parameter(kPushStrength)) * get_frame_length(this);
+    const maths::X87 push_x = push * normal.x; // (x's kept unrounded, as the original's register)
     auto push_y = static_cast<float>(push * normal.y);
     auto push_z = static_cast<float>(push * normal.z);
     auto push_w = static_cast<float>(push * normal.w);
@@ -220,8 +221,8 @@ void FootMovement::update_push()
     pos.z = pos.z - push_z;
     pos.w = pos.w - push_w;
     maths::Vec4& vel = vel_;
-    const double into = ((static_cast<double>(normal.z) * vel.z) + (static_cast<double>(normal.y) * vel.y)) +
-                        (static_cast<double>(vel.x) * normal.x);
+    const maths::X87 into = ((maths::X87(normal.z) * vel.z) + (maths::X87(normal.y) * vel.y)) +
+                        (maths::X87(vel.x) * normal.x);
     if (into == 0.0) {
         return;
     }
@@ -243,20 +244,20 @@ void FootMovement::copy_from_object()
     facing = core::at(object->basis_frame().row, 2);
     facing_y_ = facing.y;
     facing.y = 0.0F;
-    const double length =
-        std::sqrt(((static_cast<double>(facing.x) * facing.x) + (static_cast<double>(facing.y) * facing.y)) +
-                  (static_cast<double>(facing.z) * facing.z));
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(facing.x) * facing.x) + (maths::X87(facing.y) * facing.y)) +
+                  (maths::X87(facing.z) * facing.z));
     if (length < kMinFacingLength) {
         // Facing straight up or down: the way the up row leans, backwards; the up row nudged upright.
         const maths::Vec4& object_up = core::at(object->basis_frame().row, 1);
         facing = {.x = -object_up.x, .y = -object_up.y, .z = -object_up.z, .w = -object_up.w};
         facing.y = 0.0F;
         facing.make_unit();
-        up.y = static_cast<float>(static_cast<double>(up.y) + kUprightNudge);
+        up.y = static_cast<float>(maths::X87(up.y) + kUprightNudge);
         up.make_unit();
         return;
     }
-    const double inverse = kOne / length;
+    const maths::X87 inverse = kOne / length;
     facing.x = static_cast<float>(inverse * facing.x);
     facing.y = static_cast<float>(inverse * facing.y);
     facing.z = static_cast<float>(inverse * facing.z);
@@ -272,19 +273,19 @@ void FootMovement::update_control()
     auto* pad = &input_->pad_primary();
     float forward_x = -at.x;
     float forward_z = -at.z;
-    const double length =
-        std::sqrt((static_cast<double>(forward_z) * forward_z) + (static_cast<double>(forward_x) * forward_x));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(forward_z) * forward_z) + (maths::X87(forward_x) * forward_x));
     if (length > 0.0) {
-        const double inverse = kOne / length;
+        const maths::X87 inverse = kOne / length;
         forward_x = static_cast<float>(forward_x * inverse);
         forward_z = static_cast<float>(forward_z * inverse);
     }
     float angle = core::at(pad->polar(), 1).angle;
-    if (walk_parameter(kForwardTolerance) * static_cast<double>(kRadiansPerDegree) > std::fabs(angle)) {
+    if (walk_parameter(kForwardTolerance) * maths::X87(kRadiansPerDegree) > maths::x87fn::fabs(angle)) {
         angle = 0.0F;
     }
-    double turned_z = 0.0;
-    double turned_x = 0.0;
+    maths::X87 turned_z = 0.0;
+    maths::X87 turned_x = 0.0;
     maths::spin_by(angle, forward_z, forward_x, &turned_z, &turned_x);
     maths::Vec4& control = control_.heading;
     control.x = static_cast<float>(turned_x);
@@ -295,9 +296,9 @@ void FootMovement::update_control()
     if (!(core::at(pad->stick(), 2) == 0.0F) || !(core::at(pad->stick(), 3) == 0.0F)) {
         // The stick: its push, full from 85 %.
         stick_steers_ = true;
-        const double push = stick_length({.x = core::at(pad->stick(), 2), .y = core::at(pad->stick(), 3)}, core::at(pad->polar(), 1).angle) * kStickScale;
+        const maths::X87 push = stick_length({.x = core::at(pad->stick(), 2), .y = core::at(pad->stick(), 3)}, core::at(pad->polar(), 1).angle) * kStickScale;
         magnitude = static_cast<float>(push);
-        if (push < kOne || std::isnan(push)) {
+        if (push < kOne || std::isnan(push.value())) {
             full = false;
         } else {
             magnitude = kOne;
@@ -323,7 +324,7 @@ void FootMovement::update_control()
 }
 
 // 0x00528120
-double FootMovement::get_control_speed()
+maths::X87 FootMovement::get_control_speed()
 {
     const float magnitude = control_.deflection;
     if (magnitude == 0.0F) {
@@ -334,15 +335,15 @@ double FootMovement::get_control_speed()
         // Walking: from walk_start's push up to walk_point, up to walk_speed.
         running_ = false;
         const float walk_speed = walk_parameter(kWalkSpeed);
-        return (static_cast<double>(magnitude) - kWalkStart) / (static_cast<double>(walk_point) - kWalkStart) *
+        return (maths::X87(magnitude) - kWalkStart) / (maths::X87(walk_point) - kWalkStart) *
                walk_speed;
     }
     // Running: from walk_speed at walk_point up to the run speed at a full push.
     running_ = true;
     const float walk_speed = walk_parameter(kWalkSpeed);
     auto fraction =
-        static_cast<float>((static_cast<double>(magnitude) - walk_point) / (static_cast<double>(kOne) - walk_point));
-    const double speed_of_run = run_speed();
+        static_cast<float>((maths::X87(magnitude) - walk_point) / (maths::X87(kOne) - walk_point));
+    const maths::X87 speed_of_run = run_speed();
     return ((speed_of_run - walk_speed) * fraction) + walk_speed;
 }
 
@@ -352,7 +353,7 @@ void FootMovement::steer_jump()
     float& delay = jump_.duration;
     if (!(delay == 0.0F)) {
         // (still counting down: no steering yet)
-        const double left = static_cast<double>(delay) - get_frame_length(this);
+        const maths::X87 left = maths::X87(delay) - get_frame_length(this);
         delay = left < 0.0 ? 0.0F : static_cast<float>(left);
         return;
     }
@@ -367,20 +368,20 @@ void FootMovement::steer_jump()
     const float side_x = -dir.z;
     const float side_z = dir.x; // (the jump's sideways direction: y 0, w 1)
     auto side_target =
-        static_cast<float>((((static_cast<double>(side_z) * control.z) + (static_cast<double>(side_x) * control.x)) +
-                            (static_cast<double>(control.y) * 0.0)) *
+        static_cast<float>((((maths::X87(side_z) * control.z) + (maths::X87(side_x) * control.x)) +
+                            (maths::X87(control.y) * 0.0)) *
                            walk_parameter(kJumpAdjustSpeed) * magnitude);
-    auto side = static_cast<float>(((static_cast<double>(side_z) * vel.z) + (static_cast<double>(side_x) * vel.x)) +
-                                   (static_cast<double>(vel.y) * 0.0));
-    side = static_cast<float>(((static_cast<double>(side_target) - side) *
-                               (static_cast<double>(walk_parameter(kJumpAccelFactor)) * get_frame_length(this))) +
+    auto side = static_cast<float>(((maths::X87(side_z) * vel.z) + (maths::X87(side_x) * vel.x)) +
+                                   (maths::X87(vel.y) * 0.0));
+    side = static_cast<float>(((maths::X87(side_target) - side) *
+                               (maths::X87(walk_parameter(kJumpAccelFactor)) * get_frame_length(this))) +
                               side);
     auto forward_target =
-        static_cast<float>((((static_cast<double>(control.z) * dir.z) + (static_cast<double>(control.y) * dir.y)) +
-                            (static_cast<double>(control.x) * dir.x)) *
+        static_cast<float>((((maths::X87(control.z) * dir.z) + (maths::X87(control.y) * dir.y)) +
+                            (maths::X87(control.x) * dir.x)) *
                            walk_parameter(kJumpAdjustSpeed) * magnitude);
-    auto forward = static_cast<float>(((static_cast<double>(vel.z) * dir.z) + (static_cast<double>(vel.y) * dir.y)) +
-                                      (static_cast<double>(vel.x) * dir.x));
+    auto forward = static_cast<float>(((maths::X87(vel.z) * dir.z) + (maths::X87(vel.y) * dir.y)) +
+                                      (maths::X87(vel.x) * dir.x));
     bool ease = false;
     if (!jump_unsteered_ && control_.deflection == 0.0F) {
         // no push: along the jump, eased to a stop
@@ -399,13 +400,13 @@ void FootMovement::steer_jump()
     }
     if (ease) {
         forward =
-            static_cast<float>(((static_cast<double>(forward_target) - forward) *
-                                (static_cast<double>(walk_parameter(kJumpAccelFactor)) * get_frame_length(this))) +
+            static_cast<float>(((maths::X87(forward_target) - forward) *
+                                (maths::X87(walk_parameter(kJumpAccelFactor)) * get_frame_length(this))) +
                                forward);
     }
     const float side_y = side * 0.0F;
     const float side_zpart = side_z * side;
-    vel.x = static_cast<float>((static_cast<double>(side_x) * side) + (static_cast<double>(forward) * dir.x));
+    vel.x = static_cast<float>((maths::X87(side_x) * side) + (maths::X87(forward) * dir.x));
     vel.y = (forward * dir.y) + side_y;
     vel.z = (forward * dir.z) + side_zpart;
     vel.w = (forward * dir.w) + side;
@@ -415,10 +416,10 @@ void FootMovement::steer_jump()
 // 0x00528950
 void FootMovement::update_ground_velocity(maths::Vec4* velocity)
 {
-    auto speed = static_cast<float>(std::sqrt(
-        ((static_cast<double>(velocity->x) * velocity->x) + (static_cast<double>(velocity->y) * velocity->y)) +
-        (static_cast<double>(velocity->z) * velocity->z)));
-    const double wanted = get_control_speed();
+    auto speed = static_cast<float>(maths::x87fn::sqrt(
+        ((maths::X87(velocity->x) * velocity->x) + (maths::X87(velocity->y) * velocity->y)) +
+        (maths::X87(velocity->z) * velocity->z)));
+    const maths::X87 wanted = get_control_speed();
     auto target = static_cast<float>(wanted);
     frame_.anim = wanted <= 0.0 ? kStand : kRun;
 
@@ -426,9 +427,9 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
     // (past 0.01), else the facing.
     const float magnitude = control_.deflection;
     maths::Vec4 direction{};
-    double direction_w = 0.0;
+    maths::X87 direction_w = 0.0;
     if (speed > walk_parameter(kIgnoreVelocityThreshold)) {
-        const double inverse = kOne / static_cast<double>(speed);
+        const maths::X87 inverse = kOne / maths::X87(speed);
         auto inverse_f = static_cast<float>(inverse);
         direction = {
             .x = inverse_f * velocity->x, .y = inverse_f * velocity->y, .z = inverse_f * velocity->z, .w = 0.0F};
@@ -450,14 +451,14 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
         const maths::Vec4& control = control_.heading;
         maths::Vec4& facing = facing_;
         // Pushed against the way it's going: no speed asked for.
-        if (((static_cast<double>(direction.z) * control.z) + (static_cast<double>(direction.y) * control.y)) +
-                (static_cast<double>(direction.x) * control.x) <=
+        if (((maths::X87(direction.z) * control.z) + (maths::X87(direction.y) * control.y)) +
+                (maths::X87(direction.x) * control.x) <=
             0.0) {
             target = 0.0F;
         }
-        const double cosine =
-            ((static_cast<double>(direction.z) * facing.z) + (static_cast<double>(direction.y) * facing.y)) +
-            (static_cast<double>(direction.x) * facing.x);
+        const maths::X87 cosine =
+            ((maths::X87(direction.z) * facing.z) + (maths::X87(direction.y) * facing.y)) +
+            (maths::X87(direction.x) * facing.x);
         auto cosine_f = static_cast<float>(cosine);
         const float clamped = cosine > kOne ? kOne : std::max(cosine_f, -kOne);
         if (acos_degrees(clamped) > walk_parameter(kSlopLockAngle)) {
@@ -467,22 +468,22 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
             auto turn = static_cast<float>(frame_clock::get_slomo_frame_seconds() * control_.deflection * rate *
                                            kRadiansPerDegree);
             const bool left =
-                (static_cast<double>(facing.x) * control.z) - (static_cast<double>(control.x) * facing.z) < 0.0;
+                (maths::X87(facing.x) * control.z) - (maths::X87(control.x) * facing.z) < 0.0;
             if (!running_) {
-                turn = static_cast<float>(static_cast<double>(walk_parameter(kWalkRotateFactor)) * turn);
+                turn = static_cast<float>(maths::X87(walk_parameter(kWalkRotateFactor)) * turn);
             }
             if (blocked_) {
-                turn = static_cast<float>(static_cast<double>(walk_parameter(kWallRotateFactor)) * turn);
+                turn = static_cast<float>(maths::X87(walk_parameter(kWallRotateFactor)) * turn);
             } else {
-                double turned_x = 0.0;
-                double turned_z = 0.0;
+                maths::X87 turned_x = 0.0;
+                maths::X87 turned_z = 0.0;
                 maths::spin_by(left ? turn : -turn, facing.x, facing.z, &turned_x, &turned_z);
                 auto ahead_x = static_cast<float>(turned_x);
                 auto ahead_z = static_cast<float>(turned_z);
                 render::ProbeRay feeler;
                 maths::Vec4& start = feeler.line().start;
                 start = pos_;
-                start.y = static_cast<float>(static_cast<double>(start.y) + walk_parameter(kProbeElevation));
+                start.y = static_cast<float>(maths::X87(start.y) + walk_parameter(kProbeElevation));
                 const float reach = walk_parameter(kFeelerLength);
                 const float none = reach * 0.0F;
                 feeler.line().end = {.x = (ahead_x * reach) + start.x,
@@ -491,16 +492,16 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
                                      .w = none + start.w};
                 // (the original reads wall_rotate_factor through 0x0043DA70)
                 if (feeler.get_hit_shape(false, false) != 0) {
-                    turn = static_cast<float>(static_cast<double>(walk_parameter(kWallRotateFactor)) * turn);
+                    turn = static_cast<float>(maths::X87(walk_parameter(kWallRotateFactor)) * turn);
                 }
             }
-            double new_x = 0.0;
-            double new_z = 0.0;
+            maths::X87 new_x = 0.0;
+            maths::X87 new_z = 0.0;
             maths::spin_by(left ? turn : -turn, facing.x, facing.z, &new_x, &new_z);
             facing.z = static_cast<float>(new_z);
             facing.x = static_cast<float>(new_x);
             // Turned past the push: onto it.
-            const bool still_left = (new_x * control.z) - (static_cast<double>(control.x) * facing.z) < 0.0;
+            const bool still_left = (new_x * control.z) - (maths::X87(control.x) * facing.z) < 0.0;
             if (left != still_left) {
                 facing = control;
             }
@@ -508,17 +509,17 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
         } else {
             // Near the facing: the facing eased toward the push, the more the further off (worse_turn_factor to
             // worse_worse_turn_factor), going the facing's way.
-            double off =
-                kOne - (((static_cast<double>(control.z) * facing.z) + (static_cast<double>(control.y) * facing.y)) +
-                        (static_cast<double>(control.x) * facing.x));
+            maths::X87 off =
+                kOne - (((maths::X87(control.z) * facing.z) + (maths::X87(control.y) * facing.y)) +
+                        (maths::X87(control.x) * facing.x));
             off = off + off;
             auto off_f = static_cast<float>(off);
             const float turn_blend = off > kOne ? kOne : std::max(off_f, 0.0F);
             const float worse = walk_parameter(kWorseTurnFactor);
             const float worst = walk_parameter(kWorseWorseTurnFactor);
             auto rate =
-                static_cast<float>((((static_cast<double>(worse) - worst) * turn_blend) + worst) * control_.deflection);
-            const double step = frame_clock::get_slomo_frame_seconds() * rate;
+                static_cast<float>((((maths::X87(worse) - worst) * turn_blend) + worst) * control_.deflection);
+            const maths::X87 step = frame_clock::get_slomo_frame_seconds() * rate;
             if (step >= kOne) {
                 facing = control;
             } else {
@@ -534,18 +535,18 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
     // decel_factor (low_speed_decel_factor stopping from walking speed).
     speed_ = target;
     auto allowed = static_cast<float>(adjust_speed_for_slope(target, &direction));
-    double new_speed = 0.0;
+    maths::X87 new_speed = 0.0;
     if (speed > allowed) {
         float factor = walk_parameter(kDecelFactor);
         if (allowed == 0.0F && !(speed > walk_parameter(kWalkSpeed))) {
             factor = walk_parameter(kLowSpeedDecelFactor);
         }
         new_speed =
-            ((static_cast<double>(allowed) - speed) * (frame_clock::get_slomo_frame_seconds() * factor)) + speed;
+            ((maths::X87(allowed) - speed) * (frame_clock::get_slomo_frame_seconds() * factor)) + speed;
     } else {
         const float accel = walk_parameter(running_ ? kRunAccelRate : kWalkAccelRate);
         new_speed = (frame_clock::get_slomo_frame_seconds() * accel) + speed;
-        new_speed = std::min<double>(new_speed, allowed);
+        new_speed = std::min<maths::X87>(new_speed, allowed);
     }
     *velocity = {.x = static_cast<float>(result.x * new_speed), .y = static_cast<float>(result.y * new_speed),
                  .z = static_cast<float>(result.z * new_speed), .w = static_cast<float>(result.w * new_speed)};
@@ -567,7 +568,7 @@ void FootMovement::update_rotate_upright()
     // D3DXMatrixMultiply (0x005BFA8C)
     maths::matrix_multiply(&object->basis_frame(), &object->basis_frame(), &rotation);
     object->display_matrix() = object->basis_frame();
-    const double remaining = static_cast<double>(left) - get_frame_length(this);
+    const maths::X87 remaining = maths::X87(left) - get_frame_length(this);
     left = remaining < 0.0 ? 0.0F : static_cast<float>(remaining);
 }
 
@@ -599,8 +600,8 @@ void FootMovement::copy_to_object()
 {
     // The facing tilted back up by its y (+0x744), keeping it unit.
     const float facing_y = facing_y_;
-    const double flat = kOne - (static_cast<double>(facing_y) * facing_y);
-    const double upright_scale = flat > 0.0 ? std::sqrt(flat) : static_cast<double>(kNoFlat);
+    const maths::X87 flat = kOne - (maths::X87(facing_y) * facing_y);
+    const maths::X87 upright_scale = flat > 0.0 ? maths::x87fn::sqrt(flat) : maths::X87(kNoFlat);
     maths::Vec4& facing = facing_;
     facing = {.x = static_cast<float>(upright_scale * facing.x),
               .y = static_cast<float>(upright_scale * facing.y),
@@ -611,16 +612,16 @@ void FootMovement::copy_to_object()
     const maths::Vec4& up = up_;
     maths::Mat4 matrix{};
     maths::Vec4& right = core::at(matrix.row, 0);
-    right = {.x = static_cast<float>((static_cast<double>(up.y) * facing.z) - (static_cast<double>(up.z) * facing.y)),
-             .y = static_cast<float>((static_cast<double>(up.z) * facing.x) - (static_cast<double>(up.x) * facing.z)),
-             .z = static_cast<float>((static_cast<double>(up.x) * facing.y) - (static_cast<double>(up.y) * facing.x)),
+    right = {.x = static_cast<float>((maths::X87(up.y) * facing.z) - (maths::X87(up.z) * facing.y)),
+             .y = static_cast<float>((maths::X87(up.z) * facing.x) - (maths::X87(up.x) * facing.z)),
+             .z = static_cast<float>((maths::X87(up.x) * facing.y) - (maths::X87(up.y) * facing.x)),
              .w = 0.0F};
     right.make_unit();
     core::at(matrix.row, 1) = up;
     core::at(matrix.row, 2) = {
-        .x = static_cast<float>((static_cast<double>(up.z) * right.y) - (static_cast<double>(up.y) * right.z)),
-        .y = static_cast<float>((static_cast<double>(up.x) * right.z) - (static_cast<double>(up.z) * right.x)),
-        .z = static_cast<float>((static_cast<double>(up.y) * right.x) - (static_cast<double>(up.x) * right.y)),
+        .x = static_cast<float>((maths::X87(up.z) * right.y) - (maths::X87(up.y) * right.z)),
+        .y = static_cast<float>((maths::X87(up.x) * right.z) - (maths::X87(up.z) * right.x)),
+        .z = static_cast<float>((maths::X87(up.y) * right.x) - (maths::X87(up.x) * right.y)),
         .w = 0.0F};
     core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     auto* object = static_cast<GameEntity*>(entity());

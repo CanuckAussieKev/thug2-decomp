@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -192,7 +193,7 @@ public:
     // the handbrake's friction (with or without throttle); else static grip below max_static_grip_velocity, blending
     // to dynamic by min_dynamic_grip_velocity, doubled while braking; below min_static_grip_velocity scaled down to 0.
     // Returned unrounded (in ST0).
-    double get_tyre_friction(Wheel* wheel, float slip) const;
+    maths::X87 get_tyre_friction(Wheel* wheel, float slip) const;
 
     // --- a physics step (vehicle_physics.cpp) ---
     // 0x0043AE10: what follows from the position and orientation: the matrix (row 3 the identity's), the centre of
@@ -274,7 +275,7 @@ public:
     void collide();
     // 0x00436CF0 (stdcall): how deep a contact on a collider's face is: its distance in from the nearest of the
     // face's edges, along the normal (0 under 0.01).
-    static double get_penetration(const Contact* contact, const Collider* collider);
+    static maths::X87 get_penetration(const Contact* contact, const Collider* collider);
     // 0x00436E50: a contact on a triangle edge whose normal faces away: if another joined hit of the rect has an end
     // there with the opposite normal, the contact's normal across the edge and its depth. Whether there was.
     bool find_edge_contact(Contact* contact, render::BoxProbe* rect, const Collider* collider, int hit, int end) const;
@@ -288,7 +289,7 @@ public:
 
     // 0x00437450: 1 / (n . (n / m + (I^-1 (r x n)) x r)) - the impulse for a unit velocity change along `direction`
     // at `offset`. Unrounded.
-    double get_impulse_denominator(ImpulseLine impulse_line);
+    maths::X87 get_impulse_denominator(ImpulseLine impulse_line);
 
     // --- script member functions (the table at 0x00684060) ---
     // 0x00437A60 Vehicle_Kick (0x93B713A6): `linear` and `angular` (vectors, rotated into the world) added to the

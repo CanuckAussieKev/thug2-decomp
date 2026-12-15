@@ -1,3 +1,4 @@
+#include "base/maths/x87.h"
 #include "base/maths/shape_tests.h"
 #include "base/maths/vec4.h"
 #include "base/maths/trig.h"
@@ -164,7 +165,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
     auto inside_x_y = [&](float x, float y) { return x < max.x && min.x < x && y < max.y && min.y < y; };
 
     if (max.x < start_point.x && end_point.x < max.x && dx < 0.0F) {
-        const double ratio = (1.0 / dx) * (static_cast<double>(max.x) - start_point.x);
+        const maths::X87 ratio = (1.0 / dx) * (maths::X87(max.x) - start_point.x);
         auto y = static_cast<float>((ratio * dy) + start_point.y);
         auto z = static_cast<float>((ratio * dz) + start_point.z);
         if (inside_y_z(y, z)) {
@@ -174,7 +175,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
         }
     }
     if (start_point.x < min.x && min.x < end_point.x && dx > 0.0F) {
-        const double ratio = (1.0 / dx) * (static_cast<double>(min.x) - start_point.x);
+        const maths::X87 ratio = (1.0 / dx) * (maths::X87(min.x) - start_point.x);
         auto y = static_cast<float>((ratio * dy) + start_point.y);
         auto z = static_cast<float>((ratio * dz) + start_point.z);
         if (inside_y_z(y, z)) {
@@ -184,7 +185,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
         }
     }
     if (max.y < start_point.y && end_point.y < max.y && dy < 0.0F) {
-        const double ratio = (1.0 / dy) * (static_cast<double>(max.y) - start_point.y);
+        const maths::X87 ratio = (1.0 / dy) * (maths::X87(max.y) - start_point.y);
         auto x = static_cast<float>((ratio * dx) + start_point.x);
         auto z = static_cast<float>((ratio * dz) + start_point.z);
         if (inside_x_z(x, z)) {
@@ -194,7 +195,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
         }
     }
     if (start_point.y < min.y && min.y < end_point.y && dy > 0.0F) {
-        const double ratio = (1.0 / dy) * (static_cast<double>(min.y) - start_point.y);
+        const maths::X87 ratio = (1.0 / dy) * (maths::X87(min.y) - start_point.y);
         auto x = static_cast<float>((ratio * dx) + start_point.x);
         auto z = static_cast<float>((ratio * dz) + start_point.z);
         if (inside_x_z(x, z)) {
@@ -204,7 +205,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
         }
     }
     if (max.z < start_point.z && end_point.z < max.z && dz < 0.0F) {
-        const double ratio = (1.0 / dz) * (static_cast<double>(max.z) - start_point.z);
+        const maths::X87 ratio = (1.0 / dz) * (maths::X87(max.z) - start_point.z);
         auto x = static_cast<float>((ratio * dx) + start_point.x);
         auto y = static_cast<float>((ratio * dy) + start_point.y);
         if (inside_x_y(x, y)) {
@@ -214,7 +215,7 @@ bool BBox::segment_crossing(const Seg& line, CrossingOut out) const
         }
     }
     if (start_point.z < min.z && end_point.z > min.z && dz > 0.0F) {
-        const double ratio = (1.0 / dz) * (static_cast<double>(min.z) - start_point.z);
+        const maths::X87 ratio = (1.0 / dz) * (maths::X87(min.z) - start_point.z);
         auto x = static_cast<float>((ratio * dx) + start_point.x);
         auto y = static_cast<float>((ratio * dy) + start_point.y);
         if (inside_x_y(x, y)) {
@@ -529,7 +530,7 @@ struct SegmentPairQuadratic {
 // distance is a quadratic in (s, t):  a00 s^2 + 2 a01 s t + a11 t^2 + 2 b0 s + 2 b1 t + c.  Its unconstrained
 // minimum is checked against the unit square, and the edge or corner it falls outside of is minimised instead.
 // The branch order follows the original exactly (it matters for which edge wins at region boundaries).
-double Seg::distance_sqr_to_line(const Seg& other, float* s_out, float* t_out) const
+maths::X87 Seg::distance_sqr_to_line(const Seg& other, float* s_out, float* t_out) const
 {
     const float dx = start.x - other.start.x;
     const float dy = start.y - other.start.y;
@@ -546,7 +547,7 @@ double Seg::distance_sqr_to_line(const Seg& other, float* s_out, float* t_out) c
     const float a11 = (d1y * d1y) + (d1z * d1z) + (d1x * d1x);
     const float b0 = (d0z * dz) + (d0y * dy) + (d0x * dx);
     const float length_sqr = (dy * dy) + (dz * dz) + (dx * dx);
-    const float det = std::fabs((a11 * a00) - (a01 * a01));
+    const float det = maths::x87fn::fabs((a11 * a00) - (a01 * a01));
     SegmentPairQuadratic quadratic{.dx = dx,
                                    .dy = dy,
                                    .dz = dz,
@@ -576,7 +577,7 @@ double Seg::distance_sqr_to_line(const Seg& other, float* s_out, float* t_out) c
     if (t_out) {
         *t_out = quadratic.along_b;
     }
-    return std::fabs(quadratic.sqr);
+    return maths::x87fn::fabs(quadratic.sqr);
 }
 
 // 0x004032E0
@@ -598,7 +599,7 @@ constexpr float kEpsilon = 1e-5F;
 
 bool long_enough(float x, float y, float z)
 {
-    return kEpsilon <= std::fabs(x) || kEpsilon <= std::fabs(y) || kEpsilon <= std::fabs(z);
+    return kEpsilon <= maths::x87fn::fabs(x) || kEpsilon <= maths::x87fn::fabs(y) || kEpsilon <= maths::x87fn::fabs(z);
 }
 
 // Limit to [0, 1]; NaN becomes 1, as in the original.
@@ -636,7 +637,7 @@ bool closest_points_between_lines(const Seg& a, const Seg& b, Vec4& point_a, Vec
     const float uv = (uy * vy) + (uz * vz) + (ux * vx);
     const float vv = (vy * vy) + (vz * vz) + (vx * vx);
     const float denominator = (((uy * uy) + (uz * uz) + (ux * ux)) * vv) - (uv * uv);
-    if (!(kEpsilon <= std::fabs(denominator))) {
+    if (!(kEpsilon <= maths::x87fn::fabs(denominator))) {
         return false; // parallel
     }
 

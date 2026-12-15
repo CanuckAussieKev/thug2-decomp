@@ -1,5 +1,6 @@
 // NOT ORIGINAL (round CAREERPHYSICS) - a ported career's skater physics (game/rider/career_physics.h).
 
+#include "base/maths/x87.h"
 #include "game/rider/career_physics.h"
 
 #include <array>
@@ -85,6 +86,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "wait_whole_ms",
     "ground_step_runs_on",
     "renderware_collision",
+    "ground_kept_at_contact",
+    "uber_frig_straight_back",
 }};
 
 struct Profile {
@@ -118,6 +121,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
+    // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
+    // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
         if (career != 0U) {
             get_log("career physics: THUG2's skater physics back (career %08x ended)", career);
@@ -285,7 +290,7 @@ script::Struct* stat_range(uint32_t name)
     return nullptr;
 }
 
-double scaled(objects::GameEntity* skater, uint32_t name)
+maths::X87 scaled(objects::GameEntity* skater, uint32_t name)
 {
     if (script::Struct* range = stat_range(name)) {
         return core::down_cast<objects::Rider>(skater)->get_scaled_value(range);

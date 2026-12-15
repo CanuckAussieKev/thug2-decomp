@@ -1,6 +1,7 @@
 // The skater core physics component: taken down, set up and finalized, the physics state changed, and the small
 // helpers next to them (0x004FC370-0x004FC778, 0x004FDD50-0x004FE1E2).
 
+#include "base/maths/x87.h"
 #include <cstdint>
 
 #include "base/core/dbg.h"
@@ -264,9 +265,9 @@ namespace maths {
 // 0x004FC370
 Vec4& Vec4::clamp_tiny_to_nothing(float length)
 {
-    const double length_squared =
-        ((static_cast<double>(x) * x) + (static_cast<double>(y) * y)) + (static_cast<double>(z) * z);
-    if (length_squared < static_cast<double>(length) * length) {
+    const maths::X87 length_squared =
+        ((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z);
+    if (length_squared < maths::X87(length) * length) {
         *this = Vec4(0.0F, 0.0F, 0.0F, 0.0F);
     }
     return *this;

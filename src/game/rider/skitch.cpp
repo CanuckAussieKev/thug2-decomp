@@ -1,5 +1,6 @@
 // The skitch component: skitching allowed or not, and a car's hook points. See skitch.h.
 
+#include "base/maths/x87.h"
 #include "game/rider/skitch.h"
 
 #include <cstdint>
@@ -99,10 +100,10 @@ int TowRideHandler::get_nearest_hook_point(maths::Vec4* out, const maths::Vec4* 
         point.y += pos.y;
         point.z += pos.z;
         point.w += pos.w;
-        const double dx = static_cast<double>(point.x) - target->x;
-        const double dy = static_cast<double>(point.y) - target->y;
-        const double dz = static_cast<double>(point.z) - target->z;
-        const double distance = ((dz * dz) + (dy * dy)) + (dx * dx);
+        const maths::X87 dx = maths::X87(point.x) - target->x;
+        const maths::X87 dy = maths::X87(point.y) - target->y;
+        const maths::X87 dz = maths::X87(point.z) - target->z;
+        const maths::X87 distance = ((dz * dz) + (dy * dy)) + (dx * dx);
         if (distance < nearest_distance) {
             nearest_distance = static_cast<float>(distance);
             nearest_point = point;

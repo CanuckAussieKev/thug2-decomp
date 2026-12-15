@@ -1,5 +1,6 @@
 // The skater's core physics component: grinding - the rail state's update and moving on from a rail's end.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -63,10 +64,10 @@ constexpr float kTurnFacing = 0.3F;  // (how far the display facing turns to the
 bool in_park_editor() { return park_editing::ParkBuilderMode::sole()->editor_state() == kParkEditorLevel; }
 
 // -1 for a dot product below 0, else 1 (NaN: 1).
-float sign_of(double dot) { return dot < 0.0 ? -1.0F : 1.0F; }
-double dot3(const maths::Vec4& a, const maths::Vec4& v)
+float sign_of(maths::X87 dot) { return dot < 0.0 ? -1.0F : 1.0F; }
+maths::X87 dot3(const maths::Vec4& a, const maths::Vec4& v)
 {
-    return ((static_cast<double>(a.z) * v.z) + (static_cast<double>(a.y) * v.y)) + (static_cast<double>(a.x) * v.x);
+    return ((maths::X87(a.z) * v.z) + (maths::X87(a.y) * v.y)) + (maths::X87(a.x) * v.x);
 }
 
 // A node rails go on from (flag 4 - its >> 2 & 1).
@@ -79,9 +80,9 @@ bool gentle_corner(maths::Vec4 a, maths::Vec4 b)
     b.y = 0.0F;
     a.make_unit();
     b.make_unit();
-    auto turn = static_cast<float>(((static_cast<double>(b.z) * a.z) + (static_cast<double>(b.y) * a.y)) +
-                                   (static_cast<double>(b.x) * a.x));
-    return !(std::cos(static_cast<double>(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees) > turn);
+    auto turn = static_cast<float>(((maths::X87(b.z) * a.z) + (maths::X87(b.y) * a.y)) +
+                                   (maths::X87(b.x) * a.x));
+    return !(maths::x87fn::cos(maths::X87(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees) > turn);
 }
 
 } // namespace
@@ -107,7 +108,7 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
         const float bx = frame_length * v.x;
         const float by = frame_length * v.y;
         const float bz = frame_length * v.z;
-        const double bw = static_cast<double>(frame_length) * v.w;
+        const maths::X87 bw = maths::X87(frame_length) * v.w;
         start.x = position.x - bx;
         start.y = position.y - by;
         start.z = position.z - bz;
@@ -119,7 +120,7 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
     const float angle = skater::career_physics::fetch_float(kCornerLeaveAngle);
     auto* node = rail_.node;
     const int side = node->get_wall_side(&entity()->vel());
-    auto alignment = static_cast<float>(std::cos(static_cast<double>(angle) * kDegrees));
+    auto alignment = static_cast<float>(maths::x87fn::cos(maths::X87(angle) * kDegrees));
     maths::Vec4 point;
     objects::GrindPoint* found = nullptr;
     // (NOT ORIGINAL, round PHYSDIFF: straight off in a career whose game moved on only in custom parks,
@@ -140,9 +141,9 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
         const maths::Vec4 to_found = found_pos - position;
         const maths::Vec4 next_pos = rail_.grind_point_in_world(next);
         const maths::Vec4 to_next = next_pos - entity()->at_point();
-        const double toward =
-            ((static_cast<double>(to_next.x) * to_found.x) + (static_cast<double>(to_next.z) * to_found.z)) +
-            (static_cast<double>(to_next.y) * to_found.y);
+        const maths::X87 toward =
+            ((maths::X87(to_next.x) * to_found.x) + (maths::X87(to_next.z) * to_found.z)) +
+            (maths::X87(to_next.y) * to_found.y);
         auto toward_rounded = static_cast<float>(toward);
         if (!(toward < 0.0)) {
             // Not between its two nodes: never in the park editor; elsewhere only when the move reaches as far as
@@ -236,12 +237,12 @@ void SkaterPhysicsModule::step_grind_move()
     // The segment's direction (x scaled by the unrounded inverse length, the rest by it rounded - as the original).
     const maths::Vec4 from = rail_.grind_point_in_world(node);
     const maths::Vec4 to = rail_.grind_point_in_world(next);
-    const double dx = static_cast<double>(to.x) - from.x;
-    const double dy = static_cast<double>(to.y) - from.y;
-    const double dz = static_cast<double>(to.z) - from.z;
-    const double dw = static_cast<double>(to.w) - from.w;
-    auto segment_length = static_cast<float>(std::sqrt(((dx * dx) + (dy * dy)) + (dz * dz)));
-    const double inverse = 1.0 / segment_length;
+    const maths::X87 dx = maths::X87(to.x) - from.x;
+    const maths::X87 dy = maths::X87(to.y) - from.y;
+    const maths::X87 dz = maths::X87(to.z) - from.z;
+    const maths::X87 dw = maths::X87(to.w) - from.w;
+    auto segment_length = static_cast<float>(maths::x87fn::sqrt(((dx * dx) + (dy * dy)) + (dz * dz)));
+    const maths::X87 inverse = 1.0 / segment_length;
     auto inverse_rounded = static_cast<float>(inverse);
     const maths::Vec4 along = {.x = static_cast<float>(inverse * dx), .y = static_cast<float>(inverse_rounded * dy),
                                .z = static_cast<float>(inverse_rounded * dz), .w = static_cast<float>(inverse_rounded * dw)};
@@ -256,7 +257,7 @@ void SkaterPhysicsModule::step_grind_move()
         const float gy = frame_length * gravity.y;
         const float gz = frame_length * gravity.z;
         const float gw = frame_length * gravity.w;
-        v.x = static_cast<float>((static_cast<double>(gravity.x) * frame_length) + v.x);
+        v.x = static_cast<float>((maths::X87(gravity.x) * frame_length) + v.x);
         v.y = gy + v.y;
         v.z = gz + v.z;
         v.w = gw + v.w;
@@ -310,11 +311,11 @@ void SkaterPhysicsModule::step_grind_move()
         const objects::GrindPoint* from_node = after < 0.0F ? next : node;
         const maths::Vec4& position = entity()->at_point();
         const maths::Vec4 from_point = rail_.grind_point_in_world(from_node);
-        const double ex = static_cast<double>(position.x) - from_point.x;
-        const double ey = static_cast<double>(position.y) - from_point.y;
-        const double ez = static_cast<double>(position.z) - from_point.z;
-        const double distance = std::sqrt(((ez * ez) + (ey * ey)) + (ex * ex));
-        if (distance > static_cast<double>(segment_length) + kSegmentSlack) {
+        const maths::X87 ex = maths::X87(position.x) - from_point.x;
+        const maths::X87 ey = maths::X87(position.y) - from_point.y;
+        const maths::X87 ez = maths::X87(position.z) - from_point.z;
+        const maths::X87 distance = maths::x87fn::sqrt(((ez * ez) + (ey * ey)) + (ex * ex));
+        if (distance > maths::X87(segment_length) + kSegmentSlack) {
             overshoot = static_cast<float>(distance - segment_length);
             const objects::GrindPoint* corner = after < 0.0F ? node : next; // the node passed
             const objects::GrindPoint* onward =
@@ -453,10 +454,10 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
     // What went past the last segment's end is only carried on when this segment is longer.
     const maths::Vec4 node_point = rail_.grind_point_in_world(node);
     const maths::Vec4 next_point = rail_.grind_point_in_world(next);
-    const double sx = static_cast<double>(next_point.x) - node_point.x;
-    const double sy = static_cast<double>(next_point.y) - node_point.y;
-    const double sz = static_cast<double>(next_point.z) - node_point.z;
-    const double length = std::sqrt(((sx * sx) + (sz * sz)) + (sy * sy));
+    const maths::X87 sx = maths::X87(next_point.x) - node_point.x;
+    const maths::X87 sy = maths::X87(next_point.y) - node_point.y;
+    const maths::X87 sz = maths::X87(next_point.z) - node_point.z;
+    const maths::X87 length = maths::x87fn::sqrt(((sx * sx) + (sz * sz)) + (sy * sy));
     // (NOT ORIGINAL, round PHYSDIFF: always carried in a career whose game did so, kRailOvershootAlwaysCarried.)
     if (length <= overshoot &&
         !skater::career_physics::differs(skater::career_physics::EngineDifference::kRailOvershootAlwaysCarried)) {
@@ -472,15 +473,15 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
         const float my = frame_length * u.y;
         const float mz = frame_length * u.z;
         const float mw = frame_length * u.w;
-        skater_position.x = static_cast<float>((static_cast<double>(frame_length) * u.x) + skater_position.x);
+        skater_position.x = static_cast<float>((maths::X87(frame_length) * u.x) + skater_position.x);
         skater_position.y = my + skater_position.y;
         skater_position.z = mz + skater_position.z;
         skater_position.w = mw + skater_position.w;
         maths::Vec4& overshot_position = entity()->at_point();
         const float oz = facing.z * overshoot;
         const float ow = facing.w * overshoot;
-        overshot_position.x = static_cast<float>((static_cast<double>(facing.x) * overshoot) + overshot_position.x);
-        overshot_position.y = static_cast<float>((static_cast<double>(facing.y) * overshoot) + overshot_position.y);
+        overshot_position.x = static_cast<float>((maths::X87(facing.x) * overshoot) + overshot_position.x);
+        overshot_position.y = static_cast<float>((maths::X87(facing.y) * overshoot) + overshot_position.y);
         overshot_position.z = oz + overshot_position.z;
         overshot_position.w = ow + overshot_position.w;
         overshot_position.w = overshot_position.w + 1.0F;
@@ -508,7 +509,7 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
         maths::Vec4 that_way = go_on_next_point - go_on_point;
         this_way.make_unit();
         that_way.make_unit();
-        if (!(std::fabs(static_cast<double>(this_way.y) - that_way.y) < kSameWayTolerance)) {
+        if (!(maths::x87fn::fabs(maths::X87(this_way.y) - that_way.y) < kSameWayTolerance)) {
             return;
         }
     }
@@ -516,15 +517,15 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
     // The feeler: from the last position to 6 past the new one along the move, raised by the up.
     maths::Vec4& start = feelers_.probe_start;
     maths::Vec4& end = feelers_.probe_end;
-    const double ahead_x = static_cast<double>(move_direction.x) * kFeelerAhead;
-    const double ahead_y = static_cast<double>(move_direction.y) * kFeelerAhead;
+    const maths::X87 ahead_x = maths::X87(move_direction.x) * kFeelerAhead;
+    const maths::X87 ahead_y = maths::X87(move_direction.y) * kFeelerAhead;
     const float ahead_z = move_direction.z * kFeelerAhead;
     const float ahead_w = move_direction.w * kFeelerAhead;
     start = old;
     end = entity()->at_point();
     auto extend_x = static_cast<float>(ahead_x + move.x);
-    const double extend_y = ahead_y + move.y;
-    const double extend_z = static_cast<double>(ahead_z) + move.z;
+    const maths::X87 extend_y = ahead_y + move.y;
+    const maths::X87 extend_z = maths::X87(ahead_z) + move.z;
     const float extend_w = ahead_w + move.w;
     end.x = extend_x + end.x;
     end.y = static_cast<float>(extend_y + end.y);
@@ -559,7 +560,7 @@ void SkaterPhysicsModule::finish_rail()
 {
     ground_.floor_normal = core::at(entity()->basis_frame().row, 1);
     modules::PointTally* score = score_->points_held();
-    const int time = static_cast<int>(static_cast<double>(rail_adjust_) * score->robot_factor());
+    const int time = static_cast<int>(maths::X87(rail_adjust_) * score->robot_factor());
     score->tweak_trick(time);
     if (rail_.manager->node_array()) {
         script::Struct* script = level_nodes::fetch_vertex(rail_.node->label(), true);

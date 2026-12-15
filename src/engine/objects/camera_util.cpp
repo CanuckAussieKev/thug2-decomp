@@ -1,5 +1,6 @@
 // The cameras' shared helpers: see camera_util.h. From the disassembly of 0x004E4340-0x004E4857.
 
+#include "base/maths/x87.h"
 #include "engine/objects/camera_util.h"
 
 #include <cmath>
@@ -53,9 +54,9 @@ void set_length(maths::Vec4& v, float length) { v.set_length(length); }
 maths::Vec4 perpendicular(const maths::Vec4& a, const maths::Vec4& b)
 {
     maths::Vec4 out{};
-    out.x = static_cast<float>((static_cast<double>(a.y) * b.z) - (static_cast<double>(a.z) * b.y));
-    out.y = static_cast<float>((static_cast<double>(a.z) * b.x) - (static_cast<double>(a.x) * b.z));
-    out.z = static_cast<float>((static_cast<double>(a.x) * b.y) - (static_cast<double>(a.y) * b.x));
+    out.x = static_cast<float>((maths::X87(a.y) * b.z) - (maths::X87(a.z) * b.y));
+    out.y = static_cast<float>((maths::X87(a.z) * b.x) - (maths::X87(a.x) * b.z));
+    out.z = static_cast<float>((maths::X87(a.x) * b.y) - (maths::X87(a.y) * b.x));
     out.w = 0.0F;
     return out;
 }
@@ -66,10 +67,10 @@ constexpr float kSideProbe = 8.0F;
 } // namespace
 
 // 0x004E4340
-double frame_blend(float rate, float seconds)
+maths::X87 frame_blend(float rate, float seconds)
 {
-    const double scaled = static_cast<double>(seconds) * 60.0F * rate;
-    return scaled / ((1.0F - static_cast<double>(rate)) + scaled);
+    const maths::X87 scaled = maths::X87(seconds) * 60.0F * rate;
+    return scaled / ((1.0F - maths::X87(rate)) + scaled);
 }
 
 // 0x004E4360
@@ -79,15 +80,15 @@ void avoid_camera_collisions(maths::Vec4* position, maths::Mat4* matrix, const m
     maths::Vec4& pos = *position;
     // The direction from the target, normalised (z unrounded until then); w's difference as it is.
     const float dw = pos.w - target->w;
-    const double dz = static_cast<double>(pos.z) - target->z;
+    const maths::X87 dz = maths::X87(pos.z) - target->z;
     const float dy = pos.y - target->y;
     const float dx = pos.x - target->x;
     float dir_x = dx;
     float dir_y = dy;
     auto dir_z = static_cast<float>(dz);
-    const double length = std::sqrt(((static_cast<double>(dx) * dx) + (static_cast<double>(dy) * dy)) + (dz * dz));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(dx) * dx) + (maths::X87(dy) * dy)) + (dz * dz));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         dir_x = static_cast<float>(dx * inverse);
         dir_y = static_cast<float>(dy * inverse);
         dir_z = static_cast<float>(dz * inverse);
@@ -99,20 +100,20 @@ void avoid_camera_collisions(maths::Vec4* position, maths::Mat4* matrix, const m
     beyond.x = (dir_x + dir_x) + pos.x;
     beyond.y = (dir_y + dir_y) + pos.y;
     beyond.z = (dir_z + dir_z) + pos.z;
-    beyond.w = static_cast<float>(static_cast<double>(dw) + dw + pos.w);
+    beyond.w = static_cast<float>(maths::X87(dw) + dw + pos.w);
     feeler.change_strand(*target, beyond);
     if (feeler.get_hit_shape(1, 0)) {
         const maths::Vec4& start = feeler.kickoff();
         const maths::Vec4& end = feeler.get_end();
-        const double lx = static_cast<double>(end.x) - start.x;
-        const double ly = static_cast<double>(end.y) - start.y;
-        const double lz = static_cast<double>(end.z) - start.z;
-        auto line_length = static_cast<float>(std::sqrt(((lx * lx) + (ly * ly)) + (lz * lz)));
-        double fraction = feeler.get_fraction();
+        const maths::X87 lx = maths::X87(end.x) - start.x;
+        const maths::X87 ly = maths::X87(end.y) - start.y;
+        const maths::X87 lz = maths::X87(end.z) - start.z;
+        auto line_length = static_cast<float>(maths::x87fn::sqrt(((lx * lx) + (ly * ly)) + (lz * lz)));
+        maths::X87 fraction = feeler.get_fraction();
         if (fraction * line_length < kMinimumDistance) {
-            fraction = static_cast<double>(kMinimumDistance) / line_length;
+            fraction = maths::X87(kMinimumDistance) / line_length;
         }
-        const double pull = (fraction * line_length) - 2.0F;
+        const maths::X87 pull = (fraction * line_length) - 2.0F;
         auto pw = static_cast<float>(dw * pull);
         auto pz = static_cast<float>(dir_z * pull);
         auto py = static_cast<float>(dir_y * pull);
@@ -154,8 +155,8 @@ void avoid_camera_collisions(maths::Vec4* position, maths::Mat4* matrix, const m
         hit = feeler.get_hit_shape(pos, probe, 1);
         if (hit) {
             const maths::Vec4& point = feeler.get_point();
-            const double ox = static_cast<double>(probe.x) - point.x;
-            const double oy = static_cast<double>(probe.y) - point.y;
+            const maths::X87 ox = maths::X87(probe.x) - point.x;
+            const maths::X87 oy = maths::X87(probe.y) - point.y;
             const float oz = probe.z - point.z;
             const float ow = probe.w - point.w;
             pos.x = static_cast<float>(pos.x - ox);

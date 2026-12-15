@@ -1,5 +1,6 @@
 // The collision feeler. See probe_ray.h.
 
+#include "base/maths/x87.h"
 #include "engine/render/probe_ray.h"
 
 #include <cmath>
@@ -44,8 +45,8 @@ void reset_hit(CollisionHit& hit)
 constexpr float kNoHitValue = 0.5F;
 constexpr float kByteScale = 1.0F / 255.0F;
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
-double get_length_squared(double x, double y, double z) { return ((z * z) + (y * y)) + (x * x); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
+maths::X87 get_length_squared(maths::X87 x, maths::X87 y, maths::X87 z) { return ((z * z) + (y * y)) + (x * x); }
 
 } // namespace
 
@@ -171,7 +172,7 @@ objects::GameEntity* ProbeRay::get_hit_object() { return entity_.get_pull(); }
 
 // 0x004174A0 (the corners about the hit point; the original's x87 code keeps the lengths and the blend in double
 // precision)
-double ProbeRay::get_hit_vertex_value() const
+maths::X87 ProbeRay::get_hit_vertex_value() const
 {
     if (!hit_.hit) {
         return kNoHitValue;
@@ -201,32 +202,32 @@ double ProbeRay::get_hit_vertex_value() const
     maths::closest_points_between_lines(from_corner, opposite, on_line, on_edge, along_ray, along_edge, false);
     // Where a difference's x, y and z go.
     struct DeltaOut {
-        double* x{};
-        double* y{};
-        double* z{};
+        maths::X87* x{};
+        maths::X87* y{};
+        maths::X87* z{};
     };
     auto minus = [](const maths::Vec4& a, const maths::Vec4& b, DeltaOut delta_out) {
         auto* const x = delta_out.x;
         auto* const y = delta_out.y;
         auto* const z = delta_out.z;
-        *x = static_cast<double>(a.x) - b.x;
-        *y = static_cast<double>(a.y) - b.y;
-        *z = static_cast<double>(a.z) - b.z;
+        *x = maths::X87(a.x) - b.x;
+        *y = maths::X87(a.y) - b.y;
+        *z = maths::X87(a.z) - b.z;
     };
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
+    maths::X87 x = 0.0;
+    maths::X87 y = 0.0;
+    maths::X87 z = 0.0;
     minus(on_line, core::at(corner, 1), {.x = &x, .y = &y, .z = &z});
     const auto along_edge_squared = static_cast<float>(get_length_squared(x, y, z));
     minus(core::at(corner, 2), core::at(corner, 1), {.x = &x, .y = &y, .z = &z});
     const auto edge_squared = static_cast<float>(get_length_squared(x, y, z));
     minus(on_line, core::at(corner, 0), {.x = &x, .y = &y, .z = &z});
-    const double to_edge = std::sqrt(get_length_squared(x, y, z));
-    const double to_hit = std::sqrt(get_length_squared(core::at(corner, 0).x, core::at(corner, 0).y, core::at(corner, 0).z));
-    const double fraction =
-        std::sqrt(static_cast<double>(along_edge_squared)) / std::sqrt(static_cast<double>(edge_squared));
-    const double on_edge_value =
-        ((static_cast<double>(core::at(value, 2)) - core::at(value, 1)) * fraction) + core::at(value, 1);
+    const maths::X87 to_edge = maths::x87fn::sqrt(get_length_squared(x, y, z));
+    const maths::X87 to_hit = maths::x87fn::sqrt(get_length_squared(core::at(corner, 0).x, core::at(corner, 0).y, core::at(corner, 0).z));
+    const maths::X87 fraction =
+        maths::x87fn::sqrt(maths::X87(along_edge_squared)) / maths::x87fn::sqrt(maths::X87(edge_squared));
+    const maths::X87 on_edge_value =
+        ((maths::X87(core::at(value, 2)) - core::at(value, 1)) * fraction) + core::at(value, 1);
     return ((on_edge_value - core::at(value, 0)) * (to_hit / to_edge)) + core::at(value, 0);
 }
 

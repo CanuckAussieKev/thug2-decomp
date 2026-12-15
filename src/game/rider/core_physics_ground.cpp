@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -53,7 +54,7 @@ constexpr float kFlat = 0.001F;                  // 0x006461D8
 
 // The pad's buttons (offsets into the input component).
 
-double speed_of(const maths::Vec4& v) { return length_unrounded(v); }
+maths::X87 speed_of(const maths::Vec4& v) { return length_unrounded(v); }
 
 } // namespace
 
@@ -66,12 +67,12 @@ void SkaterPhysicsModule::apply_friction(float friction)
         return;
     }
     auto slowing =
-        static_cast<float>(static_cast<double>(length_squared) * frame_.length * friction * kFramesPerSecond);
+        static_cast<float>(maths::X87(length_squared) * frame_.length * friction * kFramesPerSecond);
     maths::Vec4 change = velocity;
     change.set_length(slowing);
-    const double change_squared =
-        ((static_cast<double>(change.z) * change.z) + (static_cast<double>(change.x) * change.x)) +
-        (static_cast<double>(change.y) * change.y);
+    const maths::X87 change_squared =
+        ((maths::X87(change.z) * change.z) + (maths::X87(change.x) * change.x)) +
+        (maths::X87(change.y) * change.y);
     if (change_squared > length_squared) {
         velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
         return;
@@ -107,8 +108,8 @@ bool SkaterPhysicsModule::should_brake()
     const objects::GameEntity* object = object_of(this);
     const maths::Vec4& v = object->vel();
     const maths::Vec4& facing = core::at(object->basis_frame().row, 2);
-    const double along = ((static_cast<double>(v.z) * facing.z) + (static_cast<double>(v.y) * facing.y)) +
-                         (static_cast<double>(facing.x) * v.x);
+    const maths::X87 along = ((maths::X87(v.z) * facing.z) + (maths::X87(v.y) * facing.y)) +
+                         (maths::X87(facing.x) * v.x);
     return along < 0.0;
 }
 
@@ -149,8 +150,8 @@ void SkaterPhysicsModule::push_off()
     if (lock_velocity_ != 0U) {
         direction = object->vel();
         const maths::Vec4& v = direction;
-        const double speed = std::sqrt(((static_cast<double>(v.z) * v.z) + (static_cast<double>(v.y) * v.y)) +
-                                       (static_cast<double>(v.x) * v.x));
+        const maths::X87 speed = maths::x87fn::sqrt(((maths::X87(v.z) * v.z) + (maths::X87(v.y) * v.y)) +
+                                       (maths::X87(v.x) * v.x));
         if (speed < kLockedSlow) {
             direction = core::at(object->basis_frame().row, 2);
         } else {
@@ -161,12 +162,12 @@ void SkaterPhysicsModule::push_off()
     }
     const bool crouched = state_->flag(PoseFlag::kCrouched).on != 0 || (crouch_stats_ != 0U);
     auto push = static_cast<float>(stat_value(object, crouched ? kPushCrouched : kPush));
-    const double frame = frame_.length;
-    auto x = static_cast<float>(static_cast<double>(direction.x) * push * frame);
-    const double y = static_cast<double>(direction.y) * push * frame;
-    const double z = static_cast<double>(static_cast<float>(static_cast<double>(direction.z) * push)) * frame;
+    const maths::X87 frame = frame_.length;
+    auto x = static_cast<float>(maths::X87(direction.x) * push * frame);
+    const maths::X87 y = maths::X87(direction.y) * push * frame;
+    const maths::X87 z = maths::X87(static_cast<float>(maths::X87(direction.z) * push)) * frame;
     auto w =
-        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(direction.w) * push)) * frame);
+        static_cast<float>(maths::X87(static_cast<float>(maths::X87(direction.w) * push)) * frame);
     maths::Vec4& velocity = entity()->vel();
     velocity.x += x;
     velocity.y = static_cast<float>(velocity.y + y);
@@ -191,25 +192,25 @@ void SkaterPhysicsModule::apply_stance_friction()
 void SkaterPhysicsModule::apply_wheel_drag()
 {
     maths::Vec4& velocity = entity()->vel();
-    const double x = velocity.x;
-    const double w = velocity.w;
+    const maths::X87 x = velocity.x;
+    const maths::X87 w = velocity.w;
     const float vy = velocity.y;
     const float vz = velocity.z;
-    const double speed = std::sqrt(((static_cast<double>(vz) * vz) + (static_cast<double>(vy) * vy)) + (x * x));
+    const maths::X87 speed = maths::x87fn::sqrt(((maths::X87(vz) * vz) + (maths::X87(vy) * vy)) + (x * x));
     auto speed_rounded = static_cast<float>(speed);
     if (speed < kStill) {
         velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
         return;
     }
-    const double friction_scale =
-        static_cast<double>(frame_.length) / speed_rounded * friction_.rolling * kFramesPerSecond;
+    const maths::X87 friction_scale =
+        maths::X87(frame_.length) / speed_rounded * friction_.rolling * kFramesPerSecond;
     auto dx = static_cast<float>(friction_scale * x);
     auto dy = static_cast<float>(vy * friction_scale);
     auto dz = static_cast<float>(vz * friction_scale);
-    const double dw = w * friction_scale;
-    const double change_squared =
-        ((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx);
-    if (static_cast<double>(speed_rounded) * speed_rounded < change_squared) {
+    const maths::X87 dw = w * friction_scale;
+    const maths::X87 change_squared =
+        ((maths::X87(dz) * dz) + (maths::X87(dy) * dy)) + (maths::X87(dx) * dx);
+    if (maths::X87(speed_rounded) * speed_rounded < change_squared) {
         velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
         return;
     }
@@ -225,10 +226,10 @@ void SkaterPhysicsModule::turn_to_normal(maths::Vec4 normal)
     if (park_editing::ParkBuilderMode::sole()->editor_state() != kOff && normal.y > 0.0F) {
         const maths::Vec4& position = entity()->at_point();
         maths::Vec4 end;
-        end.x = static_cast<float>(static_cast<float>(normal.x * static_cast<double>(kNormalFeeler)) + position.x);
-        end.y = static_cast<float>(static_cast<float>(normal.y * static_cast<double>(kNormalFeeler)) + position.y);
-        end.z = static_cast<float>(static_cast<float>(normal.z * static_cast<double>(kNormalFeeler)) + position.z);
-        end.w = static_cast<float>((normal.w * static_cast<double>(kNormalFeeler)) + position.w);
+        end.x = static_cast<float>(static_cast<float>(normal.x * maths::X87(kNormalFeeler)) + position.x);
+        end.y = static_cast<float>(static_cast<float>(normal.y * maths::X87(kNormalFeeler)) + position.y);
+        end.z = static_cast<float>(static_cast<float>(normal.z * maths::X87(kNormalFeeler)) + position.z);
+        end.w = static_cast<float>((normal.w * maths::X87(kNormalFeeler)) + position.w);
         render::ProbeRay feeler(&position, &end);
         if (feeler.get_hit_shape(true, false) != 0) {
             normal = maths::Vec4(0.0F, 1.0F, 0.0F, 1.0F);
@@ -251,8 +252,8 @@ void SkaterPhysicsModule::update_ground_normal()
         if (ground_.old_normal == ground_.floor_normal) {
             blend = 0.0F;
         } else {
-            const double left =
-                blend - (static_cast<double>(skater::career_physics::fetch_float(kNormalBlendRate)) * frame_.length * kFramesPerSecond);
+            const maths::X87 left =
+                blend - (maths::X87(skater::career_physics::fetch_float(kNormalBlendRate)) * frame_.length * kFramesPerSecond);
             auto remaining_blend = static_cast<float>(left);
             blend = remaining_blend;
             if (left > 0.0 || left != left) {
@@ -289,7 +290,7 @@ void SkaterPhysicsModule::start_vert_air()
     vert_.takeoff = entity()->old_pos();
     vert_.takeoff.y = static_cast<float>(vert_.takeoff.y - 1.0);
     across.y = 0.0F;
-    if (!(std::sqrt((static_cast<double>(across.z) * across.z) + (static_cast<double>(across.x) * across.x)) > kFlat)) {
+    if (!(maths::x87fn::sqrt((maths::X87(across.z) * across.z) + (maths::X87(across.x) * across.x)) > kFlat)) {
         set_timed_flag(this, PoseFlag::kVertAir, 0);
         return;
     }
@@ -298,7 +299,7 @@ void SkaterPhysicsModule::start_vert_air()
     turn_to_normal(across);
     vert_.facing = core::at(entity()->basis_frame().row, 2);
     vert_.facing.y = -vert_.facing.y;
-    const double out = skater::career_physics::fetch_float(kVertPushOut);
+    const maths::X87 out = skater::career_physics::fetch_float(kVertPushOut);
     maths::Vec4& position = entity()->at_point();
     auto y = static_cast<float>(across.y * out);
     auto z = static_cast<float>(across.z * out);

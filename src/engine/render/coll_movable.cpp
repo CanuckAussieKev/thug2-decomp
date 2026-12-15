@@ -1,5 +1,6 @@
 // Movable collision objects: the movable base, the movable box and the scaled object.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_movable.h"
 
 #include <cstdint>
@@ -229,7 +230,7 @@ void CollScaled::line_to_local(const maths::Seg* line, maths::Seg* out) const
 void CollScaled::update_inverse()
 {
     for (int axis = 0; axis < 3; ++axis) {
-        const double inverse = 1.0 / size_factor_[axis];
+        const maths::X87 inverse = 1.0 / size_factor_[axis];
         core::at(inverse_.row, 0)[axis] = static_cast<float>(inverse * core::at(basis_frame_.row, axis).x);
         core::at(inverse_.row, 1)[axis] = static_cast<float>(inverse * core::at(basis_frame_.row, axis).y);
         core::at(inverse_.row, 2)[axis] = static_cast<float>(inverse * core::at(basis_frame_.row, axis).z);

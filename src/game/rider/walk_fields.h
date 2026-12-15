@@ -3,6 +3,7 @@
 // The Walk component's fields (offsets into GameObjects::FootMovement - its layout is only partly known) and helpers
 // shared by walk_physics.cpp and walk_movement.cpp.
 
+#include "base/maths/x87.h"
 #include <cstdint>
 
 #include "engine/objects/control_pad.h"
@@ -45,7 +46,7 @@ inline float walk_parameter(uint32_t name)
 }
 
 // The original's _ftol (0x006236FC): truncated toward zero.
-inline int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+inline int truncate(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The game clock with its offset (0x00696D60), and the time since `then` on it.
 inline int clock_since(int then) { return frame_clock::game_clock_elapsed() + (objects::clock_offset() - then); }

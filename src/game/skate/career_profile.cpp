@@ -536,6 +536,13 @@ int overlay_bindings(script::Struct* imported)
     return bound;
 }
 
+script::Struct* skater_trick_mapping(uint32_t skater)
+{
+    objects::ProfileRoster* profiles = roster();
+    objects::RiderIdentity* profile = profiles != nullptr ? profiles->get_template(skater) : nullptr;
+    return profile != nullptr ? profile->fetch_details_params(kTrickMapping) : nullptr;
+}
+
 void apply_bindings(script::Struct* bindings)
 {
     objects::ProfileRoster* profiles = roster();

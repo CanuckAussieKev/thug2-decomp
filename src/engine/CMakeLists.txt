@@ -216,6 +216,7 @@ add_library(thug2_engine STATIC
     render/coll_movable.cpp
     render/coll_static.cpp
     render/coll_line.cpp
+    render/coll_rw_tree.cpp
     render/coll_grid.cpp
     render/coll_rect.cpp
     render/coll_sphere.cpp

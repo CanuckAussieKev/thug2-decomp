@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/x87.h"
 #include <cstdint>
 
 namespace script {
@@ -44,7 +45,7 @@ void use(script::Struct* profile, uint32_t career);
 [[nodiscard]] script::Struct* fetch_struct(uint32_t name);
 // A global the profile gives as a stat range: the range scaled by the skater's stats (Rider::get_scaled_value);
 // otherwise the global's number, as fetch_float.
-[[nodiscard]] double scaled(objects::GameEntity* skater, uint32_t name);
+[[nodiscard]] maths::X87 scaled(objects::GameEntity* skater, uint32_t name);
 // The stat range the profile gives for `name` (GetScriptedStat's structure), or null.
 [[nodiscard]] script::Struct* stat_range(uint32_t name);
 
@@ -268,6 +269,17 @@ enum class EngineDifference : uint8_t {
     // from the ground's normal as it is (THPS3.exe 0x0051D690 -> 0x00558BB0; the table 0x00558D00; the hit point
     // 0x004126C0). render::CollisionMaths::kRenderWare (engine/render/collision_state.h).
     kRenderWareCollision,
+    // (round PHYS8) The end of the skater's frame (the adjust-physics component's ground feeler) puts a skater more
+    // than 0.001 under the ground on the ground's hit itself (THPS3.exe 0x004A7120: 0x004A7395-0x004A73B7, under
+    // -0.001 at 0x0058EA24 -> y = the hit's). THUG2 (0x004F8420) and THPS4 (0x004C7D00) keep it 0.001 over the hit
+    // once it's under that: on the ground, a THPS3 skater stays where the ground snap put it.
+    kGroundKeptAtContact,
+    // (round PHYS8) With no ground at all under the skater at the end of its frame, back exactly where the frame began
+    // going exactly the other way (THPS3.exe 0x004A7120: 0x004A76CF-0x004A76EE - the old position, the velocity negated
+    // by 0x004A7750) - but never on a rail outside its park editor (0x004A76BB). THUG2 (0x004F8420) and THPS4 (0x004C7D00)
+    // step off the frame's start by one of five offsets a try, nudge the reversed velocity by (0.101, 0.101, 0.1001) and
+    // skip it only on a rail or lip in the park editor's play.
+    kUberFrigStraightBack,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
