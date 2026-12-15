@@ -66,6 +66,12 @@ struct Options {
     bool replay_random = true; // replay: the run's random streams put before each update (as our replayer does)
     int replay_start = 0;      // replay: the run's frame the replay starts from (its state put there)
     bool skip_movies = true;   // (round PHYS10) the PlayMovie script command made to return at once: no intro movies
+    // (round PHYS15) a write watch: the debug registers armed over the skater update of frames watch_from..watch_to on
+    // up to 4 dwords at skater + watch (hex offsets, comma separated); each write logged with its instruction and the
+    // return addresses on the stack (physrec.log, "watch:")
+    std::string watch;
+    int watch_from = 0;
+    int watch_to = -1;
 };
 
 Options g_options;
@@ -134,6 +140,9 @@ void read_options()
     o.replay_random = ini_int(path, "replay_random", 1) != 0;
     o.replay_start = ini_int(path, "replay_start", 0);
     o.skip_movies = ini_int(path, "skip_movies", 1) != 0;
+    o.watch = ini_text(path, "watch", "");
+    o.watch_from = ini_int(path, "watch_from", 0);
+    o.watch_to = ini_int(path, "watch_to", o.watch_from);
     SHCreateDirectoryExA(nullptr, o.out_dir.c_str(), nullptr);
     g_log = std::fopen((o.out_dir + "\\physrec_hook.log").c_str(), "a");
     logf("--- physrec_hook loaded, options %s", path.c_str());
@@ -1273,16 +1282,116 @@ void note_random(const std::array<uintptr_t, 6>& words)
     }
 }
 
+// --- (round PHYS15) the write watch ---
+constexpr DWORD kArmCode = 0xE0575443; // raised to set the thread's debug registers from the handler
+std::array<uintptr_t, 4> g_watch_at{};
+int g_watch_count = 0;
+bool g_watch_arming = false;
+bool g_watch_armed = false;
+uintptr_t g_watch_skater = 0;
+
+LONG CALLBACK watch_handler(EXCEPTION_POINTERS* info)
+{
+    CONTEXT* context = info->ContextRecord;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == kArmCode) {
+        DWORD dr7 = 0;
+        if (g_watch_arming) {
+            for (int i = 0; i < g_watch_count; ++i) {
+                // (local enable, break on writes (01), 4 bytes (11))
+                dr7 |= (1U << (i * 2)) | (0x1U << (16 + (i * 4))) | (0x3U << (18 + (i * 4)));
+            }
+        }
+        context->Dr0 = g_watch_at[0];
+        context->Dr1 = g_watch_at[1];
+        context->Dr2 = g_watch_at[2];
+        context->Dr3 = g_watch_at[3];
+        context->Dr6 = 0;
+        context->Dr7 = dr7;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code == EXCEPTION_SINGLE_STEP && g_watch_armed && (context->Dr6 & 0xFU) != 0) {
+        std::string text;
+        for (int i = 0; i < g_watch_count; ++i) {
+            if ((context->Dr6 & (1U << i)) != 0) {
+                char one[64];
+                std::snprintf(one, sizeof(one), " +0x%X=%.9g", static_cast<unsigned>(g_watch_at[i] - g_watch_skater),
+                              static_cast<double>(read<float>(g_watch_at[i])));
+                text += one;
+            }
+        }
+        // (the return addresses: every stack word that points into the exe's code, the first 48)
+        std::string calls;
+        int found = 0;
+        for (uintptr_t sp = context->Esp; sp < context->Esp + 0x800 && found < 48; sp += 4) {
+            const auto word = read<uintptr_t>(sp);
+            if (word >= 0x00401000 && word < 0x00590000) {
+                char one[16];
+                std::snprintf(one, sizeof(one), " %08X", static_cast<unsigned>(word));
+                calls += one;
+                ++found;
+            }
+        }
+        logf("watch: frame %d after %08X:%s | stack%s", g_frame, static_cast<unsigned>(context->Eip), text.c_str(),
+             calls.c_str());
+        context->Dr6 = 0;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void set_watch(void* skater, bool on)
+{
+    if (on) {
+        g_watch_skater = reinterpret_cast<uintptr_t>(skater);
+        g_watch_count = 0;
+        size_t from = 0;
+        const std::string& list = g_options.watch;
+        while (from < list.size() && g_watch_count < 4) {
+            size_t to = list.find(',', from);
+            if (to == std::string::npos) {
+                to = list.size();
+            }
+            g_watch_at[g_watch_count++] =
+                g_watch_skater + static_cast<uintptr_t>(std::strtoul(list.substr(from, to - from).c_str(), nullptr, 16));
+            from = to + 1;
+        }
+    }
+    g_watch_arming = on;
+    g_watch_armed = on;
+    RaiseException(kArmCode, 0, 0, nullptr);
+}
+
+bool watch_frame()
+{
+    return !g_options.watch.empty() && g_phase == Phase::kRecording && g_frame >= g_options.watch_from &&
+           g_frame <= g_options.watch_to;
+}
+
 void __fastcall t3_update(void* skater)
 {
     note_random(kT3Random);
+    const bool watch = watch_frame();
+    if (watch) {
+        set_watch(skater, true);
+    }
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
+    if (watch) {
+        set_watch(skater, false);
+    }
     after_update(skater);
 }
 void __fastcall t4_update(void* skater)
 {
     note_random(kT4Random);
+    const bool watch = watch_frame();
+    if (watch) {
+        set_watch(skater, true);
+    }
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
+    if (watch) {
+        set_watch(skater, false);
+    }
     after_update(skater);
 }
 
@@ -1836,6 +1945,9 @@ void skip_movies()
 
 void install()
 {
+    if (!g_options.watch.empty()) {
+        AddVectoredExceptionHandler(1, watch_handler);
+    }
     QueryPerformanceFrequency(&g_qpc_frequency);
     QueryPerformanceCounter(&g_qpc_start);
     g_last_frame_end = g_qpc_start;

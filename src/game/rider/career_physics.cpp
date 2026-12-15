@@ -94,6 +94,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turn_angle_acos_unclamped",
     "play_anim_steps_at_once",
     "bash_sets_speed",
+    "turn_angle_in_place",
 }};
 
 struct Profile {
@@ -195,8 +196,59 @@ bool differs(EngineDifference difference)
     return p.in_use && core::at(p.differences, static_cast<size_t>(difference));
 }
 
-maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis)
+namespace {
+// THPS3.exe 0x0040FFB0's unit vector in place: x, y, z times 1 / the length when the length is above 0 (0x0058D744),
+// each rounded to a float.
+void unit_in_place(maths::Vec4& v)
 {
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) + (maths::X87(v.z) * v.z));
+    if (length > 0.0) {
+        const maths::X87 scale = 1.0 / length;
+        v.x = static_cast<float>(scale * v.x);
+        v.y = static_cast<float>(scale * v.y);
+        v.z = static_cast<float>(scale * v.z);
+    }
+}
+
+// THPS3.exe 0x0040FA20: v flattened onto the plane across the unit `normal` - the dot product kept unrounded, each part
+// along the normal (x, y, z) rounded to a float before it is taken off, w's part taken off unrounded.
+void flatten_in_place(maths::Vec4& v, const maths::Vec4& normal)
+{
+    const maths::X87 dot = ((maths::X87(normal.x) * v.x) + (maths::X87(v.z) * normal.z)) + (maths::X87(v.y) * normal.y);
+    const auto along_x = static_cast<float>(dot * normal.x);
+    const auto along_y = static_cast<float>(dot * normal.y);
+    const auto along_z = static_cast<float>(dot * normal.z);
+    v.x = static_cast<float>(maths::X87(v.x) - along_x);
+    v.y = static_cast<float>(maths::X87(v.y) - along_y);
+    v.z = static_cast<float>(maths::X87(v.z) - along_z);
+    v.w = static_cast<float>(maths::X87(v.w) - (dot * normal.w));
+}
+
+// THPS3.exe 0x0040FFB0: the axis, then a and b, made unit / flat in place; the angle acos(a . b) unclamped (_CIacos),
+// negative when (a x axis) . b is.
+maths::X87 turn_around_axis_in_place(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
+{
+    unit_in_place(axis);
+    flatten_in_place(a, axis);
+    flatten_in_place(b, axis);
+    unit_in_place(a);
+    unit_in_place(b);
+    const auto cx = static_cast<float>((maths::X87(a.z) * axis.y) - (maths::X87(a.y) * axis.z));
+    const auto cy = static_cast<float>((maths::X87(a.x) * axis.z) - (maths::X87(a.z) * axis.x));
+    const auto cz = static_cast<float>((maths::X87(axis.x) * a.y) - (maths::X87(a.x) * axis.y));
+    const maths::X87 dot = ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
+    const maths::X87 angle = maths::x87fn::acos(dot);
+    const maths::X87 side = ((maths::X87(cy) * b.y) + (maths::X87(cz) * b.z)) + (maths::X87(cx) * b.x);
+    return side < 0.0 ? -angle : angle;
+}
+} // namespace
+
+maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
+{
+    if (differs(EngineDifference::kTurnAngleInPlace)) {
+        return turn_around_axis_in_place(a, b, axis);
+    }
     return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
                                                               : maths::get_turn_around_axis(a, b, axis);
 }

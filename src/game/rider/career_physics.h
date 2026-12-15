@@ -314,6 +314,15 @@ enum class EngineDifference : uint8_t {
     // only once the mashing passes 1.5 (or in its RunOut animations), sets 2 in the air, and starts its TantrumOff /
     // quick get-up scripts instead; its reset turns the bash off. objects::MoveExecutor::update_bash / get_reset.
     kBashSetsSpeed,
+    // (round PHYS15) The turn from one direction to another about an axis worked on the vectors it was given: the axis
+    // normalised, both directions flattened onto the plane across it and normalised - in place, so the skater's own
+    // rows passed to it came back so (its up row unit length, its forward row flattened across it). THPS3.exe
+    // 0x0040FFB0 (the side collisions' turn along a wall 0x004A1A00 at 0x004A1DEC with the forward (+0x374) and up
+    // (+0x364) rows, the turn down a slope 0x0049DA80 at 0x0049DB4D with the up row, the turn to face along a vert ramp
+    // 0x0049C4C0 at 0x0049C895 with the forward and up rows and the ramp's facing (+0x878C)); THPS4.exe 0x00405730 the
+    // same (0x004BFD55, 0x004BA72D, 0x004B85F1). THUG2 (0x00406630) works on copies. Seen by a write watch on THPS3's
+    // up row at user_foundry's frame 206 (0x0040FFF3 from 0x004A1DF1). turn_around_axis below.
+    kTurnAngleInPlace,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -349,7 +358,9 @@ void note_update_start_display(const maths::Mat4& display);
 [[nodiscard]] bool differs(EngineDifference difference);
 // NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped
 // (NaN past the cosine's range) in a career whose game had kTurnAngleAcosUnclamped.
-[[nodiscard]] maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis);
+// (round PHYS15: in a career whose game had kTurnAngleInPlace, `axis` normalised and `a` / `b` flattened across it and
+// normalised, in place - THPS3.exe 0x0040FFB0's arithmetic.)
+[[nodiscard]] maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 

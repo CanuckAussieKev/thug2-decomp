@@ -54,6 +54,8 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `window_display` | 0 | 2: the window on the second monitor, behind the others |
 | `replay` | (none) | a recorded run (`.physrec`) to play back in the original game itself: below |
 | `replay_start` | 0 | with `replay`: start from the run's frame k (its state put there) |
+| `watch` | (none) | THPS3 / THPS4: up to 4 hex offsets from the skater (`364,368,37C`) watched for writes by the debug registers |
+| `watch_from` / `watch_to` | 0 / `watch_from` | the frames whose skater update is watched; each write is a `watch:` line in physrec_hook.log - the instruction after it, the new value, the stack's return addresses into the exe |
 | `replay_random` | 1 | with `replay`: the run's random streams (`rng.*`) put each frame (0: the game's own) |
 | `skip_movies` | 1 | the game's PlayMovie script command returns at once (in memory): no start-up logos or intro movies, no movie a level plays |
 
