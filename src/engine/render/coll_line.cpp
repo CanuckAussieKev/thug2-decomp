@@ -9,14 +9,17 @@
 #include <cstdint>
 #include <array>
 #include <span>
+#include <vector>
 
 #include "base/core/enum_ops.h"
 #include "base/core/checked_index.h"
 #include "base/maths/shape_tests.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
+#include "base/core/no_destroy.h"
 #include "engine/render/coll_movable.h"
 #include "engine/render/coll_obj.h"
+#include "engine/render/coll_rw_tree.h"
 #include "engine/render/coll_static.h"
 #include "engine/render/coll_tests.h"
 #include "engine/render/coll_tri.h"
@@ -278,7 +281,16 @@ bool StaticCollider::collide_with_line(const maths::Seg* line, const maths::Vec4
     }
 
     std::array<uint16_t, kFaceQueryBufferSize> buffer{};
-    const std::span<const uint16_t> faces = geometry->get_faces_in_box(line_box, buffer);
+    std::span<const uint16_t> faces;
+    // NOT ORIGINAL (round PHYS9) - under CollisionMaths::kRenderWare the faces THPS3's walk of its collision tree tries,
+    // in its order (engine/render/coll_rw_tree.h), when the object has its tree; else THUG2's own
+    static core::NoDestroy<std::vector<uint16_t>> walked;
+    if (collision_maths() == CollisionMaths::kRenderWare &&
+        rw_trees::faces_for_line(checksum(), static_cast<uint32_t>(geometry->tri_count()), *line, walked.get())) {
+        faces = walked.get();
+    } else {
+        faces = geometry->get_faces_in_box(line_box, buffer);
+    }
     const int count = static_cast<int>(faces.size());
     bool any = false;
     for (uint32_t i = 0; i < ints::as_unsigned(count); ++i) {
