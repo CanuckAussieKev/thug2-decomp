@@ -237,7 +237,7 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     static_cast<objects::MoveExecutor*>(trick_)->pass_to_trick_objects(rail_.script_node);
     uint32_t trigger_script = 0;
     if (script->read_hash_value(kTriggerScript, &trigger_script, 0)) {
-        trigger_rail_node(kGrindEvents);
+        trigger_rail_node(kGrindLandEvents); // (NOT ORIGINAL: kGrindEvents and the landing's own - trigger_events.h)
     }
     onto_rail(point, false);
     set_rail_terrain();
@@ -405,7 +405,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
             return;
         }
     }
-    trigger_rail_script(kGrindEvents);
+    trigger_rail_script(kGrindLandEvents); // (NOT ORIGINAL: kGrindEvents and the landing's own - trigger_events.h)
     onto_rail(point, false);
     if (get_since(static_cast<uint32_t>(physics_control_->switch_time())) != 0 && (on_vehicle_ == 0U)) {
         play_land_sound();
