@@ -267,6 +267,9 @@ struct LevelProgress {
     //   THPS4's PreReq_message "Visit Kona and the Shipyard first."); a cash level is bought in the shop (in_shop).
     int goals_needed = 0;
     int medals_needed = 0;
+    // (round CASSETTE2) the medals that part asks for in all (its goals_needed - THPS3's UnlockRequirements' Medals):
+    // THPS3 words the last one by it ("1 medal needed" when the rule asks for one, else "1 more medal needed")
+    int medals_rule = 0;
     std::vector<std::string> levels_first;
     std::string locked_text;
     bool in_shop = false;

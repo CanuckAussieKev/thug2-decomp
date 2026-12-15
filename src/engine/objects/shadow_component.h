@@ -91,4 +91,8 @@ private:
     std::array<uint8_t, 3> pad45{};
 };
 
+// NOT ORIGINAL (round COMBINEDFE): THPS3's SwitchOffShadow / SwitchOnShadow made member-function names (the shadow
+// component answers them - invoke_method_by_name).
+void register_added_shadow_members();
+
 } // namespace objects

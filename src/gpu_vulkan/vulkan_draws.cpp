@@ -321,6 +321,12 @@ DrawDynamics dynamics_of(const Backend& state, const GpuStateBlock& block, const
                     .minDepth = pre_transformed ? 0.0F : std::clamp(from.min_z, 0.0F, 1.0F),
                     .maxDepth = pre_transformed ? 1.0F : std::clamp(from.max_z, 0.0F, 1.0F)};
     out.scissor = {.offset = {.x = 0, .y = 0}, .extent = state.pass.area};
+    if (block.frame_aspect > 0.0F) { // (round CASSETTE3: cut at the viewport's centred frame - GpuStateBlock::frame_aspect)
+        const std::array<uint32_t, 2> columns = Gpu::frame_columns(from, block.frame_aspect);
+        out.scissor = viewport_rect({.x = std::get<0>(columns), .y = from.y, .width = std::get<1>(columns),
+                                      .height = from.height, .min_z = 0.0F, .max_z = 1.0F},
+                                     state.pass.area);
+    }
     out.cull = cull_mode(block.render_state(GpuRenderState::kCullMode));
     out.topology = topology(call.primitive);
     const bool has_depth = state.pass.depth_image != nullptr;

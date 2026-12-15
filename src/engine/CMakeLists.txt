@@ -42,6 +42,7 @@ add_library(thug2_engine STATIC
     gfx/depth_lines.cpp
     gfx/ghost_draws.cpp
     gfx/outline_draws.cpp
+    gfx/view_frame.cpp
     gfx/view_veil.cpp
     gfx/game_view.cpp
     gfx/screen.cpp
@@ -107,6 +108,7 @@ add_library(thug2_engine STATIC
     gfx/texture_dict.cpp
     gfx/engine_scene_sectors.cpp
     gfx/engine_scene_list.cpp
+    gfx/resident_scenes.cpp
     gfx/frame_source.cpp
     gfx/engine_font.cpp
     gfx/engine_text.cpp

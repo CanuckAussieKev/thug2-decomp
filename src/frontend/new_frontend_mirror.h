@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "frontend/new_frontend_model.h"
+#include "game/skate/front_end_models.h"
 
 // NOT ORIGINAL - the new front end's restyled original screens (ours; see new_frontend.h, phase 3): the original
 // screens the new front end doesn't replace - a level's pause menu (pause_vmenu: its items as the game made them for
@@ -42,9 +43,29 @@ enum class Kind : uint8_t {
     kMessage, // NOT ORIGINAL (round FEFIX) - a screen with no menu worked by its own pad handlers (a heading, its
               // words, a continue prompt: THPS4's pro challenge intro, the controller-unplugged notice): the heading,
               // the words wrapped, the prompt in the hints with its button
+    kLevelModels, // NOT ORIGINAL (round CASSETTE) - a ported career's level select of 3D models (THPS3's cassettes - the
+                  // engine's game/skate/front_end_models.h): its own pad handlers, the 3D view left clear, the source
+                  // screen's panel for the selected level (models_)
 };
 const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
-                                  // "competition", "tricks", "message" ("" for None)
+                                  // "competition", "tricks", "message", "level models" ("" for None)
+
+// (Kind::LevelModels - round CASSETTE) The selected level as THPS3's cassette menu's panel showed it in career mode
+// (THPS3.exe 0x00445480): its name; its stat points got (pips of 5) and its deck; a competition's best medal (1 gold -
+// 3 bronze, 0 none), else its goals won of its goals; a locked level's "Level is locked !!!" and what it still needs.
+struct ModelsPanel {
+    std::string level;
+    int stat_points = 0;
+    int stat_points_total = 0;
+    bool deck_got = false;
+    bool competition = false;
+    int medal = 0;
+    int goals_won = 0;
+    int goals_total = 0;
+    bool open = true;
+    std::string needed;
+    ported_career::front_end_models::PanelLook look; // (round CASSETTE2: the source screen's look)
+};
 
 // (round CAREERUI) One line of a career's notes in the goals screen's right column: a label and its words ("GOALS", "7 OF
 // 9"); `done` drawn in the accent, `struck` struck through (a pro challenge complete, a goal won - THPS4's strike-out),
@@ -288,6 +309,7 @@ struct View {
     std::vector<std::string> hints;
     // (Kind::Tricks: the columns' headings - the combo's, the trick's)
     std::vector<std::string> columns_;
+    ModelsPanel models_; // (Kind::LevelModels)
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB
@@ -317,6 +339,15 @@ void set_button_namer(ButtonNamer namer);
 
 // The view for what was read. Kind None only while the menu has nothing to show yet (View::unsettled: no items, none
 // with words): the original may still be building it.
+// (round CAREERFE) A screen whose rows are drawn in lanes side by side while its menu is one list (a career's level
+// list and its game's career menu rows - Row::action): the first row of the second lane, the rows' count when the
+// screen has one lane. The drawing and the keys read the same split.
+int lane_split(const View& view);
+// The row Left (`direction` -1) / Right (1) reaches from the selected row on a screen of lanes: the nearest focusable
+// row of the lane beside it, at the same place down the lane or the one nearest it; -1 when there is none (one lane, the
+// last lane that way).
+int lane_neighbour(const View& view, int direction);
+
 View get_build(const MenuRead& read, const Policy& policy);
 // The guard's view (round NEWUI): a menu the new front end doesn't know, or one that stayed unsettled - drawn as the
 // generic menu (a plain list: its title, every item - in its own words, else the words of what it does -, the

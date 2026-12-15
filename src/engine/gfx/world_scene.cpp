@@ -1,6 +1,7 @@
 #include "engine/gfx/world_scene.h"
 #include "engine/gfx/engine_scene_list.h"
 #include "engine/gfx/texture_dict.h"
+#include "engine/gfx/resident_scenes.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -48,15 +49,11 @@ void* load_scene_file(const char* name, void* tex_dict, bool with_super_sectors,
 
 } // namespace
 
-// 0x00445130
-bool cfunc_load_scene(script::Struct* params, script::Context /*context*/)
+namespace {
+
+// LoadScene's load (0x00445130's body): the texture dictionary, then the scene.
+void load_scene_with(const char* name, bool is_dictionary, bool is_sky, bool is_net, bool with_super_sectors)
 {
-    const bool is_dictionary = params->has_bare_flag(kIsDictionary);
-    bool is_sky = params->has_bare_flag(kIsSky);
-    const bool is_net = params->has_bare_flag(kIsNet);
-    bool with_super_sectors = !params->has_bare_flag(kNoSuperSectors);
-    const char* name = nullptr;
-    params->fetch_text(kScene, &name, 1);
     debug::printf("Loading Scene %s ...", name);
 
     // (the original sprintf's into the 128 bytes unchecked; the empty string is a platform suffix)
@@ -86,6 +83,26 @@ bool cfunc_load_scene(script::Struct* params, script::Context /*context*/)
     load_scene_file(name, tex_dict, with_super_sectors, is_sky, is_dictionary, is_net);
     debug::printf("... done\n");
     description->get_clear();
+}
+
+} // namespace
+
+void load_level_scene(const char* name, bool is_net) { load_scene_with(name, false, false, is_net, true); }
+
+// 0x00445130
+bool cfunc_load_scene(script::Struct* params, script::Context /*context*/)
+{
+    const bool is_dictionary = params->has_bare_flag(kIsDictionary);
+    const bool is_sky = params->has_bare_flag(kIsSky);
+    const bool is_net = params->has_bare_flag(kIsNet);
+    const bool with_super_sectors = !params->has_bare_flag(kNoSuperSectors);
+    const char* name = nullptr;
+    params->fetch_text(kScene, &name, 1);
+    // NOT ORIGINAL - (round RESIDENTFE) a scene kept from an earlier visit (resident_scenes.h): back in the list, nothing
+    // loaded
+    if (name == nullptr || !resident_scenes::reactivate(name)) {
+        load_scene_with(name, is_dictionary, is_sky, is_net, with_super_sectors);
+    }
 
     // Not original - the extensions (engine/ext/extension.h; the level editor's saved layouts: put back once the
     // level is up).

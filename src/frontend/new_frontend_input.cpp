@@ -270,6 +270,37 @@ bool mirror_click(const MouseMirror& mouse, const input::Event& widget)
     return true; // (the screen may be another now)
 }
 
+// (round CAREERFE) Left / Right (the arrows, A / D, the d-pad) on a restyled screen whose rows are drawn in lanes side
+// by side (mirror::lane_split - a career's level list and its OPTIONS lane): the row beside the selected one in the
+// other lane, stepped to with the menu's own pad events - its menu is one list, so the game's Left / Right never left
+// the lane. Whether the press was taken.
+bool step_lane(modules::FrontEnd* front_end, const input::Event& widget)
+{
+    int direction = 0;
+    if (widget.type == input::EventType::kKeyDown) {
+        if (widget.key == SDL_SCANCODE_LEFT || widget.key == SDL_SCANCODE_A) {
+            direction = -1;
+        } else if (widget.key == SDL_SCANCODE_RIGHT || widget.key == SDL_SCANCODE_D) {
+            direction = 1;
+        }
+    } else if (widget.type == input::EventType::kPadButtonDown) {
+        if (widget.pad_button == SDL_GAMEPAD_BUTTON_DPAD_LEFT) {
+            direction = -1;
+        } else if (widget.pad_button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+            direction = 1;
+        }
+    }
+    if (direction == 0) {
+        return false;
+    }
+    const int target = mirror::lane_neighbour(menu_mirror().mirror_.get_shown(), direction);
+    if (target < 0) {
+        return false;
+    }
+    step_to(front_end, target);
+    return true;
+}
+
 } // namespace
 namespace internal {
 
@@ -309,6 +340,9 @@ void mirror_mouse(modules::FrontEnd* front_end)
         // (the main menu's Continue - ours: the game's menu has no such item; every other key the game's menu takes. On
         // the keyboard Ctrl+Shift+X - a plain key is too easy to hit; the pad's X and the hint's click below)
         case input::EventType::kKeyDown:
+            if (step_lane(front_end, widget)) {
+                break; // (round CAREERFE: Left / Right between the screen's lanes)
+            }
             if (menu_mirror().mirror_.get_shown().main_menu_ && !widget.repeat && widget.key == SDL_SCANCODE_X &&
                 (widget.modifiers & input::kModifierCtrl) != 0 && (widget.modifiers & input::kModifierShift) != 0) {
                 continue_last_level(front_end);
@@ -324,6 +358,9 @@ void mirror_mouse(modules::FrontEnd* front_end)
             }
             break;
         case input::EventType::kPadButtonDown:
+            if (step_lane(front_end, widget)) {
+                break; // (round CAREERFE: Left / Right between the screen's lanes)
+            }
             if (menu_mirror().mirror_.get_shown().main_menu_ && widget.pad_button == SDL_GAMEPAD_BUTTON_WEST) {
                 continue_last_level(front_end);
                 return;

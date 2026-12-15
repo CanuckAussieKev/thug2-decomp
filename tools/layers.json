@@ -83,6 +83,7 @@
                     "src/game/rider/skater_rig.h",
                     "src/game/rider/thaw_bmx.h",
                     "src/game/skate/career.h",
+                    "src/game/skate/front_end_models.h",
                     "src/game/skate/game_mode.h",
                     "src/game/skate/gap_checklist.h",
                     "src/game/skate/play_trackers.h",

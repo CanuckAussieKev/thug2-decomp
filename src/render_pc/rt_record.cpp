@@ -52,6 +52,7 @@
 #include "engine/gfx/texture_mapping.h"
 #include "engine/gfx/draft/light_cards.h"
 #include "engine/gfx/texel_decode.h"
+#include "engine/gfx/viewport.h"
 #include "engine/memory/arena_alloc.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -932,6 +933,16 @@ bool mesh_shown(const MeshRef* mesh)
     return (mesh->flags() & kMeshShown) != 0U && (mesh->flags() & kMeshHidden) == 0U;
 }
 
+// (round CASSETTE2) A world mesh the frame draws: shown, and in a viewport the frame draws - the scenes' passes' own
+// test (scene_render.cpp Lap::get_visible: the mesh's viewport bits, which a sector's Visible / Invisible sets -
+// WorldCell::toggle_shown). The rays have one world for every viewport: a mesh hidden in only some of them stays in it.
+bool world_mesh_drawn(const MeshRef* mesh)
+{
+    const int views = std::clamp(modules::viewport_count(), 1, 8);
+    const auto drawn_bits = static_cast<uint8_t>((1U << static_cast<unsigned>(views)) - 1U);
+    return mesh_shown(mesh) && (mesh->viewports() & drawn_bits) != 0U;
+}
+
 // (path tracing, stage 3) The mesh's pose for `owner` (the instance drawing it with `palette`): skinned now, as its
 // draw will skin it this frame - 0 when it can't be (no layout, a bone past the palette, no buffer).
 rt::MeshId pose_id(const MeshRef* mesh, const Singleton* owner, std::span<const maths::Mat4> palette,
@@ -1399,7 +1410,7 @@ void walk_world(rt::RayTracing& rt)
             if (light_volume_at(mesh, &at)) {
                 continue;
             }
-            if (mesh_shown(mesh)) {
+            if (world_mesh_drawn(mesh)) {
                 add_instance_at(mesh, &at, rt::kWorld, identity, rt);
                 note_world(mesh, at);
             } else if (every && mesh_id(mesh, rt) != 0) {
@@ -2481,7 +2492,7 @@ void emitter_work()
     };
     std::vector<Scanned> scanned;
     for (const MeshRef* mesh : st.world) {
-        if (mesh_shown(mesh)) { // (the relit bake's hidden meshes: not lit, no lamp - relit_bake.h)
+        if (world_mesh_drawn(mesh)) { // (the relit bake's hidden meshes: not lit, no lamp - relit_bake.h)
             scanned.push_back({.mesh = mesh});
         } else if (bake && mesh->material() != nullptr) {
             // (round P10) a light card the level shows in another of its lighting states (its night's pools under the
@@ -3127,7 +3138,7 @@ std::string world_census()
                 add("scene not drawn as the world | " + kind, mesh);
                 continue;
             }
-            if (!mesh_shown(mesh)) {
+            if (!world_mesh_drawn(mesh)) {
                 add("not shown now | " + kind, mesh);
                 continue;
             }
