@@ -1673,6 +1673,11 @@ void Rider::relaunch(uint32_t a, uint32_t b)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceClearedAtReset)) {
         core::down_cast<RiderTeeterMoves>(fetch_module(kSkaterBalanceTrick))->get_reset();
     }
+    // NOT ORIGINAL (round PHYS14): the bash on, in a career whose game turned it on at the skater's reset
+    // (career_physics.h kBashSetsSpeed).
+    if (trick_ != nullptr && skater::career_physics::differs(skater::career_physics::EngineDifference::kBashSetsSpeed)) {
+        trick_->turn_bash_on();
+    }
     auto* camera =
         core::down_cast<GameEntity>(objects::EntityHub::look_up_entity(view_slot_ == 1 ? kSkaterCam1 : kSkaterCam0));
     core::down_cast<RiderChaseView>(camera->fetch_module(kSkaterCamera))->restore_default_state();

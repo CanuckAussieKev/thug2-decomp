@@ -278,8 +278,7 @@ int MoveExecutor::invoke_method_by_name(uint32_t name, script::Struct* params, s
         extra_.on_ = false;
         return 1;
     case kBashOn:
-        bashing_ = true;
-        clear_event_buffer();
+        turn_bash_on();
         return 1;
     case kSetQueueTricks:
         collect_names(params, extra_list_count_, extra_lists_);

@@ -306,6 +306,14 @@ enum class EngineDifference : uint8_t {
     // timelines move), and its WaitAnimFinished (skutils.qb: AnimFinished polled by the script) as THUG2's wait type 6
     // asked at the script's Update (0x00419980).)
     kPlayAnimStepsAtOnce,
+    // (round PHYS14) The bash (button mashing) sets the animation's speed every frame it is on: 1 + the presses within
+    // BashPeriod x BashSpeedupFactor (at most BashMaxPercentSpeedup %), whenever that is 0.05 or more off the speed
+    // (THPS3.exe 0x004B4800 from the skater update (0x004A888F) while +0x5FB9 is set, -> 0x00482BD0; THPS4.exe 0x004D8210
+    // from 0x004C93FD while +0x77C is set, -> 0x004963C0), and the skater's reset turns it on (THPS3.exe 0x004ACFE0 at
+    // 0x004AD1F3, THPS4.exe 0x004CEA60 at 0x004CED1F) until a script's BashOff. THUG2 (0x005230E0) changes the speed
+    // only once the mashing passes 1.5 (or in its RunOut animations), sets 2 in the air, and starts its TantrumOff /
+    // quick get-up scripts instead; its reset turns the bash off. objects::MoveExecutor::update_bash / get_reset.
+    kBashSetsSpeed,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

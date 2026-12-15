@@ -788,7 +788,10 @@ void MoveExecutor::update_bash()
         return;
     }
     auto* blender = core::down_cast<AnimBlenderComponent>(entity()->fetch_module(kAnimBlender));
-    if (blender->get_timeline30() != kRunOut && blender->get_timeline30() != kRunOutQuick) {
+    // NOT ORIGINAL (round PHYS14): a career whose game set the bash speed every frame it was on - no RunOut test, no
+    // 1.5 threshold, no air speed, no TantrumOff / quick get-up (career_physics.h kBashSetsSpeed)
+    const bool every_frame = skater::career_physics::differs(skater::career_physics::EngineDifference::kBashSetsSpeed);
+    if (!every_frame && blender->get_timeline30() != kRunOut && blender->get_timeline30() != kRunOutQuick) {
         if (!(get_bash_speed() > kMashedFastEnough)) {
             return;
         }
@@ -812,6 +815,12 @@ void MoveExecutor::update_bash()
     uint32_t bits = 1;
     std::memcpy(&one, &bits, 4);
     blender->first_channel_47e_850(static_cast<float>(get_bash_speed()), one, 0.0F, 0.0F);
+}
+
+void MoveExecutor::turn_bash_on()
+{
+    bashing_ = true;
+    clear_event_buffer();
 }
 
 // 0x005231D0
