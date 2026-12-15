@@ -23,6 +23,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "game/skate/career_rules.h"
+#include "game/skate/skate_module.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -38,6 +39,7 @@ const uint32_t kSkaterLayer = name_hash("skater_layer");
 const uint32_t kTrickAnims = name_hash("trick_anims");
 const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kFrontEndLayer = name_hash("front_end_layer");
+const uint32_t kFrontEnd = name_hash("front_end");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
 const uint32_t kValue = name_hash("value");
@@ -81,6 +83,11 @@ struct State {
     uint32_t trick_set{};
     uint32_t cas_set{}; // (round CAREERCAS) its game's Create-a-Skater set in use (0: THUG2's)
     std::vector<Installed> installed;
+    // (round CAREERSHOP2) the front-end layer's names: lent only while its game's front-end level is the level loaded
+    // (front_end_level_launched) - the career's skater select before it runs in THUG2's main menu
+    uint32_t front_end_layer{};
+    uint32_t front_end_level{};
+    std::vector<Installed> front_end_installed;
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
@@ -105,7 +112,8 @@ bool held_by_career(uint32_t name) { return state().held.contains(name); }
 
 // (round BATCH13) A name put in the career's hands: THUG2's symbol of it taken out of the table and kept, a new one made
 // for the career's value or code, the name held against later definitions. `field`: see Installed.
-script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, int& replaced)
+script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, int& replaced,
+                                       std::vector<Installed>* into = nullptr)
 {
     State& s = state();
     script::set_definition_held_hook(&held_by_career);
@@ -115,7 +123,7 @@ script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, 
         ++replaced;
     }
     script::SymbolTableEntry* mine = script::create_symbol(name);
-    s.installed.push_back({.field = field, .career = mine, .thug2 = thug2});
+    (into != nullptr ? *into : s.installed).push_back({.field = field, .career = mine, .thug2 = thug2});
     s.held.insert(name);
     return mine;
 }
@@ -167,7 +175,8 @@ void set_aside_lacked(script::Array* lacks)
 // the engine, an exception, a trick's Scr, a Goto, THUG2's own scripts - runs the source game's script while the career
 // runs. As a .qb load redefining a script does (load.h): the name's cached code dropped and the scripts running or
 // calling it begun again (restart_changed_scripts: the new symbols are marked new).
-void install_skater_layer(script::Struct* layer, const char* what = "skater layer")
+void install_skater_layer(script::Struct* layer, const char* what = "skater layer",
+                          std::vector<Installed>* into = nullptr)
 {
     script::ScriptStore* cache = script::script_store_instance();
     int replaced = 0;
@@ -183,10 +192,10 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
             ++missing;
             continue;
         }
-        script::SymbolTableEntry* mine = put_in_place(field->name, nullptr, replaced);
+        script::SymbolTableEntry* mine = put_in_place(field->name, nullptr, replaced, into);
         mine->set_type(script::QbValueKind::kScriptBody);
         mine->value().set_code(own->value().code());
-        state().installed.back().lent_from = own_name;
+        (into != nullptr ? *into : state().installed).back().lent_from = own_name;
         ++installed;
         if (cache) {
             script::remove_from_script_cache(field->name);
@@ -227,18 +236,15 @@ void load_trick_anims(script::Struct* entry)
     get_log("career moves: its tricks' clips loaded with the career (%s)", script::find_checksum_name_or_unknown(script_name));
 }
 
-// Every installed global removed - a set's value given back to its field, a layer script's code (the set's script's)
+// Every global of `list` removed - a set's value given back to its field, a layer script's code (the set's script's)
 // let go unfreed - and THUG2's linked in again, in the reverse order; the scripts running or calling a layer name begun
 // again with THUG2's script (marked new for restart_changed_scripts); those running a name only the career had stopped.
-void remove_trick_set()
+// Its names no longer held. Returns the globals given back.
+size_t give_back(std::vector<Installed>& list, const char* what)
 {
     State& s = state();
-    for (auto it = s.set_aside.rbegin(); it != s.set_aside.rend(); ++it) {
-        script::link_symbol(*it);
-    }
-    s.set_aside.clear();
-    if (s.installed.empty()) {
-        return;
+    if (list.empty()) {
+        return 0;
     }
     script::ScriptStore* cache = script::script_store_instance();
     size_t globals = 0;
@@ -248,16 +254,16 @@ void remove_trick_set()
     std::vector<uint32_t> lent;
     {
         std::unordered_set<uint32_t> facing;
-        for (const Installed& one : s.installed) {
+        for (const Installed& one : list) {
             facing.insert(one.career->name_value());
         }
-        for (const Installed& one : s.installed) {
+        for (const Installed& one : list) {
             if (one.lent_from != 0U && !facing.contains(one.lent_from) && std::ranges::find(lent, one.lent_from) == lent.end()) {
                 lent.push_back(one.lent_from);
             }
         }
     }
-    for (auto it = s.installed.rbegin(); it != s.installed.rend(); ++it) {
+    for (auto it = list.rbegin(); it != list.rend(); ++it) {
         const uint32_t name = it->career->name_value();
         if (it->field) {
             it->field->value = it->career->value();
@@ -300,12 +306,57 @@ void remove_trick_set()
         for (const uint32_t name : lent) {
             script::host().stop_scripts_referring_to(name);
         }
-        get_log("career moves: THUG2's skater scripts back (%zu; %zu only its game had given up)", scripts, gone.size());
+        get_log("career moves: THUG2's %s scripts back (%zu; %zu only its game had given up)", what, scripts, gone.size());
     }
+    for (const Installed& one : list) {
+        s.held.erase(one.career->name_value());
+    }
+    list.clear();
+    return globals;
+}
+
+void remove_front_end_layer() { give_back(state().front_end_installed, "front-end"); }
+
+// The trick set, the layers and the Create-a-Skater set given back (give_back), THUG2's tricks the career's game lacked
+// linked in again.
+void remove_trick_set()
+{
+    State& s = state();
+    for (auto it = s.set_aside.rbegin(); it != s.set_aside.rend(); ++it) {
+        script::link_symbol(*it);
+    }
+    s.set_aside.clear();
+    remove_front_end_layer();
+    if (s.installed.empty()) {
+        return;
+    }
+    const size_t globals = give_back(s.installed, "skater");
     get_log("career moves: THUG2's tricks%s back (%zu globals)", s.cas_set != 0U ? " and Create-a-Skater" : "", globals);
-    s.installed.clear();
     s.set_names.clear();
     s.held.clear();
+}
+
+// (round CAREERSHOP2) The front-end layer in use while its game's front-end level is the level loaded, given back when
+// another is.
+void place_front_end_layer(uint32_t level)
+{
+    State& s = state();
+    if (s.front_end_layer == 0U) {
+        return;
+    }
+    if (level != s.front_end_level) {
+        remove_front_end_layer();
+        return;
+    }
+    if (!s.front_end_installed.empty()) {
+        return;
+    }
+    if (script::Struct* layer = script::read_sub_struct(s.front_end_layer)) {
+        install_skater_layer(layer, "front-end layer", &s.front_end_installed);
+    } else {
+        get_log("career moves: ERROR - the career's front-end layer %s isn't loaded - THUG2's front end's statements",
+                script::find_checksum_name_or_unknown(s.front_end_layer));
+    }
 }
 
 } // namespace
@@ -438,15 +489,12 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     // (round CAREERSHOP2) its front-end layer: a career whose game's front end ran in a level of its own (THPS4's skate
     // shop) - THUG2's front-end statements that address THUG2's main-menu level (its skater's nodes, lights, spinning
     // menu, Create-a-Skater's camera) lent its game's in their names, as the skater layer's are (make_menu_level's
-    // career_front_end.ts)
-    uint32_t front_end_name = 0;
-    if (entry != nullptr && entry->read_hash_value(kFrontEndLayer, &front_end_name, 0) && front_end_name != 0U) {
-        if (script::Struct* layer = script::read_sub_struct(front_end_name)) {
-            install_skater_layer(layer, "front-end layer");
-        } else {
-            get_log("career moves: ERROR - the career's front-end layer %s isn't loaded - THUG2's front end's statements",
-                    script::find_checksum_name_or_unknown(front_end_name));
-        }
+    // career_front_end.ts), only while that level is loaded (front_end_level_launched)
+    s.front_end_layer = 0;
+    s.front_end_level = 0;
+    if (entry != nullptr && entry->read_hash_value(kFrontEndLayer, &s.front_end_layer, 0) && s.front_end_layer != 0U) {
+        entry->read_hash_value(kFrontEnd, &s.front_end_level, 0);
+        place_front_end_layer(modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U);
     }
     // (round CAREERCAS) its game's Create-a-Skater: its parts, body shapes, pros' looks and roster in THUG2's place (the
     // roster's templates follow: career_profile::use_career_roster)
@@ -501,6 +549,10 @@ void drop_career_moves()
     s.forced_logged.clear();
     s.trick_set = 0;
     s.cas_set = 0;
+    s.front_end_layer = 0;
+    s.front_end_level = 0;
 }
+
+void front_end_level_launched(uint32_t level) { place_front_end_layer(level); }
 
 } // namespace ported_career

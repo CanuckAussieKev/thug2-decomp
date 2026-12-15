@@ -102,6 +102,10 @@ enum class Move : uint8_t {
 // id is for the log.
 void use_career_moves(script::Struct* entry, uint32_t career);
 void drop_career_moves();
+// (round CAREERSHOP2) A level's load script about to run (Skate::enter_stage): the career's front-end layer (its entry's
+// front_end_layer) lent while its game's front-end level (its front_end) is the level, THUG2's front end's statements
+// in every other - the career's skater select before it opens its front end runs in THUG2's main menu.
+void front_end_level_launched(uint32_t level);
 
 // (round CAREERCAS) Whether the running career's game's Create-a-Skater set is in use: its entry's `cas_set=<global>`
 // (make_menu_level's menu_level/career_cas.ts - the source game's part lists, body shapes and bone groups, the pros'
