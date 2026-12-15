@@ -323,6 +323,13 @@ enum class EngineDifference : uint8_t {
     // same (0x004BFD55, 0x004BA72D, 0x004B85F1). THUG2 (0x00406630) works on copies. Seen by a write watch on THPS3's
     // up row at user_foundry's frame 206 (0x0040FFF3 from 0x004A1DF1). turn_around_axis below.
     kTurnAngleInPlace,
+    // (round PHYS16) The air step's gravity (the hang time stat's) taken after the frame's spin, lean and keeping
+    // upright, not before them as THUG2 (0x0050CA00) - a spin that fills the special meter on that frame (the score's
+    // 0x00436300 from the spin 0x0049C4C0 at 0x0049CB43) already gives the special's stats to the frame's fall.
+    // THPS3.exe 0x004A25A0: 0x0049C4C0 / 0x0049CB60 / 0x0049CE20 at 0x004A25D1..0x004A25E9, the gravity (0x0049F670
+    // with the hang stat) from 0x004A25DD on. THPS4.exe 0x004C0B70 takes it first, as THUG2. SkaterPhysicsModule::
+    // do_air_physics.
+    kGravityAfterSpin,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

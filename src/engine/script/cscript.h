@@ -76,8 +76,9 @@ enum class BlockReason : uint8_t {
 // rule while it runs (game/rider/career_physics.h kWaitSinceStart / kWaitWholeMs).
 enum class TimedWaitRule : uint8_t {
     kOriginal,   // THUG2's
-    kSinceStart, // done once the frame time since the wait began reaches its length (THPS3: the wall clock in ms,
-                 // 0x00428000 / 0x00427940 case 2 - not counted in the Update that set it)
+    kSinceStart, // done once the clock in ms since the wait began reaches its length (THPS3: the wall clock in ms,
+                 // 0x00428000 / 0x00427940 case 2 - an absolute time: nothing passes in the frame that set it, however
+                 // often the script runs in it)
     kWholeMs,    // THUG2's countdown in whole milliseconds, each Update taking its frame time truncated to whole ms
                  // (THPS4: 0x00412F70 / 0x00411B60 case 2)
 };

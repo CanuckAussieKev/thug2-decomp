@@ -45,7 +45,6 @@ constexpr float kSecondsPerMs = 0.001F;
 // (NOT ORIGINAL, round PHYSFIX: update_career_timer's - a second in ms; half a ms in seconds, where a whole-ms clock
 // has reached the wait's length)
 constexpr double kMsPerSecond = 1000.0;
-constexpr double kHalfMs = 0.0005;
 
 // The checksum of `exception` (an event handler table element that is an exception handler).
 constexpr uint32_t kExceptionFlag = 0x80367192;
@@ -135,14 +134,16 @@ void QbScript::update_wait()
 void QbScript::update_career_timer()
 {
     if (timed_wait_rule() == TimedWaitRule::kSinceStart) {
-        // THPS3 (0x00427940 case 2): its clock in whole ms against the time the wait began - nothing has passed in
-        // the Update that set it; at a steady 60 Hz "Wait n frames" (n x 16.666666 ms, truncated) goes on n Updates
-        // later. (Its clock is the wall clock; ours the frame time, unscaled - a career runs at 60 Hz.)
-        if (suspend_clock_started_) {
-            suspend_clock_ = static_cast<float>(suspend_clock_ - frame_clock::get_frame_seconds());
-            if (suspend_clock_ < kHalfMs) {
-                suspend_reason_ = BlockReason::kNothing;
-            }
+        // THPS3 (0x00427940 case 2): done once its clock in whole ms, less the time the wait began (0x00428000 keeps
+        // it, +0x368), reaches the length (+0x370) - an absolute time, so however many times the script is run in a
+        // frame nothing passes in that frame: at a steady 60 Hz "Wait n frames" (n x 16.666666 ms, truncated) goes on
+        // n frames later. (Its clock is the wall clock; ours the vblank clock in ms (frame_clock::get_time), unscaled -
+        // a career runs at 60 Hz. Round PHYS16: it was a countdown of frame lengths, one per Update - a script run
+        // twice in the frame it started waiting, as a trigger's script spawned from the skater's collision is, counted
+        // that frame: SK3_Killskater_Finish's "wait 0.25 seconds" ended a frame early.)
+        const uint32_t elapsed = frame_clock::get_time() - suspend_arg_;
+        if (static_cast<int64_t>(elapsed) >= std::llround(static_cast<double>(suspend_clock_) * kMsPerSecond)) {
+            suspend_reason_ = BlockReason::kNothing;
         }
         suspend_clock_started_ = true;
         return;
@@ -211,6 +212,9 @@ void QbScript::lull(int ms)
     suspend_reason_ = BlockReason::kTimer;
     suspend_clock_started_ = false;
     suspend_clock_ = static_cast<float>(static_cast<double>(static_cast<uint32_t>(ms)) * kSecondsPerMs);
+    if (timed_wait_rule() == TimedWaitRule::kSinceStart) {
+        suspend_arg_ = frame_clock::get_time(); // NOT ORIGINAL (round PHYS16): the start, for update_career_timer
+    }
 }
 
 // 0x00473310 (the milliseconds unsigned)

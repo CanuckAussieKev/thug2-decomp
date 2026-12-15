@@ -69,9 +69,13 @@ struct Options {
     // (round PHYS15) a write watch: the debug registers armed over the skater update of frames watch_from..watch_to on
     // up to 4 dwords at skater + watch (hex offsets, comma separated); each write logged with its instruction and the
     // return addresses on the stack (physrec.log, "watch:")
+    // (round PHYS16) an entry `<p>*<o>` watches the dword at [skater + p] + o (an object the skater points to: the
+    // score's `9268*50`); watch_span=1 keeps the registers armed from the watch_from update to the end of the watch_to
+    // one - writes made outside the skater update (scripts, the score, other objects) too
     std::string watch;
     int watch_from = 0;
     int watch_to = -1;
+    bool watch_span = false;
 };
 
 Options g_options;
@@ -143,6 +147,7 @@ void read_options()
     o.watch = ini_text(path, "watch", "");
     o.watch_from = ini_int(path, "watch_from", 0);
     o.watch_to = ini_int(path, "watch_to", o.watch_from);
+    o.watch_span = ini_int(path, "watch_span", 0) != 0;
     SHCreateDirectoryExA(nullptr, o.out_dir.c_str(), nullptr);
     g_log = std::fopen((o.out_dir + "\\physrec_hook.log").c_str(), "a");
     logf("--- physrec_hook loaded, options %s", path.c_str());
@@ -1285,6 +1290,7 @@ void note_random(const std::array<uintptr_t, 6>& words)
 // --- (round PHYS15) the write watch ---
 constexpr DWORD kArmCode = 0xE0575443; // raised to set the thread's debug registers from the handler
 std::array<uintptr_t, 4> g_watch_at{};
+std::array<std::string, 4> g_watch_name{};
 int g_watch_count = 0;
 bool g_watch_arming = false;
 bool g_watch_armed = false;
@@ -1314,9 +1320,9 @@ LONG CALLBACK watch_handler(EXCEPTION_POINTERS* info)
         std::string text;
         for (int i = 0; i < g_watch_count; ++i) {
             if ((context->Dr6 & (1U << i)) != 0) {
-                char one[64];
-                std::snprintf(one, sizeof(one), " +0x%X=%.9g", static_cast<unsigned>(g_watch_at[i] - g_watch_skater),
-                              static_cast<double>(read<float>(g_watch_at[i])));
+                char one[96];
+                std::snprintf(one, sizeof(one), " %s=%.9g (%08X)", g_watch_name[i].c_str(),
+                              static_cast<double>(read<float>(g_watch_at[i])), read<unsigned>(g_watch_at[i]));
                 text += one;
             }
         }
@@ -1352,8 +1358,14 @@ void set_watch(void* skater, bool on)
             if (to == std::string::npos) {
                 to = list.size();
             }
-            g_watch_at[g_watch_count++] =
-                g_watch_skater + static_cast<uintptr_t>(std::strtoul(list.substr(from, to - from).c_str(), nullptr, 16));
+            const std::string entry = list.substr(from, to - from);
+            const size_t star = entry.find('*');
+            uintptr_t at = g_watch_skater + static_cast<uintptr_t>(std::strtoul(entry.c_str(), nullptr, 16));
+            if (star != std::string::npos) {
+                at = read<uintptr_t>(at) + static_cast<uintptr_t>(std::strtoul(entry.c_str() + star + 1, nullptr, 16));
+            }
+            g_watch_name[g_watch_count] = "+0x" + entry;
+            g_watch_at[g_watch_count++] = at;
             from = to + 1;
         }
     }
@@ -1372,11 +1384,11 @@ void __fastcall t3_update(void* skater)
 {
     note_random(kT3Random);
     const bool watch = watch_frame();
-    if (watch) {
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
         set_watch(skater, true);
     }
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
-    if (watch) {
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
     after_update(skater);
@@ -1385,11 +1397,11 @@ void __fastcall t4_update(void* skater)
 {
     note_random(kT4Random);
     const bool watch = watch_frame();
-    if (watch) {
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
         set_watch(skater, true);
     }
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
-    if (watch) {
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
     after_update(skater);
