@@ -9,7 +9,7 @@
 namespace frontend::new_frontend::text_tools {
 
 // --- headers (the mono line at the top of the column) and screen titles ------------------------------------------
-inline constexpr const char* kTitleMain = "THUG2 / Decomp edition";
+inline constexpr const char* kTitleMain = "THUG2";
 inline constexpr const char* kTitleCareer = "Career";
 inline constexpr const char* kTitleStory = "THUG2 story";
 inline constexpr const char* kTitleClassic = "Classic mode";
@@ -186,6 +186,7 @@ inline constexpr const char* kHintGoalList = "Left Right List";
 // (a ported career's level list - round CAREERLAYOUT: its kicker, the figures on its right, the cash group's heading,
 // the lock's cost words - "8 pro pts" -, the hints of a closed level that can be had)
 inline constexpr const char* kCareerKicker = "Levels";
+inline constexpr const char* kCareerActionsKicker = "Options"; // (round CAREERUI2: the lane of its game's career menu rows)
 inline constexpr const char* kCareerProPts = "Pro pts";
 inline constexpr const char* kCareerCash = "Cash";
 inline constexpr const char* kCareerStatPts = "Stat pts";

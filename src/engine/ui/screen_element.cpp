@@ -29,6 +29,8 @@
 #include "base/core/checksums.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/screen.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 
 namespace frontend {
 
@@ -829,6 +831,13 @@ void UiWidget::change_traits(script::Struct* params)
     if (resolve_element_id(manager, params, kParent, &parent_id)) {
         ElementPtr parent;
         get_look_up(manager, &parent, parent_id, 0);
+        // NOT ORIGINAL (round CAREERPLAY2) - a parent that doesn't exist: the element hangs in no tree (not drawn, no
+        // window - the sprites' change_traits reads none then), said in the log
+        if (!parent) {
+            const char* name = script::look_up_hash_name(parent_id);
+            get_log("screen element: ERROR - its parent %s (%08X) doesn't exist - element %08X is made in no tree (not drawn)",
+                    name ? name : "?", parent_id, ident());
+        }
         ElementPtr self;
         self.assign_value(this);
         manager_set_parent(manager, &parent, &self, 1);

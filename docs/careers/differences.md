@@ -156,6 +156,9 @@ lowered below its starting value either.
 - **Secrets are given as THPS3 gave them**: every competition's gold and all the goals give the next secret (Darth
   Maul, Wolverine, the Warehouse, the cheats...) at the run's end, once for a pro and once more for a created skater -
   but the career's progress is one for every skater, so the pro's secret is given once per career, not once per pro.
+- **The skater is chosen every time the career is played** (the user's decision, 2026-12-15): NEW CAREER, IMPORT THPS3
+  SAVE and RESUME CAREER open the skater select first, its choice the career's menu - as THPS4's career did. THPS3 itself
+  kept the skater chosen and changed it only from the career menu's Choose Skater.
 - **Change Appearance locks what THPS3 locked for a pro**: the Face row (and THPS3's General page, not ported yet) can't
   be changed on a pro skater; the pages are titled EDIT SKATER for a pro, CREATE SKATER otherwise.
 

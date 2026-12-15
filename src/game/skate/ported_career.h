@@ -107,6 +107,14 @@ void thug2_save_loading();
 void game_quitting();
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
+// (round CAREERUI2) The career whose screens are up - one career, one look on every one of its screens (the front end's
+// skin, its fonts and sounds - the entry's `skin`, `skin_fonts`, `menu_sounds`): the active career's entry, else the
+// career whose own menu the front end shows before it is begun (its NEW / IMPORT / RESUME CAREER menu and its dialogs:
+// PortedCareer_ShowMenu career=<id>; PortedCareer_ShowMenu without one, PortedCareer_End - THUG2's main menu and CAREER
+// menu end any career - and PortedCareer_Begin, which makes it the active one, end it).
+// Null: none - THUG2's own screens.
+[[nodiscard]] script::Struct* shown_entry();
+bool cfunc_show_menu(script::Struct* params, script::Context context); // PortedCareer_ShowMenu
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race

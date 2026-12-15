@@ -229,8 +229,13 @@ void ImageWidget::change_traits(Struct* params)
     if (params->has_bare_flag(kNoZWrite)) {
         z_write_ = false;
     }
-    // (no window above it: the original reads through null)
+    // NOT ORIGINAL (round CAREERPLAY2) - no window above it (its parent named doesn't exist, so it hangs in no tree:
+    // UiWidget::change_traits logs that): the original reads through null here; the sprite keeps its pane as it was
+    // and is drawn nowhere, as the text element does without a window (LabelWidget::set_viewports)
     auto* window = core::down_cast<PanelWidget>(fetch_pane());
+    if (window == nullptr) {
+        return;
+    }
     quad_->change_pane(window->fetch_screen_rect());
 }
 
