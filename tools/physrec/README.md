@@ -128,7 +128,7 @@ or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-
 [-physrec-mode career|freeskate] [-physrec-x87 on|off] [-physrec-quit]`. A THUG2 run plays in THUG2's own free skate
 (the level as `-level` starts it, the skater the game has, the recorded stats where the profile set any). The game starts the recorded level with the recorded game's skater,
 physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_type` is `career` or `-physrec-mode
-career` asks for the career itself (its first-visit intros then play first); nothing is saved - puts the skater at the recorded first frame's position,
+career` asks for the career itself (without its first-visit intro cameras, as a retry skips them: the recorder starts the level without them, and the level's scripts would run on while they held the skater); nothing is saved - puts the skater at the recorded first frame's position,
 speed and facing with the recorded stats - with the header's `skater` as the career's chosen skater and its trick set,
 whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
 written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing

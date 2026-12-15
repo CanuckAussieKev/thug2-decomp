@@ -14,6 +14,7 @@
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/signal.h"
 #include "engine/render/collision_state.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
@@ -96,6 +97,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "bash_sets_speed",
     "turn_angle_in_place",
     "gravity_after_spin",
+    "static_world_only",
+    "exceptions_at_object_step",
 }};
 
 struct Profile {
@@ -113,6 +116,18 @@ Profile& state()
 
 // (round PHYS12) kPlayAnimStepsAtOnce's rule: every object (THPS3.exe steps in the animation's own play).
 bool any_play_steps_at_once(objects::GameEntity* /*owner*/) { return true; }
+
+// (round PHYS17) kExceptionsAtObjectStep's rule: the local skater's own script (the object whose exception step is
+// modelled - run_skater_exception_step).
+bool skater_exception_waits(script::Script* script)
+{
+    const objects::Entity* object = script->entity().get_pull();
+    if (object == nullptr || object->own_script() != script) {
+        return false;
+    }
+    const auto* game_object = dynamic_cast<const objects::GameEntity*>(object);
+    return game_object != nullptr && game_object->is_local_skater() != 0U;
+}
 
 } // namespace
 
@@ -133,6 +148,7 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
+    objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -166,6 +182,8 @@ void use(script::Struct* profile, uint32_t career)
                                                                            : script::TimedWaitRule::kOriginal);
     // (round PHYS12: an animation played stepped at once as its game stepped it)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
+    // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
+    objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &skater_exception_waits : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare
@@ -179,6 +197,21 @@ bool skater_script_after_tricks(objects::GameEntity* object)
     }
     const objects::ObjectModule* trick = object->fetch_module(kTrick);
     return trick != nullptr && (trick->flag_bits() & objects::kComponentFlagSuspended) == 0U;
+}
+
+void run_skater_exception_step(objects::GameEntity* skater)
+{
+    if (!differs(EngineDifference::kExceptionsAtObjectStep)) {
+        return;
+    }
+    script::Script* script = static_cast<objects::Entity*>(skater)->own_script();
+    if (script != nullptr && script->signal_routes() != nullptr) {
+        // (the profile's exception_order: its game's skater exception list - THPS3.exe 0x004ABA60 makes the skater's
+        // records in the order of its global `Exceptions`)
+        script::Array* order = nullptr;
+        state().values->fetch_list(checksums::hash_from_text("exception_order"), &order, 0);
+        script->signal_routes()->run_triggered(script, order);
+    }
 }
 
 maths::Mat4& update_start_display_matrix()

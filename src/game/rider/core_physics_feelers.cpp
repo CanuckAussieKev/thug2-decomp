@@ -110,7 +110,9 @@ bool SkaterPhysicsModule::Feelers::probe_touches_zone(render::FaceFlag ignore, r
     auto* ray = &feeler;
     ray->change_strand(&probe_start, &probe_end);
     ray->set_excluded({.ignore = ignore, .require = require});
-    auto hit = static_cast<uint8_t>(ray->get_hit_shape(true, false));
+    // (round PHYS17: a career whose game's skater met only the static world - kStaticWorldOnly - leaves movables out)
+    const bool movables = !skater::career_physics::differs(skater::career_physics::EngineDifference::kStaticWorldOnly);
+    auto hit = static_cast<uint8_t>(ray->get_hit_shape(movables, false));
     if (hit == 0U) {
         return false;
     }

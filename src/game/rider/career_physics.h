@@ -330,6 +330,29 @@ enum class EngineDifference : uint8_t {
     // with the hang stat) from 0x004A25DD on. THPS4.exe 0x004C0B70 takes it first, as THUG2. SkaterPhysicsModule::
     // do_air_physics.
     kGravityAfterSpin,
+    // (round PHYS17) The skater's collision meets only the level's static world: no moving object is solid to it.
+    // THPS3.exe's skater feeler 0x0049FC80 (-> 0x0049FB60 -> 0x004129B0 -> 0x00412910) asks RenderWare's world
+    // intersection 0x0051D190 of the skater's world (0x0052DB40) - the world's sectors only, never a clump; its moving
+    // objects are clumps (drawn, not collided with), its vehicles meet the skater by their own box test (0x00484C00 ->
+    // 0x0048AB90, objects::CarContactModule). Every collision query of THPS3's (0x004129B0, 0x00412990) ends in that
+    // world intersection - the skater's steps, its ceiling (0x004A0F20) and end-of-frame ground (0x004A7120) feelers
+    // among them. THUG2 (0x005003A0 -> ProbeRay::get_hit_shape(movables)) and THPS4 (a bonk pushed by a moving object,
+    // 0x004BE050) collide with movables too. Seen at user_foundry's frame 1380: falling into Foundry's cooling vat, ours' ceiling feeler hit the underside
+    // of the bucket (Obj_Bucket, a GameObject the port makes solid - thps3_levels PC-THPS3-15) and turned the fall
+    // round; THPS3 fell on. SkaterPhysicsModule::Feelers::probe_touches_zone, the adjust-physics ground feeler and
+    // check_inside_moving_object.
+    kStaticWorldOnly,
+    // (round PHYS17) An exception an event reaches waits for its object's exception step: THPS3.exe's event post
+    // (0x0048F930 -> 0x0048F8C0) only marks the object's exception record (+0x10); the object's exception step
+    // (0x0048F820 -> 0x0048F650, a virtual the skater's update calls at 0x004A8B22 - after its state's step and its rail
+    // and lip test 0x004A60F0 -, other objects' at 0x0048B661) runs the marked ones. A ClearExceptions in between
+    // (0x0048F430 -> 0x0048F380) drops the mark. THUG2 (0x00460470) and THPS4 replace the script as the event arrives.
+    // Seen at user_foundry's frame 1912: the jump button let go in the air step posts Ollied (0x0049F330) on the frame
+    // the skater reaches a lip; THPS3's lip (0x004A60F0 binds LipTrick and runs it at once: ClearExceptions) dropped
+    // the waiting Ollie, ours had run it in the air step - its ClearEventBuffer took the right press the lip trick
+    // would have used (FS Noseblunt for THPS3's BS Footplant). The skater's: objects::set_exception_wait_rule and
+    // SignalRouteTable::run_triggered after the rail test (core_update.cpp); other objects' exceptions still run at once.
+    kExceptionsAtObjectStep,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -356,6 +379,8 @@ inline constexpr float kSnowboardFlipSpeed = 500.0F;
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
 // whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
 [[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);
+// (round PHYS17) kExceptionsAtObjectStep: the skater's exception step (SignalRouteTable::run_triggered on its script).
+void run_skater_exception_step(objects::GameEntity* skater);
 // NOT ORIGINAL (round PHYS10) - kGroundBackwardsUndoesTurn's matrix: the local skater's display matrix as its update
 // began (noted by its Trick component's update, before the trick checks and the script - where THPS3.exe 0x004A8816
 // saved it).

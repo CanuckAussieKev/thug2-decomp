@@ -34,10 +34,12 @@
 #include "engine/objects/rail_manager.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
+#include "engine/script/context.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "engine/script/script_cfuncs.h"
 #include "engine/sys/stopwatch.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
@@ -435,6 +437,13 @@ void start_career()
     params->put_name_key(checksums::Name{name_hash("mode")}, name_hash(career.mode));
     script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
                           "change_gamemode_portedcareer");
+    params->get_clear();
+    // (round PHYS17) no level intro: the recorder starts the original's level without its menus, so its level runs
+    // only the settle before frame 0; the career's first-visit intro cameras (classic_mode_play_intro_cams) hold the
+    // skater while the level's scripts run on - Foundry's bucket was ~1600 frames further through its pour cycle at
+    // frame 0. Skipped as a retry skips them (classic_mode_skip_intro).
+    params->put_int(checksums::Name{name_hash("classic_mode_skip_intro")}, 1);
+    commands::cfunc_change(params, script::Context{});
     params->get_clear();
     params->put_name_key(checksums::Name{name_hash("level")}, name_hash(load.c_str()));
     script::spawn_script(name_hash("level_select_change_level"), params);

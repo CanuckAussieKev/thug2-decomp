@@ -42,6 +42,12 @@ ExceptionHook& exception_hook()
     return hook;
 }
 
+ExceptionWaitRule& exception_wait_rule()
+{
+    static ExceptionWaitRule rule = nullptr; // (NOT ORIGINAL: set_exception_wait_rule)
+    return rule;
+}
+
 // The tracker (0x006F0FC0, tracker.h): which scripts listen for which event types, the event listeners, the
 // event log.
 void tracker_add_listener(uint32_t type, Script* script) { get_tracker()->add_listener(type, script); }
@@ -75,6 +81,7 @@ void free_params(SignalRouteTable::TableRow& entry)
 } // namespace
 
 void set_exception_hook(ExceptionHook hook) { exception_hook() = hook; }
+void set_exception_wait_rule(ExceptionWaitRule rule) { exception_wait_rule() = rule; }
 
 // 0x0045F7F0
 Signal::Signal(uint32_t type, uint32_t source, uint32_t target, Struct* data)
@@ -250,6 +257,11 @@ void SignalRouteTable::append_listener(Script* script, ListenerKey listener_key,
     }
     entry->flags = static_cast<uint8_t>((entry->flags & ~(TableRow::kFlagReplacesRunning | TableRow::kFlagMarked)) |
                                         (static_cast<uint8_t>(exception) & TableRow::kFlagReplacesRunning));
+    // NOT ORIGINAL (round PHYS17): a new or reused entry waits for nothing; a live one set again keeps its trigger, as
+    // THPS3.exe's SetException (0x0048F490) keeps its record's
+    if (tell_tracker) {
+        entry->flags = static_cast<uint8_t>(entry->flags & ~TableRow::kFlagTriggered);
+    }
     entry->group = group;
     entry->params = params ? new_struct_copy(params) : nullptr;
     entry->script = script_name;
@@ -398,7 +410,7 @@ void SignalRouteTable::add_handlers(script::Array* handlers, bool replace)
             entry.group = kDefaultGroup;
         }
         entry.flags = static_cast<uint8_t>(
-            (entry.flags & ~(TableRow::kFlagReplacesRunning | TableRow::kFlagMarked)) |
+            (entry.flags & ~(TableRow::kFlagReplacesRunning | TableRow::kFlagMarked | TableRow::kFlagTriggered)) | // (NOT ORIGINAL: kFlagTriggered, round PHYS17)
             (static_cast<int>(handler->has_bare_flag(kExceptionFlag)) & TableRow::kFlagReplacesRunning));
         entry.type = type->value.low_word();
         entry.script = script->value.low_word();
@@ -456,7 +468,16 @@ void SignalRouteTable::forward_trigger(Signal* event, Script* script)
                 params = entry->params;
             }
 
-            if ((entry->flags & TableRow::kFlagReplacesRunning) != 0) {
+            if ((entry->flags & TableRow::kFlagReplacesRunning) != 0 && exception_wait_rule() != nullptr &&
+                exception_wait_rule()(script)) {
+                // NOT ORIGINAL (round PHYS17): the exception waits for the object's exception step (run_triggered)
+                core::at(entries(), i).flags |= TableRow::kFlagTriggered;
+                if (logged) {
+                    jump_log::line(text::format("event %s: exception %s waits for the object's exception step",
+                                                jump_log::name_of(event->kind_tag()).c_str(),
+                                                jump_log::name_of(entry->script).c_str()));
+                }
+            } else if ((entry->flags & TableRow::kFlagReplacesRunning) != 0) {
                 // NOT ORIGINAL (round CAREERSKATER2): the game told first (set_exception_hook).
                 if (exception_hook() != nullptr) {
                     exception_hook()(script, event->kind_tag());
@@ -517,6 +538,75 @@ void SignalRouteTable::forward_trigger(Signal* event, Script* script)
                                     jump_log::name_of(event->kind_tag()).c_str(),
                                     jump_log::name_of(script->script_title()).c_str(), event->aim_point(), num_));
     }
+}
+
+// NOT ORIGINAL (round PHYS17) - THPS3.exe's exception step (0x0048F820 -> 0x0048F650 for each record; the skater's
+// update calls it at 0x004A8B22, other objects' at 0x0048B661): a reached exception's script replaces the object's
+// script (its OnExceptionRun script first, as forward_trigger), with the handler's own parameters (THPS3 gives the
+// exception no event data). THPS3 runs its records in the order of the object's exception list (made once from a
+// global array, 0x0048FB70 - the skater's `Exceptions`, 0x004ABA60): `order`'s types first, in its order, then any
+// other in table order. An exception run that clears the others (InAirExceptions' ClearExceptions) drops them.
+void SignalRouteTable::run_triggered(Script* script, script::Array* order)
+{
+    const bool was_changed = altered_;
+    ++in_use_;
+    const auto order_count = order != nullptr ? static_cast<int>(order->extent()) : 0;
+    auto next = [&]() -> int {
+        for (int k = 0; k < order_count; ++k) {
+            const uint32_t type = order->fetch_part(static_cast<uint32_t>(k));
+            for (int i = 0; i < num_; ++i) {
+                const TableRow& entry = core::at(entries(), i);
+                if ((entry.flags & TableRow::kFlagTriggered) != 0 && entry.type == type) {
+                    return i;
+                }
+            }
+        }
+        for (int i = 0; i < num_; ++i) {
+            if ((core::at(entries(), i).flags & TableRow::kFlagTriggered) != 0) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    for (int i = next(); i >= 0; i = next()) {
+        TableRow& entry = core::at(entries(), i);
+        entry.flags = static_cast<uint8_t>(entry.flags & ~TableRow::kFlagTriggered);
+        if (entry.script == kNullScript) {
+            continue;
+        }
+        if (jump_log::on()) {
+            jump_log::line(text::format("exception step: %s replaces script %s",
+                                        jump_log::name_of(entry.script).c_str(),
+                                        jump_log::name_of(script->script_title()).c_str()));
+        }
+        const uint32_t handler = entry.script;
+        Struct* params = entry.params;
+        altered_ = false;
+        if (exception_hook() != nullptr) {
+            exception_hook()(script, entry.type);
+        }
+        if (script->get_on_exception_script() != 0U) {
+            gsl::owner<Struct*> exception_params = script::new_struct();
+            exception_params->add_component_of_type(0, script::QbValueKind::kName, TableRow::kFlagReplacesRunning);
+            const uint32_t on_exception = script->get_on_exception_script();
+            script->set_on_exception_script(0);
+            script::host().preempt(script, on_exception, exception_params);
+            free_struct(exception_params);
+        }
+        if (alive_ && !altered_ && entry.script == handler) {
+            script::host().bind_script(script, handler, params, script->entity().get_pull());
+            script::host().tick_frame(script);
+        }
+        if (!alive_) {
+            if (--in_use_ == 0) {
+                this->~SignalRouteTable();
+                memory::Hub::dealloc(this);
+            }
+            return;
+        }
+    }
+    altered_ = was_changed || altered_;
+    --in_use_;
 }
 
 } // namespace objects
