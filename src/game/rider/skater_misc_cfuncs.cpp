@@ -16,6 +16,7 @@
 #include "engine/audio/music_api.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skate_module.h"
 #include "game/rider/rider.h"
@@ -57,6 +58,9 @@ constexpr uint32_t kStreamName = 0x1A6BE294;     // "play_skater_stream_name"
 constexpr uint32_t kIsMale = 0x3F813177;         // "is_male"
 constexpr uint32_t kStreamChecksum = 0x0572EA28; // "stream_checksum"
 constexpr uint32_t kSkaterPlayBailStream = 0x38A0F1EC; // "skater_play_bail_stream"
+// NOT ORIGINAL - (round SKATERUI) a ported career's entry: how its game named a skater's voice
+const uint32_t kSkaterVoice = checksums::hash_from_text("skater_voice");
+const uint32_t kFirstNameVoice = checksums::hash_from_text("first_name");
 
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
 int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
@@ -184,9 +188,24 @@ bool cfunc_play_skater_stream(script::Struct* params, script::Context context)
         order->set_element(i, picked);
     }
 
-    copy_string(first_name.data(), skater->traits().given_name().data()); // (copied and not used)
+    copy_string(first_name.data(), skater->traits().given_name().data()); // (copied; the original didn't use it)
     objects::RiderIdentity* profile = objects::profile_roster()->get_template(skater->traits().label());
-    if (skater->traits().pro()) {
+    // NOT ORIGINAL - (round SKATERUI) a ported career whose game named the voice by the skater's first name (its entry's
+    // skater_voice=first_name - THPS4.exe's PlaySkaterStream, 0x004D5184 in the skater's member switch: the skater's
+    // first name, "m" / "f" by its is_male appended when it isn't a pro - Tony_bail01, Customm_bail01): the career's
+    // skaters speak with their game's voices, never THUG2's (a THPS4 custom skater played THUG2's CustomM1 bails)
+    uint32_t voice_rule = 0;
+    if (script::Struct* entry = ported_career::active_entry()) {
+        entry->read_hash_value(kSkaterVoice, &voice_rule, 0);
+    }
+    if (voice_rule == kFirstNameVoice) {
+        copy_string(voice.data(), first_name.data());
+        const std::size_t length = std::strlen(voice.data());
+        if (!skater->traits().pro() && length + 1 < voice.size()) {
+            core::at(voice, length) = skater->traits().male() ? 'm' : 'f';
+            core::at(voice, length + 1) = 0;
+        }
+    } else if (skater->traits().pro()) {
         const char* last_name = nullptr;
         profile->details_params()->fetch_text(kLastName, &last_name, 1);
         copy_string(voice.data(), last_name);
