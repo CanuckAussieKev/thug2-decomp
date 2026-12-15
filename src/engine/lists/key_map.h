@@ -56,6 +56,9 @@ public:
     bool store_entry(const uint32_t& key, void* value);
     // Remove the first item with this key (does nothing if there is none).
     THUG2_API void erase_entry(const uint32_t& key);
+    // NOT ORIGINAL: remove the item with this key AND this value (does nothing if there is none) - for a table whose
+    // keys may repeat (the tracker's objects by id), so that one object's going takes its own item, not another's.
+    void erase_entry_of(const uint32_t& key, const void* value);
     // Remove every item.
     void empty_table();
     // Call `callback(value, data)` for every item.

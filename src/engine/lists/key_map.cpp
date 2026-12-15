@@ -83,6 +83,31 @@ void KeyMap::erase_entry(const uint32_t& key)
     --extent_;
 }
 
+// NOT ORIGINAL (round B19FIX): erase_entry, matching the value too.
+void KeyMap::erase_entry_of(const uint32_t& key, const void* value)
+{
+    if (!buckets_ || !value) {
+        return;
+    }
+    Item* item = &core::at(bucket_run(), key & ((1U << bits_) - 1));
+    Item* previous = nullptr;
+    while (item->key != key || item->value != value) {
+        previous = item;
+        item = item->next;
+        if (!item) {
+            return;
+        }
+    }
+    if (previous) {
+        previous->next = item->next;
+        memory::slot_pool_setup::return_entry(0, item);
+    } else {
+        item->key = 0;
+        item->value = nullptr;
+    }
+    --extent_;
+}
+
 // 0x0049FD30
 void KeyMap::empty_table()
 {

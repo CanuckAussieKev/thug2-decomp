@@ -411,7 +411,10 @@ void EventWaitBoard::add_object(Entity* object)
 // 0x00462A20
 void EventWaitBoard::remove_object(Entity* object, uint32_t fresh_id, bool renamed)
 {
-    entity_list_->erase_entry(current_object_id(object));
+    // NOT ORIGINAL (round B19FIX): the object's own item. The original erased the first item under the id: when two
+    // objects shared an id (a menu whose rows' ids, made from their text, repeat), the one going could take the other's
+    // item and leave its own - the id then found the freed object (a focus-cleared event sent to it crashed).
+    entity_list_->erase_entry_of(current_object_id(object), object);
     if (renamed) {
         for (Waiter& waiter : waiters_) {
             if (waiter.object_id_ == current_object_id(object)) {

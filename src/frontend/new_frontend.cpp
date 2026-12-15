@@ -838,6 +838,21 @@ std::string plural_needed(int n, const char* what)
                   : std::to_string(n) + " more " + what + "s needed";
 }
 
+// (round B19FIX) A level's goals as its game's level screen counted them - one count for the list's row, its mark and
+// the right column: THPS4's level select (gamemenu.qb level_select_menu_add_item: "num_beaten / num_am_goals", or
+// num_goals once GoalManager_IsPro), a career without goal tiers (THPS3) all its goals.
+struct GoalCount {
+    int won = 0;
+    int total = 0;
+};
+GoalCount level_goal_count(const ported_career::CareerProgress& career, const ported_career::LevelProgress& level)
+{
+    if (level.am_goals_total >= 0 && !career.pro) {
+        return {.won = level.am_goals_won, .total = level.am_goals_total};
+    }
+    return {.won = level.goals_won, .total = level.goals_total};
+}
+
 std::vector<mirror::Note> level_notes(const ported_career::CareerProgress& career,
                                       const ported_career::LevelProgress& level)
 {
@@ -876,16 +891,14 @@ std::vector<mirror::Note> level_notes(const ported_career::CareerProgress& caree
             }
         }
     }
+    const GoalCount goals = level_goal_count(career, level);
     if (level.am_goals_total >= 0) {
-        const bool full = career.pro;
+        notes.push_back({.label = text_tools::kNoteGoals, .text = count_of(goals.won, goals.total)});
+    } else if (goals.total > 0) {
         notes.push_back({.label = text_tools::kNoteGoals,
-                         .text = full ? count_of(level.goals_won, level.goals_total)
-                                      : count_of(level.am_goals_won, level.am_goals_total)});
-    } else if (level.goals_total > 0) {
-        notes.push_back({.label = text_tools::kNoteGoals,
-                         .text = std::to_string(level.goals_won) + " " + text_tools::kNoteOf + " " +
-                                 std::to_string(level.goals_total),
-                         .done = level.goals_won == level.goals_total});
+                         .text = std::to_string(goals.won) + " " + text_tools::kNoteOf + " " +
+                                 std::to_string(goals.total),
+                         .done = goals.won == goals.total});
     }
     if (level.competition) {
         static constexpr std::array<const char*, 4> kMedals = {text_tools::kNoteNone, text_tools::kNoteGold,
@@ -1068,8 +1081,9 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
         mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kOpen, .reward = 0, .index = row.index,
                               .focusable = row.focusable};
         if (level) {
-            out.won += level->goals_won;
-            out.total += level->goals_total;
+            const GoalCount goals = level_goal_count(career, *level);
+            out.won += goals.won;
+            out.total += goals.total;
             goal.notes = level_notes(career, *level);
             if (!level->open) {
                 goal.mark = mirror::GoalMark::kLocked;
@@ -1089,8 +1103,8 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
                                (!goal.cost_is_cash && level->points_price > 0 &&
                                 career.goal_points >= level->points_price);
             } else {
-                goal.value = std::to_string(level->goals_won) + "/" + std::to_string(level->goals_total);
-                if (level->goals_total > 0 && level->goals_won == level->goals_total) {
+                goal.value = count_of(goals.won, goals.total);
+                if (goals.total > 0 && goals.won == goals.total) {
                     goal.mark = mirror::GoalMark::kWon;
                 }
             }
@@ -1122,7 +1136,8 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
     }
     // (round T4MINI2) The career's count is the engine's one count (ported_career progress_of, as the skater select's and
     // PortedCareer_GetGoalTotal): with one career for all skaters every goal of every level, each pro's own challenge
-    // among them (THPS4's TOTAL GOALS n / 190); a level's row stays the level's own count (THPS4's num_goals).
+    // among them (THPS4's TOTAL GOALS n / 190); a level's row stays the level's own count (level_goal_count: THPS4's
+    // level_select_menu_add_item - num_beaten of num_am_goals, of num_goals once GoalManager_IsPro).
     for (const ported_career::SkaterProgress& one : career.skaters) {
         if (one.current) {
             out.won = one.goals_won;
