@@ -225,7 +225,7 @@ ElementPtr* UiTree::spawn_part(ElementPtr* out, checksums::Name kind, uint32_t i
     // original stacked both under the id (look-ups found either; the tracker now drops each one's own entry when it
     // goes - EventWaitBoard::remove_object). A menu whose rows' ids come from their text (add_roundbar_menu_item) makes
     // one when two rows have the same text.
-    if (id != kUnassignedId && dynamic_cast<UiWidget*>(objects::get_tracker()->look_up_object(id)) != nullptr) {
+    if (id != kUnassignedId && objects::get_tracker()->look_up_element(id) != nullptr) {
         const char* name = script::look_up_hash_name(id);
         get_log("screen element: ERROR - id %s (%08X) is already another element's - two elements share it",
                 name ? name : "?", id);
@@ -386,7 +386,7 @@ bool cfunc_get_screen_element_props(script::Struct* params, script::Context cont
     }
     element.get_pull()->get_properties(context.args().get());
     if (element->kind_tag() == kElement3d) {
-        auto* e3d = core::down_cast<ModelWidget>(objects::get_tracker()->look_up_object(id));
+        auto* e3d = core::down_cast<ModelWidget>(objects::get_tracker()->look_up_element(id)); // (NOT ORIGINAL: the element)
         context.args()->push_float(checksums::Name{kAngleX}, core::at(e3d->angle(), 0));
         context.args()->push_float(checksums::Name{kAngleY}, core::at(e3d->angle(), 1));
         context.args()->push_float(checksums::Name{kAngleZ}, core::at(e3d->angle(), 2));
