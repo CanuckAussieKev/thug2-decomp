@@ -42,6 +42,7 @@
 #include "engine/script/context.h"
 #include "engine/sound/sfx.h"
 #include "game/skate/career.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/profile_manager.h"
 #include "engine/objects/node_components.h"
@@ -311,6 +312,7 @@ void Skate::enter_stage(uint32_t level)
             as_player(player)->await_ready_response(0);
         }
     }
+    ported_career::front_end_level_launched(level); // (NOT ORIGINAL, round CAREERSHOP2: a career's front-end layer)
     if (level != kLoadNothing) {
         count_stage(true); // (NOT ORIGINAL, round TPFIX2: stage_counts)
         script::launch_script(level, nullptr, nullptr, false, nullptr);
