@@ -1,0 +1,8 @@
+# from user_foundry 2496: rolling along the floor at the wall (+x); crouched, turning left a little, ollie + triangle into a wallride
+12 cross
+18 cross left
+3 cross triangle left
+30 triangle
+# ollie off the wall
+4 cross triangle
+70

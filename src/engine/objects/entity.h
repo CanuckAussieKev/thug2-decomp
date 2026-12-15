@@ -391,6 +391,9 @@ public:
     // (career_physics.h kExceptionsAtObjectStep).
     using ExceptionStep = void (*)(GameEntity* object);
     static void set_exception_step(ExceptionStep step);
+    // NOT ORIGINAL (round PHYS19) - the object whose tick_frame is running now (the innermost; null between objects):
+    // who drew, for a draw no script made (maths::set_stream_router's rule, career_physics.cpp).
+    [[nodiscard]] static GameEntity* ticking();
     // 0x0045D990: hidden or not; when that changes, each component's conceal(hide).
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).

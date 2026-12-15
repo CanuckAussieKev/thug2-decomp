@@ -62,13 +62,42 @@ DrawListener& draw_listener()
     static DrawListener listener = nullptr;
     return listener;
 }
+
+StreamRouter& stream_router()
+{
+    static StreamRouter router = nullptr;
+    return router;
+}
+
+// NOT ORIGINAL (random.h set_stream_router) - stream `which` (0 the first, 1 the second) of the streams the router gives
+// the code drawing now: advanced and its sample returned (true), or false - the game's stream draws
+bool routed_sample(int which, uint32_t* sample)
+{
+    const StreamRouter router = stream_router();
+    RandomStreams* own = router != nullptr ? router() : nullptr;
+    if (own == nullptr) {
+        return false;
+    }
+    const auto at = static_cast<std::size_t>(which) * 3U;
+    RandomState state{.add = (*own)[at], .mul = (*own)[at + 1], .value = (*own)[at + 2]};
+    *sample = get_next(state);
+    (*own)[at] = state.add;
+    (*own)[at + 1] = state.mul;
+    (*own)[at + 2] = state.value;
+    return true;
+}
 } // namespace
 
 void set_draw_listener(DrawListener listener) { draw_listener() = listener; }
+void set_stream_router(StreamRouter router) { stream_router() = router; }
 
 // 0x00403DE0
 int rnd(int limit)
 {
+    uint32_t sample = 0;
+    if (routed_sample(0, &sample)) { // NOT ORIGINAL (random.h set_stream_router)
+        return scale_tool(sample, limit);
+    }
     const int result = scale_tool(get_next(stream1()), limit);
     if (const DrawListener listener = draw_listener()) { // NOT ORIGINAL (random.h)
         listener(0, limit, result);
@@ -79,6 +108,10 @@ int rnd(int limit)
 // 0x00403E30
 int roll_side_stream(int limit)
 {
+    uint32_t sample = 0;
+    if (routed_sample(1, &sample)) { // NOT ORIGINAL (random.h set_stream_router)
+        return scale_tool(sample, limit);
+    }
     const int result = scale_tool(get_next(stream2()), limit);
     if (const DrawListener listener = draw_listener()) { // NOT ORIGINAL (random.h)
         listener(1, limit, result);
@@ -93,9 +126,15 @@ float signed_spread(float range) { return static_cast<float>(plus_or_minus_exact
 double plus_or_minus_exact(float range)
 {
     // A sample in [0, 10000), centred on 0 and scaled so that +/-5000 maps to +/-range.
-    const int sample = scale_tool(get_next(stream1()), kSpreadSamples);
-    if (const DrawListener listener = draw_listener()) { // NOT ORIGINAL (random.h)
-        listener(0, kSpreadSamples, sample);
+    uint32_t routed = 0;
+    int sample = 0;
+    if (routed_sample(0, &routed)) { // NOT ORIGINAL (random.h set_stream_router)
+        sample = scale_tool(routed, kSpreadSamples);
+    } else {
+        sample = scale_tool(get_next(stream1()), kSpreadSamples);
+        if (const DrawListener listener = draw_listener()) { // NOT ORIGINAL (random.h)
+            listener(0, kSpreadSamples, sample);
+        }
     }
     const double centred = static_cast<double>(sample) - 5000.0F;
     return centred * range * kSpreadScale;
@@ -118,10 +157,12 @@ RandomStreams seeded_streams(uint32_t seed)
     return {kInitialAdd, kInitialMul, seed, kInitialAdd, kInitialMul, seed};
 }
 
-OwnStreams::OwnStreams(RandomStreams& own) : own_(&own), game_(random_streams()), listener_(draw_listener())
+OwnStreams::OwnStreams(RandomStreams& own)
+    : own_(&own), game_(random_streams()), listener_(draw_listener()), router_(stream_router())
 {
     set_random_streams(own);
     draw_listener() = nullptr;
+    stream_router() = nullptr; // (round PHYS19: its own streams, whoever draws)
 }
 
 OwnStreams::~OwnStreams()
@@ -129,6 +170,7 @@ OwnStreams::~OwnStreams()
     *own_ = random_streams();
     set_random_streams(game_);
     draw_listener() = listener_;
+    stream_router() = router_;
 }
 
 } // namespace maths

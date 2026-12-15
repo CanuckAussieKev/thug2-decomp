@@ -1,0 +1,124 @@
+# THPS4 career, College from its start: rolling straight at the high score pro (TRG_G_HS_Pro), brake by him, talk
+# (circle) - the goal starts (the skater put at its restart), its intro skipped - then ~40 s of skating in the goal:
+# ollies, flip and grab tricks, turns, a manual, pushes
+262
+30 down
+3 circle
+40
+3 cross
+30
+3 cross
+30
+3 cross
+20
+20 cross
+4
+10 square left
+40
+30 right
+20
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20
+25 left
+20
+20 cross
+4
+10 square right
+6 triangle
+40
+30 up
+30
+20 cross
+4
+10 square left
+40
+30 right
+20
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20
+25 left
+20
+20 cross
+4
+10 square right
+6 triangle
+40
+30 up
+30
+20 cross
+4
+10 square left
+40
+30 right
+20
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20
+25 left
+20
+20 cross
+4
+10 square right
+6 triangle
+40
+30 up
+30
+20 cross
+4
+10 square left
+40
+30 right
+20
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20
+25 left
+20
+20 cross
+4
+10 square right
+6 triangle
+40
+30 up
+30
+20 cross
+4
+10 square left
+40
+30 right
+20
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20
+25 left
+20
+20 cross
+4
+10 square right
+6 triangle
+40
+30 up
+30
+60

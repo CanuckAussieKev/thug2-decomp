@@ -52,6 +52,10 @@ struct Options {
     std::string record; // "auto": from the level's start (settle_frames after it is up); "hotkey": F9
     std::string script; // an input script (automated runs)
     std::string name;   // the run's file name (default: <game>_<level>_<date>_<time>)
+    // (round PHYS19) the game type level= starts the level in: freeskate (the default) or career (THPS3 / THPS4: the
+    // skate module's game type set to it before the game's own start, as its career menu sets it); a replay's default
+    // is the run's own (its header's game_type)
+    std::string game_type;
     int settle_frames = 120;
     int tail_frames = 60;
     int start_delay = 240;   // front-end frames before the level is started
@@ -130,6 +134,7 @@ void read_options()
     o.record = ini_text(path, "record", "auto");
     o.script = ini_text(path, "script", "");
     o.name = ini_text(path, "name", "");
+    o.game_type = ini_text(path, "game_type", "");
     o.settle_frames = ini_int(path, "settle_frames", o.settle_frames);
     o.tail_frames = ini_int(path, "tail_frames", o.tail_frames);
     o.start_delay = ini_int(path, "start_delay", o.start_delay);
@@ -471,6 +476,9 @@ bool load_replay(const std::string& path)
         return false;
     }
     g_replay.level = header_text(lines[1], "level");
+    if (g_options.game_type.empty()) {
+        g_options.game_type = header_text(lines[1], "game_type"); // (round PHYS19: the run's own game type)
+    }
     const size_t settle = lines[1].find("\"settle_frames\":");
     if (settle != std::string::npos) {
         g_replay.settle_frames = std::atoi(lines[1].c_str() + settle + std::strlen("\"settle_frames\":"));
@@ -1176,6 +1184,10 @@ void put_replay_state(void* skater, size_t row)
 }
 // THUG2: the row whose streams go in at the core physics update's start (where its runs note them; SIZE_MAX: none)
 size_t g_t2_random_row = SIZE_MAX;
+// (round PHYS19) THPS3 / THPS4: the row whose streams go in at the skater update's start, where note_random noted them -
+// put at the end of the update before, the objects updated in between (THPS4 College's career: something drawing every
+// other frame) moved them before the skater's update: a self-replay's rng.* a row off
+size_t g_t34_random_row = SIZE_MAX;
 // The run's random streams as its update `row` found them, put before this game's update `row`.
 void put_replay_random(size_t row)
 {
@@ -1262,7 +1274,7 @@ void after_update(void* skater)
             if (g_game == Game::kThug2) {
                 g_t2_random_row = source_row; // (put where they were noted: t2_core_update)
             } else {
-                put_replay_random(source_row); // (a scripted pad: only the streams the run's next update found)
+                g_t34_random_row = source_row; // (put where they were noted: t3_update / t4_update)
             }
         }
         if (g_phase == Phase::kRecording) {
@@ -1382,6 +1394,10 @@ bool watch_frame()
 
 void __fastcall t3_update(void* skater)
 {
+    if (g_t34_random_row != SIZE_MAX) {
+        put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
+        g_t34_random_row = SIZE_MAX;
+    }
     note_random(kT3Random);
     const bool watch = watch_frame();
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
@@ -1395,6 +1411,10 @@ void __fastcall t3_update(void* skater)
 }
 void __fastcall t4_update(void* skater)
 {
+    if (g_t34_random_row != SIZE_MAX) {
+        put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
+        g_t34_random_row = SIZE_MAX;
+    }
     note_random(kT4Random);
     const bool watch = watch_frame();
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
@@ -1734,6 +1754,9 @@ using T2SpawnScriptFn = void*(__cdecl*)(const char*, void*, uint32_t, void*, int
 
 void start_level_now()
 {
+    if (g_options.game_type.empty()) {
+        g_options.game_type = "freeskate";
+    }
     if (g_game == Game::kThug2) {
         // as our game's -level does (game/front_end/start_level.cpp): SetGameType freeskate, SetCurrentGameType, then
         // level_select_change_level level=<the level's load script> spawned
@@ -1760,20 +1783,22 @@ void start_level_now()
     if (g_game == Game::kThps3) {
         const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
         const auto checksum = reinterpret_cast<ChecksumFn>(kT3Checksum);
-        *reinterpret_cast<uint32_t*>(skate + kT3GameTypeOffset) = checksum("freeskate");
+        *reinterpret_cast<uint32_t*>(skate + kT3GameTypeOffset) = checksum(g_options.game_type.c_str());
         *reinterpret_cast<uint32_t*>(skate + kT3RequestedLevelOffset) = checksum(g_options.level.c_str());
         // levelmenu.qb's immediately_start_game: request_level, then start_game (set_network_mode no_net_mode,
         // SetServerMode On, setcurrentgametype, setgamestate On, LaunchMenuScreen game_menu not_active)
         reinterpret_cast<T3RunScriptFn>(kT3RunScript)("start_game", nullptr, nullptr, nullptr);
-        logf("THPS3: SetGameType freeskate, request_level %s, start_game run", g_options.level.c_str());
+        logf("THPS3: SetGameType %s, request_level %s, start_game run", g_options.game_type.c_str(),
+             g_options.level.c_str());
     } else {
         const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
         const auto checksum = reinterpret_cast<ChecksumFn>(kT4Checksum);
-        *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum("freeskate");
+        *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum(g_options.game_type.c_str());
         reinterpret_cast<ThisFn>(kT4SetCurrentGameType)(reinterpret_cast<void*>(skate), nullptr);
         reinterpret_cast<ThisArgFn>(kT4ChangeLevel)(reinterpret_cast<void*>(skate), nullptr,
                                                     checksum(g_options.level.c_str()));
-        logf("THPS4: SetGameType freeskate, SetCurrentGameType, Skate::ChangeLevel %s", g_options.level.c_str());
+        logf("THPS4: SetGameType %s, SetCurrentGameType, Skate::ChangeLevel %s", g_options.game_type.c_str(),
+             g_options.level.c_str());
     }
     g_started_level = true;
     g_fire_tick = g_ticks;

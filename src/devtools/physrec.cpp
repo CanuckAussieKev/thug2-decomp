@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -40,6 +41,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "engine/script/script_cfuncs.h"
+#include "engine/script/token_reader.h"
 #include "engine/sys/stopwatch.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
@@ -164,6 +166,9 @@ struct State {
     int stats = 0;   // how many stat.n the recording has
     std::string out; // ours, written when the run ends
     bool writing = false;
+    // (round PHYS19) physrec_draws: every draw from the random streams while the run plays - `<run>.draws.txt`
+    bool draws = false;
+    std::string draws_out;
 };
 
 State& state()
@@ -701,6 +706,34 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     run.out += row + '\n';
 }
 
+// (round PHYS19) physrec_draws' line for one draw: the recorded frame being played, the stream (0 the first, 1 the
+// second), the limit and the result, the running script (its current level's name) and its object, and the code's
+// return addresses (module offsets - tools/symbolize.ts names them).
+void note_draw(int stream, int limit, int result)
+{
+    State& run = state();
+    if (run.phase != Phase::kPlaying) {
+        return;
+    }
+    const script::Script* script = script::get_running_script();
+    const objects::Entity* object = script != nullptr ? script->entity().get_pull() : nullptr;
+    std::array<char, kValueSize> line = {};
+    std::snprintf(line.data(), line.size(), "%zu rnd%d %d -> %d %08x@%08x at", run.next, stream, limit, result,
+                  script != nullptr ? script->script_title() : 0U, object != nullptr ? object->ident() : 0U);
+    run.draws_out += line.data();
+    constexpr ULONG kSkipped = 2; // (this and the generator)
+    constexpr ULONG kCallers = 6;
+    std::array<void*, kCallers> frames{};
+    const USHORT count = RtlCaptureStackBackTrace(kSkipped, kCallers, frames.data(), nullptr);
+    const auto base = std::bit_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    for (USHORT i = 0; i < count; ++i) {
+        std::snprintf(line.data(), line.size(), " %llx",
+                      static_cast<unsigned long long>(std::bit_cast<uintptr_t>(core::at(frames, i)) - base));
+        run.draws_out += line.data();
+    }
+    run.draws_out += '\n';
+}
+
 bool open_output()
 {
     State& run = state();
@@ -753,6 +786,13 @@ void finish(const char* why)
         const fs::Written written = fs::write_text(run.out_file, run.out);
         get_log("physrec: replay %s: %s (%zu frames, %s)", written.written && written.closed ? "saved" : "NOT SAVED",
                 run.out_file.c_str(), run.next, why);
+        if (run.draws) {
+            maths::set_draw_listener(nullptr);
+            std::string draws_file = run.out_file;
+            draws_file.replace(draws_file.rfind(".physrec"), std::string(".physrec").size(), ".draws.txt");
+            fs::write_text(draws_file, run.draws_out);
+            get_log("physrec: the run's draws from the random streams: %s", draws_file.c_str());
+        }
     }
     frame_clock::set_slomo(1.0F);
     if (modules::Skate* skate = modules::Skate::sole()) {
@@ -1019,6 +1059,11 @@ void prepare()
         get_log("physrec: the recording has %d stats - the skater's first %d set (stat.%d on not compared)", run.stats,
                 static_cast<int>(objects::kStatOverrideCount), static_cast<int>(objects::kStatOverrideCount));
         run.stats = static_cast<int>(objects::kStatOverrideCount);
+    }
+    // (round PHYS19) physrec_draws=1 / -physrec-draws: the run's random draws written beside ours
+    run.draws = switch_on("physrec-draws", "physrec_draws");
+    if (run.draws) {
+        maths::set_draw_listener(&note_draw);
     }
     skater::physics_observer::set(&skater_frame);
     skater::physics_observer::set_begin(&skater_frame_begins);

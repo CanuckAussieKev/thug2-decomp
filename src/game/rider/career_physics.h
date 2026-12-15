@@ -355,6 +355,23 @@ enum class EngineDifference : uint8_t {
     // moving objects run their step in their update (0x0048B630 at 0x0048B661, after their script and their radius test)
     // - ours at the end of the object's frame (GameEntity::set_exception_step).
     kExceptionsAtObjectStep,
+    // (round PHYS19, port decision D-104) Only the game's own code draws from its random streams: THPS3.exe's generator
+    // (0x0040E470 / 0x0040E4C0, THUG2's - random.cpp) is drawn by THPS3's skater (its balance 0x00489E70), its scripts'
+    // random choices and its people's / cars' path code (0x00488910, 0x00483A50); THPS3 had no ped AI of THUG2's. The
+    // port's stand-ins for people THPS3 ran no script of their own for (thps3_levels pedestrian(): THUG2's PedLogic
+    // component, Ped_InitAI) drew from the game's streams between the skater's draws - the balance's shake (rnd(2),
+    // rnd(Lean_Rnd_Speed)) came out other than THPS3's. With it, every draw made for an object with the PedLogic
+    // component - its frame (GameEntity::ticking) or a script running on it - comes from streams of their own
+    // (maths::set_stream_router); THPS3's own people (NoPedLogic: their own THPS3 scripts) draw from the game's.
+    kPedAiOwnStreams,
+    // (round PHYS19) The Jump member adds its speed before the take-off (THPS3.exe 0x0049F850, THPS4.exe 0x004BCAF0):
+    // the speed - pushed off along the drawn normal in vert air going down -, then the state's take-off: from the
+    // ground the jump trigger (taken over: the speed stays added) and the vert air start (THPS3 0x0049D1B0, THPS4
+    // 0x004B9170), which turns the velocity up the ramp again. THUG2 (0x00509450) takes off first: from the ground on
+    // a vert face the vert air start sets the flag the push tests. Seen at t3_lipseq's frame 301: the jump let go the
+    // frame after landing on a quarter pipe going down - THPS3 pushed, then its vert air start turned the push's
+    // velocity straight up the ramp (vel.z back to 0); ours pushed off the ramp after its vert air start.
+    kJumpSpeedBeforeTakeOff,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

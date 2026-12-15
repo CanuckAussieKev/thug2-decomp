@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/entity.h"
@@ -18,6 +19,7 @@
 #include "engine/render/collision_state.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/token_reader.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cheats.h"
@@ -32,6 +34,7 @@ namespace {
 
 constexpr uint32_t kSkaterPhysics = 0x8CBC89DD; // skater_physics
 constexpr uint32_t kTrick = 0x270F56E1;         // Trick (the component type)
+constexpr uint32_t kPedLogic = 0x6EFDDFB8;      // PedLogic (the component type: THUG2's ped AI)
 
 constexpr size_t kDifferenceCount = static_cast<size_t>(EngineDifference::kCount);
 // The profile's `engine` flags (the pipeline's career_physics.ts writes the converter's PHYSICS_ENGINE there).
@@ -99,6 +102,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "gravity_after_spin",
     "static_world_only",
     "exceptions_at_object_step",
+    "ped_ai_own_streams",
+    "jump_speed_before_take_off",
 }};
 
 struct Profile {
@@ -145,6 +150,41 @@ void object_exception_step(objects::GameEntity* object)
     }
 }
 
+// (round PHYS19) kPedAiOwnStreams' streams: the stand-ins' own, seeded as the game seeds its own at start-up
+// (maths::seed_random - the same constants) when the profile comes into use, so a career's stand-ins draw the same
+// sequence each time it starts.
+constexpr uint32_t kStandInSeed = 0;
+maths::RandomStreams& stand_in_streams()
+{
+    static maths::RandomStreams streams = maths::seeded_streams(kStandInSeed);
+    return streams;
+}
+
+// The object a draw is made for: the running script's (a script runs on an object's behalf whichever object's frame is
+// running - an event's handler, a spawned script), else the object whose frame is running.
+objects::Entity* drawing_object()
+{
+    if (script::Script* script = script::get_running_script()) {
+        return script->entity().get_pull();
+    }
+    return objects::GameEntity::ticking();
+}
+
+// kPedAiOwnStreams' stream router: the stand-ins' streams for an object with THUG2's ped AI (the PedLogic component).
+maths::RandomStreams* ped_ai_streams()
+{
+    auto* object = dynamic_cast<objects::GameEntity*>(drawing_object());
+    if (object == nullptr || object->fetch_module(kPedLogic) == nullptr) {
+        return nullptr;
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        get_log("career physics: a stand-in's ped AI (object %08x) draws from its own random streams", object->ident());
+    }
+    return &stand_in_streams();
+}
+
 } // namespace
 
 void use(script::Struct* profile, uint32_t career)
@@ -166,6 +206,7 @@ void use(script::Struct* profile, uint32_t career)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
     objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
+    maths::set_stream_router(nullptr);                             // (round PHYS19: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -204,6 +245,11 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);
     objects::GameEntity::set_exception_step(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_step
                                                                                               : nullptr);
+    // (round PHYS19: the stand-ins' ped AI drawing from streams of their own, its game's streams left to its own code)
+    if (differs(EngineDifference::kPedAiOwnStreams)) {
+        stand_in_streams() = maths::seeded_streams(kStandInSeed);
+        maths::set_stream_router(&ped_ai_streams);
+    }
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare

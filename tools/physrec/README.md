@@ -43,6 +43,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | --- | --- | --- |
 | `out_dir` | `Documents\thug2-physrec` | where the runs go (`<name>.physrec`, `<name>.raw`) and the log `physrec_hook.log` |
 | `level` | (none: the menus) | a level to go straight into, free skate (`load_foun`, `load_sch`...): the DLL calls the game's own start (THPS3: SetGameType + the requested level + the `start_game` script; THPS4: SetGameType, SetCurrentGameType, Skate::ChangeLevel) - no menus |
+| `game_type` | `freeskate` (a replay: the run's own) | the game type `level` starts the level in - `career` (THPS3 / THPS4) starts it as the career would: its goals, its first-visit start |
 | `record` | `auto` | `auto`: the run starts once the level is up and the skater has settled; `hotkey`: F9 starts and stops it |
 | `settle_frames` | 120 | frames in the level before `auto` starts |
 | `script` | (none) | an input script (below) fed to the pad instead of yours |
@@ -77,6 +78,9 @@ quit_after=1
 The game starts the run's level (its `level` and `settle_frames` from the header), puts the skater at frame 0's state -
 position, velocity, matrix, display matrix, physics state, stance, stats, the random streams - plays the run's `in.*`
 columns into the pad from frame 1 on and records again as `<run>.orig-replay.physrec` beside it, as long as the run.
+Each frame's streams go in where they were noted: at the start of the skater's update (THPS4's College career has an
+object drawing every other frame between two skater updates - put at the end of the update before, a self-replay's
+`rng.*` came out a row off).
 Then `compare.ts <run> <run.orig-replay>`. With `replay_start=k` the replay starts at frame k (`<run>.from<k>.orig-replay`,
 with `max_frames` a part of it: a new run of the original from a spot of a long one - a wall ride, a lip trick); with
 `script=` too, the script's pad from there instead (`<run>.from<k>`). The header says `replay_of`; every run's header
@@ -88,7 +92,10 @@ set (the skater's trick mapping structure, key combo -> trick checksums, special
 One line per step: `<frames> [buttons held] [lx=0..255 ly= rx= ry=]` - buttons `select l3 r3 start up right down
 left l2 r2 l1 r1 triangle circle cross square`, and for THUG2 `black white` (the control data's extra buttons byte,
 wire bits 16 / 17: black is the PC game's step off the board and back on, SwitchControl_Trigger's Xbox trigger); `#`
-starts a comment. Examples in `scripts/` (`walk.txt`: THUG2 off the board, walking, a jump, back on).
+starts a comment. Examples in `scripts/` (`walk.txt`: THUG2 off the board, walking, a jump, back on). Round PHYS19's:
+`t3_vert.txt` / `t3_lipseq.txt` / `t3_wallride.txt` (THPS3, `replay=` a Foundry run with `replay_start=` 1740 / 2142 /
+2496 - the spot their first comment names -, `script=` and `game_type=freeskate`), `t4_career_goal.txt` (THPS4, `level=load_sch`
+`game_type=career`: from the career's start to College's high score pro, talks to him and skates ~40 s in his goal).
 
 THUG2's rows: the row is taken at the end of the adjust-physics update, or - while the skater walks (its core physics
 and adjust physics suspended) - at the end of the Walk component's update. Its `rng.*` are the streams as the skater's
@@ -122,10 +129,11 @@ physrec_settle=120         ; frame 0 this many skater updates after the level's 
 physrec_autokick=1         ; the skater kicks on its own, as in the originals (0: not)
 physrec_mode=freeskate     ; freeskate: the career's skater, physics and stats in free skate; career: the career itself
 physrec_x87=               ; on / off: the game thread's x87 values at 24 / 53 bits for the run (empty: the game's own - 24)
+physrec_draws=1            ; every draw from the random streams while the run plays, written to <ours>.draws.txt
 ```
 
 or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-settle N] [-physrec-autokick 0]
-[-physrec-mode career|freeskate] [-physrec-x87 on|off] [-physrec-quit]`. A THUG2 run plays in THUG2's own free skate
+[-physrec-mode career|freeskate] [-physrec-x87 on|off] [-physrec-draws] [-physrec-quit]`. A THUG2 run plays in THUG2's own free skate
 (the level as `-level` starts it, the skater the game has, the recorded stats where the profile set any). The game starts the recorded level with the recorded game's skater,
 physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_type` is `career` or `-physrec-mode
 career` asks for the career itself (without its first-visit intro cameras, as a retry skips them: the recorder starts the level without them, and the level's scripts would run on while they held the skater); nothing is saved - puts the skater at the recorded first frame's position,
@@ -137,7 +145,12 @@ The recorded random streams (`rng.*`) are put where the recorder noted them: a T
 core physics (`rng_at`), a THPS3 / THPS4 run's where its skater's update began - ours' Trick component's update, before
 the trick checks and the career's script (round PHYS18; put at the end of the row before, the draws of the objects
 updated in between - THUG2's ped AI, which drives the port's people - shifted the skater's balance draws). Ours writes
-`special` (the special on) as the originals do.
+`special` (the special on) as the originals do. With `physrec_draws` (round PHYS19) every draw from the game's random
+streams is a line of `<run>.ours-original.draws.txt`: the recorded frame, the stream (`rnd0` the first, `rnd1` the
+second), the limit and the result, the running script and its object (checksums) and the drawing code's return
+addresses (module offsets: `tools/standalone/addr2sym.py <exe> <rva>...` names them) - who draws between the skater's
+draws. Draws a ported career's rule gives streams of their own (its stand-ins' ped AI) aren't the game's and aren't
+listed.
 Besides the compared columns it has our own `ours.*` (not compared): what decides a push, the rail nodes, vert
 ground / air, and (round PHYS12) `ours.anim_t` / `ours.anim_end` - the first animation channel's time and end as the row is
 taken, before that frame's animation update - and `ours.wait` / `ours.script`, the skater's script's wait (its BlockReason:
