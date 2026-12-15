@@ -197,6 +197,13 @@ void game_mode_changed(bool ported);
 // Cleanup (0x0059FE50) unloads the level: a career whose game mode was given up while in it ends now, before the level's
 // goals are dropped (round B17FIX).
 void level_cleanup();
+// NOT ORIGINAL (round PHYS6) - the career's skater without its career mode, for the physics replayer
+// (devtools/physrec.h): the career `career` begun as PortedCareer_Begin begins it - its stats, moves and trick set,
+// skater, physics -, kept through game mode changes (a free skate run of its game plays in THUG2's free skate, the
+// career's goals and intros not run: is_ported_career false), and never saved - its file is left as it was. Ended by
+// end_skater_layer, another career's begin, or the game's end.
+bool begin_skater_layer(uint32_t career);
+void end_skater_layer();
 
 // (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
 // screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its

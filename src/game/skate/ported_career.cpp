@@ -193,6 +193,7 @@ struct PerSkater {
 
 struct State {
     uint32_t career = 0;          // the active career, 0: none
+    bool skater_only = false;     // (round PHYS6) begun by begin_skater_layer: no career mode, never saved
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
     // none); (round CAREERRULES) its game's own, and the set in use: its own, or THUG2's ten under its THUG2 Physics rule
@@ -1329,7 +1330,10 @@ void end_active()
     if (s.career == 0U) {
         return;
     }
-    write_file();
+    if (!s.skater_only) {
+        write_file();
+    }
+    s.skater_only = false;
     get_log("ported career %08x: ended - THUG2's progress back", s.career);
     const uint32_t ended = s.career;
     s.career = 0;
@@ -2005,7 +2009,7 @@ bool mode_is_ported()
 void game_mode_changed(bool ported)
 {
     State& s = state();
-    if (ported || s.career == 0U) {
+    if (ported || s.career == 0U || s.skater_only) {
         return;
     }
     if (in_career_level()) {
@@ -2017,7 +2021,7 @@ void game_mode_changed(bool ported)
 
 void level_cleanup()
 {
-    if (state().career != 0U && !mode_is_ported()) {
+    if (state().career != 0U && !state().skater_only && !mode_is_ported()) {
         end_active();
     }
 }
@@ -2096,6 +2100,26 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
     modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
+}
+
+bool begin_skater_layer(uint32_t career)
+{
+    const script::StructPtr params = script::make_struct();
+    params->put_name_key(checksums::Name{name_hash("career")}, career);
+    end_active();
+    if (!cfunc_begin(params.get(), script::Context{})) {
+        return false;
+    }
+    state().skater_only = true;
+    get_log("ported career %08x: its skater only - no career mode, not saved (the physics replayer)", career);
+    return true;
+}
+
+void end_skater_layer()
+{
+    if (state().skater_only) {
+        end_active();
+    }
 }
 
 bool cfunc_end(script::Struct* /*params*/, script::Context /*context*/)

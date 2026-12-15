@@ -77,6 +77,9 @@ public:
     // NOT ORIGINAL - stat `index` set as the profile sets it (the physics validation's replayer, devtools/physrec.h: the
     // recorded run's stats).
     void set_stat_override(int index, float value);
+    // NOT ORIGINAL (round PHYS6) - stat `index` as the profile set it (the override, or the default stats): the base the
+    // originals' stat fields hold, before the special's bonus (the replayer's stat.n columns).
+    float base_stat(int index) const;
     // 0x005805B0: a value from `params`: its unnamed pair scaled by the stat named by its unnamed integer (10 if
     // none), times its switch pair (by the switch stat, 0-1) when riding switch, times its diff pair's first or
     // second for game difficulty 0 or 2, kept within its limit (the pair's direction says which side).

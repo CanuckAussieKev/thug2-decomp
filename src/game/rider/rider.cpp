@@ -564,6 +564,11 @@ int read_tuning_int(checksums::Name tuning_name, int assert, GameEntity* skater)
 modules::PointTally* Rider::get_points_total() { return score_holder_->points_held(); }
 
 // 0x00580490
+float Rider::base_stat(int index) const
+{
+    return stat_overrides_.is_unset(index) ? script::fetch_float(kSkaterDefaultStats) : stat_overrides_.value(index);
+}
+
 float Rider::fetch_tally(int index)
 {
     float stat = modules::Skate::sole()->forced_stat(); // (forced by the skate module unless 0)
