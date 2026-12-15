@@ -2300,6 +2300,18 @@ void choose_skin()
 
 // (round UISKATER) The skater beside the list (new_frontend_skater.h): while a list screen restyled from the game's -
 // the pause menu, a plain list, a menu - is up over a level (not an editor's), standing in its spot right of the list.
+// (round SKATERUI2, D-100) Not in a ported career whose game drew no skater beside its pause menus - its entry's
+// pause_skater=0 (the content pipeline's career_pause.ts: its game's pause screens' facts).
+bool career_shows_skater()
+{
+    script::Struct* entry = ported_career::active_entry();
+    int shown = 1;
+    if (entry != nullptr) {
+        entry->fetch_int_value(name_hash("pause_skater"), &shown, 0);
+    }
+    return shown != 0;
+}
+
 void update_skater(float dt, bool allowed)
 {
     int w = 0;
@@ -2308,7 +2320,7 @@ void update_skater(float dt, bool allowed)
     bool wanted = false;
     const mirror::Tracker& tracker = menu_mirror().mirror_;
     if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && current_load_state() != 0U &&
-        current_load_state() != kLoadMainMenu) {
+        current_load_state() != kLoadMainMenu && career_shows_skater()) {
         const mirror::View& v = tracker.get_shown();
         wanted = v.over_game_ && !v.editor &&
                  (v.kind == mirror::Kind::kFreeze || v.kind == mirror::Kind::kLinkChain || v.kind == mirror::Kind::kMenu);

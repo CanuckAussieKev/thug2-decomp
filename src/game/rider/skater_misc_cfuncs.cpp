@@ -27,6 +27,7 @@
 #include "base/core/checked_index.h"
 #include <gsl/pointers>
 #include "base/core/format.h"
+#include "platform/run_log.h"
 
 namespace commands {
 
@@ -232,6 +233,7 @@ bool cfunc_play_skater_stream(script::Struct* params, script::Context context)
         }
     }
 
+    bool played = false; // (not original - round SKATERUI2: the career voice's log line)
     for (int i = 0; i < count; ++i) {
         // "%s_%s%02i" (the original's sprintf is unbounded)
         text::format_to(stream, "%s_%s%02i", voice.data(), type, static_cast<int>(order->fetch_part(i)));
@@ -239,6 +241,10 @@ bool cfunc_play_skater_stream(script::Struct* params, script::Context context)
             continue;
         }
         gsl::owner<Struct*> stream_params = script::new_struct();
+        if (voice_rule == kFirstNameVoice) { // (not original: the career's voice, in the log - round SKATERUI2)
+            get_log("ported career voice: %s", stream.data());
+            played = true;
+        }
         stream_params->put_name_key(checksums::Name{kStreamChecksum}, checksums::hash_from_text(stream.data()));
         script::launch_script(kSkaterPlayBailStream, stream_params, context.entity().get_pull(), false, nullptr);
         if (stream_params) {
@@ -247,6 +253,9 @@ bool cfunc_play_skater_stream(script::Struct* params, script::Context context)
             script::struct_pools().dealloc(stream_params);
         }
         break;
+    }
+    if (voice_rule == kFirstNameVoice && !played) { // (not original - round SKATERUI2)
+        get_log("ported career voice: none of %s_%s01..%02i in the streams", voice.data(), type, count);
     }
     script::release_array_storage(order);
     if (order) {

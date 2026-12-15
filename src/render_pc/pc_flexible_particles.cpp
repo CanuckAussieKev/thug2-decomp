@@ -2119,6 +2119,18 @@ void PcGlowRibbonTrailParticles::render()
          static_cast<float>((core::at(right, 0) * row1_z) - (row0_z * core::at(right, 1)))}};
     const uint32_t per_particle = (segments() * 9 * 4) + ((history_length() - 1) * 3 * 8);
     uint32_t remaining = particle_count() * per_particle;
+    // NOT ORIGINAL - (round SKATERUI2) THUG2 draws this type's positions as they are (0x004BF7F0: its own systems keep
+    // them in the world). A system its scripts place (placed_by_scripts - a ported career's THPS4 systems) keeps them
+    // about its emitter, and THPS4.exe's draw of the type (0x00451420) adds the emitter's position to every point, as
+    // THUG2's other types do (at_point): its sparks were drawn about the world's origin.
+    const std::array<float, 3> about = placed_by_scripts()
+                                           ? std::array<float, 3>{{at_point().x, at_point().y, at_point().z}}
+                                           : std::array<float, 3>{};
+    const auto read_point = [&about](const core::Cursor<const float>& at, std::array<float, 3>& out) {
+        for (int k = 0; k < 3; ++k) {
+            core::at(out, k) = at[k] + core::at(about, k);
+        }
+    };
     set_material(material->material());
     set_vertex_format(kFvfXyz | kFvfDiffuse);
     set_pixel_shader(core::at(pixel_shaders(), kPixelShader95c), material->material());
@@ -2134,10 +2146,11 @@ void PcGlowRibbonTrailParticles::render()
         for (; index < particle_count(); ++index, ++particle) {
             const double life = static_cast<double>(particle->age) / particle->lifetime;
             const core::Cursor<const float> head_cursor(position_array(), 3 * index);
-            std::array<float, 3> p0 = {{head_cursor[0], head_cursor[1], head_cursor[2]}};
+            std::array<float, 3> p0{};
+            read_point(head_cursor, p0);
             std::array<float, 3> p1{};
             const core::Cursor<const float> tail_cursor(position_array(), 3 * (max_particles() + index));
-            core::at(p1, 0) = tail_cursor[0], core::at(p1, 1) = tail_cursor[1], core::at(p1, 2) = tail_cursor[2];
+            read_point(tail_cursor, p1);
             // Across the trail's first segment, normalised (unrounded).
             std::array<double, 3> normal{};
             {
@@ -2202,7 +2215,7 @@ void PcGlowRibbonTrailParticles::render()
                 const uint32_t colour = fine_colour(*from++, *to++, blend);
                 if (k > 1) {
                     const core::Cursor<const float> next(position_array(), 3 * ((max_particles() * k) + index));
-                    core::at(p1, 0) = next[0], core::at(p1, 1) = next[1], core::at(p1, 2) = next[2];
+                    read_point(next, p1);
                     const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
                     const double dy = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
                     const double dz = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
@@ -2247,7 +2260,7 @@ void PcGlowRibbonTrailParticles::render()
             }
 
             // The glow about the head: its colours from the colour fraction gone through the selection again.
-            std::copy_n(head_cursor.rest().begin(), p0.size(), p0.begin());
+            read_point(head_cursor, p0);
             const std::array<float, 3> rr = {{static_cast<float>(static_cast<double>(core::at(right, 0)) * size0),
                                               static_cast<float>(static_cast<double>(core::at(right, 1)) * size0),
                                               static_cast<float>(static_cast<double>(core::at(right, 2)) * size0)}};

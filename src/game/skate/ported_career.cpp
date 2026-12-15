@@ -56,6 +56,7 @@
 #include "game/skate/career.h"
 #include "game/skate/career_cas_file.h"
 #include "game/skate/career_cheats.h"
+#include "game/skate/career_particles.h"
 #include "game/skate/career_profile.h"
 #include "game/goals/goal_minigame.h"
 #include "game/skate/career_hud.h"
@@ -3889,6 +3890,7 @@ void register_script_functions()
         {.name = "PortedCareer_EndBetAttempt", .function = &goals::cfunc_end_bet_attempt},
     });
     script::install_script_functions(kFunctions);
+    career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)

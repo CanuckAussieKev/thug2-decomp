@@ -371,7 +371,14 @@ void FlexibleParticleComponent::tick_frame()
     } else {
         system_.get_pull()->flag_bits() |= 1;
         system_.get_pull()->set_unknown12f(true);
-        if (update) {
+        if (update && placed_by_scripts_) {
+            // (not original: its scripts place it - place_by_scripts)
+            render::EmitterInstance* system = system_.get_pull();
+            if (system->wants_time()) {
+                update_system(system, clock_, 0);
+                clock_ = 0.0F;
+            }
+        } else if (update) {
             if (rotate_) {
                 maths::Mat4 orientation = entity()->display_matrix();
                 core::at(orientation.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -396,6 +403,15 @@ void FlexibleParticleComponent::tick_frame()
     if ((entity()->composite_flags() & kCompositeFlagHidden) != 0U) {
         system_.get_pull()->set_unknown12f(false);
         system_.get_pull()->set_unknown130(false);
+    }
+}
+
+// NOT ORIGINAL (round SKATERUI2)
+void FlexibleParticleComponent::place_by_scripts()
+{
+    placed_by_scripts_ = true;
+    if (render::EmitterInstance* system = system_.get_pull()) {
+        system->set_placed_by_scripts(true);
     }
 }
 
