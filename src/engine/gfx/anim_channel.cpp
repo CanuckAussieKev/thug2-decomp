@@ -425,6 +425,17 @@ void BlendChannel::release_waiting_script(script::Script* script)
     }
 }
 
+namespace {
+PlayStepsAtOnceRule& play_steps_at_once_rule()
+{
+    static PlayStepsAtOnceRule rule = nullptr;
+    return rule;
+}
+} // namespace
+
+void set_play_steps_at_once(PlayStepsAtOnceRule rule) { play_steps_at_once_rule() = rule; }
+
+
 // 0x0047E030 (x87: the blend's time left unrounded through the division)
 void BlendChannel::update_blend()
 {
@@ -446,6 +457,13 @@ void BlendChannel::update_blend()
     if (!waiting_) {
         return;
     }
+    check_waiting();
+}
+
+// (Part of 0x0047E030) the time waited for checked: the waiting script let go once it no longer waits or the time is
+// reached.
+void BlendChannel::check_waiting()
+{
     objects::GameEntity* owner = get_owner(this);
     if (!owner->own_script()) {
         owner->set_own_script(script::host().create());
@@ -943,6 +961,11 @@ void BlendChannel::play_anim(uint32_t anim, bool send, float from, float to, int
         tags->erase_module(kAnimTags);
     }
     set_anim_tags(anim);
+    // NOT ORIGINAL (round PHYS12): a career whose game stepped an animation once as it played it (career_physics.h
+    // kPlayAnimStepsAtOnce) moves the timelines on a frame here too
+    if (const PlayStepsAtOnceRule rule = play_steps_at_once_rule(); rule != nullptr && rule(get_owner(this))) {
+        update_timelines();
+    }
 }
 
 // 0x004803D0

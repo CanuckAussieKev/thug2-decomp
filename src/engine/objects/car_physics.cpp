@@ -210,7 +210,7 @@ void AutomobileDynamicsModule::update_angles()
     }
     KinematicsModule* motion = motion_;
     // The spin, kept within 0-360 (the steps taken on the FPU stack, from the stored value).
-    const maths::X87 frames = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;
+    const maths::X87 frames = maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond;
     const maths::X87 spin =
         (frames * (maths::X87(motion_speed(motion)) * kSpinSpeedScale) * kSpinScale) + wheel_spin_;
     wheel_spin_ = static_cast<float>(spin);
@@ -258,7 +258,7 @@ void AutomobileDynamicsModule::update_angles()
                 target_steer_ = static_cast<float>(-target);
             }
         }
-        steer_ = maths::keep_within(target_steer_, {.target = steer_, .distance = static_cast<float>(frame_clock::get_slomo_frame_seconds() * kFramesPerSecond)});
+        steer_ = maths::keep_within(target_steer_, {.target = steer_, .distance = static_cast<float>(maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond)});
     }
     // The tilt.
     const float speed = motion_speed(motion_);
@@ -277,7 +277,7 @@ void AutomobileDynamicsModule::update_angles()
     }
     target_tilt_ = std::max(target_tilt_, min_tilt_);
     lean_angle_ =
-        maths::keep_within(target_tilt_, {.target = lean_angle_, .distance = static_cast<float>(frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * tilt_rate_)});
+        maths::keep_within(target_tilt_, {.target = lean_angle_, .distance = static_cast<float>(maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * tilt_rate_)});
 }
 
 // 0x0041BF00

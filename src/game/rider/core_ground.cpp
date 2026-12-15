@@ -15,6 +15,7 @@
 #include "game/rider/collision_events.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/core_physics_fields.h"
 #include "game/rider/manual_balance.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
@@ -32,6 +33,7 @@ namespace skater {
 using namespace core_fields;
 
 namespace {
+constexpr float kBarelyMovingSpeed = 0.00001F; // (THPS3.exe 0x0058E9D8: kGroundBackwardsUndoesTurn)
 constexpr float kStepSlack = 0.1F;
 
 constexpr uint32_t kGroundGravity = 0x6618A713;    // Physics_Ground_Gravity
@@ -175,6 +177,11 @@ void SkaterPhysicsModule::do_ground_physics()
     }
     collision_events::checkpoint(this, "turned"); // (not original)
     if (lock_velocity_ == 0U) {
+        // NOT ORIGINAL (round PHYS10): a career whose game undid the frame's turn when rolling backwards
+        // (career_physics.h kGroundBackwardsUndoesTurn)
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundBackwardsUndoesTurn)) {
+            undo_turn_if_backwards();
+        }
         get_along_facing(&entity()->vel());
     }
     collision_events::checkpoint(this, "along-facing-4FF590"); // (not original)
@@ -197,6 +204,29 @@ void SkaterPhysicsModule::do_ground_physics()
     }
     static_cast<objects::MoveExecutor*>(trick_)->pass_to_trick_objects(feelers_.floor_feeler.hit().object_checksum_);
     queued_spin_ = 0.0F;
+}
+
+// NOT ORIGINAL (round PHYS10) - career_physics.h kGroundBackwardsUndoesTurn (THPS3.exe 0x0049E5E0): moving (faster than
+// 0.00001) with the velocity, made unit, pointing against the facing - both matrices back to the display matrix the
+// update began with.
+void SkaterPhysicsModule::undo_turn_if_backwards()
+{
+    const maths::Vec4& v = entity()->vel();
+    const maths::X87 length = physics::length_unrounded(v);
+    if (!(length > kBarelyMovingSpeed)) {
+        return;
+    }
+    const maths::X87 inverse = 1.0 / length;
+    const auto x = static_cast<float>(inverse * v.x);
+    const auto y = static_cast<float>(inverse * v.y);
+    const auto z = static_cast<float>(inverse * v.z);
+    const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
+    const maths::X87 along = ((maths::X87(facing.z) * z) + (maths::X87(facing.y) * y)) + (maths::X87(facing.x) * x);
+    if (!(along < 0.0)) {
+        return;
+    }
+    ground_.display_matrix = skater::career_physics::update_start_display();
+    entity()->basis_frame() = ground_.display_matrix;
 }
 
 // (Part of 0x0050EE70) The balance trick: none - braking or pushing off; a skitch; a manual.

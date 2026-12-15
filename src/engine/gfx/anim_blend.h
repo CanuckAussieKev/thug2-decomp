@@ -104,6 +104,8 @@ public:
     void update_blend();
     // 0x0047E1B0: each timeline's Update (slot 2).
     void update_timelines();
+    // (Part of 0x0047E030) the waiting script let go once it no longer waits or the time waited for is reached.
+    void check_waiting();
     // 0x0047DDC0: the timelines no longer active unlinked and deleted.
     void remove_done_timelines();
     // 0x0047DE20: the timelines past the most there may be (0x006F8A68) deleted, the playing one blended out over
@@ -248,5 +250,11 @@ int count_list_items(const memory::ListNode* head);
 std::span<Stance>& blend_buffer();
 std::span<float>& blend_weights();
 std::span<uint32_t>& blend_sets();
+
+// NOT ORIGINAL (round PHYS12) - whether an animation played on `owner`'s channel (play_anim) moves its timelines on one
+// frame at once, as well as in the frame's update (the game layer's rule: game/rider/career_physics.h
+// kPlayAnimStepsAtOnce); null: never - THUG2's play, the first step in the frame's update.
+using PlayStepsAtOnceRule = bool (*)(objects::GameEntity* owner);
+void set_play_steps_at_once(PlayStepsAtOnceRule rule);
 
 } // namespace gfx

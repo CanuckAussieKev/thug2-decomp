@@ -14,6 +14,12 @@
 
 base score = skater + 0x9268 *
 base skate = 0x008E1E90 *
+# (round PHYS12) the skater's animation (AnimFinished 0x004AE019 -> 0x004AE289: [skater+0x3B4] -> 0x00482100 [ ] -> 0x0048F1C0
+# +0x3B0 -> 0x004BE3B0 its +0x14) - its time +0x178 against the end +0x17C is AnimFinished (0x00504810); the speed +0x184
+base anim_owner = skater + 0x03B4 *
+base anim_holder = anim_owner + 0x0 *
+base anim_list = anim_holder + 0x03B0 *
+base anim = anim_list + 0x14 *
 
 # the physics (0x004A8620: the state switch at +0x8498 runs ground 0x004A2130, air 0x004A25A0, wall 0x004A38C0, lip
 # 0x004A5B70, rail 0x004A4A60; the replay writer 0x00498800 stores +0x83F8 (position and matrix) and +0x334)
@@ -61,3 +67,6 @@ t3.pad     payload 0x0000 u8x24 the handler's control data (0x18 bytes)
 
 dump skater skater 0 0x9300
 dump score  score  0 0x200
+t3.anim_t  anim 0x0178 f32   the animation's time: 0x00503D40 (from the skater update's end 0x004A8E10) steps it by frame time x speed (callback 0x00502EE0); AnimFinished when it equals the end
+t3.anim_end anim 0x017C f32  the animation's end (going forwards; +0x174 backwards: 0x00504810)
+t3.anim_speed anim 0x0184 f32 the animation's speed (0x00482BD0 sets it: the bash 0x004B4800)
