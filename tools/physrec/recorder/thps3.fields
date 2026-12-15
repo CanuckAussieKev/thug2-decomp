@@ -35,6 +35,9 @@ t3.in_select skater 0x03C1 u8  0x00498700: the select-type button (payload +0x14
 t3.land_flag skater 0x8743 u8  0x004A8620: set when the air step ended on the ground this frame
 t3.lip_air skater 0x03D5 u8    0x004A8620: left the lip into the air (1) / onto the ground (0)
 t3.paused  skater 0x00C0 u8    0x004A8620 +0x30: the update skipped (paused)
+t3.kick    skater 0x8810 u8    0x0049DF60: a push allowed while set (or +0x85CC) - the push's timing (round PHYS6)
+t3.kick2   skater 0x85CC u8    0x0049DF60: the other push-allowed byte
+t3.no_kick skater 0x8818 u8    0x0049DF60: no push while set
 stat.0     skater 0x83D0 f32   0x0049F3C0: stat n at +0x83D0 + 4n (-1: Skater_Default_Stats), +bonus while special
 stat.1     skater 0x83D4 f32
 stat.2     skater 0x83D8 f32

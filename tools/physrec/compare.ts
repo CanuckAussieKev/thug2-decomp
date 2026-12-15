@@ -221,6 +221,9 @@ export function compareRuns(
             });
         }
         for (const result of results) {
+            // (round PHYS6: frame 0 is the update before the run - a replay puts frame 0's state after it and plays
+            // the pad and the frame lengths from frame 1, so its in.* and dt are the replayer's own, not compared)
+            if (frame === frames[0] && (result.field.startsWith("in.") || result.field === "dt")) continue;
             const x = value(orig, a, result.field);
             const y = value(mine, b, result.field);
             if (Number.isNaN(x) && Number.isNaN(y)) continue; // (neither has it this frame)

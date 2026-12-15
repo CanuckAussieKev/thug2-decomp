@@ -31,7 +31,9 @@ stat.6     skater 0x34BC f32
 stat.7     skater 0x34C0 f32
 stat.8     skater 0x34C4 f32
 stat.9     skater 0x34C8 f32
-stat.10    skater 0x34CC f32
+# (round PHYS6) no stat.10: THPS4 has ten stats, +0x34A4 .. +0x34C8 (0x004CD3D0 sets them, the last at 0x004CD899 -
+# 0x004CD8D8); +0x34CC is the start of another structure - 0x004C8ED0 / 0x004C2670 / 0x004D08E0 pass its address in
+# ECX (LEA ECX, [ESI + 0x34CC]) - so the first recordings' stat.10 was a float of it, not a stat.
 special    score  0x0060 u8    0x004BC5E0: the score object (+0x3818) +0x60 - special active (stats +bonus)
 t4.forced_stat skate 0x08D0 f32 0x004BC5E0: every stat forced unless 0
 

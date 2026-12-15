@@ -24,6 +24,7 @@
 #include <mmsystem.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -61,6 +62,9 @@ struct Options {
     bool raw = true;
     bool mute = true;
     int window_display = 0; // 2: the second monitor, behind every other window
+    std::string replay; // (replay=<run.physrec>) the run played again in this game: its level, frame 0's state, its pad
+    bool replay_random = true; // replay: the run's random streams put before each update (as our replayer does)
+    int replay_start = 0;      // replay: the run's frame the replay starts from (its state put there)
 };
 
 Options g_options;
@@ -125,6 +129,9 @@ void read_options()
     o.raw = ini_int(path, "raw", 1) != 0;
     o.mute = ini_int(path, "mute", 1) != 0;
     o.window_display = ini_int(path, "window_display", 0);
+    o.replay = ini_text(path, "replay", "");
+    o.replay_random = ini_int(path, "replay_random", 1) != 0;
+    o.replay_start = ini_int(path, "replay_start", 0);
     SHCreateDirectoryExA(nullptr, o.out_dir.c_str(), nullptr);
     g_log = std::fopen((o.out_dir + "\\physrec_hook.log").c_str(), "a");
     logf("--- physrec_hook loaded, options %s", path.c_str());
@@ -332,6 +339,168 @@ const ScriptStep* script_step_at(int frame)
         frame -= step.frames;
     }
     return nullptr;
+}
+
+// --- replay=<run.physrec>: a recorded run played again in the original ---
+// The run's level is started as level= does, frame 0 comes as many updates after the level's start as the run says
+// (settle_frames; 120 for a hotkey run), and there the skater is put at the run's frame 0 - position, the last frame's
+// position, velocity, the physics and display matrices, state, flip, stance, stats (the columns of kPutColumns). Then
+// each frame the run's in.* goes into the pad (an input script of one step a row: step n is the pad of row n), and the
+// run's random streams before each update (replay_random=1). The rows are recorded again as <run>.orig-replay.physrec
+// beside the run: compare.ts <run> <run>.orig-replay shows how far the original repeats itself.
+struct ReplayRun {
+    std::string level;
+    int settle_frames = -1;
+    std::map<std::string, size_t> column;
+    std::vector<std::vector<std::string>> rows;
+    [[nodiscard]] bool has(const std::string& name) const { return column.count(name) != 0; }
+    [[nodiscard]] double value(size_t row, const std::string& name) const
+    {
+        const auto found = column.find(name);
+        if (found == column.end() || row >= rows.size() || found->second >= rows[row].size() ||
+            rows[row][found->second].empty()) {
+            return NAN;
+        }
+        return std::strtod(rows[row][found->second].c_str(), nullptr);
+    }
+};
+ReplayRun g_replay;
+bool g_replaying = false;
+bool g_replay_scripted = false; // replay= with script=: the run's state at replay_start, then the script's pad
+size_t g_replay_offset = 0;     // replay_start
+
+std::vector<std::string> split_tabs(const std::string& line)
+{
+    std::vector<std::string> cells;
+    size_t start = 0;
+    for (;;) {
+        const size_t tab = line.find('\t', start);
+        cells.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) {
+            return cells;
+        }
+        start = tab + 1;
+    }
+}
+std::string header_text(const std::string& header, const char* key)
+{
+    const std::string form = std::string("\"") + key + "\":\"";
+    const size_t at = header.find(form);
+    if (at == std::string::npos) {
+        return {};
+    }
+    const size_t start = at + form.size();
+    return header.substr(start, header.find('"', start) - start);
+}
+
+bool load_replay(const std::string& path)
+{
+    FILE* in = std::fopen(path.c_str(), "rb");
+    if (in == nullptr) {
+        logf("replay %s: can't open", path.c_str());
+        return false;
+    }
+    std::string text;
+    char buffer[65536];
+    size_t got = 0;
+    while ((got = std::fread(buffer, 1, sizeof(buffer), in)) > 0) {
+        text.append(buffer, got);
+    }
+    std::fclose(in);
+    std::vector<std::string> lines;
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+        start = end + 1;
+    }
+    if (lines.size() < 4 || lines[0].rfind("physrec 1", 0) != 0) {
+        logf("replay %s: not a physrec 1 file", path.c_str());
+        return false;
+    }
+    g_replay.level = header_text(lines[1], "level");
+    const size_t settle = lines[1].find("\"settle_frames\":");
+    if (settle != std::string::npos) {
+        g_replay.settle_frames = std::atoi(lines[1].c_str() + settle + std::strlen("\"settle_frames\":"));
+    }
+    const std::vector<std::string> columns = split_tabs(lines[2]);
+    for (size_t i = 0; i < columns.size(); ++i) {
+        g_replay.column[columns[i]] = i;
+    }
+    for (size_t i = 3; i < lines.size(); ++i) {
+        if (!lines[i].empty() && lines[i][0] != '#') {
+            g_replay.rows.push_back(split_tabs(lines[i]));
+        }
+    }
+    if (g_replay.level.empty() || g_replay.rows.empty() || !g_replay.has("in.buttons") || !g_replay.has("pos.x")) {
+        logf("replay %s: no level, no frames or no in.buttons / pos columns", path.c_str());
+        return false;
+    }
+    // (the pad, a step a row - step n feeds the update that makes row n)
+    for (size_t r = 0; r < g_replay.rows.size(); ++r) {
+        ScriptStep step;
+        step.frames = 1;
+        step.wire = static_cast<uint16_t>(g_replay.value(r, "in.buttons"));
+        const auto stick = [&](const char* name) {
+            const double v = g_replay.value(r, name);
+            return static_cast<uint8_t>(std::isnan(v) ? 0x80 : static_cast<int>(v));
+        };
+        step.lx = stick("in.lx");
+        step.ly = stick("in.ly");
+        step.rx = stick("in.rx");
+        step.ry = stick("in.ry");
+        g_script.push_back(step);
+    }
+    std::string folder = path;
+    std::string name = path;
+    const size_t slash = path.find_last_of("\\/");
+    if (slash != std::string::npos) {
+        folder = path.substr(0, slash);
+        name = path.substr(slash + 1);
+    } else {
+        folder = ".";
+    }
+    if (const size_t dot = name.rfind(".physrec"); dot != std::string::npos) {
+        name.resize(dot);
+    }
+    // (replay_start=k: from the run's frame k - its state put there, its pad from row k on - or with script= that script's
+    // pad from there: a new run starting at a spot and state of a recorded one, named name= or <run>.from<k>)
+    const int last = static_cast<int>(g_replay.rows.size()) - 1;
+    const int start = g_options.replay_start < 0 ? 0 : g_options.replay_start > last ? last : g_options.replay_start;
+    g_replay_offset = static_cast<size_t>(start);
+    g_script.erase(g_script.begin(), g_script.begin() + start);
+    if (!g_options.script.empty()) {
+        g_script.clear();
+        if (!load_script(g_options.script)) {
+            return false;
+        }
+        g_replay_scripted = true;
+        if (g_options.name.empty()) {
+            g_options.name = name + ".from" + std::to_string(start);
+        }
+    } else {
+        g_options.name = start > 0 ? name + ".from" + std::to_string(start) + ".orig-replay" : name + ".orig-replay";
+        g_options.tail_frames = 0;
+    }
+    g_script_total = 0;
+    for (const ScriptStep& step : g_script) {
+        g_script_total += step.frames;
+    }
+    g_options.level = g_replay.level;
+    g_options.record = "auto";
+    g_options.out_dir = folder;
+    g_options.settle_frames = g_replay.settle_frames >= 0 ? g_replay.settle_frames : 120;
+    g_replaying = true;
+    logf("replay %s: %zu frames in %s, frame 0 after %d settle updates (the run's: %d), random streams %s", path.c_str(),
+         g_replay.rows.size(), g_replay.level.c_str(), g_options.settle_frames, g_replay.settle_frames,
+         g_options.replay_random ? "put each frame" : "the game's own");
+    return true;
 }
 
 // The handler's control data (THPS3 / THPS4 alike - 0x00498800 / 0x004B35B0 read it; the pointer at handler +0x18):
@@ -561,6 +730,27 @@ std::string now_text(const char* format)
     return text;
 }
 
+// The game type when the run began (THPS3: skate +0x148 - SetGameType 0x00438B70; THPS4: skate +0x514 - 0x004FB320):
+// freeskate / career / ..., or its checksum. The replayer plays a free skate run in free skate with the career's skater.
+std::string game_type_name()
+{
+    const bool t3 = g_game == Game::kThps3;
+    const uintptr_t skate = read<uintptr_t>(t3 ? kT3SkateModule : kT4SkateModule);
+    if (skate == 0) {
+        return "";
+    }
+    const uint32_t type = read<uint32_t>(skate + (t3 ? kT3GameTypeOffset : kT4GameTypeOffset));
+    const auto checksum = reinterpret_cast<ChecksumFn>(t3 ? kT3Checksum : kT4Checksum);
+    for (const char* name : {"freeskate", "career", "singlesession", "parkeditor", "net"}) {
+        if (checksum(name) == type) {
+            return name;
+        }
+    }
+    char text[16];
+    std::snprintf(text, sizeof(text), "0x%08x", type);
+    return text;
+}
+
 void begin_run()
 {
     std::string name = g_options.name;
@@ -601,6 +791,10 @@ void begin_run()
     header += std::string(",\"lock_60\":") + (g_options.lock_60 ? "true" : "false");
     header += ",\"settle_frames\":" + std::to_string(g_options.record == "auto" ? g_options.settle_frames : -1);
     header += ",\"script\":\"" + json_escape(g_options.script) + "\"";
+    header += ",\"game_type\":\"" + game_type_name() + "\"";
+    if (g_replaying) {
+        header += ",\"replay_of\":\"" + json_escape(g_options.replay) + "\"";
+    }
     header +=
         ",\"input\":\"in.buttons: PS2 wire order (0 select,1 L3,2 R3,3 start,4 up,5 right,6 down,7 left,8 L2,9 R2,10 "
         "L1,11 R1,12 triangle,13 circle,14 cross,15 square); in.lx/ly/rx/ry: the control data's stick bytes 0-3\"";
@@ -719,6 +913,9 @@ void note_payload(void* handler)
 
 void inject_script(void* handler)
 {
+    // (replay=: frame 0's pad is not played - the update that makes frame 0 reads the pad before the run, as our
+    // replayer's does: the run's state is put after it. Played so, the original itself parts from a hotkey run at its
+    // first press that the pad's history before frame 0 decides - user_foundry, round PHYS6.)
     if (g_script.empty() || (g_phase != Phase::kRecording && g_phase != Phase::kTail)) {
         return;
     }
@@ -763,6 +960,102 @@ uint32_t __fastcall t4_input(void* skater, void* edx, void* handler)
     g_input_result = result & 0xFFFFU;
     note_payload(handler);
     return result;
+}
+
+// The columns replay= puts on the skater at frame 0 (of the game's .fields: their base and offset).
+constexpr const char* kPutColumns[] = {"pos",   "vel",     "mat",   "t3.disp_mat", "t4.disp_mat", "t3.old_pos",
+                                       "state", "flipped", "goofy", "stat."};
+bool put_column(const std::string& field)
+{
+    for (const char* name : kPutColumns) {
+        const std::string n = name;
+        if (n.back() == '.' ? field.rfind(n, 0) == 0 : field == n) {
+            return true;
+        }
+    }
+    return false;
+}
+bool poke(uintptr_t address, const void* bytes, size_t count)
+{
+    if (address < 0x10000) {
+        return false;
+    }
+    __try {
+        std::memcpy(reinterpret_cast<void*>(address), bytes, count);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void put_replay_state(void* skater, size_t row)
+{
+    std::map<std::string, uintptr_t> bases{{"skater", reinterpret_cast<uintptr_t>(skater)}, {"global", 0}};
+    int put = 0;
+    for (const physrec::Field& field : g_fields.fields) {
+        if (!put_column(field.name)) {
+            continue;
+        }
+        const uintptr_t base = base_address(field.base, bases);
+        if (base == 0) {
+            continue;
+        }
+        const uintptr_t at = base + field.offset;
+        const std::vector<std::string> columns = physrec::columns_of(field);
+        const auto value = [&](size_t i) { return g_replay.value(row, columns[i]); };
+        bool ok = true;
+        switch (field.type) {
+        case FieldType::kF32: {
+            const auto v = static_cast<float>(value(0));
+            ok = poke(at, &v, sizeof(v));
+            break;
+        }
+        case FieldType::kI32: {
+            const auto v = static_cast<int32_t>(value(0));
+            ok = poke(at, &v, sizeof(v));
+            break;
+        }
+        case FieldType::kU8: {
+            const auto v = static_cast<uint8_t>(value(0));
+            ok = poke(at, &v, sizeof(v));
+            break;
+        }
+        case FieldType::kVec3:
+        case FieldType::kVec4:
+            for (size_t i = 0; i < columns.size(); ++i) {
+                const auto v = static_cast<float>(value(i));
+                ok = poke(at + 4 * i, &v, sizeof(v)) && ok;
+            }
+            break;
+        case FieldType::kMat3:
+            for (uintptr_t r = 0; r < 3; ++r) {
+                for (uintptr_t c = 0; c < 3; ++c) {
+                    const auto v = static_cast<float>(value(r * 3 + c));
+                    ok = poke(at + r * 16 + c * 4, &v, sizeof(v)) && ok;
+                }
+            }
+            break;
+        default:
+            continue;
+        }
+        if (ok) {
+            ++put;
+        } else {
+            logf("replay: %s couldn't be written", field.name.c_str());
+        }
+    }
+    logf("replay: frame %zu's state put on the skater (%d fields)", row, put);
+}
+// The run's random streams as its update `row` found them, put before this game's update `row`.
+void put_replay_random(size_t row)
+{
+    if (!g_replay.has("rng.0")) {
+        return;
+    }
+    const std::array<uintptr_t, 6>& words = g_game == Game::kThps3 ? kT3Random : kT4Random;
+    for (size_t i = 0; i < words.size(); ++i) {
+        const auto v = static_cast<uint32_t>(g_replay.value(row, "rng." + std::to_string(i)));
+        poke(words[i], &v, sizeof(v));
+    }
 }
 
 float frame_dt(void* skater)
@@ -819,6 +1112,9 @@ void after_update(void* skater)
             if (g_phase == Phase::kSettle) {
                 g_phase = Phase::kRecording;
             }
+            if (g_replaying) {
+                put_replay_state(skater, g_replay_offset);
+            }
         } else {
             return;
         }
@@ -827,8 +1123,15 @@ void after_update(void* skater)
         write_row(skater);
         g_time += static_cast<double>(frame_dt(skater));
         ++g_frame;
+        const size_t source_row = g_replay_offset + static_cast<size_t>(g_frame);
+        if (g_replaying && g_options.replay_random && source_row < g_replay.rows.size() &&
+            (!g_replay_scripted || g_frame == 1)) {
+            put_replay_random(source_row); // (a scripted pad: only the streams the run's next update found)
+        }
         if (g_phase == Phase::kRecording) {
-            if (!g_script.empty() && g_frame >= g_script_total) {
+            if (g_replaying && !g_replay_scripted && g_frame >= g_script_total) {
+                end_run("the replayed run ended");
+            } else if (!g_script.empty() && g_frame >= g_script_total) {
                 g_phase = Phase::kTail;
                 g_tail = 0;
             } else if (g_options.max_frames > 0 && g_frame >= g_options.max_frames) {
@@ -1104,7 +1407,11 @@ void install()
     if (!load_field_list(g_game == Game::kThps3 ? "thps3.fields" : "thps4.fields")) {
         return;
     }
-    if (!g_options.script.empty() && !load_script(g_options.script)) {
+    if (!g_options.replay.empty()) {
+        if (!load_replay(g_options.replay)) {
+            return;
+        }
+    } else if (!g_options.script.empty() && !load_script(g_options.script)) {
         return;
     }
     bool ok = true;
