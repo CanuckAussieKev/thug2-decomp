@@ -193,6 +193,7 @@ struct PerSkater {
 
 struct State {
     uint32_t career = 0;          // the active career, 0: none
+    uint32_t shown = 0;           // (round CAREERUI2) the career whose menu is up before it begins (PortedCareer_ShowMenu)
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
     // none); (round CAREERRULES) its game's own, and the set in use: its own, or THUG2's ten under its THUG2 Physics rule
@@ -1433,6 +1434,26 @@ void game_quitting()
 
 script::Struct* active_entry() { return state().career != 0U ? career_entry(state().career) : nullptr; }
 
+script::Struct* shown_entry()
+{
+    const State& s = state();
+    if (s.career != 0U) {
+        return career_entry(s.career);
+    }
+    return s.shown != 0U ? career_entry(s.shown) : nullptr;
+}
+
+bool cfunc_show_menu(script::Struct* params, script::Context /*context*/)
+{
+    State& s = state();
+    const uint32_t career = career_param(params);
+    if (career != s.shown) {
+        get_log("ported career: %s", career != 0U ? "its menu is up (its screens' look)" : "its menu is gone");
+    }
+    s.shown = career;
+    return true;
+}
+
 namespace {
 
 const uint32_t kTriggerObjId = name_hash("trigger_obj_id");
@@ -2029,6 +2050,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
         return false;
     }
     State& s = state();
+    s.shown = 0; // (round CAREERUI2: begun - the active career's look from now on)
     if (s.career == career) {
         return true;
     }
@@ -2101,6 +2123,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
 bool cfunc_end(script::Struct* /*params*/, script::Context /*context*/)
 {
     end_active();
+    state().shown = 0; // (round CAREERUI2: THUG2's own screens - the main menu, its CAREER menu - no career's look)
     return true;
 }
 
@@ -3471,6 +3494,7 @@ void register_script_functions()
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},
+        {.name = "PortedCareer_ShowMenu", .function = &cfunc_show_menu}, // (round CAREERUI2)
         {.name = "PortedCareer_CanImportSave", .function = &cfunc_can_import_save}, // (round SAVEIMPORT)
         {.name = "PortedCareer_ImportSave", .function = &cfunc_import_save},
         {.name = "PortedCareer_ResetLevelGoals", .function = &cfunc_reset_level_goals},
