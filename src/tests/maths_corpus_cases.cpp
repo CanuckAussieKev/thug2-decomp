@@ -22,6 +22,7 @@
 #include "base/maths/trig.h"
 #include "base/maths/vec4.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "tests/maths_check_d3dx.h"
 #include "tests/maths_corpus.h"
 
@@ -143,6 +144,8 @@ public:
     {
         corpus_->out(tally, value, input);
     }
+    // (an x87 register's value - base/maths/x87.h - as the double it holds)
+    void put(CorpusTally& tally, maths::X87 value, double input) { corpus_->out(tally, value.value(), input); }
     void put(CorpusTally& tally, const Vec4& v, double input)
     {
         corpus_->outs<float>(tally, std::span<const float>(v.data(), 4), input);

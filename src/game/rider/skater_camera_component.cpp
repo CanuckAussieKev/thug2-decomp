@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include "game/rider/skater_camera_component.h"
 #include "base/core/compiler.h"
 #include "game/rider/physics_control.h"
@@ -97,10 +98,10 @@ bool RiderChaseView::get_look_down()
 // 0x004F9F00
 void RiderChaseView::apply_shake(maths::Vec4* position, const maths::Mat4* orientation)
 {
-    const double left = shake_left_;
-    const double fraction = left / shake_length_;
-    const double across = std::sin(shake_rate_x_ * left * maths::kTwoPi) * shake_amp_x_ * fraction;
-    const double up = std::sin(shake_rate_y_ * left * maths::kTwoPi) * shake_amp_y_ * fraction;
+    const maths::X87 left = shake_left_;
+    const maths::X87 fraction = left / shake_length_;
+    const maths::X87 across = maths::x87fn::sin(shake_rate_x_ * left * maths::kTwoPi) * shake_amp_x_ * fraction;
+    const maths::X87 up = maths::x87fn::sin(shake_rate_y_ * left * maths::kTwoPi) * shake_amp_y_ * fraction;
     const maths::Vec4& row0 = core::at(orientation->row, 0);
     const maths::Vec4& row1 = core::at(orientation->row, 1);
     auto y0 = static_cast<float>(up * row0.y);
@@ -121,7 +122,7 @@ void RiderChaseView::apply_shake(maths::Vec4* position, const maths::Mat4* orien
     position->y = y + y1;
     position->z = z + z1;
     position->w = static_cast<float>(w + (across * row1.w));
-    const double now = shake_left_ - frame_clock::get_slomo_frame_seconds();
+    const maths::X87 now = shake_left_ - frame_clock::get_slomo_frame_seconds();
     shake_left_ = static_cast<float>(now);
     if (now < 0.0) {
         shake_left_ = 0.0F;
@@ -139,10 +140,10 @@ void RiderChaseView::fetch_goal(maths::Vec4* out, bool instant)
     }
     const maths::Vec4 position = skater->at_point();
     if (rate_time_ > 0.0F) {
-        const double left = rate_time_ - static_cast<double>(seconds);
+        const maths::X87 left = rate_time_ - maths::X87(seconds);
         rate_time_ = static_cast<float>(left);
         if (left > 0.0) {
-            rate_scale_ = static_cast<float>((static_cast<double>(seconds) * rate_rise_) + rate_scale_);
+            rate_scale_ = static_cast<float>((maths::X87(seconds) * rate_rise_) + rate_scale_);
         } else {
             rate_time_ = 0.0F;
             rate_scale_ = 1.0F;
@@ -152,16 +153,16 @@ void RiderChaseView::fetch_goal(maths::Vec4* out, bool instant)
     }
     objects::RiderPoseState* state = state_ref_;
     float across = 0.0F;
-    double up = 0.0;
+    maths::X87 up = 0.0;
     bool snap = instant;
     if (vert_air(state)) {
         across = static_cast<float>(
-            frame_blend(static_cast<float>(vert_air_lerp_xz_ * static_cast<double>(rate_scale_)), seconds));
-        up = frame_blend(static_cast<float>(halfpipe_up_blend_ * static_cast<double>(rate_scale_)), seconds);
+            frame_blend(static_cast<float>(vert_air_lerp_xz_ * maths::X87(rate_scale_)), seconds));
+        up = frame_blend(static_cast<float>(halfpipe_up_blend_ * maths::X87(rate_scale_)), seconds);
     } else {
         across =
-            static_cast<float>(frame_blend(static_cast<float>(lerp_xz_ * static_cast<double>(rate_scale_)), seconds));
-        up = frame_blend(static_cast<float>(lerp_y_ * static_cast<double>(rate_scale_)), seconds);
+            static_cast<float>(frame_blend(static_cast<float>(lerp_xz_ * maths::X87(rate_scale_)), seconds));
+        up = frame_blend(static_cast<float>(lerp_y_ * maths::X87(rate_scale_)), seconds);
         state = state_ref_;
         if (state->flag(PoseFlag::kGroundSnapped).on != 0U) {
             up = 1.0;
@@ -177,9 +178,9 @@ void RiderChaseView::fetch_goal(maths::Vec4* out, bool instant)
         const float old_y = target.y;
         const float old_z = target.z;
         target.w = 1.0F;
-        target.x = static_cast<float>(((static_cast<double>(position.x) - target.x) * across) + target.x);
-        target.y = static_cast<float>(((static_cast<double>(position.y) - old_y) * up) + old_y);
-        target.z = static_cast<float>(((static_cast<double>(position.z) - old_z) * across) + old_z);
+        target.x = static_cast<float>(((maths::X87(position.x) - target.x) * across) + target.x);
+        target.y = static_cast<float>(((maths::X87(position.y) - old_y) * up) + old_y);
+        target.z = static_cast<float>(((maths::X87(position.z) - old_z) * across) + old_z);
     }
     *out = target;
 }
@@ -210,20 +211,20 @@ RiderChaseView::ZoomOffsets RiderChaseView::get_zoomed_offsets()
     }
     const FreeLookModule* look_around = free_look_module_;
     if (look_around->turning() && std::bit_cast<uint32_t>(look_around->factor()) != kFloatOneBits) {
-        zoom_target_ = static_cast<float>(static_cast<double>(look_around->factor()) * zoom_target_);
+        zoom_target_ = static_cast<float>(maths::X87(look_around->factor()) * zoom_target_);
     }
-    const double eased = ((static_cast<double>(zoom_target_) - zoom_) * zoom_ease_rate_) + zoom_;
+    const maths::X87 eased = ((maths::X87(zoom_target_) - zoom_) * zoom_ease_rate_) + zoom_;
     zoom_ = static_cast<float>(eased);
-    const double behind = eased * behind_;
+    const maths::X87 behind = eased * behind_;
     *distance = static_cast<float>(behind);
     const float tilt = free_look_module_->lean_angle();
     if (tilt < 0.0F) {
         *distance = static_cast<float>(
-            (((tilt + static_cast<double>(kTiltBias)) * kTiltScale * kTiltRange) + kTiltBase) * behind);
+            (((tilt + maths::X87(kTiltBias)) * kTiltScale * kTiltRange) + kTiltBase) * behind);
     }
     const float above = state_ref_->cur_phase() == 3 ? lip_trick_above_ : above_;
     if (zoom_ < 1.0F) {
-        *height = static_cast<float>(((static_cast<double>(above) - kZoomedHeight) * zoom_) + kZoomedHeight);
+        *height = static_cast<float>(((maths::X87(above) - kZoomedHeight) * zoom_) + kZoomedHeight);
     } else {
         *height = above;
     }

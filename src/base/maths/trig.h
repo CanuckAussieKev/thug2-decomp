@@ -5,6 +5,8 @@
 #include <limits>
 #include <numbers>
 
+#include "base/maths/x87.h"
+
 // The few trigonometry steps the original's x87 code shares between files, in plain C++ (they were inline assembly
 // until stage 7: the results now differ from the x87's in the last bits at most - src/tests/maths_check.cpp measures
 // it). Values the original kept in FPU registers are doubles here; where it stored a float, the result is rounded
@@ -71,6 +73,14 @@ inline void spin_by(double angle, double a, double b, double* rotated_a, double*
 {
     const double sine = std::sin(angle);
     const double cosine = std::cos(angle);
+    *rotated_a = (cosine * a) + (sine * b);
+    *rotated_b = (cosine * b) - (sine * a);
+}
+// (round PHYS9) the same in x87 registers' values (base/maths/x87.h: rounded to 24 bits on a thread at that precision)
+inline void spin_by(X87 angle, X87 a, X87 b, X87* rotated_a, X87* rotated_b)
+{
+    const X87 sine = x87fn::sin(angle);
+    const X87 cosine = x87fn::cos(angle);
     *rotated_a = (cosine * a) + (sine * b);
     *rotated_b = (cosine * b) - (sine * a);
 }

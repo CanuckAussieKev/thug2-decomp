@@ -4,6 +4,7 @@
 // Ghidra functions). The x87 roundings are kept: values the original stores are rounded to float, the ones it keeps
 // on the FPU stack are worked in double.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -114,9 +115,9 @@ KinematicsModule* get_motion(GameEntity* object)
 
 // _ftol2: a 64-bit truncation whose low half is used (the integer indefinite, 2^63 - a NaN, what doesn't fit - gives
 // 0).
-int truncate(double value)
+int truncate(maths::X87 value)
 {
-    if (!(std::fabs(value) < maths::kExactDoubleLimit)) {
+    if (!(maths::x87fn::fabs(value) < maths::kExactDoubleLimit)) {
         return 0;
     }
     return static_cast<int>(static_cast<uint32_t>(static_cast<uint64_t>(static_cast<int64_t>(value))));
@@ -146,7 +147,7 @@ bool PedestrianBrainModule::get_chance(script::Struct* node, uint32_t weight_nam
         return true;
     }
     const int roll = maths::rnd(1000);
-    return static_cast<double>(weight) * kThousand > roll;
+    return maths::X87(weight) * kThousand > roll;
 }
 
 // 0x004ED8A0
@@ -225,9 +226,9 @@ uint32_t PedestrianBrainModule::choose_among_links(int count, bool from_stop) co
                                       .y = next_node_pos_.y - link_pos.y,
                                       .z = next_node_pos_.z - link_pos.z,
                                       .w = next_node_pos_.w - link_pos.w};
-        auto angle = static_cast<double>(maths::read_turn_angle(incoming, outgoing));
+        auto angle = maths::X87(maths::read_turn_angle(incoming, outgoing));
         if (angle > kFullTurnDegrees) {
-            angle -= static_cast<double>(truncate(angle * kInverseFullTurn)) * kFullTurnDegrees;
+            angle -= maths::X87(truncate(angle * kInverseFullTurn)) * kFullTurnDegrees;
         }
         if (angle > best_angle) {
             best_angle = static_cast<float>(angle);
@@ -253,7 +254,7 @@ uint32_t PedestrianBrainModule::choose_among_links(int count, bool from_stop) co
             if (low) {
                 const float probability = script::fetch_float("ped_low_priority_waypoint_probability");
                 const int roll = maths::rnd(100);
-                low = !(static_cast<double>(probability) * kHundred < roll);
+                low = !(maths::X87(probability) * kHundred < roll);
             }
         }
         if (low) {
@@ -300,8 +301,8 @@ gsl::owner<script::Struct*> PedestrianBrainModule::leap_node_params(script::Stru
     int spin = 0;
     if (!to_node && !params->has_bare_flag(kJumpToNextNode)) {
         // Straight up: the take-off speed for the height, and the time up and down.
-        out->push_float(checksums::Name{kJumpSpeed}, static_cast<float>(std::sqrt(static_cast<double>(gravity) * height * kMinusTwo)));
-        const double up = std::sqrt(static_cast<double>(gravity) * height * kMinusTwo);
+        out->push_float(checksums::Name{kJumpSpeed}, static_cast<float>(maths::x87fn::sqrt(maths::X87(gravity) * height * kMinusTwo)));
+        const maths::X87 up = maths::x87fn::sqrt(maths::X87(gravity) * height * kMinusTwo);
         jump_time = static_cast<float>(up + up);
     } else {
         // To the next node: up to its height (and a slop above it) and across to it.
@@ -310,31 +311,31 @@ gsl::owner<script::Struct*> PedestrianBrainModule::leap_node_params(script::Stru
         const float dz = next_node_pos_.z - object->at_point().z;
         const float dx = next_node_pos_.x - object->at_point().x;
         maths::Vec4 across = {.x = dx, .y = 0.0F, .z = dz, .w = dw};
-        if (static_cast<double>(height) + object->at_point().y < next_node_pos_.y) {
-            const double slop = script::fetch_float(kHeightSlop);
-            height = static_cast<float>(slop + (static_cast<double>(next_node_pos_.y) - object->at_point().y));
+        if (maths::X87(height) + object->at_point().y < next_node_pos_.y) {
+            const maths::X87 slop = script::fetch_float(kHeightSlop);
+            height = static_cast<float>(slop + (maths::X87(next_node_pos_.y) - object->at_point().y));
         }
-        const double inverse_gravity = 1.0 / gravity;
-        const double up = std::sqrt(static_cast<double>(height) * inverse_gravity * kMinusTwo);
+        const maths::X87 inverse_gravity = 1.0 / gravity;
+        const maths::X87 up = maths::x87fn::sqrt(maths::X87(height) * inverse_gravity * kMinusTwo);
         auto up_speed = static_cast<float>((height / up) - (up * gravity * kHalf));
         auto across_sqr = static_cast<float>(
-            ((static_cast<double>(across.y) * across.y) + (static_cast<double>(across.z) * across.z)) +
-            (static_cast<double>(across.x) * across.x));
-        const double down = std::sqrt(
-            std::fabs(((static_cast<double>(height) + entity()->at_point().y) - next_node_pos_.y) * inverse_gravity) *
+            ((maths::X87(across.y) * across.y) + (maths::X87(across.z) * across.z)) +
+            (maths::X87(across.x) * across.x));
+        const maths::X87 down = maths::x87fn::sqrt(
+            maths::x87fn::fabs(((maths::X87(height) + entity()->at_point().y) - next_node_pos_.y) * inverse_gravity) *
             2.0);
         jump_time = static_cast<float>(down + up);
         const maths::Vec4& direction = across.make_unit();
-        const double speed_across = std::sqrt(static_cast<double>(across_sqr)) / jump_time;
+        const maths::X87 speed_across = maths::x87fn::sqrt(maths::X87(across_sqr)) / jump_time;
         auto ax = static_cast<float>(speed_across * direction.x);
         auto ay = static_cast<float>(speed_across * direction.y);
         auto az = static_cast<float>(speed_across * direction.z);
-        const double aw = speed_across * direction.w;
-        const auto up_x = static_cast<float>(static_cast<double>(up_speed) * 0.0F);
+        const maths::X87 aw = speed_across * direction.w;
+        const auto up_x = static_cast<float>(maths::X87(up_speed) * 0.0F);
         const float up_z = up_x;
-        const double vx = static_cast<double>(up_x) + ax;
-        const double vy = static_cast<double>(up_speed) + ay;
-        const double vz = static_cast<double>(up_z) + az;
+        const maths::X87 vx = maths::X87(up_x) + ax;
+        const maths::X87 vy = maths::X87(up_speed) + ay;
+        const maths::X87 vz = maths::X87(up_z) + az;
         auto vel_x = static_cast<float>(vx);
         auto vel_y = static_cast<float>(vy);
         auto vel_z = static_cast<float>(vz);
@@ -343,19 +344,19 @@ gsl::owner<script::Struct*> PedestrianBrainModule::leap_node_params(script::Stru
         out->put_vec3(checksums::Name{kHeading}, script::VectorValue{.x = heading.x, .y = heading.y, .z = heading.z, .w = heading.w});
         out->push_float(
             checksums::Name{kJumpSpeed},
-            static_cast<float>(std::sqrt(((static_cast<double>(vel_x) * vel_x) + (static_cast<double>(vel_z) * vel_z)) +
-                                         (static_cast<double>(vel_y) * vel_y))));
+            static_cast<float>(maths::x87fn::sqrt(((maths::X87(vel_x) * vel_x) + (maths::X87(vel_z) * vel_z)) +
+                                         (maths::X87(vel_y) * vel_y))));
         out->push_float(checksums::Name{kLeapDuration}, jump_time);
     }
     // The spin.
     if (params->has_bare_flag(kRandomSpin)) {
-        int half_turns = truncate(jump_time / static_cast<double>(script::fetch_float(kMinSpinTime)));
+        int half_turns = truncate(jump_time / maths::X87(script::fetch_float(kMinSpinTime)));
         half_turns = std::min(half_turns, 4);
         spin = maths::rnd(half_turns + 1) * kHalfTurnDegrees;
     } else {
         float angle = 0.0F;
         if (params->fetch_float(kSpinAngle, &angle, 0)) {
-            spin = truncate(static_cast<double>(angle) + kSpinRound);
+            spin = truncate(maths::X87(angle) + kSpinRound);
         }
     }
     spin = spin < 0 ? -spin : spin;
@@ -396,12 +397,12 @@ gsl::owner<script::Struct*> PedestrianBrainModule::leap_node_params(script::Stru
         flag_bits_ |= kPedFlagVertRotating;
         const maths::Vec4 up = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
         auto angle = static_cast<float>(maths::read_turn_angle(core::at(saved_matrix_.row, 2), up));
-        vert_rotation_target_ = static_cast<float>(static_cast<double>(script::fetch_float(kSpineSlop)) + angle);
+        vert_rotation_target_ = static_cast<float>(maths::X87(script::fetch_float(kSpineSlop)) + angle);
     }
     if ((flag_bits_ & (kPedFlagSpinning | kPedFlagVertRotating)) != 0U) {
         jump_matrix_ = saved_matrix_;
         spin_elapsed_ = 0.0F;
-        spin_time_ = static_cast<float>(static_cast<double>(script::fetch_float(kVertTimeSlop)) * jump_time);
+        spin_time_ = static_cast<float>(maths::X87(script::fetch_float(kVertTimeSlop)) * jump_time);
     }
     if (params->has_bare_flag(kJumpToNextNode)) {
         out->push_float(checksums::Name{kLandHeight}, next_node_pos_.y);
@@ -416,17 +417,17 @@ void PedestrianBrainModule::lip_trick_update()
     core::at(matrix.row, 2) = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
     const maths::Vec4& up = up_dir_.make_unit();
     // Across: up x (0, 1, 0), normalised (x and z kept as floats too).
-    auto zero = static_cast<float>(static_cast<double>(up.y) * 0.0F);
+    auto zero = static_cast<float>(maths::X87(up.y) * 0.0F);
     const float up_x = up.x;
     const float up_z = up.z;
-    double sx = static_cast<double>(zero) - up_z;
-    double sy = (static_cast<double>(up_z) * 0.0F) - (static_cast<double>(up_x) * 0.0F);
-    double sz = static_cast<double>(up_x) - zero;
+    maths::X87 sx = maths::X87(zero) - up_z;
+    maths::X87 sy = (maths::X87(up_z) * 0.0F) - (maths::X87(up_x) * 0.0F);
+    maths::X87 sz = maths::X87(up_x) - zero;
     auto side_x = static_cast<float>(sx);
     auto side_z = static_cast<float>(sz);
-    const double length = std::sqrt(((sz * sz) + (sy * sy)) + (sx * sx));
+    const maths::X87 length = maths::x87fn::sqrt(((sz * sz) + (sy * sy)) + (sx * sx));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         sx *= inverse;
         side_x = static_cast<float>(sx);
         sy *= inverse;
@@ -437,13 +438,13 @@ void PedestrianBrainModule::lip_trick_update()
              0) = {.x = static_cast<float>(sx), .y = static_cast<float>(sy), .z = static_cast<float>(sz), .w = 0.0F};
     // Up: (0, 1, 0) x across, normalised.
     auto zero_y = static_cast<float>(sy * 0.0F);
-    double axis_a = static_cast<double>(side_z) - zero_y;
-    double axis_b = (static_cast<double>(side_x) * 0.0F) - (static_cast<double>(side_z) * 0.0F);
-    const double axis_c = static_cast<double>(zero_y) - side_x;
+    maths::X87 axis_a = maths::X87(side_z) - zero_y;
+    maths::X87 axis_b = (maths::X87(side_x) * 0.0F) - (maths::X87(side_z) * 0.0F);
+    const maths::X87 axis_c = maths::X87(zero_y) - side_x;
     auto up_row_z = static_cast<float>(axis_c);
-    const double length2 = std::sqrt(((axis_c * up_row_z) + (axis_b * axis_b)) + (axis_a * axis_a));
+    const maths::X87 length2 = maths::x87fn::sqrt(((axis_c * up_row_z) + (axis_b * axis_b)) + (axis_a * axis_a));
     if (length2 > 0.0) {
-        const double inverse = 1.0 / length2;
+        const maths::X87 inverse = 1.0 / length2;
         axis_a *= inverse;
         axis_b *= inverse;
         up_row_z = static_cast<float>(up_row_z * inverse);
@@ -542,8 +543,8 @@ void PedestrianBrainModule::grab_trick(script::Struct* node, bool vert)
         const bool jumping = (get_motion(entity())->motion_flags() & 0x100) != 0;
         if (!jumping) {
             const float speed = script::fetch_float(kJumpSpeedGlobal);
-            const double gravity = script::fetch_float(kLeapGravity);
-            const double time = std::sqrt(static_cast<double>(speed) * speed / (gravity * gravity));
+            const maths::X87 gravity = script::fetch_float(kLeapGravity);
+            const maths::X87 time = maths::x87fn::sqrt(maths::X87(speed) * speed / (gravity * gravity));
             params->put_int(checksums::Name{kLeapDuration}, truncate(time + time));
         }
         params->put_int(checksums::Name{kIsJumping}, jumping ? 1 : 0);
@@ -739,10 +740,10 @@ bool PedestrianBrainModule::ped_init_path(script::Struct* /*params*/, script::Sc
     float dy = next_node_pos_.y - node_pos_.y;
     float dz = next_node_pos_.z - node_pos_.z;
     float const dw = next_node_pos_.w - node_pos_.w;
-    const double length =
-        std::sqrt(((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx));
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(dz) * dz) + (maths::X87(dy) * dy)) + (maths::X87(dx) * dx));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         dx = static_cast<float>(dx * inverse);
         dy = static_cast<float>(dy * inverse);
         dz = static_cast<float>(dz * inverse);
@@ -778,38 +779,38 @@ bool PedestrianBrainModule::ped_get_jump_to_next_node(script::Struct* params, sc
     float dy = next_node_pos_.y - at.y;
     float dz = next_node_pos_.z - at.z;
     float const dw = next_node_pos_.w - at.w;
-    const double rise = std::sqrt(static_cast<double>(height) / gravity * kMinusTwo);
+    const maths::X87 rise = maths::x87fn::sqrt(maths::X87(height) / gravity * kMinusTwo);
     auto time = static_cast<float>(rise + rise);
-    auto up_speed = static_cast<float>(std::sqrt(static_cast<double>(gravity) * height * kMinusTwo));
+    auto up_speed = static_cast<float>(maths::x87fn::sqrt(maths::X87(gravity) * height * kMinusTwo));
     auto distance = static_cast<float>(
-        std::sqrt(((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx)));
-    const double across = script::fetch_float(kJumpSpeedScale) * (static_cast<double>(distance) * kHalf);
+        maths::x87fn::sqrt(((maths::X87(dz) * dz) + (maths::X87(dy) * dy)) + (maths::X87(dx) * dx)));
+    const maths::X87 across = script::fetch_float(kJumpSpeedScale) * (maths::X87(distance) * kHalf);
     if (distance > 0.0F) {
-        const double inverse = 1.0 / distance;
+        const maths::X87 inverse = 1.0 / distance;
         dx = static_cast<float>(dx * inverse);
         dy = static_cast<float>(dy * inverse);
         dz = static_cast<float>(dz * inverse);
     }
-    const double speed_across = across / time;
+    const maths::X87 speed_across = across / time;
     auto ax = static_cast<float>(speed_across * dx);
     auto ay = static_cast<float>(speed_across * dy);
     auto az = static_cast<float>(speed_across * dz);
     auto aw = static_cast<float>(speed_across * dw);
-    auto up_x = static_cast<float>(static_cast<double>(up_speed) * 0.0F);
-    const double sx = static_cast<double>(up_x) + ax;
-    const double sy_exact = static_cast<double>(up_speed) + ay;
-    const double sz_exact = static_cast<double>(up_x) + az;
+    auto up_x = static_cast<float>(maths::X87(up_speed) * 0.0F);
+    const maths::X87 sx = maths::X87(up_x) + ax;
+    const maths::X87 sy_exact = maths::X87(up_speed) + ay;
+    const maths::X87 sz_exact = maths::X87(up_x) + az;
     auto sy = static_cast<float>(sy_exact);
     auto sz = static_cast<float>(sz_exact);
     // (the speed from the sums as they are; the heading from the stored y and z)
-    auto speed = static_cast<float>(std::sqrt(((sz_exact * sz_exact) + (sy_exact * sy_exact)) + (sx * sx)));
-    auto sw = static_cast<float>(static_cast<double>(up_speed) + aw);
-    const double length = std::sqrt(((static_cast<double>(sz) * sz) + (static_cast<double>(sy) * sy)) + (sx * sx));
-    double hx = sx;
-    double hy = sy;
+    auto speed = static_cast<float>(maths::x87fn::sqrt(((sz_exact * sz_exact) + (sy_exact * sy_exact)) + (sx * sx)));
+    auto sw = static_cast<float>(maths::X87(up_speed) + aw);
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(sz) * sz) + (maths::X87(sy) * sy)) + (sx * sx));
+    maths::X87 hx = sx;
+    maths::X87 hy = sy;
     float hz = sz;
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         hx = sx * inverse;
         hy = sy * inverse;
         hz = static_cast<float>(sz * inverse);

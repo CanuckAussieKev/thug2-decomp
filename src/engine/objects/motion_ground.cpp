@@ -1,6 +1,7 @@
 // The motion component (GameObjects::KinematicsModule, motion.h): jumping, sticking to the ground, and moving to points
 // (Obj_MoveTo*, Obj_MoveForward / Left, obj_skip_to_restart).
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 #include <array>
@@ -24,7 +25,7 @@ namespace objects {
 using namespace motion_detail;
 
 namespace {
-constexpr double kStepDistance = 2.0;
+constexpr maths::X87 kStepDistance = 2.0;
 constexpr float kHalf = 0.5F;
 constexpr float kTwo = 2.0F;
 
@@ -50,22 +51,22 @@ maths::Vec4 vertex_position3(render::HitMesh* object, int vertex) { return objec
 // 0x00425CB0
 bool get_ground_hit(std::array<maths::Vec4, 3>& triangle, const maths::Vec4* end, const maths::Vec4* start, maths::Vec4* out)
 {
-    const maths::Vec4 along = {.x = static_cast<float>(static_cast<double>(end->x) - start->x),
-                               .y = static_cast<float>(static_cast<double>(end->y) - start->y),
-                               .z = static_cast<float>(static_cast<double>(end->z) - start->z),
-                               .w = static_cast<float>(static_cast<double>(end->w) - start->w)};
+    const maths::Vec4 along = {.x = static_cast<float>(maths::X87(end->x) - start->x),
+                               .y = static_cast<float>(maths::X87(end->y) - start->y),
+                               .z = static_cast<float>(maths::X87(end->z) - start->z),
+                               .w = static_cast<float>(maths::X87(end->w) - start->w)};
     float hit_distance = 0.0F;
     if (render::ray_hits_triangle(*start, along, std::get<0>(triangle), std::get<1>(triangle), std::get<2>(triangle),
                                   &hit_distance)) {
         // (x through the unrounded product, the others rounded first)
-        const double x = static_cast<double>(along.x) * hit_distance;
-        auto y = static_cast<float>(static_cast<double>(along.y) * hit_distance);
-        auto z = static_cast<float>(static_cast<double>(along.z) * hit_distance);
-        auto w = static_cast<float>(static_cast<double>(along.w) * hit_distance);
-        out->z = static_cast<float>(static_cast<double>(z) + start->z);
-        out->w = static_cast<float>(static_cast<double>(w) + start->w);
+        const maths::X87 x = maths::X87(along.x) * hit_distance;
+        auto y = static_cast<float>(maths::X87(along.y) * hit_distance);
+        auto z = static_cast<float>(maths::X87(along.z) * hit_distance);
+        auto w = static_cast<float>(maths::X87(along.w) * hit_distance);
+        out->z = static_cast<float>(maths::X87(z) + start->z);
+        out->w = static_cast<float>(maths::X87(w) + start->w);
         out->x = static_cast<float>(x + start->x);
-        out->y = static_cast<float>(static_cast<double>(y) + start->y);
+        out->y = static_cast<float>(maths::X87(y) + start->y);
         return true;
     }
     render::ProbeRay feeler;
@@ -91,20 +92,20 @@ void KinematicsModule::update_jump()
     float x = pos.x;
     float z = pos.z;
     float w = pos.w;
-    const double fall = static_cast<double>(jump_.gravity) * step_seconds_;
-    const double rise = (static_cast<double>(jump_.speed) * step_seconds_) + (fall * step_seconds_ * 0.5);
+    const maths::X87 fall = maths::X87(jump_.gravity) * step_seconds_;
+    const maths::X87 rise = (maths::X87(jump_.speed) * step_seconds_) + (fall * step_seconds_ * 0.5);
     if (jump_.has_heading) {
         // (along the heading at the start's speed: x and z through rounded products, w through an unrounded one)
         const float frame = step_seconds_;
-        const double speed = jump_.start_speed;
-        const double along_w = speed * jump_.direction.w * frame;
+        const maths::X87 speed = jump_.start_speed;
+        const maths::X87 along_w = speed * jump_.direction.w * frame;
         auto along_z = static_cast<float>(speed * jump_.direction.z);
         auto along_x = static_cast<float>(speed * jump_.direction.x);
-        x = static_cast<float>((static_cast<double>(along_x) * frame) + x);
-        z = static_cast<float>(static_cast<double>(z) + (static_cast<double>(along_z) * frame));
-        w = static_cast<float>(static_cast<double>(w) + along_w);
+        x = static_cast<float>((maths::X87(along_x) * frame) + x);
+        z = static_cast<float>(maths::X87(z) + (maths::X87(along_z) * frame));
+        w = static_cast<float>(maths::X87(w) + along_w);
     }
-    auto y = static_cast<float>(static_cast<double>(pos.y) + rise);
+    auto y = static_cast<float>(maths::X87(pos.y) + rise);
     jump_.speed = static_cast<float>(fall + jump_.speed);
     if (rise < 0.0) {
         // (coming down: landed at land_height, or on whatever is below)
@@ -115,11 +116,11 @@ void KinematicsModule::update_jump()
             }
         } else {
             render::ProbeRay feeler;
-            auto above = static_cast<float>(static_cast<double>(w) + 1.0F);
+            auto above = static_cast<float>(maths::X87(w) + 1.0F);
             feeler.line().start = {
-                .x = x, .y = static_cast<float>(static_cast<double>(y) + jump_.col_above), .z = z, .w = above};
+                .x = x, .y = static_cast<float>(maths::X87(y) + jump_.col_above), .z = z, .w = above};
             feeler.line().end = {
-                .x = x, .y = static_cast<float>(static_cast<double>(y) + -jump_.col_below), .z = z, .w = above};
+                .x = x, .y = static_cast<float>(maths::X87(y) + -jump_.col_below), .z = z, .w = above};
             if (feeler.get_hit_shape(true, false) != 0) {
                 motion_flags_ &= ~kMotionJumping;
             }
@@ -140,21 +141,21 @@ bool KinematicsModule::stick_to_ground()
         // The right axis from up and at, then the ground under it: the height to make up (Update eases it in).
         const maths::Vec4& up = core::at(matrix.row, 1);
         const maths::Vec4& at = core::at(matrix.row, 2);
-        auto right_x = static_cast<float>((static_cast<double>(at.z) * up.y) - (static_cast<double>(at.y) * up.z));
-        auto right_y = static_cast<float>((static_cast<double>(up.z) * at.x) - (static_cast<double>(at.z) * up.x));
-        auto right_z = static_cast<float>((static_cast<double>(at.y) * up.x) - (static_cast<double>(up.y) * at.x));
+        auto right_x = static_cast<float>((maths::X87(at.z) * up.y) - (maths::X87(at.y) * up.z));
+        auto right_y = static_cast<float>((maths::X87(up.z) * at.x) - (maths::X87(at.z) * up.x));
+        auto right_z = static_cast<float>((maths::X87(at.y) * up.x) - (maths::X87(up.y) * at.x));
         core::at(matrix.row, 0) = {.x = right_x, .y = right_y, .z = right_z, .w = 0.0F};
         core::at(matrix.row, 0).make_unit();
-        auto above = static_cast<float>(std::fabs(static_cast<double>(ground_.above)) * maths::kInchesPerFoot);
-        const float below = -static_cast<float>(std::fabs(static_cast<double>(ground_.below)) * 12.0F);
-        auto w = static_cast<float>(static_cast<double>(pos.w) + 1.0F);
-        const maths::Vec4 start = {.x = pos.x, .y = static_cast<float>(static_cast<double>(above) + pos.y), .z = pos.z, .w = w};
-        const maths::Vec4 end = {.x = pos.x, .y = static_cast<float>(static_cast<double>(below) + pos.y), .z = pos.z, .w = w};
+        auto above = static_cast<float>(maths::x87fn::fabs(maths::X87(ground_.above)) * maths::kInchesPerFoot);
+        const float below = -static_cast<float>(maths::x87fn::fabs(maths::X87(ground_.below)) * 12.0F);
+        auto w = static_cast<float>(maths::X87(pos.w) + 1.0F);
+        const maths::Vec4 start = {.x = pos.x, .y = static_cast<float>(maths::X87(above) + pos.y), .z = pos.z, .w = w};
+        const maths::Vec4 end = {.x = pos.x, .y = static_cast<float>(maths::X87(below) + pos.y), .z = pos.z, .w = w};
         maths::Vec4 hit;
         if (!get_ground_hit(ground_.triangle, &end, &start, &hit)) {
             return false;
         }
-        ground_offset_ = static_cast<float>(static_cast<double>(hit.y) - pos.y);
+        ground_offset_ = static_cast<float>(maths::X87(hit.y) - pos.y);
         return true;
     }
 
@@ -166,23 +167,23 @@ bool KinematicsModule::stick_to_ground()
     maths::Vec4& at = core::at(matrix.row, 2);
     up = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
     {
-        auto z = static_cast<float>((static_cast<double>(up.x) * at.y) - (static_cast<double>(up.y) * at.x));
-        auto y = static_cast<float>((static_cast<double>(up.z) * at.x) - (static_cast<double>(up.x) * at.z));
-        auto x = static_cast<float>((static_cast<double>(at.z) * up.y) - (static_cast<double>(at.y) * up.z));
+        auto z = static_cast<float>((maths::X87(up.x) * at.y) - (maths::X87(up.y) * at.x));
+        auto y = static_cast<float>((maths::X87(up.z) * at.x) - (maths::X87(up.x) * at.z));
+        auto x = static_cast<float>((maths::X87(at.z) * up.y) - (maths::X87(at.y) * up.z));
         right = {.x = x, .y = y, .z = z, .w = 0.0F};
         right.make_unit();
     }
     const std::array<float, 4> ahead = {
-        {static_cast<float>(static_cast<double>(at.x) * 72.0F), static_cast<float>(static_cast<double>(at.y) * 72.0F),
-         static_cast<float>(static_cast<double>(at.z) * 72.0F), static_cast<float>(static_cast<double>(at.w) * 72.0F)}};
-    const std::array<float, 4> side = {{static_cast<float>(static_cast<double>(right.x) * 30.0F),
-                                        static_cast<float>(static_cast<double>(right.y) * 30.0F),
-                                        static_cast<float>(static_cast<double>(right.z) * 30.0F),
-                                        static_cast<float>(static_cast<double>(right.w) * 30.0F)}};
-    auto move = [&pos](const std::array<float, 4>& by, double scale) {
+        {static_cast<float>(maths::X87(at.x) * 72.0F), static_cast<float>(maths::X87(at.y) * 72.0F),
+         static_cast<float>(maths::X87(at.z) * 72.0F), static_cast<float>(maths::X87(at.w) * 72.0F)}};
+    const std::array<float, 4> side = {{static_cast<float>(maths::X87(right.x) * 30.0F),
+                                        static_cast<float>(maths::X87(right.y) * 30.0F),
+                                        static_cast<float>(maths::X87(right.z) * 30.0F),
+                                        static_cast<float>(maths::X87(right.w) * 30.0F)}};
+    auto move = [&pos](const std::array<float, 4>& by, maths::X87 scale) {
         auto& position = pos;
         for (int i = 0; i < 4; ++i) {
-            position[i] = static_cast<float>(static_cast<double>(position[i]) + (core::at(by, i) * scale));
+            position[i] = static_cast<float>(maths::X87(position[i]) + (core::at(by, i) * scale));
         }
     };
     // (a feeler from DistAbove over the position to DistBelow under it, feet; the products unrounded)
@@ -192,12 +193,12 @@ bool KinematicsModule::stick_to_ground()
         const float z = pos.z;
         const float w = pos.w;
         *start = {.x = x,
-                  .y = static_cast<float>((static_cast<double>(ground_.above) * maths::kInchesPerFoot) + y),
+                  .y = static_cast<float>((maths::X87(ground_.above) * maths::kInchesPerFoot) + y),
                   .z = z,
                   .w = w};
         *end = {.x = x,
-                .y = static_cast<float>(static_cast<double>(y) -
-                                        (static_cast<double>(ground_.below) * maths::kInchesPerFoot)),
+                .y = static_cast<float>(maths::X87(y) -
+                                        (maths::X87(ground_.below) * maths::kInchesPerFoot)),
                 .z = z,
                 .w = w};
     };
@@ -216,10 +217,10 @@ bool KinematicsModule::stick_to_ground()
     if (get_ground_hit(core::at(ground_.triangles, 1), &end, &start, &back_left)) {
         hit_left = true;
         if (hit_right) {
-            right = {.x = static_cast<float>(static_cast<double>(back_right.x) - back_left.x),
-                     .y = static_cast<float>(static_cast<double>(back_right.y) - back_left.y),
-                     .z = static_cast<float>(static_cast<double>(back_right.z) - back_left.z),
-                     .w = static_cast<float>(static_cast<double>(back_right.w) - back_left.w)};
+            right = {.x = static_cast<float>(maths::X87(back_right.x) - back_left.x),
+                     .y = static_cast<float>(maths::X87(back_right.y) - back_left.y),
+                     .z = static_cast<float>(maths::X87(back_right.z) - back_left.z),
+                     .w = static_cast<float>(maths::X87(back_right.w) - back_left.w)};
             right.make_unit();
         }
     }
@@ -232,10 +233,10 @@ bool KinematicsModule::stick_to_ground()
     }
     // The height: half way between the back's middle and the front; at: towards the front from the back's
     // middle, half way from the old at; up: at x right.
-    pos.y = static_cast<float>(static_cast<double>(back_left.y) + back_right.y);
-    pos.y = static_cast<float>(static_cast<double>(pos.y) * kHalf);
-    pos.y = static_cast<float>(static_cast<double>(front.y) + pos.y);
-    pos.y = static_cast<float>(static_cast<double>(pos.y) * kHalf);
+    pos.y = static_cast<float>(maths::X87(back_left.y) + back_right.y);
+    pos.y = static_cast<float>(maths::X87(pos.y) * kHalf);
+    pos.y = static_cast<float>(maths::X87(front.y) + pos.y);
+    pos.y = static_cast<float>(maths::X87(pos.y) * kHalf);
     maths::Vec4 back = back_right + back_left;
     back /= kTwo;
     back -= front;
@@ -253,18 +254,18 @@ bool KinematicsModule::move_to(script::Struct* params, script::Script* /*script*
 {
     move_.target = target;
     const maths::Vec4& pos = entity()->at_point();
-    const double dx = static_cast<double>(move_.target.x) - pos.x;
-    const double dy = static_cast<double>(move_.target.y) - pos.y;
-    const double dz = static_cast<double>(move_.target.z) - pos.z;
+    const maths::X87 dx = maths::X87(move_.target.x) - pos.x;
+    const maths::X87 dy = maths::X87(move_.target.y) - pos.y;
+    const maths::X87 dz = maths::X87(move_.target.z) - pos.z;
     move_.acceleration = 0.0F;
-    move_.distance = static_cast<float>(std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx)));
+    move_.distance = static_cast<float>(maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx)));
     move_start_ = pos;
     move_.done = 0.0F;
     move_.arrive_node = 0;
     motion_flags_ = (motion_flags_ & ~kMotionFollowingPath) | kMotionMoving;
     float time = target.x; // (the original reads `time` into the target's x argument)
     if (params->fetch_float(kTime, &time, 0)) {
-        move_speed_ = static_cast<float>(static_cast<double>(move_.distance) / time);
+        move_speed_ = static_cast<float>(maths::X87(move_.distance) / time);
         return false;
     }
     float speed = 0.0F;
@@ -286,14 +287,14 @@ bool KinematicsModule::move_to(script::Struct* params, script::Script* /*script*
         units = 0;
     }
     params->fetch_float(kAcceleration, &move_.acceleration, 0);
-    double inches = speed; // (kept unrounded)
+    maths::X87 inches = speed; // (kept unrounded)
     if (units == 2) {
         inches = inches * kInchesPerMile * kHoursPerSecond;
         move_.acceleration =
-            static_cast<float>(static_cast<double>(move_.acceleration) * kInchesPerMile * kHoursPerSecond);
+            static_cast<float>(maths::X87(move_.acceleration) * kInchesPerMile * kHoursPerSecond);
     } else if (units == 1) {
         inches = inches * maths::kInchesPerFoot;
-        move_.acceleration = static_cast<float>(static_cast<double>(move_.acceleration) * maths::kInchesPerFoot);
+        move_.acceleration = static_cast<float>(maths::X87(move_.acceleration) * maths::kInchesPerFoot);
     }
     if (move_.acceleration == 0.0F) {
         move_speed_ = static_cast<float>(inches);
@@ -367,13 +368,13 @@ void KinematicsModule::move_along(script::Struct* params, script::Script* script
     float distance = 0.0F;
     params->fetch_float(kDist, &distance, 0);
     const maths::Vec4& pos = entity()->at_point();
-    const double w = static_cast<double>(distance) * direction.w;
-    auto z = static_cast<float>(static_cast<double>(distance) * direction.z);
-    auto y = static_cast<float>(static_cast<double>(distance) * direction.y);
-    auto x = static_cast<float>(static_cast<double>(distance) * direction.x);
-    const maths::Vec4 target = {.x = static_cast<float>(static_cast<double>(x) + pos.x),
-                                .y = static_cast<float>(static_cast<double>(y) + pos.y),
-                                .z = static_cast<float>(static_cast<double>(z) + pos.z), .w = static_cast<float>(w + pos.w)};
+    const maths::X87 w = maths::X87(distance) * direction.w;
+    auto z = static_cast<float>(maths::X87(distance) * direction.z);
+    auto y = static_cast<float>(maths::X87(distance) * direction.y);
+    auto x = static_cast<float>(maths::X87(distance) * direction.x);
+    const maths::Vec4 target = {.x = static_cast<float>(maths::X87(x) + pos.x),
+                                .y = static_cast<float>(maths::X87(y) + pos.y),
+                                .z = static_cast<float>(maths::X87(z) + pos.z), .w = static_cast<float>(w + pos.w)};
     move_to(params, script, target, 0);
 }
 

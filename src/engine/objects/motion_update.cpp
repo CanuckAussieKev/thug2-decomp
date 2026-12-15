@@ -1,6 +1,7 @@
 // The motion component (GameObjects::KinematicsModule, motion.h): its update, moving to points, following paths of nodes and
 // following a leader's trail.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 #include <array>
@@ -32,7 +33,7 @@ namespace objects {
 using namespace motion_detail;
 
 namespace {
-constexpr double kHalf = 0.5;
+constexpr maths::X87 kHalf = 0.5;
 constexpr uint32_t kMaxPlayerIdent = 15;
 
 constexpr uint32_t kSpawnObjScript = 0x3AEFE377;  // SpawnObjScript
@@ -51,17 +52,17 @@ constexpr uint32_t kPedLogic = 0x6EFDDFB8;        // the pedlogic component
 void set_step_velocity(GameEntity* object, std::span<const float, 4> back, float frame_time)
 {
     const maths::Vec4& pos = object->at_point();
-    const double x = static_cast<double>(core::at(back, 0)) + pos.x;
-    auto y = static_cast<float>(static_cast<double>(core::at(back, 1)) + pos.y);
-    auto z = static_cast<float>(static_cast<double>(core::at(back, 2)) + pos.z);
-    auto w = static_cast<float>(static_cast<double>(core::at(back, 3)) + pos.w);
-    const double inverse = 1.0 / static_cast<double>(frame_time);
+    const maths::X87 x = maths::X87(core::at(back, 0)) + pos.x;
+    auto y = static_cast<float>(maths::X87(core::at(back, 1)) + pos.y);
+    auto z = static_cast<float>(maths::X87(core::at(back, 2)) + pos.z);
+    auto w = static_cast<float>(maths::X87(core::at(back, 3)) + pos.w);
+    const maths::X87 inverse = 1.0 / maths::X87(frame_time);
     auto rounded = static_cast<float>(inverse);
     maths::Vec4& vel = object->vel();
-    vel.z = static_cast<float>(static_cast<double>(z) * rounded);
-    vel.w = static_cast<float>(static_cast<double>(w) * rounded);
+    vel.z = static_cast<float>(maths::X87(z) * rounded);
+    vel.w = static_cast<float>(maths::X87(w) * rounded);
     vel.x = static_cast<float>(x * inverse);
-    vel.y = static_cast<float>(static_cast<double>(y) * rounded);
+    vel.y = static_cast<float>(maths::X87(y) * rounded);
 }
 
 // Minus the object's position (the start of a step).
@@ -136,7 +137,7 @@ void KinematicsModule::tick_frame()
         }
     }
     // The ground offset (Obj_StickToGround's height to make up), eased in.
-    if (!(std::fabs(ground_offset_) > 0.0F)) {
+    if (!(maths::x87fn::fabs(ground_offset_) > 0.0F)) {
         ground_speed_ = 0.0F;
     } else {
         const bool up = ground_offset_ > 0.0F;
@@ -144,7 +145,7 @@ void KinematicsModule::tick_frame()
         if (up != (ground_speed_ > 0.0F)) {
             ground_speed_ = 0.0F;
         }
-        const double change = static_cast<double>(acceleration) * step_seconds_;
+        const maths::X87 change = maths::X87(acceleration) * step_seconds_;
         auto step = static_cast<float>(((kHalf * change) + ground_speed_) * step_seconds_);
         ground_speed_ = static_cast<float>(change + ground_speed_);
         // (past the offset: the rest of it, and no more speed; a NaN step goes as it is)
@@ -152,8 +153,8 @@ void KinematicsModule::tick_frame()
             ground_speed_ = 0.0F;
             step = ground_offset_;
         }
-        entity()->at_point().y = static_cast<float>(static_cast<double>(step) + entity()->at_point().y);
-        ground_offset_ = static_cast<float>(static_cast<double>(ground_offset_) - step);
+        entity()->at_point().y = static_cast<float>(maths::X87(step) + entity()->at_point().y);
+        ground_offset_ = static_cast<float>(maths::X87(ground_offset_) - step);
     }
     if (entity()->ident() > kMaxPlayerIdent) {
         entity()->display_matrix() = entity()->basis_frame();
@@ -166,14 +167,14 @@ bool KinematicsModule::update_move_to()
     std::array<float, 4> back{};
     get_back(entity(), back);
     if (!(move_.acceleration == 0.0F)) {
-        const double speed = (frame_clock::get_slomo_frame_seconds() * 60.0 * move_.acceleration) + move_speed_;
+        const maths::X87 speed = (frame_clock::get_slomo_frame_seconds() * 60.0 * move_.acceleration) + move_speed_;
         move_speed_ = static_cast<float>(speed);
         if (speed >= move_.max_speed) { // (not with a NaN)
             move_speed_ = move_.max_speed;
             move_.acceleration = 0.0F;
         }
     }
-    const double done = (static_cast<double>(move_speed_) * step_seconds_) + move_.done;
+    const maths::X87 done = (maths::X87(move_speed_) * step_seconds_) + move_.done;
     move_.done = static_cast<float>(done);
     maths::Vec4& pos = entity()->at_point();
     if (done >= move_.distance) {
@@ -185,18 +186,18 @@ bool KinematicsModule::update_move_to()
         return true;
     }
     // (the fraction of the way rounded to a float; x and y through rounded products, z through an unrounded one)
-    const double dx = static_cast<double>(move_.target.x) - move_start_.x;
-    const double dy = static_cast<double>(move_.target.y) - move_start_.y;
-    auto dz = static_cast<float>(static_cast<double>(move_.target.z) - move_start_.z);
-    auto dw = static_cast<float>(static_cast<double>(move_.target.w) - move_start_.w);
+    const maths::X87 dx = maths::X87(move_.target.x) - move_start_.x;
+    const maths::X87 dy = maths::X87(move_.target.y) - move_start_.y;
+    auto dz = static_cast<float>(maths::X87(move_.target.z) - move_start_.z);
+    auto dw = static_cast<float>(maths::X87(move_.target.w) - move_start_.w);
     auto fraction = static_cast<float>(done / move_.distance);
     auto x = static_cast<float>(dx * fraction);
     auto y = static_cast<float>(dy * fraction);
-    auto w = static_cast<float>(static_cast<double>(dw) * fraction);
-    pos.z = static_cast<float>((static_cast<double>(dz) * fraction) + move_start_.z);
-    pos.w = static_cast<float>(static_cast<double>(w) + move_start_.w);
-    pos.x = static_cast<float>(static_cast<double>(x) + move_start_.x);
-    pos.y = static_cast<float>(static_cast<double>(y) + move_start_.y);
+    auto w = static_cast<float>(maths::X87(dw) * fraction);
+    pos.z = static_cast<float>((maths::X87(dz) * fraction) + move_start_.z);
+    pos.w = static_cast<float>(maths::X87(w) + move_start_.w);
+    pos.x = static_cast<float>(maths::X87(x) + move_start_.x);
+    pos.y = static_cast<float>(maths::X87(y) + move_start_.y);
     set_step_velocity(entity(), back, step_seconds_);
     return false;
 }
@@ -214,7 +215,7 @@ void KinematicsModule::update_path()
         maths::Mat4& matrix = entity()->basis_frame();
         const maths::Vec4* along =
             ((motion_flags2_ & kMotion2NoPathHeading) != 0U) ? nullptr : &core::at(matrix.row, 2);
-        if (path_follower_->tick_frame(static_cast<float>(static_cast<double>(step_seconds_) * path_.speed), along)) {
+        if (path_follower_->tick_frame(static_cast<float>(maths::X87(step_seconds_) * path_.speed), along)) {
             motion_flags_ &= ~kMotionFollowingPath;
             path_.speed = 0.0F;
         }
@@ -323,14 +324,14 @@ GameEntity* KinematicsModule::get_next_obj_on_path(float range)
         const maths::Vec4& at = core::at(entity()->basis_frame().row, 2);
         const maths::Vec4& other_at = core::at(other->basis_frame().row, 2);
         // (facing the same way, and ahead)
-        const double facing = ((static_cast<double>(at.z) * other_at.z) + (static_cast<double>(at.y) * other_at.y)) +
-                              (static_cast<double>(at.x) * other_at.x);
+        const maths::X87 facing = ((maths::X87(at.z) * other_at.z) + (maths::X87(at.y) * other_at.y)) +
+                              (maths::X87(at.x) * other_at.x);
         if (!(facing >= 0.0)) {
             continue;
         }
-        const double ahead = (((static_cast<double>(other->at_point().z) - entity()->at_point().z) * at.z) +
-                              ((static_cast<double>(other->at_point().y) - entity()->at_point().y) * at.y)) +
-                             ((static_cast<double>(other->at_point().x) - entity()->at_point().x) * at.x);
+        const maths::X87 ahead = (((maths::X87(other->at_point().z) - entity()->at_point().z) * at.z) +
+                              ((maths::X87(other->at_point().y) - entity()->at_point().y) * at.y)) +
+                             ((maths::X87(other->at_point().x) - entity()->at_point().x) * at.x);
         if (!(ahead >= 0.0)) {
             continue;
         }
@@ -342,10 +343,10 @@ GameEntity* KinematicsModule::get_next_obj_on_path(float range)
                 continue;
             }
         }
-        const double dx = static_cast<double>(entity()->at_point().x) - other->at_point().x;
-        const double dy = static_cast<double>(entity()->at_point().y) - other->at_point().y;
-        const double dz = static_cast<double>(entity()->at_point().z) - other->at_point().z;
-        const double distance = std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
+        const maths::X87 dx = maths::X87(entity()->at_point().x) - other->at_point().x;
+        const maths::X87 dy = maths::X87(entity()->at_point().y) - other->at_point().y;
+        const maths::X87 dz = maths::X87(entity()->at_point().z) - other->at_point().z;
+        const maths::X87 distance = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
         if (!(distance <= range)) {
             continue;
         }
@@ -397,7 +398,7 @@ bool KinematicsModule::obj_get_next_obj_on_path(script::Struct* params, script::
 {
     float range = 100.0F;
     params->fetch_float(kRange, &range, 0);
-    range = static_cast<float>(static_cast<double>(range) * maths::kInchesPerFoot); // (feet)
+    range = static_cast<float>(maths::X87(range) * maths::kInchesPerFoot); // (feet)
     script->args()->erase_module(kOb);
     if (const GameEntity* next = get_next_obj_on_path(range)) {
         script->args()->put_name_key(checksums::Name{kOb}, next->ident());
@@ -411,7 +412,7 @@ bool KinematicsModule::obj_set_path_turn_dist(script::Struct* params, script::Sc
     float distance = 0.0F; // (the original's is whatever its stack slot held: only read once found)
     if (params->fetch_float(0U, &distance, 0)) {
         if (!params->has_bare_flag(kInches)) {
-            distance = static_cast<float>(static_cast<double>(distance) * maths::kInchesPerFoot);
+            distance = static_cast<float>(maths::X87(distance) * maths::kInchesPerFoot);
         }
         init_path_follower(entity());
         path_follower_->set_corner_distance(distance);

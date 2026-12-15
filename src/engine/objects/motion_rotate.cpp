@@ -2,6 +2,7 @@
 // to an orientation over time (Obj_Rotate's interpolation), to look at points, nodes and objects (Obj_LookAt*), and
 // to its node's angles.
 
+#include "base/maths/x87.h"
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
@@ -72,10 +73,10 @@ void KinematicsModule::AxisTurns::set_direction(int axis)
     float& limit = get_axis(max_speed, axis);
     float& speed_up = get_axis(acceleration, axis);
     float& slow_down = get_axis(deceleration, axis);
-    speed = std::fabs(speed);
-    limit = std::fabs(limit);
-    speed_up = std::fabs(speed_up);
-    slow_down = std::fabs(slow_down);
+    speed = maths::x87fn::fabs(speed);
+    limit = maths::x87fn::fabs(limit);
+    speed_up = maths::x87fn::fabs(speed_up);
+    slow_down = maths::x87fn::fabs(slow_down);
     if (get_axis(target, axis) < 0.0F) {
         speed = -speed;
         limit = -limit;
@@ -99,7 +100,7 @@ void KinematicsModule::rotate_about_axis_by(script::Struct* params, AxisSign axi
     acceleration = 0.0F;
     target = 0.0F;
     if (params->fetch_float(kAngle, &target, 0)) {
-        target = static_cast<float>(static_cast<double>(target) * kDegrees * sign);
+        target = static_cast<float>(maths::X87(target) * kDegrees * sign);
         motion_flags2_ &= ~forever;
         get_axis(axes_.done, axis) = 0.0F;
         speed = 0.0F;
@@ -110,13 +111,13 @@ void KinematicsModule::rotate_about_axis_by(script::Struct* params, AxisSign axi
     }
     float* speed_param = nullptr;
     if (params->fetch_float(kDeceleration, &deceleration, 0)) {
-        deceleration = static_cast<float>(static_cast<double>(deceleration) * kDegrees);
+        deceleration = static_cast<float>(maths::X87(deceleration) * kDegrees);
         speed_param = &get_axis(axes_.max_speed, axis);
     } else if (params->fetch_float(kAcceleration, &acceleration, 0)) {
-        acceleration = static_cast<float>(static_cast<double>(acceleration) * kDegrees);
+        acceleration = static_cast<float>(maths::X87(acceleration) * kDegrees);
         float& max_speed = get_axis(axes_.max_speed, axis);
         if (params->fetch_float(kSpeed, &max_speed, 0)) {
-            max_speed = static_cast<float>(static_cast<double>(max_speed) * kDegrees);
+            max_speed = static_cast<float>(maths::X87(max_speed) * kDegrees);
         }
         if ((motion_flags_ & bit) == 0U) {
             speed = 0.0F;
@@ -126,7 +127,7 @@ void KinematicsModule::rotate_about_axis_by(script::Struct* params, AxisSign axi
         speed_param = &speed;
     }
     if (speed_param && params->fetch_float(kSpeed, speed_param, 0)) {
-        *speed_param = static_cast<float>(static_cast<double>(*speed_param) * kDegrees);
+        *speed_param = static_cast<float>(maths::X87(*speed_param) * kDegrees);
     }
     // (no angle and no deceleration: round and round)
     if (target == 0.0F && deceleration == 0.0F) {
@@ -214,32 +215,32 @@ bool KinematicsModule::update_axis_rotation(int axis)
     float& deceleration = get_axis(axes_.deceleration, axis);
     bool finished = false;
     if (!(acceleration == 0.0F)) {
-        speed = static_cast<float>((static_cast<double>(step_seconds_) * acceleration) + speed);
+        speed = static_cast<float>((maths::X87(step_seconds_) * acceleration) + speed);
         // (past the speed to reach, going its way: that speed)
-        if (std::fabs(max_speed) < std::fabs(speed) && (speed > 0.0F) == (max_speed > 0.0F)) {
+        if (maths::x87fn::fabs(max_speed) < maths::x87fn::fabs(speed) && (speed > 0.0F) == (max_speed > 0.0F)) {
             speed = max_speed;
         }
     }
     if (!(deceleration == 0.0F)) {
-        const double slowing = static_cast<double>(step_seconds_) * deceleration;
-        if (std::fabs(static_cast<double>(speed) - max_speed) < std::fabs(slowing)) {
+        const maths::X87 slowing = maths::X87(step_seconds_) * deceleration;
+        if (maths::x87fn::fabs(maths::X87(speed) - max_speed) < maths::x87fn::fabs(slowing)) {
             // (down to the speed to reach: done slowing - and, at a standstill, done turning; no turn this frame)
             speed = max_speed;
             deceleration = 0.0F;
             return max_speed == 0.0F;
         }
-        speed = static_cast<float>(static_cast<double>(speed) - slowing);
+        speed = static_cast<float>(maths::X87(speed) - slowing);
     }
-    auto step = static_cast<float>(static_cast<double>(speed) * step_seconds_);
+    auto step = static_cast<float>(maths::X87(speed) * step_seconds_);
     if ((motion_flags2_ & (kMotion2RotateForeverX << axis)) == 0U) {
         const float target = get_axis(axes_.target, axis);
         float& done = get_axis(axes_.done, axis);
         const bool before = target > done;
-        done = static_cast<float>(static_cast<double>(step) + done);
+        done = static_cast<float>(maths::X87(step) + done);
         if (before != (target > done)) {
             // (past the target: only as far as it)
             finished = true;
-            step = static_cast<float>(static_cast<double>(step) - (static_cast<double>(done) - target));
+            step = static_cast<float>(maths::X87(step) - (maths::X87(done) - target));
         }
     }
     rotate_about_axis({.axis = axis, .angle = step});
@@ -282,11 +283,11 @@ void KinematicsModule::start_rotation(script::Struct* params, const maths::Mat4*
 // 0x00424440
 void KinematicsModule::update_turn()
 {
-    auto elapsed = static_cast<float>(static_cast<double>(step_seconds_) + turn_.elapsed);
+    auto elapsed = static_cast<float>(maths::X87(step_seconds_) + turn_.elapsed);
     turn_.elapsed = elapsed;
     float fraction = 0.0F;
     if (!(turn_.time == 0.0F) && !(elapsed >= turn_.time)) {
-        fraction = static_cast<float>(static_cast<double>(elapsed) / turn_.time);
+        fraction = static_cast<float>(maths::X87(elapsed) / turn_.time);
     } else {
         fraction = 1.0F;
         motion_flags_ &= ~kMotionTurning;
@@ -302,14 +303,14 @@ bool KinematicsModule::setup_look_axis(const maths::Vec4* target, const maths::V
     const auto reference_axis = look_axes.reference_axis_;
     const auto axis = look_axes.axis;
     const auto threshold = look_axes.threshold;
-    const maths::Vec4 offset = {.x = static_cast<float>(static_cast<double>(target->x) - from->x),
-                                .y = static_cast<float>(static_cast<double>(target->y) - from->y),
-                                .z = static_cast<float>(static_cast<double>(target->z) - from->z),
-                                .w = static_cast<float>(static_cast<double>(target->w) - from->w)};
+    const maths::Vec4 offset = {.x = static_cast<float>(maths::X87(target->x) - from->x),
+                                .y = static_cast<float>(maths::X87(target->y) - from->y),
+                                .z = static_cast<float>(maths::X87(target->z) - from->z),
+                                .w = static_cast<float>(maths::X87(target->w) - from->w)};
     get_axis(axes_.done, axis) = 0.0F;
     const float angle = maths::get_angle_in_plane(entity()->basis_frame(), offset, reference_axis, axis);
     get_axis(axes_.target, axis) = angle;
-    if (std::fabs(angle) > threshold) {
+    if (maths::x87fn::fabs(angle) > threshold) {
         motion_flags_ |= 1U << axis;
         return true;
     }
@@ -321,15 +322,15 @@ bool KinematicsModule::get_look_at(script::Struct* params, const maths::Vec4* ta
 {
     float threshold = 0.0F;
     params->fetch_float(kAngleThreshold, &threshold, 0);
-    threshold = static_cast<float>(static_cast<double>(threshold) * kDegrees);
+    threshold = static_cast<float>(maths::X87(threshold) * kDegrees);
     if (params->has_bare_flag(kInstant)) {
         const maths::Vec4& pos = entity()->at_point();
-        const maths::Vec4 offset = {.x = static_cast<float>(static_cast<double>(target->x) - pos.x),
-                                    .y = static_cast<float>(static_cast<double>(target->y) - pos.y),
-                                    .z = static_cast<float>(static_cast<double>(target->z) - pos.z),
-                                    .w = static_cast<float>(static_cast<double>(target->w) - pos.w)};
+        const maths::Vec4 offset = {.x = static_cast<float>(maths::X87(target->x) - pos.x),
+                                    .y = static_cast<float>(maths::X87(target->y) - pos.y),
+                                    .z = static_cast<float>(maths::X87(target->z) - pos.z),
+                                    .w = static_cast<float>(maths::X87(target->w) - pos.w)};
         const float angle = maths::get_angle_in_plane(entity()->basis_frame(), offset, 2, 1);
-        if (!(std::fabs(angle) > threshold)) {
+        if (!(maths::x87fn::fabs(angle) > threshold)) {
             return false;
         }
         maths::Mat4 rotation;
@@ -363,12 +364,12 @@ bool KinematicsModule::get_look_at(script::Struct* params, const maths::Vec4* ta
         }
         if (!(time == 0.0F)) {
             get_axis(axes_.acceleration, axis) = 0.0F;
-            get_axis(axes_.rates, axis) = static_cast<float>(static_cast<double>(get_axis(axes_.target, axis)) / time);
+            get_axis(axes_.rates, axis) = static_cast<float>(maths::X87(get_axis(axes_.target, axis)) / time);
         } else {
-            const double rate = static_cast<double>(acceleration) * kDegrees;
+            const maths::X87 rate = maths::X87(acceleration) * kDegrees;
             get_axis(axes_.acceleration, axis) = static_cast<float>(rate);
             if (rate == 0.0) {
-                get_axis(axes_.rates, axis) = static_cast<float>(static_cast<double>(speed) * kDegrees);
+                get_axis(axes_.rates, axis) = static_cast<float>(maths::X87(speed) * kDegrees);
             } else {
                 get_axis(axes_.rates, axis) = 0.0F;
                 get_axis(axes_.max_speed, axis) = 0.0F;

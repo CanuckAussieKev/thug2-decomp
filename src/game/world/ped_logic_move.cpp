@@ -5,6 +5,7 @@
 // original stores are rounded to float, the ones it keeps on the FPU stack are worked in double; FSIN / FCOS results
 // are used at their full precision where the original goes on computing with them.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -89,7 +90,7 @@ constexpr float kMaxCos = 0.9998999834060669F;           // 0x0064B7F4
 constexpr float kMinCos = -0.9998999834060669F;          // 0x0064B7EC
 constexpr float kTurnPerSecond = 0.05235987901687622F;   // 0x0064B7F0 (3 degrees)
 constexpr float kTurnTime = 0.083F;                      // 0x0064B7E8
-constexpr double kAhead = 0.866;                         // 0x0064B7F8 (a double: about cos 30 degrees)
+constexpr maths::X87 kAhead = 0.866;                         // 0x0064B7F8 (a double: about cos 30 degrees)
 constexpr float kReach = 48.0F;                          // 0x006461CC
 constexpr float kProbeLift = 8.0F;                       // 0x006461D4
 constexpr float kNear = 1000.0F;                         // 0x006453C0
@@ -99,12 +100,12 @@ constexpr float kChaseSpeed = 400.0F;
 constexpr float kFastSkaterSqr = 50625.0F;          // 0x0067EFF8
 constexpr float kLookAhead = 600.0F;                // 0x0064B81C
 constexpr float kNoSpeed = 0.001F;                  // 0x006461D8
-constexpr double kStandDistance = 3.6;              // 0x0064B810
+constexpr maths::X87 kStandDistance = 3.6;              // 0x0064B810
 constexpr float kRunRatio = 225.0F;                 // 0x0067EFF0
 constexpr float kRunDistance = 96.0F;               // 0x0064B808
 constexpr float kMinBlockerSpeed = 140.0F;          // 0x0064B804
 constexpr float kMaxBlockerSpeed = 1500.0F;         // 0x0064B800
-constexpr double kBlockerTurn = 1.5707963705062866; // 0x0064B828 / 0x0064B820 (+ / -)
+constexpr maths::X87 kBlockerTurn = 1.5707963705062866; // 0x0064B828 / 0x0064B820 (+ / -)
 constexpr float kUpBlendRate = 6.0F;                // 0x00646284
 
 KinematicsModule* get_motion(GameEntity* object)
@@ -122,9 +123,9 @@ void d3dx_multiply(maths::Mat4& out, const maths::Mat4& a, const maths::Mat4& b)
 
 // _ftol2: a 64-bit truncation whose low half is used (the integer indefinite, 2^63 - a NaN, what doesn't fit - gives
 // 0).
-int truncate(double value)
+int truncate(maths::X87 value)
 {
-    if (!(std::fabs(value) < maths::kExactDoubleLimit)) {
+    if (!(maths::x87fn::fabs(value) < maths::kExactDoubleLimit)) {
         return 0;
     }
     return static_cast<int>(static_cast<uint32_t>(static_cast<uint64_t>(static_cast<int64_t>(value))));
@@ -150,12 +151,12 @@ void rebuild_across_and_up(maths::Mat4& matrix)
 {
     const maths::Vec4& up = core::at(matrix.row, 1);
     const maths::Vec4& at = core::at(matrix.row, 2);
-    const double cross_x = (static_cast<double>(at.z) * up.y) - (static_cast<double>(at.y) * up.z);
-    auto cross_y = static_cast<float>((static_cast<double>(at.x) * up.z) - (static_cast<double>(at.z) * up.x));
-    auto cross_z = static_cast<float>((static_cast<double>(at.y) * up.x) - (static_cast<double>(at.x) * up.y));
-    const double up_x = (static_cast<double>(cross_z) * at.y) - (static_cast<double>(cross_y) * at.z);
-    const double up_y = (static_cast<double>(at.z) * cross_x) - (static_cast<double>(cross_z) * at.x);
-    auto up_z = static_cast<float>((static_cast<double>(cross_y) * at.x) - (static_cast<double>(at.y) * cross_x));
+    const maths::X87 cross_x = (maths::X87(at.z) * up.y) - (maths::X87(at.y) * up.z);
+    auto cross_y = static_cast<float>((maths::X87(at.x) * up.z) - (maths::X87(at.z) * up.x));
+    auto cross_z = static_cast<float>((maths::X87(at.y) * up.x) - (maths::X87(at.x) * up.y));
+    const maths::X87 up_x = (maths::X87(cross_z) * at.y) - (maths::X87(cross_y) * at.z);
+    const maths::X87 up_y = (maths::X87(at.z) * cross_x) - (maths::X87(cross_z) * at.x);
+    auto up_z = static_cast<float>((maths::X87(cross_y) * at.x) - (maths::X87(at.y) * cross_x));
     core::at(matrix.row,
              0) = {.x = static_cast<float>(cross_x), .y = cross_y, .z = cross_z, .w = core::at(matrix.row, 0).w};
     core::at(matrix.row, 1) = {
@@ -170,10 +171,10 @@ void rebuild_across_and_up(maths::Mat4& matrix)
 void PedestrianBrainModule::decay_bias()
 {
     const float decay = script::fetch_float(kBiasDecay);
-    const double threshold = script::fetch_float(kMinBias);
+    const maths::X87 threshold = script::fetch_float(kMinBias);
     for (float& bias : bias_) {
         // The product is compared unrounded (x87); a NaN is kept.
-        const double value = static_cast<double>(decay) * bias;
+        const maths::X87 value = maths::X87(decay) * bias;
         bias = static_cast<float>(value);
         if (value < threshold) {
             bias = 0.0F;
@@ -188,14 +189,14 @@ void PedestrianBrainModule::add_avoidance(Avoidance avoidance)
     const auto strength = avoidance.strength;
     const auto distance = avoidance.distance;
     const auto range = avoidance.range;
-    const double weight = (static_cast<double>(range) - distance) / range * strength;
+    const maths::X87 weight = (maths::X87(range) - distance) / range * strength;
     for (int i = 0; i < 4; ++i) {
-        const double offset = (static_cast<double>(i) * kQuarterTurn) - angle;
-        const double size = std::fabs(offset);
-        if (!(size < kQuarterTurn) && !(size > kThreeQuarterTurns || std::isnan(size))) {
+        const maths::X87 offset = (maths::X87(i) * kQuarterTurn) - angle;
+        const maths::X87 size = maths::x87fn::fabs(offset);
+        if (!(size < kQuarterTurn) && !(size > kThreeQuarterTurns || std::isnan(size.value()))) {
             continue;
         }
-        const double value = (std::cos(offset) * weight) + core::at(bias_, i);
+        const maths::X87 value = (maths::x87fn::cos(offset) * weight) + core::at(bias_, i);
         core::at(bias_, i) = static_cast<float>(value);
         if (value > 1.0) {
             core::at(bias_, i) = 1.0F;
@@ -211,12 +212,12 @@ void PedestrianBrainModule::add_steer(Steer steer)
     const auto angle = steer.angle;
     const auto weight = steer.weight;
     for (int i = 0; i < 4; ++i) {
-        const double offset = (static_cast<double>(i) * kQuarterTurn) - angle;
-        const double size = std::fabs(offset);
-        if (!(size < kQuarterTurn) && !(size > kThreeQuarterTurns || std::isnan(size))) {
+        const maths::X87 offset = (maths::X87(i) * kQuarterTurn) - angle;
+        const maths::X87 size = maths::x87fn::fabs(offset);
+        if (!(size < kQuarterTurn) && !(size > kThreeQuarterTurns || std::isnan(size.value()))) {
             continue;
         }
-        const double value = (std::cos(offset) * weight) + core::at(avoid_, i);
+        const maths::X87 value = (maths::x87fn::cos(offset) * weight) + core::at(avoid_, i);
         core::at(avoid_, i) = static_cast<float>(value);
         if (value > 1.0) {
             core::at(avoid_, i) = 1.0F;
@@ -229,12 +230,12 @@ void PedestrianBrainModule::add_steer(Steer steer)
 // 0x004ED710
 float PedestrianBrainModule::steer_sideways()
 {
-    double sum = 0.0;
+    maths::X87 sum = 0.0;
     for (int i = 0; i < 4; ++i) {
-        auto quarter = static_cast<float>(static_cast<double>(i) * kQuarterTurn);
-        double weight = static_cast<double>(core::at(bias_, i)) + core::at(avoid_, i);
-        weight = std::min(weight, 1.0);
-        sum = sum - (std::sin(static_cast<double>(quarter)) * weight);
+        auto quarter = static_cast<float>(maths::X87(i) * kQuarterTurn);
+        maths::X87 weight = maths::X87(core::at(bias_, i)) + core::at(avoid_, i);
+        weight = std::min(weight, maths::X87(1.0));
+        sum = sum - (maths::x87fn::sin(maths::X87(quarter)) * weight);
         if (sum >= 1.0) {
             return 1.0F;
         }
@@ -243,7 +244,7 @@ float PedestrianBrainModule::steer_sideways()
         }
     }
     auto result = static_cast<float>(sum);
-    if (script::fetch_float(kMinBias) > std::fabs(result)) {
+    if (script::fetch_float(kMinBias) > maths::x87fn::fabs(result)) {
         return 0.0F;
     }
     return result;
@@ -252,16 +253,16 @@ float PedestrianBrainModule::steer_sideways()
 // 0x004ED7D0
 float PedestrianBrainModule::steer_forward()
 {
-    double sum = 0.0;
+    maths::X87 sum = 0.0;
     for (int i = 0; i < 4; ++i) {
-        auto quarter = static_cast<float>(static_cast<double>(i) * kQuarterTurn);
-        double weight = static_cast<double>(core::at(bias_, i)) + core::at(avoid_, i);
+        auto quarter = static_cast<float>(maths::X87(i) * kQuarterTurn);
+        maths::X87 weight = maths::X87(core::at(bias_, i)) + core::at(avoid_, i);
         if (weight > 1.0) {
             weight = 1.0;
         } else if (weight < -1.0) {
             weight = -1.0;
         }
-        sum = (std::cos(static_cast<double>(quarter)) * weight) + sum;
+        sum = (maths::x87fn::cos(maths::X87(quarter)) * weight) + sum;
         if (sum >= 1.0) {
             return 1.0F;
         }
@@ -270,7 +271,7 @@ float PedestrianBrainModule::steer_forward()
         }
     }
     auto result = static_cast<float>(sum);
-    if (script::fetch_float(kMinBias) > std::fabs(result)) {
+    if (script::fetch_float(kMinBias) > maths::x87fn::fabs(result)) {
         return 0.0F;
     }
     return result;
@@ -316,22 +317,22 @@ bool PedestrianBrainModule::avoid_peds()
         if (!other || other == entity()) {
             continue;
         }
-        const double max_y = script::fetch_float(kMaxYDistance);
+        const maths::X87 max_y = script::fetch_float(kMaxYDistance);
         const GameEntity* me = entity();
-        if (std::fabs(static_cast<double>(me->at_point().y) - other->at_point().y) > max_y) {
+        if (maths::x87fn::fabs(maths::X87(me->at_point().y) - other->at_point().y) > max_y) {
             continue;
         }
         const maths::Vec4& other_at = core::at(other->display_matrix().row, 2);
-        const double dot = ((static_cast<double>(at.y) * other_at.y) + (static_cast<double>(at.z) * other_at.z)) +
-                           (static_cast<double>(at.x) * other_at.x);
+        const maths::X87 dot = ((maths::X87(at.y) * other_at.y) + (maths::X87(at.z) * other_at.z)) +
+                           (maths::X87(at.x) * other_at.x);
         auto heading_dot = static_cast<float>(dot);
         if (dot <= 0.0) {
             // Heading the other way: only one ahead.
-            const double dx = static_cast<double>(other->at_point().x) - me->at_point().x;
-            const double dy = static_cast<double>(other->at_point().y) - me->at_point().y;
-            const double dz = static_cast<double>(other->at_point().z) - me->at_point().z;
-            const double ahead = ((static_cast<double>(at.z) * dz) + (static_cast<double>(at.y) * dy)) +
-                                 (static_cast<double>(at.x) * dx);
+            const maths::X87 dx = maths::X87(other->at_point().x) - me->at_point().x;
+            const maths::X87 dy = maths::X87(other->at_point().y) - me->at_point().y;
+            const maths::X87 dz = maths::X87(other->at_point().z) - me->at_point().z;
+            const maths::X87 ahead = ((maths::X87(at.z) * dz) + (maths::X87(at.y) * dy)) +
+                                 (maths::X87(at.x) * dx);
             if (ahead <= 0.0) {
                 continue;
             }
@@ -340,27 +341,27 @@ bool PedestrianBrainModule::avoid_peds()
         if (heading_dot > 0.0F && other_motion->path_max_speed() >= motion->path_max_speed()) {
             continue;
         }
-        const double dx = static_cast<double>(entity()->at_point().x) - other->at_point().x;
-        const double dy = static_cast<double>(entity()->at_point().y) - other->at_point().y;
-        const double dz = static_cast<double>(entity()->at_point().z) - other->at_point().z;
-        const double distance = std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
+        const maths::X87 dx = maths::X87(entity()->at_point().x) - other->at_point().x;
+        const maths::X87 dy = maths::X87(entity()->at_point().y) - other->at_point().y;
+        const maths::X87 dz = maths::X87(entity()->at_point().z) - other->at_point().z;
+        const maths::X87 distance = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
         auto distance_f = static_cast<float>(distance);
         if (!(distance <= range)) {
             continue;
         }
-        const double other_length = std::sqrt(
-            ((static_cast<double>(other_at.x) * other_at.x) + (static_cast<double>(other_at.y) * other_at.y)) +
-            (static_cast<double>(other_at.z) * other_at.z));
-        const double my_length = std::sqrt(((static_cast<double>(at.x) * at.x) + (static_cast<double>(at.y) * at.y)) +
-                                           (static_cast<double>(at.z) * at.z));
+        const maths::X87 other_length = maths::x87fn::sqrt(
+            ((maths::X87(other_at.x) * other_at.x) + (maths::X87(other_at.y) * other_at.y)) +
+            (maths::X87(other_at.z) * other_at.z));
+        const maths::X87 my_length = maths::x87fn::sqrt(((maths::X87(at.x) * at.x) + (maths::X87(at.y) * at.y)) +
+                                           (maths::X87(at.z) * at.z));
         const float cosine = maths::confine(static_cast<float>(heading_dot / (other_length * my_length)), -1.0F, 1.0F);
         bool above = false;
         float angle = maths::acos_f({.value = cosine, .limit = kFullTurn}, &above);
         if (above) {
             angle = static_cast<float>(
-                angle - (static_cast<double>(truncate(static_cast<double>(angle) * kInverseFullTurn)) * kFullTurn));
+                angle - (maths::X87(truncate(maths::X87(angle) * kInverseFullTurn)) * kFullTurn));
         }
-        auto off_head_on = static_cast<float>(std::fabs(static_cast<double>(angle) - kHalfTurn));
+        auto off_head_on = static_cast<float>(maths::x87fn::fabs(maths::X87(angle) - kHalfTurn));
         if (script::fetch_float(kHeadOnRange) > off_head_on) {
             // Head on: to the side the other is on.
             angle = kQuarterTurn;
@@ -389,63 +390,63 @@ void PedestrianBrainModule::keep_to_path()
     const float pz = at.z;
     const float pw = at.w;
     const float max_distance = script::fetch_float(kMaxDistanceToPath);
-    auto dx = static_cast<float>(static_cast<double>(bx) - ax);
-    const double dz = static_cast<double>(bz) - az;
-    auto dw = static_cast<float>(static_cast<double>(bw) - aw);
-    const double ex = static_cast<double>(px) - ax;
-    const double ez = static_cast<double>(pz) - az;
+    auto dx = static_cast<float>(maths::X87(bx) - ax);
+    const maths::X87 dz = maths::X87(bz) - az;
+    auto dw = static_cast<float>(maths::X87(bw) - aw);
+    const maths::X87 ex = maths::X87(px) - ax;
+    const maths::X87 ez = maths::X87(pz) - az;
     auto cross_x = static_cast<float>((0.0F * ez) - (dz * 0.0F));
     auto cross_y = static_cast<float>((dz * ex) - (ez * dx));
-    auto cross_z = static_cast<float>((static_cast<double>(dx) * 0.0F) - (ex * 0.0F));
-    const double length_sqr = (static_cast<double>(dx) * dx) + (dz * dz);
+    auto cross_z = static_cast<float>((maths::X87(dx) * 0.0F) - (ex * 0.0F));
+    const maths::X87 length_sqr = (maths::X87(dx) * dx) + (dz * dz);
     // The closest point of the path's line (its start for a point path).
     maths::Vec4 closest = from;
     if (length_sqr != 0.0) {
-        const double fraction = ((ex * dx) + (ez * dz)) / length_sqr;
-        const double along_x = dx * fraction;
+        const maths::X87 fraction = ((ex * dx) + (ez * dz)) / length_sqr;
+        const maths::X87 along_x = dx * fraction;
         auto along_y = static_cast<float>(fraction * 0.0F);
         auto along_z = static_cast<float>(dz * fraction);
         auto along_w = static_cast<float>(dw * fraction);
-        closest = {.x = static_cast<float>(along_x + from.x), .y = static_cast<float>(static_cast<double>(along_y) + from.y),
-                   .z = static_cast<float>(static_cast<double>(along_z) + from.z),
-                   .w = static_cast<float>(static_cast<double>(along_w) + from.w)};
+        closest = {.x = static_cast<float>(along_x + from.x), .y = static_cast<float>(maths::X87(along_y) + from.y),
+                   .z = static_cast<float>(maths::X87(along_z) + from.z),
+                   .w = static_cast<float>(maths::X87(along_w) + from.w)};
     }
-    const maths::Vec4 to_path = {.x = static_cast<float>(static_cast<double>(closest.x) - px),
+    const maths::Vec4 to_path = {.x = static_cast<float>(maths::X87(closest.x) - px),
                                  .y = 0.0F,
-                                 .z = static_cast<float>(static_cast<double>(closest.z) - pz),
-                                 .w = static_cast<float>(static_cast<double>(closest.w) - pw)};
+                                 .z = static_cast<float>(maths::X87(closest.z) - pz),
+                                 .w = static_cast<float>(maths::X87(closest.w) - pw)};
     const maths::Mat4 matrix = entity()->display_matrix();
-    const auto exact = static_cast<double>(maths::read_turn_angle(core::at(matrix.row, 2), to_path));
+    const auto exact = maths::X87(maths::read_turn_angle(core::at(matrix.row, 2), to_path));
     auto angle = static_cast<float>(exact);
     if (exact > kDegrees) {
         angle = static_cast<float>(
-            angle - (static_cast<double>(truncate(static_cast<double>(angle) * kInverseDegrees)) * kDegrees));
+            angle - (maths::X87(truncate(maths::X87(angle) * kInverseDegrees)) * kDegrees));
     }
-    if ((static_cast<double>(core::at(matrix.row, 2).z) * to_path.x) -
-            (static_cast<double>(core::at(matrix.row, 2).x) * to_path.z) >
+    if ((maths::X87(core::at(matrix.row, 2).z) * to_path.x) -
+            (maths::X87(core::at(matrix.row, 2).x) * to_path.z) >
         0.0) {
-        angle = static_cast<float>(static_cast<double>(kDegrees) - angle);
+        angle = static_cast<float>(maths::X87(kDegrees) - angle);
     }
-    const double sx = static_cast<double>(ax) - bx;
-    const double sz = static_cast<double>(az) - bz;
-    const double segment = std::sqrt((sx * sx) + (sz * sz));
+    const maths::X87 sx = maths::X87(ax) - bx;
+    const maths::X87 sz = maths::X87(az) - bz;
+    const maths::X87 segment = maths::x87fn::sqrt((sx * sx) + (sz * sz));
     float off = 0.0F;
     if (segment == 0.0) {
         off = 0.0F;
     } else {
         off = static_cast<float>(
-            std::sqrt(((static_cast<double>(cross_x) * cross_x) + (static_cast<double>(cross_z) * cross_z)) +
-                      (static_cast<double>(cross_y) * cross_y)) /
+            maths::x87fn::sqrt(((maths::X87(cross_x) * cross_x) + (maths::X87(cross_z) * cross_z)) +
+                      (maths::X87(cross_y) * cross_y)) /
             segment);
     }
     float weight = 0.0F;
     if (off > max_distance) {
         weight = 1.0F;
     } else {
-        weight = static_cast<float>(1.0 - ((static_cast<double>(max_distance) - off) / max_distance));
+        weight = static_cast<float>(1.0 - ((maths::X87(max_distance) - off) / max_distance));
     }
     if (script::fetch_float(kMinDistanceToPath) < off) {
-        add_steer({.angle = static_cast<float>(static_cast<double>(angle) * kToRadians), .weight = weight});
+        add_steer({.angle = static_cast<float>(maths::X87(angle) * kToRadians), .weight = weight});
     }
 }
 
@@ -454,29 +455,29 @@ void PedestrianBrainModule::move_steered()
 {
     const KinematicsModule* motion = get_motion(entity());
     const float side = steer_sideways();
-    const double forward = steer_forward();
+    const maths::X87 forward = steer_forward();
     push_position();
-    const double step = static_cast<double>(step_seconds_) * motion->path_speed();
+    const maths::X87 step = maths::X87(step_seconds_) * motion->path_speed();
     auto side_step = static_cast<float>(side * step);
     auto forward_step = static_cast<float>(step * forward);
     const maths::Mat4 matrix = entity()->display_matrix();
-    const double fx = static_cast<double>(core::at(matrix.row, 2).x) * forward_step;
-    const double fy = static_cast<double>(core::at(matrix.row, 2).y) * forward_step;
-    auto fz = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).z) * forward_step);
-    auto fw = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).w) * forward_step);
-    const double sx = static_cast<double>(core::at(matrix.row, 0).x) * side_step;
-    const double sy = static_cast<double>(core::at(matrix.row, 0).y) * side_step;
-    auto sz = static_cast<float>(static_cast<double>(core::at(matrix.row, 0).z) * side_step);
-    auto sw = static_cast<float>(static_cast<double>(core::at(matrix.row, 0).w) * side_step);
+    const maths::X87 fx = maths::X87(core::at(matrix.row, 2).x) * forward_step;
+    const maths::X87 fy = maths::X87(core::at(matrix.row, 2).y) * forward_step;
+    auto fz = static_cast<float>(maths::X87(core::at(matrix.row, 2).z) * forward_step);
+    auto fw = static_cast<float>(maths::X87(core::at(matrix.row, 2).w) * forward_step);
+    const maths::X87 sx = maths::X87(core::at(matrix.row, 0).x) * side_step;
+    const maths::X87 sy = maths::X87(core::at(matrix.row, 0).y) * side_step;
+    auto sz = static_cast<float>(maths::X87(core::at(matrix.row, 0).z) * side_step);
+    auto sw = static_cast<float>(maths::X87(core::at(matrix.row, 0).w) * side_step);
     maths::Vec4& pos = entity()->at_point();
     pos.x = static_cast<float>(sx + pos.x);
     pos.y = static_cast<float>(sy + pos.y);
-    pos.z = static_cast<float>(static_cast<double>(sz) + pos.z);
-    pos.w = static_cast<float>(static_cast<double>(sw) + pos.w);
+    pos.z = static_cast<float>(maths::X87(sz) + pos.z);
+    pos.w = static_cast<float>(maths::X87(sw) + pos.w);
     pos.x = static_cast<float>(fx + pos.x);
     pos.y = static_cast<float>(fy + pos.y);
-    pos.z = static_cast<float>(static_cast<double>(fz) + pos.z);
-    pos.w = static_cast<float>(static_cast<double>(fw) + pos.w);
+    pos.z = static_cast<float>(maths::X87(fz) + pos.z);
+    pos.w = static_cast<float>(maths::X87(fw) + pos.w);
 }
 
 // 0x004EEEC0
@@ -484,18 +485,18 @@ void PedestrianBrainModule::steer_towards(maths::Vec4 target, float weight)
 {
     const maths::Mat4 matrix = entity()->display_matrix();
     const maths::Vec4& at = entity()->at_point();
-    const maths::Vec4 away = {.x = static_cast<float>(static_cast<double>(at.x) - target.x),
+    const maths::Vec4 away = {.x = static_cast<float>(maths::X87(at.x) - target.x),
                               .y = 0.0F,
-                              .z = static_cast<float>(static_cast<double>(at.z) - target.z),
-                              .w = static_cast<float>(static_cast<double>(at.w) - target.w)};
-    double angle = static_cast<double>(maths::read_turn_angle(core::at(matrix.row, 2), away)) + kHalfDegrees;
+                              .z = static_cast<float>(maths::X87(at.z) - target.z),
+                              .w = static_cast<float>(maths::X87(at.w) - target.w)};
+    maths::X87 angle = maths::X87(maths::read_turn_angle(core::at(matrix.row, 2), away)) + kHalfDegrees;
     if (angle > kDegrees) {
-        angle -= static_cast<double>(truncate(angle * kInverseDegrees)) * kDegrees;
+        angle -= maths::X87(truncate(angle * kInverseDegrees)) * kDegrees;
     }
-    if ((static_cast<double>(core::at(matrix.row, 2).z) * away.x) -
-            (static_cast<double>(core::at(matrix.row, 2).x) * away.z) >
+    if ((maths::X87(core::at(matrix.row, 2).z) * away.x) -
+            (maths::X87(core::at(matrix.row, 2).x) * away.z) >
         0.0) {
-        angle = static_cast<double>(kDegrees) - angle;
+        angle = maths::X87(kDegrees) - angle;
     }
     add_steer({.angle = static_cast<float>(angle * kToRadians), .weight = weight});
 }
@@ -504,8 +505,8 @@ void PedestrianBrainModule::steer_towards(maths::Vec4 target, float weight)
 bool PedestrianBrainModule::turn_towards_node_after()
 {
     const maths::Vec4& at = entity()->at_point();
-    const double dz = static_cast<double>(at.z) - next_node_pos_.z;
-    const double dx = static_cast<double>(at.x) - next_node_pos_.x;
+    const maths::X87 dz = maths::X87(at.z) - next_node_pos_.z;
+    const maths::X87 dx = maths::X87(at.x) - next_node_pos_.x;
     auto distance_sqr = static_cast<float>((dx * dx) + (dz * dz));
     bool turning = false;
     float bias = script::fetch_float(kTargetNodeBias);
@@ -514,15 +515,15 @@ bool PedestrianBrainModule::turn_towards_node_after()
     }
     if (node_after_ == list_link_) {
         // A dead end: reached when near enough.
-        const double dead_end = script::fetch_float(kDeadEndDistance);
-        if (static_cast<double>(distance_sqr) <= dead_end) {
+        const maths::X87 dead_end = script::fetch_float(kDeadEndDistance);
+        if (maths::X87(distance_sqr) <= dead_end) {
             reach_waypoint();
         }
     } else {
         const int fade_distance = script::fetch_int_value(kind_ == 2 ? kSkaterFadeDistance : kFadeDistance);
         if (turn_frames_ != 0 && turn_frame_ >= turn_frames_) {
             reach_waypoint();
-        } else if ((node_after_ != 0U) && static_cast<double>(fade_distance) > distance_sqr) {
+        } else if ((node_after_ != 0U) && maths::X87(fade_distance) > distance_sqr) {
             // Near the next node: turning towards the one after over a number of frames by the corner's angle.
             if (turn_frames_ == 0) {
                 const KinematicsModule* motion = get_motion(entity());
@@ -533,9 +534,9 @@ bool PedestrianBrainModule::turn_towards_node_after()
                     .x = node_after_pos_.x, .y = 0.0F, .z = node_after_pos_.z, .w = node_after_pos_.w};
                 const maths::Vec4 in = next - from;
                 const maths::Vec4 out = after - next;
-                const double corner = static_cast<double>(maths::read_turn_angle(in, out)) * kToRadians;
-                const double reach =
-                    std::sqrt(std::sqrt((std::cos(corner) + 1.0) * (static_cast<double>(distance_sqr) + distance_sqr)));
+                const maths::X87 corner = maths::X87(maths::read_turn_angle(in, out)) * kToRadians;
+                const maths::X87 reach =
+                    maths::x87fn::sqrt(maths::x87fn::sqrt((maths::x87fn::cos(corner) + 1.0) * (maths::X87(distance_sqr) + distance_sqr)));
                 turn_frames_ = truncate(reach / motion->path_max_speed() * kFramesPerSecond);
                 if (turn_frames_ <= 0) {
                     turn_frames_ = 1;
@@ -543,12 +544,12 @@ bool PedestrianBrainModule::turn_towards_node_after()
             }
             const int frames = turn_frames_;
             turning = true;
-            const double fraction =
-                frames == 0 ? 0.0 : (1.0 - (static_cast<double>(frames - turn_frame_) / frames)) * 0.5F;
+            const maths::X87 fraction =
+                frames == 0 ? 0.0 : (1.0 - (maths::X87(frames - turn_frame_) / frames)) * 0.5F;
             ++turn_frame_;
             auto to_after = static_cast<float>(fraction * bias);
             steer_towards(node_after_pos_, to_after);
-            bias = static_cast<float>(static_cast<double>(bias) - to_after);
+            bias = static_cast<float>(maths::X87(bias) - to_after);
         }
     }
     steer_towards(next_node_pos_, bias);
@@ -568,26 +569,26 @@ void PedestrianBrainModule::face_movement(maths::Vec4 old_pos)
         core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
         maths::Vec4 heading = core::at(entity()->display_matrix().row, 2);
         heading.make_unit();
-        maths::Vec4 moved = {.x = static_cast<float>(static_cast<double>(pos.x) - old_pos.x),
+        maths::Vec4 moved = {.x = static_cast<float>(maths::X87(pos.x) - old_pos.x),
                              .y = 0.0F,
-                             .z = static_cast<float>(static_cast<double>(pos.z) - old_pos.z),
+                             .z = static_cast<float>(maths::X87(pos.z) - old_pos.z),
                              .w = 1.0F};
         moved.make_unit();
         auto dot = static_cast<float>(
-            ((static_cast<double>(moved.z) * heading.z) + (static_cast<double>(moved.y) * heading.y)) +
-            (static_cast<double>(moved.x) * heading.x));
+            ((maths::X87(moved.z) * heading.z) + (maths::X87(moved.y) * heading.y)) +
+            (maths::X87(moved.x) * heading.x));
         if (dot > kMaxCos) {
             dot = kMaxCos;
         } else if (dot < kMinCos) {
             dot = kMinCos;
         }
         bool unused = false;
-        const float turn = std::fabs(maths::acos_f({.value = dot, .limit = 0.0F}, &unused));
-        if (!(static_cast<double>(step_seconds_) * kTurnPerSecond >= turn)) {
+        const float turn = maths::x87fn::fabs(maths::acos_f({.value = dot, .limit = 0.0F}, &unused));
+        if (!(maths::X87(step_seconds_) * kTurnPerSecond >= turn)) {
             static const float kMaxTurn = 0.69813174F; // (40 degrees)
             float turn_time = kTurnTime;
             if (turn > kMaxTurn) {
-                turn_time = static_cast<float>(static_cast<double>(turn) / kMaxTurn * kTurnTime);
+                turn_time = static_cast<float>(maths::X87(turn) / kMaxTurn * kTurnTime);
             }
             core::at(matrix.row, 2) = *walk::get_lerp(&pos, &heading, &moved, turn_time);
             core::at(matrix.row, 2).make_unit();
@@ -606,10 +607,10 @@ void PedestrianBrainModule::face_movement(maths::Vec4 old_pos)
             old_w = node_pos_.w;
             to = next_node_pos_;
         }
-        maths::Vec4 heading = {.x = static_cast<float>(static_cast<double>(to.x) - old_pos.x),
-                               .y = static_cast<float>(static_cast<double>(to.y) - old_pos.y),
-                               .z = static_cast<float>(static_cast<double>(to.z) - old_pos.z),
-                               .w = static_cast<float>(static_cast<double>(to.w) - old_w)};
+        maths::Vec4 heading = {.x = static_cast<float>(maths::X87(to.x) - old_pos.x),
+                               .y = static_cast<float>(maths::X87(to.y) - old_pos.y),
+                               .z = static_cast<float>(maths::X87(to.z) - old_pos.z),
+                               .w = static_cast<float>(maths::X87(to.w) - old_w)};
         core::at(matrix.row, 2) = heading.make_unit();
         core::at(matrix.row, 0).w = 0.0F;
         core::at(matrix.row, 1).w = 0.0F;
@@ -646,12 +647,12 @@ void PedestrianBrainModule::stick_to_ground_ped()
     KinematicsModule* motion = get_motion(entity());
     // The orientation's across row again (up x at).
     maths::Mat4& basis = entity()->basis_frame();
-    const double ax = (static_cast<double>(core::at(basis.row, 1).y) * core::at(basis.row, 2).z) -
-                      (static_cast<double>(core::at(basis.row, 1).z) * core::at(basis.row, 2).y);
-    const double ay = (static_cast<double>(core::at(basis.row, 1).z) * core::at(basis.row, 2).x) -
-                      (static_cast<double>(core::at(basis.row, 1).x) * core::at(basis.row, 2).z);
-    const double az = (static_cast<double>(core::at(basis.row, 1).x) * core::at(basis.row, 2).y) -
-                      (static_cast<double>(core::at(basis.row, 1).y) * core::at(basis.row, 2).x);
+    const maths::X87 ax = (maths::X87(core::at(basis.row, 1).y) * core::at(basis.row, 2).z) -
+                      (maths::X87(core::at(basis.row, 1).z) * core::at(basis.row, 2).y);
+    const maths::X87 ay = (maths::X87(core::at(basis.row, 1).z) * core::at(basis.row, 2).x) -
+                      (maths::X87(core::at(basis.row, 1).x) * core::at(basis.row, 2).z);
+    const maths::X87 az = (maths::X87(core::at(basis.row, 1).x) * core::at(basis.row, 2).y) -
+                      (maths::X87(core::at(basis.row, 1).y) * core::at(basis.row, 2).x);
     core::at(basis.row, 0).w = 0.0F;
     core::at(basis.row, 0).z = static_cast<float>(az);
     core::at(basis.row, 0).x = static_cast<float>(ax);
@@ -662,23 +663,23 @@ void PedestrianBrainModule::stick_to_ground_ped()
     const maths::Vec4& up = core::at(matrix.row, 1);
     const maths::Vec4& pos = entity()->at_point();
     const float above = stick_above_;
-    auto ux = static_cast<float>(static_cast<double>(up.x) * above);
-    auto uy = static_cast<float>(static_cast<double>(up.y) * above);
-    auto uz = static_cast<float>(static_cast<double>(up.z) * above);
-    const double uw = static_cast<double>(above) * up.w;
-    const maths::Vec4 start = {.x = static_cast<float>(static_cast<double>(ux) + pos.x),
-                               .y = static_cast<float>(static_cast<double>(uy) + pos.y),
-                               .z = static_cast<float>(static_cast<double>(uz) + pos.z), .w = static_cast<float>(uw + pos.w)};
+    auto ux = static_cast<float>(maths::X87(up.x) * above);
+    auto uy = static_cast<float>(maths::X87(up.y) * above);
+    auto uz = static_cast<float>(maths::X87(up.z) * above);
+    const maths::X87 uw = maths::X87(above) * up.w;
+    const maths::Vec4 start = {.x = static_cast<float>(maths::X87(ux) + pos.x),
+                               .y = static_cast<float>(maths::X87(uy) + pos.y),
+                               .z = static_cast<float>(maths::X87(uz) + pos.z), .w = static_cast<float>(uw + pos.w)};
     const float below = stick_below_;
     const float nz = -up.z;
     const float nw = -up.w;
-    auto dx = static_cast<float>(-static_cast<double>(up.x) * below);
-    auto dy = static_cast<float>(-static_cast<double>(up.y) * below);
-    const double dz = static_cast<double>(nz) * below;
-    auto dw = static_cast<float>(static_cast<double>(nw) * below);
-    const maths::Vec4 end = {.x = static_cast<float>(static_cast<double>(dx) + pos.x),
-                             .y = static_cast<float>(static_cast<double>(dy) + pos.y), .z = static_cast<float>(dz + pos.z),
-                             .w = static_cast<float>(static_cast<double>(dw) + pos.w)};
+    auto dx = static_cast<float>(-maths::X87(up.x) * below);
+    auto dy = static_cast<float>(-maths::X87(up.y) * below);
+    const maths::X87 dz = maths::X87(nz) * below;
+    auto dw = static_cast<float>(maths::X87(nw) * below);
+    const maths::Vec4 end = {.x = static_cast<float>(maths::X87(dx) + pos.x),
+                             .y = static_cast<float>(maths::X87(dy) + pos.y), .z = static_cast<float>(dz + pos.z),
+                             .w = static_cast<float>(maths::X87(dw) + pos.w)};
     maths::Vec4 point;
     GroundTriangle last{motion->ground_triangle()}; // (the motion's last ground triangle, tried first and kept)
     const bool found = probe_ground(&start, &end, &point, &last);
@@ -698,15 +699,15 @@ void PedestrianBrainModule::align_to_ground()
     GroundTriangle triangle{};
     get_assign(triangle, GroundTriangle{motion->ground_triangle()});
     const auto& corners = triangle.corners;
-    const double e1x = static_cast<double>(core::at(corners, 1).x) - core::at(corners, 0).x;
-    const double e1y = static_cast<double>(core::at(corners, 1).y) - core::at(corners, 0).y;
-    const double e1z = static_cast<double>(core::at(corners, 1).z) - core::at(corners, 0).z;
-    auto e2x = static_cast<float>(static_cast<double>(core::at(corners, 2).x) - core::at(corners, 0).x);
-    auto e2y = static_cast<float>(static_cast<double>(core::at(corners, 2).y) - core::at(corners, 0).y);
-    const double e2z = static_cast<double>(core::at(corners, 2).z) - core::at(corners, 0).z;
-    maths::Vec4 normal = {.x = static_cast<float>((e2z * e1y) - (static_cast<double>(e2y) * e1z)),
+    const maths::X87 e1x = maths::X87(core::at(corners, 1).x) - core::at(corners, 0).x;
+    const maths::X87 e1y = maths::X87(core::at(corners, 1).y) - core::at(corners, 0).y;
+    const maths::X87 e1z = maths::X87(core::at(corners, 1).z) - core::at(corners, 0).z;
+    auto e2x = static_cast<float>(maths::X87(core::at(corners, 2).x) - core::at(corners, 0).x);
+    auto e2y = static_cast<float>(maths::X87(core::at(corners, 2).y) - core::at(corners, 0).y);
+    const maths::X87 e2z = maths::X87(core::at(corners, 2).z) - core::at(corners, 0).z;
+    maths::Vec4 normal = {.x = static_cast<float>((e2z * e1y) - (maths::X87(e2y) * e1z)),
                           .y = static_cast<float>((e1z * e2x) - (e2z * e1x)),
-                          .z = static_cast<float>((static_cast<double>(e2y) * e1x) - (e1y * e2x)),
+                          .z = static_cast<float>((maths::X87(e2y) * e1x) - (e1y * e2x)),
                           .w = 0.0F};
     maths::Vec4 up = normal.make_unit();
     if (up.y < 0.0F) {
@@ -721,10 +722,10 @@ void PedestrianBrainModule::align_to_ground()
         if (up_dir_ == up_target_) {
             up_blend_ = 0.0F;
         } else {
-            const double blend = up_blend_ - (static_cast<double>(step_seconds_) * kUpBlendRate);
+            const maths::X87 blend = up_blend_ - (maths::X87(step_seconds_) * kUpBlendRate);
             auto blend_f = static_cast<float>(blend);
             up_blend_ = blend_f;
-            if (blend > 0.0 || std::isnan(blend)) {
+            if (blend > 0.0 || std::isnan(blend.value())) {
                 maths::Vec4 between;
                 up_shown_ = *walk::get_lerp(&between, &up_target_, &up_dir_, blend_f);
                 up_shown_.make_unit();
@@ -746,17 +747,17 @@ void PedestrianBrainModule::align_to_ground()
 // 0x004F01C0
 void PedestrianBrainModule::spin_update()
 {
-    auto elapsed = static_cast<float>(static_cast<double>(step_seconds_) + spin_elapsed_);
+    auto elapsed = static_cast<float>(maths::X87(step_seconds_) + spin_elapsed_);
     spin_elapsed_ = elapsed;
-    double fraction = static_cast<double>(step_seconds_) / spin_time_;
-    fraction = std::min(fraction, 1.0);
-    auto turn = static_cast<float>(static_cast<double>(kHalfDegrees) - vert_rotation_target_);
+    maths::X87 fraction = maths::X87(step_seconds_) / spin_time_;
+    fraction = std::min(fraction, maths::X87(1.0));
+    auto turn = static_cast<float>(maths::X87(kHalfDegrees) - vert_rotation_target_);
     const uint32_t flags = flag_bits_;
     if ((flags & kPedFlagSpinning) != 0U) {
-        twist_rate_ = static_cast<float>((static_cast<double>(spin_angle_) * fraction) + twist_rate_);
+        twist_rate_ = static_cast<float>((maths::X87(spin_angle_) * fraction) + twist_rate_);
     }
     if ((flags & kPedFlagVertRotating) != 0U) {
-        vert_rotation_ = static_cast<float>((static_cast<double>(turn) * fraction) + vert_rotation_);
+        vert_rotation_ = static_cast<float>((maths::X87(turn) * fraction) + vert_rotation_);
     }
     if (elapsed >= spin_time_ || fraction >= 1.0) {
         if ((flags & kPedFlagSpinning) != 0U) {
@@ -771,8 +772,8 @@ void PedestrianBrainModule::spin_update()
         vert_rotation_ = turn;
     }
     maths::Mat4 matrix = jump_matrix_;
-    const maths::Vec4 rotation = {.x = static_cast<float>(static_cast<double>(vert_rotation_) * kToRadians),
-                                  .y = static_cast<float>(static_cast<double>(twist_rate_) * kToRadians),
+    const maths::Vec4 rotation = {.x = static_cast<float>(maths::X87(vert_rotation_) * kToRadians),
+                                  .y = static_cast<float>(maths::X87(twist_rate_) * kToRadians),
                                   .z = 0.0F,
                                   .w = 1.0F};
     matrix.turn_in_own_frame(rotation);
@@ -786,14 +787,14 @@ void PedestrianBrainModule::spin_update()
 // 0x004F03C0
 int PedestrianBrainModule::probe_ahead(maths::Vec4 direction, float range, maths::Vec4* out)
 {
-    auto range_sqr = static_cast<float>(static_cast<double>(range) * range);
+    auto range_sqr = static_cast<float>(maths::X87(range) * range);
     const maths::Mat4 matrix = entity()->display_matrix();
     maths::Vec4 dir = direction;
     dir.flatten_onto_plane(core::at(matrix.row, 1));
-    const double length = std::sqrt(((static_cast<double>(dir.z) * dir.z) + (static_cast<double>(dir.y) * dir.y)) +
-                                    (static_cast<double>(dir.x) * dir.x));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(dir.z) * dir.z) + (maths::X87(dir.y) * dir.y)) +
+                                    (maths::X87(dir.x) * dir.x));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         dir.x = static_cast<float>(dir.x * inverse);
         dir.y = static_cast<float>(dir.y * inverse);
         dir.z = static_cast<float>(dir.z * inverse);
@@ -808,25 +809,25 @@ int PedestrianBrainModule::probe_ahead(maths::Vec4 direction, float range, maths
         if (other == me) {
             continue;
         }
-        auto dz = static_cast<float>(static_cast<double>(other->at_point().z) - me->at_point().z);
-        auto dy = static_cast<float>(static_cast<double>(other->at_point().y) - me->at_point().y);
-        const double dx = static_cast<double>(other->at_point().x) - me->at_point().x;
-        const double distance_sqr = ((dx * dx) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dz) * dz);
+        auto dz = static_cast<float>(maths::X87(other->at_point().z) - me->at_point().z);
+        auto dy = static_cast<float>(maths::X87(other->at_point().y) - me->at_point().y);
+        const maths::X87 dx = maths::X87(other->at_point().x) - me->at_point().x;
+        const maths::X87 distance_sqr = ((dx * dx) + (maths::X87(dy) * dy)) + (maths::X87(dz) * dz);
         if (!(distance_sqr < range_sqr)) {
             continue;
         }
-        const double distance = std::sqrt(distance_sqr);
+        const maths::X87 distance = maths::x87fn::sqrt(distance_sqr);
         auto distance_f = static_cast<float>(distance);
-        double nx = dx;
-        double nz = dz;
+        maths::X87 nx = dx;
+        maths::X87 nz = dz;
         float ny = dy;
         if (distance > 0.0) {
-            const double inverse = 1.0 / distance_f;
+            const maths::X87 inverse = 1.0 / distance_f;
             nx = dx * inverse;
-            ny = static_cast<float>(static_cast<double>(dy) * inverse);
+            ny = static_cast<float>(maths::X87(dy) * inverse);
             nz = inverse * dz;
         }
-        const double dot = ((static_cast<double>(dir.z) * nz) + (static_cast<double>(ny) * dir.y)) + (nx * dir.x);
+        const maths::X87 dot = ((maths::X87(dir.z) * nz) + (maths::X87(ny) * dir.y)) + (nx * dir.x);
         if (dot > kAhead) {
             if (out) {
                 *out = other->at_point();
@@ -835,18 +836,18 @@ int PedestrianBrainModule::probe_ahead(maths::Vec4 direction, float range, maths
         }
     }
     // The world: a line from 48 up to 8 up `range` ahead.
-    dir.x = static_cast<float>(static_cast<double>(dir.x) * range);
-    dir.y = static_cast<float>(static_cast<double>(dir.y) * range);
-    dir.z = static_cast<float>(static_cast<double>(dir.z) * range);
-    dir.w = static_cast<float>(static_cast<double>(dir.w) * range);
+    dir.x = static_cast<float>(maths::X87(dir.x) * range);
+    dir.y = static_cast<float>(maths::X87(dir.y) * range);
+    dir.z = static_cast<float>(maths::X87(dir.z) * range);
+    dir.w = static_cast<float>(maths::X87(dir.w) * range);
     const maths::Vec4& at = entity()->at_point();
     maths::Vec4 start = at;
-    start.y = static_cast<float>(static_cast<double>(start.y) + kReach);
-    auto top_y = static_cast<float>(static_cast<double>(dir.y) + at.y);
-    const maths::Vec4 end = {.x = static_cast<float>(static_cast<double>(dir.x) + at.x),
-                             .y = static_cast<float>(static_cast<double>(top_y) + kProbeLift),
-                             .z = static_cast<float>(static_cast<double>(dir.z) + at.z),
-                             .w = static_cast<float>(static_cast<double>(dir.w) + at.w)};
+    start.y = static_cast<float>(maths::X87(start.y) + kReach);
+    auto top_y = static_cast<float>(maths::X87(dir.y) + at.y);
+    const maths::Vec4 end = {.x = static_cast<float>(maths::X87(dir.x) + at.x),
+                             .y = static_cast<float>(maths::X87(top_y) + kProbeLift),
+                             .z = static_cast<float>(maths::X87(dir.z) + at.z),
+                             .w = static_cast<float>(maths::X87(dir.w) + at.w)};
     Feeler feeler(&start, &end);
     render::ProbeRay* feeler_ray = feeler.feeler();
     feeler_ray->set_excluded({.ignore = render::kDefaultIgnoredFaceFlags, .require = render::kNoFaceFlags});
@@ -888,26 +889,26 @@ void PedestrianBrainModule::approach_waypoint(float step, bool airborne)
 {
     // Reaching the next waypoint (in the air, or for a vert node, in 3D).
     const maths::Vec4& at = entity()->at_point();
-    double dx = 0.0;
-    double dy = 0.0;
-    double dz = 0.0;
+    maths::X87 dx = 0.0;
+    maths::X87 dy = 0.0;
+    maths::X87 dz = 0.0;
     if (((flag_bits_ & kPedFlagVertNext) != 0U) || airborne) {
-        dx = static_cast<double>(at.x) - next_node_pos_.x;
-        dy = static_cast<float>(static_cast<double>(at.y) - next_node_pos_.y);
-        dz = static_cast<float>(static_cast<double>(at.z) - next_node_pos_.z);
+        dx = maths::X87(at.x) - next_node_pos_.x;
+        dy = static_cast<float>(maths::X87(at.y) - next_node_pos_.y);
+        dz = static_cast<float>(maths::X87(at.z) - next_node_pos_.z);
     } else {
-        dx = static_cast<double>(at.x) - next_node_pos_.x;
+        dx = maths::X87(at.x) - next_node_pos_.x;
         dy = 0.0F;
-        dz = static_cast<float>(static_cast<double>(at.z) - next_node_pos_.z);
+        dz = static_cast<float>(maths::X87(at.z) - next_node_pos_.z);
     }
     auto distance_sqr = static_cast<float>(((dx * dx) + (dz * dz)) + (dy * dy));
     const int min_distance = script::fetch_int_value(kMinDistanceToWaypoint);
     if (((flag_bits_ & kPedFlagJumpingToNode) == 0U) &&
-        (static_cast<double>(step) * step > distance_sqr || static_cast<double>(min_distance) > distance_sqr)) {
+        (maths::X87(step) * step > distance_sqr || maths::X87(min_distance) > distance_sqr)) {
         reach_waypoint();
     }
     if ((flag_bits_ & kPedFlagCrouch) != 0U) {
-        if (static_cast<double>(script::fetch_int_value(kCrouchDistance)) > distance_sqr) {
+        if (maths::X87(script::fetch_int_value(kCrouchDistance)) > distance_sqr) {
             flag_bits_ &= ~kPedFlagCrouch;
             change_phase(kStateJumpCrouch, kSkaterPedStateTable, nullptr);
         }
@@ -938,12 +939,12 @@ int PedestrianBrainModule::move_skater_ped(float step, bool airborne)
                           .z = next_node_pos_.z - old.z,
                           .w = next_node_pos_.w - old.w};
         const maths::Vec4& dir = to.make_unit();
-        auto z = static_cast<float>(static_cast<double>(step) * dir.z);
-        auto w = static_cast<float>(static_cast<double>(step) * dir.w);
-        const maths::Vec4 moved = {.x = static_cast<float>((static_cast<double>(step) * dir.x) + old.x),
-                                   .y = static_cast<float>((static_cast<double>(step) * dir.y) + old.y),
-                                   .z = static_cast<float>(static_cast<double>(z) + old.z),
-                                   .w = static_cast<float>(static_cast<double>(w) + old.w)};
+        auto z = static_cast<float>(maths::X87(step) * dir.z);
+        auto w = static_cast<float>(maths::X87(step) * dir.w);
+        const maths::Vec4 moved = {.x = static_cast<float>((maths::X87(step) * dir.x) + old.x),
+                                   .y = static_cast<float>((maths::X87(step) * dir.y) + old.y),
+                                   .z = static_cast<float>(maths::X87(z) + old.z),
+                                   .w = static_cast<float>(maths::X87(w) + old.w)};
         keep_to_path();
         move_steered();
         entity()->at_point() = moved;
@@ -971,14 +972,14 @@ void PedestrianBrainModule::skater_move_update()
 {
     KinematicsModule* motion = get_motion(entity());
     motion->update_path_speed();
-    auto step = static_cast<float>(static_cast<double>(step_seconds_) * motion->path_speed());
+    auto step = static_cast<float>(maths::X87(step_seconds_) * motion->path_speed());
     const bool airborne = (motion->motion_flags() & 0x100) != 0;
     if ((flag_bits_ & kPedFlagGrinding) != 0U) {
         if (const GameEntity* skater = local_skater()) {
             const maths::Vec4& at = entity()->at_point();
-            const double dx = static_cast<double>(at.x) - skater->at_point().x;
-            const double dy = static_cast<double>(at.y) - skater->at_point().y;
-            const double dz = static_cast<double>(at.z) - skater->at_point().z;
+            const maths::X87 dx = maths::X87(at.x) - skater->at_point().x;
+            const maths::X87 dy = maths::X87(at.y) - skater->at_point().y;
+            const maths::X87 dz = maths::X87(at.z) - skater->at_point().z;
             auto distance_sqr = static_cast<float>(((dz * dz) + (dy * dy)) + (dx * dx));
             if (script::fetch_float(kMinDistanceToSkater) > distance_sqr) {
                 bail_from_grind();
@@ -1017,7 +1018,7 @@ void PedestrianBrainModule::skater_move_update()
     if ((flag_bits_ & kPedFlagMoving) != 0U) {
         speed_ratio_ = motion->path_max_speed() == 0.0F
                            ? 0.0F
-                           : static_cast<float>(static_cast<double>(motion->path_speed()) / motion->path_max_speed());
+                           : static_cast<float>(maths::X87(motion->path_speed()) / motion->path_max_speed());
     } else {
         speed_ratio_ = 0.0F;
     }
@@ -1032,7 +1033,7 @@ void PedestrianBrainModule::bail_move_update()
 {
     KinematicsModule* motion = get_motion(entity());
     motion->update_path_speed();
-    auto step = static_cast<float>(static_cast<double>(step_seconds_) * motion->path_speed());
+    auto step = static_cast<float>(maths::X87(step_seconds_) * motion->path_speed());
     if ((flag_bits_ & (kPedFlagBailing | kPedFlagGrindBailing)) == 0U) {
         // The bail's over: back to skating.
         update_type_ = kSkaterMoveUpdate;
@@ -1044,12 +1045,12 @@ void PedestrianBrainModule::bail_move_update()
     }
     if ((flag_bits_ & kPedFlagMoving) != 0U) {
         const maths::Vec4& at = entity()->at_point();
-        auto dx = static_cast<float>(static_cast<double>(at.x) - next_node_pos_.x);
-        const double dz = static_cast<double>(at.z) - next_node_pos_.z;
-        auto distance_sqr = static_cast<float>((dz * dz) + (static_cast<double>(dx) * dx));
+        auto dx = static_cast<float>(maths::X87(at.x) - next_node_pos_.x);
+        const maths::X87 dz = maths::X87(at.z) - next_node_pos_.z;
+        auto distance_sqr = static_cast<float>((dz * dz) + (maths::X87(dx) * dx));
         const int min_distance = script::fetch_int_value(kMinDistanceToWaypoint);
         if (((flag_bits_ & kPedFlagJumpingToNode) == 0U) &&
-            (static_cast<double>(step) * step > distance_sqr || static_cast<double>(min_distance) > distance_sqr)) {
+            (maths::X87(step) * step > distance_sqr || maths::X87(min_distance) > distance_sqr)) {
             flag_bits_ &= ~kPedFlagMoving;
         }
     }
@@ -1058,12 +1059,12 @@ void PedestrianBrainModule::bail_move_update()
         maths::Vec4 to = {.x = next_node_pos_.x - old.x, .y = next_node_pos_.y - old.y, .z = next_node_pos_.z - old.z,
                           .w = next_node_pos_.w - old.w};
         const maths::Vec4& dir = to.make_unit();
-        auto z = static_cast<float>(static_cast<double>(step) * dir.z);
-        auto w = static_cast<float>(static_cast<double>(step) * dir.w);
-        const maths::Vec4 moved = {.x = static_cast<float>((static_cast<double>(step) * dir.x) + old.x),
-                                   .y = static_cast<float>((static_cast<double>(step) * dir.y) + old.y),
-                                   .z = static_cast<float>(static_cast<double>(z) + old.z),
-                                   .w = static_cast<float>(static_cast<double>(w) + old.w)};
+        auto z = static_cast<float>(maths::X87(step) * dir.z);
+        auto w = static_cast<float>(maths::X87(step) * dir.w);
+        const maths::Vec4 moved = {.x = static_cast<float>((maths::X87(step) * dir.x) + old.x),
+                                   .y = static_cast<float>((maths::X87(step) * dir.y) + old.y),
+                                   .z = static_cast<float>(maths::X87(z) + old.z),
+                                   .w = static_cast<float>(maths::X87(w) + old.w)};
         keep_to_path();
         move_steered();
         entity()->at_point() = moved;
@@ -1076,8 +1077,8 @@ void PedestrianBrainModule::go_home_update()
 {
     maths::Vec4 home = {.x = node_pos_.x - entity()->at_point().x, .y = node_pos_.y - entity()->at_point().y,
                         .z = node_pos_.z - entity()->at_point().z, .w = node_pos_.w - entity()->at_point().w};
-    const double distance_sqr = ((static_cast<double>(home.z) * home.z) + (static_cast<double>(home.y) * home.y)) +
-                                (static_cast<double>(home.x) * home.x);
+    const maths::X87 distance_sqr = ((maths::X87(home.z) * home.z) + (maths::X87(home.y) * home.y)) +
+                                (maths::X87(home.x) * home.x);
     if (distance_sqr <= kNear) {
         script::launch_script(kEndReturnHome, nullptr, entity(), false, nullptr);
         return;
@@ -1087,11 +1088,11 @@ void PedestrianBrainModule::go_home_update()
     push_position();
     maths::Vec4& pos = entity()->at_point();
     const maths::Vec4 old = pos;
-    const double step = static_cast<double>(step_seconds_) * motion->path_max_speed();
+    const maths::X87 step = maths::X87(step_seconds_) * motion->path_max_speed();
     auto step_f = static_cast<float>(step);
     pos.w = 1.0F;
     pos.x = static_cast<float>((step * home.x) + old.x);
-    pos.z = static_cast<float>((static_cast<double>(step_f) * home.z) + old.z);
+    pos.z = static_cast<float>((maths::X87(step_f) * home.z) + old.z);
     face_movement(old);
     motion->stick_to_ground();
 }
@@ -1104,14 +1105,14 @@ void PedestrianBrainModule::chase_update()
         return;
     }
     KinematicsModule* motion = get_motion(entity());
-    auto dz = static_cast<float>(static_cast<double>(skater->at_point().z) - entity()->at_point().z);
+    auto dz = static_cast<float>(maths::X87(skater->at_point().z) - entity()->at_point().z);
     maths::Vec4 toward_player = {
-        .x = static_cast<float>(static_cast<double>(skater->at_point().x) - entity()->at_point().x),
+        .x = static_cast<float>(maths::X87(skater->at_point().x) - entity()->at_point().x),
         .y = 0.0F,
         .z = dz,
         .w = 0.0F};
-    const double distance_sqr =
-        (static_cast<double>(toward_player.x) * toward_player.x) + (static_cast<double>(dz) * dz);
+    const maths::X87 distance_sqr =
+        (maths::X87(toward_player.x) * toward_player.x) + (maths::X87(dz) * dz);
     if (distance_sqr <= kCatchDistanceSqr) {
         // Caught.
         face_along(&toward_player);
@@ -1128,10 +1129,10 @@ void PedestrianBrainModule::chase_update()
     int max_home = 0;
     if (entity()->read_int_tag(kMaxHomeDist, &max_home) && max_home > 0) {
         const maths::Vec4 from_home = node_pos_ - entity()->at_point();
-        const double length_sqr =
-            ((static_cast<double>(from_home.x) * from_home.x) + (static_cast<double>(from_home.y) * from_home.y)) +
-            (static_cast<double>(from_home.z) * from_home.z);
-        if (static_cast<double>(max_home * max_home) <= length_sqr) {
+        const maths::X87 length_sqr =
+            ((maths::X87(from_home.x) * from_home.x) + (maths::X87(from_home.y) * from_home.y)) +
+            (maths::X87(from_home.z) * from_home.z);
+        if (maths::X87(max_home * max_home) <= length_sqr) {
             script::launch_script(kEndPlayerChase, nullptr, entity(), false, nullptr);
             return;
         }
@@ -1150,11 +1151,11 @@ void PedestrianBrainModule::chase_update()
     push_position();
     maths::Vec4& pos = entity()->at_point();
     const maths::Vec4 old = pos;
-    const double step = static_cast<double>(step_seconds_) * motion->path_max_speed();
+    const maths::X87 step = maths::X87(step_seconds_) * motion->path_max_speed();
     auto step_f = static_cast<float>(step);
     pos.w = 1.0F;
     pos.x = static_cast<float>((step * toward_player.x) + old.x);
-    pos.z = static_cast<float>((static_cast<double>(step_f) * toward_player.z) + old.z);
+    pos.z = static_cast<float>((maths::X87(step_f) * toward_player.z) + old.z);
     face_movement(old);
     motion->stick_to_ground();
 }
@@ -1167,24 +1168,24 @@ void PedestrianBrainModule::blocker_update()
         return;
     }
     KinematicsModule* motion = get_motion(entity());
-    auto sz = static_cast<float>(static_cast<double>(skater->at_point().z) - entity()->at_point().z);
+    auto sz = static_cast<float>(maths::X87(skater->at_point().z) - entity()->at_point().z);
     const maths::Vec4 toward_player = {
-        .x = static_cast<float>(static_cast<double>(skater->at_point().x) - entity()->at_point().x),
+        .x = static_cast<float>(maths::X87(skater->at_point().x) - entity()->at_point().x),
         .y = 0.0F,
         .z = sz,
         .w = 0.0F};
-    auto path_z = static_cast<float>(static_cast<double>(next_node_pos_.z) - node_pos_.z);
-    auto path_x = static_cast<float>(static_cast<double>(next_node_pos_.x) - node_pos_.x);
+    auto path_z = static_cast<float>(maths::X87(next_node_pos_.z) - node_pos_.z);
+    auto path_x = static_cast<float>(maths::X87(next_node_pos_.x) - node_pos_.x);
     // Across the path, on the skater's side.
-    const double side = (static_cast<double>(path_x) * sz) - (static_cast<double>(path_z) * toward_player.x);
-    const double turn = side < 0.0 ? kBlockerTurn : -kBlockerTurn;
-    auto sine = static_cast<float>(std::sin(turn));
-    auto cosine = static_cast<float>(std::cos(turn));
-    const double across_x = (std::cos(turn) * path_x) + (static_cast<double>(path_z) * sine);
-    const double across_z = -(static_cast<double>(path_x) * sine) + (static_cast<double>(cosine) * path_z);
+    const maths::X87 side = (maths::X87(path_x) * sz) - (maths::X87(path_z) * toward_player.x);
+    const maths::X87 turn = side < 0.0 ? kBlockerTurn : -kBlockerTurn;
+    auto sine = static_cast<float>(maths::x87fn::sin(turn));
+    auto cosine = static_cast<float>(maths::x87fn::cos(turn));
+    const maths::X87 across_x = (maths::x87fn::cos(turn) * path_x) + (maths::X87(path_z) * sine);
+    const maths::X87 across_z = -(maths::X87(path_x) * sine) + (maths::X87(cosine) * path_z);
     maths::Vec4 across = {.x = static_cast<float>(across_x), .y = 0.0F, .z = static_cast<float>(across_z), .w = 0.0F};
     across.make_unit();
-    if ((static_cast<double>(toward_player.x) * toward_player.x) + (static_cast<double>(sz) * sz) <=
+    if ((maths::X87(toward_player.x) * toward_player.x) + (maths::X87(sz) * sz) <=
         kCatchDistanceSqr) {
         // Bumped.
         face_along(&across);
@@ -1196,60 +1197,60 @@ void PedestrianBrainModule::blocker_update()
     }
     // Where the skater's going crosses the path.
     const maths::Vec4& vel = skater->vel();
-    const bool not_approaching = !(((static_cast<double>(across.z) * vel.z) + (static_cast<double>(across.y) * vel.y)) +
-                                       (static_cast<double>(across.x) * vel.x) >
+    const bool not_approaching = !(((maths::X87(across.z) * vel.z) + (maths::X87(across.y) * vel.y)) +
+                                       (maths::X87(across.x) * vel.x) >
                                    0.0);
-    const double speed_sqr = ((static_cast<double>(vel.x) * vel.x) + (static_cast<double>(vel.y) * vel.y)) +
-                             (static_cast<double>(vel.z) * vel.z);
+    const maths::X87 speed_sqr = ((maths::X87(vel.x) * vel.x) + (maths::X87(vel.y) * vel.y)) +
+                             (maths::X87(vel.z) * vel.z);
     const maths::Vec4& at = skater->at_point();
     maths::Vec4 end;
     maths::Vec4 on_path;
     float along_path = 0.0F;
     float along_skater = 0.0F;
     if (!(speed_sqr < kFastSkaterSqr) && not_approaching) {
-        auto ex = static_cast<float>(static_cast<double>(vel.x) * kLookAhead);
-        auto ey = static_cast<float>(static_cast<double>(vel.y) * kLookAhead);
-        auto ez = static_cast<float>(static_cast<double>(vel.z) * kLookAhead);
-        const double ew = static_cast<double>(vel.w) * kLookAhead;
-        end = {.x = static_cast<float>(static_cast<double>(ex) + at.x), .y = static_cast<float>(static_cast<double>(ey) + at.y),
-               .z = static_cast<float>(static_cast<double>(ez) + at.z), .w = static_cast<float>(ew + at.w)};
+        auto ex = static_cast<float>(maths::X87(vel.x) * kLookAhead);
+        auto ey = static_cast<float>(maths::X87(vel.y) * kLookAhead);
+        auto ez = static_cast<float>(maths::X87(vel.z) * kLookAhead);
+        const maths::X87 ew = maths::X87(vel.w) * kLookAhead;
+        end = {.x = static_cast<float>(maths::X87(ex) + at.x), .y = static_cast<float>(maths::X87(ey) + at.y),
+               .z = static_cast<float>(maths::X87(ez) + at.z), .w = static_cast<float>(ew + at.w)};
     } else {
-        auto ex = static_cast<float>(static_cast<double>(across.x) * -kLookAhead);
-        auto ey = static_cast<float>(static_cast<double>(across.y) * -kLookAhead);
-        auto ez = static_cast<float>(static_cast<double>(across.z) * -kLookAhead);
-        const double ew = static_cast<double>(across.w) * -kLookAhead;
-        end = {.x = static_cast<float>(static_cast<double>(ex) + at.x), .y = static_cast<float>(static_cast<double>(ey) + at.y),
-               .z = static_cast<float>(static_cast<double>(ez) + at.z), .w = static_cast<float>(ew + at.w)};
+        auto ex = static_cast<float>(maths::X87(across.x) * -kLookAhead);
+        auto ey = static_cast<float>(maths::X87(across.y) * -kLookAhead);
+        auto ez = static_cast<float>(maths::X87(across.z) * -kLookAhead);
+        const maths::X87 ew = maths::X87(across.w) * -kLookAhead;
+        end = {.x = static_cast<float>(maths::X87(ex) + at.x), .y = static_cast<float>(maths::X87(ey) + at.y),
+               .z = static_cast<float>(maths::X87(ez) + at.z), .w = static_cast<float>(ew + at.w)};
     }
     const maths::Seg path(next_node_pos_, node_pos_);
     const maths::Seg skater_line(at, end);
     maths::closest_points_between_lines(path, skater_line, on_path, end, along_path, along_skater, true);
-    double speed = std::sqrt(((static_cast<double>(vel.x) * vel.x) + (static_cast<double>(vel.y) * vel.y)) +
-                             (static_cast<double>(vel.z) * vel.z));
-    auto gz = static_cast<float>(static_cast<double>(on_path.z) - at.z);
-    auto gy = static_cast<float>(static_cast<double>(on_path.y) - at.y);
-    auto gx = static_cast<float>(static_cast<double>(on_path.x) - at.x);
+    maths::X87 speed = maths::x87fn::sqrt(((maths::X87(vel.x) * vel.x) + (maths::X87(vel.y) * vel.y)) +
+                             (maths::X87(vel.z) * vel.z));
+    auto gz = static_cast<float>(maths::X87(on_path.z) - at.z);
+    auto gy = static_cast<float>(maths::X87(on_path.y) - at.y);
+    auto gx = static_cast<float>(maths::X87(on_path.x) - at.x);
     if (speed == 0.0) {
         speed = kNoSpeed;
     }
-    const double skater_time =
-        std::sqrt(((static_cast<double>(gx) * gx) + (static_cast<double>(gy) * gy)) + (static_cast<double>(gz) * gz)) /
+    const maths::X87 skater_time =
+        maths::x87fn::sqrt(((maths::X87(gx) * gx) + (maths::X87(gy) * gy)) + (maths::X87(gz) * gz)) /
         speed;
     const maths::Vec4& me = entity()->at_point();
-    const double tx = static_cast<double>(on_path.x) - me.x;
-    const double ty = static_cast<double>(on_path.y) - me.y;
-    const double tz = static_cast<double>(on_path.z) - me.z;
-    const double tw = static_cast<double>(on_path.w) - me.w;
+    const maths::X87 tx = maths::X87(on_path.x) - me.x;
+    const maths::X87 ty = maths::X87(on_path.y) - me.y;
+    const maths::X87 tz = maths::X87(on_path.z) - me.z;
+    const maths::X87 tw = maths::X87(on_path.w) - me.w;
     maths::Vec4 to_point = {.x = static_cast<float>(tx), .y = static_cast<float>(ty), .z = static_cast<float>(tz),
                             .w = static_cast<float>(tw)};
-    const double distance = std::sqrt(((tx * tx) + (ty * ty)) + (tz * tz));
+    const maths::X87 distance = maths::x87fn::sqrt(((tx * tx) + (ty * ty)) + (tz * tz));
     auto distance_f = static_cast<float>(distance);
     if (distance <= kStandDistance) {
         face_along(&toward_player);
         entity()->post_own_event(kBlockerStand, nullptr);
         return;
     }
-    auto needed = static_cast<float>(static_cast<double>(distance_f) / skater_time);
+    auto needed = static_cast<float>(maths::X87(distance_f) / skater_time);
     to_point.make_unit();
     if (!(needed > kRunRatio) && !(distance_f > kRunDistance)) {
         // Near enough: a shuffle to the side the point is on.
@@ -1269,11 +1270,11 @@ void PedestrianBrainModule::blocker_update()
     }
     motion->set_path_max_speed(speed_needed);
     push_position();
-    const double step = static_cast<double>(step_seconds_) * motion->path_max_speed();
+    const maths::X87 step = maths::X87(step_seconds_) * motion->path_max_speed();
     maths::Vec4& pos = entity()->at_point();
     pos.w = 1.0F;
-    pos.x = static_cast<float>((static_cast<double>(to_point.x) * step) + pos.x);
-    pos.z = static_cast<float>((static_cast<double>(to_point.z) * step) + pos.z);
+    pos.x = static_cast<float>((maths::X87(to_point.x) * step) + pos.x);
+    pos.z = static_cast<float>((maths::X87(to_point.z) * step) + pos.z);
 }
 
 // 0x004F2190
@@ -1331,13 +1332,13 @@ bool PedestrianBrainModule::ped_turn_to_current_waypoint_orientation(script::Str
     d3dx_multiply(matrix, matrix, maths::make_yaw_matrix(rotation, angles.y));
     d3dx_multiply(matrix, matrix, maths::make_roll_matrix(rotation, angles.z));
     for (int i = 0; i < 4; ++i) {
-        core::at(matrix.row, 2)[i] = static_cast<float>(static_cast<double>(core::at(matrix.row, 2)[i]) * kReach);
+        core::at(matrix.row, 2)[i] = static_cast<float>(maths::X87(core::at(matrix.row, 2)[i]) * kReach);
     }
     const maths::Vec4& at = entity()->at_point();
-    const maths::Vec4 target = {.x = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).x) + at.x),
-                                .y = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).y) + at.y),
-                                .z = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).z) + at.z),
-                                .w = static_cast<float>(static_cast<double>(core::at(matrix.row, 2).w) + at.w)};
+    const maths::Vec4 target = {.x = static_cast<float>(maths::X87(core::at(matrix.row, 2).x) + at.x),
+                                .y = static_cast<float>(maths::X87(core::at(matrix.row, 2).y) + at.y),
+                                .z = static_cast<float>(maths::X87(core::at(matrix.row, 2).z) + at.z),
+                                .w = static_cast<float>(maths::X87(core::at(matrix.row, 2).w) + at.w)};
     motion->get_look_at(params, &target);
     return true;
 }

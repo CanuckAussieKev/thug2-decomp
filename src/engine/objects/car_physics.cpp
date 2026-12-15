@@ -2,6 +2,7 @@
 // 0x0041B910-0x0041C1ED. The x87 roundings are kept: values the original stores are rounded to float, the ones it keeps
 // on the FPU stack are worked in double.
 
+#include "base/maths/x87.h"
 #include "engine/objects/path_follower.h"
 #include "engine/objects/car_physics.h"
 #include "engine/gfx/model.h"
@@ -144,10 +145,10 @@ void AutomobileDynamicsModule::seal()
     maths::matrix_multiply(&left_matrix, &left_matrix, &core::at(bones, 0).matrix());
     maths::Mat4 right_matrix = core::at(bones, 4).matrix();
     maths::matrix_multiply(&right_matrix, &right_matrix, &core::at(bones, 0).matrix());
-    const double dx = static_cast<double>(core::at(left_matrix.row, 3).x) - core::at(right_matrix.row, 3).x;
-    const double dy = static_cast<double>(core::at(left_matrix.row, 3).y) - core::at(right_matrix.row, 3).y;
-    const double dz = static_cast<double>(core::at(left_matrix.row, 3).z) - core::at(right_matrix.row, 3).z;
-    wheel_base_ = static_cast<float>(std::fabs(std::sqrt((dz * dz) + (dy * dy) + (dx * dx))));
+    const maths::X87 dx = maths::X87(core::at(left_matrix.row, 3).x) - core::at(right_matrix.row, 3).x;
+    const maths::X87 dy = maths::X87(core::at(left_matrix.row, 3).y) - core::at(right_matrix.row, 3).y;
+    const maths::X87 dz = maths::X87(core::at(left_matrix.row, 3).z) - core::at(right_matrix.row, 3).z;
+    wheel_base_ = static_cast<float>(maths::x87fn::fabs(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx))));
 }
 
 // NOT ORIGINAL (round BATCH12) - THPS3's vehicle's wheels (THPS3.exe 0x00484DB0 and its frame callback 0x00484920; see
@@ -165,7 +166,7 @@ constexpr float kThps3SteerStep = 5.0F;          // (0x00484F1E: 0x0040E580's st
 // 0x0040E580: `current` moved towards `target` by `step` at most.
 float thps3_approach(float target, float current, float step)
 {
-    const float most = std::fabs(step);
+    const float most = maths::x87fn::fabs(step);
     if (current <= target) {
         return most < target - current ? current + most : target;
     }
@@ -190,7 +191,7 @@ void AutomobileDynamicsModule::update_thps3_angles()
         steer_ = 0.0F;
     } else {
         float target = (-follower->step() / ((kThps3Pi + kThps3Pi) * kThps3TurnPerDegree)) * kThps3SteerScale;
-        if (std::fabs(target) > kThps3MaxSteer) {
+        if (maths::x87fn::fabs(target) > kThps3MaxSteer) {
             target = target < 0.0F ? -kThps3MaxSteer : kThps3MaxSteer;
         }
         target_steer_ = target;
@@ -209,12 +210,12 @@ void AutomobileDynamicsModule::update_angles()
     }
     KinematicsModule* motion = motion_;
     // The spin, kept within 0-360 (the steps taken on the FPU stack, from the stored value).
-    const double frames = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;
-    const double spin =
-        (frames * (static_cast<double>(motion_speed(motion)) * kSpinSpeedScale) * kSpinScale) + wheel_spin_;
+    const maths::X87 frames = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;
+    const maths::X87 spin =
+        (frames * (maths::X87(motion_speed(motion)) * kSpinSpeedScale) * kSpinScale) + wheel_spin_;
     wheel_spin_ = static_cast<float>(spin);
     if (spin > kFullTurn) {
-        double turned = wheel_spin_;
+        maths::X87 turned = wheel_spin_;
         turned -= kFullTurn;
         while (turned > kFullTurn) {
             turned -= kFullTurn;
@@ -222,7 +223,7 @@ void AutomobileDynamicsModule::update_angles()
         wheel_spin_ = static_cast<float>(turned);
     }
     if (wheel_spin_ < 0.0F) {
-        double turned = wheel_spin_;
+        maths::X87 turned = wheel_spin_;
         turned += kFullTurn;
         while (turned < 0.0) {
             turned += kFullTurn;
@@ -241,17 +242,17 @@ void AutomobileDynamicsModule::update_angles()
         } else {
             const auto& point = follower->at_point();
             const auto& from = follower->center();
-            const double dx = static_cast<double>(point[0]) - from[0];
-            const double dy = static_cast<double>(point[1]) - from[1];
-            const double dz = static_cast<double>(point[2]) - from[2];
-            const double ratio = wheel_base_ / std::sqrt((dz * dz) + (dy * dy) + (dx * dx));
+            const maths::X87 dx = maths::X87(point[0]) - from[0];
+            const maths::X87 dy = maths::X87(point[1]) - from[1];
+            const maths::X87 dz = maths::X87(point[2]) - from[2];
+            const maths::X87 ratio = wheel_base_ / maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx));
             auto clamped = static_cast<float>(ratio);
             if (ratio > 1.0F) {
                 clamped = 1.0F;
             } else if (clamped < -1.0F) {
                 clamped = -1.0F;
             }
-            const double target = std::asin(static_cast<double>(clamped)) * kMinusRadiansToDegrees;
+            const maths::X87 target = maths::x87fn::asin(maths::X87(clamped)) * kMinusRadiansToDegrees;
             target_steer_ = static_cast<float>(target);
             if (turn < 0.0F) {
                 target_steer_ = static_cast<float>(-target);
@@ -261,7 +262,7 @@ void AutomobileDynamicsModule::update_angles()
     }
     // The tilt.
     const float speed = motion_speed(motion_);
-    auto acceleration = static_cast<float>(static_cast<double>(speed) - last_speed_);
+    auto acceleration = static_cast<float>(maths::X87(speed) - last_speed_);
     last_speed_ = speed;
     if (script::fetch_int_value(kReadGlobalsEveryUpdate) != 0) {
         min_tilt_ = script::fetch_float(kMinTilt);
@@ -269,7 +270,7 @@ void AutomobileDynamicsModule::update_angles()
         tilt_rate_ = script::fetch_float(kTiltRate);
         tilt_divisor_ = script::fetch_float(kTiltDivisor);
     }
-    const double target = tilt_divisor_ == 0.0F ? 0.0 : -(static_cast<double>(acceleration) / tilt_divisor_);
+    const maths::X87 target = tilt_divisor_ == 0.0F ? 0.0 : -(maths::X87(acceleration) / tilt_divisor_);
     target_tilt_ = static_cast<float>(target);
     if (target > max_tilt_) {
         target_tilt_ = max_tilt_;
