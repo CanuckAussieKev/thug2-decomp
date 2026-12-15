@@ -1043,13 +1043,14 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
     // isn't a row of the list's view, which leaves decorations out: it comes back from the menu's items as a heading
     // with no words, its rule drawn where it stands)
     int next_item = 0;
-    const auto dividers_before = [&read, &next_item, &out](int item) {
+    bool actions = false; // (round CAREERUI2: past the first of its game's career menu rows - their lane)
+    const auto dividers_before = [&read, &next_item, &out, &actions](int item) {
         for (; next_item < item && std::cmp_less(next_item, read.items.size()); ++next_item) {
             const mirror::ItemRead& it = core::at(read.items, static_cast<size_t>(next_item));
             const bool wordless = std::ranges::all_of(it.texts, [](const std::string& t) { return t.empty(); });
             if (!it.focusable && wordless) {
                 out.goals.push_back({.text = "", .mark = mirror::GoalMark::kNone, .reward = 0, .index = -1,
-                                     .focusable = false, .heading = true});
+                                     .focusable = false, .heading = true, .action = actions});
             }
         }
         next_item = std::max(next_item, item + 1);
@@ -1111,6 +1112,8 @@ mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& 
             // - no level's state; its divider, a word-less row, a gap)
             goal.mark = mirror::GoalMark::kNone;
             goal.heading = !row.focusable && row.label.empty();
+            goal.action = !progress_screen;
+            actions = goal.action;
         }
         if (std::cmp_equal(list.selected, &row - list.rows.data())) {
             out.selected = static_cast<int>(out.goals.size());
@@ -2234,9 +2237,10 @@ bool owns_mouse() { return is_switched_on() && !showing() && menu_mirror().mirro
 
 namespace {
 
-// (round GAMEUI) The style's frame: its clock, the skin - the active ported career's entry names its own (`skin`, the
-// overlay's ported_careers - make_menu_level), else the house's -, the menu voice on while a screen of ours is up, and
-// the skin's open sound when one comes up.
+// (round GAMEUI) The style's frame: its clock, the skin - the ported career whose screens are up names its own (`skin`,
+// the overlay's ported_careers - make_menu_level; round CAREERUI2: ported_career::shown_entry - the active career, or
+// the one whose menu is up before it begins: one career, one look on all its screens), else the house's -, the menu
+// voice on while a screen of ours is up, and the skin's open sound when one comes up.
 void update_style(float dt)
 {
     static bool s_voice = false;
@@ -2246,7 +2250,7 @@ void update_style(float dt)
     }
     style::advance(dt);
     const char* skin = nullptr;
-    script::Struct* entry = ported_career::active_entry();
+    script::Struct* entry = ported_career::shown_entry();
     if (entry != nullptr) {
         entry->fetch_text(name_hash("skin"), &skin, 0);
     }

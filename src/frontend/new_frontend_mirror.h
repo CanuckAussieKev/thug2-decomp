@@ -218,6 +218,7 @@ struct Row {
     bool heading = false;
     std::vector<Note> notes; // (round CAREERUI: a ported career's row - what the right column says of it, selected)
     bool struck = false;     // (round CAREERUI: struck through - a won goal in a ported career's VIEW GOALS)
+    bool action = false;     // (round CAREERUI2: a career list's row of its game's career menu - Edit Tricks...: its lane)
     bool player = false; // (Kind::Competition: the player's row of the standings)
     std::vector<ComboPart> combo; // (Kind::Tricks: the row's key combo, empty none)
 };
@@ -336,6 +337,7 @@ struct GoalRead {
     bool heading = false;
     std::vector<Note> notes; // (round CAREERUI)
     bool struck = false;
+    bool action = false; // (round CAREERUI2: Row::action)
 };
 struct GoalsRead {
     std::string level; // the level's name ("" none)

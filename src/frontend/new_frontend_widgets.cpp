@@ -144,6 +144,18 @@ UiWidget* root_element()
     return manager ? manager->tree_root().get_pull() : nullptr;
 }
 
+// (round CAREERUI2) The screen's key hint bars - create_helper_text's anchors (its anchor_id: helper_text_anchor, the
+// light tool's helper_text_anchor2 - every anchor_id the game's scripts and the overlay's give it) - added to `out`:
+// their words are the keys' hints, never the screen's own words.
+void add_key_hint_bars(std::vector<const UiWidget*>& out)
+{
+    for (const char* id : {"helper_text_anchor", "helper_text_anchor2"}) {
+        if (const UiWidget* bar = game_screens::get_find(name_hash(id))) {
+            out.push_back(bar);
+        }
+    }
+}
+
 // Whether a menu has items and none of them can take the focus: a row of words, not a menu - create_helper_text's key
 // hint bar (an HMenu of not_focusable texts under helper_text_anchor), a menu used as a layout. (Round FEFIX: the key
 // hint bar of a screen worked by its own pad handlers - THPS4's pro challenge intro - was taken for the menu being made
@@ -725,6 +737,17 @@ void read_texts_beside(const UiWidget* screen, const std::vector<const UiWidget*
     // they stay the screen's other words.
     std::vector<const UiWidget*> other_menus;
     find_other_menus(screen, menu, other_menus);
+    // (round CAREERUI2) A menu inside a part left out - the key hint bar (create_helper_text's HMenu under its anchor):
+    // its words are never the screen's (they were taken as such and drawn faded beside the career's own menu - "Up/Down =
+    // Select / Esc = Back / Enter = Accept", the user's report of 2026-12-15).
+    std::erase_if(other_menus, [&skip](const UiWidget* other) {
+        for (const UiWidget* at = other; at; at = at->container().get_pull()) {
+            if (std::ranges::find(skip, at) != skip.end()) {
+                return true;
+            }
+        }
+        return false;
+    });
     std::vector<const UiWidget*> skip_menus = skip;
     skip_menus.insert(skip_menus.end(), other_menus.begin(), other_menus.end());
     std::vector<std::pair<std::string, float>> beside;
@@ -832,11 +855,12 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
         screen = parent;
     }
     std::vector<const UiWidget*> skip = {menu};
-    for (const char* id : {"helper_text_anchor", "submenu_title_anchor", "title_text"}) {
+    for (const char* id : {"submenu_title_anchor", "title_text"}) {
         if (const UiWidget* widget = game_screens::get_find(name_hash(id))) {
             skip.push_back(widget);
         }
     }
+    add_key_hint_bars(skip);
     read_bindings(menu, read);
     if (!read.tricks_ && screen && screen != menu && beside_bindings(screen, menu, &read.tricks_extra_)) {
         read.tricks_ = true; // (the trick picker, the specials' categories: Edit Tricks' table too - round FEFIX)
@@ -910,10 +934,12 @@ mirror::ScreenRead read_screen(UiWidget* element)
         screen = parent;
     }
     std::vector<const UiWidget*> skip;
-    if (const UiWidget* helper = game_screens::get_find(name_hash("helper_text_anchor")); helper && get_visible(helper)) {
-        skip.push_back(helper);
-        int budget = kTextBudget;
-        collect_texts(helper, &read.hints, {}, &budget, true);
+    add_key_hint_bars(skip);
+    for (const UiWidget* helper : skip) {
+        if (get_visible(helper)) {
+            int budget = kTextBudget;
+            collect_texts(helper, &read.hints, {}, &budget, true);
+        }
     }
     int budget = kScreenBudget;
     collect_screen_texts(screen, read.texts, skip, &budget);
@@ -1047,11 +1073,10 @@ mirror::MenuRead read_stats(UiWidget* active)
         screen = parent;
     }
     std::vector<const UiWidget*> skip(menus.begin(), menus.end());
-    for (const char* id : {"helper_text_anchor", "title_text"}) {
-        if (const UiWidget* widget = game_screens::get_find(name_hash(id))) {
-            skip.push_back(widget);
-        }
+    if (const UiWidget* widget = game_screens::get_find(name_hash("title_text"))) {
+        skip.push_back(widget);
     }
+    add_key_hint_bars(skip);
     if (screen) {
         collect_texts(screen, &read.extra_texts_, skip, &budget, true);
     }
