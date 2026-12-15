@@ -46,6 +46,12 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "devtools/automation_internal.h"
+#include "game/goals/goal_manager.h"
+#include "game/goals/objective.h"
+#include "game/skate/ported_career.h"
+#include "engine/script/cscript.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/names.h"
 
 namespace frontend::automation {
 // What the source file's anonymous namespace held that its pieces share (automation_internal.h): visible as it was. (In
@@ -266,6 +272,66 @@ bool run_score(Runner& runner, const OrderCode& command)
     std::array<char, kStatusResultSize> result{};
     text::format_to(result, "ok (score %d)", score->get_total_score());
     get_finish(runner, result.data());
+    return true;
+}
+
+// NOT ORIGINAL (round T4GOALS3) - goal <name>: the level's goal started as its giver starts it when the skater takes
+// the offer - the giver's accept script (THUG2's goal_accept_trigger, or the active career's own by its script_prefix:
+// THPS4's thps4_goal_accept_trigger) with the goal's params, goal_id and force_start, which both games' accept scripts
+// take to start a goal without the talk prompt's checks (score pot, on the ground). A locked goal is unlocked first, so
+// any goal of the level can be run in a test (the channel is on in the workspaces only).
+bool run_goal(Runner& runner, const OrderCode& command)
+{
+    if ((current_load_state() == 0U) || in_front_end() || !skater_present()) {
+        get_fail(runner, "not in a level with the skater", false);
+        return true;
+    }
+    static const uint32_t kAcceptTrigger = name_hash("goal_accept_trigger");
+    static const uint32_t kGoalId = name_hash("goal_id");
+    static const uint32_t kForceStart = name_hash("force_start");
+    const uint32_t name = name_hash(command.target);
+    goals::GoalManager* manager = goals::get_objective_board();
+    goals::Objective* goal = manager ? manager->goals().get_pull(name) : nullptr;
+    if (!goal) {
+        get_fail(runner, "no goal " + command.target + " in this level", false);
+        return true;
+    }
+    const uint32_t accept = ported_career::hook_script("goal_accept_trigger", kAcceptTrigger);
+    if (!script::script_exists(accept)) {
+        get_fail(runner, "no goal_accept_trigger script", false);
+        return true;
+    }
+    const bool locked = goal->is_latched();
+    if (locked) {
+        goal->get_unlock();
+    }
+    script::StructPtr params = script::make_struct();
+    params->append_structure_if_any(goal->fetch_args());
+    params->put_name_key(checksums::Name{kGoalId}, name);
+    params->put_name_key(checksums::Name{0U}, kForceStart);
+    script::spawn_script(accept, params.get());
+    std::string result = std::string("ok (") + script::find_checksum_name_or_unknown(accept) + (locked ? ", unlocked first)" : ")");
+    get_finish(runner, result);
+    return true;
+}
+
+// NOT ORIGINAL (round T4GOALS4) - bail [script]: the local skater's script goes to a bail script (default
+// DoingTrickBail; a career with a script_prefix runs its own - ported_career::hook_script), as MakeSkaterGoto does: what
+// a goal that a bail ends (a combo's letters, a gap) does after a real bail can be checked without skating one.
+bool run_bail(Runner& runner, const OrderCode& command)
+{
+    if ((current_load_state() == 0U) || in_front_end() || !skater_present()) {
+        get_fail(runner, "not in a level with the skater", false);
+        return true;
+    }
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    const uint32_t bail = ported_career::hook_script(command.target.c_str(), name_hash(command.target));
+    if (!skater || !script::script_exists(bail)) {
+        get_fail(runner, "no skater or no script " + command.target, false);
+        return true;
+    }
+    skater->switch_to_script(bail, nullptr);
+    get_finish(runner, std::string("ok (") + script::find_checksum_name_or_unknown(bail) + ")");
     return true;
 }
 
@@ -503,6 +569,10 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
     }
     case Op::kScore:
         return run_score(runner, command);
+    case Op::kGoal:
+        return run_goal(runner, command);
+    case Op::kBail:
+        return run_bail(runner, command);
     case Op::kViewCam:
         return run_view_cam(runner, command);
     case Op::kRayProbe:

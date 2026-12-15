@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <new>
 #include <array>
+#include <string>
 #include <gsl/pointers>
 
 #include "engine/gfx/font.h"
@@ -40,6 +41,28 @@ bool& meta_button_map_loaded()
 {
     static bool meta_button_map_loaded{};
     return meta_button_map_loaded;
+}
+
+// NOT ORIGINAL (round T4GOALS3) - the map use_meta_button_map asked for ("" the game's own).
+std::string& own_meta_button_map()
+{
+    static std::string name;
+    return name;
+}
+
+// The meta button map read into the glyph alias table (0x0048D7E0's tail): the asked-for map, else the game's own.
+void fill_meta_button_map()
+{
+    const std::string& own = own_meta_button_map();
+    script::Array* map = script::fetch_list(own.empty() ? meta_button_map_name() : own.c_str());
+    if (!map) {
+        return;
+    }
+    for (uint32_t i = 0; i < kGlyphAliasCount; ++i) {
+        const int digit = i < map->extent() ? static_cast<int>(map->fetch_part(i)) : 0;
+        core::at(screen_2d().glyph_alias_table(), i) = static_cast<char>(digit > kLastDecimalDigit ? digit + 'a' - kHexLetterBase : digit + '0');
+    }
+    meta_button_map_loaded() = true;
 }
 
 // The loaded font named by this checksum, or null.
@@ -120,15 +143,15 @@ void load_font(const char* name, int glyph_gap, int blank_gap, uint32_t* colors,
     if (meta_button_map_loaded()) {
         return;
     }
-    script::Array* map = script::fetch_list(meta_button_map_name());
-    if (!map) {
-        return;
+    fill_meta_button_map();
+}
+
+void use_meta_button_map(const char* name)
+{
+    own_meta_button_map() = name != nullptr ? name : "";
+    if (meta_button_map_loaded()) {
+        fill_meta_button_map();
     }
-    for (uint32_t i = 0; i < kGlyphAliasCount; ++i) {
-        const int digit = i < map->extent() ? static_cast<int>(map->fetch_part(i)) : 0;
-        core::at(screen_2d().glyph_alias_table(), i) = static_cast<char>(digit > kLastDecimalDigit ? digit + 'a' - kHexLetterBase : digit + '0');
-    }
-    meta_button_map_loaded() = true;
 }
 
 // 0x0048D950

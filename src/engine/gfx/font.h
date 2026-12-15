@@ -83,6 +83,11 @@ bool cfunc_load_font(script::Struct* params, script::Context context);
 // setting picks them (1 PS2, 2 GameCube, otherwise the original Xbox ones).
 const char* button_font_name();
 const char* meta_button_map_name();
+// NOT ORIGINAL (round T4GOALS3) - the meta button map the text's \m tags are read through: the script array `name`
+// (a ported career's own - the map its source game's PC executable read: THPS4 PC's meta_button_map_xbox, whatever the
+// glyph style), or null for the game's own (meta_button_map_name). Rebuilt at once when the font's map was loaded
+// already; otherwise the first font loaded reads it.
+void use_meta_button_map(const char* name);
 
 // 0x0048D760: the loaded font named by this checksum, or null.
 Typeface* get_font(uint32_t name);

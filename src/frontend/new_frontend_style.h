@@ -103,7 +103,9 @@ struct Entrance {
 // voice leaves every sound alone otherwise - a level's own use of a menu sound).
 void install_voice();
 void set_voice_on(bool on);
-// A screen came up: the skin's open sound.
-void play_open();
+// A screen came up: the skin's open sound - for a level's pause menu (`pause`) in a career whose game opened its pause
+// with a sound of its own, that one (the entry's menu_sounds pause_open; THUG2's pause opening cues silent then -
+// round T4GOALS3, port decision D-98).
+void play_open(bool pause);
 
 } // namespace frontend::new_frontend::style

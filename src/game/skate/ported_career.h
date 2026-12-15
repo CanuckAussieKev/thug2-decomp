@@ -201,6 +201,7 @@ void open_goal_tiers(bool initialize);
 // GoalManager_MarkProSpecificChallengeBeaten: the skater's own tier goal won, kept in the file's skater_marks).
 bool cfunc_open_goal_tier(script::Struct* params, script::Context context);
 bool cfunc_goal_tier_open(script::Struct* params, script::Context context);
+bool cfunc_view_goals_lists(script::Struct* params, script::Context context); // PortedCareer_ViewGoalsLists (round T4GOALS3)
 bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
 
 // (round PERSKATER) Careers kept per skater, as their source games kept them - the career entry's `per_skater`
@@ -352,6 +353,10 @@ struct CareerProgress {
     std::vector<SkaterProgress> skaters;
 };
 [[nodiscard]] std::optional<CareerProgress> read_progress();
+// (round T4GOALS4) Whether the active career's VIEW GOALS counts the goals won - its entry's `view_goals_count` (0: the
+// source game's list had no count - THPS4's GoalManager_AddViewGoalsList 0x004EC440 / create_view_goals_menu list the
+// goals with their records only). True without a career or the field (THUG2's goals screen counts).
+[[nodiscard]] bool view_goals_counted();
 // (round CAREERUI) The active career's shop (its entry's `shop` - THPS4's secrets shop): each list's items as the shop shows
 // them - name (name2 while the money earned is short of total_cash), price, description, bought (its flag set), for sale
 // (not bought, not an empty list's line, its total_cash earned). None without a career or a shop.

@@ -223,7 +223,8 @@ bool Objective::wants_to_end() { return is_expired_at_end_of_run(false); }
 // 0x00554DD0
 bool Objective::tick_frame()
 {
-    if (is_operative() && !is_frozen()) {
+    // (round T4GOALS2: a goal with active_while_paused runs it while paused too - goal_names.h)
+    if (is_operative() && (!is_frozen() || args_->has_bare_flag(kActiveWhilePaused))) {
         invoke_hook_script(kActiveScript);
     }
     if (!is_operative() || is_frozen()) {

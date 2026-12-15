@@ -40,6 +40,20 @@ void* KeyMap::fetch_entry(uint32_t key) const
 // 0x00462050
 void* KeyMap::fetch_entry(const uint32_t& key, bool /*unused*/) const { return fetch_entry(key); }
 
+// NOT ORIGINAL (round T4GOALS3)
+void* KeyMap::fetch_entry_where(uint32_t key, bool (*accept)(const void* value)) const
+{
+    if (!buckets_) {
+        return nullptr;
+    }
+    for (const Item* item = &core::at(bucket_run(), key & ((1U << bits_) - 1)); item; item = item->next) {
+        if (item->key == key && item->value && accept(item->value)) {
+            return item->value;
+        }
+    }
+    return nullptr;
+}
+
 // 0x00462740
 bool KeyMap::store_entry(const uint32_t& key, void* value)
 {

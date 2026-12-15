@@ -373,8 +373,10 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                                     get_col(kGround, kPanelAlpha));
     // (round CAREERUI: a screen of its own words - the shop's - its header, no count)
     const bool own_kicker = !v.goals_kicker_.empty();
-    const std::string count =
-        own_kicker ? std::string() : std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
+    // (round T4GOALS4: nor a career's list whose game counted none - THPS4's VIEW GOALS)
+    const std::string count = own_kicker || v.goals_uncounted_
+                                  ? std::string()
+                                  : std::to_string(v.goals_won_) + "/" + std::to_string(v.goals_total_);
     const char* header = own_kicker           ? v.goals_kicker_.c_str()
                          : v.goals_career_     ? text_tools::kCareerKicker
                          : v.goals_progress_   ? text_tools::kProgressKicker
@@ -474,7 +476,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     }
 
     // The right: the count over its bar, the level's name, the kicker.
-    if (v.goals_total_ > 0) {
+    if (v.goals_total_ > 0 && !v.goals_uncounted_) {
         const float bar_top = bottom - kProgressHeight;
         const float share = static_cast<float>(v.goals_won_) / static_cast<float>(v.goals_total_);
         ctx.dl->AddRectFilled(ImVec2(f.get_x(kSideLeft), f.get_y(bar_top)),

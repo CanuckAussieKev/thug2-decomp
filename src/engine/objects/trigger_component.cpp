@@ -51,6 +51,9 @@ const std::array<int, 3> kSpinEvents{{12, 3, 0}};
 const std::array<int, 3> kJumpEvents{{12, 2, 0}};
 const std::array<int, 3> kGrindOffEvents{{13, 4, 0}};
 const std::array<int, 3> kGrindEvents{{13, 3, 0}};
+const std::array<int, 3> kGrindLandEvents{{13, 3, 15}};    // (NOT ORIGINAL, round T4GOALS: trigger_events.h)
+const std::array<int, 3> kGrindNextEvents{{13, 3, 16}};    // (NOT ORIGINAL)
+const std::array<int, 3> kGrindOffEdgeEvents{{13, 4, 17}}; // (NOT ORIGINAL)
 const std::array<int, 3> kTaggingEvents{{11, 3, 0}};
 const std::array<int, 3> kWalkEvents0064c630{{1, 5, 0}};
 const std::array<int, 3> kWalkEvents0064c63c{{2, 4, 0}};

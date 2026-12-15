@@ -53,6 +53,10 @@ constexpr uint32_t kSkaterEndRun = 0xB1D5A3E1;          // SkaterEndRun (the com
 constexpr uint32_t kSkaterScore = 0xD262802F;           // SkaterScore (the component)
 constexpr uint32_t kSkaterState = 0x43686585;           // SkaterState (the component)
 constexpr uint32_t kActiveScript = 0xB4E103FD;          // active
+// NOT ORIGINAL (round T4GOALS2): a goal whose active script runs while it is paused too - THPS4's goals (the THPS4
+// converter gives every goal wrapper's call the flag: THPS4.exe's goal update 0x004E69A0 runs the active script
+// whenever the goal is active, the pause (+0x44) holding only its clock - THUG2's 0x00554DD0 holds both).
+constexpr uint32_t kActiveWhilePaused = 0xF2F5C4C8;     // active_while_paused
 constexpr uint32_t kTimerRunoutBeep = 0xCFC7C3AD;       // timer_runout_beep
 constexpr uint32_t kChainActiveFlag = 0x7100155D;       // combo_started
 constexpr uint32_t kExpireScript = 0xD34EB52B;          // expire

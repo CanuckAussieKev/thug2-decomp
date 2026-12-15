@@ -109,6 +109,10 @@ std::string describe(const OrderCode& command)
         return "screenshot";
     case Op::kScore:
         return "score " + std::to_string(command.frames);
+    case Op::kBail:
+        return "bail " + command.target;
+    case Op::kGoal:
+        return "goal " + command.target;
     case Op::kClip:
         return "clip " + command.target;
     case Op::kCrash:

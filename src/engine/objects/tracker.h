@@ -163,7 +163,19 @@ public:
     EventWaitBoard& operator=(const EventWaitBoard&) = delete;
 
     // 0x00462120: the object with this id or alias, or null. 0x00462190: only by alias.
+    // NOT ORIGINAL (round T4GOALS3): a world object before a screen element with the same id. THPS4's screen elements
+    // and objects had ids of their own - its scripts name a goal ped's arrow (an Element3D) after the ped
+    // (Jnk_AddGoalArrow: id = <NodeName>, ParentParams name = <NodeName>), and THPS4's arrow followed the ped and the
+    // ped took its own events. THUG2's tracker holds both under the id and found either (whichever its table chained
+    // first): the ped's own events (post_own_event - ObjectInRadius) went to the arrow and the arrow followed itself.
+    // Ids that only one thing has are found as before.
     Entity* look_up_object(uint32_t id);
+    // NOT ORIGINAL (round T4GOALS3): the screen element with this id (UiTree::fetch_part's and the screen element
+    // commands' look-up), or null.
+    Entity* look_up_element(uint32_t id);
+    // NOT ORIGINAL (round T4GOALS3): what says an object is a screen element - set by the screen elements' layer
+    // (UiTree's constructor); none: look_up_object finds the first object under the id, as the original did.
+    static void set_element_test(bool (*is_element)(const Entity* object));
     Entity* look_up_by_nickname(uint32_t alias);
     // 0x004621D0: the checksum of the next "autoid<n>" that no object has (n counts up to 999999, then 0).
     uint32_t fetch_distinct_id();

@@ -366,13 +366,39 @@ EventWaitBoard::~EventWaitBoard()
 }
 
 // 0x00462120
+namespace {
+bool (*g_is_element)(const Entity* object) = nullptr; // (NOT ORIGINAL - set_element_test)
+} // namespace
+
 Entity* EventWaitBoard::look_up_object(uint32_t id)
 {
+    if (g_is_element) { // (NOT ORIGINAL, round T4GOALS3: a world object first - tracker.h)
+        if (auto* object = static_cast<Entity*>(entity_list_->fetch_entry_where(
+                id, [](const void* value) { return !g_is_element(static_cast<const Entity*>(value)); }))) {
+            return object;
+        }
+    }
     if (auto* object = static_cast<Entity*>(entity_list_->fetch_entry(id))) {
         return object;
     }
     return static_cast<Entity*>(aliases_->fetch_entry(id, true));
 }
+
+// NOT ORIGINAL (round T4GOALS3)
+Entity* EventWaitBoard::look_up_element(uint32_t id)
+{
+    if (!g_is_element) {
+        return look_up_object(id);
+    }
+    if (auto* element = static_cast<Entity*>(entity_list_->fetch_entry_where(
+            id, [](const void* value) { return g_is_element(static_cast<const Entity*>(value)); }))) {
+        return element;
+    }
+    auto* aliased = static_cast<Entity*>(aliases_->fetch_entry(id, true));
+    return aliased && g_is_element(aliased) ? aliased : nullptr;
+}
+
+void EventWaitBoard::set_element_test(bool (*is_element)(const Entity* object)) { g_is_element = is_element; }
 
 // 0x00462190
 Entity* EventWaitBoard::look_up_by_nickname(uint32_t alias)

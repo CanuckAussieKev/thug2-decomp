@@ -26,6 +26,7 @@
 #include "engine/file/disk_files.h"
 #include "engine/file/data_overlay.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/gfx/font.h"
 #include "engine/gfx/engine_texture.h"
 #include "engine/gfx/texture_dict.h"
 #include "engine/media/movie.h"
@@ -336,6 +337,23 @@ void use_career_movies(uint32_t career)
     media::set_movie_source(movies);
     get_log("ported career %08x: its movies are %s's own (movies\\bik\\%s_<name> - the overlay's .bik / .mpg, else the game's .bik)",
             career, movies, movies);
+}
+
+// (round T4GOALS3) The meta button map the career's text reads its \m tags through - its entry's `meta_button_map`, the
+// map its source game's PC executable read (THPS4 PC: meta_button_map_xbox - the string beside "ButtonsXbox" in it),
+// whatever the glyph style picks for THUG2's own text: the career's scripts chose their buttons as that PC game did (its
+// IsXbox true - THPS4's baseball quits on Circle), so its prompts name the same ones (port decision D-102). A career
+// without one reads THUG2's.
+void use_career_meta_buttons(uint32_t career)
+{
+    static const uint32_t kMetaButtonMap = name_hash("meta_button_map");
+    const char* map = nullptr;
+    script::Struct* entry = career_entry(career);
+    if (entry == nullptr || !entry->fetch_text(kMetaButtonMap, &map, 0) || map == nullptr || *map == '\0') {
+        map = nullptr;
+    }
+    render::use_meta_button_map(map);
+    get_log("ported career %08x: its button tags read through %s", career, map != nullptr ? map : render::meta_button_map_name());
 }
 
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
@@ -1459,6 +1477,7 @@ void end_active()
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
+    render::use_meta_button_map(nullptr); // (round T4GOALS3: THUG2's button tags back)
     unload_pictures(); // (round GOALTRICKS 2)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
@@ -1920,6 +1939,46 @@ bool cfunc_goal_tier_open(script::Struct* params, script::Context /*context*/)
     return state().career != 0U && tier_open(tier);
 }
 
+// (round T4GOALS3) PortedCareer_ViewGoalsLists name=<goal> - condition: the pause menu's VIEW GOALS lists the goal, as
+// THPS4's list did (GoalManager_AddViewGoalsList 0x004EC440: a goal with a view_goals_text, not a net goal - its `net`
+// flag -, of the main tier or of an open one - pro_goal once the skater is pro, pro_specific_challenge once the pro
+// challenges are open -, and of a skater-own tier (pro_specific_challenge) the skater's own or a won one unless a later
+// tier is open too - every pro's once the skater is pro). The goals screen's count is of the goals listed. True without a
+// career, or for a goal not found (the script's other checks decide).
+bool cfunc_view_goals_lists(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kNet = name_hash("net");
+    uint32_t id = 0;
+    params->read_hash_value(kName, &id, 0);
+    goals::Objective* goal = id != 0U ? goals::get_objective_board()->goals().get_pull(id) : nullptr;
+    if (state().career == 0U || goal == nullptr) {
+        return true;
+    }
+    script::Struct* args = goal->fetch_args();
+    if (args->has_bare_flag(kNet)) {
+        return false;
+    }
+    const int tier = goal_tier(args);
+    if (tier == 0) {
+        return true;
+    }
+    if (!tier_open(tier)) {
+        return false;
+    }
+    script::Struct* entry = tier_entry(tier);
+    if (entry == nullptr || !entry->has_entry_named(kSkaterParam) || goal->has_won() || ever_won(id) ||
+        own_goal(tier, args)) {
+        return true;
+    }
+    script::Array* tiers = active_goal_tiers();
+    for (uint32_t later = static_cast<uint32_t>(tier) + 1U; tiers != nullptr && later <= tiers->extent(); ++later) {
+        if (tier_open(static_cast<int>(later))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // PortedCareer_MarkSkaterWon skater=<name>: the skater marked as having won its own tier goal (THPS4's
 // GoalManager_MarkProSpecificChallengeBeaten 0x004F2480 - its save's proSpecificChallenges {<pro>=1}). Saved.
 bool cfunc_mark_skater_won(script::Struct* params, script::Context /*context*/)
@@ -2241,6 +2300,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
     use_career_movies(career);
+    use_career_meta_buttons(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)
     modules::career_hud::refresh(); // (round CAREERHUD: its game's HUD data)
     return true;
@@ -3520,6 +3580,18 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
 
 // --- the active career's data, scoped (round CAREERMENU) ---------------------------------------------------------------
 
+// (round T4GOALS4) ported_career.h
+bool view_goals_counted()
+{
+    static const uint32_t kViewGoalsCount = name_hash("view_goals_count");
+    script::Struct* entry = state().career != 0U ? career_entry(state().career) : nullptr;
+    int counted = 1;
+    if (entry != nullptr) {
+        entry->fetch_int_value(kViewGoalsCount, &counted, 0);
+    }
+    return counted != 0;
+}
+
 std::optional<CareerProgress> read_progress()
 {
     State& s = state();
@@ -3847,6 +3919,7 @@ void register_script_functions()
         {.name = "PortedCareer_CountWonGoal", .function = &cfunc_count_won_goal}, // (round PROGOALS)
         {.name = "PortedCareer_OpenGoalTier", .function = &cfunc_open_goal_tier}, // (round PERSKATER)
         {.name = "PortedCareer_GoalTierOpen", .function = &cfunc_goal_tier_open},
+        {.name = "PortedCareer_ViewGoalsLists", .function = &cfunc_view_goals_lists}, // (round T4GOALS3)
         {.name = "PortedCareer_MarkSkaterWon", .function = &cfunc_mark_skater_won},
         {.name = "PortedCareer_RecordRun", .function = &cfunc_record_run}, // (round CAREERUI)
         {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
