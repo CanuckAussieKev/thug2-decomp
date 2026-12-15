@@ -18,6 +18,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
+#include "game/skate/career_cheats.h"
 #include "game/skate/skate_module.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
@@ -211,6 +212,10 @@ float cheat_frame_length(float length, bool in_air)
     // (the flag's bit read as the source games' skater did - 0x004B5310 / 0x004DCA80 -, not is_code_on, which also
     // marks a net game's cheat flag)
     const auto on = [career](uint32_t cheat) {
+        // (round T3CHEATS: a career that owns its cheats decides - its own flag, career_cheats.h)
+        if (bool career_on = false; career_cheats::career_decides(cheat, &career_on)) {
+            return career_on;
+        }
         const int flag = script::fetch_int_value(cheat);
         return flag > 0 && career != nullptr && career->get_global_flag(flag);
     };
@@ -311,6 +316,27 @@ maths::X87 scaled(objects::GameEntity* skater, uint32_t name)
         return core::down_cast<objects::Rider>(skater)->get_scaled_value(range);
     }
     return fetch_float(name);
+}
+
+bool source_cheat_on(SourceCheat cheat)
+{
+    static constexpr std::array<uint32_t, 4> kNames = {
+        0x9BC667B5U, // CHEAT_SNOWBOARD
+        0xF80B91B5U, // CHEAT_GIANT
+        0x406E5A16U, // CHEAT_KID
+        0xCA459091U, // CHEAT_FIRST_PERSON
+    };
+    return career_cheats::cheat_on(core::at(kNames, static_cast<size_t>(cheat)));
+}
+
+float source_cheat_draw_scale()
+{
+    constexpr float kGiantScale = 2.0F; // (0x004A7930: the scale doubled)
+    constexpr float kKidScale = 0.3F;   // (0x0058EA30)
+    if (source_cheat_on(SourceCheat::kGiant)) {
+        return kGiantScale;
+    }
+    return source_cheat_on(SourceCheat::kKid) ? kKidScale : 1.0F;
 }
 
 } // namespace skater::career_physics

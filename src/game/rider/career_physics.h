@@ -299,6 +299,23 @@ enum class EngineDifference : uint8_t {
 // game timed it by its cheats (kCheatSlomo, kCheatFrameTime; `in_air`: the skater in the air state). `length` itself
 // with neither difference, so THUG2's skater is timed as the original.
 [[nodiscard]] float cheat_frame_length(float length, bool in_air);
+// NOT ORIGINAL (round T3CHEATS2) - the cheats of a career's game whose effects THUG2's engine never had, each on when
+// the career's own flag of it is (career_cheats::cheat_on: never outside such a career). THPS3's (THPS3.exe pushes the
+// name's checksum and reads its flag, 0x004B5310 - or its debug global CheatSnowBoard / CheatFirstPerson, which no
+// script of the game sets):
+//   kSnowboard (CHEAT_SNOWBOARD): the ground turn times Snowboard_turn_multiplier and the velocity not turned by it
+//     (0x0049C130), the skater turned round above 500 instead of Skater_Flip_Speed (0x0049D740), the velocity on the
+//     ground drawn toward the facing by SnowBoard_Friction instead of put along it (0x0049E5E0), YawBetween always
+//     false (0x004AEAE0 - a landing never "sideways");
+//   kGiant / kKid (CHEAT_GIANT / CHEAT_KID): the skater drawn twice / 0.3 times its size (0x004A7930 - outside the front
+//     end; Giant first);
+//   kFirstPerson (CHEAT_FIRST_PERSON): the skater camera at the skater's head (0x004A7CF0).
+enum class SourceCheat : uint8_t { kSnowboard, kGiant, kKid, kFirstPerson };
+[[nodiscard]] bool source_cheat_on(SourceCheat cheat);
+// THPS3's snowboard turnaround speed (0x0049D740: 500.0 in place of Skater_Flip_Speed)
+inline constexpr float kSnowboardFlipSpeed = 500.0F;
+// The skater's draw scale its game's size cheats give (1: none) - 0x004A7930: Giant 2, Kid 0.3 (0x0058EA30).
+[[nodiscard]] float source_cheat_draw_scale();
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
 // whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
 [[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);

@@ -88,6 +88,10 @@ struct ItemRead {
     // none). Its row's value; the original's text column beside the list is not read for it.
     bool bound_ = false;
     std::string binding_, binding_keys_;
+    // NOT ORIGINAL (round CAREERSHOP) - a bought item: its focus / unfocus handler's params carry `bought`, the source
+    // game's own mark (THPS4's secrets shop and Secret Gear rows - secrets_menu.qb, edit_skater_menu_add_secret_item -
+    // drew those rows green by it). Its row says so (text_tools::kOwned).
+    bool owned_ = false;
 };
 
 // What the glue read: the menu that takes the pad events now (the deepest focused one) and what is around it.
@@ -111,6 +115,7 @@ struct MenuRead {
     std::vector<Note> skater_notes_; // (round CAREERUI: a ported career's progress of the skater highlighted)
     std::vector<std::pair<std::string, int>> stats; // (label, value 0-10)
     bool in_level_ = false;                         // (drawn over the game rather than over the front end)
+    bool load_skater_ = false; // (round T3LOAD) the skater select takes pad_option - its Load Skater
     bool career_list_ = false;                      // (a ported career is active: its pause list is the source game's, its words stand)
     bool goal_active_ = false;                      // (a goal is running: the pause menu's retry item says which)
     bool graphic_editor_ = false; // Create-A-Graphic is up (its value slider starts at 0, CAS's at 12)
@@ -269,6 +274,7 @@ struct View {
     std::string career_skater_;
     std::vector<Note> career_notes_;
     std::string goals_kicker_;      // (the kicker in place of LEVELS - the shop's; "" none)
+    bool load_skater_hint_ = false;  // (round T3LOAD: Kind::kSkaters - its Load Skater hint, the screen takes pad_option)
     bool goals_select_hint_ = false; // (an open row's key selects - the shop's lists - rather than plays)
     // (Kind::Competition: its rows the standings - name, points; the heat judged (1-3), the five judges' scores and
     // which count (the three highest), the heat's points - their average -, the final results' place (0 none) and

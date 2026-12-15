@@ -17,6 +17,7 @@
 #include "engine/script/context.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/career_cheats.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
@@ -161,6 +162,12 @@ bool session_flag(int flag)
 // 0x005843A0 / 0x005843D0 / 0x00584400
 void RiderStoryProgress::set_global_flag(int flag)
 {
+    // NOT ORIGINAL (round T3CHEATS): THUG2's number of a cheat the running ported career owns (career_cheats.h) is the
+    // career's flag, not THUG2's - THUG2's own bit is left as the player set it (the engine sets a cheat's flag again
+    // when it finds it on: perfect_cheat...)
+    if (bool on = false; career_cheats::career_decides_flag(flag, &on)) {
+        return;
+    }
     if (saved_flag(flag)) {
         core::at(global_flags_, get_word(flag)) |= get_bit(flag);
     } else if (session_flag(flag)) {
@@ -181,6 +188,10 @@ bool RiderStoryProgress::get_global_flag(int flag)
     // as on - nothing stored, so the player's setting is untouched (career_moves.h)
     if (ported_career::flag_forced(flag)) {
         return true;
+    }
+    // NOT ORIGINAL (round T3CHEATS): a cheat of a ported career that owns its cheats reads the career's (career_cheats.h)
+    if (bool on = false; career_cheats::career_decides_flag(flag, &on)) {
+        return on;
     }
     if (saved_flag(flag)) {
         return (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0;
@@ -381,7 +392,11 @@ void RiderStoryProgress::begin_level(int level)
 bool RiderStoryProgress::is_code_on(uint32_t name)
 {
     const int flag = script::fetch_int_value(name);
-    const bool on = (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0;
+    bool on = (core::at(global_flags_, get_word(flag)) & get_bit(flag)) != 0;
+    // NOT ORIGINAL (round T3CHEATS): in a ported career that owns its cheats, the career's (career_cheats.h)
+    if (bool career_on = false; career_cheats::career_decides(name, &career_on)) {
+        on = career_on;
+    }
     online::net_game_state().set_cheat_flag(on);
     return on;
 }

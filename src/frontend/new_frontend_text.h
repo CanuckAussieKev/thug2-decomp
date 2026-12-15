@@ -81,6 +81,8 @@ inline constexpr const char* kCap = "Create-A-Park";
 inline constexpr const char* kCagr = "Create-A-Graphic";
 inline constexpr const char* kLevelEditor = "Level Editor";
 inline constexpr const char* kCreateItemHelp = "";
+// (round CAREERSHOP) a bought item in a shop's list (the source's own mark - ItemRead::owned_)
+inline constexpr const char* kOwned = "Owned";
 
 // --- online -------------------------------------------------------------------------------------------------------
 inline constexpr const char* kLobbies = "Lobbies";

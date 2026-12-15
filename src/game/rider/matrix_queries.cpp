@@ -14,6 +14,7 @@
 #include "engine/objects/node_components.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -129,6 +130,11 @@ int RiderFrameLookups::invoke_method_by_name(uint32_t name, script::Struct* para
         return maths::is_angle_beyond(v, right, angle) ? 1 : 0;
     }
     case kYawBetween: {
+        // NOT ORIGINAL (round T3CHEATS2): false with THPS3's snowboard cheat on (career_physics.h SourceCheat -
+        // 0x004AEAE0) - a landing never sideways
+        if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kSnowboard)) {
+            return 0;
+        }
         script::Pair range;
         params->fetch_pair(uint32_t{0}, &range, true);
         maths::Vec4 v = entity()->vel();

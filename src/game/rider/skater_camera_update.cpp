@@ -21,6 +21,7 @@
 #include "engine/objects/camera_util.h"
 #include "engine/objects/entity.h"
 #include "engine/script/param_struct.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_camera_component.h"
 #include "engine/sys/stopwatch.h"
@@ -175,6 +176,23 @@ void RiderChaseView::tick_frame()
     std::memcpy(orientation_.data(), &view, sizeof(orientation_));
 
     place_view(view, chase, camera_component);
+    // NOT ORIGINAL (round T3CHEATS2): THPS3's first-person cheat (career_physics.h SourceCheat - 0x004A7CF0, after its
+    // chase camera): the view the skater's drawn matrix (THUG2's view looks along -row 2, right -row 0), at the
+    // skater's position + up x 72 + facing x 24. The chase's own state (orientation_) runs on underneath.
+    if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kFirstPerson)) {
+        constexpr float kHeadUp = 72.0F;      // (0x0058E9E0)
+        constexpr float kHeadForward = 24.0F; // (0x0058EA34)
+        const maths::Mat4& drawn =
+            (rider_ref_->is_local_skater() != 0U) ? *skater_display_matrix(rider_ref_) : rider_ref_->display_matrix();
+        core::at(view.row, 0) = -core::at(drawn.row, 0);
+        core::at(view.row, 1) = core::at(drawn.row, 1);
+        core::at(view.row, 2) = -core::at(drawn.row, 2);
+        maths::Vec4 head = rider_ref_->at_point();
+        head += kHeadUp * core::at(drawn.row, 1);
+        head += kHeadForward * core::at(drawn.row, 2);
+        head.w = 1.0F;
+        camera_component->entity()->at_point() = head;
+    }
 }
 
 // The orientation to look along: the skater's (its display matrix), or on a wall ride and while +0x2EC holds
