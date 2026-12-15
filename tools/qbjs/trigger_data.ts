@@ -109,6 +109,8 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_ResetAppearance",
     "PortedCareer_RandomizeAppearance",
     "PortedCareer_ApplyAppearance",
+    "PortedCareer_DeckUnlocked",
+    "PortedCareer_AllSkatersUnlocked",
     "PortedCareer_HudScript",
     "PortedCareer_RuleOn",
     "PortedCareer_SetRule",

@@ -88,6 +88,8 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_CanImportSave", // (round SAVEIMPORT: whether the source game's save is there)
     "PortedCareer_CasFiles", // (round T3LOAD: a read of the saved skater files)
     "PortedCareer_CasFileExists",
+    "PortedCareer_DeckUnlocked", // (round T3LOAD3: reads of the skater's DeckFlags / THPS3's unlock globals)
+    "PortedCareer_AllSkatersUnlocked",
     "PortedCareer_CanReplayGoals",
     "PortedCareer_GoalEverWon",
     "PortedCareer_GoalTierOpen", // (round PERSKATER: a read of whether a goal tier is open)
