@@ -1,0 +1,15 @@
+# from user_foundry 2142: the pool floor, the quarter pipe ahead (+z); crouched up the ramp, triangle at the top: a lip trick
+62 cross
+4 cross triangle up
+40 triangle up
+# balance: down, then let go
+15 triangle down
+10 triangle
+# out of the lip with an ollie
+6 cross
+60
+# back up and another lip (triangle + down)
+100 cross
+4 cross triangle down
+40 triangle down
+60

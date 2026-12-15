@@ -198,7 +198,10 @@ void RiderPhysicsTweaks::keep_above_ground()
             to.y += raise;
         }
         feeler.change_finish(&to);
-        if (feeler.get_hit_shape(true, false) != 0) {
+        // (round PHYS17: without movables in a career whose game's skater met only the static world, kStaticWorldOnly)
+        const bool movables =
+            !skater::career_physics::differs(skater::career_physics::EngineDifference::kStaticWorldOnly);
+        if (feeler.get_hit_shape(movables, false) != 0) {
             const maths::Vec4 off = {.x = position.x - feeler.contact_pos().x, .y = position.y - feeler.contact_pos().y,
                                      .z = position.z - feeler.contact_pos().z, .w = position.w - feeler.contact_pos().w};
             const maths::X87 near = (maths::X87(off.x) * off.x) + (maths::X87(off.y) * off.y) +

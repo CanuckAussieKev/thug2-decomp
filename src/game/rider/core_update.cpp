@@ -96,6 +96,9 @@ void SkaterPhysicsModule::tick_frame()
     collision_events::checkpoint(this, "after-4FF200"); // (not original)
     try_grind(false);                                   // (inlined in the original)
     collision_events::checkpoint(this, "try-grind");    // (not original)
+    // NOT ORIGINAL (round PHYS17): a career whose game ran the skater's exceptions at its object's exception step, right
+    // after the rail and lip test (career_physics.h kExceptionsAtObjectStep)
+    career_physics::run_skater_exception_step(object_of(this));
     friction_.update_free_revert();
     collision_events::checkpoint(this, "free-revert"); // (not original)
     update_focus_button();

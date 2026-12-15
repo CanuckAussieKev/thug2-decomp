@@ -104,6 +104,12 @@ private:
 using ExceptionHook = void (*)(script::Script* script, uint32_t exception);
 void set_exception_hook(ExceptionHook hook);
 
+// NOT ORIGINAL (round PHYS17): a rule the game sets (game/rider/career_physics.h kExceptionsAtObjectStep): whether an
+// exception reaching `script` waits for its object's exception step (SignalRouteTable::run_triggered) instead of
+// replacing the script at once. Null (the default): never - the original's behaviour.
+using ExceptionWaitRule = bool (*)(script::Script* script);
+void set_exception_wait_rule(ExceptionWaitRule rule);
+
 // A script's event handlers (Scripts::CScript::signal_routes_, 0x10 bytes, on the front-end heap).
 // Entries are never taken out while the table might be running them: removing one sets its script to
 // kNullScript (and frees its parameters); Compact drops those later.
@@ -112,6 +118,8 @@ public:
     struct TableRow {
         static constexpr uint8_t kFlagReplacesRunning = 0x01; // replaces the running script instead of interrupting it
         static constexpr uint8_t kFlagMarked = 0x02;          // marked for removal (mark_group / remove_marked)
+        // NOT ORIGINAL (round PHYS17): reached by its event, waiting for the object's exception step (set_exception_wait_rule)
+        static constexpr uint8_t kFlagTriggered = 0x04;
         uint32_t type;                                        // +0x00 the event type (0 after remove_type)
         uint32_t script;                                      // +0x04 the handler script; kNullScript = removed
         uint32_t group;                                       // +0x08
@@ -163,6 +171,11 @@ public:
 
     // 0x00460470: run the handlers of `event` for `script` (the table's owner), in table order.
     void forward_trigger(Signal* event, script::Script* script);
+    // NOT ORIGINAL (round PHYS17): the object's exception step - each exception its event reached since the last step
+    // (kFlagTriggered) replaces the script as forward_trigger would have at once: the types of `order` (the object's
+    // exception list; null: none) first, in its order, then the others in table order. Exceptions removed or cleared
+    // since are gone with their entry.
+    void run_triggered(script::Script* script, script::Array* order);
 
     // 0x0045F880 (cdecl): print the table (null: "Emtpy" [sic]); returns debug::Printf's result.
     static int list_wait_table(SignalRouteTable* table);

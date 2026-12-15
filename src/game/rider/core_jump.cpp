@@ -143,13 +143,48 @@ void SkaterPhysicsModule::trigger_rail_script(const std::array<int, 3>& events)
 void SkaterPhysicsModule::perform_leap(script::Struct* params)
 {
     const bool sound = !params->has_bare_flag(kNoSound);
+    // (NOT ORIGINAL, round PHYS19) A career whose game added the jump's speed before the take-off - career_physics.h
+    // kJumpSpeedBeforeTakeOff (THPS3.exe 0x0049F850, THPS4.exe 0x004BCAF0); THUG2 takes off first.
+    const bool speed_first =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kJumpSpeedBeforeTakeOff);
+    bool bike = false;
+    float speed = 0.0F;
+    if (speed_first) {
+        speed = add_leap_speed(params, &bike);
+    }
+    if (!take_off(sound)) {
+        return;
+    }
+    if (!speed_first) {
+        speed = add_leap_speed(params, &bike);
+    }
+    const int state = state_of(this);
+    if (state == kRail || (state == kAir && frame_.old_state == kRail)) {
+        turn_for_rail_jump();
+    }
+    if (point_rail_spin_ != 0U) {
+        trigger_rail_script(kJumpEvents);
+    }
+    if (bike) {
+        thaw_bmx::jump_pitch(this);
+    }
+    set_physics_state(kAir);
+    leap_time_ = get_now();
+    jump_log::jump_member(this, nullptr, jump_charge_ms_, speed); // (not original: [debug] jump_log)
+    static_cast<objects::Entity*>(object_of(this))->announce(kSkaterJump, nullptr, 0.0F);
+}
+
+// perform_leap's take-off by the state: from the ground the jump trigger under the skater (false: it took the jump
+// over) and the vert air start; the jump sound.
+bool SkaterPhysicsModule::take_off(bool sound)
+{
     switch (state_of(this)) {
     case kGround:
         trigger_feeler(this, kJumpTriggerEvents, &feelers_.floor_feeler);
         if (trigger_took_over(this)) {
             jump_log::jump_member(this, "a jump trigger under the skater took the jump over (its script runs instead)",
                                   jump_charge_ms_, 0.0F); // (not original: [debug] jump_log)
-            return;
+            return false;
         }
         std::memcpy(&last_ground_.pos, &entity()->at_point(), kPointBytes); // (where it jumped)
         if (sound) {
@@ -173,8 +208,14 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
                               0.0F); // (not original: [debug] jump_log)
         break;
     }
+    return true;
+}
 
-    // The speed: between the min and the max by how long the jump was held.
+// perform_leap's speed: between the min and the max by how long the jump was held (`params` speed= instead), up - or
+// pushed off the ramp in vert air going down -, less from a ramp too steep. The speed added up (0 when pushed off);
+// *bike: THAW's bike is ridden.
+float SkaterPhysicsModule::add_leap_speed(script::Struct* params, bool* bike)
+{
     const int max_tense = skater::career_physics::fetch_int(kChargeCapMs);
     int& tense = jump_charge_ms_;
     tense = std::min(tense, max_tense);
@@ -209,8 +250,8 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
         velocity.y = 0.0F;
     }
     entity()->vel().y += speed;
-    const bool bike = thaw_bmx::live_now(this); // (not original: THAW 0x005DDDC0's bike branches, thaw_bmx_physics.cpp)
-    if (bike) {
+    *bike = thaw_bmx::live_now(this); // (not original: THAW 0x005DDDC0's bike branches, thaw_bmx_physics.cpp)
+    if (*bike) {
         thaw_bmx::jump_boost(this);
     }
     object = object_of(this);
@@ -227,20 +268,7 @@ void SkaterPhysicsModule::perform_leap(script::Struct* params)
         position.z += z;
         position.w += w;
     }
-    const int state = state_of(this);
-    if (state == kRail || (state == kAir && frame_.old_state == kRail)) {
-        turn_for_rail_jump();
-    }
-    if (point_rail_spin_ != 0U) {
-        trigger_rail_script(kJumpEvents);
-    }
-    if (bike) {
-        thaw_bmx::jump_pitch(this);
-    }
-    set_physics_state(kAir);
-    leap_time_ = get_now();
-    jump_log::jump_member(this, nullptr, jump_charge_ms_, speed); // (not original: [debug] jump_log)
-    static_cast<objects::Entity*>(object_of(this))->announce(kSkaterJump, nullptr, 0.0F);
+    return speed;
 }
 
 // 0x00509920

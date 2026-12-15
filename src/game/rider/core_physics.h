@@ -113,6 +113,11 @@ public:
     // the max tense time) - or `params`' speed; off vert pushed off the ramp instead (going down: stopped first);
     // then into the air (+0x4EC the time, the event SkaterJump).
     void perform_leap(script::Struct* params);
+    // perform_leap's halves (split in round PHYS19 - career_physics.h kJumpSpeedBeforeTakeOff runs them the other way
+    // round): the take-off by the state (false: a jump trigger took it over) and the speed (returned; *bike: THAW's
+    // bike is ridden).
+    bool take_off(bool sound);
+    float add_leap_speed(script::Struct* params, bool* bike);
     // 0x00509920 / 0x00509990: start skitching on the object at +0x364 (riding it, flag +0x88, the event
     // 0x35224F25 to it) / stop (the event 0x2739B86D, the pointer and the ride let go).
     void begin_skitch();

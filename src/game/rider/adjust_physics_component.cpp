@@ -97,6 +97,11 @@ void RiderPhysicsTweaks::tick_frame()
 // 0x004F8AA0
 void RiderPhysicsTweaks::check_inside_moving_object()
 {
+    // (round PHYS17: nothing moving is solid to the skater of a career whose game's skater met only the static world -
+    // kStaticWorldOnly - so it is never inside one)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kStaticWorldOnly)) {
+        return;
+    }
     const maths::Vec4& frame_start = core_ptr_->safe_pos();
     if (!objects::MovingSurfaceModule::find_contact_ahead(&entity()->at_point(), &frame_start)) {
         return;
