@@ -1838,14 +1838,17 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
     }
     script::Array* levels = nullptr;
     entry->fetch_list(kLevels, &levels, 0);
-    // (round B17FIX: a skater's count - every goal but the skater-own tiers' others', and its own one in each, as THPS4's
-    // 190 was its levels' goals and the skater's pro challenge)
-    int total = skater_own_tiers();
+    // (round T4MINI2) The career's count: every goal of every level - with one career's goals for all skaters (THPS4's) every
+    // skater's own tier goal among them: THPS4's TOTAL GOALS n / 190 is its levels' 175 goals (num_goals 21, Carnival and
+    // Chicago 14) and its 15 pros' challenges (game_progress_menu.qb; goal_utilities.qb's GOT_ALL_GOALS at 190). With
+    // progress kept per skater, the skater's own one in each tier (round B17FIX).
+    const bool per_skater = state().per.progress; // (goals kept per skater - not its stats alone)
+    int total = per_skater ? skater_own_tiers() : 0;
     for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
         script::Struct* level = levels->struct_at(i);
         script::Array* goal_ids = nullptr;
         if (level != nullptr && level->fetch_list(kGoals, &goal_ids, 0) && goal_ids != nullptr) {
-            const std::vector<uint32_t> own = skater_own_goals(level);
+            const std::vector<uint32_t> own = per_skater ? skater_own_goals(level) : std::vector<uint32_t>{};
             for (uint32_t g = 0; g < goal_ids->extent(); ++g) {
                 total += std::ranges::find(own, goal_ids->fetch_part(g)) == own.end() ? 1 : 0;
             }
@@ -2940,7 +2943,10 @@ SkaterProgress progress_of(uint32_t skater, script::Struct* details, script::Arr
         script::Array* goal_ids = nullptr;
         level->fetch_list(kGoals, &goal_ids, 0);
         int best = 0;
-        const std::vector<uint32_t> skaters_own = skater_own_goals(level); // (round B17FIX: counted below, its own one)
+        // (round B17FIX: with progress per skater, the skater-own tiers' goals counted below, its own one; with one
+        // career for all - THPS4's - every skater's among the goals: round T4MINI2, cfunc_get_goal_total)
+        const std::vector<uint32_t> skaters_own =
+            s.per.progress ? skater_own_goals(level) : std::vector<uint32_t>{};
         for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
             const uint32_t goal = goal_ids->fetch_part(g);
             if (std::ranges::find(skaters_own, goal) != skaters_own.end()) {
@@ -2969,8 +2975,10 @@ SkaterProgress progress_of(uint32_t skater, script::Struct* details, script::Arr
         if (tier != nullptr && tier->has_entry_named(kSkaterParam) && !out.secret) {
             int marked = 0;
             out.own_goal = s.marks->fetch_int_value(skater, &marked, 0) && marked != 0 ? 1 : 0;
-            ++out.goals_total; // (round B17FIX: its own goal of the tier among its goals - THPS4's TOTAL GOALS)
-            out.goals_won += out.own_goal;
+            if (s.per.progress) {
+                ++out.goals_total; // (round B17FIX: its own goal of the tier among its goals)
+                out.goals_won += out.own_goal;
+            }
         }
     }
     return out;
