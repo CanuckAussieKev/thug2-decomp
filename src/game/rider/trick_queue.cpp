@@ -821,6 +821,14 @@ void MoveExecutor::tick_frame()
         hold_off(true);
         return;
     }
+    // NOT ORIGINAL (round PHYS10): a career whose game undid the ground turn when rolling backwards keeps the display
+    // matrix the update began with (career_physics.h kGroundBackwardsUndoesTurn)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundBackwardsUndoesTurn)) {
+        constexpr uint32_t kSkaterCorePhysics = 0x5BD63B29; // SkaterCorePhysics
+        if (const auto* core = core::down_cast<skater::SkaterPhysicsModule>(entity()->fetch_module(kSkaterCorePhysics))) {
+            skater::career_physics::note_update_start_display(core->display_matrix());
+        }
+    }
     update_buttons();
     balance_trick_->get_buttons(&ignored_count_, ignored_);
     update_extra_tricks();

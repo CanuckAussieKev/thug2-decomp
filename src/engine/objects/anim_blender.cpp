@@ -174,8 +174,7 @@ void AnimBlenderComponent::tick_frame()
     for (;;) {
         if (!(channel->ongoing() >= kMinWeight) && count != 0) {
             // a channel after the first with (next to) no weight: only reset
-            channel->update_blend();
-            channel->update_timelines();
+            channel->update_blend_and_timelines();
             core::at(gfx::blend_sets(), count) = static_cast<uint32_t>(channel->rank());
             if (!(highest_set > core::at(gfx::blend_sets(), count))) {
                 highest_set = core::at(gfx::blend_sets(), count);

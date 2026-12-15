@@ -403,8 +403,7 @@ void BlendChannel::seal() { bone_rig_ = get_owner(this)->fetch_module(kSkeleton)
 // 0x0047EFB0
 bool BlendChannel::tick_frame(int index, bool blend)
 {
-    update_blend();
-    update_timelines();
+    update_blend_and_timelines();
     remove_done_timelines();
     if (blend && blender_->model_ready()) {
         return blend_pose(index);
@@ -423,6 +422,31 @@ void BlendChannel::release_waiting_script(script::Script* script)
             script::host().stop_waiting(script);
         }
     }
+}
+
+namespace {
+WaitAfterAdvanceRule& wait_after_advance_rule()
+{
+    static WaitAfterAdvanceRule rule = nullptr;
+    return rule;
+}
+} // namespace
+
+void set_wait_after_advance(WaitAfterAdvanceRule rule) { wait_after_advance_rule() = rule; }
+
+void BlendChannel::update_blend_and_timelines()
+{
+    const WaitAfterAdvanceRule rule = wait_after_advance_rule();
+    if (rule == nullptr || !waiting_ || !rule(get_owner(this))) {
+        update_blend();
+        update_timelines();
+        return;
+    }
+    waiting_ = false; // (the blend moved on without the check)
+    update_blend();
+    waiting_ = true;
+    update_timelines();
+    check_waiting();
 }
 
 // 0x0047E030 (x87: the blend's time left unrounded through the division)
@@ -446,6 +470,13 @@ void BlendChannel::update_blend()
     if (!waiting_) {
         return;
     }
+    check_waiting();
+}
+
+// (Part of 0x0047E030) the time waited for checked: the waiting script let go once it no longer waits or the time is
+// reached.
+void BlendChannel::check_waiting()
+{
     objects::GameEntity* owner = get_owner(this);
     if (!owner->own_script()) {
         owner->set_own_script(script::host().create());

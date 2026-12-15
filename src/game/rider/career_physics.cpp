@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "engine/gfx/anim_blend.h"
 #include "engine/objects/entity.h"
 #include "engine/render/collision_state.h"
 #include "engine/script/cscript.h"
@@ -87,6 +88,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "renderware_collision",
     "ground_kept_at_contact",
     "uber_frig_straight_back",
+    "ground_backwards_undoes_turn",
+    "wait_anim_after_advance",
 }};
 
 struct Profile {
@@ -101,6 +104,9 @@ Profile& state()
     static core::NoDestroy<Profile> instance;
     return instance.get();
 }
+
+// (round PHYS10) kWaitAnimAfterAdvance's rule: the local skater only (THPS3.exe checks the skater's own in its update).
+bool skater_wait_anim_after_advance(objects::GameEntity* owner) { return owner->is_local_skater() != 0U; }
 
 } // namespace
 
@@ -120,6 +126,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
+    gfx::set_wait_after_advance(nullptr);                          // (round PHYS10: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -151,6 +158,9 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
                                 : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
                                                                            : script::TimedWaitRule::kOriginal);
+    // (round PHYS10: the skater's WaitAnim checked as its game checked it)
+    gfx::set_wait_after_advance(differs(EngineDifference::kWaitAnimAfterAdvance) ? &skater_wait_anim_after_advance
+                                                                                 : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare
@@ -165,6 +175,16 @@ bool skater_script_after_tricks(objects::GameEntity* object)
     const objects::ObjectModule* trick = object->fetch_module(kTrick);
     return trick != nullptr && (trick->flag_bits() & objects::kComponentFlagSuspended) == 0U;
 }
+
+maths::Mat4& update_start_display_matrix()
+{
+    static maths::Mat4 display{};
+    return display;
+}
+
+void note_update_start_display(const maths::Mat4& display) { update_start_display_matrix() = display; }
+
+const maths::Mat4& update_start_display() { return update_start_display_matrix(); }
 
 bool differs(EngineDifference difference)
 {

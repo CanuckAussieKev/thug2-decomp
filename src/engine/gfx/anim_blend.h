@@ -104,6 +104,12 @@ public:
     void update_blend();
     // 0x0047E1B0: each timeline's Update (slot 2).
     void update_timelines();
+    // NOT ORIGINAL (round PHYS10) - update_blend's wait check, after update_timelines for an owner whose game checked
+    // its WaitAnim against the time already moved on this frame (set_wait_after_advance): the blend and timelines
+    // updated, then the check.
+    void update_blend_and_timelines();
+    // (Part of 0x0047E030) the waiting script let go once it no longer waits or the time waited for is reached.
+    void check_waiting();
     // 0x0047DDC0: the timelines no longer active unlinked and deleted.
     void remove_done_timelines();
     // 0x0047DE20: the timelines past the most there may be (0x006F8A68) deleted, the playing one blended out over
@@ -248,5 +254,11 @@ int count_list_items(const memory::ListNode* head);
 std::span<Stance>& blend_buffer();
 std::span<float>& blend_weights();
 std::span<uint32_t>& blend_sets();
+
+// NOT ORIGINAL (round PHYS10) - whether `owner`'s WaitAnim is checked after its channels' time moved on this frame
+// (the game layer's rule: game/rider/career_physics.h kWaitAnimAfterAdvance); null: never - THUG2's order, the check
+// in update_blend before the timelines move.
+using WaitAfterAdvanceRule = bool (*)(objects::GameEntity* owner);
+void set_wait_after_advance(WaitAfterAdvanceRule rule);
 
 } // namespace gfx

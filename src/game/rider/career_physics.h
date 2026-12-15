@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/maths/mat4.h"
 #include "base/maths/x87.h"
 #include <cstdint>
 
@@ -280,6 +281,18 @@ enum class EngineDifference : uint8_t {
     // step off the frame's start by one of five offsets a try, nudge the reversed velocity by (0.101, 0.101, 0.1001) and
     // skip it only on a rail or lip in the park editor's play.
     kUberFrigStraightBack,
+    // (round PHYS10) Rolling backwards on the ground (the velocity, made unit, against the facing) after the ground step's
+    // turn: the physics and display matrices put back to the display matrix the skater's update began with - the frame's
+    // turn undone -, then the velocity along that facing (THPS3.exe 0x0049E5E0 at 0x0049E6A8-0x0049E70F, from the ground
+    // step 0x004A2130 only; the matrix saved at 0x004A8816, before the trick checks and the script). THUG2 (0x004FF590)
+    // and THPS4 (0x004BB780) only turn the velocity along the facing, keeping the turn.
+    kGroundBackwardsUndoesTurn,
+    // (round PHYS10) The skater's WaitAnim checked against its animation's time already moved on this frame: THPS3.exe
+    // checks it in the skater's update right after the script (0x004A8894-0x004A891F: the time from 0x00482050 against
+    // the wait at +0x62C), a frame after THPS3's animation moved - so the script goes on a frame sooner than THUG2's
+    // check in the blend channel's update (0x0047E030), before the channel's timelines move (0x0047E1B0).
+    // gfx::set_wait_after_advance.
+    kWaitAnimAfterAdvance,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -289,6 +302,11 @@ enum class EngineDifference : uint8_t {
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
 // whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
 [[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);
+// NOT ORIGINAL (round PHYS10) - kGroundBackwardsUndoesTurn's matrix: the local skater's display matrix as its update
+// began (noted by its Trick component's update, before the trick checks and the script - where THPS3.exe 0x004A8816
+// saved it).
+void note_update_start_display(const maths::Mat4& display);
+[[nodiscard]] const maths::Mat4& update_start_display();
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
