@@ -30,15 +30,17 @@ extern const std::array<int, 3> kJumpEvents;      // jumping off a rail
 extern const std::array<int, 3> kGrindOffEvents;  // getting off a rail
 extern const std::array<int, 3> kGrindEvents;     // getting onto a rail
 // NOT ORIGINAL (round T4GOALS): a rail's events with a third that says which way - landed onto it from off the rail
-// (15), on to its next segment (16), off its end (17). THUG2's own scripts never test these numbers (its levels'
-// TriggerType arrays come from skutils.qb's GetTriggerArray: 1-14) and the first two are the original's (grind
-// onto / off), so they see what they saw; a ported THPS4 rail script tells THPS4's TRIGGER_LAND_ON (landed
-// on the rail: THPS4.exe 0x004C1D50 pushes 3), TRIGGER_SKATE_ONTO (the next segment: 0x004C2670 pushes 5) and
-// TRIGGER_SKATE_OFF_EDGE (off its end, the ground gone: 1) apart, as its own game did (the level converters'
-// script_port railTriggers). Original behaviour: kGrindEvents for the first two, kGrindOffEvents for the third.
+// (15), on to its next segment (16), off it without a jump (17: its end, or something ahead). THUG2's own scripts
+// never test these numbers (its levels' TriggerType arrays come from skutils.qb's GetTriggerArray: 1-14) and the
+// first two are the original's (grind onto / off), so they see what they saw; a ported THPS4 rail script tells
+// THPS4's TRIGGER_LAND_ON (landed on the rail: THPS4.exe 0x004C6750 pushes 3 to 0x004C60A0), TRIGGER_SKATE_ONTO (the
+// next segment, or a rail turned onto at a corner: 0x004C4030 / 0x004C3910 push 5) and TRIGGER_SKATE_OFF (off the
+// rail without a jump: its end 0x004C3910, something ahead 0x004C4030 - each pushes 4; round T4GOALS2, which found
+// THPS4 never fired TRIGGER_SKATE_OFF_EDGE on a rail) apart, as its own game did (the level converters' script_port
+// railTriggers). Original behaviour: kGrindEvents for the first two, kGrindOffEvents for the third.
 extern const std::array<int, 3> kGrindLandEvents;    // landed onto a rail
 extern const std::array<int, 3> kGrindNextEvents;    // on to a rail's next segment
-extern const std::array<int, 3> kGrindOffEdgeEvents; // off a rail's end
+extern const std::array<int, 3> kGrindOffEdgeEvents; // off a rail without a jump
 extern const std::array<int, 3> kTaggingEvents;   // the tagging component's trigger
 extern const std::array<int, 3> kWalkEvents0064c630;
 extern const std::array<int, 3> kWalkEvents0064c63c;

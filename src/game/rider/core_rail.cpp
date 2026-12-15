@@ -166,7 +166,7 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
         }
     }
     if (!onto) {
-        trigger_rail_script(kGrindOffEdgeEvents); // (NOT ORIGINAL: kGrindOffEvents and off the end's own - trigger_events.h)
+        trigger_rail_script(kGrindOffEdgeEvents); // (NOT ORIGINAL: kGrindOffEvents and off without a jump's own - trigger_events.h)
         set_physics_state(kAir);
         maths::Vec4& position = entity()->at_point();
         position.y = position.y + 1.0F;
@@ -544,7 +544,7 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
         core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kNoParkEdit)) {
         return;
     }
-    trigger_rail_script(kGrindOffEvents);
+    trigger_rail_script(kGrindOffEdgeEvents); // (NOT ORIGINAL, round T4GOALS2: kGrindOffEvents and off without a jump's own - trigger_events.h)
     objects::GameEntity* skater = object_of(this);
     skater->at_point() = skater->old_pos();
     maths::Vec4& position = entity()->at_point();
