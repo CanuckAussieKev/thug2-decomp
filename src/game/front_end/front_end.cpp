@@ -2,6 +2,7 @@
 // game. See front_end.h.
 
 #include "game/front_end/front_end.h"
+#include "game/skate/front_end_rotation.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -689,6 +690,8 @@ void FrontEnd::input_logic(FrontEndInputHandler* handler)
     if (handler->ordinal() == 0) {
         online::thugpro::tick_frame();
         ext::menu_frame(front_end);
+        // (round COMBINEDFE: THPS3's front-end skater rotation, its held buttons - game/skate/front_end_rotation.h)
+        ported_career::front_end_rotation::tick_frame(handler->control_data()->buttons());
     }
     objects::EventWaitBoard* tracker = objects::get_tracker();
     tracker->log_frame();

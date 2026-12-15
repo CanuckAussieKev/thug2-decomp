@@ -3,6 +3,7 @@
 #include "engine/objects/shadow_component.h"
 #include "engine/gfx/engine_model_lights.h"
 
+#include <array>
 #include <memory>
 #include <cstdint>
 #include <gsl/pointers>
@@ -14,6 +15,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/model.h"
 #include "base/maths/mat4.h"
+#include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/objects/car_physics.h"
 #include "engine/objects/node_components.h"
@@ -42,6 +44,8 @@ constexpr uint32_t kBlobSizeFactor = 0x6F8CD62F;   // ShadowScale
 constexpr uint32_t kOffset = 0xA6F5352F;           // offset
 constexpr uint32_t kCastNoShadow = 0xAAF6E513;     // Obj_ShadowOff
 constexpr uint32_t kEnableShadowCast = 0xF272C43A; // Obj_ShadowOn
+constexpr uint32_t kSwitchOffShadow = 0xAC0F36D0; // SwitchOffShadow (NOT ORIGINAL: THPS3's, round COMBINEDFE)
+constexpr uint32_t kSwitchOnShadow = 0x4F50277C;  // SwitchOnShadow
 
 constexpr int kShadowDetailed = 1;
 constexpr int kShadowSimple = 2;
@@ -301,6 +305,28 @@ int GroundShadowModule::invoke_method_by_name(uint32_t name, script::Struct* par
         destroy_shadow();
         return 1;
     }
+    // NOT ORIGINAL (round COMBINEDFE, port decision D-96): THPS3's skater members SwitchOffShadow / SwitchOnShadow
+    // (THPS3.exe 0x004AE657 -> 0x004AB380: the skater's shadow removed; 0x004ADE9A -> 0x004AB2F0: made again unless
+    // there is one) - its board shop's walk to the counter and back. The shadow made again is the one of its kind.
+    if (name == kSwitchOffShadow) {
+        destroy_shadow();
+        return 1;
+    }
+    if (name == kSwitchOnShadow) {
+        if (!shadow_handle_) {
+            if (shadow_kind_ == kDetailed) {
+                build_blob_shadow(kShadowDetailed, nullptr);
+            } else if (shadow_kind_ == kVolume) {
+                build_blob_shadow(kShadowVolume, nullptr);
+            } else if (shadow_kind_ == kSimple) {
+                build_blob_shadow(kShadowSimple, "Ped_Shadow");
+            }
+            if (shadow_handle_ && mesh_instance_) {
+                seal(); // (the model and its asset data handed to the new shadow, as when the object was made)
+            }
+        }
+        return 1;
+    }
     if (name != kEnableShadowCast) {
         return 2;
     }
@@ -315,6 +341,13 @@ int GroundShadowModule::invoke_method_by_name(uint32_t name, script::Struct* par
         as_blob(shadow_handle_.get())->set_shift(offset);
     }
     return 1;
+}
+
+// NOT ORIGINAL (round COMBINEDFE): THPS3's shadow members as member-function names (invoke_method_by_name).
+void register_added_shadow_members()
+{
+    static constexpr std::array<const char*, 2> kAdded = {"SwitchOffShadow", "SwitchOnShadow"};
+    script::publish_method_table(kAdded);
 }
 
 } // namespace objects

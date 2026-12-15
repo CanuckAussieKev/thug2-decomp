@@ -38,6 +38,7 @@ const REVIEWED_HARMLESS = new Set([
     "GetConfigurableTricksFromType",
     "GetCurrentGeomStats",
     "GetCurrentSkaterProfileIndex",
+    "CurrentSkaterProfileIs", // (round COMBINEDFE: a condition - the profile manager's current index compared)
     "GetCustomSkaterFilename",
     "GetGammaValues",
     "GetMaxTHPS4FilesAllowed",
