@@ -50,7 +50,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `name` | the date and time | the run's file name |
 | `max_frames`, `tail_frames` | 0, 60 | a length limit; frames recorded after the script ends |
 | `quit_after` | 0 | 1: the game closes when the run is saved |
-| `lock_60` | 1 | each frame exactly 1/60 s (the games' frame timers fed a fixed frame; THPS3's button clock moved 1/60 s a frame) - a run that replays exactly |
+| `lock_60` | 1 | each frame exactly 1/60 s (the games' frame timers fed a fixed frame; THPS3's button clock moved 1/60 s a frame; THPS4's vblank count - its ms clock, which the skater's trick and button times read - one a frame from a fixed count: counted from real time a frame now and then got 0 or 2, and the ms clock's truncation made the same frames from another start count a ms apart now and then) - a run that replays exactly |
 | `mute` | 1 | the game's sound off |
 | `window_display` | 0 | 2: the window on the second monitor, behind the others |
 | `replay` | (none) | a recorded run (`.physrec`) to play back in the original game itself: below |
@@ -78,13 +78,13 @@ quit_after=1
 The game starts the run's level (its `level` and `settle_frames` from the header), puts the skater at frame 0's state -
 position, velocity, matrix, display matrix, physics state, stance, stats, the random streams - plays the run's `in.*`
 columns into the pad from frame 1 on and records again as `<run>.orig-replay.physrec` beside it, as long as the run.
-Each frame's streams go in where they were noted: at the start of the skater's update (THPS4's College career has an
+Frame 0 is `settle_frames` skater updates after the skater was put at the level's start (round PHYS20: the load's gap is real time - the update after it may come a frame before the placement -, and a career's level may put the skater in after its intro: any placement in the settle starts it again; give a career run a settle longer than its intro). Each frame's streams go in where they were noted: at the start of the skater's update (THPS4's College career has an
 object drawing every other frame between two skater updates - put at the end of the update before, a self-replay's
 `rng.*` came out a row off).
 Then `compare.ts <run> <run.orig-replay>`. With `replay_start=k` the replay starts at frame k (`<run>.from<k>.orig-replay`,
 with `max_frames` a part of it: a new run of the original from a spot of a long one - a wall ride, a lip trick); with
 `script=` too, the script's pad from there instead (`<run>.from<k>`). The header says `replay_of`; every run's header
-also says its `game_type` (freeskate, career...) and its `skater`: the profile's name checksum, its stance and its trick
+also says its `game_type` (freeskate, career...), its `career` (round PHYS20, THPS4: the goal manager's goal points, total goal points and every goal's id, `won` or `not_won`, as the run began - what decides whether a goal starts) and its `skater`: the profile's name checksum, its stance and its trick
 set (the skater's trick mapping structure, key combo -> trick checksums, specials first).
 
 ### Input scripts
@@ -139,7 +139,9 @@ physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_typ
 career` asks for the career itself (without its first-visit intro cameras, as a retry skips them: the recorder starts the level without them, and the level's scripts would run on while they held the skater); nothing is saved - puts the skater at the recorded first frame's position,
 speed and facing with the recorded stats - with the header's `skater` as the career's chosen skater and its trick set,
 whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
-written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
+written while a replay runs) - and in a career run (round PHYS20) with the header's `career` as the career's progress: every goal
+unbeaten, then the recorded ones won and the recorded goal points (ported_career::put_replay_progress), the career's file
+left as it was - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
 The recorded random streams (`rng.*`) are put where the recorder noted them: a THUG2 run's at the start of the skater's
 core physics (`rng_at`), a THPS3 / THPS4 run's where its skater's update began - ours' Trick component's update, before

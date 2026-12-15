@@ -115,6 +115,10 @@ struct Recording {
     // before the recorder wrote it) and its trick set, key combo -> trick, in the order the game's structure held them
     uint32_t skater = 0;
     std::vector<std::pair<uint32_t, uint32_t>> trick_set;
+    // (round PHYS20) the header's "career": the recorded career's goal progress as the run began (absent: not said - the
+    // career's save plays it)
+    bool has_career = false;
+    ported_career::ReplayProgress career;
     std::vector<std::string> columns;
     std::map<std::string, int> column;
     std::vector<std::vector<std::string>> rows;
@@ -259,6 +263,35 @@ void read_skater(const std::string& header, Recording* run)
     }
 }
 
+// A JSON header's "<key>":<integer> (0 if absent).
+int header_int(const std::string& header, const char* key)
+{
+    const std::string form = std::string("\"") + key + "\":";
+    const size_t at = header.find(form);
+    return at == std::string::npos ? 0 : static_cast<int>(std::strtol(header.c_str() + at + form.size(), nullptr, 10));
+}
+
+// (round PHYS20) The header's "career":{"goal_points":n,"total_goal_points":n,"won":["0x..",...],"not_won":[...]} (the
+// recorder's career_json): the goals won and the points.
+void read_career(const std::string& header, Recording* run)
+{
+    const size_t at = header.find("\"career\":{");
+    if (at == std::string::npos) {
+        return;
+    }
+    const size_t end = header.find('}', at);
+    const std::string career = header.substr(at, end == std::string::npos ? std::string::npos : end - at);
+    run->has_career = true;
+    run->career.goal_points = header_int(career, "goal_points");
+    run->career.total_goal_points = header_int(career, "total_goal_points");
+    const size_t won = career.find("\"won\":[");
+    const size_t won_end = won == std::string::npos ? won : career.find(']', won);
+    for (size_t pos = won == std::string::npos ? won : career.find('"', won + std::strlen("\"won\":["));
+         pos != std::string::npos && pos < won_end; pos = career.find('"', career.find('"', pos + 1) + 1)) {
+        run->career.won.push_back(static_cast<uint32_t>(std::strtoul(career.c_str() + pos + 1, nullptr, 16)));
+    }
+}
+
 bool load(const std::string& file, Recording* run, std::string* why)
 {
     std::string text;
@@ -297,6 +330,7 @@ bool load(const std::string& file, Recording* run, std::string* why)
         run->rng_at = "skater_update";
     }
     read_skater(core::at(lines, 1), run);
+    read_career(core::at(lines, 1), run);
     if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
         run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
     }
@@ -449,6 +483,14 @@ void start_career()
     script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
     params->get_clear();
     put_recorded_skater();
+    // (round PHYS20) the career's goal progress the recording's - what decides whether a goal starts (THPS4's
+    // goal_got_trigger gives no goal already won; College's intro ped runs at no goal points) -, never saved
+    if (run.run.has_career) {
+        ported_career::put_replay_progress(run.run.career);
+    } else {
+        get_log("physrec: the run doesn't say its career's progress (recorded before the recorder wrote it) - the career's "
+                "save plays it");
+    }
     params->put_name_key(checksums::Name{name_hash("mode")}, name_hash(career.mode));
     script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
                           "change_gamemode_portedcareer");

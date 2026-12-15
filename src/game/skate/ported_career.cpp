@@ -203,6 +203,7 @@ struct State {
     uint32_t career = 0;          // the active career, 0: none
     uint32_t shown = 0;           // (round CAREERUI2) the career whose menu is up before it begins (PortedCareer_ShowMenu)
     bool skater_only = false;     // (round PHYS6) begun by begin_skater_layer: no career mode, never saved
+    bool replayed = false;        // (round PHYS20) its progress the physics replayer's (put_replay_progress): never saved
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
     // none); (round CAREERRULES) its game's own, and the set in use: its own, or THUG2's ten under its THUG2 Physics rule
@@ -754,6 +755,9 @@ bool write_file()
     State& s = state();
     if (s.career == 0U) {
         return false;
+    }
+    if (s.replayed) {
+        return true; // (round PHYS20: put_replay_progress - the recording's progress stays out of the player's file)
     }
     if (s.skater_only) {
         // (round PHYS8) the physics replayer's skater layer is never saved - every writer (a flag, a goal's win, a
@@ -1429,6 +1433,7 @@ void end_active()
         write_file();
     }
     s.skater_only = false;
+    s.replayed = false;
     get_log("ported career %08x: ended - THUG2's progress back", s.career);
     const uint32_t ended = s.career;
     s.career = 0;
@@ -2316,6 +2321,28 @@ bool begin_skater_layer(uint32_t career)
     }
     state().skater_only = true;
     get_log("ported career %08x: its skater only - no career mode, not saved (the physics replayer)", career);
+    return true;
+}
+
+bool put_replay_progress(const ReplayProgress& progress)
+{
+    State& s = state();
+    if (s.career == 0U) {
+        return false;
+    }
+    s.replayed = true; // (first: nothing below writes the file)
+    put(Progress{});
+    s.rewards.clear();
+    s.flags->get_clear();
+    s.cash = 0;
+    for (const uint32_t goal : progress.won) {
+        goal_set_won(goal, 0);
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    manager->objective_score() = progress.goal_points;
+    manager->total_goal_points() = progress.total_goal_points;
+    get_log("ported career %08x: the recording's progress - %zu goals won, %d goal points (total %d); not saved", s.career,
+            progress.won.size(), progress.goal_points, progress.total_goal_points);
     return true;
 }
 

@@ -246,6 +246,14 @@ constexpr uint32_t kT3FrameMs60 = 0x41855555;       // 16.666666 - 0x00409870's 
 constexpr uintptr_t kT4UpdateCall = 0x004B3EE1, kT4Update = 0x004C8ED0;
 constexpr uintptr_t kT4InputCall = 0x004B3B2D, kT4Input = 0x004B35B0;
 constexpr uintptr_t kT4FrameLengthCall = 0x0042946B, kT4FrameLength = 0x00543CA0;
+// (round PHYS20) THPS4's vblank count (a u64, with a second u64 counted beside it at +8 - 0x00543AE0 adds 1 to both):
+// the main loop (0x00429180) adds one per 1/60 s of the performance counter that passed (0x00429398, a catch-up loop),
+// then 0x00543B20 (called at 0x004293DC) notes the frame's count. The ms clock 0x00543E40 is that count x 1000 / 60 -
+// the skater's trick and button times read it (0x004B7500, 0x004BC960, 0x004CEA60...). Real time: a frame counted 0
+// or 2 now and then (t4c_goal recorded twice: an air spin's start 906 / 907), so a run didn't repeat. lock_60 makes it
+// one a frame.
+constexpr uintptr_t kT4VblankStepCall = 0x004293DC, kT4VblankStep = 0x00543B20;
+constexpr uintptr_t kT4VblankCount = 0x00B1F368;
 constexpr uintptr_t kT4VblankLength = 0x00B1F310;
 constexpr uintptr_t kT4VblankFactor = 0x00589808; // 0x00543CA0: sum of the 4 frames' vblanks x this
 constexpr uintptr_t kT4SkateModule = 0x00AB5B48;
@@ -855,6 +863,50 @@ std::string skater_json()
     return out;
 }
 
+// (round PHYS20) The career's goal progress as the run began, for the header's "career": what decides whether a goal
+// starts. THPS4: the goal manager (skate +0x86C - GoalManager_* reach it through 0x004FA680) - its goal points (+0x1C)
+// and total (+0x20: GoalManager_GetNumberOfGoalPoints 0x004EF840; College's intro ped runs only at a total of 0) and
+// its goals, a list (+4: {goal id, goal, next}, as 0x004EA900 walks it) whose goal's HasWonGoal is its vtable +0x44
+// (0x004EF430, GoalManager_HasWonGoal - goal_got_trigger gives no goal already won). Every goal's id, won or not.
+// THPS3: not recorded yet ("").
+std::string career_json()
+{
+    if (g_game != Game::kThps4) {
+        return "";
+    }
+    const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
+    const uintptr_t manager = skate != 0 ? read<uintptr_t>(skate + 0x86C) : 0;
+    if (manager == 0) {
+        return "";
+    }
+    using HasWonFn = bool(__fastcall*)(uintptr_t goal, void* edx);
+    char text[64];
+    std::snprintf(text, sizeof(text), "{\"goal_points\":%d,\"total_goal_points\":%d,\"won\":[",
+                  read<int32_t>(manager + 0x1C), read<int32_t>(manager + 0x20));
+    std::string out = text;
+    std::string others;
+    int count = 0;
+    uintptr_t node = read<uintptr_t>(manager + 4);
+    for (int i = 0; node != 0 && i < 1024; ++i) {
+        const auto id = read<uint32_t>(node);
+        const auto goal = read<uintptr_t>(node + 4);
+        if (goal != 0) {
+            const auto has_won = reinterpret_cast<HasWonFn>(read<uintptr_t>(read<uintptr_t>(goal) + 0x44));
+            std::snprintf(text, sizeof(text), "\"0x%08x\"", id);
+            std::string& list = has_won(goal, nullptr) ? out : others;
+            if (!list.empty() && list.back() == '"') {
+                list += ",";
+            }
+            list += text;
+            ++count;
+        }
+        node = read<uintptr_t>(node + 8);
+    }
+    out += "],\"not_won\":[" + others + "]}";
+    logf("career: %d goals in the goal manager", count);
+    return out;
+}
+
 void begin_run()
 {
     std::string name = g_options.name;
@@ -903,6 +955,9 @@ void begin_run()
     }
     if (const std::string skater = skater_json(); !skater.empty()) {
         header += ",\"skater\":" + skater;
+    }
+    if (const std::string career = career_json(); !career.empty()) {
+        header += ",\"career\":" + career;
     }
     if (g_replaying) {
         header += ",\"replay_of\":\"" + json_escape(g_options.replay) + "\"";
@@ -1236,7 +1291,8 @@ void after_update(void* skater)
     const float moved =
         std::fabs(pos[0] - last_pos[0]) + std::fabs(pos[1] - last_pos[1]) + std::fabs(pos[2] - last_pos[2]);
     std::memcpy(last_pos, pos, sizeof(pos));
-    if (g_fire_tick >= 0 && g_ticks > g_fire_tick && moved > 300.0F) {
+    const bool placed = g_fire_tick >= 0 && g_ticks > g_fire_tick && moved > 300.0F;
+    if (placed) {
         logf("the skater moved %.0f in a frame (tick %d): the level's start", static_cast<double>(moved), g_ticks);
         gap = true;
     }
@@ -1252,6 +1308,16 @@ void after_update(void* skater)
         return;
     }
     if (g_phase == Phase::kSettle) {
+        // (round PHYS20) the load's gap is real time: now and then the update before the skater's placement at the
+        // level's start came after it (t4c_goal recorded twice: frame 0 a frame apart); and a career's level puts the
+        // skater in after its intro (THPS3's Canada: held at y -2000 for ~2 s, then put at the start). A placement in
+        // the settle starts it again: frame 0 is settle_frames updates after the last one every time (a settle longer
+        // than the intro catches it).
+        if (placed) {
+            logf("settle started again at the skater's placement (tick %d, %d frames in)", g_ticks, g_settle);
+            g_settle = 0;
+            return;
+        }
         if (++g_settle >= g_options.settle_frames) {
             begin_run();
             if (g_phase == Phase::kSettle) {
@@ -1893,6 +1959,29 @@ void __cdecl t3_frame_tail()
     reinterpret_cast<VoidFn>(kT3Timer)();
     frame_end();
 }
+// (round PHYS20) THPS4's vblank count one a frame under lock_60 (kT4VblankStepCall): the count the loop's catch-up
+// left replaced by a fixed count at the first pass the hook sees (kT4VblankBase - the recorder comes in a few dozen
+// passes after the start-up 0x00543BA0 zeroed it: the count only moves on) plus the passes since, then the game's own
+// step. Not from the count then: the ms clock truncates count x 1000 / 60, so the same frames apart from another start
+// count differ by a ms now and then (two runs whose counts began 2 apart: a jump held 1 ms longer, its speed 0.3 off at
+// t4c_goal's 1797).
+constexpr uint64_t kT4VblankBase = 1000;
+std::array<uint64_t, 2> g_t4_vblanks{};
+void __cdecl t4_vblank_step()
+{
+    if (g_options.lock_60) {
+        auto* counts = reinterpret_cast<uint64_t*>(kT4VblankCount);
+        if (g_t4_vblanks[0] == 0) {
+            g_t4_vblanks = {kT4VblankBase, kT4VblankBase};
+        }
+        ++g_t4_vblanks[0];
+        ++g_t4_vblanks[1];
+        counts[0] = g_t4_vblanks[0];
+        counts[1] = g_t4_vblanks[1];
+    }
+    reinterpret_cast<VoidFn>(kT4VblankStep)();
+}
+
 void __cdecl t4_frame_length()
 {
     reinterpret_cast<VoidFn>(kT4FrameLength)();
@@ -2034,6 +2123,8 @@ void install()
         ok = ok && redirect(kT4InputCall, 0xE8, kT4Input, reinterpret_cast<const void*>(&t4_input), "skater input");
         ok = ok && redirect(kT4FrameLengthCall, 0xE8, kT4FrameLength, reinterpret_cast<const void*>(&t4_frame_length),
                             "frame length");
+        ok = ok && redirect(kT4VblankStepCall, 0xE8, kT4VblankStep, reinterpret_cast<const void*>(&t4_vblank_step),
+                            "vblank count");
     }
     logf(ok ? "hooks in place (record=%s, level=%s, lock_60=%d)"
             : "a hook failed - see above (record=%s level=%s lock=%d)",

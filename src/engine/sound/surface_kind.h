@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 #include "base/core/api.h"
+#include "base/maths/random.h"
 #include "base/maths/vec4.h"
 
 namespace maths {
@@ -74,6 +75,10 @@ double get_scaled_volume(const SoundInfo* info, float percent, bool clamp);
 // 0x00444760: the soundAction of an entry: its soundAction structure, or one of its soundAction array picked at
 // random weighted by their chance (null if the pick runs out).
 script::Struct* pick_sound_action(script::Struct* entry);
+// NOT ORIGINAL (round PHYS20) - while set, pick_sound_action's draw comes from these streams instead of the game's (a
+// ported career whose game chose its terrain sounds without a draw: game/rider/career_physics.h
+// kTerrainSoundOwnStreams). Null (the default): the game's, as the original.
+void set_choice_streams(maths::RandomStreams* own);
 // A terrain sound table and the value looked up in it.
 struct TableValue {
     uint8_t table{};

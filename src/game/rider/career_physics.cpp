@@ -20,6 +20,7 @@
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/token_reader.h"
+#include "engine/sound/surface_kind.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cheats.h"
@@ -104,6 +105,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "exceptions_at_object_step",
     "ped_ai_own_streams",
     "jump_speed_before_take_off",
+    "terrain_sound_own_streams",
 }};
 
 struct Profile {
@@ -160,6 +162,14 @@ maths::RandomStreams& stand_in_streams()
     return streams;
 }
 
+// (round PHYS20) kTerrainSoundOwnStreams' streams: the terrain sound choice's own, seeded as the stand-ins' when the
+// profile comes into use.
+maths::RandomStreams& terrain_sound_streams()
+{
+    static maths::RandomStreams streams = maths::seeded_streams(kStandInSeed);
+    return streams;
+}
+
 // The object a draw is made for: the running script's (a script runs on an object's behalf whichever object's frame is
 // running - an event's handler, a spawned script), else the object whose frame is running.
 objects::Entity* drawing_object()
@@ -207,6 +217,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
     objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
     maths::set_stream_router(nullptr);                             // (round PHYS19: the profile's below)
+    surface_kind::set_choice_streams(nullptr);                     // (round PHYS20: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -249,6 +260,12 @@ void use(script::Struct* profile, uint32_t career)
     if (differs(EngineDifference::kPedAiOwnStreams)) {
         stand_in_streams() = maths::seeded_streams(kStandInSeed);
         maths::set_stream_router(&ped_ai_streams);
+    }
+    // (round PHYS20: a terrain sound chosen without a draw from its game's streams, as its game chose one)
+    if (differs(EngineDifference::kTerrainSoundOwnStreams)) {
+        terrain_sound_streams() = maths::seeded_streams(kStandInSeed);
+        surface_kind::set_choice_streams(&terrain_sound_streams());
+        get_log("career physics: terrain sounds are chosen from their own random streams");
     }
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)

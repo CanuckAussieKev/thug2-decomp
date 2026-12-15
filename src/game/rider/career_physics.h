@@ -372,6 +372,15 @@ enum class EngineDifference : uint8_t {
     // frame after landing on a quarter pipe going down - THPS3 pushed, then its vert air start turned the push's
     // velocity straight up the ramp (vel.z back to 0); ours pushed off the ramp after its vert air start.
     kJumpSpeedBeforeTakeOff,
+    // (round PHYS20, port decision D-106) A terrain sound is chosen without a draw: THPS3.exe's terrain sound
+    // (0x00412F40, its table entry found by 0x00412E30) and THPS4.exe's (0x00506550 / 0x005064E0) look up the one sound
+    // SetTerrainSfxProperties gave the terrain for the table (THPS3 0x00412CA0, THPS4 0x00506430) - neither calls
+    // anything that draws from the game's streams (their whole call trees: no 0x0040E470 / 0x0040E4C0, no 0x00402BF0 /
+    // 0x00402C40). THUG2's (0x00444760, surface_kind::pick_sound_action) draws rnd(total chance) from the game's first
+    // stream when a terrain's action has a soundAction array - the port's careers play THUG2's terrain tables, so it
+    // drew between the skater's draws (10 draws in user_foundry, the jump's sound). With it, that choice draws from
+    // streams of its own (surface_kind::set_choice_streams): the game's streams see no terrain sound draw, as its game.
+    kTerrainSoundOwnStreams,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

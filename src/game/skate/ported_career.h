@@ -239,6 +239,17 @@ void level_cleanup();
 // end_skater_layer, another career's begin, or the game's end.
 bool begin_skater_layer(uint32_t career);
 void end_skater_layer();
+// (round PHYS20) The physics replayer's career run (devtools/physrec.h): the active career's progress made the
+// recording's - every goal unbeaten and unrewarded, its flags and cash cleared, then the recorded goals won (as
+// goal_set_won marks them) and the goal points the recorded game had (what decides whether a goal starts: THPS4's
+// goal_got_trigger gives no goal already won, College's intro ped runs only at no goal points) - and the career never
+// saved from then until it ends: its file is left as it was. False without an active career.
+struct ReplayProgress {
+    std::vector<uint32_t> won;
+    int goal_points = 0;
+    int total_goal_points = 0;
+};
+bool put_replay_progress(const ReplayProgress& progress);
 
 // (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
 // screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its
