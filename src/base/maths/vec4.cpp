@@ -1,3 +1,4 @@
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 
 #include <cmath>
@@ -9,8 +10,8 @@
 
 namespace maths {
 namespace {
-constexpr double kShortestDirection = 0.5;           // a vector shorter than this has no direction to compare
-constexpr double kDegreesPerRadian = 57.2957763671875; // the float at 0x00645468
+constexpr maths::X87 kShortestDirection = 0.5;           // a vector shorter than this has no direction to compare
+constexpr maths::X87 kDegreesPerRadian = 57.2957763671875; // the float at 0x00645468
 } // namespace
 
 // 0x00402310 - the component at `index` (0 x, 1 y, 2 z, 3 w). Not original: an index outside 0-3 ends the game with
@@ -70,16 +71,16 @@ Vec4& Vec4::flatten_onto_plane(const Vec4& normal)
     // All products are taken before writing, so this also works when `normal` is this vector. As the original's x87
     // code: the dot product and x's part along the normal stay in double; the other parts are rounded to floats
     // first, each difference rounded once more.
-    const double dot = ((static_cast<double>(normal.x) * x) + (static_cast<double>(z) * normal.z)) +
-                       (static_cast<double>(y) * normal.y);
-    const double along_x = dot * normal.x;
+    const maths::X87 dot = ((maths::X87(normal.x) * x) + (maths::X87(z) * normal.z)) +
+                       (maths::X87(y) * normal.y);
+    const maths::X87 along_x = dot * normal.x;
     auto along_y = static_cast<float>(dot * normal.y);
     auto along_z = static_cast<float>(dot * normal.z);
     auto along_w = static_cast<float>(dot * normal.w);
     x = static_cast<float>(x - along_x);
-    y = static_cast<float>(static_cast<double>(y) - along_y);
-    z = static_cast<float>(static_cast<double>(z) - along_z);
-    w = static_cast<float>(static_cast<double>(w) - along_w);
+    y = static_cast<float>(maths::X87(y) - along_y);
+    z = static_cast<float>(maths::X87(z) - along_z);
+    w = static_cast<float>(maths::X87(w) - along_w);
     return *this;
 }
 
@@ -105,7 +106,7 @@ Vec4& Vec4::align_to_plane(const Vec4& normal)
 // 0x004061A0
 Vec4& Vec4::change_heading(const Vec4& direction)
 {
-    const float length = std::sqrt((z * z) + (y * y) + (x * x));
+    const float length = maths::x87fn::sqrt((z * z) + (y * y) + (x * x));
     *this = {.x = length * direction.x, .y = length * direction.y, .z = length * direction.z, .w = length * direction.w};
     return *this;
 }
@@ -114,8 +115,8 @@ Vec4& Vec4::change_heading(const Vec4& direction)
 Vec4& Vec4::project_onto(const Vec4& axis)
 {
     // As the original's x87 code: the dot product stays in double, each component rounded once.
-    const double dot =
-        ((static_cast<double>(axis.x) * x) + (static_cast<double>(z) * axis.z)) + (static_cast<double>(y) * axis.y);
+    const maths::X87 dot =
+        ((maths::X87(axis.x) * x) + (maths::X87(z) * axis.z)) + (maths::X87(y) * axis.y);
     *this = {.x = static_cast<float>(dot * axis.x), .y = static_cast<float>(dot * axis.y), .z = static_cast<float>(dot * axis.z),
              .w = static_cast<float>(dot * axis.w)};
     return *this;
@@ -128,10 +129,10 @@ void Vec4::echo_out() const { debug::printf("[%f %f %f %f]\n", x, y, z, w); }
 float Vec4::dominant_axis_index(int* axis) const
 {
     int index = 0;
-    if (std::fabs(y) <= std::fabs(x)) {
-        index = std::fabs(x) < std::fabs(z) ? 2 : 0;
+    if (maths::x87fn::fabs(y) <= maths::x87fn::fabs(x)) {
+        index = maths::x87fn::fabs(x) < maths::x87fn::fabs(z) ? 2 : 0;
     } else {
-        index = std::fabs(y) < std::fabs(z) ? 2 : 1;
+        index = maths::x87fn::fabs(y) < maths::x87fn::fabs(z) ? 2 : 1;
     }
     if (axis) {
         *axis = index;
@@ -153,17 +154,17 @@ Vec4& Vec4::operator*=(float scale)
 float Vec4::magnitude_squared() const { return (x * x) + (y * y) + (z * z); }
 
 // 0x004023C0
-float Vec4::len_of() const { return std::sqrt(magnitude_squared()); }
+float Vec4::len_of() const { return maths::x87fn::sqrt(magnitude_squared()); }
 
 // 0x004023F0
 Vec4& Vec4::make_unit()
 {
     // As the original's x87 code: the length and its inverse stay in double precision; each component is rounded
     // once.
-    const double length =
-        std::sqrt(((static_cast<double>(x) * x) + (static_cast<double>(y) * y)) + (static_cast<double>(z) * z));
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         x = static_cast<float>(x * scale);
         y = static_cast<float>(y * scale);
         z = static_cast<float>(z * scale);
@@ -252,7 +253,7 @@ float dot_vec(const Vec4& a, const Vec4& b) { return (a.x * b.x) + (a.y * b.y) +
 Vec4 cross_vec(const Vec4& a, const Vec4& b)
 {
     auto term = [](float left_a, float left_b, float right_a, float right_b) {
-        return static_cast<float>((static_cast<double>(left_a) * left_b) - (static_cast<double>(right_a) * right_b));
+        return static_cast<float>((maths::X87(left_a) * left_b) - (maths::X87(right_a) * right_b));
     };
     return {.x = term(a.y, b.z, a.z, b.y), .y = term(a.z, b.x, a.x, b.z), .z = term(a.x, b.y, a.y, b.x), .w = 0.0F};
 }
@@ -269,7 +270,7 @@ bool Vec4::operator==(const Vec4& other) const { return x == other.x && y == oth
 // 0x0040AF20 (x87: the reciprocal rounded to a float for x, y, z; w is multiplied by the unrounded one)
 Vec4 operator/(const Vec4& v, float divisor)
 {
-    const double inverse = 1.0 / static_cast<double>(divisor);
+    const maths::X87 inverse = 1.0 / maths::X87(divisor);
     auto rounded = static_cast<float>(inverse);
     return {.x = rounded * v.x, .y = rounded * v.y, .z = rounded * v.z, .w = static_cast<float>(inverse * v.w)};
 }
@@ -277,7 +278,7 @@ Vec4 operator/(const Vec4& v, float divisor)
 // 0x00423650
 Vec4& Vec4::operator/=(float divisor)
 {
-    const double inverse = 1.0 / static_cast<double>(divisor);
+    const maths::X87 inverse = 1.0 / maths::X87(divisor);
     x = static_cast<float>(inverse * x);
     y = static_cast<float>(inverse * y);
     z = static_cast<float>(inverse * z);
@@ -286,32 +287,32 @@ Vec4& Vec4::operator/=(float divisor)
 }
 
 // 0x00423680
-double get_distance(const Vec4& a, const Vec4& b)
+maths::X87 get_distance(const Vec4& a, const Vec4& b)
 {
-    const double dx = static_cast<double>(a.x) - b.x;
-    const double dy = static_cast<double>(a.y) - b.y;
-    const double dz = static_cast<double>(a.z) - b.z;
-    return std::sqrt(((dz * dz) + (dx * dx)) + (dy * dy));
+    const maths::X87 dx = maths::X87(a.x) - b.x;
+    const maths::X87 dy = maths::X87(a.y) - b.y;
+    const maths::X87 dz = maths::X87(a.z) - b.z;
+    return maths::x87fn::sqrt(((dz * dz) + (dx * dx)) + (dy * dy));
 }
 
 // 0x00406560
 bool is_angle_beyond(const Vec4& a, const Vec4& b, float degrees)
 {
-    const double length_a = std::sqrt(((static_cast<double>(a.x) * a.x) + (static_cast<double>(a.y) * a.y)) +
-                                      (static_cast<double>(a.z) * a.z));
+    const maths::X87 length_a = maths::x87fn::sqrt(((maths::X87(a.x) * a.x) + (maths::X87(a.y) * a.y)) +
+                                      (maths::X87(a.z) * a.z));
     if (length_a < kShortestDirection) {
         return false;
     }
-    double cosine =
-        (((static_cast<double>(a.x) * b.x) + (static_cast<double>(b.z) * a.z)) + (static_cast<double>(a.y) * b.y)) /
+    maths::X87 cosine =
+        (((maths::X87(a.x) * b.x) + (maths::X87(b.z) * a.z)) + (maths::X87(a.y) * b.y)) /
         length_a;
-    const double length_b = std::sqrt(((static_cast<double>(b.y) * b.y) + (static_cast<double>(b.z) * b.z)) +
-                                      (static_cast<double>(b.x) * b.x));
+    const maths::X87 length_b = maths::x87fn::sqrt(((maths::X87(b.y) * b.y) + (maths::X87(b.z) * b.z)) +
+                                      (maths::X87(b.x) * b.x));
     if (length_b < kShortestDirection) {
         return false;
     }
     cosine /= length_b;
-    const double limit = std::cos(static_cast<double>(degrees) * 0.01745329238474369); // (the float at 0x00645464)
+    const maths::X87 limit = maths::x87fn::cos(maths::X87(degrees) * 0.01745329238474369); // (the float at 0x00645464)
     if (!(cosine >= 0.0) && limit >= 0.0) { // (more than 90 degrees apart, a limit of 90 or less)
         return true;
     }
@@ -320,7 +321,7 @@ bool is_angle_beyond(const Vec4& a, const Vec4& b, float degrees)
 
 namespace {
 // The cosine as the originals take it: rounded to a float, limited to [-1, 1] (NaN passes through).
-double clamped_cosine(double dot)
+maths::X87 clamped_cosine(maths::X87 dot)
 {
     auto cosine = static_cast<float>(dot);
     if (cosine > 1.0F) {
@@ -334,41 +335,41 @@ double clamped_cosine(double dot)
 
 // 0x00406460 (x87 code: the lengths, the unit vectors and the dot product in double, the dot product rounded to a
 // float; the result is returned unrounded in ST0)
-double read_turn_angle(const Vec4& a, const Vec4& b)
+maths::X87 read_turn_angle(const Vec4& a, const Vec4& b)
 {
-    double ax = a.x;
-    double ay = a.y;
-    double az = a.z;
-    double length = std::sqrt(((az * az) + (ax * ax)) + (ay * ay));
+    maths::X87 ax = a.x;
+    maths::X87 ay = a.y;
+    maths::X87 az = a.z;
+    maths::X87 length = maths::x87fn::sqrt(((az * az) + (ax * ax)) + (ay * ay));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         ax *= scale;
         ay *= scale;
         az *= scale;
     }
-    double bx = b.x;
-    double by = b.y;
-    double bz = b.z;
-    length = std::sqrt(((bz * bz) + (by * by)) + (bx * bx));
+    maths::X87 bx = b.x;
+    maths::X87 by = b.y;
+    maths::X87 bz = b.z;
+    length = maths::x87fn::sqrt(((bz * bz) + (by * by)) + (bx * bx));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         bx *= scale;
         by *= scale;
         bz *= scale;
     }
-    return std::acos(clamped_cosine(((bz * az) + (bx * ax)) + (by * ay))) *
+    return maths::x87fn::acos(clamped_cosine(((bz * az) + (bx * ax)) + (by * ay))) *
            kDegreesPerRadian; // (the float at 0x00645468)
 }
 
 // 0x00406630
-double get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis)
+maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis)
 {
     Vec4 normal = axis;
-    double length =
-        std::sqrt(((static_cast<double>(normal.z) * normal.z) + (static_cast<double>(normal.y) * normal.y)) +
-                  (static_cast<double>(normal.x) * normal.x));
+    maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(normal.z) * normal.z) + (maths::X87(normal.y) * normal.y)) +
+                  (maths::X87(normal.x) * normal.x));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         normal.x = static_cast<float>(normal.x * scale);
         normal.y = static_cast<float>(normal.y * scale);
         normal.z = static_cast<float>(normal.z * scale);
@@ -377,40 +378,40 @@ double get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis)
     Vec4 to = b;
     from.flatten_onto_plane(normal);
     to.flatten_onto_plane(normal);
-    length = std::sqrt(((static_cast<double>(from.z) * from.z) + (static_cast<double>(from.y) * from.y)) +
-                       (static_cast<double>(from.x) * from.x));
+    length = maths::x87fn::sqrt(((maths::X87(from.z) * from.z) + (maths::X87(from.y) * from.y)) +
+                       (maths::X87(from.x) * from.x));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         from.x = static_cast<float>(from.x * scale);
         from.y = static_cast<float>(from.y * scale);
         from.z = static_cast<float>(from.z * scale);
     }
-    double tx = to.x;
-    double ty = to.y;
-    double tz = to.z;
-    length = std::sqrt(((tz * tz) + (ty * ty)) + (tx * tx));
+    maths::X87 tx = to.x;
+    maths::X87 ty = to.y;
+    maths::X87 tz = to.z;
+    length = maths::x87fn::sqrt(((tz * tz) + (ty * ty)) + (tx * tx));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         tx *= scale;
         ty *= scale;
         tz *= scale;
     }
-    const double dot = ((from.z * tz) + (ty * from.y)) + (tx * from.x);
+    const maths::X87 dot = ((from.z * tz) + (ty * from.y)) + (tx * from.x);
     // Which way round: (normal x from) . to.
-    const double cx = (static_cast<double>(from.z) * normal.y) - (static_cast<double>(from.y) * normal.z);
-    const double cy = (static_cast<double>(normal.z) * from.x) - (static_cast<double>(from.z) * normal.x);
-    const double cz = (static_cast<double>(from.y) * normal.x) - (static_cast<double>(normal.y) * from.x);
+    const maths::X87 cx = (maths::X87(from.z) * normal.y) - (maths::X87(from.y) * normal.z);
+    const maths::X87 cy = (maths::X87(normal.z) * from.x) - (maths::X87(from.z) * normal.x);
+    const maths::X87 cz = (maths::X87(from.y) * normal.x) - (maths::X87(normal.y) * from.x);
     auto side = static_cast<float>(((cz * tz) + (cy * ty)) + (cx * tx));
-    const double angle = std::acos(clamped_cosine(dot));
+    const maths::X87 angle = maths::x87fn::acos(clamped_cosine(dot));
     return side < 0.0F ? -angle : angle;
 }
 
 // 0x0041A820
-double get_distance_squared(const Vec4& a, const Vec4& b)
+maths::X87 get_distance_squared(const Vec4& a, const Vec4& b)
 {
-    const double dx = static_cast<double>(a.x) - b.x;
-    const double dy = static_cast<double>(a.y) - b.y;
-    const double dz = static_cast<double>(a.z) - b.z;
+    const maths::X87 dx = maths::X87(a.x) - b.x;
+    const maths::X87 dy = maths::X87(a.y) - b.y;
+    const maths::X87 dz = maths::X87(a.z) - b.z;
     return (dx * dx) + (dz * dz) + (dy * dy);
 }
 

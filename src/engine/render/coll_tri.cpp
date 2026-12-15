@@ -1,5 +1,6 @@
 // Collision geometry (TriMeshSource) and its BSP tree (HitTreeNode).
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_tri.h"
 #include "engine/render/coll_obj.h"
 
@@ -52,7 +53,7 @@ std::array<uint16_t, kAllFaceTableSize>& all_faces() { return face_walk().all_fa
 // get_faces_in_box's / is_point_behind_faces' state while walking the tree.
 
 // The compiler's float-to-integer conversion (_ftol: toward zero, the low 32 bits of the 64-bit result).
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 float get_component(const maths::Vec4* v, int axis) { return (*v)[axis]; }
 
@@ -124,13 +125,13 @@ void TriMeshSource::read_face_corners(int face, maths::Vec4* v0, maths::Vec4* v1
 void TriMeshSource::write_stored_vertex(int index, const maths::Vec4* position) const
 {
     if (compressed_) {
-        const double x = static_cast<double>(position->x) - bounds_.min.x;
-        auto y = static_cast<float>(static_cast<double>(position->y) - bounds_.min.y);
-        auto z = static_cast<float>(static_cast<double>(position->z) - bounds_.min.z);
+        const maths::X87 x = maths::X87(position->x) - bounds_.min.x;
+        auto y = static_cast<float>(maths::X87(position->y) - bounds_.min.y);
+        auto z = static_cast<float>(maths::X87(position->z) - bounds_.min.z);
         const std::span<uint16_t, 3> v = packed_vertices().subspan(3 * static_cast<size_t>(index)).first<3>();
         core::at(v, 0) = static_cast<uint16_t>(truncate(x * kSixteen));
-        core::at(v, 1) = static_cast<uint16_t>(truncate(static_cast<double>(y) * kSixteen));
-        core::at(v, 2) = static_cast<uint16_t>(truncate(static_cast<double>(z) * kSixteen));
+        core::at(v, 1) = static_cast<uint16_t>(truncate(maths::X87(y) * kSixteen));
+        core::at(v, 2) = static_cast<uint16_t>(truncate(maths::X87(z) * kSixteen));
         return;
     }
     const std::span<float, 3> v = float_vertices().subspan(3 * static_cast<size_t>(index)).first<3>();
@@ -167,19 +168,19 @@ maths::Vec4 TriMeshSource::get_triangle_normal(int face) const
     const maths::Vec4 v0 = read_stored_vertex(static_cast<int>(face_vertex(face, 0)));
     const maths::Vec4 v1 = read_stored_vertex(static_cast<int>(face_vertex(face, 1)));
     const maths::Vec4 v2 = read_stored_vertex(static_cast<int>(face_vertex(face, 2)));
-    auto ax = static_cast<float>(static_cast<double>(v1.x) - v0.x);
-    auto ay = static_cast<float>(static_cast<double>(v1.y) - v0.y);
-    auto az = static_cast<float>(static_cast<double>(v1.z) - v0.z);
-    auto bx = static_cast<float>(static_cast<double>(v2.x) - v0.x);
-    auto by = static_cast<float>(static_cast<double>(v2.y) - v0.y);
-    const double bz_exact = static_cast<double>(v2.z) - v0.z;
+    auto ax = static_cast<float>(maths::X87(v1.x) - v0.x);
+    auto ay = static_cast<float>(maths::X87(v1.y) - v0.y);
+    auto az = static_cast<float>(maths::X87(v1.z) - v0.z);
+    auto bx = static_cast<float>(maths::X87(v2.x) - v0.x);
+    auto by = static_cast<float>(maths::X87(v2.y) - v0.y);
+    const maths::X87 bz_exact = maths::X87(v2.z) - v0.z;
     auto bz = static_cast<float>(bz_exact);
-    double nx = (bz_exact * ay) - (static_cast<double>(by) * az);
-    double ny = (static_cast<double>(az) * bx) - (static_cast<double>(bz) * ax);
-    double nz = (static_cast<double>(by) * ax) - (static_cast<double>(ay) * bx);
-    const double length = std::sqrt(((nz * nz) + (ny * ny)) + (nx * nx));
+    maths::X87 nx = (bz_exact * ay) - (maths::X87(by) * az);
+    maths::X87 ny = (maths::X87(az) * bx) - (maths::X87(bz) * ax);
+    maths::X87 nz = (maths::X87(by) * ax) - (maths::X87(ay) * bx);
+    const maths::X87 length = maths::x87fn::sqrt(((nz * nz) + (ny * ny)) + (nx * nx));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         nx *= inverse;
         ny *= inverse;
         nz *= inverse;
@@ -297,16 +298,16 @@ void TriMeshSource::get_slide(const maths::Vec4* delta)
             float& x = core::at(v, k);
             float& y = core::at(v, k + 1);
             float& z = core::at(v, k + 2);
-            x = static_cast<float>(static_cast<double>(x) + delta->x);
-            y = static_cast<float>(static_cast<double>(y) + delta->y);
-            z = static_cast<float>(static_cast<double>(delta->z) + z);
+            x = static_cast<float>(maths::X87(x) + delta->x);
+            y = static_cast<float>(maths::X87(y) + delta->y);
+            z = static_cast<float>(maths::X87(delta->z) + z);
         }
     }
     auto moved = [delta](const maths::Vec4& point) {
-        return maths::Vec4{.x = static_cast<float>(static_cast<double>(point.x) + delta->x),
-                           .y = static_cast<float>(static_cast<double>(point.y) + delta->y),
-                           .z = static_cast<float>(static_cast<double>(point.z) + delta->z),
-                           .w = static_cast<float>(static_cast<double>(point.w) + delta->w)};
+        return maths::Vec4{.x = static_cast<float>(maths::X87(point.x) + delta->x),
+                           .y = static_cast<float>(maths::X87(point.y) + delta->y),
+                           .z = static_cast<float>(maths::X87(point.z) + delta->z),
+                           .w = static_cast<float>(maths::X87(point.w) + delta->w)};
     };
     const maths::Vec4 min = moved(bounds_.min);
     const maths::Vec4 max = moved(bounds_.max);
@@ -449,12 +450,12 @@ void TriMeshSource::add_occlusion_polys()
             const maths::Vec4 vertex_a = read_stored_vertex(static_cast<int>(face_vertex(i, 0)));
             const maths::Vec4 vertex_b = read_stored_vertex(static_cast<int>(face_vertex(i, 1)));
             const maths::Vec4 vertex_c = read_stored_vertex(static_cast<int>(face_vertex(i, 2)));
-            const double cx = static_cast<double>(vertex_c.x) - vertex_a.x;
-            const double cy = static_cast<double>(vertex_c.y) - vertex_a.y;
-            const double cz = static_cast<double>(vertex_c.z) - vertex_a.z;
-            auto bx = static_cast<float>(static_cast<double>(vertex_b.x) - vertex_a.x);
-            auto by = static_cast<float>(static_cast<double>(vertex_b.y) - vertex_a.y);
-            const double bz = static_cast<double>(vertex_b.z) - vertex_a.z;
+            const maths::X87 cx = maths::X87(vertex_c.x) - vertex_a.x;
+            const maths::X87 cy = maths::X87(vertex_c.y) - vertex_a.y;
+            const maths::X87 cz = maths::X87(vertex_c.z) - vertex_a.z;
+            auto bx = static_cast<float>(maths::X87(vertex_b.x) - vertex_a.x);
+            auto by = static_cast<float>(maths::X87(vertex_b.y) - vertex_a.y);
+            const maths::X87 bz = maths::X87(vertex_b.z) - vertex_a.z;
             auto n1x = static_cast<float>((by * cz) - (bz * cy));
             auto n1y = static_cast<float>((bz * cx) - (cz * bx));
             auto n1z = static_cast<float>((cy * bx) - (by * cx));
@@ -464,36 +465,36 @@ void TriMeshSource::add_occlusion_polys()
             core::at(points, 0) = a2;
             core::at(points, 1) = b2;
             core::at(points, 2) = c2;
-            auto difference = [](float lhs, float rhs) { return static_cast<float>(static_cast<double>(lhs) - rhs); };
+            auto difference = [](float lhs, float rhs) { return static_cast<float>(maths::X87(lhs) - rhs); };
             const float cx2 = difference(c2.x, a2.x);
             const float cy2 = difference(c2.y, a2.y);
             const float cz2 = difference(c2.z, a2.z);
             const float bx2 = difference(b2.x, a2.x);
             const float by2 = difference(b2.y, a2.y);
             const float bz2 = difference(b2.z, a2.z);
-            double n2x = (static_cast<double>(by2) * cz2) - (static_cast<double>(bz2) * cy2);
-            auto n2y = static_cast<float>((static_cast<double>(bz2) * cx2) - (static_cast<double>(cz2) * bx2));
-            auto n2z = static_cast<float>((static_cast<double>(cy2) * bx2) - (static_cast<double>(by2) * cx2));
-            double unit1x = n1x;
-            const double length1 =
-                std::sqrt(((unit1x * n1x) + (static_cast<double>(n1z) * n1z)) + (static_cast<double>(n1y) * n1y));
+            maths::X87 n2x = (maths::X87(by2) * cz2) - (maths::X87(bz2) * cy2);
+            auto n2y = static_cast<float>((maths::X87(bz2) * cx2) - (maths::X87(cz2) * bx2));
+            auto n2z = static_cast<float>((maths::X87(cy2) * bx2) - (maths::X87(by2) * cx2));
+            maths::X87 unit1x = n1x;
+            const maths::X87 length1 =
+                maths::x87fn::sqrt(((unit1x * n1x) + (maths::X87(n1z) * n1z)) + (maths::X87(n1y) * n1y));
             if (length1 > 0.0) {
-                const double inverse = 1.0 / length1;
+                const maths::X87 inverse = 1.0 / length1;
                 unit1x = n1x * inverse;
                 n1y = static_cast<float>(n1y * inverse);
                 n1z = static_cast<float>(n1z * inverse);
             }
-            const double length2 =
-                std::sqrt(((n2x * n2x) + (static_cast<double>(n2z) * n2z)) + (static_cast<double>(n2y) * n2y));
+            const maths::X87 length2 =
+                maths::x87fn::sqrt(((n2x * n2x) + (maths::X87(n2z) * n2z)) + (maths::X87(n2y) * n2y));
             if (length2 > 0.0) {
-                const double inverse = 1.0 / length2;
+                const maths::X87 inverse = 1.0 / length2;
                 n2x *= inverse;
                 n2y = static_cast<float>(n2y * inverse);
                 n2z = static_cast<float>(n2z * inverse);
             }
-            if (!(std::fabs(n2x - unit1x) <= kSameDirection) ||
-                !(std::fabs(static_cast<double>(n2y) - n1y) <= kSameDirection) ||
-                !(std::fabs(static_cast<double>(n2z) - n1z) <= kSameDirection)) {
+            if (!(maths::x87fn::fabs(n2x - unit1x) <= kSameDirection) ||
+                !(maths::x87fn::fabs(maths::X87(n2y) - n1y) <= kSameDirection) ||
+                !(maths::x87fn::fabs(maths::X87(n2z) - n1z) <= kSameDirection)) {
                 continue;
             }
             // the quad: face i's corners with face j's other corner between the two shared ones
@@ -556,7 +557,7 @@ void TriMeshSource::gather_faces(const HitTreeNode* node, const maths::BBox* box
 {
     while (!node->is_end_node()) {
         const int axis = node->get_axis();
-        auto split = static_cast<float>(node->get_split() * static_cast<double>(kSixteenth));
+        auto split = static_cast<float>(node->get_split() * maths::X87(kSixteenth));
         if (get_component(&box->min, axis) < split) {
             gather_faces(node->less_child(), box);
         }
@@ -595,7 +596,7 @@ bool TriMeshSource::is_point_behind_faces(const maths::Vec4* point, int unused)
 bool TriMeshSource::count_faces_behind(const HitTreeNode* node, const maths::Vec4* point, int unused)
 {
     if (!node->is_end_node()) {
-        if (!(node->get_split() * static_cast<double>(kSixteenth) > get_component(point, node->get_axis()))) {
+        if (!(node->get_split() * maths::X87(kSixteenth) > get_component(point, node->get_axis()))) {
             return true;
         }
         return count_faces_behind(node->less_child(), point, unused);
@@ -605,10 +606,10 @@ bool TriMeshSource::count_faces_behind(const HitTreeNode* node, const maths::Vec
         const int face = core::at(node->leaf_face_run(), i);
         const maths::Vec4 normal = get_triangle_normal(face);
         const maths::Vec4 corner = read_stored_vertex(static_cast<int>(face_vertex(core::at(node->leaf_face_run(), i), 0)));
-        auto dx = static_cast<float>(static_cast<double>(point->x) - corner.x);
-        const double dy = static_cast<double>(point->y) - corner.y;
-        const double dz = static_cast<double>(point->z) - corner.z;
-        const double distance = ((normal.z * dz) + (dy * normal.y)) + (static_cast<double>(dx) * normal.x);
+        auto dx = static_cast<float>(maths::X87(point->x) - corner.x);
+        const maths::X87 dy = maths::X87(point->y) - corner.y;
+        const maths::X87 dz = maths::X87(point->z) - corner.z;
+        const maths::X87 distance = ((normal.z * dz) + (dy * normal.y)) + (maths::X87(dx) * normal.x);
         if (distance > 0.0) {
             break;
         }
@@ -656,8 +657,8 @@ void HitTreeNode::get_slide(const maths::Vec4* delta)
 {
     HitTreeNode* node = this;
     while (!node->is_end_node()) {
-        const double at =
-            (node->get_split() * static_cast<double>(kSixteenth)) + get_component(delta, node->get_axis());
+        const maths::X87 at =
+            (node->get_split() * maths::X87(kSixteenth)) + get_component(delta, node->get_axis());
         node->set_split(truncate(at * kSixteen));
         node->less_child()->get_slide(delta);
         node = node->greater_child();
@@ -715,7 +716,7 @@ void HitTreeNode::scale_tool(const maths::Vec4* centre, const maths::Vec4* scale
         get_slide(&back);
     }
     if (!is_end_node()) {
-        const double at = static_cast<double>(get_split()) * get_component(scale, get_axis()) * kSixteenth;
+        const maths::X87 at = maths::X87(get_split()) * get_component(scale, get_axis()) * kSixteenth;
         set_split(truncate(at * kSixteen));
         less_child()->scale_tool(centre, scale, false);
         greater_child()->scale_tool(centre, scale, false);

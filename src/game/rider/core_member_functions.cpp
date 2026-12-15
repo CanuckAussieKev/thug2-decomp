@@ -1,6 +1,7 @@
 // The skater core physics component's script member functions (its table at 0x006826C8): the flags and values
 // scripts set and ask about, and a few small actions (0x004FBE80-0x004FDD47).
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -252,12 +253,12 @@ int get_is(uint8_t value) { return (value != 0U) ? 1 : 0; }
 void feel_along_facing(render::ProbeRay& feeler, objects::GameEntity* object, float distance)
 {
     const maths::Vec4& facing = core::at(object->basis_frame().row, 2);
-    double x = facing.x;
-    double y = facing.y;
+    maths::X87 x = facing.x;
+    maths::X87 y = facing.y;
     float z = facing.z;
-    const double length = std::sqrt(((static_cast<double>(z) * z) + (y * y)) + (x * x));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(z) * z) + (y * y)) + (x * x));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         x *= inverse;
         y *= inverse;
         z = static_cast<float>(z * inverse);
@@ -266,7 +267,7 @@ void feel_along_facing(render::ProbeRay& feeler, objects::GameEntity* object, fl
     maths::Vec4& end = feeler.line().end;
     end.x = static_cast<float>((x * distance) + start.x);
     end.y = static_cast<float>((y * distance) + start.y);
-    end.z = static_cast<float>((static_cast<double>(z) * distance) + start.z);
+    end.z = static_cast<float>((maths::X87(z) * distance) + start.z);
 }
 
 // A wall the feeler hit: not vert, its normal's y within 0.1 of 0 (or not a number).
@@ -275,7 +276,7 @@ bool hit_wall(const render::ProbeRay& feeler)
     if (core::any(feeler.hit().face_flags_ & render::FaceFlag::kVert)) {
         return false;
     }
-    return !(std::fabs(static_cast<double>(feeler.surface_dir().y)) > kWallNormalY);
+    return !(maths::x87fn::fabs(maths::X87(feeler.surface_dir().y)) > kWallNormalY);
 }
 
 } // namespace
@@ -301,7 +302,7 @@ bool SkaterPhysicsModule::feel_ahead(script::Struct* params, render::ProbeRay& f
     const maths::Vec4& position = object->at_point();
     feeler.line().start = position;
     if (raise) {
-        feeler.line().start.y = static_cast<float>(static_cast<double>(position.y) + kVertFeelerRaise);
+        feeler.line().start.y = static_cast<float>(maths::X87(position.y) + kVertFeelerRaise);
     }
     feeler.line().end = feeler.line().start;
     feel_along_facing(feeler, object, distance);
@@ -320,10 +321,10 @@ int SkaterPhysicsModule::air_time_threshold(script::Struct* params)
     float value = 0.0F;
     params->fetch_float(0U, &value, 0);
     if (params->has_bare_flag(kSeconds) || params->has_bare_flag(kSecond)) {
-        return static_cast<int>(ftol(static_cast<double>(value) * kMillisecondsPerSecond));
+        return static_cast<int>(ftol(maths::X87(value) * kMillisecondsPerSecond));
     }
     if (params->has_bare_flag(kFrames) || params->has_bare_flag(kFrame)) {
-        return static_cast<int>(ftol(static_cast<double>(value) * kMillisecondsPerFrame));
+        return static_cast<int>(ftol(maths::X87(value) * kMillisecondsPerFrame));
     }
     return static_cast<int>(ftol(value));
 }
@@ -757,7 +758,7 @@ int SkaterPhysicsModule::air_time_greater_than(script::Struct* params, script::S
 int SkaterPhysicsModule::get_airtime(script::Struct* /*params*/, script::Script* script)
 {
     const uint32_t time = time_aloft();
-    auto seconds = static_cast<float>(static_cast<double>(time) * kSecondsPerMillisecond);
+    auto seconds = static_cast<float>(maths::X87(time) * kSecondsPerMillisecond);
     script->args().get()->push_float(checksums::Name{kAirtime}, seconds);
     return 1;
 }
@@ -779,27 +780,27 @@ int SkaterPhysicsModule::do_car_plant_boost(script::Struct* /*params*/, script::
     upward = std::max(upward, 0.0F);
     velocity.y = upward;
     velocity.y =
-        static_cast<float>(static_cast<double>(tuning_float_lookup(kCarPlantUpwardBoost, object)) + velocity.y);
+        static_cast<float>(maths::X87(tuning_float_lookup(kCarPlantUpwardBoost, object)) + velocity.y);
     // Along the horizontal velocity; slower than 10: the facing; that barely anything either: (1, 0, 1).
     maths::Vec4 direction(velocity.x, 0.0F, velocity.z, velocity.w);
-    if ((static_cast<double>(velocity.z) * velocity.z) + (static_cast<double>(velocity.x) * velocity.x) <
+    if ((maths::X87(velocity.z) * velocity.z) + (maths::X87(velocity.x) * velocity.x) <
         kSlowSquared) {
         const maths::Vec4& facing = core::at(object->basis_frame().row, 2);
         direction = maths::Vec4(facing.x, 0.0F, facing.z, facing.w);
-        const double flat = (static_cast<double>(facing.z) * facing.z) + (static_cast<double>(facing.x) * facing.x);
+        const maths::X87 flat = (maths::X87(facing.z) * facing.z) + (maths::X87(facing.x) * facing.x);
         if (flat < kStillSquared) {
             direction = maths::Vec4(1.0F, 0.0F, 1.0F, 1.0F);
         }
     }
-    const double length =
-        std::sqrt((static_cast<double>(direction.z) * direction.z) + (static_cast<double>(direction.x) * direction.x));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(direction.z) * direction.z) + (maths::X87(direction.x) * direction.x));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         direction.x = static_cast<float>(direction.x * inverse);
         direction.y = static_cast<float>(0.0 * inverse);
         direction.z = static_cast<float>(direction.z * inverse);
     }
-    const double boost = tuning_float_lookup(kCarPlantForwardBoost, object);
+    const maths::X87 boost = tuning_float_lookup(kCarPlantForwardBoost, object);
     auto y = static_cast<float>(direction.y * boost);
     auto z = static_cast<float>(direction.z * boost);
     auto w = static_cast<float>(direction.w * boost);
@@ -857,10 +858,10 @@ int SkaterPhysicsModule::turn_to_face_velocity(script::Struct* /*params*/, scrip
 {
     objects::GameEntity* object = object_of(this);
     const maths::Vec4& velocity = object->vel();
-    const double x = velocity.x;
-    const double y = velocity.y;
-    const double z = velocity.z;
-    const double length_squared = ((x * x) + (y * y)) + (z * z);
+    const maths::X87 x = velocity.x;
+    const maths::X87 y = velocity.y;
+    const maths::X87 z = velocity.z;
+    const maths::X87 length_squared = ((x * x) + (y * y)) + (z * z);
     if (length_squared < kStillSquared) {
         return 1;
     }
@@ -870,19 +871,19 @@ int SkaterPhysicsModule::turn_to_face_velocity(script::Struct* /*params*/, scrip
     facing = object->vel();
     facing.make_unit();
     // right = up x facing
-    const double rx = (static_cast<double>(facing.z) * up.y) - (static_cast<double>(facing.y) * up.z);
-    const double ry = (static_cast<double>(facing.x) * up.z) - (static_cast<double>(facing.z) * up.x);
+    const maths::X87 rx = (maths::X87(facing.z) * up.y) - (maths::X87(facing.y) * up.z);
+    const maths::X87 ry = (maths::X87(facing.x) * up.z) - (maths::X87(facing.z) * up.x);
     right.w = 0.0F;
-    auto rz = static_cast<float>((static_cast<double>(facing.y) * up.x) - (static_cast<double>(facing.x) * up.y));
+    auto rz = static_cast<float>((maths::X87(facing.y) * up.x) - (maths::X87(facing.x) * up.y));
     right.z = rz;
     right.x = static_cast<float>(rx);
     right.y = static_cast<float>(ry);
     right.make_unit();
     // up = facing x right
-    const double ux = (static_cast<double>(right.z) * facing.y) - (static_cast<double>(right.y) * facing.z);
-    const double uy = (static_cast<double>(right.x) * facing.z) - (static_cast<double>(right.z) * facing.x);
+    const maths::X87 ux = (maths::X87(right.z) * facing.y) - (maths::X87(right.y) * facing.z);
+    const maths::X87 uy = (maths::X87(right.x) * facing.z) - (maths::X87(right.z) * facing.x);
     up.w = 0.0F;
-    auto uz = static_cast<float>((static_cast<double>(right.y) * facing.x) - (static_cast<double>(right.x) * facing.y));
+    auto uz = static_cast<float>((maths::X87(right.y) * facing.x) - (maths::X87(right.x) * facing.y));
     up.z = uz;
     up.x = static_cast<float>(ux);
     up.y = static_cast<float>(uy);

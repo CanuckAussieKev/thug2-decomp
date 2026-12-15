@@ -415,7 +415,7 @@ void PedestrianBrainModule::keep_to_path()
                                  .z = static_cast<float>(static_cast<double>(closest.z) - pz),
                                  .w = static_cast<float>(static_cast<double>(closest.w) - pw)};
     const maths::Mat4 matrix = entity()->display_matrix();
-    const double exact = maths::read_turn_angle(core::at(matrix.row, 2), to_path);
+    const auto exact = static_cast<double>(maths::read_turn_angle(core::at(matrix.row, 2), to_path));
     auto angle = static_cast<float>(exact);
     if (exact > kDegrees) {
         angle = static_cast<float>(
@@ -488,7 +488,7 @@ void PedestrianBrainModule::steer_towards(maths::Vec4 target, float weight)
                               .y = 0.0F,
                               .z = static_cast<float>(static_cast<double>(at.z) - target.z),
                               .w = static_cast<float>(static_cast<double>(at.w) - target.w)};
-    double angle = maths::read_turn_angle(core::at(matrix.row, 2), away) + kHalfDegrees;
+    double angle = static_cast<double>(maths::read_turn_angle(core::at(matrix.row, 2), away)) + kHalfDegrees;
     if (angle > kDegrees) {
         angle -= static_cast<double>(truncate(angle * kInverseDegrees)) * kDegrees;
     }
@@ -533,7 +533,7 @@ bool PedestrianBrainModule::turn_towards_node_after()
                     .x = node_after_pos_.x, .y = 0.0F, .z = node_after_pos_.z, .w = node_after_pos_.w};
                 const maths::Vec4 in = next - from;
                 const maths::Vec4 out = after - next;
-                const double corner = maths::read_turn_angle(in, out) * kToRadians;
+                const double corner = static_cast<double>(maths::read_turn_angle(in, out)) * kToRadians;
                 const double reach =
                     std::sqrt(std::sqrt((std::cos(corner) + 1.0) * (static_cast<double>(distance_sqr) + distance_sqr)));
                 turn_frames_ = truncate(reach / motion->path_max_speed() * kFramesPerSecond);

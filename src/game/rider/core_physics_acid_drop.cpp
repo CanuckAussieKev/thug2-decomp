@@ -5,6 +5,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -79,14 +80,14 @@ bool SkaterPhysicsModule::walking_state(objects::RiderPoseState::PhysicsMode sta
 
 // The time to fall back to `height` below the start of a jump of upward speed `upward` (the gravity flag +0x78
 // set while the gravity's read): (sqrt(upward^2 + 2 * height * g) + upward) / g, or 0.00001 if never.
-double SkaterPhysicsModule::fall_time(float height, float upward)
+maths::X87 SkaterPhysicsModule::fall_time(float height, float upward)
 {
     set_timed_flag(this, PoseFlag::kAcidDrop, 1);
-    const double down = -current_gravity(this);
-    const double discriminant = (static_cast<double>(upward) * upward) + (2.0 * (static_cast<double>(height) * down));
-    double time = 0.0;
+    const maths::X87 down = -current_gravity(this);
+    const maths::X87 discriminant = (maths::X87(upward) * upward) + (2.0 * (maths::X87(height) * down));
+    maths::X87 time = 0.0;
     if (discriminant >= 0.0 || discriminant != discriminant) {
-        time = (std::sqrt(discriminant) + upward) / down;
+        time = (maths::x87fn::sqrt(discriminant) + upward) / down;
     } else {
         time = kNeverLands;
     }
@@ -99,13 +100,13 @@ double SkaterPhysicsModule::fall_time(float height, float upward)
 bool SkaterPhysicsModule::hits_drop_wall(render::ProbeRay& feeler, const maths::Vec4& direction, maths::Vec4& normal)
 {
     if ((feeler.get_hit_shape(true, false) != 0) && (core::any(feeler.hit().face_flags_ & render::FaceFlag::kVert)) &&
-        std::fabs(feeler.surface_dir().y) < kMaxWallY) {
+        maths::x87fn::fabs(feeler.surface_dir().y) < kMaxWallY) {
         maths::Vec4 flat = {
             .x = feeler.surface_dir().x, .y = 0.0F, .z = feeler.surface_dir().z, .w = feeler.surface_dir().w};
         normal = feeler.surface_dir();
         flat.make_unit();
-        const double facing = (static_cast<double>(flat.z) * direction.z) +
-                              (static_cast<double>(flat.y) * direction.y) + (static_cast<double>(flat.x) * direction.x);
+        const maths::X87 facing = (maths::X87(flat.z) * direction.z) +
+                              (maths::X87(flat.y) * direction.y) + (maths::X87(flat.x) * direction.x);
         const bool walking_in =
             walking_state(objects::RiderPoseState::PhysicsMode::kWalking) && walk_->get_state() == 1;
         if ((walking_in && facing <= kWalkFacing) || facing >= kFacing) {
@@ -129,13 +130,13 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
         // Not original: THAW 0x005D1890 - on the bike along its facing (the other way with the stick pulled back).
         thaw_bmx::acid_drop_direction(this, &direction);
     } else if (walking_state(objects::RiderPoseState::PhysicsMode::kSkating)) {
-        const double x = velocity->x;
-        const double z = velocity->z;
-        const double length = std::sqrt((x * x) + (z * z));
+        const maths::X87 x = velocity->x;
+        const maths::X87 z = velocity->z;
+        const maths::X87 length = maths::x87fn::sqrt((x * x) + (z * z));
         if (length < kMinSpeed) {
             return false;
         }
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         direction = {.x = static_cast<float>(inverse * x),
                      .y = static_cast<float>(0.0F * inverse),
                      .z = static_cast<float>(z * inverse),
@@ -154,10 +155,10 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
             reach = script::fetch_float(kWalkSearchDistance);
             lift = kWalkLift;
         } else {
-            base.x = static_cast<float>(base.x - (static_cast<double>(direction.x) * kWalkBack));
-            base.y = static_cast<float>(base.y - (static_cast<double>(direction.y) * kWalkBack));
-            base.z = static_cast<float>(base.z - (static_cast<double>(direction.z) * kWalkBack));
-            base.w = static_cast<float>(base.w - (static_cast<double>(direction.w) * kWalkBack));
+            base.x = static_cast<float>(base.x - (maths::X87(direction.x) * kWalkBack));
+            base.y = static_cast<float>(base.y - (maths::X87(direction.y) * kWalkBack));
+            base.z = static_cast<float>(base.z - (maths::X87(direction.z) * kWalkBack));
+            base.w = static_cast<float>(base.w - (maths::X87(direction.w) * kWalkBack));
         }
     }
 
@@ -167,18 +168,18 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     maths::BBox box;
     maths::Vec4 corner = {.x = base.x, .y = base.y + lift, .z = base.z, .w = base.w};
     box.append_spot(corner);
-    corner.y = static_cast<float>(corner.y - static_cast<double>(kBoxDepth));
+    corner.y = static_cast<float>(corner.y - maths::X87(kBoxDepth));
     box.append_spot(corner);
     {
         const float rz = direction.z * reach;
         const float ry = direction.y * reach;
         const float rx = direction.x * reach;
-        const double rw = static_cast<double>(direction.w) * reach;
+        const maths::X87 rw = maths::X87(direction.w) * reach;
         const float y = base.y + ry;
         corner = {.x = rx + base.x, .y = y + lift, .z = base.z + rz, .w = static_cast<float>(rw + base.w)};
     }
     box.append_spot(corner);
-    corner.y = static_cast<float>(corner.y - static_cast<double>(kBoxDepth));
+    corner.y = static_cast<float>(corner.y - maths::X87(kBoxDepth));
     box.append_spot(corner);
     cache.tick_frame(box);
     feeler.set_hit_cache(&cache);
@@ -198,18 +199,18 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
         const float sz = direction.z * step;
         const float sy = direction.y * step;
         const float sx = direction.x * step;
-        const double sw = static_cast<double>(direction.w) * step;
+        const maths::X87 sw = maths::X87(direction.w) * step;
         const float x = sx + base.x;
         const float y = base.y + sy;
         const float z = base.z + sz;
         const auto w = static_cast<float>(sw + base.w);
         feeler.line().start = {.x = x, .y = y + lift, .z = z, .w = w};
-        feeler.line().end = {.x = x, .y = static_cast<float>(y - static_cast<double>(kFeelerDepth)), .z = z, .w = w};
+        feeler.line().end = {.x = x, .y = static_cast<float>(y - maths::X87(kFeelerDepth)), .z = z, .w = w};
         if (hits_drop_wall(feeler, direction, normal)) {
             found = true;
             break;
         }
-        double next = step;
+        maths::X87 next = step;
         if (step > kFarStep) {
             next += kFarStepExtra;
         }
@@ -226,37 +227,37 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     hit_height = hit.y;
     alive = feeler.hit_object_alive();
     objects::GameEntity* const hit_object = alive ? feeler.get_hit_object() : nullptr; // (not original: drop_frame.h)
-    const double dw = static_cast<double>(hit.w) - position->w;
-    auto dz = static_cast<float>(hit.z - static_cast<double>(position->z));
-    const double dx_unrounded = static_cast<double>(hit.x) - position->x;
+    const maths::X87 dw = maths::X87(hit.w) - position->w;
+    auto dz = static_cast<float>(hit.z - maths::X87(position->z));
+    const maths::X87 dx_unrounded = maths::X87(hit.x) - position->x;
     auto dx = static_cast<float>(dx_unrounded);
-    distance = static_cast<float>(std::sqrt((dx_unrounded * dx) + (static_cast<double>(dz) * dz)));
-    const double sideways = (static_cast<double>(direction.z) * dz) + (static_cast<double>(dx) * direction.x) +
-                            (static_cast<double>(direction.y) * 0.0F);
+    distance = static_cast<float>(maths::x87fn::sqrt((dx_unrounded * dx) + (maths::X87(dz) * dz)));
+    const maths::X87 sideways = (maths::X87(direction.z) * dz) + (maths::X87(dx) * direction.x) +
+                            (maths::X87(direction.y) * 0.0F);
     if (sideways < 0.0) {
         distance = -distance;
     }
-    const double inverse = 1.0 / distance;
+    const maths::X87 inverse = 1.0 / distance;
     saved = *velocity;
     auto inverse_float = static_cast<float>(inverse);
-    direction = {.x = static_cast<float>(static_cast<double>(inverse_float) * dx),
-                 .y = static_cast<float>(static_cast<double>(inverse_float) * 0.0F),
-                 .z = static_cast<float>(static_cast<double>(inverse_float) * dz),
+    direction = {.x = static_cast<float>(maths::X87(inverse_float) * dx),
+                 .y = static_cast<float>(maths::X87(inverse_float) * 0.0F),
+                 .z = static_cast<float>(maths::X87(inverse_float) * dz),
                  .w = static_cast<float>(dw * inverse)};
     if (walking_state(objects::RiderPoseState::PhysicsMode::kWalking)) {
         velocity->project_onto(direction);
         velocity->y = saved.y;
     }
     horizontal = static_cast<float>(
-        std::sqrt((static_cast<double>(velocity->z) * velocity->z) + (static_cast<double>(velocity->x) * velocity->x)));
+        maths::x87fn::sqrt((maths::X87(velocity->z) * velocity->z) + (maths::X87(velocity->x) * velocity->x)));
     if (walking_state(objects::RiderPoseState::PhysicsMode::kWalking)) {
         // (walking: at least the walk's speed - 0x0043DAA0)
         auto least = static_cast<float>(walk_->run_speed());
         if (horizontal < least) {
             auto* walk = core::down_cast<objects::FootMovement>(object_of(this)->fetch_module(kWalk));
-            velocity->x = static_cast<float>(static_cast<double>(least) * walk->facing().x);
+            velocity->x = static_cast<float>(maths::X87(least) * walk->facing().x);
             walk = core::down_cast<objects::FootMovement>(object_of(this)->fetch_module(kWalk));
-            velocity->z = static_cast<float>(static_cast<double>(least) * walk->facing().z);
+            velocity->z = static_cast<float>(maths::X87(least) * walk->facing().z);
             horizontal = least;
         }
     }
@@ -270,7 +271,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     if (!walking_state(objects::RiderPoseState::PhysicsMode::kWalking) ||
         (static_cast<uint32_t>(walk_->get_state()) != 0U)) {
         // At most twice that.
-        const double most = static_cast<double>(tuning_float_lookup(kPopSpeed, object)) * 2.0;
+        const maths::X87 most = maths::X87(tuning_float_lookup(kPopSpeed, object)) * 2.0;
         const float upward = velocity->y;
         velocity->y = upward < most ? upward : static_cast<float>(most);
     }
@@ -280,17 +281,17 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     // The highest the arc gets on its way to the wall.
     float peak = 0.0F;
     if (distance > 0.0F && horizontal > kMinHorizontal) {
-        const double ratio = static_cast<double>(distance) / horizontal;
+        const maths::X87 ratio = maths::X87(distance) / horizontal;
         peak =
-            static_cast<float>((((static_cast<double>(gravity) * ratio * kHalf) + velocity->y) * ratio) + position->y);
+            static_cast<float>((((maths::X87(gravity) * ratio * kHalf) + velocity->y) * ratio) + position->y);
     } else {
         peak = position->y;
     }
     if (walking_state(objects::RiderPoseState::PhysicsMode::kWalking) && velocity->y > 0.0F && position->y < hit.y) {
-        const double upward = velocity->y;
-        const double top = (upward * upward / (static_cast<double>(gravity) * -2.0F)) + position->y;
-        const double to_wall = std::fabs(static_cast<double>(distance)) / horizontal;
-        const double to_top = -(upward / gravity);
+        const maths::X87 upward = velocity->y;
+        const maths::X87 top = (upward * upward / (maths::X87(gravity) * -2.0F)) + position->y;
+        const maths::X87 to_wall = maths::x87fn::fabs(maths::X87(distance)) / horizontal;
+        const maths::X87 to_top = -(upward / gravity);
         if (to_wall < to_top) {
             peak = static_cast<float>(top);
         }
@@ -303,7 +304,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
         return fail();
     }
     auto air_time =
-        static_cast<float>(fall_time(static_cast<float>(position->y - static_cast<double>(hit.y)), velocity->y));
+        static_cast<float>(fall_time(static_cast<float>(position->y - maths::X87(hit.y)), velocity->y));
     if (script::fetch_float(kMinAirTime) > air_time) {
         return fail();
     }
@@ -311,21 +312,21 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
         return fail();
     }
     // Up the wall from the hit, 24 at a time, for a point the arc reaches with nothing in the way.
-    auto half_distance = static_cast<float>(static_cast<double>(distance) * kHalf);
+    auto half_distance = static_cast<float>(maths::X87(distance) * kHalf);
     for (;;) {
         feeler.line().start = *position;
-        auto rise = static_cast<float>(position->y - static_cast<double>(hit.y));
+        auto rise = static_cast<float>(position->y - maths::X87(hit.y));
         auto half = static_cast<float>(fall_time(rise, velocity->y) * kHalf);
-        const double scale = static_cast<double>(half_distance) / half;
-        auto y = static_cast<float>((static_cast<double>(half) * half * gravity * kHalf) +
-                                    (static_cast<double>(half) * velocity->y) + position->y);
-        const double along = scale * half;
+        const maths::X87 scale = maths::X87(half_distance) / half;
+        auto y = static_cast<float>((maths::X87(half) * half * gravity * kHalf) +
+                                    (maths::X87(half) * velocity->y) + position->y);
+        const maths::X87 along = scale * half;
         auto aw = static_cast<float>(direction.w * along);
         auto az = static_cast<float>(direction.z * along);
         auto ay = static_cast<float>(direction.y * along);
-        const double ax = along * direction.x;
+        const maths::X87 ax = along * direction.x;
         maths::Vec4& end = feeler.line().end;
-        end = {.x = static_cast<float>(ax + position->x), .y = static_cast<float>(static_cast<double>(ay) + y), .z = position->z + az,
+        end = {.x = static_cast<float>(ax + position->x), .y = static_cast<float>(maths::X87(ay) + y), .z = position->z + az,
                .w = position->w + aw};
         if (feeler.get_hit_shape(true, false) == 0) {
             // Nothing on the way up to the arc's middle: nothing on the way down from there to the point either?
@@ -340,7 +341,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
                 return true;
             }
         }
-        const double higher = static_cast<double>(hit.y) + kRise;
+        const maths::X87 higher = maths::X87(hit.y) + kRise;
         hit.y = static_cast<float>(higher);
         if (!(higher < peak)) {
             return fail();
@@ -354,22 +355,22 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
     // The horizontal direction to the drop point and the speed to get there in the fall's time.
     const objects::GameEntity* object = object_of(this);
     const maths::Vec4& position = object->at_point();
-    const double dw = static_cast<double>(drop->point.w) - position.w;
-    auto dz = static_cast<float>(drop->point.z - static_cast<double>(position.z));
-    const double dx_unrounded = static_cast<double>(drop->point.x) - position.x;
+    const maths::X87 dw = maths::X87(drop->point.w) - position.w;
+    auto dz = static_cast<float>(drop->point.z - maths::X87(position.z));
+    const maths::X87 dx_unrounded = maths::X87(drop->point.x) - position.x;
     auto dx = static_cast<float>(dx_unrounded);
-    auto distance = static_cast<float>(std::sqrt((dx_unrounded * dx) + (static_cast<double>(dz) * dz)));
+    auto distance = static_cast<float>(maths::x87fn::sqrt((dx_unrounded * dx) + (maths::X87(dz) * dz)));
     const maths::Vec4& velocity = object->vel();
-    const double sideways = (static_cast<double>(dz) * velocity.z) + (static_cast<double>(dx) * velocity.x) +
-                            (static_cast<double>(velocity.y) * 0.0F);
+    const maths::X87 sideways = (maths::X87(dz) * velocity.z) + (maths::X87(dx) * velocity.x) +
+                            (maths::X87(velocity.y) * 0.0F);
     if (sideways < 0.0) {
         distance = -distance;
     }
-    const double inverse = 1.0 / distance;
+    const maths::X87 inverse = 1.0 / distance;
     auto inverse_float = static_cast<float>(inverse);
-    const maths::Vec4 direction = {.x = static_cast<float>(static_cast<double>(inverse_float) * dx),
-                                   .y = static_cast<float>(static_cast<double>(inverse_float) * 0.0F),
-                                   .z = static_cast<float>(static_cast<double>(inverse_float) * dz),
+    const maths::Vec4 direction = {.x = static_cast<float>(maths::X87(inverse_float) * dx),
+                                   .y = static_cast<float>(maths::X87(inverse_float) * 0.0F),
+                                   .z = static_cast<float>(maths::X87(inverse_float) * dz),
                                    .w = static_cast<float>(dw * inverse)};
     // Not original (drop_frame.h): the drop flies in the target surface's frame - the velocity taken into it (less the
     // surface's velocity relative to the skater's frame) and the surface the skater's frame from here; the fall time,
@@ -377,9 +378,9 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
     objects::GameEntity* const surface = drop->object_hit_ ? drop_frame::noted_target(this) : nullptr;
     entity()->vel() -= drop_frame::target_relative_velocity(this, surface);
     drop_frame::enter_frame(this, surface);
-    auto rise = static_cast<float>(entity()->at_point().y - static_cast<double>(drop->point.y));
+    auto rise = static_cast<float>(entity()->at_point().y - maths::X87(drop->point.y));
     auto time = static_cast<float>(fall_time(rise, entity()->vel().y));
-    auto speed = static_cast<float>(static_cast<double>(distance) / time);
+    auto speed = static_cast<float>(maths::X87(distance) / time);
     maths::Vec4& flat = state_->drop_velocity();
     flat.y = 0.0F;
     flat.w = 1.0F;
@@ -399,13 +400,13 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
 
     // The wall's orientation: along the drop turned into the wall's plane, its normal up, across them.
     const maths::Vec4& normal = drop->normal;
-    double upward =
-        -(((static_cast<double>(direction.x) * normal.x) + (static_cast<double>(direction.z) * normal.z)) / normal.y);
-    const double length = std::sqrt((static_cast<double>(direction.x) * direction.x) + (upward * upward) +
-                                    (static_cast<double>(direction.z) * direction.z));
+    maths::X87 upward =
+        -(((maths::X87(direction.x) * normal.x) + (maths::X87(direction.z) * normal.z)) / normal.y);
+    const maths::X87 length = maths::x87fn::sqrt((maths::X87(direction.x) * direction.x) + (upward * upward) +
+                                    (maths::X87(direction.z) * direction.z));
     maths::Vec4 along = {.x = direction.x, .y = 0.0F, .z = direction.z, .w = direction.w};
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const maths::X87 scale = 1.0 / length;
         along.x = static_cast<float>(direction.x * scale);
         upward *= scale;
         along.z = static_cast<float>(direction.z * scale);
@@ -417,9 +418,9 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
     drop_.heading = along;
     maths::Mat4 wall;
     core::at(wall.row, 0) = {
-        .x = static_cast<float>((static_cast<double>(up.y) * along.z) - (static_cast<double>(up.z) * along.y)),
-        .y = static_cast<float>((static_cast<double>(up.z) * along.x) - (static_cast<double>(up.x) * along.z)),
-        .z = static_cast<float>((static_cast<double>(up.x) * along.y) - (static_cast<double>(up.y) * along.x)),
+        .x = static_cast<float>((maths::X87(up.y) * along.z) - (maths::X87(up.z) * along.y)),
+        .y = static_cast<float>((maths::X87(up.z) * along.x) - (maths::X87(up.x) * along.z)),
+        .z = static_cast<float>((maths::X87(up.x) * along.y) - (maths::X87(up.y) * along.x)),
         .w = 0.0F};
     core::at(wall.row, 1) = up;
     core::at(wall.row, 2) = along;
@@ -444,7 +445,7 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
 
     // SkaterAcidDropTriggered with DropHeight (how far above the hit's height the skater is).
     gsl::owner<script::Struct*> params = script::new_struct();
-    params->push_float(checksums::Name{kDropHeight}, static_cast<float>(entity()->at_point().y - static_cast<double>(drop->hit_height_)));
+    params->push_float(checksums::Name{kDropHeight}, static_cast<float>(entity()->at_point().y - maths::X87(drop->hit_height_)));
     object_of(this)->start_script_task(kAcidDropTriggered, -1, false, false, params);
     if (params) {
         params->get_clear();
@@ -492,16 +493,16 @@ bool SkaterPhysicsModule::find_source_spine(const maths::Vec4& back, const maths
         const maths::Vec4& position = entity()->at_point();
         // (the original: the skater's position less the way out times the distance, the product rounded first)
         maths::Vec4& start = feeler.line().start;
-        start = {.x = static_cast<float>(position.x + static_cast<double>(static_cast<float>(back.x * distance))),
-                 .y = static_cast<float>(position.y + static_cast<double>(static_cast<float>(back.y * distance))),
-                 .z = static_cast<float>(position.z + static_cast<double>(static_cast<float>(back.z * distance))),
-                 .w = static_cast<float>(position.w + static_cast<double>(static_cast<float>(back.w * distance)))};
+        start = {.x = static_cast<float>(position.x + maths::X87(static_cast<float>(back.x * distance))),
+                 .y = static_cast<float>(position.y + maths::X87(static_cast<float>(back.y * distance))),
+                 .z = static_cast<float>(position.z + maths::X87(static_cast<float>(back.z * distance))),
+                 .w = static_cast<float>(position.w + maths::X87(static_cast<float>(back.w * distance)))};
         feeler.line().end = start;
-        feeler.line().end.y = static_cast<float>(start.y - static_cast<double>(kFeelerDepth));
+        feeler.line().end.y = static_cast<float>(start.y - maths::X87(kFeelerDepth));
         if (feeler.get_hit_shape(true, false) != 0 && core::any(feeler.hit().face_flags_ & render::FaceFlag::kVert)) {
             const maths::Vec4& n = feeler.surface_dir();
-            const double against = ((static_cast<double>(wall_normal.z) * n.z) + (static_cast<double>(wall_normal.y) * n.y)) +
-                                   (static_cast<double>(wall_normal.x) * n.x);
+            const maths::X87 against = ((maths::X87(wall_normal.z) * n.z) + (maths::X87(wall_normal.y) * n.y)) +
+                                   (maths::X87(wall_normal.x) * n.x);
             if (against < 0.0) {
                 target->point = feeler.contact_pos();
                 target->normal = feeler.surface_dir();
@@ -510,7 +511,7 @@ bool SkaterPhysicsModule::find_source_spine(const maths::Vec4& back, const maths
                 return true;
             }
         }
-        distance = static_cast<float>(static_cast<double>(distance) + kSourceSpineStep);
+        distance = static_cast<float>(maths::X87(distance) + kSourceSpineStep);
         if (!(distance < kSourceSpineLast)) {
             return false;
         }
@@ -519,28 +520,28 @@ bool SkaterPhysicsModule::find_source_spine(const maths::Vec4& back, const maths
 
 // NOT ORIGINAL (round PHYS4) - THPS4.exe 0x004B93A0's flight time (core_physics.h). The gravity is the one the transfer
 // flies under (its spine flag's: the vert hang - THUG2's acid drop flag gives the same, as fall_time).
-double SkaterPhysicsModule::source_spine_time(float upward)
+maths::X87 SkaterPhysicsModule::source_spine_time(float upward)
 {
     set_timed_flag(this, PoseFlag::kAcidDrop, 1);
     const auto gravity = static_cast<float>(current_gravity(this));
     set_timed_flag(this, PoseFlag::kAcidDrop, 0);
     const float frame = frame_.length;
     // (x87 in the original: every running value kept unrounded)
-    const double half_fall = static_cast<double>(gravity) * frame * frame * 0.5;
-    const double fall = static_cast<double>(gravity) * frame;
-    double height = kSourceSpineStartHeight;
-    double speed = upward;
-    double time = 0.0;
+    const maths::X87 half_fall = maths::X87(gravity) * frame * frame * 0.5;
+    const maths::X87 fall = maths::X87(gravity) * frame;
+    maths::X87 height = kSourceSpineStartHeight;
+    maths::X87 speed = upward;
+    maths::X87 time = 0.0;
     // (the original steps until it is down - forever if the gravity doesn't pull down: a cap here, NOT ORIGINAL)
     for (int step = 0; step < kSourceSpineMostSteps; ++step) {
-        height = (height + (static_cast<double>(frame) * speed)) + half_fall;
+        height = (height + (maths::X87(frame) * speed)) + half_fall;
         speed += fall;
         time += frame;
         if (!(height > 0.0)) {
             break;
         }
     }
-    time -= static_cast<double>(frame) + frame;
+    time -= maths::X87(frame) + frame;
     if (time < kLeastFallTime) {
         time = kLeastFallTime;
     }
@@ -571,9 +572,9 @@ bool SkaterPhysicsModule::try_spine_transfer()
     const maths::Vec4& up_row = core::at(object->basis_frame().row, 1);
     maths::Vec4 out = {.x = up_row.x, .y = 0.0F, .z = up_row.z, .w = 0.0F};
     {
-        const double length = std::sqrt((static_cast<double>(out.x) * out.x) + (static_cast<double>(out.z) * out.z));
+        const maths::X87 length = maths::x87fn::sqrt((maths::X87(out.x) * out.x) + (maths::X87(out.z) * out.z));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const maths::X87 inverse = 1.0 / length;
             out.x = static_cast<float>(out.x * inverse);
             out.z = static_cast<float>(out.z * inverse);
         }
@@ -582,11 +583,11 @@ bool SkaterPhysicsModule::try_spine_transfer()
     const maths::Vec4& velocity = object->vel();
     maths::Vec4 down = {.x = -velocity.x, .y = -velocity.y, .z = -velocity.z, .w = -velocity.w};
     {
-        const double length =
-            std::sqrt((static_cast<double>(down.x) * down.x) + (static_cast<double>(down.y) * down.y) +
-                      (static_cast<double>(down.z) * down.z));
+        const maths::X87 length =
+            maths::x87fn::sqrt((maths::X87(down.x) * down.x) + (maths::X87(down.y) * down.y) +
+                      (maths::X87(down.z) * down.z));
         if (length > 0.0) { // (x, y, z only: w stays the velocity's, negated)
-            const double inverse = 1.0 / length;
+            const maths::X87 inverse = 1.0 / length;
             down.x = static_cast<float>(down.x * inverse);
             down.y = static_cast<float>(down.y * inverse);
             down.z = static_cast<float>(down.z * inverse);
@@ -604,12 +605,12 @@ bool SkaterPhysicsModule::try_spine_transfer()
     render::ProbeRay feeler;
     const maths::Vec4& position = object->at_point();
     const maths::Vec4 ahead = {.x = target.x * kAhead, .y = target.y * kAhead, .z = target.z * kAhead, .w = target.w * kAhead};
-    feeler.line().start = {.x = static_cast<float>(static_cast<double>(ahead.x) + position.x),
-                          .y = static_cast<float>(static_cast<double>(ahead.y) + position.y),
-                          .z = static_cast<float>(static_cast<double>(ahead.z) + position.z),
-                          .w = static_cast<float>(static_cast<double>(ahead.w) + position.w)};
+    feeler.line().start = {.x = static_cast<float>(maths::X87(ahead.x) + position.x),
+                          .y = static_cast<float>(maths::X87(ahead.y) + position.y),
+                          .z = static_cast<float>(maths::X87(ahead.z) + position.z),
+                          .w = static_cast<float>(maths::X87(ahead.w) + position.w)};
     feeler.line().end = feeler.line().start;
-    feeler.line().end.y = static_cast<float>(feeler.line().end.y - static_cast<double>(kFeelerDepth));
+    feeler.line().end.y = static_cast<float>(feeler.line().end.y - maths::X87(kFeelerDepth));
     if (source_search) {
         feeler.set_excluded({.ignore = render::kNoFaceFlags, .require = render::FaceFlag::kVert});
     }
@@ -643,10 +644,10 @@ bool SkaterPhysicsModule::try_spine_transfer()
             return false;
         }
         if (input->pad_primary().left_side().held_down() != 0U) {
-            look = {.x = static_cast<float>(static_cast<double>(back.x) + -normal.z),
+            look = {.x = static_cast<float>(maths::X87(back.x) + -normal.z),
                     .y = back.y,
-                    .z = static_cast<float>(static_cast<double>(back.z) + normal.x),
-                    .w = static_cast<float>(static_cast<double>(back.w) + 1.0F)};
+                    .z = static_cast<float>(maths::X87(back.z) + normal.x),
+                    .w = static_cast<float>(maths::X87(back.w) + 1.0F)};
         } else {
             const maths::Vec4 side = {.x = normal.z, .y = 0.0F, .z = -normal.x, .w = -1.0F};
             look = side + back;
@@ -663,9 +664,9 @@ bool SkaterPhysicsModule::try_spine_transfer()
 
     // Found: how far the target is from the wall (flat), the target's normal flattened.
     const float height = position.y; // (the target is taken at the skater's own height)
-    const double side_shift_x = static_cast<double>(target.x) - wall_x;
-    const double off_z = static_cast<double>(target.z) - wall_z;
-    auto distance = static_cast<float>(std::sqrt((side_shift_x * side_shift_x) + (off_z * off_z)));
+    const maths::X87 side_shift_x = maths::X87(target.x) - wall_x;
+    const maths::X87 off_z = maths::X87(target.z) - wall_z;
+    auto distance = static_cast<float>(maths::x87fn::sqrt((side_shift_x * side_shift_x) + (off_z * off_z)));
     maths::Vec4 flat_normal = {.x = target_normal.x, .y = 0.0F, .z = target_normal.z, .w = target_normal.w};
     flat_normal.make_unit();
     maths::Vec4& object_velocity = object->vel();
@@ -676,9 +677,9 @@ bool SkaterPhysicsModule::try_spine_transfer()
     const maths::Vec4 own_frame_velocity = object_velocity;
     object_velocity -= drop_frame::target_relative_velocity(this, surface);
     const maths::Vec4 old_velocity = object_velocity;
-    const double facing = (static_cast<double>(flat_normal.z) * out.z) + (static_cast<double>(flat_normal.y) * out.y) +
-                          (static_cast<double>(flat_normal.x) * out.x);
-    const bool straight_up = std::fabs(facing) < kFlatTarget || distance > kFarTarget;
+    const maths::X87 facing = (maths::X87(flat_normal.z) * out.z) + (maths::X87(flat_normal.y) * out.y) +
+                          (maths::X87(flat_normal.x) * out.x);
+    const bool straight_up = maths::x87fn::fabs(facing) < kFlatTarget || distance > kFarTarget;
     auto all_up = [](maths::Vec4& velocity) { // (all of the speed straight up)
         velocity.y = static_cast<float>(length_unrounded(velocity));
         velocity.x = 0.0F;
@@ -694,22 +695,22 @@ bool SkaterPhysicsModule::try_spine_transfer()
             all_up(object_velocity);
         }
     };
-    auto reach = static_cast<float>(static_cast<double>(distance) + 1.0F);
-    auto rise = static_cast<float>(position.y - static_cast<double>(height));
+    auto reach = static_cast<float>(maths::X87(distance) + 1.0F);
+    auto rise = static_cast<float>(position.y - maths::X87(height));
     // (round PHYS4: a spine of the career whose game had its own spine transfer (kSpineLean, THPS4 - whichever search
     // found it) flies its game's way: source_spine_time's stepped flight, its speed test - the speed against the
     // rounded speed needed -, no retry flag when blocked, its lean (spine_lean.h) and its landing)
     const bool source_spine =
         !hip && skater::career_physics::differs(skater::career_physics::EngineDifference::kSpineLean);
-    const double flight = source_spine ? source_spine_time(object_velocity.y) : 0.0;
+    const maths::X87 flight = source_spine ? source_spine_time(object_velocity.y) : 0.0;
     auto time = static_cast<float>(source_spine ? flight : fall_time(rise, object_velocity.y));
     time = std::max(time, kLeastFallTime);
-    const double inverse_time = 1.0 / (source_spine ? flight : static_cast<double>(time));
+    const maths::X87 inverse_time = 1.0 / (source_spine ? flight : maths::X87(time));
     auto per_second = static_cast<float>(inverse_time);
     if (reach > kFarTarget) { // (fast enough to get there in the time?)
-        const double speed = inverse_time * reach;
-        const bool too_slow = source_spine ? std::sqrt(length_sqr_unrounded(object_velocity)) <
-                                                 static_cast<double>(static_cast<float>(per_second * static_cast<double>(reach)))
+        const maths::X87 speed = inverse_time * reach;
+        const bool too_slow = source_spine ? maths::x87fn::sqrt(length_sqr_unrounded(object_velocity)) <
+                                                 maths::X87(static_cast<float>(per_second * maths::X87(reach)))
                                            : length_sqr_unrounded(object_velocity) < speed * speed;
         if (too_slow) {
             back_to_own_frame();
@@ -734,24 +735,24 @@ bool SkaterPhysicsModule::try_spine_transfer()
 
     // The way the skater lands: over a spine, towards the target along its slope; over a hip, straight up or down
     // (down when the target lies on the far side of its normal).
-    const double to_w = static_cast<double>(target.w) - position.w;
-    const double to_z = static_cast<double>(target.z) - position.z;
-    const double to_x = static_cast<double>(target.x) - position.x;
+    const maths::X87 to_w = maths::X87(target.w) - position.w;
+    const maths::X87 to_z = maths::X87(target.z) - position.z;
+    const maths::X87 to_x = maths::X87(target.x) - position.x;
     maths::Vec4 along{};
     if (!hip) {
         along = {.x = static_cast<float>(to_x),
-                 .y = static_cast<float>(-1.0F / static_cast<double>(target_normal.y) *
+                 .y = static_cast<float>(-1.0F / maths::X87(target_normal.y) *
                                          ((target_normal.z * to_z) + (target_normal.x * to_x))),
                  .z = static_cast<float>(to_z),
                  .w = static_cast<float>(to_w)};
         along.make_unit();
     } else {
-        along = {.x = static_cast<float>(to_x), .y = static_cast<float>(static_cast<double>(height) - position.y),
+        along = {.x = static_cast<float>(to_x), .y = static_cast<float>(maths::X87(height) - position.y),
                  .z = static_cast<float>(to_z), .w = static_cast<float>(to_w)};
         along.make_unit();
-        const double side = (static_cast<double>(along.z) * flat_normal.z) +
-                            (static_cast<double>(along.y) * flat_normal.y) +
-                            (static_cast<double>(along.x) * flat_normal.x);
+        const maths::X87 side = (maths::X87(along.z) * flat_normal.z) +
+                            (maths::X87(along.y) * flat_normal.y) +
+                            (maths::X87(along.x) * flat_normal.x);
         along = {.x = 0.0F, .y = side < 0.0 ? 1.0F : -1.0F, .z = 0.0F, .w = 1.0F};
     }
 
@@ -767,8 +768,8 @@ bool SkaterPhysicsModule::try_spine_transfer()
     core::at(end.row, 2) = forward;
     core::at(end.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     drop_.heading = forward;
-    double turn = maths::get_turn_around_axis(core::at(object->basis_frame().row, 2), old_velocity, core::at(object->basis_frame().row, 1));
-    if (std::fabs(turn) < kLeastTurn) {
+    maths::X87 turn = maths::get_turn_around_axis(core::at(object->basis_frame().row, 2), old_velocity, core::at(object->basis_frame().row, 1));
+    if (maths::x87fn::fabs(turn) < kLeastTurn) {
         turn = 0.0;
     }
     end.yaw_locally(static_cast<float>(-turn));
@@ -788,13 +789,13 @@ bool SkaterPhysicsModule::try_spine_transfer()
 
     // The arc there in the fall's time: its horizontal velocity into the flags block, as the acid drop's.
     drop_target_height_ = height;
-    auto fly_x = static_cast<float>(target.x - static_cast<double>(position.x));
-    auto fly_y = static_cast<float>(height - static_cast<double>(position.y));
-    auto fly_z = static_cast<float>(target.z - static_cast<double>(position.z));
+    auto fly_x = static_cast<float>(target.x - maths::X87(position.x));
+    auto fly_y = static_cast<float>(height - maths::X87(position.y));
+    auto fly_z = static_cast<float>(target.z - maths::X87(position.z));
     maths::Vec4& fly = state_->drop_velocity();
-    fly = {.x = static_cast<float>(static_cast<double>(per_second) * fly_x),
-           .y = static_cast<float>(static_cast<double>(per_second) * fly_y),
-           .z = static_cast<float>(static_cast<double>(per_second) * fly_z), .w = static_cast<float>(to_w * per_second)};
+    fly = {.x = static_cast<float>(maths::X87(per_second) * fly_x),
+           .y = static_cast<float>(maths::X87(per_second) * fly_y),
+           .z = static_cast<float>(maths::X87(per_second) * fly_z), .w = static_cast<float>(to_w * per_second)};
     fly.y = 0.0F;
     object_of(this)->start_script_task(hip ? kAwardHipTransfer : kAwardTransfer, 0, false, false, nullptr);
     object_of(this)->clear_event_handler(kOllied);

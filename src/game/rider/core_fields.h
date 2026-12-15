@@ -4,6 +4,7 @@
 // core_collision.cpp, core_grind.cpp, core_states.cpp): its layout is only partly known, so fields are reached by
 // offset; the helpers here name the common ones and the small game calls everything uses.
 
+#include "base/maths/x87.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -122,10 +123,10 @@ inline bool trigger_took_over(const SkaterPhysicsModule* component)
 
 // A vector's length as the original's 0x004023C0 leaves it in ST0: sqrt((x*x + y*y) + z*z) in double, unrounded
 // (maths::Vec4::len_of rounds it to a float).
-inline double length_of(const maths::Vec4& v)
+inline maths::X87 length_of(const maths::Vec4& v)
 {
-    return std::sqrt(((static_cast<double>(v.x) * v.x) + (static_cast<double>(v.y) * v.y)) +
-                     (static_cast<double>(v.z) * v.z));
+    return maths::x87fn::sqrt(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) +
+                     (maths::X87(v.z) * v.z));
 }
 
 // The component's feeler (+0xA8) copied into a feeler on the stack (0x004F8200, the copy constructor), copied back

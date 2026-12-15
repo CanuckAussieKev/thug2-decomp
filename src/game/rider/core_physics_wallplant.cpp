@@ -3,6 +3,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -95,7 +96,7 @@ bool SkaterPhysicsModule::button_pressed(uint32_t button)
     if (skater->is_key_held(button)) {
         return true;
     }
-    const uint32_t window = ftol(static_cast<double>(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
+    const uint32_t window = ftol(maths::X87(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
     return static_cast<objects::MoveExecutor*>(trick_)->find_press(checksums::Name{button}, {.ms = window, .mask = kAllBitsSet});
 }
 
@@ -122,7 +123,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         return false;
     }
     const int elapsed = static_cast<int>(get_since(wallplant_.time));
-    double since_plant = elapsed;
+    maths::X87 since_plant = elapsed;
     if (elapsed < 0) {
         since_plant += kUnsignedOffset; // (unsigned)
     }
@@ -131,7 +132,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         return false;
     }
     auto since_ride = static_cast<float>(frame_clock::game_clock_time_since(wall_.ride_start));
-    if (static_cast<double>(script::fetch_float(kWallplantDelay)) * kToMilliseconds > since_ride) {
+    if (maths::X87(script::fetch_float(kWallplantDelay)) * kToMilliseconds > since_ride) {
         return false;
     }
     if (script::fetch_float(kMinWallplantHeight) > state_->height_above_ground()) {
@@ -139,7 +140,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
     }
     // Not a steep enough wall: only for a late plant (unless just checking, or it's vert).
     if (!check_only && !(core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kVert)) &&
-        std::fabs(feelers_.feeler.surface_dir().y) > kMaxTilt01 && !late) {
+        maths::x87fn::fabs(feelers_.feeler.surface_dir().y) > kMaxTilt01 && !late) {
         return false;
     }
     // A wall plant trick pressed? (Not original: THAW 0x005DB1ED - on the bike square held plants without asking
@@ -173,7 +174,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         const float w = back.w * kBackOff;
         position.z = z + position.z;
         position.w = w + position.w;
-        position.x = static_cast<float>((static_cast<double>(back.x) * kBackOff) + position.x);
+        position.x = static_cast<float>((maths::X87(back.x) * kBackOff) + position.x);
         position.y = y + position.y;
         return false;
     }
@@ -188,7 +189,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         maths::Vec4 move = {
             .x = position.x - old.x, .y = position.y - old.y, .z = position.z - old.z, .w = position.w - old.w};
         move.make_unit();
-        const double height = tuning_float_lookup(kForwardHeight, skater);
+        const maths::X87 height = tuning_float_lookup(kForwardHeight, skater);
         const maths::Vec4& up = core::at(skater->basis_frame().row, 1);
         auto hw = static_cast<float>(height * up.w);
         auto hz = static_cast<float>(height * up.z);
@@ -197,13 +198,13 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         const maths::Vec4& last = entity()->old_pos();
         maths::Vec4& start = feelers_.probe_start;
         start = {.x = hx + last.x, .y = hy + last.y, .z = hz + last.z, .w = hw + last.w};
-        const double length = tuning_float_lookup(kForwardLength, object_of(this));
+        const maths::X87 length = tuning_float_lookup(kForwardLength, object_of(this));
         auto lw = static_cast<float>(move.w * length);
         auto lz = static_cast<float>(move.z * length);
         auto ly = static_cast<float>(move.y * length);
         auto lx = static_cast<float>(length * move.x);
         const maths::Vec4& now = entity()->at_point();
-        const double w = static_cast<double>(hw) + now.w; // (left unrounded)
+        const maths::X87 w = maths::X87(hw) + now.w; // (left unrounded)
         const float z = hz + now.z;
         const float y = hy + now.y;
         const float x = hx + now.x;
@@ -275,9 +276,9 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
     wall.y = 0.0F;
     wall.make_unit();
     if (!walking) {
-        const double limit = std::sin(static_cast<double>(script::fetch_float(kMinApproachAngle)) * kRadiansPerDegree);
-        const double approach = (static_cast<double>(heading.x) * wall.x) + (static_cast<double>(heading.z) * wall.z) +
-                                (static_cast<double>(wall.y) * heading.y);
+        const maths::X87 limit = maths::x87fn::sin(maths::X87(script::fetch_float(kMinApproachAngle)) * kRadiansPerDegree);
+        const maths::X87 approach = (maths::X87(heading.x) * wall.x) + (maths::X87(heading.z) * wall.z) +
+                                (maths::X87(wall.y) * heading.y);
         if (-limit < approach) {
             return false;
         }
@@ -300,16 +301,16 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
     objects::GameEntity* object = object_of(this);
     maths::Vec4& velocity = object->vel();
     auto into =
-        static_cast<float>((static_cast<double>(wall.z) * velocity.z) + (static_cast<double>(wall.y) * velocity.y) +
-                           (static_cast<double>(wall.x) * velocity.x));
+        static_cast<float>((maths::X87(wall.z) * velocity.z) + (maths::X87(wall.y) * velocity.y) +
+                           (maths::X87(wall.x) * velocity.x));
     const maths::Vec4 bounce = into * wall;
     if (!walking) {
         velocity -= kReflectFactor * bounce;
         maths::Vec4& v = entity()->vel();
-        auto flat = static_cast<float>(std::sqrt((static_cast<double>(v.x) * v.x) + (static_cast<double>(v.z) * v.z)));
+        auto flat = static_cast<float>(maths::x87fn::sqrt((maths::X87(v.x) * v.x) + (maths::X87(v.z) * v.z)));
         if (flat > kMinFlatSpeed) {
             v.y = 0.0F;
-            auto reduced = static_cast<float>(flat - static_cast<double>(script::fetch_float(kSpeedLoss)));
+            auto reduced = static_cast<float>(flat - maths::X87(script::fetch_float(kSpeedLoss)));
             const float least = script::fetch_float(kMinExitSpeed);
             set_length(entity()->vel(), objects::larger_of(least, reduced));
         } else {
@@ -375,11 +376,11 @@ bool SkaterPhysicsModule::start_wall_ride()
     }
     // Not again within Wall_Ride_Delay of the last ride or plant.
     auto since_ride = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.ride_start))));
-    if (!(static_cast<double>(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_ride)) {
+    if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_ride)) {
         return false;
     }
     auto since_plant = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.plant_end))));
-    if (!(static_cast<double>(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
+    if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
         return false;
     }
     if (entity()->vel().y > 0.0F && !wall_above_hit()) {
@@ -400,18 +401,18 @@ bool SkaterPhysicsModule::start_wall_ride()
     if (skater::career_physics::fetch_float(kWallRideMinSpeed) > speed) {
         return false;
     }
-    auto facing = static_cast<float>((static_cast<double>(heading.x) * flat_wall.x) +
-                                     (static_cast<double>(heading.z) * flat_wall.z) +
-                                     (static_cast<double>(heading.y) * flat_wall.y));
-    if (!(-std::sin(static_cast<double>(skater::career_physics::fetch_float(kUpsideDownAngle)) * kRadiansPerDegree) < wall.y)) {
+    auto facing = static_cast<float>((maths::X87(heading.x) * flat_wall.x) +
+                                     (maths::X87(heading.z) * flat_wall.z) +
+                                     (maths::X87(heading.y) * flat_wall.y));
+    if (!(-maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kUpsideDownAngle)) * kRadiansPerDegree) < wall.y)) {
         return false;
     }
-    const float head_on = std::fabs(facing);
-    if (!(std::sin(static_cast<double>(skater::career_physics::fetch_float(kMaxIncidentAngle)) * kRadiansPerDegree) > head_on)) {
+    const float head_on = maths::x87fn::fabs(facing);
+    if (!(maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kMaxIncidentAngle)) * kRadiansPerDegree) > head_on)) {
         return false;
     }
     object = object_of(this);
-    if (!(std::cos(static_cast<double>(skater::career_physics::fetch_float(kMaxTilt)) * kRadiansPerDegree) <
+    if (!(maths::x87fn::cos(maths::X87(skater::career_physics::fetch_float(kMaxTilt)) * kRadiansPerDegree) <
           core::at(object->basis_frame().row, 1).y)) {
         return false;
     }
@@ -447,8 +448,8 @@ bool SkaterPhysicsModule::start_wall_ride()
     core::at(entity()->basis_frame().row, 0).make_unit();
     ground_.display_matrix = entity()->basis_frame();
     const maths::Vec4& velocity = entity()->vel();
-    const double side = (static_cast<double>(wall.x) * velocity.z) + (-static_cast<double>(wall.z) * velocity.x) +
-                        (static_cast<double>(velocity.y) * 0.0F);
+    const maths::X87 side = (maths::X87(wall.x) * velocity.z) + (-maths::X87(wall.z) * velocity.x) +
+                        (maths::X87(velocity.y) * 0.0F);
     object_of(this)->post_own_event(side < 0.0 ? kWallRideLeft : kWallRideRight, nullptr);
     physics::change_phase(this, 2);
     start_riding_hit_object();

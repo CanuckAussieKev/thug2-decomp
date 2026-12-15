@@ -728,6 +728,11 @@ bool write_file()
     if (s.career == 0U) {
         return false;
     }
+    if (s.skater_only) {
+        // (round PHYS8) the physics replayer's skater layer is never saved - every writer (a flag, a goal's win, a
+        // script's save) comes here: the replayed skater and what the run does stay out of the player's file
+        return true;
+    }
     // (round GOALFLOW: the write's time in the log - it runs on the game's thread, after every win and flag)
     const auto began = std::chrono::steady_clock::now();
     goals::get_objective_board()->level_unload(); // (the level's goals' states into goal_data - a snapshot)

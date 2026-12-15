@@ -64,7 +64,8 @@ columns into the pad from frame 1 on and records again as `<run>.orig-replay.phy
 Then `compare.ts <run> <run.orig-replay>`. With `replay_start=k` the replay starts at frame k (`<run>.from<k>.orig-replay`,
 with `max_frames` a part of it: a new run of the original from a spot of a long one - a wall ride, a lip trick); with
 `script=` too, the script's pad from there instead (`<run>.from<k>`). The header says `replay_of`; every run's header
-also says its `game_type` (freeskate, career...).
+also says its `game_type` (freeskate, career...) and its `skater`: the profile's name checksum, its stance and its trick
+set (the skater's trick mapping structure, key combo -> trick checksums, specials first).
 
 ### Input scripts
 
@@ -99,7 +100,9 @@ or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-
 [-physrec-mode career|freeskate] [-physrec-quit]`. The game starts the recorded level with the recorded game's skater,
 physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_type` is `career` or `-physrec-mode
 career` asks for the career itself (its first-visit intros then play first); nothing is saved - puts the skater at the recorded first frame's position,
-speed and facing with the recorded stats, and plays the recorded pad only (your keyboard and controller do nothing
+speed and facing with the recorded stats - with the header's `skater` as the career's chosen skater and its trick set,
+whatever the career's save holds (a run from before the recorder wrote it keeps the save's; the career's file is never
+written while a replay runs) - and plays the recorded pad only (your keyboard and controller do nothing
 meanwhile). Ours is written beside the recording: `<run>.ours-original.physrec` / `.ours-fixed.physrec`.
 
 ## Comparing

@@ -751,6 +751,42 @@ std::string game_type_name()
     return text;
 }
 
+// (round PHYS8) The skater the run is played with, for the header's "skater": its profile's name (the skater setup
+// stores the profile's `name` - THPS3 0x004AB3A0 at +0x5A0, THPS4 0x004CD8F0 at +0x6E0), its stance and its trick set:
+// the structure the skater's trick mapping update builds (THPS3 0x004AC260 at +0x658, THPS4 0x004CDA50 at +0x28F4) -
+// each special's key = trick (type 0xD), then the profile's trick_mapping appended. A script structure is {first
+// component, ...}; a component {u8 type, name at +4, value at +8, next at +0xC} (THPS3 0x00428C80, THPS4 0x00416A00 /
+// 0x00416100). The replayer skates exactly that skater, whatever the career's save holds.
+std::string skater_json()
+{
+    const auto sk = reinterpret_cast<uintptr_t>(g_skater);
+    if (sk == 0) {
+        return "";
+    }
+    const bool t3 = g_game == Game::kThps3;
+    char text[64];
+    std::snprintf(text, sizeof(text), "{\"name\":\"0x%08x\",\"goofy\":%d", read<uint32_t>(sk + (t3 ? 0x5A0 : 0x6E0)),
+                  read<uint8_t>(sk + (t3 ? 0x59C : 0x698)) != 0 ? 1 : 0);
+    std::string out = text;
+    out += ",\"trick_mapping\":{";
+    const uintptr_t mapping = read<uintptr_t>(sk + (t3 ? 0x658 : 0x28F4));
+    uintptr_t component = mapping != 0 ? read<uintptr_t>(mapping) : 0;
+    bool first = true;
+    for (int i = 0; component != 0 && i < 512; ++i) {
+        const auto type = read<uint8_t>(component);
+        const auto key = read<uint32_t>(component + 4);
+        const auto value = read<uint32_t>(component + 8);
+        if (type == 0xD && key != 0) {
+            std::snprintf(text, sizeof(text), "%s\"0x%08x\":\"0x%08x\"", first ? "" : ",", key, value);
+            out += text;
+            first = false;
+        }
+        component = read<uintptr_t>(component + 0xC);
+    }
+    out += "}}";
+    return out;
+}
+
 void begin_run()
 {
     std::string name = g_options.name;
@@ -792,6 +828,9 @@ void begin_run()
     header += ",\"settle_frames\":" + std::to_string(g_options.record == "auto" ? g_options.settle_frames : -1);
     header += ",\"script\":\"" + json_escape(g_options.script) + "\"";
     header += ",\"game_type\":\"" + game_type_name() + "\"";
+    if (const std::string skater = skater_json(); !skater.empty()) {
+        header += ",\"skater\":" + skater;
+    }
     if (g_replaying) {
         header += ",\"replay_of\":\"" + json_escape(g_options.replay) + "\"";
     }

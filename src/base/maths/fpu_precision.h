@@ -8,7 +8,8 @@
 // The renderers call use_device_fpu_precision where the device is made and reset, so the game's maths runs as the
 // original's whatever the renderer (Vulkan leaves the x87 alone; Direct3D 9 has already loaded the same word: no
 // change). Other threads keep the C runtime's default, as the original's did. 64-bit builds do their float maths in
-// SSE, which has no precision to set: nothing happens there.
+// SSE, which has no precision to set: nothing happens there (the x86 build's are SSE2 too: where a game's maths
+// ran at 24 bits, the decompiled code's x87 values - maths::X87, base/maths/x87.h - are rounded in code).
 namespace maths {
 
 // The x87 control word as the original's game thread had it after its device was made (32-bit x86; elsewhere

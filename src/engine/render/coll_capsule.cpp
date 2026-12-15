@@ -1,6 +1,7 @@
 // The capsule queries. See coll_capsule.h. The arithmetic follows the original's x87 code: values are rounded to
 // floats where it stores them, kept in double precision where it keeps them on its stack.
 
+#include "base/maths/x87.h"
 #include <cstdint>
 #include <array>
 #include <span>
@@ -21,7 +22,7 @@ namespace render {
 
 namespace {
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
 
 } // namespace
 
@@ -30,20 +31,20 @@ bool capsule_hits_triangle(const maths::Capsule* capsule, const maths::Vec4* v0,
                            const maths::Vec4* v2, maths::Vec4* point, maths::Vec4* normal, maths::Vec4* offset)
 {
     // The face's normal: e1 x e2 (e1 = v1 - v0, e2 = v2 - v0).
-    const double e2x = static_cast<double>(v2->x) - v0->x;
-    const double e2y = static_cast<double>(v2->y) - v0->y;
-    const double e2z = static_cast<double>(v2->z) - v0->z;
+    const maths::X87 e2x = maths::X87(v2->x) - v0->x;
+    const maths::X87 e2y = maths::X87(v2->y) - v0->y;
+    const maths::X87 e2z = maths::X87(v2->z) - v0->z;
     const float e1x = get_difference(v1->x, v0->x);
     const float e1y = get_difference(v1->y, v0->y);
-    const double e1z = static_cast<double>(v1->z) - v0->z;
+    const maths::X87 e1z = maths::X87(v1->z) - v0->z;
     const auto nx = static_cast<float>((e1y * e2z) - (e1z * e2y));
     const auto ny = static_cast<float>((e1z * e2x) - (e2z * e1x));
-    const double nz = (e2y * e1x) - (e1y * e2x);
+    const maths::X87 nz = (e2y * e1x) - (e1y * e2x);
     normal->w = 0.0F;
     normal->x = nx;
     normal->y = ny;
     normal->z = static_cast<float>(nz);
-    if (((nz * nz) + (static_cast<double>(ny) * ny)) + (static_cast<double>(nx) * nx) <= 0.0) {
+    if (((nz * nz) + (maths::X87(ny) * ny)) + (maths::X87(nx) * nx) <= 0.0) {
         return false;
     }
     normal->make_unit();
@@ -51,51 +52,51 @@ bool capsule_hits_triangle(const maths::Capsule* capsule, const maths::Vec4* v0,
     float edge1_scale = 0.0F;
     float edge2_scale = 0.0F;
     float along = 0.0F;
-    const double distance = segment_triangle_distance_squared(
+    const maths::X87 distance = segment_triangle_distance_squared(
         capsule->line, *normal, *v0, *v1, *v2, {.out = &edge1_scale, .t_out_ = &edge2_scale, .along_out_ = &along});
 
     // The face's nearest point: v0 + s e1 + t e2.
-    const auto e2t_x = static_cast<float>((static_cast<double>(v2->x) - v0->x) * edge2_scale);
-    const double e2t_y = (static_cast<double>(v2->y) - v0->y) * edge2_scale;
+    const auto e2t_x = static_cast<float>((maths::X87(v2->x) - v0->x) * edge2_scale);
+    const maths::X87 e2t_y = (maths::X87(v2->y) - v0->y) * edge2_scale;
     const float e2t_z = get_difference(v2->z, v0->z) * edge2_scale;
     const float e2t_w = get_difference(v2->w, v0->w) * edge2_scale;
-    const auto e1s_x = static_cast<float>((static_cast<double>(v1->x) - v0->x) * edge1_scale);
-    const double e1s_y = (static_cast<double>(v1->y) - v0->y) * edge1_scale;
-    const double e1s_z = static_cast<double>(get_difference(v1->z, v0->z)) * edge1_scale;
+    const auto e1s_x = static_cast<float>((maths::X87(v1->x) - v0->x) * edge1_scale);
+    const maths::X87 e1s_y = (maths::X87(v1->y) - v0->y) * edge1_scale;
+    const maths::X87 e1s_z = maths::X87(get_difference(v1->z, v0->z)) * edge1_scale;
     const float e1s_w = get_difference(v1->w, v0->w) * edge1_scale;
-    const auto px = static_cast<float>(static_cast<double>(e1s_x) + v0->x);
+    const auto px = static_cast<float>(maths::X87(e1s_x) + v0->x);
     const auto py = static_cast<float>(e1s_y + v0->y);
     const auto pz = static_cast<float>(e1s_z + v0->z);
-    const auto pw = static_cast<float>(static_cast<double>(e1s_w) + v0->w);
-    point->x = static_cast<float>(static_cast<double>(px) + e2t_x);
+    const auto pw = static_cast<float>(maths::X87(e1s_w) + v0->w);
+    point->x = static_cast<float>(maths::X87(px) + e2t_x);
     point->y = static_cast<float>(e2t_y + py);
-    point->z = static_cast<float>(static_cast<double>(pz) + e2t_z);
-    point->w = static_cast<float>(static_cast<double>(pw) + e2t_w);
+    point->z = static_cast<float>(maths::X87(pz) + e2t_z);
+    point->w = static_cast<float>(maths::X87(pw) + e2t_w);
 
     // The segment's nearest point: start + along (end - start); the offset from it to the face's.
     const maths::Vec4& start = capsule->line.start;
     const maths::Vec4& end = capsule->line.end;
-    const auto d_x = static_cast<float>((static_cast<double>(end.x) - start.x) * along);
-    const double d_y = (static_cast<double>(end.y) - start.y) * along;
-    const double d_z = static_cast<double>(get_difference(end.z, start.z)) * along;
+    const auto d_x = static_cast<float>((maths::X87(end.x) - start.x) * along);
+    const maths::X87 d_y = (maths::X87(end.y) - start.y) * along;
+    const maths::X87 d_z = maths::X87(get_difference(end.z, start.z)) * along;
     const float d_w = get_difference(end.w, start.w) * along;
-    const auto qx = static_cast<float>(static_cast<double>(d_x) + start.x);
+    const auto qx = static_cast<float>(maths::X87(d_x) + start.x);
     const auto qy = static_cast<float>(d_y + start.y);
     const auto qz = static_cast<float>(d_z + start.z);
-    const double qw = static_cast<double>(d_w) + start.w;
+    const maths::X87 qw = maths::X87(d_w) + start.w;
     offset->w = static_cast<float>(point->w - qw);
     offset->x = get_difference(point->x, qx);
     offset->y = get_difference(point->y, qy);
     offset->z = get_difference(point->z, qz);
 
     // Only from the face's front, and within the radius.
-    const double facing =
-        ((static_cast<double>(offset->y) * normal->y) + (static_cast<double>(normal->x) * offset->x)) +
-        (static_cast<double>(offset->z) * normal->z);
+    const maths::X87 facing =
+        ((maths::X87(offset->y) * normal->y) + (maths::X87(normal->x) * offset->x)) +
+        (maths::X87(offset->z) * normal->z);
     if (facing >= 0.0) {
         return false;
     }
-    const double radius = capsule->radius;
+    const maths::X87 radius = capsule->radius;
     return distance <= radius * radius;
 }
 

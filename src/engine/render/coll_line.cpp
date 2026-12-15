@@ -1,5 +1,6 @@
 // The collision objects' line tests and the hit record they fill.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_line.h"
 
 #include <bit>
@@ -29,13 +30,13 @@ namespace {
 
 // Set while a caller (0x00410930) wants the farthest hit rather than the nearest.
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
 
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The rejection threshold of a line test: the line's distance from the geometry's minimum corner times the
 // geometry's rejection scale, truncated (to the low 32 bits of the 64-bit conversion, as _ftol).
-uint32_t get_threshold(double distance, const TriMeshSource* geometry)
+uint32_t get_threshold(maths::X87 distance, const TriMeshSource* geometry)
 {
     return static_cast<uint32_t>(truncate(distance * geometry->rejection_scale()));
 }
@@ -71,7 +72,7 @@ private:
     static constexpr uint32_t kStep = 0x1000;
     static uint32_t bits_of(float f) { return std::bit_cast<uint32_t>(f); }
     static float float_of(uint32_t u) { return std::bit_cast<float>(u); }
-    static float inverse_sqrt(uint32_t value) { return static_cast<float>(1.0 / std::sqrt(static_cast<double>(float_of(value)))); }
+    static float inverse_sqrt(uint32_t value) { return static_cast<float>(1.0 / maths::x87fn::sqrt(maths::X87(float_of(value)))); }
     std::array<uint32_t, 2 * kHalf> table_{};
 };
 
@@ -184,15 +185,15 @@ bool report_hit(const maths::Seg& line, HitMesh* object, const FaceHit& face, fl
             hit->point.z = line.start.z + ((line.end.z - line.start.z) * distance);
             hit->point.w = 1.0F;
         } else {
-            const double dx = static_cast<double>(line.end.x) - line.start.x;
-            const double dy = static_cast<double>(line.end.y) - line.start.y;
+            const maths::X87 dx = maths::X87(line.end.x) - line.start.x;
+            const maths::X87 dy = maths::X87(line.end.y) - line.start.y;
             const float dz = get_difference(line.end.z, line.start.z);
             auto px = static_cast<float>(dx * distance);
             auto py = static_cast<float>(dy * distance);
             hit->point.w = 1.0F;
-            hit->point.z = static_cast<float>((static_cast<double>(dz) * distance) + line.start.z);
-            hit->point.x = static_cast<float>(static_cast<double>(px) + line.start.x);
-            hit->point.y = static_cast<float>(static_cast<double>(py) + line.start.y);
+            hit->point.z = static_cast<float>((maths::X87(dz) * distance) + line.start.z);
+            hit->point.x = static_cast<float>(maths::X87(px) + line.start.x);
+            hit->point.y = static_cast<float>(maths::X87(py) + line.start.y);
         }
         if (hit->callback) {
             hit->callback(hit);
@@ -231,15 +232,15 @@ bool HitMovingBox::collide_with_line(const maths::Seg* line, const maths::Vec4* 
     maths::Vec4 turned{};
     orientation().rotate_vector(turned, point);
     FaceHit face{};
-    face.point = {.x = static_cast<float>(static_cast<double>(turned.x) + anchor_point().x),
-                  .y = static_cast<float>(static_cast<double>(turned.y) + anchor_point().y),
-                  .z = static_cast<float>(static_cast<double>(turned.z) + anchor_point().z),
-                  .w = static_cast<float>(static_cast<double>(turned.w) + anchor_point().w)};
+    face.point = {.x = static_cast<float>(maths::X87(turned.x) + anchor_point().x),
+                  .y = static_cast<float>(maths::X87(turned.y) + anchor_point().y),
+                  .z = static_cast<float>(maths::X87(turned.z) + anchor_point().z),
+                  .w = static_cast<float>(maths::X87(turned.w) + anchor_point().w)};
     orientation().rotate_vector(face.normal, normal);
     face.face = 0;
     auto distance = static_cast<float>(
-        std::sqrt(((static_cast<double>(hz) * hz) + (static_cast<double>(hy) * hy)) + (static_cast<double>(hx) * hx)) /
-        std::sqrt(((static_cast<double>(lz) * lz) + (static_cast<double>(ly) * ly)) + (static_cast<double>(lx) * lx)));
+        maths::x87fn::sqrt(((maths::X87(hz) * hz) + (maths::X87(hy) * hy)) + (maths::X87(hx) * hx)) /
+        maths::x87fn::sqrt(((maths::X87(lz) * lz) + (maths::X87(ly) * ly)) + (maths::X87(lx) * lx)));
     return report_hit(*line, this, face, distance, hit);
 }
 
@@ -248,12 +249,12 @@ bool StaticCollider::collide_with_line(const maths::Seg* line, const maths::Vec4
                                        const maths::BBox* line_box)
 {
     // the line's distance from the geometry's minimum corner, for the rejection test
-    double ux = direction->x;
-    double uy = direction->y;
+    maths::X87 ux = direction->x;
+    maths::X87 uy = direction->y;
     float uz = direction->z;
-    const double length = std::sqrt(((static_cast<double>(uz) * uz) + (uy * uy)) + (ux * ux));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(uz) * uz) + (uy * uy)) + (ux * ux));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         ux *= inverse;
         uy *= inverse;
         uz = static_cast<float>(uz * inverse);
@@ -261,17 +262,17 @@ bool StaticCollider::collide_with_line(const maths::Seg* line, const maths::Vec4
     TriMeshSource* geometry = this->geometry();
     const float cx = get_difference(geometry->bounds().min.x, line->start.x);
     const float cy = get_difference(geometry->bounds().min.y, line->start.y);
-    const double cz_exact = static_cast<double>(geometry->bounds().min.z) - line->start.z;
+    const maths::X87 cz_exact = maths::X87(geometry->bounds().min.z) - line->start.z;
     auto cz = static_cast<float>(cz_exact);
     auto along = static_cast<float>(((cz_exact * uz) + (cy * uy)) + (cx * ux));
     auto px = static_cast<float>(ux * along);
-    const double py = uy * along;
-    const double pz = static_cast<double>(uz) * along;
+    const maths::X87 py = uy * along;
+    const maths::X87 pz = maths::X87(uz) * along;
     const float rx = get_difference(cx, px);
     auto ry = static_cast<float>(cy - py);
-    const double rz = cz - pz;
+    const maths::X87 rz = cz - pz;
     const uint32_t threshold = get_threshold(
-        std::sqrt(((rz * rz) + (static_cast<double>(ry) * ry)) + (static_cast<double>(rx) * rx)), geometry);
+        maths::x87fn::sqrt(((rz * rz) + (maths::X87(ry) * ry)) + (maths::X87(rx) * rx)), geometry);
     if (threshold > kMaxHitThreshold) {
         return false;
     }
@@ -296,17 +297,17 @@ bool StaticCollider::collide_with_line(const maths::Seg* line, const maths::Vec4
             continue;
         }
         // the normal (v1 - v0) x (v2 - v0), rounded where the original stores
-        const double e0x = static_cast<double>(v1.x) - v0.x;
+        const maths::X87 e0x = maths::X87(v1.x) - v0.x;
         const float e0y = get_difference(v1.y, v0.y);
         const float e0z = get_difference(v1.z, v0.z);
         const float e1x = get_difference(v2.x, v0.x);
         const float e1y = get_difference(v2.y, v0.y);
-        const double e1z_exact = static_cast<double>(v2.z) - v0.z;
+        const maths::X87 e1z_exact = maths::X87(v2.z) - v0.z;
         auto e1z = static_cast<float>(e1z_exact);
         FaceHit face_hit{};
-        face_hit.normal = {.x = static_cast<float>((e1z_exact * e0y) - (static_cast<double>(e1y) * e0z)),
-                           .y = static_cast<float>((static_cast<double>(e0z) * e1x) - (e1z * e0x)),
-                           .z = static_cast<float>((e1y * e0x) - (static_cast<double>(e0y) * e1x)),
+        face_hit.normal = {.x = static_cast<float>((e1z_exact * e0y) - (maths::X87(e1y) * e0z)),
+                           .y = static_cast<float>((maths::X87(e0z) * e1x) - (e1z * e0x)),
+                           .z = static_cast<float>((e1y * e0x) - (maths::X87(e0y) * e1x)),
                            .w = 0.0F};
         face_hit.point = v0;
         face_hit.face = face;
@@ -345,47 +346,47 @@ bool CollStaticInstance::collide_with_line(const maths::Seg* line, const maths::
         if (!ray_hits_triangle(local.start, way, v0, v1, v2, &hit_distance)) {
             continue;
         }
-        const double e0x = static_cast<double>(v1.x) - v0.x;
-        const double e0y = static_cast<double>(v1.y) - v0.y;
-        const double e0z = static_cast<double>(v1.z) - v0.z;
+        const maths::X87 e0x = maths::X87(v1.x) - v0.x;
+        const maths::X87 e0y = maths::X87(v1.y) - v0.y;
+        const maths::X87 e0z = maths::X87(v1.z) - v0.z;
         const float e1x = get_difference(v2.x, v0.x);
         const float e1y = get_difference(v2.y, v0.y);
-        const double e1z = static_cast<double>(v2.z) - v0.z;
+        const maths::X87 e1z = maths::X87(v2.z) - v0.z;
         FaceHit face_hit{};
         face_hit.face = face;
         auto nx = static_cast<float>((e1z * e0y) - (e1y * e0z));
         auto ny = static_cast<float>((e0z * e1x) - (e1z * e0x));
-        const double nz_exact = (e1y * e0x) - (e0y * e1x);
+        const maths::X87 nz_exact = (e1y * e0x) - (e0y * e1x);
         auto nz = static_cast<float>(nz_exact);
-        const double length =
-            std::sqrt(((static_cast<double>(nx) * nx) + (nz_exact * nz_exact)) + (static_cast<double>(ny) * ny));
+        const maths::X87 length =
+            maths::x87fn::sqrt(((maths::X87(nx) * nx) + (nz_exact * nz_exact)) + (maths::X87(ny) * ny));
         maths::Vec4 table_unit{};
         if (renderware_face_normal(v0, v1, v2, &table_unit)) { // (not original: round PHYS7)
             nx = table_unit.x;
             ny = table_unit.y;
             nz = table_unit.z;
         } else if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const maths::X87 inverse = 1.0 / length;
             nx = static_cast<float>(nx * inverse);
             ny = static_cast<float>(ny * inverse);
             nz = static_cast<float>(nz_exact * inverse);
         }
         // the corner scaled and placed, the normal turned
-        const maths::Vec4 scaled{.x = static_cast<float>(static_cast<double>(v0.x) * size_factor().x),
-                                 .y = static_cast<float>(static_cast<double>(v0.y) * size_factor().y),
-                                 .z = static_cast<float>(static_cast<double>(v0.z) * size_factor().z),
-                                 .w = static_cast<float>(static_cast<double>(v0.w) * size_factor().w)};
+        const maths::Vec4 scaled{.x = static_cast<float>(maths::X87(v0.x) * size_factor().x),
+                                 .y = static_cast<float>(maths::X87(v0.y) * size_factor().y),
+                                 .z = static_cast<float>(maths::X87(v0.z) * size_factor().z),
+                                 .w = static_cast<float>(maths::X87(v0.w) * size_factor().w)};
         basis_frame().carry_point_through(face_hit.point, scaled);
         const auto& rows = basis_frame().row;
-        face_hit.normal = {.x = static_cast<float>(((static_cast<double>(nz) * core::at(rows, 2).x) +
-                                                    (static_cast<double>(ny) * core::at(rows, 1).x)) +
-                                                   (static_cast<double>(nx) * core::at(rows, 0).x)),
-                           .y = static_cast<float>(((static_cast<double>(nx) * core::at(rows, 0).y) +
-                                                    (static_cast<double>(nz) * core::at(rows, 2).y)) +
-                                                   (static_cast<double>(ny) * core::at(rows, 1).y)),
-                           .z = static_cast<float>(((static_cast<double>(nx) * core::at(rows, 0).z) +
-                                                    (static_cast<double>(nz) * core::at(rows, 2).z)) +
-                                                   (static_cast<double>(ny) * core::at(rows, 1).z)),
+        face_hit.normal = {.x = static_cast<float>(((maths::X87(nz) * core::at(rows, 2).x) +
+                                                    (maths::X87(ny) * core::at(rows, 1).x)) +
+                                                   (maths::X87(nx) * core::at(rows, 0).x)),
+                           .y = static_cast<float>(((maths::X87(nx) * core::at(rows, 0).y) +
+                                                    (maths::X87(nz) * core::at(rows, 2).y)) +
+                                                   (maths::X87(ny) * core::at(rows, 1).y)),
+                           .z = static_cast<float>(((maths::X87(nx) * core::at(rows, 0).z) +
+                                                    (maths::X87(nz) * core::at(rows, 2).z)) +
+                                                   (maths::X87(ny) * core::at(rows, 1).z)),
                            .w = 0.0F};
         if (report_hit(*line, this, face_hit, hit_distance, hit)) {
             any = true;
@@ -409,17 +410,17 @@ bool HitMovingTriangles::collide_with_line(const maths::Seg* line, const maths::
     if (geometry->small_faces()) {
         maths::Vec4 unit = way;
         unit.make_unit();
-        const double cx = static_cast<double>(geometry->bounds().min.x) - local.start.x;
-        const double cy = static_cast<double>(geometry->bounds().min.y) - local.start.y;
+        const maths::X87 cx = maths::X87(geometry->bounds().min.x) - local.start.x;
+        const maths::X87 cy = maths::X87(geometry->bounds().min.y) - local.start.y;
         const float cz = get_difference(geometry->bounds().min.z, local.start.z);
-        const double along = ((cx * unit.x) + (static_cast<double>(cz) * unit.z)) + (cy * unit.y);
-        const double px = unit.x * along;
+        const maths::X87 along = ((cx * unit.x) + (maths::X87(cz) * unit.z)) + (cy * unit.y);
+        const maths::X87 px = unit.x * along;
         auto py = static_cast<float>(unit.y * along);
         auto pz = static_cast<float>(unit.z * along);
         auto rx = static_cast<float>(cx - px);
-        const double ry = cy - py;
-        const double rz = static_cast<double>(cz) - pz;
-        threshold = get_threshold(std::sqrt(((static_cast<double>(rx) * rx) + (rz * rz)) + (ry * ry)), geometry);
+        const maths::X87 ry = cy - py;
+        const maths::X87 rz = maths::X87(cz) - pz;
+        threshold = get_threshold(maths::x87fn::sqrt(((maths::X87(rx) * rx) + (rz * rz)) + (ry * ry)), geometry);
         if (threshold > kMaxHitThreshold) {
             return false;
         }
@@ -442,21 +443,21 @@ bool HitMovingTriangles::collide_with_line(const maths::Seg* line, const maths::
         if (!ray_hits_triangle(local.start, way, v0, v1, v2, &hit_distance)) {
             continue;
         }
-        const double e0x = static_cast<double>(v1.x) - v0.x;
-        const double e0y = static_cast<double>(v1.y) - v0.y;
-        const double e0z = static_cast<double>(v1.z) - v0.z;
+        const maths::X87 e0x = maths::X87(v1.x) - v0.x;
+        const maths::X87 e0y = maths::X87(v1.y) - v0.y;
+        const maths::X87 e0z = maths::X87(v1.z) - v0.z;
         const float e1x = get_difference(v2.x, v0.x);
         const float e1y = get_difference(v2.y, v0.y);
-        const double e1z = static_cast<double>(v2.z) - v0.z;
+        const maths::X87 e1z = maths::X87(v2.z) - v0.z;
         FaceHit face_hit{};
         face_hit.face = face;
         auto nx = static_cast<float>((e1z * e0y) - (e1y * e0z));
         auto ny = static_cast<float>((e0z * e1x) - (e1z * e0x));
         auto nz = static_cast<float>((e1y * e0x) - (e0y * e1x));
         // the length and its inverse rounded to floats; x kept unrounded for the turn
-        const double length = std::sqrt(((static_cast<double>(nx) * nx) + (static_cast<double>(nz) * nz)) +
-                                        (static_cast<double>(ny) * ny));
-        double unit_x = nx;
+        const maths::X87 length = maths::x87fn::sqrt(((maths::X87(nx) * nx) + (maths::X87(nz) * nz)) +
+                                        (maths::X87(ny) * ny));
+        maths::X87 unit_x = nx;
         maths::Vec4 table_unit{};
         if (renderware_face_normal(v0, v1, v2, &table_unit)) { // (not original: round PHYS7)
             unit_x = table_unit.x;
@@ -464,33 +465,33 @@ bool HitMovingTriangles::collide_with_line(const maths::Seg* line, const maths::
             nz = table_unit.z;
         } else if (length > 0.0) {
             auto inverse = static_cast<float>(1.0 / static_cast<float>(length));
-            unit_x = static_cast<double>(nx) * inverse;
-            ny = static_cast<float>(static_cast<double>(ny) * inverse);
-            nz = static_cast<float>(static_cast<double>(nz) * inverse);
+            unit_x = maths::X87(nx) * inverse;
+            ny = static_cast<float>(maths::X87(ny) * inverse);
+            nz = static_cast<float>(maths::X87(nz) * inverse);
         }
         // the corner turned and placed (z rounded before it's placed), the normal turned
         const auto& rows = orientation().row;
-        const double placed_x =
-            ((static_cast<double>(v0.z) * core::at(rows, 2).x) + (static_cast<double>(v0.y) * core::at(rows, 1).x)) +
-            (static_cast<double>(v0.x) * core::at(rows, 0).x);
-        const double placed_y =
-            ((static_cast<double>(v0.z) * core::at(rows, 2).y) + (static_cast<double>(v0.y) * core::at(rows, 1).y)) +
-            (static_cast<double>(v0.x) * core::at(rows, 0).y);
+        const maths::X87 placed_x =
+            ((maths::X87(v0.z) * core::at(rows, 2).x) + (maths::X87(v0.y) * core::at(rows, 1).x)) +
+            (maths::X87(v0.x) * core::at(rows, 0).x);
+        const maths::X87 placed_y =
+            ((maths::X87(v0.z) * core::at(rows, 2).y) + (maths::X87(v0.y) * core::at(rows, 1).y)) +
+            (maths::X87(v0.x) * core::at(rows, 0).y);
         auto placed_z = static_cast<float>(
-            ((static_cast<double>(v0.z) * core::at(rows, 2).z) + (static_cast<double>(v0.y) * core::at(rows, 1).z)) +
-            (static_cast<double>(v0.x) * core::at(rows, 0).z));
+            ((maths::X87(v0.z) * core::at(rows, 2).z) + (maths::X87(v0.y) * core::at(rows, 1).z)) +
+            (maths::X87(v0.x) * core::at(rows, 0).z));
         face_hit.point = {.x = static_cast<float>(placed_x + anchor_point().x),
                           .y = static_cast<float>(placed_y + anchor_point().y),
-                          .z = static_cast<float>(static_cast<double>(placed_z) + anchor_point().z),
-                          .w = static_cast<float>(static_cast<double>(v0.w) + anchor_point().w)};
+                          .z = static_cast<float>(maths::X87(placed_z) + anchor_point().z),
+                          .w = static_cast<float>(maths::X87(v0.w) + anchor_point().w)};
         face_hit.normal = {
             .x = static_cast<float>(
-                ((static_cast<double>(nz) * core::at(rows, 2).x) + (static_cast<double>(ny) * core::at(rows, 1).x)) +
+                ((maths::X87(nz) * core::at(rows, 2).x) + (maths::X87(ny) * core::at(rows, 1).x)) +
                 (unit_x * core::at(rows, 0).x)),
-            .y = static_cast<float>(((unit_x * core::at(rows, 0).y) + (static_cast<double>(nz) * core::at(rows, 2).y)) +
-                                    (static_cast<double>(ny) * core::at(rows, 1).y)),
-            .z = static_cast<float>(((unit_x * core::at(rows, 0).z) + (static_cast<double>(nz) * core::at(rows, 2).z)) +
-                                    (static_cast<double>(ny) * core::at(rows, 1).z)),
+            .y = static_cast<float>(((unit_x * core::at(rows, 0).y) + (maths::X87(nz) * core::at(rows, 2).y)) +
+                                    (maths::X87(ny) * core::at(rows, 1).y)),
+            .z = static_cast<float>(((unit_x * core::at(rows, 0).z) + (maths::X87(nz) * core::at(rows, 2).z)) +
+                                    (maths::X87(ny) * core::at(rows, 1).z)),
             .w = 0.0F};
         if (report_hit(*line, this, face_hit, hit_distance, hit)) {
             any = true;

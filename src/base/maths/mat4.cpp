@@ -1,3 +1,4 @@
+#include "base/maths/x87.h"
 #include "base/maths/mat4.h"
 
 #include <algorithm>
@@ -183,7 +184,7 @@ Mat4& Mat4::get_slide(const Vec4& offset)
 Mat4& Mat4::offset_local(const Vec4& offset)
 {
     auto term = [&](int row_index, int column) {
-        return static_cast<double>(core::at(row, row_index)[column]) * offset[row_index];
+        return maths::X87(core::at(row, row_index)[column]) * offset[row_index];
     };
     core::at(row, 3).x = static_cast<float>(term(1, 0) + term(2, 0) + term(0, 0) + core::at(row, 3).x);
     core::at(row, 3).y = static_cast<float>(term(1, 1) + term(0, 1) + term(2, 1) + core::at(row, 3).y);
@@ -196,7 +197,7 @@ Mat4& Mat4::offset_local(const Vec4& offset)
 Vec4 operator*(const Vec4& v, const Mat4& matrix)
 {
     auto term = [&](int row_index, int column) {
-        return static_cast<double>(core::at(matrix.row, row_index)[column]) * v[row_index];
+        return maths::X87(core::at(matrix.row, row_index)[column]) * v[row_index];
     };
     Vec4 out{};
     out.w = static_cast<float>(term(3, 3) + term(0, 3) + term(2, 3) + term(1, 3));
@@ -225,19 +226,19 @@ Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
 {
     // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in double, z rounded
     // to float), 1 - cos from the FPU's full-precision cosine, the sine rounded to float, the products as below.
-    double x = axis.x;
-    double y = axis.y;
+    maths::X87 x = axis.x;
+    maths::X87 y = axis.y;
     float z = axis.z;
-    const double length = std::sqrt(((static_cast<double>(z) * z) + (y * y)) + (x * x));
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(z) * z) + (y * y)) + (x * x));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         x *= inverse;
         y *= inverse;
         z = static_cast<float>(z * inverse);
     }
-    const double one_minus_cos = 1.0 - std::cos(static_cast<double>(angle));
-    const auto sine = static_cast<float>(std::sin(static_cast<double>(angle)));
-    auto zz = static_cast<float>(1.0 - (static_cast<double>(z) * z));
+    const maths::X87 one_minus_cos = 1.0 - maths::x87fn::cos(maths::X87(angle));
+    const auto sine = static_cast<float>(maths::x87fn::sin(maths::X87(angle)));
+    auto zz = static_cast<float>(1.0 - (maths::X87(z) * z));
     auto xx_t = static_cast<float>((1.0 - (x * x)) * one_minus_cos);
     auto yy_t = static_cast<float>((1.0 - (y * y)) * one_minus_cos);
     auto zz_t = static_cast<float>(zz * one_minus_cos);
@@ -245,18 +246,18 @@ Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
     auto zy_t = static_cast<float>(z * y * one_minus_cos);
     auto zx_t = static_cast<float>(z * x * one_minus_cos);
     auto xs = static_cast<float>(x * sine);
-    const double ys = y * sine;
-    const double zs = static_cast<double>(z) * sine;
+    const maths::X87 ys = y * sine;
+    const maths::X87 zs = maths::X87(z) * sine;
     core::at(matrix.row, 0) = {.x = static_cast<float>(1.0 - xx_t),
                                .y = static_cast<float>(xy_t + zs),
                                .z = static_cast<float>(zx_t - ys),
                                .w = 0.0F};
     core::at(matrix.row, 1) = {.x = static_cast<float>(xy_t - zs),
                                .y = static_cast<float>(1.0 - yy_t),
-                               .z = static_cast<float>(zy_t + static_cast<double>(xs)),
+                               .z = static_cast<float>(zy_t + maths::X87(xs)),
                                .w = 0.0F};
     core::at(matrix.row, 2) = {.x = static_cast<float>(zx_t + ys),
-                               .y = static_cast<float>(zy_t - static_cast<double>(xs)),
+                               .y = static_cast<float>(zy_t - maths::X87(xs)),
                                .z = static_cast<float>(1.0 - zz_t),
                                .w = 0.0F};
     core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -273,17 +274,17 @@ Mat4& Mat4::operator=(const MatrixProduct& product)
 // 0x0040AF60 (x87: each sum in double, rounded once; `in` may be `out`)
 Vec4& Mat4::xform(Vec4& out, const Vec4& in) const
 {
-    const double x = in.x;
-    const double y = in.y;
-    const double z = in.z;
-    const double w = in.w;
-    const double rx =
+    const maths::X87 x = in.x;
+    const maths::X87 y = in.y;
+    const maths::X87 z = in.z;
+    const maths::X87 w = in.w;
+    const maths::X87 rx =
         (((core::at(row, 3).x * w) + (core::at(row, 1).x * y)) + (core::at(row, 2).x * z)) + (x * core::at(row, 0).x);
-    const double ry =
+    const maths::X87 ry =
         (((core::at(row, 3).y * w) + (core::at(row, 1).y * y)) + (core::at(row, 0).y * x)) + (core::at(row, 2).y * z);
-    const double rz =
+    const maths::X87 rz =
         (((core::at(row, 3).z * w) + (core::at(row, 1).z * y)) + (core::at(row, 0).z * x)) + (core::at(row, 2).z * z);
-    const double rw =
+    const maths::X87 rw =
         (((core::at(row, 3).w * w) + (core::at(row, 1).w * y)) + (core::at(row, 0).w * x)) + (core::at(row, 2).w * z);
     out = {.x = static_cast<float>(rx), .y = static_cast<float>(ry), .z = static_cast<float>(rz), .w = static_cast<float>(rw)};
     return out;
@@ -292,16 +293,16 @@ Vec4& Mat4::xform(Vec4& out, const Vec4& in) const
 // 0x0040B000
 Vec4& Mat4::carry_point_through(Vec4& out, const Vec4& in) const
 {
-    const double x = in.x;
-    const double y = in.y;
-    const double z = in.z;
-    const double rx =
+    const maths::X87 x = in.x;
+    const maths::X87 y = in.y;
+    const maths::X87 z = in.z;
+    const maths::X87 rx =
         (((core::at(row, 2).x * z) + (core::at(row, 1).x * y)) + (x * core::at(row, 0).x)) + core::at(row, 3).x;
-    const double ry =
+    const maths::X87 ry =
         (((core::at(row, 2).y * z) + (core::at(row, 1).y * y)) + (core::at(row, 0).y * x)) + core::at(row, 3).y;
-    const double rz =
+    const maths::X87 rz =
         (((core::at(row, 2).z * z) + (core::at(row, 1).z * y)) + (core::at(row, 0).z * x)) + core::at(row, 3).z;
-    const double rw =
+    const maths::X87 rw =
         (((core::at(row, 2).w * z) + (core::at(row, 1).w * y)) + (core::at(row, 0).w * x)) + core::at(row, 3).w;
     out = {.x = static_cast<float>(rx), .y = static_cast<float>(ry), .z = static_cast<float>(rz), .w = static_cast<float>(rw)};
     return out;
@@ -310,13 +311,13 @@ Vec4& Mat4::carry_point_through(Vec4& out, const Vec4& in) const
 // 0x0040B090
 Vec4& Mat4::rotate_vector(Vec4& out, const Vec4& in) const
 {
-    const double x = in.x;
-    const double y = in.y;
-    const double z = in.z;
+    const maths::X87 x = in.x;
+    const maths::X87 y = in.y;
+    const maths::X87 z = in.z;
     const float w = in.w;
-    const double rx = ((core::at(row, 2).x * z) + (core::at(row, 1).x * y)) + (x * core::at(row, 0).x);
-    const double ry = ((core::at(row, 2).y * z) + (core::at(row, 1).y * y)) + (core::at(row, 0).y * x);
-    const double rz = ((core::at(row, 2).z * z) + (core::at(row, 1).z * y)) + (core::at(row, 0).z * x);
+    const maths::X87 rx = ((core::at(row, 2).x * z) + (core::at(row, 1).x * y)) + (x * core::at(row, 0).x);
+    const maths::X87 ry = ((core::at(row, 2).y * z) + (core::at(row, 1).y * y)) + (core::at(row, 0).y * x);
+    const maths::X87 rz = ((core::at(row, 2).z * z) + (core::at(row, 1).z * y)) + (core::at(row, 0).z * x);
     out = {.x = static_cast<float>(rx), .y = static_cast<float>(ry), .z = static_cast<float>(rz), .w = w};
     return out;
 }
@@ -385,22 +386,22 @@ float get_angle_in_plane(const Mat4& matrix, const Vec4& v, int ref_axis, int no
 // difference squared against its float - and the angle is FPATAN's)
 void Mat4::get_rotation_axis_angle(Vec4& axis, float& angle) const
 {
-    const double trace = ((static_cast<double>(core::at(row, 1).y) + core::at(row, 0).x) + core::at(row, 2).z) - 1.0; // 2 cos(angle)
-    const auto x = static_cast<float>(static_cast<double>(core::at(row, 1).z) - core::at(row, 2).y);
-    const auto y = static_cast<float>(static_cast<double>(core::at(row, 2).x) - core::at(row, 0).z);
-    const double z_difference = static_cast<double>(core::at(row, 0).y) - core::at(row, 1).x;
+    const maths::X87 trace = ((maths::X87(core::at(row, 1).y) + core::at(row, 0).x) + core::at(row, 2).z) - 1.0; // 2 cos(angle)
+    const auto x = static_cast<float>(maths::X87(core::at(row, 1).z) - core::at(row, 2).y);
+    const auto y = static_cast<float>(maths::X87(core::at(row, 2).x) - core::at(row, 0).z);
+    const maths::X87 z_difference = maths::X87(core::at(row, 0).y) - core::at(row, 1).x;
     const auto z = static_cast<float>(z_difference);
-    const double length = // 2 sin(angle)
-        std::sqrt(((z_difference * z) + (static_cast<double>(x) * x)) + (static_cast<double>(y) * y));
+    const maths::X87 length = // 2 sin(angle)
+        maths::x87fn::sqrt(((z_difference * z) + (maths::X87(x) * x)) + (maths::X87(y) * y));
 
     if (length > 0.0) {
-        const double inv = 1.0 / length;
+        const maths::X87 inv = 1.0 / length;
         axis = {.x = static_cast<float>(x * inv), .y = static_cast<float>(y * inv), .z = static_cast<float>(z * inv),
                 .w = static_cast<float>(inv)};
     } else { // (also a NaN length)
         axis = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     }
-    angle = static_cast<float>(std::atan2(length, trace));
+    angle = static_cast<float>(maths::x87fn::atan2(length, trace));
 
     if (!(length <= kAxisLengthTolerance) || !(trace <= 0.0)) {
         return;
@@ -488,7 +489,7 @@ Mat4& Mat4::square_up_axes(int axis)
 
     const float c_dot_a = (third_row.x * axis_row.x) + (third_row.y * axis_row.y) + (third_row.z * axis_row.z);
     const float a_dot_b = (axis_row.x * best_row.x) + (axis_row.y * best_row.y) + (axis_row.z * best_row.z);
-    if (std::fabs(c_dot_a) < std::fabs(a_dot_b)) {
+    if (maths::x87fn::fabs(c_dot_a) < maths::x87fn::fabs(a_dot_b)) {
         rebuild_b();
         rebuild_c();
     } else {
@@ -503,16 +504,16 @@ Mat4& Mat4::square_up_axes(int axis)
 bool Mat4::restore_right_angles()
 {
     constexpr float kMinLength = 0.99F;
-    const double length1 =
-        static_cast<float>(std::sqrt(((static_cast<double>(core::at(row, 1).x) * core::at(row, 1).x) +
-                                      (static_cast<double>(core::at(row, 1).y) * core::at(row, 1).y)) +
-                                     (static_cast<double>(core::at(row, 1).z) * core::at(row, 1).z)));
-    const double length2 = std::sqrt(((static_cast<double>(core::at(row, 2).x) * core::at(row, 2).x) +
-                                      (static_cast<double>(core::at(row, 2).y) * core::at(row, 2).y)) +
-                                     (static_cast<double>(core::at(row, 2).z) * core::at(row, 2).z));
-    const double length0 = std::sqrt(((static_cast<double>(core::at(row, 0).z) * core::at(row, 0).z) +
-                                      (static_cast<double>(core::at(row, 0).x) * core::at(row, 0).x)) +
-                                     (static_cast<double>(core::at(row, 0).y) * core::at(row, 0).y));
+    const maths::X87 length1 =
+        static_cast<float>(maths::x87fn::sqrt(((maths::X87(core::at(row, 1).x) * core::at(row, 1).x) +
+                                      (maths::X87(core::at(row, 1).y) * core::at(row, 1).y)) +
+                                     (maths::X87(core::at(row, 1).z) * core::at(row, 1).z)));
+    const maths::X87 length2 = maths::x87fn::sqrt(((maths::X87(core::at(row, 2).x) * core::at(row, 2).x) +
+                                      (maths::X87(core::at(row, 2).y) * core::at(row, 2).y)) +
+                                     (maths::X87(core::at(row, 2).z) * core::at(row, 2).z));
+    const maths::X87 length0 = maths::x87fn::sqrt(((maths::X87(core::at(row, 0).z) * core::at(row, 0).z) +
+                                      (maths::X87(core::at(row, 0).x) * core::at(row, 0).x)) +
+                                     (maths::X87(core::at(row, 0).y) * core::at(row, 0).y));
     const bool short0 = length0 < kMinLength;
     const bool short1 = length1 < kMinLength;
     const bool short2 = length2 < kMinLength;
@@ -563,7 +564,7 @@ Mat4& create_look_at_matrix(Mat4& matrix, const Vec4& eye, const Vec4& target, c
     float fx = target.x - eye.x;
     float fy = target.y - eye.y;
     float fz = target.z - eye.z;
-    const float length = std::sqrt((fy * fy) + (fx * fx) + (fz * fz));
+    const float length = maths::x87fn::sqrt((fy * fy) + (fx * fx) + (fz * fz));
     if (length > 0.0F) {
         const float scale = 1.0F / length;
         fx *= scale;
@@ -611,9 +612,9 @@ Mat4& create_perspective_matrix(Mat4& matrix, Perspective view)
     const auto near_depth = view.near_depth_;
     const auto far_depth = view.far_depth_;
     // (x87: q and the cotangent of FSIN / FCOS kept on the FPU until stored)
-    const double depth_ratio = far_depth / (static_cast<double>(far_depth) - near_depth);
-    const double half_fov = static_cast<double>(fov) * 0.5F;
-    const double cot = std::cos(half_fov) / std::sin(half_fov);
+    const maths::X87 depth_ratio = far_depth / (maths::X87(far_depth) - near_depth);
+    const maths::X87 half_fov = maths::X87(fov) * 0.5F;
+    const maths::X87 cot = maths::x87fn::cos(half_fov) / maths::x87fn::sin(half_fov);
     core::at(matrix.row, 0) = {.x = static_cast<float>(aspect * cot), .y = 0.0F, .z = 0.0F, .w = 0.0F};
     core::at(matrix.row, 1) = {.x = 0.0F, .y = static_cast<float>(cot), .z = 0.0F, .w = 0.0F};
     core::at(matrix.row, 2) = {.x = 0.0F, .y = 0.0F, .z = static_cast<float>(depth_ratio), .w = 1.0F};
@@ -658,20 +659,20 @@ Mat4& Mat4::set_from_euler_angles(float x, float y, float z)
     const float cy = runtime32::cos(y);
     const float cz = runtime32::cos(z);
     const float sz = runtime32::sin(z);
-    auto cxsy = static_cast<float>(std::sin(static_cast<double>(y)) * cx);
-    const double sysx = std::sin(static_cast<double>(y)) * std::sin(static_cast<double>(x));
-    auto narrow = [](double v) { return static_cast<float>(v); };
-    core::at(row, 0) = {.x = narrow(static_cast<double>(cz) * cy),
-                        .y = narrow(-(static_cast<double>(sz) * cy)),
+    auto cxsy = static_cast<float>(maths::x87fn::sin(maths::X87(y)) * cx);
+    const maths::X87 sysx = maths::x87fn::sin(maths::X87(y)) * maths::x87fn::sin(maths::X87(x));
+    auto narrow = [](maths::X87 v) { return static_cast<float>(v); };
+    core::at(row, 0) = {.x = narrow(maths::X87(cz) * cy),
+                        .y = narrow(-(maths::X87(sz) * cy)),
                         .z = -runtime32::sin(y),
                         .w = 0.0F};
-    core::at(row, 1) = {.x = narrow((static_cast<double>(sz) * cx) - (sysx * cz)),
-                        .y = narrow((sysx * sz) + (static_cast<double>(cz) * cx)),
-                        .z = narrow(-(std::sin(static_cast<double>(x)) * cy)),
+    core::at(row, 1) = {.x = narrow((maths::X87(sz) * cx) - (sysx * cz)),
+                        .y = narrow((sysx * sz) + (maths::X87(cz) * cx)),
+                        .z = narrow(-(maths::x87fn::sin(maths::X87(x)) * cy)),
                         .w = 0.0F};
-    core::at(row, 2) = {.x = narrow((static_cast<double>(cxsy) * cz) + (std::sin(static_cast<double>(x)) * sz)),
-                        .y = narrow((std::sin(static_cast<double>(x)) * cz) - (static_cast<double>(cxsy) * sz)),
-                        .z = narrow(static_cast<double>(cy) * cx),
+    core::at(row, 2) = {.x = narrow((maths::X87(cxsy) * cz) + (maths::x87fn::sin(maths::X87(x)) * sz)),
+                        .y = narrow((maths::x87fn::sin(maths::X87(x)) * cz) - (maths::X87(cxsy) * sz)),
+                        .z = narrow(maths::X87(cy) * cx),
                         .w = 0.0F};
     core::at(row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     return *this;
@@ -691,7 +692,7 @@ struct Skipped {
 // Determinant of the 3x3 matrix left after removing row `skip_row` and column `skip_col`, expanded along its
 // first row in the same order as the original: a(ei - fh) - b(di - fg) + c(dh - eg) - on the FPU (53 bits; the
 // float products are exact).
-double minor(const Mat4& matrix, Skipped skipped)
+maths::X87 minor(const Mat4& matrix, Skipped skipped)
 {
     const auto skip_row = skipped.skip_row_;
     const auto skip_col = skipped.skip_col_;
@@ -707,15 +708,15 @@ double minor(const Mat4& matrix, Skipped skipped)
             core::at(columns, kept++) = i;
         }
     }
-    const double m00 = get_at(matrix, core::at(rows, 0), core::at(columns, 0));
-    const double m01 = get_at(matrix, core::at(rows, 0), core::at(columns, 1));
-    const double m02 = get_at(matrix, core::at(rows, 0), core::at(columns, 2));
-    const double m10 = get_at(matrix, core::at(rows, 1), core::at(columns, 0));
-    const double m11 = get_at(matrix, core::at(rows, 1), core::at(columns, 1));
-    const double m12 = get_at(matrix, core::at(rows, 1), core::at(columns, 2));
-    const double m20 = get_at(matrix, core::at(rows, 2), core::at(columns, 0));
-    const double m21 = get_at(matrix, core::at(rows, 2), core::at(columns, 1));
-    const double m22 = get_at(matrix, core::at(rows, 2), core::at(columns, 2));
+    const maths::X87 m00 = get_at(matrix, core::at(rows, 0), core::at(columns, 0));
+    const maths::X87 m01 = get_at(matrix, core::at(rows, 0), core::at(columns, 1));
+    const maths::X87 m02 = get_at(matrix, core::at(rows, 0), core::at(columns, 2));
+    const maths::X87 m10 = get_at(matrix, core::at(rows, 1), core::at(columns, 0));
+    const maths::X87 m11 = get_at(matrix, core::at(rows, 1), core::at(columns, 1));
+    const maths::X87 m12 = get_at(matrix, core::at(rows, 1), core::at(columns, 2));
+    const maths::X87 m20 = get_at(matrix, core::at(rows, 2), core::at(columns, 0));
+    const maths::X87 m21 = get_at(matrix, core::at(rows, 2), core::at(columns, 1));
+    const maths::X87 m22 = get_at(matrix, core::at(rows, 2), core::at(columns, 2));
     return (m00 * ((m11 * m22) - (m12 * m21))) - (m01 * ((m10 * m22) - (m12 * m20))) +
            (m02 * ((m10 * m21) - (m11 * m20)));
 }
@@ -723,7 +724,7 @@ double minor(const Mat4& matrix, Skipped skipped)
 } // namespace
 
 // 0x004041E0
-double Mat4::get_det() const
+maths::X87 Mat4::get_det() const
 {
     return (get_at(*this, 0, 0) * minor(*this, {.skip_row_ = 0, .skip_col_ = 0})) -
            (get_at(*this, 0, 1) * minor(*this, {.skip_row_ = 0, .skip_col_ = 1})) +
@@ -746,9 +747,9 @@ Mat4& Mat4::get_adjugate(const Mat4& source)
 // 0x00416DF0 (the dot products summed in double precision)
 Mat4& Mat4::invert_orthonormal()
 {
-    const double tx = core::at(row, 3).x;
-    const double ty = core::at(row, 3).y;
-    const double tz = core::at(row, 3).z;
+    const maths::X87 tx = core::at(row, 3).x;
+    const maths::X87 ty = core::at(row, 3).y;
+    const maths::X87 tz = core::at(row, 3).z;
     core::at(row, 3).x =
         static_cast<float>(-(((ty * core::at(row, 0).y) + (tz * core::at(row, 0).z)) + (tx * core::at(row, 0).x)));
     core::at(row, 3).y =
@@ -766,7 +767,7 @@ Mat4& Mat4::upend()
 {
     Mat4 adjugate{};
     adjugate.get_adjugate(*this);
-    const double determinant = get_det();
+    const maths::X87 determinant = get_det();
     if (determinant != 1.0) { // (a NaN scales too)
         adjugate *= static_cast<float>(1.0 / determinant);
     }
@@ -789,8 +790,8 @@ Vec4& Mat4::get_euler_angles(Vec4& out) const
     bool above = false;
     maths::Inverses inverses{.inverse = 0.0, .negative = 0.0};
     const float y = maths::neg_asin_cos({.value = sin_y, .limit = 0.005F}, &above, &inverses);
-    const double inverse = inverses.inverse;
-    const double neg_inverse = inverses.negative;
+    const maths::X87 inverse = inverses.inverse;
+    const maths::X87 neg_inverse = inverses.negative;
     float x = 0.0F;
     float z = 0.0F;
     if (above) {

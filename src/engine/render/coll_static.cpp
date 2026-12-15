@@ -1,5 +1,6 @@
 // Triangle collision objects: a level sector's, an instance of one, a movable one.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_static.h"
 
 #include <cmath>
@@ -272,8 +273,8 @@ void HitMovingTriangles::assign_shape_data(TriMeshSource* geometry)
     radius_ = 0.0F;
     for (int i = 0; std::cmp_less(i, geometry->num_vertices()); ++i) {
         const maths::Vec4 v = this->geometry()->read_stored_vertex(i);
-        const double length = std::sqrt(((static_cast<double>(v.x) * v.x) + (static_cast<double>(v.y) * v.y)) +
-                                        (static_cast<double>(v.z) * v.z));
+        const maths::X87 length = maths::x87fn::sqrt(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) +
+                                        (maths::X87(v.z) * v.z));
         if (length > radius_) {
             radius_ = static_cast<float>(length);
         }

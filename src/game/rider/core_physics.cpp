@@ -1,6 +1,7 @@
 // The skater's core physics component, with PartyMod's PS2-style controls built in.
 // Contains code from PartyMod (MIT, (c) 2024 PARTYMANX) - see THIRD_PARTY_NOTICES.md (PartyMod's changes in it).
 
+#include "base/maths/x87.h"
 #include "game/rider/career_physics.h"
 #include "game/rider/spine_lean.h"
 #include "game/rider/core_physics.h"
@@ -120,7 +121,7 @@ void stack_on(maths::Vec4& velocity, const maths::Vec4& direction, float scale)
     const float y = direction.y * scale;
     const float z = direction.z * scale;
     const float w = direction.w * scale;
-    velocity.x = static_cast<float>(velocity.x + (static_cast<double>(direction.x) * scale));
+    velocity.x = static_cast<float>(velocity.x + (maths::X87(direction.x) * scale));
     velocity.y += y;
     velocity.z += z;
     velocity.w += w;
@@ -134,10 +135,10 @@ int SkaterPhysicsModule::lip_push_off(script::Struct* /*params*/, script::Script
     objects::GameEntity* object = entity();
     const maths::Vec4& facing = core::at(object->basis_frame().row, 2);
     maths::Vec4 forward = {.x = facing.x, .y = 0.0F, .z = facing.z, .w = facing.w};
-    const double length =
-        std::sqrt((static_cast<double>(forward.z) * forward.z) + (static_cast<double>(forward.x) * forward.x));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(forward.z) * forward.z) + (maths::X87(forward.x) * forward.x));
     if (length > 0.0) {
-        const double scale = 1.0 / length; // (w isn't scaled; y stays 0)
+        const maths::X87 scale = 1.0 / length; // (w isn't scaled; y stays 0)
         forward.x = static_cast<float>(forward.x * scale);
         forward.z = static_cast<float>(forward.z * scale);
     }
@@ -169,7 +170,7 @@ int SkaterPhysicsModule::lip_push_off(script::Struct* /*params*/, script::Script
             // velocity -= side * scale (x's product unrounded, as above)
             const float y = scale * 0.0F;
             const float z = -forward.x * scale;
-            velocity.x = static_cast<float>(velocity.x - (static_cast<double>(forward.z) * scale));
+            velocity.x = static_cast<float>(velocity.x - (maths::X87(forward.z) * scale));
             velocity.y -= y;
             velocity.z -= z;
             velocity.w -= y;
@@ -257,14 +258,14 @@ int SkaterPhysicsModule::set_speed(script::Struct* params, script::Script* scrip
     params->fetch_float(0U, &speed, 0); // (unnamed)
     objects::GameEntity* object = entity();
     maths::Vec4& velocity = object->vel();
-    const double length_sqr = (static_cast<double>(velocity.x) * velocity.x) +
-                              (static_cast<double>(velocity.y) * velocity.y) +
-                              (static_cast<double>(velocity.z) * velocity.z);
-    auto before = static_cast<float>(std::sqrt(length_sqr));
-    if (length_sqr < static_cast<double>(kMinLengthSq)) {                             // (not taken for a NaN)
+    const maths::X87 length_sqr = (maths::X87(velocity.x) * velocity.x) +
+                              (maths::X87(velocity.y) * velocity.y) +
+                              (maths::X87(velocity.z) * velocity.z);
+    auto before = static_cast<float>(maths::x87fn::sqrt(length_sqr));
+    if (length_sqr < maths::X87(kMinLengthSq)) {                             // (not taken for a NaN)
         std::memcpy(&velocity, &core::at(object->basis_frame().row, 2), sizeof(velocity)); // (moved, not loaded as floats)
     } else {
-        const double scale = 1.0 / std::sqrt(length_sqr);
+        const maths::X87 scale = 1.0 / maths::x87fn::sqrt(length_sqr);
         velocity.x = static_cast<float>(scale * velocity.x);
         velocity.y = static_cast<float>(scale * velocity.y);
         velocity.z = static_cast<float>(scale * velocity.z);
@@ -305,10 +306,10 @@ void SkaterPhysicsModule::check_for_ground()
             const maths::Vec4& position = object->at_point();
             const maths::Vec4& point = feelers_.feeler.contact_pos();
             const maths::Vec4& up = core::at(object->basis_frame().row, 1);
-            const double dx = static_cast<double>(position.x) - point.x;
-            const double dy = static_cast<double>(position.y) - point.y;
-            const double dz = static_cast<double>(position.z) - point.z;
-            auto distance = static_cast<float>(std::sqrt((dx * dx) + (dz * dz) + (dy * dy)));
+            const maths::X87 dx = maths::X87(position.x) - point.x;
+            const maths::X87 dy = maths::X87(position.y) - point.y;
+            const maths::X87 dz = maths::X87(position.z) - point.z;
+            auto distance = static_cast<float>(maths::x87fn::sqrt((dx * dx) + (dz * dz) + (dy * dy)));
             auto along =
                 static_cast<float>((dz * up.z) + (dy * up.y) + (dx * up.x)); // (how far above the hit, along up)
 
@@ -395,16 +396,16 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
     maths::Vec4 in_hit_plane = facing;
     maths::Vec4 in_ground_plane = facing;
     auto facing_into_hit =
-        static_cast<float>((static_cast<double>(facing.x) * normal.x) + (static_cast<double>(facing.z) * normal.z) +
-                           (static_cast<double>(facing.y) * normal.y));
+        static_cast<float>((maths::X87(facing.x) * normal.x) + (maths::X87(facing.z) * normal.z) +
+                           (maths::X87(facing.y) * normal.y));
     in_hit_plane.align_to_plane(normal);
     in_ground_plane.align_to_plane(ground_.floor_normal);
-    auto turn = static_cast<float>((static_cast<double>(in_ground_plane.x) * in_hit_plane.x) +
-                                   (static_cast<double>(in_ground_plane.z) * in_hit_plane.z) +
-                                   (static_cast<double>(in_ground_plane.y) * in_hit_plane.y));
+    auto turn = static_cast<float>((maths::X87(in_ground_plane.x) * in_hit_plane.x) +
+                                   (maths::X87(in_ground_plane.z) * in_hit_plane.z) +
+                                   (maths::X87(in_ground_plane.y) * in_hit_plane.y));
     const float angle =
         tuning_float_lookup((input->pad_primary().up_dir().held_down() != 0U) ? 0x4138283E : 0xEF161C2A, object);
-    const double limit = std::cos(static_cast<double>(angle) * 0.0174532924F); // (degrees to radians)
+    const maths::X87 limit = maths::x87fn::cos(maths::X87(angle) * 0.0174532924F); // (degrees to radians)
     bool keep = true;
     if (facing_into_hit > 0.0F && turn > 0.0F && turn < limit) {
         keep = false;
@@ -422,9 +423,9 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
         const float mx = skater_position.x - old.x;
         const float my = skater_position.y - old.y;
         const float mz = skater_position.z - old.z;
-        const double moved =
-            std::sqrt((static_cast<double>(mx) * mx) + (static_cast<double>(mz) * mz) + (static_cast<double>(my) * my));
-        auto reach = static_cast<float>(std::tan(std::acos(static_cast<double>(cosine))) * moved);
+        const maths::X87 moved =
+            maths::x87fn::sqrt((maths::X87(mx) * mx) + (maths::X87(mz) * mz) + (maths::X87(my) * my));
+        auto reach = static_cast<float>(maths::x87fn::tan(maths::x87fn::acos(maths::X87(cosine))) * moved);
         const float least = tuning_float_lookup(0x899BA3D0, object);
         reach = std::max(reach, least);
         if (distance > reach) {
@@ -511,7 +512,7 @@ void SkaterPhysicsModule::leave_vert(objects::PadInputModule* input, objects::Ga
             const float ey = up.y * -23.0F;
             const float ez = up.z * -23.0F;
             const float ew = up.w * -23.0F;
-            x = static_cast<float>((static_cast<double>(up.x) * -kStandProbeOffset) + position.x);
+            x = static_cast<float>((maths::X87(up.x) * -kStandProbeOffset) + position.x);
             y = ey + position.y, z = ez + position.z, w = ew + position.w;
             end.z = z, end.w = w, end.x = x, end.y = y;
             if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
@@ -550,12 +551,12 @@ void SkaterPhysicsModule::follow_vert_wall()
     const maths::Vec4& wall = vert_.wall_normal;
     const float wz = wall.z * 30.0F;
     const float ww = wall.w * 30.0F;
-    start.x = static_cast<float>((static_cast<double>(wall.x) * kWallProbeReach) + start.x);
-    start.y = static_cast<float>((static_cast<double>(wall.y) * kWallProbeReach) + start.y);
+    start.x = static_cast<float>((maths::X87(wall.x) * kWallProbeReach) + start.x);
+    start.y = static_cast<float>((maths::X87(wall.y) * kWallProbeReach) + start.y);
     start.z = wz + start.z;
     start.w = ww + start.w;
-    end.x = static_cast<float>(end.x - (static_cast<double>(wall.x) * kWallProbeReach));
-    end.y = static_cast<float>(end.y - (static_cast<double>(wall.y) * kWallProbeReach));
+    end.x = static_cast<float>(end.x - (maths::X87(wall.x) * kWallProbeReach));
+    end.y = static_cast<float>(end.y - (maths::X87(wall.y) * kWallProbeReach));
     end.z -= wz;
     end.w -= ww;
     float& step = vert_.step;
@@ -588,8 +589,8 @@ void SkaterPhysicsModule::follow_vert_wall()
     const maths::Vec4& point = feelers_.feeler.contact_pos();
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
     if (found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) ||
-                  std::sqrt(std::fabs((static_cast<double>(wall.z) * normal.z) +
-                                      (static_cast<double>(wall.x) * normal.x))) > kNormalTolerance)) {
+                  maths::x87fn::sqrt(maths::x87fn::fabs((maths::X87(wall.z) * normal.z) +
+                                      (maths::X87(wall.x) * normal.x))) > kNormalTolerance)) {
         // Still along the wall: stay on it (not below the height so far); its normal is the new wall normal,
         // and the skater is pushed off it by a script value.
         const float height = (point.y < vert_.takeoff.y && !no_lowering) ? vert_.takeoff.y : point.y;
@@ -608,7 +609,7 @@ void SkaterPhysicsModule::follow_vert_wall()
         const float py = push * new_wall.y;
         const float pz = push * new_wall.z;
         const float pw = push * new_wall.w;
-        position.x = static_cast<float>((static_cast<double>(push) * new_wall.x) + position.x);
+        position.x = static_cast<float>((maths::X87(push) * new_wall.x) + position.x);
         position.y += py;
         position.z += pz;
         position.w += pw;
@@ -774,17 +775,17 @@ void SkaterPhysicsModule::do_air_physics()
     // (0, gravity, 0, 1) * t. (Rounded as the original: x's velocity product and the z, w sums stay unrounded.)
     {
         const float frame_length = frame_.length;
-        const double half = static_cast<double>(frame_length) * frame_length * 0.5F;
+        const maths::X87 half = maths::X87(frame_length) * frame_length * 0.5F;
         auto zero_half = static_cast<float>(0.0 * half);
         auto half_gravity = static_cast<float>(half * gravity);
         auto half_float = static_cast<float>(half);
         const float ty = frame_length * velocity.y;
         const float tz = frame_length * velocity.z;
         const float tw = frame_length * velocity.w;
-        auto sx = static_cast<float>((static_cast<double>(velocity.x) * frame_length) + zero_half);
+        auto sx = static_cast<float>((maths::X87(velocity.x) * frame_length) + zero_half);
         const float sy = ty + half_gravity;
-        const double sz = (0.0 * half) + tz;
-        const double sw = static_cast<double>(tw) + half_float;
+        const maths::X87 sz = (0.0 * half) + tz;
+        const maths::X87 sw = maths::X87(tw) + half_float;
         maths::Vec4& position = entity()->at_point();
         position.x = sx + position.x;
         position.y = sy + position.y;
@@ -939,7 +940,7 @@ void SkaterPhysicsModule::land_from_air()
                     entity()->vel().flatten_onto_plane(normal);
                 }
                 const float least = script::fetch_float(0x59484878);
-                if (static_cast<double>(least) * least > entity()->vel().magnitude_squared()) {
+                if (maths::X87(least) * least > entity()->vel().magnitude_squared()) {
                     entity()->vel().set_length(script::fetch_float(kPhysicsAcidDropMinLandSpeed));
                 }
             }

@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -84,12 +85,12 @@ constexpr float kRadiansPerDegree = 0.0174532924F; // 0x00645464
 constexpr float kHalfPi = 1.57079637F;             // 0x00645484
 
 // The velocity turned by `angle` about the y axis, as the original's inline x87 code.
-void turn_velocity(maths::Vec4& velocity, double angle)
+void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
 {
-    const double sine = std::sin(angle);
-    const double cosine = std::cos(angle);
-    const double x = velocity.x;
-    const double z = velocity.z;
+    const maths::X87 sine = maths::x87fn::sin(angle);
+    const maths::X87 cosine = maths::x87fn::cos(angle);
+    const maths::X87 x = velocity.x;
+    const maths::X87 z = velocity.z;
     velocity.x = static_cast<float>((cosine * x) + (sine * z));
     velocity.z = static_cast<float>((cosine * z) + -(x * sine));
 }
@@ -108,7 +109,7 @@ bool SkaterPhysicsModule::vert_wallplant()
     // The trick button pressed (or pressed within Wall_Ride_Triangle_Window).
     void* skater = trick_;
     if (!static_cast<objects::MoveExecutor*>(skater)->is_key_held(kTrickKeyName)) {
-        const uint32_t window = ftol(static_cast<double>(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
+        const uint32_t window = ftol(maths::X87(skater::career_physics::fetch_float(kWallRideWindow)) * kToMilliseconds);
         if (!static_cast<objects::MoveExecutor*>(trick_)->find_press(checksums::Name{kTrickKeyName},
                                                                      {.ms = window, .mask = kAllButtons})) {
             return false;
@@ -132,18 +133,18 @@ bool SkaterPhysicsModule::vert_wallplant()
         return false;
     }
     const float distance = static_cast<float>(length_unrounded(entity()->at_point() - feelers_.feeler.contact_pos()));
-    if (static_cast<double>(script::fetch_int_value(kWallplantDistance)) < distance) {
+    if (maths::X87(script::fetch_int_value(kWallplantDistance)) < distance) {
         return false;
     }
     object = object_of(this);
-    if (static_cast<double>(script::fetch_int_value(kWallplantVelocityLimit)) > object->vel().y) {
+    if (maths::X87(script::fetch_int_value(kWallplantVelocityLimit)) > object->vel().y) {
         return false;
     }
     if (state_->height_above_ground() < kMinWallplantHeight) {
         return false;
     }
     if (!(core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kVert)) &&
-        std::fabs(feelers_.feeler.surface_dir().y) > kMaxWallplantTilt) {
+        maths::x87fn::fabs(feelers_.feeler.surface_dir().y) > kMaxWallplantTilt) {
         return false;
     }
     if (!static_cast<objects::TaggingControlComponent*>(tagging_component_)->slap_sticker(true, false, false)) {
@@ -156,7 +157,7 @@ bool SkaterPhysicsModule::vert_wallplant()
     object = object_of(this);
     if (object->vel().y >= 0.0F) {
         object->vel().y =
-            static_cast<float>(script::fetch_int_value(kWallplantBoost) + static_cast<double>(object->vel().y));
+            static_cast<float>(script::fetch_int_value(kWallplantBoost) + maths::X87(object->vel().y));
     }
     object_of(this)->post_own_event(kVertWallPlant, nullptr);
     static_cast<objects::MoveExecutor*>(trick_)->pass_to_trick_objects(feelers_.feeler.hit().object_checksum_);
@@ -188,7 +189,7 @@ void SkaterPhysicsModule::lean_push_off_wall()
     } else {
         return;
     }
-    double held_time = held;
+    maths::X87 held_time = held;
     if (held < 0) {
         held_time += kUnsignedOffset; // (unsigned)
     }
@@ -198,9 +199,9 @@ void SkaterPhysicsModule::lean_push_off_wall()
     if (pad->right_side().held_down() != 0U) {
         seconds = -seconds;
     }
-    const double length = skater::career_physics::fetch_float(kLeanPushLength);
-    auto reach = static_cast<float>(length * (static_cast<double>(seconds) / push_time));
-    const double height = skater::career_physics::fetch_float(kLeanPushHeight);
+    const maths::X87 length = skater::career_physics::fetch_float(kLeanPushLength);
+    auto reach = static_cast<float>(length * (maths::X87(seconds) / push_time));
+    const maths::X87 height = skater::career_physics::fetch_float(kLeanPushHeight);
     objects::GameEntity* object = object_of(this);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4& position = entity()->at_point();
@@ -209,18 +210,18 @@ void SkaterPhysicsModule::lean_push_off_wall()
     auto hx = static_cast<float>(height * up.x);
     auto hy = static_cast<float>(height * up.y);
     auto hz = static_cast<float>(height * up.z);
-    const double hw = height * up.w;
+    const maths::X87 hw = height * up.w;
     start.z = hz + position.z;
     start.w = static_cast<float>(hw + position.w);
     start.x = hx + position.x;
     start.y = hy + position.y;
     const maths::Vec4& side = core::at(entity()->basis_frame().row, 0);
-    auto ry = static_cast<float>(static_cast<double>(reach) * side.y);
-    auto rz = static_cast<float>(static_cast<double>(reach) * side.z);
-    auto rw = static_cast<float>(static_cast<double>(reach) * side.w);
+    auto ry = static_cast<float>(maths::X87(reach) * side.y);
+    auto rz = static_cast<float>(maths::X87(reach) * side.z);
+    auto rw = static_cast<float>(maths::X87(reach) * side.w);
     end.z = rz + start.z;
     end.w = rw + start.w;
-    end.x = static_cast<float>((static_cast<double>(reach) * side.x) + start.x);
+    end.x = static_cast<float>((maths::X87(reach) * side.x) + start.x);
     end.y = ry + start.y;
     if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
         return;
@@ -254,12 +255,12 @@ bool SkaterPhysicsModule::keep_off_ceiling()
     // A feeler up the skater's height (just 6 for a while after a wall plant).
     const float head_height = tuning_float_lookup(kEyeLevelStat, object);
     const uint32_t elapsed = get_since(wallplant_.time);
-    const double reach =
+    const maths::X87 reach =
         elapsed > ints::as_unsigned(script::fetch_int_value(kIgnoreCeilings)) ? head_height : kNoHeadHeight;
     object = object_of(this);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
-    const double x = reach * up.x;
-    const double y = reach * up.y;
+    const maths::X87 x = reach * up.x;
+    const maths::X87 y = reach * up.y;
     auto z = static_cast<float>(reach * up.z);
     auto w = static_cast<float>(reach * up.w);
     maths::Vec4& start = feelers_.probe_start;
@@ -310,7 +311,7 @@ bool SkaterPhysicsModule::keep_off_ceiling_at_wall()
     // A feeler up the skater's height from 18 out along +0x38C.
     objects::GameEntity* object = object_of(this);
     const maths::Vec4& wall = wall_.normal;
-    const double x = static_cast<double>(wall.x) * kWallOffset;
+    const maths::X87 x = maths::X87(wall.x) * kWallOffset;
     const float y = wall.y * kWallOffset;
     const float z = wall.z * kWallOffset;
     const float w = wall.w * kWallOffset;
@@ -322,7 +323,7 @@ bool SkaterPhysicsModule::keep_off_ceiling_at_wall()
     start.x = static_cast<float>(x + position.x);
     start.y = y + position.y;
     end = start;
-    end.y = static_cast<float>(static_cast<double>(tuning_float_lookup(kEyeLevelStat, object)) + end.y);
+    end.y = static_cast<float>(maths::X87(tuning_float_lookup(kEyeLevelStat, object)) + end.y);
     if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
         return false;
     }
@@ -370,7 +371,7 @@ void SkaterPhysicsModule::check_wall_ahead()
     maths::Vec4 move = {.x = position.x - old.x, .y = position.y - old.y, .z = position.z - old.z, .w = position.w - old.w};
     move.make_unit();
     object = object_of(this);
-    const double height = tuning_float_lookup(kForwardHeight, object);
+    const maths::X87 height = tuning_float_lookup(kForwardHeight, object);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4 lift = {.x = static_cast<float>(height * up.x), .y = static_cast<float>(height * up.y),
                               .z = static_cast<float>(height * up.z), .w = static_cast<float>(height * up.w)};
@@ -380,13 +381,13 @@ void SkaterPhysicsModule::check_wall_ahead()
     start.w = lift.w + last.w;
     start.x = lift.x + last.x;
     start.y = lift.y + last.y;
-    const double length = tuning_float_lookup(kForwardLength, object);
+    const maths::X87 length = tuning_float_lookup(kForwardLength, object);
     const maths::Vec4& now = entity()->at_point();
     auto ax = static_cast<float>(move.x * length);
     auto ay = static_cast<float>(move.y * length);
     auto az = static_cast<float>(move.z * length);
-    const double aw = length * move.w;
-    const double x = static_cast<double>(lift.x) + now.x; // (left unrounded)
+    const maths::X87 aw = length * move.w;
+    const maths::X87 x = maths::X87(lift.x) + now.x; // (left unrounded)
     const float y = lift.y + now.y;
     const float z = lift.z + now.z;
     const float w = lift.w + now.w;
@@ -402,9 +403,9 @@ void SkaterPhysicsModule::check_wall_ahead()
     if (feelers_.hit_skatable != 0U) {
         // Skatable and not flat against the ground: pushed out of it a little.
         const maths::Vec4& ground = ground_.floor_normal;
-        const double into = (static_cast<double>(normal.z) * ground.z) + (static_cast<double>(normal.y) * ground.y) +
-                            (static_cast<double>(normal.x) * ground.x);
-        if (!(std::fabs(into) < kWallFlat)) {
+        const maths::X87 into = (maths::X87(normal.z) * ground.z) + (maths::X87(normal.y) * ground.y) +
+                            (maths::X87(normal.x) * ground.x);
+        if (!(maths::x87fn::fabs(into) < kWallFlat)) {
             const maths::Vec4 out = {.x = normal.x * kWallPushOut, .y = normal.y * kWallPushOut, .z = normal.z * kWallPushOut,
                                      .w = normal.w * kWallPushOut};
             entity()->at_point() = feelers_.feeler.contact_pos();
@@ -440,7 +441,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     maths::Vec4 direction = {.x = move.x, .y = move.y, .z = move.z, .w = position.w - old.w};
     direction.make_unit();
     object = object_of(this);
-    const double height = tuning_float_lookup(kForwardHeight, object);
+    const maths::X87 height = tuning_float_lookup(kForwardHeight, object);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::Vec4 lift = {.x = static_cast<float>(height * up.x), .y = static_cast<float>(height * up.y),
                               .z = static_cast<float>(height * up.z), .w = static_cast<float>(height * up.w)};
@@ -448,12 +449,12 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     const float angle = deflect_from_wall(normal, &turn, 1.0F);
 
     // Slowed the more head-on the wall is (unless within Wall_Bounce_Dont_Slow_Angle); fast enough, a flail.
-    const double dont_slow = static_cast<double>(skater::career_physics::fetch_float(kDontSlowAngle)) * kRadiansPerDegree;
-    const double off = std::fabs(angle);
+    const maths::X87 dont_slow = maths::X87(skater::career_physics::fetch_float(kDontSlowAngle)) * kRadiansPerDegree;
+    const maths::X87 off = maths::x87fn::fabs(angle);
     if (off > dont_slow) {
         maths::Vec4& velocity = entity()->vel();
         auto speed = static_cast<float>(length_unrounded(velocity));
-        const double keep = 1.0F - ((off - dont_slow) / (kHalfPi - dont_slow));
+        const maths::X87 keep = 1.0F - ((off - dont_slow) / (kHalfPi - dont_slow));
         velocity.x = static_cast<float>(keep * velocity.x);
         velocity.y = static_cast<float>(keep * velocity.y);
         velocity.z = static_cast<float>(keep * velocity.z);
@@ -485,8 +486,8 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     skater_position.w = hit.w - lift.w;
     skater_position.x = hit.x - lift.x;
     skater_position.y = hit.y - lift.y;
-    const double nx = static_cast<double>(normal->x) * kBounceBack;
-    const double ny = static_cast<double>(normal->y) * kBounceBack;
+    const maths::X87 nx = maths::X87(normal->x) * kBounceBack;
+    const maths::X87 ny = maths::X87(normal->y) * kBounceBack;
     const float nz = normal->z * kBounceBack;
     const float nw = normal->w * kBounceBack;
     skater_position.x = static_cast<float>(nx + skater_position.x);
@@ -499,8 +500,8 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     // Skater_First_Forward_Collision_Length.
     object = object_of(this);
     auto moved =
-        static_cast<float>(std::sqrt((static_cast<double>(move.x) * move.x) + (static_cast<double>(move.z) * move.z) +
-                                     (static_cast<double>(move.y) * move.y)));
+        static_cast<float>(maths::x87fn::sqrt((maths::X87(move.x) * move.x) + (maths::X87(move.z) * move.z) +
+                                     (maths::X87(move.y) * move.y)));
     maths::Vec4 heading = object->vel();
     heading.make_unit();
     const maths::Vec4 travel = {.x = heading.x * moved, .y = heading.y * moved, .z = heading.z * moved, .w = heading.w * moved};
@@ -514,21 +515,21 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     start.y = lift.y + start.y;
     start.z = lift.z + start.z;
     start.w = lift.w + start.w;
-    const double length = tuning_float_lookup(kForwardLength, object);
+    const maths::X87 length = tuning_float_lookup(kForwardLength, object);
     const maths::Vec4& now = entity()->at_point();
     auto ax = static_cast<float>(heading.x * length);
     auto ay = static_cast<float>(heading.y * length);
     auto az = static_cast<float>(heading.z * length);
-    const double aw = length * heading.w;
-    const double bx = static_cast<double>(lift.x) + now.x;
-    const double by = static_cast<double>(lift.y) + now.y;
+    const maths::X87 aw = length * heading.w;
+    const maths::X87 bx = maths::X87(lift.x) + now.x;
+    const maths::X87 by = maths::X87(lift.y) + now.y;
     const float bz = lift.z + now.z;
     const float bw = lift.w + now.w;
     const maths::Vec4 base = {.x = static_cast<float>(bx + travel.x), .y = static_cast<float>(by + travel.y), .z = bz + travel.z,
                               .w = bw + travel.w};
     maths::Vec4& end = feelers_.probe_end;
-    end.x = static_cast<float>(static_cast<double>(base.x) + ax);
-    end.y = static_cast<float>(static_cast<double>(base.y) + ay);
+    end.x = static_cast<float>(maths::X87(base.x) + ax);
+    end.y = static_cast<float>(maths::X87(base.y) + ay);
     end.z = base.z + az;
     end.w = static_cast<float>(base.w + aw);
     if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags) ||
@@ -536,7 +537,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
         return;
     }
     // Into a corner: turned back the other way, half as fast; fast enough, a flail.
-    const double back = static_cast<double>(maths::kPi) - turn;
+    const maths::X87 back = maths::X87(maths::kPi) - turn;
     auto back_angle = static_cast<float>(back);
     turn_velocity(entity()->vel(), back);
     entity()->basis_frame().yaw_locally(back_angle);

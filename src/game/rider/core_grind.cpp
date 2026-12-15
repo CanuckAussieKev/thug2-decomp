@@ -1,5 +1,6 @@
 // The skater's core physics component: getting onto a rail - a point rail's kick or spin, a lip trick, a grind.
 
+#include "base/maths/x87.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -100,8 +101,8 @@ bool moving_against_facing(objects::GameEntity* object)
 {
     const maths::Vec4& v = object->vel();
     const maths::Vec4& facing = core::at(object->basis_frame().row, 2);
-    const double dot = ((static_cast<double>(v.z) * facing.z) + (static_cast<double>(v.y) * facing.y)) +
-                       (static_cast<double>(facing.x) * v.x);
+    const maths::X87 dot = ((maths::X87(v.z) * facing.z) + (maths::X87(v.y) * facing.y)) +
+                       (maths::X87(facing.x) * v.x);
     return dot < 0.0;
 }
 
@@ -153,15 +154,15 @@ bool SkaterPhysicsModule::clear_to_point(const maths::Vec4* point, bool from_vec
         return true;
     }
     const maths::Vec4& hit = feelers_.feeler.contact_pos();
-    double distance = 0.0;
+    maths::X87 distance = 0.0;
     if (from_vector) {
         const maths::Vec4 offset = *point - hit;
-        distance = ((static_cast<double>(offset.x) * offset.x) + (static_cast<double>(offset.y) * offset.y)) +
-                   (static_cast<double>(offset.z) * offset.z);
+        distance = ((maths::X87(offset.x) * offset.x) + (maths::X87(offset.y) * offset.y)) +
+                   (maths::X87(offset.z) * offset.z);
     } else {
-        const double dx = static_cast<double>(point->x) - hit.x;
-        const double dy = static_cast<double>(point->y) - hit.y;
-        const double dz = static_cast<double>(point->z) - hit.z;
+        const maths::X87 dx = maths::X87(point->x) - hit.x;
+        const maths::X87 dy = maths::X87(point->y) - hit.y;
+        const maths::X87 dz = maths::X87(point->z) - hit.z;
         distance = ((dz * dz) + (dy * dy)) + (dx * dx);
     }
     return !(distance > kNearPoint);
@@ -188,7 +189,7 @@ void SkaterPhysicsModule::prepare_velocity(bool exactly_still, bool from_object)
 {
     objects::GameEntity* object = object_of(this);
     maths::Vec4& v = object->vel();
-    const bool still = exactly_still ? v.x == 0.0F && v.z == 0.0F : std::fabs(v.x) < 0.01F && std::fabs(v.z) < 0.01F;
+    const bool still = exactly_still ? v.x == 0.0F && v.z == 0.0F : maths::x87fn::fabs(v.x) < 0.01F && maths::x87fn::fabs(v.z) < 0.01F;
     if (still) {
         v.x = core::at(object->basis_frame().row, 2).x;
         object_of(this)->vel().z = core::at(object_of(this)->basis_frame().row, 2).z;
@@ -196,7 +197,7 @@ void SkaterPhysicsModule::prepare_velocity(bool exactly_still, bool from_object)
     // (NOT ORIGINAL, round PHYSDIFF: onto a rail, not levelled in a career whose game didn't, kRailVelocityNotLevelled.)
     if (!from_object && !(exactly_still && skater::career_physics::differs(skater::career_physics::EngineDifference::kRailVelocityNotLevelled))) {
         maths::Vec4& w = object_of(this)->vel();
-        if ((static_cast<double>(w.z) * w.z) + (static_cast<double>(w.x) * w.x) > 100.0F) {
+        if ((maths::X87(w.z) * w.z) + (maths::X87(w.x) * w.x) > 100.0F) {
             w.align_to_plane(kUpAxis);
         }
     }
@@ -223,12 +224,12 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     maths::Vec4 along = object_of(this)->vel();
     along.y = 0.0F;
     along.make_unit();
-    const double angle = static_cast<double>(script::fetch_float(kKickUpwardAngle)) * kDegrees;
-    const double cosine = std::cos(angle);
+    const maths::X87 angle = maths::X87(script::fetch_float(kKickUpwardAngle)) * kDegrees;
+    const maths::X87 cosine = maths::x87fn::cos(angle);
     maths::Vec4 kick;
     kick.w = 1.0F;
     kick.x = static_cast<float>(along.x * cosine);
-    kick.y = static_cast<float>(std::sin(angle));
+    kick.y = static_cast<float>(maths::x87fn::sin(angle));
     kick.z = static_cast<float>(along.z * cosine);
 
     script::Struct* script = level_nodes::fetch_vertex(rail_.node->label(), true);
@@ -250,9 +251,9 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     if (from_object && moving_against_facing(object_of(this))) {
         auto adjust = static_cast<float>(jump_adjust_speed() * kJumpAdjustFactor);
         const maths::Vec4& w = object_of(this)->vel();
-        const double speed =
-            ((static_cast<double>(w.x) * w.x) + (static_cast<double>(w.y) * w.y)) + (static_cast<double>(w.z) * w.z);
-        if (static_cast<double>(adjust) * adjust > speed) {
+        const maths::X87 speed =
+            ((maths::X87(w.x) * w.x) + (maths::X87(w.y) * w.y)) + (maths::X87(w.z) * w.z);
+        if (maths::X87(adjust) * adjust > speed) {
             object_of(this)->vel() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
             along = core::at(object_of(this)->basis_frame().row, 2);
             along.y = 0.0F;
@@ -265,7 +266,7 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     const float y = along.y * boost;
     const float z = along.z * boost;
     const float w = along.w * boost;
-    u.x = static_cast<float>((static_cast<double>(along.x) * boost) + u.x);
+    u.x = static_cast<float>((maths::X87(along.x) * boost) + u.x);
     u.y += y;
     u.z += z;
     u.w += w;
@@ -388,8 +389,8 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
 
     // Which way: along the velocity; straight across it, a coin toss. At the rail's end that way: nothing.
     const maths::Vec4& v = object_of(this)->vel();
-    const double along = ((static_cast<double>(direction.z) * v.z) + (static_cast<double>(direction.y) * v.y)) +
-                         (static_cast<double>(direction.x) * v.x);
+    const maths::X87 along = ((maths::X87(direction.z) * v.z) + (maths::X87(direction.y) * v.y)) +
+                         (maths::X87(direction.x) * v.x);
     const bool forward = along == 0.0 ? maths::rnd(2) != 0 : !(along < 0.0);
     float sign = 0.0F;
     maths::Vec4 end;
@@ -417,16 +418,16 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     velocity.project_onto(direction);
     objects::GameEntity* object = object_of(this);
     if (from_object && moving_against_facing(object)) {
-        const double adjust = static_cast<double>(jump_adjust_speed()) * 1.1F;
+        const maths::X87 adjust = maths::X87(jump_adjust_speed()) * 1.1F;
         const maths::Vec4& w = object->vel();
-        const double speed =
-            ((static_cast<double>(w.z) * w.z) + (static_cast<double>(w.x) * w.x)) + (static_cast<double>(w.y) * w.y);
+        const maths::X87 speed =
+            ((maths::X87(w.z) * w.z) + (maths::X87(w.x) * w.x)) + (maths::X87(w.y) * w.y);
         if (adjust * adjust > speed) {
             object_of(this)->vel() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
             const maths::Vec4& facing = core::at(object_of(this)->basis_frame().row, 2);
             sign = maths::get_sign(static_cast<float>(
-                ((static_cast<double>(direction.z) * facing.z) + (static_cast<double>(direction.y) * facing.y)) +
-                (static_cast<double>(direction.x) * facing.x)));
+                ((maths::X87(direction.z) * facing.z) + (maths::X87(direction.y) * facing.y)) +
+                (maths::X87(direction.x) * facing.x)));
         }
     }
     object_of(this)->vel().y = kept_y;
@@ -437,7 +438,7 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
         const float y = way.y * boost;
         const float z = way.z * boost;
         const float w = way.w * boost;
-        u.x = static_cast<float>((static_cast<double>(way.x) * boost) + u.x);
+        u.x = static_cast<float>((maths::X87(way.x) * boost) + u.x);
         u.y = y + u.y;
         u.z = z + u.z;
         u.w = w + u.w;
@@ -449,8 +450,8 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
 
     // Which side of the rail the jump to it started (+0x338).
     const maths::Vec4& jumped = last_ground_.pos;
-    const double across = (-(static_cast<double>(point->x) - jumped.x) * direction.z) +
-                          ((static_cast<double>(point->z) - jumped.z) * direction.x);
+    const maths::X87 across = (-(maths::X87(point->x) - jumped.x) * direction.z) +
+                          ((maths::X87(point->z) - jumped.z) * direction.x);
     bool left_side = across < 0.0;
 
     // A bad ledge: feelers down beside the rail, either side.
@@ -490,12 +491,12 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     const maths::Vec4& right = core::at(rider->basis_frame().row, 0);
     const maths::Vec4& facing = core::at(rider->basis_frame().row, 2);
     auto across_right = static_cast<float>(
-        ((static_cast<double>(direction.z) * right.z) + (static_cast<double>(direction.y) * right.y)) +
-        (static_cast<double>(direction.x) * right.x));
+        ((maths::X87(direction.z) * right.z) + (maths::X87(direction.y) * right.y)) +
+        (maths::X87(direction.x) * right.x));
     auto along_facing = static_cast<float>(
-        ((static_cast<double>(direction.z) * facing.z) + (static_cast<double>(direction.y) * facing.y)) +
-        (static_cast<double>(direction.x) * facing.x));
-    const float across_amount = std::fabs(across_right);
+        ((maths::X87(direction.z) * facing.z) + (maths::X87(direction.y) * facing.y)) +
+        (maths::X87(direction.x) * facing.x));
+    const float across_amount = maths::x87fn::fabs(across_right);
     bool sideways = false;
     if (skater::career_physics::fetch_float(kRailTolerance) > across_amount) {
         sideways = true;
@@ -550,7 +551,7 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
             const int elapsed = static_cast<int>(get_since(static_cast<uint32_t>(natas_.time)));
             // (not original: round CAREERMOVES - no Natas spin in a ported career whose game had none, career_moves.h)
             if (ported_career::move_allowed(ported_career::Move::kNatasSpin) &&
-                !(static_cast<double>(script::fetch_float(kNatasDelay)) * kMillisecondsPerSecond > static_cast<float>(elapsed))) {
+                !(maths::X87(script::fetch_float(kNatasDelay)) * kMillisecondsPerSecond > static_cast<float>(elapsed))) {
                 spin_on_point_rail(point);
                 return;
             }
@@ -561,24 +562,24 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
 
     // A lip trick: going up, upright (the up within the horizontal angle), facing up, on a ramp near vertical, the
     // skater's right near level (the allow angle - its override for nodes flagged 1).
-    auto allow = static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngle)) * kDegrees));
+    auto allow = static_cast<float>(maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kLipAllowAngle)) * kDegrees));
     // (NOT ORIGINAL, round PHYSDIFF: facing up by more than the allow angle, no override, in a career whose game did
     // so - kLipFacingUpByAllowAngle.)
     const bool facing_by_allow = skater::career_physics::differs(skater::career_physics::EngineDifference::kLipFacingUpByAllowAngle);
     if ((node->flag_bits() & 1) != 0U && !facing_by_allow) {
         allow =
-            static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipAllowAngleOverride)) * kDegrees));
+            static_cast<float>(maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kLipAllowAngleOverride)) * kDegrees));
     }
     auto horizontal =
-        static_cast<float>(std::sin(static_cast<double>(skater::career_physics::fetch_float(kLipHorizontalAngle)) * kDegrees));
+        static_cast<float>(maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kLipHorizontalAngle)) * kDegrees));
     auto ramp_vert =
-        static_cast<float>(std::cos(static_cast<double>(skater::career_physics::fetch_float(kLipRampVertAngle)) * kDegrees));
+        static_cast<float>(maths::x87fn::cos(maths::X87(skater::career_physics::fetch_float(kLipRampVertAngle)) * kDegrees));
     bool lip = true;
     if (air_flags_.allow_lip_no_grind == 0U) {
         const objects::GameEntity* object = object_of(this);
-        lip = object->vel().y > 0.0F && std::fabs(core::at(object->basis_frame().row, 1).y) < horizontal &&
-              core::at(object->basis_frame().row, 2).y > (facing_by_allow ? allow : 0.0F) && std::fabs(ground_.floor_normal.y) < ramp_vert &&
-              std::fabs(core::at(object->basis_frame().row, 0).y) < allow;
+        lip = object->vel().y > 0.0F && maths::x87fn::fabs(core::at(object->basis_frame().row, 1).y) < horizontal &&
+              core::at(object->basis_frame().row, 2).y > (facing_by_allow ? allow : 0.0F) && maths::x87fn::fabs(ground_.floor_normal.y) < ramp_vert &&
+              maths::x87fn::fabs(core::at(object->basis_frame().row, 0).y) < allow;
     }
     // (not original: THAW 0x005E1B31 - no lip trick on the bike)
     if (lip && !no_lip_trick && (on_vehicle_ == 0U) && !thaw_bmx::live_now(this)) {
@@ -629,7 +630,7 @@ void SkaterPhysicsModule::try_grind(bool always)
         !skater::career_physics::differs(skater::career_physics::EngineDifference::kRegrindAnyAlignment) &&
         static_cast<uint32_t>(frame_clock::game_clock_time_since(rail_.time)) < static_cast<uint32_t>(rail_.wait)) {
         min_alignment =
-            static_cast<float>(std::cos(static_cast<double>(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees));
+            static_cast<float>(maths::x87fn::cos(maths::X87(skater::career_physics::fetch_float(kCornerLeaveAngle)) * kDegrees));
     }
     auto* manager = modules::Skate::sole()->rail_manager().get();
     const bool straight_down_unaligned = skater::career_physics::differs(skater::career_physics::EngineDifference::kRailSnapStraightDownUnaligned);

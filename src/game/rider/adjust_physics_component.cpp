@@ -1,6 +1,7 @@
 // The skater's adjust-physics component (adjust_physics.h): its life, its frame and the checks around Update
 // (adjust_physics.cpp). From the disassembly of 0x004F8040-0x004F840F and 0x004F8AA0-0x004F8CC2.
 
+#include "base/maths/x87.h"
 #include "game/rider/adjust_physics.h"
 
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include "game/rider/walk_hang.h"
 #include "engine/sys/game_clock.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/physics_observer.h"
 #include "engine/objects/control_pad.h"
 #include "engine/objects/entity.h"
 #include "game/rider/vehicle_sound.h"
@@ -79,6 +81,11 @@ void RiderPhysicsTweaks::tick_frame()
     }
     keep_above_ground();
     entity()->old_pos() = entity()->at_point();
+    // (not original: the physics validation's replayer, devtools/physrec.h - the skater's frame ends here, after the
+    // ground feeler that keeps it over the ground, as THPS3's 0x004A8620 / THPS4's 0x004C8ED0 end with theirs)
+    if (core_ptr_ != nullptr) {
+        skater::physics_observer::end_frame(core_ptr_);
+    }
 }
 
 // 0x004F8AA0
@@ -92,9 +99,9 @@ void RiderPhysicsTweaks::check_inside_moving_object()
                   "found to be inside a moving object");
     render::ProbeRay feeler;
     const maths::Vec4& pos = entity()->at_point();
-    const maths::Vec4 start = {.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) + kFeelerReach), .z = pos.z, .w = pos.w};
+    const maths::Vec4 start = {.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) + kFeelerReach), .z = pos.z, .w = pos.w};
     feeler.change_origin(&start);
-    const maths::Vec4 end = {.x = pos.x, .y = static_cast<float>(static_cast<double>(pos.y) - kFeelerReach), .z = pos.z, .w = pos.w};
+    const maths::Vec4 end = {.x = pos.x, .y = static_cast<float>(maths::X87(pos.y) - kFeelerReach), .z = pos.z, .w = pos.w};
     feeler.change_finish(&end);
     if ((feeler.get_hit_shape(true, false) != 0) && feeler.hit_object_alive()) {
         ride_->ride_on(feeler.get_hit_object());
@@ -115,10 +122,10 @@ void RiderPhysicsTweaks::get_update_brightness(render::ProbeRay* ground)
     render::ProbeRay feeler;
     feeler.copy_construct(*ground);
     feeler.set_excluded({.ignore = render::kNoFaceFlags, .require = kShadeRequireFlags});
-    feeler.line().start.y = static_cast<float>(static_cast<double>(feeler.line().start.y) + kBrightnessAbove);
+    feeler.line().start.y = static_cast<float>(maths::X87(feeler.line().start.y) + kBrightnessAbove);
     if (hit) {
         feeler.line().end = {.x = ground->contact_pos().x,
-                             .y = static_cast<float>(static_cast<double>(ground->contact_pos().y) - 1.0F),
+                             .y = static_cast<float>(maths::X87(ground->contact_pos().y) - 1.0F),
                              .z = ground->contact_pos().z,
                              .w = ground->contact_pos().w};
     } else {

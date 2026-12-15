@@ -4,6 +4,7 @@
 // Float arithmetic follows the original's x87 code at 53-bit precision: intermediate results are doubles, rounded
 // to float only where the original stores them.
 
+#include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
 
@@ -89,7 +90,7 @@ void SkaterPhysicsModule::try_start_skitch()
         if (index == -1) {
             continue;
         }
-        const double distance = length_unrounded(point - entity()->at_point());
+        const maths::X87 distance = length_unrounded(point - entity()->at_point());
         if (distance < nearest) {
             nearest = static_cast<float>(distance);
             found = car;
@@ -144,17 +145,17 @@ void SkaterPhysicsModule::get_skitch()
     if (move && ((skitch_moving_ == 0U) || direction != skitch_.direction)) {
         // Further and further along the skater's side (6 at a time, short of 120) until another point is nearest.
         float reach = kSkitchStep;
-        double next = 0.0;
+        maths::X87 next = 0.0;
         for (bool again = true; again; again = next < kSkitchReach) {
             const objects::GameEntity* object = object_of(this);
             const maths::Vec4& side = core::at(object->basis_frame().row, 0);
             const maths::Vec4& position = object->at_point();
             const float scale = reach * direction;
-            auto x = static_cast<float>(static_cast<double>(side.x) * scale);
-            auto y = static_cast<float>(static_cast<double>(side.y) * scale);
-            auto z = static_cast<float>(static_cast<double>(side.z) * scale);
+            auto x = static_cast<float>(maths::X87(side.x) * scale);
+            auto y = static_cast<float>(maths::X87(side.y) * scale);
+            auto z = static_cast<float>(maths::X87(side.z) * scale);
             maths::Vec4 target;
-            target.w = static_cast<float>((static_cast<double>(side.w) * scale) + position.w);
+            target.w = static_cast<float>((maths::X87(side.w) * scale) + position.w);
             target.z = z + position.z;
             target.y = y + position.y;
             target.x = x + position.x;
@@ -167,7 +168,7 @@ void SkaterPhysicsModule::get_skitch()
                 object_of(this)->post_own_event(direction == 1.0F ? kSkitchLeft : kSkitchRight, nullptr);
                 break;
             }
-            next = static_cast<double>(reach) + kSkitchStep;
+            next = maths::X87(reach) + kSkitchStep;
             reach = static_cast<float>(next);
         }
     }
@@ -192,16 +193,16 @@ void SkaterPhysicsModule::get_skitch()
         maths::Vec4 toward = target - entity()->at_point();
         auto length_sqr = static_cast<float>(length_sqr_unrounded(toward));
         auto suck =
-            static_cast<float>(static_cast<double>(tuning_float_lookup(kSkitchSuckSpeed, object)) * frame_.length);
+            static_cast<float>(maths::X87(tuning_float_lookup(kSkitchSuckSpeed, object)) * frame_.length);
         if (length_sqr > kSkitchLostDistanceSqr) {
             object_of(this)->post_own_event(kOffMeterBottom, nullptr);
             return;
         }
-        if (static_cast<double>(suck) * suck >= length_sqr) {
+        if (maths::X87(suck) * suck >= length_sqr) {
             entity()->at_point() = target;
             skitch_moving_ = 0;
         } else {
-            toward *= static_cast<float>(suck / std::sqrt(static_cast<double>(length_sqr)));
+            toward *= static_cast<float>(suck / maths::x87fn::sqrt(maths::X87(length_sqr)));
             entity()->at_point() += toward;
         }
     } else {

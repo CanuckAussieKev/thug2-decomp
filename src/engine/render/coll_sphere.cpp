@@ -1,6 +1,7 @@
 // The sphere queries and the sphere feeler. See coll_sphere.h. The arithmetic follows the original's x87 code:
 // values are rounded to floats where it stores them, kept in double precision where it keeps them on its stack.
 
+#include "base/maths/x87.h"
 #include "engine/render/coll_sphere.h"
 
 #include <cmath>
@@ -34,7 +35,7 @@ HitMeshCache*& sphere_cache()
 
 constexpr float kTiny = 0.01F; // 0x0064544C: a zero divisor replaced
 
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(maths::X87(a) - b); }
 maths::Vec4 get_minus(const maths::Vec4& a, const maths::Vec4& b)
 {
     return {.x = get_difference(a.x, b.x), .y = get_difference(a.y, b.y), .z = get_difference(a.z, b.z), .w = get_difference(a.w, b.w)};
@@ -68,24 +69,24 @@ bool segment_crosses_sphere(const maths::Seg* segment, const CollSphere* sphere,
                             std::span<maths::Vec4, 2> points, int /*unused*/)
 {
     const maths::Vec4& start = segment->start;
-    const double mx = static_cast<double>(start.x) - sphere->centre.x;
-    const double my = static_cast<double>(start.y) - sphere->centre.y;
-    const double mz = static_cast<double>(start.z) - sphere->centre.z;
+    const maths::X87 mx = maths::X87(start.x) - sphere->centre.x;
+    const maths::X87 my = maths::X87(start.y) - sphere->centre.y;
+    const maths::X87 mz = maths::X87(start.z) - sphere->centre.z;
     const maths::Vec4 ray = get_minus(segment->end, start);
-    auto quad_a = static_cast<float>(((static_cast<double>(ray.z) * ray.z) + (static_cast<double>(ray.y) * ray.y)) +
-                                     (static_cast<double>(ray.x) * ray.x));
+    auto quad_a = static_cast<float>(((maths::X87(ray.z) * ray.z) + (maths::X87(ray.y) * ray.y)) +
+                                     (maths::X87(ray.x) * ray.x));
     auto quad_b = static_cast<float>(((ray.z * mz) + (ray.x * mx)) + (ray.y * my));
-    const double radius = sphere->radius;
-    auto discriminant = static_cast<float>((static_cast<double>(quad_b) * quad_b) -
+    const maths::X87 radius = sphere->radius;
+    auto discriminant = static_cast<float>((maths::X87(quad_b) * quad_b) -
                                            (((((mz * mz) + (mx * mx)) + (my * my)) - (radius * radius)) * quad_a));
     if (discriminant < 0.0F) {
         *count = 0;
         return false;
     }
     if (discriminant > 0.0F) {
-        const double root = std::sqrt(static_cast<double>(discriminant));
-        const double inverse = 1.0 / quad_a;
-        auto t0 = static_cast<float>((-static_cast<double>(quad_b) - root) * inverse);
+        const maths::X87 root = maths::x87fn::sqrt(maths::X87(discriminant));
+        const maths::X87 inverse = 1.0 / quad_a;
+        auto t0 = static_cast<float>((-maths::X87(quad_b) - root) * inverse);
         auto t1 = static_cast<float>((root - quad_b) * inverse);
         if (t0 > 1.0F || t1 < 0.0F) {
             *count = 0;
@@ -128,7 +129,7 @@ bool swept_sphere_hits_edge(const maths::Seg* edge, const maths::Vec4* edge_moti
     // the centre's path relative to the edge
     maths::Seg path;
     path.start = centre;
-    path.end = {.x = static_cast<float>((static_cast<double>(motion->x) - edge_motion->x) + centre.x),
+    path.end = {.x = static_cast<float>((maths::X87(motion->x) - edge_motion->x) + centre.x),
                 .y = get_difference(motion->y, edge_motion->y) + centre.y,
                 .z = get_difference(motion->z, edge_motion->z) + centre.z,
                 .w = get_difference(motion->w, edge_motion->w) + centre.w};
@@ -149,21 +150,21 @@ bool swept_sphere_hits_edge(const maths::Seg* edge, const maths::Vec4* edge_moti
     }
     // the centre then, the edge then, and the edge's point nearest the centre
     const float time = *hit_distance;
-    const double ax = (static_cast<double>(time) * motion->x) + centre.x;
-    const double ay = static_cast<double>(time * motion->y) + centre.y;
-    const double az = static_cast<double>(time * motion->z) + centre.z;
+    const maths::X87 ax = (maths::X87(time) * motion->x) + centre.x;
+    const maths::X87 ay = maths::X87(time * motion->y) + centre.y;
+    const maths::X87 az = maths::X87(time * motion->z) + centre.z;
     const maths::Vec4& start = edge->start;
-    const maths::Vec4 moved{.x = static_cast<float>((static_cast<double>(time) * edge_motion->x) + start.x),
+    const maths::Vec4 moved{.x = static_cast<float>((maths::X87(time) * edge_motion->x) + start.x),
                             .y = (time * edge_motion->y) + start.y,
                             .z = (time * edge_motion->z) + start.z,
                             .w = (time * edge_motion->w) + start.w};
     const maths::Vec4 along = get_minus(edge->end, start);
     auto projected_moved =
-        static_cast<float>(((static_cast<double>(along.z) * moved.z) + (static_cast<double>(along.y) * moved.y)) +
-                           (static_cast<double>(along.x) * moved.x));
+        static_cast<float>(((maths::X87(along.z) * moved.z) + (maths::X87(along.y) * moved.y)) +
+                           (maths::X87(along.x) * moved.x));
     auto far =
-        static_cast<float>((((static_cast<double>(along.z) * along.z) + (static_cast<double>(along.y) * along.y)) +
-                            (static_cast<double>(along.x) * along.x)) +
+        static_cast<float>((((maths::X87(along.z) * along.z) + (maths::X87(along.y) * along.y)) +
+                            (maths::X87(along.x) * along.x)) +
                            projected_moved);
     auto projected_along = static_cast<float>(((along.z * az) + (along.y * ay)) + (along.x * ax));
     if (projected_along < projected_moved) {
@@ -171,8 +172,8 @@ bool swept_sphere_hits_edge(const maths::Seg* edge, const maths::Vec4* edge_moti
     } else if (projected_along > far) {
         core::at(point, 0) = {.x = along.x + moved.x, .y = along.y + moved.y, .z = along.z + moved.z, .w = along.w + moved.w};
     } else {
-        auto fraction = static_cast<float>((static_cast<double>(projected_along) - projected_moved) /
-                                           (static_cast<double>(far) - projected_moved));
+        auto fraction = static_cast<float>((maths::X87(projected_along) - projected_moved) /
+                                           (maths::X87(far) - projected_moved));
         const maths::Vec4 part = fraction * along;
         core::at(point, 0) = {.x = moved.x + part.x, .y = moved.y + part.y, .z = moved.z + part.z, .w = moved.w + part.w};
     }
@@ -194,38 +195,38 @@ bool swept_sphere_hits_corner(const maths::Vec4* corner, const CollSphere* spher
     const float mx = get_difference(corner->x, centre.x);
     const float my = get_difference(corner->y, centre.y);
     const float mz = get_difference(corner->z, centre.z);
-    const double radius = sphere->radius;
-    const double distance2 =
-        ((static_cast<double>(mz) * mz) + (static_cast<double>(mx) * mx)) + (static_cast<double>(my) * my);
+    const maths::X87 radius = sphere->radius;
+    const maths::X87 distance2 =
+        ((maths::X87(mz) * mz) + (maths::X87(mx) * mx)) + (maths::X87(my) * my);
     if (radius * radius > distance2) {
         *hit_distance = 0.0F; // (the corner already inside the sphere)
         return false;
     }
     const float ux = get_difference(motion->x, edge_motion->x);
-    const double uy = static_cast<double>(motion->y) - edge_motion->y;
-    const double uz_exact = static_cast<double>(motion->z) - edge_motion->z;
+    const maths::X87 uy = maths::X87(motion->y) - edge_motion->y;
+    const maths::X87 uz_exact = maths::X87(motion->z) - edge_motion->z;
     auto uz = static_cast<float>(uz_exact);
-    const double towards = ((uz_exact * mz) + (uy * my)) + (static_cast<double>(ux) * mx);
+    const maths::X87 towards = ((uz_exact * mz) + (uy * my)) + (maths::X87(ux) * mx);
     if (towards <= 0.0) {
         return false; // (moving away from the corner)
     }
     const maths::Vec4& cross = *edge_cross;
-    const double k1 = ((static_cast<double>(cross.z) * corner->z) + (static_cast<double>(cross.x) * corner->x)) +
-                      (static_cast<double>(cross.y) * corner->y);
-    const double k2 = ((static_cast<double>(centre.z) * cross.z) + (static_cast<double>(cross.y) * centre.y)) +
-                      (static_cast<double>(cross.x) * centre.x);
-    double k3 = ((uy * cross.y) + (static_cast<double>(uz) * cross.z)) + (static_cast<double>(ux) * cross.x);
+    const maths::X87 k1 = ((maths::X87(cross.z) * corner->z) + (maths::X87(cross.x) * corner->x)) +
+                      (maths::X87(cross.y) * corner->y);
+    const maths::X87 k2 = ((maths::X87(centre.z) * cross.z) + (maths::X87(cross.y) * centre.y)) +
+                      (maths::X87(cross.x) * centre.x);
+    maths::X87 k3 = ((uy * cross.y) + (maths::X87(uz) * cross.z)) + (maths::X87(ux) * cross.x);
     if (k3 == 0.0) {
         k3 = kTiny;
     }
-    const double ratio = (k1 - k2) / k3;
+    const maths::X87 ratio = (k1 - k2) / k3;
     // where the path crosses the edge's plane
-    const double px = (static_cast<double>(ux) * ratio) + centre.x;
-    const double py = static_cast<double>(static_cast<float>(uy * ratio)) + centre.y;
-    const double pz = static_cast<double>(static_cast<float>(static_cast<double>(uz) * ratio)) + centre.z;
+    const maths::X87 px = (maths::X87(ux) * ratio) + centre.x;
+    const maths::X87 py = maths::X87(static_cast<float>(uy * ratio)) + centre.y;
+    const maths::X87 pz = maths::X87(static_cast<float>(maths::X87(uz) * ratio)) + centre.z;
     auto n1 =
-        static_cast<float>(((static_cast<double>(edge->z) * corner->z) + (static_cast<double>(edge->x) * corner->x)) +
-                           (static_cast<double>(edge->y) * corner->y));
+        static_cast<float>(((maths::X87(edge->z) * corner->z) + (maths::X87(edge->x) * corner->x)) +
+                           (maths::X87(edge->y) * corner->y));
     auto n2 = static_cast<float>(((px * edge->x) + (pz * edge->z)) + (py * edge->y));
     maths::Seg line;
     if (!(n2 >= n1)) { // (NaN too)
@@ -270,38 +271,38 @@ bool swept_sphere_hits_triangle(const CollSphere* sphere, const maths::Vec4* v0,
     maths::Vec4 e01 = get_minus(*v1, *v0);
     maths::Vec4 e12 = get_minus(*v2, *v1);
     maths::Vec4 e20 = get_minus(*v0, *v2);
-    const double e2x = static_cast<double>(v2->x) - v0->x;
-    const double e2y = static_cast<double>(v2->y) - v0->y;
-    const double e2z = static_cast<double>(v2->z) - v0->z;
+    const maths::X87 e2x = maths::X87(v2->x) - v0->x;
+    const maths::X87 e2y = maths::X87(v2->y) - v0->y;
+    const maths::X87 e2z = maths::X87(v2->z) - v0->z;
     const float e1x = get_difference(v1->x, v0->x);
     const float e1y = get_difference(v1->y, v0->y);
-    const double e1z = static_cast<double>(v1->z) - v0->z;
+    const maths::X87 e1z = maths::X87(v1->z) - v0->z;
     auto nx = static_cast<float>((e1y * e2z) - (e1z * e2y));
     auto ny = static_cast<float>((e1z * e2x) - (e2z * e1x));
-    const double nz_exact = (e2y * e1x) - (e1y * e2x);
+    const maths::X87 nz_exact = (e2y * e1x) - (e1y * e2x);
     *normal = {.x = nx, .y = ny, .z = static_cast<float>(nz_exact), .w = 0.0F};
-    const double length2 = ((nz_exact * nz_exact) + (static_cast<double>(ny) * ny)) + (static_cast<double>(nx) * nx);
+    const maths::X87 length2 = ((nz_exact * nz_exact) + (maths::X87(ny) * ny)) + (maths::X87(nx) * nx);
     if (length2 <= 0.0) {
         return false;
     }
     const maths::Vec4& plane_normal = *normal;
     auto centre_along = static_cast<float>(
-        ((static_cast<double>(plane_normal.z) * centre.z) + (static_cast<double>(plane_normal.x) * centre.x)) +
-        (static_cast<double>(centre.y) * plane_normal.y));
-    auto reach2 = static_cast<float>(static_cast<double>(sphere->radius) * sphere->radius * length2);
+        ((maths::X87(plane_normal.z) * centre.z) + (maths::X87(plane_normal.x) * centre.x)) +
+        (maths::X87(centre.y) * plane_normal.y));
+    auto reach2 = static_cast<float>(maths::X87(sphere->radius) * sphere->radius * length2);
     auto plane_along = static_cast<float>(
-        ((static_cast<double>(v0->z) * plane_normal.z) + (static_cast<double>(plane_normal.y) * v0->y)) +
-        (static_cast<double>(plane_normal.x) * v0->x));
+        ((maths::X87(v0->z) * plane_normal.z) + (maths::X87(plane_normal.y) * v0->y)) +
+        (maths::X87(plane_normal.x) * v0->x));
     const float distance = centre_along - plane_along;
     const maths::Vec4 zero{.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     // each edge crossed with the (unnormalised) normal: pointing out of the triangle
     auto across = [&](const maths::Vec4& edge_point) {
-        return maths::Vec4{.x = static_cast<float>((static_cast<double>(edge_point.z) * plane_normal.y) -
-                                                   (static_cast<double>(edge_point.y) * plane_normal.z)),
-                           .y = static_cast<float>((static_cast<double>(edge_point.x) * plane_normal.z) -
-                                                   (static_cast<double>(edge_point.z) * plane_normal.x)),
-                           .z = static_cast<float>((static_cast<double>(edge_point.y) * plane_normal.x) -
-                                                   (static_cast<double>(edge_point.x) * plane_normal.y)),
+        return maths::Vec4{.x = static_cast<float>((maths::X87(edge_point.z) * plane_normal.y) -
+                                                   (maths::X87(edge_point.y) * plane_normal.z)),
+                           .y = static_cast<float>((maths::X87(edge_point.x) * plane_normal.z) -
+                                                   (maths::X87(edge_point.z) * plane_normal.x)),
+                           .z = static_cast<float>((maths::X87(edge_point.y) * plane_normal.x) -
+                                                   (maths::X87(edge_point.x) * plane_normal.y)),
                            .w = 0.0F};
     };
     maths::Vec4 c01 = across(e01);
@@ -309,19 +310,19 @@ bool swept_sphere_hits_triangle(const CollSphere* sphere, const maths::Vec4* v0,
     maths::Vec4 c20 = across(e20);
     normal->make_unit();
     // which side of each edge `p` is (inside: at or behind the edge's line)
-    auto inside01 = [&](double along) {
-        return ((static_cast<double>(c01.y) * v0->y) + (static_cast<double>(c01.z) * v0->z)) +
-                   (static_cast<double>(c01.x) * v0->x) <=
+    auto inside01 = [&](maths::X87 along) {
+        return ((maths::X87(c01.y) * v0->y) + (maths::X87(c01.z) * v0->z)) +
+                   (maths::X87(c01.x) * v0->x) <=
                along;
     };
-    auto inside12 = [&](double along) {
-        return ((static_cast<double>(c12.z) * v1->z) + (static_cast<double>(c12.x) * v1->x)) +
-                   (static_cast<double>(c12.y) * v1->y) <=
+    auto inside12 = [&](maths::X87 along) {
+        return ((maths::X87(c12.z) * v1->z) + (maths::X87(c12.x) * v1->x)) +
+                   (maths::X87(c12.y) * v1->y) <=
                along;
     };
-    auto inside20 = [&](double along) {
-        return ((static_cast<double>(c20.x) * v2->x) + (static_cast<double>(c20.z) * v2->z)) +
-                   (static_cast<double>(c20.y) * v2->y) <=
+    auto inside20 = [&](maths::X87 along) {
+        return ((maths::X87(c20.x) * v2->x) + (maths::X87(c20.z) * v2->z)) +
+                   (maths::X87(c20.y) * v2->y) <=
                along;
     };
     auto edge = [&](const maths::Vec4& a, const maths::Vec4& b) {
@@ -341,14 +342,14 @@ bool swept_sphere_hits_triangle(const CollSphere* sphere, const maths::Vec4* v0,
                                         point, normal);
     };
 
-    if (!(static_cast<double>(distance) * distance <= reach2) && distance == distance && reach2 == reach2) {
+    if (!(maths::X87(distance) * distance <= reach2) && distance == distance && reach2 == reach2) {
         // apart from the plane: by where the centre lies
-        const bool in01 = inside01(((static_cast<double>(c01.z) * centre.z) + (static_cast<double>(c01.x) * centre.x)) +
-                                   (static_cast<double>(c01.y) * centre.y));
-        const bool in12 = inside12(((static_cast<double>(c12.z) * centre.z) + (static_cast<double>(c12.x) * centre.x)) +
-                                   (static_cast<double>(c12.y) * centre.y));
-        const bool in20 = inside20(((static_cast<double>(c20.z) * centre.z) + (static_cast<double>(c20.x) * centre.x)) +
-                                   (static_cast<double>(c20.y) * centre.y));
+        const bool in01 = inside01(((maths::X87(c01.z) * centre.z) + (maths::X87(c01.x) * centre.x)) +
+                                   (maths::X87(c01.y) * centre.y));
+        const bool in12 = inside12(((maths::X87(c12.z) * centre.z) + (maths::X87(c12.x) * centre.x)) +
+                                   (maths::X87(c12.y) * centre.y));
+        const bool in20 = inside20(((maths::X87(c20.z) * centre.z) + (maths::X87(c20.x) * centre.x)) +
+                                   (maths::X87(c20.y) * centre.y));
         if (in01 && in12 && in20) {
             float edge_param = 0.0F;
             float u = 0.0F;
@@ -382,27 +383,27 @@ bool swept_sphere_hits_triangle(const CollSphere* sphere, const maths::Vec4* v0,
     // within reach of the plane: where the sphere's front meets it along the move
     const maths::Vec4 move{.x = motion->x, .y = motion->y, .z = motion->z, .w = get_difference(motion->w, 1.0F)};
     const bool above = centre_along > plane_along;
-    const double approach =
-        ((static_cast<double>(move.x) * plane_normal.x) + (static_cast<double>(move.z) * plane_normal.z)) +
-        (static_cast<double>(move.y) * plane_normal.y);
+    const maths::X87 approach =
+        ((maths::X87(move.x) * plane_normal.x) + (maths::X87(move.z) * plane_normal.z)) +
+        (maths::X87(move.y) * plane_normal.y);
     if (above ? !(approach < 0.0) && approach == approach : !(approach > 0.0) && approach == approach) {
         return false;
     }
     const maths::Vec4 front = centre - sphere->radius * *normal;
-    const double plane_at =
-        ((static_cast<double>(v0->z) * plane_normal.z) + (static_cast<double>(plane_normal.y) * v0->y)) +
-        (static_cast<double>(plane_normal.x) * v0->x);
-    const double front_at =
-        ((static_cast<double>(front.x) * plane_normal.x) + (static_cast<double>(front.z) * plane_normal.z)) +
-        (static_cast<double>(front.y) * plane_normal.y);
+    const maths::X87 plane_at =
+        ((maths::X87(v0->z) * plane_normal.z) + (maths::X87(plane_normal.y) * v0->y)) +
+        (maths::X87(plane_normal.x) * v0->x);
+    const maths::X87 front_at =
+        ((maths::X87(front.x) * plane_normal.x) + (maths::X87(front.z) * plane_normal.z)) +
+        (maths::X87(front.y) * plane_normal.y);
     auto time = static_cast<float>((plane_at - front_at) / static_cast<float>(approach));
-    maths::Vec4 meet{.x = static_cast<float>((static_cast<double>(move.x) * time) + front.x),
+    maths::Vec4 meet{.x = static_cast<float>((maths::X87(move.x) * time) + front.x),
                      .y = (move.y * time) + front.y,
                      .z = (move.z * time) + front.z,
                      .w = (move.w * time) + front.w};
     auto along_of = [&](const maths::Vec4& cr) {
-        return ((static_cast<double>(meet.z) * cr.z) + (static_cast<double>(meet.y) * cr.y)) +
-               (static_cast<double>(meet.x) * cr.x);
+        return ((maths::X87(meet.z) * cr.z) + (maths::X87(meet.y) * cr.y)) +
+               (maths::X87(meet.x) * cr.x);
     };
     const bool in01 = inside01(along_of(c01));
     const bool in12 = inside12(along_of(c12));
@@ -448,51 +449,51 @@ bool sphere_hits_triangle(const CollSphere* sphere, const maths::Vec4* v0, const
 {
     auto* const point = contact.point;
     auto* const normal = contact.normal;
-    const double e2x = static_cast<double>(v2->x) - v0->x;
-    const double e2y = static_cast<double>(v2->y) - v0->y;
-    const double e2z = static_cast<double>(v2->z) - v0->z;
+    const maths::X87 e2x = maths::X87(v2->x) - v0->x;
+    const maths::X87 e2y = maths::X87(v2->y) - v0->y;
+    const maths::X87 e2z = maths::X87(v2->z) - v0->z;
     const float e1x = get_difference(v1->x, v0->x);
     const float e1y = get_difference(v1->y, v0->y);
-    const double e1z = static_cast<double>(v1->z) - v0->z;
+    const maths::X87 e1z = maths::X87(v1->z) - v0->z;
     auto nx = static_cast<float>((e1y * e2z) - (e1z * e2y));
     auto ny = static_cast<float>((e1z * e2x) - (e2z * e1x));
-    const double nz_exact = (e2y * e1x) - (e1y * e2x);
+    const maths::X87 nz_exact = (e2y * e1x) - (e1y * e2x);
     *normal = {.x = nx, .y = ny, .z = static_cast<float>(nz_exact), .w = 0.0F};
-    if (((nz_exact * nz_exact) + (static_cast<double>(ny) * ny)) + (static_cast<double>(nx) * nx) <= 0.0) {
+    if (((nz_exact * nz_exact) + (maths::X87(ny) * ny)) + (maths::X87(nx) * nx) <= 0.0) {
         return false;
     }
     const maths::Vec4& sphere_centre = sphere->centre;
-    const double dx = static_cast<double>(v0->x) - sphere_centre.x;
-    const double dy = static_cast<double>(v0->y) - sphere_centre.y;
-    const double dz = static_cast<double>(v0->z) - sphere_centre.z;
+    const maths::X87 dx = maths::X87(v0->x) - sphere_centre.x;
+    const maths::X87 dy = maths::X87(v0->y) - sphere_centre.y;
+    const maths::X87 dz = maths::X87(v0->z) - sphere_centre.z;
     if (((dy * normal->y) + (dx * normal->x)) + (dz * normal->z) >= 0.0) {
         return false; // (behind the face)
     }
     normal->make_unit();
     float edge_param = 0.0F;
     float u = 0.0F;
-    const double distance2 =
+    const maths::X87 distance2 =
         point_triangle_distance_squared(sphere_centre, *v0, *v1, *v2, {.out = &edge_param, .t_out_ = &u});
     // v0 + s (v1 - v0) + u (v2 - v0), rounded as the original
-    const double f2x = static_cast<double>(v2->x) - v0->x;
-    const double f2y = static_cast<double>(v2->y) - v0->y;
+    const maths::X87 f2x = maths::X87(v2->x) - v0->x;
+    const maths::X87 f2y = maths::X87(v2->y) - v0->y;
     const float f2z = get_difference(v2->z, v0->z);
     const float f2w = get_difference(v2->w, v0->w);
     auto g2x = static_cast<float>(f2x * u);
-    const double g2y = f2y * u;
+    const maths::X87 g2y = f2y * u;
     const float g2z = f2z * u;
     const float g2w = f2w * u;
-    const double f1x = static_cast<double>(v1->x) - v0->x;
-    const double f1y = static_cast<double>(v1->y) - v0->y;
+    const maths::X87 f1x = maths::X87(v1->x) - v0->x;
+    const maths::X87 f1y = maths::X87(v1->y) - v0->y;
     const float f1z = get_difference(v1->z, v0->z);
     const float f1w = get_difference(v1->w, v0->w);
     auto g1x = static_cast<float>(f1x * edge_param);
-    const double g1y = f1y * edge_param;
-    const double g1z = static_cast<double>(f1z) * edge_param;
+    const maths::X87 g1y = f1y * edge_param;
+    const maths::X87 g1z = maths::X87(f1z) * edge_param;
     const float g1w = f1w * edge_param;
     const maths::Vec4 base{.x = g1x + v0->x, .y = static_cast<float>(g1y + v0->y), .z = static_cast<float>(g1z + v0->z), .w = g1w + v0->w};
     *point = {.x = base.x + g2x, .y = static_cast<float>(g2y + base.y), .z = base.z + g2z, .w = base.w + g2w};
-    const double radius = sphere->radius;
+    const maths::X87 radius = sphere->radius;
     return distance2 <= radius * radius;
 }
 
@@ -560,8 +561,8 @@ bool collide_sphere_with_statics(const CollSphere* sphere, SphereHits* hits, Hit
     if (hits->sweep != 0.0F) {
         const maths::Vec4& sweep_direction = hits->direction;
         const float sweep = hits->sweep;
-        const double moved_x = (static_cast<double>(sweep) * sweep_direction.x) + sphere_centre.x;
-        const double moved_y = static_cast<double>(sweep * sweep_direction.y) + sphere_centre.y;
+        const maths::X87 moved_x = (maths::X87(sweep) * sweep_direction.x) + sphere_centre.x;
+        const maths::X87 moved_y = maths::X87(sweep * sweep_direction.y) + sphere_centre.y;
         const float moved_z = (sweep * sweep_direction.z) + sphere_centre.z;
         const float moved_w = (sweep * sweep_direction.w) + sphere_centre.w;
         box.append_spot({.x = static_cast<float>(moved_x + low),

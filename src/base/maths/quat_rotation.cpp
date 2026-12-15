@@ -2,6 +2,7 @@
 // 0x00420A50-0x00420B4A, 0x00421440-0x00421484, 0x0042E1F0 and 0x0042E310. The x87 roundings are kept: values the
 // original stores are rounded to float, the ones it keeps on the FPU stack are worked in double.
 
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 
 #include <array>
@@ -13,45 +14,45 @@
 namespace maths {
 
 namespace {
-constexpr double kHalfAngleScale = 0.5; // the quaternion's components are half-angle values
+constexpr maths::X87 kHalfAngleScale = 0.5; // the quaternion's components are half-angle values
 
 // The matrix's element at row `r`, column `c`.
-double get_at(const Mat4& matrix, int row_index, int column) { return core::at(matrix.row, row_index)[column]; }
+maths::X87 get_at(const Mat4& matrix, int row_index, int column) { return core::at(matrix.row, row_index)[column]; }
 
 } // namespace
 
 // 0x00420AC0
 QuatRotation* QuatRotation::init_from_axis_angle(const Vec4& axis, float angle)
 {
-    const double ax = axis.x;
-    const double ay = axis.y;
-    const double az = axis.z;
-    auto length = static_cast<float>(std::sqrt((ax * ax) + (ay * ay) + (az * az)));
-    const double half = static_cast<double>(angle) * 0.5;
-    const double inverse = length > 0.0F ? 1.0 / length : 0.0;
-    auto sin_half = static_cast<float>(std::sin(half) * inverse);
+    const maths::X87 ax = axis.x;
+    const maths::X87 ay = axis.y;
+    const maths::X87 az = axis.z;
+    auto length = static_cast<float>(maths::x87fn::sqrt((ax * ax) + (ay * ay) + (az * az)));
+    const maths::X87 half = maths::X87(angle) * 0.5;
+    const maths::X87 inverse = length > 0.0F ? 1.0 / length : 0.0;
+    auto sin_half = static_cast<float>(maths::x87fn::sin(half) * inverse);
     z = sin_half * axis.z;
     y = sin_half * axis.y;
     x = sin_half * axis.x;
-    w = static_cast<float>(std::cos(half));
+    w = static_cast<float>(maths::x87fn::cos(half));
     return this;
 }
 
 // 0x00420140
 QuatRotation& QuatRotation::operator*=(const QuatRotation& other)
 {
-    const double ax = x;
-    const double ay = y;
-    const double az = z;
-    const double aw = w;
-    const double bx = other.x;
-    const double by = other.y;
-    const double bz = other.z;
-    const double bw = other.w;
-    const double cross0 = (bz * ay) - (by * az);
+    const maths::X87 ax = x;
+    const maths::X87 ay = y;
+    const maths::X87 az = z;
+    const maths::X87 aw = w;
+    const maths::X87 bx = other.x;
+    const maths::X87 by = other.y;
+    const maths::X87 bz = other.z;
+    const maths::X87 bw = other.w;
+    const maths::X87 cross0 = (bz * ay) - (by * az);
     auto cross1 = static_cast<float>((az * bx) - (bz * ax));
     auto cross2 = static_cast<float>((by * ax) - (bx * ay));
-    auto sum0 = static_cast<float>(static_cast<double>(static_cast<float>(bx * aw)) + (ax * bw));
+    auto sum0 = static_cast<float>(maths::X87(static_cast<float>(bx * aw)) + (ax * bw));
     const float sum1 = static_cast<float>(by * aw) + static_cast<float>(ay * bw);
     const float sum2 = static_cast<float>(bz * aw) + static_cast<float>(az * bw);
     x = static_cast<float>(cross0 + sum0);
@@ -76,9 +77,9 @@ Vec4* QuatRotation::spin_by(Vec4* out, const Vec4& v) const
 // 0x00420A50
 Vec4& Vec4::rotate_about_x(float angle)
 {
-    const double sine = std::sin(static_cast<double>(angle));
-    const double cosine = std::cos(static_cast<double>(angle));
-    const double old_y = y;
+    const maths::X87 sine = maths::x87fn::sin(maths::X87(angle));
+    const maths::X87 cosine = maths::x87fn::cos(maths::X87(angle));
+    const maths::X87 old_y = y;
     y = static_cast<float>((cosine * y) - (sine * z));
     z = static_cast<float>((cosine * z) + (old_y * sine));
     return *this;
@@ -87,9 +88,9 @@ Vec4& Vec4::rotate_about_x(float angle)
 // 0x00420A90
 Vec4& Vec4::rotate_about_y(float angle)
 {
-    const double sine = std::sin(static_cast<double>(angle));
-    const double cosine = std::cos(static_cast<double>(angle));
-    const double old_x = x;
+    const maths::X87 sine = maths::x87fn::sin(maths::X87(angle));
+    const maths::X87 cosine = maths::x87fn::cos(maths::X87(angle));
+    const maths::X87 old_x = x;
     x = static_cast<float>((sine * z) + (cosine * x));
     z = static_cast<float>(-(old_x * sine) + (cosine * z));
     return *this;
@@ -108,9 +109,9 @@ Vec4& Vec4::rotate_about_axis(const Vec4& axis, float angle)
 // 0x0042E1F0 (the x87 sums in double; the first branch's 0.5 / s is stored as a float, the second's isn't)
 QuatRotation* QuatRotation::from_matrix(const Mat4& matrix)
 {
-    const double trace = (get_at(matrix, 1, 1) + get_at(matrix, 0, 0)) + get_at(matrix, 2, 2);
+    const maths::X87 trace = (get_at(matrix, 1, 1) + get_at(matrix, 0, 0)) + get_at(matrix, 2, 2);
     if (trace > 0.0) {
-        const double root = std::sqrt(trace + 1.0);
+        const maths::X87 root = maths::x87fn::sqrt(trace + 1.0);
         w = static_cast<float>(kHalfAngleScale * root);
         const auto factor = static_cast<float>(0.5 / root);
         x = static_cast<float>((get_at(matrix, 2, 1) - get_at(matrix, 1, 2)) * factor);
@@ -125,12 +126,12 @@ QuatRotation* QuatRotation::from_matrix(const Mat4& matrix)
     }
     const int next = (largest + 1) % 3;
     const int after_next = (next + 1) % 3;
-    const double root = std::sqrt(
+    const maths::X87 root = maths::x87fn::sqrt(
         (get_at(matrix, largest, largest) - (get_at(matrix, after_next, after_next) + get_at(matrix, next, next))) +
         1.0);
     const std::array<float*, 3> components = {{&x, &y, &z}};
     *core::at(components, largest) = static_cast<float>(kHalfAngleScale * root);
-    const double factor = 0.5 / root;
+    const maths::X87 factor = 0.5 / root;
     *core::at(components, next) =
         static_cast<float>((get_at(matrix, next, largest) + get_at(matrix, largest, next)) * factor);
     *core::at(components, after_next) =
@@ -142,13 +143,13 @@ QuatRotation* QuatRotation::from_matrix(const Mat4& matrix)
 // 0x0042E310
 QuatRotation* QuatRotation::make_unit(float length)
 {
-    const double current =
-        std::sqrt((((static_cast<double>(x) * x) + (static_cast<double>(y) * y)) + (static_cast<double>(z) * z)) +
-                  (static_cast<double>(w) * w));
+    const maths::X87 current =
+        maths::x87fn::sqrt((((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z)) +
+                  (maths::X87(w) * w));
     if (!(current > 0.0)) {
         return this;
     }
-    const double scale = length / current;
+    const maths::X87 scale = length / current;
     x = static_cast<float>(scale * x);
     y = static_cast<float>(scale * y);
     z = static_cast<float>(scale * z);

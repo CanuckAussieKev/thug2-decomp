@@ -1,5 +1,6 @@
 // Pieces of the skater object, 0x0057FE30-0x00580BD8. See rider.h.
 
+#include "base/maths/x87.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_rig.h"
 #include "game/rider/career_physics.h"
@@ -128,7 +129,7 @@ constexpr int kGoalStatusCount = 0x46;
 constexpr float kOutOfGameStat = 10.0F; // the stat of a player not in the game (net games)
 constexpr float kCarryingFlagStat = 6.0F;
 constexpr float kCheatStat = 15.0F;
-constexpr double kSpecialStatBonus = 3.0;          // added to a stat while the special is on
+constexpr maths::X87 kSpecialStatBonus = 3.0;          // added to a stat while the special is on
 constexpr float kStatToFraction = 0.1F;            // stats count in tenths
 constexpr int kMaxRestartTries = 20;
 constexpr int kRestartCandidates = 8;
@@ -607,17 +608,17 @@ float Rider::get_scaled_value(script::Struct* params)
     script::Pair switch_range;
     params->fetch_pair(0U, &range, false);
     int stat_index = 0;
-    const double stat = params->fetch_int_value(0U, &stat_index, 0) ? fetch_tally(stat_index) : 10.0F;
+    const maths::X87 stat = params->fetch_int_value(0U, &stat_index, 0) ? fetch_tally(stat_index) : 10.0F;
     const float low = range.x();
     const float high = range.y();
-    auto result = static_cast<float>(((static_cast<double>(high) - low) * stat * kStatToFraction) + low);
+    auto result = static_cast<float>(((maths::X87(high) - low) * stat * kStatToFraction) + low);
     // Riding switch: times the switch pair, by the switch stat (0-1).
     const bool goofy = core::down_cast<Rider>(core_physics_->entity())->traits_.goofy();
     const uint8_t flipped = core_physics_->state()->flag(PoseFlag::kFlipped).on;
     const bool riding = goofy ? flipped != 0 : flipped == 0;
     if (riding && params->fetch_pair(kSwitch, &switch_range, false)) {
-        const double switch_stat = fetch_tally(6);
-        double scale = ((static_cast<double>(switch_range.y()) - switch_range.x()) * switch_stat * kStatToFraction) +
+        const maths::X87 switch_stat = fetch_tally(6);
+        maths::X87 scale = ((maths::X87(switch_range.y()) - switch_range.x()) * switch_stat * kStatToFraction) +
                        switch_range.x();
         if (scale < 0.0) {
             scale = 0.0;
@@ -636,9 +637,9 @@ float Rider::get_scaled_value(script::Struct* params)
         script::Pair diff;
         if (params->fetch_pair(kDiff, &diff, false)) {
             if (difficulty == 0) {
-                result = static_cast<float>(static_cast<double>(diff.x()) * result);
+                result = static_cast<float>(maths::X87(diff.x()) * result);
             } else if (difficulty == 2) {
-                result = static_cast<float>(static_cast<double>(diff.y()) * result);
+                result = static_cast<float>(maths::X87(diff.y()) * result);
             }
         }
     }
@@ -758,18 +759,18 @@ void Rider::update_shadow_light()
         void* lights = core::down_cast<MeshInstanceModule>(fetch_module(kModelModuleName))->mesh_instance()->lights_ptr().get();
         if (lights) {
             const maths::Vec4& aim = *static_cast<render::ModelLights*>(lights)->read_light_aim(0);
-            const double x = aim.x * -1.0;
-            const double y = aim.y * -1.0;
-            const double z = aim.z * -1.0;
-            const double w = aim.w * -1.0;
+            const maths::X87 x = aim.x * -1.0;
+            const maths::X87 y = aim.y * -1.0;
+            const maths::X87 z = aim.z * -1.0;
+            const maths::X87 w = aim.w * -1.0;
             light.x = static_cast<float>(x);
             light.y = static_cast<float>(y);
             const auto z_stored = static_cast<float>(z); // (the original reads z back as stored)
             light.z = z_stored;
             light.w = static_cast<float>(w);
             if (y > -kLightMinDrop) {
-                const double flat = (static_cast<double>(z_stored) * z_stored) + (x * x);
-                const double scale = flat > 0.0 ? std::sqrt(0.5775F / flat) : 0.0;
+                const maths::X87 flat = (maths::X87(z_stored) * z_stored) + (x * x);
+                const maths::X87 scale = flat > 0.0 ? maths::x87fn::sqrt(0.5775F / flat) : 0.0;
                 light.y = -kLightMinDrop;
                 light.x = static_cast<float>(x * scale);
                 light.z = static_cast<float>(z_stored * scale);
@@ -1413,10 +1414,10 @@ void Rider::launch_projectile()
     float heading_z = core::at(basis_frame().row, 2).z;
     float best = kNoHitDistance;
     const GameEntity* target = nullptr;
-    const double length =
-        std::sqrt((static_cast<double>(heading_z) * heading_z) + (static_cast<double>(heading_x) * heading_x));
+    const maths::X87 length =
+        maths::x87fn::sqrt((maths::X87(heading_z) * heading_z) + (maths::X87(heading_x) * heading_x));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const maths::X87 inverse = 1.0 / length;
         heading_x = static_cast<float>(heading_x * inverse);
         heading_y = static_cast<float>(0.0 * inverse);
         heading_z = static_cast<float>(heading_z * inverse);
@@ -1432,10 +1433,10 @@ void Rider::launch_projectile()
     maths::Vec4 rotated;
     core::down_cast<BoneRigModule>(fetch_module(kSkeleton2))->get_local_bone_position(wrist, &bone);
     const maths::Vec4* turned = &basis_frame().rotate_vector(rotated, bone);
-    const maths::Vec4 origin = {.x = static_cast<float>(static_cast<double>(turned->x) + at_point().x),
-                                .y = static_cast<float>(static_cast<double>(turned->y) + at_point().y),
-                                .z = static_cast<float>(static_cast<double>(turned->z) + at_point().z),
-                                .w = static_cast<float>(static_cast<double>(turned->w) + at_point().w)};
+    const maths::Vec4 origin = {.x = static_cast<float>(maths::X87(turned->x) + at_point().x),
+                                .y = static_cast<float>(maths::X87(turned->y) + at_point().y),
+                                .z = static_cast<float>(maths::X87(turned->z) + at_point().z),
+                                .w = static_cast<float>(maths::X87(turned->w) + at_point().w)};
     // The nearest projectile target (projectileproximity) ahead within the targeting distance and angle; a ped
     // that's been shot is left out, and a ped is aimed at a bone it chooses.
     float to_target_x = 0.0F;
@@ -1456,27 +1457,27 @@ void Rider::launch_projectile()
                 continue;
             }
         }
-        const double dz = static_cast<double>(object->at_point().z) - origin.z;
-        const double dy = static_cast<double>(object->at_point().y) - origin.y;
-        const double dx = static_cast<double>(object->at_point().x) - origin.x;
-        auto distance = static_cast<float>(std::sqrt((dx * dx) + (dy * dy) + (dz * dz)));
+        const maths::X87 dz = maths::X87(object->at_point().z) - origin.z;
+        const maths::X87 dy = maths::X87(object->at_point().y) - origin.y;
+        const maths::X87 dx = maths::X87(object->at_point().x) - origin.x;
+        auto distance = static_cast<float>(maths::x87fn::sqrt((dx * dx) + (dy * dy) + (dz * dz)));
         auto to_z = static_cast<float>(dz);
         auto to_x = static_cast<float>(dx);
-        double to_y = 0.0;
+        maths::X87 to_y = 0.0;
         auto flat =
-            static_cast<float>(std::sqrt((static_cast<double>(to_x) * to_x) + (static_cast<double>(to_z) * to_z)));
+            static_cast<float>(maths::x87fn::sqrt((maths::X87(to_x) * to_x) + (maths::X87(to_z) * to_z)));
         if (flat > 0.0F) {
             auto inverse = static_cast<float>(1.0 / flat);
-            to_x = static_cast<float>(static_cast<double>(to_x) * inverse);
-            to_y = static_cast<double>(inverse) * 0.0;
-            to_z = static_cast<float>(static_cast<double>(to_z) * inverse);
+            to_x = static_cast<float>(maths::X87(to_x) * inverse);
+            to_y = maths::X87(inverse) * 0.0;
+            to_z = static_cast<float>(maths::X87(to_z) * inverse);
         }
-        auto dot = static_cast<float>((static_cast<double>(to_z) * heading_z) + (to_y * heading_y) +
-                                      (static_cast<double>(to_x) * heading_x));
+        auto dot = static_cast<float>((maths::X87(to_z) * heading_z) + (to_y * heading_y) +
+                                      (maths::X87(to_x) * heading_x));
         if (!(script::fetch_float(kPhysicsProjectileTargetingDist) > distance)) { // Physics_Projectile_Targeting_Dist
             continue;
         }
-        const double cone = std::cos(script::fetch_float(0x195A7DBA) * static_cast<double>(0.017453292F)); // ..._Angle
+        const maths::X87 cone = maths::x87fn::cos(script::fetch_float(0x195A7DBA) * maths::X87(0.017453292F)); // ..._Angle
         if (!(cone < dot)) {
             continue;
         }
@@ -1496,10 +1497,10 @@ void Rider::launch_projectile()
             maths::Vec4 turned_at;
             object->basis_frame().rotate_vector(turned_at, at);
             at = turned_at;
-            aim = {.x = static_cast<float>(static_cast<double>(at.x) + object->at_point().x),
-                   .y = static_cast<float>(static_cast<double>(at.y) + object->at_point().y),
-                   .z = static_cast<float>(static_cast<double>(at.z) + object->at_point().z),
-                   .w = static_cast<float>(static_cast<double>(at.w) + object->at_point().w)};
+            aim = {.x = static_cast<float>(maths::X87(at.x) + object->at_point().x),
+                   .y = static_cast<float>(maths::X87(at.y) + object->at_point().y),
+                   .z = static_cast<float>(maths::X87(at.z) + object->at_point().z),
+                   .w = static_cast<float>(maths::X87(at.w) + object->at_point().w)};
         } else {
             aim = object->at_point();
         }

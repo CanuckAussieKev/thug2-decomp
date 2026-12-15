@@ -5,6 +5,7 @@
 // composite object hit held by a smart pointer. (Other code still calls these through their addresses: park_floor,
 // rail_manager, camera_util, editor_camera, avoid, composite, level_editor.)
 
+#include "base/maths/x87.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -77,7 +78,7 @@ public:
     // 0x004174A0: the hit face's per-vertex bytes (its geometry's, / 255) blended at the hit point: along the line
     // from the first corner through the point to the opposite edge, the edge's two blended by where it's met. 0.5
     // without a hit. Returned unrounded, as the original leaves it in ST0. (What the bytes are isn't known yet.)
-    [[nodiscard]] double get_hit_vertex_value() const;
+    [[nodiscard]] maths::X87 get_hit_vertex_value() const;
     // 0x00417150: the line drawn in colour (r, g, b) - compiled out of this build.
     void debug_draw(uint32_t red, uint32_t green, uint32_t b, int frames);
 

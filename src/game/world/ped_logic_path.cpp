@@ -225,7 +225,7 @@ uint32_t PedestrianBrainModule::choose_among_links(int count, bool from_stop) co
                                       .y = next_node_pos_.y - link_pos.y,
                                       .z = next_node_pos_.z - link_pos.z,
                                       .w = next_node_pos_.w - link_pos.w};
-        double angle = maths::read_turn_angle(incoming, outgoing);
+        auto angle = static_cast<double>(maths::read_turn_angle(incoming, outgoing));
         if (angle > kFullTurnDegrees) {
             angle -= static_cast<double>(truncate(angle * kInverseFullTurn)) * kFullTurnDegrees;
         }

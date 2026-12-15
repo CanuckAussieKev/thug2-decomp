@@ -139,7 +139,7 @@ void broadcast_event(ScriptList* list, Signal& event, float radius)
         if (!object || !has_position(object)) {
             return true;
         }
-        const double distance = maths::get_distance_squared(source_position, get_position(object));
+        const auto distance = static_cast<double>(maths::get_distance_squared(source_position, get_position(object)));
         return static_cast<double>(radius) * radius > distance;
     };
     int count = 0;

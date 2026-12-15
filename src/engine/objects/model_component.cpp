@@ -328,7 +328,7 @@ void MeshInstanceModule::apply_brightness(render::ProbeRay* feeler, bool lerp, f
         return;
     }
     void* lights = model_lights(mesh_instance_.get());
-    const double value = feeler->get_hit_vertex_value();
+    const auto value = static_cast<double>(feeler->get_hit_vertex_value());
     if (!lights) {
         set_global_brightness(static_cast<float>(value));
         return;
