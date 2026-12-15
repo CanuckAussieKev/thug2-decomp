@@ -140,3 +140,125 @@ Pictures are in out\careerplay\shots.
 - tools/pipeline (thug2-content-pipeline), branch careerplay: bb414df.
 - out\repos\thug2-thps4-level-converter, branch careerplay: 4541d54. These are item 2's facts; no pins were moved.
 - Decomp worktree, branch careerplay: the submodule pointer and this record (see git log).
+
+---
+
+# Round CAREERPLAY2 - the career CAS's own Secret Gear / Board Options, the shop rows' Clothes / Decks
+
+## Item 1: do today's CAS categories crash? Yes, both
+Main's build at the start of the round (hc-x64, round-heapcrash) in THUG2-2, THPS4 career, Clothes and Gear:
+- SECRET GEAR crashed: thug2-decomp-crash-2026-12-15_11-35-53.txt. The cause is the shop row's Clothes crash: a sprite
+  with no window, ImageWidget::change_traits (sprite_element.cpp:234) via cfunc_create_screen_element.
+- BOARD OPTIONS crashed: _11-36-28.txt. The cause is the shop row's Decks crash: `nodes: no node named 0x1681738E`
+  (TRG_Deck_Main), then Struct::read_hash_value on a null node in commands::node_command.
+The logs are in C:\Games\THUG2-2. The shop rows only exposed the bug: the CAS's own categories hit it too.
+
+## The mechanism
+The career's CAS is THUG2's screen with THPS4's categories in it. A THPS4 page ran without the screen THPS4 built it in.
+- THPS4's pages build in its Create-a-Skater frame. skateshop.qb create_edit_skater_menu builds edit_skater_anchor,
+  edit_skater_anchor_top, the top bar (select_skater_mainbar...) and then calls its main page
+  (edit_skater_create_main_menu). A page then replaces the main page's block: edit_skater_create_menu_block destroys
+  and rebuilds edit_skater_anchor_middle, and edit_skater_menu_create_tab places the tab on select_skater_mainbar.
+- THUG2's screen has none of those elements. The Secret Gear page's sprites had no parent window, and the engine read
+  through null.
+- The deck page addresses THPS4's skate-shop objects (TRG_Deck_Main / MainTrucks / MainJets, the small decks
+  TRG_Deck_01..10). They are not in the front end. The engine read a null node.
+
+## The class (out\careerplay2\class_audit.py over THPS4's scripts; output in class_audit.txt)
+- Of the 39 scripts the CAS set brings or names: 6 build on the frame's elements (create_edit_skater_menu,
+  edit_skater_create_menu_block, edit_skater_menu_create_tab, edit_skater_create_scrolling_menu,
+  edit_skater_create_secret_gear_menu, edit_skater_info_menu). 7 address the skate shop's objects (the boardshop
+  pages: TRG_Deck_Main / MainTrucks / MainJets and the small decks; secret_bought: TRG_SS_SkaterChoosing).
+- All six frame pages now run in THPS4's frame (below). The object ones no longer crash, but the objects aren't there
+  (see "Question for the user").
+- Engine readers of "no parent window": 2. The sprite crashed; the text element was already guarded
+  (LabelWidget::set_viewports). Node commands reading a missing node: 7 (create, hide, alive, terrain, colour, shatter,
+  node_command). All are guarded now.
+
+## The fix
+Engine (decomp worktree):
+- ImageWidget::change_traits: a sprite whose parent doesn't exist keeps its pane and is drawn nowhere.
+  UiWidget::change_traits logs `screen element: ERROR - its parent <name> (<id>) doesn't exist`.
+- node_object_cfuncs.cpp: every node command on a missing node does nothing. fetch_vertex logs the name, and
+  SetObjectColor logs a missing object.
+- ts_bridge.cpp fingerprint: a cell of a kind that holds a pointer (a script's code, a C function) is now mixed by its
+  whole bits. x64 word() had aborted the game on Secret Gear's rows (gsl Expects, cell.h:59). This was a second crash
+  that the first fix uncovered.
+
+Pipeline (menu_level, by rule - nothing named by object or level):
+- career_cas.ts casScreen: the source's CAS screen is the one script that calls the rig's main page as a statement
+  (THPS4: create_edit_skater_menu). It is brought as `thps4_cas_screen`, and its main-page call becomes
+  `thps4_cas_frame_page`, which runs the page asked for.
+- A category whose page is its game's (THUG2 has no script of that name: Secret Gear, Board Options) opens through
+  `thps4_cas_open` with page / page_params. thps4_cas_open unfocuses THUG2's category bar, then runs the screen. The
+  bar was still focused and took the page's buttons. It stays up because the CAS skater and camera belong to it, and
+  the new front end reads it.
+- A brought call of THPS4's CAS screen (launch_secret_gear: skateshop_create_cas_menu) enters `thps4_cas_enter`. That
+  makes the career's CAS ready only when it isn't already up. THPS4's script loaded no skater except from its main
+  menu, and Secret Gear's buy calls it again from inside the CAS.
+- THPS4's career commands and the set's screen renames are renamed in the source data before the translator reads it.
+  This covers statements, bracketed conditions and values, but not a script's own name. CAREER_COMMANDS lists them
+  (facts, mirroring the converter's thps4_cash.ts / thps4_points.ts): GoalManager_GetCash / SpendCash ->
+  PortedCareer_GetCash / SpendCash; Get / Set / UnSetGlobalFlag -> PortedCareer_GetFlag / SetFlag / UnSetFlag.
+  - Before this, secret_bought lost `SetGlobalFlag flag=$flag`, because the core's LEFT_OUT drops it from level
+    scripts. `if NOT ( GetGlobalFlag ... )` read THUG2's flags, and a page's way back
+    (`pad_back_script = edit_skater_create_main_menu`) named a script that doesn't exist.
+- menuRowScripts follows every `<key>=<script>` value, not only pad_*_script keys. THPS4's deck page sets
+  `buy_deck_script=boardshop_buy_deck` and runs it later: the deck buy was left out. This brought 11 more THPS4
+  scripts, including the buy / not-enough-money dialogs, focus scripts and the small-deck spins.
+- The shop rows' wiring from round CAREERPLAY is back: opens, the shop's global in_secrets_menu, to_secrets, and
+  ported_career_shop_open. ported_career_cas_open is split into ported_career_cas_prepare + the screen.
+
+## Question for the user (not decided): the deck page's 3D shop objects
+THPS4's deck / griptape / wheel pages show the board on TRG_Deck_Main and the small decks in the skate shop. THPS4 had
+no CAS outside the shop: its Create-a-Skater and its boardshop ran only in the skate shop level. In the port they run in
+THUG2's front end, so the 3D board isn't there. The pages work and buy, and the missing objects are logged
+(`nodes: no node named 0x1681738E...`, `ts: ... object not found`).
+- A (recommended, as the original): the THPS4 career's menu, CAS and shop run in its own skate shop level
+  (thps4_skateshop), the way THPS4's front end did. This is a bigger change: the career's front end becomes a level.
+- B: the pages stay in THUG2's front end, and the new front end draws each deck's picture (deck_graphic's texture)
+  beside the list.
+Also found: the converter leaves TRG_Deck_Main / MainTrucks / MainJets / Low out of thps4_skateshop. thps4_scripts.ts's
+second pass drops "made objects not there at the start that no brought script creates", and it doesn't see the CAS
+set's brought scripts. TRG_Deck_01..10 are kept, but as ghost objects with their model forced to "none". Option A
+needs both kept: a port drop, for the register.
+
+## Checks
+- Pipeline (tools/pipeline): menu_level career_cas / career_menu / ported_careers tests pass, 64 (new tests: casScreen,
+  categoriesValue in the screen, screenAsTheSets / screenScripts, withCareerCommands, menuRowScripts,
+  menuScreenScripts / appearanceScript). tsc clean. biome: one older warning (career_physics.ts).
+- Root: npm run typecheck, npm run lint pass. npm test: 934/934, and the converters 804/807 (skipped 2), with only the known z-fighting gate failing (thps4 lon).
+- x64 RelWithDebInfo build out\build\cp-x64 (-j2, THUG2_GAME_DIR=NONE, offline).
+- Diff check: the hits are tests, QB field names (pad_choose_script, page, page_params) and facts (CAREER_COMMANDS,
+  THPS4_PAGES, THUG2's CAS bar cas_category_anchor / cas_category_menu).
+
+## Game runs (THUG2-2, muted, automation, lock owner careerplay2; pictures in out\careerplay2\shots)
+Back is Circle (pad_back). Triangle did nothing on THPS4's pages; that was my keys, not the game.
+- Main's build: both CAS categories crash (item 1). cas_menu-1.png is the CAS main page.
+- CAS > SECRET GEAR: THPS4's page opens in its frame with 18 items and prices, the CAS skater shown.
+  - Buy (yes): `$400 spent` and the flag saved (the save grows 6 bytes). A bought item gives no dialog again ("you
+    already bought that", as THPS4).
+  - The skater keeps his look after a buy (gear_12-52-37.png).
+  - Back to the CAS main page (gear_done_back.png / gear_12-45-06.png), and back again to the career menu.
+- CAS > BOARD OPTIONS: the pro's deck list (board_12-12-59.png). No crash; the shop deck objects are logged missing.
+- Spend Cash > Clothes: THPS4's Secret Gear page. Buy: `$250 spent`, flag saved. Back to BUY SECRETS, then to the
+  career menu (shopclothes_*).
+- Spend Cash > Decks: THPS4's deck page from_secrets, "This deck is $50" (shopdecks_12-43-38.png). Buy: the
+  "Boardshop" dialog, yes: `$50 spent`, flag saved. Back to BUY SECRETS, the career list, then out of the career
+  (shopdecks_*).
+- No crash in any run after the fixes. The lock is released at the end.
+
+## What to check in the game (THPS4 career)
+1. Clothes and Gear > SECRET GEAR: the list opens with prices. Buy an item: cash goes down and the item is put on.
+   Choosing it again does nothing. Circle goes back to the categories.
+2. Clothes and Gear > BOARD OPTIONS: the deck list. Choosing a deck changes the board. No 3D shop board (the question
+   above).
+3. Spend Cash > Clothes / Decks: THPS4's pages. Buy one of each. Back returns to BUY SECRETS.
+4. The restyled lists don't mark bought items: THPS4 tinted them green, and the new front end shows plain rows. This is
+   a follow-up for the new front end.
+5. The shop's other rows (Levels, Skaters, Cheats, Movies) are unchanged.
+
+## Commits (CAREERPLAY2)
+- Decomp worktree, branch careerplay: f616571ce (engine). The submodule pointer and this record follow (git log).
+- tools/pipeline, branch careerplay: ad0dee0.
+- No converter change. The deck-object drop waits on the question.
