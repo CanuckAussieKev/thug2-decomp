@@ -2254,10 +2254,7 @@ bool owns_mouse() { return is_switched_on() && !showing() && menu_mirror().mirro
 
 namespace {
 
-// (round GAMEUI) The style's frame: its clock, the skin - the ported career whose screens are up names its own (`skin`,
-// the overlay's ported_careers - make_menu_level; round CAREERUI2: ported_career::shown_entry - the active career, or
-// the one whose menu is up before it begins: one career, one look on all its screens), else the house's -, the menu
-// voice on while a screen of ours is up, and the skin's open sound when one comes up.
+// (round GAMEUI) The style's frame: its clock and the menu voice (once).
 void update_style(float dt)
 {
     static bool s_voice = false;
@@ -2266,19 +2263,35 @@ void update_style(float dt)
         s_voice = true;
     }
     style::advance(dt);
-    const char* skin = nullptr;
-    // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever career
-    // state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's skin)
-    const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
-    script::Struct* entry = main_menu ? nullptr : ported_career::shown_entry();
-    if (entry != nullptr) {
-        entry->fetch_text(name_hash("skin"), &skin, 0);
-    }
-    style::use_skin(skin != nullptr ? skin : "", entry);
+}
+
+// The skin - the ported career whose screens are up names its own (`skin`, the overlay's ported_careers -
+// make_menu_level; round CAREERUI2: ported_career::shown_entry - the active career, or the one whose menu is up before
+// it begins: one career, one look on all its screens), else the house's -, the menu voice on while a screen of ours is
+// up, and the skin's open sound when one comes up. Called once the frame's screens are known (after update_mirror).
+// (round SKATERUI) A screen's look is the one in force when that screen came up - latched at each open, never changed
+// under a screen already up: THUG2's CAREER list was drawn in THPS4's look (its fonts, its orange) for the frames
+// between choosing THPS4 CAREER - PortedCareer_ShowMenu - and the career's own menu coming up, and again for the frames
+// of a Back before the CAREER list came back.
+void choose_skin()
+{
     const bool ours = showing() || menu_mirror().mirror_.get_up();
-    style::set_voice_on(ours);
     static int s_opens = -1;
+    static script::Struct* s_entry = nullptr;
     const int opens = menu_mirror().mirror_.opens() + menu_state().opens();
+    if (opens != s_opens) {
+        // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever
+        // career state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's
+        // skin)
+        const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
+        s_entry = main_menu ? nullptr : ported_career::shown_entry();
+    }
+    const char* skin = nullptr;
+    if (s_entry != nullptr) {
+        s_entry->fetch_text(name_hash("skin"), &skin, 0);
+    }
+    style::use_skin(skin != nullptr ? skin : "", s_entry);
+    style::set_voice_on(ours);
     if (ours && s_opens >= 0 && opens != s_opens) {
         style::play_open();
     }
@@ -2332,6 +2345,7 @@ void before_screen_layout()
     }
     screen_cover().front_end_was_ = front_end;
     if (new_frontend_state().state_ == State::kLaunching) {
+        choose_skin();
         return; // (a level starting: the original's elements as the launch left them)
     }
     watch_net_level_select();
@@ -2339,6 +2353,7 @@ void before_screen_layout()
         update_mirror(dt, true);
         update_cover(dt);
     }
+    choose_skin();
     if (screen_cover().awaiting_front_end_) {
         screen_cover().await_time_ += dt;
         const bool left_original =

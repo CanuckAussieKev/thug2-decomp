@@ -10,6 +10,7 @@
 #include "game/skate/career_import.h"
 
 namespace script {
+class Array;
 class Context;
 } // namespace script
 
@@ -122,6 +123,11 @@ void game_quitting();
 // Null: none - THUG2's own screens.
 [[nodiscard]] script::Struct* shown_entry();
 bool cfunc_show_menu(script::Struct* params, script::Context context); // PortedCareer_ShowMenu
+// (round SKATERUI) The stats the skater has now, as stat_names' entries ({name= string= [short_string=]}): the active
+// career's own (its entry's stat_names: THPS3's nine, THPS4's ten) while they are the skater's - not under its THUG2
+// Physics rule -, else THUG2's stat_names. Every screen that lists the skater's stats reads this one list (the stats
+// screen's rows - PortedCareer_StatNames -, the skater select's panel). Null: no stat_names at all.
+[[nodiscard]] script::Array* stat_names();
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
