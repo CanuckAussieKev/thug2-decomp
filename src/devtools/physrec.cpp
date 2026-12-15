@@ -271,8 +271,32 @@ int header_int(const std::string& header, const char* key)
     return at == std::string::npos ? 0 : static_cast<int>(std::strtol(header.c_str() + at + form.size(), nullptr, 10));
 }
 
+// (round PHYS21) A word list of the header's career, "<key>":[n,...] (none: empty).
+std::vector<uint32_t> career_words(const std::string& career, const char* key)
+{
+    std::vector<uint32_t> out;
+    const std::string form = std::string("\"") + key + "\":[";
+    const size_t at = career.find(form);
+    if (at == std::string::npos) {
+        return out;
+    }
+    const size_t end = career.find(']', at);
+    for (size_t pos = at + form.size(); pos < end;) {
+        char* stop = nullptr;
+        out.push_back(static_cast<uint32_t>(std::strtoul(career.c_str() + pos, &stop, 10)));
+        pos = static_cast<size_t>(stop - career.c_str());
+        if (pos < end && career[pos] == ',') {
+            ++pos;
+        } else {
+            break;
+        }
+    }
+    return out;
+}
+
 // (round PHYS20) The header's "career":{"goal_points":n,"total_goal_points":n,"won":["0x..",...],"not_won":[...]} (the
-// recorder's career_json): the goals won and the points.
+// recorder's career_json): the goals won and the points. (round PHYS21) THPS3's: {"goal_flags":[..],"level_flags":[..],
+// "global_flags":[..],"first_global_flags":[..]} - its current skater's Career words (ported_career maps them).
 void read_career(const std::string& header, Recording* run)
 {
     const size_t at = header.find("\"career\":{");
@@ -282,6 +306,14 @@ void read_career(const std::string& header, Recording* run)
     const size_t end = header.find('}', at);
     const std::string career = header.substr(at, end == std::string::npos ? std::string::npos : end - at);
     run->has_career = true;
+    if (career.find("\"goal_flags\":[") != std::string::npos) {
+        run->career.has_words = true;
+        run->career.words.goal_flags = career_words(career, "goal_flags");
+        run->career.words.level_flags = career_words(career, "level_flags");
+        run->career.words.global_flags = career_words(career, "global_flags");
+        run->career.words.first_global_flags = career_words(career, "first_global_flags");
+        return;
+    }
     run->career.goal_points = header_int(career, "goal_points");
     run->career.total_goal_points = header_int(career, "total_goal_points");
     const size_t won = career.find("\"won\":[");

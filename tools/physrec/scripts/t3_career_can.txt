@@ -1,0 +1,27 @@
+# THPS3 career, Canada from the skater's start (after t3_career_can_settle.txt closed the goals screen): pushing,
+# turns, ollies, a flip and a grab trick, a manual, a brake - ~20 s
+30
+60 up
+20 cross up
+4 up
+40 up
+30 left
+20 cross
+4
+10 square left
+40
+30 right up
+20 cross
+4
+12 circle up
+40
+6 up down
+40 up
+20 down
+25 left up
+20 cross
+4
+60 up
+30 right
+20 down
+60

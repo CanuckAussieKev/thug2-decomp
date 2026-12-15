@@ -149,7 +149,15 @@ bool load_anim(Movie* movie, script::Struct* params)
     return true;
 }
 
+CamAnimSkipGate& skip_gate()
+{
+    static CamAnimSkipGate gate = nullptr; // (NOT ORIGINAL: set_cam_anim_skip_gate)
+    return gate;
+}
+
 } // namespace
+
+void set_cam_anim_skip_gate(CamAnimSkipGate gate) { skip_gate() = gate; }
 
 // --- the object animation movie -------------------------------------------------------------------------------
 
@@ -314,7 +322,8 @@ void CameraAnimMovie::place_camera()
     const std::span<float, 16> elements(mat->data(), 16);
     // A skater (of the two) whose 0x40 flag is up: the base's 0x00468F20(1).
     for (int i = 0; i < 2; ++i) { // (the front end's two controllers)
-        if ((game_hooks().front_end_pad(i)->control_data()->makes() & kMakesPoseFlag) != 0U) {
+        if ((game_hooks().front_end_pad(i)->control_data()->makes() & kMakesPoseFlag) != 0U &&
+            (skip_gate() == nullptr || skip_gate()())) { // (NOT ORIGINAL, round PHYS21: set_cam_anim_skip_gate)
             check_done(true);
         }
     }

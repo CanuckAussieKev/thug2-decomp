@@ -114,4 +114,11 @@ inline constexpr float kFloatZero{0.0F};
 inline constexpr float kAnimMoviesOne{1.0F};
 inline constexpr float kAnimMoviesSecondsPerFrame{0.016666668F}; // 0x006463B8
 
+// NOT ORIGINAL (round PHYS21) - who may skip a skippable camera animation with the jump button. THUG2's place_camera
+// (0x00587A50) takes the front end's pads' X as they are; a career whose game took it through its skater's pad (THPS4:
+// skater_physics' kCamAnimSkipBySkaterInput) sets a gate - the skip only while it says yes (the skater's input not
+// disabled). Null (THUG2's): no gate.
+using CamAnimSkipGate = bool (*)();
+void set_cam_anim_skip_gate(CamAnimSkipGate gate);
+
 } // namespace objects

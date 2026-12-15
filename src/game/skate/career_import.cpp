@@ -585,6 +585,22 @@ void put_words(script::Struct* out, uint32_t name, const std::vector<uint32_t>& 
 }
 } // namespace
 
+void read_career_words(script::Struct* spec, script::Struct* entry, const CareerWords& words, CareerPart* out)
+{
+    const script::StructPtr career = script::make_struct();
+    put_words(career.get(), kGoalFlags, words.goal_flags);
+    put_words(career.get(), kLevelFlags, words.level_flags);
+    put_words(career.get(), kGlobalFlagWords, words.global_flags);
+    const script::StructPtr first = script::make_struct();
+    put_words(first.get(), kGlobalFlagWords, words.first_global_flags);
+    int level_words = 0;
+    int shared_from = -1;
+    spec->fetch_int_value(kLevelWords, &level_words, 0);
+    spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first.get()};
+    read_bits(bits, career.get(), career_goals(entry), out);
+}
+
 void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
                       int level_words_total, int global_words, script::Struct* out)
 {

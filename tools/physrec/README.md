@@ -47,6 +47,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `record` | `auto` | `auto`: the run starts once the level is up and the skater has settled; `hotkey`: F9 starts and stops it |
 | `settle_frames` | 120 | frames in the level before `auto` starts |
 | `script` | (none) | an input script (below) fed to the pad instead of yours |
+| `settle_script` | (none) | an input script played through the settle, counted from the level's first update (not started again at a placement; neutral after its end) - what a career's level needs pressed before the skater is put in (THPS3's goals screen) |
 | `name` | the date and time | the run's file name |
 | `max_frames`, `tail_frames` | 0, 60 | a length limit; frames recorded after the script ends |
 | `quit_after` | 0 | 1: the game closes when the run is saved |
@@ -84,7 +85,7 @@ object drawing every other frame between two skater updates - put at the end of 
 Then `compare.ts <run> <run.orig-replay>`. With `replay_start=k` the replay starts at frame k (`<run>.from<k>.orig-replay`,
 with `max_frames` a part of it: a new run of the original from a spot of a long one - a wall ride, a lip trick); with
 `script=` too, the script's pad from there instead (`<run>.from<k>`). The header says `replay_of`; every run's header
-also says its `game_type` (freeskate, career...), its `career` (round PHYS20, THPS4: the goal manager's goal points, total goal points and every goal's id, `won` or `not_won`, as the run began - what decides whether a goal starts) and its `skater`: the profile's name checksum, its stance and its trick
+also says its `game_type` (freeskate, career...), its `career` (round PHYS20, THPS4: the goal manager's goal points, total goal points and every goal's id, `won` or `not_won`, as the run began - what decides whether a goal starts; round PHYS21, THPS3: the current skater's Career words - `goal_flags`, `level_flags`, `global_flags` and the first skater's `first_global_flags` - which the replayer maps through the career's save import as an imported save's) and its `skater`: the profile's name checksum, its stance and its trick
 set (the skater's trick mapping structure, key combo -> trick checksums, specials first).
 
 ### Input scripts
@@ -95,7 +96,9 @@ wire bits 16 / 17: black is the PC game's step off the board and back on, Switch
 starts a comment. Examples in `scripts/` (`walk.txt`: THUG2 off the board, walking, a jump, back on). Round PHYS19's:
 `t3_vert.txt` / `t3_lipseq.txt` / `t3_wallride.txt` (THPS3, `replay=` a Foundry run with `replay_start=` 1740 / 2142 /
 2496 - the spot their first comment names -, `script=` and `game_type=freeskate`), `t4_career_goal.txt` (THPS4, `level=load_sch`
-`game_type=career`: from the career's start to College's high score pro, talks to him and skates ~40 s in his goal).
+`game_type=career`: from the career's start to College's high score pro, talks to him and skates ~40 s in his goal),
+`t3_career_can.txt` with `t3_career_can_settle.txt` as `settle_script=` (THPS3, `level=load_can` `game_type=career`
+`settle_frames=600`: the goals screen closed, then ~20 s of pushes, turns, ollies and tricks from Canada's start).
 
 THUG2's rows: the row is taken at the end of the adjust-physics update, or - while the skater walks (its core physics
 and adjust physics suspended) - at the end of the Walk component's update. Its `rng.*` are the streams as the skater's
@@ -169,7 +172,8 @@ Per field: OK, or the first frame it leaves its tolerance, the values, how many 
 with the skater's state (and which physics step that is in each game) and the buttons held. Then the first difference
 of all - where the runs part. Frame 0's `in.*` and `dt` are not compared: frame 0 is the update before the run (the
 replayer puts its state after it). Default tolerances: position 0.01, velocity 0.05, matrix 0.0001, dt 1e-7, the rest exact.
-Ours' header says the `game_type` it ran in (`freeskate` / `career`); when the recording's says another, the verdict
+Ours' header says the `game_type` it ran in (`freeskate` / `career`); when the recording's says another - or says none
+(a run from before the recorder wrote it, replayed in free skate unless `physrec_mode` says otherwise) -, the verdict
 line ends with a NOTE - a level's scripts differ between the two (objects created, moving, killed), so such a run can
 part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.

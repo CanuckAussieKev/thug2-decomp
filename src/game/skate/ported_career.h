@@ -244,10 +244,15 @@ void end_skater_layer();
 // goal_set_won marks them) and the goal points the recorded game had (what decides whether a goal starts: THPS4's
 // goal_got_trigger gives no goal already won, College's intro ped runs only at no goal points) - and the career never
 // saved from then until it ends: its file is left as it was. False without an active career.
+// (round PHYS21) A THPS3 recording gives its career's bit arrays instead (`words`, has_words): mapped by the career's
+// save_import as an imported save's are - its goals won with their medals, its flags (stat points, decks, global
+// flags) - with the goal points an import gives (per_goal each).
 struct ReplayProgress {
     std::vector<uint32_t> won;
     int goal_points = 0;
     int total_goal_points = 0;
+    bool has_words = false;
+    career_import::CareerWords words;
 };
 bool put_replay_progress(const ReplayProgress& progress);
 

@@ -2335,10 +2335,32 @@ bool put_replay_progress(const ReplayProgress& progress)
     s.rewards.clear();
     s.flags->get_clear();
     s.cash = 0;
+    goals::GoalManager* manager = goals::get_objective_board();
+    if (progress.has_words) {
+        // (round PHYS21: THPS3's career bits, mapped as an imported save's - goal_set_won counts each goal's points)
+        static const uint32_t kSaveImport = name_hash("save_import");
+        script::Struct* entry = career_entry(s.career);
+        script::Struct* spec = nullptr;
+        if (entry == nullptr || !entry->read_sub_struct(kSaveImport, &spec, 0) || spec == nullptr) {
+            get_log("ported career %08x: ERROR - the recording's career bits, but the career has no save_import",
+                    s.career);
+            return false;
+        }
+        career_import::CareerPart part;
+        career_import::read_career_words(spec, entry, progress.words, &part);
+        for (const auto& [goal, medal] : part.rewarded) {
+            goal_set_won(goal, medal);
+        }
+        for (const uint32_t flag : part.flags) {
+            s.flags->put_int(checksums::Name{flag}, 1);
+        }
+        get_log("ported career %08x: the recording's career bits - %d goals won, %zu flags, %d goal points; not saved",
+                s.career, part.goals_beaten, part.flags.size(), manager->objective_score());
+        return true;
+    }
     for (const uint32_t goal : progress.won) {
         goal_set_won(goal, 0);
     }
-    goals::GoalManager* manager = goals::get_objective_board();
     manager->objective_score() = progress.goal_points;
     manager->total_goal_points() = progress.total_goal_points;
     get_log("ported career %08x: the recording's progress - %zu goals won, %d goal points (total %d); not saved", s.career,

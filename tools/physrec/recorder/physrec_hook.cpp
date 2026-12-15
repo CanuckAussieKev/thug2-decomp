@@ -51,7 +51,11 @@ struct Options {
     std::string level;  // a level's load script (load_foun...): started straight from the front end
     std::string record; // "auto": from the level's start (settle_frames after it is up); "hotkey": F9
     std::string script; // an input script (automated runs)
-    std::string name;   // the run's file name (default: <game>_<level>_<date>_<time>)
+    // (round PHYS21) an input script played through the settle (the same format), from the level's first update: what a
+    // career's level needs pressed before the skater is put in (THPS3's goals screen) - counted in skater updates since
+    // the level came up, not started again at the skater's placement; neutral after its end
+    std::string settle_script;
+    std::string name; // the run's file name (default: <game>_<level>_<date>_<time>)
     // (round PHYS19) the game type level= starts the level in: freeskate (the default) or career (THPS3 / THPS4: the
     // skate module's game type set to it before the game's own start, as its career menu sets it); a replay's default
     // is the run's own (its header's game_type)
@@ -133,6 +137,7 @@ void read_options()
     o.level = ini_text(path, "level", "");
     o.record = ini_text(path, "record", "auto");
     o.script = ini_text(path, "script", "");
+    o.settle_script = ini_text(path, "settle_script", "");
     o.name = ini_text(path, "name", "");
     o.game_type = ini_text(path, "game_type", "");
     o.settle_frames = ini_int(path, "settle_frames", o.settle_frames);
@@ -320,7 +325,12 @@ int wire_bit(const std::string& name)
     return -1;
 }
 
-bool load_script(const std::string& path)
+bool load_script_into(const std::string& path, std::vector<ScriptStep>* into, int* total);
+bool load_script(const std::string& path) { return load_script_into(path, &g_script, &g_script_total); }
+std::vector<ScriptStep> g_settle_script; // (round PHYS21: settle_script)
+int g_settle_script_total = 0;
+int g_settle_input = 0; // skater updates in the settle so far (never started again)
+bool load_script_into(const std::string& path, std::vector<ScriptStep>* into, int* total)
 {
     FILE* file = std::fopen(path.c_str(), "r");
     if (file == nullptr) {
@@ -382,16 +392,16 @@ bool load_script(const std::string& path)
             }
             step.wire |= 1U << bit;
         }
-        g_script.push_back(step);
-        g_script_total += step.frames;
+        into->push_back(step);
+        *total += step.frames;
     }
     std::fclose(file);
-    logf("input script %s: %zu steps, %d frames", path.c_str(), g_script.size(), g_script_total);
+    logf("input script %s: %zu steps, %d frames", path.c_str(), into->size(), *total);
     return true;
 }
-const ScriptStep* script_step_at(int frame)
+const ScriptStep* script_step_in(const std::vector<ScriptStep>& script, int frame)
 {
-    for (const ScriptStep& step : g_script) {
+    for (const ScriptStep& step : script) {
         if (frame < step.frames) {
             return &step;
         }
@@ -399,6 +409,7 @@ const ScriptStep* script_step_at(int frame)
     }
     return nullptr;
 }
+const ScriptStep* script_step_at(int frame) { return script_step_in(g_script, frame); }
 
 // --- replay=<run.physrec>: a recorded run played again in the original ---
 // The run's level is started as level= does, frame 0 comes as many updates after the level's start as the run says
@@ -868,9 +879,43 @@ std::string skater_json()
 // and total (+0x20: GoalManager_GetNumberOfGoalPoints 0x004EF840; College's intro ped runs only at a total of 0) and
 // its goals, a list (+4: {goal id, goal, next}, as 0x004EA900 walks it) whose goal's HasWonGoal is its vtable +0x44
 // (0x004EF430, GoalManager_HasWonGoal - goal_got_trigger gives no goal already won). Every goal's id, won or not.
-// THPS3: not recorded yet ("").
+// (round PHYS21) THPS3: its current skater's Career - the skate module (0x008E1E90) +0x134 the skater profiles, the
+// current one at +0x14 + 4 x [+0x1C] (0x004BE3A0), its Career at +0x558 (SetGoal's cfunc 0x00420950 -> 0x00438B10;
+// 0x004BAF60) - as the save writes it (0x004BB370): GoalFlags at +4 (16 levels x 2 words), LevelFlags at +0x84, GlobalFlags
+// at +0x114 (8 words); and the first skater's GlobalFlags, the shared ones' (from 100 on - 0x00420FE0).
+std::string words_json(const char* key, uintptr_t at, int count)
+{
+    std::string out = std::string("\"") + key + "\":[";
+    for (int i = 0; i < count; ++i) {
+        out += (i != 0 ? "," : "") + std::to_string(read<uint32_t>(at + (static_cast<uintptr_t>(i) * 4)));
+    }
+    return out + "]";
+}
+std::string t3_career_json()
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    const uintptr_t profiles = skate != 0 ? read<uintptr_t>(skate + 0x134) : 0;
+    if (profiles == 0) {
+        return "";
+    }
+    const uintptr_t current = read<uintptr_t>(profiles + 0x14 + (read<uint32_t>(profiles + 0x1C) * 4));
+    const uintptr_t first = read<uintptr_t>(profiles + 0x14);
+    if (current == 0 || first == 0) {
+        return "";
+    }
+    const uintptr_t career = current + 0x558;
+    logf("career: THPS3's current skater's Career at %08X (level %d)", static_cast<unsigned>(career),
+         read<int>(career + 0x138));
+    return "{" + words_json("goal_flags", career + 4, 32) + "," + words_json("level_flags", career + 0x84, 32) + "," +
+           words_json("global_flags", career + 0x114, 8) + "," +
+           words_json("first_global_flags", first + 0x558 + 0x114, 8) + "}";
+}
+
 std::string career_json()
 {
+    if (g_game == Game::kThps3) {
+        return t3_career_json();
+    }
     if (g_game != Game::kThps4) {
         return "";
     }
@@ -1108,10 +1153,13 @@ void inject_script(void* handler)
     // (replay=: frame 0's pad is not played - the update that makes frame 0 reads the pad before the run, as our
     // replayer's does: the run's state is put after it. Played so, the original itself parts from a hotkey run at its
     // first press that the pad's history before frame 0 decides - user_foundry, round PHYS6.)
-    if (g_script.empty() || (g_phase != Phase::kRecording && g_phase != Phase::kTail)) {
+    const bool settling = g_phase == Phase::kSettle && !g_settle_script.empty();
+    if (!settling && (g_script.empty() || (g_phase != Phase::kRecording && g_phase != Phase::kTail))) {
         return;
     }
-    const ScriptStep* step = g_phase == Phase::kRecording ? script_step_at(g_frame) : nullptr;
+    const ScriptStep* step = settling                       ? script_step_in(g_settle_script, g_settle_input)
+                             : g_phase == Phase::kRecording ? script_step_at(g_frame)
+                                                            : nullptr;
     ScriptStep neutral;
     if (step == nullptr) {
         step = &neutral;
@@ -1304,10 +1352,12 @@ void after_update(void* skater)
             logf("level up (tick %d): settling %d frames", g_ticks, g_options.settle_frames);
             g_phase = Phase::kSettle;
             g_settle = 0;
+            g_settle_input = 0;
         }
         return;
     }
     if (g_phase == Phase::kSettle) {
+        ++g_settle_input; // (round PHYS21: settle_script's clock)
         // (round PHYS20) the load's gap is real time: now and then the update before the skater's placement at the
         // level's start came after it (t4c_goal recorded twice: frame 0 a frame apart); and a career's level puts the
         // skater in after its intro (THPS3's Canada: held at y -2000 for ~2 s, then put at the start). A placement in
@@ -2104,6 +2154,10 @@ void install()
             return;
         }
     } else if (!g_options.script.empty() && !load_script(g_options.script)) {
+        return;
+    }
+    if (!g_options.settle_script.empty() &&
+        !load_script_into(g_options.settle_script, &g_settle_script, &g_settle_script_total)) {
         return;
     }
     bool ok = true;

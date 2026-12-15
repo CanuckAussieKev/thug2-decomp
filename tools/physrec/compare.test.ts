@@ -49,7 +49,12 @@ test("a run replayed in another game type than it was recorded in says so on its
     assert.match(report, /PASS: .* \(NOTE: recorded in freeskate, replayed in career - physrec_mode\)\n$/);
     ours.header.game_type = "freeskate";
     assert.doesNotMatch(reportText(compareRuns(original, ours)), /NOTE/);
-    assert.equal(compareRuns(run, copyOf(run)).gameTypes, null); // (a header without one: not checked)
+    assert.equal(compareRuns(run, copyOf(run)).gameTypes, null); // (neither header has one: not checked)
+    // (round PHYS21) a recording without one, ours with one: the verdict says which type ours ran in
+    assert.match(
+        reportText(compareRuns(run, ours)),
+        /\(NOTE: the recording doesn't say its game type, replayed in freeskate - physrec_mode\)\n$/,
+    );
 });
 
 test("the first frame each field leaves its tolerance, and what the skater was doing then", () => {

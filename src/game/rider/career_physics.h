@@ -381,6 +381,14 @@ enum class EngineDifference : uint8_t {
     // drew between the skater's draws (10 draws in user_foundry, the jump's sound). With it, that choice draws from
     // streams of its own (surface_kind::set_choice_streams): the game's streams see no terrain sound draw, as its game.
     kTerrainSoundOwnStreams,
+    // (round PHYS21) A skippable camera animation is skipped by the skater's pad, not the front end's: THPS4.exe's
+    // skater pad handler (0x004B34F0) ends the skippable ones (0x0049D2C0 with 1 - the movies' +0x61, read in by
+    // 0x0049EB20 from `skippable`) on an X press only while the skater's input is on - neither DisablePlayerInput's
+    // +0x97A (set 0x004D26EA, cleared by EnablePlayerInput 0x004D21DA) nor NetDisablePlayerInput's +0x97B; nothing else
+    // in it ends one by a button. THUG2's (0x00587A50) takes the front end's X whatever the skater's input. Seen at
+    // t4c_goal7's 335: a goal intro's skippable camera (goal_play_cam_anim, its pad off by DisablePlayerInput) was ended
+    // by the first X press in ours; THPS4 kept it till the press after TemporarilyDisableInput gave the input back (401).
+    kCamAnimSkipBySkaterInput,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
