@@ -668,7 +668,7 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `[Graphics] compare_split` / `compare_divider` / `compare_labels`, `[Compare]` | 0 / 0.5 / 1, empty | A split comparison: the screen-space effects with `[Graphics]`'s settings left of a divider (A) and with `[Compare]`'s values over them on the right (B - e.g. `rt_ao=1`); the divider dragged with the mouse or Alt+Left / Right; the demo viewer's Compare panel sets them too. What can't differ per side (renderer, ray_tracing, the upscaler - off while split -, rt_tessellation, msaa) is drawn the same on both. The console: `compare on / off / set <key> <value>` - [docs/demos.md](docs/demos.md) "The split comparison" |
 | `[demo] video_fps` / `video_quality` / `video_codec` / `video_scale` | 60 / 80 / auto / 100 | A demo saved as a video (SAVE AS VIDEO, `-demo-video`): frames a second (1-60, the game's own 60 at most), quality 1-100, the encoder (`auto`: NVIDIA's H.264, else Windows' H.264, else MPEG-4; `h264`; `mpeg4`), the size in % of the game's picture (10-400). Video only, no sound - [docs/demos.md](docs/demos.md) |
 | `[online] thugpro_peer` | 0 | Chat and server info with THUGPRO players (on by itself with `OnlineGameName=thugpro`) |
-| `[frontend] respect_locks` | 0 | The new front end's Free Skate level select: 0 every level, 1 only the ones unlocked |
+| `[frontend] respect_locks` | 0 | The new front end's Free Skate level select: 0 every level, 1 only the ones unlocked (a ported level as its own game locked it: open once its career unlocked it, a secret level hidden until then) |
 
 **`[Keybinds]`**, **`[Gamepad]`**, **`[Logging]`**
 

@@ -1,6 +1,8 @@
 #pragma once
 
-// NOT ORIGINAL - one open Bink file played through FFmpeg (the FFmpeg movie codec's movie: ffmpeg_movie.cpp). It is
+// NOT ORIGINAL - one open Bink file played through FFmpeg (the FFmpeg movie codec's movie: ffmpeg_movie.cpp) - or
+// (round T3CHEATS3, D-91) an MPEG program stream from a path (THPS3's movies: MPEG-1 video, MP2 sound), its header
+// made from its video track (the frame count by reading it through), FFmpeg's "mpeg" demuxer and decoders. It is
 // the header the game reads (media::MovieHeader: the size, the frame count and rate, the frame decoded last), and
 // behind it FFmpeg's Bink demuxer over the file - read from a path, or from memory - and its Bink video decoder.
 //
@@ -65,6 +67,7 @@ private:
 
     bool start(const void* source, uint32_t flags, audio::SoundOutput* output);
     bool open_decoder();
+    bool program_stream_header(const AVStream& video);
     void open_sound(audio::SoundOutput* output);
     // The demuxer back at the first frame (the decoder emptied).
     void rewind();
@@ -91,6 +94,7 @@ private:
     int converter_format_ = -1;
     int video_stream_ = -1;
     int audio_stream_ = -1;
+    bool program_stream_ = false; // (round T3CHEATS3) an MPEG program stream, not a Bink file
     std::unique_ptr<Sound> sound_;
     uint32_t next_packet_ = 0; // the video packet read next (from 0)
     bool have_frame_ = false;  // frame_ holds a decoded frame

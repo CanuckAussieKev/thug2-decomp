@@ -26,6 +26,7 @@
 #include "engine/objects/car_physics.h"
 #include "engine/objects/node_components.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/model_component.h"
 #include "engine/objects/camera_lookaround.h"
 #include "platform/crt.h"
 #include "platform/run_log.h"
@@ -170,6 +171,11 @@ bool BoneRigModule::change_rig(uint32_t name)
     if (bone_rig_ == nullptr) {
         bone_rig_ = old;
         return false;
+    }
+    // The object's model moves onto the new rig before the old one goes: nothing may keep its matrices (round
+    // SHADOWCRASH - the model drew into them after they were freed, breaking the heap they came from).
+    if (auto* model = core::down_cast<MeshInstanceModule>(entity()->fetch_module(MeshInstanceModule::kType))) {
+        model->follow_rig();
     }
     if (old != nullptr) {
         bone_rig_->set_max_lod(old->max_lod());

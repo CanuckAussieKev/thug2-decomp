@@ -59,8 +59,9 @@ public:
     // 0x00431C70: a new skeleton (0x004A3D30) from the asset `name` (the asset manager's data; out of memory: none).
     void prepare_rig(uint32_t name);
     // NOT ORIGINAL - (round T4CAS3) the object put on another skeleton (game/rider/skater_rig.h: a ported career's skater
-    // on its game's own): a new rig of the asset `name` (made in the current heap), the old one freed, its bone-skipping
-    // level of detail kept. False - the rig kept - when the asset isn't loaded.
+    // on its game's own): a new rig of the asset `name` (made in the current heap), the object's model moved onto it
+    // (MeshInstanceModule::follow_rig), then the old one freed, its bone-skipping level of detail kept. False - the
+    // rig kept - when the asset isn't loaded.
     bool change_rig(uint32_t name);
     // NOT ORIGINAL - whether its rig is made from the skeleton asset `name`.
     [[nodiscard]] bool uses_rig(uint32_t name) const;

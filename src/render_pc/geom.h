@@ -192,6 +192,9 @@ public:
     void copy_bones(const maths::Mat4* bones, int count) override;
     // 0x004B4820 (vtable slot 30): the instance's bones pointed at `bones`.
     void set_bones(maths::Mat4* bones, int count) override;
+    // NOT ORIGINAL - (round SHADOWCRASH) Geom::follow_bones: bones it owns (a clone's: its model's count and one
+    // more, at clone_instance) grown to `count` and one more, each the identity; otherwise set_bones.
+    void follow_bones(maths::Mat4* bones, int count) override;
     // 0x004B4840 (vtable slot 31): the instance's strips broken where the source mesh says (SceneRef::break_strips).
     // Always true.
     bool break_strips(uint32_t mask) override;
