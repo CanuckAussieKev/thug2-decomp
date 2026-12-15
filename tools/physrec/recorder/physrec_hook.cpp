@@ -583,8 +583,20 @@ bool load_replay(const std::string& path)
 // button in turn: the triangle byte (4) turned the skater right), +0x14 a buttons word in the hub's Payload order
 // (bit 0 L2, 1 R2, 2 L1, 3 R1, 4 triangle, 5 circle, 6 cross, 7 square, 8 select, 9 L3, 10 R3, 11 start, 12 up,
 // 13 right, 14 down, 15 left; 0x00498800 takes 0x100 as select - the camera change).
+// (round PHYS22) The words from +0x10 are the device update's (THPS4 0x00428B90 at 0x00428C43..0x00428C7E, THPS3
+// 0x004C0F10 at 0x004C1078..): +0x10 the buttons held, +0x14 those pressed this frame (changed & held), +0x18 those
+// let go (changed & ~held), +0x1C changed, +0x20 held, +0x24 the frame before's. The front end's menu events
+// (THPS4 0x00504410 from 0x005038C3) and the skater's cross / R3 / select presses (0x004B35B0: the movie skip of
+// 0x004B34F0) read +0x14 - presses, not held buttons. The recorder took +0x14 for the held word and put the held
+// buttons there: every frame a button was held was a press in a scripted run (t4c_goal7: circle held 3 frames - three
+// pad_circle events, the goal activated three times).
 constexpr size_t kPayloadBytes = 0x30;
-constexpr uint32_t kPayloadButtons = 0x14;
+constexpr uint32_t kPayloadButtons = 0x10;
+constexpr uint32_t kPayloadPressed = 0x14;
+constexpr uint32_t kPayloadReleased = 0x18;
+constexpr uint32_t kPayloadChanged = 0x1C;
+constexpr uint32_t kPayloadCurrent = 0x20;
+constexpr uint32_t kPayloadPrevious = 0x24;
 // wire bit -> Payload bit
 constexpr int kWireToPayload[16] = {8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7};
 // wire bit -> pressure byte (-1: none)
@@ -646,6 +658,7 @@ int g_updates = 0;
 int g_inputs = 0;
 void* g_skater = nullptr;
 std::array<uint8_t, kPayloadBytes> g_payload{};
+uintptr_t g_payload_at = 0; // (round PHYS22) port 0's control data, as the skater's input handler has it
 bool g_have_payload = false;
 int g_frame = 0; // recorded frames
 int g_settle = 0;
@@ -1145,10 +1158,11 @@ void note_payload(void* handler)
 {
     ++g_inputs;
     const uintptr_t payload = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18);
+    g_payload_at = payload;
     g_have_payload = payload != 0 && read_bytes(payload, g_payload.data(), g_payload.size());
 }
 
-void inject_script(void* handler)
+void inject_script(uintptr_t payload)
 {
     // (replay=: frame 0's pad is not played - the update that makes frame 0 reads the pad before the run, as our
     // replayer's does: the run's state is put after it. Played so, the original itself parts from a hotkey run at its
@@ -1164,7 +1178,6 @@ void inject_script(void* handler)
     if (step == nullptr) {
         step = &neutral;
     }
-    const uintptr_t payload = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18);
     if (payload == 0) {
         return;
     }
@@ -1178,13 +1191,54 @@ void inject_script(void* handler)
             p[kWireToPressure[i]] = (step->wire & (1U << i)) != 0U ? 0xFF : 0;
         }
     }
+    // (the device update's words as it makes them from the buttons held now and the frame before's - round PHYS22)
+    static uint32_t previous = 0;
     const uint32_t buttons = payload_buttons_from_wire(static_cast<uint16_t>(step->wire));
+    const uint32_t changed = buttons ^ previous;
+    const uint32_t pressed = changed & buttons;
+    const uint32_t released = changed & ~buttons;
     std::memcpy(p + kPayloadButtons, &buttons, 4);
+    std::memcpy(p + kPayloadPressed, &pressed, 4);
+    std::memcpy(p + kPayloadReleased, &released, 4);
+    std::memcpy(p + kPayloadChanged, &changed, 4);
+    std::memcpy(p + kPayloadCurrent, &buttons, 4);
+    std::memcpy(p + kPayloadPrevious, &previous, 4);
+    previous = buttons;
+}
+
+// (round PHYS22) The script's pad goes in where the game hands its control data to the handlers: the device update of a
+// server (THPS3 0x004C0F10, THPS4 0x00428B90) makes the words from the device, then runs the server's handlers - the
+// front end's menu events, the skater's - through 0x00410D40 (THPS3: at 0x004C1140, a recording's playback at
+// 0x004C0F78; the list at the server + 8, its control data at + 0x44) / 0x00406670 (THPS4: at 0x00428E7F, playback at
+// 0x00428BE2; the list at + 4, its control data at + 0x40). Put in before that call on port 0's server, every handler
+// reads the same pad, with its presses and releases made from the held buttons as the device update makes them. (It
+// went in at the skater's input handler before: a handler run before it saw the device's own pad.)
+using DispatchFn = void(__fastcall*)(void* list, void* edx, int arg);
+constexpr uintptr_t kT3Dispatch = 0x00410D40, kT3DispatchCall = 0x004C1140, kT3DispatchPlayCall = 0x004C0F78;
+constexpr uintptr_t kT3ListToData = 0x44 - 0x8;
+constexpr uintptr_t kT4Dispatch = 0x00406670, kT4DispatchCall = 0x00428E7F, kT4DispatchPlayCall = 0x00428BE2;
+constexpr uintptr_t kT4ListToData = 0x40 - 0x4;
+void __fastcall t3_dispatch(void* list, void* edx, int arg)
+{
+    if (g_payload_at != 0 && reinterpret_cast<uintptr_t>(list) + kT3ListToData == g_payload_at) {
+        inject_script(g_payload_at);
+    }
+    reinterpret_cast<DispatchFn>(kT3Dispatch)(list, edx, arg);
+}
+void __fastcall t4_dispatch(void* list, void* edx, int arg)
+{
+    if (g_payload_at != 0 && reinterpret_cast<uintptr_t>(list) + kT4ListToData == g_payload_at) {
+        inject_script(g_payload_at);
+    }
+    reinterpret_cast<DispatchFn>(kT4Dispatch)(list, edx, arg);
 }
 
 uint32_t __fastcall t3_input(void* skater, void* edx, int mode, void* handler)
 {
-    inject_script(handler);
+    if (g_payload_at == 0) {
+        g_payload_at = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18); // (the first: injected from now)
+        inject_script(g_payload_at);
+    }
     const uint32_t result = reinterpret_cast<T3InputFn>(kT3Input)(skater, edx, mode, handler);
     g_input_result = result & 0xFFFFU;
     if (g_phase == Phase::kRecording && g_frame < 3) {
@@ -1195,7 +1249,10 @@ uint32_t __fastcall t3_input(void* skater, void* edx, int mode, void* handler)
 }
 uint32_t __fastcall t4_input(void* skater, void* edx, void* handler)
 {
-    inject_script(handler);
+    if (g_payload_at == 0) {
+        g_payload_at = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18); // (the first: injected from now)
+        inject_script(g_payload_at);
+    }
     const uint32_t result = reinterpret_cast<T4InputFn>(kT4Input)(skater, edx, handler);
     g_input_result = result & 0xFFFFU;
     note_payload(handler);
@@ -1419,7 +1476,10 @@ void note_random(const std::array<uintptr_t, 6>& words)
 constexpr DWORD kArmCode = 0xE0575443; // raised to set the thread's debug registers from the handler
 std::array<uintptr_t, 4> g_watch_at{};
 std::array<std::string, 4> g_watch_name{};
+std::array<bool, 4> g_watch_exec{}; // (round PHYS22) `@<address>[:<off>]`: an execute breakpoint, not a write watch
+std::array<uintptr_t, 4> g_watch_script_at{}; // (its script pointer's stack offset: 8, a command's second argument)
 int g_watch_count = 0;
+bool g_in_update = false; // (round PHYS22) inside the THPS3 / THPS4 skater update
 bool g_watch_arming = false;
 bool g_watch_armed = false;
 uintptr_t g_watch_skater = 0;
@@ -1432,8 +1492,9 @@ LONG CALLBACK watch_handler(EXCEPTION_POINTERS* info)
         DWORD dr7 = 0;
         if (g_watch_arming) {
             for (int i = 0; i < g_watch_count; ++i) {
-                // (local enable, break on writes (01), 4 bytes (11))
-                dr7 |= (1U << (i * 2)) | (0x1U << (16 + (i * 4))) | (0x3U << (18 + (i * 4)));
+                // (local enable, break on writes (01), 4 bytes (11); an execute breakpoint: 00, length 00)
+                dr7 |= g_watch_exec[i] ? (1U << (i * 2))
+                                       : (1U << (i * 2)) | (0x1U << (16 + (i * 4))) | (0x3U << (18 + (i * 4)));
             }
         }
         context->Dr0 = g_watch_at[0];
@@ -1445,6 +1506,33 @@ LONG CALLBACK watch_handler(EXCEPTION_POINTERS* info)
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code == EXCEPTION_SINGLE_STEP && g_watch_armed && (context->Dr6 & 0xFU) != 0) {
+        for (int i = 0; i < g_watch_count; ++i) {
+            if ((context->Dr6 & (1U << i)) == 0 || !g_watch_exec[i]) {
+                continue;
+            }
+            // (round PHYS22) an execute breakpoint at a function's entry: its return address, its first four stack
+            // arguments, and the 128 dwords at the second (a script command's CScript*) - the script's name is found
+            // offline among them by its checksum
+            std::string words;
+            const auto script = read<uintptr_t>(context->Esp + g_watch_script_at[i]);
+            for (int k = 0; k < 128 && script >= 0x10000; ++k) {
+                char one[16];
+                std::snprintf(one, sizeof(one), " %08X", read<unsigned>(script + static_cast<uintptr_t>(k) * 4));
+                words += one;
+            }
+            logf("break: frame %d %s at %08X ret %08X args %08X %08X %08X %08X ecx %08X eax %08X edx %08X ebx %08X ebp "
+                 "%08X esi %08X edi %08X | arg2%s",
+                 g_frame, g_in_update ? "in the skater update" : "between updates", static_cast<unsigned>(context->Eip),
+                 read<unsigned>(context->Esp), read<unsigned>(context->Esp + 4), read<unsigned>(context->Esp + 8),
+                 read<unsigned>(context->Esp + 12), read<unsigned>(context->Esp + 16),
+                 static_cast<unsigned>(context->Ecx), static_cast<unsigned>(context->Eax),
+                 static_cast<unsigned>(context->Edx), static_cast<unsigned>(context->Ebx),
+                 static_cast<unsigned>(context->Ebp), static_cast<unsigned>(context->Esi),
+                 static_cast<unsigned>(context->Edi), words.c_str());
+            context->EFlags |= 0x10000U; // (resume flag: the instruction runs without breaking again)
+            context->Dr6 = 0;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
         std::string text;
         for (int i = 0; i < g_watch_count; ++i) {
             if ((context->Dr6 & (1U << i)) != 0) {
@@ -1488,7 +1576,15 @@ void set_watch(void* skater, bool on)
             }
             const std::string entry = list.substr(from, to - from);
             const size_t star = entry.find('*');
-            uintptr_t at = g_watch_skater + static_cast<uintptr_t>(std::strtoul(entry.c_str(), nullptr, 16));
+            g_watch_exec[g_watch_count] = !entry.empty() && entry[0] == '@';
+            const size_t colon = entry.find(':');
+            g_watch_script_at[g_watch_count] =
+                colon == std::string::npos
+                    ? 8
+                    : static_cast<uintptr_t>(std::strtoul(entry.c_str() + colon + 1, nullptr, 16));
+            uintptr_t at = g_watch_exec[g_watch_count]
+                               ? static_cast<uintptr_t>(std::strtoul(entry.c_str() + 1, nullptr, 16))
+                               : g_watch_skater + static_cast<uintptr_t>(std::strtoul(entry.c_str(), nullptr, 16));
             if (star != std::string::npos) {
                 at = read<uintptr_t>(at) + static_cast<uintptr_t>(std::strtoul(entry.c_str() + star + 1, nullptr, 16));
             }
@@ -1519,7 +1615,9 @@ void __fastcall t3_update(void* skater)
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
         set_watch(skater, true);
     }
+    g_in_update = true;
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
+    g_in_update = false;
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
@@ -1536,7 +1634,9 @@ void __fastcall t4_update(void* skater)
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
         set_watch(skater, true);
     }
+    g_in_update = true;
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
+    g_in_update = false;
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
@@ -2169,12 +2269,20 @@ void install()
     } else if (g_game == Game::kThps3) {
         ok = ok && redirect(kT3UpdateCall, 0xE8, kT3Update, reinterpret_cast<const void*>(&t3_update), "skater update");
         ok = ok && redirect(kT3InputCall, 0xE8, kT3Input, reinterpret_cast<const void*>(&t3_input), "skater input");
+        ok = ok &&
+             redirect(kT3DispatchCall, 0xE8, kT3Dispatch, reinterpret_cast<const void*>(&t3_dispatch), "pad handlers");
+        ok = ok && redirect(kT3DispatchPlayCall, 0xE8, kT3Dispatch, reinterpret_cast<const void*>(&t3_dispatch),
+                            "pad handlers (playback)");
         ok = ok && redirect(kT3TimerJump, 0xE9, kT3Timer, reinterpret_cast<const void*>(&t3_frame_tail), "frame timer");
         ok = ok && replace_function(kT3Clock, {0x83, 0xEC, 0x08, 0x8D, 0x44}, reinterpret_cast<const void*>(&t3_clock),
                                     "clock");
     } else {
         ok = ok && redirect(kT4UpdateCall, 0xE8, kT4Update, reinterpret_cast<const void*>(&t4_update), "skater update");
         ok = ok && redirect(kT4InputCall, 0xE8, kT4Input, reinterpret_cast<const void*>(&t4_input), "skater input");
+        ok = ok &&
+             redirect(kT4DispatchCall, 0xE8, kT4Dispatch, reinterpret_cast<const void*>(&t4_dispatch), "pad handlers");
+        ok = ok && redirect(kT4DispatchPlayCall, 0xE8, kT4Dispatch, reinterpret_cast<const void*>(&t4_dispatch),
+                            "pad handlers (playback)");
         ok = ok && redirect(kT4FrameLengthCall, 0xE8, kT4FrameLength, reinterpret_cast<const void*>(&t4_frame_length),
                             "frame length");
         ok = ok && redirect(kT4VblankStepCall, 0xE8, kT4VblankStep, reinterpret_cast<const void*>(&t4_vblank_step),
