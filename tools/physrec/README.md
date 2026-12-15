@@ -146,4 +146,7 @@ Per field: OK, or the first frame it leaves its tolerance, the values, how many 
 with the skater's state (and which physics step that is in each game) and the buttons held. Then the first difference
 of all - where the runs part. Frame 0's `in.*` and `dt` are not compared: frame 0 is the update before the run (the
 replayer puts its state after it). Default tolerances: position 0.01, velocity 0.05, matrix 0.0001, dt 1e-7, the rest exact.
+Ours' header says the `game_type` it ran in (`freeskate` / `career`); when the recording's says another, the verdict
+line ends with a NOTE - a level's scripts differ between the two (objects created, moving, killed), so such a run can
+part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.

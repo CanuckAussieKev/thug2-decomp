@@ -688,12 +688,14 @@ bool open_output()
     run.out_file = base + (run.dt == DtMode::kOriginal ? ".ours-original.physrec" : ".ours-fixed.physrec");
     run.out.clear();
     run.writing = true;
+    // (round PHYS13: game_type - the mode ours ran the run in, free skate or the career, which compare.ts checks against the
+    // recording's: a level's scripts differ between the two)
     std::array<char, kValueSize * 2> header = {};
     std::snprintf(header.data(), header.size(),
                   "physrec 1\n{\"format\":\"physrec\",\"version\":1,\"game\":\"THUG2\",\"replay_of\":\"%s\","
-                  "\"level\":\"%s\",\"dt\":\"%s\",\"segment\":%g}\n",
+                  "\"level\":\"%s\",\"dt\":\"%s\",\"segment\":%g,\"game_type\":\"%s\"}\n",
                   run.run.game.c_str(), run.run.level.c_str(), run.dt == DtMode::kOriginal ? "original" : "fixed",
-                  run.segment_seconds);
+                  run.segment_seconds, run.free_skate ? "freeskate" : "career");
     run.out += header.data();
     std::string columns = "frame\ttime\tin.buttons\tin.lx\tin.ly\tin.rx\tin.ry";
     for (int r = 0; r < 3; ++r) {
