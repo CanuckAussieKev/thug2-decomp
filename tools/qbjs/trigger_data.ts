@@ -101,6 +101,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_GoalEverWon",
     "PortedCareer_GoalTierOpen",
     "PortedCareer_HasSave",
+    "PortedCareer_ShowMenu",
     "PortedCareer_ImportSave",
     "PortedCareer_CasFiles",
     "PortedCareer_CasFileExists",

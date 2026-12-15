@@ -94,6 +94,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_GoalEverWon",
     "PortedCareer_GoalTierOpen", // (round PERSKATER: a read of whether a goal tier is open)
     "PortedCareer_HasSave",
+    "PortedCareer_ShowMenu", // (round CAREERUI2: which career's look the front end draws - nothing saved)
     "PortedCareer_HudScript", // (reads the career's HUD script for a THUG2 one into the script's own params)
     "PortedCareer_PickReplayGoal", // (the last goal the goal manager retries: session state, nothing saved)
     "PortedCareer_RuleOn", // (a read of the active career's rule)

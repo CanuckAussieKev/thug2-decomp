@@ -966,6 +966,7 @@ View get_goals(const GoalsRead& read)
         row.heading = goal.heading;
         row.notes = goal.notes;
         row.struck = goal.struck;
+        row.action = goal.action;
         // (a word-less row is left out - except a heading: a word-less one is a divider, its rule drawn - round T3CAS5)
         if (row.label.empty() && !row.heading) {
             continue;
