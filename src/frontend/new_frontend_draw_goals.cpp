@@ -42,7 +42,8 @@ constexpr float kNewChipPadX = 6.0F;
 constexpr float kNewChipPadY = 3.0F;
 constexpr float kSideLeft = 820.0F;
 constexpr float kSideRight = 1232.0F;
-constexpr float kCountSize = 96.0F;
+constexpr float kCountSize = 76.0F;   // (round CAREERUI2: was 96 - the big count a little smaller)
+constexpr float kCountOfSize = 48.0F; // (the "/171 DONE" beside it, as it was)
 constexpr float kCountLineHeight = 0.95F;
 constexpr float kCountKickerGap = 10.0F;
 constexpr float kCountGap = 36.0F;
@@ -54,6 +55,21 @@ constexpr float kFigureSize = 52.0F;     // a career's figure (CASH, PRO PTS): i
 constexpr float kFigureGap = 30.0F;
 // (round CAREERUI) the right column's notes: the skater's name, then a label / words table
 constexpr float kNotesTop = 22.0F;       // below the header's rule
+// (round CAREERUI2) a ported career's level list in the front end: its levels in one lane, its game's career menu rows
+// (Game Progress, Edit Tricks...) in a lane of their own beside them, under their kicker
+constexpr float kLevelsRight = 448.0F;   // the levels' lane: kColumnLeft .. this
+constexpr float kActionsLeft = 488.0F;   // the actions' lane: this .. kListRight
+constexpr float kActionsLabelInset = 18.0F;
+constexpr float kActionsKickerRoom = 26.0F; // (the kicker over the actions' lane, above its first row)
+
+// The x extents a list row is drawn in: its band (left .. right), its state mark, its words.
+struct Lane {
+    float left;
+    float mark_x;
+    float label_x;
+    float right;
+};
+constexpr Lane kWholeLane{.left = kColumnLeft, .mark_x = kMarkX, .label_x = kLabelX, .right = kListRight};
 
 const char* state_word(mirror::GoalMark mark)
 {
@@ -98,7 +114,7 @@ std::string fitted(const Style& style, const TickCycle& frame, const std::string
 // state word (DONE, NEW on a yellow chip, LOCKED) or its reward on the right; the selected row (the story's list) a band
 // and a yellow bar. (A career's GAME PROGRESS: a level's row has its goals won / listed - its value - in place of the
 // state word unless it is LOCKED; a row without a mark - its points - has `marked` false.)
-void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float row_h, float selected)
+void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float row_h, float selected, const Lane& lane)
 {
     const TickCycle& f = *ctx.f;
     const float mid = top + (row_h * kHalf);
@@ -106,18 +122,18 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
         // (a career's group of levels - UNLOCK WITH CASH: a note over a rule, no mark, no key)
         const Style note = mono12(kMuted2);
         const float base = datum(note, f, f.get_y(top + row_h - (kNoteTextSize * kTextLineHeight) - kHeadingRuleGap - 4.0F), kTextLineHeight);
-        draw_text(ctx.dl, note, f, {.x = f.get_x(kLabelX), .y = base}, row.label.c_str());
+        draw_text(ctx.dl, note, f, {.x = f.get_x(lane.label_x), .y = base}, row.label.c_str());
         // (a word-less heading - a career menu's divider - its rule through the row's middle)
         const float rule_y = row.label.empty() ? f.get_y(mid) : f.get_y(top + row_h - kHeadingRuleGap);
-        ctx.dl->AddLine(ImVec2(f.get_x(kColumnLeft), rule_y), ImVec2(f.get_x(kListRight), rule_y), get_col(kRule), 1.0F);
+        ctx.dl->AddLine(ImVec2(f.get_x(lane.left), rule_y), ImVec2(f.get_x(lane.right), rule_y), get_col(kRule), 1.0F);
         return;
     }
     if (selected > kVisibleThreshold) {
-        ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kBandInset)),
-                              ImVec2(f.get_x(kListRight), f.get_y(top + row_h - kBandInset)),
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(lane.left), f.get_y(top + kBandInset)),
+                              ImVec2(f.get_x(lane.right), f.get_y(top + row_h - kBandInset)),
                               get_col(kPaper, kBandAlpha * selected));
-        ctx.dl->AddRectFilled(ImVec2(f.get_x(kColumnLeft), f.get_y(top + kBandInset)),
-                              ImVec2(f.get_x(kColumnLeft + kSelectBarW), f.get_y(top + row_h - kBandInset)),
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(lane.left), f.get_y(top + kBandInset)),
+                              ImVec2(f.get_x(lane.left + kSelectBarW), f.get_y(top + row_h - kBandInset)),
                               get_col(accent(), selected));
     }
     const bool is_won = won(row.goal);
@@ -126,9 +142,9 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
     const bool dark = row.goal == mirror::GoalMark::kLocked || row.goal == mirror::GoalMark::kUnseen ||
                       (row.goal == mirror::GoalMark::kNone && !row.focusable);
 
-    const maths::Rect mark{.x0 = f.get_x(kMarkX),
+    const maths::Rect mark{.x0 = f.get_x(lane.mark_x),
                            .y0 = f.get_y(mid - (kMarkH * kHalf)),
-                           .x1 = f.get_x(kMarkX + kMarkW),
+                           .x1 = f.get_x(lane.mark_x + kMarkW),
                            .y1 = f.get_y(mid + (kMarkH * kHalf))};
     const Slant slant{.top = f.current_s(kMarkInset), .bottom = f.current_s(kMarkInset)};
     if (!marked) {
@@ -159,10 +175,10 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
         state.colour = kMuted;
     }
     const float state_base = datum(state, f, f.get_y(mid - (kNoteTextSize * kTextLineHeight * kHalf)), kTextLineHeight);
-    float label_right = f.get_x(kListRight);
+    float label_right = f.get_x(lane.right);
     if (!word.empty()) {
         const float w = get_measure(state, f, word.c_str());
-        const float x = f.get_x(kListRight) - w;
+        const float x = f.get_x(lane.right) - w;
         if (row.goal == mirror::GoalMark::kWonThisRun) {
             // (NEW: dark words on a yellow chip)
             get_cut(ctx.dl,
@@ -190,13 +206,13 @@ void goal_row(Ctx& ctx, const mirror::Row& row, bool marked, float top, float ro
         label.colour = get_mix(label.colour, kPaper, selected);
     }
     const float label_base = datum(label, f, f.get_y(mid - (kLabelSize * kTextLineHeight * kHalf)), kTextLineHeight);
-    const std::string text = fitted(label, f, row.label, label_right - f.get_x(kLabelX));
-    draw_text(ctx.dl, label, f, {.x = f.get_x(kLabelX), .y = label_base}, text.c_str());
+    const std::string text = fitted(label, f, row.label, label_right - f.get_x(lane.label_x));
+    draw_text(ctx.dl, label, f, {.x = f.get_x(lane.label_x), .y = label_base}, text.c_str());
     if (row.struck) {
         // (round CAREERUI: THPS4's VIEW GOALS struck a won goal through - its goal_line)
         const float line_y = f.get_y(mid) - f.current_s(1.0F);
-        const float line_right = f.get_x(kLabelX) + get_measure(label, f, text.c_str());
-        ctx.dl->AddRectFilled(ImVec2(f.get_x(kLabelX), line_y), ImVec2(line_right, line_y + f.current_s(2.0F)),
+        const float line_right = f.get_x(lane.label_x) + get_measure(label, f, text.c_str());
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(lane.label_x), line_y), ImVec2(line_right, line_y + f.current_s(2.0F)),
                               get_col(label.colour));
     }
 }
@@ -365,36 +381,64 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                                                : text_tools::kGoalsKicker;
     const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F}, header, true, count.c_str());
 
-    // The list (scrolled to keep the selected row in view).
+    // The list (scrolled to keep the selected row in view). (round CAREERUI2) A career's level list with its game's
+    // career menu rows (Row::action - from the first on) has them in a lane of their own beside the levels, under their
+    // kicker; the order the keys walk stays the menu's (the levels, then the lane beside them, top to bottom).
     const int row_count = static_cast<int>(v.rows.size());
     const float list_top = rule + 20.0F;
-    const float row_h =
-        std::clamp((kListBottom - list_top) / static_cast<float>(std::max(row_count, 1)), kRowMin, kRowMax);
-    const int fit = std::max(1, static_cast<int>((kListBottom - list_top) / row_h));
-    float first = scroll ? *scroll : 0.0F;
-    if (v.selected >= 0) {
-        first = std::clamp(first, static_cast<float>(v.selected - fit + 1), static_cast<float>(v.selected));
-    }
-    first = std::clamp(first, 0.0F, static_cast<float>(std::max(0, row_count - fit)));
-    if (scroll) {
-        *scroll = first;
-    }
-    ctx.dl->PushClipRect(ImVec2(0.0F, f.get_y(list_top - kListClipAbove)),
-                         ImVec2(f.get_x(kPanelRight), f.get_y(kListBottom + kListClipBelow)), true);
+    int split = row_count;
     for (int i = 0; i < row_count; ++i) {
-        const float top = list_top + ((static_cast<float>(i) - first) * row_h);
-        if (top < list_top - row_h || top > kListBottom) {
-            continue;
-        }
-        const mirror::Row& row = core::at(v.rows, i);
-        const float selected = i == v.selected ? std::max(tracker.row_amount(i), 0.35F) : tracker.row_amount(i);
-        const bool marked = !(v.goals_progress_ && row.goal == mirror::GoalMark::kNone) && !row.heading;
-        goal_row(ctx, row, marked, top, row_h, v.selected >= 0 ? selected : 0.0F);
-        if (row.index >= 0 && row.focusable && top >= list_top - 1.0F && top + row_h <= kListBottom + 1.0F) {
-            ctx.get_hit(Hit::Kind::kItem, i, kColumnLeft, top, kListRight, top + row_h);
+        if (core::at(v.rows, i).action) {
+            split = i;
+            break;
         }
     }
-    ctx.dl->PopClipRect();
+    const bool lanes = split < row_count;
+    const Lane levels_lane = lanes ? Lane{.left = kColumnLeft, .mark_x = kMarkX, .label_x = kLabelX, .right = kLevelsRight}
+                                   : kWholeLane;
+    const Lane actions_lane{.left = kActionsLeft,
+                            .mark_x = kActionsLeft,
+                            .label_x = kActionsLeft + kActionsLabelInset,
+                            .right = kListRight};
+    // One lane's rows [from, to) from `top` down, scrolled by `scroll_at` (null: not scrolled).
+    const auto draw_lane = [&](int from, int to, float top_y, const Lane& lane, float* scroll_at) {
+        const int count = to - from;
+        const float row_h =
+            std::clamp((kListBottom - top_y) / static_cast<float>(std::max(count, 1)), kRowMin, kRowMax);
+        const int fit = std::max(1, static_cast<int>((kListBottom - top_y) / row_h));
+        float first = scroll_at ? *scroll_at : 0.0F;
+        if (v.selected >= from && v.selected < to) {
+            const auto at = static_cast<float>(v.selected - from);
+            first = std::clamp(first, at - static_cast<float>(fit) + 1.0F, at);
+        }
+        first = std::clamp(first, 0.0F, static_cast<float>(std::max(0, count - fit)));
+        if (scroll_at) {
+            *scroll_at = first;
+        }
+        ctx.dl->PushClipRect(ImVec2(f.get_x(lane.left), f.get_y(top_y - kListClipAbove)),
+                             ImVec2(f.get_x(lane.right + (kPanelRight - kListRight)), f.get_y(kListBottom + kListClipBelow)),
+                             true);
+        for (int i = from; i < to; ++i) {
+            const float top = top_y + ((static_cast<float>(i - from) - first) * row_h);
+            if (top < top_y - row_h || top > kListBottom) {
+                continue;
+            }
+            const mirror::Row& row = core::at(v.rows, i);
+            const float selected = i == v.selected ? std::max(tracker.row_amount(i), 0.35F) : tracker.row_amount(i);
+            const bool marked = !(v.goals_progress_ && row.goal == mirror::GoalMark::kNone) && !row.heading;
+            goal_row(ctx, row, marked, top, row_h, v.selected >= 0 ? selected : 0.0F, lane);
+            if (row.index >= 0 && row.focusable && top >= top_y - 1.0F && top + row_h <= kListBottom + 1.0F) {
+                ctx.get_hit(Hit::Kind::kItem, i, lane.left, top, lane.right, top + row_h);
+            }
+        }
+        ctx.dl->PopClipRect();
+    };
+    draw_lane(0, split, list_top, levels_lane, scroll);
+    if (lanes) {
+        get_kicker(ctx, text_tools::kCareerActionsKicker, {.x = kActionsLeft, .y = list_top + kNoteTextSize},
+                   {.colour = kMuted});
+        draw_lane(split, row_count, list_top + kActionsKickerRoom, actions_lane, nullptr);
+    }
     if (row_count == 0) {
         Style none = mono12(kMuted2);
         draw_text(ctx.dl, none, f, {.x = f.get_x(kLabelX), .y = datum(none, f, f.get_y(list_top + 8.0F), 1.3F)},
@@ -458,7 +502,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
                   won_text.c_str());
         Style of = big;
         of.colour = kMuted2;
-        of.css = kCountSize * kHalf;
+        of.css = kCountOfSize;
         const float won_w = get_measure(big, f, won_text.c_str());
         const std::string total_text = "/" + std::to_string(v.goals_total_) + " " + text_tools::kGoalsDone;
         draw_text(ctx.dl, of, f,
@@ -492,9 +536,16 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     // then the screen's own - the name below them smaller, so that they have the room
     const bool has_notes = !v.career_skater_.empty() || !v.career_notes_.empty() ||
                            (v.selected >= 0 && !core::at(v.rows, v.selected).notes.empty());
-    const float name_size = has_notes ? kLevelNameSize * kNotesNameScale : kLevelNameSize;
-    const float name_top = big_name(ctx, v.title, name_size, {.left = kSideLeft, .right = kSideRight}, bottom,
-                                    {.amount = 0.0F, .colour = accent()});
+    // (round CAREERUI2) A ported career's own screens - its level list, its GAME PROGRESS (goals_progress_) - are
+    // titled with the career's name: the header says which screen, the career is the one being played - no name block
+    // (kicker and name) on the right; the notes go down to the figures.
+    const bool name_block = !v.goals_progress_;
+    float name_top = bottom + kKickerGap + 44.0F;
+    if (name_block) {
+        const float name_size = has_notes ? kLevelNameSize * kNotesNameScale : kLevelNameSize;
+        name_top = big_name(ctx, v.title, name_size, {.left = kSideLeft, .right = kSideRight}, bottom,
+                            {.amount = 0.0F, .colour = accent()});
+    }
     if (has_notes) {
         std::vector<mirror::Note> notes;
         if (v.selected >= 0) {
@@ -504,9 +555,11 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         career_notes(ctx, v.career_skater_, notes, {.left = kSideLeft, .right = kSideRight},
                      {.x = rule + kNotesTop, .y = name_top - kKickerGap - 44.0F});
     }
+    if (!name_block) {
+        return;
+    }
     std::string kicker = !v.goals_kicker_.empty() ? v.goals_kicker_
                          : v.goals_career_       ? std::string(text_tools::kCareerKicker)
-                         : v.goals_progress_     ? std::string(text_tools::kProgressKicker)
                                                  : std::string(text_tools::kGoalsKicker);
     if (v.goals_end_run_) {
         kicker += std::string(" \xE2\x80\x94 ") + text_tools::kGoalsEndRun;

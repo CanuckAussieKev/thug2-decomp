@@ -107,6 +107,14 @@ void thug2_save_loading();
 void game_quitting();
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
+// (round CAREERUI2) The career whose screens are up - one career, one look on every one of its screens (the front end's
+// skin, its fonts and sounds - the entry's `skin`, `skin_fonts`, `menu_sounds`): the active career's entry, else the
+// career whose own menu the front end shows before it is begun (its NEW / IMPORT / RESUME CAREER menu and its dialogs:
+// PortedCareer_ShowMenu career=<id>; PortedCareer_ShowMenu without one, PortedCareer_End - THUG2's main menu and CAREER
+// menu end any career - and PortedCareer_Begin, which makes it the active one, end it).
+// Null: none - THUG2's own screens.
+[[nodiscard]] script::Struct* shown_entry();
+bool cfunc_show_menu(script::Struct* params, script::Context context); // PortedCareer_ShowMenu
 // (round C4RACE) The script the engine starts for a goal event it names itself - `name`, its checksum `original`
 // (THUG2's script, run by every game mode): in a career whose entry has a `script_prefix` (the converter's rename of the
 // source game's goal scripts: THPS4's "thps4_") the career's own version of it, when it has one. THPS4's goals' race
@@ -197,6 +205,13 @@ void game_mode_changed(bool ported);
 // Cleanup (0x0059FE50) unloads the level: a career whose game mode was given up while in it ends now, before the level's
 // goals are dropped (round B17FIX).
 void level_cleanup();
+// NOT ORIGINAL (round PHYS6) - the career's skater without its career mode, for the physics replayer
+// (devtools/physrec.h): the career `career` begun as PortedCareer_Begin begins it - its stats, moves and trick set,
+// skater, physics -, kept through game mode changes (a free skate run of its game plays in THUG2's free skate, the
+// career's goals and intros not run: is_ported_career false), and never saved - its file is left as it was. Ended by
+// end_skater_layer, another career's begin, or the game's end.
+bool begin_skater_layer(uint32_t career);
+void end_skater_layer();
 
 // (round CAREERMENU) The active career's progress, as its GAME PROGRESS screen shows it (the new front end's progress
 // screen, src/frontend): its title; each of its levels with its title, goals won / listed and whether it is open (its

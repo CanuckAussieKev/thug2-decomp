@@ -44,6 +44,7 @@
 #include "game/rider/rider.h"
 #include "game/rider/rider_stat_overrides.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
@@ -54,6 +55,8 @@ namespace {
 
 constexpr uint32_t kSkater = 0x5B8AB877;  // Skater (the local skater's alias)
 constexpr int kRailState = 4;                     // the physics state on a rail
+constexpr int kGroundState = 0;
+constexpr int kAirState = 1;
 constexpr uint32_t kKickSpeedStanding = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
 constexpr int kMenuSettleFrames = 60;     // the main menu runs this long before the career starts
 constexpr int kLevelSettleFrames = 120;   // skater updates in the level before the run starts
@@ -90,6 +93,7 @@ enum class DtMode { kOriginal, kFixed };
 struct Recording {
     std::string game;
     std::string level;
+    std::string game_type; // the recorder's game type when the run began (freeskate, career...; "" before it said)
     int settle_frames = -1; // the recorder's: skater updates in the level before frame 0 (-1: not said - a hotkey run)
     std::vector<std::string> columns;
     std::map<std::string, int> column;
@@ -116,6 +120,7 @@ struct Recording {
 
 struct State {
     Phase phase = Phase::kOff;
+    bool free_skate = true; // the run played in free skate with the career's skater (else in the career itself)
     DtMode dt = DtMode::kOriginal;
     double segment_seconds = 0.0;
     bool quit_at_end = false;
@@ -223,6 +228,7 @@ bool load(const std::string& file, Recording* run, std::string* why)
     }
     run->game = header_text(core::at(lines, 1), "game");
     run->level = header_text(core::at(lines, 1), "level");
+    run->game_type = header_text(core::at(lines, 1), "game_type");
     if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
         run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
     }
@@ -280,14 +286,27 @@ void start_career()
         level = level.substr(frontend::begin_level::kLoadPrefixLength);
     }
     const std::string load = "Load_" + level;
-    get_log("physrec: %s's career %s (%s) in %s - PortedCareer_Begin, change_gamemode_portedcareer, "
-            "level_select_change_level",
-            run.run.game.c_str(), career.id, career.mode, load.c_str());
-    gsl::owner<script::Struct*> params = script::new_struct();
     if (modules::Skate* skate = modules::Skate::sole()) {
         run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
         skate->set_auto_eject(0, run.auto_kick);
     }
+    if (run.free_skate) {
+        // (round PHYS6) a free skate run - the recorder's level= start, a hotkey run in free skate - plays in free skate
+        // with the career's skater (its physics, stats, moves), as the original's free skate had its game's skater: no
+        // career mode, so no first-visit intro or goal holds the skater (ported_career::begin_skater_layer)
+        get_log("physrec: %s's skater (career %s) in free skate, %s - begin_skater_layer, then the level as -level starts it",
+                run.run.game.c_str(), career.id, load.c_str());
+        std::string why;
+        if (!ported_career::begin_skater_layer(name_hash(career.id)) || !frontend::begin_level::read_in(load.c_str(), &why)) {
+            get_log("physrec: the free skate start failed (%s) - no replay", why.c_str());
+            run.phase = Phase::kDone;
+        }
+        return;
+    }
+    get_log("physrec: %s's career %s (%s) in %s - PortedCareer_Begin, change_gamemode_portedcareer, "
+            "level_select_change_level",
+            run.run.game.c_str(), career.id, career.mode, load.c_str());
+    gsl::owner<script::Struct*> params = script::new_struct();
     params->put_name_key(checksums::Name{name_hash("career")}, name_hash(career.id));
     script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
     params->get_clear();
@@ -307,6 +326,44 @@ objects::Rider* local_rider() { return core::down_cast<objects::Rider>(objects::
 
 // The recorded frame's state put on the skater: position (and the last frame's, the same), velocity, the matrix's
 // right / up / at rows.
+// (round PHYS6) The recorded physics state too, where ours is in another: into the air or onto the ground
+// (set_physics_state, as the state steps change it), or onto the rail under the skater - the frame's move taken as the
+// last (old position = position - velocity x frame) and a grind looked for along it as in the air (try_grind; the
+// recorded pad holds the grind button on a rail), which starts it as landing on the rail does (its balance from the
+// start: the original's balance time and lean are not recorded). What a state holds beyond that - the push's timing,
+// a manual's balance, a lip trick - is the skater's own from there.
+void put_physics_state(skater::SkaterPhysicsModule* skater, size_t row)
+{
+    const Recording& rec = state().run;
+    const double recorded = rec.value(row, "state");
+    if (std::isnan(recorded)) {
+        return;
+    }
+    const auto want = static_cast<int>(recorded);
+    const int ours = skater->state()->cur_phase();
+    if (want == ours) {
+        return;
+    }
+    objects::GameEntity* entity = skater->entity();
+    if (want == kRailState) {
+        const double dt = rec.value(row, "dt");
+        const auto frame = static_cast<float>(std::isnan(dt) || dt <= 0.0 ? 1.0 / kFramesPerSecond : dt);
+        const maths::Vec4& v = entity->vel();
+        entity->old_pos() = maths::Vec4{entity->at_point().x - (v.x * frame), entity->at_point().y - (v.y * frame),
+                                        entity->at_point().z - (v.z * frame), 1.0F};
+        skater->set_physics_state(kAirState);
+        skater->try_grind(true);
+        entity->old_pos() = entity->at_point();
+        get_log("physrec: frame %zu on a rail in the original - ours %s", row,
+                skater->state()->cur_phase() == kRailState ? "put on the rail under it" : "found no rail (left in the air)");
+        return;
+    }
+    if (want == kAirState || want == kGroundState) {
+        skater->set_physics_state(want);
+        get_log("physrec: frame %zu in state %d in the original - ours from %d", row, want, ours);
+    }
+}
+
 void put_state(skater::SkaterPhysicsModule* skater, size_t row)
 {
     const Recording& rec = state().run;
@@ -340,6 +397,7 @@ void put_state(skater::SkaterPhysicsModule* skater, size_t row)
     if (!std::isnan(flipped)) {
         skater->state()->set_flag(objects::PoseFlag::kFlipped, flipped != 0.0 ? 1U : 0U);
     }
+    put_physics_state(skater, row);
 }
 
 std::string state_text(skater::SkaterPhysicsModule* skater)
@@ -436,7 +494,8 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     objects::Rider* rider = local_rider();
     add(rider != nullptr && rider->traits().goofy() ? 1.0 : 0.0);
     for (int i = 0; i < run.stats; ++i) {
-        add(rider != nullptr ? static_cast<double>(rider->fetch_tally(i)) : NAN);
+        // (the base, as the originals' fields hold it - the special's bonus is added where a stat is read)
+        add(rider != nullptr ? static_cast<double>(rider->base_stat(i)) : NAN);
     }
     // ours.* - our skater's own values the originals have no column for (what decides a push), for reading a difference
     add(static_cast<double>(skater->auto_kick()));
@@ -454,6 +513,9 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
             add(node != nullptr && pose->cur_phase() == kRailState ? static_cast<double>(node->at_point().data()[i]) : NAN);
         }
     }
+    // (round PHYS6) on vert ground, in vert air - THPS3's +0x8340 / +0x8320 (t3.flags bits 7 / 5)
+    add(pose->is_on(objects::PoseFlag::kOnVert) ? 1.0 : 0.0);
+    add(pose->is_on(objects::PoseFlag::kVertAir) ? 1.0 : 0.0);
     run.out += row + '\n';
 }
 
@@ -485,7 +547,7 @@ bool open_output()
     for (int i = 0; i < run.stats; ++i) {
         columns += "\tstat." + std::to_string(i);
     }
-    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z";
+    columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z\tours.on_vert\tours.vert_air";
     run.out += columns + '\n';
     return true;
 }
@@ -503,6 +565,9 @@ void finish(const char* why)
     frame_clock::set_slomo(1.0F);
     if (modules::Skate* skate = modules::Skate::sole()) {
         skate->set_auto_eject(0, run.player_auto_kick);
+    }
+    if (run.free_skate && !run.quit_at_end) {
+        ported_career::end_skater_layer(); // (THUG2's skater back; quitting, the game's end ends it)
     }
     run.phase = Phase::kDone;
 }
@@ -646,6 +711,7 @@ void prepare()
     run.quit_at_end = switch_on("physrec-quit", "physrec_quit");
     const std::string settle = option("physrec-settle", "physrec_settle");
     run.auto_kick = option("physrec-autokick", "physrec_autokick") != "0";
+    const std::string mode = option("physrec-mode", "physrec_mode");
     std::string why;
     if (!load(run.file, &run.run, &why)) {
         get_log("physrec: %s %s - no replay", run.file.c_str(), why.c_str());
@@ -657,6 +723,9 @@ void prepare()
                 run.run.game.c_str());
         return;
     }
+    // (round PHYS6) the game type: physrec_mode=career / freeskate, else the recording's (a run without one was the
+    // recorder's level= start or a hotkey run of the first recordings - free skate)
+    run.free_skate = !mode.empty() ? mode != "career" : run.run.game_type != "career";
     // (frame 0 as many skater updates into the level as the recorder's - the two games start the level at the same
     // point; at least one)
     run.settle_frames = !settle.empty()              ? std::atoi(settle.c_str())
@@ -669,16 +738,17 @@ void prepare()
         }
     }
     if (run.stats > static_cast<int>(objects::kStatOverrideCount)) {
-        // (THPS4 has 11 stats; the skater's overrides hold 10)
+        // (a recording with more stat columns than the skater has stats - the first THPS4 recordings, whose stat.10 was
+        // not a stat: thps4.fields)
         get_log("physrec: the recording has %d stats - the skater's first %d set (stat.%d on not compared)", run.stats,
                 static_cast<int>(objects::kStatOverrideCount), static_cast<int>(objects::kStatOverrideCount));
         run.stats = static_cast<int>(objects::kStatOverrideCount);
     }
     skater::physics_observer::set(&skater_frame);
     run.phase = Phase::kWaitMenu;
-    get_log("physrec: %s - %zu frames of %s in %s, dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
-            run.run.game.c_str(), run.run.level.c_str(), dt == "fixed" ? "fixed" : "original", run.segment_seconds,
-            run.quit_at_end ? ", quits at the end" : "");
+    get_log("physrec: %s - %zu frames of %s in %s (%s), dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
+            run.run.game.c_str(), run.run.level.c_str(), run.free_skate ? "free skate, the career's skater" : "its career",
+            dt == "fixed" ? "fixed" : "original", run.segment_seconds, run.quit_at_end ? ", quits at the end" : "");
 }
 
 void menu_tick(modules::FrontEnd* front_end)
