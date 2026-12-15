@@ -32,6 +32,7 @@
 #include "game/online/lan_test.h"
 #include "game/online/level_gate.h"
 #include "engine/objects/shadow_component.h"
+#include "game/skate/front_end_models.h"
 #include "game/skate/front_end_rotation.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/ported_career_cash_key.h"
@@ -142,6 +143,7 @@ void register_added_script_commands()
     online::level_gate::register_script_functions();                 // (the overlay's level select: NetLevelGate)
     ported_career::register_script_functions();                      // (the ported careers: PortedCareer_...)
     ported_career::front_end_rotation::register_script_functions(); // (THPS3's EnableSkaterRotation... - round COMBINEDFE)
+    ported_career::front_end_models::register_script_functions(); // (THPS3's cassette level select - round CASSETTE)
     sys::tool_gate::register_script_functions();                     // (the tools' career gate: Tools_Allowed)
     objects::object_vars::register_script_functions();               // (THPS3's / THPS4's Obj_VarSet... - round NODROP)
     objects::register_added_model_members();                         // (THPS3's Obj_SetGroundOffset - round BATCH12)

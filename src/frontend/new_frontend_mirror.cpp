@@ -177,6 +177,8 @@ const char* kind_name(Kind kind)
         return "tricks";
     case Kind::kMessage:
         return "message";
+    case Kind::kLevelModels:
+        return "level models";
     }
     return "";
 }

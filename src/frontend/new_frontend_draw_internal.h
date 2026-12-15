@@ -326,6 +326,8 @@ void dialog_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width,
 
 void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
+void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker);
+
 void tricks_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll);
 
 void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);

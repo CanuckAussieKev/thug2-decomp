@@ -2,6 +2,7 @@
 
 #include "frontend/new_frontend_draw.h"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -285,6 +286,104 @@ void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     paragraphs(ctx, v.lines, {.left = left, .right = text_right},
                {.top = y + kDialogTextGap, .lines = kMessageTextLines, .colour = kPaper, .size = kMessageBodySize});
     get_hints(ctx, v.hints, {.left = left, .right = kColumnSpan}, y1 - kDialogHintsLift);
+}
+
+// (round CASSETTE) A career's level select of 3D models (Kind::LevelModels): the 3D view clear - the models flying,
+// the shop's TV - and the source screen's panel at its places: THPS3's cassette menu (mainmenu.qb BuildCassetteMenu,
+// laid out on its 640 x 480 screen; THPS3.exe 0x00445480 its career-mode lines), that screen centred at its 4:3 in the
+// design canvas (x 160 + 1.5 x, y 1.5 y - its menus' 480 lines the canvas's 720). Each piece centred in its box as
+// THPS3's just_center_x did; the text in the career's skin (its fonts, as every screen of the career), with a shade
+// under it to read over the scene (port decision D-95; the shade and sizes the new front end's look where THPS3's
+// screen has no rule - a draft row of round CASSETTE).
+namespace {
+
+constexpr float kModelsScreenLeft = 160.0F;
+constexpr float kModelsScreenScale = 1.5F;
+constexpr float kModelsHeadingSize = 34.0F;
+constexpr float kModelsLineSize = 22.0F;
+constexpr float kModelsShadeAlpha = 0.75F;
+constexpr float kModelsShadeOffset = 2.0F;
+constexpr int kModelsPips = 5; // (the pips' statsmenuelement: lower 0, upper 5)
+constexpr float kModelsPipSize = 9.0F;
+constexpr float kModelsPipGap = 4.0F;
+constexpr float kModelsMedalRadius = 9.0F;
+
+// A piece of THPS3's layout: its box's left and width, its top (640 x 480 units).
+struct SourceBox {
+    float x;
+    float y;
+    float w;
+};
+
+// `text` centred in `box`, in `style`, with its shade.
+void models_text(Ctx& ctx, const Style& style, SourceBox box, const char* text)
+{
+    const float centre = ctx.f->get_x(kModelsScreenLeft + ((box.x + (box.w * kHalf)) * kModelsScreenScale));
+    const float width = get_measure(style, *ctx.f, text);
+    const float top = datum(style, *ctx.f, ctx.f->get_y(box.y * kModelsScreenScale), 1.0F);
+    Style shade = style;
+    shade.colour = kGround;
+    shade.alpha = kModelsShadeAlpha;
+    const float off = ctx.f->current_s(kModelsShadeOffset);
+    draw_text(ctx.dl, shade, *ctx.f, {.x = centre - (width * kHalf) + off, .y = top + off}, text);
+    draw_text(ctx.dl, style, *ctx.f, {.x = centre - (width * kHalf), .y = top}, text);
+}
+
+} // namespace
+
+void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker)
+{
+    const mirror::ModelsPanel& panel = tracker.get_shown().models_;
+    if (panel.level.empty()) {
+        return;
+    }
+    Style heading;
+    heading.face = Face::kDisplay;
+    heading.css = kModelsHeadingSize;
+    Style line = get_body(kPaper);
+    line.css = kModelsLineSize;
+    // the heading (cassette_menu_heading: x 280 y 50 w 300, its title the level's name)
+    models_text(ctx, heading, {.x = 280.0F, .y = 50.0F, .w = 300.0F}, panel.level.c_str());
+    // "Stat points:" x 280 y 80 w 150, its pips x 430 w 70, "Deck: Yes / No" x 500 w 80
+    models_text(ctx, line, {.x = 280.0F, .y = 80.0F, .w = 150.0F}, "Stat points:");
+    const float pips_w = (kModelsPips * kModelsPipSize) + ((kModelsPips - 1) * kModelsPipGap);
+    const float pip_x0 = kModelsScreenLeft + ((430.0F + 35.0F) * kModelsScreenScale) - (pips_w * kHalf);
+    const float pip_y = (80.0F * kModelsScreenScale) + ((kModelsLineSize - kModelsPipSize) * kHalf);
+    for (int i = 0; i < kModelsPips; ++i) {
+        const float x = pip_x0 + (static_cast<float>(i) * (kModelsPipSize + kModelsPipGap));
+        const ImVec2 a(ctx.f->get_x(x), ctx.f->get_y(pip_y));
+        const ImVec2 b(ctx.f->get_x(x + kModelsPipSize), ctx.f->get_y(pip_y + kModelsPipSize));
+        ctx.dl->AddRectFilled(a, b, get_col(kGround, kModelsShadeAlpha));
+        if (i < panel.stat_points) {
+            ctx.dl->AddRectFilled(a, b, get_col(accent()));
+        } else {
+            ctx.dl->AddRect(a, b, get_col(kPaper, kHalf));
+        }
+    }
+    models_text(ctx, line, {.x = 500.0F, .y = 80.0F, .w = 80.0F}, panel.deck_got ? "Deck: Yes" : "Deck: No");
+    if (panel.competition) {
+        // "Best medal:" x 320 y 115 w 150, its medal icon at x 490 y 110 (gold / silver / bronze, or the none one)
+        models_text(ctx, line, {.x = 320.0F, .y = 115.0F, .w = 150.0F}, "Best medal:");
+        static constexpr std::array<uint32_t, 4> kMedalColours = {0xFF5A5A5A, 0xFFE8C34A, 0xFFC9CDD2, 0xFFB87333};
+        const ImVec2 at(ctx.f->get_x(kModelsScreenLeft + (500.0F * kModelsScreenScale)),
+                        ctx.f->get_y((110.0F * kModelsScreenScale) + (kModelsLineSize * kHalf)));
+        const float r = ctx.f->current_s(kModelsMedalRadius);
+        ctx.dl->AddCircleFilled(at, r + ctx.f->current_s(1.0F), get_col(kGround, kModelsShadeAlpha));
+        ctx.dl->AddCircleFilled(at, r, get_col(core::at(kMedalColours, static_cast<size_t>(std::clamp(panel.medal, 0, 3)))));
+    } else {
+        // "Goals completed:" x 280 y 103 w 150, "%d of 9" x 430 w 150
+        models_text(ctx, line, {.x = 280.0F, .y = 103.0F, .w = 150.0F}, "Goals completed:");
+        const std::string count = std::to_string(panel.goals_won) + " of " + std::to_string(panel.goals_total);
+        models_text(ctx, line, {.x = 430.0F, .y = 103.0F, .w = 150.0F}, count.c_str());
+    }
+    if (!panel.open) {
+        // cassette_menu_goals_left x 280 y 170 w 296: "Level is locked !!!", then what it still needs
+        models_text(ctx, line, {.x = 280.0F, .y = 170.0F, .w = 296.0F}, "Level is locked !!!");
+        if (!panel.needed.empty()) {
+            models_text(ctx, line, {.x = 280.0F, .y = 170.0F + kModelsLineSize / kModelsScreenScale, .w = 296.0F},
+                        panel.needed.c_str());
+        }
+    }
 }
 
 // The skater select: the game's 3D skater stays in view (left of centre, as the original's camera puts it); the

@@ -1,0 +1,52 @@
+#pragma once
+
+// NOT ORIGINAL (round CASSETTE) - a ported career's level select whose levels are 3D models in its front-end level:
+// level geometry (a world sector of the level, each a model of its own) flown out of a node to slots across the screen
+// and back, the selected one nearer - THPS3's cassette menu (THPS3.exe Front::CassetteMenu, events 0x00444180; each
+// cassette an Obj::CCassette, 0x00485B00, moved by 0x00485D90). The rule is the data's, not a game's: a career entry's
+// `level_models` (the source menu's own appearance parameters - THPS3 mainmenu.qb CassetteMenuParams, and the near plane
+// its front-end level set) and each level's `model` (the sector its menu element names - THPS3's ModelName). Any career
+// whose source menu flies level geometry this way gets it from its data (the pipeline's career_menu.ts
+// levelSelectModels).
+//
+// Each model is a composite object with a LevelObject model of its sector (the engine's sector clone - as the
+// front end's Element3d and a level's moving objects), drawn with its own matrix by every renderer (the scene's objects:
+// the classic one and the ray tracer's instances alike). As THPS3 placed a cassette (0x004860A0): turned to face the
+// camera - the model's x across the view (THPS3's camera "right", which on screen is the left), its y away from the
+// camera, its z down the screen - and put at the source node (0x00486270) or at a point of the screen (0x00485910: a
+// pixel of THPS3's 640 x 448 layout - scaled to the raster on both axes - at a depth along the view of the near plane
+// plus the slot's Z, unprojected through the camera; here through the centred 4:3 view of the camera's horizontal angle
+// at 4:3, the angle the scene is drawn with). A move is a straight line over N frames (0x00485D90, cases 1-4: a delay
+// counted down first; a move to the screen re-aims at its point every frame, the camera may still move), one frame of
+// the front end's input logic a step (THPS3's frame).
+//
+// The screen's events (0x00444180) as commands, the career's scripts saying when (ported_careers.ts):
+//   FrontEndModels_Open career=<id>      - the models made (THPS3: BuildCassetteMenu's elements, 0x00445F30), at the
+//                                          source node; the selection as the screen last left it
+//   FrontEndModels_FanOut                - out to their slots (MAKECASSETTESFANOUT, 0x338D3C05): the selected one at
+//                                          SelectedZ, the others UnselectedZ, NumFramesToFanOut frames each, FanOutPause
+//                                          frames apart; the first shown such that the selected one is among NumVisible
+//   FrontEndModels_Step dir=<-1|1>       - the selection moved (the press event 0x10C1C887, Left / Right): false when it
+//                                          can't (an end) or the screen isn't ready; every model to its new slot over
+//                                          NumFramesToMoveSideways frames (0x00445030)
+//   FrontEndModels_Selected              - the selected level: level=<load script> open=<0/1> tv tv_locked index
+//   FrontEndModels_FanIn                 - back to the node (Back, 0xC5F953C2 button 2): NumFramesToFanIn frames each,
+//                                          FanInPause apart; the selection kept for the next time
+//   FrontEndModels_Ready                 - true once fanned out and still (THPS3 takes the pad only then, 0x00444060)
+//   FrontEndModels_Moving                - true while any model moves
+//   FrontEndModels_Close                 - the models gone (THPS3's ClearCassetteMenu)
+// While they are up the new front end draws the source screen's panel (new_frontend.cpp level_models_view), reading
+// shown() / selected_title().
+namespace ported_career::front_end_models {
+
+// Once a frame (FrontEnd::input_logic, as the front end's other per-frame parts): the models' moves.
+void tick_frame();
+
+// Whether the models are up (made, not yet closed).
+[[nodiscard]] bool shown();
+// The selected level's title (its career entry's `title`), "" when none.
+[[nodiscard]] const char* selected_title();
+
+void register_script_functions();
+
+} // namespace ported_career::front_end_models
