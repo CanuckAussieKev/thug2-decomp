@@ -869,6 +869,38 @@ void build_tricks(const MenuRead& read, View& view)
 
 } // namespace
 
+int lane_split(const View& view)
+{
+    const auto first = std::ranges::find_if(view.rows, [](const Row& row) { return row.action; });
+    return static_cast<int>(first - view.rows.begin());
+}
+
+int lane_neighbour(const View& view, int direction)
+{
+    const int count = static_cast<int>(view.rows.size());
+    const int split = lane_split(view);
+    if (split <= 0 || split >= count || view.selected < 0 || view.selected >= count) {
+        return -1; // (one lane)
+    }
+    const bool in_first = view.selected < split;
+    if ((direction < 0) == in_first) {
+        return -1; // (the lane that way is the last)
+    }
+    const int from = in_first ? split : 0;
+    const int to = in_first ? count : split;
+    const int place = view.selected - (in_first ? 0 : split);
+    const int start = std::clamp(from + place, from, to - 1);
+    // (the nearest row taking the selection - the same place down the lane first, then a step further each way)
+    for (int step = 0; step < to - from; ++step) {
+        for (const int at : {start - step, start + step}) {
+            if (at >= from && at < to && core::at(view.rows, at).focusable && core::at(view.rows, at).index >= 0) {
+                return at;
+            }
+        }
+    }
+    return -1;
+}
+
 View get_build(const MenuRead& read, const Policy& policy)
 {
     View view;

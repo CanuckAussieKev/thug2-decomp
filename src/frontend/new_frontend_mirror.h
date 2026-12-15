@@ -317,6 +317,15 @@ void set_button_namer(ButtonNamer namer);
 
 // The view for what was read. Kind None only while the menu has nothing to show yet (View::unsettled: no items, none
 // with words): the original may still be building it.
+// (round CAREERFE) A screen whose rows are drawn in lanes side by side while its menu is one list (a career's level
+// list and its game's career menu rows - Row::action): the first row of the second lane, the rows' count when the
+// screen has one lane. The drawing and the keys read the same split.
+int lane_split(const View& view);
+// The row Left (`direction` -1) / Right (1) reaches from the selected row on a screen of lanes: the nearest focusable
+// row of the lane beside it, at the same place down the lane or the one nearest it; -1 when there is none (one lane, the
+// last lane that way).
+int lane_neighbour(const View& view, int direction);
+
 View get_build(const MenuRead& read, const Policy& policy);
 // The guard's view (round NEWUI): a menu the new front end doesn't know, or one that stayed unsettled - drawn as the
 // generic menu (a plain list: its title, every item - in its own words, else the words of what it does -, the
