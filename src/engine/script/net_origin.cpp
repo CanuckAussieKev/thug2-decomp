@@ -102,6 +102,7 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_TryCheatString", kFiles}, // (round T3CHEATS: a code's script writes the career, saved)
     {"PortedCareer_SetGoalBit", kFiles},
     {"PortedCareer_SetLevelFlagBit", kFiles},
+    {"PortedCareer_UnSetGoal", kFiles}, // (round T3CHEATS2: a goal unbeaten, the career saved)
     {"PortedCareer_ResetAppearance", kProfile}, // (round T3LOAD2: the skater's appearance changed)
     {"PortedCareer_RandomizeAppearance", kProfile},
     {"PortedCareer_ApplyAppearance", kProfile},

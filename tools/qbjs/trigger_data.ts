@@ -131,6 +131,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_SetGoalBit",
     "PortedCareer_SetLevelFlagBit",
     "PortedCareer_GetLevelFlagBit",
+    "PortedCareer_UnSetGoal",
     "PortedCareer_HudScript",
     "PortedCareer_RuleOn",
     "PortedCareer_SetRule",
