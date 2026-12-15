@@ -24,6 +24,7 @@
 #include "engine/gfx/model_utils.h"
 #include "engine/gfx/texture_dict.h"
 #include "engine/gfx/render_device.h"
+#include "engine/gfx/resident_scenes.h"
 #include "engine/sys/game_config.h"
 #include "base/core/language.h"
 #include <gsl/pointers>
@@ -160,7 +161,11 @@ bool cfunc_load_collision(Struct* params, Context /*context*/)
     params->fetch_text(kScene, &name, 0);
     if (name) {
         const bool is_net = params->has_bare_flag(kIsNet);
-        load_scene_collision(look_up_scene(name), name, is_net);
+        void* scene = look_up_scene(name);
+        // NOT ORIGINAL - (round RESIDENTFE) a scene back from the resident set with its collision: nothing to load
+        if (!render::resident_scenes::collision_kept(scene)) {
+            load_scene_collision(scene, name, is_net);
+        }
     }
     return true;
 }

@@ -87,6 +87,8 @@ struct WorldScene : public memory::HeapObject {
     void set_is_sky(bool value) { is_sky_ = value; }
     [[nodiscard]] lists::KeyMap* sectors() const { return sectors_; }
     [[nodiscard]] CollGrid* coll_grid() const { return coll_grid_; }
+    // NOT ORIGINAL - (round RESIDENTFE) whether its collision is loaded (resident_scenes.h).
+    [[nodiscard]] bool has_collision() const { return coll_static_count_ > 0 || coll_grid_ != nullptr; }
     std::array<char, kSceneNameSize>& add_name() { return add_name_; }
     [[nodiscard]] const std::array<char, kSceneNameSize>& add_name() const { return add_name_; }
 

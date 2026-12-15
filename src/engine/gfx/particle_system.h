@@ -147,6 +147,12 @@ struct EmitterInstance : objects::SharedBase {
     void set_fill_path(bool value) { fill_path_ = value; }
     void set_update_brightness(bool value) { update_brightness_ = value; }
     void set_unknown133(bool value) { unknown133_ = value; }
+    // NOT ORIGINAL (round SKATERUI2): placed by its own scripts (a ported career's particle system - THPS4's
+    // CreateParticleSystem, game/skate/career_particles.h): its update script, which places it (setpos), runs before its
+    // emit script each update, as THPS4's systems ran them (THPS4.exe 0x00469A60: the update script at +0x694, then the
+    // emit script at +0x690); THUG2's own run the emit script first, the update script after.
+    [[nodiscard]] bool placed_by_scripts() const { return placed_by_scripts_; }
+    void set_placed_by_scripts(bool value) { placed_by_scripts_ = value; }
 
 private:
     // (Part of 0x00497B00, invoke_method_by_name: SetColor's corners - their end, mid and start colours.)
@@ -211,6 +217,7 @@ private:
     bool update_brightness_{}; // +0x132
     bool unknown133_{};        // +0x133 (cleared by 0xDE45A90D: not culled)
     bool drawn_last_{};        // NOT ORIGINAL: render_if_visible drew it last time (render_again)
+    bool placed_by_scripts_{}; // NOT ORIGINAL: placed_by_scripts
 
 public:
 
@@ -386,6 +393,11 @@ public:
     int get_num_vertex_lists() override { return steps_; }
     int get_num_colours() override { return 2; }
 };
+
+// NOT ORIGINAL (round T3PARTICLES) - the "triangle" type's checksum: the line type's class given three history steps,
+// each particle drawn as a triangle through its three positions, a colour each corner (render_pc's PcTriangleParticles;
+// a ported career's sparks - game/skate/career_engine_particles.h).
+inline constexpr uint32_t kTriangleParticles = 0x20689278; // triangle
 
 // The model type (0x286A8D26; vtable 0x006494A0; constructed by 0x0049A0C0): models as particles - the one engine type
 // made without a PC class.

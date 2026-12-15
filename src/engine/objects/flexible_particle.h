@@ -95,6 +95,12 @@ public:
     // 0x0041E190 (destroy_particles): the system destroyed now and let go; the object dies. 1.
     int destroy_particles(uint32_t name, script::Struct* params, script::Script* script);
 
+    // NOT ORIGINAL (round SKATERUI2) - a ported career's particle system (THPS4's: game/skate/career_particles.h): its
+    // scripts place it (render::EmitterInstance::placed_by_scripts) - the component no longer moves it to its object.
+    void place_by_scripts();
+    // NOT ORIGINAL (round SKATERUI2): whether it has a system (destroyed: none, and the object dies at its next update).
+    [[nodiscard]] bool has_system() const { return system_.target_ != nullptr; }
+
 private:
     SharedRef<render::EmitterInstance> system_; // +0x18
     uint32_t label_{0};                         // +0x24 name (or a running number: next_unnamed_label)
@@ -103,6 +109,7 @@ private:
     DormancyModule* suspend_{nullptr};          // +0x30 the suspend component
     ObjectModule* brightness_model_{nullptr};   // +0x34 ObjID's model (update_Brightness)
     bool rotate_{false};                        // +0x38 EnableRotate
+    bool placed_by_scripts_{false};             // NOT ORIGINAL: place_by_scripts
 };
 
 } // namespace objects

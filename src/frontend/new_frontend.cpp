@@ -53,6 +53,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "engine/sys/editor_mode.h"
+#include "game/skate/front_end_models.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "engine/pad_input/input_event.h"
@@ -300,9 +301,11 @@ paint::Art load_image_file(const std::string& name)
     return {.texture = picture.texture, .width = picture.width, .height = picture.height, .bottom_up_ = picture.bottom_up};
 }
 
-paint::Art art_for(const std::string& image)
+// A picture from the cache (`key` its entry), made by `load` when it isn't there.
+template <typename Load>
+paint::Art cached_art(const std::string& key, const std::string& image, Load load)
 {
-    auto it = art_state().find(image);
+    auto it = art_state().find(key);
     if (it == art_state().end()) {
         if (art_state().size() >= kArtCached) {
             auto oldest = art_state().begin();
@@ -315,15 +318,33 @@ paint::Art art_for(const std::string& image)
             art_state().erase(oldest);
         }
         CachedArt cached;
-        cached.art = load_image_file(image);
+        cached.art = load();
         cached.failed = (cached.art.texture == 0U);
         if (cached.failed) {
             get_log("new front end: no picture images\\%s.img.xbx", image.c_str());
         }
-        it = art_state().emplace(image, cached).first;
+        it = art_state().emplace(key, cached).first;
     }
     it->second.used = ++art_clock();
     return it->second.art;
+}
+
+paint::Art art_for(const std::string& image)
+{
+    return cached_art(image, image, [&image] { return load_image_file(image); });
+}
+
+// (round CASSETTE3) A sprite's picture with its colour scale in its texels (ui_backend::load_sprite) - cached with the
+// pictures, one entry for each scale.
+paint::Art sprite_for(const std::string& image, const std::array<float, 3>& scale)
+{
+    const std::string key = image + "|" + std::to_string(std::get<0>(scale)) + "," + std::to_string(std::get<1>(scale)) +
+                            "," + std::to_string(std::get<2>(scale));
+    return cached_art(key, image, [&image, &scale] {
+        const ui_backend::Picture picture = ui_backend::load_sprite(image, scale);
+        return paint::Art{.texture = picture.texture, .width = picture.width, .height = picture.height,
+                          .bottom_up_ = picture.bottom_up};
+    });
 }
 
 // --- the options ---
@@ -1007,6 +1028,58 @@ std::vector<mirror::Note> skaters_notes(const ported_career::CareerProgress& car
 // game's own career menu rows follow (Change Appearance, Edit Tricks... - the overlay's ported_career_menu_rows): no
 // level's state. GAME PROGRESS' rows choose nothing; its last, PRO CHALLENGES (a career whose goal tier is each
 // skater's own), lists every pro's.
+// (round CASSETTE) A career's level select of 3D models (the engine's game/skate/front_end_models.h, while its models
+// are up and its screen takes the pad): the selected level as THPS3's cassette menu's panel showed it in career mode
+// (THPS3.exe 0x00445480) - its stat points and deck; a competition's best medal, else its goals won of its goals; a
+// locked level's "Level is locked !!!" and what it still needs (its goals' count before its medals', as THPS3 wrote
+// the goals' over the medals' - in THPS3's words).
+mirror::View level_models_view(const void* screen)
+{
+    mirror::View view;
+    view.kind = mirror::Kind::kLevelModels;
+    view.key = screen;
+    mirror::ModelsPanel& panel = view.models_;
+    panel.level = ported_career::front_end_models::selected_title();
+    panel.look = ported_career::front_end_models::panel_look();
+    for (std::string* font : {&panel.look.heading.font, &panel.look.line.font}) {
+        if (!font->empty()) {
+            *font = data_overlay::get_folder() + "\\" + *font; // (the overlay's file, as the skin's fonts)
+        }
+    }
+    view.title = panel.level;
+    const std::optional<ported_career::CareerProgress> career = ported_career::read_progress();
+    if (!career) {
+        return view;
+    }
+    for (const ported_career::LevelProgress& level : career->levels) {
+        if (level.title != panel.level) {
+            continue;
+        }
+        panel.stat_points = level.stat_points_got;
+        panel.stat_points_total = level.stat_points_total;
+        panel.deck_got = level.deck_got;
+        panel.competition = level.competition;
+        panel.medal = level.medal;
+        const GoalCount goals = level_goal_count(*career, level);
+        panel.goals_won = goals.won;
+        panel.goals_total = goals.total;
+        panel.open = level.open;
+        // (round CASSETTE2, port decision D-95c) THPS3's own words (0x00445480): the medals' line - "1 medal needed" when
+        // the rule asks for one in all, "1 more medal needed" for the last of more, "%d more medals needed" - then
+        // the goals' over it - "1 more goal needed" / "%d more goals needed"
+        if (level.goals_needed > 0) {
+            panel.needed = level.goals_needed < 2 ? std::string("1 more goal needed")
+                                                  : std::to_string(level.goals_needed) + " more goals needed";
+        } else if (level.medals_needed > 0) {
+            panel.needed = level.medals_needed >= 2 ? std::to_string(level.medals_needed) + " more medals needed"
+                           : level.medals_rule == 1 ? std::string("1 medal needed")
+                                                    : std::string("1 more medal needed");
+        }
+        break;
+    }
+    return view;
+}
+
 mirror::View career_list_view(const mirror::MenuRead& read, const mirror::View& list, bool progress_screen)
 {
     // (read every frame: the career's figures are its own state, read as it is - what its level scripts decide is made
@@ -1339,7 +1412,9 @@ mirror::View mirror_now()
         // own pad handlers - THPS4's pro challenge intro, the controller-unplugged notice: drawn as a message panel
         // (Kind::Message: its heading, its words, its key hint bar's prompt); its own handlers still get the keys and
         // buttons.
-        UiWidget* screen = (get_paused() || in_front_end()) ? focused_screen() : nullptr;
+        // (round CASSETTE: or a career's level select of 3D models - up in its front-end level, a level played)
+        UiWidget* screen = (get_paused() || in_front_end() || ported_career::front_end_models::shown()) ? focused_screen()
+                                                                                                     : nullptr;
         static const UiWidget* s_screen = nullptr;
         static int s_screen_frames = 0;
         s_screen_frames = screen && screen == s_screen ? s_screen_frames + 1 : 1;
@@ -1351,6 +1426,15 @@ mirror::View mirror_now()
             mirror::View settling; // (hidden while it settles: it may be a screen on its way out)
             settling.unsettled = true;
             return settling;
+        }
+        if (ported_career::front_end_models::shown()) {
+            mirror::View models = level_models_view(screen);
+            if (menu_mirror().mirror_logged_ != "level models") {
+                menu_mirror().mirror_logged_ = "level models";
+                get_log("new front end: restyled - a career's level select of 3D models, \"%s\" selected",
+                        models.title.c_str());
+            }
+            return models;
         }
         mirror::View view = mirror::get_message(read_screen(screen));
         std::array<char, kDecisionKeySize> key{};
@@ -1985,6 +2069,7 @@ void end_context(ImGuiContext* previous) { ImGui::SetCurrentContext(previous); }
 void free_device_objects()
 {
     free_art();
+    paint::release_bitmap_lines();
     if (!draw_context().context_) {
         return;
     }
@@ -2255,10 +2340,7 @@ bool owns_mouse() { return is_switched_on() && !showing() && menu_mirror().mirro
 
 namespace {
 
-// (round GAMEUI) The style's frame: its clock, the skin - the ported career whose screens are up names its own (`skin`,
-// the overlay's ported_careers - make_menu_level; round CAREERUI2: ported_career::shown_entry - the active career, or
-// the one whose menu is up before it begins: one career, one look on all its screens), else the house's -, the menu
-// voice on while a screen of ours is up, and the skin's open sound when one comes up.
+// (round GAMEUI) The style's frame: its clock and the menu voice (once).
 void update_style(float dt)
 {
     static bool s_voice = false;
@@ -2267,19 +2349,35 @@ void update_style(float dt)
         s_voice = true;
     }
     style::advance(dt);
-    const char* skin = nullptr;
-    // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever career
-    // state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's skin)
-    const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
-    script::Struct* entry = main_menu ? nullptr : ported_career::shown_entry();
-    if (entry != nullptr) {
-        entry->fetch_text(name_hash("skin"), &skin, 0);
-    }
-    style::use_skin(skin != nullptr ? skin : "", entry);
+}
+
+// The skin - the ported career whose screens are up names its own (`skin`, the overlay's ported_careers -
+// make_menu_level; round CAREERUI2: ported_career::shown_entry - the active career, or the one whose menu is up before
+// it begins: one career, one look on all its screens), else the house's -, the menu voice on while a screen of ours is
+// up, and the skin's open sound when one comes up. Called once the frame's screens are known (after update_mirror).
+// (round SKATERUI) A screen's look is the one in force when that screen came up - latched at each open, never changed
+// under a screen already up: THUG2's CAREER list was drawn in THPS4's look (its fonts, its orange) for the frames
+// between choosing THPS4 CAREER - PortedCareer_ShowMenu - and the career's own menu coming up, and again for the frames
+// of a Back before the CAREER list came back.
+void choose_skin()
+{
     const bool ours = showing() || menu_mirror().mirror_.get_up();
-    style::set_voice_on(ours);
     static int s_opens = -1;
+    static script::Struct* s_entry = nullptr;
     const int opens = menu_mirror().mirror_.opens() + menu_state().opens();
+    if (opens != s_opens) {
+        // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever
+        // career state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's
+        // skin)
+        const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
+        s_entry = main_menu ? nullptr : ported_career::shown_entry();
+    }
+    const char* skin = nullptr;
+    if (s_entry != nullptr) {
+        s_entry->fetch_text(name_hash("skin"), &skin, 0);
+    }
+    style::use_skin(skin != nullptr ? skin : "", s_entry);
+    style::set_voice_on(ours);
     if (ours && s_opens >= 0 && opens != s_opens) {
         const bool pause = menu_mirror().mirror_.get_up() && menu_mirror().mirror_.get_shown().kind == mirror::Kind::kFreeze;
         style::play_open(pause);
@@ -2289,6 +2387,18 @@ void update_style(float dt)
 
 // (round UISKATER) The skater beside the list (new_frontend_skater.h): while a list screen restyled from the game's -
 // the pause menu, a plain list, a menu - is up over a level (not an editor's), standing in its spot right of the list.
+// (round SKATERUI2, D-100) Not in a ported career whose game drew no skater beside its pause menus - its entry's
+// pause_skater=0 (the content pipeline's career_pause.ts: its game's pause screens' facts).
+bool career_shows_skater()
+{
+    script::Struct* entry = ported_career::active_entry();
+    int shown = 1;
+    if (entry != nullptr) {
+        entry->fetch_int_value(name_hash("pause_skater"), &shown, 0);
+    }
+    return shown != 0;
+}
+
 void update_skater(float dt, bool allowed)
 {
     int w = 0;
@@ -2296,8 +2406,13 @@ void update_skater(float dt, bool allowed)
     ui_backend::window_size(&w, &height);
     bool wanted = false;
     const mirror::Tracker& tracker = menu_mirror().mirror_;
-    if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && current_load_state() != 0U &&
-        current_load_state() != kLoadMainMenu) {
+    // (round CASSETTE2) a front-end level's own lists - THUG2's main menu's, a career's front end's (THPS3's shop, THPS4's,
+    // ported_career::is_front_end_level), where the level's own skater stands - have none; a pause menu there (THPS4's
+    // practice, skated in its shop) is over play and has him, as every career's pause menu
+    const uint32_t load = current_load_state();
+    const bool front_end_level = load == kLoadMainMenu || ported_career::is_front_end_level(load);
+    if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && load != 0U &&
+        (!front_end_level || get_paused()) && career_shows_skater()) {
         const mirror::View& v = tracker.get_shown();
         wanted = v.over_game_ && !v.editor &&
                  (v.kind == mirror::Kind::kFreeze || v.kind == mirror::Kind::kLinkChain || v.kind == mirror::Kind::kMenu);
@@ -2334,6 +2449,7 @@ void before_screen_layout()
     }
     screen_cover().front_end_was_ = front_end;
     if (new_frontend_state().state_ == State::kLaunching) {
+        choose_skin();
         return; // (a level starting: the original's elements as the launch left them)
     }
     watch_net_level_select();
@@ -2341,6 +2457,7 @@ void before_screen_layout()
         update_mirror(dt, true);
         update_cover(dt);
     }
+    choose_skin();
     if (screen_cover().awaiting_front_end_) {
         screen_cover().await_time_ += dt;
         const bool left_original =
@@ -2446,6 +2563,7 @@ paint::Extras restyle_extras()
                                .amount = seen.amount};
     }
     extras.art = art_for;
+    extras.sprite = sprite_for;
     extras.catalogue = new_frontend_state().catalogue_ok_ ? &new_frontend_state().catalogue_ : nullptr;
     extras.continue_name_ = continue_level_name();
     return extras;
@@ -2611,6 +2729,7 @@ void blit()
         paint::Extras extras;
         extras.skater_name_ = new_frontend_state().skater_name_;
         extras.art = art_for;
+        extras.sprite = sprite_for;
         extras.records = records_for;
         extras.levels_missing_ = !new_frontend_state().catalogue_ok_;
         extras.restart_pending_ = edit_session().restart_pending_;

@@ -39,6 +39,7 @@
 #include "render_pc/mesh_pass.h"
 #include "render_pc/rt_record.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/view_frame.h"
 #include "engine/gfx/view_veil.h"
 #include "base/core/down_cast.h"
 
@@ -280,6 +281,47 @@ bool instance_drawn(const Singleton* instance)
     return std::ranges::find(veiled.instances, instance) == veiled.instances.end();
 }
 
+namespace {
+
+// NOT ORIGINAL - (round CASSETTE3) The width / height of the view's centred frame `instance` is cut at (engine/gfx/
+// view_frame.h); 0: not cut.
+float instance_frame_aspect(const Singleton* instance)
+{
+    struct Framed {
+        std::vector<const Singleton*> instances;
+        unsigned serial = ~0U;
+    };
+    static core::NoDestroy<Framed> framed_store;
+    Framed& framed = framed_store.get();
+    if (framed.serial != view_frame::serial()) {
+        framed.serial = view_frame::serial();
+        framed.instances.clear();
+        for (const Geom* geom : view_frame::geoms()) {
+            if (geom != nullptr && geom->kind() == GeomKind::kPc) {
+                if (const Singleton* owned = core::down_cast<const PcGeom>(geom)->instance()) {
+                    framed.instances.push_back(owned);
+                }
+            }
+        }
+    }
+    return std::ranges::find(framed.instances, instance) == framed.instances.end() ? 0.0F : view_frame::aspect();
+}
+
+// (round CASSETTE3) An instance's view-pass draw: cut at its frame (instance_frame_aspect) while it is drawn.
+void render_in_view(Singleton* instance, uint32_t flags)
+{
+    const float aspect = instance_frame_aspect(instance);
+    if (aspect <= 0.0F) {
+        instance->render(flags);
+        return;
+    }
+    gpu().set_frame_aspect(aspect);
+    instance->render(flags);
+    gpu().set_frame_aspect(0.0F);
+}
+
+} // namespace
+
 bool instance_drawn_lit(const Singleton* instance)
 {
     // (Singleton::render's two ways: skinned by the vertex shader - lit unless its scene is unlit -, else lit when the
@@ -517,7 +559,7 @@ void draw_instance_batch(BatchPass batch_pass)
                 }
                 if (((flags & kRenderOpaque) != 0U) ||
                     (((flags & kRenderTransparent) != 0U) && ((flags & kRenderFlagSkinA) != 0U))) {
-                    instance->render(flags);
+                    render_in_view(instance, flags); // (not original: its frame's cut - round CASSETTE3)
                 }
             }
             clear_flag_786e_b4();
@@ -533,7 +575,7 @@ void draw_instance_batch(BatchPass batch_pass)
                 renderer().set_near_camera(!((dz * dz) + (dy * dy) + (dx * dx) > near_squared)); // near the camera
                 if (((flags & kRenderOpaque) != 0U) ||
                     (((flags & kRenderTransparent) != 0U) && ((flags & kRenderFlagSkinB) != 0U))) {
-                    instance->render(flags);
+                    render_in_view(instance, flags); // (not original: its frame's cut - round CASSETTE3)
                 }
             }
             renderer().set_near_camera(true);

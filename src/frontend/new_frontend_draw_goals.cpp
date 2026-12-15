@@ -388,13 +388,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     // kicker; the order the keys walk stays the menu's (the levels, then the lane beside them, top to bottom).
     const int row_count = static_cast<int>(v.rows.size());
     const float list_top = rule + 20.0F;
-    int split = row_count;
-    for (int i = 0; i < row_count; ++i) {
-        if (core::at(v.rows, i).action) {
-            split = i;
-            break;
-        }
-    }
+    const int split = mirror::lane_split(v); // (round CAREERFE: the keys' Left / Right read the same lanes)
     const bool lanes = split < row_count;
     const Lane levels_lane = lanes ? Lane{.left = kColumnLeft, .mark_x = kMarkX, .label_x = kLabelX, .right = kLevelsRight}
                                    : kWholeLane;
