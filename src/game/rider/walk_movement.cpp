@@ -143,7 +143,7 @@ void FootMovement::update_upright()
     const float rate = walk_parameter(kLerpUprightRate);
     const maths::Vec4 upright = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
     maths::Vec4 eased{};
-    up = *get_lerp(&eased, &up, &upright, static_cast<float>(frame_clock::get_slomo_frame_seconds() * rate));
+    up = *get_lerp(&eased, &up, &upright, static_cast<float>(maths::X87(frame_clock::get_slomo_frame_seconds()) * rate));
     up.make_unit();
 }
 
@@ -186,7 +186,7 @@ void FootMovement::restore_display_offset()
         return;
     }
     const float rate = walk_parameter(kDisplayOffsetRestoreRate);
-    const maths::X87 step = frame_clock::get_slomo_frame_seconds() * rate;
+    const maths::X87 step = maths::X87(frame_clock::get_slomo_frame_seconds()) * rate;
     float& offset = model_lift_;
     offset = static_cast<float>((-maths::X87(offset) * step) + offset);
 }
@@ -465,7 +465,7 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
             // Far off the facing: turned in place at rotate_in_place_rate (walking: x walk_rotate_factor; against a
             // wall, or a wall where it turns to: x wall_rotate_factor), going the pushed way.
             const float rate = walk_parameter(kRotateInPlaceRate);
-            auto turn = static_cast<float>(frame_clock::get_slomo_frame_seconds() * control_.deflection * rate *
+            auto turn = static_cast<float>(maths::X87(frame_clock::get_slomo_frame_seconds()) * control_.deflection * rate *
                                            kRadiansPerDegree);
             const bool left =
                 (maths::X87(facing.x) * control.z) - (maths::X87(control.x) * facing.z) < 0.0;
@@ -519,7 +519,7 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
             const float worst = walk_parameter(kWorseWorseTurnFactor);
             auto rate =
                 static_cast<float>((((maths::X87(worse) - worst) * turn_blend) + worst) * control_.deflection);
-            const maths::X87 step = frame_clock::get_slomo_frame_seconds() * rate;
+            const maths::X87 step = maths::X87(frame_clock::get_slomo_frame_seconds()) * rate;
             if (step >= kOne) {
                 facing = control;
             } else {
@@ -542,10 +542,10 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
             factor = walk_parameter(kLowSpeedDecelFactor);
         }
         new_speed =
-            ((maths::X87(allowed) - speed) * (frame_clock::get_slomo_frame_seconds() * factor)) + speed;
+            ((maths::X87(allowed) - speed) * (maths::X87(frame_clock::get_slomo_frame_seconds()) * factor)) + speed;
     } else {
         const float accel = walk_parameter(running_ ? kRunAccelRate : kWalkAccelRate);
-        new_speed = (frame_clock::get_slomo_frame_seconds() * accel) + speed;
+        new_speed = (maths::X87(frame_clock::get_slomo_frame_seconds()) * accel) + speed;
         new_speed = std::min<maths::X87>(new_speed, allowed);
     }
     *velocity = {.x = static_cast<float>(result.x * new_speed), .y = static_cast<float>(result.y * new_speed),

@@ -278,7 +278,8 @@ void SkaterPhysicsModule::face_ramp(float& speed)
         if (tuning_float_lookup(kFaceRampMaxTilt, 1, object) * kRadiansPerDegree > angle) {
             state_->set_flag(PoseFlag::kSpin, 0);
         } else {
-            auto off = static_cast<float>(maths::get_turn_around_axis(
+            // (NOT ORIGINAL, round PHYS11: unclamped in a career whose game took acos so - kTurnAngleAcosUnclamped.)
+            auto off = static_cast<float>(skater::career_physics::turn_around_axis(
                 core::at(object->basis_frame().row, 2), vert_.facing, core::at(object->basis_frame().row, 1)));
             auto rate = static_cast<float>(tuning_float_lookup(kFaceRampSpeed, 1, object));
             const maths::X87 turn = maths::X87(maths::get_sign(off)) * rate;

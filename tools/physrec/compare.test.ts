@@ -40,6 +40,18 @@ test("a run compared with itself passes", () => {
     assert.match(reportText(result), /PASS/);
 });
 
+test("a run replayed in another game type than it was recorded in says so on its verdict line", () => {
+    const run = readPhysrec(FIXTURE);
+    const original = { ...run, header: { ...run.header, game_type: "freeskate" } };
+    const ours = copyOf(run);
+    ours.header.game_type = "career";
+    const report = reportText(compareRuns(original, ours));
+    assert.match(report, /PASS: .* \(NOTE: recorded in freeskate, replayed in career - physrec_mode\)\n$/);
+    ours.header.game_type = "freeskate";
+    assert.doesNotMatch(reportText(compareRuns(original, ours)), /NOTE/);
+    assert.equal(compareRuns(run, copyOf(run)).gameTypes, null); // (a header without one: not checked)
+});
+
 test("the first frame each field leaves its tolerance, and what the skater was doing then", () => {
     const run = readPhysrec(FIXTURE);
     const ours = copyOf(run);

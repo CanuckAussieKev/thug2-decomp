@@ -34,9 +34,23 @@ export const DEFAULT_TOLERANCES: Readonly<Record<string, number>> = {
     in: 0,
     stat: 0,
     special: 0,
+    cam_pos: 0.01,
+    cam_mat: 0.0001,
 };
 
-export const SHARED_PREFIXES = ["in", "pos", "vel", "mat", "state", "flipped", "dt", "stat", "special"] as const;
+export const SHARED_PREFIXES = [
+    "in",
+    "pos",
+    "vel",
+    "mat",
+    "state",
+    "flipped",
+    "dt",
+    "stat",
+    "special",
+    "cam_pos",
+    "cam_mat",
+] as const;
 
 const STATE_NAMES = ["ground", "air", "wall", "lip", "rail", "wallplant"] as const;
 // The physics step each state runs, in each game (THPS3.exe / THPS4.exe: their per-frame updates 0x004A8620 /
@@ -124,6 +138,9 @@ export interface Comparison {
     first: FieldResult | null;
     segments: SegmentResult[];
     passed: boolean;
+    // (round PHYS13) the game types the two runs started in when both headers say (freeskate, career...): a level's
+    // scripts differ between them - a run replayed in another mode than it was recorded in parts where they do
+    gameTypes: { original: string; ours: string } | null;
 }
 
 interface Indexed {
@@ -264,6 +281,10 @@ export function compareRuns(
         first,
         segments: [...segments.values()],
         passed: first === null && compared > 0 && missing === 0,
+        gameTypes:
+            typeof original.header.game_type === "string" && typeof ours.header.game_type === "string"
+                ? { original: original.header.game_type, ours: ours.header.game_type }
+                : null,
     };
 }
 
@@ -302,14 +323,19 @@ export function reportText(comparison: Comparison): string {
             );
         }
     }
+    const types = comparison.gameTypes;
+    const mismatch =
+        types !== null && types.original !== types.ours
+            ? ` (NOTE: recorded in ${types.original}, replayed in ${types.ours} - physrec_mode)`
+            : "";
     if (comparison.first) {
         const f = comparison.first;
         lines.push(
             `FAIL: the runs part at frame ${f.firstFrame}: ${f.field} ${number(f.firstOriginal)} / ours ` +
-                `${number(f.firstOurs)} - ${f.context}`,
+                `${number(f.firstOurs)} - ${f.context}${mismatch}`,
         );
     } else if (comparison.passed) {
-        lines.push("PASS: every field within its tolerance on every frame");
+        lines.push(`PASS: every field within its tolerance on every frame${mismatch}`);
     } else {
         lines.push("FAIL: nothing compared or frames missing");
     }

@@ -106,6 +106,9 @@ maths::X87 read_turn_angle(const Vec4& a, const Vec4& b);
 // The angle in radians (-pi to pi) from a to b seen along `axis`: both projected onto the plane across it,
 // negative when b is clockwise of a.
 maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis);
+// NOT ORIGINAL (round PHYS11) - the same with acos taken unclamped, as THPS3's 0x0040FFB0 and THPS4's 0x00405730
+// did: when the unit vectors' dot product came out past 1 (or -1) by rounding, the angle is NaN.
+maths::X87 get_turn_around_axis_unclamped(const Vec4& a, const Vec4& b, const Vec4& axis);
 
 // A pair of points. Name not confirmed yet: only its constructor (0x00402600) has been seen so far.
 struct Seg {

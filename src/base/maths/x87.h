@@ -157,7 +157,16 @@ private:
 [[nodiscard]] inline X87 cos(X87 v) noexcept { return X87(std::cos(v.value())); }
 [[nodiscard]] inline X87 tan(X87 v) noexcept { return X87(std::tan(v.value())); }
 [[nodiscard]] inline X87 asin(X87 v) noexcept { return X87(std::asin(v.value())); }
-[[nodiscard]] inline X87 acos(X87 v) noexcept { return X87(std::acos(v.value())); }
+// The C runtime's acos as the reference build has it (0x00623630 / 0x0062364D - THPS3 imports msvcrt's instead,
+// 0x00577CDC, not compared): FPATAN of
+// sqrt((1 + x) x (1 - x)) over x, the add, subtract, multiply and square root rounded by the precision in force (its
+// control word keeps the precision bits, 0x0062A185 - at 24 bits each is a float's). Past 1 or -1: NaN; at 1, 0, at
+// -1, pi (as FPATAN of 0 over x).
+[[nodiscard]] inline X87 acos(X87 v) noexcept
+{
+    const X87 one = 1.0;
+    return X87(std::atan2(sqrt((one + v) * (one - v)).value(), v.value()));
+}
 [[nodiscard]] inline X87 atan(X87 v) noexcept { return X87(std::atan(v.value())); }
 [[nodiscard]] inline X87 atan2(X87 y, X87 x) noexcept { return X87(std::atan2(y.value(), x.value())); }
 [[nodiscard]] inline X87 exp(X87 v) noexcept { return X87(std::exp(v.value())); }

@@ -309,7 +309,7 @@ void FootMovement::update_run_adjustment()
         return;
     }
     const float rate = walk_parameter(kRunAdjustRate);
-    maths::X87 adjustment = run_adjustment_ - (frame_clock::get_slomo_frame_seconds() * rate);
+    maths::X87 adjustment = run_adjustment_ - (maths::X87(frame_clock::get_slomo_frame_seconds()) * rate);
     if (adjustment < 0.0) {
         adjustment = 0.0F;
     }

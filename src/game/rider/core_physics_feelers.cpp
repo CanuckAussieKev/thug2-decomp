@@ -547,8 +547,10 @@ void SkaterPhysicsModule::check_side_feelers()
     }
     maths::Vec4 along = forward;
     along.align_to_plane(normal);
-    auto angle = static_cast<float>(
-        maths::get_turn_around_axis(core::at(entity()->basis_frame().row, 2), along, core::at(entity()->basis_frame().row, 1)));
+    // (NOT ORIGINAL, round PHYS11: unclamped in a career whose game took acos so - career_physics.h
+    // kTurnAngleAcosUnclamped: NaN, the sign +1 and the whole turn.)
+    auto angle = static_cast<float>(skater::career_physics::turn_around_axis(
+        core::at(entity()->basis_frame().row, 2), along, core::at(entity()->basis_frame().row, 1)));
     const maths::X87 turn = maths::X87(maths::get_sign(angle)) * side_.turn * frame_.length;
     auto step = static_cast<float>(turn);
     if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {

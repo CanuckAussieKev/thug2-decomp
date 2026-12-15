@@ -90,6 +90,9 @@ public:
     // --- the channels ---
     // 0x00419D40: the channel with `id`, or null.
     gfx::BlendChannel* find_channel(uint32_t id);
+    // NOT ORIGINAL (round PHYS12, physrec's ours.anim_* columns) - the first channel (the one WaitAnim and
+    // WaitAnimFinished wait on), or null.
+    gfx::BlendChannel* first_channel();
     // 0x00419FD0: a new channel with `id` (its slot 2 called) at the front or the back. (A failed allocation
     // crashes, as in the original.)
     gfx::BlendChannel* add_channel(uint32_t id, bool at_front);

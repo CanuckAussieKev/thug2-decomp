@@ -701,6 +701,9 @@ public:
     // 0x004FF590 (RET 4): `velocity` made to point along the facing (or against it, when it was going backwards),
     // keeping its length - unless it's barely moving.
     void get_along_facing(maths::Vec4* velocity);
+    // NOT ORIGINAL (round PHYS10) - career_physics.h kGroundBackwardsUndoesTurn: rolling backwards, the frame's turn undone
+    // (core_ground.cpp).
+    void undo_turn_if_backwards();
     // 0x004FF670: a wall push-off: the button (pad +0x1A0) held, 0x0017D543 ms (a script value) since the last one
     // (+0x4E4) and since +0x4E0, facing into the wall (+0x130) more than the angle 0x1483FD01 - 1 degree allows:
     // event 0x4C03635B, then (unless cancelled, flag +0xB8: cleared) the velocity bounced off the wall, its speed
