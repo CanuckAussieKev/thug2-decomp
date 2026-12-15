@@ -633,15 +633,18 @@ bool closest_points_between_lines(const Seg& a, const Seg& b, Vec4& point_a, Vec
     const float wx = a.start.x - b.start.x;
     const float wy = a.start.y - b.start.y;
     const float wz = a.start.z - b.start.z;
-    const float dot_vw = (vx * wx) + (vy * wy) + (vz * wz);
-    const float uv = (uy * vy) + (uz * vz) + (ux * vx);
-    const float vv = (vy * vy) + (vz * vz) + (vx * vx);
-    const float denominator = (((uy * uy) + (uz * uz) + (ux * ux)) * vv) - (uv * uv);
+    // (The sums in the original's order - 0x00402FED..0x00403058: b . w z, y, x; a . b x, z, y; b . b and a . a x, z, y;
+    // a . w z, y, x. The game thread's x87 rounds each operation to a float (x87.h), so the order decides the last
+    // bit. Round PHYS16: in another order a rail's snap point at user_foundry's frame 133 came out 1 ulp off.)
+    const float dot_vw = ((vz * wz) + (vy * wy)) + (vx * wx);
+    const float uv = ((ux * vx) + (uz * vz)) + (uy * vy);
+    const float vv = ((vx * vx) + (vz * vz)) + (vy * vy);
+    const float denominator = ((((ux * ux) + (uz * uz)) + (uy * uy)) * vv) - (uv * uv);
     if (!(kEpsilon <= maths::x87fn::fabs(denominator))) {
         return false; // parallel
     }
 
-    along_a = ((uv * dot_vw) - (((ux * wx) + (uy * wy) + (uz * wz)) * vv)) / denominator;
+    along_a = ((uv * dot_vw) - ((((uz * wz) + (uy * wy)) + (ux * wx)) * vv)) / denominator;
     if (clamp) {
         along_a = clamp01(along_a);
     }

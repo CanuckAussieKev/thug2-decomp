@@ -88,6 +88,17 @@ bool decode_file(script::Struct* spec, std::span<const uint8_t> bytes, script::S
 // 0x004BC950) read as a skater's own part: its Career's bits (career=skater specs) and its info's stats. Every global
 // flag is read from its own Career (a saved skater's file holds it alone).
 void read_one_skater(script::Struct* spec, script::Struct* entry, script::Struct* skater, SkaterImport* out);
+
+// (round PHYS21) A career's bit arrays as words (THPS3's Career in memory - the physics recorder's header: GoalFlags,
+// LevelFlags, GlobalFlags, and the first skater's GlobalFlags for the shared ones) mapped as a save's are: the goals won
+// (goals_beaten counted) and the flags set.
+struct CareerWords {
+    std::vector<uint32_t> goal_flags;
+    std::vector<uint32_t> level_flags;
+    std::vector<uint32_t> global_flags;
+    std::vector<uint32_t> first_global_flags;
+};
+void read_career_words(script::Struct* spec, script::Struct* entry, const CareerWords& words, CareerPart* out);
 // Its key bindings and specials ({trick_mapping specials} of the structure's skater `skater`) in the form
 // career_profile::overlay_bindings takes ({skater=<name> skaters={<name>={trick_mapping specials}}}), added to `out`.
 void read_skater_bindings(script::Struct* top, uint32_t skater, script::Struct* out);

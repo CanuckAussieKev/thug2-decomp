@@ -316,6 +316,10 @@ void Balance::tick_frame()
     }
     auto safe_period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBalanceSafeButtonPeriod));
     const uint32_t elapsed = get_clock() - start_time_;
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+        get_log("balance-log: buttons %08x=%d %08x=%d pushed=%d elapsed=%u ms", left_button_, left ? 1 : 0, right_press_,
+                right ? 1 : 0, pushed_ ? 1 : 0, elapsed);
+    }
     if (!pushed_ && elapsed > ints::as_unsigned(skater::career_physics::fetch_int(kBalanceIgnoreButtonPeriod))) {
         pushed_ = true;
     }

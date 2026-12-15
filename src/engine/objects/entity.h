@@ -385,6 +385,15 @@ public:
     // NOT ORIGINAL - what tick_frame left to a component this frame (nothing otherwise): its script's Update and its
     // own update, once (tick_frame runs them after the components if no component did). False: the object is dead.
     bool tick_script_late();
+    // NOT ORIGINAL (round PHYS18) - an object's exception step at the end of its frame: a step the game sets (null:
+    // none - the original's, whose exceptions run as their event arrives). tick_frame calls it after the components
+    // (unless the object died) - a ported career's objects whose game ran their reached exceptions at their update
+    // (career_physics.h kExceptionsAtObjectStep).
+    using ExceptionStep = void (*)(GameEntity* object);
+    static void set_exception_step(ExceptionStep step);
+    // NOT ORIGINAL (round PHYS19) - the object whose tick_frame is running now (the innermost; null between objects):
+    // who drew, for a draw no script made (maths::set_stream_router's rule, career_physics.cpp).
+    [[nodiscard]] static GameEntity* ticking();
     // 0x0045D990: hidden or not; when that changes, each component's conceal(hide).
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).

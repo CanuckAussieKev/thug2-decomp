@@ -114,7 +114,16 @@ void ingest_sound(const SoundInfo& info)
                                     {.dropoff = 0.0F, .pitch = info.load_pitch_, .volume = info.load_vol_});
 }
 
+// NOT ORIGINAL (round PHYS20) - set_choice_streams' streams (null: the game's).
+maths::RandomStreams*& choice_streams()
+{
+    static maths::RandomStreams* own = nullptr;
+    return own;
+}
+
 } // namespace
+
+void set_choice_streams(maths::RandomStreams* own) { choice_streams() = own; }
 
 // 0x004442C0
 uint8_t get_terrain_index(uint32_t checksum)
@@ -286,7 +295,13 @@ Struct* pick_sound_action(Struct* entry)
         sound_action->fetch_int_value(kChance, &chance, 1);
         total += chance;
     }
-    int pick = maths::rnd(total);
+    int pick = 0;
+    if (maths::RandomStreams* own = choice_streams()) { // NOT ORIGINAL (set_choice_streams)
+        const maths::OwnStreams scope(*own);
+        pick = maths::rnd(total);
+    } else {
+        pick = maths::rnd(total);
+    }
     for (uint32_t i = choices->extent(); i != 0;) {
         --i;
         sound_action = choices->struct_at(i);

@@ -31,6 +31,13 @@ void set_random_streams(const RandomStreams& streams);
 using DrawListener = void (*)(int stream, int limit, int result);
 void set_draw_listener(DrawListener listener);
 
+// NOT ORIGINAL (round PHYS19) - asked before every draw while set: streams of their own for the code drawing now (its
+// draws then come from them and leave the game's as they are, unseen by the draw listener), or null - the game's. A
+// ported career's stand-ins for its game's people draw from their own (game/rider/career_physics.cpp: THPS3's random
+// streams are drawn only by THPS3's own code).
+using StreamRouter = RandomStreams* (*)();
+void set_stream_router(StreamRouter router);
+
 // NOT ORIGINAL - both streams as seed_random(seed) would leave them, without touching the game's: streams of one's own
 // (the music's - audio/music_player.cpp).
 RandomStreams seeded_streams(uint32_t seed);
@@ -51,6 +58,7 @@ private:
     RandomStreams* own_;
     RandomStreams game_;
     DrawListener listener_;
+    StreamRouter router_;
 };
 
 } // namespace maths

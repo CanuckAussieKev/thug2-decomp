@@ -11,12 +11,19 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
+#include "engine/objects/anim_movies.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/game_hooks.h"
+#include "engine/objects/input_component.h"
+#include "engine/objects/signal.h"
 #include "engine/render/collision_state.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/token_reader.h"
+#include "engine/sound/surface_kind.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cheats.h"
@@ -31,6 +38,7 @@ namespace {
 
 constexpr uint32_t kSkaterPhysics = 0x8CBC89DD; // skater_physics
 constexpr uint32_t kTrick = 0x270F56E1;         // Trick (the component type)
+constexpr uint32_t kPedLogic = 0x6EFDDFB8;      // PedLogic (the component type: THUG2's ped AI)
 
 constexpr size_t kDifferenceCount = static_cast<size_t>(EngineDifference::kCount);
 // The profile's `engine` flags (the pipeline's career_physics.ts writes the converter's PHYSICS_ENGINE there).
@@ -94,6 +102,14 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turn_angle_acos_unclamped",
     "play_anim_steps_at_once",
     "bash_sets_speed",
+    "turn_angle_in_place",
+    "gravity_after_spin",
+    "static_world_only",
+    "exceptions_at_object_step",
+    "ped_ai_own_streams",
+    "jump_speed_before_take_off",
+    "terrain_sound_own_streams",
+    "cam_anim_skip_by_skater_input",
 }};
 
 struct Profile {
@@ -111,6 +127,86 @@ Profile& state()
 
 // (round PHYS12) kPlayAnimStepsAtOnce's rule: every object (THPS3.exe steps in the animation's own play).
 bool any_play_steps_at_once(objects::GameEntity* /*owner*/) { return true; }
+
+// (round PHYS17) kExceptionsAtObjectStep's rule: an object's own script (round PHYS18: every object's - THPS3's objects
+// all have the exception step: the skater's at 0x004A8B22, run_skater_exception_step; the others' at 0x0048B661,
+// object_exception_step). A script of no object has no exceptions to wait.
+bool object_exception_waits(script::Script* script)
+{
+    const objects::Entity* object = script->entity().get_pull();
+    return object != nullptr && object->own_script() == script &&
+           dynamic_cast<const objects::GameEntity*>(object) != nullptr;
+}
+
+// (round PHYS18) kExceptionsAtObjectStep's step for every object but the local skater (whose step comes in its update,
+// after the rail and lip test: run_skater_exception_step): at the end of its frame. THPS3's moving objects
+// (0x0048B630, from 0x00489410 / 0x004891C0 / 0x00494ED0) update their script (0x00427940), test their radii (0x0048F5B0:
+// SkaterInRadius / SkaterOutOfRadius posted), run the exception step (+0x2C, 0x0048F820) and then move; ours' radius
+// events come from the ObjectProximity component, so the step after the components runs them the frame they're posted,
+// as THPS3's (a newly bound script's moves start the next frame: one frame after THPS3's). In table order (THPS3's
+// object records are in the order they were set).
+void object_exception_step(objects::GameEntity* object)
+{
+    if (object->is_local_skater() != 0U) {
+        return;
+    }
+    script::Script* script = static_cast<objects::Entity*>(object)->own_script();
+    if (script != nullptr && script->signal_routes() != nullptr) {
+        script->signal_routes()->run_triggered(script, nullptr);
+    }
+}
+
+// (round PHYS19) kPedAiOwnStreams' streams: the stand-ins' own, seeded as the game seeds its own at start-up
+// (maths::seed_random - the same constants) when the profile comes into use, so a career's stand-ins draw the same
+// sequence each time it starts.
+constexpr uint32_t kStandInSeed = 0;
+maths::RandomStreams& stand_in_streams()
+{
+    static maths::RandomStreams streams = maths::seeded_streams(kStandInSeed);
+    return streams;
+}
+
+// (round PHYS20) kTerrainSoundOwnStreams' streams: the terrain sound choice's own, seeded as the stand-ins' when the
+// profile comes into use.
+maths::RandomStreams& terrain_sound_streams()
+{
+    static maths::RandomStreams streams = maths::seeded_streams(kStandInSeed);
+    return streams;
+}
+
+// The object a draw is made for: the running script's (a script runs on an object's behalf whichever object's frame is
+// running - an event's handler, a spawned script), else the object whose frame is running.
+objects::Entity* drawing_object()
+{
+    if (script::Script* script = script::get_running_script()) {
+        return script->entity().get_pull();
+    }
+    return objects::GameEntity::ticking();
+}
+
+// kPedAiOwnStreams' stream router: the stand-ins' streams for an object with THUG2's ped AI (the PedLogic component).
+maths::RandomStreams* ped_ai_streams()
+{
+    auto* object = dynamic_cast<objects::GameEntity*>(drawing_object());
+    if (object == nullptr || object->fetch_module(kPedLogic) == nullptr) {
+        return nullptr;
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        get_log("career physics: a stand-in's ped AI (object %08x) draws from its own random streams", object->ident());
+    }
+    return &stand_in_streams();
+}
+
+// (round PHYS21) kCamAnimSkipBySkaterInput's gate: the local skater's input on - neither DisablePlayerInput nor
+// NetDisablePlayerInput (THPS4.exe 0x004B34F0 tests +0x97A and +0x97B). No local skater: no skip.
+bool skater_input_on()
+{
+    const auto* skater = static_cast<const objects::Rider*>(objects::game_hooks().home_rider());
+    const objects::PadInputModule* input = skater != nullptr ? skater->pad_input() : nullptr;
+    return input != nullptr && !input->disabled() && !input->net_disabled();
+}
 
 } // namespace
 
@@ -131,6 +227,11 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
+    objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
+    objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
+    maths::set_stream_router(nullptr);                             // (round PHYS19: the profile's below)
+    surface_kind::set_choice_streams(nullptr);                     // (round PHYS20: the profile's below)
+    objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -164,6 +265,24 @@ void use(script::Struct* profile, uint32_t career)
                                                                            : script::TimedWaitRule::kOriginal);
     // (round PHYS12: an animation played stepped at once as its game stepped it)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
+    // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
+    // (round PHYS18: every object's)
+    objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);
+    objects::GameEntity::set_exception_step(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_step
+                                                                                              : nullptr);
+    // (round PHYS19: the stand-ins' ped AI drawing from streams of their own, its game's streams left to its own code)
+    if (differs(EngineDifference::kPedAiOwnStreams)) {
+        stand_in_streams() = maths::seeded_streams(kStandInSeed);
+        maths::set_stream_router(&ped_ai_streams);
+    }
+    // (round PHYS20: a terrain sound chosen without a draw from its game's streams, as its game chose one)
+    if (differs(EngineDifference::kTerrainSoundOwnStreams)) {
+        terrain_sound_streams() = maths::seeded_streams(kStandInSeed);
+        surface_kind::set_choice_streams(&terrain_sound_streams());
+        get_log("career physics: terrain sounds are chosen from their own random streams");
+    }
+    // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)
+    objects::set_cam_anim_skip_gate(differs(EngineDifference::kCamAnimSkipBySkaterInput) ? &skater_input_on : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
     render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
                                      ? render::CollisionMaths::kRenderWare
@@ -177,6 +296,21 @@ bool skater_script_after_tricks(objects::GameEntity* object)
     }
     const objects::ObjectModule* trick = object->fetch_module(kTrick);
     return trick != nullptr && (trick->flag_bits() & objects::kComponentFlagSuspended) == 0U;
+}
+
+void run_skater_exception_step(objects::GameEntity* skater)
+{
+    if (!differs(EngineDifference::kExceptionsAtObjectStep)) {
+        return;
+    }
+    script::Script* script = static_cast<objects::Entity*>(skater)->own_script();
+    if (script != nullptr && script->signal_routes() != nullptr) {
+        // (the profile's exception_order: its game's skater exception list - THPS3.exe 0x004ABA60 makes the skater's
+        // records in the order of its global `Exceptions`)
+        script::Array* order = nullptr;
+        state().values->fetch_list(checksums::hash_from_text("exception_order"), &order, 0);
+        script->signal_routes()->run_triggered(script, order);
+    }
 }
 
 maths::Mat4& update_start_display_matrix()
@@ -195,8 +329,59 @@ bool differs(EngineDifference difference)
     return p.in_use && core::at(p.differences, static_cast<size_t>(difference));
 }
 
-maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis)
+namespace {
+// THPS3.exe 0x0040FFB0's unit vector in place: x, y, z times 1 / the length when the length is above 0 (0x0058D744),
+// each rounded to a float.
+void unit_in_place(maths::Vec4& v)
 {
+    const maths::X87 length =
+        maths::x87fn::sqrt(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) + (maths::X87(v.z) * v.z));
+    if (length > 0.0) {
+        const maths::X87 scale = 1.0 / length;
+        v.x = static_cast<float>(scale * v.x);
+        v.y = static_cast<float>(scale * v.y);
+        v.z = static_cast<float>(scale * v.z);
+    }
+}
+
+// THPS3.exe 0x0040FA20: v flattened onto the plane across the unit `normal` - the dot product kept unrounded, each part
+// along the normal (x, y, z) rounded to a float before it is taken off, w's part taken off unrounded.
+void flatten_in_place(maths::Vec4& v, const maths::Vec4& normal)
+{
+    const maths::X87 dot = ((maths::X87(normal.x) * v.x) + (maths::X87(v.z) * normal.z)) + (maths::X87(v.y) * normal.y);
+    const auto along_x = static_cast<float>(dot * normal.x);
+    const auto along_y = static_cast<float>(dot * normal.y);
+    const auto along_z = static_cast<float>(dot * normal.z);
+    v.x = static_cast<float>(maths::X87(v.x) - along_x);
+    v.y = static_cast<float>(maths::X87(v.y) - along_y);
+    v.z = static_cast<float>(maths::X87(v.z) - along_z);
+    v.w = static_cast<float>(maths::X87(v.w) - (dot * normal.w));
+}
+
+// THPS3.exe 0x0040FFB0: the axis, then a and b, made unit / flat in place; the angle acos(a . b) unclamped (_CIacos),
+// negative when (a x axis) . b is.
+maths::X87 turn_around_axis_in_place(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
+{
+    unit_in_place(axis);
+    flatten_in_place(a, axis);
+    flatten_in_place(b, axis);
+    unit_in_place(a);
+    unit_in_place(b);
+    const auto cx = static_cast<float>((maths::X87(a.z) * axis.y) - (maths::X87(a.y) * axis.z));
+    const auto cy = static_cast<float>((maths::X87(a.x) * axis.z) - (maths::X87(a.z) * axis.x));
+    const auto cz = static_cast<float>((maths::X87(axis.x) * a.y) - (maths::X87(a.x) * axis.y));
+    const maths::X87 dot = ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
+    const maths::X87 angle = maths::x87fn::acos(dot);
+    const maths::X87 side = ((maths::X87(cy) * b.y) + (maths::X87(cz) * b.z)) + (maths::X87(cx) * b.x);
+    return side < 0.0 ? -angle : angle;
+}
+} // namespace
+
+maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
+{
+    if (differs(EngineDifference::kTurnAngleInPlace)) {
+        return turn_around_axis_in_place(a, b, axis);
+    }
     return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
                                                               : maths::get_turn_around_axis(a, b, axis);
 }

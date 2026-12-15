@@ -39,6 +39,7 @@
 #include "game/rider/skater_state.h"
 #include "engine/objects/input_component.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/physics_observer.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/point_tally.h"
 #include "engine/objects/rail_manager.h"
@@ -830,10 +831,13 @@ void MoveExecutor::tick_frame()
         hold_off(true);
         return;
     }
+    constexpr uint32_t kSkaterCorePhysics = 0x5BD63B29; // SkaterCorePhysics
+    // (not original: the physics validation's replayer - physics_observer.h update_begin_frame)
+    skater::physics_observer::update_begin_frame(
+        core::down_cast<skater::SkaterPhysicsModule>(entity()->fetch_module(kSkaterCorePhysics)));
     // NOT ORIGINAL (round PHYS10): a career whose game undid the ground turn when rolling backwards keeps the display
     // matrix the update began with (career_physics.h kGroundBackwardsUndoesTurn)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundBackwardsUndoesTurn)) {
-        constexpr uint32_t kSkaterCorePhysics = 0x5BD63B29; // SkaterCorePhysics
         if (const auto* core = core::down_cast<skater::SkaterPhysicsModule>(entity()->fetch_module(kSkaterCorePhysics))) {
             skater::career_physics::note_update_start_display(core->display_matrix());
         }

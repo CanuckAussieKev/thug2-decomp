@@ -260,9 +260,28 @@ GameEntity::~GameEntity()
 namespace {
 GameEntity::LateScriptTest g_late_script_test = nullptr; // (not original - set_late_script_test)
 GameEntity* g_late_script_pending = nullptr;             // the object whose frame left its script to a component
+GameEntity::ExceptionStep g_exception_step = nullptr;    // (not original - set_exception_step)
+GameEntity* g_ticking = nullptr;                         // (not original - ticking)
+
+// (not original) g_ticking set to an object over its tick_frame, the one before put back after
+class TickingScope {
+public:
+    explicit TickingScope(GameEntity* object) : before_(g_ticking) { g_ticking = object; }
+    ~TickingScope() { g_ticking = before_; }
+    TickingScope(const TickingScope&) = delete;
+    TickingScope& operator=(const TickingScope&) = delete;
+    TickingScope(TickingScope&&) = delete;
+    TickingScope& operator=(TickingScope&&) = delete;
+
+private:
+    GameEntity* before_;
+};
 } // namespace
 
+GameEntity* GameEntity::ticking() { return g_ticking; }
+
 void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
+void GameEntity::set_exception_step(ExceptionStep step) { g_exception_step = step; }
 
 bool GameEntity::script_runs_late() { return g_late_script_test != nullptr && g_late_script_test(this); }
 
@@ -288,6 +307,7 @@ void GameEntity::tick_frame()
     if ((composite_flags_ & kCompositeFlagPaused) != 0U) {
         return;
     }
+    const TickingScope ticking(this); // (not original - GameEntity::ticking)
     if ((composite_flags_ & kCompositeFlagSuspended) == 0U) {
         if (script_runs_late()) {
             // (not original: a component runs them - tick_script_late; if none did, after the components)
@@ -317,6 +337,9 @@ void GameEntity::tick_frame()
         } else if (!tick_script_late()) {
             return;
         }
+    }
+    if (g_exception_step != nullptr && (object_flags() & kObjectFlagDead) == 0U) {
+        g_exception_step(this); // (not original: set_exception_step)
     }
     at_point_.w = 1.0F;
     composite_flags_ &= ~kCompositeFlagTeleported;

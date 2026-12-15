@@ -281,9 +281,16 @@ export function compareRuns(
         first,
         segments: [...segments.values()],
         passed: first === null && compared > 0 && missing === 0,
+        // (round PHYS21: a recording from before the recorder wrote its game type is replayed in free skate unless
+        // physrec_mode says otherwise - user_foundry, recorded in THPS3's career, failed at 1464 in free skate; such a
+        // run is "unrecorded" here, so its verdict says which type ours ran in)
         gameTypes:
-            typeof original.header.game_type === "string" && typeof ours.header.game_type === "string"
-                ? { original: original.header.game_type, ours: ours.header.game_type }
+            typeof ours.header.game_type === "string"
+                ? {
+                      original:
+                          typeof original.header.game_type === "string" ? original.header.game_type : "unrecorded",
+                      ours: ours.header.game_type,
+                  }
                 : null,
     };
 }
@@ -326,7 +333,9 @@ export function reportText(comparison: Comparison): string {
     const types = comparison.gameTypes;
     const mismatch =
         types !== null && types.original !== types.ours
-            ? ` (NOTE: recorded in ${types.original}, replayed in ${types.ours} - physrec_mode)`
+            ? types.original === "unrecorded"
+                ? ` (NOTE: the recording doesn't say its game type, replayed in ${types.ours} - physrec_mode)`
+                : ` (NOTE: recorded in ${types.original}, replayed in ${types.ours} - physrec_mode)`
             : "";
     if (comparison.first) {
         const f = comparison.first;

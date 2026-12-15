@@ -1,0 +1,8 @@
+# THPS3 career, Canada: the settle's presses (settle_script=) - the level's goals screen comes up after the load and the
+# skater is put in only once it is closed (cross); the later presses only in case the first came before the screen
+150
+4 cross
+90
+4 cross
+90
+4 cross

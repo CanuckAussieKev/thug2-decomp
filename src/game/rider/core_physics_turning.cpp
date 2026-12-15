@@ -230,7 +230,7 @@ bool SkaterPhysicsModule::turn_down_slope()
     }
     objects::GameEntity* object = object_of(this);
     // Along the velocity, or the facing when hardly moving: turned towards straight down the slope.
-    const maths::Vec4 heading =
+    maths::Vec4 heading =
         length_unrounded(object->vel()) < kSlopeTurnSpeed ? core::at(object->basis_frame().row, 2) : object->vel();
     maths::Vec4 down = {.x = 0.0F, .y = -1.0F, .z = 0.0F, .w = 1.0F};
     down.flatten_onto_plane(ground_.floor_normal);

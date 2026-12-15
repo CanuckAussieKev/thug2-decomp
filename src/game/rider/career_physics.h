@@ -314,6 +314,81 @@ enum class EngineDifference : uint8_t {
     // only once the mashing passes 1.5 (or in its RunOut animations), sets 2 in the air, and starts its TantrumOff /
     // quick get-up scripts instead; its reset turns the bash off. objects::MoveExecutor::update_bash / get_reset.
     kBashSetsSpeed,
+    // (round PHYS15) The turn from one direction to another about an axis worked on the vectors it was given: the axis
+    // normalised, both directions flattened onto the plane across it and normalised - in place, so the skater's own
+    // rows passed to it came back so (its up row unit length, its forward row flattened across it). THPS3.exe
+    // 0x0040FFB0 (the side collisions' turn along a wall 0x004A1A00 at 0x004A1DEC with the forward (+0x374) and up
+    // (+0x364) rows, the turn down a slope 0x0049DA80 at 0x0049DB4D with the up row, the turn to face along a vert ramp
+    // 0x0049C4C0 at 0x0049C895 with the forward and up rows and the ramp's facing (+0x878C)); THPS4.exe 0x00405730 the
+    // same (0x004BFD55, 0x004BA72D, 0x004B85F1). THUG2 (0x00406630) works on copies. Seen by a write watch on THPS3's
+    // up row at user_foundry's frame 206 (0x0040FFF3 from 0x004A1DF1). turn_around_axis below.
+    kTurnAngleInPlace,
+    // (round PHYS16) The air step's gravity (the hang time stat's) taken after the frame's spin, lean and keeping
+    // upright, not before them as THUG2 (0x0050CA00) - a spin that fills the special meter on that frame (the score's
+    // 0x00436300 from the spin 0x0049C4C0 at 0x0049CB43) already gives the special's stats to the frame's fall.
+    // THPS3.exe 0x004A25A0: 0x0049C4C0 / 0x0049CB60 / 0x0049CE20 at 0x004A25D1..0x004A25E9, the gravity (0x0049F670
+    // with the hang stat) from 0x004A25DD on. THPS4.exe 0x004C0B70 takes it first, as THUG2. SkaterPhysicsModule::
+    // do_air_physics.
+    kGravityAfterSpin,
+    // (round PHYS17) The skater's collision meets only the level's static world: no moving object is solid to it.
+    // THPS3.exe's skater feeler 0x0049FC80 (-> 0x0049FB60 -> 0x004129B0 -> 0x00412910) asks RenderWare's world
+    // intersection 0x0051D190 of the skater's world (0x0052DB40) - the world's sectors only, never a clump; its moving
+    // objects are clumps (drawn, not collided with), its vehicles meet the skater by their own box test (0x00484C00 ->
+    // 0x0048AB90, objects::CarContactModule). Every collision query of THPS3's (0x004129B0, 0x00412990) ends in that
+    // world intersection - the skater's steps, its ceiling (0x004A0F20) and end-of-frame ground (0x004A7120) feelers
+    // among them. THUG2 (0x005003A0 -> ProbeRay::get_hit_shape(movables)) and THPS4 (a bonk pushed by a moving object,
+    // 0x004BE050) collide with movables too. Seen at user_foundry's frame 1380: falling into Foundry's cooling vat, ours' ceiling feeler hit the underside
+    // of the bucket (Obj_Bucket, a GameObject the port makes solid - thps3_levels PC-THPS3-15) and turned the fall
+    // round; THPS3 fell on. SkaterPhysicsModule::Feelers::probe_touches_zone, the adjust-physics ground feeler and
+    // check_inside_moving_object.
+    kStaticWorldOnly,
+    // (round PHYS17) An exception an event reaches waits for its object's exception step: THPS3.exe's event post
+    // (0x0048F930 -> 0x0048F8C0) only marks the object's exception record (+0x10); the object's exception step
+    // (0x0048F820 -> 0x0048F650, a virtual the skater's update calls at 0x004A8B22 - after its state's step and its rail
+    // and lip test 0x004A60F0 -, other objects' at 0x0048B661) runs the marked ones. A ClearExceptions in between
+    // (0x0048F430 -> 0x0048F380) drops the mark. THUG2 (0x00460470) and THPS4 replace the script as the event arrives.
+    // Seen at user_foundry's frame 1912: the jump button let go in the air step posts Ollied (0x0049F330) on the frame
+    // the skater reaches a lip; THPS3's lip (0x004A60F0 binds LipTrick and runs it at once: ClearExceptions) dropped
+    // the waiting Ollie, ours had run it in the air step - its ClearEventBuffer took the right press the lip trick
+    // would have used (FS Noseblunt for THPS3's BS Footplant). The skater's: objects::set_exception_wait_rule and
+    // SignalRouteTable::run_triggered after the rail test (core_update.cpp). (round PHYS18) Every other object's too: THPS3's
+    // moving objects run their step in their update (0x0048B630 at 0x0048B661, after their script and their radius test)
+    // - ours at the end of the object's frame (GameEntity::set_exception_step).
+    kExceptionsAtObjectStep,
+    // (round PHYS19, port decision D-104) Only the game's own code draws from its random streams: THPS3.exe's generator
+    // (0x0040E470 / 0x0040E4C0, THUG2's - random.cpp) is drawn by THPS3's skater (its balance 0x00489E70), its scripts'
+    // random choices and its people's / cars' path code (0x00488910, 0x00483A50); THPS3 had no ped AI of THUG2's. The
+    // port's stand-ins for people THPS3 ran no script of their own for (thps3_levels pedestrian(): THUG2's PedLogic
+    // component, Ped_InitAI) drew from the game's streams between the skater's draws - the balance's shake (rnd(2),
+    // rnd(Lean_Rnd_Speed)) came out other than THPS3's. With it, every draw made for an object with the PedLogic
+    // component - its frame (GameEntity::ticking) or a script running on it - comes from streams of their own
+    // (maths::set_stream_router); THPS3's own people (NoPedLogic: their own THPS3 scripts) draw from the game's.
+    kPedAiOwnStreams,
+    // (round PHYS19) The Jump member adds its speed before the take-off (THPS3.exe 0x0049F850, THPS4.exe 0x004BCAF0):
+    // the speed - pushed off along the drawn normal in vert air going down -, then the state's take-off: from the
+    // ground the jump trigger (taken over: the speed stays added) and the vert air start (THPS3 0x0049D1B0, THPS4
+    // 0x004B9170), which turns the velocity up the ramp again. THUG2 (0x00509450) takes off first: from the ground on
+    // a vert face the vert air start sets the flag the push tests. Seen at t3_lipseq's frame 301: the jump let go the
+    // frame after landing on a quarter pipe going down - THPS3 pushed, then its vert air start turned the push's
+    // velocity straight up the ramp (vel.z back to 0); ours pushed off the ramp after its vert air start.
+    kJumpSpeedBeforeTakeOff,
+    // (round PHYS20, port decision D-106) A terrain sound is chosen without a draw: THPS3.exe's terrain sound
+    // (0x00412F40, its table entry found by 0x00412E30) and THPS4.exe's (0x00506550 / 0x005064E0) look up the one sound
+    // SetTerrainSfxProperties gave the terrain for the table (THPS3 0x00412CA0, THPS4 0x00506430) - neither calls
+    // anything that draws from the game's streams (their whole call trees: no 0x0040E470 / 0x0040E4C0, no 0x00402BF0 /
+    // 0x00402C40). THUG2's (0x00444760, surface_kind::pick_sound_action) draws rnd(total chance) from the game's first
+    // stream when a terrain's action has a soundAction array - the port's careers play THUG2's terrain tables, so it
+    // drew between the skater's draws (10 draws in user_foundry, the jump's sound). With it, that choice draws from
+    // streams of its own (surface_kind::set_choice_streams): the game's streams see no terrain sound draw, as its game.
+    kTerrainSoundOwnStreams,
+    // (round PHYS21) A skippable camera animation is skipped by the skater's pad, not the front end's: THPS4.exe's
+    // skater pad handler (0x004B34F0) ends the skippable ones (0x0049D2C0 with 1 - the movies' +0x61, read in by
+    // 0x0049EB20 from `skippable`) on an X press only while the skater's input is on - neither DisablePlayerInput's
+    // +0x97A (set 0x004D26EA, cleared by EnablePlayerInput 0x004D21DA) nor NetDisablePlayerInput's +0x97B; nothing else
+    // in it ends one by a button. THUG2's (0x00587A50) takes the front end's X whatever the skater's input. Seen at
+    // t4c_goal7's 335: a goal intro's skippable camera (goal_play_cam_anim, its pad off by DisablePlayerInput) was ended
+    // by the first X press in ours; THPS4 kept it till the press after TemporarilyDisableInput gave the input back (401).
+    kCamAnimSkipBySkaterInput,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -340,6 +415,8 @@ inline constexpr float kSnowboardFlipSpeed = 500.0F;
 // NOT ORIGINAL (round PHYSFIX) - GameEntity's late script test while a profile is in use: the local skater of a career
 // whose game had kScriptAfterTricks, with a Trick component that runs (it calls tick_script_late).
 [[nodiscard]] bool skater_script_after_tricks(objects::GameEntity* object);
+// (round PHYS17) kExceptionsAtObjectStep: the skater's exception step (SignalRouteTable::run_triggered on its script).
+void run_skater_exception_step(objects::GameEntity* skater);
 // NOT ORIGINAL (round PHYS10) - kGroundBackwardsUndoesTurn's matrix: the local skater's display matrix as its update
 // began (noted by its Trick component's update, before the trick checks and the script - where THPS3.exe 0x004A8816
 // saved it).
@@ -349,7 +426,9 @@ void note_update_start_display(const maths::Mat4& display);
 [[nodiscard]] bool differs(EngineDifference difference);
 // NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped
 // (NaN past the cosine's range) in a career whose game had kTurnAngleAcosUnclamped.
-[[nodiscard]] maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis);
+// (round PHYS15: in a career whose game had kTurnAngleInPlace, `axis` normalised and `a` / `b` flattened across it and
+// normalised, in place - THPS3.exe 0x0040FFB0's arithmetic.)
+[[nodiscard]] maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 

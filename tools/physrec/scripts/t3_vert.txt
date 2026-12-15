@@ -1,0 +1,6 @@
+# from user_foundry 1740: the pool floor, rolling at the quarter pipe (-z); crouched up the ramp, let go at the top
+36 cross
+8
+# spin left in the air
+40 left
+70

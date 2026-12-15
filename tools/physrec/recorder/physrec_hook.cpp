@@ -51,7 +51,15 @@ struct Options {
     std::string level;  // a level's load script (load_foun...): started straight from the front end
     std::string record; // "auto": from the level's start (settle_frames after it is up); "hotkey": F9
     std::string script; // an input script (automated runs)
-    std::string name;   // the run's file name (default: <game>_<level>_<date>_<time>)
+    // (round PHYS21) an input script played through the settle (the same format), from the level's first update: what a
+    // career's level needs pressed before the skater is put in (THPS3's goals screen) - counted in skater updates since
+    // the level came up, not started again at the skater's placement; neutral after its end
+    std::string settle_script;
+    std::string name; // the run's file name (default: <game>_<level>_<date>_<time>)
+    // (round PHYS19) the game type level= starts the level in: freeskate (the default) or career (THPS3 / THPS4: the
+    // skate module's game type set to it before the game's own start, as its career menu sets it); a replay's default
+    // is the run's own (its header's game_type)
+    std::string game_type;
     int settle_frames = 120;
     int tail_frames = 60;
     int start_delay = 240;   // front-end frames before the level is started
@@ -66,6 +74,16 @@ struct Options {
     bool replay_random = true; // replay: the run's random streams put before each update (as our replayer does)
     int replay_start = 0;      // replay: the run's frame the replay starts from (its state put there)
     bool skip_movies = true;   // (round PHYS10) the PlayMovie script command made to return at once: no intro movies
+    // (round PHYS15) a write watch: the debug registers armed over the skater update of frames watch_from..watch_to on
+    // up to 4 dwords at skater + watch (hex offsets, comma separated); each write logged with its instruction and the
+    // return addresses on the stack (physrec.log, "watch:")
+    // (round PHYS16) an entry `<p>*<o>` watches the dword at [skater + p] + o (an object the skater points to: the
+    // score's `9268*50`); watch_span=1 keeps the registers armed from the watch_from update to the end of the watch_to
+    // one - writes made outside the skater update (scripts, the score, other objects) too
+    std::string watch;
+    int watch_from = 0;
+    int watch_to = -1;
+    bool watch_span = false;
 };
 
 Options g_options;
@@ -119,7 +137,9 @@ void read_options()
     o.level = ini_text(path, "level", "");
     o.record = ini_text(path, "record", "auto");
     o.script = ini_text(path, "script", "");
+    o.settle_script = ini_text(path, "settle_script", "");
     o.name = ini_text(path, "name", "");
+    o.game_type = ini_text(path, "game_type", "");
     o.settle_frames = ini_int(path, "settle_frames", o.settle_frames);
     o.tail_frames = ini_int(path, "tail_frames", o.tail_frames);
     o.start_delay = ini_int(path, "start_delay", o.start_delay);
@@ -134,6 +154,10 @@ void read_options()
     o.replay_random = ini_int(path, "replay_random", 1) != 0;
     o.replay_start = ini_int(path, "replay_start", 0);
     o.skip_movies = ini_int(path, "skip_movies", 1) != 0;
+    o.watch = ini_text(path, "watch", "");
+    o.watch_from = ini_int(path, "watch_from", 0);
+    o.watch_to = ini_int(path, "watch_to", o.watch_from);
+    o.watch_span = ini_int(path, "watch_span", 0) != 0;
     SHCreateDirectoryExA(nullptr, o.out_dir.c_str(), nullptr);
     g_log = std::fopen((o.out_dir + "\\physrec_hook.log").c_str(), "a");
     logf("--- physrec_hook loaded, options %s", path.c_str());
@@ -227,6 +251,14 @@ constexpr uint32_t kT3FrameMs60 = 0x41855555;       // 16.666666 - 0x00409870's 
 constexpr uintptr_t kT4UpdateCall = 0x004B3EE1, kT4Update = 0x004C8ED0;
 constexpr uintptr_t kT4InputCall = 0x004B3B2D, kT4Input = 0x004B35B0;
 constexpr uintptr_t kT4FrameLengthCall = 0x0042946B, kT4FrameLength = 0x00543CA0;
+// (round PHYS20) THPS4's vblank count (a u64, with a second u64 counted beside it at +8 - 0x00543AE0 adds 1 to both):
+// the main loop (0x00429180) adds one per 1/60 s of the performance counter that passed (0x00429398, a catch-up loop),
+// then 0x00543B20 (called at 0x004293DC) notes the frame's count. The ms clock 0x00543E40 is that count x 1000 / 60 -
+// the skater's trick and button times read it (0x004B7500, 0x004BC960, 0x004CEA60...). Real time: a frame counted 0
+// or 2 now and then (t4c_goal recorded twice: an air spin's start 906 / 907), so a run didn't repeat. lock_60 makes it
+// one a frame.
+constexpr uintptr_t kT4VblankStepCall = 0x004293DC, kT4VblankStep = 0x00543B20;
+constexpr uintptr_t kT4VblankCount = 0x00B1F368;
 constexpr uintptr_t kT4VblankLength = 0x00B1F310;
 constexpr uintptr_t kT4VblankFactor = 0x00589808; // 0x00543CA0: sum of the 4 frames' vblanks x this
 constexpr uintptr_t kT4SkateModule = 0x00AB5B48;
@@ -293,7 +325,12 @@ int wire_bit(const std::string& name)
     return -1;
 }
 
-bool load_script(const std::string& path)
+bool load_script_into(const std::string& path, std::vector<ScriptStep>* into, int* total);
+bool load_script(const std::string& path) { return load_script_into(path, &g_script, &g_script_total); }
+std::vector<ScriptStep> g_settle_script; // (round PHYS21: settle_script)
+int g_settle_script_total = 0;
+int g_settle_input = 0; // skater updates in the settle so far (never started again)
+bool load_script_into(const std::string& path, std::vector<ScriptStep>* into, int* total)
 {
     FILE* file = std::fopen(path.c_str(), "r");
     if (file == nullptr) {
@@ -355,16 +392,16 @@ bool load_script(const std::string& path)
             }
             step.wire |= 1U << bit;
         }
-        g_script.push_back(step);
-        g_script_total += step.frames;
+        into->push_back(step);
+        *total += step.frames;
     }
     std::fclose(file);
-    logf("input script %s: %zu steps, %d frames", path.c_str(), g_script.size(), g_script_total);
+    logf("input script %s: %zu steps, %d frames", path.c_str(), into->size(), *total);
     return true;
 }
-const ScriptStep* script_step_at(int frame)
+const ScriptStep* script_step_in(const std::vector<ScriptStep>& script, int frame)
 {
-    for (const ScriptStep& step : g_script) {
+    for (const ScriptStep& step : script) {
         if (frame < step.frames) {
             return &step;
         }
@@ -372,6 +409,7 @@ const ScriptStep* script_step_at(int frame)
     }
     return nullptr;
 }
+const ScriptStep* script_step_at(int frame) { return script_step_in(g_script, frame); }
 
 // --- replay=<run.physrec>: a recorded run played again in the original ---
 // The run's level is started as level= does, frame 0 comes as many updates after the level's start as the run says
@@ -457,6 +495,9 @@ bool load_replay(const std::string& path)
         return false;
     }
     g_replay.level = header_text(lines[1], "level");
+    if (g_options.game_type.empty()) {
+        g_options.game_type = header_text(lines[1], "game_type"); // (round PHYS19: the run's own game type)
+    }
     const size_t settle = lines[1].find("\"settle_frames\":");
     if (settle != std::string::npos) {
         g_replay.settle_frames = std::atoi(lines[1].c_str() + settle + std::strlen("\"settle_frames\":"));
@@ -833,6 +874,84 @@ std::string skater_json()
     return out;
 }
 
+// (round PHYS20) The career's goal progress as the run began, for the header's "career": what decides whether a goal
+// starts. THPS4: the goal manager (skate +0x86C - GoalManager_* reach it through 0x004FA680) - its goal points (+0x1C)
+// and total (+0x20: GoalManager_GetNumberOfGoalPoints 0x004EF840; College's intro ped runs only at a total of 0) and
+// its goals, a list (+4: {goal id, goal, next}, as 0x004EA900 walks it) whose goal's HasWonGoal is its vtable +0x44
+// (0x004EF430, GoalManager_HasWonGoal - goal_got_trigger gives no goal already won). Every goal's id, won or not.
+// (round PHYS21) THPS3: its current skater's Career - the skate module (0x008E1E90) +0x134 the skater profiles, the
+// current one at +0x14 + 4 x [+0x1C] (0x004BE3A0), its Career at +0x558 (SetGoal's cfunc 0x00420950 -> 0x00438B10;
+// 0x004BAF60) - as the save writes it (0x004BB370): GoalFlags at +4 (16 levels x 2 words), LevelFlags at +0x84, GlobalFlags
+// at +0x114 (8 words); and the first skater's GlobalFlags, the shared ones' (from 100 on - 0x00420FE0).
+std::string words_json(const char* key, uintptr_t at, int count)
+{
+    std::string out = std::string("\"") + key + "\":[";
+    for (int i = 0; i < count; ++i) {
+        out += (i != 0 ? "," : "") + std::to_string(read<uint32_t>(at + (static_cast<uintptr_t>(i) * 4)));
+    }
+    return out + "]";
+}
+std::string t3_career_json()
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    const uintptr_t profiles = skate != 0 ? read<uintptr_t>(skate + 0x134) : 0;
+    if (profiles == 0) {
+        return "";
+    }
+    const uintptr_t current = read<uintptr_t>(profiles + 0x14 + (read<uint32_t>(profiles + 0x1C) * 4));
+    const uintptr_t first = read<uintptr_t>(profiles + 0x14);
+    if (current == 0 || first == 0) {
+        return "";
+    }
+    const uintptr_t career = current + 0x558;
+    logf("career: THPS3's current skater's Career at %08X (level %d)", static_cast<unsigned>(career),
+         read<int>(career + 0x138));
+    return "{" + words_json("goal_flags", career + 4, 32) + "," + words_json("level_flags", career + 0x84, 32) + "," +
+           words_json("global_flags", career + 0x114, 8) + "," +
+           words_json("first_global_flags", first + 0x558 + 0x114, 8) + "}";
+}
+
+std::string career_json()
+{
+    if (g_game == Game::kThps3) {
+        return t3_career_json();
+    }
+    if (g_game != Game::kThps4) {
+        return "";
+    }
+    const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
+    const uintptr_t manager = skate != 0 ? read<uintptr_t>(skate + 0x86C) : 0;
+    if (manager == 0) {
+        return "";
+    }
+    using HasWonFn = bool(__fastcall*)(uintptr_t goal, void* edx);
+    char text[64];
+    std::snprintf(text, sizeof(text), "{\"goal_points\":%d,\"total_goal_points\":%d,\"won\":[",
+                  read<int32_t>(manager + 0x1C), read<int32_t>(manager + 0x20));
+    std::string out = text;
+    std::string others;
+    int count = 0;
+    uintptr_t node = read<uintptr_t>(manager + 4);
+    for (int i = 0; node != 0 && i < 1024; ++i) {
+        const auto id = read<uint32_t>(node);
+        const auto goal = read<uintptr_t>(node + 4);
+        if (goal != 0) {
+            const auto has_won = reinterpret_cast<HasWonFn>(read<uintptr_t>(read<uintptr_t>(goal) + 0x44));
+            std::snprintf(text, sizeof(text), "\"0x%08x\"", id);
+            std::string& list = has_won(goal, nullptr) ? out : others;
+            if (!list.empty() && list.back() == '"') {
+                list += ",";
+            }
+            list += text;
+            ++count;
+        }
+        node = read<uintptr_t>(node + 8);
+    }
+    out += "],\"not_won\":[" + others + "]}";
+    logf("career: %d goals in the goal manager", count);
+    return out;
+}
+
 void begin_run()
 {
     std::string name = g_options.name;
@@ -881,6 +1000,9 @@ void begin_run()
     }
     if (const std::string skater = skater_json(); !skater.empty()) {
         header += ",\"skater\":" + skater;
+    }
+    if (const std::string career = career_json(); !career.empty()) {
+        header += ",\"career\":" + career;
     }
     if (g_replaying) {
         header += ",\"replay_of\":\"" + json_escape(g_options.replay) + "\"";
@@ -1031,10 +1153,13 @@ void inject_script(void* handler)
     // (replay=: frame 0's pad is not played - the update that makes frame 0 reads the pad before the run, as our
     // replayer's does: the run's state is put after it. Played so, the original itself parts from a hotkey run at its
     // first press that the pad's history before frame 0 decides - user_foundry, round PHYS6.)
-    if (g_script.empty() || (g_phase != Phase::kRecording && g_phase != Phase::kTail)) {
+    const bool settling = g_phase == Phase::kSettle && !g_settle_script.empty();
+    if (!settling && (g_script.empty() || (g_phase != Phase::kRecording && g_phase != Phase::kTail))) {
         return;
     }
-    const ScriptStep* step = g_phase == Phase::kRecording ? script_step_at(g_frame) : nullptr;
+    const ScriptStep* step = settling                       ? script_step_in(g_settle_script, g_settle_input)
+                             : g_phase == Phase::kRecording ? script_step_at(g_frame)
+                                                            : nullptr;
     ScriptStep neutral;
     if (step == nullptr) {
         step = &neutral;
@@ -1162,6 +1287,10 @@ void put_replay_state(void* skater, size_t row)
 }
 // THUG2: the row whose streams go in at the core physics update's start (where its runs note them; SIZE_MAX: none)
 size_t g_t2_random_row = SIZE_MAX;
+// (round PHYS19) THPS3 / THPS4: the row whose streams go in at the skater update's start, where note_random noted them -
+// put at the end of the update before, the objects updated in between (THPS4 College's career: something drawing every
+// other frame) moved them before the skater's update: a self-replay's rng.* a row off
+size_t g_t34_random_row = SIZE_MAX;
 // The run's random streams as its update `row` found them, put before this game's update `row`.
 void put_replay_random(size_t row)
 {
@@ -1210,7 +1339,8 @@ void after_update(void* skater)
     const float moved =
         std::fabs(pos[0] - last_pos[0]) + std::fabs(pos[1] - last_pos[1]) + std::fabs(pos[2] - last_pos[2]);
     std::memcpy(last_pos, pos, sizeof(pos));
-    if (g_fire_tick >= 0 && g_ticks > g_fire_tick && moved > 300.0F) {
+    const bool placed = g_fire_tick >= 0 && g_ticks > g_fire_tick && moved > 300.0F;
+    if (placed) {
         logf("the skater moved %.0f in a frame (tick %d): the level's start", static_cast<double>(moved), g_ticks);
         gap = true;
     }
@@ -1222,10 +1352,22 @@ void after_update(void* skater)
             logf("level up (tick %d): settling %d frames", g_ticks, g_options.settle_frames);
             g_phase = Phase::kSettle;
             g_settle = 0;
+            g_settle_input = 0;
         }
         return;
     }
     if (g_phase == Phase::kSettle) {
+        ++g_settle_input; // (round PHYS21: settle_script's clock)
+        // (round PHYS20) the load's gap is real time: now and then the update before the skater's placement at the
+        // level's start came after it (t4c_goal recorded twice: frame 0 a frame apart); and a career's level puts the
+        // skater in after its intro (THPS3's Canada: held at y -2000 for ~2 s, then put at the start). A placement in
+        // the settle starts it again: frame 0 is settle_frames updates after the last one every time (a settle longer
+        // than the intro catches it).
+        if (placed) {
+            logf("settle started again at the skater's placement (tick %d, %d frames in)", g_ticks, g_settle);
+            g_settle = 0;
+            return;
+        }
         if (++g_settle >= g_options.settle_frames) {
             begin_run();
             if (g_phase == Phase::kSettle) {
@@ -1248,7 +1390,7 @@ void after_update(void* skater)
             if (g_game == Game::kThug2) {
                 g_t2_random_row = source_row; // (put where they were noted: t2_core_update)
             } else {
-                put_replay_random(source_row); // (a scripted pad: only the streams the run's next update found)
+                g_t34_random_row = source_row; // (put where they were noted: t3_update / t4_update)
             }
         }
         if (g_phase == Phase::kRecording) {
@@ -1273,16 +1415,131 @@ void note_random(const std::array<uintptr_t, 6>& words)
     }
 }
 
+// --- (round PHYS15) the write watch ---
+constexpr DWORD kArmCode = 0xE0575443; // raised to set the thread's debug registers from the handler
+std::array<uintptr_t, 4> g_watch_at{};
+std::array<std::string, 4> g_watch_name{};
+int g_watch_count = 0;
+bool g_watch_arming = false;
+bool g_watch_armed = false;
+uintptr_t g_watch_skater = 0;
+
+LONG CALLBACK watch_handler(EXCEPTION_POINTERS* info)
+{
+    CONTEXT* context = info->ContextRecord;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == kArmCode) {
+        DWORD dr7 = 0;
+        if (g_watch_arming) {
+            for (int i = 0; i < g_watch_count; ++i) {
+                // (local enable, break on writes (01), 4 bytes (11))
+                dr7 |= (1U << (i * 2)) | (0x1U << (16 + (i * 4))) | (0x3U << (18 + (i * 4)));
+            }
+        }
+        context->Dr0 = g_watch_at[0];
+        context->Dr1 = g_watch_at[1];
+        context->Dr2 = g_watch_at[2];
+        context->Dr3 = g_watch_at[3];
+        context->Dr6 = 0;
+        context->Dr7 = dr7;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code == EXCEPTION_SINGLE_STEP && g_watch_armed && (context->Dr6 & 0xFU) != 0) {
+        std::string text;
+        for (int i = 0; i < g_watch_count; ++i) {
+            if ((context->Dr6 & (1U << i)) != 0) {
+                char one[96];
+                std::snprintf(one, sizeof(one), " %s=%.9g (%08X)", g_watch_name[i].c_str(),
+                              static_cast<double>(read<float>(g_watch_at[i])), read<unsigned>(g_watch_at[i]));
+                text += one;
+            }
+        }
+        // (the return addresses: every stack word that points into the exe's code, the first 48)
+        std::string calls;
+        int found = 0;
+        for (uintptr_t sp = context->Esp; sp < context->Esp + 0x800 && found < 48; sp += 4) {
+            const auto word = read<uintptr_t>(sp);
+            if (word >= 0x00401000 && word < 0x00590000) {
+                char one[16];
+                std::snprintf(one, sizeof(one), " %08X", static_cast<unsigned>(word));
+                calls += one;
+                ++found;
+            }
+        }
+        logf("watch: frame %d after %08X:%s | stack%s", g_frame, static_cast<unsigned>(context->Eip), text.c_str(),
+             calls.c_str());
+        context->Dr6 = 0;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void set_watch(void* skater, bool on)
+{
+    if (on) {
+        g_watch_skater = reinterpret_cast<uintptr_t>(skater);
+        g_watch_count = 0;
+        size_t from = 0;
+        const std::string& list = g_options.watch;
+        while (from < list.size() && g_watch_count < 4) {
+            size_t to = list.find(',', from);
+            if (to == std::string::npos) {
+                to = list.size();
+            }
+            const std::string entry = list.substr(from, to - from);
+            const size_t star = entry.find('*');
+            uintptr_t at = g_watch_skater + static_cast<uintptr_t>(std::strtoul(entry.c_str(), nullptr, 16));
+            if (star != std::string::npos) {
+                at = read<uintptr_t>(at) + static_cast<uintptr_t>(std::strtoul(entry.c_str() + star + 1, nullptr, 16));
+            }
+            g_watch_name[g_watch_count] = "+0x" + entry;
+            g_watch_at[g_watch_count++] = at;
+            from = to + 1;
+        }
+    }
+    g_watch_arming = on;
+    g_watch_armed = on;
+    RaiseException(kArmCode, 0, 0, nullptr);
+}
+
+bool watch_frame()
+{
+    return !g_options.watch.empty() && g_phase == Phase::kRecording && g_frame >= g_options.watch_from &&
+           g_frame <= g_options.watch_to;
+}
+
 void __fastcall t3_update(void* skater)
 {
+    if (g_t34_random_row != SIZE_MAX) {
+        put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
+        g_t34_random_row = SIZE_MAX;
+    }
     note_random(kT3Random);
+    const bool watch = watch_frame();
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
+        set_watch(skater, true);
+    }
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
+        set_watch(skater, false);
+    }
     after_update(skater);
 }
 void __fastcall t4_update(void* skater)
 {
+    if (g_t34_random_row != SIZE_MAX) {
+        put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
+        g_t34_random_row = SIZE_MAX;
+    }
     note_random(kT4Random);
+    const bool watch = watch_frame();
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_from)) {
+        set_watch(skater, true);
+    }
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
+    if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
+        set_watch(skater, false);
+    }
     after_update(skater);
 }
 
@@ -1613,6 +1870,9 @@ using T2SpawnScriptFn = void*(__cdecl*)(const char*, void*, uint32_t, void*, int
 
 void start_level_now()
 {
+    if (g_options.game_type.empty()) {
+        g_options.game_type = "freeskate";
+    }
     if (g_game == Game::kThug2) {
         // as our game's -level does (game/front_end/start_level.cpp): SetGameType freeskate, SetCurrentGameType, then
         // level_select_change_level level=<the level's load script> spawned
@@ -1639,20 +1899,22 @@ void start_level_now()
     if (g_game == Game::kThps3) {
         const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
         const auto checksum = reinterpret_cast<ChecksumFn>(kT3Checksum);
-        *reinterpret_cast<uint32_t*>(skate + kT3GameTypeOffset) = checksum("freeskate");
+        *reinterpret_cast<uint32_t*>(skate + kT3GameTypeOffset) = checksum(g_options.game_type.c_str());
         *reinterpret_cast<uint32_t*>(skate + kT3RequestedLevelOffset) = checksum(g_options.level.c_str());
         // levelmenu.qb's immediately_start_game: request_level, then start_game (set_network_mode no_net_mode,
         // SetServerMode On, setcurrentgametype, setgamestate On, LaunchMenuScreen game_menu not_active)
         reinterpret_cast<T3RunScriptFn>(kT3RunScript)("start_game", nullptr, nullptr, nullptr);
-        logf("THPS3: SetGameType freeskate, request_level %s, start_game run", g_options.level.c_str());
+        logf("THPS3: SetGameType %s, request_level %s, start_game run", g_options.game_type.c_str(),
+             g_options.level.c_str());
     } else {
         const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
         const auto checksum = reinterpret_cast<ChecksumFn>(kT4Checksum);
-        *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum("freeskate");
+        *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum(g_options.game_type.c_str());
         reinterpret_cast<ThisFn>(kT4SetCurrentGameType)(reinterpret_cast<void*>(skate), nullptr);
         reinterpret_cast<ThisArgFn>(kT4ChangeLevel)(reinterpret_cast<void*>(skate), nullptr,
                                                     checksum(g_options.level.c_str()));
-        logf("THPS4: SetGameType freeskate, SetCurrentGameType, Skate::ChangeLevel %s", g_options.level.c_str());
+        logf("THPS4: SetGameType %s, SetCurrentGameType, Skate::ChangeLevel %s", g_options.game_type.c_str(),
+             g_options.level.c_str());
     }
     g_started_level = true;
     g_fire_tick = g_ticks;
@@ -1747,6 +2009,29 @@ void __cdecl t3_frame_tail()
     reinterpret_cast<VoidFn>(kT3Timer)();
     frame_end();
 }
+// (round PHYS20) THPS4's vblank count one a frame under lock_60 (kT4VblankStepCall): the count the loop's catch-up
+// left replaced by a fixed count at the first pass the hook sees (kT4VblankBase - the recorder comes in a few dozen
+// passes after the start-up 0x00543BA0 zeroed it: the count only moves on) plus the passes since, then the game's own
+// step. Not from the count then: the ms clock truncates count x 1000 / 60, so the same frames apart from another start
+// count differ by a ms now and then (two runs whose counts began 2 apart: a jump held 1 ms longer, its speed 0.3 off at
+// t4c_goal's 1797).
+constexpr uint64_t kT4VblankBase = 1000;
+std::array<uint64_t, 2> g_t4_vblanks{};
+void __cdecl t4_vblank_step()
+{
+    if (g_options.lock_60) {
+        auto* counts = reinterpret_cast<uint64_t*>(kT4VblankCount);
+        if (g_t4_vblanks[0] == 0) {
+            g_t4_vblanks = {kT4VblankBase, kT4VblankBase};
+        }
+        ++g_t4_vblanks[0];
+        ++g_t4_vblanks[1];
+        counts[0] = g_t4_vblanks[0];
+        counts[1] = g_t4_vblanks[1];
+    }
+    reinterpret_cast<VoidFn>(kT4VblankStep)();
+}
+
 void __cdecl t4_frame_length()
 {
     reinterpret_cast<VoidFn>(kT4FrameLength)();
@@ -1836,6 +2121,9 @@ void skip_movies()
 
 void install()
 {
+    if (!g_options.watch.empty()) {
+        AddVectoredExceptionHandler(1, watch_handler);
+    }
     QueryPerformanceFrequency(&g_qpc_frequency);
     QueryPerformanceCounter(&g_qpc_start);
     g_last_frame_end = g_qpc_start;
@@ -1868,6 +2156,10 @@ void install()
     } else if (!g_options.script.empty() && !load_script(g_options.script)) {
         return;
     }
+    if (!g_options.settle_script.empty() &&
+        !load_script_into(g_options.settle_script, &g_settle_script, &g_settle_script_total)) {
+        return;
+    }
     bool ok = true;
     if (g_options.skip_movies) {
         skip_movies();
@@ -1885,6 +2177,8 @@ void install()
         ok = ok && redirect(kT4InputCall, 0xE8, kT4Input, reinterpret_cast<const void*>(&t4_input), "skater input");
         ok = ok && redirect(kT4FrameLengthCall, 0xE8, kT4FrameLength, reinterpret_cast<const void*>(&t4_frame_length),
                             "frame length");
+        ok = ok && redirect(kT4VblankStepCall, 0xE8, kT4VblankStep, reinterpret_cast<const void*>(&t4_vblank_step),
+                            "vblank count");
     }
     logf(ok ? "hooks in place (record=%s, level=%s, lock_60=%d)"
             : "a hook failed - see above (record=%s level=%s lock=%d)",

@@ -693,7 +693,11 @@ void SkaterPhysicsModule::ground_under_wheels(bool hit)
 void SkaterPhysicsModule::do_air_physics()
 {
     objects::PadInputModule* input = input_;
-    auto gravity = static_cast<float>(get_gravity());
+    // NOT ORIGINAL (round PHYS16): a career whose game took the gravity after the spin, lean and keeping upright -
+    // career_physics.h kGravityAfterSpin.
+    const bool gravity_after_spin =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kGravityAfterSpin);
+    auto gravity = gravity_after_spin ? 0.0F : static_cast<float>(get_gravity());
     set_timed_flag(state_, PoseFlag::kOnVert, 0);
     objects::RiderPoseState* flags = state_;
     if ((flags->flag(PoseFlag::kVertAir).on != 0U) || (flags->flag(PoseFlag::kAcidDrop).on != 0U) ||
@@ -744,6 +748,9 @@ void SkaterPhysicsModule::do_air_physics()
             !(bike && thaw_bmx::tire_tapping(this))) {
             keep_upright();
         }
+    }
+    if (gravity_after_spin) {
+        gravity = static_cast<float>(get_gravity());
     }
     if (friction_.special_time != 0.0F) {
         apply_wheel_drag();
