@@ -2623,6 +2623,14 @@ bool cfunc_unset_goal(script::Struct* params, script::Context /*context*/)
         beaten = true;
     }
     manager->goal_data()->erase_module(id);
+    // (round CAREERSHOP4) Its game's unset makes the goal not won in the career - its game kept one state per goal, which
+    // its level list and its run's end screen both read (THPS3's level menu and its end-of-run goals list): the reward
+    // record forgets it too, or the level list (ever_won) kept counting a goal the run's end screen showed open
+    // (Foundry 9/9 there, 0/9 at the run's end after THPS3's Reset Level Goals). Won again, it pays again, as in its game.
+    const bool rewarded = s.rewards.forget(id);
+    if (rewarded && !beaten) {
+        write_file();
+    }
     if (beaten) {
         int per_goal = 0;
         if (script::Struct* entry = career_entry(s.career)) {
@@ -2634,7 +2642,8 @@ bool cfunc_unset_goal(script::Struct* params, script::Context /*context*/)
         write_file();
         modules::career_hud::refresh();
     }
-    get_log("ported career %08x: goal %08x unset%s", s.career, id, beaten ? "" : " - it wasn't beaten");
+    get_log("ported career %08x: goal %08x unset%s%s", s.career, id, beaten ? "" : " - it wasn't beaten",
+            rewarded ? ", its rewards to be given again" : "");
     return beaten;
 }
 

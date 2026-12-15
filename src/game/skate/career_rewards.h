@@ -42,6 +42,9 @@ public:
     // The goal recorded as rewarded with `medal` (a file read): a better medal of the two kept.
     void put(uint32_t goal, int medal);
     void clear() { goals_.clear(); }
+    // (round CAREERSHOP4) The goal as never won in the career: its game's own unset of it (THPS3's UnSetGoal) - the
+    // goal's rewards given again on its next win, as its game gave them. Whether it was in the record.
+    bool forget(uint32_t goal) { return goals_.erase(goal) != 0U; }
     [[nodiscard]] const std::map<uint32_t, int>& goals() const { return goals_; }
 
 private:
