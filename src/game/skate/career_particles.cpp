@@ -1,6 +1,7 @@
 // NOT ORIGINAL (round SKATERUI2) - THPS4's particle commands for a ported career's scripts (see career_particles.h).
 
 #include "game/skate/career_particles.h"
+#include "game/skate/career_engine_particles.h"
 
 #include <array>
 #include <cstdint>
@@ -223,6 +224,7 @@ void register_script_functions()
         {.name = "ParticlesOff", .function = &cfunc_particles_off},
     });
     script::install_script_functions(kFunctions);
+    register_engine_particle_functions(); // (round T3PARTICLES: THPS3's skater particles - career_engine_particles.h)
 }
 
 } // namespace career_particles

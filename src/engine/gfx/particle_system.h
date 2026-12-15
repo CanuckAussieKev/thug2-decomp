@@ -394,6 +394,11 @@ public:
     int get_num_colours() override { return 2; }
 };
 
+// NOT ORIGINAL (round T3PARTICLES) - the "triangle" type's checksum: the line type's class given three history steps,
+// each particle drawn as a triangle through its three positions, a colour each corner (render_pc's PcTriangleParticles;
+// a ported career's sparks - game/skate/career_engine_particles.h).
+inline constexpr uint32_t kTriangleParticles = 0x20689278; // triangle
+
 // The model type (0x286A8D26; vtable 0x006494A0; constructed by 0x0049A0C0): models as particles - the one engine type
 // made without a PC class.
 struct ModelParticles final : EmitterInstance {

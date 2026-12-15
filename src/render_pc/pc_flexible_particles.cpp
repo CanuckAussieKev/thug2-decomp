@@ -286,6 +286,7 @@ gsl::owner<EmitterInstance*> create_flexible_particles(checksums::Name system_na
         {.type = 0xC4D5A4CB, .construct = &make_with_history<PcRibbonTrailParticles>},     // ribbontrail
         {.type = 0xF4D8D486, .construct = &make_five<PcShadedParticles>},                  // shaded
         {.type = 0xDEDFC057, .construct = &make_plain<PcNewFlatParticles>},                // newflat
+        {.type = kTriangleParticles, .construct = &make_five<PcTriangleParticles>},        // (not original: triangle)
     });
     const EmitterType* chosen = &core::at(kTypes, kDefaultTypeIndex); // (any other type: newflat)
     for (const EmitterType& emitter_type : kTypes) {
@@ -939,6 +940,69 @@ void PcLineParticles::render()
         gpu().set_stream_source(0, buffer, 0, sizeof(TrailVertex));
         gpu().draw(GpuPrimitive::kLineList, first_vertex, lines);
         renderer().count_draw(lines);
+    }
+}
+
+// --- triangle (not original - round T3PARTICLES) ---
+
+namespace {
+constexpr int kTriangleSteps = 3; // three positions and three colours a particle (history 2)
+} // namespace
+
+PcTriangleParticles::PcTriangleParticles(uint32_t name, int particle_cap, uint32_t texture, uint32_t blend_mode,
+                                         int fixed_alpha)
+    : LineParticles(name, particle_cap, texture, blend_mode, fixed_alpha, 0, 0.0F, kTriangleSteps - 1)
+{
+    void* memory = memory::alloc(sizeof(SimpleMaterial));
+    material = memory ? memory::construct_in<SimpleMaterial>(
+                            memory, particle_cap, 0, SimpleMaterial::MaterialNames{.texture = texture, .blend = blend_mode},
+                            fixed_alpha, 0, 0)
+                      : nullptr;
+}
+
+PcTriangleParticles::~PcTriangleParticles() { free_material(material); }
+
+void PcTriangleParticles::render()
+{
+    if (particle_count() <= 0 || material == nullptr) {
+        return;
+    }
+    set_material(material->material());
+    set_vertex_format(kFvfXyz | kFvfDiffuse);
+    set_pixel_shader(core::at(pixel_shaders(), kPixelShader95c), material->material());
+    int index = 0;
+    core::Cursor<const FlexibleParticle> particle(particle_list());
+    while (index < particle_count()) {
+        GpuVertexBuffer* buffer = nullptr;
+        uint32_t first_vertex = 0;
+        uint32_t room = 0;
+        auto vertex = os_layer::lock_vertices<TrailVertex>(
+            static_cast<uint32_t>((particle_count() - index) * kTriangleSteps), &buffer, &first_vertex, &room);
+        uint32_t triangles = 0;
+        while (index < particle_count() && (triangles + 1) * kTriangleSteps <= room) {
+            const auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+            const ColourSpan span = colour_span(*this, life);
+            for (int k = 0; k < kTriangleSteps; ++k) {
+                std::array<float, 3> place{};
+                place_of(this, (max_particles() * k) + index, place);
+                vertex[k] = {.x = core::at(place, 0),
+                             .y = core::at(place, 1),
+                             .z = core::at(place, 2),
+                             .colour = get_colour(*this, span.from[k], span.to[k], span.t)};
+            }
+            vertex += kTriangleSteps;
+            ++triangles;
+            ++index;
+            ++particle;
+        }
+        os_layer::unlock_dynamic_vertices(triangles * kTriangleSteps, sizeof(TrailVertex));
+        if (triangles == 0) {
+            break; // (no room at all)
+        }
+        gpu().set_stream_source(0, buffer, 0, sizeof(TrailVertex));
+        gpu().draw(GpuPrimitive::kTriangleList, first_vertex, triangles);
+        rt_apart::list_drawn(first_vertex, triangles * kTriangleSteps);
+        renderer().count_draw(triangles);
     }
 }
 

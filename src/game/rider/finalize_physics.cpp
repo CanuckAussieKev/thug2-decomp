@@ -10,6 +10,7 @@
 #include "base/maths/vec4.h"
 #include "game/rider/looping_sound.h"
 #include "game/rider/rider.h"
+#include "game/skate/career_engine_particles.h"
 #include "engine/objects/entity.h"
 #include "game/rider/vehicle_sound.h"
 #include "game/rider/core_physics.h"
@@ -113,6 +114,10 @@ void RiderPhysicsCommit::tick_frame()
     get_note(looping->sliding(), pose_->flag(PoseFlag::kSlide).on, changed);
     get_note(looping->surface_type(), pose_->surface_type(), changed);
     get_note(looping->cur_phase(), pose_->cur_phase(), changed);
+
+    // NOT ORIGINAL (round T3PARTICLES): the skater particles a career's game made in its engine, moved on a frame after
+    // the physics as THPS3's skater update did (0x004A9060) - nothing without them (game/skate/career_engine_particles.h)
+    career_particles::skater_frame(entity());
 }
 
 } // namespace objects

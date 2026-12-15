@@ -26,7 +26,12 @@ const REVIEWED_HARMLESS = new Set([
     "CardIsInSlot",
     "Career100_Available",
     "Career_Has",
+    // (round T3PARTICLES: the calling skater's own particles - drawn only; a texture loaded from the game's images by name)
+    "CareerBloodParticlesOff",
+    "CareerBloodParticlesOn",
     "CareerLevelIs",
+    "CareerSparksOff",
+    "CareerSparksOn",
     "CheckPS2SaveState",
     "ConnectedToPeer",
     "EnteredNetworkGame",
