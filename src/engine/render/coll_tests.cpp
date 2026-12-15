@@ -8,6 +8,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/dbg.h"
 #include "base/maths/vec4.h"
+#include "engine/render/collision_state.h"
 
 namespace render {
 
@@ -84,12 +85,67 @@ bool get_inside(bool towards_positive, double value) { return towards_positive ?
 // A corner's distance from the rect's plane, 0 when it's within kOnPlane of it.
 float snap_to_plane(float distance) { return std::fabs(distance) < kOnPlane ? 0.0F : distance; }
 
+// NOT ORIGINAL (round PHYS7) - CollisionMaths::kRenderWare's line-triangle test, as THPS3.exe 0x0051D690 (RenderWare's
+// world-sector line test) works it out: the same one-sided test as THUG2's with RenderWare's bounds - a determinant
+// over 1e-8, the barycentric coordinates and the distance from -1e-5 x det to det + 1e-5 x det - in its own order of
+// operations, every one rounded to a float (its x87 ran at Direct3D's 24-bit precision: base/maths/fpu_precision.h).
+constexpr float kRenderWareMinDeterminant = 9.99999994e-9F; // 0x00590098
+constexpr float kRenderWareEdgeSlack = -9.99999975e-6F;     // 0x00590094
+
+bool renderware_ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, const maths::Vec4& v0,
+                                  const maths::Vec4& v1, const maths::Vec4& v2, float* hit_distance)
+{
+    const float e1x = v1.x - v0.x;
+    const float e1y = v1.y - v0.y;
+    const float e1z = v1.z - v0.z;
+    const float e2x = v2.x - v0.x;
+    const float e2y = v2.y - v0.y;
+    const float e2z = v2.z - v0.z;
+    const float dx = direction.x;
+    const float dy = direction.y;
+    const float dz = direction.z;
+    // p = direction x e2
+    const float px = (dy * e2z) - (dz * e2y);
+    const float py = (dz * e2x) - (dx * e2z);
+    const float pz = (dx * e2y) - (dy * e2x);
+    const float det = ((py * e1y) + (px * e1x)) + (pz * e1z);
+    if (!(det > kRenderWareMinDeterminant)) {
+        return false;
+    }
+    const float low = det * kRenderWareEdgeSlack;
+    const float high = det - low;
+    const float sx = start.x - v0.x;
+    const float sy = start.y - v0.y;
+    const float sz = start.z - v0.z;
+    const float u = ((sy * py) + (sx * px)) + (sz * pz);
+    if (u < low || !(u <= high)) {
+        return false;
+    }
+    // q = s x e1
+    const float qx = (sy * e1z) - (sz * e1y);
+    const float qy = (sz * e1x) - (sx * e1z);
+    const float qz = (sx * e1y) - (sy * e1x);
+    const float v = ((dy * qy) + (dx * qx)) + (dz * qz);
+    if (v < low || !((v + u) <= high)) {
+        return false;
+    }
+    const float along = ((qy * e2y) + (qx * e2x)) + (qz * e2z);
+    if (along < low || !(along <= high)) {
+        return false;
+    }
+    *hit_distance = along / det;
+    return true;
+}
+
 } // namespace
 
 // 0x0040B420 (NaN in the determinant or the first barycentric coordinate doesn't rule a hit out by itself)
 bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, const maths::Vec4& v0,
                        const maths::Vec4& v1, const maths::Vec4& v2, float* hit_distance)
 {
+    if (collision_maths() == CollisionMaths::kRenderWare) { // (not original: round PHYS7)
+        return renderware_ray_hits_triangle(start, direction, v0, v1, v2, hit_distance);
+    }
     const maths::Vec4 leg_alpha{.x = get_difference(v1.x, v0.x), .y = get_difference(v1.y, v0.y), .z = get_difference(v1.z, v0.z),
                                 .w = get_difference(v1.w, v0.w)};
     const float e2x = get_difference(v2.x, v0.x);

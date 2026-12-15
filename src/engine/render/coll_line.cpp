@@ -2,6 +2,8 @@
 
 #include "engine/render/coll_line.h"
 
+#include <bit>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <array>
@@ -38,10 +40,94 @@ uint32_t get_threshold(double distance, const TriMeshSource* geometry)
     return static_cast<uint32_t>(truncate(distance * geometry->rejection_scale()));
 }
 
+// NOT ORIGINAL (round PHYS7) - CollisionMaths::kRenderWare's inverse square root (THPS3.exe 0x00558BB0): the
+// table of 0x00558D00 - for each of 4096 values from 1 (by 0x1000 in their bits: 2048 in [1, 2) at entries
+// 0x800..0xFFF, then 2048 in [2, 4) at 0..0x7FF) the bits of 1 / sqrt(value), less 0x20000000 / 0x1FC00000 (the
+// exponent taken off; it is put back from the argument's) - read at the argument's bits + 0x800 (to the nearest
+// entry), >> 12; the exponent ((~bits) >> 1) & 0x3FC00000. 0 for 0.
+class TableInverseSqrt {
+public:
+    TableInverseSqrt()
+    {
+        uint32_t value = 0x3F800000U;
+        for (size_t i = 0; i < kHalf; ++i, value += kStep) {
+            core::at(table_, kHalf + i) = bits_of(inverse_sqrt(value)) - 0x20000000U;
+        }
+        for (size_t i = 0; i < kHalf; ++i, value += kStep) {
+            core::at(table_, i) = bits_of(inverse_sqrt(value)) - 0x1FC00000U;
+        }
+    }
+    [[nodiscard]] float operator()(float argument) const
+    {
+        if (argument == 0.0F) {
+            return 0.0F;
+        }
+        const uint32_t bits = bits_of(argument) + 0x800U;
+        return float_of(core::at(table_, (bits >> 12U) & 0xFFFU) + ((~bits >> 1U) & 0x3FC00000U));
+    }
+
+private:
+    static constexpr size_t kHalf = 0x800;
+    static constexpr uint32_t kStep = 0x1000;
+    static uint32_t bits_of(float f) { return std::bit_cast<uint32_t>(f); }
+    static float float_of(uint32_t u) { return std::bit_cast<float>(u); }
+    static float inverse_sqrt(uint32_t value) { return static_cast<float>(1.0 / std::sqrt(static_cast<double>(float_of(value)))); }
+    std::array<uint32_t, 2 * kHalf> table_{};
+};
+
+CollisionMaths& the_collision_maths()
+{
+    static CollisionMaths rule = CollisionMaths::kThug2;
+    return rule;
+}
+
 // A face's three corners (raw vertices).
 void get_corners(const TriMeshSource* geometry, uint32_t face, maths::Vec4* v0, maths::Vec4* v1, maths::Vec4* v2)
 {
     geometry->read_face_corners(static_cast<int>(face), v0, v1, v2);
+}
+
+} // namespace
+
+void set_collision_maths(CollisionMaths rule) { the_collision_maths() = rule; }
+CollisionMaths collision_maths() { return the_collision_maths(); }
+
+void make_face_normal_unit(maths::Vec4& normal)
+{
+    if (the_collision_maths() == CollisionMaths::kThug2) {
+        normal.make_unit();
+        return;
+    }
+    // THPS3.exe 0x0051D690 at its x87's 24-bit precision (Direct3D's word, as THUG2's - base/maths/fpu_precision.h):
+    // every operation rounded to a float, the squared length summed y, x, z.
+    static const TableInverseSqrt inverse_sqrt;
+    const float squared = ((normal.y * normal.y) + (normal.x * normal.x)) + (normal.z * normal.z);
+    const float scale = inverse_sqrt(squared);
+    normal.x = scale * normal.x;
+    normal.y = scale * normal.y;
+    normal.z = scale * normal.z;
+}
+
+namespace {
+
+// NOT ORIGINAL (round PHYS7) - under CollisionMaths::kRenderWare a face's unit normal as THPS3.exe 0x0051D690 made
+// it (true; false under kThug2 - the caller's own THUG2 normal then): the edges e1 = v1 - v0, e2 = v2 - v0 rounded to
+// floats, the cross product e1 x e2 in floats, made unit by the table.
+bool renderware_face_normal(const maths::Vec4& v0, const maths::Vec4& v1, const maths::Vec4& v2, maths::Vec4* out)
+{
+    if (the_collision_maths() != CollisionMaths::kRenderWare) {
+        return false;
+    }
+    const float e1x = get_difference(v1.x, v0.x);
+    const float e1y = get_difference(v1.y, v0.y);
+    const float e1z = get_difference(v1.z, v0.z);
+    const float e2x = get_difference(v2.x, v0.x);
+    const float e2y = get_difference(v2.y, v0.y);
+    const float e2z = get_difference(v2.z, v0.z);
+    // (each product and difference a float: the x87 at 24 bits)
+    *out = {.x = (e2z * e1y) - (e2y * e1z), .y = (e2x * e1z) - (e2z * e1x), .z = (e2y * e1x) - (e2x * e1y), .w = 0.0F};
+    make_face_normal_unit(*out);
+    return true;
 }
 
 } // namespace
@@ -91,15 +177,23 @@ bool report_hit(const maths::Seg& line, HitMesh* object, const FaceHit& face, fl
         hit->face_flag40_ = trigger_marker(flags);
         hit->object_checksum_ = object->checksum();
         // the point recomputed along the line
-        const double dx = static_cast<double>(line.end.x) - line.start.x;
-        const double dy = static_cast<double>(line.end.y) - line.start.y;
-        const float dz = get_difference(line.end.z, line.start.z);
-        auto px = static_cast<float>(dx * distance);
-        auto py = static_cast<float>(dy * distance);
-        hit->point.w = 1.0F;
-        hit->point.z = static_cast<float>((static_cast<double>(dz) * distance) + line.start.z);
-        hit->point.x = static_cast<float>(static_cast<double>(px) + line.start.x);
-        hit->point.y = static_cast<float>(static_cast<double>(py) + line.start.y);
+        if (collision_maths() == CollisionMaths::kRenderWare) {
+            // (NOT ORIGINAL, round PHYS7: as THPS3.exe's world-line callback 0x004126C0 works it, in floats)
+            hit->point.x = ((line.end.x - line.start.x) * distance) + line.start.x;
+            hit->point.y = line.start.y + ((line.end.y - line.start.y) * distance);
+            hit->point.z = line.start.z + ((line.end.z - line.start.z) * distance);
+            hit->point.w = 1.0F;
+        } else {
+            const double dx = static_cast<double>(line.end.x) - line.start.x;
+            const double dy = static_cast<double>(line.end.y) - line.start.y;
+            const float dz = get_difference(line.end.z, line.start.z);
+            auto px = static_cast<float>(dx * distance);
+            auto py = static_cast<float>(dy * distance);
+            hit->point.w = 1.0F;
+            hit->point.z = static_cast<float>((static_cast<double>(dz) * distance) + line.start.z);
+            hit->point.x = static_cast<float>(static_cast<double>(px) + line.start.x);
+            hit->point.y = static_cast<float>(static_cast<double>(py) + line.start.y);
+        }
         if (hit->callback) {
             hit->callback(hit);
         }
@@ -216,7 +310,9 @@ bool StaticCollider::collide_with_line(const maths::Seg* line, const maths::Vec4
                            .w = 0.0F};
         face_hit.point = v0;
         face_hit.face = face;
-        face_hit.normal.make_unit();
+        if (!renderware_face_normal(v0, v1, v2, &face_hit.normal)) { // (not original: round PHYS7)
+            face_hit.normal.make_unit();
+        }
         if (report_hit(*line, this, face_hit, hit_distance, hit)) {
             any = true;
         }
@@ -263,7 +359,12 @@ bool CollStaticInstance::collide_with_line(const maths::Seg* line, const maths::
         auto nz = static_cast<float>(nz_exact);
         const double length =
             std::sqrt(((static_cast<double>(nx) * nx) + (nz_exact * nz_exact)) + (static_cast<double>(ny) * ny));
-        if (length > 0.0) {
+        maths::Vec4 table_unit{};
+        if (renderware_face_normal(v0, v1, v2, &table_unit)) { // (not original: round PHYS7)
+            nx = table_unit.x;
+            ny = table_unit.y;
+            nz = table_unit.z;
+        } else if (length > 0.0) {
             const double inverse = 1.0 / length;
             nx = static_cast<float>(nx * inverse);
             ny = static_cast<float>(ny * inverse);
@@ -356,7 +457,12 @@ bool HitMovingTriangles::collide_with_line(const maths::Seg* line, const maths::
         const double length = std::sqrt(((static_cast<double>(nx) * nx) + (static_cast<double>(nz) * nz)) +
                                         (static_cast<double>(ny) * ny));
         double unit_x = nx;
-        if (length > 0.0) {
+        maths::Vec4 table_unit{};
+        if (renderware_face_normal(v0, v1, v2, &table_unit)) { // (not original: round PHYS7)
+            unit_x = table_unit.x;
+            ny = table_unit.y;
+            nz = table_unit.z;
+        } else if (length > 0.0) {
             auto inverse = static_cast<float>(1.0 / static_cast<float>(length));
             unit_x = static_cast<double>(nx) * inverse;
             ny = static_cast<float>(static_cast<double>(ny) * inverse);

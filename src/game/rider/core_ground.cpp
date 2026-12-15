@@ -158,11 +158,14 @@ void SkaterPhysicsModule::do_ground_physics()
 
     move_on_ground(step);
     collision_events::checkpoint(this, "moved"); // (not original)
-    if (state_of(this) != kGround) {
+    // (NOT ORIGINAL, round PHYS7: a career whose game went on to the update's end when the ground ended -
+    // career_physics.h kGroundStepRunsOn)
+    if (state_of(this) != kGround &&
+        !skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundStepRunsOn)) {
         return;
     }
 
-    // Still on the ground.
+    // Still on the ground (or, kGroundStepRunsOn, just off it).
     if (powerslide_ == 0U) {
         turn_on_ground();
     }
