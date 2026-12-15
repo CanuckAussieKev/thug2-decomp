@@ -638,6 +638,21 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     // (round PHYS6) on vert ground, in vert air - THPS3's +0x8340 / +0x8320 (t3.flags bits 7 / 5)
     add(pose->is_on(objects::PoseFlag::kOnVert) ? 1.0 : 0.0);
     add(pose->is_on(objects::PoseFlag::kVertAir) ? 1.0 : 0.0);
+    // (round PHYS11) the skater's camera object (skatercam0 / 1), as the recorder's cam_* (its update comes after the
+    // skater's: as the last frame left it)
+    objects::Entity* camera = rider != nullptr ? rider->get_skater_camera() : nullptr;
+    const objects::GameEntity* camera_object =
+        camera != nullptr ? core::down_cast<objects::GameEntity>(camera) : nullptr;
+    for (int i = 0; i < 3; ++i) {
+        add(camera_object != nullptr ? static_cast<double>(camera_object->at_point().data()[i]) : NAN);
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            add(camera_object != nullptr
+                    ? static_cast<double>(core::at(camera_object->basis_frame().row, static_cast<size_t>(r)).data()[c])
+                    : NAN);
+        }
+    }
     run.out += row + '\n';
 }
 
@@ -670,6 +685,12 @@ bool open_output()
         columns += "\tstat." + std::to_string(i);
     }
     columns += "\tours.auto_kick\tours.no_kick\tours.can_push\tours.kick_limit\tbalance\tours.rail.x\tours.rail.y\tours.rail.z\tours.rail_next.x\tours.rail_next.y\tours.rail_next.z\tours.on_vert\tours.vert_air";
+    columns += "\tcam_pos.x\tcam_pos.y\tcam_pos.z";
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            columns += "\tcam_mat." + std::to_string(r) + "." + std::to_string(c);
+        }
+    }
     run.out += columns + '\n';
     return true;
 }

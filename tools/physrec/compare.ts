@@ -34,9 +34,23 @@ export const DEFAULT_TOLERANCES: Readonly<Record<string, number>> = {
     in: 0,
     stat: 0,
     special: 0,
+    cam_pos: 0.01,
+    cam_mat: 0.0001,
 };
 
-export const SHARED_PREFIXES = ["in", "pos", "vel", "mat", "state", "flipped", "dt", "stat", "special"] as const;
+export const SHARED_PREFIXES = [
+    "in",
+    "pos",
+    "vel",
+    "mat",
+    "state",
+    "flipped",
+    "dt",
+    "stat",
+    "special",
+    "cam_pos",
+    "cam_mat",
+] as const;
 
 const STATE_NAMES = ["ground", "air", "wall", "lip", "rail", "wallplant"] as const;
 // The physics step each state runs, in each game (THPS3.exe / THPS4.exe: their per-frame updates 0x004A8620 /

@@ -91,7 +91,10 @@ THUG2's rows: the row is taken at the end of the adjust-physics update, or - whi
 and adjust physics suspended) - at the end of the Walk component's update. Its `rng.*` are the streams as the skater's
 core physics update (or, walking, the Walk update) found them - before the frame's balance shake; the header says
 `"rng_at":"core_physics"` and the replayer puts them there too. THUG2 runs recorded before (no `rng_at`) noted them at
-the adjust-physics update, after the balance: re-record them.
+the adjust-physics update, after the balance: re-record them. `cam_pos` / `cam_mat` (round PHYS11) are the skater's camera
+object (skatercam0: on foot its WalkCamera moves it, on the board its skater camera) as the last frame left it - the
+camera updates after the skater, so a row holds the camera of the frame before; ours writes the same, and they are
+compared (tolerances 0.01 / 0.0001).
 
 ### The file
 

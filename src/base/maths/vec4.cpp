@@ -361,8 +361,24 @@ maths::X87 read_turn_angle(const Vec4& a, const Vec4& b)
            kDegreesPerRadian; // (the float at 0x00645468)
 }
 
+namespace {
+maths::X87 turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis, bool clamp);
+} // namespace
+
 // 0x00406630
 maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis)
+{
+    return turn_around_axis(a, b, axis, true);
+}
+
+// NOT ORIGINAL (round PHYS11)
+maths::X87 get_turn_around_axis_unclamped(const Vec4& a, const Vec4& b, const Vec4& axis)
+{
+    return turn_around_axis(a, b, axis, false);
+}
+
+namespace {
+maths::X87 turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis, bool clamp)
 {
     Vec4 normal = axis;
     maths::X87 length =
@@ -402,9 +418,11 @@ maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis)
     const maths::X87 cy = (maths::X87(normal.z) * from.x) - (maths::X87(from.z) * normal.x);
     const maths::X87 cz = (maths::X87(from.y) * normal.x) - (maths::X87(normal.y) * from.x);
     auto side = static_cast<float>(((cz * tz) + (cy * ty)) + (cx * tx));
-    const maths::X87 angle = maths::x87fn::acos(clamped_cosine(dot));
+    // (Unclamped: the cosine as the x87 held it - past 1 or -1 by rounding, acos is NaN.)
+    const maths::X87 angle = maths::x87fn::acos(clamp ? clamped_cosine(dot) : dot);
     return side < 0.0F ? -angle : angle;
 }
+} // namespace
 
 // 0x0041A820
 maths::X87 get_distance_squared(const Vec4& a, const Vec4& b)

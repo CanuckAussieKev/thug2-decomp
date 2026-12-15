@@ -243,6 +243,9 @@ constexpr uintptr_t kT2CoreUpdateSlot = 0x0064BC4C, kT2CoreUpdate = 0x00510830;
 // the Walk component's vtable (0x0064C75C) slot 1: its update - a walking skater's frame (its core physics and adjust
 // physics suspended): the streams noted at its start and the row taken at its end when they didn't run that frame
 constexpr uintptr_t kT2WalkUpdateSlot = 0x0064C760, kT2WalkUpdate = 0x0052D4B0;
+// (round PHYS11) the skater's camera object (skatercam0 / skatercam1 by its viewport): thiscall (the skater object) ->
+// the object - the base "camera" of the field lists
+constexpr uintptr_t kT2SkaterCamera = 0x00580880;
 constexpr uintptr_t kT2PullJump = 0x005BDCE0, kT2Pull = 0x005BD200;     // the device's step 0x005BDCC0 -> its pad read
 constexpr uintptr_t kT2RefreshCall = 0x0044F14E, kT2Refresh = 0x005BE700; // the main loop's pass: one vblank counted
 constexpr uintptr_t kT2Checksum = 0x00401B90;   // cdecl (const char*)
@@ -939,9 +942,24 @@ void end_run(const char* why)
     }
 }
 
+// (round PHYS11) THUG2's skater camera object for the base "camera" (0: none, or another game)
+uintptr_t skater_camera(void* skater)
+{
+    if (g_game != Game::kThug2 || skater == nullptr) {
+        return 0;
+    }
+    const auto object = read<uintptr_t>(reinterpret_cast<uintptr_t>(skater) + 0x0C);
+    if (object == 0) {
+        return 0;
+    }
+    using CameraFn = uintptr_t(__fastcall*)(uintptr_t rider, void* edx);
+    return reinterpret_cast<CameraFn>(kT2SkaterCamera)(object, nullptr);
+}
+
 void write_row(void* skater)
 {
-    std::map<std::string, uintptr_t> bases{{"skater", reinterpret_cast<uintptr_t>(skater)}, {"global", 0}};
+    std::map<std::string, uintptr_t> bases{{"skater", reinterpret_cast<uintptr_t>(skater)}, {"global", 0},
+                                           {"camera", skater_camera(skater)}};
     std::string row = std::to_string(g_frame);
     char text[48];
     std::snprintf(text, sizeof(text), "\t%.9g", g_time);

@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/entity.h"
 #include "engine/render/collision_state.h"
@@ -91,6 +92,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "uber_frig_straight_back",
     "ground_backwards_undoes_turn",
     "wait_anim_after_advance",
+    "turn_angle_acos_unclamped",
 }};
 
 struct Profile {
@@ -191,6 +193,12 @@ bool differs(EngineDifference difference)
 {
     const Profile& p = state();
     return p.in_use && core::at(p.differences, static_cast<size_t>(difference));
+}
+
+maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis)
+{
+    return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
+                                                              : maths::get_turn_around_axis(a, b, axis);
 }
 
 float cheat_frame_length(float length, bool in_air)

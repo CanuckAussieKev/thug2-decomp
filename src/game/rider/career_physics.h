@@ -293,6 +293,14 @@ enum class EngineDifference : uint8_t {
     // check in the blend channel's update (0x0047E030), before the channel's timelines move (0x0047E1B0).
     // gfx::set_wait_after_advance.
     kWaitAnimAfterAdvance,
+    // (round PHYS11) The turn from one direction to another about an axis taken by acos unclamped: when the unit vectors'
+    // dot product came out past 1 by rounding the angle was NaN - and every turn built on it (the side collisions'
+    // turn along a wall, the turn down a slope, the turn to face along a vert ramp) took its whole rate for the frame,
+    // the way positive (each caller's sign test and its "the angle is smaller than the step" test false with NaN).
+    // THPS3.exe 0x0040FFB0 (_CIacos at 0x004100F9; callers 0x004A1A00 at 0x004A1DEC, 0x0049DA80 at 0x0049DB4D,
+    // 0x0049C4C0 at 0x0049C895), THPS4.exe 0x00405730 (0x00574AD0 at 0x004058CF). THUG2 (0x00406630) clamps the cosine
+    // to [-1, 1]: the angle 0, the step 0. turn_around_axis below.
+    kTurnAngleAcosUnclamped,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -326,6 +334,9 @@ void note_update_start_display(const maths::Mat4& display);
 [[nodiscard]] const maths::Mat4& update_start_display();
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
+// NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped
+// (NaN past the cosine's range) in a career whose game had kTurnAngleAcosUnclamped.
+[[nodiscard]] maths::X87 turn_around_axis(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& axis);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 
