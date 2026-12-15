@@ -67,6 +67,17 @@ bool RenderModel::choose_rig(gfx::Rig* skeleton)
     return true;
 }
 
+// NOT ORIGINAL - (round SHADOWCRASH)
+void RenderModel::follow_rig(gfx::Rig* skeleton)
+{
+    bone_total_ = skeleton_bone_count(skeleton);
+    allot_bones(bone_total_);
+    skin_palette_ = skeleton_bones(skeleton);
+    for (ModelGeomNode* node = get_first(this); node != geom_ring_.head(); node = node->next) {
+        get_geom(node)->follow_bones(skin_palette_, bone_total_);
+    }
+}
+
 // 0x00492E10
 bool RenderModel::set_display_mode(int mode)
 {

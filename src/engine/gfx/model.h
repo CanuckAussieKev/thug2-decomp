@@ -119,6 +119,10 @@ public:
     // 0x00492DD0: the skeleton's bones taken once (their count, the platform told - virtual [1] -, the matrices).
     // Always true.
     bool choose_rig(gfx::Rig* skeleton);
+    // NOT ORIGINAL - (round SHADOWCRASH) the model moved onto another rig: its bone count and palette become the
+    // rig's, and every geom draws with them (Geom::follow_bones). choose_rig takes a rig only once - a model that
+    // already has a palette kept the old rig's matrices, freed with it, and wrote each frame's bones into them.
+    void follow_rig(gfx::Rig* skeleton);
     // 0x00492E10: the display mode (0 normal, 1 the skeleton drawn, 5 a debug box; 6 when made) set if it's new and
     // the platform agrees (virtual [3]). Whether it was set.
     bool set_display_mode(int mode);
