@@ -20,6 +20,7 @@
 #include "imgui_internal.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/ui/ui_backend.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
@@ -687,11 +688,112 @@ void wear_glyphs(ImFont* font, float em_px, float wear, std::span<uint8_t> rgba,
 
 } // namespace
 
+namespace {
+
+// (round CASSETTE2) A bitmap font drawn whole from its own page (bitmap_line): the font and its page as a texture, by
+// file - read once (a file that can't be read stays empty).
+struct PagedFont {
+    std::optional<BitmapFont> font;
+    uint64_t texture = 0;
+};
+std::vector<std::pair<std::string, PagedFont>>& paged_fonts()
+{
+    static core::NoDestroy<std::vector<std::pair<std::string, PagedFont>>> fonts;
+    return fonts.get();
+}
+const PagedFont& paged_font(const std::string& path)
+{
+    for (const auto& [file, font] : paged_fonts()) {
+        if (file == path) {
+            return font;
+        }
+    }
+    PagedFont made;
+    made.font = read_bitmap_font(path);
+    if (made.font) {
+        // (its R G B A texels as the picture's B G R A)
+        std::vector<uint32_t> bgra(made.font->rgba.size());
+        for (size_t i = 0; i < bgra.size(); ++i) {
+            const uint32_t c = core::at(made.font->rgba, i);
+            core::at(bgra, i) = (c & 0xFF00FF00U) | ((c & 0xFFU) << 16U) | ((c >> 16U) & 0xFFU);
+        }
+        made.texture = ui_backend::create_texture(made.font->width, made.font->page_height, ui_backend::PixelLayout::kBgra32,
+                                                  bgra.data(),
+                                                  {.row_bytes_ = made.font->width * 4, .rows = made.font->page_height});
+    } else {
+        get_log("new front end: can't read the font %s", path.c_str());
+    }
+    paged_fonts().emplace_back(path, std::move(made));
+    return paged_fonts().back().second;
+}
+
+} // namespace
+
 namespace internal {
+
+float bitmap_line(ImDrawList* dl, const std::string& path, const BitmapLine& line, const char* text)
+{
+    const PagedFont& paged = paged_font(path);
+    if (!paged.font || paged.texture == 0U || paged.font->glyphs.empty()) {
+        return 0.0F;
+    }
+    const BitmapFont& font = *paged.font;
+    const auto glyph_of = [&font](unsigned int code) -> const BitmapGlyph* {
+        for (const BitmapGlyph& glyph : font.glyphs) {
+            if (glyph.codepoint == code) {
+                return &glyph;
+            }
+        }
+        return nullptr;
+    };
+    // (THPS3.exe 0x004F8390: the shadow's offset is shadow_off times the font's first glyph's width / height)
+    const font_format::GlyphRect& first = font.glyphs.front().rect;
+    const float shadow_x = line.shadow.x * static_cast<float>(first.w) * line.texel;
+    const float shadow_y = line.shadow.y * static_cast<float>(first.h) * line.texel;
+    const float page_w = static_cast<float>(font.width);
+    const float page_h = static_cast<float>(font.page_height);
+    const float cap = static_cast<float>(font.cap > 0 ? font.cap : font.height);
+    float x = 0.0F;
+    for (const char* c = text; *c != '\0'; ++c) {
+        const auto code = static_cast<unsigned int>(static_cast<unsigned char>(*c));
+        const BitmapGlyph* glyph = glyph_of(code);
+        if (glyph == nullptr) {
+            x += static_cast<float>(font.space + 1) * line.texel; // (a space, or a character it hasn't)
+            continue;
+        }
+        if (dl != nullptr) {
+            const float x0 = line.at.x + x;
+            const float y0 = line.at.y + ((cap - static_cast<float>(glyph->above)) * line.texel);
+            const float w = static_cast<float>(glyph->rect.w) * line.texel;
+            const float h = static_cast<float>(glyph->rect.h) * line.texel;
+            const ImVec2 uv0(static_cast<float>(glyph->rect.x) / page_w, static_cast<float>(glyph->rect.y) / page_h);
+            const ImVec2 uv1(static_cast<float>(glyph->rect.x + glyph->rect.w) / page_w,
+                             static_cast<float>(glyph->rect.y + glyph->rect.h) / page_h);
+            const auto id = static_cast<ImTextureID>(paged.texture);
+            if (shadow_x != 0.0F || shadow_y != 0.0F) {
+                dl->AddImage(id, ImVec2(x0 + shadow_x, y0 + shadow_y), ImVec2(x0 + shadow_x + w, y0 + shadow_y + h), uv0,
+                             uv1, line.shadow_colour);
+            }
+            dl->AddImage(id, ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), uv0, uv1, line.colour);
+        }
+        x += static_cast<float>(glyph->rect.w + 1) * line.texel;
+    }
+    return x;
+}
 
 TileUv tile_uv(Tile tile) { return core::at(new_frontend_draw_state().tiles_, static_cast<int>(tile)); }
 
 } // namespace internal
+
+void release_bitmap_lines()
+{
+    for (auto& [file, font] : paged_fonts()) {
+        if (font.texture != 0U) {
+            ui_backend::release_texture(font.texture);
+        }
+    }
+    paged_fonts().clear();
+}
 
 float built_wear() { return new_frontend_draw_state().wear_; }
 

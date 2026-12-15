@@ -1011,7 +1011,7 @@ std::vector<mirror::Note> skaters_notes(const ported_career::CareerProgress& car
 // are up and its screen takes the pad): the selected level as THPS3's cassette menu's panel showed it in career mode
 // (THPS3.exe 0x00445480) - its stat points and deck; a competition's best medal, else its goals won of its goals; a
 // locked level's "Level is locked !!!" and what it still needs (its goals' count before its medals', as THPS3 wrote
-// the goals' over the medals').
+// the goals' over the medals' - in THPS3's words).
 mirror::View level_models_view(const void* screen)
 {
     mirror::View view;
@@ -1019,6 +1019,12 @@ mirror::View level_models_view(const void* screen)
     view.key = screen;
     mirror::ModelsPanel& panel = view.models_;
     panel.level = ported_career::front_end_models::selected_title();
+    panel.look = ported_career::front_end_models::panel_look();
+    for (std::string* font : {&panel.look.heading.font, &panel.look.line.font}) {
+        if (!font->empty()) {
+            *font = data_overlay::get_folder() + "\\" + *font; // (the overlay's file, as the skin's fonts)
+        }
+    }
     view.title = panel.level;
     const std::optional<ported_career::CareerProgress> career = ported_career::read_progress();
     if (!career) {
@@ -1037,10 +1043,16 @@ mirror::View level_models_view(const void* screen)
         panel.goals_won = goals.won;
         panel.goals_total = goals.total;
         panel.open = level.open;
+        // (round CASSETTE2, port decision D-95c) THPS3's own words (0x00445480): the medals' line - "1 medal needed" when
+        // the rule asks for one in all, "1 more medal needed" for the last of more, "%d more medals needed" - then
+        // the goals' over it - "1 more goal needed" / "%d more goals needed"
         if (level.goals_needed > 0) {
-            panel.needed = plural_needed(level.goals_needed, "goal");
+            panel.needed = level.goals_needed < 2 ? std::string("1 more goal needed")
+                                                  : std::to_string(level.goals_needed) + " more goals needed";
         } else if (level.medals_needed > 0) {
-            panel.needed = plural_needed(level.medals_needed, "medal");
+            panel.needed = level.medals_needed >= 2 ? std::to_string(level.medals_needed) + " more medals needed"
+                           : level.medals_rule == 1 ? std::string("1 medal needed")
+                                                    : std::string("1 more medal needed");
         }
         break;
     }
@@ -2036,6 +2048,7 @@ void end_context(ImGuiContext* previous) { ImGui::SetCurrentContext(previous); }
 void free_device_objects()
 {
     free_art();
+    paint::release_bitmap_lines();
     if (!draw_context().context_) {
         return;
     }
@@ -2346,8 +2359,13 @@ void update_skater(float dt, bool allowed)
     ui_backend::window_size(&w, &height);
     bool wanted = false;
     const mirror::Tracker& tracker = menu_mirror().mirror_;
-    if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && current_load_state() != 0U &&
-        current_load_state() != kLoadMainMenu) {
+    // (round CASSETTE2) a front-end level's own lists - THUG2's main menu's, a career's front end's (THPS3's shop, THPS4's,
+    // ported_career::is_front_end_level), where the level's own skater stands - have none; a pause menu there (THPS4's
+    // practice, skated in its shop) is over play and has him, as every career's pause menu
+    const uint32_t load = current_load_state();
+    const bool front_end_level = load == kLoadMainMenu || ported_career::is_front_end_level(load);
+    if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && load != 0U &&
+        (!front_end_level || get_paused())) {
         const mirror::View& v = tracker.get_shown();
         wanted = v.over_game_ && !v.editor &&
                  (v.kind == mirror::Kind::kFreeze || v.kind == mirror::Kind::kLinkChain || v.kind == mirror::Kind::kMenu);

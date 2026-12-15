@@ -3076,7 +3076,10 @@ void reason_of_part(script::Struct* part, script::Array* levels, LevelProgress* 
         const WonOver over = won_over(levels, from);
         const int left = std::max(0, needed - over.won);
         if (over.competitions) {
-            row->medals_needed = std::max(row->medals_needed, left);
+            if (left >= row->medals_needed) {
+                row->medals_needed = left;
+                row->medals_rule = needed;
+            }
         } else {
             row->goals_needed = std::max(row->goals_needed, left);
         }

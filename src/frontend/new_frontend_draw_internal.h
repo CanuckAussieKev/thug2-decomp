@@ -138,6 +138,20 @@ void draw_text(ImDrawList* dl, const Style& style, const TickCycle& frame, maths
 
 float datum(const Style& style, const TickCycle& frame, float top, float line_height);
 
+// (round CASSETTE2) A line in a career's own bitmap font (THUG2's .fnt.xbx form, a full path) drawn as its game drew it -
+// the source screen's text the new front end puts at the source's places (THPS3's cassette panel): `texel` window px a
+// font texel, its capitals' top at `at` (window px), in `colour` (ImGui's), its shadow `shadow` times the font's first
+// glyph's size away in `shadow_colour`. Its width (window px; dl null: measured only); 0, nothing drawn, when the font
+// can't be read. (paint::release_bitmap_lines frees the fonts' pages.)
+struct BitmapLine {
+    float texel = 1.0F;
+    maths::Vec2 at{};
+    uint32_t colour = 0xFFFFFFFFU;
+    maths::Vec2 shadow{};
+    uint32_t shadow_colour = 0U;
+};
+float bitmap_line(ImDrawList* dl, const std::string& path, const BitmapLine& line, const char* text);
+
 std::vector<std::string> get_wrap(const Style& style, const TickCycle& frame, const std::string& text, float width);
 
 // --- shapes ---

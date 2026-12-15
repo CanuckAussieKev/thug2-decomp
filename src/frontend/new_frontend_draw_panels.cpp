@@ -292,9 +292,11 @@ void message_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
 // the shop's TV - and the source screen's panel at its places: THPS3's cassette menu (mainmenu.qb BuildCassetteMenu,
 // laid out on its 640 x 480 screen; THPS3.exe 0x00445480 its career-mode lines), that screen centred at its 4:3 in the
 // design canvas (x 160 + 1.5 x, y 1.5 y - its menus' 480 lines the canvas's 720). Each piece centred in its box as
-// THPS3's just_center_x did; the text in the career's skin (its fonts, as every screen of the career), with a shade
-// under it to read over the scene (port decision D-95; the shade and sizes the new front end's look where THPS3's
-// screen has no rule - a draft row of round CASSETTE).
+// THPS3's just_center_x did. (round CASSETTE2, port decision D-95b) In THPS3's own look - the entry's panel look
+// (front_end_models::PanelLook): its text drawers' bitmap fonts at their scale on its screen (title for the heading,
+// goals_text for the lines - no bigger than THPS3 drew them, the career-menu-fonts rule), their colours and shadows,
+// its medal pictures in their colours and its stat points' pips (pip.png, pip_spacing apart). A career without a look
+// keeps the skin's faces with a shade under them, the medal a disc and the pips squares (round CASSETTE's draft).
 namespace {
 
 constexpr float kModelsScreenLeft = 160.0F;
@@ -307,6 +309,13 @@ constexpr int kModelsPips = 5; // (the pips' statsmenuelement: lower 0, upper 5)
 constexpr float kModelsPipSize = 9.0F;
 constexpr float kModelsPipGap = 4.0F;
 constexpr float kModelsMedalRadius = 9.0F;
+// THPS3's layout units of a line of its goals_text lines (small.fnt at scale 1: its rows 103 - 80 apart in the panel)
+constexpr float kModelsSourceLine = 23.0F;
+// THPS3's pips (THPS3.exe 0x004D3180, a statsmenuelement's own colours when its struct gives none: the pip 128 128 128
+// alpha 115, an unlit one its gray 75 79 95 alpha 35) and its medal icons' size (32 x 32, the pictures' own)
+constexpr std::array<int, 4> kModelsPipLit = {128, 128, 128, 115};
+constexpr std::array<int, 4> kModelsPipUnlit = {75, 79, 95, 35};
+constexpr float kModelsMedalSize = 32.0F;
 
 // A piece of THPS3's layout: its box's left and width, its top (640 x 480 units).
 struct SourceBox {
@@ -314,6 +323,19 @@ struct SourceBox {
     float y;
     float w;
 };
+
+// A colour as THPS3 gave it (128 full) as ImGui's.
+uint32_t source_colour(const std::array<int, 4>& rgba)
+{
+    const auto c = [&rgba](size_t i) { return static_cast<uint32_t>(std::clamp(core::at(rgba, i) * 2, 0, 255)); };
+    return c(0) | (c(1) << 8U) | (c(2) << 16U) | (c(3) << 24U);
+}
+
+// A point of THPS3's layout in window px.
+ImVec2 source_point(Ctx& ctx, float x, float y)
+{
+    return {ctx.f->get_x(kModelsScreenLeft + (x * kModelsScreenScale)), ctx.f->get_y(y * kModelsScreenScale)};
+}
 
 // `text` centred in `box`, in `style`, with its shade.
 void models_text(Ctx& ctx, const Style& style, SourceBox box, const char* text)
@@ -329,23 +351,61 @@ void models_text(Ctx& ctx, const Style& style, SourceBox box, const char* text)
     draw_text(ctx.dl, style, *ctx.f, {.x = centre - (width * kHalf), .y = top}, text);
 }
 
-} // namespace
-
-void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker)
+// `text` centred in `box` in the source's text drawer `look` (its bitmap font) - else in `style`, the skin's.
+void panel_text(Ctx& ctx, const ported_career::front_end_models::PanelText& look, const Style& style, SourceBox box,
+                const char* text)
 {
-    const mirror::ModelsPanel& panel = tracker.get_shown().models_;
-    if (panel.level.empty()) {
+    if (!look.font.empty()) {
+        BitmapLine line;
+        line.texel = ctx.f->current_s(look.scale * kModelsScreenScale);
+        line.colour = source_colour(look.rgba);
+        line.shadow = {.x = look.shadow_x, .y = look.shadow_y};
+        line.shadow_colour = source_colour({0, 0, 0, core::at(look.rgba, 3)});
+        const float width = bitmap_line(nullptr, look.font, line, text);
+        if (width > 0.0F) {
+            const ImVec2 at = source_point(ctx, box.x + (box.w * kHalf), box.y);
+            line.at = {.x = at.x - (width * kHalf), .y = at.y};
+            bitmap_line(ctx.dl, look.font, line, text);
+            return;
+        }
+    }
+    models_text(ctx, style, box, text);
+}
+
+// A picture of THPS3's (images\<name>) over `box` of its layout, in its colour (false: no such picture).
+bool source_picture(Ctx& ctx, const std::string& name, maths::Rect box, const std::array<int, 4>& rgba)
+{
+    const Art art = name.empty() ? Art{} : art_for(*ctx.extras, name);
+    if (art.texture == 0U) {
+        return false;
+    }
+    const ImVec2 a = source_point(ctx, box.x0, box.y0);
+    const ImVec2 b = source_point(ctx, box.x1, box.y1);
+    const float v0 = art.bottom_up_ ? 1.0F : 0.0F;
+    ctx.dl->AddImage(static_cast<ImTextureID>(art.texture), a, b, ImVec2(0.0F, v0), ImVec2(1.0F, 1.0F - v0),
+                     source_colour(rgba));
+    return true;
+}
+
+// The stat points' pips (statsmenuelement x 430 y 80 w 70 h 23, centred): THPS3's pip picture, pip_spacing apart -
+// else squares in the skin's accent.
+void models_pips(Ctx& ctx, const mirror::ModelsPanel& panel)
+{
+    const ported_career::front_end_models::PanelLook& look = panel.look;
+    const Art pip = look.pip.empty() ? Art{} : art_for(*ctx.extras, look.pip);
+    if (pip.texture != 0U) {
+        const float w = pip.width;
+        const float h = pip.height;
+        const float all = (kModelsPips * w) + ((kModelsPips - 1) * look.pip_spacing);
+        const float x0 = 430.0F + ((70.0F - all) * kHalf);
+        const float y0 = 80.0F + ((23.0F - h) * kHalf);
+        for (int i = 0; i < kModelsPips; ++i) {
+            const float x = x0 + (static_cast<float>(i) * (w + look.pip_spacing));
+            source_picture(ctx, look.pip, {.x0 = x, .y0 = y0, .x1 = x + w, .y1 = y0 + h},
+                           i < panel.stat_points ? kModelsPipLit : kModelsPipUnlit);
+        }
         return;
     }
-    Style heading;
-    heading.face = Face::kDisplay;
-    heading.css = kModelsHeadingSize;
-    Style line = get_body(kPaper);
-    line.css = kModelsLineSize;
-    // the heading (cassette_menu_heading: x 280 y 50 w 300, its title the level's name)
-    models_text(ctx, heading, {.x = 280.0F, .y = 50.0F, .w = 300.0F}, panel.level.c_str());
-    // "Stat points:" x 280 y 80 w 150, its pips x 430 w 70, "Deck: Yes / No" x 500 w 80
-    models_text(ctx, line, {.x = 280.0F, .y = 80.0F, .w = 150.0F}, "Stat points:");
     const float pips_w = (kModelsPips * kModelsPipSize) + ((kModelsPips - 1) * kModelsPipGap);
     const float pip_x0 = kModelsScreenLeft + ((430.0F + 35.0F) * kModelsScreenScale) - (pips_w * kHalf);
     const float pip_y = (80.0F * kModelsScreenScale) + ((kModelsLineSize - kModelsPipSize) * kHalf);
@@ -360,28 +420,63 @@ void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker)
             ctx.dl->AddRect(a, b, get_col(kPaper, kHalf));
         }
     }
-    models_text(ctx, line, {.x = 500.0F, .y = 80.0F, .w = 80.0F}, panel.deck_got ? "Deck: Yes" : "Deck: No");
+}
+
+// The best medal (iconmenuelement x 490 y 110: gold / silver / bronze, or the none one - medal 1 - 3, 0) in THPS3's
+// picture and colour - else a disc.
+void models_medal(Ctx& ctx, const mirror::ModelsPanel& panel)
+{
+    const ported_career::front_end_models::PanelLook& look = panel.look;
+    const size_t which = panel.medal >= 1 && panel.medal <= 3 ? static_cast<size_t>(panel.medal - 1) : 3U;
+    if (source_picture(ctx, core::at(look.medals, which),
+                       {.x0 = 490.0F, .y0 = 110.0F, .x1 = 490.0F + kModelsMedalSize, .y1 = 110.0F + kModelsMedalSize},
+                       core::at(look.medal_rgba, which))) {
+        return;
+    }
+    static constexpr std::array<uint32_t, 4> kMedalColours = {0xFF5A5A5A, 0xFFE8C34A, 0xFFC9CDD2, 0xFFB87333};
+    const ImVec2 at(ctx.f->get_x(kModelsScreenLeft + (500.0F * kModelsScreenScale)),
+                    ctx.f->get_y((110.0F * kModelsScreenScale) + (kModelsLineSize * kHalf)));
+    const float r = ctx.f->current_s(kModelsMedalRadius);
+    ctx.dl->AddCircleFilled(at, r + ctx.f->current_s(1.0F), get_col(kGround, kModelsShadeAlpha));
+    ctx.dl->AddCircleFilled(at, r, get_col(core::at(kMedalColours, static_cast<size_t>(std::clamp(panel.medal, 0, 3)))));
+}
+
+} // namespace
+
+void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker)
+{
+    const mirror::ModelsPanel& panel = tracker.get_shown().models_;
+    if (panel.level.empty()) {
+        return;
+    }
+    const ported_career::front_end_models::PanelLook& look = panel.look;
+    Style heading;
+    heading.face = Face::kDisplay;
+    heading.css = kModelsHeadingSize;
+    Style line = get_body(kPaper);
+    line.css = kModelsLineSize;
+    // the heading (cassette_menu_heading: x 280 y 50 w 300, its title the level's name)
+    panel_text(ctx, look.heading, heading, {.x = 280.0F, .y = 50.0F, .w = 300.0F}, panel.level.c_str());
+    // "Stat points:" x 280 y 80 w 150, its pips x 430 w 70, "Deck: Yes / No" x 500 w 80
+    panel_text(ctx, look.line, line, {.x = 280.0F, .y = 80.0F, .w = 150.0F}, "Stat points:");
+    models_pips(ctx, panel);
+    panel_text(ctx, look.line, line, {.x = 500.0F, .y = 80.0F, .w = 80.0F}, panel.deck_got ? "Deck: Yes" : "Deck: No");
     if (panel.competition) {
         // "Best medal:" x 320 y 115 w 150, its medal icon at x 490 y 110 (gold / silver / bronze, or the none one)
-        models_text(ctx, line, {.x = 320.0F, .y = 115.0F, .w = 150.0F}, "Best medal:");
-        static constexpr std::array<uint32_t, 4> kMedalColours = {0xFF5A5A5A, 0xFFE8C34A, 0xFFC9CDD2, 0xFFB87333};
-        const ImVec2 at(ctx.f->get_x(kModelsScreenLeft + (500.0F * kModelsScreenScale)),
-                        ctx.f->get_y((110.0F * kModelsScreenScale) + (kModelsLineSize * kHalf)));
-        const float r = ctx.f->current_s(kModelsMedalRadius);
-        ctx.dl->AddCircleFilled(at, r + ctx.f->current_s(1.0F), get_col(kGround, kModelsShadeAlpha));
-        ctx.dl->AddCircleFilled(at, r, get_col(core::at(kMedalColours, static_cast<size_t>(std::clamp(panel.medal, 0, 3)))));
+        panel_text(ctx, look.line, line, {.x = 320.0F, .y = 115.0F, .w = 150.0F}, "Best medal:");
+        models_medal(ctx, panel);
     } else {
         // "Goals completed:" x 280 y 103 w 150, "%d of 9" x 430 w 150
-        models_text(ctx, line, {.x = 280.0F, .y = 103.0F, .w = 150.0F}, "Goals completed:");
+        panel_text(ctx, look.line, line, {.x = 280.0F, .y = 103.0F, .w = 150.0F}, "Goals completed:");
         const std::string count = std::to_string(panel.goals_won) + " of " + std::to_string(panel.goals_total);
-        models_text(ctx, line, {.x = 430.0F, .y = 103.0F, .w = 150.0F}, count.c_str());
+        panel_text(ctx, look.line, line, {.x = 430.0F, .y = 103.0F, .w = 150.0F}, count.c_str());
     }
     if (!panel.open) {
         // cassette_menu_goals_left x 280 y 170 w 296: "Level is locked !!!", then what it still needs
-        models_text(ctx, line, {.x = 280.0F, .y = 170.0F, .w = 296.0F}, "Level is locked !!!");
+        panel_text(ctx, look.line, line, {.x = 280.0F, .y = 170.0F, .w = 296.0F}, "Level is locked !!!");
         if (!panel.needed.empty()) {
-            models_text(ctx, line, {.x = 280.0F, .y = 170.0F + kModelsLineSize / kModelsScreenScale, .w = 296.0F},
-                        panel.needed.c_str());
+            const float next = look.line.font.empty() ? kModelsLineSize / kModelsScreenScale : kModelsSourceLine;
+            panel_text(ctx, look.line, line, {.x = 280.0F, .y = 170.0F + next, .w = 296.0F}, panel.needed.c_str());
         }
     }
 }

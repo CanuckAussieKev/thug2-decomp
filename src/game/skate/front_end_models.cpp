@@ -65,6 +65,7 @@ struct Model {
     int delay = 0;  // (+0x3F4 / +0x404)
     int step = 0;   // (+0x418)
     int frames = 0; // (+0x41C)
+    bool off_frame = false; // (round CASSETTE2: concealed - outside THPS3's 4:3 screen, in_frame)
 };
 
 struct Level {
@@ -163,6 +164,30 @@ bool unproject(const std::array<float, 3>& screen, maths::Vec4* out)
     out->z = at.z + (right.z * across) + (upward.z * up) - (back.z * depth);
     out->w = 1.0F;
     return true;
+}
+
+// (round CASSETTE2, port decision D-95a) Whether a world point is on THPS3's screen - the centred 4:3 view of the
+// camera's angle (unproject's): its layout x within 0 - 640, in front of the camera. THPS3 drew at 4:3, so a cassette
+// whose middle was past its screen's edge was off it (at most its half showing); the wider view a widescreen raster
+// draws would show the cassettes on either side of the NumVisible ones - they are concealed instead. (Its middle on the
+// screen, a cassette at the edge shows whole: THPS3's frame cut it there.) True without a camera.
+bool in_frame(const maths::Vec4& point)
+{
+    gfx::ViewCam* view = camera();
+    if (view == nullptr) {
+        return true;
+    }
+    const maths::Mat4& m = *view->fetch_mat();
+    const maths::Vec4& at = *view->fetch_location();
+    const maths::Vec4 rel{.x = point.x - at.x, .y = point.y - at.y, .z = point.z - at.z, .w = 0.0F};
+    const auto dot = [&rel](const maths::Vec4& v) { return (rel.x * v.x) + (rel.y * v.y) + (rel.z * v.z); };
+    const float depth = -dot(core::at(m.row, 2));
+    const float tan_across = std::tan(view->h_fov() * maths::kPi / 360.0F);
+    if (depth <= 0.0F || tan_across <= 0.0F) {
+        return false;
+    }
+    const float x = ((dot(core::at(m.row, 0)) / (depth * tan_across)) + 1.0F) * kLayoutMiddle;
+    return x >= 0.0F && x <= kLayoutWidth;
 }
 
 // THPS3 0x004860A0: the model faced to the camera - its x the camera's "right" (RenderWare's camera right: the view's
@@ -561,6 +586,11 @@ void tick_frame()
             break;
         }
         if (model.object) {
+            const bool off = !in_frame(model.position);
+            if (off != model.off_frame) {
+                model.object->conceal(off);
+                model.off_frame = off;
+            }
             model.object->at_point() = model.position;
             model.object->display_matrix() = face;
             if (objects::ObjectModule* component = model.object->fetch_module(kModelModule)) {
@@ -576,6 +606,69 @@ void tick_frame()
 }
 
 bool shown() { return state().up; }
+
+namespace {
+
+// An entry's list of numbers into `out` (as many as both hold).
+template <size_t N>
+void read_numbers(script::Struct* params, const char* name, std::array<int, N>* out)
+{
+    script::Array* list = nullptr;
+    if (!params->fetch_list(name, &list, 0)) {
+        return;
+    }
+    for (uint32_t i = 0; i < list->extent() && i < N; ++i) {
+        core::at(*out, i) = static_cast<int>(list->fetch_float(i));
+    }
+}
+
+} // namespace
+
+PanelLook panel_look()
+{
+    PanelLook look;
+    script::Struct* entry = shown_entry();
+    script::Struct* models = nullptr;
+    script::Struct* panel = nullptr;
+    if (entry == nullptr || !entry->read_sub_struct("level_models", &models, 0) ||
+        !models->read_sub_struct("panel", &panel, 0)) {
+        return look;
+    }
+    const char* text = nullptr;
+    for (const bool heading : {true, false}) {
+        script::Struct* part = nullptr;
+        if (!panel->read_sub_struct(heading ? "heading" : "line", &part, 0)) {
+            continue;
+        }
+        PanelText& out = heading ? look.heading : look.line;
+        if (part->fetch_text("font", &text, 0) && text != nullptr) {
+            out.font = text;
+        }
+        out.scale = number(part, "scale", 1.0F);
+        read_numbers(part, "rgba", &out.rgba);
+        script::Array* offset = nullptr;
+        if (part->fetch_list("shadow", &offset, 0) && offset->extent() >= 2U) {
+            out.shadow_x = offset->fetch_float(0);
+            out.shadow_y = offset->fetch_float(1);
+        }
+    }
+    script::Array* medals = nullptr;
+    if (panel->fetch_list("medals", &medals, 0)) {
+        for (uint32_t i = 0; i < medals->extent() && i < look.medals.size(); ++i) {
+            script::Struct* medal = medals->struct_at(i);
+            const char* picture = nullptr;
+            if (medal != nullptr && medal->fetch_text("picture", &picture, 0) && picture != nullptr) {
+                core::at(look.medals, i) = picture;
+                read_numbers(medal, "rgba", &core::at(look.medal_rgba, i));
+            }
+        }
+    }
+    if (panel->fetch_text("pip", &text, 0) && text != nullptr) {
+        look.pip = text;
+    }
+    look.pip_spacing = number(panel, "pip_spacing", 0.0F);
+    return look;
+}
 
 const char* selected_title()
 {

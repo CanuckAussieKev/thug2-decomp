@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "frontend/new_frontend_model.h"
+#include "game/skate/front_end_models.h"
 
 // NOT ORIGINAL - the new front end's restyled original screens (ours; see new_frontend.h, phase 3): the original
 // screens the new front end doesn't replace - a level's pause menu (pause_vmenu: its items as the game made them for
@@ -63,6 +64,7 @@ struct ModelsPanel {
     int goals_total = 0;
     bool open = true;
     std::string needed;
+    ported_career::front_end_models::PanelLook look; // (round CASSETTE2: the source screen's look)
 };
 
 // (round CAREERUI) One line of a career's notes in the goals screen's right column: a label and its words ("GOALS", "7 OF

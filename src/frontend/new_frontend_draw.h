@@ -46,6 +46,8 @@ struct Bake {
 bool build_fonts(const FontFiles& files, float scale);
 float built_scale(); // (0: none built in the current context's atlas)
 float built_wear();  // (the display face's wear they were built with)
+// (round CASSETTE2) The pages of the bitmap fonts drawn whole (the source screens' text - internal::bitmap_line) freed.
+void release_bitmap_lines();
 // (the bitmap fonts they were built with: display_bitmap + "|" + body_bitmap)
 const std::string& built_bitmaps();
 // Forget the fonts built (their atlas is going: a context destroyed).

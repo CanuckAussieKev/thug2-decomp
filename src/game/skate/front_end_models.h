@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <string>
+
 // NOT ORIGINAL (round CASSETTE) - a ported career's level select whose levels are 3D models in its front-end level:
 // level geometry (a world sector of the level, each a model of its own) flown out of a node to slots across the screen
 // and back, the selected one nearer - THPS3's cassette menu (THPS3.exe Front::CassetteMenu, events 0x00444180; each
@@ -46,6 +49,29 @@ void tick_frame();
 [[nodiscard]] bool shown();
 // The selected level's title (its career entry's `title`), "" when none.
 [[nodiscard]] const char* selected_title();
+
+// (round CASSETTE2, port decision D-95b) The source screen's panel's look - the entry's level_models `panel={...}` (the
+// pipeline's career_menu.ts levelSelectPanel, career_skin.ts): its heading's and its lines' text - each a bitmap font
+// (an overlay path, "" none: the skin's faces) at its scale on the source screen, its colour (as the game's: 128 full)
+// and its shadow's offset (the source's text drawers: THPS3's title and goals_text) -, the best medal's pictures and
+// colours (gold, silver, bronze, none: images\ names, "" none) and the stat points' pip picture and spacing.
+struct PanelText {
+    std::string font;
+    float scale = 1.0F;
+    std::array<int, 4> rgba{128, 128, 128, 128};
+    float shadow_x = 0.0F;
+    float shadow_y = 0.0F;
+};
+struct PanelLook {
+    PanelText heading;
+    PanelText line;
+    std::array<std::string, 4> medals;
+    std::array<std::array<int, 4>, 4> medal_rgba{};
+    std::string pip;
+    float pip_spacing = 0.0F;
+};
+// The look of the career whose screens are up (an empty one when its entry has none).
+[[nodiscard]] PanelLook panel_look();
 
 void register_script_functions();
 
