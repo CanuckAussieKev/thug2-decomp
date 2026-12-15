@@ -293,6 +293,9 @@ public:
     // mashed fast enough, 2 in the state's +0x1C case, or TantrumOff and (once, with a bail end pose)
     // bail_quick_getup.
     void update_bash();
+    // BashOn (0x00523560's case; in a career whose game did so, the skater's reset too): mashing counted from now on,
+    // the button buffer cleared.
+    void turn_bash_on();
 
     // --- the trick object list (+0x13B4) ---
     // 0x00522340: a trick done: past 3, the object's 0x94182A08 event. 0x005232E0: the count, the two flags and the
