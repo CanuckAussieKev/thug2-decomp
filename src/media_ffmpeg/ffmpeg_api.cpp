@@ -62,6 +62,7 @@ bool look_up_all(Api& api)
     found = look_up(api.io_alloc_context, kAvformat, "avio_alloc_context") && found;
     found = look_up(api.io_context_free, kAvformat, "avio_context_free") && found;
     found = look_up(api.find_input_format, kAvformat, "av_find_input_format") && found;
+    found = look_up(api.find_stream_info, kAvformat, "avformat_find_stream_info") && found;
     found = look_up(api.format_alloc_context, kAvformat, "avformat_alloc_context") && found;
     found = look_up(api.format_open_input, kAvformat, "avformat_open_input") && found;
     found = look_up(api.format_close_input, kAvformat, "avformat_close_input") && found;

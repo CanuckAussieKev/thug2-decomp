@@ -48,6 +48,13 @@ struct StageMap {
     std::string
         seen_flag_; // its seen flag's ("LEVEL_SEEN_BO"; "" none): outside a career the game's select locks by it
     bool hide_when_locked_ = false;
+    // (round T3CHEATS4) the source game's own lock (levels.json career_lock - a ported level whose game locked it in
+    // its level select): open once ported career `lock_career_`'s flag `lock_flag_` is set for any of its skaters;
+    // while locked not listed when `lock_secret_`, or when `lock_special_flag_` is given and not set. Empty: none.
+    std::string lock_career_;
+    std::string lock_flag_;
+    std::string lock_special_flag_;
+    bool lock_secret_ = false;
     bool generic_art_ = false; // (the art is one of THUG2's generic loading screens: the level has none of its own)
     std::string game_tag_;
 };

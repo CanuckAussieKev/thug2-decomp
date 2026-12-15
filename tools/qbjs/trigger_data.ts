@@ -130,6 +130,8 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_CareerStartLevel",
     "PortedCareer_SetGoalBit",
     "PortedCareer_SetLevelFlagBit",
+    "PortedCareer_UnSetGoal",
+    "PortedCareer_SetNeversoftSkater",
     "PortedCareer_GetLevelFlagBit",
     "PortedCareer_UnSetGoal",
     "PortedCareer_HudScript",

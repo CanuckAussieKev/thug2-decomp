@@ -378,6 +378,13 @@ void read_level_extras(const Json& json_level, StageMap& level)
     }
     const Json* hide = json_level.get_pull("hide_when_locked");
     level.hide_when_locked_ = (hide != nullptr) && hide->kind == Json::Kind::kBool && hide->boolean;
+    if (const Json* lock = json_level.get_pull("career_lock"); lock && lock->kind == Json::Kind::kObject) {
+        level.lock_career_ = lock->text_util("career");
+        level.lock_flag_ = lock->text_util("flag");
+        level.lock_special_flag_ = lock->text_util("special_flag");
+        const Json* secret = lock->get_pull("secret");
+        level.lock_secret_ = (secret != nullptr) && secret->kind == Json::Kind::kBool && secret->boolean;
+    }
     const Json* generic = json_level.get_pull("generic_art");
     level.generic_art_ = (generic != nullptr) && generic->kind == Json::Kind::kBool && generic->boolean;
 }

@@ -596,6 +596,34 @@ void use_appearance(script::Struct* looks, objects::RiderIdentity* profile, scri
     }
 }
 
+// (round T3CHEATS3) THPS3.exe 0x004B58E0 then 0x004B6090: `appearance` cleared to the reset structure (its scaling
+// fields, each category's colour on the parts of `put`'s body), the reset's base appearance put on, then `put` - as
+// Reset Appearance and SetNeversoftSkater make a skater's look.
+void reset_then_put(script::Struct* looks, script::Struct* put, script::Struct* appearance)
+{
+    const uint32_t type = body_type_of(put);
+    script::Struct* reset = struct_in(looks, kReset);
+    if (script::Struct* fields = struct_in(reset, kFields)) {
+        appearance->append_structure_if_any(fields);
+    }
+    script::Struct* body = body_of(looks, type);
+    script::Struct* colours = struct_in(reset, kParts);
+    for (script::Component* c = colours != nullptr ? colours->step_to_entry(nullptr) : nullptr; c;
+         c = colours->step_to_entry(c)) {
+        const uint32_t part = part_of(body, c->name);
+        if (part != 0U) {
+            copy_field(colours, *c, part, appearance);
+        }
+    }
+    uint32_t base = 0;
+    script::Struct* base_look =
+        reset != nullptr && reset->read_hash_value(kBase, &base, 0) ? script::read_sub_struct(base) : nullptr;
+    if (base_look != nullptr) {
+        put_appearance_on(looks, appearance, base_look, type);
+    }
+    put_appearance_on(looks, appearance, put, type);
+}
+
 // THPS3.exe 0x004B6630: an exception's condition on the skater as it stands.
 bool condition_holds(script::Struct* looks, script::Struct* body, script::Struct* appearance, script::Struct* condition)
 {
@@ -1115,29 +1143,50 @@ bool cfunc_reset_appearance(script::Struct* params, script::Context /*context*/)
         get_log("saved skaters: Reset Appearance - %s has no profile to reset to", script::find_checksum_name_or_unknown(current));
         return true;
     }
-    const uint32_t type = body_type_of(put);
-    script::Struct* reset = struct_in(looks, kReset);
     const script::StructPtr appearance = script::make_struct();
-    if (script::Struct* fields = struct_in(reset, kFields)) {
-        appearance->append_structure_if_any(fields);
-    }
-    script::Struct* body = body_of(looks, type);
-    script::Struct* colours = struct_in(reset, kParts);
-    for (script::Component* c = colours != nullptr ? colours->step_to_entry(nullptr) : nullptr; c;
-         c = colours->step_to_entry(c)) {
-        const uint32_t part = part_of(body, c->name);
-        if (part != 0U) {
-            copy_field(colours, *c, part, appearance.get());
-        }
-    }
-    uint32_t base = 0;
-    script::Struct* base_look = reset != nullptr && reset->read_hash_value(kBase, &base, 0) ? script::read_sub_struct(base) : nullptr;
-    if (base_look != nullptr) {
-        put_appearance_on(looks, appearance.get(), base_look, type);
-    }
-    put_appearance_on(looks, appearance.get(), put, type);
+    reset_then_put(looks, put, appearance.get());
     use_appearance(looks, profile, appearance.get());
     get_log("saved skaters: Reset Appearance - %s", script::find_checksum_name_or_unknown(own));
+    return true;
+}
+
+// (round T3CHEATS3, D-92) THPS3.exe 0x0041B5F0 (SetNeversoftSkater appearance={...} info={...} - casmenu.qb's
+// set_neversoft_skater, a Neversoft name typed after the weeatdirt code): the player's skater given that look - the
+// appearance reset (0x004B58E0), the entry's body type (0x004B59A0) and appearance put on (0x004B6090) -, the entry's
+// info over its own (0x00429630), its head locked (0x004BD9B0), and its career started again: its goals and level
+// flags cleared (0x004BAEE0 -> 0x004BAE70) and each of its global flags below FIRST_SHARED_GLOBAL_FLAG unset
+// (0x004BB200) - the shared ones kept (ported_career::put_loaded_skater with nothing won: the skater's own part).
+bool cfunc_set_neversoft_skater(script::Struct* params, script::Context /*context*/)
+{
+    script::Struct* looks = looks_of(ported_career::active_entry());
+    objects::RiderIdentity* profile = player_profile(params);
+    script::Struct* put = nullptr;
+    script::Struct* info = nullptr;
+    params->read_sub_struct(kAppearanceParam, &put, 0);
+    params->read_sub_struct(kInfo, &info, 0);
+    if (looks == nullptr || profile == nullptr || put == nullptr) {
+        get_log("saved skaters: SetNeversoftSkater - no Create-a-Skater set with source_looks in use, or no appearance");
+        return false;
+    }
+    const script::StructPtr appearance = script::make_struct();
+    reset_then_put(looks, put, appearance.get());
+    use_appearance(looks, profile, appearance.get());
+    script::Struct* details = profile->details_params();
+    if (info != nullptr) {
+        const script::StructPtr made = script::make_struct();
+        info_from_source(looks, info, body_type_of(put), made.get());
+        details->append_structure_if_any(made.get());
+    }
+    details->put_int(checksums::Name{kIsHeadLocked}, 1);
+    career_import::SkaterImport fresh;
+    fresh.career = true;
+    ported_career::put_loaded_skater(fresh);
+    career_profile::refresh_skater();
+    const char* display = "";
+    if (info != nullptr) {
+        info->fetch_text(kDisplayName, &display, 0);
+    }
+    get_log("saved skaters: SetNeversoftSkater - %s, its career started again", display);
     return true;
 }
 

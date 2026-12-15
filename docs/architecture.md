@@ -444,7 +444,8 @@ everything above it uses the game's own types and may change them freely.
   (`engine/audio/bink_stream*.cpp`, sound-only Bink files from a path, a file handle or memory) open, decode, step,
   seek and pause through it and set their tracks' volume and pan; an open movie is its header
   (`media::MovieHeader`, the fields of Bink's BINK the game reads). The files stay Bink 1 (`.bik`), decoded by FFmpeg's
-  Bink demuxer and video decoder, the frames' colours made by swscale (FFmpeg 7.1's LGPL DLLs avutil-59, avcodec-61,
+  Bink demuxer and video decoder (a ported career's movies may be MPEG program streams too - THPS3's `.mpg`, MPEG-1 video
+  and MP2 sound, read from the data overlay: their header made from the video track), the frames' colours made by swscale (FFmpeg 7.1's LGPL DLLs avutil-59, avcodec-61,
   avformat-61 and swscale-8 next to the exe on the 32-bit and the 64-bit build, built by `tools/ffmpeg/build_ffmpeg.ts`
   and loaded by name at run time through `crt::library_function` - nothing is linked, so the exe starts without them,
   with no movies or streams). An open movie is a `media::ffmpeg::Playback`, whose first part is the header; its frame

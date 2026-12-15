@@ -69,5 +69,8 @@ bool cfunc_reset_appearance(script::Struct* params, script::Context context);
 bool cfunc_randomize_appearance(script::Struct* params, script::Context context);
 // PortedCareer_ApplyAppearance player=<n> appearance=<name> - an appearance put on as THPS3 does (0x004B6090).
 bool cfunc_apply_appearance(script::Struct* params, script::Context context);
+// (round T3CHEATS3, D-92) PortedCareer_SetNeversoftSkater player=<n> appearance={...} info={...} - SetNeversoftSkater
+// (THPS3.exe 0x0041B5F0): that look and info, the head locked, the skater's own career started again.
+bool cfunc_set_neversoft_skater(script::Struct* params, script::Context context);
 
 } // namespace career_cas_file
