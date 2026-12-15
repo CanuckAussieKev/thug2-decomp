@@ -3576,6 +3576,8 @@ void register_script_functions()
         {.name = "PortedCareer_ResetAppearance", .function = &career_cas_file::cfunc_reset_appearance}, // (round T3LOAD2)
         {.name = "PortedCareer_RandomizeAppearance", .function = &career_cas_file::cfunc_randomize_appearance},
         {.name = "PortedCareer_ApplyAppearance", .function = &career_cas_file::cfunc_apply_appearance},
+        {.name = "PortedCareer_DeckUnlocked", .function = &career_cas_file::cfunc_deck_unlocked}, // (round T3LOAD3)
+        {.name = "PortedCareer_AllSkatersUnlocked", .function = &career_cas_file::cfunc_all_skaters_unlocked},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

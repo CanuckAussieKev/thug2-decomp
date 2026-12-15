@@ -48,6 +48,12 @@ struct File {
 // PortedCareer_CasFiles [own] [icon_kb=<n>] - files=[{title file own} ...] (own: the port's only), free_kb, needed_kb
 // (THPS3's files menu's lines); false with none.
 bool cfunc_cas_files(script::Struct* params, script::Context context);
+// (round T3LOAD3) PortedCareer_DeckUnlocked bit=<n> - the deck of that bit of the skater's set is unlocked (THPS3's
+// DeckFlags, 0x004474F0); true outside a career whose decks lock.
+bool cfunc_deck_unlocked(script::Struct* params, script::Context context);
+// (round T3LOAD3) PortedCareer_AllSkatersUnlocked - THPS3's AllSkatersUnlocked global is set (0x0041FE30 / 0x004B6720:
+// no skater's or option's unlock flag asked then).
+bool cfunc_all_skaters_unlocked(script::Struct* params, script::Context context);
 // PortedCareer_CasFileExists name="<name>" - the port's file of that name is there.
 bool cfunc_cas_file_exists(script::Struct* params, script::Context context);
 // PortedCareer_SaveCas name="<name>" [replace="<path>"] - the current skater (not a pro) written as the port's file of

@@ -628,6 +628,16 @@ bool condition_holds(script::Struct* looks, script::Struct* body, script::Struct
            source_desc_of(chosen) == checksums::hash_from_text(desc);
 }
 
+// (round T3LOAD3) THPS3's AllSkatersUnlocked global (THPS3.exe 0x0041FE30 - the skater select's next skater -,
+// 0x004B6720 - a Create-a-Skater option's unlockflag): set, no unlock flag is asked. Read as THPS3 reads it, an integer
+// global, 0 when not defined - no THPS3 script or code sets it (its cheats lift the flags themselves: cheats.qb
+// cheat_give_skaters).
+bool all_skaters_unlocked()
+{
+    static const uint32_t kAllSkatersUnlocked = name_hash("AllSkatersUnlocked");
+    return script::fetch_int_value(kAllSkatersUnlocked) != 0;
+}
+
 // THPS3.exe 0x004BC280: whether `option` of `part` may not be given to the skater.
 bool option_refused(script::Struct* looks, script::Struct* body, script::Struct* appearance,
                     script::Struct* details, uint32_t part, script::Struct* option)
@@ -661,9 +671,9 @@ bool option_refused(script::Struct* looks, script::Struct* body, script::Struct*
             return true;
         }
     }
-    // (0x004BE3C0: its unlock flag got - the career's flag)
+    // (0x004BE3C0: its unlock flag got - the career's flag; none asked while the AllSkatersUnlocked global is set)
     uint32_t unlock = 0;
-    if (option->read_hash_value(kUnlockFlag, &unlock, 0) && unlock != 0U) {
+    if (option->read_hash_value(kUnlockFlag, &unlock, 0) && unlock != 0U && !all_skaters_unlocked()) {
         const script::StructPtr flag = script::make_struct();
         flag->put_name_key(checksums::Name{kFlag}, unlock);
         if (!ported_career::cfunc_get_flag(flag.get(), script::Context())) {
@@ -896,6 +906,34 @@ bool cfunc_cas_files(script::Struct* params, script::Context context)
     }
     context.args()->append_array_value(kFiles, array.get());
     return true;
+}
+
+// (round T3LOAD3) THPS3's deck menu's lock (0x004474F0): the deck of bit `bit` of a set is the skater's while the
+// AllDecksUnlocked global is set (no THPS3 script or code sets it) or the skater's DeckFlags (deck_flags_of, its decks got)
+// holds the bit; true outside a career whose decks lock (no cas_files.deck_flags).
+bool cfunc_deck_unlocked(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kAllDecksUnlocked = name_hash("AllDecksUnlocked");
+    script::Struct* entry = ported_career::active_entry();
+    script::Struct* spec = spec_of(entry);
+    script::Struct* names = names_spec(entry);
+    int bit = -1;
+    params->fetch_int_value(kBit, &bit, 0);
+    if (struct_in(spec, kDeckFlagsSpec) == nullptr || names == nullptr || bit < 0 || bit >= 32 ||
+        script::fetch_int_value(kAllDecksUnlocked) != 0) {
+        return true;
+    }
+    std::map<uint32_t, int> won;
+    const script::StructPtr flags = script::make_struct();
+    const script::StructPtr stats = script::make_struct();
+    ported_career::live_skater_part(&won, flags.get(), stats.get());
+    const auto deck_flags = static_cast<uint32_t>(deck_flags_of(spec, names, flags.get()));
+    return ((deck_flags >> static_cast<uint32_t>(bit)) & 1U) != 0;
+}
+
+bool cfunc_all_skaters_unlocked(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return all_skaters_unlocked();
 }
 
 bool cfunc_cas_file_exists(script::Struct* params, script::Context /*context*/)
