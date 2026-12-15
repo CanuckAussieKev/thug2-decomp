@@ -65,6 +65,7 @@ struct Options {
     std::string replay; // (replay=<run.physrec>) the run played again in this game: its level, frame 0's state, its pad
     bool replay_random = true; // replay: the run's random streams put before each update (as our replayer does)
     int replay_start = 0;      // replay: the run's frame the replay starts from (its state put there)
+    bool skip_movies = true;   // (round PHYS10) the PlayMovie script command made to return at once: no intro movies
 };
 
 Options g_options;
@@ -132,6 +133,7 @@ void read_options()
     o.replay = ini_text(path, "replay", "");
     o.replay_random = ini_int(path, "replay_random", 1) != 0;
     o.replay_start = ini_int(path, "replay_start", 0);
+    o.skip_movies = ini_int(path, "skip_movies", 1) != 0;
     SHCreateDirectoryExA(nullptr, o.out_dir.c_str(), nullptr);
     g_log = std::fopen((o.out_dir + "\\physrec_hook.log").c_str(), "a");
     logf("--- physrec_hook loaded, options %s", path.c_str());
@@ -235,6 +237,12 @@ constexpr uint32_t kT4GameTypeOffset = 0x514;           // 0x004FB320 (SetGameTy
 // THUG2 (the reference build: the exe our decompilation is named after - started with physrec_inject --at-entry, as its
 // window and device are made before its main loop)
 constexpr uintptr_t kT2UpdateSlot = 0x0064B968, kT2Update = 0x004F8C40; // the adjust-physics component's vtable: its update
+// the core physics component's vtable (0x0064BC48) slot 1: its update - the random streams are noted at its start, before
+// the frame's balance shake draws from stream 1 (round PHYS10: at the adjust-physics update they were already past it)
+constexpr uintptr_t kT2CoreUpdateSlot = 0x0064BC4C, kT2CoreUpdate = 0x00510830;
+// the Walk component's vtable (0x0064C75C) slot 1: its update - a walking skater's frame (its core physics and adjust
+// physics suspended): the streams noted at its start and the row taken at its end when they didn't run that frame
+constexpr uintptr_t kT2WalkUpdateSlot = 0x0064C760, kT2WalkUpdate = 0x0052D4B0;
 constexpr uintptr_t kT2PullJump = 0x005BDCE0, kT2Pull = 0x005BD200;     // the device's step 0x005BDCC0 -> its pad read
 constexpr uintptr_t kT2RefreshCall = 0x0044F14E, kT2Refresh = 0x005BE700; // the main loop's pass: one vblank counted
 constexpr uintptr_t kT2Checksum = 0x00401B90;   // cdecl (const char*)
@@ -260,8 +268,10 @@ using ThisArgFn = void(__fastcall*)(void* self, void* edx, uint32_t arg);
 // --- the input script (automated runs) ---
 struct ScriptStep {
     int frames = 0;
-    uint16_t wire = 0; // PS2 wire order: 0 select, 1 L3, 2 R3, 3 start, 4 up, 5 right, 6 down, 7 left, 8 L2, 9 R2,
-                       // 10 L1, 11 R1, 12 triangle, 13 circle, 14 cross, 15 square
+    uint32_t wire = 0; // PS2 wire order: 0 select, 1 L3, 2 R3, 3 start, 4 up, 5 right, 6 down, 7 left, 8 L2, 9 R2,
+                       // 10 L1, 11 R1, 12 triangle, 13 circle, 14 cross, 15 square; THUG2's extra buttons byte (the
+                       // control data's +20): 16 black (the PC game's step off the board, SwitchControl_Trigger's Xbox
+                       // trigger), 17 white
     uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
 };
 std::vector<ScriptStep> g_script;
@@ -269,9 +279,10 @@ int g_script_total = 0;
 
 int wire_bit(const std::string& name)
 {
-    static const char* const kNames[16] = {"select", "l3", "r3", "start", "up",       "right",  "down",  "left",
-                                           "l2",     "r2", "l1", "r1",    "triangle", "circle", "cross", "square"};
-    for (int i = 0; i < 16; ++i) {
+    static const char* const kNames[18] = {"select", "l3",       "r3",     "start", "up",     "right",
+                                           "down",   "left",     "l2",     "r2",    "l1",     "r1",
+                                           "triangle", "circle", "cross",  "square", "black", "white"};
+    for (int i = 0; i < 18; ++i) {
         if (name == kNames[i]) {
             return i;
         }
@@ -339,7 +350,7 @@ bool load_script(const std::string& path)
                 std::fclose(file);
                 return false;
             }
-            step.wire = static_cast<uint16_t>(step.wire | (1U << bit));
+            step.wire |= 1U << bit;
         }
         g_script.push_back(step);
         g_script_total += step.frames;
@@ -464,7 +475,7 @@ bool load_replay(const std::string& path)
     for (size_t r = 0; r < g_replay.rows.size(); ++r) {
         ScriptStep step;
         step.frames = 1;
-        step.wire = static_cast<uint16_t>(g_replay.value(r, "in.buttons"));
+        step.wire = static_cast<uint32_t>(g_replay.value(r, "in.buttons"));
         const auto stick = [&](const char* name) {
             const double v = g_replay.value(r, name);
             return static_cast<uint8_t>(std::isnan(v) ? 0x80 : static_cast<int>(v));
@@ -860,6 +871,11 @@ void begin_run()
     header += ",\"settle_frames\":" + std::to_string(g_options.record == "auto" ? g_options.settle_frames : -1);
     header += ",\"script\":\"" + json_escape(g_options.script) + "\"";
     header += ",\"game_type\":\"" + game_type_name() + "\"";
+    if (g_game == Game::kThug2) {
+        // (round PHYS10: where rng.* were noted - the core physics update's start; runs without it noted them at the
+        // adjust-physics update's, after the frame's balance)
+        header += ",\"rng_at\":\"core_physics\"";
+    }
     if (const std::string skater = skater_json(); !skater.empty()) {
         header += ",\"skater\":" + skater;
     }
@@ -934,7 +950,9 @@ void write_row(void* skater)
     if (g_game == Game::kThug2) {
         // (THUG2's control data: the PS2 pad's - bytes 2 / 3 the buttons in wire order, a bit clear while down; 4 / 5
         // the right stick, 6 / 7 the left)
-        const unsigned wire = g_have_payload ? (~(p[2] | (p[3] << 8))) & 0xFFFFU : 0U;
+        // (+20: the extra buttons byte, black / white as bits 16 / 17)
+        const unsigned wire =
+            g_have_payload ? ((~(p[2] | (p[3] << 8))) & 0xFFFFU) | ((static_cast<unsigned>(p[20]) & 3U) << 16) : 0U;
         std::snprintf(text, sizeof(text), "\t%u\t%u\t%u\t%u\t%u", wire, static_cast<unsigned>(p[6]),
                       static_cast<unsigned>(p[7]), static_cast<unsigned>(p[4]), static_cast<unsigned>(p[5]));
     } else {
@@ -1017,7 +1035,7 @@ void inject_script(void* handler)
             p[kWireToPressure[i]] = (step->wire & (1U << i)) != 0U ? 0xFF : 0;
         }
     }
-    const uint32_t buttons = payload_buttons_from_wire(step->wire);
+    const uint32_t buttons = payload_buttons_from_wire(static_cast<uint16_t>(step->wire));
     std::memcpy(p + kPayloadButtons, &buttons, 4);
 }
 
@@ -1124,6 +1142,8 @@ void put_replay_state(void* skater, size_t row)
     }
     logf("replay: frame %zu's state put on the skater (%d fields)", row, put);
 }
+// THUG2: the row whose streams go in at the core physics update's start (where its runs note them; SIZE_MAX: none)
+size_t g_t2_random_row = SIZE_MAX;
 // The run's random streams as its update `row` found them, put before this game's update `row`.
 void put_replay_random(size_t row)
 {
@@ -1207,7 +1227,11 @@ void after_update(void* skater)
         const size_t source_row = g_replay_offset + static_cast<size_t>(g_frame);
         if (g_replaying && g_options.replay_random && source_row < g_replay.rows.size() &&
             (!g_replay_scripted || g_frame == 1)) {
-            put_replay_random(source_row); // (a scripted pad: only the streams the run's next update found)
+            if (g_game == Game::kThug2) {
+                g_t2_random_row = source_row; // (put where they were noted: t2_core_update)
+            } else {
+                put_replay_random(source_row); // (a scripted pad: only the streams the run's next update found)
+            }
         }
         if (g_phase == Phase::kRecording) {
             if (g_replaying && !g_replay_scripted && g_frame >= g_script_total) {
@@ -1250,12 +1274,41 @@ using T2PullFn = void(__fastcall*)(void* device, void* edx, int unused);
 // over the ground), then the row.
 void __fastcall t2_update(void* component, void* edx)
 {
-    note_random(kT2Random);
     reinterpret_cast<UpdateFn>(kT2Update)(component);
     (void)edx;
     // (the local skater only: the component's object is the one port 0's skater - the first seen once the level is up
     // is it in free skate; peds have no skater components)
     after_update(component);
+}
+// The skater's core physics (its balance, its moves): the random streams as it finds them.
+int g_t2_random_tick = -1; // the frame end count the streams were last noted at
+void t2_frame_begins()
+{
+    if (g_t2_random_row != SIZE_MAX) {
+        put_replay_random(g_t2_random_row);
+        g_t2_random_row = SIZE_MAX;
+    }
+    note_random(kT2Random);
+    g_t2_random_tick = g_ticks;
+}
+void __fastcall t2_core_update(void* component, void* edx)
+{
+    t2_frame_begins();
+    (void)edx;
+    reinterpret_cast<UpdateFn>(kT2CoreUpdate)(component);
+}
+// A walking skater's frame: begun and ended here unless its core physics / adjust physics did this frame.
+void __fastcall t2_walk_update(void* component, void* edx)
+{
+    (void)edx;
+    const bool begin = g_t2_random_tick != g_ticks;
+    if (begin) {
+        t2_frame_begins();
+    }
+    reinterpret_cast<UpdateFn>(kT2WalkUpdate)(component);
+    if (g_skater != nullptr && g_last_update_tick != g_ticks) {
+        after_update(g_skater);
+    }
 }
 // Port 0's pad: the device's read (0x005BD200 - it returns early, leaving the data as it was, when no pad is present
 // or a menu has the keyboard), then the script's step written over its control data as a pad would set it - the
@@ -1294,7 +1347,7 @@ void __fastcall t2_pull(void* device, void* edx, int unused)
                 data[kPressure[i]] = 0xFF;
             }
         }
-        data[20] = 0; // (the extra buttons byte)
+        data[20] = static_cast<uint8_t>((step->wire >> 16) & 3U); // (the extra buttons byte: black, white)
         *reinterpret_cast<uint8_t*>(port + kT2Usable) = 1;
         *reinterpret_cast<uint8_t*>(port + kT2Connected) = 1;
         *reinterpret_cast<uint8_t*>(port + kT2HeldDown) = step->wire != 0 ? 1 : 0;
@@ -1422,6 +1475,20 @@ bool install_thug2()
     }
     const auto to = static_cast<DWORD>(reinterpret_cast<uintptr_t>(&t2_update));
     ok = write_code(slot, &to, 4) && ok;
+    if (read<uintptr_t>(kT2CoreUpdateSlot) != kT2CoreUpdate) {
+        logf("patch refused: the core physics update's vtable slot 0x%08X isn't 0x%08X",
+             static_cast<unsigned>(kT2CoreUpdateSlot), static_cast<unsigned>(kT2CoreUpdate));
+        return false;
+    }
+    const auto core_to = static_cast<DWORD>(reinterpret_cast<uintptr_t>(&t2_core_update));
+    ok = write_code(kT2CoreUpdateSlot, &core_to, 4) && ok;
+    if (read<uintptr_t>(kT2WalkUpdateSlot) != kT2WalkUpdate) {
+        logf("patch refused: the walk update's vtable slot 0x%08X isn't 0x%08X",
+             static_cast<unsigned>(kT2WalkUpdateSlot), static_cast<unsigned>(kT2WalkUpdate));
+        return false;
+    }
+    const auto walk_to = static_cast<DWORD>(reinterpret_cast<uintptr_t>(&t2_walk_update));
+    ok = write_code(kT2WalkUpdateSlot, &walk_to, 4) && ok;
     ok = redirect(kT2PullJump, 0xE9, kT2Pull, reinterpret_cast<const void*>(&t2_pull), "the pad read") && ok;
     ok = redirect(kT2RefreshCall, 0xE8, kT2Refresh, reinterpret_cast<const void*>(&t2_refresh), "the vblank count") && ok;
     return ok;
@@ -1692,6 +1759,63 @@ bool load_field_list(const char* file)
     return true;
 }
 
+// (round PHYS10) skip_movies: the game's PlayMovie script command found by its name in the command table (the
+// "PlayMovie" string, the table entry pointing at it, the function beside it in the code) and made to return true at
+// once (MOV AL,1 / RET - the commands are cdecl, the caller pops): the start-up logos and intros, and any movie a
+// level plays, are not shown. In memory only.
+void skip_movies()
+{
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + static_cast<uintptr_t>(dos->e_lfanew));
+    const uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+    const uintptr_t code_start = base + nt->OptionalHeader.BaseOfCode;
+    const uintptr_t code_end = code_start + nt->OptionalHeader.SizeOfCode;
+    static const char kName[] = "PlayMovie";
+    const auto readable = [](uintptr_t at) {
+        MEMORY_BASIC_INFORMATION info{};
+        return VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info)) != 0 && info.State == MEM_COMMIT &&
+               (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0U;
+    };
+    uintptr_t name = 0;
+    for (uintptr_t at = base; at + sizeof(kName) < end && name == 0; at += 0x1000) {
+        if (!readable(at)) {
+            continue;
+        }
+        const auto* page = reinterpret_cast<const char*>(at);
+        for (size_t i = 0; i + sizeof(kName) <= 0x1000 && at + i + sizeof(kName) < end; ++i) {
+            if (std::memcmp(page + i, kName, sizeof(kName)) == 0 && (i == 0 || page[i - 1] == '\0')) {
+                name = at + i;
+                break;
+            }
+        }
+    }
+    uintptr_t function = 0;
+    for (uintptr_t at = base; name != 0 && function == 0 && at + 8 < end; at += 4) {
+        if ((at & 0xFFFU) == 0 && !readable(at)) {
+            at += 0x1000 - 4;
+            continue;
+        }
+        if (read<uintptr_t>(at) != name) {
+            continue;
+        }
+        for (const uintptr_t candidate : {read<uintptr_t>(at + 4), read<uintptr_t>(at - 4)}) {
+            if (candidate >= code_start && candidate < code_end) {
+                function = candidate;
+                break;
+            }
+        }
+    }
+    if (function == 0) {
+        logf("skip_movies: the PlayMovie command wasn't found - movies play");
+        return;
+    }
+    const std::array<uint8_t, 3> code{0xB0, 0x01, 0xC3};
+    logf(write_code(function, code.data(), code.size()) ? "skip_movies: PlayMovie (0x%08X) returns at once"
+                                                         : "skip_movies: PlayMovie (0x%08X) couldn't be patched",
+         static_cast<unsigned>(function));
+}
+
 void install()
 {
     QueryPerformanceFrequency(&g_qpc_frequency);
@@ -1727,6 +1851,9 @@ void install()
         return;
     }
     bool ok = true;
+    if (g_options.skip_movies) {
+        skip_movies();
+    }
     if (g_game == Game::kThug2) {
         ok = install_thug2();
     } else if (g_game == Game::kThps3) {

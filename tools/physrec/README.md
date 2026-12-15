@@ -55,6 +55,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `replay` | (none) | a recorded run (`.physrec`) to play back in the original game itself: below |
 | `replay_start` | 0 | with `replay`: start from the run's frame k (its state put there) |
 | `replay_random` | 1 | with `replay`: the run's random streams (`rng.*`) put each frame (0: the game's own) |
+| `skip_movies` | 1 | the game's PlayMovie script command returns at once (in memory): no start-up logos or intro movies, no movie a level plays |
 
 Play normally to record your own runs (`record=hotkey`, F9 in the game). Note: the games write their own options and
 saves into their folders - record in a copy of the install if that matters (the proof runs used copies).
@@ -82,7 +83,15 @@ set (the skater's trick mapping structure, key combo -> trick checksums, special
 ### Input scripts
 
 One line per step: `<frames> [buttons held] [lx=0..255 ly= rx= ry=]` - buttons `select l3 r3 start up right down
-left l2 r2 l1 r1 triangle circle cross square`; `#` starts a comment. Examples in `scripts/`.
+left l2 r2 l1 r1 triangle circle cross square`, and for THUG2 `black white` (the control data's extra buttons byte,
+wire bits 16 / 17: black is the PC game's step off the board and back on, SwitchControl_Trigger's Xbox trigger); `#`
+starts a comment. Examples in `scripts/` (`walk.txt`: THUG2 off the board, walking, a jump, back on).
+
+THUG2's rows: the row is taken at the end of the adjust-physics update, or - while the skater walks (its core physics
+and adjust physics suspended) - at the end of the Walk component's update. Its `rng.*` are the streams as the skater's
+core physics update (or, walking, the Walk update) found them - before the frame's balance shake; the header says
+`"rng_at":"core_physics"` and the replayer puts them there too. THUG2 runs recorded before (no `rng_at`) noted them at
+the adjust-physics update, after the balance: re-record them.
 
 ### The file
 

@@ -1,0 +1,12 @@
+# Off the board and walking (THUG2): black steps off, then walking, a jump, turning, a run
+20
+4 black            # off the board (black: SwitchControl_Trigger's Xbox trigger, the PC game's)
+40
+60 up             # walking forward
+4 up cross        # a jump while walking
+40 up
+40 left           # turning on foot
+60 up             # walking on
+40 up right
+4 black            # back on the board
+60

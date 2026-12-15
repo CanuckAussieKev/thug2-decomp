@@ -97,6 +97,10 @@ struct Recording {
     std::string game;
     std::string level;
     std::string game_type; // the recorder's game type when the run began (freeskate, career...; "" before it said)
+    // (round PHYS10) where the recorder noted rng.*: "core_physics" - at the start of the skater's core physics update
+    // (THUG2's runs since then); "" - at the start of the skater's whole update (THPS3 / THPS4), or for older THUG2 runs at
+    // the adjust-physics update's start, after the frame's balance shake (their draws one behind: re-record them)
+    std::string rng_at;
     int settle_frames = -1; // the recorder's: skater updates in the level before frame 0 (-1: not said - a hotkey run)
     // (round PHYS8) the header's "skater": the recorded game's skater - its profile's name (0: not said - a run from
     // before the recorder wrote it) and its trick set, key combo -> trick, in the order the game's structure held them
@@ -144,6 +148,8 @@ struct State {
     int settle = 0;
     int settle_frames = kLevelSettleFrames; // skater updates in the level before frame 0
     bool auto_kick = true;                  // the replay's auto kick (physrec_autokick)
+    uint64_t random_put_at = ~0ULL;         // (round PHYS10) the vblank the random streams were last put at
+    uint64_t row_written_at = ~0ULL;        // (round PHYS10) the vblank the skater's frame last ended at
     bool player_auto_kick = false;          // the player's, put back at the end
     maths::Vec4 last{};                     // (the skater's position at its last update, while waiting for the level)
     bool have_last = false;
@@ -268,6 +274,7 @@ bool load(const std::string& file, Recording* run, std::string* why)
     run->game = header_text(core::at(lines, 1), "game");
     run->level = header_text(core::at(lines, 1), "level");
     run->game_type = header_text(core::at(lines, 1), "game_type");
+    run->rng_at = header_text(core::at(lines, 1), "rng_at");
     read_skater(core::at(lines, 1), run);
     if (const size_t at = core::at(lines, 1).find("\"settle_frames\":"); at != std::string::npos) {
         run->settle_frames = std::atoi(core::at(lines, 1).c_str() + at + std::strlen("\"settle_frames\":"));
@@ -704,6 +711,7 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
     if (skater->entity() != static_cast<objects::GameEntity*>(local_rider())) {
         return;
     }
+    run.row_written_at = frame_clock::fetch_retrace_count();
     if (run.phase == Phase::kWaitLevel) {
         // (the level is up at the update that puts the skater at the level's start - it moves further than a frame's
         // motion can take it: the recorder's own test, tools/physrec/recorder)
@@ -753,7 +761,9 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
             get_log("physrec: components after SkaterCorePhysics:%s", after.c_str());
         }
         write_row(skater, 0);
-        put_random(1);
+        if (run.run.rng_at.empty()) {
+            put_random(1);
+        }
         run.next = 1;
         set_frame_length(1);
         run.phase = Phase::kPlaying;
@@ -777,7 +787,9 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
     }
     put_stats();
     run.next = frame + 1;
-    put_random(run.next);
+    if (run.run.rng_at.empty()) {
+        put_random(run.next);
+    }
     if (run.next >= run.run.rows.size()) {
         finish("the recording ended");
         return;
@@ -785,6 +797,35 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
     set_frame_length(run.next);
 }
 
+// (round PHYS10) At the start of the skater's core physics update: a run that noted its random streams there gets them
+// put there - the frame's balance shake then draws what the original's drew.
+void skater_frame_begins(skater::SkaterPhysicsModule* skater)
+{
+    State& run = state();
+    if (run.phase != Phase::kPlaying || run.run.rng_at != "core_physics" ||
+        skater->entity() != static_cast<objects::GameEntity*>(local_rider())) {
+        return;
+    }
+    run.random_put_at = frame_clock::fetch_retrace_count();
+    put_random(run.next);
+}
+
+// (round PHYS10) A walking skater (its core physics and adjust-physics suspended): the Walk component's update begins
+// and ends its frame - the random streams put, the row written - unless the skater's own physics did this frame (the
+// recorder takes them where the reference build's skater does: tools/physrec/recorder).
+void walk_frame_begins(skater::SkaterPhysicsModule* skater)
+{
+    if (state().random_put_at != frame_clock::fetch_retrace_count()) {
+        skater_frame_begins(skater);
+    }
+}
+
+void walk_frame_ends(skater::SkaterPhysicsModule* skater)
+{
+    if (state().row_written_at != frame_clock::fetch_retrace_count()) {
+        skater_frame(skater);
+    }
+}
 // Port 0's control data: the recorded frame's pad.
 void port_polled(input::PortPoll& poll)
 {
@@ -807,6 +848,8 @@ void port_polled(input::PortPoll& poll)
     data[sio::kControlRightStickY] = stick("in.ry");
     data[sio::kControlLeftStickX] = stick("in.lx");
     data[sio::kControlLeftStickY] = stick("in.ly");
+    // (bits 16 / 17: the extra buttons byte's black / white - the PC game's step off the board, round PHYS10)
+    data[sio::kControlExtraButtons] = static_cast<uint8_t>((wire >> 16U) & 3U);
     for (int bit = 0; bit < kWireBits; ++bit) {
         const int pressure = core::at(kPressureOf, static_cast<size_t>(bit));
         if (pressure != kNoPressure) {
@@ -872,6 +915,8 @@ void prepare()
         run.stats = static_cast<int>(objects::kStatOverrideCount);
     }
     skater::physics_observer::set(&skater_frame);
+    skater::physics_observer::set_begin(&skater_frame_begins);
+    skater::physics_observer::set_walk(&walk_frame_begins, &walk_frame_ends);
     run.phase = Phase::kWaitMenu;
     get_log("physrec: %s - %zu frames of %s in %s (%s), dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
             run.run.game.c_str(), run.run.level.c_str(), run.free_skate ? "free skate, the career's skater" : "its career",
