@@ -52,6 +52,10 @@ public:
     // 0x00462050: the same, as a function (the key by reference; the second argument, always 1, is unused).
     [[nodiscard]] void* fetch_entry(const uint32_t& key, bool unused) const;
 
+    // NOT ORIGINAL (round T4GOALS3): the first value stored under `key` that `accept` takes, or null - for a table whose
+    // keys may repeat (the tracker's objects by id).
+    [[nodiscard]] void* fetch_entry_where(uint32_t key, bool (*accept)(const void* value)) const;
+
     // Add an item. Keys aren't checked for duplicates. Always returns true.
     bool store_entry(const uint32_t& key, void* value);
     // Remove the first item with this key (does nothing if there is none).

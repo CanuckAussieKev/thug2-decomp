@@ -9,6 +9,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/objects/entity_hub.h"
+#include "engine/objects/object_exceptions.h"
 #include "engine/objects/object_vars.h"
 #include "engine/objects/smtptr.h"
 #include "engine/objects/tracker.h"
@@ -128,6 +129,8 @@ bool Entity::invoke_method_by_name(uint32_t name, Struct* params, Script* script
         flag_as_dead();
     } else if (const int vars = object_vars::run_member(this, name, params, script); vars != 2) {
         return vars == 1; // (NOT ORIGINAL, round NODROP: THPS3's / THPS4's object variables - object_vars.h)
+    } else if (const int handled = object_exceptions::run_member(this, name, params, script); handled != 2) {
+        return handled == 1; // (NOT ORIGINAL, round T4GOALS3: THPS4's exceptions on the object - object_exceptions.h)
     }
     return true;
 }

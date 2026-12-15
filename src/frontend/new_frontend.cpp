@@ -788,6 +788,7 @@ mirror::View story_goals_view(const mirror::MenuRead& read, const mirror::View& 
     const bool career = in_career.has_value();
     if (career) {
         goals.skater = in_career->skater;
+        goals.uncounted = !ported_career::view_goals_counted(); // (round T4GOALS4)
     }
     for (size_t i = 0; i < list.rows.size(); ++i) {
         const mirror::Row& row = core::at(list.rows, i);
@@ -2378,7 +2379,8 @@ void choose_skin()
     style::use_skin(skin != nullptr ? skin : "", s_entry);
     style::set_voice_on(ours);
     if (ours && s_opens >= 0 && opens != s_opens) {
-        style::play_open();
+        const bool pause = menu_mirror().mirror_.get_up() && menu_mirror().mirror_.get_shown().kind == mirror::Kind::kFreeze;
+        style::play_open(pause);
     }
     s_opens = opens;
 }

@@ -16,6 +16,7 @@ struct VoicedSound {
     float volume = 100.0F;
     float pitch = 100.0F;
     bool absolute = false;
+    bool silent = false; // (round T4GOALS3) not played at all - a cue the voice has no sound for in its place
 };
 using MenuVoice = void (*)(VoicedSound* voiced);
 

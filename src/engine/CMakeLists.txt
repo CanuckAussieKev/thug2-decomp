@@ -275,6 +275,7 @@ add_library(thug2_engine STATIC
     gfx/anim_channel.cpp
     objects/signal.cpp
     objects/jump_log.cpp
+    objects/object_exceptions.cpp
     objects/object_vars.cpp
     objects/flip_rotate.cpp
     objects/lock_obj.cpp

@@ -86,6 +86,9 @@ void set_flag_property(UiWidget* element, uint32_t flag)
 // 0x004AB990 (the smart pointers start empty)
 UiTree::UiTree()
 {
+    // NOT ORIGINAL (round T4GOALS3): the tracker tells screen elements from world objects with the same id (tracker.h)
+    objects::EventWaitBoard::set_element_test(
+        [](const objects::Entity* object) { return dynamic_cast<const UiWidget*>(object) != nullptr; });
     listener_.enter_wait_board(nullptr);
     for (int i = 0; i < 2; ++i) {
         core::at(focus_lists_, i) = nullptr;
@@ -143,7 +146,7 @@ void UiTree::drop_entity_registration(objects::Entity* object)
 // 0x004AAE20
 ElementPtr* UiTree::fetch_part(ElementPtr* out, uint32_t id, int /*unused*/)
 {
-    objects::Entity* object = objects::get_tracker()->look_up_object(id);
+    objects::Entity* object = objects::get_tracker()->look_up_element(id); // (NOT ORIGINAL: the element - tracker.h)
     out->preceding_ = out->following_ = nullptr;
     out->target_ = nullptr;
     // NOT ORIGINAL: the id is looked up among every object in the world, not only the screen elements - a ported

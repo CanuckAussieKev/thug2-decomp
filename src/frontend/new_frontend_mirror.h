@@ -297,6 +297,7 @@ struct View {
     std::string goals_kicker_;      // (the kicker in place of LEVELS - the shop's; "" none)
     bool load_skater_hint_ = false;  // (round T3LOAD: Kind::kSkaters - its Load Skater hint, the screen takes pad_option)
     bool goals_select_hint_ = false; // (an open row's key selects - the shop's lists - rather than plays)
+    bool goals_uncounted_ = false;   // (round T4GOALS4: no count of the goals won - a career whose game's list had none)
     // (Kind::Competition: its rows the standings - name, points; the heat judged (1-3), the five judges' scores and
     // which count (the three highest), the heat's points - their average -, the final results' place (0 none) and
     // whether it is them)
@@ -394,6 +395,7 @@ struct GoalsRead {
     std::vector<Note> notes;  // (View::career_notes_)
     std::string kicker;       // (View::goals_kicker_)
     bool select_hint = false; // (View::goals_select_hint_)
+    bool uncounted = false;   // (View::goals_uncounted_)
 };
 View get_goals(const GoalsRead& read);
 
