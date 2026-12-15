@@ -56,6 +56,7 @@
 #include "game/skate/career.h"
 #include "game/skate/career_cas_file.h"
 #include "game/skate/career_cheats.h"
+#include "game/skate/career_particles.h"
 #include "game/skate/career_profile.h"
 #include "game/goals/goal_minigame.h"
 #include "game/skate/career_hud.h"
@@ -3684,11 +3685,9 @@ bool stats_in_career()
 
 bool cfunc_stats_in_career(script::Struct* /*params*/, script::Context /*context*/) { return stats_in_career(); }
 
-// (round CAREERPHYSICS) PortedCareer_StatNames: the stats screen's rows as stat_list - the active career's own stats
-// (its entry's stat_names: THPS3's nine, THPS4's ten) while they are the skater's, else THUG2's stat_names.
-bool cfunc_stat_names(script::Struct* /*params*/, script::Context context)
+// (round CAREERPHYSICS) The skater's stat set's names (ported_career.h stat_names).
+script::Array* stat_names()
 {
-    static const uint32_t kStatList = name_hash("stat_list");
     const State& s = state();
     // (round CAREERRULES: under its THUG2 Physics rule the career's stats are THUG2's - THUG2's rows)
     script::Struct* entry = s.career != 0U && s.own_stats && !rules::on(rules::thug2_physics()) ? career_entry(s.career)
@@ -3697,6 +3696,14 @@ bool cfunc_stat_names(script::Struct* /*params*/, script::Context context)
     if (entry == nullptr || !entry->fetch_list(kStatNamesKey, &list, 0) || list == nullptr) {
         list = script::fetch_list(kStatNamesKey);
     }
+    return list;
+}
+
+// PortedCareer_StatNames: the stats screen's rows as stat_list (stat_names).
+bool cfunc_stat_names(script::Struct* /*params*/, script::Context context)
+{
+    static const uint32_t kStatList = name_hash("stat_list");
+    script::Array* list = stat_names();
     if (list == nullptr) {
         return false;
     }
@@ -3886,6 +3893,7 @@ void register_script_functions()
         {.name = "PortedCareer_EndBetAttempt", .function = &goals::cfunc_end_bet_attempt},
     });
     script::install_script_functions(kFunctions);
+    career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)

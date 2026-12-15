@@ -156,6 +156,23 @@ public:
     void render() override;
 };
 
+// NOT ORIGINAL (round T3PARTICLES) - the "triangle" type (kTriangleParticles, particle_system.h): each particle a triangle through its
+// positions at its first three history steps, each corner its own colour (the start / end colours' first three, through
+// its life). The line type's engine class given three steps (history 2: three positions and three colours a particle).
+// Drawn as the line type is - vertex colours as they are, no texture (shader 0x95C: the colour x2 x the material's grey).
+// A ported career's sparks (THPS3's streaks - game/skate/career_engine_particles.h). No emission: the system's owner
+// writes its particles.
+struct PcTriangleParticles final : LineParticles {
+    PcTriangleParticles(const PcTriangleParticles&) = delete;
+    PcTriangleParticles& operator=(const PcTriangleParticles&) = delete;
+    PcTriangleParticles(uint32_t name, int particle_cap, uint32_t texture, uint32_t blend_mode, int fixed_alpha);
+    ~PcTriangleParticles() override;
+    void render() override;
+
+private:
+    SimpleMaterial* material{};
+};
+
 // The "ribbon" type (0x148 bytes, vtable 0x0064A584; the engine's class 0x0049B0D0 - destructor body
 // 0x0049B070): each particle a quad from its position to its oldest history step, as wide as its size across the
 // camera and the path - textured when the material has a texture.

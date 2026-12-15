@@ -66,6 +66,7 @@
 #include "engine/sound/sfx.h"
 #include "game/skate/career.h"
 #include "game/skate/career_moves.h"
+#include "game/skate/career_engine_particles.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/end_run.h"
 #include "game/rider/flip_and_rotate.h"
@@ -1678,6 +1679,9 @@ void Rider::relaunch(uint32_t a, uint32_t b)
     if (trick_ != nullptr && skater::career_physics::differs(skater::career_physics::EngineDifference::kBashSetsSpeed)) {
         trick_->turn_bash_on();
     }
+    // NOT ORIGINAL (round T3PARTICLES): the skater particles a career's game made in its engine end at the skater's
+    // reset, as THPS3's (0x004AC970) - none without them (game/skate/career_engine_particles.h)
+    career_particles::skater_reset(this);
     auto* camera =
         core::down_cast<GameEntity>(objects::EntityHub::look_up_entity(view_slot_ == 1 ? kSkaterCam1 : kSkaterCam0));
     core::down_cast<RiderChaseView>(camera->fetch_module(kSkaterCamera))->restore_default_state();

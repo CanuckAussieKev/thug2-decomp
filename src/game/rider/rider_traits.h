@@ -36,6 +36,7 @@ public:
     // NOT ORIGINAL - the physics replay (devtools/physrec) puts the recorded skater's stance.
     void set_goofy(bool goofy) { goofy_ = goofy; }
     [[nodiscard]] bool pro() const { return pro_; }
+    [[nodiscard]] bool male() const { return male_ != 0; }
     std::array<char, kGivenNameBytes>& given_name() { return given_name_; }
     [[nodiscard]] const std::array<char, kGivenNameBytes>& given_name() const { return given_name_; }
     [[nodiscard]] uint32_t label() const { return label_; }

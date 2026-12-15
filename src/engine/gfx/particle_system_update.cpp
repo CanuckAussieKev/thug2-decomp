@@ -527,6 +527,9 @@ void EmitterInstance::tick_frame(float time, bool skip)
     if (skip || !unknown12f_) {
         return;
     }
+    if (placed_by_scripts_ && tick_script_) { // (not original: a system its scripts place - placed_by_scripts)
+        script::host().tick_frame(tick_script_);
+    }
     run_emit_script();
     update_bounds();
     unknown130_ = true;
@@ -555,7 +558,7 @@ void EmitterInstance::tick_frame(float time, bool skip)
             get_emit(count);
         }
     }
-    if (tick_script_) {
+    if (tick_script_ && !placed_by_scripts_) {
         script::host().tick_frame(tick_script_);
     }
     if (!moving_ || time == 0.0F) {

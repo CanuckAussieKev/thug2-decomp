@@ -62,6 +62,22 @@ export const ADDED_C_FUNCTIONS = [
     "Career100_Apply",
     "Career100_Available",
     "Career_Has",
+    // (round SKATERUI2: THPS4's particle commands, for the ported career's skater particle systems -
+    // src/game/skate/career_particles.cpp)
+    "CreateParticleSystem",
+    "DestroyParticleSystem",
+    "EmptyParticleSystem",
+    "ParticleExists",
+    "ParticlesOff",
+    "ParticlesOn",
+    "SetScript",
+    "ShouldEmitParticles",
+    // (round T3PARTICLES: THPS3's skater particles, for the ported career's skater layer -
+    // src/game/skate/career_engine_particles.cpp)
+    "CareerBloodParticlesOff",
+    "CareerBloodParticlesOn",
+    "CareerSparksOff",
+    "CareerSparksOn",
     "Demo_GetEntry",
     "Demo_Item",
     "Demo_Play",
