@@ -45,6 +45,14 @@ class Struct;
 //                                         commands (capture, trace...) run while it's down; holds of different
 //                                         buttons are held together (both triggers, up and a jump)
 //   wait <frames>
+//   goal <name>                           NOT ORIGINAL (round T4GOALS3) - the goal <name> of the level now started as
+//                                         its giver starts it when the skater takes its offer: the giver's accept
+//                                         script (goal_accept_trigger - in a career with a script_prefix the career's
+//                                         own, THPS4's thps4_goal_accept_trigger: ported_career::hook_script) run
+//                                         with the goal's params, goal_id=<name> and force_start (what both games'
+//                                         accept scripts take to start a goal without the talk prompt's checks). A
+//                                         locked goal is unlocked first (said in the result). In a level only, no
+//                                         goal of that name an error; the goal's intro plays as the giver's does
 //   waitfor <condition> [seconds]         until the condition holds (default 90 s; then an error):
 //                                         ready (the main menu up, taking pad events for a second: chosen away at
 //                                         once, the next menu came up under a loading logo that stayed), frontend (the front end's
@@ -200,6 +208,7 @@ enum class Op : uint8_t {
     kRayProbe,      // NOT ORIGINAL (ray tracing, R2): rtprobe
     kCollisionProbe, // colprobe
     kScore,          // NOT ORIGINAL (round C3COMP): score <points>
+    kGoal,           // NOT ORIGINAL (round T4GOALS3): goal <name>
     kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
 };
 enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };
