@@ -61,6 +61,11 @@ uint32_t& next_script_unique_id() { return script_run_state().next_script_unique
 bool& updating_spawned_scripts() { return script_run_state().updating_spawned_scripts_; }
 bool& delete_spawned_scripts_pending() { return script_run_state().delete_spawned_scripts_pending_; }
 bool& one_per_frame_released() { return script_run_state().one_per_frame_released_; }
+QbScript*& script_run_at_once() // NOT ORIGINAL (round RIOHANG - qb_script.h)
+{
+    static QbScript* script = nullptr;
+    return script;
+}
 
 namespace {
 

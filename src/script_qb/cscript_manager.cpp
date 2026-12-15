@@ -23,6 +23,7 @@
 #include <new>
 #include <array>
 #include <string>
+#include <utility>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -282,6 +283,8 @@ void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool 
         // (NOT ORIGINAL, log only: each spin is a tick_frame of its own, so its runaway count never sees this loop - a
         // wait that can't end inside the frame hangs the game here, silently. Logged once per spin, with the script
         // waiting, the one launched and what it waits for.)
+        // (NOT ORIGINAL, round RIOHANG: the script spinning, for a ported career's wait rule - qb_script.h)
+        QbScript* const outer = std::exchange(script_run_at_once(), as_qb(script));
         for (uint32_t spins = 1; as_qb(script)->tick_frame() != ScriptOutcome::kFinished; ++spins) {
             if (spins == kLaunchSpinsLogged) {
                 const uint32_t root = script->call_depth() > 0 ? script->call_stack()[0].script_id_ : name;
@@ -293,6 +296,7 @@ void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool 
                         spins, static_cast<int>(script->suspend_reason()));
             }
         }
+        script_run_at_once() = outer;
         QbScript::destroy(as_qb(script));
         return;
     }
