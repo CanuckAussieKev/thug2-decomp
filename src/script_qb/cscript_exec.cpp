@@ -38,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <chrono>
 #include <span>
 #include <unordered_map>
 
@@ -84,6 +85,12 @@ constexpr size_t kLoopFrameCount = 10;
 // Steps in one Update after which a script that never yields is logged; scripts logged at most this many.
 constexpr uint32_t kRunawayStepCount = 5000000U;
 constexpr int kLoggedScriptCount = 16;
+// ... or after this long, once it has run at least kRunawaySlowSteps steps: a loop whose every pass is expensive (a
+// goal started, a script launched and run) - 5 million of those take hours. The clock is read every
+// kRunawayClockSteps steps. (A single slow statement - a level loaded - is few steps: not logged.)
+constexpr std::chrono::seconds kRunawaySeconds{3};
+constexpr uint32_t kRunawaySlowSteps = 10000U;
+constexpr uint32_t kRunawayClockSteps = 1024U;
 
 // NOT ORIGINAL - the trace's name for a statement's C function (prepare_script_tokens turned its name into the
 // function's number): the symbol holding it (trace_hooks.h - only while the trace is on).
@@ -752,12 +759,22 @@ ScriptOutcome QbScript::tick_frame()
     // (NOT ORIGINAL, log only: a script that runs this many steps in one Update never yields - a loop whose wait
     // ends at once, e.g. `while { Obj_WaitAnimFinished }` with no animation playing: the game hangs here, as the
     // original does. Logged once per script, with its name and its object's id, before the hang.)
+    // (Also logged when it has run kRunawaySlowSteps steps and kRunawaySeconds: a loop of expensive steps.)
     uint32_t steps = 0;
+    const auto started = std::chrono::steady_clock::now();
+    bool runaway_noted = false;
     while (pc_) {
         if (check::over()) { // NOT ORIGINAL - the script check's run is over (script_check.h)
             return ScriptOutcome::kFinished;
         }
-        if (++steps == kRunawayStepCount) {
+        ++steps;
+        const bool runaway =
+            !runaway_noted &&
+            (steps == kRunawayStepCount ||
+             (steps >= kRunawaySlowSteps && steps % kRunawayClockSteps == 0 &&
+              std::chrono::steady_clock::now() - started >= kRunawaySeconds));
+        if (runaway) {
+            runaway_noted = true;
             constexpr size_t kSLoggedSize = kLoggedScriptCount;
             static std::array<uint32_t, kSLoggedSize> s_logged;
             static int tally;
@@ -771,9 +788,12 @@ ScriptOutcome QbScript::tick_frame()
                 }
                 const objects::Entity* object = entity_.get_pull();
                 // (the object's id as a number: find_checksum_name_or_unknown's text for an unknown name is one buffer)
-                get_log("script: %s (object id %08X) has run %u steps in one frame without waiting - a loop that never "
-                        "yields (the game hangs here)",
-                        find_checksum_name_or_unknown(script_title_), object ? object->ident() : 0U, steps);
+                const auto taken =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+                get_log("script: %s (object id %08X) has run %u steps in one frame (%lld ms) without waiting - a loop "
+                        "that never yields (the game hangs here)",
+                        find_checksum_name_or_unknown(script_title_), object ? object->ident() : 0U, steps,
+                        static_cast<long long>(taken.count()));
             }
             // NOT ORIGINAL - one another player started is stopped instead: a peer can't hang the game (net_origin.h)
             if (network_origin()) {

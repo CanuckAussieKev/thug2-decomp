@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <new>
 #include <array>
+#include <string>
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -52,6 +53,9 @@ namespace {
 constexpr int kSpawnFlagsKept = 0xF1;
 // A message with no object; the net group a spawn-script message goes in.
 constexpr uint32_t kNoObjectId = 0xFFFFFFFFU;
+// launch_script's spins after which a script still waiting is logged (a wait of seconds at 1000 fps spins ~1000x a
+// second of its length; 1 million: a wait that can't end).
+constexpr uint32_t kLaunchSpinsLogged = 1000000U;
 
 void bind_script(Script* script, uint32_t name, const uint8_t* code, Struct* params, objects::Entity* object)
 {
@@ -275,7 +279,19 @@ void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool 
         bind_script(script, name, nullptr, params, object);
         memory::Hub::get_pull()->leave_heap_scope();
         // To the end now: waits on frames or time just spin; a script that blocks never returns (original).
-        while (as_qb(script)->tick_frame() != ScriptOutcome::kFinished) {
+        // (NOT ORIGINAL, log only: each spin is a tick_frame of its own, so its runaway count never sees this loop - a
+        // wait that can't end inside the frame hangs the game here, silently. Logged once per spin, with the script
+        // waiting, the one launched and what it waits for.)
+        for (uint32_t spins = 1; as_qb(script)->tick_frame() != ScriptOutcome::kFinished; ++spins) {
+            if (spins == kLaunchSpinsLogged) {
+                const uint32_t root = script->call_depth() > 0 ? script->call_stack()[0].script_id_ : name;
+                // (a copy: an unknown name's text is one buffer)
+                const std::string waiting = find_checksum_name_or_unknown(script->script_title());
+                get_log("script: %s, run at once by launch_script (from %s), has waited %u times in one frame and "
+                        "still waits (wait kind %d) - a wait that can't end inside a frame: the game hangs here",
+                        waiting.c_str(), find_checksum_name_or_unknown(root),
+                        spins, static_cast<int>(script->suspend_reason()));
+            }
         }
         QbScript::destroy(as_qb(script));
         return;
