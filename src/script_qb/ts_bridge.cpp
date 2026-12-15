@@ -303,7 +303,9 @@ void fingerprint_cell(uint64_t& hash, QbValueKind kind, const Cell& cell, size_t
         }
         break;
     default:
-        mix(hash, cell.word());
+        // (round CAREERPLAY2: the cell's whole bits - a kind holding a pointer, a script's code or a C function, is
+        // wider than a word on x64: word() stopped the game on THPS4's Secret Gear rows, whose choose params hold one)
+        mix(hash, static_cast<uint64_t>(cell.bits()));
         break;
     }
 }
