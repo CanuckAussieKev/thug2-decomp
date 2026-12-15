@@ -52,6 +52,7 @@
 #include "game/skate/profile_manager.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cas_file.h"
+#include "game/skate/career_cheats.h"
 #include "game/skate/career_profile.h"
 #include "game/skate/career_hud.h"
 #include "game/skate/career_import.h"
@@ -1971,6 +1972,35 @@ void goal_won(uint32_t goal_id, int reward_points, int place)
     write_file();
 }
 
+// (round T3CHEATS) A goal of the active career set won by its game's own career write - THPS3's SetGoal (0x004BAF60: the
+// goal's bit of the career's level set, nothing else run - its cheats' ClearALevel / ClearACompLevel): the goal's saved
+// state beaten (a competition's medal: the better kept), its rewards counted given (as an imported save's - SetGoal
+// gives none: the cheat scripts give the stat points themselves), counted beaten with its goal points once, saved.
+void goal_set_won(uint32_t goal_id, int medal)
+{
+    static const uint32_t kPerGoal = name_hash("per_goal");
+    State& s = state();
+    if (s.career == 0U || goal_id == 0U) {
+        return;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    const bool first = career_import::put_won_goal(manager->goal_data(), goal_id, medal);
+    s.rewards.put(goal_id, medal);
+    if (first) {
+        int per_goal = 0;
+        if (script::Struct* entry = career_entry(s.career)) {
+            entry->fetch_int_value(kPerGoal, &per_goal, 0);
+        }
+        ++manager->goals_beaten();
+        manager->objective_score() += per_goal;
+        manager->total_goal_points() += per_goal;
+    }
+    manager->restore_goal_data();
+    get_log("ported career %08x: goal %08x set won by the career's own write%s%s", s.career, goal_id,
+            career_rewards::is_medal(medal) ? text::format(" (medal %d)", medal).c_str() : "", first ? "" : " - won before");
+    write_file();
+}
+
 void goal_won_again(uint32_t goal_id)
 {
     get_log("ported career %08x: goal %08x won again (already beaten) - no reward, still beaten", state().career, goal_id);
@@ -3626,6 +3656,11 @@ void register_script_functions()
         {.name = "PortedCareer_ApplyAppearance", .function = &career_cas_file::cfunc_apply_appearance},
         {.name = "PortedCareer_DeckUnlocked", .function = &career_cas_file::cfunc_deck_unlocked}, // (round T3LOAD3)
         {.name = "PortedCareer_AllSkatersUnlocked", .function = &career_cas_file::cfunc_all_skaters_unlocked},
+        {.name = "PortedCareer_TryCheatString", .function = &career_cheats::cfunc_try_cheat_string}, // (round T3CHEATS)
+        {.name = "PortedCareer_CareerStartLevel", .function = &career_cheats::cfunc_career_start_level},
+        {.name = "PortedCareer_SetGoalBit", .function = &career_cheats::cfunc_set_goal_bit},
+        {.name = "PortedCareer_SetLevelFlagBit", .function = &career_cheats::cfunc_set_level_flag_bit},
+        {.name = "PortedCareer_GetLevelFlagBit", .function = &career_cheats::cfunc_get_level_flag_bit},
     });
     script::install_script_functions(kFunctions);
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

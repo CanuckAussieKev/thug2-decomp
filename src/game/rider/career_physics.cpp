@@ -16,6 +16,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
+#include "game/skate/career_cheats.h"
 #include "game/skate/skate_module.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
@@ -186,6 +187,10 @@ float cheat_frame_length(float length, bool in_air)
     // (the flag's bit read as the source games' skater did - 0x004B5310 / 0x004DCA80 -, not is_code_on, which also
     // marks a net game's cheat flag)
     const auto on = [career](uint32_t cheat) {
+        // (round T3CHEATS: a career that owns its cheats decides - its own flag, career_cheats.h)
+        if (bool career_on = false; career_cheats::career_decides(cheat, &career_on)) {
+            return career_on;
+        }
         const int flag = script::fetch_int_value(cheat);
         return flag > 0 && career != nullptr && career->get_global_flag(flag);
     };

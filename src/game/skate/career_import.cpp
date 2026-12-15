@@ -376,6 +376,30 @@ std::string parent_of(const std::string& path)
 
 } // namespace
 
+// (round T3CHEATS) A goal's won state put in `goals` (goal_data's form) as a source game's own career write sets it -
+// THPS3's SetGoal (0x004BAF60), a goal's bit: beaten, seen, unlocked, its rewards counted given; a competition's medal
+// (1 gold - 3 bronze) the better of the two when it was won before. Returns true when the goal wasn't beaten before.
+bool put_won_goal(script::Struct* goals, uint32_t goal, int medal)
+{
+    script::Struct* saved = nullptr;
+    int beaten = 0;
+    if (goals->read_sub_struct(goal, &saved, 0) && saved != nullptr && saved->fetch_int_value(kHasBeaten, &beaten, 0) &&
+        beaten != 0) {
+        int kept = 0;
+        saved->fetch_int_value(kWinRecord, &kept, 0);
+        if (medal != 0 && (kept == 0 || medal < kept)) {
+            saved->put_int(checksums::Name{kWinRecord}, medal);
+            saved->put_int(checksums::Name{kGotBronze}, 1);
+        }
+        return false;
+    }
+    goals->erase_module(goal);
+    CareerPart part;
+    put_won(&part, goal, medal);
+    goals->append_structure_if_any(part.goals.get());
+    return true;
+}
+
 std::string find_save(script::Struct* spec)
 {
     const char* path = nullptr;

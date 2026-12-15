@@ -82,6 +82,8 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_Active",
     "PortedCareer_GetCash",
     "PortedCareer_GetFlag",
+    "PortedCareer_GetLevelFlagBit", // (round T3CHEATS: a read of the career's level flag)
+    "PortedCareer_CareerStartLevel", // (round T3CHEATS: the level the next writes act on - the writes are denied)
     "PortedCareer_GetGoalTotal", // (a read of the career's goal count: nothing changed)
     "PortedCareer_GoalsWonMoreThan", // (round T3CAS5: a read of the goals the career has won)
     "PortedCareer_CanReplayGoal",

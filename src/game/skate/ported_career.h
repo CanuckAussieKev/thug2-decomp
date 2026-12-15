@@ -161,6 +161,9 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 void goal_won(uint32_t goal_id, int reward_points, int place = 0);
 // (round C4REPLAY) A goal already beaten won again: nothing is given (logged), it stays beaten.
 void goal_won_again(uint32_t goal_id);
+// (round T3CHEATS) A goal set won by the career's game's own career write (THPS3's SetGoal - its cheats): beaten, its
+// rewards counted given (none run), a competition's better medal kept, counted once; saved. Nothing without a career.
+void goal_set_won(uint32_t goal_id, int medal);
 
 // (rounds PROGOALS, PERSKATER) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag>
 // title="..." spendable=0|1 open_flag=<career flag> [skater_param=<goal parameter> skater_names=<global struct>]}

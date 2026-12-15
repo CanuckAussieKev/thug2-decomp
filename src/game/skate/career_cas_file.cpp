@@ -631,11 +631,30 @@ bool condition_holds(script::Struct* looks, script::Struct* body, script::Struct
 // (round T3LOAD3) THPS3's AllSkatersUnlocked global (THPS3.exe 0x0041FE30 - the skater select's next skater -,
 // 0x004B6720 - a Create-a-Skater option's unlockflag): set, no unlock flag is asked. Read as THPS3 reads it, an integer
 // global, 0 when not defined - no THPS3 script or code sets it (its cheats lift the flags themselves: cheats.qb
-// cheat_give_skaters).
+// cheat_give_skaters). (round T3CHEATS) Only in a career whose game read such a global: the entry's unlock_globals
+// {skaters=<global> decks=<global>} names it (the content pipeline's, THPS3's only - THPS4 read none).
+uint32_t unlock_global(uint32_t which)
+{
+    static const uint32_t kUnlockGlobals = name_hash("unlock_globals");
+    script::Struct* entry = ported_career::active_entry();
+    script::Struct* globals = nullptr;
+    uint32_t name = 0;
+    return entry != nullptr && entry->read_sub_struct(kUnlockGlobals, &globals, 0) &&
+                   globals->read_hash_value(which, &name, 0)
+               ? name
+               : 0U;
+}
 bool all_skaters_unlocked()
 {
-    static const uint32_t kAllSkatersUnlocked = name_hash("AllSkatersUnlocked");
-    return script::fetch_int_value(kAllSkatersUnlocked) != 0;
+    static const uint32_t kSkaters = name_hash("skaters");
+    const uint32_t global = unlock_global(kSkaters);
+    return global != 0U && script::fetch_int_value(global) != 0;
+}
+bool all_decks_unlocked()
+{
+    static const uint32_t kDecks = name_hash("decks");
+    const uint32_t global = unlock_global(kDecks);
+    return global != 0U && script::fetch_int_value(global) != 0;
 }
 
 // THPS3.exe 0x004BC280: whether `option` of `part` may not be given to the skater.
@@ -909,18 +928,17 @@ bool cfunc_cas_files(script::Struct* params, script::Context context)
 }
 
 // (round T3LOAD3) THPS3's deck menu's lock (0x004474F0): the deck of bit `bit` of a set is the skater's while the
-// AllDecksUnlocked global is set (no THPS3 script or code sets it) or the skater's DeckFlags (deck_flags_of, its decks got)
+// AllDecksUnlocked global is set (no THPS3 script or code sets it - all_decks_unlocked: the entry's unlock_globals) or the skater's DeckFlags (deck_flags_of, its decks got)
 // holds the bit; true outside a career whose decks lock (no cas_files.deck_flags).
 bool cfunc_deck_unlocked(script::Struct* params, script::Context /*context*/)
 {
-    static const uint32_t kAllDecksUnlocked = name_hash("AllDecksUnlocked");
     script::Struct* entry = ported_career::active_entry();
     script::Struct* spec = spec_of(entry);
     script::Struct* names = names_spec(entry);
     int bit = -1;
     params->fetch_int_value(kBit, &bit, 0);
     if (struct_in(spec, kDeckFlagsSpec) == nullptr || names == nullptr || bit < 0 || bit >= 32 ||
-        script::fetch_int_value(kAllDecksUnlocked) != 0) {
+        all_decks_unlocked()) {
         return true;
     }
     std::map<uint32_t, int> won;

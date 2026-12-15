@@ -98,6 +98,9 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_UnloadTexture", kMemory},
     {"PortedCareer_SaveCas", kFiles}, // (round T3LOAD: writes a saved skater file)
     {"PortedCareer_LoadCas", kFiles}, // (round T3LOAD: the skater chosen and its career, saved)
+    {"PortedCareer_TryCheatString", kFiles}, // (round T3CHEATS: a code's script writes the career, saved)
+    {"PortedCareer_SetGoalBit", kFiles},
+    {"PortedCareer_SetLevelFlagBit", kFiles},
     {"PortedCareer_ResetAppearance", kProfile}, // (round T3LOAD2: the skater's appearance changed)
     {"PortedCareer_RandomizeAppearance", kProfile},
     {"PortedCareer_ApplyAppearance", kProfile},

@@ -99,4 +99,8 @@ void read_skater_bindings(script::Struct* top, uint32_t skater, script::Struct* 
 void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
                       int level_words_total, int global_words, script::Struct* out);
 
+// (round T3CHEATS) A goal's won state put in `goals` (goal_data's form) as a source game's career write sets it (THPS3's
+// SetGoal 0x004BAF60): beaten, its rewards counted given; a competition's better medal kept. True when it wasn't beaten.
+bool put_won_goal(script::Struct* goals, uint32_t goal, int medal);
+
 } // namespace career_import
