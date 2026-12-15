@@ -304,7 +304,8 @@ bool Playback::start(const void* source, uint32_t flags, audio::SoundOutput* out
     }
     video_stream_ = (*video)->index;
     if (program_stream_ && !program_stream_header(**video)) {
-        get_log("ffmpeg: %s - no frame size or rate", name);
+        get_log("ffmpeg: %s - no frame size, rate or frames (%ux%u, %u/%u frames per second, %u frames)", name, width,
+                height, frame_rate_, frame_rate_div_, frames);
         return false;
     }
     if (!open_decoder()) {
@@ -327,11 +328,11 @@ bool Playback::program_stream_header(const AVStream& video)
     width = static_cast<uint32_t>(std::max(video.codecpar->width, 0));
     height = static_cast<uint32_t>(std::max(video.codecpar->height, 0));
     const AVRational rate = video.avg_frame_rate.num > 0 ? video.avg_frame_rate : video.r_frame_rate;
-    if (width == 0 || height == 0 || rate.num <= 0 || rate.den <= 0) {
+    frame_rate_ = static_cast<uint32_t>(std::max(rate.num, 0));
+    frame_rate_div_ = static_cast<uint32_t>(std::max(rate.den, 0));
+    if (width == 0 || height == 0 || frame_rate_ == 0 || frame_rate_div_ == 0) {
         return false;
     }
-    frame_rate_ = static_cast<uint32_t>(rate.num);
-    frame_rate_div_ = static_cast<uint32_t>(rate.den);
     AVPacket* packet = api_->packet_alloc();
     if (!packet) {
         return false;

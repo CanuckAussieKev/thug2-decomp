@@ -564,7 +564,10 @@ bool play_movie(script::Struct* params, script::Context context)
     if (!params->fetch_text(0U, &name, 1)) {
         return false;
     }
-    if (skip_intro_movies() && (is_intro_movie(name) || from_start_up_script(context.script()))) {
+    // (round T3CHEATS3: the intro names are THUG2's movies - in a ported career a name is its game's own movie, played
+    // from its movies screen: THPS3's ATVI / NSlogo logos are rows there, not the start-up's intro)
+    const bool thug2_intro = media::movie_source().empty() && is_intro_movie(name);
+    if (skip_intro_movies() && (thug2_intro || from_start_up_script(context.script()))) {
         get_log("skipping intro movie %s (thug2-decomp.ini [features] skip_intro_movies)", name);
         return true;
     }

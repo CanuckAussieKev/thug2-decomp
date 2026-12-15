@@ -529,16 +529,16 @@ source. configure's flags:
 --cross-prefix=<i686|x86_64>-w64-mingw32- --cc=<i686|x86_64>-w64-mingw32-gcc-win32
 --enable-shared --disable-static --disable-everything --disable-autodetect --disable-programs --disable-doc
 --disable-network --disable-avdevice --disable-avfilter --disable-swresample --disable-x86asm --disable-debug
---enable-w32threads --enable-protocol=file --enable-demuxer=bink,mov,mpegps
---enable-decoder=bink,binkaudio_dct,binkaudio_rdft,h264,mpeg4,mpeg1video,mp2
+--enable-w32threads --enable-protocol=file --enable-demuxer=bink,mov,mpegps,mpegvideo
+--enable-decoder=bink,binkaudio_dct,binkaudio_rdft,h264,mpeg4,mpeg1video,mpeg2video,mp2
 --enable-parser=h264,mpeg4video,mpegvideo,mpegaudio --enable-muxer=mp4
 --enable-encoder=h264_nvenc,h264_mf,mpeg4 --enable-mediafoundation --enable-ffnvcodec --enable-nvenc
 --pkg-config=<a stand-in that answers for nv-codec-headers> --extra-ldflags=-static-libgcc
 ```
 
 Only the libraries libavutil, libavcodec, libavformat and libswscale (the frames' colours and sizes) are built, with the
-Bink demuxer and the Bink video and audio decoders (the movies), the MPEG program stream demuxer with the MPEG-1 video
-and MP2 audio decoders (a ported career's movies: THPS3's), and for a demo saved as a video the file protocol, the MP4
+Bink demuxer and the Bink video and audio decoders (the movies), the MPEG program stream and raw MPEG video demuxers with
+the MPEG-1 / MPEG-2 video and MP2 audio decoders (a ported career's movies: THPS3's), and for a demo saved as a video the file protocol, the MP4
 muxer and three encoders - NVIDIA's hardware H.264 (h264_nvenc, through nv-codec-headers, MIT - below), Windows' Media
 Foundation H.264 (h264_mf: the system's own encoder, nothing added) and FFmpeg's own MPEG-4 part 2 (mpeg4) - with the
 MP4 demuxer and the H.264 / MPEG-4 decoders to read a video back. `--enable-gpl` and `--enable-nonfree` are not used.
