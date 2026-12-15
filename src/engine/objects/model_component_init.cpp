@@ -193,6 +193,11 @@ void MeshInstanceModule::tick_frame()
         return; // (not active, or hidden)
     }
     get_draw_matrix(&matrix);
+    if (draw_scale_ != 1.0F) { // (NOT ORIGINAL, round T3CHEATS2: draw_scale_ - the rows scaled, as RenderModel's size)
+        for (size_t row = 0; row < 3; ++row) {
+            core::at(matrix.row, row) *= draw_scale_;
+        }
+    }
     gfx::Rig* skeleton = bone_rig_ ? skeleton_of(bone_rig_) : nullptr;
     bool ready = bone_rig_ != nullptr;
     if (anim_blender_ptr_) {

@@ -385,6 +385,11 @@ bool cfunc_reset(script::Struct* params, script::Context context);      // Porte
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
 bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
+// (round T3CHEATS2) PortedCareer_UnSetGoal name=<goal> - THPS3's UnSetGoal (its ResetLevelGoals): the goal unbeaten at
+// once - its won state and its saved state dropped, the goals beaten and the career's goal points counted down by what its
+// win counted (the career's per_goal; GoalManager::revoke_every_clear's three counts) - the level not loaded again; its
+// reward record kept (won again: not given twice). Nothing without a career; false when the goal wasn't beaten.
+bool cfunc_unset_goal(script::Struct* params, script::Context context);
 bool cfunc_can_import_save(script::Struct* params, script::Context context); // PortedCareer_CanImportSave
 bool cfunc_import_save(script::Struct* params, script::Context context);     // PortedCareer_ImportSave
 bool cfunc_goal_ever_won(script::Struct* params, script::Context context);     // PortedCareer_GoalEverWon

@@ -293,4 +293,25 @@ double scaled(objects::GameEntity* skater, uint32_t name)
     return fetch_float(name);
 }
 
+bool source_cheat_on(SourceCheat cheat)
+{
+    static constexpr std::array<uint32_t, 4> kNames = {
+        0x9BC667B5U, // CHEAT_SNOWBOARD
+        0xF80B91B5U, // CHEAT_GIANT
+        0x406E5A16U, // CHEAT_KID
+        0xCA459091U, // CHEAT_FIRST_PERSON
+    };
+    return career_cheats::cheat_on(core::at(kNames, static_cast<size_t>(cheat)));
+}
+
+float source_cheat_draw_scale()
+{
+    constexpr float kGiantScale = 2.0F; // (0x004A7930: the scale doubled)
+    constexpr float kKidScale = 0.3F;   // (0x0058EA30)
+    if (source_cheat_on(SourceCheat::kGiant)) {
+        return kGiantScale;
+    }
+    return source_cheat_on(SourceCheat::kKid) ? kKidScale : 1.0F;
+}
+
 } // namespace skater::career_physics

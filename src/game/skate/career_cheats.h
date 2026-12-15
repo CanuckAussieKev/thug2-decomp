@@ -49,6 +49,10 @@ struct CodeNumbers {
 // career with `cheats.flags` decides every cheat - one it lists as ported reads its career flag (`on`), any other reads
 // off (THUG2's cheat of that name is not the career's game's). False: no such career - THUG2's flags decide.
 [[nodiscard]] bool career_decides(uint32_t cheat, bool* on);
+// (round T3CHEATS2) Whether the active career's own cheat `cheat` is on: career_decides and its flag set. False without
+// such a career - for the effects THUG2's engine never had (THPS3's CHEAT_SNOWBOARD, CHEAT_GIANT, CHEAT_KID,
+// CHEAT_FIRST_PERSON: rider_cheats.h).
+[[nodiscard]] bool cheat_on(uint32_t cheat);
 // The same for a global flag number THUG2's scripts and engine test (RiderStoryProgress::get_global_flag): a flag that is
 // THUG2's number of one of the career's cheat names (its global's value). False: not one of them, or no such career.
 [[nodiscard]] bool career_decides_flag(int flag, bool* on);

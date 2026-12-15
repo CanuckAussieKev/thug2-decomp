@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "base/core/checksums.h"
 #include "base/maths/mat4.h"
 #include "base/core/enum_ops.h"
 #include "base/maths/rotation_blend.h"
@@ -155,6 +156,14 @@ void SkaterPhysicsModule::turn_on_ground()
             rate = held < kSlowTurnHeldMs ? static_cast<double>(held) * full * kSlowGroundTurnRate : full;
         }
     }
+    // NOT ORIGINAL (round T3CHEATS2): THPS3's snowboard cheat (career_physics.h SourceCheat - 0x0049C130): the rate times
+    // Snowboard_turn_multiplier, the board turned and the velocity left as it was (it slides round to the facing:
+    // get_along_facing)
+    static const uint32_t kSnowboardTurn = checksums::hash_from_text("Snowboard_turn_multiplier");
+    const bool snowboard = skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kSnowboard);
+    if (snowboard) {
+        rate = static_cast<double>(static_cast<float>(skater::career_physics::fetch_float(kSnowboardTurn) * rate));
+    }
     if (rate == 0.0) {
         return;
     }
@@ -167,7 +176,7 @@ void SkaterPhysicsModule::turn_on_ground()
         }
         const double product = static_cast<double>(rate_kept) * frame_.length; // (exact: two floats)
         last_spin_backside_ = rate_kept > 0.0F ? 1 : 0;
-        if (lock_velocity_ == 0U) {
+        if (lock_velocity_ == 0U && !snowboard) {
             turn_velocity(entity()->vel(), product);
         }
         turn_matrices(static_cast<float>(product));
@@ -176,7 +185,7 @@ void SkaterPhysicsModule::turn_on_ground()
     const double step = rate * frame_.length;
     auto angle = static_cast<float>(step);
     last_spin_backside_ = step > 0.0 ? 1 : 0;
-    if (lock_velocity_ == 0U) {
+    if (lock_velocity_ == 0U && !snowboard) {
         turn_velocity(entity()->vel(), angle);
     }
     turn_matrices(angle);

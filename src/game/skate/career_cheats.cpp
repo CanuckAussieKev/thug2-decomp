@@ -157,6 +157,12 @@ bool career_decides(uint32_t cheat, bool* on)
     return true;
 }
 
+bool cheat_on(uint32_t cheat)
+{
+    bool on = false;
+    return career_decides(cheat, &on) && on;
+}
+
 bool career_decides_flag(int flag, bool* on)
 {
     script::Struct* cheats = cheats_of(ported_career::active_entry());

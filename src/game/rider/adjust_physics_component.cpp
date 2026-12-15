@@ -14,6 +14,7 @@
 #include "engine/objects/movable_contact.h"
 #include "game/rider/walk_hang.h"
 #include "engine/sys/game_clock.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "engine/objects/control_pad.h"
 #include "engine/objects/entity.h"
@@ -79,6 +80,11 @@ void RiderPhysicsTweaks::tick_frame()
     }
     keep_above_ground();
     entity()->old_pos() = entity()->at_point();
+    // NOT ORIGINAL (round T3CHEATS2): the skater drawn at its game's size cheats' scale (career_physics.h - THPS3.exe
+    // 0x004A7930, each frame)
+    if (mesh_instance_ != nullptr) {
+        mesh_instance_->set_draw_scale(skater::career_physics::source_cheat_draw_scale());
+    }
 }
 
 // 0x004F8AA0

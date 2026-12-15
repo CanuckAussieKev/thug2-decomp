@@ -290,6 +290,19 @@ void SkaterPhysicsModule::get_along_facing(maths::Vec4* velocity)
     if (!(length > kBarelyMoving)) {
         return;
     }
+    // NOT ORIGINAL (round T3CHEATS2): THPS3's snowboard cheat (career_physics.h SourceCheat - 0x0049E5E0): the velocity
+    // drawn toward its part along the facing by 1 - SnowBoard_Friction a frame, not put along it - the board slides
+    if (skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kSnowboard)) {
+        static const uint32_t kSnowboardFriction = checksums::hash_from_text("SnowBoard_Friction");
+        const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
+        const float along = maths::dot_vec(*velocity, facing);
+        const maths::Vec4 projected = along * facing;
+        const double keep = 1.0 - static_cast<double>(skater::career_physics::fetch_float(kSnowboardFriction));
+        velocity->x = static_cast<float>((static_cast<double>(velocity->x) - projected.x) * keep + projected.x);
+        velocity->y = static_cast<float>((static_cast<double>(velocity->y) - projected.y) * keep + projected.y);
+        velocity->z = static_cast<float>((static_cast<double>(velocity->z) - projected.z) * keep + projected.z);
+        return;
+    }
     const double inverse = 1.0 / length;
     velocity->x = static_cast<float>(inverse * velocity->x);
     velocity->y = static_cast<float>(inverse * velocity->y);
@@ -379,7 +392,10 @@ void SkaterPhysicsModule::turn_round_if_backwards()
     if (!(along < 0.0)) {
         return;
     }
-    const double least = tuning_float_lookup(kBackwardsSpeed, object);
+    // (NOT ORIGINAL, round T3CHEATS2: THPS3's snowboard cheat turned round only above 500 - 0x0049D740)
+    const double least = skater::career_physics::source_cheat_on(skater::career_physics::SourceCheat::kSnowboard)
+                             ? static_cast<double>(skater::career_physics::kSnowboardFlipSpeed)
+                             : tuning_float_lookup(kBackwardsSpeed, object);
     if (!(least * least < length_sqr_unrounded(v))) {
         return;
     }

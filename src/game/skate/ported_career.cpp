@@ -2513,6 +2513,42 @@ bool cfunc_reset_level_goals(script::Struct* /*params*/, script::Context /*conte
     return true;
 }
 
+bool cfunc_unset_goal(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kPerGoal = name_hash("per_goal");
+    State& s = state();
+    uint32_t id = 0;
+    params->read_hash_value(kName, &id, 0);
+    if (s.career == 0U || id == 0U) {
+        return false;
+    }
+    goals::GoalManager* manager = goals::get_objective_board();
+    bool beaten = false;
+    if (goals::Objective* goal = manager->get_goal(id, 0)) {
+        beaten = goal->un_beat();
+    }
+    script::Struct* saved = nullptr;
+    int was = 0;
+    if (manager->goal_data()->read_sub_struct(id, &saved, 0) && saved != nullptr &&
+        saved->fetch_int_value(kHasBeaten, &was, 0) && was != 0) {
+        beaten = true;
+    }
+    manager->goal_data()->erase_module(id);
+    if (beaten) {
+        int per_goal = 0;
+        if (script::Struct* entry = career_entry(s.career)) {
+            entry->fetch_int_value(kPerGoal, &per_goal, 0);
+        }
+        --manager->goals_beaten();
+        manager->objective_score() -= per_goal;
+        manager->total_goal_points() -= per_goal;
+        write_file();
+        modules::career_hud::refresh();
+    }
+    get_log("ported career %08x: goal %08x unset%s", s.career, id, beaten ? "" : " - it wasn't beaten");
+    return beaten;
+}
+
 // (round C4CASH) The career's money: THPS4's goals pay it (goal_give_rewards - the engine's reward struct carries `cash`
 // from a goal's reward_cash) and its cash icons (the level's pick-ups). Added once and saved at once; the overlay's
 // ported_career_show_cash then redraws the HUD's cash.
@@ -3622,6 +3658,7 @@ void register_script_functions()
         {.name = "PortedCareer_CanImportSave", .function = &cfunc_can_import_save}, // (round SAVEIMPORT)
         {.name = "PortedCareer_ImportSave", .function = &cfunc_import_save},
         {.name = "PortedCareer_ResetLevelGoals", .function = &cfunc_reset_level_goals},
+        {.name = "PortedCareer_UnSetGoal", .function = &cfunc_unset_goal},
         {.name = "PortedCareer_GoalEverWon", .function = &cfunc_goal_ever_won},
         {.name = "PortedCareer_CanReplayGoals", .function = &cfunc_can_replay_goals}, // (round C4REPLAY)
         {.name = "PortedCareer_CanReplayGoal", .function = &cfunc_can_replay_goal},
