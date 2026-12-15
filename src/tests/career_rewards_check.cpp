@@ -110,6 +110,11 @@ void progress()
     expect(career_rewards::ever_won(record, kGoal, true), "beaten now: counted");
     record.win(kGoal, career_rewards::kNoMedal);
     expect(career_rewards::ever_won(record, kGoal, false), "reset (unbeaten now) but rewarded: still counted");
+    // (round CAREERSHOP4) its game's own unset (THPS3's UnSetGoal): never won - not counted, rewarded on its next win
+    expect(record.forget(kGoal), "unset: it was in the record");
+    expect(!career_rewards::ever_won(record, kGoal, false), "unset by its game: not counted");
+    expect(!record.forget(kGoal), "unset again: nothing to forget");
+    expect(record.win(kGoal, career_rewards::kNoMedal).rewarded, "unset, won again: rewarded again");
 }
 
 } // namespace

@@ -1,9 +1,10 @@
-// NOT ORIGINAL - the ported careers' engine state (game/skate/ported_career.h).
+﻿// NOT ORIGINAL - the ported careers' engine state (game/skate/ported_career.h).
 
 #include "game/skate/ported_career.h"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #include "engine/audio/music_player.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/file/data_overlay.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_texture.h"
 #include "engine/gfx/texture_dict.h"
@@ -42,6 +44,7 @@
 #include "engine/script/qb.h"
 #include "engine/script/struct_buffer.h"
 #include "engine/ui/model_widget.h"
+#include "engine/ui/sprite_element.h"
 #include <gsl/pointers>
 #include "game/goals/goal_manager.h"
 #include "game/goals/objective.h"
@@ -1004,25 +1007,23 @@ const char* picture_param(script::Struct* params)
     return name;
 }
 
-bool cfunc_load_picture(script::Struct* params, script::Context /*context*/)
+// The career's pictures folder (its entry's `pictures`), null when it has none.
+const char* pictures_folder()
 {
     static const uint32_t kPictures = name_hash("pictures");
-    const char* name = picture_param(params);
-    if (name == nullptr) {
-        return false;
-    }
-    render::TextureSet* dictionary = render::engine_parts().game_texture_dict();
-    const uint32_t key = name_hash(name);
-    if (dictionary->fetch_skin(key) != nullptr) {
-        return true;
-    }
-    const State& s = state();
-    script::Struct* entry = career_entry(s.career);
+    script::Struct* entry = career_entry(state().career);
     const char* folder = nullptr;
-    if (entry == nullptr || !entry->fetch_text(kPictures, &folder, 0) || folder == nullptr) {
-        get_log("ported career %08x: ERROR - the career has no pictures of its own: %s not loaded", s.career, name);
-        return false;
+    if (entry == nullptr || !entry->fetch_text(kPictures, &folder, 0) || folder == nullptr || *folder == '\0') {
+        return nullptr;
     }
+    return folder;
+}
+
+// The career's picture `name` loaded (images\<folder>\<name>) and kept with the pictures this file loaded; null when
+// there is no such file.
+render::BitmapTexture* load_career_picture(const char* folder, const char* name)
+{
+    render::TextureSet* dictionary = render::engine_parts().game_texture_dict();
     const std::string file = text::format("%s/%s", folder, name);
     render::BitmapTexture* texture = dictionary->ingest_skin(file.c_str(), 1U, 1U, false);
     if (texture != nullptr && render::texels_across(texture) == 0U) { // (no such file: the texture made empty)
@@ -1030,11 +1031,76 @@ bool cfunc_load_picture(script::Struct* params, script::Context /*context*/)
         texture = nullptr;
     }
     if (texture == nullptr) {
-        get_log("ported career %08x: ERROR - no picture images\\%s - not loaded", s.career, file.c_str());
+        get_log("ported career %08x: ERROR - no picture images\\%s - not loaded", state().career, file.c_str());
+        return nullptr;
+    }
+    loaded_pictures().push_back({.key = name_hash(name), .texture = texture});
+    return texture;
+}
+
+bool cfunc_load_picture(script::Struct* params, script::Context /*context*/)
+{
+    const char* name = picture_param(params);
+    if (name == nullptr) {
         return false;
     }
-    loaded_pictures().push_back({.key = key, .texture = texture});
-    return true;
+    if (render::engine_parts().game_texture_dict()->fetch_skin(name_hash(name)) != nullptr) {
+        return true;
+    }
+    const char* folder = pictures_folder();
+    if (folder == nullptr) {
+        get_log("ported career %08x: ERROR - the career has no pictures of its own: %s not loaded", state().career, name);
+        return false;
+    }
+    return load_career_picture(folder, name) != nullptr;
+}
+
+// (round CAREERSHOP3) A picture a screen element names that isn't loaded, while a career with pictures of its own runs:
+// the career's picture of that name, loaded now - as its game's PC found every screen picture by name (THPS4: a sprite's
+// `texture=grungeframe_top` drew data\images\PanelSprites\SkateSprites\grungeframe_topimg.dat; AddTextureToVram a stub).
+// The career's Create-a-Skater and shop pages named THPS4's frames and icons (grungeframe_top / _mid / _bot, PA_Mode,
+// goal_right) that no AddTextureToVram of theirs loaded - drawn as nothing, logged. Its folder's names are read once
+// (the overlay's images\<folder>\<name>.img.xbx, make_menu_level's copies of every picture of the game - writeCareerPictures)
+// to know the name of a checksum. Loaded until the career ends, as PortedCareer_LoadTexture's.
+void* supply_career_picture(uint32_t key)
+{
+    const char* folder = pictures_folder();
+    if (folder == nullptr) {
+        return nullptr;
+    }
+    struct Index {
+        std::string folder;
+        std::map<uint32_t, std::string> names;
+    };
+    static core::NoDestroy<Index> index;
+    Index& at = index.get();
+    if (at.folder != folder) {
+        at.folder = folder;
+        at.names.clear();
+        struct Names final : fs::FoundVisitor {
+            std::map<uint32_t, std::string>* names = nullptr;
+            bool found(const fs::Found& file) override
+            {
+                constexpr std::string_view kSuffix = ".img.xbx";
+                std::string base = file.name;
+                std::string lower = base;
+                std::ranges::transform(lower, lower.begin(),
+                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (!file.folder && lower.size() > kSuffix.size() && lower.ends_with(kSuffix)) {
+                    base.resize(base.size() - kSuffix.size());
+                    names->emplace(name_hash(base.c_str()), base);
+                }
+                return true;
+            }
+        } visitor;
+        visitor.names = &at.names;
+        const std::string pattern =
+            text::format("%s\\images\\%s\\*.img.xbx", frontend::data_overlay::get_folder().c_str(), folder);
+        fs::disk().list(pattern.c_str(), visitor);
+        get_log("ported career %08x: its screens' pictures by name - %zu in images\\%s", state().career, at.names.size(), folder);
+    }
+    const auto found = at.names.find(key);
+    return found == at.names.end() ? nullptr : load_career_picture(folder, found->second.c_str());
 }
 
 void unload_picture(render::TextureSet* dictionary, const LoadedPicture& picture)
@@ -2557,6 +2623,14 @@ bool cfunc_unset_goal(script::Struct* params, script::Context /*context*/)
         beaten = true;
     }
     manager->goal_data()->erase_module(id);
+    // (round CAREERSHOP4) Its game's unset makes the goal not won in the career - its game kept one state per goal, which
+    // its level list and its run's end screen both read (THPS3's level menu and its end-of-run goals list): the reward
+    // record forgets it too, or the level list (ever_won) kept counting a goal the run's end screen showed open
+    // (Foundry 9/9 there, 0/9 at the run's end after THPS3's Reset Level Goals). Won again, it pays again, as in its game.
+    const bool rewarded = s.rewards.forget(id);
+    if (rewarded && !beaten) {
+        write_file();
+    }
     if (beaten) {
         int per_goal = 0;
         if (script::Struct* entry = career_entry(s.career)) {
@@ -2568,7 +2642,8 @@ bool cfunc_unset_goal(script::Struct* params, script::Context /*context*/)
         write_file();
         modules::career_hud::refresh();
     }
-    get_log("ported career %08x: goal %08x unset%s", s.career, id, beaten ? "" : " - it wasn't beaten");
+    get_log("ported career %08x: goal %08x unset%s%s", s.career, id, beaten ? "" : " - it wasn't beaten",
+            rewarded ? ", its rewards to be given again" : "");
     return beaten;
 }
 
@@ -3750,6 +3825,7 @@ void register_script_functions()
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)
+    frontend::set_missing_texture_supplier(&supply_career_picture); // (round CAREERSHOP3)
 }
 
 } // namespace ported_career
