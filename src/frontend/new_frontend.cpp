@@ -2280,7 +2280,8 @@ void update_style(float dt)
     static int s_opens = -1;
     const int opens = menu_mirror().mirror_.opens() + menu_state().opens();
     if (ours && s_opens >= 0 && opens != s_opens) {
-        style::play_open();
+        const bool pause = menu_mirror().mirror_.get_up() && menu_mirror().mirror_.get_shown().kind == mirror::Kind::kFreeze;
+        style::play_open(pause);
     }
     s_opens = opens;
 }

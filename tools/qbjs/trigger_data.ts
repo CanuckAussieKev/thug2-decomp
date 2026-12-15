@@ -148,6 +148,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_SetFlag",
     "PortedCareer_UnSetFlag",
     "PortedCareer_UnloadTexture",
+    "PortedCareer_ViewGoalsLists",
     "StatsInCareer",
     "TeleportSkaterStanding",
     "ThawBmx_Available",

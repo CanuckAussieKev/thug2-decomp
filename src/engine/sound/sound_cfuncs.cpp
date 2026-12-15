@@ -126,6 +126,9 @@ bool cfunc_play_sound(Struct* params, Context /*context*/)
         // NOT ORIGINAL - a menu cue voiced by the front end's skin (menu_voice.h): its sound, volume and pitch
         sound::VoicedSound voiced{.sound = sound, .volume = 100.0F, .pitch = pitch};
         voice(&voiced);
+        if (voiced.silent) {
+            return true;
+        }
         if (voiced.sound != sound) {
             if (voiced.absolute) {
                 left = right = 100.0F;

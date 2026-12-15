@@ -42,6 +42,14 @@ constexpr const char* kCueRefuse = "GUI_Buzzer01"; // (generic_menu_buzzer_sound
 constexpr const char* kBoardClack = "SK6_BoardGrab01";
 constexpr const char* kBoardScrape = "SK6_BoardScrapeLong02_11";
 constexpr const char* kFlyIn = "SK6_Menu_Fly_In";
+// (round T4GOALS3) THUG2's pause menu opening: build_pause_menu_parts plays the fly-in at pitch 103, finish_themed_sub_menu
+// DE_PauseFlyIn at pitch 160 (thememenu.qb) - the plays of those cues at those pitches are the pause's opening, nothing
+// else of THUG2's plays them so (its skater's DE_PauseFlyIn plays are at 180 / 200).
+struct PauseCue {
+    const char* cue;
+    float pitch;
+};
+constexpr std::array<PauseCue, 2> kPauseOpenCues = {{{.cue = kFlyIn, .pitch = 103.0F}, {.cue = "DE_PauseFlyIn", .pitch = 160.0F}}};
 
 // The house's voice: a choice is the board's clack, Back a short scrape (pitched up: shorter), the selection moving
 // the game's own tick; a screen comes in with the menus' fly-in, quiet. A ported career's source game's own menu sounds
@@ -156,6 +164,7 @@ struct StyleState {
     std::array<CareerVoice, kCareerVoices> career_voices{};
     int career_voice_count = 0;
     CareerVoice career_open{};
+    CareerVoice career_pause_open{}; // (round T4GOALS3: its game's pause menu opening, D-98)
     std::array<std::string, 2> career_fonts; // display, body
     std::array<float, 2> career_font_scales{}; // (round FONT2: the largest its game drew each with; 0 not given)
     float career_font_lines = 0.0F;            // (the source game's screen height those are on)
@@ -181,6 +190,17 @@ float unit_hash(uint32_t value)
 
 void voice_menu_sound(sound::VoicedSound* voiced)
 {
+    // (round T4GOALS3, port decision D-98) A career whose game opened its pause menu with a sound of its own: THUG2's
+    // pause opening cues are silent - the career's is played as the pause comes up (play_open). They are played while
+    // the pause is still being built (the voice not on yet), so this comes first.
+    if (style_state().career_pause_open.sound != 0U) {
+        for (const PauseCue& cue : kPauseOpenCues) {
+            if (checksums::hash_from_text(cue.cue) == voiced->sound && std::fabs(cue.pitch - voiced->pitch) < 0.5F) {
+                voiced->silent = true;
+                return;
+            }
+        }
+    }
     if (!style_state().voice_on) {
         return;
     }
@@ -248,6 +268,7 @@ void read_career_parts(StyleState& state, script::Struct* entry)
 {
     state.career_voice_count = 0;
     state.career_open = {};
+    state.career_pause_open = {};
     state.career_fonts = {};
     state.career_font_scales = {};
     state.career_font_lines = 0.0F;
@@ -317,8 +338,10 @@ void read_career_parts(StyleState& state, script::Struct* entry)
         }
     }
     read_role("open", &state.career_open);
-    get_log("new front end: the career's own menu sounds (%d cues%s) and fonts (%s / %s)", state.career_voice_count,
+    read_role("pause_open", &state.career_pause_open);
+    get_log("new front end: the career's own menu sounds (%d cues%s%s) and fonts (%s / %s)", state.career_voice_count,
             state.career_open.sound != 0U ? ", an open sound" : "",
+            state.career_pause_open.sound != 0U ? ", a pause opening sound" : "",
             core::at(state.career_fonts, 0).empty() ? "-" : core::at(state.career_fonts, 0).c_str(),
             core::at(state.career_fonts, 1).empty() ? "-" : core::at(state.career_fonts, 1).c_str());
 }
@@ -406,9 +429,10 @@ void install_voice() { sound::set_menu_voice(&voice_menu_sound); }
 
 void set_voice_on(bool on) { style_state().voice_on = on; }
 
-void play_open()
+void play_open(bool pause)
 {
-    const CareerVoice& career = style_state().career_open;
+    const CareerVoice& career = pause && style_state().career_pause_open.sound != 0U ? style_state().career_pause_open
+                                                                                     : style_state().career_open;
     if (career.sound != 0U) {
         script::Struct params;
         params.put_name_key(checksums::Name{0U}, career.sound);

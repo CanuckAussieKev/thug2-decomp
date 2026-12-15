@@ -195,6 +195,7 @@ void open_goal_tiers(bool initialize);
 // GoalManager_MarkProSpecificChallengeBeaten: the skater's own tier goal won, kept in the file's skater_marks).
 bool cfunc_open_goal_tier(script::Struct* params, script::Context context);
 bool cfunc_goal_tier_open(script::Struct* params, script::Context context);
+bool cfunc_view_goals_lists(script::Struct* params, script::Context context); // PortedCareer_ViewGoalsLists (round T4GOALS3)
 bool cfunc_mark_skater_won(script::Struct* params, script::Context context);
 
 // (round PERSKATER) Careers kept per skater, as their source games kept them - the career entry's `per_skater`
