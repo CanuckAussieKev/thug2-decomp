@@ -409,6 +409,16 @@ enum class EngineDifference : uint8_t {
     // snap (THUG2's and THPS4's alike) lifted it straight up and the next snap, along the up, took it back a little up
     // the slope - one float step a frame; ours met the ground 0.001 lower off to the side and stayed put.
     kFrameEndFeelerPlumb,
+    // (round PHYS27) The stance friction (crouched / standing, the speed cap's heavy friction) and the rolling friction
+    // worked as THUG2's (0x004FE1F0, 0x004FE730) but in doubles, with the speed's square root taken as floats and the
+    // velocity's w set to 0 (core_physics_ground.cpp). THPS4.exe's own stance friction 0x004BB200 scales the velocity by
+    // its y over its length (the x87 value left on top at 0x004BB295 / 0x004BB309 is y, not the squared length): no
+    // friction on the flat - PartyMod for THPS4 ("Fixed broken skater friction when autokick was enabled", on unless
+    // DisablePhysicsFixes) puts its own C++ functions in at both calls (0x004C0131, 0x004C0138), compiled to SSE2
+    // doubles. THPS4 as played and recorded is THPS4 with PartyMod. Seen at t4c_goal9's 1914 (rolling on the flat): the
+    // 24-bit roundings left vel.z one float step off, which TurnToFaceVelocity and two landings carried into the facing
+    // and the wall bounce at 2139 (an acos of a dot product near -1) turned into 3.5% more turn.
+    kFrictionInDoubles,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

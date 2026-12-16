@@ -643,6 +643,9 @@ public:
     // 0x004FE1F0: the velocity slowed by `friction` (its squared length x the frame x friction x 60, rounded to a
     // float, against the squared length): to rest when that's more than there is; nothing when barely moving.
     void apply_friction(float friction);
+    // NOT ORIGINAL (round PHYS27): apply_friction / apply_wheel_drag in doubles (career_physics.h kFrictionInDoubles).
+    void apply_friction_in_doubles(float friction);
+    void apply_wheel_drag_in_doubles();
     // 0x004FE320: whether to brake: not auto-kicking nor holding pad +0x180 while slower than 50; or holding +0x40
     // with brakes allowed (+0x311) - slower than 50, neither +0x60 nor +0x80 held, or moving against the facing.
     bool should_brake();
