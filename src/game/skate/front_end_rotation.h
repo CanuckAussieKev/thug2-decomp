@@ -16,7 +16,13 @@
 // THPS3's career menu (MainMenuToPlayer1CamAnim) turns the rotation on - "Rotate Skater" in its helper line -, its board
 // shop's walk to the counter (MoveToCounter), level select and trick menus off. Only a ported career's scripts call
 // these (the pipeline's career_tricks.ts CAREER_ENGINE_COMMANDS keeps their calls); here the front end is a career's
-// front-end level (ported_career::is_front_end_level).
+// front-end level (ported_career::is_front_end_level) whose career entry has front_end_rotation=1 (round SHOPCAM4).
+// THPS4's SkaterInit (tricks.qb) calls EnableSkaterRotation too, and THPS4.exe has the same per-frame facing (0x004F7BB0,
+// the switch the skate module's +0x519, the base heading its +0x520[i] from the "Player%d" restart, 0x004F8760) - but
+// it writes the skater object's matrix (+0x554), which the skater's physics update sets from its own each frame
+// (0x004C9F71): THPS4 never drew it. Its shop skater faces the way Obj_MoveToNode ... Orient puts him (its skater
+// select's TRG_SS_SkaterChoosing, towards the camera), turned by L1 / R1 (the skater's Rotate, 0x004C5970). The
+// pipeline records which source game drew it (career_front_end.ts FRONT_END_ROTATION_DRAWN).
 namespace ported_career::front_end_rotation {
 
 // Once a frame, with the first controller's held buttons (FrontEnd::input_logic).

@@ -63,10 +63,19 @@ void face(objects::Rider* skater, float angle)
     skater->display_matrix() = skater->basis_frame();
 }
 
+// In the front end of a career whose source game drew the skater this rotation faces - its entry's front_end_rotation
+// (the pipeline's career_front_end.ts FRONT_END_ROTATION_DRAWN: THPS3's did; THPS4's faced a matrix its physics
+// overwrote each frame).
 bool in_front_end()
 {
     modules::Skate* skate = modules::Skate::sole();
-    return skate != nullptr && is_front_end_level(skate->level());
+    if (skate == nullptr || !is_front_end_level(skate->level())) {
+        return false;
+    }
+    script::Struct* entry = shown_entry();
+    int drawn = 0;
+    return entry != nullptr && entry->fetch_int_value(checksums::hash_from_text("front_end_rotation"), &drawn, 0) &&
+           drawn != 0;
 }
 
 bool cfunc_enable(script::Struct* /*params*/, script::Context /*context*/)

@@ -118,6 +118,12 @@ struct Extras {
         float amount = 0.0F;
     };
     Spot skater_spot_;
+    // (round SHOPCAM) The side of the view the first player's skater stands on (front_end_models.h home_skater_side:
+    // -1 left, 1 right, 0 not known) - the skater select's panel on the other side.
+    int skater_side_ = 0;
+    // (round SHOPCAM3, D-116) The side the screen's focus stands on (front_end_models.h focus_side: the object a career's
+    // scripts named - THPS4's level select's taxi sign -, else the skater): the career level list keeps it clear.
+    int focus_side_ = 0;
 };
 
 // The whole window: the screen the menu shows, the wipe and the launch over it. `hits` gets what the mouse can point

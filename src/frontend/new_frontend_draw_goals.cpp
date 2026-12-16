@@ -42,6 +42,9 @@ constexpr float kNewChipPadX = 6.0F;
 constexpr float kNewChipPadY = 3.0F;
 constexpr float kSideLeft = 820.0F;
 constexpr float kSideRight = 1232.0F;
+// (round SHOPCAM3, D-116) the side column under the list when the screen's focus is on the right
+constexpr float kStackedListBottom = 372.0F; // the list ends here
+constexpr float kStackedNotesSplit = 380.0F; // the notes' two columns: kColumnLeft .. this - 16, this + 16 .. kListRight
 constexpr float kCountSize = 76.0F;   // (round CAREERUI2: was 96 - the big count a little smaller)
 constexpr float kCountOfSize = 48.0F; // (the "/171 DONE" beside it, as it was)
 constexpr float kCountLineHeight = 0.95F;
@@ -363,6 +366,14 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
 {
     const mirror::View& v = tracker.get_shown();
     const TickCycle& f = *ctx.f;
+    // (round SHOPCAM3, D-116) The screen's focus on the right (THPS4's level select frames the focused level's taxi sign
+    // right of centre - Extras::focus_side_): the right kept clear - the side column under the list, on its panel: the
+    // notes under the list in two columns (the skater and the row's; the career's), the figures at the foot over the
+    // hints; no big count (the header carries it), no name block.
+    const bool stacked = v.goals_career_ && ctx.extras != nullptr && ctx.extras->focus_side_ > 0;
+    const float list_bottom = stacked ? kStackedListBottom : kListBottom;
+    const float side_left = stacked ? kColumnLeft : kSideLeft;
+    const float side_right = stacked ? kListRight : kSideRight;
     ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height),
                           v.over_game_ ? get_col(kGround, kPauseGroundDim) : get_col(kGround));
     ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(f.get_x(kPanelRight), window_height),
@@ -400,8 +411,8 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     const auto draw_lane = [&](int from, int to, float top_y, const Lane& lane, float* scroll_at) {
         const int count = to - from;
         const float row_h =
-            std::clamp((kListBottom - top_y) / static_cast<float>(std::max(count, 1)), kRowMin, kRowMax);
-        const int fit = std::max(1, static_cast<int>((kListBottom - top_y) / row_h));
+            std::clamp((list_bottom - top_y) / static_cast<float>(std::max(count, 1)), kRowMin, kRowMax);
+        const int fit = std::max(1, static_cast<int>((list_bottom - top_y) / row_h));
         float first = scroll_at ? *scroll_at : 0.0F;
         if (v.selected >= from && v.selected < to) {
             const auto at = static_cast<float>(v.selected - from);
@@ -412,18 +423,18 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
             *scroll_at = first;
         }
         ctx.dl->PushClipRect(ImVec2(f.get_x(lane.left), f.get_y(top_y - kListClipAbove)),
-                             ImVec2(f.get_x(lane.right + (kPanelRight - kListRight)), f.get_y(kListBottom + kListClipBelow)),
+                             ImVec2(f.get_x(lane.right + (kPanelRight - kListRight)), f.get_y(list_bottom + kListClipBelow)),
                              true);
         for (int i = from; i < to; ++i) {
             const float top = top_y + ((static_cast<float>(i - from) - first) * row_h);
-            if (top < top_y - row_h || top > kListBottom) {
+            if (top < top_y - row_h || top > list_bottom) {
                 continue;
             }
             const mirror::Row& row = core::at(v.rows, i);
             const float selected = i == v.selected ? std::max(tracker.row_amount(i), 0.35F) : tracker.row_amount(i);
             const bool marked = !(v.goals_progress_ && row.goal == mirror::GoalMark::kNone) && !row.heading;
             goal_row(ctx, row, marked, top, row_h, v.selected >= 0 ? selected : 0.0F, lane);
-            if (row.index >= 0 && row.focusable && top >= top_y - 1.0F && top + row_h <= kListBottom + 1.0F) {
+            if (row.index >= 0 && row.focusable && top >= top_y - 1.0F && top + row_h <= list_bottom + 1.0F) {
                 ctx.get_hit(Hit::Kind::kItem, i, lane.left, top, lane.right, top + row_h);
             }
         }
@@ -469,14 +480,14 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         hints.emplace_back(text_tools::kHintBack);
     }
     std::vector<std::pair<float, float>> spans;
-    float bottom = get_hints(ctx, hints, {.left = kSideLeft, .right = kSideRight}, kHintsBottom, &spans) - kCountGap;
+    float bottom = get_hints(ctx, hints, {.left = side_left, .right = side_right}, kHintsBottom, &spans) - kCountGap;
     if (v.goals_end_run_ && !spans.empty()) {
         ctx.get_hit(Hit::Kind::kBack, 0, spans.front().first - 8.0F, kHintsBottom - 24.0F, spans.front().second + 8.0F,
                     kHintsBottom + 4.0F);
     }
 
     // The right: the count over its bar, the level's name, the kicker.
-    if (v.goals_total_ > 0 && !v.goals_uncounted_) {
+    if (v.goals_total_ > 0 && !v.goals_uncounted_ && !stacked) {
         const float bar_top = bottom - kProgressHeight;
         const float share = static_cast<float>(v.goals_won_) / static_cast<float>(v.goals_total_);
         ctx.dl->AddRectFilled(ImVec2(f.get_x(kSideLeft), f.get_y(bar_top)),
@@ -511,7 +522,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
         // A career's figures (PRO PTS, CASH): each a small label over its value, side by side over the count.
         bottom -= kCountGap * kHalf;
         const float value_top = bottom - (kFigureSize * kCountLineHeight);
-        float left = kSideLeft;
+        float left = side_left;
         for (const auto& [label, value] : v.career_figures_) {
             Style big;
             big.face = Face::kDisplay;
@@ -535,11 +546,11 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     // (round CAREERUI2) A ported career's own screens - its level list, its GAME PROGRESS (goals_progress_) - are
     // titled with the career's name: the header says which screen, the career is the one being played - no name block
     // (kicker and name) on the right; the notes go down to the figures.
-    const bool name_block = !v.goals_progress_;
+    const bool name_block = !v.goals_progress_ && !stacked;
     float name_top = bottom + kKickerGap + 44.0F;
     if (name_block) {
         const float name_size = has_notes ? kLevelNameSize * kNotesNameScale : kLevelNameSize;
-        name_top = big_name(ctx, v.title, name_size, {.left = kSideLeft, .right = kSideRight}, bottom,
+        name_top = big_name(ctx, v.title, name_size, {.left = side_left, .right = side_right}, bottom,
                             {.amount = 0.0F, .colour = accent()});
     }
     if (has_notes) {
@@ -548,8 +559,19 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
             notes = core::at(v.rows, v.selected).notes;
         }
         notes.insert(notes.end(), v.career_notes_.begin(), v.career_notes_.end());
-        career_notes(ctx, v.career_skater_, notes, {.left = kSideLeft, .right = kSideRight},
-                     {.x = rule + kNotesTop, .y = name_top - kKickerGap - 44.0F});
+        if (stacked) {
+            const maths::Vec2 span{.x = list_bottom + kNotesTop, .y = bottom};
+            std::vector<mirror::Note> row_notes;
+            if (v.selected >= 0) {
+                row_notes = core::at(v.rows, v.selected).notes;
+            }
+            career_notes(ctx, v.career_skater_, row_notes, {.left = kColumnLeft, .right = kStackedNotesSplit - 16.0F},
+                         span);
+            career_notes(ctx, "", v.career_notes_, {.left = kStackedNotesSplit + 16.0F, .right = kListRight}, span);
+        } else {
+            career_notes(ctx, v.career_skater_, notes, {.left = side_left, .right = side_right},
+                         {.x = rule + kNotesTop, .y = name_top - kKickerGap - 44.0F});
+        }
     }
     if (!name_block) {
         return;
@@ -560,7 +582,7 @@ void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, 
     if (v.goals_end_run_) {
         kicker += std::string(" \xE2\x80\x94 ") + text_tools::kGoalsEndRun;
     }
-    get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = accent()});
+    get_kicker(ctx, kicker, {.x = side_left, .y = name_top - kKickerGap}, {.colour = accent()});
 }
 
 
