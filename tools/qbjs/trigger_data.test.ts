@@ -12,6 +12,7 @@ import { randomChoice } from "./random-fixtures.ts";
 import { readIR } from "./reader.ts";
 import {
     ADDED_C_FUNCTIONS,
+    ADDED_MEMBERS,
     CAMERA_FLAG,
     DECLARED_FUNCTIONS,
     type Source,
@@ -218,6 +219,43 @@ test("the C functions this project adds: the list is the sources' registrations 
     }
     const added = [...registered].filter((x) => !thug2.has(x.toLowerCase())).sort();
     assert.deepEqual(added, [...ADDED_C_FUNCTIONS].sort());
+});
+
+test("the member functions this project adds: the list is the names the sources publish by name", () => {
+    const src = new URL("../../src/", import.meta.url);
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".cpp"));
+    const published = new Set<string>();
+    for (const f of files) {
+        const textOf = readFileSync(new URL(f.replace(/\\/g, "/"), src), "utf8");
+        // (script::publish_method_table(<list>) - the list a constant of names in the same file; THUG2's own table,
+        // script_startup.cpp's member_function_names(), is no constant)
+        for (const [, list] of textOf.matchAll(/publish_method_table\((k[A-Za-z0-9_]*)\)/g)) {
+            const definition = new RegExp(`\\b${list}\\s*=\\s*(?:std::to_array<const char\\*>\\()?\\{([^}]*)\\}`).exec(
+                textOf,
+            );
+            assert.ok(definition, `${f}: ${list}'s names`);
+            for (const [, x] of definition[1]!.matchAll(/"([A-Za-z0-9_]+)"/g)) published.add(x!);
+        }
+    }
+    assert.deepEqual([...published].sort(), [...ADDED_MEMBERS].sort());
+});
+
+test("an added member function's arguments are read as its own; Obj_SetObjectException's handler is followed", () => {
+    const module = source([
+        ...script("Trg", [
+            ...command("Obj_SetObjectException", [
+                3,
+                ...field("ex", name("ObjectInAvoidRadius")),
+                ...field("scr", name("Handler")),
+                4,
+            ]),
+        ]),
+        ...script("Handler", [...command("EndGap", [...field("GapID", name("A"))])]),
+    ]);
+    const data = new TriggerData([], new Set([n("Trg")]));
+    // (its arguments read as the member's: the handler followed as SetEventHandler's scr= - nodes.cpp)
+    assert.deepEqual(calls(data, module, "Trg", "EndGap"), [struct(["GapID", nm("A")])]);
+    assert.deepEqual(data.failed, []);
 });
 
 test("the declared functions are the engine's (declared_calls.cpp), in its order", () => {
