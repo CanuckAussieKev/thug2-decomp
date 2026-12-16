@@ -279,6 +279,9 @@ std::string get_name_of(uint32_t checksum);
 // up: as the channel sees them (also the demos' - devtools/demo.h).
 std::string online_refusal();
 bool loading_now();
+// The main menu (the game's main_vmenu) up and taking pad events, in the front end (the status file's main_menu; round
+// MENUCAM: where the menu camera's flight may start - devtools/menu_camera_flight.h).
+bool main_menu_up();
 // A command as text (for the log and the status).
 std::string describe(const OrderCode& command);
 

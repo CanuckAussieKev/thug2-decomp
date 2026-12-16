@@ -19,6 +19,7 @@ add_library(thug2_devtools STATIC
     demo_overlay.cpp
     demo_camera_path.cpp
     free_camera.cpp
+    menu_camera_flight.cpp
     photo_mode.cpp
     demo_viewer.cpp
     demo_viewer_ui.cpp

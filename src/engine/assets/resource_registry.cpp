@@ -25,6 +25,7 @@
 #include "base/core/no_destroy.h"
 #include <string_view>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include "engine/file/data_overlay.h"
 #include "engine/file/file_load.h"
@@ -241,6 +242,22 @@ void* ResourceRegistry::read_resource_from_stream(checksums::Name resource, Reso
     return asset->get_data();
 }
 
+namespace {
+// NOT ORIGINAL (round MENUCAM) - the file each loaded asset was read from (its name's checksum), by the asset's key.
+std::unordered_map<uint32_t, uint32_t>& asset_files()
+{
+    static core::NoDestroy<std::unordered_map<uint32_t, uint32_t>> files;
+    return files.get();
+}
+void note_asset_file(uint32_t checksum, const char* name) { asset_files()[checksum] = checksums::hash_from_text(name); }
+} // namespace
+
+uint32_t asset_file(uint32_t checksum)
+{
+    const auto found = asset_files().find(checksum);
+    return found == asset_files().end() ? 0U : found->second;
+}
+
 // 0x00408440
 void* ResourceRegistry::load_asset(const char* name, ResourceKind type, AssetKey asset_key, bool async,
                                    bool use_archive, bool permanent, void* params, void* structure)
@@ -273,6 +290,7 @@ void* ResourceRegistry::load_asset(const char* name, ResourceKind type, AssetKey
     }
     assets_->store_entry(checksum, asset);
     get_append(async ? &pending_ : &ready_flag_, asset);
+    note_asset_file(checksum, name); // NOT ORIGINAL (asset_file)
     return asset->get_data();
 }
 
@@ -354,6 +372,7 @@ bool ResourceRegistry::refresh_resource(uint32_t checksum, const char* name, int
 void ResourceRegistry::discard_loaded_item(Resource* asset)
 {
     const uint32_t checksum = asset->checksum();
+    asset_files().erase(checksum); // NOT ORIGINAL (asset_file)
     if (Resource* group = asset->bundle()) {
         group->remove_dependent(asset);
     }

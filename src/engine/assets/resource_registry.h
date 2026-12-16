@@ -156,5 +156,10 @@ memory::HeapUnique<frame_loop::Hub>& main_loop_manager_owner();
 bool anim_is_ours(uint32_t checksum);
 // (tests: an animation marked as ours or not)
 void set_anim_ours(uint32_t checksum, bool ours);
+// NOT ORIGINAL (round MENUCAM) - the checksum of the file name the loaded asset `checksum` was read from (the name as the
+// load gave it - checksums::hash_from_text: any case, / as a backslash), 0 when no asset of that key was loaded from a file. Several
+// keys may name one file (LoadAsset's desc=): a clip loaded under other names is still known as its file
+// (game/skate/menu_camera.h).
+[[nodiscard]] uint32_t asset_file(uint32_t checksum);
 
 } // namespace assets

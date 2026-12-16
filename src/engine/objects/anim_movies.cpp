@@ -155,9 +155,16 @@ CamAnimSkipGate& skip_gate()
     return gate;
 }
 
+CameraClipStandIn& stand_in()
+{
+    static CameraClipStandIn function = nullptr; // (NOT ORIGINAL: set_camera_clip_stand_in)
+    return function;
+}
+
 } // namespace
 
 void set_cam_anim_skip_gate(CamAnimSkipGate gate) { skip_gate() = gate; }
+void set_camera_clip_stand_in(CameraClipStandIn function) { stand_in() = function; }
 
 // --- the object animation movie -------------------------------------------------------------------------------
 
@@ -235,6 +242,8 @@ bool CameraAnimMovie::read_in(script::Struct* params)
     place_camera();
     if (anim_) {
         step_asset(anim_, timeline_.ongoing(), timeline_.ongoing(), viewer(), true);
+        // NOT ORIGINAL (round MENUCAM): the game's camera again over what the clip's first keys set (its field of view)
+        static_cast<void>(place_stand_in());
     }
     return true;
 }
@@ -329,6 +338,17 @@ void camera_pose_from_clip(void* clip, float time, maths::Vec4* pos, maths::Mat4
     objects::quat_to_matrix(quat, origin, std::span<float, 16>(mat->data(), 16));
 }
 
+// NOT ORIGINAL (round MENUCAM) - set_camera_clip_stand_in
+bool CameraAnimMovie::place_stand_in()
+{
+    float fov = 0.0F;
+    if (stand_in() == nullptr || !stand_in()(get_name_of(this), viewer()->fetch_location(), viewer()->fetch_mat(), &fov)) {
+        return false;
+    }
+    viewer()->change_h_fov(fov);
+    return true;
+}
+
 // 0x00587A50
 void CameraAnimMovie::place_camera()
 {
@@ -343,8 +363,11 @@ void CameraAnimMovie::place_camera()
         }
     }
     if (anim_) {
-        // The camera from the asset's frame: its position and its rotation.
-        camera_pose_from_clip(anim_, timeline_.ongoing(), viewer()->fetch_location(), mat);
+        // The camera from the asset's frame: its position and its rotation (NOT ORIGINAL, round MENUCAM: or the game's
+        // stand-in for its clip - set_camera_clip_stand_in).
+        if (!place_stand_in()) {
+            camera_pose_from_clip(anim_, timeline_.ongoing(), viewer()->fetch_location(), mat);
+        }
     } else {
         // Where it is; the field of view (0: the script global's).
         core::at(pos, 0) = core::at(pos, 1) = core::at(pos, 2) = 0.0F;

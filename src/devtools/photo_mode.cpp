@@ -50,17 +50,7 @@ using Clock = std::chrono::steady_clock;
 constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate module's level in the front end)
 constexpr double kLongestStep = 0.1;           // a step's time at most (a hitch doesn't throw the camera)
 constexpr float kSmoothing = 0.12F;            // seconds: how the moves and the stick's turns glide
-constexpr float kLookDegreesPerPixel = 0.12F;  // the mouse
-constexpr float kPadLookDegrees = 110.0F;      // a second, the stick pushed fully
-constexpr float kPadDeadZone = 0.15F;
 constexpr float kPadMost = 32767.0F;
-constexpr std::size_t kPadAxes = 6; // (SDL's gamepad axes: the sticks' x and y, the triggers)
-constexpr std::size_t kPadLeftX = 0;
-constexpr std::size_t kPadLeftY = 1;
-constexpr std::size_t kPadRightX = 2;
-constexpr std::size_t kPadRightY = 3;
-constexpr std::size_t kPadLeftTrigger = 4;
-constexpr std::size_t kPadRightTrigger = 5;
 constexpr std::size_t kKeySettingSize = 64;
 
 struct State {
@@ -70,18 +60,13 @@ struct State {
     gfx::ViewCam* camera = nullptr;
     maths::Mat4 saved_matrix{};
     maths::Vec4 saved_position{};
-    std::array<float, kPadAxes> pad{};
-    float look_x = 0.0F; // the mouse's motion since the last step (pixels)
-    float look_y = 0.0F;
-    float wheel = 0.0F;
+    free_camera::Inputs inputs; // the mouse's motion, the wheel and the pad since the last step
     int key = SDL_SCANCODE_F2;
     int cursor_before = -1;
     int exit_buttons = 0; // a pad's B / Start held (the game doesn't get them until they're let go)
     bool on = false;
     bool placed = false;  // the flight started from the game's camera
     bool releasing = false; // off, the keys or buttons that left it still held: the game doesn't read them yet
-    bool pad_fast = false;
-    bool pad_slow = false;
     bool looking = false; // (the Lights mode on: the right button held - the camera looks)
 };
 
@@ -124,12 +109,6 @@ std::string why_not()
     return "";
 }
 
-float pad_axis(std::size_t axis)
-{
-    const float value = core::at(state().pad, axis);
-    return std::abs(value) < kPadDeadZone ? 0.0F : value;
-}
-
 // The local skaters' models veiled for the frames drawn now (view_veil.h) - every loop while on: a model made again (the
 // skater's look changed) is the one veiled.
 void veil_skaters()
@@ -170,9 +149,9 @@ void turn_on()
     photo.flight.velocity = {};
     photo.flight.yaw_rate = 0.0F;
     photo.flight.pitch_rate = 0.0F;
-    photo.look_x = 0.0F;
-    photo.look_y = 0.0F;
-    photo.wheel = 0.0F;
+    photo.inputs.look_x = 0.0F;
+    photo.inputs.look_y = 0.0F;
+    photo.inputs.wheel = 0.0F;
     photo.last_step = Clock::now();
     photo.cursor_before = input::show_cursor(-1);
     input::set_relative_mouse(true);
@@ -220,8 +199,8 @@ void set_lights(bool on)
     photo.looking = false;
     input::set_relative_mouse(!on);
     input::show_cursor(on ? 1 : 0);
-    photo.look_x = 0.0F;
-    photo.look_y = 0.0F;
+    photo.inputs.look_x = 0.0F;
+    photo.inputs.look_y = 0.0F;
 }
 
 // A jump the Lights mode asked for (a light picked in its list): the free camera there, looking at it.
@@ -288,18 +267,18 @@ void handle_event(const input::Event& event)
         return;
     case input::EventType::kMouseMotion:
         if (photo.on && (lights_here() == nullptr || photo.looking)) {
-            photo.look_x += static_cast<float>(event.dx);
-            photo.look_y += static_cast<float>(event.dy);
+            photo.inputs.look_x += static_cast<float>(event.dx);
+            photo.inputs.look_y += static_cast<float>(event.dy);
         }
         return;
     case input::EventType::kMouseWheel:
         if (photo.on && (lights_here() == nullptr || !lights_here()->panel_has_mouse())) {
-            photo.wheel += static_cast<float>(event.wheel_flipped ? -event.wheel : event.wheel);
+            photo.inputs.wheel += static_cast<float>(event.wheel_flipped ? -event.wheel : event.wheel);
         }
         return;
     case input::EventType::kPadAxis:
-        if (event.pad_axis < kPadAxes) {
-            core::at(photo.pad, event.pad_axis) = static_cast<float>(event.pad_value) / kPadMost;
+        if (event.pad_axis < free_camera::kPadAxes) {
+            core::at(photo.inputs.pad, event.pad_axis) = static_cast<float>(event.pad_value) / kPadMost;
         }
         return;
     case input::EventType::kPadButtonDown:
@@ -310,18 +289,18 @@ void handle_event(const input::Event& event)
             ++photo.exit_buttons;
             set_on(false);
         } else if (event.pad_button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
-            photo.pad_fast = true;
+            photo.inputs.pad_fast = true;
         } else if (event.pad_button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
-            photo.pad_slow = true;
+            photo.inputs.pad_slow = true;
         }
         return;
     case input::EventType::kPadButtonUp:
         if (event.pad_button == SDL_GAMEPAD_BUTTON_EAST || event.pad_button == SDL_GAMEPAD_BUTTON_START) {
             photo.exit_buttons = std::max(0, photo.exit_buttons - 1);
         } else if (event.pad_button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
-            photo.pad_fast = false;
+            photo.inputs.pad_fast = false;
         } else if (event.pad_button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
-            photo.pad_slow = false;
+            photo.inputs.pad_slow = false;
         }
         return;
     default:
@@ -336,26 +315,7 @@ void step()
     const Clock::time_point now = Clock::now();
     const auto dt = static_cast<float>(std::min(kLongestStep, std::chrono::duration<double>(now - photo.last_step).count()));
     photo.last_step = now;
-    float factor = 1.0F;
-    if (photo.pad_fast) {
-        factor = free_camera::kFastFactor;
-    } else if (photo.pad_slow) {
-        factor = free_camera::kSlowFactor;
-    }
-    free_camera::Steer steer{
-        .right = pad_axis(kPadLeftX) * factor,
-        .ahead = -pad_axis(kPadLeftY) * factor,
-        .rise = (core::at(photo.pad, kPadRightTrigger) - core::at(photo.pad, kPadLeftTrigger)) * factor,
-        .look_yaw = photo.look_x * kLookDegreesPerPixel,
-        .look_pitch = -photo.look_y * kLookDegreesPerPixel,
-        .turn_yaw_rate = pad_axis(kPadRightX) * kPadLookDegrees,
-        .turn_pitch_rate = -pad_axis(kPadRightY) * kPadLookDegrees,
-        .wheel = photo.wheel,
-    };
-    photo.look_x = 0.0F;
-    photo.look_y = 0.0F;
-    photo.wheel = 0.0F;
-    free_camera::add_keys(&steer, input::keys());
+    const free_camera::Steer steer = free_camera::steer_from(&photo.inputs, input::keys());
     if (photo.placed) {
         free_camera::fly(&photo.flight, steer, dt);
     }

@@ -42,7 +42,8 @@ void level_launched(uint32_t level);
 // rest of the start-up's loads: a front-end level whose structure names its first view (first_view="<a camera clip>":
 // the home front end's main-menu camera) is the first thing drawn. Its scenes (sky, scene, collision) are loaded as
 // resident scenes (preload), put in the scene list and drawn from the clip's first frame (objects::camera_pose_from_clip,
-// as its camera animation places the camera) - frames drawn outside the main loop under the loading screen's cover
+// as its camera animation places the camera; round MENUCAM: the user's saved main-menu camera instead when there is one -
+// game/front_end/menu_camera.h) - frames drawn outside the main loop under the loading screen's cover
 // until the first ready one (render_pc/load_cover.h: the same rule as a level's first frames) - and that frame is then
 // kept up (DisplayLoadingScreen freeze: no picture, no bar, no console over it) while the start-up goes on behind it.
 // The level change to that level then keeps them (level_changing: a change from no level to the level of the first view
