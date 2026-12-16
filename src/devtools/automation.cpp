@@ -490,6 +490,8 @@ std::string active_ruleset_label()
     return mode ? get_name_of(mode->get_name_key()) : "";
 }
 
+} // namespace
+
 // The main menu: its menu up and taking pad events, in the front end.
 bool main_menu_up()
 {
@@ -502,7 +504,6 @@ bool main_menu_up()
     return (menu != nullptr) && is_menu(menu) && menu_reading::menu_takes_pad_events(menu);
 }
 
-} // namespace
 namespace internal {
 
 bool skater_present() { return objects::find_object(kSkater) != nullptr; }

@@ -58,6 +58,9 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
   skater in the picture: W / A / S / D and E / Q, the mouse looks, the wheel sets the speed (Shift fast, Ctrl slow); a
   pad's sticks, triggers up / down, shoulders fast / slow. F2, Esc or a pad's B / Start leaves it, the game carrying on
   from the very frame it stopped at.
+- Menu camera - Insert on the main menu hides the menus and flies the same free camera round the scene (the shop's pros
+  skating on); Insert again keeps it there - the main menu is seen from it from then on, from the first frame of the
+  next start too (`[frontend] menu_camera`). Esc leaves it as it was.
 - Lights - L in photo mode or the level editor (View > Lights): the level's lights outlined in their colour; point at a
   surface to see its light, click to select it, then GLOWS (tag / untag), COLOUR, BRIGHTNESS, GLOWS FROM (DOWN / UP,
   FRONT / BACK, or INSIDE / OUTSIDE on a shade or globe), SHAPE, ON, SAME LAMP EVERYWHERE and APPLY TO ALL. A click takes
@@ -669,12 +672,13 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `[demo] video_fps` / `video_quality` / `video_codec` / `video_scale` | 60 / 80 / auto / 100 | A demo saved as a video (SAVE AS VIDEO, `-demo-video`): frames a second (1-60, the game's own 60 at most), quality 1-100, the encoder (`auto`: NVIDIA's H.264, else Windows' H.264, else MPEG-4; `h264`; `mpeg4`), the size in % of the game's picture (10-400). Video only, no sound - [docs/demos.md](docs/demos.md) |
 | `[online] thugpro_peer` | 0 | Chat and server info with THUGPRO players (on by itself with `OnlineGameName=thugpro`) |
 | `[frontend] respect_locks` | 0 | The new front end's Free Skate level select: 0 every level, 1 only the ones unlocked (a ported level as its own game locked it: open once its career unlocked it, a secret level hidden until then) |
+| `[frontend] menu_camera` | (empty) | The main menu's camera, saved by its key (Insert, `[Keybinds] MenuCamera=`): on the main menu it hides the menus and flies a free camera round the scene (W / S / A / D, E / Q up / down, the mouse looks, the wheel the speed, Shift fast, Ctrl slow; a pad's sticks, triggers and shoulders); Insert again (a pad's A or Start) saves it here as `x y z yaw pitch fov` and the menus come back seen from there, Esc (B) leaves it as it was. Used wherever the main menu's own camera is - at start-up, back from a level or a submenu; not on screens with their own camera (Create-a-Skater, the selects) or in the careers' menus. Empty: THPS4's own main-menu camera (the console's `menucam clear`) |
 
 **`[Keybinds]`**, **`[Gamepad]`**, **`[Logging]`**
 
 | Key | Default | Effect |
 |---|---|---|
-| `[Keybinds]` (PartyMod's keys) | PartyMod's | Keyboard bindings (SDL 2 scan codes, as PartyMod wrote them - they still mean the same keys); plus `Screenshot=`, `RecordClip=`, `ThawBmx=`, `DemoRecord=`, `PhotoMode=` (photo mode, default F2) and `LookCompare=` (`[debug] look_compare`, default F1) (an SDL key name or scan code) |
+| `[Keybinds]` (PartyMod's keys) | PartyMod's | Keyboard bindings (SDL 2 scan codes, as PartyMod wrote them - they still mean the same keys); plus `Screenshot=`, `RecordClip=`, `ThawBmx=`, `DemoRecord=`, `PhotoMode=` (photo mode, default F2), `MenuCamera=` (`[frontend] menu_camera`, default Insert) and `LookCompare=` (`[debug] look_compare`, default F1) (an SDL key name or scan code) |
 | `[Gamepad]` (PartyMod's keys) | PartyMod's | Controller bindings by button number: 0 A, 1 B, 2 X, 3 Y, 4 Back, 5 Guide, 6 Start, 7 / 8 left / right stick, 9 / 10 left / right shoulder, 11-14 d-pad up / down / left / right, 15 Misc1 (Share, Capture, Mic), 16-19 paddles (right 1, left 1, right 2, left 2), 20 touchpad, 21 / 22 right / left trigger, 23-27 Misc2-Misc6 (extra buttons some controllers have); -1 none |
 | `[Gamepad] MovementStick` / `CameraStick` | left / right | Which stick moves and which turns the camera |
 | `[Logging] Level` | 2 | How much goes into the log |

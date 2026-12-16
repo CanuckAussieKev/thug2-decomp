@@ -28,6 +28,7 @@ EventHandler& captured_by()
 void add_event_handler(EventHandler handler) { handlers().push_back(handler); }
 
 void capture_events(EventHandler handler) { captured_by() = handler; }
+bool events_captured() { return captured_by() != nullptr; }
 
 void deliver(const Event& event)
 {

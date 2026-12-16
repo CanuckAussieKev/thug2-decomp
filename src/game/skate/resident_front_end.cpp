@@ -26,6 +26,7 @@
 #include "engine/sys/editor_mode.h"
 #include "engine/sys/mlp.h"
 #include "formats/anim_format.h"
+#include "game/front_end/menu_camera.h"
 #include "game/front_end/start_level.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/memory_report.h"
@@ -221,6 +222,7 @@ void level_launching(uint32_t level)
     }
     level_nodes::set_node_name_aliases(names);
     backdrop_level() = backdrop != 0 ? level : 0U;
+    frontend::menu_camera::level_launching(structure); // (round MENUCAM: its first view's clip the main menu's camera)
     if (names != nullptr || backdrop != 0) {
         get_log("front end: %08X - %s%s", level, names != nullptr ? "its node_names answer for another level's nodes" : "",
                 backdrop != 0 ? (names != nullptr ? "; its front end's screens show it" : "its front end's screens show it") : "");
@@ -359,7 +361,9 @@ void show_first_view()
     }
     FirstView& view = first_view();
     view.camera = std::make_unique<gfx::ViewCam>();
-    if (!place_from_clip(clip, view.camera.get())) {
+    // (round MENUCAM) the user's saved main-menu camera, else the clip's first frame
+    const bool saved_camera = frontend::menu_camera::place_first_view(clip, view.camera.get());
+    if (!saved_camera && !place_from_clip(clip, view.camera.get())) {
         view.camera.reset();
         return; // (its scenes stay in the list: the level's change keeps them as the first view's)
     }
@@ -386,9 +390,10 @@ void show_first_view()
     render::choose_camera(0, nullptr);
     view.camera.reset();
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
-    get_log("first view: %s from %s's first frame - its scenes loaded in %.0f ms, %d frames drawn, shown after %.0f ms "
-            "in all; kept up while the start-up goes on",
-            scene, clip, loaded_ms, frames, ms);
+    get_log("first view: %s from %s%s%s - its scenes loaded in %.0f ms, %d frames drawn, shown after %.0f ms in all; kept "
+            "up while the start-up goes on",
+            scene, saved_camera ? "the saved menu camera (in place of " : "", clip,
+            saved_camera ? ")" : "'s first frame", loaded_ms, frames, ms);
     startup_timeline::mark("the first view shown and kept - the start-up goes on behind it");
 }
 

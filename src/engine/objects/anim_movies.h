@@ -107,6 +107,11 @@ public:
     void tick_frame() override;
     // 0x00587A50: the camera placed and aimed.
     void place_camera();
+
+private:
+    // NOT ORIGINAL (round MENUCAM) - the game's stand-in for the clip's camera put on the camera (its position, rotation
+    // and field of view - set_camera_clip_stand_in); false when there is none for this clip.
+    bool place_stand_in();
 };
 
 inline constexpr float kFloatZero{0.0F};
@@ -120,6 +125,14 @@ inline constexpr float kAnimMoviesSecondsPerFrame{0.016666668F}; // 0x006463B8
 // disabled). Null (THUG2's): no gate.
 using CamAnimSkipGate = bool (*)();
 void set_cam_anim_skip_gate(CamAnimSkipGate gate);
+
+// NOT ORIGINAL (round MENUCAM) - a camera the game puts in place of a camera clip's (game/skate/menu_camera.h: the user's
+// saved main-menu camera for the home front end's main-menu clip). Asked whenever a camera animation with a clip places
+// its camera (`clip`: the movie's name - the key its clip's asset was loaded under); true when it put the camera's
+// position (`pos`) and rotation (`mat`) and gave its field of view (`fov`, degrees at 4:3, as change_h_fov takes it) -
+// then the clip's frames don't place it (a target - targetID - still aims it from there). Null (the original's): none.
+using CameraClipStandIn = bool (*)(uint32_t clip, maths::Vec4* pos, maths::Mat4* mat, float* fov);
+void set_camera_clip_stand_in(CameraClipStandIn function);
 
 // (0x00587A50's part, shared - round FEHOME3) A camera clip's camera at `time` (seconds): its first bone's position
 // (`pos`) and rotation as a matrix (`mat`, at the origin) - where a camera animation with no target puts its camera.

@@ -19,6 +19,21 @@ namespace {
 
 constexpr float kHalfTurn = 180.0F;
 constexpr float kTurn = 360.0F;
+constexpr float kLookDegreesPerPixel = 0.12F; // the mouse
+constexpr float kPadLookDegrees = 110.0F;     // a second, the stick pushed fully
+constexpr float kPadDeadZone = 0.15F;
+constexpr std::size_t kPadLeftX = 0;
+constexpr std::size_t kPadLeftY = 1;
+constexpr std::size_t kPadRightX = 2;
+constexpr std::size_t kPadRightY = 3;
+constexpr std::size_t kPadLeftTrigger = 4;
+constexpr std::size_t kPadRightTrigger = 5;
+
+float pad_axis(const Inputs& inputs, std::size_t axis)
+{
+    const float value = core::at(inputs.pad, axis);
+    return std::abs(value) < kPadDeadZone ? 0.0F : value;
+}
 
 bool held(input::KeyState keys, SDL_Scancode key)
 {
@@ -29,6 +44,31 @@ bool held(input::KeyState keys, SDL_Scancode key)
 float follow(float smoothing, float dt) { return smoothing > 0.0F ? 1.0F - std::exp(-dt / smoothing) : 1.0F; }
 
 } // namespace
+
+Steer steer_from(Inputs* inputs, input::KeyState keys)
+{
+    float factor = 1.0F;
+    if (inputs->pad_fast) {
+        factor = kFastFactor;
+    } else if (inputs->pad_slow) {
+        factor = kSlowFactor;
+    }
+    Steer steer{
+        .right = pad_axis(*inputs, kPadLeftX) * factor,
+        .ahead = -pad_axis(*inputs, kPadLeftY) * factor,
+        .rise = (core::at(inputs->pad, kPadRightTrigger) - core::at(inputs->pad, kPadLeftTrigger)) * factor,
+        .look_yaw = inputs->look_x * kLookDegreesPerPixel,
+        .look_pitch = -inputs->look_y * kLookDegreesPerPixel,
+        .turn_yaw_rate = pad_axis(*inputs, kPadRightX) * kPadLookDegrees,
+        .turn_pitch_rate = -pad_axis(*inputs, kPadRightY) * kPadLookDegrees,
+        .wheel = inputs->wheel,
+    };
+    inputs->look_x = 0.0F;
+    inputs->look_y = 0.0F;
+    inputs->wheel = 0.0F;
+    add_keys(&steer, keys);
+    return steer;
+}
 
 void add_keys(Steer* steer, input::KeyState keys)
 {

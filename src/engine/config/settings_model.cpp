@@ -1142,6 +1142,9 @@ std::vector<Decl> declarations()
             .tab(G::kGameplay, t::kOptLocks, t::kOptLocksHelp)
             .pick({c("0", t::kOptLocksAll), c("1", t::kOptLocksUnlocked)})
             .live(O::kSwitch),
+        // (round MENUCAM: the main menu's camera, saved by its key - game/front_end/menu_camera.h; read at each level's
+        // launch and when saved)
+        Decl("frontend", "menu_camera", K::kText, "").live(O::kSelf),
         Decl("Miscellaneous", "OnlineGameName", K::kChoice, "")
             .tab(G::kOnline, t::kOptIdentity, t::kOptIdentityHelp)
             .pick({c("", t::kIdentityThug2), c("thugpro", t::kIdentityThugpro)})

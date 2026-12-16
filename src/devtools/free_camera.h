@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 #include "devtools/demo_camera_path.h"
 #include "engine/pad_input/input_source.h"
 
@@ -44,6 +47,23 @@ struct Flight {
     float speed = kStartSpeed;
     float smoothing = 0.0F;
 };
+
+// (round MENUCAM: shared by photo mode and the menu camera's flight - devtools/menu_camera_flight.h) What a tool's events
+// gave since its last step: the mouse's motion (pixels) and the wheel's notches, a pad's axes (-1..1: the sticks' x and
+// y, the triggers - SDL's gamepad axes) and its shoulders (fast / slow).
+inline constexpr std::size_t kPadAxes = 6;
+struct Inputs {
+    std::array<float, kPadAxes> pad{};
+    float look_x = 0.0F;
+    float look_y = 0.0F;
+    float wheel = 0.0F;
+    bool pad_fast = false;
+    bool pad_slow = false;
+};
+// The steer of a step from them and the keys held (add_keys): the left stick moves, the right stick looks, the triggers
+// go up (right) and down (left), the shoulders fast (right) and slow (left), the mouse looks; the mouse's motion and the
+// wheel taken (zeroed).
+Steer steer_from(Inputs* inputs, input::KeyState keys);
 
 // The keyboard's part of the steer added: W / S ahead / back, A / D left / right, E / Q up / down; Shift fast, Ctrl slow.
 void add_keys(Steer* steer, input::KeyState keys);

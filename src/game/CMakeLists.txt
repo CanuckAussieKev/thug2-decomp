@@ -17,6 +17,7 @@ add_library(thug2_game STATIC
     front_end/front_end.cpp
     front_end/live_pause.cpp
     front_end/menu_pad_event.cpp
+    front_end/menu_camera.cpp
     front_end/start_level.cpp
     front_end/level_reload.cpp
     commands/career_complete.cpp

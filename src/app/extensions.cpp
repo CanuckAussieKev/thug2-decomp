@@ -15,6 +15,7 @@
 #include "devtools/fps_counter.h"
 #include "devtools/demo.h"
 #include "devtools/physrec.h"
+#include "devtools/menu_camera_flight.h"
 #include "devtools/photo_mode.h"
 #include "devtools/extensions.h"
 #include "devtools/rt_check.h"
@@ -116,6 +117,8 @@ void register_extensions()
     ext::add(frontend::test_view::extension());
     // (photo mode after the test views: its camera the one drawn - devtools/photo_mode.h)
     ext::add(devtools::photo_mode::extension());
+    // (round MENUCAM: the main menu's camera flown and saved - its camera the one drawn, as photo mode's)
+    ext::add(devtools::menu_camera_flight::extension());
     ext::add(frontend::new_frontend::extension());
     // (the lamp inventory's view over the frame and photo mode's picture, before the screenshot: in its pictures -
     // render_pc/draft/lamp_inventory.h)
