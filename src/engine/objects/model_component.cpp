@@ -100,7 +100,7 @@ void send_to_server(GameEntity* object, MessageHead message_head, void* data)
     message.set_content(data);
     message.set_byte_count(length);
     message.set_ident(id);
-    app->send_to_host(&message);
+    net::send_to_host(app, &message); // (round QUITNET)
 }
 
 } // namespace
@@ -387,7 +387,7 @@ void MeshInstanceModule::rotate_display(float duration, float start, float end, 
     message.set_content(data.data());
     message.set_byte_count(sizeof(data));
     message.set_ident(online::MessageId::kSpinModel);
-    app->send_to_host(&message);
+    net::send_to_host(app, &message); // (round QUITNET)
 }
 
 // 0x004208D0

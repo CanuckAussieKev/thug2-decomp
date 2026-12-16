@@ -268,7 +268,7 @@ void post_out(net::Guest* app, net::NetMessageInfo& message, online::MessageId i
     if (singular) {
         message.set_singular(true);
     }
-    app->send_to_host(&message);
+    net::send_to_host(app, &message); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
 }
 
 // A structure made and freed as the original's inlined new / delete do.
@@ -649,7 +649,7 @@ bool BlendChannel::set_flipped(uint32_t object_id, bool flip, uint32_t /*unused*
 void BlendChannel::toggle_flipped()
 {
     const net::AppHost* app = net::client_app(0);
-    const uint32_t unused = app->clock();
+    const uint32_t unused = net::guest_clock(app); // (round QUITNET: 0 with no guest)
     set_flipped(get_owner(this)->ident(), ((flag_bits_ >> kFlippedFlagBit) & 1) == 0U, unused, true);
 }
 

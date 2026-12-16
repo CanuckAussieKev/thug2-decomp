@@ -31,6 +31,7 @@
 #include "game/rider/vehicle_sound.h"
 #include "game/rider/skater_camera_component.h"
 #include "engine/objects/rail_manager.h"
+#include "engine/net/session_query.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/skater_state.h"
 #include "base/core/down_cast.h"
@@ -160,6 +161,11 @@ void RiderHostSync::send_update()
     net::NetMessageInfo desc;
     util::PackedBitBuffer stream;
     auto* app = core::down_cast<net::Guest>(client_app(core::down_cast<Rider>(entity())->view_slot()));
+    if (!app) {
+        // NOT ORIGINAL (round QUITNET, net::send_to_host): no guest - the server left, the level still up - no update
+        // to build (it reads the guest's clock and connection) and no one to send it to.
+        return;
+    }
     ObjectModule* component_6c = entity()->fetch_module(kComponent6c);
     const bool on_server = get_on_server();
     const auto frame = static_cast<uint32_t>(app->frame_count());
@@ -242,7 +248,7 @@ void RiderHostSync::send_update()
     desc.set_byte_count(static_cast<uint16_t>(size));
     desc.set_singular(true);
     desc.set_rank(kObjectUpdateRank);
-    app->send_to_host(&desc);
+    net::send_to_host(app, &desc);
 }
 
 // 0x00513630

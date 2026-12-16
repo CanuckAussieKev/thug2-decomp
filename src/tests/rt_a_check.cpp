@@ -36,6 +36,8 @@
 #include "engine/memory/mem.h"
 #include "engine/memory/memory_sizes.h"
 #include "engine/memory/slab_bank.h"
+#include "engine/net/net_app.h"
+#include "engine/net/session_query.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
@@ -325,6 +327,24 @@ void check_network_levels()
           "C4QUIT: a level with no load script is refused, whoever sends it");
 }
 
+// QUITNET: a message for the host with no guest (the server left, a level still running) is dropped - nothing is called
+// through the gone guest - and a guest's clock read for a callee that ignores it is 0.
+void check_gone_guest()
+{
+    net::NetMessageInfo desc;
+    desc.set_ident(online::MessageId::kTerrainSound);
+    net::send_to_host(nullptr, &desc);
+    net::send_to_host(nullptr, &desc); // (logged once)
+    net::send_bulk_to_host(nullptr, {.msg_id = online::MessageId::kTrickObjects,
+                                     .size = 0,
+                                     .data = nullptr,
+                                     .desc = "test",
+                                     .group_id = online::MessageGroup::kGame,
+                                     .queue_all_pieces = true,
+                                     .borrow_caller_buffer = false});
+    check(net::guest_clock(nullptr) == 0U, "QUITNET: a gone guest's clock reads 0");
+}
+
 // RT-A-06: 0x77's structure must be a special item's details.
 void check_special_item_details()
 {
@@ -414,6 +434,7 @@ int main(int argc, char** argv)
     set_up();
     check_goal_list_confusion();
     check_network_levels();
+    check_gone_guest();
     check_special_item_details();
     check_spawn_budget();
     check_console_params();

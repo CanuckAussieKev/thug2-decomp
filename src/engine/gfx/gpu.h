@@ -707,6 +707,14 @@ public:
     // NOT ORIGINAL - (round LS) how many pipelines the backend has made so far: a frame that made none drew only from
     // what was ready (render_pc/load_cover.h - the loading screen kept until then). Direct3D 9 makes none: always 0.
     [[nodiscard]] virtual uint64_t pipelines_made() const { return 0; }
+    // NOT ORIGINAL - (round QUITNET) the time the backend has spent making pipelines so far, all threads together:
+    // graphics and compute pipelines (the driver's work) and the ray-tracing passes' GLSL compiled - milliseconds each
+    struct PipelineTimes {
+        double graphics_ms = 0.0;
+        double compute_ms = 0.0;
+        double glsl_ms = 0.0;
+    };
+    [[nodiscard]] virtual PipelineTimes pipeline_times() const { return {}; }
     // NOT ORIGINAL - (round HITCH) the level's main scene the frame draws (0: none): the backend records the pipelines
     // its draws use with it and makes those an earlier run recorded ahead, off the drawing thread - and how many it is
     // still making (render_pc/load_cover.h keeps the loading screen up until they are made). Direct3D 9: nothing.

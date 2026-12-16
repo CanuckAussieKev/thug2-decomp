@@ -14,6 +14,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <array>
+#include <thread>
 
 #include "engine/audio/audio_device.h"
 #include "engine/gfx/mesh_formats.h"
@@ -23,6 +24,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_scene.h"
+#include "engine/gfx/scatter.h"
 #include "engine/gfx/settings.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
@@ -181,6 +183,55 @@ int& device_width() { return device_state().device_width_; }
 int& device_height() { return device_state().device_height_; }
 
 } // namespace
+namespace {
+
+// (round QUITNET) the early start's thread (never destroyed: the process may end before init_direct_3d joins it)
+std::thread& early_device()
+{
+    static core::NoDestroy<std::thread> thread;
+    return thread.get();
+}
+
+// The early start's thread joined, the window's messages taken while it runs (start_device_early).
+void finish_device_early()
+{
+    std::thread& thread = early_device();
+    if (!thread.joinable()) {
+        return;
+    }
+    HANDLE handle = thread.native_handle();
+    for (;;) {
+        const DWORD woke = MsgWaitForMultipleObjectsEx(1, &handle, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (woke != WAIT_OBJECT_0 + 1) {
+            break; // (the thread ended - or the wait failed: joined below either way)
+        }
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    thread.join();
+    startup_timeline::mark("the renderer: the early start joined");
+}
+
+} // namespace
+
+void start_device_early()
+{
+    if (early_device().joinable()) {
+        return;
+    }
+    startup_timeline::mark("the renderer: its instance and device begun on a thread");
+    scatter::begin_decal_atlas(); // (the decals' art beside it: the level's first frames would paint it - scatter.h)
+    early_device() = std::thread([] {
+        if (!gpu_context().create_instance()) {
+            get_log("renderer: the early start failed - init_direct_3d tries again");
+        }
+        startup_timeline::mark("the renderer: the early start done (the instance and device made)");
+    });
+}
+
 
 // 0x004D8650
 void init_direct_3d()
@@ -199,6 +250,7 @@ void init_direct_3d()
     // (Direct3DCreate9 and MessageBoxA through the exe's imports)
     GpuContext& context = gpu_context();
     startup_timeline::mark("the renderer: its instance"); // (not original: round FEHOME3)
+    finish_device_early(); // (NOT ORIGINAL - round QUITNET: begun beside the boot scripts - start_device_early)
     if (!context.create_instance()) {
         // (the text and the caption are the wrong way round)
         MessageBoxA(nullptr, "Error" /* "Error" */,

@@ -34,6 +34,7 @@
 #include "wire/gamenet_messages.h"
 #include "formats/byte_stream.h"
 #include "engine/memory/arena_alloc.h"
+#include "engine/net/session_query.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
@@ -207,7 +208,7 @@ bool GoalManager::complete_objective(uint32_t id)
             desc.set_content(bytes.data());
             desc.set_ident(online::MessageId::kGoalCompleted);
             desc.set_queue(net::NetMessageInfo::kLaneOrdered);
-            core::down_cast<net::Guest>(client)->send_to_host(&desc);
+            net::send_to_host(core::down_cast<net::Guest>(client), &desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
         } else if (goal->sub_nodes()->objective_key_ == 0 && !goal->fetch_args()->has_bare_flag(kEditedGoal) &&
                    !ported_career::reward_given(id)) {
             // NOT ORIGINAL (round CAREERRESET): the reward_given test - a ported career's goal reset and won again

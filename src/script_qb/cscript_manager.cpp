@@ -95,7 +95,8 @@ void* fetch_patron(int index) { return ::net::client_app(index); }
 using ::net::NetMessageInfo;
 void init_msg_desc(NetMessageInfo* desc) { *desc = NetMessageInfo(); }
 // 0x00459E50: queue a message for the server.
-void send_to_host(void* client, NetMessageInfo* desc) { static_cast<::net::Guest*>(client)->send_to_host(desc); }
+// (NOT ORIGINAL, round QUITNET: dropped with no guest)
+void send_to_host(void* client, NetMessageInfo* desc) { ::net::send_to_host(static_cast<::net::Guest*>(client), desc); }
 // 0x00479E20: `params` written into `buffer` (at most `size` bytes); returns the bytes written.
 int emit_into_buffer(Struct* params, uint8_t* buffer, int size)
 {

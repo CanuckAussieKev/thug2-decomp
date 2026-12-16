@@ -4,14 +4,17 @@
 #include <SPIRV/GlslangToSpv.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <array>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "gpu_vulkan/glsl_compiler.h"
 
@@ -117,8 +120,97 @@ void spirv_micromaps_declared(std::vector<uint32_t>* words, bool declared)
     }
 }
 
+namespace {
+
+std::atomic<int64_t>& compile_ns()
+{
+    static std::atomic<int64_t> total{0};
+    return total;
+}
+
+// (round QUITNET) a compile's time added to compile_ns
+class CompileTimed {
+public:
+    CompileTimed() = default;
+    ~CompileTimed()
+    {
+        compile_ns().fetch_add(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began_).count(),
+            std::memory_order_relaxed);
+    }
+    CompileTimed(const CompileTimed&) = delete;
+    CompileTimed& operator=(const CompileTimed&) = delete;
+    CompileTimed(CompileTimed&&) = delete;
+    CompileTimed& operator=(CompileTimed&&) = delete;
+
+private:
+    std::chrono::steady_clock::time_point began_ = std::chrono::steady_clock::now();
+};
+
+std::atomic<SpirvStore*>& spirv_store()
+{
+    static std::atomic<SpirvStore*> store{nullptr};
+    return store;
+}
+
+// The store's key: FNV-1a over a tag of this compiler and the stage, then the text (never the same as a fixed-function
+// module's - Pipelines::spirv_module hashes the text alone, for SPIR-V 1.0).
+uint64_t store_key(RtShaderStage stage, std::string_view source)
+{
+    constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
+    constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
+    uint64_t hash = kFnvOffset;
+    const auto add = [&hash](uint8_t byte) { hash = (hash ^ byte) * kFnvPrime; };
+    for (const char ch : std::string_view("rt_glsl:")) {
+        add(static_cast<uint8_t>(ch));
+    }
+    add(static_cast<uint8_t>(stage));
+    for (const char ch : source) {
+        add(static_cast<uint8_t>(ch));
+    }
+    return hash;
+}
+
+} // namespace
+
+void set_spirv_store(SpirvStore* store) { spirv_store().store(store); }
+
+double rt_glsl_compile_seconds()
+{
+    constexpr double kNsPerSecond = 1e9;
+    return static_cast<double>(compile_ns().load(std::memory_order_relaxed)) / kNsPerSecond;
+}
+
+void clear_spirv_store(SpirvStore* store)
+{
+    SpirvStore* expected = store;
+    spirv_store().compare_exchange_strong(expected, nullptr);
+}
+
 CompiledShader compile_rt_glsl(RtShaderStage stage, std::string_view source)
 {
+    SpirvStore* store = spirv_store().load();
+    if (store == nullptr) {
+        return compile_rt_glsl_uncached(stage, source);
+    }
+    const uint64_t key = store_key(stage, source);
+    if (const std::shared_ptr<const std::vector<uint32_t>> kept = store->kept_spirv(key); kept && !kept->empty()) {
+        CompiledShader result;
+        result.spirv = *kept;
+        spirv_micromaps_declared(&result.spirv, micromaps_declared()); // (as this device traverses them - round OM)
+        result.ok = true;
+        return result;
+    }
+    CompiledShader result = compile_rt_glsl_uncached(stage, source);
+    if (result.ok) {
+        store->keep_spirv(key, result.spirv);
+    }
+    return result;
+}
+
+CompiledShader compile_rt_glsl_uncached(RtShaderStage stage, std::string_view source)
+{
+    const CompileTimed timed;
     // (glslang's process-wide tables: InitializeProcess counts its callers, so this and glsl_compiler.cpp's both hold
     // them for the process)
     static const bool kInitialised = glslang::InitializeProcess();

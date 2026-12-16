@@ -195,11 +195,14 @@ bool script_lookup(void* /*user*/, uint32_t name) { return current_lookups().scr
 // (round C4QUIT) A level our own server sent (the client's link to the server in this process) is the game's own
 // choice - Load_MainMenu on every quit (level_select_change_level_quit, quit_network_game), load_cas... -, not one
 // another player's game names: only another game's level is held to the network levels.
+// Whether a message came from our own server (the client's link to the server in this process).
+bool from_own_server(const net::InboundMsgCtx* context)
+{
+    return context && context->sender_conn() && context->sender_conn()->is_host_local();
+}
 bool level_lookup(void* user, uint32_t name)
 {
-    const auto* context = static_cast<const net::InboundMsgCtx*>(user);
-    const bool from_own_server = context && context->sender_conn() && context->sender_conn()->is_host_local();
-    return level_allowed(name, from_own_server);
+    return level_allowed(name, from_own_server(static_cast<const net::InboundMsgCtx*>(user)));
 }
 
 // Each player's message logged once a reason (a player can send the same message many times a second).
@@ -258,7 +261,8 @@ int check_received_message(net::InboundMsgCtx* context)
     }
     const inbound::Verdict verdict =
         inbound::check_message(rule, std::span<uint8_t>(context->body(), context->body_size()), lookups);
-    if (verdict.reason != inbound::Reason::kNone) {
+    const bool own_leave = verdict.action == inbound::Action::kLeaveServer && from_own_server(context);
+    if (verdict.reason != inbound::Reason::kNone && !own_leave) {
         log_once(context, verdict);
     }
     switch (verdict.action) {
@@ -267,6 +271,16 @@ int check_received_message(net::InboundMsgCtx* context)
     case inbound::Action::kDrop:
         return kDropped;
     case inbound::Action::kLeaveServer:
+        // (round QUITNET) Leaving is the answer to another game's server only. Our own server's message is the game's
+        // own (a ChangeLevel naming no level script - e.g. a quit script run without its level=): leaving our own
+        // server took the guests away while the level ran on, the moved-on notice over it, and the next object to
+        // send - a ped's land sound - called through the gone guest. Dropped: the game stays where it is.
+        if (own_leave) {
+            get_log("network guard: message 0x%02X from our own server names no level script (0x%08X) - dropped, the "
+                    "server not left",
+                    core::to_underlying(context->type_code()), verdict.value);
+            return kDropped;
+        }
         return current_lookups().leave_server_(context);
     }
     return kDispatch;

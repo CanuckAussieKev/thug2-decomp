@@ -47,6 +47,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/net/session_query.h"
 #include "game/online/net_game_state.h"
 #include "base/maths/vec4.h"
 #include "wire/message_ids.h"
@@ -284,7 +285,8 @@ void TaggingComponent::place_tag(bool sticker, maths::Vec4 start, maths::Vec4 en
     msg.set_ident(online::MessageId::kPlaceTag);
     msg.set_group_id(online::MessageGroup::kGraffiti);
     msg.set_queue(net::NetMessageInfo::kLaneOrdered);
-    core::down_cast<net::Guest>(manager->fetch_patron(0))->send_to_host(&msg);
+    // (NOT ORIGINAL, round QUITNET: dropped with no guest)
+    net::send_to_host(core::down_cast<net::Guest>(manager->fetch_patron(0)), &msg);
 }
 
 // --- TaggingControlComponent ---

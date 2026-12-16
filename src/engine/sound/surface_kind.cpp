@@ -449,7 +449,7 @@ void play_terrain_sound(TableTerrain table_terrain, const maths::Vec4* position,
         desc.set_content(data.data());
         desc.set_byte_count(sizeof(data));
         desc.set_ident(online::MessageId::kTerrainSound);
-        client->send_to_host(&desc);
+        net::send_to_host(client, &desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
     }
     sound::VolumeRef volume;
     sounds->fetch_loudness(&volume, position,

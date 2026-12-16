@@ -41,6 +41,7 @@ struct Cover {
     uint64_t steps_at_hide = 0;    // (round LS2) the simulation's steps (frame_clock's vblanks) at the original's hide
     bool light_noted = false;      // (round LS2) the console told the level's first light is ready
     bool exposure_noted = false;   // ... and the camera's exposure settled
+    Clock::time_point last_frame;  // (round QUITNET) when the last covered frame was asked about (or the hide)
 };
 
 Cover& cover()
@@ -74,6 +75,7 @@ void screen_hidden()
     own.bar = renderer().loading_bar_timer() != 0U; // (asked before hide_loading_screen stops it)
     own.since = Clock::now();
     own.bar_time = own.since;
+    own.last_frame = own.since;
     own.pipelines_before = gpu().pipelines_made();
     own.frames = 0;
     own.steps_at_hide = frame_clock::fetch_retrace_count();
@@ -106,6 +108,16 @@ bool frame_covered()
     const bool exposure = lit && gpu().exposure_settled();
     const bool ready = movie || (drew_from_ready && lit && exposure);
     const double seconds = seconds_since(own.since);
+    // (round QUITNET) each covered frame's time and what it waited on - where a level's first frames' time goes
+    const double frame_ms = seconds_since(own.last_frame) * kMillisecondsPerSecond;
+    own.last_frame = Clock::now();
+    const Gpu::PipelineTimes times = gpu().pipeline_times();
+    get_log("loading screen: covered frame %u - %.0f ms (%.0f ms since the hide): %llu pipelines made, %zu being made; "
+            "the first light %s, the exposure %s (so far, all threads: graphics pipelines %.0f ms, compute %.0f ms, "
+            "passes' GLSL compiled %.0f ms)",
+            own.frames, frame_ms, seconds * kMillisecondsPerSecond,
+            static_cast<unsigned long long>(made - own.pipelines_before), pending, lit ? "ready" : "not ready",
+            exposure ? "settled" : "not settled", times.graphics_ms, times.compute_ms, times.glsl_ms);
     if (lit && !own.light_noted) {
         own.light_noted = true;
         gfx::loading_console::get_note("first frames: the first light ready (%.0f ms)", seconds * kMillisecondsPerSecond);

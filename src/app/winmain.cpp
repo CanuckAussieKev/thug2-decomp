@@ -485,6 +485,10 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
         return 0;
     }
     startup_timeline::mark("the window made"); // (not original: round FEHOME3)
+    // NOT ORIGINAL - (round QUITNET) Vulkan's instance and device begun beside the boot scripts (render_pc/device.h)
+    if (app::chosen_renderer() == app::Renderer::kVulkan) {
+        render::start_device_early();
+    }
     // Originally from PartyMod Fixes: the window isn't shown here (SDL shows it). The original did
     //     ShowWindow(sys::game_window(), render::kShowWindowFlag ? SW_SHOWMINIMIZED : SW_SHOWNORMAL);
     get_srand(get_instant());

@@ -3,6 +3,12 @@
 #include "engine/net/session_query.h"
 
 #include <cstdint>
+#include <bitset>
+
+#include "base/core/enum_ops.h"
+#include "engine/net/net_app.h"
+#include "engine/net/net_client.h"
+#include "platform/run_log.h"
 
 namespace net {
 
@@ -12,6 +18,19 @@ SessionQueries& installed_queries()
 {
     static SessionQueries queries;
     return queries;
+}
+
+constexpr size_t kMessageIds = 0x100;
+
+// A message for a gone guest: dropped, its id logged the first time.
+void log_dropped(wire::MessageId id)
+{
+    static std::bitset<kMessageIds> logged;
+    const auto index = static_cast<size_t>(core::to_underlying(id));
+    if (!logged.test(index)) {
+        logged.set(index);
+        get_log("network: message 0x%02X for the host with no guest (the server left) - dropped", static_cast<unsigned>(index));
+    }
 }
 
 } // namespace
@@ -34,5 +53,26 @@ AppHost* client_app(int index)
 {
     return installed_queries().client_app != nullptr ? installed_queries().client_app(index) : nullptr;
 }
+
+void send_to_host(Guest* guest, NetMessageInfo* desc)
+{
+    if (!guest) {
+        log_dropped(desc->ident());
+        return;
+    }
+    guest->send_to_host(desc);
+}
+
+void send_bulk_to_host(Guest* guest, const BulkToHost& bulk)
+{
+    if (!guest) {
+        log_dropped(bulk.msg_id);
+        return;
+    }
+    guest->send_bulk_to_host(bulk.msg_id, bulk.size, bulk.data, bulk.desc, bulk.group_id, bulk.queue_all_pieces,
+                             bulk.borrow_caller_buffer);
+}
+
+uint32_t guest_clock(const AppHost* guest) { return guest ? guest->clock() : 0U; }
 
 } // namespace net

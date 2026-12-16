@@ -119,6 +119,7 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/net/session_query.h"
 #include "game/online/net_game_state.h"
 #include "wire/message_ids.h"
 
@@ -935,7 +936,7 @@ void Rider::set_up_network()
 {
     const net::AppHost* client = online::online_hub()->fetch_patron(skater_number_);
     auto* flip_and_rotate = core::down_cast<RiderSpinAndFlip>(fetch_module(kSkaterFlipAndRotate));
-    flip_and_rotate->apply_board_turned(ident(), false, client->clock(), is_local_skater() != 0);
+    flip_and_rotate->apply_board_turned(ident(), false, net::guest_clock(client), is_local_skater() != 0);
     flip_and_rotate->apply_flip_to_anims();
     model_component_->conceal_mesh(kBoard, false, is_local_skater() != 0);
     anim_blender_->reset_channels();
@@ -1930,7 +1931,7 @@ void Rider::jump_to_spawn(SpawnChoice spawn_choice)
         message.set_ident(online::MessageId::kRiderReady);
         message.set_queue(net::NetMessageInfo::kLaneOrdered);
         message.set_group_id(online::MessageGroup::kGame);
-        client->send_to_host(&message);
+        net::send_to_host(client, &message); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
     }
 }
 

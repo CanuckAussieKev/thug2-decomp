@@ -37,7 +37,9 @@ bool own_player_client(uint32_t object_id, net::Guest** app)
         return false;
     }
     *app = core::down_cast<net::Guest>(manager->fetch_patron(static_cast<int>(player->get_skater_view_slot())));
-    return true;
+    // NOT ORIGINAL (round QUITNET, net::send_to_host): no guest - the server left, the level still up - no one to
+    // tell (the original went on through the null app).
+    return *app != nullptr;
 }
 
 } // namespace
