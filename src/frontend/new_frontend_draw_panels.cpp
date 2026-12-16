@@ -493,8 +493,10 @@ void level_models_screen(Ctx& ctx, const mirror::Tracker& tracker)
     }
 }
 
-// The skater select: the game's 3D skater stays in view (left of centre, as the original's camera puts it); the
-// skaters as a strip across the top, the selected one's name and stats on a panel on the right.
+// The skater select: the game's 3D skater stays in view where its camera puts him (THUG2's: left of centre); the
+// skaters as a strip across the top, the selected one's name and stats on a panel on the other side (round SHOPCAM:
+// on the left when the skater stands right of centre - THPS4's skater select frames him there, its stats on the left -
+// Extras::skater_side_).
 void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height)
 {
     const mirror::View& v = tracker.get_shown();
@@ -502,14 +504,19 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
     ctx.dl->AddRectFilledMultiColor(ImVec2(0.0F, 0.0F), ImVec2(window_width, ctx.f->get_y(kSkaterTopShadeHeight)),
                                     get_col(kGround, kSkaterTopShadeAlpha), get_col(kGround, kSkaterTopShadeAlpha),
                                     get_col(kGround, 0.0F), get_col(kGround, 0.0F));
-    // The right: a panel feathered from x 720.
-    const float panel = 800.0F;
-    ctx.dl->AddRectFilledMultiColor(ImVec2(ctx.f->get_x(panel - kSkaterPanelFeather), 0.0F),
-                                    ImVec2(ctx.f->get_x(panel), window_height), get_col(kGround, 0.0F),
-                                    get_col(kGround, kSkaterPanelAlpha), get_col(kGround, kSkaterPanelAlpha),
-                                    get_col(kGround, 0.0F));
-    ctx.dl->AddRectFilled(ImVec2(ctx.f->get_x(panel), 0.0F), ImVec2(window_width, window_height),
-                          get_col(kGround, kSkaterPanelAlpha));
+    // The panel: right of x 800, feathered from x 720 - or, the skater on the right, its mirror: left of x 480,
+    // feathered to x 560.
+    const bool on_left = ctx.extras != nullptr && ctx.extras->skater_side_ > 0;
+    const float panel = on_left ? kDesignWidth - 800.0F : 800.0F;
+    const float feather = on_left ? panel + kSkaterPanelFeather : panel - kSkaterPanelFeather;
+    const ImU32 clear = get_col(kGround, 0.0F);
+    const ImU32 shade = get_col(kGround, kSkaterPanelAlpha);
+    ctx.dl->AddRectFilledMultiColor(ImVec2(ctx.f->get_x(std::min(panel, feather)), 0.0F),
+                                    ImVec2(ctx.f->get_x(std::max(panel, feather)), window_height),
+                                    on_left ? shade : clear, on_left ? clear : shade, on_left ? clear : shade,
+                                    on_left ? shade : clear);
+    ctx.dl->AddRectFilled(ImVec2(on_left ? 0.0F : ctx.f->get_x(panel), 0.0F),
+                          ImVec2(on_left ? ctx.f->get_x(panel) : window_width, window_height), shade);
     // The foot: a shade under the hints.
     ctx.dl->AddRectFilledMultiColor(ImVec2(0.0F, ctx.f->get_y(kSkaterFootShadeTop)),
                                     ImVec2(window_width, window_height), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
@@ -582,8 +589,8 @@ void skaters_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width
                           get_col(kRule));
 
     // The panel: the stats as a mono table with bars, the name over it, the kicker.
-    const float left = panel + 40.0F;
-    const float right = 1232.0F;
+    const float left = on_left ? kColumnLeft : panel + 40.0F;
+    const float right = on_left ? panel - 40.0F : kColumnRight;
     // (round T3LOAD: Load Skater only when the screen takes it - its pad_option; a ported career's is its game's, or none)
     std::vector<std::string> hints = {text_tools::kHintSkater, text_tools::kHintAccept, text_tools::kHintBack};
     if (v.load_skater_hint_) {

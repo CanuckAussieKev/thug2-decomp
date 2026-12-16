@@ -80,4 +80,10 @@ struct PanelLook {
 
 void register_script_functions();
 
+// NOT ORIGINAL (round SHOPCAM) The side of the view the first player's skater stands on, from the camera the scene is
+// drawn with: -1 left of the view's centre, 1 right of it, 0 not known (no camera, no skater, or the skater behind the
+// camera). The new front end's skater select puts its panel on the other side: the source games' cameras frame the
+// skater where they do (THPS4's skater select, SS_SkaterChoosing, stands him right of centre, its stats on the left).
+[[nodiscard]] int home_skater_side();
+
 } // namespace ported_career::front_end_models

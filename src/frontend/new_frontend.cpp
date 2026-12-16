@@ -2566,6 +2566,8 @@ paint::Extras restyle_extras()
     extras.sprite = sprite_for;
     extras.catalogue = new_frontend_state().catalogue_ok_ ? &new_frontend_state().catalogue_ : nullptr;
     extras.continue_name_ = continue_level_name();
+    // (round SHOPCAM: the side of the view the skater stands on - the skater select's panel goes on the other)
+    extras.skater_side_ = ported_career::front_end_models::home_skater_side();
     return extras;
 }
 

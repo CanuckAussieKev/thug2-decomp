@@ -33,6 +33,7 @@
 #include "engine/sound/sound_cfuncs.h"
 #include "platform/run_log.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/skate_module_calls.h"
 
 namespace ported_career::front_end_models {
 
@@ -144,6 +145,34 @@ int whole_number(script::Struct* params, const char* name, int fallback)
 
 // The camera the scene is drawn with.
 gfx::ViewCam* camera() { return render::fetch_live_camera(0); }
+
+} // namespace
+
+// (round SHOPCAM) The skater's side: his position along the camera's right (row 0) and in front of it (-row 2).
+int home_skater_side()
+{
+    gfx::ViewCam* view = camera();
+    objects::GameEntity* skater = modules::Skate::sole() == nullptr ? nullptr : skate_calls::get_home_rider();
+    if (view == nullptr || skater == nullptr) {
+        return 0;
+    }
+    const maths::Mat4& m = *view->fetch_mat();
+    const maths::Vec4& at = *view->fetch_location();
+    const maths::Vec4& pos = skater->at_point();
+    const float dx = pos.x - at.x;
+    const float dy = pos.y - at.y;
+    const float dz = pos.z - at.z;
+    const maths::Vec4& right = core::at(m.row, 0);
+    const maths::Vec4& back = core::at(m.row, 2);
+    const float across = (dx * right.x) + (dy * right.y) + (dz * right.z);
+    const float ahead = -((dx * back.x) + (dy * back.y) + (dz * back.z));
+    if (ahead <= 0.0F) {
+        return 0;
+    }
+    return across > 0.0F ? 1 : -1;
+}
+
+namespace {
 
 // THPS3 0x00485910: the world point at screen point (x, y) of its 640 x 448 layout, `z` past the near plane along the
 // view. False without a camera.
