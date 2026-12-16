@@ -21,6 +21,7 @@
 #include "render_pc/loading_console_panel.h"
 #include "render_pc/loading_screen.h"
 #include "render_pc/rt_light_world.h"
+#include "render_pc/scatter_world.h"
 
 namespace render::load_cover {
 
@@ -106,7 +107,9 @@ bool frame_covered()
     const bool lit = !light_held && !rt::cut_settling();
     // (round LS2) the camera's exposure settled - asked once the light is ready: before it the picture still changes
     const bool exposure = lit && gpu().exposure_settled();
-    const bool ready = movie || (drew_from_ready && lit && exposure);
+    // (round FASTBOOT) its decals and clutter laid - made on a worker (scatter_world.h)
+    const bool laid = scatter_world::settled();
+    const bool ready = movie || (drew_from_ready && lit && exposure && laid);
     const double seconds = seconds_since(own.since);
     // (round QUITNET) each covered frame's time and what it waited on - where a level's first frames' time goes
     const double frame_ms = seconds_since(own.last_frame) * kMillisecondsPerSecond;
@@ -136,6 +139,8 @@ bool frame_covered()
             why = "not ready: its first light";
         } else if (!drew_from_ready) {
             why = "not ready: still making pipelines";
+        } else if (!laid) {
+            why = "not ready: its decals and clutter";
         }
         const level_cover::RunCounts runs = level_cover::runs_under_cover();
         get_log("loading screen: the level shown %.0f ms after the original's hide, %u frames covered, %llu simulation "

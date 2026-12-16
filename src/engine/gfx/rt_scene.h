@@ -433,10 +433,9 @@ public:
         (void)mesh, (void)object_to_world;
     }
     // (added by the first frame - docs/design/vulkan.md "The first frame after a load") A new world's first frame, after
-    // its begin_frame: the builds it recorded run now and every structure that can be made smaller is (the frame's work
-    // waited for, the frame's scene built again from `record`) - before the baked sun is fitted to it and anything is
-    // traced. Slow: once a load.
-    virtual void settle(const FrameRecord& record) { (void)record; }
+    // its begin_frame (which recorded the builds of all its structures, ahead of whatever traces them): what is
+    // remembered of the last world's frames is forgotten, before the baked sun is fitted and anything is traced.
+    virtual void new_world() {}
     // (added by the first frame) Each frame after begin_frame (and the baked sun's fit, when one was made): what every
     // view of the frame shares made ready from the frame's sun before the first view is drawn (the Vulkan Gpu: the sky
     // model's table and the sun's light the effects read).

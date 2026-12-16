@@ -2090,7 +2090,7 @@ std::string object_census_text()
 // (changed by the first frame - docs/design/vulkan.md "The first frame after a load") A new world - the loaded scenes'
 // key not the one settled: the level's first frame, after a load, the editor's load - gets its work done in that frame,
 // after its begin_frame and before any view is drawn (the frame is shown over the loading screen's last picture): the
-// structures the frame built run and are compacted (RayTracing::settle), and the baked sun is fitted to them when it
+// structures the frame's begin_frame records the builds of, the last world's history forgotten (RayTracing::new_world), and the baked sun is fitted to them when it
 // is wanted - so the first frame the player sees has its shadows, its bounce light and its fog's sun. A fit wanted
 // later (the settings changed) is made then; a world with nothing in it keeps nothing.
 void new_world_work(rt::RayTracing& rt)
@@ -2112,7 +2112,7 @@ void new_world_work(rt::RayTracing& rt)
     double settled_ms = 0.0;
     if (settle) {
         st.settled_key = st.scene_key;
-        rt.settle(rt::frame_record());
+        rt.new_world();
         settled_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         // (the offline relit data: the level's data read and its meshes matched, what the level is lit by decided -
         // whether the relit mode is on or not: the settings model's level facts - and its baked sun)
@@ -2132,7 +2132,7 @@ void new_world_work(rt::RayTracing& rt)
     }
     st.first_frame_work_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     st.first_frame_timed = true;
-    get_log("rt: a new world's first frame: %zu world meshes, %zu instances - the structures built and compacted in "
+    get_log("rt: a new world's first frame: %zu world meshes, %zu instances - the last one's history forgotten in "
             "%.0f ms%s, %.0f ms in all before it is drawn",
             st.world.size(), rt::frame_record().instances.size(), settled_ms,
             fit ? ", the baked sun fitted" : " (no baked sun wanted)", st.first_frame_work_ms);

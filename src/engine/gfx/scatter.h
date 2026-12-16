@@ -44,6 +44,7 @@
 // Steep faces get no ground decals and no clutter.
 
 #include <array>
+#include <bit>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -260,11 +261,22 @@ inline constexpr uint32_t kDecalTile = 256;
 inline constexpr uint32_t kAtlasWidth = kDecalTile * kDecalVariants;
 inline constexpr uint32_t kAtlasHeight = kDecalTile * static_cast<uint32_t>(kDecalKinds);
 [[nodiscard]] std::vector<uint8_t> make_decal_atlas();
-// NOT ORIGINAL - (round QUITNET) the atlas painted ahead on a thread of its own (make_decal_atlas: ~0.7 s, a pure function
+// The decals' atlas's mip `level` (1 the first below it) from its first level (RGBA8 rows, `width` x `height`): each
+// texel the alpha-weighted mean of the 2^level square under it (rgb the mean of rgb x alpha over the mean alpha; alpha
+// its mean), made from the first level so the rounding is a level's own - the mark the pass multiplies in
+// (mix(1, rgb, alpha)) averaged as the light it takes away. A cell's texels never mix with another's (cells are
+// kDecalTile, a power of two).
+[[nodiscard]] std::vector<uint8_t> decal_atlas_mip(std::span<const uint8_t> texels, uint32_t width, uint32_t height,
+                                                   uint32_t level);
+// The atlas and every mip of it, the first level first, down to a cell a texel.
+inline constexpr auto kAtlasLevels = static_cast<uint32_t>(std::bit_width(kDecalTile));
+[[nodiscard]] std::vector<std::vector<uint8_t>> make_decal_atlas_levels();
+// NOT ORIGINAL - (round QUITNET) the atlas painted ahead on a thread of its own, its mips too
+// (make_decal_atlas_levels: ~0.9 s, a pure function
 // of nothing - the art's seeds are fixed), begun at start-up so the first frame that lays decals doesn't paint it; and
 // that atlas taken (waited for if still being painted - painted now if never begun; once: a second call paints again).
 void begin_decal_atlas();
-[[nodiscard]] std::vector<uint8_t> take_decal_atlas();
+[[nodiscard]] std::vector<std::vector<uint8_t>> take_decal_atlas();
 
 // (round DB) A decal kind's layer: what it is (a pigment over the surface, or water in it), its F0 and its roughness
 // (perceptual, as the material table's - rt_material_table.h) - one rule, no per-decal values:

@@ -15,6 +15,9 @@ namespace render::scatter_world {
 
 // draw_world, before anything is drawn.
 void frame();
+// (round FASTBOOT) Whether none is being made: it is worked out on a worker and handed over by the frame() after it is
+// done - a level's first frames stay covered until then (load_cover.cpp), so no mark appears in a picture already shown.
+[[nodiscard]] bool settled();
 // (round PG) The scatter handed to the Sink now (null: none) - the clutter's items the rays take (rt_record.cpp).
 [[nodiscard]] std::shared_ptr<const scatter::Scatter> current();
 

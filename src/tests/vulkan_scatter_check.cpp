@@ -897,7 +897,7 @@ void check_atlas_mips(Tally* tally)
     constexpr uint8_t kQuarter = 64;
     const std::vector<uint8_t> four{0,     0,     0,     kFull, kFull, kFull, kFull, 0,
                                     kFull, kFull, kFull, 0,     kFull, kFull, kFull, 0};
-    const std::vector<uint8_t> one = vk::decal_atlas_mip(four, 2, 2, 1);
+    const std::vector<uint8_t> one = scatter::decal_atlas_mip(four, 2, 2, 1);
     tally->check(one.size() == 4 && core::at(one, 0) == 0 && core::at(one, 1) == 0 && core::at(one, 2) == 0 &&
                      core::at(one, 3) == kQuarter,
                  text::format("one black opaque texel and three clear ones: rgb %u %u %u, alpha %u (0 0 0, 64)",
@@ -918,7 +918,7 @@ void check_atlas_mips(Tally* tally)
     const auto levels = static_cast<uint32_t>(std::bit_width(scatter::kDecalTile));
     for (uint32_t index = 1; index < levels; ++index) {
         const std::vector<uint8_t> level =
-            vk::decal_atlas_mip(atlas, scatter::kAtlasWidth, scatter::kAtlasHeight, index);
+            scatter::decal_atlas_mip(atlas, scatter::kAtlasWidth, scatter::kAtlasHeight, index);
         worst = std::max(worst, std::abs(taken(level) - first) / std::max(first, 1e-9));
     }
     constexpr double kMostDrift = 0.005; // (8-bit rounding: each level's own)
