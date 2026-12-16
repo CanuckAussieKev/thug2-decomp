@@ -7,12 +7,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <future>
 #include <mutex>
 #include <numbers>
 
 #include "base/core/checked_index.h"
-#include "base/core/no_destroy.h"
+#include "base/core/parallel_for.h"
 
 namespace render::rt {
 
@@ -203,14 +202,6 @@ double sky_exposure()
         return total > 0.0 ? kPi / total : 1.0;
     }();
     return kExposure;
-}
-
-void begin_sky_exposure()
-{
-    static core::NoDestroy<std::future<double>> ahead; // (never waited for at the exit)
-    if (!ahead.get().valid()) {
-        ahead.get() = std::async(std::launch::async, &sky_exposure);
-    }
 }
 
 double unit_illuminance() { return kSolarIlluminance * kPi / sky_exposure(); }
@@ -713,25 +704,26 @@ GroundLight ground_light(double elevation, const Aerosol& air)
 std::vector<GroundLightRgb> ground_light_table(double lowest, std::size_t count, const Aerosol& air)
 {
     constexpr uint32_t kLightSteps = 64;
-    constexpr MultipleSteps kTableSteps{.steps = 10, .light = 8};
+    static constexpr MultipleSteps kTableSteps{.steps = 10, .light = 8};
     MultipleTable table(static_cast<std::size_t>(kMultipleWidth) * kMultipleHeight);
-    for (uint32_t row = 0; row < kMultipleHeight; ++row) {
+    // (round FASTBOOT: the table's rows, then its entries, over the worker threads - each worked out alone: 0.25 s)
+    core::parallel_for(kMultipleHeight, [&table, &air](std::size_t row) {
         const double altitude = (static_cast<double>(row) + kHalf) / kMultipleHeight * (kTopRadius - kGroundRadius);
         for (uint32_t column = 0; column < kMultipleWidth; ++column) {
             const double cos_sun = (((static_cast<double>(column) + kHalf) / kMultipleWidth) * 2.0) - 1.0;
-            core::at(table, (static_cast<std::size_t>(row) * kMultipleWidth) + column) =
+            core::at(table, (row * kMultipleWidth) + column) =
                 multiple_scattering({.altitude = altitude, .cos_sun = cos_sun}, kTableSteps, air);
         }
-    }
+    });
     constexpr std::size_t kRings = 8;
     constexpr std::size_t kAzimuths = 8;
-    constexpr SkySteps kViewSteps{.view = 32, .light = 16};
+    static constexpr SkySteps kViewSteps{.view = 32, .light = 16};
     const double ring = (kPi / 2.0) / static_cast<double>(kRings);
     const double across = kPi / static_cast<double>(kAzimuths);
     const double unit = sky_exposure() / kPi;
     constexpr double kRadiansPerDegree = kPi / 180.0;
     std::vector<GroundLightRgb> out(count);
-    for (std::size_t entry = 0; entry < count; ++entry) {
+    core::parallel_for(count, [&out, &table, &air, lowest, ring, across, unit](std::size_t entry) {
         const double elevation = (lowest + static_cast<double>(entry)) * kRadiansPerDegree;
         GroundLightRgb& here = core::at(out, entry);
         if (elevation > 0.0) {
@@ -753,7 +745,7 @@ std::vector<GroundLightRgb> ground_light_table(double lowest, std::size_t count,
                 }
             }
         }
-    }
+    });
     return out;
 }
 

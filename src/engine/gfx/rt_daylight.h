@@ -336,6 +336,10 @@ struct AbsoluteLight {
     DayRgb sky{};
 };
 [[nodiscard]] AbsoluteLight absolute_light_at(double elevation);
+// (round FASTBOOT) That table and the light unit's factor (rt_sky.h sky_exposure, which every picture's tone curve needs)
+// are 0.2 - 0.4 s of work: worked out on a thread from here on - beside the renderer's device at the start-up. Those who
+// ask before it is done wait for it.
+void begin_absolute_light();
 // (lighting round A2 - one direct share) The direct light's share of an open level surface's light now - what the sun's
 // visibility takes from a pixel lit by the game's lights (the skater, the objects: no light store of their own; the
 // shadows pass): with the clock its light's share now in the global unit (sun_light x the light's sine over that plus

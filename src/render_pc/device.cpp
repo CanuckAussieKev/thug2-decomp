@@ -42,7 +42,7 @@
 #include "base/core/checked_index.h"
 #include "platform/registry.h"
 #include "base/core/no_destroy.h"
-#include "engine/gfx/rt_sky.h"
+#include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/renderer.h"
 #include "base/maths/fpu_precision.h"
 #include "base/maths/rect.h"
@@ -236,7 +236,7 @@ void start_device_early()
     }
     startup_timeline::mark("the renderer: its instance and device begun on a thread");
     scatter::begin_decal_atlas(); // (the decals' art beside it: the level's first frames would paint it - scatter.h)
-    rt::begin_sky_exposure();     // (and the light unit's - engine/gfx/rt_sky.h)
+    rt::begin_absolute_light();   // (and the light unit and the day's light by the sun's height - rt_daylight.h)
     early_device().thread = std::thread([] {
         const bool opened = gpu_context().create_instance();
         early_device().settings_read.get_future().wait();
