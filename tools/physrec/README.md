@@ -138,12 +138,14 @@ physrec_segment=0          ; N: the skater put back at the original's state ever
 physrec_quit=1             ; close the game when the run has played
 physrec_settle=120         ; frame 0 this many skater updates after the level's start (default: the recorder's)
 physrec_autokick=1         ; the skater kicks on its own, as in the originals (0: not)
+physrec_settle_autokick=1  ; the same through the settle before frame 0 (default physrec_autokick's) - a recording that
+                           ; switched the original's autokick off at frame 0 kicked up to speed in its settle
 physrec_mode=freeskate     ; freeskate: the career's skater, physics and stats in free skate; career: the career itself
 physrec_x87=               ; on / off: the game thread's x87 values at 24 / 53 bits for the run (empty: the game's own - 24)
 physrec_draws=1            ; every draw from the random streams while the run plays, written to <ours>.draws.txt
 ```
 
-or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-settle N] [-physrec-autokick 0]
+or `thug2-decomp.exe -physrec <file> [-physrec-dt fixed] [-physrec-segment N] [-physrec-settle N] [-physrec-autokick 0] [-physrec-settle-autokick 1]
 [-physrec-mode career|freeskate] [-physrec-x87 on|off] [-physrec-draws] [-physrec-quit]`. A THUG2 run plays in THUG2's own free skate
 (the level as `-level` starts it, the skater the game has, the recorded stats where the profile set any). The game starts the recorded level with the recorded game's skater,
 physics and stats (THPS3 or THPS4) - in free skate unless the header's `game_type` is `career` or `-physrec-mode
