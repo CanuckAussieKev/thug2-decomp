@@ -162,6 +162,7 @@ struct State {
     int settle = 0;
     int settle_frames = kLevelSettleFrames; // skater updates in the level before frame 0
     bool auto_kick = true;                  // the replay's auto kick (physrec_autokick)
+    bool settle_auto_kick = true;           // (round PHYS28) the auto kick through the settle (physrec_settle_autokick)
     uint64_t random_put_at = ~0ULL;         // (round PHYS10) the vblank the random streams were last put at
     uint64_t row_written_at = ~0ULL;        // (round PHYS10) the vblank the skater's frame last ended at
     bool player_auto_kick = false;          // the player's, put back at the end
@@ -492,7 +493,7 @@ void start_career()
     }
     if (modules::Skate* skate = modules::Skate::sole()) {
         run.player_auto_kick = core::at(skate->participants(), 0).auto_kick_ != 0;
-        skate->set_auto_eject(0, run.auto_kick);
+        skate->set_auto_eject(0, run.settle_auto_kick);
     }
     if (run.free_skate) {
         // (round PHYS6) a free skate run - the recorder's level= start, a hotkey run in free skate - plays in free skate
@@ -932,6 +933,11 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
         }
         get_log("physrec: ours before the run: %s", state_text(skater).c_str());
         put_stats();
+        // (round PHYS28) the run's auto kick from frame 0 on - the option too, which a bail's script puts back on the
+        // skater - after a settle that had the recording's (physrec_settle_autokick)
+        if (modules::Skate* skate = modules::Skate::sole()) {
+            skate->set_auto_eject(0, run.auto_kick);
+        }
         const maths::Vec4 started = skater->entity()->at_point();
         put_state(skater, 0);
         // (round PHYS12) a skater put far from where the level started it: the skater camera put behind it at once (its
@@ -1110,6 +1116,10 @@ void prepare()
     run.quit_at_end = switch_on("physrec-quit", "physrec_quit");
     const std::string settle = option("physrec-settle", "physrec_settle");
     run.auto_kick = option("physrec-autokick", "physrec_autokick") != "0";
+    // (round PHYS28) the settle's auto kick, when the original's settle had another than the run (a recording made with
+    // the autokick switched off at frame 0: the skater kicked up to speed in the settle) - default the run's
+    const std::string settle_auto_kick = option("physrec-settle-autokick", "physrec_settle_autokick");
+    run.settle_auto_kick = settle_auto_kick.empty() ? run.auto_kick : settle_auto_kick != "0";
     const std::string mode = option("physrec-mode", "physrec_mode");
     std::string why;
     if (!load(run.file, &run.run, &why)) {

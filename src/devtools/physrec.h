@@ -26,6 +26,8 @@ class Source;
 //                                                               its own; default 1, as the originals: THPS3 always,
 //                                                               THPS4 with its Autokick option; the player's own setting
 //                                                               is put back at the end)
+//                    [debug] physrec_settle_autokick=1         (-physrec-settle-autokick: the auto kick through the
+//                                                               settle, before frame 0; default physrec_autokick's)
 //
 // Once the main menu is up the recorded game's ported career starts (THPS3: career THPS3, game mode portedclassic;
 // THPS4: THPS4, portedcareer - as its NEW CAREER does) in the recorded level (the header's `level`: Load_<level>).
