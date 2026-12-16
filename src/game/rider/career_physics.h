@@ -400,6 +400,15 @@ enum class EngineDifference : uint8_t {
     // THPS4's skater is the only object with such a wait - their other objects' WaitAnim is asked by the waiting
     // script itself).
     kAnimWaitKeepsOtherWaits,
+    // (round PHYS26) The end of the skater's frame (the adjust-physics component's ground feeler) looks for the ground
+    // along a nearly plumb line: from the position 0.001 along the skater's up and 8 above to 4800 below it (THPS4.exe
+    // 0x004C7D00: 0x00589844, 0x00589850, 0x0058AFDC; THPS3.exe 0x004A7120 the same: 0x0058DB70, 0x0058EA2C,
+    // 0x0058EA28). THUG2 (0x004F8420) starts it 0.01 along the up and ends it uber_frig_current_height x 12 below: on a
+    // slope the line meets the ground off to the side of the skater. Seen at t4c_goal9's 1550-1700 (THPS4, standing
+    // in a bail on a slope): THPS4's feeler met the ground right under the skater, so the 0.001 lift after each ground
+    // snap (THUG2's and THPS4's alike) lifted it straight up and the next snap, along the up, took it back a little up
+    // the slope - one float step a frame; ours met the ground 0.001 lower off to the side and stayed put.
+    kFrameEndFeelerPlumb,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -953,6 +953,17 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
             maths::set_x87_single(run.x87 == "on");
             get_log("physrec: the game thread's x87 precision %s for the run", run.x87 == "on" ? "24 bits" : "53 bits");
         }
+        // (round PHYS26) the vblank count the ms clock reads put at the recording's: its truncation drops a
+        // millisecond every third vblank (frame_clock::get_time at 24 bits), so a button held N frames reads a time
+        // that depends on where the count was - the original's, recorded (t4.vblanks, t2.vblanks; THPS3's button clock
+        // is its own). One vblank a frame from here, as the recorder locked it.
+        for (const char* column : {"t4.vblanks", "t2.vblanks"}) {
+            if (run.run.has(column)) {
+                frame_clock::set_vblanks_since_reset(static_cast<uint64_t>(run.run.value(0, column)));
+                get_log("physrec: the vblank count put at the recording's %s (%.0f)", column, run.run.value(0, column));
+                break;
+            }
+        }
         get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
         {
             // (the skater's components updated after its physics, in order - their kind checksums)
