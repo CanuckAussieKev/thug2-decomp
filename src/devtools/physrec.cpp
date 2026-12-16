@@ -46,6 +46,7 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_observer.h"
 #include "game/rider/rider.h"
@@ -869,6 +870,7 @@ void finish(const char* why)
         }
     }
     frame_clock::set_slomo(1.0F);
+    skater::career_physics::keep_recorded_streams(false);
     if (modules::Skate* skate = modules::Skate::sole()) {
         skate->set_auto_eject(0, run.player_auto_kick);
     }
@@ -1143,6 +1145,8 @@ void prepare()
     skater::physics_observer::set_begin(&skater_frame_begins);
     skater::physics_observer::set_update_begin(&skater_update_begins);
     skater::physics_observer::set_walk(&walk_frame_begins, &walk_frame_ends);
+    // (round T3SHOP2) the career's run start doesn't seed its streams from the clock: the recording's are put (put_random)
+    skater::career_physics::keep_recorded_streams(true);
     run.phase = Phase::kWaitMenu;
     get_log("physrec: %s - %zu frames of %s in %s (%s), dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
             run.run.game.c_str(), run.run.level.c_str(), run.free_skate ? "free skate, the career's skater" : "its career",

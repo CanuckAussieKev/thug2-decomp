@@ -110,6 +110,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "jump_speed_before_take_off",
     "terrain_sound_own_streams",
     "cam_anim_skip_by_skater_input",
+    "random_seed_at_run_start",
 }};
 
 struct Profile {
@@ -322,6 +323,39 @@ maths::Mat4& update_start_display_matrix()
 void note_update_start_display(const maths::Mat4& display) { update_start_display_matrix() = display; }
 
 const maths::Mat4& update_start_display() { return update_start_display_matrix(); }
+
+namespace {
+struct RunStartSeed {
+    uint64_t last_start = 0; // the vblank count at the last run's start (0: start-up)
+    bool keep = false;       // a recorded run's streams kept (keep_recorded_streams)
+};
+RunStartSeed& run_start_seed()
+{
+    static RunStartSeed seed;
+    return seed;
+}
+} // namespace
+
+void keep_recorded_streams(bool keep) { run_start_seed().keep = keep; }
+
+void run_started()
+{
+    if (!differs(EngineDifference::kRandomSeedAtRunStart)) {
+        return;
+    }
+    // (THPS3 cleared its count here in record and playback modes alike - 0x00408450's 0x00409B50 - and seeded with its
+    // low 32 bits)
+    RunStartSeed& r = run_start_seed();
+    const uint64_t now = frame_clock::fetch_retrace_count();
+    const auto seed = static_cast<uint32_t>(now - r.last_start);
+    r.last_start = now;
+    if (r.keep) {
+        get_log("career physics: a recorded run plays - its random streams kept");
+        return;
+    }
+    maths::seed_random(seed);
+    get_log("career physics: the run's random streams seeded from the game clock (%u)", seed);
+}
 
 bool differs(EngineDifference difference)
 {

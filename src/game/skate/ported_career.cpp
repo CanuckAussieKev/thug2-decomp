@@ -3940,6 +3940,15 @@ bool cfunc_stats_to_set(script::Struct* /*params*/, script::Context context)
     return true;
 }
 
+// NOT ORIGINAL (round T3SHOP2) - PortedCareer_RunStarted: a ported career's run started (gameflow.qb GameFlow_StartRun,
+// put there by the pipeline - career_menus.ts addStatsReminder): the career's game's random streams at a run's start
+// (skater::career_physics::run_started - THPS3's ReplayInit). Always true.
+bool cfunc_run_started(script::Struct* /*params*/, script::Context /*context*/)
+{
+    skater::career_physics::run_started();
+    return true;
+}
+
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
@@ -3983,6 +3992,7 @@ void register_script_functions()
         {.name = "PortedCareer_SetRule", .function = &cfunc_set_rule},
         {.name = "PortedCareer_StatFloor", .function = &cfunc_stat_floor},
         {.name = "PortedCareer_StatsToSet", .function = &cfunc_stats_to_set},
+        {.name = "PortedCareer_RunStarted", .function = &cfunc_run_started}, // (round T3SHOP2)
         {.name = "IsGrind", .function = &cfunc_is_grind}, // (round CAREERSKATER2)
         {.name = "PortedCareer_CasFiles", .function = &career_cas_file::cfunc_cas_files}, // (round T3LOAD)
         {.name = "PortedCareer_CasFileExists", .function = &career_cas_file::cfunc_cas_file_exists},

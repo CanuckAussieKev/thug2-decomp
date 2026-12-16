@@ -389,6 +389,14 @@ enum class EngineDifference : uint8_t {
     // t4c_goal7's 335: a goal intro's skippable camera (goal_play_cam_anim, its pad off by DisablePlayerInput) was ended
     // by the first X press in ours; THPS4 kept it till the press after TemporarilyDisableInput gave the input back (401).
     kCamAnimSkipBySkaterInput,
+    // (round T3SHOP2, port decision D-121) Both random streams seeded again at every run's start, from the game clock:
+    // THPS3.exe's ReplayInit (0x004196D0, gameflow.qb GameFlow_StartRun - every run, its front end's too) puts the
+    // replay in record mode (0x00408520(1): not in a net or split-screen game, not in free skate, not in the park
+    // editor, not playing a replay back - always so in a career) and stores INITIAL_RAND (0x00408450 -> 0x00408490):
+    // seed_random (0x0040E430) with the frames counted since the last run's start (0x00851030 - one a frame, 0x00409970;
+    // cleared there by 0x00409B50). THPS4.exe seeds once, at start-up (0x00530220 -> 0x00402BB0 with 0x06680BF3, as
+    // THUG2), and in its Randomize command (0x005077E0), which none of its scripts runs. run_started below.
+    kRandomSeedAtRunStart,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -422,6 +430,15 @@ void run_skater_exception_step(objects::GameEntity* skater);
 // saved it).
 void note_update_start_display(const maths::Mat4& display);
 [[nodiscard]] const maths::Mat4& update_start_display();
+// NOT ORIGINAL (round T3SHOP2) - a run started (gameflow.qb GameFlow_StartRun, the script command
+// PortedCareer_RunStarted): with kRandomSeedAtRunStart both random streams seeded with the vblanks (THUG2's game clock,
+// 60 a second as THPS3's frames) since the last run's start - since start-up for the first, as THPS3's count -, unless a
+// recorded run is playing back (keep_recorded_streams: its streams are the recording's, as THPS3's replay playback
+// seeded with the stored seed, 0x004084F0). Without it nothing.
+void run_started();
+// NOT ORIGINAL (round T3SHOP2) - while set, run_started leaves the streams as they are: a recorded run (devtools/physrec.h)
+// puts the recording's own.
+void keep_recorded_streams(bool keep);
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
 // NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped
