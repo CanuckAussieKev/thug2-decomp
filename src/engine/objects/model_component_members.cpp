@@ -470,7 +470,7 @@ void MeshInstanceModule::stop_display_spins()
         message.set_content(&object);
         message.set_byte_count(1);
         message.set_ident(online::MessageId::kCancelSpins);
-        app->send_to_host(&message);
+        net::send_to_host(app, &message); // (round QUITNET)
     }
 }
 
@@ -524,7 +524,7 @@ void MeshInstanceModule::spin_display(script::Struct* params)
         message.set_content(data.data());
         message.set_byte_count(sizeof(data));
         message.set_ident(online::MessageId::kSpinModel);
-        app->send_to_host(&message);
+        net::send_to_host(app, &message); // (round QUITNET)
     }
 }
 

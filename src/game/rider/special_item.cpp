@@ -23,6 +23,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "engine/objects/model_component.h"
+#include "engine/net/session_query.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
@@ -76,7 +77,7 @@ void send_to_server(online::MessageId id, const online::SpecialItemMessage& item
     msg.set_content(data.data());
     msg.set_byte_count(sizeof(data));
     msg.set_ident(id);
-    client->send_to_host(&msg);
+    net::send_to_host(client, &msg); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
 }
 
 } // namespace

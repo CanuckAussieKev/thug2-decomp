@@ -33,6 +33,7 @@
 #include "game/online/buddy_man.h"
 #include "game/online/stats_man.h"
 #include "engine/sys/mlp.h"
+#include "engine/net/session_query.h"
 #include "wire/gamenet_messages.h"
 #include "formats/byte_stream.h"
 #include "base/core/down_cast.h"
@@ -281,10 +282,10 @@ bool cfunc_fcfs_request_change_level(Struct* params, Context /*context*/)
     auto* client = core::down_cast<net::Guest>(manager->client_app());
     if (level == kCreatedPark) {
         void* map = park_editing::ParkBuilderMode::get_packed_park_data(false)->bytes().data();
-        client->send_bulk_to_host(MessageId::kParkMap, kParkMapSize, map, kParkMapDesc, MessageGroup::kGame, true, false);
+        net::send_bulk_to_host(client, {.msg_id = MessageId::kParkMap, .size = kParkMapSize, .data = map, .desc = kParkMapDesc, .group_id = MessageGroup::kGame, .queue_all_pieces = true, .borrow_caller_buffer = false}); // (round QUITNET)
         park_editing::RailAuthoring::sole(); // (the rail editor looked up once for nothing)
         void* rails = static_cast<park_editing::RailAuthoring*>(park_editing::RailAuthoring::sole())->get_packed();
-        client->send_bulk_to_host(MessageId::kRailsData, kRailsDataSize, rails, kRailsDesc, MessageGroup::kGame, true, false);
+        net::send_bulk_to_host(client, {.msg_id = MessageId::kRailsData, .size = kRailsDataSize, .data = rails, .desc = kRailsDesc, .group_id = MessageGroup::kGame, .queue_all_pieces = true, .borrow_caller_buffer = false}); // (round QUITNET)
     }
     send_request(manager, MessageId::kChangeLevelRequest, &level, 4);
     return true;

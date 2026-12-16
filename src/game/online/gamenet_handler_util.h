@@ -22,6 +22,7 @@
 #include "game/skate/game_mode.h"
 #include "game/rider/rider.h"
 #include "engine/objects/entity.h"
+#include "engine/net/session_query.h"
 #include "base/core/pointer_cell.h"
 #include "base/core/raw_view.h"
 #include "base/core/down_cast.h"
@@ -113,7 +114,7 @@ inline int player_handle(PlayerRecord* player) { return player->get_link_handle(
 // A message for the server through `app` (a client).
 inline void send_to_server(net::AppHost* app, net::NetMessageInfo* desc)
 {
-    core::down_cast<net::Guest>(app)->send_to_host(desc);
+    net::send_to_host(core::down_cast<net::Guest>(app), desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
 }
 
 // Script parameters: a new structure (the original's new CStruct - null if out of memory, then used anyway as the

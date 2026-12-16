@@ -17,6 +17,7 @@
 #include "game/online/net_game_state.h"
 #include "engine/net/net_conn.h"
 #include "engine/net/net_dispatcher.h"
+#include "engine/net/session_query.h"
 #include "game/online/player_info.h"
 #include "game/world/trick_objects.h"
 #include "game/skate/skate_module_calls.h"
@@ -72,8 +73,14 @@ void PointTally::note_tagged_prop_ask(int score) const
     desc.set_ident(online::MessageId::kTrickObjects);
     desc.set_queue(net::NetMessageInfo::kLaneOrdered);
     desc.set_group_id(online::MessageGroup::kGame);
-    client->send_bulk_to_host(online::MessageId::kTrickObjects, desc.byte_count(), data.data(), kTrickObjBuffer, online::MessageGroup::kGame,
-                              true, false);
+    // (NOT ORIGINAL, round QUITNET: dropped with no guest)
+    net::send_bulk_to_host(client, {.msg_id = online::MessageId::kTrickObjects,
+                                    .size = desc.byte_count(),
+                                    .data = data.data(),
+                                    .desc = kTrickObjBuffer,
+                                    .group_id = online::MessageGroup::kGame,
+                                    .queue_all_pieces = true,
+                                    .borrow_caller_buffer = false});
 }
 
 // 0x00561CB0

@@ -44,6 +44,8 @@ void set_lookups(const Lookups& lookups);
 // play, or our own client when we host) any level script, as the original - it's our own ChangeLevel, Load_MainMenu
 // on every quit; from another game's server only a network level (round C4QUIT: held to the network levels, every
 // quit to the main menu "left the server" - the "moved on" notice, again on its OK -, and a level with peds crashed).
+// A level our own server names that isn't a script (a ChangeLevel without its level=) is dropped, never answered by
+// leaving the server (round QUITNET: that took the guests away while the level ran on - net::send_to_host).
 bool level_allowed(uint32_t name, bool from_own_server);
 
 } // namespace online::guards

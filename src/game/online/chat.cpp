@@ -44,6 +44,7 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "engine/gfx/renderer.h"
+#include "engine/net/session_query.h"
 #include "game/online/net_game_state.h"
 #include "game/online/net_outbound.h"
 #include "wire/message_ids.h"
@@ -160,7 +161,7 @@ void post_out(Hub* manager, const char* name, uint8_t color, const char* text)
         desc.set_content(thugpro_bytes.data());
         core::at(packet.text, thugpro::kChatMessageTextSize - 1) = '\0'; // (what was sent, shown below)
     }
-    core::down_cast<net::Guest>(manager->client_app())->send_to_host(&desc);
+    net::send_to_host(core::down_cast<net::Guest>(manager->client_app()), &desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
 
     // The server doesn't send our own line back to us, so show it here.
     constexpr size_t kLineSize = 256;

@@ -20,6 +20,7 @@
 #include "engine/net/net_client.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "engine/net/session_query.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/profile_manager.h"
 #include "game/skate/skate_module_calls.h"
@@ -315,7 +316,7 @@ bool cfunc_goal_manager_announce_goal_started(script::Struct* params, script::Co
     desc.set_content(bytes.data());
     desc.set_byte_count(sizeof(bytes));
     desc.set_ident(online::MessageId::kGoalStarted);
-    core::down_cast<net::Guest>(client)->send_to_host(&desc);
+    net::send_to_host(core::down_cast<net::Guest>(client), &desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
     return true;
 }
 

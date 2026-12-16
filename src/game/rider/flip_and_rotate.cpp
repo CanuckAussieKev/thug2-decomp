@@ -25,6 +25,7 @@
 #include "engine/objects/camera_lookaround.h"
 #include "game/rider/skater_state.h"
 #include "engine/objects/model_component.h"
+#include "engine/net/session_query.h"
 #include "game/rider/rider.h"
 #include "base/core/down_cast.h"
 #include "game/online/net_game_state.h"
@@ -56,7 +57,7 @@ bool is_own_player(online::PlayerRecord* player) { return player->is_own_player(
 int player_skater_index(online::PlayerRecord* player) { return static_cast<int>(player->get_skater_view_slot()); }
 net::Guest* client_app(int index) { return core::down_cast<net::Guest>(online::online_hub()->fetch_patron(index)); }
 // A client app's +0x08 (passed to the animation blender and to apply_board_turned, which doesn't use it).
-uint32_t app_value8(net::Guest* app) { return app->clock(); }
+uint32_t app_value8(net::Guest* app) { return net::guest_clock(app); } // (round QUITNET: 0 with no guest)
 
 // The core physics component's (not rewritten yet): the skater turned around (0x004FE120) and whether the flip is
 // needed (0x004FC440).
@@ -103,7 +104,7 @@ bool RiderSpinAndFlip::apply_board_turned(uint32_t object_id, bool rotated, uint
             message.set_ident(online::MessageId::kBoardRotated);
             message.set_byte_count(2);
             message.set_content(data.data());
-            app->send_to_host(&message);
+            net::send_to_host(app, &message); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
         }
     }
     const bool was = deck_turned_;

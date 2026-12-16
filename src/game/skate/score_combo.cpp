@@ -39,6 +39,7 @@
 #include "game/rider/stats_manager.h"
 #include "game/rider/trick_component.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/net/session_query.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/skater_state.h"
 #include "base/core/down_cast.h"
@@ -129,7 +130,8 @@ void send_points(online::Hub* net, objects::Rider* skater, PointsMessage points_
     desc.set_byte_count(sizeof(data));
     desc.set_queue(net::NetMessageInfo::kLaneOrdered);
     desc.set_group_id(online::MessageGroup::kGame);
-    core::down_cast<net::Guest>(net->fetch_patron(skater->view_slot()))->send_to_host(&desc);
+    // (NOT ORIGINAL, round QUITNET: dropped with no guest)
+    net::send_to_host(core::down_cast<net::Guest>(net->fetch_patron(skater->view_slot())), &desc);
 }
 
 } // namespace

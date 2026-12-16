@@ -18,6 +18,7 @@
 #include "engine/script/preferences.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/net/session_query.h"
 #include "game/park_editing/goal_editor.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -306,7 +307,7 @@ void Hub::send_game_ended()
     desc.set_ident(MessageId::kRunEnded);
     desc.set_queue(net::NetMessageInfo::kLaneOrdered);
     desc.set_group_id(MessageGroup::kGame);
-    core::down_cast<net::Guest>(client_app_)->send_to_host(&desc);
+    net::send_to_host(core::down_cast<net::Guest>(client_app_), &desc); // (NOT ORIGINAL, round QUITNET: dropped with no guest)
     ended_game_id_ = game_id_;
 }
 
