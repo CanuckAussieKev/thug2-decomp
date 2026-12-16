@@ -2,6 +2,7 @@
 
 #include "engine/gfx/engine.h"
 #include "engine/sys/stopwatch.h"
+#include "base/maths/x87.h"
 
 #include <cstdint>
 #include <cstring>
@@ -15,6 +16,9 @@
 namespace frame_clock {
 
 constexpr float kDefaultVblanksPerSecond = 60.0F;
+constexpr float kMillisecondsPerSecond = 1000.0F; // 0x006453C0
+constexpr float kTwoTo32 = 4294967296.0F;         // 0x006453B4
+
 constexpr int kStallVblanks = 10;       // a history entry of more vblanks than this is a stall
 constexpr float kHistoryWeight = 0.25F; // the frame length is the mean of the last four
 constexpr double kHistoryWeightDouble = 0.25;
@@ -209,19 +213,26 @@ uint64_t fetch_retrace_count() { return elapsed_refreshes(); }
 // 0x005BE8D0
 uint64_t get_draw_frame() { return render_frame(); }
 
-// 0x005BE970 (x87: 1000 / rate * the low 32 bits, truncated through 64 bits)
+// 0x005BE970 (x87: 1000 / rate * the low 32 bits - read signed, 2^32 added when negative - truncated through 64 bits).
+// Each operation rounded as the x87's precision was (maths::X87): on the game thread after the device is made 24 bits
+// (base/maths/fpu_precision.h), so a count of a multiple of 3 vblanks at 60 Hz comes out a millisecond short (3225 ->
+// 53749, not 53750) - the button times read it (round PHYS26).
 uint32_t get_time()
 {
-    const double milliseconds =
-        (1000.0 / vblanks_per_second()) * static_cast<double>(static_cast<uint32_t>(get_vblanks()));
-    return static_cast<uint32_t>(static_cast<int64_t>(milliseconds));
+    const auto low = static_cast<int32_t>(static_cast<uint32_t>(get_vblanks()));
+    maths::X87 count = low;
+    if (low < 0) {
+        count = count + kTwoTo32;
+    }
+    const maths::X87 milliseconds = (maths::X87(kMillisecondsPerSecond) / vblanks_per_second()) * count;
+    return static_cast<uint32_t>(static_cast<int64_t>(milliseconds.value()));
 }
 
-// 0x005BE910
-double get_frame_seconds() { return raw_frame_duration() / vblanks_per_second(); }
+// 0x005BE910 (the quotient left on the x87 stack, rounded as its precision was)
+double get_frame_seconds() { return (maths::X87(raw_frame_duration()) / vblanks_per_second()).value(); }
 
-// 0x005BEAA0 (the original leaves the unrounded product on the x87 stack)
-double get_slomo_frame_seconds() { return get_slomo() * static_cast<double>(1.0F / kDefaultVblanksPerSecond); }
+// 0x005BEAA0 (the product left on the x87 stack, rounded as its precision was)
+double get_slomo_frame_seconds() { return (maths::X87(get_slomo()) * (1.0F / kDefaultVblanksPerSecond)).value(); }
 
 // 0x005BE8F0
 float get_time_scale() { return get_slomo(); }

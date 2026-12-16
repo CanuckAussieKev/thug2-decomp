@@ -435,6 +435,16 @@ PlayStepsAtOnceRule& play_steps_at_once_rule()
 
 void set_play_steps_at_once(PlayStepsAtOnceRule rule) { play_steps_at_once_rule() = rule; }
 
+namespace {
+bool& anim_wait_keeps_other_waits()
+{
+    static bool keep = false;
+    return keep;
+}
+} // namespace
+
+void set_anim_wait_keeps_other_waits(bool keep) { anim_wait_keeps_other_waits() = keep; }
+
 
 // 0x0047E030 (x87: the blend's time left unrounded through the division)
 void BlendChannel::update_blend()
@@ -470,6 +480,10 @@ void BlendChannel::check_waiting()
     }
     bool stop = false;
     if (!script::host().is_blocked(owner->own_script(), false)) {
+        if (anim_wait_keeps_other_waits()) {
+            waiting_ = false; // (NOT ORIGINAL, round PHYS25: the wait forgotten, the script's own wait left alone)
+            return;
+        }
         stop = true;
     } else {
         float start = 0.0F;

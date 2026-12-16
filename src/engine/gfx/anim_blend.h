@@ -257,4 +257,10 @@ std::span<uint32_t>& blend_sets();
 using PlayStepsAtOnceRule = bool (*)(objects::GameEntity* owner);
 void set_play_steps_at_once(PlayStepsAtOnceRule rule);
 
+// NOT ORIGINAL (round PHYS25) - whether a channel's WaitAnim, finding its object's script no longer blocked (an
+// exception or a Goto moved it on to other code), only forgets the wait - true - or lets the script go (THUG2's
+// 0x0047E030: the script's wait, whatever it is, ended). The game layer's rule: game/rider/career_physics.h
+// kAnimWaitKeepsOtherWaits.
+void set_anim_wait_keeps_other_waits(bool keep);
+
 } // namespace gfx

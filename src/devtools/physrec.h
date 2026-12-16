@@ -30,7 +30,8 @@ class Source;
 // Once the main menu is up the recorded game's ported career starts (THPS3: career THPS3, game mode portedclassic;
 // THPS4: THPS4, portedcareer - as its NEW CAREER does) in the recorded level (the header's `level`: Load_<level>).
 // When the level is up and settled, at the end of a skater update the skater is put at the recorded frame 0's state
-// (position, velocity, orientation) with its stats (stat.0...), and from then on port 0's control data each frame is
+// (position, velocity, orientation) with its stats (stat.0...) and the vblank count at the recording's (t4.vblanks /
+// t2.vblanks: the ms clock the button times read), and from then on port 0's control data each frame is
 // made from the recorded frame's pad only (the buttons held, the sticks, a full pressure for each button held) -
 // whatever the keyboard or a controller does. Every skater update after it is logged as the next frame:
 // <file>.ours-<dt>.physrec beside the recording. The physics code is the game's own either way: nothing here runs

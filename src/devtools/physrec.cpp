@@ -46,6 +46,7 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_observer.h"
 #include "game/rider/rider.h"
@@ -777,6 +778,9 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     add(own != nullptr ? static_cast<double>(static_cast<int>(own->suspend_reason())) : NAN);
     std::snprintf(text.data(), text.size(), "\t%u", own != nullptr ? own->script_title() : 0U);
     row += text.data();
+    // (round PHYS25) the rolling friction the ground step's wheel drag uses (SetRollingFriction's; THPS4's skater
+    // +0x37B4)
+    add(static_cast<double>(skater->rolling_friction()));
     run.out += row + '\n';
 }
 
@@ -846,7 +850,7 @@ bool open_output()
             columns += "\tcam_mat." + std::to_string(r) + "." + std::to_string(c);
         }
     }
-    columns += "\tours.anim_t\tours.anim_end\tours.wait\tours.script";
+    columns += "\tours.anim_t\tours.anim_end\tours.wait\tours.script\tours.rolling";
     run.out += columns + '\n';
     return true;
 }
@@ -869,6 +873,7 @@ void finish(const char* why)
         }
     }
     frame_clock::set_slomo(1.0F);
+    skater::career_physics::keep_recorded_streams(false);
     if (modules::Skate* skate = modules::Skate::sole()) {
         skate->set_auto_eject(0, run.player_auto_kick);
     }
@@ -949,6 +954,17 @@ void skater_frame(skater::SkaterPhysicsModule* skater)
             // (round PHYS9) the game thread's x87 maths at 24 bits or 53 for the run (base/maths/x87.h)
             maths::set_x87_single(run.x87 == "on");
             get_log("physrec: the game thread's x87 precision %s for the run", run.x87 == "on" ? "24 bits" : "53 bits");
+        }
+        // (round PHYS26) the vblank count the ms clock reads put at the recording's: its truncation drops a
+        // millisecond every third vblank (frame_clock::get_time at 24 bits), so a button held N frames reads a time
+        // that depends on where the count was - the original's, recorded (t4.vblanks, t2.vblanks; THPS3's button clock
+        // is its own). One vblank a frame from here, as the recorder locked it.
+        for (const char* column : {"t4.vblanks", "t2.vblanks"}) {
+            if (run.run.has(column)) {
+                frame_clock::set_vblanks_since_reset(static_cast<uint64_t>(run.run.value(0, column)));
+                get_log("physrec: the vblank count put at the recording's %s (%.0f)", column, run.run.value(0, column));
+                break;
+            }
         }
         get_log("physrec: put at frame 0: %s", state_text(skater).c_str());
         {
@@ -1143,6 +1159,8 @@ void prepare()
     skater::physics_observer::set_begin(&skater_frame_begins);
     skater::physics_observer::set_update_begin(&skater_update_begins);
     skater::physics_observer::set_walk(&walk_frame_begins, &walk_frame_ends);
+    // (round T3SHOP2) the career's run start doesn't seed its streams from the clock: the recording's are put (put_random)
+    skater::career_physics::keep_recorded_streams(true);
     run.phase = Phase::kWaitMenu;
     get_log("physrec: %s - %zu frames of %s in %s (%s), dt %s, segments %g s%s", run.file.c_str(), run.run.rows.size(),
             run.run.game.c_str(), run.run.level.c_str(), run.free_skate ? "free skate, the career's skater" : "its career",

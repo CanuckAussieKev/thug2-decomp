@@ -167,7 +167,8 @@ listed.
 Besides the compared columns it has our own `ours.*` (not compared): what decides a push, the rail nodes, vert
 ground / air, and (round PHYS12) `ours.anim_t` / `ours.anim_end` - the first animation channel's time and end as the row is
 taken, before that frame's animation update - and `ours.wait` / `ours.script`, the skater's script's wait (its BlockReason:
-6 the animation) and name checksum.
+6 the animation) and name checksum; (round PHYS25) `ours.rolling`, the rolling friction the ground step's wheel drag
+uses (SetRollingFriction's; THPS4's skater +0x37B4 - the recorder's `watch=37B4` shows THPS4's writes).
 
 ## Comparing
 

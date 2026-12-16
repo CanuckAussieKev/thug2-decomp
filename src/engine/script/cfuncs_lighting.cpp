@@ -291,12 +291,15 @@ bool cfunc_vc_wibble_play_from_keyframe(Struct* params, Context /*context*/)
 }
 
 // 0x004461D0: SetUVWibbleParams sector=<name> u_vel u_amp u_freq u_phase v_vel v_amp v_freq v_phase: the
-// sector's UV wibble (0x0049E830 - on a missing sector too, as the original). Always true.
+// sector's UV wibble (0x0049E830). Always true.
 bool cfunc_set_uv_wibble_params(Struct* params, Context /*context*/)
 {
     uint32_t name = 0; // (these are uninitialised in the original)
     params->read_hash_value("sector", &name, 0);
     render::WorldCell* sector = look_up_sector(name);
+    if (!sector) { // NOT ORIGINAL - the original went on through null (a crash); a missing sector: nothing to set
+        return true;
+    }
     float u_vel = 0.0F;
     float u_amp = 0.0F;
     float u_freq = 0.0F;

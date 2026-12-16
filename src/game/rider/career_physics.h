@@ -389,6 +389,44 @@ enum class EngineDifference : uint8_t {
     // t4c_goal7's 335: a goal intro's skippable camera (goal_play_cam_anim, its pad off by DisablePlayerInput) was ended
     // by the first X press in ours; THPS4 kept it till the press after TemporarilyDisableInput gave the input back (401).
     kCamAnimSkipBySkaterInput,
+    // (round T3SHOP2, port decision D-121) Both random streams seeded again at every run's start, from the game clock:
+    // THPS3.exe's ReplayInit (0x004196D0, gameflow.qb GameFlow_StartRun - every run, its front end's too) puts the
+    // replay in record mode (0x00408520(1): not in a net or split-screen game, not in free skate, not in the park
+    // editor, not playing a replay back - always so in a career) and stores INITIAL_RAND (0x00408450 -> 0x00408490):
+    // seed_random (0x0040E430) with the frames counted since the last run's start (0x00851030 - one a frame, 0x00409970;
+    // cleared there by 0x00409B50). THPS4.exe seeds once, at start-up (0x00530220 -> 0x00402BB0 with 0x06680BF3, as
+    // THUG2), and in its Randomize command (0x005077E0), which none of its scripts runs. run_started below.
+    kRandomSeedAtRunStart,
+    // (round PHYS25) A WaitAnim the skater's script no longer waits on is forgotten, nothing else: the skater update
+    // checks it only while the script is blocked (THPS4.exe 0x004C9402-0x004C947A: +0x3217 set, the script's wait type
+    // (+0x3EC) not 3 (0x00410BB0) - the flag cleared, the script untouched; THPS3.exe 0x004A8894-0x004A891F the same:
+    // +0x628, wait type +0x394 not 4). THUG2 (0x0047E030) lets the script go whatever it waits on (0x004728F0): an
+    // exception that took the script out of a WaitAnim into a script that then waits on something else had that wait
+    // cut short on the next frame. Seen at t4c_goal9's 1503: landing in a GrabTrick's WaitAnim, the Runout bail's
+    // GeneralBail - SetRollingFriction 100, "Wait 3 frames", SetRollingFriction 13 - had its wait ended after one
+    // frame in ours (the 100 for one frame, not three). gfx::set_anim_wait_keeps_other_waits, every object (THPS3's /
+    // THPS4's skater is the only object with such a wait - their other objects' WaitAnim is asked by the waiting
+    // script itself).
+    kAnimWaitKeepsOtherWaits,
+    // (round PHYS26) The end of the skater's frame (the adjust-physics component's ground feeler) looks for the ground
+    // along a nearly plumb line: from the position 0.001 along the skater's up and 8 above to 4800 below it (THPS4.exe
+    // 0x004C7D00: 0x00589844, 0x00589850, 0x0058AFDC; THPS3.exe 0x004A7120 the same: 0x0058DB70, 0x0058EA2C,
+    // 0x0058EA28). THUG2 (0x004F8420) starts it 0.01 along the up and ends it uber_frig_current_height x 12 below: on a
+    // slope the line meets the ground off to the side of the skater. Seen at t4c_goal9's 1550-1700 (THPS4, standing
+    // in a bail on a slope): THPS4's feeler met the ground right under the skater, so the 0.001 lift after each ground
+    // snap (THUG2's and THPS4's alike) lifted it straight up and the next snap, along the up, took it back a little up
+    // the slope - one float step a frame; ours met the ground 0.001 lower off to the side and stayed put.
+    kFrameEndFeelerPlumb,
+    // (round PHYS27) The stance friction (crouched / standing, the speed cap's heavy friction) and the rolling friction
+    // worked as THUG2's (0x004FE1F0, 0x004FE730) but in doubles, with the speed's square root taken as floats and the
+    // velocity's w set to 0 (core_physics_ground.cpp). THPS4.exe's own stance friction 0x004BB200 scales the velocity by
+    // its y over its length (the x87 value left on top at 0x004BB295 / 0x004BB309 is y, not the squared length): no
+    // friction on the flat - PartyMod for THPS4 ("Fixed broken skater friction when autokick was enabled", on unless
+    // DisablePhysicsFixes) puts its own C++ functions in at both calls (0x004C0131, 0x004C0138), compiled to SSE2
+    // doubles. THPS4 as played and recorded is THPS4 with PartyMod. Seen at t4c_goal9's 1914 (rolling on the flat): the
+    // 24-bit roundings left vel.z one float step off, which TurnToFaceVelocity and two landings carried into the facing
+    // and the wall bounce at 2139 (an acos of a dot product near -1) turned into 3.5% more turn.
+    kFrictionInDoubles,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -422,6 +460,15 @@ void run_skater_exception_step(objects::GameEntity* skater);
 // saved it).
 void note_update_start_display(const maths::Mat4& display);
 [[nodiscard]] const maths::Mat4& update_start_display();
+// NOT ORIGINAL (round T3SHOP2) - a run started (gameflow.qb GameFlow_StartRun, the script command
+// PortedCareer_RunStarted): with kRandomSeedAtRunStart both random streams seeded with the vblanks (THUG2's game clock,
+// 60 a second as THPS3's frames) since the last run's start - since start-up for the first, as THPS3's count -, unless a
+// recorded run is playing back (keep_recorded_streams: its streams are the recording's, as THPS3's replay playback
+// seeded with the stored seed, 0x004084F0). Without it nothing.
+void run_started();
+// NOT ORIGINAL (round T3SHOP2) - while set, run_started leaves the streams as they are: a recorded run (devtools/physrec.h)
+// puts the recording's own.
+void keep_recorded_streams(bool keep);
 // Whether the career in use's game had `difference` (false with no profile in use).
 [[nodiscard]] bool differs(EngineDifference difference);
 // NOT ORIGINAL (round PHYS11) - the skater's turn from `a` to `b` about `axis` (maths::get_turn_around_axis), unclamped

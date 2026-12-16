@@ -109,6 +109,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_RuleOn", // (a read of the active career's rule)
     "PortedCareer_StatFloor", // (reads a stat's floor into the script's own params)
     "PortedCareer_StatsToSet", // (a read of the points to set; clears the career's reminder once they're spent)
+    "PortedCareer_RunStarted", // (round T3SHOP2: reseeds the random streams at a run start only while a career whose game did so runs - never in a net game; nothing written)
     "PortedCareer_StatNames", // (reads the stats screen's rows into the script's own params)
     "PortedCareer_AddMinigameTime", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)
     "PortedCareer_BetAccepted", // (round T4MINI: THPS4's minigame / betting guy command - the goals' session state, as the GoalManager_ commands; nothing written)

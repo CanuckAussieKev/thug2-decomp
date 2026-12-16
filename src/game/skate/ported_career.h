@@ -472,6 +472,8 @@ bool cfunc_rule_on(script::Struct* params, script::Context context);
 bool cfunc_set_rule(script::Struct* params, script::Context context);
 bool cfunc_stat_floor(script::Struct* params, script::Context context);
 bool cfunc_stats_to_set(script::Struct* params, script::Context context);
+// (round T3SHOP2) PortedCareer_RunStarted - a run started: skater::career_physics::run_started.
+bool cfunc_run_started(script::Struct* params, script::Context context);
 // (round C4CASHLVL) PortedCareer_SpendCash <amount> [flag=<name>] - condition: the career has the money: spent, the flag
 // (a level bought) set in the same write, the HUD's cash redrawn. THPS4's Carnival and Chicago cost $15000 each
 // (secrets_menu.qb secret_levels); the career's level list asks for a yes / no first (ported_careers.ts).

@@ -170,6 +170,7 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_SetRule",
     "PortedCareer_StatFloor",
     "PortedCareer_StatsToSet",
+    "PortedCareer_RunStarted",
     "PortedCareer_LoadTexture",
     "PortedCareer_MarkSkaterWon",
     "PortedCareer_OpenGoalTier",
