@@ -88,6 +88,7 @@
                     "src/game/skate/gap_checklist.h",
                     "src/game/skate/play_trackers.h",
                     "src/game/skate/ported_career.h",
+                    "src/game/skate/resident_front_end.h",
                     "src/game/skate/profile_manager.h",
                     "src/game/skate/skate_module.h"
                 ]

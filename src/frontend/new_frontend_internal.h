@@ -44,6 +44,7 @@ constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate modul
 uint32_t current_load_state();
 
 bool in_front_end();
+bool screens_over_level();
 
 objects::RiderStoryProgress* get_career();
 

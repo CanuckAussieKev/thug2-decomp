@@ -71,6 +71,8 @@ constexpr float kLevelRowCutPad = 10.0F;
 
 // The pause screens: how far the game shows through, the clock text, the side titles' lift.
 constexpr float kPauseGroundDim = 0.55F;
+// (round FEHOME) the front end's level behind its screens (Extras::front_end_backdrop_): dimmed less than a paused game
+constexpr float kFrontEndBackdropDim = 0.2F;
 
 // The slanted button (Skate, Open): its padding, the cut's inset, the gap before its arrow; its height is the heading
 // text's line plus kButtonVerticalPad; the records start kButtonRecordsGap above it.

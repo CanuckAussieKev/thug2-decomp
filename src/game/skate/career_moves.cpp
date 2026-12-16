@@ -23,6 +23,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
 #include "game/skate/career_rules.h"
+#include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
 #include "platform/run_log.h"
 
@@ -88,6 +89,7 @@ struct State {
     uint32_t front_end_layer{};
     uint32_t front_end_level{};
     std::vector<Installed> front_end_installed;
+    uint32_t lent_layer{}; // (round FEHOME) the layer front_end_installed holds: the career's or the level's (0: none)
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
@@ -315,7 +317,11 @@ size_t give_back(std::vector<Installed>& list, const char* what)
     return globals;
 }
 
-void remove_front_end_layer() { give_back(state().front_end_installed, "front-end"); }
+void remove_front_end_layer()
+{
+    give_back(state().front_end_installed, "front-end");
+    state().lent_layer = 0;
+}
 
 // The trick set, the layers and the Create-a-Skater set given back (give_back), THUG2's tricks the career's game lacked
 // linked in again.
@@ -337,25 +343,34 @@ void remove_trick_set()
 }
 
 // (round CAREERSHOP2) The front-end layer in use while its game's front-end level is the level loaded, given back when
-// another is.
+// another is. (round FEHOME) Any other level whose level structure names a front_end_layer (the level THUG2's own front
+// end runs in when it isn't THUG2's main-menu level - make_menu_level's home_front_end.ts) has that one lent: one
+// layer at a time, the career's in its front-end level, the level's own elsewhere.
 void place_front_end_layer(uint32_t level)
 {
     State& s = state();
-    if (s.front_end_layer == 0U) {
+    uint32_t wanted = 0;
+    const char* whose = "the career's";
+    if (s.front_end_layer != 0U && level == s.front_end_level) {
+        wanted = s.front_end_layer;
+    } else if (script::Struct* structure = resident_front_end::level_structure(level)) {
+        structure->read_hash_value(kFrontEndLayer, &wanted, 0);
+        whose = "the level's";
+    }
+    if (wanted == s.lent_layer && (wanted == 0U || !s.front_end_installed.empty())) {
         return;
     }
-    if (level != s.front_end_level) {
-        remove_front_end_layer();
+    remove_front_end_layer();
+    s.lent_layer = 0;
+    if (wanted == 0U) {
         return;
     }
-    if (!s.front_end_installed.empty()) {
-        return;
-    }
-    if (script::Struct* layer = script::read_sub_struct(s.front_end_layer)) {
+    if (script::Struct* layer = script::read_sub_struct(wanted)) {
         install_skater_layer(layer, "front-end layer", &s.front_end_installed);
+        s.lent_layer = wanted;
     } else {
-        get_log("career moves: ERROR - the career's front-end layer %s isn't loaded - THUG2's front end's statements",
-                script::find_checksum_name_or_unknown(s.front_end_layer));
+        get_log("career moves: ERROR - %s front-end layer %s isn't loaded - THUG2's front end's statements", whose,
+                script::find_checksum_name_or_unknown(wanted));
     }
 }
 
@@ -551,6 +566,8 @@ void drop_career_moves()
     s.cas_set = 0;
     s.front_end_layer = 0;
     s.front_end_level = 0;
+    // (round FEHOME) the level's own front-end layer back, if it has one (remove_trick_set gave every layer back)
+    place_front_end_layer(modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U);
 }
 
 void front_end_level_launched(uint32_t level) { place_front_end_layer(level); }
