@@ -9,6 +9,7 @@
 #include "base/core/compiler.h"
 #include "game/rider/physics_control.h"
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +25,8 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/context.h"
+#include "engine/script/names.h"
 #include "game/rider/rider.h"
 #include "game/rider/walk_camera.h"
 #include "engine/sys/stopwatch.h"
@@ -326,6 +329,58 @@ int RiderChaseView::invoke_method_by_name(uint32_t name, script::Struct* params,
 
 // 0x004FA7C0
 void RiderChaseView::restore_default_state() { change_regime({.mode = mode_sel_, .time = 1.0F}); }
+
+// NOT ORIGINAL (round PHYS23, D-112): THPS3.exe 0x004BAD80 / THPS4.exe 0x004DC2B0 - the timer the follow rates rise over.
+void RiderChaseView::start_rate_reduction(float seconds)
+{
+    if (seconds > 0.0F) {
+        rate_scale_ = 0.0F;
+        rate_time_ = seconds;
+        rate_rise_ = static_cast<float>(maths::X87(1.0F) / seconds);
+        return;
+    }
+    rate_scale_ = 1.0F;
+    rate_time_ = 0.0F;
+    rate_rise_ = 0.0F;
+}
+
+namespace {
+
+constexpr uint32_t kSkaterCameraModule = 0x5E43A604; // SkaterCamera
+constexpr uint32_t kTimeName = 0x906B67BA;           // time
+constexpr uint32_t kSkaterObjectType = 0xBAF9B341;   // (name unknown) the skaters' object type
+
+// NOT ORIGINAL (round PHYS23, port decision D-112): SetSkaterCamLerpReductionTimer time=<seconds> - THPS3's (0x0041CF40)
+// and THPS4's (0x00519E40) script command, which THUG2 dropped: on the running skater's camera, the follow rates
+// start again from 0 and rise back to 1 over `time` (0: at once - THPS3's Land, THPS4's Skater_GoalInit / bails).
+// Nothing when the running object is no skater or has no camera (THPS4 tests its camera; THPS3's skater cast).
+bool cfunc_set_skater_cam_lerp_reduction_timer(script::Struct* params, script::Context context)
+{
+    Entity* object = context ? context.entity().get_pull() : nullptr;
+    if (object == nullptr || object->kind_tag() != kSkaterObjectType) {
+        return true;
+    }
+    auto* rider = core::down_cast<Rider>(object);
+    auto* camera = static_cast<GameEntity*>(rider->get_skater_camera());
+    ObjectModule* module = camera != nullptr ? camera->fetch_module(kSkaterCameraModule) : nullptr;
+    if (module == nullptr) {
+        return true;
+    }
+    float time = 0.0F;
+    params->fetch_float(kTimeName, &time, 0);
+    core::down_cast<RiderChaseView>(module)->start_rate_reduction(time);
+    return true;
+}
+
+} // namespace
+
+void register_added_camera_commands()
+{
+    static const auto kFunctions = std::to_array<script::NativeCommand>({
+        {.name = "SetSkaterCamLerpReductionTimer", .function = &cfunc_set_skater_cam_lerp_reduction_timer},
+    });
+    script::install_script_functions(kFunctions);
+}
 
 // 0x004FA7D0
 void RiderChaseView::next_mode()

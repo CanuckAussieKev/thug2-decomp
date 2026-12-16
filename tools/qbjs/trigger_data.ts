@@ -71,6 +71,8 @@ export const ADDED_C_FUNCTIONS = [
     "ParticlesOff",
     "ParticlesOn",
     "SetScript",
+    // (round PHYS23: THPS3's / THPS4's skater camera timer - src/game/rider/skater_camera_component.cpp)
+    "SetSkaterCamLerpReductionTimer",
     "ShouldEmitParticles",
     // (round T3PARTICLES: THPS3's skater particles, for the ported career's skater layer -
     // src/game/skate/career_engine_particles.cpp)

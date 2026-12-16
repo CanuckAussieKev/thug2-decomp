@@ -487,8 +487,13 @@ Mat4& Mat4::square_up_axes(int axis)
         third_row.make_unit();
     };
 
-    const float c_dot_a = (third_row.x * axis_row.x) + (third_row.y * axis_row.y) + (third_row.z * axis_row.z);
-    const float a_dot_b = (axis_row.x * best_row.x) + (axis_row.y * best_row.y) + (axis_row.z * best_row.z);
+    // The two dot products summed z, y, x and kept in the x87's registers, as 0x00405170-0x004051CD do (round PHYS24:
+    // summed x, y, z they differ in the last bit - two near-zero dots then chose the other row to rebuild first, and the
+    // skater's matrix drifted another way from frame 17 of THPS4's recordings, its own 0x00403370 being the same).
+    const maths::X87 c_dot_a = ((maths::X87(third_row.z) * axis_row.z) + (maths::X87(third_row.y) * axis_row.y)) +
+                               (maths::X87(third_row.x) * axis_row.x);
+    const maths::X87 a_dot_b = ((maths::X87(axis_row.z) * best_row.z) + (maths::X87(axis_row.y) * best_row.y)) +
+                               (maths::X87(axis_row.x) * best_row.x);
     if (maths::x87fn::fabs(c_dot_a) < maths::x87fn::fabs(a_dot_b)) {
         rebuild_b();
         rebuild_c();
