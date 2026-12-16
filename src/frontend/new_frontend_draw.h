@@ -124,6 +124,9 @@ struct Extras {
     // (round SHOPCAM3, D-116) The side the screen's focus stands on (front_end_models.h focus_side: the object a career's
     // scripts named - THPS4's level select's taxi sign -, else the skater): the career level list keeps it clear.
     int focus_side_ = 0;
+    // (round FEHOME) The front end drawn over its level (resident_front_end.h shows_level_behind_screens: THUG2's front
+    // end at home in a skate shop) - the level behind every screen but the level select, lightly dimmed.
+    bool front_end_backdrop_ = false;
 };
 
 // The whole window: the screen the menu shows, the wipe and the launch over it. `hits` gets what the mouse can point

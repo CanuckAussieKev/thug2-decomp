@@ -35,10 +35,15 @@ class Rig;
 // has its own get_reset / tick_frame / teardown).
 struct AnimTimeline {
     using RepeatMode = uint8_t;
+    // The loop types, as the scripts name them (anim_blend.cpp loop_type_checksums, by these numbers): kOnce is the
+    // scripts' Hold - played to its end and held there -, kWobble their Wobble - the time driven by a wobble controller
+    // swinging it about a target inside the range (anim_controller.h WobbleDriver; next_time leaves it alone).
+    // (round FEHOME2) kWobble was named kHold here, and round WATERKILL's held pose played it: a range of no length
+    // under a wobble divides by that length - the time, then every bone its clip drives, NaN.
     static constexpr int kOnce = 0;
     static constexpr int kCycle = 1;
     static constexpr int kPingPong = 2;
-    static constexpr int kHold = 3;
+    static constexpr int kWobble = 3;
 
     // 0x00481650: an empty timeline, unlinked (once, forwards, no animation: 0xF60C9090).
     AnimTimeline();

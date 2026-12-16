@@ -843,7 +843,7 @@ mirror::MenuRead read_menu(UiWidget* menu, bool in_dialog)
     read.vertical = menu_reading::menu_runs_top_to_bottom(menu);
     read.selected_index_ = menu_reading::selected_index(menu);
     read.in_dialog_ = in_dialog;
-    read.in_level_ = !in_front_end();
+    read.in_level_ = screens_over_level();
     read.goal_active_ = goals::view::goal_is_active();
     read.career_list_ = ported_career::active_career() != 0;
     read.graphic_editor_ = script::fetch_int_value("EG_in_create_a_graphic") == 1;
@@ -953,7 +953,7 @@ mirror::ScreenRead read_screen(UiWidget* element)
     read.found = true;
     read.id = id_of_element(element);
     read.key = element;
-    read.in_level_ = !in_front_end();
+    read.in_level_ = screens_over_level();
     // (its pad handlers)
     if (const script::Script* script = static_cast<const objects::Entity*>(element)->own_script();
         script && script->signal_routes()) {
@@ -1043,7 +1043,7 @@ mirror::MenuRead read_stats(UiWidget* active)
     mirror::MenuRead read;
     read.found = true;
     read.stats_screen_ = true;
-    read.in_level_ = !in_front_end();
+    read.in_level_ = screens_over_level();
     const UiWidget* editing = game_screens::get_find(name_hash("change_stat_sub_anchor"));
     read.stats_editing_ = editing != nullptr;
     const UiWidget* editing_row = editing ? editing->container().get_pull() : nullptr;
@@ -1262,7 +1262,7 @@ mirror::MenuRead read_keyboard(UiWidget* active)
     read.keyboard = true;
     read.menu_id_ = id_of_element(keys);
     read.menu_key_ = keys;
-    read.in_level_ = !in_front_end();
+    read.in_level_ = screens_over_level();
     int row = 0;
     bool entry_read = false;
     for (const UiWidget* child = first_child(keys); child; child = get_next(child)) {

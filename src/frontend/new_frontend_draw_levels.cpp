@@ -263,7 +263,7 @@ void options_screen(Ctx& ctx, float window_width, float window_height)
     const Menu& menu = *ctx.menu;
     const std::vector<options::Spec>& specs = options::get_specs();
     const std::vector<options::GroupSet>& groups = options::bunches();
-    if (menu.over_pause()) {
+    if (menu.over_pause() || ctx.extras->front_end_backdrop_) {
         pause_ground(ctx, window_width, window_height);
     } else {
         backdrop(ctx.dl, *ctx.f, art_for(*ctx.extras, art_by_id(menu.payload(), "options")), menu.get_pan());

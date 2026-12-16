@@ -172,7 +172,7 @@ double AnimTimeline::next_time()
     float bound = 0.0F;   // the end it reaches
     double time = 0.0;
     complete_ = false;
-    if (repeat_mode_ == kHold) {
+    if (repeat_mode_ == kWobble) { // (the wobble controller sets the time - WobbleDriver::tick_frame)
         return 0.0;
     }
     if (direction_ == 0) {

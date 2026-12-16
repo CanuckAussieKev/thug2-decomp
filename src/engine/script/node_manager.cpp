@@ -47,6 +47,12 @@ constexpr uint32_t kPosition = 0xB9D31B0A; // position
 constexpr uint32_t kPos = 0x7F261953;      // pos
 
 memory::HeapUnique<NodeManager>& sole() { return level_nodes::node_manager_instance(); }
+// (round FEHOME) the level's names for nodes of another level's (set_node_name_aliases; null: none)
+Struct*& name_aliases()
+{
+    static Struct* aliases = nullptr;
+    return aliases;
+}
 uint32_t& ref_tally()
 {
     static uint32_t node_manager_references{};
@@ -196,6 +202,8 @@ uint32_t editor_node_array() { return node_array_hooks().editor_array_; }
 void set_node_array_removed_hook(NodeArrayRemovedHook hook) { node_array_hooks().removed_hook_ = hook; }
 void set_node_array_added_hook(NodeArrayAddedHook hook) { node_array_hooks().added_hook_ = hook; }
 
+void set_node_name_aliases(Struct* aliases) { name_aliases() = aliases; }
+
 // 0x0045CE60
 void NodeManager::hash_node(uint32_t array, uint32_t index, Struct* node)
 {
@@ -259,6 +267,26 @@ void NodeManager::unhash_node_array(uint32_t array)
 // 0x0045CFC0
 Struct* NodeManager::fetch_vertex(uint32_t name, bool assert)
 {
+    if (Struct* node = fetch_hashed(name)) {
+        return node;
+    }
+    // NOT ORIGINAL (round FEHOME) - a name the level's nodes haven't that the level's node_names gives a node of its
+    // own (set_node_name_aliases): that node
+    uint32_t own = 0;
+    if (name_aliases() != nullptr && name_aliases()->read_hash_value(name, &own, 0) && own != 0U && own != name) {
+        if (Struct* node = fetch_hashed(own)) {
+            return node;
+        }
+    }
+    if (assert) {
+        log_missing_node(name);
+    }
+    return nullptr;
+}
+
+// 0x0045CFC0's search: the node hashed under `name` (null: none).
+Struct* NodeManager::fetch_hashed(uint32_t name)
+{
     const Slots slots(this);
     // (NOT ORIGINAL: at most every slot once - a full hash without the name went round for ever)
     uint32_t tries = slots.get_mask() + 1;
@@ -271,9 +299,6 @@ Struct* NodeManager::fetch_vertex(uint32_t name, bool assert)
         if (node_name == name) {
             return node;
         }
-    }
-    if (assert) {
-        log_missing_node(name);
     }
     return nullptr;
 }

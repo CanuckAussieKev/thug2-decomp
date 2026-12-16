@@ -77,6 +77,8 @@ public:
     void unhash_node_array(uint32_t array);
     // 0x0045CFC0: the node named `name` (null if there's none; `assert` isn't used).
     script::Struct* fetch_vertex(uint32_t name, bool assert);
+    // NOT ORIGINAL - fetch_vertex's search alone: the node hashed under `name` (null: none - not logged, no alias).
+    script::Struct* fetch_hashed(uint32_t name);
     // 0x0045D480 (`this` isn't used): each node's links= array (indices into `nodes`) becomes the names of those
     // nodes (GetNodeName), as a checksum array.
     static void resolve_links(script::Array* nodes);
@@ -157,6 +159,11 @@ THUG2_API void set_node_array_removed_hook(NodeArrayRemovedHook hook);
 // objects from them (editor/level_editor_fields.h). Null: none (the original behaviour).
 using NodeArrayAddedHook = void (*)(uint32_t name);
 THUG2_API void set_node_array_added_hook(NodeArrayAddedHook hook);
+
+// NOT ORIGINAL (round FEHOME) - the level's names for another level's nodes: a structure {<name>=<node> ...} (a level
+// structure's node_names - the THUG2 front end's main-menu spots its scripts name, given the home level's own nodes,
+// game/skate/home_front_end.h). fetch_vertex of a name no node has finds the node it names. Null: none (the original).
+void set_node_name_aliases(script::Struct* aliases);
 
 THUG2_API memory::HeapUnique<NodeManager>& node_manager_instance();
 void release_node_manager();

@@ -55,6 +55,7 @@
 #include "engine/sys/editor_mode.h"
 #include "game/skate/front_end_models.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
 #include "engine/pad_input/input_event.h"
 #include "platform/platform_config.h"
@@ -114,6 +115,12 @@ namespace internal {
 // The level loaded: its load script's checksum (the skate module's +0x378; load_mainmenu in the front end).
 uint32_t current_load_state() { return modules::Skate::sole() ? modules::Skate::sole()->level() : 0; }
 bool in_front_end() { return current_load_state() == kLoadMainMenu; }
+// (round FEHOME) The screens drawn over the level: in a level, or in the front end when its level is shown behind them
+// (its level structure's front_end_backdrop - THUG2's front end at home in a ported career's skate shop)
+bool screens_over_level()
+{
+    return !in_front_end() || ported_career::resident_front_end::shows_level_behind_screens(current_load_state());
+}
 // The skate module's career (+0x20; null before the module is up).
 objects::RiderStoryProgress* get_career() { return modules::Skate::sole() ? modules::Skate::sole()->career().get() : nullptr; }
 modules::FrontEnd* the_front_end() { return modules::front_end_instance().get(); }
@@ -2570,6 +2577,7 @@ paint::Extras restyle_extras()
     extras.skater_side_ = ported_career::front_end_models::home_skater_side();
     // (round SHOPCAM3, D-116: the side the screen's focus stands on - the career level list's side column the other)
     extras.focus_side_ = ported_career::front_end_models::focus_side();
+    extras.front_end_backdrop_ = in_front_end() && screens_over_level();
     return extras;
 }
 
@@ -2740,6 +2748,7 @@ void blit()
         extras.options_note_ = edit_session().options_note_;
         static const bool kShowIniKeys = text::to_int(ini_string("show_ini_keys", "0").c_str()) != 0;
         extras.show_ini_keys_ = kShowIniKeys;
+        extras.front_end_backdrop_ = in_front_end() && screens_over_level();
         if (menu_state().over_pause()) {
             const paint::Extras pause = pause_extras();
             extras.level_name_ = pause.level_name_;

@@ -66,7 +66,8 @@ void get_screen(const Menu& menu, const TickCycle& frame, float window_width, fl
     dl->PushTextureID(ImGui::GetIO().Fonts->TexID);
     // (the pause menus: over the game, dimmed - the rest on the ground's colour)
     const bool over_game =
-        is_pause_screen(menu.get_shown()) || (menu.get_shown() == Screen::kOptions && menu.over_pause());
+        is_pause_screen(menu.get_shown()) ||
+        (menu.get_shown() == Screen::kOptions && (menu.over_pause() || extras.front_end_backdrop_));
     if (!over_game) {
         dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
     }
@@ -171,6 +172,13 @@ void get_waiting(const TickCycle& frame, float window_width, float window_height
 {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->PushTextureID(ImGui::GetIO().Fonts->TexID);
+    if (extras.front_end_backdrop_) {
+        // (round FEHOME) the front end over its level: the level, lightly dimmed, as behind its screens
+        dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height),
+                          get_col(kGround, kFrontEndBackdropDim));
+        dl->PopTextureID();
+        return;
+    }
     dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround));
     backdrop(dl, frame, art_for(extras, art_by_id(extras.catalogue, art_id)), 0.0F);
     dl->PopTextureID();

@@ -409,6 +409,10 @@ void dim_around_skater(Ctx& ctx, float window_width, float window_height, float 
 
 void pause_ground(Ctx& ctx, float window_width, float window_height, float dim)
 {
+    // (round FEHOME) the front end over its level: the level seen as the screens' ground, a lighter dim
+    if (ctx.extras->front_end_backdrop_) {
+        dim = std::min(dim, kFrontEndBackdropDim);
+    }
     if (ctx.extras->skater_spot_.on) {
         dim_around_skater(ctx, window_width, window_height, dim);
     } else {
