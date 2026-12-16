@@ -14,6 +14,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <array>
+#include <future>
 #include <thread>
 
 #include "engine/audio/audio_device.h"
@@ -185,17 +186,27 @@ int& device_height() { return device_state().device_height_; }
 } // namespace
 namespace {
 
-// (round QUITNET) the early start's thread (never destroyed: the process may end before init_direct_3d joins it)
-std::thread& early_device()
+// (round QUITNET) the early start: its thread, and the settings the device is made with said to be read
+// (device_settings_read). Never destroyed: the process may end before init_direct_3d joins it.
+struct EarlyDevice {
+    std::thread thread;
+    std::promise<void> settings_read;
+};
+EarlyDevice& early_device()
 {
-    static core::NoDestroy<std::thread> thread;
-    return thread.get();
+    static core::NoDestroy<EarlyDevice> early;
+    return early.get();
 }
+
+// The device made through the context (its instance there): windowed or not, at the resolution setting's size, trying
+// smaller ones and fewer features until it works; false when nothing does. (NOT ORIGINAL grouping - init_direct_3d's
+// own, apart so the early start can do it.)
+bool make_device();
 
 // The early start's thread joined, the window's messages taken while it runs (start_device_early).
 void finish_device_early()
 {
-    std::thread& thread = early_device();
+    std::thread& thread = early_device().thread;
     if (!thread.joinable()) {
         return;
     }
@@ -219,50 +230,34 @@ void finish_device_early()
 
 void start_device_early()
 {
-    if (early_device().joinable()) {
+    if (early_device().thread.joinable()) {
         return;
     }
     startup_timeline::mark("the renderer: its instance and device begun on a thread");
     scatter::begin_decal_atlas(); // (the decals' art beside it: the level's first frames would paint it - scatter.h)
-    early_device() = std::thread([] {
-        if (!gpu_context().create_instance()) {
+    early_device().thread = std::thread([] {
+        const bool opened = gpu_context().create_instance();
+        early_device().settings_read.get_future().wait();
+        if (!opened || !gpu_context().adapter_ready() || !make_device()) {
             get_log("renderer: the early start failed - init_direct_3d tries again");
         }
-        startup_timeline::mark("the renderer: the early start done (the instance and device made)");
+        startup_timeline::mark("the renderer: the early start done (the instance, the device and its swapchain made)");
     });
 }
 
+void device_settings_read()
+{
+    if (early_device().thread.joinable()) {
+        early_device().settings_read.set_value();
+    }
+}
 
-// 0x004D8650
-void init_direct_3d()
+namespace {
+
+bool make_device()
 {
     auto& gfx = renderer();
-    gfx.set_loading_bar_timer(0);
-    gfx.set_display_factor_x(1.0F); // 640x480 -> back buffer scale and offset
-    gfx.set_display_factor_y(1.0F);
-    gfx.set_screen_offset_x(0);
-    gfx.set_screen_offset_y(kScreenOffsetLines);
-    adapter_info().depth_texture_target_ = nullptr;
-    renderer().set_screen_copy_index(0);
-    // Originally from PartyMod Fixes (its jump at 0x004D869C): the window is never maximised. The original:
-    //   if (kShowWindowFlag) ShowWindow(Pane(), SW_MAXIMIZE);
-
-    // (Direct3DCreate9 and MessageBoxA through the exe's imports)
     GpuContext& context = gpu_context();
-    startup_timeline::mark("the renderer: its instance"); // (not original: round FEHOME3)
-    finish_device_early(); // (NOT ORIGINAL - round QUITNET: begun beside the boot scripts - start_device_early)
-    if (!context.create_instance()) {
-        // (the text and the caption are the wrong way round)
-        MessageBoxA(nullptr, "Error" /* "Error" */,
-                    "Direct3D could not initialize. Please download and install DirectX 9.0 or higher."
-                    /* "Direct3D could not initialize. Please download and install DirectX 9.0 or higher." */,
-                    MB_OK);
-        return;
-    }
-    if (!context.adapter_ready()) {
-        return;
-    }
-
     // Originally from PartyMod Fixes (its byte at 0x004D8720, written when its Windowed setting is on). The original: always full screen.
     // (not original: [Graphics] present_mode - engine/sys/frame_pacing.h; vsync, the default, as the original)
     context.configure({.windowed = sys::get_windowed(),
@@ -301,9 +296,44 @@ void init_direct_3d()
             }
         }
     }
-    if (!created) {
+    return created;
+}
+
+} // namespace
+
+// 0x004D8650
+void init_direct_3d()
+{
+    auto& gfx = renderer();
+    gfx.set_loading_bar_timer(0);
+    gfx.set_display_factor_x(1.0F); // 640x480 -> back buffer scale and offset
+    gfx.set_display_factor_y(1.0F);
+    gfx.set_screen_offset_x(0);
+    gfx.set_screen_offset_y(kScreenOffsetLines);
+    adapter_info().depth_texture_target_ = nullptr;
+    renderer().set_screen_copy_index(0);
+    // Originally from PartyMod Fixes (its jump at 0x004D869C): the window is never maximised. The original:
+    //   if (kShowWindowFlag) ShowWindow(Pane(), SW_MAXIMIZE);
+
+    // (Direct3DCreate9 and MessageBoxA through the exe's imports)
+    GpuContext& context = gpu_context();
+    startup_timeline::mark("the renderer: its instance"); // (not original: round FEHOME3)
+    finish_device_early(); // (NOT ORIGINAL - round QUITNET: begun beside the boot scripts - start_device_early)
+    if (!context.create_instance()) {
+        // (the text and the caption are the wrong way round)
+        MessageBoxA(nullptr, "Error" /* "Error" */,
+                    "Direct3D could not initialize. Please download and install DirectX 9.0 or higher."
+                    /* "Direct3D could not initialize. Please download and install DirectX 9.0 or higher." */,
+                    MB_OK);
+        return;
+    }
+    if (!context.adapter_ready()) {
+        return;
+    }
+    if (!context.device_made() && !make_device()) { // (made already by the early start)
         crt::exit_fatal(0); // the game's exit() (without the static owners' teardown)
     }
+    maths::use_device_fpu_precision(); // (this thread's too, the device made on another: create_device)
     startup_timeline::mark("the renderer: its device made"); // (not original: round FEHOME3)
     // Originally from PartyMod Fixes (its NOPs at 0x004D8891): the window is left where it is. The original:
     //   SetWindowPos(Pane(), HWND_TOP, 0, 0, device_width(), device_height(), SWP_NOZORDER);

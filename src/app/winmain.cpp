@@ -527,6 +527,7 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
         }
     }
     os_layer::init_input(instance, sys::game_window(), kSettingsKey.data());
+    render::device_settings_read(); // (NOT ORIGINAL - round FASTBOOT: the early start goes on - render_pc/device.h)
 
     // The keys' names: the character each scan code types in the keyboard layout (an acute accent shown as an
     // apostrophe, a semicolon as a colon); the function keys by name.
