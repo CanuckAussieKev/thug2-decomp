@@ -32,6 +32,9 @@ struct CompiledShader {
 
 // Compiles GLSL 4.50 source for Vulkan. Thread-safe; glslang is set up on the first call and stays for the process.
 [[nodiscard]] CompiledShader compile_glsl(ShaderStage stage, std::string_view source);
+// (round FASTBOOT) The same through the store of the modules kept between runs (vulkan_rt_glsl.h SpirvStore) - the
+// passes' own shaders that use no ray query (HDR's); a caller with a cache of its own (Pipelines::spirv_module) compiles.
+[[nodiscard]] CompiledShader compile_glsl_kept(ShaderStage stage, std::string_view source);
 
 // The fixed-function emulation's shaders by key, generated (ff_shaders.h) and compiled the first time each is asked
 // for, then kept. Not thread-safe: one per renderer thread.

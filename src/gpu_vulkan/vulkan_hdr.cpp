@@ -1105,7 +1105,7 @@ std::string read_text_file(const std::string& path)
 
 VkShaderModule make_module(VkDevice device, ShaderStage stage, const std::string& source, std::string* error)
 {
-    const CompiledShader compiled = compile_glsl(stage, source);
+    const CompiledShader compiled = compile_glsl_kept(stage, source); // (round FASTBOOT: kept between runs)
     if (!compiled.ok) {
         *error = compiled.log;
         return VK_NULL_HANDLE;

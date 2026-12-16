@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <mutex>
 #include <numbers>
 
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 
 namespace render::rt {
 
@@ -201,6 +203,14 @@ double sky_exposure()
         return total > 0.0 ? kPi / total : 1.0;
     }();
     return kExposure;
+}
+
+void begin_sky_exposure()
+{
+    static core::NoDestroy<std::future<double>> ahead; // (never waited for at the exit)
+    if (!ahead.get().valid()) {
+        ahead.get() = std::async(std::launch::async, &sky_exposure);
+    }
 }
 
 double unit_illuminance() { return kSolarIlluminance * kPi / sky_exposure(); }

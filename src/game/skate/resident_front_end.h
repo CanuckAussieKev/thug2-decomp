@@ -48,8 +48,8 @@ void level_launched(uint32_t level);
 // kept up (DisplayLoadingScreen freeze: no picture, no bar, no console over it) while the start-up goes on behind it.
 // The level change to that level then keeps them (level_changing: a change from no level to the level of the first view
 // is a soft switch - its LoadScene puts them back, nothing loaded), and the kept frame stays until the level's own
-// HideLoadingScreen. Nothing without such a level, with a level asked for on the command line / in the ini (-level,
+// HideLoadingScreen. False - nothing shown - without such a level, with a level asked for on the command line / in the ini (-level,
 // -edit), in the editor mode, or when its scene doesn't load. Logged ("first view: ...").
-void show_first_view();
+[[nodiscard]] bool show_first_view();
 
 } // namespace ported_career::resident_front_end

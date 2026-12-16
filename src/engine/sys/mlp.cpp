@@ -483,8 +483,6 @@ void Hub::get_main_loop()
         // Not original - THUGPRO's big-level positions in network games (TP-R6, game/online/thugpro_compat.h, through
         // engine/sys/game_hooks.h).
         sys::game_hooks().refresh_position_scale();
-        // Not original - THUGPRO's own CAS parts from the user's install, once the CAS lists are loaded (TP-R10).
-        objects::thugpro_cas::load_once();
         if (!sys::app_active()) {
             if (!text_entry()) {
                 // Inactive: idle until the window is active again (nothing else runs meanwhile).
@@ -594,6 +592,9 @@ void Hub::get_main_loop()
                 const frame_profile::Scope phase("system");
                 run_tasks(system_tasks_, profiling_ != 0);
             }
+            // Not original - THUGPRO's own CAS parts from the user's install, once the CAS lists are loaded (TP-R10; after
+            // the modules' start, which puts the start-up's first view up before it reads them).
+            objects::thugpro_cas::load_once();
             latency_probe::note_step(blend.tick); // (not original: [debug] latency_probe - the ports were read above)
             const frame_profile::Scope phase("logic");
             run_tasks(logic_tasks_, profiling_ != 0);

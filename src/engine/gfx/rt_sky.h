@@ -127,6 +127,9 @@ using Dir = std::array<double, 3>;
 // The unit's factor (see above): pi / the reference day's horizontal irradiance (the clear weather's air, every order
 // of scattering; worked out once). Radiances per unit of the sun's irradiance x this are the game's linear colours.
 [[nodiscard]] double sky_exposure();
+// (round FASTBOOT) It is ~0.15 s of work and every picture's tone curve needs it: worked out on a thread from here on (the
+// start-up's, beside the renderer's device); sky_exposure waits for it where it isn't done.
+void begin_sky_exposure();
 // The sun's illuminance at the atmosphere's top (lux) - the unit made absolute (the camera's meter, gpu_vulkan/vulkan_hdr.h;
 // the lamps' photometry): the unit's 1 on a level surface is kSolarIlluminance x pi / sky_exposure() lux.
 inline constexpr double kSolarIlluminance = 128000.0;

@@ -58,6 +58,7 @@
 #include "engine/assets/resource_registry.h"
 #include "engine/gfx/engine.h"
 #include "engine/sys/mlp.h"
+#include "engine/file/thugpro_cas.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "game/online/net_game_state.h"
@@ -252,9 +253,18 @@ void Skate::start_callback()
     // Not original - (round FEHOME3) the start-up's first view: the home front end's scene drawn and kept up while the
     // rest of the start-up loads behind it (game/skate/resident_front_end.h). Original behaviour: the start-up's
     // loading picture stays up.
-    ported_career::resident_front_end::show_first_view();
-    startup_timeline::mark("the start-up's pause (2 s)");
-    Sleep(kStartupPauseMs);
+    const bool view_shown = ported_career::resident_front_end::show_first_view();
+    // Not original - (round FASTBOOT) with the first view up there is no start-up picture for the pause to keep on the
+    // screen: no pause. Original behaviour: a 2 s sleep here, which holds the picture startup_loading_screen put up
+    // after the movies - nothing that is loaded next waits for anything begun before it.
+    if (!view_shown) {
+        startup_timeline::mark("the start-up picture's pause (2 s)");
+        Sleep(kStartupPauseMs);
+    }
+    // Not original - THUGPRO's own CAS parts from the user's install, the CAS lists being loaded (TP-R10; the main loop
+    // asks too, until they are).
+    startup_timeline::mark("THUGPRO's CAS parts");
+    objects::thugpro_cas::load_once();
     startup_timeline::mark("the music's streams, the permanent sounds");
     if (!audio::music_off_requested() || !audio::streams_off()) {
         audio::prepare_all();
