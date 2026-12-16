@@ -47,7 +47,7 @@ function Save-Shot($process, [string]$path) {
     return $true
 }
 if ($Cold) {
-    Get-ChildItem $Game -Filter 'thug2-decomp-vulkan-*.bin' | ForEach-Object { Remove-Item $_.FullName -Force; "deleted $($_.Name)" }
+    Get-ChildItem $Game -Filter 'thug2-decomp-vulkan-*' | ForEach-Object { Remove-Item $_.FullName -Force; "deleted $($_.Name)" }
 }
 if ($ShotDir) { New-Item -ItemType Directory -Force $ShotDir | Out-Null }
 foreach ($run in 1..$Runs) {
