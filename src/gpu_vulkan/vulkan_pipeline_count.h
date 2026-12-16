@@ -15,5 +15,7 @@ namespace render::vulkan {
 void count_pipeline_creation();
 // Pipelines made so far (any thread).
 [[nodiscard]] uint64_t pipelines_made();
+// (round QUITNET) The time spent in the device's creation calls so far, any thread: compute pipelines' or the others'.
+[[nodiscard]] double pipeline_seconds(bool compute);
 
 } // namespace render::vulkan

@@ -1370,7 +1370,7 @@ bool ensure_atlas(Backend& state)
     }
     std::vector<uint8_t> all;
     std::vector<VkBufferImageCopy> regions;
-    const std::vector<uint8_t> first = scatter::make_decal_atlas();
+    const std::vector<uint8_t> first = scatter::take_decal_atlas(); // (round QUITNET: painted ahead)
     std::vector<uint8_t> level = first;
     uint32_t width = scatter::kAtlasWidth;
     uint32_t height = scatter::kAtlasHeight;

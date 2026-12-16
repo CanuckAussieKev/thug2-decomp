@@ -38,6 +38,7 @@
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_pipeline_count.h"
+#include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "gpu_vulkan/vulkan_hdr.h"
 #include "gpu_vulkan/vulkan_rt_effects.h"
 #include "gpu_vulkan/vulkan_rt_lights.h"
@@ -1300,6 +1301,13 @@ public:
     }
     // NOT ORIGINAL - (round LS) the pipelines the device has made (vulkan_pipeline_count.h).
     [[nodiscard]] uint64_t pipelines_made() const override { return vulkan::pipelines_made(); }
+    // NOT ORIGINAL - (round QUITNET) their time (vulkan_pipeline_count.h, vulkan_rt_glsl.h)
+    [[nodiscard]] PipelineTimes pipeline_times() const override
+    {
+        return {.graphics_ms = vulkan::pipeline_seconds(false) * 1000.0,
+                .compute_ms = vulkan::pipeline_seconds(true) * 1000.0,
+                .glsl_ms = vulkan::rt_glsl_compile_seconds() * 1000.0};
+    }
     // NOT ORIGINAL - (round HITCH) the keys recorded and made ahead for the level's scene (vulkan_pipelines.h).
     void pipeline_scene(uint32_t scene) override
     {

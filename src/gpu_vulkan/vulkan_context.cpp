@@ -404,8 +404,21 @@ bool Context::open(SDL_Window* window, const ContextOptions& options)
         return fail("opening vulkan-1.dll", VK_ERROR_INITIALIZATION_FAILED);
     }
     instance_version_ = loader_version();
-    return create_instance(options.validation) && create_surface() && pick_physical_device(options.device_index) &&
-           create_device() && create_frames();
+    // (round QUITNET: the start-up's timeline - each step of the renderer's start)
+    startup_timeline::mark("the renderer: the Vulkan loader opened");
+    if (!create_instance(options.validation)) {
+        return false;
+    }
+    startup_timeline::mark("the renderer: the instance made (Streamline's set-up with it)");
+    if (!create_surface() || !pick_physical_device(options.device_index)) {
+        return false;
+    }
+    startup_timeline::mark("the renderer: the surface made, the physical device picked");
+    if (!create_device()) {
+        return false;
+    }
+    startup_timeline::mark("the renderer: the logical device made (Streamline's and the additions' with it)");
+    return create_frames();
 }
 
 bool Context::create_instance(bool validation)
@@ -457,6 +470,7 @@ bool Context::create_instance(bool validation)
         .enabledExtensionCount = static_cast<uint32_t>(extensions.size()),
         .ppEnabledExtensionNames = extensions.data(),
     };
+    startup_timeline::mark("the renderer: the instance's extensions listed (Streamline loaded with them)"); // (round QUITNET)
     const VkResult result = vkCreateInstance(&info, nullptr, &instance_);
     if (result == VK_ERROR_LAYER_NOT_PRESENT && use_validation) {
         // (the layer is listed but can't be loaded into this process - a 64-bit layer for a 32-bit one): without it
@@ -691,10 +705,12 @@ bool Context::create_device()
         .ppEnabledExtensionNames = extensions.data(),
         .pEnabledFeatures = &enabled_features_,
     };
+    startup_timeline::mark("the renderer: vkCreateDevice called"); // (round QUITNET)
     const VkResult result = vkCreateDevice(physical_device_, &info, nullptr, &device_);
     if (result != VK_SUCCESS) {
         return fail("vkCreateDevice", result);
     }
+    startup_timeline::mark("the renderer: vkCreateDevice returned"); // (round QUITNET)
     volkLoadDevice(device_);
     count_pipeline_creation(); // (round LS: the pipelines made counted - vulkan_pipeline_count.h)
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);

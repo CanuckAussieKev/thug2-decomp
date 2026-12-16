@@ -260,6 +260,11 @@ inline constexpr uint32_t kDecalTile = 256;
 inline constexpr uint32_t kAtlasWidth = kDecalTile * kDecalVariants;
 inline constexpr uint32_t kAtlasHeight = kDecalTile * static_cast<uint32_t>(kDecalKinds);
 [[nodiscard]] std::vector<uint8_t> make_decal_atlas();
+// NOT ORIGINAL - (round QUITNET) the atlas painted ahead on a thread of its own (make_decal_atlas: ~0.7 s, a pure function
+// of nothing - the art's seeds are fixed), begun at start-up so the first frame that lays decals doesn't paint it; and
+// that atlas taken (waited for if still being painted - painted now if never begun; once: a second call paints again).
+void begin_decal_atlas();
+[[nodiscard]] std::vector<uint8_t> take_decal_atlas();
 
 // (round DB) A decal kind's layer: what it is (a pigment over the surface, or water in it), its F0 and its roughness
 // (perceptual, as the material table's - rt_material_table.h) - one rule, no per-decal values:

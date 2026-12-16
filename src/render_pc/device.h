@@ -15,6 +15,15 @@ namespace render {
 // 640x480, the window left alone (not maximised, moved or cursor-hidden - PartyMod's SDL window does that).
 void init_direct_3d();
 
+// NOT ORIGINAL - (round QUITNET) the GPU context's instance and device (GpuContext::create_instance: for Vulkan the
+// loader, Streamline, the instance, the physical and logical device - ~2.7 s, Streamline's ~2.4 of it) begun on a thread of
+// their own as soon as the window is made, beside the boot scripts (~1.3 s) - init_direct_3d waits for it where it made
+// them itself. Its work touches no game heap and no game state (the CRT's heap, the driver's, the renderer's own
+// settings - read before the window), takes the context's own lock, and logs through the thread-safe log. The wait
+// takes the window's messages meanwhile (a library that sends the window a message from that thread never waits on a
+// main thread that waits on it).
+void start_device_early();
+
 // 0x004D7C80: create the device at the size - hardware vertex processing if `hardware_vertices` (else software), 2x
 // multisampling if `multisample` (the msaa option's count and quality when set) - and note the adapter (a Radeon 8500;
 // an Intel 915G with Realtek audio). Returns the HRESULT.

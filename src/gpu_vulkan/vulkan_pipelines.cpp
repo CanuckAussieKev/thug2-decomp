@@ -62,7 +62,7 @@ constexpr uint32_t kPipelineFileMagic = 0x50324854U; // "TH2P"
 constexpr uint32_t kPipelineFileVersion = 1;
 // The files' sizes are bounded (the freeze audit: they reached 90 + 44 MB): a save keeps the entries the newest runs
 // used, up to these.
-constexpr std::size_t kShaderCacheBytes = 24U << 20U;
+constexpr std::size_t kShaderCacheBytes = 32U << 20U; // (round QUITNET: 24 -> 32 MB - the ray-tracing passes' modules too)
 constexpr std::size_t kPipelineCacheBytes = 40U << 20U;
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
 constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
@@ -395,8 +395,29 @@ bool Pipelines::init(VkDevice device, VkPhysicalDevice /*physical*/, const std::
         return false;
     }
     load(folder);
+    set_spirv_store(this); // (round QUITNET: the ray-tracing passes' modules kept with the draws')
     start_workers(); // (round HITCH: the keys made ahead)
     return true;
+}
+
+std::shared_ptr<const std::vector<uint32_t>> Pipelines::kept_spirv(uint64_t hash)
+{
+    const std::scoped_lock lock(mutex_);
+    const auto kept = spirv_.find(hash);
+    if (kept == spirv_.end() || !kept->second.words) {
+        return nullptr;
+    }
+    ++stats_.shaders_from_disk;
+    kept->second.used = generation_; // (kept in the next save: this run used it)
+    return kept->second.words;
+}
+
+void Pipelines::keep_spirv(uint64_t hash, const std::vector<uint32_t>& words)
+{
+    const std::scoped_lock lock(mutex_);
+    ++stats_.shaders_compiled;
+    spirv_.insert_or_assign(hash, SpirvEntry{.words = std::make_shared<const std::vector<uint32_t>>(words), .used = generation_});
+    dirty_ = true;
 }
 
 void Pipelines::load(const std::string& folder)
@@ -633,6 +654,7 @@ void Pipelines::shutdown()
     if (device_ == nullptr) {
         return;
     }
+    clear_spirv_store(this); // (round QUITNET)
     stop_workers(); // (round HITCH: what they were making finished - its pipeline kept below)
     save_now();     // (a save under way finished first)
     for (const auto& [key, made] : pipelines_) {
@@ -713,7 +735,7 @@ VkShaderModule Pipelines::spirv_module(ShaderStage stage, const std::string& sou
     if (!found) {
         const auto start = std::chrono::steady_clock::now();
         CompiledShader compiled =
-            ray_query ? compile_rt_glsl(RtShaderStage::kFragment, source) : compile_glsl(stage, source);
+            ray_query ? compile_rt_glsl_uncached(RtShaderStage::kFragment, source) : compile_glsl(stage, source);
         const double seconds = seconds_since(start);
         if (!compiled.ok && error != nullptr) {
             *error = compiled.log + "\n" + source;

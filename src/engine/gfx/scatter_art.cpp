@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <span>
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 #include "engine/gfx/rain.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_material_table.h"
@@ -975,6 +977,31 @@ std::vector<uint8_t> make_decal_atlas()
         }
     }
     return atlas;
+}
+
+namespace {
+
+std::future<std::vector<uint8_t>>& atlas_ahead()
+{
+    static core::NoDestroy<std::future<std::vector<uint8_t>>> ahead;
+    return ahead.get();
+}
+
+} // namespace
+
+void begin_decal_atlas()
+{
+    if (!atlas_ahead().valid()) {
+        atlas_ahead() = std::async(std::launch::async, &make_decal_atlas);
+    }
+}
+
+std::vector<uint8_t> take_decal_atlas()
+{
+    if (atlas_ahead().valid()) {
+        return atlas_ahead().get(); // (get() leaves the future empty: the next call paints anew)
+    }
+    return make_decal_atlas();
 }
 
 DecalMaterial decal_material(DecalKind kind)

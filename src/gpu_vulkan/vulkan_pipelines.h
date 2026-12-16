@@ -18,6 +18,7 @@
 
 #include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/glsl_compiler.h"
+#include "gpu_vulkan/vulkan_rt_glsl.h"
 
 // NOT ORIGINAL - the Vulkan Gpu's pipelines (vulkan_pipelines.cpp; docs/design/vulkan.md, V7): one per key - the
 // fixed-function emulation's shaders (ff_key.h), the vertex format they read, the primitive's class, the fill mode, the
@@ -119,14 +120,20 @@ struct PipelineStats {
 [[nodiscard]] std::vector<VkDescriptorSetLayoutBinding> draw_set_bindings(bool ray_queries);
 [[nodiscard]] std::vector<VkDescriptorSetLayoutBinding> light_set_bindings();
 
-class Pipelines {
+// (round QUITNET) Also the ray-tracing passes' SPIR-V store (vulkan_rt_glsl.h SpirvStore): their modules kept in the same
+// cache and file as the draws', from init to shutdown.
+class Pipelines final : public SpirvStore {
 public:
     Pipelines() = default;
     Pipelines(const Pipelines&) = delete;
     Pipelines& operator=(const Pipelines&) = delete;
     Pipelines(Pipelines&&) = delete;
     Pipelines& operator=(Pipelines&&) = delete;
-    ~Pipelines() { stop_workers(); } // (round HITCH: the workers wait for work - told to stop and joined)
+    ~Pipelines() override { stop_workers(); } // (round HITCH: the workers wait for work - told to stop and joined)
+
+    // (round QUITNET) SpirvStore: a pass's module by its key (vulkan_rt_glsl.cpp store_key), counted as the draws' are
+    [[nodiscard]] std::shared_ptr<const std::vector<uint32_t>> kept_spirv(uint64_t hash) override;
+    void keep_spirv(uint64_t hash, const std::vector<uint32_t>& words) override;
 
     // The set layout (push descriptors: the two uniform blocks and the stages' textures), the pipeline layout, and the
     // caches read from the files in `folder` (ending in a separator; empty: none kept).
