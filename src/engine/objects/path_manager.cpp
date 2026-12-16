@@ -2,6 +2,7 @@
 
 #include "engine/objects/path_manager.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <new>
 #include <ranges>
@@ -15,6 +16,7 @@
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
+#include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 
@@ -120,25 +122,20 @@ void ObjectGroup::append_one(Entity* object) const
 PathManager* PathManager::sole()
 {
     if (!instance_pointer()) {
-        auto* manager = static_cast<PathManager*>(memory::alloc(sizeof(PathManager)));
-        if (manager) {
-            manager->path_count_ = 0;
-            manager->group_count_ = 0;
-            manager->groups_ = nullptr;
-            manager->extra_ = nullptr;
-        }
-        instance_pointer() = manager;
+        void* block = memory::alloc(sizeof(PathManager));
+        // (no paths, no groups: the members' initialisers - the original cleared the four words)
+        instance_pointer() = block ? memory::construct_in<PathManager>(block) : nullptr;
     }
     return instance_pointer();
 }
 
 // 0x00469620
-ObjectGroup* PathManager::add_to_path(Entity* object, uint32_t node) const
+ObjectGroup* PathManager::add_to_path(Entity* object, uint32_t node)
 {
     script::Struct* params = level_nodes::fetch_vertex(node, true);
     int path = 0;
     params->fetch_int_value(kPathNum, &path, 0);
-    ObjectGroup& group = core::at(groups(), path);
+    ObjectGroup& group = group_of(path);
     group.append_one(object);
     return &group;
 }
@@ -203,6 +200,36 @@ void PathManager::number_paths()
         }
     }
     level_nodes::end_node_walk();
+    add_groups_for_paths();
+}
+
+// NOT ORIGINAL
+ObjectGroup& PathManager::group_of(int path)
+{
+    if (path >= group_count_) {
+        return core::at(added_groups_, static_cast<std::size_t>(path - group_count_));
+    }
+    return core::at(groups(), path);
+}
+
+// NOT ORIGINAL (see number_paths): from the heap the allocated groups came from, as carve.
+void PathManager::add_groups_for_paths()
+{
+    for (const ObjectGroup& group : added_groups_) {
+        group.release_all();
+    }
+    if (path_count_ <= group_total()) {
+        return;
+    }
+    const auto before = added_groups_.size();
+    memory::Hub* memory = memory::Hub::get_pull();
+    memory->enter_heap_scope(memory->bottom_up_heap());
+    while (group_total() < path_count_) {
+        added_groups_.emplace_back().prepare_all(group_size_);
+    }
+    memory->leave_heap_scope();
+    get_log("path manager: %d paths numbered, %d groups allocated - %zu groups added for the paths past them (%zu now)",
+            path_count_, group_count_, added_groups_.size() - before, added_groups_.size());
 }
 
 // 0x00469820
@@ -221,6 +248,7 @@ void PathManager::dealloc()
         }
         delete_array(groups_);
     }
+    added_groups_.clear(); // NOT ORIGINAL (see number_paths)
     ObjectGroup* extra = extra_;
     groups_ = nullptr;
     if (extra) {
@@ -244,6 +272,7 @@ void PathManager::carve(PathPoolSizes pool_sizes)
     const auto group_size = pool_sizes.group_size_;
     const auto extra_size = pool_sizes.extra_size_;
     group_count_ = groups;
+    group_size_ = group_size; // NOT ORIGINAL (the added groups' size - see number_paths)
     memory::Hub* memory = memory::Hub::get_pull();
     memory->enter_heap_scope(memory->bottom_up_heap());
     groups_ = static_cast<ObjectGroup*>(alloc_script_array(group_count_, sizeof(ObjectGroup)));
