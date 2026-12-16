@@ -56,7 +56,7 @@ The options are read from `physrec.ini` beside the DLL (or `--ini`), section `[p
 | `window_display` | 0 | 2: the window on the second monitor, behind the others |
 | `replay` | (none) | a recorded run (`.physrec`) to play back in the original game itself: below |
 | `replay_start` | 0 | with `replay`: start from the run's frame k (its state put there) |
-| `watch` | (none) | THPS3 / THPS4: up to 4 hex offsets from the skater (`364,368,37C`) watched for writes by the debug registers; `<p>*<o>` watches offset `o` of the object the skater's `p` points to (THPS3's score: `9268*50`; its script: `9C*368`) |
+| `watch` | (none) | THPS3 / THPS4: up to 4 hex offsets from the skater (`364,368,37C`) watched for writes by the debug registers; `<p>*<o>` watches offset `o` of the object the skater's `p` points to (THPS3's score: `9268*50`; its script: `9C*368`); `@<address>[:<offset>]` (round PHYS22) breaks on executing the exe's instruction at `address` - a `break:` line each time (the frame, in or between skater updates, the return address and the first four stack arguments, the registers, and 128 words from the pointer at `[esp + offset]`, 8 by default: a script command's structure or script, whose checksums tools can name) |
 | `watch_from` / `watch_to` | 0 / `watch_from` | the frames whose skater update is watched; each write is a `watch:` line in physrec_hook.log - the instruction after it, the new value, the stack's return addresses into the exe |
 | `watch_span` | 0 | 1: the registers stay armed from the `watch_from` update to the end of the `watch_to` one - writes between the skater updates too (spawned scripts, the score) |
 | `replay_random` | 1 | with `replay`: the run's random streams (`rng.*`) put each frame (0: the game's own) |
@@ -89,6 +89,14 @@ also says its `game_type` (freeskate, career...), its `career` (round PHYS20, TH
 set (the skater's trick mapping structure, key combo -> trick checksums, specials first).
 
 ### Input scripts
+
+The script's pad goes into port 0's control data just before the game's device update hands it to the port's
+handlers (round PHYS22: THPS3 0x004C0F10's call of 0x00410D40, THPS4 0x00428B90's call of 0x00406670), so the front
+end's menu events and the skater read the same pad. The words are the game's own: +0x10 held, +0x14 pressed (held
+and not held the frame before), +0x18 released, +0x1C changed, +0x20 current, +0x24 previous - a held button is one
+press, as on a real pad. Runs recorded before round PHYS22 had the held buttons in the pressed word too: each held
+frame was a new press (a menu event every frame - THPS4's goal start was accepted three times -, a trick button
+pressed again each frame); record them again.
 
 One line per step: `<frames> [buttons held] [lx=0..255 ly= rx= ry=]` - buttons `select l3 r3 start up right down
 left l2 r2 l1 r1 triangle circle cross square`, and for THUG2 `black white` (the control data's extra buttons byte,
