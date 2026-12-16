@@ -19,6 +19,7 @@
 #include "platform/mute_audio.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "engine/sys/startup_init.h"
 #include "app/command_table.h"
 #include "app/extensions.h"
@@ -103,6 +104,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
     platform::install_output_sinks();
     log_open();
     get_log("%s standalone", app::exe_name());
+    startup_timeline::mark("the game's code begins (WinMain)"); // (not original: round FEHOME3)
     load_system_direct_input();
     // NOT ORIGINAL: the operating system's files (engine/file/disk.h): Win32's, before anything opens one.
     fs::install_disk(fs::win32::disk());

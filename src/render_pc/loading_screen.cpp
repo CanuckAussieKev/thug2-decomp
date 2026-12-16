@@ -315,6 +315,12 @@ void show_loading_screen(const char* name, bool keep, bool black)
         }
         gpu().present();
     }
+    // Not original - (round FEHOME3) a frame kept is the picture: nothing is drawn over it - a loading bar's timer still
+    // running from a screen before (its picture, its bar) stopped. Original behaviour: the timer went on drawing over it.
+    if (keep && renderer().loading_bar_timer() != 0U) {
+        stop_timer(renderer().loading_bar_timer());
+        renderer().set_loading_bar_timer(0);
+    }
     load_cover::screen_shown(keep, black, false); // (not original: kept over the level's first frames - load_cover.h)
     engine_parts().set_loading_screen_up(true);
     get_unlock();

@@ -22,6 +22,7 @@
 #include "engine/gfx/loading_console.h"
 #include "engine/gfx/resident_scenes.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/engine_effects.h"
 #include "engine/script/script_startup.h"
@@ -374,6 +375,8 @@ bool cfunc_display_loading_screen(script::Struct* params, script::Context /*cont
         return true;
     }
     get_log("loading screen: %s%s%s shown", image, freeze ? " (the frame kept)" : "", blank ? " (blank)" : "");
+    startup_timeline::mark(freeze ? "a loading screen shown - the frame kept" : (blank ? "a loading screen shown - blank" : "a loading screen shown -"),
+                           freeze || blank ? "" : image); // (not original: round FEHOME3)
     render::display_loading_screen(image, freeze, blank);
     gfx::loading_console::screen_shown(freeze, blank); // not original: the loading console (gfx/loading_console.h)
     float seconds = 0.0F;                              // (the original leaves it unset - unused then)
@@ -389,6 +392,9 @@ bool cfunc_hide_loading_screen(script::Struct* /*params*/, script::Context /*con
     // NOT ORIGINAL - (round RESIDENTFE) a soft switch's time: from its level change to this hide
     if (const double ms = render::resident_scenes::switch_ended(); ms >= 0.0) {
         get_log("resident scenes: soft switch done - %.0f ms from the level change to the level's hide", ms);
+    }
+    if (render::loading_screen_shown() != 0U) {
+        startup_timeline::mark("HideLoadingScreen"); // (not original: round FEHOME3 - one that takes a screen down)
     }
     gfx::loading_console::screen_hidden(); // not original: the loading console (gfx/loading_console.h)
     render::remove_loading_screen();

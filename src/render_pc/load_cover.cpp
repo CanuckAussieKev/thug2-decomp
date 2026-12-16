@@ -16,6 +16,7 @@
 #include "engine/gfx/screen_2d.h"
 #include "engine/sys/stopwatch.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "render_pc/loading_bar.h"
 #include "render_pc/loading_console_panel.h"
 #include "render_pc/loading_screen.h"
@@ -131,6 +132,14 @@ bool frame_covered()
                 static_cast<unsigned long long>(runs.net_game), static_cast<unsigned long long>(runs.owed),
                 ready ? "ready" : why);
         gfx::loading_console::level_shown();
+        // (not original: round FEHOME3 - the start-up's timeline: the first level's first frame shown; a second level
+        // shown ends the timeline if nothing else did)
+        static int levels_shown = 0;
+        if (levels_shown++ == 0) {
+            startup_timeline::mark("the level shown (its first ready frame)");
+        } else {
+            startup_timeline::finish(nullptr);
+        }
         return false;
     }
     if (!drew_from_ready) {

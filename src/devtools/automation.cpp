@@ -52,6 +52,7 @@
 #include "engine/pad_input/input_source.h"
 #include "base/core/no_destroy.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "game/skate/point_tally.h"
 #include "game/rider/skater_score.h"
 #include "engine/file/disk.h"
@@ -1009,6 +1010,7 @@ void tick_frame(modules::FrontEnd* front_end)
     if (!runner.ready && runner.menu_settled_) {
         runner.ready = true;
         get_log("automation: the main menu is up (frame %u)", frame_loop::frames_run());
+        startup_timeline::finish("the main menu up and taking the pad for a second (automation)"); // (round FEHOME3)
     }
     update_run(runner);
     if (!is_switched_on()) {

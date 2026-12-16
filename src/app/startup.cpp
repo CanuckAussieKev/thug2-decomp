@@ -58,6 +58,7 @@
 #include "engine/gfx/engine_parts.h"
 #include "game/online/net_game_state.h"
 #include "base/core/language.h"
+#include "platform/startup_timeline.h"
 
 namespace sys {
 
@@ -158,7 +159,9 @@ int game_main(int argc, char** argv)
         // the new front end's pause items) registered after the game's own.
         // Original behaviour: only the game's table (0x0067F3A0) and its member functions are registered.
         app::register_added_script_commands();
+        startup_timeline::mark("the script system made - the boot scripts load"); // (not original: round FEHOME3)
         script::load_boot_script_files();
+        startup_timeline::mark("the boot scripts loaded"); // (not original: round FEHOME3)
 
         memory::push_mem_profile("Game Singletons");
         objects::PathManager::sole();
@@ -199,11 +202,13 @@ int game_main(int argc, char** argv)
         launch_module(mdl, async_loader);
         launch_module(mdl, assets);
         memory::pop_mem_profile();
+        startup_timeline::mark("the modules made and started"); // (not original: round FEHOME3)
         memory::push_mem_profile("sStartEngine");
         render::engine::prepare_all(kTextPoolSize); // start the engine
         memory::pop_mem_profile();
         memory::pop_mem_profile(); // (Initialization)
 
+        startup_timeline::mark("the engine started - the main loop begins"); // (not original: round FEHOME3)
         memory::push_mem_profile("MainLoop");
         get_main_loop(mlp);
         // NOT ORIGINAL (round CAREERPROFILE): a ported career's file written as the game quits - its progress and skater

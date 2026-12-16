@@ -38,6 +38,7 @@
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/gpu_context.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "platform/frame_profile.h"
 #include "platform/latency_probe.h"
 #include "platform/sdl_window.h"
@@ -219,6 +220,15 @@ void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
     maths::set_random_streams(streams);
 }
 
+// NOT ORIGINAL - (round FEHOME3) see mlp.h.
+void draw_frame_outside_loop_impl()
+{
+    os_layer::process_window_events();
+    render::device().step_frame();
+    frame_blend::Frame blend{};
+    draw_render_only(blend, nullptr);
+}
+
 // NOT ORIGINAL - a loop held under a level's loading screen (engine/gfx/level_cover.h; get_main_loop): the held loop's
 // work for the extensions, and its frame a render-only frame when it is drawn.
 void covered_frame(frame_blend::Frame& blend, bool drawn)
@@ -293,6 +303,8 @@ void draw_extra_frames(uint64_t tick_time, uint64_t tick_length, int64_t frequen
 }
 
 } // namespace
+
+void draw_frame_outside_loop() { draw_frame_outside_loop_impl(); }
 
 // The frame's render with PartyMod's letterbox (PartyMod's renderWorldWrapper, at 0x0044F1C0): letterboxed
 // (4:3) in the front end, not in a level (split screen breaks with it on: both screens drawn over each other,
@@ -442,6 +454,10 @@ void Hub::get_main_loop()
     latency_probe::start(); // (not original: [debug] latency_probe - once SDL's events are set up)
     for (bool repeat = true; repeat; repeat = (is_finished_ == 0U)) {
         ++frames_run(); // (not original - see frames_run)
+        if (frames_run() <= 2) { // (not original: round FEHOME3 - the start-up's timeline, platform/startup_timeline.h)
+            startup_timeline::mark(frames_run() == 1 ? "the main loop's first loop (the modules' start-ups run in it)"
+                                                     : "the main loop's second loop");
+        }
         frame_profile::loop_begin(); // (not original: [debug] frame_profile - platform/frame_profile.h)
         std::optional<frame_profile::Scope> events_phase(std::in_place, "events");
         if ((screen_saver_timeout != 0U) && frames_since_screen_saver++ >= kScreenSaverResetFrames) {

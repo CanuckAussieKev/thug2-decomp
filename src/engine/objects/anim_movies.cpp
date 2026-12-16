@@ -314,6 +314,21 @@ void CameraAnimMovie::tick_frame()
     place_camera();
 }
 
+// (0x00587A50's part) the clip's first bone at `time`: the camera's position, its rotation as the matrix.
+void camera_pose_from_clip(void* clip, float time, maths::Vec4* pos, maths::Mat4* mat)
+{
+    std::array<float, 4> quat = {{0.0F, 0.0F, 0.0F, 1.0F}};
+    std::array<float, 4> at{};
+    bool flag = false;
+    static_cast<gfx::JointClipFrames*>(clip)->get_float_key_pose({.rotations = quat, .translations = at}, &flag, time, 0);
+    const std::span<float, 4> to(pos->data(), 4);
+    for (size_t i = 0; i < 4; ++i) {
+        core::at(to, i) = core::at(at, i);
+    }
+    std::array<float, 4> origin = {{0.0F, 0.0F, 0.0F, 1.0F}};
+    objects::quat_to_matrix(quat, origin, std::span<float, 16>(mat->data(), 16));
+}
+
 // 0x00587A50
 void CameraAnimMovie::place_camera()
 {
@@ -329,15 +344,7 @@ void CameraAnimMovie::place_camera()
     }
     if (anim_) {
         // The camera from the asset's frame: its position and its rotation.
-        std::array<float, 4> quat = {{0.0F, 0.0F, 0.0F, 1.0F}};
-        std::array<float, 4> at{};
-        bool flag = false;
-        static_cast<gfx::JointClipFrames*>(anim_)->get_float_key_pose({.rotations = quat, .translations = at}, &flag, timeline_.ongoing(), 0);
-        for (int i = 0; i < 4; ++i) {
-            core::at(pos, i) = core::at(at, i);
-        }
-        std::array<float, 4> origin = {{0.0F, 0.0F, 0.0F, 1.0F}};
-        objects::quat_to_matrix(quat, origin, elements);
+        camera_pose_from_clip(anim_, timeline_.ongoing(), viewer()->fetch_location(), mat);
     } else {
         // Where it is; the field of view (0: the script global's).
         core::at(pos, 0) = core::at(pos, 1) = core::at(pos, 2) = 0.0F;

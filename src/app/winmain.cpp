@@ -35,6 +35,7 @@
 #include "game/online/online_identity.h"
 #include "engine/pad_input/device.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "app/startup.h"
 #include "app/pc_setup.h"
 #include "engine/pad_input/input_setup.h"
@@ -451,6 +452,7 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
     // place of parse_network_params, then that).
     init_pc_setup();
     parse_network_params(command_line);
+    startup_timeline::mark("the settings read (PartyMod's set-up)"); // (not original: round FEHOME3)
 
     // The window title (the string at 0x0064B190, 25 characters - "...nd 2" - of which PartyMod's exe patch
     // leaves "THUG2"): if a window has it, the game is running already - that one is brought to the front.
@@ -482,6 +484,7 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
     if (!sys::game_window()) {
         return 0;
     }
+    startup_timeline::mark("the window made"); // (not original: round FEHOME3)
     // Originally from PartyMod Fixes: the window isn't shown here (SDL shows it). The original did
     //     ShowWindow(sys::game_window(), render::kShowWindowFlag ? SW_SHOWMINIMIZED : SW_SHOWNORMAL);
     get_srand(get_instant());
@@ -552,6 +555,7 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
     set_key_name(kScanF14, L"F14");
     set_key_name(kScanF15, L"F15");
 
+    startup_timeline::mark("the sound device and input set up - main begins"); // (not original: round FEHOME3)
     game_main(argc, argv.data());
 
     // Originally from PartyMod Fixes: Main doesn't come back (fast_exit ends the process when the main loop returns). The original

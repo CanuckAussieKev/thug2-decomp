@@ -121,4 +121,9 @@ inline constexpr float kAnimMoviesSecondsPerFrame{0.016666668F}; // 0x006463B8
 using CamAnimSkipGate = bool (*)();
 void set_cam_anim_skip_gate(CamAnimSkipGate gate);
 
+// (0x00587A50's part, shared - round FEHOME3) A camera clip's camera at `time` (seconds): its first bone's position
+// (`pos`) and rotation as a matrix (`mat`, at the origin) - where a camera animation with no target puts its camera.
+// `clip`: the clip's frames (gfx::JointClipFrames).
+void camera_pose_from_clip(void* clip, float time, maths::Vec4* pos, maths::Mat4* mat);
+
 } // namespace objects

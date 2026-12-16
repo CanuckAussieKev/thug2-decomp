@@ -60,6 +60,7 @@
 #include "engine/pad_input/input_event.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "imgui.h"
 #include "engine/gfx/loading_bar_cfuncs.h"
 #include "base/core/parse_number.h"
@@ -2478,6 +2479,7 @@ void before_screen_layout()
             }
             get_log("new front end: the front end's first screen is up after %.2f s (%s)", screen_cover().await_time_,
                     first_screen);
+            startup_timeline::mark("the new front end's first screen up -", first_screen); // (round FEHOME3)
             screen_cover().awaiting_front_end_ = false;
         }
     }
