@@ -23,7 +23,8 @@
 //   - preload: a scene (and its collision) loaded and parked at once - the game preloads the other front-end levels
 //     while a front-end level loads behind its loading screen.
 //   - soft_switch: the level change in progress keeps its scenes (from keep_through_change(true) until the level's
-//     HideLoadingScreen - switch_ended): the loading screen isn't shown for it.
+//     HideLoadingScreen - switch_ended): the level's loading picture isn't shown for it; the frame kept before the change
+//     stays up until that hide (round T3SEL), as the original's screen hid the level's start.
 // A scene put back is the scene as it was left: its sectors as the old visit left them - the level's ParseNodeArray
 // shows / hides and collides each level-geometry sector by its node again, as a restart of the level does.
 namespace render {

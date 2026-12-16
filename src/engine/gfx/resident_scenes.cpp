@@ -13,7 +13,6 @@
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/engine_scene_list.h"
 #include "engine/gfx/loading_bar_cfuncs.h"
-#include "engine/gfx/loading_console.h"
 #include "engine/gfx/world_scene.h"
 #include "engine/memory/arena_alloc.h"
 #include "platform/run_log.h"
@@ -83,12 +82,14 @@ void keep_through_change(bool keep)
     own.keep = keep;
     own.soft = keep;
     own.began = std::chrono::steady_clock::now();
-    // (a loading screen a script put up just before the change - level_select_change_level_quit's blank one: the change
-    // loads nothing, so it comes down before it is drawn again)
+    // (round T3SEL) The screen a script put up just before the change (the frame kept - change_level's) stays up until
+    // the level's HideLoadingScreen, as the original's did: the level's frames before it are its start, not a screen
+    // to be seen - the skater made (its bind pose), then riding its SkaterInit idle until the level's front-end screen
+    // makes it the shop skater and opens. Taken down here (round RESIDENTFE), those frames were shown between Continue
+    // Career and the career's skater select. The soft switch still shows no loading picture of its own
+    // (cfunc_display_loading_screen): the change loads nothing.
     if (keep && loading_screen_shown() != 0U) {
-        get_log("resident scenes: the loading screen put up before the change taken down - a soft switch");
-        gfx::loading_console::screen_hidden();
-        remove_loading_screen();
+        get_log("resident scenes: the screen put up before the change kept until the level's hide - a soft switch");
     }
 }
 
