@@ -25,6 +25,7 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/settings.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 #include "render_pc/outline_draw.h"
 #include "render_pc/pc_gamma.h"
 #include "render_pc/render_state.h"
@@ -197,6 +198,7 @@ void init_direct_3d()
 
     // (Direct3DCreate9 and MessageBoxA through the exe's imports)
     GpuContext& context = gpu_context();
+    startup_timeline::mark("the renderer: its instance"); // (not original: round FEHOME3)
     if (!context.create_instance()) {
         // (the text and the caption are the wrong way round)
         MessageBoxA(nullptr, "Error" /* "Error" */,
@@ -250,6 +252,7 @@ void init_direct_3d()
     if (!created) {
         crt::exit_fatal(0); // the game's exit() (without the static owners' teardown)
     }
+    startup_timeline::mark("the renderer: its device made"); // (not original: round FEHOME3)
     // Originally from PartyMod Fixes (its NOPs at 0x004D8891): the window is left where it is. The original:
     //   SetWindowPos(Pane(), HWND_TOP, 0, 0, device_width(), device_height(), SWP_NOZORDER);
 
@@ -276,6 +279,7 @@ void init_direct_3d()
     // Originally from PartyMod Fixes (its jump at 0x004D8989): the cursor is left alone. The original hid it when full screen:
     //   if (!pp.Windowed) while (ShowCursor(FALSE) > 0) {}
     load_gamma();
+    startup_timeline::mark("the renderer: its targets made"); // (not original: round FEHOME3)
     // the debug font (none on PC: the original calls the shared `return 0` stub)
     (void)stubs::return_zero();
     adapter_info().debug_font_ = nullptr;

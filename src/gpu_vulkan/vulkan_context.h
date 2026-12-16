@@ -324,6 +324,7 @@ private:
     std::vector<VkSemaphore> presented_; // per swapchain image: its submit signals it, its present waits on it
     uint32_t swapchains_made_ = 0;
     bool resized_ = false;
+    bool first_present_marked_ = false; // (round FEHOME3: the start-up's timeline)
     bool dynamic_rendering_ = false;
     bool push_descriptors_ = false;
     bool ray_tracing_wanted_ = false;

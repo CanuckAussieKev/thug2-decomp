@@ -25,6 +25,7 @@
 #include "gpu_vulkan/vulkan_pipeline_count.h"
 #include "gpu_vulkan/vulkan_pass_profile.h"
 #include "platform/frame_profile.h"
+#include "platform/startup_timeline.h"
 
 namespace render::vulkan {
 
@@ -1034,6 +1035,10 @@ FrameResult Context::clear_frame(const std::array<float, 4>& colour)
         .pResults = nullptr,
     };
     result = owner_ != nullptr ? owner_->present(queue_, present) : vkQueuePresentKHR(queue_, &present);
+    if (!first_present_marked_) { // (not original: round FEHOME3 - the start-up's timeline)
+        first_present_marked_ = true;
+        startup_timeline::mark("the first picture presented (Vulkan)");
+    }
     frame_index_ = (frame_index_ + 1) % kFramesInFlight;
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || resized_) {
         return remake_swapchain() ? FrameResult::kPresented : FrameResult::kFailed;
@@ -1072,6 +1077,10 @@ VkResult Context::queue_present(uint32_t image)
     const VkResult result = owner_ != nullptr ? owner_->present(queue_, present) : vkQueuePresentKHR(queue_, &present);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         resized_ = true; // (made again before the next frame)
+    }
+    if (!first_present_marked_) { // (not original: round FEHOME3 - the start-up's timeline)
+        first_present_marked_ = true;
+        startup_timeline::mark("the first picture presented (Vulkan)");
     }
     return result;
 }

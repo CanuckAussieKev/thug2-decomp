@@ -108,4 +108,10 @@ void release_manager();
 // the main loop's plain render call at 0x0044F1C0).
 void render_frame_letterboxed();
 
+// NOT ORIGINAL - (round FEHOME3) a frame drawn outside the loop, as a covered loop draws one (a render-only frame: the
+// world as it is, no simulation, no step of the renderer's own) after the window's events and the backend's step for
+// its views (render::Device::step_frame - what it culls by, a new scene's data): the start-up's first view
+// (game/skate/resident_front_end.h), drawn before the loop's first frame.
+void draw_frame_outside_loop();
+
 } // namespace frame_loop

@@ -380,7 +380,7 @@ PanelHooks panel_hooks()
 
 void draw_panel()
 {
-    if (!live_now() || !console_font().texture_) {
+    if (!panel_shown() || !console_font().texture_) {
         return;
     }
     if (!render::device_made()) {

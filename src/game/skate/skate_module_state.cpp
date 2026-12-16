@@ -62,6 +62,7 @@
 #include "base/core/no_destroy.h"
 #include "game/online/net_game_state.h"
 #include "wire/message_ids.h"
+#include "platform/startup_timeline.h"
 
 namespace modules {
 
@@ -232,6 +233,8 @@ void Skate::scan_pad_connections() { watch_for_unplug_ = true; }
 // 0x00564DC0
 void Skate::start_callback()
 {
+    // (not original: round FEHOME3 - the start-up's steps on its timeline, platform/startup_timeline.h)
+    startup_timeline::mark("the skate module starts: terrain types, light manager, permanent .pre files");
     surface_kind::load_terrain_types();
     script::launch_script(kInitLightManager, nullptr, nullptr, false, nullptr);
     script::launch_script(kLoadPermanentPrefiles, nullptr, nullptr, false, nullptr);
@@ -242,23 +245,34 @@ void Skate::start_callback()
     update_job_->skip_bits() = 2;
     main_loop->logic_tasks().queue_job(update_job_.get());
     goals::game_mode()->get_reset();
+    startup_timeline::mark("network drivers, the loading bar, the start-up loading screen");
     script::launch_script(kNetworkDriverStartup, nullptr, nullptr, false, nullptr);
     script::launch_script(kInitLoadingBar, nullptr, nullptr, false, nullptr);
     script::launch_script(kStartupLoadingScreen, nullptr, nullptr, false, nullptr);
+    // Not original - (round FEHOME3) the start-up's first view: the home front end's scene drawn and kept up while the
+    // rest of the start-up loads behind it (game/skate/resident_front_end.h). Original behaviour: the start-up's
+    // loading picture stays up.
+    ported_career::resident_front_end::show_first_view();
+    startup_timeline::mark("the start-up's pause (2 s)");
     Sleep(kStartupPauseMs);
+    startup_timeline::mark("the music's streams, the permanent sounds");
     if (!audio::music_off_requested() || !audio::streams_off()) {
         audio::prepare_all();
     }
     script::launch_script(kLoadPermSounds, nullptr, nullptr, false, nullptr);
+    startup_timeline::mark("the permanent assets (anims, textures, particles, special items)");
     memory::enter_heap_scope(memory::bottom_up_heap());
     memory::push_mem_profile("Permanent Assets"); // "Permanent Assets"
     script::launch_script(kLoadPermanentAssets, nullptr, nullptr, false, nullptr);
     memory::pop_mem_profile();
     memory::leave_heap_scope();
+    startup_timeline::mark("the skater profiles, the environment");
     objects::profile_roster()->prepare_all();
     checksums_->get_fill();
     script::launch_script(kInitEnvironment, nullptr, nullptr, false, nullptr);
+    startup_timeline::mark("default_system_startup (screen elements, server, editors - then the main menu asked for)");
     script::launch_script(kDefaultSystemStartup, nullptr, nullptr, false, nullptr);
+    startup_timeline::mark("the skate module started");
 }
 
 // 0x00564F20

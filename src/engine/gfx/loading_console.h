@@ -32,7 +32,8 @@
 // the picture itself stops (the timer thread blocked: the Direct3D device held by the main thread, the game
 // crashed or deadlocked) is it frozen. A loading screen shown without a time (no loading bar - then the original
 // draws it once and never again) gets a timer of ours that draws it with the panel (100 ms); one shown with
-// `freeze` (the last frame kept: cutscenes) gets none and no panel, as in the original.
+// `freeze` (the last frame kept: cutscenes, the start-up's first view, a return to the front end) gets none and no
+// panel - by any timer or cover (panel_shown) -, as in the original.
 //
 // After the original's HideLoadingScreen the loading screen stays over the level's first frames until the level is
 // ready (render_pc/load_cover.h): the main loop's frames draw the panel then, its lines go on (what those frames make),
@@ -54,6 +55,10 @@ namespace gfx::loading_console {
 bool is_switched_on();
 // Whether a loading screen is up and the console runs (lines are kept only then).
 bool live_now();
+// (round FEHOME3) Whether its panel is drawn: it runs and the last loading screen shown isn't a frame kept (`freeze` - the
+// frame up before the load held: nothing is drawn over it, the panel neither - the start-up's first view, a return to
+// the front end). Its lines are still kept (the log has them).
+bool panel_shown();
 
 // DisplayLoadingScreen (0x00490890's callers: the script command, the cutscene loader): a loading screen shown -
 // `freeze`: the last frame kept, `blank`: black instead of the picture. Starts the console's clock (the first

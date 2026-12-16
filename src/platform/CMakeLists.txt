@@ -22,6 +22,7 @@ add_library(thug2_platform STATIC
     sdl_keys.cpp
     sdl_events.cpp
     sdl_window.cpp
+    startup_timeline.cpp
     app_window.cpp
     child_process.cpp
     folder_dialog.cpp

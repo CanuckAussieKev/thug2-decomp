@@ -130,6 +130,7 @@ struct LoadingConsoleState {
     // (round LS) the original's HideLoadingScreen came and the level isn't shown yet: the console goes on under the cover
     // over the level's first frames (render_pc/load_cover.h) until level_shown
     std::atomic<bool> hidden_{false};
+    std::atomic<bool> held_{false}; // (round FEHOME3) the screen up is a frame kept: no panel over it
     double hidden_at_ = 0.0;
 };
 
@@ -202,6 +203,8 @@ bool is_switched_on()
 
 bool live_now() { return loading_console_state().active_; }
 
+bool panel_shown() { return loading_console_state().active_ && !loading_console_state().held_; }
+
 void screen_shown(bool freeze, bool blank)
 {
     if (!is_switched_on()) {
@@ -221,6 +224,7 @@ void screen_shown(bool freeze, bool blank)
         set_log_listener(&on_log_line);
         loading_console_state().active_ = true;
     }
+    loading_console_state().held_ = freeze; // (round FEHOME3: a frame kept shows no panel - the last screen shown decides)
     if (freeze) {
         get_note("loading screen (frozen frame)");
     } else if (blank) {
@@ -249,6 +253,7 @@ void level_shown()
     }
     loading_console_state().active_ = false;
     loading_console_state().hidden_ = false;
+    loading_console_state().held_ = false;
     const double now = get_now();
     get_log("loading console: the loading screen was up %.1f s (%.1f s of it the level's first frames)",
             now - loading_console_state().start_, now - loading_console_state().hidden_at_);

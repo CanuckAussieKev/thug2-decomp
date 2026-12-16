@@ -5,12 +5,28 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "base/core/checksums.h"
 #include "engine/file/archive.h"
+#include "engine/file/file_load.h"
 #include "engine/file/packs.h"
+#include "engine/gfx/boned_anim_frame_data.h"
+#include "engine/gfx/engine_glue.h"
+#include "engine/gfx/level_cover.h"
+#include "engine/gfx/loading_bar_cfuncs.h"
+#include "engine/gfx/loading_console.h"
 #include "engine/gfx/resident_scenes.h"
+#include "engine/gfx/view_cam.h"
+#include "engine/gfx/viewport.h"
+#include "engine/objects/anim_movies.h"
+#include "engine/sys/editor_mode.h"
+#include "engine/sys/mlp.h"
+#include "formats/anim_format.h"
+#include "game/front_end/start_level.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/memory_report.h"
 #include "engine/script/context.h"
@@ -19,6 +35,7 @@
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 
 namespace ported_career::resident_front_end {
 
@@ -31,6 +48,23 @@ const uint32_t kFrontEnd = checksums::hash_from_text("front_end");
 const uint32_t kUsePreFiles = checksums::hash_from_text("UsePreFilesForLevelLoading");
 const uint32_t kNodeNames = checksums::hash_from_text("node_names");
 const uint32_t kFrontEndBackdrop = checksums::hash_from_text("front_end_backdrop");
+const uint32_t kFirstView = checksums::hash_from_text("first_view");
+
+// (round FEHOME3) the start-up's first view: the load script of the level it was drawn for (0: none, or its level
+// change has come) and the camera it was drawn from (kept until that frame is let go)
+struct FirstView {
+    uint32_t level = 0;
+    std::unique_ptr<gfx::ViewCam> camera;
+};
+
+FirstView& first_view()
+{
+    static FirstView view;
+    return view;
+}
+
+// The longest the first view's frames are drawn waiting for a ready one (the cover's own limit is 10 s).
+constexpr double kFirstViewMostSeconds = 12.0;
 
 // (round FEHOME) the load script of the level loaded whose front end's screens show it (0: none)
 uint32_t& backdrop_level()
@@ -144,6 +178,8 @@ bool shows_level_behind_screens(uint32_t load) { return load != 0U && load == ba
 
 void level_changing(uint32_t from, uint32_t to)
 {
+    startup_timeline::mark("a level change (Cleanup next)"); // (round FEHOME3)
+    first_view().level = 0U; // (round FEHOME3: a change - the start-up's launch is over)
     const bool keep = keeps_scenes(from) && keeps_scenes(to);
     render::resident_scenes::keep_through_change(keep);
     if (keep) {
@@ -161,6 +197,20 @@ void cleaned_up()
 
 void level_launching(uint32_t level)
 {
+    startup_timeline::mark("the level's load script starts"); // (round FEHOME3)
+    // (round FEHOME3) the start-up's launch of the level of its first view (default_system_startup's autolaunch: no
+    // level change before it - the load script's own Cleanup unloads the scenes): the scenes in the list are that
+    // level's (show_first_view) - kept as a change between two front-end levels keeps them, a soft switch
+    if (first_view().level != 0U) {
+        const bool keep = first_view().level == level && keeps_scenes(level);
+        first_view().level = 0U;
+        if (keep) {
+            render::resident_scenes::keep_through_change(true);
+            get_log("resident scenes: %08X launched over the start-up's first view - a soft switch (no scene load, no "
+                    "loading screen)",
+                    level);
+        }
+    }
     // (round FEHOME) the level's names for another level's nodes and whether the front end's screens show it
     script::Struct* structure = level_structure(level);
     script::Struct* names = nullptr;
@@ -183,15 +233,20 @@ void level_launching(uint32_t level)
 
 void level_launched(uint32_t level)
 {
-    if (render::resident_scenes::soft_switch()) {
+    startup_timeline::mark("the level's load script ran"); // (round FEHOME3)
+    const bool soft = render::resident_scenes::soft_switch();
+    if (soft) {
         get_log("resident scenes: %08X's load script ran %.0f ms after the level change", level,
                 render::resident_scenes::switch_ms());
-        return;
     }
     if (!keeps_scenes(level)) {
         return;
     }
-    memory::log_memory_use("before the front-end levels' preload");
+    // (round FEHOME3) after a soft switch too: the other front-end levels not resident yet (the start-up's first view
+    // made the first load of the front end a soft switch) - preload skips those parked already
+    if (!soft) {
+        memory::log_memory_use("before the front-end levels' preload");
+    }
     const auto began = std::chrono::steady_clock::now();
     int levels = 0;
     for (const uint32_t other : front_end_levels()) {
@@ -210,6 +265,131 @@ void level_launched(uint32_t level)
             "parked)",
             levels, level, ms, render::resident_scenes::parked_count());
     memory::log_memory_use("after the front-end levels' preload");
+}
+
+namespace {
+
+// The level structure that names a first view, and its load script (null: none).
+script::Struct* first_view_level(uint32_t* load)
+{
+    for (script::SymbolTableEntry* entry = script::get_next_symbol(nullptr); entry != nullptr;
+         entry = script::get_next_symbol(entry)) {
+        script::Struct* level = entry->type() == script::QbValueKind::kStruct ? entry->value().structure() : nullptr;
+        int front_end = 0;
+        const char* clip = nullptr;
+        if (level != nullptr && level->fetch_int_value(kFrontEndLevel, &front_end, 0) && front_end != 0 &&
+            level->fetch_text(kFirstView, &clip, 0) && clip != nullptr && level->read_hash_value(kLoadScript, load, 0) &&
+            *load != 0U) {
+            return level;
+        }
+    }
+    return nullptr;
+}
+
+// The camera clip `clip`'s first frame on `camera` (its pose, then its first frame's keys - the field of view - as its
+// camera animation tells them: objects::CameraAnimMovie::read_in). Whether the clip was read.
+bool place_from_clip(const char* clip, gfx::ViewCam* camera)
+{
+    const std::string name = std::string(clip) + "." + render::platform_suffix();
+    file::Hdl file = file::unseal(name.c_str(), "rb");
+    if (file == nullptr) {
+        get_log("first view: the camera clip %s not found", name.c_str());
+        return false;
+    }
+    std::vector<uint8_t> data(file::get_file_size(file));
+    const int read = file::get_take_in(data.data(), 1, static_cast<int>(data.size()), file);
+    file::shut(file);
+    constexpr std::size_t kFlagsAt = 4;
+    uint32_t flags = 0;
+    if (read != static_cast<int>(data.size()) || data.size() < anim_format::kHeaderSize) {
+        get_log("first view: the camera clip %s not read", name.c_str());
+        return false;
+    }
+    std::memcpy(&flags, &data.at(kFlagsAt), sizeof(flags));
+    // (a camera clip's keys are float keys: nothing to decompress into the animation cache, which the start-up hasn't
+    // made yet)
+    if ((flags & anim_format::kFloatKeys) == 0U) {
+        get_log("first view: %s isn't a camera clip (float keys) - not used", name.c_str());
+        return false;
+    }
+    gfx::JointClipFrames frames;
+    if (!frames.read_in(data.data(), static_cast<uint32_t>(data.size()), true) || frames.bone_count() < 1) {
+        get_log("first view: the camera clip %s not loaded", name.c_str());
+        return false;
+    }
+    static_cast<void>(frames.arm_events());
+    objects::camera_pose_from_clip(&frames, 0.0F, camera->fetch_location(), camera->fetch_mat());
+    camera->remember_prev_pos();
+    frames.fire_events(0.0F, 0.0F, camera, 1);
+    return true;
+}
+
+} // namespace
+
+void show_first_view()
+{
+    uint32_t load = 0;
+    script::Struct* level = first_view_level(&load);
+    if (level == nullptr) {
+        return;
+    }
+    const char* asked = frontend::begin_level::get_requested();
+    if ((asked != nullptr && asked[0] != '\0') || sys::editor_mode::on() || shared_game()) {
+        get_log("first view: none - %s", sys::editor_mode::on() ? "the editor mode" : "a level asked for");
+        return;
+    }
+    const char* clip = nullptr;
+    const char* scene = nullptr;
+    const char* sky = nullptr;
+    level->fetch_text(kFirstView, &clip, 0);
+    level->fetch_text("level", &scene, 0);
+    level->fetch_text("sky", &sky, 0);
+    if (scene == nullptr) {
+        return;
+    }
+    startup_timeline::mark("the first view: its level's scenes load -", scene);
+    const auto began = std::chrono::steady_clock::now();
+    preload_level(level);
+    if (sky != nullptr) {
+        render::resident_scenes::reactivate(sky);
+    }
+    if (!render::resident_scenes::reactivate(scene)) {
+        get_log("first view: the scene %s not loaded - none", scene);
+        return;
+    }
+    FirstView& view = first_view();
+    view.camera = std::make_unique<gfx::ViewCam>();
+    if (!place_from_clip(clip, view.camera.get())) {
+        view.camera.reset();
+        return; // (its scenes stay in the list: the level's change keeps them as the first view's)
+    }
+    view.level = load;
+    render::choose_camera(0, view.camera.get());
+    const double loaded_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    startup_timeline::mark("the first view: its scenes loaded - its first frames drawn under the cover");
+    // Its first frames under a black cover, as a level's first frames are covered after its hide until one is ready
+    // (render_pc/load_cover.h) - with no console: the loading console told the screen up is a frame kept.
+    gfx::loading_console::screen_shown(true, false);
+    render::display_loading_screen(nullptr, false, true);
+    render::remove_loading_screen();
+    int frames = 0;
+    while (render::level_cover::holds_simulation()) {
+        frame_loop::draw_frame_outside_loop();
+        ++frames;
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() >= kFirstViewMostSeconds) {
+            break;
+        }
+    }
+    // Its first ready frame kept up while the start-up goes on (DisplayLoadingScreen freeze: nothing over it).
+    render::display_loading_screen(nullptr, true, false);
+    gfx::loading_console::screen_shown(true, false);
+    render::choose_camera(0, nullptr);
+    view.camera.reset();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    get_log("first view: %s from %s's first frame - its scenes loaded in %.0f ms, %d frames drawn, shown after %.0f ms "
+            "in all; kept up while the start-up goes on",
+            scene, clip, loaded_ms, frames, ms);
+    startup_timeline::mark("the first view shown and kept - the start-up goes on behind it");
 }
 
 } // namespace ported_career::resident_front_end
