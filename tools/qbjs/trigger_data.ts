@@ -95,6 +95,7 @@ export const ADDED_C_FUNCTIONS = [
     "FrontEndModels_Sound",
     "FrontEndModels_Step",
     "FrontEndModels_Close",
+    "FrontEnd_FocusNode", // (round SHOPCAM3: the screen's focus object - game/skate/front_end_models.h focus_side)
     "IsGrind", // (round CAREERSKATER2: THPS3's / THPS4's, for the ported careers' skater scripts)
     "LevelEditor_Available",
     "LevelEditor_EditedLevels",

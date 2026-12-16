@@ -3,6 +3,8 @@
 #include <array>
 #include <string>
 
+#include "base/maths/vec4.h"
+
 // NOT ORIGINAL (round CASSETTE) - a ported career's level select whose levels are 3D models in its front-end level:
 // level geometry (a world sector of the level, each a model of its own) flown out of a node to slots across the screen
 // and back, the selected one nearer - THPS3's cassette menu (THPS3.exe Front::CassetteMenu, events 0x00444180; each
@@ -85,5 +87,12 @@ void register_script_functions();
 // camera). The new front end's skater select puts its panel on the other side: the source games' cameras frame the
 // skater where they do (THPS4's skater select, SS_SkaterChoosing, stands him right of centre, its stats on the left).
 [[nodiscard]] int home_skater_side();
+// NOT ORIGINAL (round SHOPCAM3, D-116) The side of the view a world point is on (as home_skater_side).
+[[nodiscard]] int view_side(const maths::Vec4& pos);
+// NOT ORIGINAL (round SHOPCAM3, D-116) The side of the view the screen's focus stands on: the node the career's scripts
+// named last with FrontEnd_FocusNode name=<node> (THPS4's level select: the focused level's taxi sign - the pipeline's
+// career_front_end.ts level_tv), or, none named (FrontEnd_FocusNode without a name), the skater (home_skater_side). A
+// screen's panels keep that side clear (the new front end's career level list moves its side column under the list).
+[[nodiscard]] int focus_side();
 
 } // namespace ported_career::front_end_models

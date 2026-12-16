@@ -2568,6 +2568,8 @@ paint::Extras restyle_extras()
     extras.continue_name_ = continue_level_name();
     // (round SHOPCAM: the side of the view the skater stands on - the skater select's panel goes on the other)
     extras.skater_side_ = ported_career::front_end_models::home_skater_side();
+    // (round SHOPCAM3, D-116: the side the screen's focus stands on - the career level list's side column the other)
+    extras.focus_side_ = ported_career::front_end_models::focus_side();
     return extras;
 }
 

@@ -148,17 +148,16 @@ gfx::ViewCam* camera() { return render::fetch_live_camera(0); }
 
 } // namespace
 
-// (round SHOPCAM) The skater's side: his position along the camera's right (row 0) and in front of it (-row 2).
-int home_skater_side()
+// (round SHOPCAM3, D-116) The side of the view a world point is on: its position along the camera's right (row 0) and
+// in front of it (-row 2).
+int view_side(const maths::Vec4& pos)
 {
     gfx::ViewCam* view = camera();
-    objects::GameEntity* skater = modules::Skate::sole() == nullptr ? nullptr : skate_calls::get_home_rider();
-    if (view == nullptr || skater == nullptr) {
+    if (view == nullptr) {
         return 0;
     }
     const maths::Mat4& m = *view->fetch_mat();
     const maths::Vec4& at = *view->fetch_location();
-    const maths::Vec4& pos = skater->at_point();
     const float dx = pos.x - at.x;
     const float dy = pos.y - at.y;
     const float dz = pos.z - at.z;
@@ -170,6 +169,44 @@ int home_skater_side()
         return 0;
     }
     return across > 0.0F ? 1 : -1;
+}
+
+// (round SHOPCAM) The skater's side.
+int home_skater_side()
+{
+    objects::GameEntity* skater = modules::Skate::sole() == nullptr ? nullptr : skate_calls::get_home_rider();
+    return skater == nullptr ? 0 : view_side(skater->at_point());
+}
+
+namespace {
+
+// (round SHOPCAM3) The node FrontEnd_FocusNode named last (0: none - the skater is the focus).
+uint32_t& focus_node()
+{
+    static uint32_t node = 0;
+    return node;
+}
+
+// FrontEnd_FocusNode name=<node>: the screen's focus is that node's object (THPS4's level select: the focused level's
+// taxi sign, career_front_end.ts level_tv); without a name, the skater again.
+bool cfunc_focus_node(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t name = 0;
+    params->read_hash_value("name", &name, 0);
+    focus_node() = name;
+    return true;
+}
+
+} // namespace
+
+int focus_side()
+{
+    maths::Vec4 at{.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+    if (focus_node() != 0 && level_nodes::fetch_place(focus_node(), &at)) {
+        at.w = 1.0F;
+        return view_side(at);
+    }
+    return home_skater_side();
 }
 
 namespace {
@@ -700,6 +737,7 @@ void register_script_functions()
         {.name = "FrontEndModels_Moving", .function = &cfunc_moving},
         {.name = "FrontEndModels_Close", .function = &cfunc_close},
         {.name = "FrontEndModels_Sound", .function = &cfunc_sound},
+        {.name = "FrontEnd_FocusNode", .function = &cfunc_focus_node},
     });
     script::install_script_functions(kFunctions);
 }
