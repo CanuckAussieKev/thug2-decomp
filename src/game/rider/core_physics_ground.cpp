@@ -61,6 +61,11 @@ maths::X87 speed_of(const maths::Vec4& v) { return length_unrounded(v); }
 // 0x004FE1F0
 void SkaterPhysicsModule::apply_friction(float friction)
 {
+    // (NOT ORIGINAL, round PHYS27: a career whose game worked it in doubles - career_physics.h kFrictionInDoubles)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionInDoubles)) {
+        apply_friction_in_doubles(friction);
+        return;
+    }
     maths::Vec4& velocity = entity()->vel();
     auto length_squared = static_cast<float>(length_sqr_unrounded(velocity));
     if (length_squared < kBarelyMovingSquared) {
@@ -81,6 +86,70 @@ void SkaterPhysicsModule::apply_friction(float friction)
     velocity.y -= change.y;
     velocity.z -= change.z;
     velocity.w -= change.w;
+}
+
+// NOT ORIGINAL (round PHYS27) - apply_friction as THPS4's PartyMod works it (its replacement for THPS4.exe 0x004BB200,
+// called at 0x004C0131; career_physics.h kFrictionInDoubles): the squared length summed x, y, z as floats; nothing below
+// 0.00001; the slowing (friction x frame x 60 x squared length) over the length - its square root as floats - times the
+// velocity, all in doubles; to rest when the change is longer than the squared length; else the velocity less the
+// change, each component rounded once. Its w goes to 0 either way (the change's w is the velocity's own).
+void SkaterPhysicsModule::apply_friction_in_doubles(float friction)
+{
+    maths::Vec4& velocity = entity()->vel();
+    const float speed_squared = (velocity.x * velocity.x + velocity.y * velocity.y) + velocity.z * velocity.z;
+    if (static_cast<double>(speed_squared) < static_cast<double>(kBarelyMovingSquared)) {
+        return;
+    }
+    const double x = velocity.x;
+    const double y = velocity.y;
+    const double z = velocity.z;
+    const double slowing =
+        static_cast<double>(friction) * static_cast<double>(frame_.length) * kFramesPerSecond * speed_squared;
+    const auto length =
+        static_cast<float>(std::sqrt(static_cast<double>(static_cast<float>((x * x) + (y * y) + (z * z)))));
+    const double scale = slowing / length;
+    const double change_x = x * scale;
+    const double change_y = y * scale;
+    const double change_z = z * scale;
+    if ((change_x * change_x) + (change_y * change_y) + (change_z * change_z) > speed_squared) {
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 0.0F);
+        return;
+    }
+    velocity = maths::Vec4(static_cast<float>(x - change_x), static_cast<float>(y - change_y),
+                           static_cast<float>(z - change_z), 0.0F);
+}
+
+// NOT ORIGINAL (round PHYS27) - apply_wheel_drag as THPS4's PartyMod works it (its replacement for THPS4.exe 0x004BB730's
+// rolling friction 0x004BB5F0, called at 0x004C0138; kFrictionInDoubles): the length's square root as floats; slower
+// than 0.0001 to rest; the change, the velocity (w too) x rolling friction x frame x 60 over the length, in doubles; to
+// rest when the change is longer than the length; else the velocity less the change, each component rounded once. To
+// rest is all four components 0.
+void SkaterPhysicsModule::apply_wheel_drag_in_doubles()
+{
+    maths::Vec4& velocity = entity()->vel();
+    const double x = velocity.x;
+    const double y = velocity.y;
+    const double z = velocity.z;
+    const double w = velocity.w;
+    const auto speed =
+        static_cast<float>(std::sqrt(static_cast<double>(static_cast<float>((x * x) + (y * y) + (z * z)))));
+    if (static_cast<double>(speed) < 0.0001) { // (a double constant, PartyMod's)
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 0.0F);
+        return;
+    }
+    const double scale =
+        static_cast<double>(friction_.rolling) * static_cast<double>(frame_.length) * kFramesPerSecond / speed;
+    const double change_x = x * scale;
+    const double change_y = y * scale;
+    const double change_z = z * scale;
+    const double change_w = w * scale;
+    if ((change_x * change_x) + (change_y * change_y) + (change_z * change_z) >
+        static_cast<double>(speed) * static_cast<double>(speed)) {
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 0.0F);
+        return;
+    }
+    velocity = maths::Vec4(static_cast<float>(x - change_x), static_cast<float>(y - change_y),
+                           static_cast<float>(z - change_z), static_cast<float>(w - change_w));
 }
 
 // 0x004FE320
@@ -191,6 +260,11 @@ void SkaterPhysicsModule::apply_stance_friction()
 // 0x004FE730
 void SkaterPhysicsModule::apply_wheel_drag()
 {
+    // (NOT ORIGINAL, round PHYS27: kFrictionInDoubles)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionInDoubles)) {
+        apply_wheel_drag_in_doubles();
+        return;
+    }
     maths::Vec4& velocity = entity()->vel();
     const maths::X87 x = velocity.x;
     const maths::X87 w = velocity.w;

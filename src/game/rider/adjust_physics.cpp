@@ -45,6 +45,10 @@ constexpr float kBounce = -0.5F;             // (0xBF000000)
 constexpr float kLift = 2.0F;                // 0x00645448
 // The velocity's nudge after the uber frig (0x0064B9C8, 0x0064B9C8, 0x0064B9C4, 0x006453A8).
 constexpr float kNudgeXy = 0.101F, kNudgeZ = 0.1001F;
+// NOT ORIGINAL (round PHYS26) - career_physics.h kFrameEndFeelerPlumb: THPS3's / THPS4's feeler, 0.001 along the up
+// (THPS4.exe 0x00589844, THPS3.exe 0x0058DB70) and 4800 below (0x0058AFDC / 0x0058EA28).
+constexpr float kPlumbUpNudge = 0.001F;
+constexpr float kPlumbReach = 4800.0F;
 // The uber frig's offsets from the frame's start, one a try (the original's function-local static, 0x007CCD60).
 constexpr std::array<std::array<float, 4>, 5> kUberFrigOffsets = {{
     {0.0F, 0.0F, 0.0F, 1.0F},
@@ -107,13 +111,19 @@ void RiderPhysicsTweaks::keep_above_ground()
     start = position;
     end = position;
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
-    start.x = static_cast<float>((maths::X87(up.x) * kUpNudge) + start.x);
-    start.y = static_cast<float>((maths::X87(up.y) * kUpNudge) + start.y);
-    start.z = static_cast<float>((maths::X87(up.z) * kUpNudge) + start.z);
-    start.w = static_cast<float>((maths::X87(up.w) * kUpNudge) + start.w);
+    // (NOT ORIGINAL, round PHYS26: a career whose game's feeler was nearly plumb - career_physics.h
+    // kFrameEndFeelerPlumb)
+    const bool plumb = skater::career_physics::differs(skater::career_physics::EngineDifference::kFrameEndFeelerPlumb);
+    const float nudge = plumb ? kPlumbUpNudge : kUpNudge;
+    start.x = static_cast<float>((maths::X87(up.x) * nudge) + start.x);
+    start.y = static_cast<float>((maths::X87(up.y) * nudge) + start.y);
+    start.z = static_cast<float>((maths::X87(up.z) * nudge) + start.z);
+    start.w = static_cast<float>((maths::X87(up.w) * nudge) + start.w);
     start.y = static_cast<float>(maths::X87(start.y) + kFeelerAbove);
-    end.y = static_cast<float>(maths::X87(end.y) -
-                               (maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kFeet));
+    end.y =
+        plumb
+            ? static_cast<float>(maths::X87(end.y) - kPlumbReach)
+            : static_cast<float>(maths::X87(end.y) - (maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kFeet));
     // Not original: THAW 0x005C2820 - on the bike the feeler starts higher (thaw_bmx_physics.cpp).
     const float raise = skater::thaw_bmx::live_now(core) ? skater::thaw_bmx::stuck_check_raise(core) : 0.0F;
     if (raise != 0.0F) {
