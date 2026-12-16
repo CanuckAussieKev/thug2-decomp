@@ -2264,6 +2264,16 @@ long record_present(Backend& state)
     check_device_lost(state); // (NOT ORIGINAL - round GD: reported once, the game asked to quit)
     frame_generation_after_present(state); // (NOT ORIGINAL - the frames shown, the frame's token let go)
     present_ui_windows(state); // (the UI's own windows drawn this frame - vulkan_ui_windows.cpp)
+    // NOT ORIGINAL - (round FASTBOOT) Streamline's device set-up, begun with the device on its own thread, done: taken
+    // between this frame and the next - the work in flight done, the swapchain made again through Streamline's routes
+    // before the next frame (swapchain_stale above), the upscaler and frame generation chosen again
+    // (vulkan_upscale.h streamline_taken). The first frames were drawn without it.
+    if (context.additions_ready()) {
+        finish_work(state);
+        if (context.switch_to_additions(false)) {
+            streamline_taken(state);
+        }
+    }
     DrawStats& stats = state.stats;
     const double now = seconds_now();
     stats.frame_seconds += now - stats.last_present;

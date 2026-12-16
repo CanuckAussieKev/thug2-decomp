@@ -321,6 +321,7 @@ bool open_device(const Options& options, SDL_Window* window, const render::vulka
         return false;
     }
     context.mark_ready();
+    render::vulkan::finish_streamline_set_up(); // (round FASTBOOT: DLSS-G and Reflex from the first frame)
     text::print("device: %s\n", context.adapter().description.data());
     return true;
 }

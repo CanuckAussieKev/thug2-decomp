@@ -464,8 +464,14 @@ void prepare_frame_generation(Backend& state)
     if (own.settings.mode == FrameGeneration::kOff || own.tried) {
         return;
     }
+    if (own.settings.source != FrameGenSource::kFsr && dlss_device_pending()) {
+        get_log("vulkan: frame generation: waits for Streamline's device set-up (chosen when it is done)");
+        return;
+    }
     choose_provider(state);
 }
+
+void frame_generation_streamline_taken(Backend& state) { prepare_frame_generation(state); }
 
 void frame_generation_marker(Backend& /*state*/, GpuContext::LatencyMarker marker)
 {

@@ -740,7 +740,9 @@ bool Context::create_device()
                                  .present_first = present_first_,
                                  .present_queues = present_queues_});
         // (NOT ORIGINAL - a library that must see the window's surface made, once it knows the device - frame
-        // generation's Streamline: ContextAdditions::create_surface): its surface instead of SDL's, for the same window)
+        // generation's Streamline: ContextAdditions::create_surface): its surface instead of SDL's, for the same window;
+        // round FASTBOOT: a library whose device set-up goes on on its own thread makes it when it is taken instead -
+        // switch_to_additions)
         VkSurfaceKHR remade = VK_NULL_HANDLE;
         if (additions_->create_surface(instance_, window_, &remade) && remade != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_, surface_, nullptr);
@@ -984,6 +986,32 @@ bool Context::surface_changed() const
     }
     const VkExtent2D now = choose_extent(caps, window_);
     return now.width != extent_.width || now.height != extent_.height;
+}
+
+// NOT ORIGINAL - (round FASTBOOT) a library's device set-up taken between frames (vulkan_context.h): the swapchain made
+// through Vulkan's own calls destroyed by them, the library's routes installed, its surface made where it makes one;
+// the swapchain is made again (through the library now) before the next frame.
+bool Context::switch_to_additions(bool wait)
+{
+    const bool ready = wait ? additions_ != nullptr && additions_->device_set_up_pending() : additions_ready();
+    if (!ready) {
+        return false;
+    }
+    if (owner_ != nullptr && swapchain_ != VK_NULL_HANDLE) {
+        owner_->settle(); // (its threads' presents done first)
+    }
+    vkDeviceWaitIdle(device_);
+    destroy_swapchain(std::exchange(swapchain_, VK_NULL_HANDLE));
+    const bool routed = additions_->take_device_set_up();
+    VkSurfaceKHR remade = VK_NULL_HANDLE;
+    if (additions_->create_surface(instance_, window_, &remade) && remade != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(instance_, surface_, nullptr);
+        surface_ = remade;
+    }
+    resized_ = true;
+    startup_timeline::mark(routed ? "the renderer: switched over to Streamline (the swapchain made again through it)"
+                                  : "the renderer: Streamline's device set-up taken (not routed)");
+    return true;
 }
 
 bool Context::remake_swapchain()

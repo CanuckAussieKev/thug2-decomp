@@ -93,8 +93,9 @@ void end_streamline_frame();
 // An image as Streamline's resource (VK_IMAGE_LAYOUT_GENERAL).
 [[nodiscard]] sl::Resource streamline_resource(const Image& image);
 // (frame generation - vulkan_framegen_dlss.cpp) DLSS-G's, Reflex's and PCL's functions looked up and their support
-// asked, Reflex's mode set, once the device is given to Streamline.
-void streamline_latency_device_made(const sl::AdapterInfo& adapter);
+// asked, Reflex's mode (`asked`) set, once the device is given to Streamline - into `sl_state` (round FASTBOOT: the
+// device set-up's copy, on its own thread).
+void streamline_latency_device_made(SlState* sl_state, const sl::AdapterInfo& adapter, Reflex asked);
 
 } // namespace render::vulkan
 #endif

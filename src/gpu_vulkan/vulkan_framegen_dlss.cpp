@@ -45,16 +45,6 @@ LatencyState& latency()
     return state;
 }
 
-template <typename Function> Function* feature_function(sl::Feature feature, const char* name)
-{
-    void* function = nullptr;
-    const SlFunctions& calls = streamline().functions;
-    if (calls.feature_function == nullptr || calls.feature_function(feature, name, function) != sl::Result::eOk) {
-        return nullptr;
-    }
-    return same_address<Function*>(function);
-}
-
 void set_marker(sl::PCLMarker marker)
 {
     const SlFunctions& calls = streamline().functions;
@@ -244,42 +234,44 @@ private:
 
 } // namespace
 
-void streamline_latency_device_made(const sl::AdapterInfo& adapter)
+void streamline_latency_device_made(SlState* sl_state, const sl::AdapterInfo& adapter, Reflex asked)
 {
-    SlState& sl_state = streamline();
-    SlFunctions& calls = sl_state.functions;
-    sl_state.reflex = false;
-    sl_state.frame_generation = false;
-    if (sl_state.latency_loaded && calls.supported != nullptr) {
-        calls.reflex_options = feature_function<PFun_slReflexSetOptions>(sl::kFeatureReflex, "slReflexSetOptions");
-        calls.reflex_state = feature_function<PFun_slReflexGetState>(sl::kFeatureReflex, "slReflexGetState");
-        calls.reflex_sleep = feature_function<PFun_slReflexSleep>(sl::kFeatureReflex, "slReflexSleep");
-        calls.pcl_marker = feature_function<PFun_slPCLSetMarker>(sl::kFeaturePCL, "slPCLSetMarker");
+    SlFunctions& calls = sl_state->functions;
+    sl_state->reflex = false;
+    sl_state->frame_generation = false;
+    const auto lookup = [&calls]<typename Function>(sl::Feature feature, const char* name, Function** into) {
+        void* function = nullptr;
+        *into = calls.feature_function != nullptr && calls.feature_function(feature, name, function) == sl::Result::eOk
+                    ? same_address<Function*>(function)
+                    : nullptr;
+    };
+    if (sl_state->latency_loaded && calls.supported != nullptr) {
+        lookup(sl::kFeatureReflex, "slReflexSetOptions", &calls.reflex_options);
+        lookup(sl::kFeatureReflex, "slReflexGetState", &calls.reflex_state);
+        lookup(sl::kFeatureReflex, "slReflexSleep", &calls.reflex_sleep);
+        lookup(sl::kFeaturePCL, "slPCLSetMarker", &calls.pcl_marker);
         const bool supported = calls.supported(sl::kFeatureReflex, adapter) == sl::Result::eOk;
         if (supported && calls.reflex_options != nullptr && calls.reflex_sleep != nullptr && calls.pcl_marker != nullptr) {
             // (DLSS-G needs Reflex on: at least low latency)
-            const Reflex asked = frame_generation_settings_locked().reflex;
             sl::ReflexOptions options{};
             options.mode = asked == Reflex::kBoost ? sl::ReflexMode::eLowLatencyWithBoost : sl::ReflexMode::eLowLatency;
             options.frameLimitUs = 0;
-            sl_state.reflex = calls.reflex_options(options) == sl::Result::eOk;
+            sl_state->reflex = calls.reflex_options(options) == sl::Result::eOk;
         }
-        get_log("vulkan: Reflex: %s", sl_state.reflex ? (frame_generation_settings_locked().reflex == Reflex::kBoost
-                                                             ? "low latency + boost"
-                                                             : "low latency")
-                                                       : "not supported here (an NVIDIA device and driver have it)");
+        get_log("vulkan: Reflex: %s", sl_state->reflex ? (asked == Reflex::kBoost ? "low latency + boost" : "low latency")
+                                                        : "not supported here (an NVIDIA device and driver have it)");
     }
-    if (sl_state.generation_loaded && calls.supported != nullptr) {
-        calls.dlssg_options = feature_function<PFun_slDLSSGSetOptions>(sl::kFeatureDLSS_G, "slDLSSGSetOptions");
-        calls.dlssg_state = feature_function<PFun_slDLSSGGetState>(sl::kFeatureDLSS_G, "slDLSSGGetState");
+    if (sl_state->generation_loaded && calls.supported != nullptr) {
+        lookup(sl::kFeatureDLSS_G, "slDLSSGSetOptions", &calls.dlssg_options);
+        lookup(sl::kFeatureDLSS_G, "slDLSSGGetState", &calls.dlssg_state);
         const sl::Result supported = calls.supported(sl::kFeatureDLSS_G, adapter);
-        sl_state.frame_generation = supported == sl::Result::eOk && sl_state.reflex && calls.dlssg_options != nullptr &&
-                                    calls.dlssg_state != nullptr;
-        if (!sl_state.frame_generation) {
-            sl_state.problem = supported != sl::Result::eOk
-                                   ? "slIsFeatureSupported(DLSS-G) returned " + std::to_string(static_cast<int>(supported)) +
-                                         " (an RTX 40 or 50, a recent driver and hardware-accelerated GPU scheduling have it)"
-                                   : (sl_state.reflex ? "DLSS-G's functions are missing" : "Reflex isn't running");
+        sl_state->frame_generation = supported == sl::Result::eOk && sl_state->reflex && calls.dlssg_options != nullptr &&
+                                     calls.dlssg_state != nullptr;
+        if (!sl_state->frame_generation) {
+            sl_state->problem = supported != sl::Result::eOk
+                                    ? "slIsFeatureSupported(DLSS-G) returned " + std::to_string(static_cast<int>(supported)) +
+                                          " (an RTX 40 or 50, a recent driver and hardware-accelerated GPU scheduling have it)"
+                                    : (sl_state->reflex ? "DLSS-G's functions are missing" : "Reflex isn't running");
         }
     }
 }
