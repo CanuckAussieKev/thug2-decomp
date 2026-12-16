@@ -50,7 +50,7 @@ constexpr uint32_t kPartialController = 0x659BF355, kShakeController = 0x6D94120
 constexpr uint32_t kStandardController = 0xCB4533FF, kStaticPoseCtl = 0xCFC5B380;
 constexpr uint32_t kTumbleController = 0xDF5C091A;
 constexpr uint32_t kAnimBlender = 0x7149B753;
-constexpr int kLoopWobble = 3;
+constexpr int kLoopWobble = AnimTimeline::kWobble;
 constexpr int kNotMine = 2;
 
 // The original's _ftol (0x006236FC): truncated towards zero.

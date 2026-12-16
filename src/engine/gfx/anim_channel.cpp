@@ -187,7 +187,8 @@ constexpr uint32_t kSubsetId = 0x5CFCCF35;  // SubsetId
 constexpr uint32_t kAnimTags = 0x5DB4115F;  // AnimTags
 constexpr uint32_t kIndex = 0xD2D6A582;     // (a timeline's index)
 constexpr uint32_t kPlayAnim = 0x0B1E7291, kObjPlayAnim = 0x2CB9AD09;
-constexpr uint32_t kCycle = 0x4F792E6C, kPingPong = 0x3153E314, kHoldLoop = 0x6D941203; // the loop types' names
+// the loop types' names (Cycle, PingPong, Wobble)
+constexpr uint32_t kCycle = 0x4F792E6C, kPingPong = 0x3153E314, kWobbleLoop = 0x6D941203;
 constexpr float kStockCrossfade = 0.3F;                                                 // 0x3E99999A
 constexpr float kFixedPoint = 4096.0F;                                                  // 0x00648730
 
@@ -1047,8 +1048,13 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     }
     // NOT ORIGINAL (round WATERKILL) - an animation the set hasn't: the original played Default, the bind pose (a skater
     // in a T-pose falling into Alcatraz's bay: THUG2's own FlailingFall plays StretchtoFlailingFall / FlailingFall,
-    // clips THUG2 never shipped). The pose it is in is held instead - the playing animation, stopped where it is (a
-    // range of no length, held: a wait on it ends at once). Default only when nothing the set has is playing.
+    // clips THUG2 never shipped). The pose it is in is held instead - the playing animation, stopped where it is: a
+    // range of no length, cycled - it stays there until another animation is played, and a wait on it doesn't end (a
+    // script's play-and-wait loop over missing clips waits there rather than going round without end in one frame, as
+    // a range of no length played once would - its wait ends at once). Default only when nothing the set has is
+    // playing. (round FEHOME2: it was played as a Wobble - AnimTimeline::kWobble, misnamed kHold then -, whose
+    // controller divides by the range's length: the time NaN, and every bone the clip drives - the skater of THUG2's
+    // front end in THPS4's skate shop, asked for front-end clips that weren't loaded, drawn nowhere.)
     bool hold = false;
     if (!anim_length(lookup_key_ + anim)) {
         hold = playing != 0U && anim_length(lookup_key_ + playing) != nullptr;
@@ -1119,7 +1125,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
         from = current;
         to = current;
         start = 0.0F;
-        loop_type = AnimTimeline::kHold;
+        loop_type = AnimTimeline::kCycle;
     }
     flag_4e_ = params->has_bare_flag(kDontInterrupt); // (wait for the playing one to complete)
     float duration = 0.0F;
@@ -1158,8 +1164,8 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
         case AnimTimeline::kPingPong:
             controller->put_name_key(checksums::Name{0U}, kPingPong);
             break;
-        case AnimTimeline::kHold:
-            controller->put_name_key(checksums::Name{0U}, kHoldLoop);
+        case AnimTimeline::kWobble:
+            controller->put_name_key(checksums::Name{0U}, kWobbleLoop);
             break;
         default:
             break;
@@ -1187,7 +1193,7 @@ int BlendChannel::invoke_method_by_name(uint32_t name, Struct* params, script::S
     case kObjPlayAnim: {
         play_anim_from_script(params, script, kStockCrossfade);
         memory::ListNode* node = timelines_.next();
-        if (!is_head(node) && node && track_of(node)->repeat_mode() == AnimTimeline::kHold) {
+        if (!is_head(node) && node && track_of(node)->repeat_mode() == AnimTimeline::kWobble) {
             owner_ptr_
                 ->invoke_method_by_name(kSetWobbleDetails, params,
                                         script); // (the object's own member function: the original's slot 3)
