@@ -110,6 +110,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "jump_speed_before_take_off",
     "terrain_sound_own_streams",
     "cam_anim_skip_by_skater_input",
+    "anim_wait_keeps_other_waits",
 }};
 
 struct Profile {
@@ -265,6 +266,8 @@ void use(script::Struct* profile, uint32_t career)
                                                                            : script::TimedWaitRule::kOriginal);
     // (round PHYS12: an animation played stepped at once as its game stepped it)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
+    // (round PHYS25: a WaitAnim the script left behind forgotten, as its game forgot it)
+    gfx::set_anim_wait_keeps_other_waits(differs(EngineDifference::kAnimWaitKeepsOtherWaits));
     // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
     // (round PHYS18: every object's)
     objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);

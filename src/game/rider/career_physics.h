@@ -389,6 +389,17 @@ enum class EngineDifference : uint8_t {
     // t4c_goal7's 335: a goal intro's skippable camera (goal_play_cam_anim, its pad off by DisablePlayerInput) was ended
     // by the first X press in ours; THPS4 kept it till the press after TemporarilyDisableInput gave the input back (401).
     kCamAnimSkipBySkaterInput,
+    // (round PHYS25) A WaitAnim the skater's script no longer waits on is forgotten, nothing else: the skater update
+    // checks it only while the script is blocked (THPS4.exe 0x004C9402-0x004C947A: +0x3217 set, the script's wait type
+    // (+0x3EC) not 3 (0x00410BB0) - the flag cleared, the script untouched; THPS3.exe 0x004A8894-0x004A891F the same:
+    // +0x628, wait type +0x394 not 4). THUG2 (0x0047E030) lets the script go whatever it waits on (0x004728F0): an
+    // exception that took the script out of a WaitAnim into a script that then waits on something else had that wait
+    // cut short on the next frame. Seen at t4c_goal9's 1503: landing in a GrabTrick's WaitAnim, the Runout bail's
+    // GeneralBail - SetRollingFriction 100, "Wait 3 frames", SetRollingFriction 13 - had its wait ended after one
+    // frame in ours (the 100 for one frame, not three). gfx::set_anim_wait_keeps_other_waits, every object (THPS3's /
+    // THPS4's skater is the only object with such a wait - their other objects' WaitAnim is asked by the waiting
+    // script itself).
+    kAnimWaitKeepsOtherWaits,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

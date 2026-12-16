@@ -962,6 +962,7 @@ public:
     [[nodiscard]] uint8_t can_brake() const { return can_brake_; }
     void set_special_friction_index(int value) { friction_.special_index = value; }
     void set_braking(uint8_t value) { friction_.braking = value; }
+    [[nodiscard]] float rolling_friction() const { return friction_.rolling; }
     [[nodiscard]] uint8_t rail_backwards() const { return rail_backwards_; }
     void set_rail_backwards(uint8_t value) { rail_backwards_ = value; }
     [[nodiscard]] uint8_t landed_from_air_vert() const { return air_flags_.landed_from_air_vert; }

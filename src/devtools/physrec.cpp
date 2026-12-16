@@ -777,6 +777,9 @@ void write_row(skater::SkaterPhysicsModule* skater, size_t frame)
     add(own != nullptr ? static_cast<double>(static_cast<int>(own->suspend_reason())) : NAN);
     std::snprintf(text.data(), text.size(), "\t%u", own != nullptr ? own->script_title() : 0U);
     row += text.data();
+    // (round PHYS25) the rolling friction the ground step's wheel drag uses (SetRollingFriction's; THPS4's skater
+    // +0x37B4)
+    add(static_cast<double>(skater->rolling_friction()));
     run.out += row + '\n';
 }
 
@@ -846,7 +849,7 @@ bool open_output()
             columns += "\tcam_mat." + std::to_string(r) + "." + std::to_string(c);
         }
     }
-    columns += "\tours.anim_t\tours.anim_end\tours.wait\tours.script";
+    columns += "\tours.anim_t\tours.anim_end\tours.wait\tours.script\tours.rolling";
     run.out += columns + '\n';
     return true;
 }
