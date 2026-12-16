@@ -31,6 +31,7 @@
 #include "game/commands/career_complete.h"
 #include "game/goals/goal_manager_cfuncs.h"
 #include "game/online/lan_test.h"
+#include "game/rider/skater_camera_component.h"
 #include "game/online/level_gate.h"
 #include "engine/objects/shadow_component.h"
 #include "game/skate/front_end_models.h"
@@ -151,6 +152,7 @@ void register_added_script_commands()
     objects::register_added_model_members();                         // (THPS3's Obj_SetGroundOffset - round BATCH12)
     objects::register_added_shadow_members(); // (THPS3's SwitchOffShadow / SwitchOnShadow - round COMBINEDFE)
     goals::register_run_clock_functions(); // (THPS3's / THPS4's PauseClock / UnPauseClock - round LEFTOUT34B)
+    objects::register_added_camera_commands(); // (THPS3's / THPS4's SetSkaterCamLerpReductionTimer - round PHYS23)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

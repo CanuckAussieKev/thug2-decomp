@@ -82,6 +82,10 @@ public:
     // up) - change_regime with a blend of 1.
     void restore_default_state();
     void next_mode();
+    // NOT ORIGINAL (round PHYS23, port decision D-112): THPS3's / THPS4's lerp reduction timer (THPS3.exe 0x004BAD80,
+    // THPS4.exe 0x004DC2B0 - THUG2 kept the fields and their use in fetch_goal, not the setter): over `seconds` the
+    // follow rates rise from 0 back to 1 (rate_scale_ 0, rate_rise_ 1 / seconds); none (0 or less): at once.
+    void start_rate_reduction(float seconds);
     // 0x004F9EB0: whether to look straight down: a skater whose state's +0x1C is clear, on a lip (state 3), in vert air
     // or with the state's +0xF4 set.
     bool get_look_down();
@@ -219,5 +223,8 @@ private:
 };
 
 // 0x0064BA74: skaterCameraVtable (defined where the class's functions are).
+
+// NOT ORIGINAL (round PHYS23, D-112): registers THPS3's / THPS4's SetSkaterCamLerpReductionTimer (app/extensions.cpp).
+void register_added_camera_commands();
 
 } // namespace objects
