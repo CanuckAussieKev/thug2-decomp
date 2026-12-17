@@ -223,7 +223,9 @@ bool open_log(const std::string& stem)
         MoveFileExA(kept_log_path(stem, age - 1).c_str(), kept_log_path(stem, age).c_str(), MOVEFILE_REPLACE_EXISTING);
     }
     // (others may read it while it's written - not write it: a second copy of the game takes the next name)
-    FILE* log = _fsopen(path.c_str(), "w", _SH_DENYWR);
+    // (round FASTBOOT: N, not inherited - NVIDIA's NGX starts its updater's processes from ours, which held the log for
+    // seconds after the game had ended: one started again meanwhile took it for another copy's)
+    FILE* log = _fsopen(path.c_str(), "wN", _SH_DENYWR);
     if (!log) {
         return false;
     }
