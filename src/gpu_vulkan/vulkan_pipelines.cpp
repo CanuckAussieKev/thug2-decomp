@@ -397,6 +397,9 @@ bool Pipelines::init(VkDevice device, VkPhysicalDevice /*physical*/, const std::
     load(folder);
     set_spirv_store(this); // (round QUITNET: the ray-tracing passes' modules kept with the draws')
     start_workers(); // (round HITCH: the keys made ahead)
+    if (last_first_scene_ != 0) {
+        queue_scene(last_first_scene_); // (round FASTBOOT: most likely this run's first level too)
+    }
     return true;
 }
 
@@ -488,6 +491,9 @@ void Pipelines::load(const std::string& folder)
                     keys_.emplace(key, used);
                 }
             }
+            if (!reader.read(&last_first_scene_)) { // (round FASTBOOT: after the keys - an older file has none)
+                last_first_scene_ = 0;
+            }
         }
     }
 }
@@ -500,6 +506,7 @@ struct Snapshot {
     std::vector<std::pair<uint64_t, Pipelines::SpirvEntry>> shaders;
     std::vector<std::pair<uint64_t, Pipelines::PipelineBlob>> blobs;
     std::vector<std::pair<Pipelines::SceneKey, uint32_t>> keys; // (round HITCH)
+    uint32_t first_scene = 0;                                   // (round FASTBOOT) the run's first level
 };
 
 // The newest entries (by `used`, this run's first) that fit in `cap` bytes.
@@ -584,6 +591,7 @@ void write_caches(Snapshot snapshot, const std::string& folder)
             append(file, used);
             append(file, key.key);
         }
+        append(file, snapshot.first_scene);
         if (write_file_replacing(folder + kKeyFile, file)) {
             bytes += file.size();
         }
@@ -595,12 +603,13 @@ void write_caches(Snapshot snapshot, const std::string& folder)
 // (the freeze audit) The caches are saved off the drawing thread: a 128 MB write on it was a 9 s frame once (the disk
 // busy, the file scanned). One save at a time - a save asked for meanwhile waits for the next time (still dirty); the
 // entries are taken here as pointers (a few thousand), everything else is the saver's.
-Snapshot take_snapshot(uint32_t generation, const std::unordered_map<uint64_t, Pipelines::SpirvEntry>& spirv,
+Snapshot take_snapshot(uint32_t generation, uint32_t first_scene, const std::unordered_map<uint64_t, Pipelines::SpirvEntry>& spirv,
                        const std::unordered_map<uint64_t, Pipelines::PipelineBlob>& blobs,
                        const std::unordered_map<Pipelines::SceneKey, uint32_t, Pipelines::SceneKeyHash>& keys)
 {
     Snapshot snapshot;
     snapshot.generation = generation;
+    snapshot.first_scene = first_scene;
     snapshot.shaders.reserve(spirv.size());
     for (const auto& [hash, entry] : spirv) {
         if (entry.words && !entry.words->empty()) {
@@ -630,7 +639,7 @@ void Pipelines::save()
         saver_.join(); // (finished: saving_ is false)
     }
     saving_.store(true);
-    saver_ = std::jthread([this, snapshot = take_snapshot(generation_, spirv_, blobs_, keys_)]() mutable {
+    saver_ = std::jthread([this, snapshot = take_snapshot(generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, blobs_, keys_)]() mutable {
         write_caches(std::move(snapshot), folder_);
         saving_.store(false);
     });
@@ -646,7 +655,7 @@ void Pipelines::save_now()
         return;
     }
     dirty_ = false;
-    write_caches(take_snapshot(generation_, spirv_, blobs_, keys_), folder_);
+    write_caches(take_snapshot(generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, blobs_, keys_), folder_);
 }
 
 void Pipelines::shutdown()
@@ -1286,6 +1295,23 @@ void Pipelines::set_scene(uint32_t scene)
     if (scene == 0) {
         return;
     }
+    if (first_scene_ == 0) { // (round FASTBOOT) the run's first level
+        const std::scoped_lock lock(mutex_);
+        first_scene_ = scene;
+        if (scene != last_first_scene_) {
+            dirty_ = true;
+            // (not the one the last run began with: what was begun for that and isn't started is dropped)
+            for (const PipelineKey& key : queue_) {
+                waiting_.erase(key);
+            }
+            queue_.clear();
+        }
+    }
+    queue_scene(scene);
+}
+
+void Pipelines::queue_scene(uint32_t scene)
+{
     start_workers();
     const std::scoped_lock lock(mutex_);
     // the keys this scene's last kKeyRunsMadeAhead runs used (its runs: the distinct runs its keys were last used in)

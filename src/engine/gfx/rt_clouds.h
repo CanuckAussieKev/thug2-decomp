@@ -119,7 +119,7 @@ struct CloudNoise {
 inline constexpr std::size_t kCloudTenths = 11;
 inline constexpr double kCloudSeenTransmittance = 0.9;
 [[nodiscard]] double cloud_amount(double coverage);
-// (round PERF5) Measures the tenths' amounts cloud_amount reads (~1.5 s of one core, once a run) on a thread of its own,
+// (round PERF5) Measures the tenths' amounts cloud_amount reads (~1.5 s of one core, once a run; round FASTBOOT: a thread a tenth) on threads of their own,
 // started once: called when the renderer starts, so the first level drawn with a sky doesn't stop for them.
 void start_cloud_amounts();
 // Waits for that thread (it reads statics the process's exit destroys): called when the renderer's device objects are
