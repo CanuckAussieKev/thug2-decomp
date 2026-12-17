@@ -182,8 +182,8 @@ void air_checks()
         return n;
     };
     const sc::Scatter open = sc::make_scatter({.faces = faces, .seed = 5, .clutter_density = 2.0F});
-    const sc::Scatter aired = sc::make_scatter({.faces = faces, .seed = 5, .clutter_density = 2.0F, .air = volume});
-    const sc::Scatter again = sc::make_scatter({.faces = faces, .seed = 5, .clutter_density = 2.0F, .air = volume});
+    const sc::Scatter aired = sc::make_scatter({.faces = faces, .seed = 5, .clutter_density = 2.0F, .air = [&volume] { return volume; }});
+    const sc::Scatter again = sc::make_scatter({.faces = faces, .seed = 5, .clutter_density = 2.0F, .air = [&volume] { return volume; }});
     std::printf("      the shed without the air: %zu leaves, %zu weeds, %zu pebbles inside; with it: %zu, %zu, %zu "
                 "(outside %zu leaves); %u turned away\n",
                 count(open, true, sc::ItemKind::kLeaf), count(open, true, sc::ItemKind::kWeed),

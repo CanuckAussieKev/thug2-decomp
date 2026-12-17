@@ -45,6 +45,7 @@
 
 #include <array>
 #include <bit>
+#include <functional>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -224,8 +225,9 @@ struct Input {
     uint32_t seed = 0;            // the level's (its name's checksum): another level, other placements
     float decal_density = 0.0F;   // 0: none; else kLeastDensity - kMostDensity
     float clutter_density = 0.0F; // likewise
-    // (round W2) the level's air transport (null: every place open air)
-    std::shared_ptr<const air::Volume> air;
+    // (round W2) the level's air transport (null: every place open air) - (round FASTBOOT) asked for once, when the
+    // clutter is laid: it may still be being made while the decals are, and is waited for then (unset: open air)
+    std::function<std::shared_ptr<const air::Volume>()> air;
 };
 
 // The decals and clutter of `input` (the same input: the same result, byte for byte).

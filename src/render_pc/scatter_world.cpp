@@ -86,7 +86,8 @@ struct State {
     float clutter = 0.0F;
     bool made = false;
     bool sink_was = false;
-    uint64_t air = 0; // (round W2) the air volume's serial it was made with (0: none)
+    uint64_t air = 0;    // (round W2) the air's build it was made with (air_world.h Coming)
+    uint64_t scenes = 0; // (round FASTBOOT) the loaded scenes it was made in (scenes_key)
     std::shared_ptr<const scatter::Scatter> handed; // (round PG) what the Sink has now (current())
     std::unique_ptr<Build> building;                // (round FASTBOOT) the one being made on a worker
     std::vector<std::unique_ptr<Build>> outdated;   // (builds another has replaced, let go of once done)
@@ -161,6 +162,16 @@ uint64_t world_key(std::size_t rails)
         }
     });
     return (key ^ rails) * kFnvPrime;
+}
+
+// The loaded scenes alone: the same while a level's sectors and rails change.
+uint64_t scenes_key()
+{
+    uint64_t key = kFnvBasis;
+    for_each_scene([&key](const WorldScene& scene) {
+        key = (key ^ static_cast<uint64_t>(std::bit_cast<uintptr_t>(&scene))) * kFnvPrime;
+    });
+    return key;
 }
 
 // Each terrain index's surface (the terrain table's names, else the shipped order's).
@@ -240,7 +251,7 @@ double ms_since(std::chrono::steady_clock::time_point start)
 }
 
 // The world read here, the scatter made from it on a worker (take_built hands it over).
-void begin(float decals, float clutter, std::vector<scatter::Rail> rails)
+void begin(float decals, float clutter, std::vector<scatter::Rail> rails, const air_world::Coming& air)
 {
     State& st = state();
     if (st.building != nullptr) {
@@ -256,14 +267,17 @@ void begin(float decals, float clutter, std::vector<scatter::Rail> rails)
     build->gathered_ms = ms_since(start);
     Build* raw = build.get();
     build->made = std::async(std::launch::async, [raw, seed, decals, clutter, faces = std::move(faces),
-                                                  rails = std::move(rails), volume = air::volume()] {
+                                                  rails = std::move(rails), coming = air.volume] {
         const auto begun = std::chrono::steady_clock::now();
         auto made = std::make_shared<scatter::Scatter>(scatter::make_scatter({.faces = faces,
                                                                               .rails = rails,
                                                                               .seed = seed,
                                                                               .decal_density = decals,
                                                                               .clutter_density = clutter,
-                                                                              .air = volume}));
+                                                                              .air = [&coming] {
+                                                                                  const auto volume = coming.get();
+                                                                                  return volume->empty() ? nullptr : volume;
+                                                                              }}));
         raw->made_ms = ms_since(begun);
         return made;
     });
@@ -354,28 +368,25 @@ void frame()
     }
     std::vector<scatter::Rail> rails = level_rails();
     const uint64_t key = world_key(rails.size());
-    // (round W2) the clutter's leaves, paper and weeds follow the level's air: made once its volume is published (built
-    // on a worker at load - render_pc/air_world.h), again when it changes
-    const std::shared_ptr<const air::Volume> volume = air::volume();
-    const uint64_t air_serial = volume != nullptr ? volume->serial() : 0;
-    if (!air_world::settled()) {
-        if (st.made && key != st.key) {
-            sink->set_scatter(nullptr); // (another level's: none until this one's air is known)
-            st.handed = nullptr;
-            st.made = false;
-            if (st.building != nullptr) {
-                st.outdated.push_back(std::move(st.building));
-            }
-        }
+    // (round W2) the clutter's leaves, paper and weeds follow the level's air: made with its volume (built on a worker at
+    // load - render_pc/air_world.h), again when another is begun. (round FASTBOOT) Begun beside it, not after it.
+    const air_world::Coming air = air_world::coming();
+    if (air.build == 0) {
         return;
     }
-    if (!st.made || key != st.key || decals != st.decals || clutter != st.clutter || air_serial != st.air) {
+    if (!st.made || key != st.key || decals != st.decals || clutter != st.clutter || air.build != st.air) {
+        const uint64_t scenes = scenes_key();
+        if (scenes != st.scenes && st.handed != nullptr) {
+            sink->set_scatter(nullptr); // (another level's: none until this one's is made)
+            st.handed = nullptr;
+        } // (the same scenes - their rails made, a piece taken out: the marks they had, until the new ones are there)
+        st.scenes = scenes;
         st.key = key;
-        st.air = air_serial;
+        st.air = air.build;
         st.decals = decals;
         st.clutter = clutter;
         st.made = true;
-        begin(decals, clutter, std::move(rails));
+        begin(decals, clutter, std::move(rails), air);
     }
     take_built(*sink);
 }
