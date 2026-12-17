@@ -20,6 +20,7 @@
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
+#include "platform/test_workspace.h"
 #include "engine/sys/startup_init.h"
 #include "app/command_table.h"
 #include "app/extensions.h"
@@ -30,6 +31,7 @@
 #include "audio_dsound/dsound_device.h"
 #include "engine/audio/audio_device.h"
 #include "engine/audio/muted_device.h"
+#include "engine/file/boot_files.h"
 #include "engine/file/disk.h"
 #include "engine/file/file_sources.h"
 #include "engine/file/file_system.h"
@@ -108,6 +110,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
     load_system_direct_input();
     // NOT ORIGINAL: the operating system's files (engine/file/disk.h): Win32's, before anything opens one.
     fs::install_disk(fs::win32::disk());
+    // NOT ORIGINAL - (round FASTBOOT2) the files the last start asked for read ahead (engine/file/boot_files.h).
+    if (!platform::batch_run()) {
+        fs::install_disk(fs::boot_files::begin(fs::win32::disk(), game_folder_path(""),
+                                               game_folder_path("thug2-decomp-start-files.txt")));
+    }
     // NOT ORIGINAL: where the game's data files come from (engine/file/file_system.h), in the order the game looks: the
     // data overlay, the loaded .pre archives, the Data folder.
     fs::file_system().add(file::overlay_source());
@@ -139,6 +146,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
         config::set_overrides(render::relit_bake::overrides());
     }
     app::register_extensions();
+    startup_timeline::mark("the extensions and plugins registered"); // (not original: round FASTBOOT2)
     // NOT ORIGINAL: the script check (-script-check: src/script_qb/script_check.h), after the others.
     ext::add(script::qb::check::extension());
     // NOT ORIGINAL: the online session's hooks into the network transport (game/online/transport_hooks.h).
@@ -157,6 +165,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
     // and renderer backends for our UI layers (engine/gfx/ui_backend.h): [Graphics] renderer= picks them
     // (app/renderer_choice.h; Direct3D 9's today).
     app::install_renderer();
+    startup_timeline::mark("the renderer chosen (the machine asked what it can do)"); // (not original: round FASTBOOT2)
     // NOT ORIGINAL: the sound output the engine plays on (engine/audio/audio_device.h): DirectSound's - or, with
     // [features] mute_audio=1, the muted output over it (engine/audio/muted_device.h). (Round CS: always over it - it
     // forwards every call unmuted - so the switch can change while the game runs.)

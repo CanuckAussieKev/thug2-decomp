@@ -27,7 +27,9 @@
 #include <future>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <type_traits>
+#include <utility>
 #include <volk.h>
 #include <vector>
 
@@ -198,6 +200,18 @@ bool initialise(SlState* into, const Asked& asked, std::string* why)
     return true;
 }
 
+// `work` on a thread of its own, its result to come. (Not std::async: its threads come from Windows' pool, which starts
+// another only every half second while those it has are busy - as they are then, with the first pipelines. Streamline's
+// start waited that long for one.)
+template <typename Work>
+auto on_own_thread(Work work)
+{
+    std::packaged_task<std::invoke_result_t<Work>()> task(std::move(work));
+    auto result = task.get_future();
+    std::thread(std::move(task)).detach();
+    return result;
+}
+
 Started start_streamline(const Asked& asked)
 {
     Started started;
@@ -275,7 +289,7 @@ public:
         if (!known_) {
             needs_ = {};
         }
-        started_ = std::async(std::launch::async, [asked] { return start_streamline(asked); }).share();
+        started_ = on_own_thread([asked] { return start_streamline(asked); }).share();
         SlState& sl_state = streamline();
         sl_state.generation_loaded = asked.generation;
         sl_state.latency_loaded = asked.latency;
@@ -332,7 +346,7 @@ public:
         info.computeQueueFamily = made.family;
         info.computeQueueIndex = 1 + needs_.graphics_queues;
         device_ = made.device;
-        set_up_ = std::async(std::launch::async, [this, info, physical = made.physical] {
+        set_up_ = on_own_thread([this, info, physical = made.physical] {
             SlState state = finish_set_up(info, physical);
             startup_timeline::mark("the renderer: Streamline's device set-up done (on its thread)");
             return state;

@@ -15,6 +15,7 @@
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/screen_2d.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/file/boot_files.h"
 #include "platform/boot_splash.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
@@ -161,6 +162,7 @@ bool frame_covered()
             startup_timeline::mark("the level shown (its first ready frame)");
         } else {
             startup_timeline::finish(nullptr);
+            fs::boot_files::end(false); // (round FASTBOOT2: a start straight into a level)
         }
         return false;
     }

@@ -23,6 +23,7 @@
 #include <array>
 #include "base/core/compiler.h"
 #include "platform/overlapped.h"
+#include "platform/startup_timeline.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 
@@ -46,6 +47,11 @@ constexpr size_t kPcHandleBytes = 0xA0;
 constexpr fs::OpenSpec kOverlappedRead{.access = fs::Access::kRead, .sharing = fs::Sharing::kRead,
                                        .disposition = fs::Disposition::kOpenExisting,
                                        .hint = fs::Hint::kOverlappedUnbuffered};
+// NOT ORIGINAL (round FASTBOOT2) - a file the caller waits for is read through Windows' file cache. Original behaviour:
+// every read goes past it, to the disk itself - a file read again is as slow as the first time, and a level's 300
+// animation clips, waited for one by one, take 0.1 s or 1 s by how busy (or asleep) the disk is.
+constexpr fs::OpenSpec kWaitedRead{.access = fs::Access::kRead, .sharing = fs::Sharing::kRead,
+                                   .disposition = fs::Disposition::kOpenExisting, .hint = fs::Hint::kOverlapped};
 constexpr fs::OpenSpec kPlainRead{.access = fs::Access::kRead, .sharing = fs::Sharing::kNone,
                                   .disposition = fs::Disposition::kOpenExisting, .hint = fs::Hint::kNormal};
 
@@ -520,7 +526,8 @@ bool PcAsyncFileHandle::os_open_file(const char* name)
     pending_io_counter() = pending_io_counter() + 1;
     in_flight_ops() = in_flight_ops() + 1;
     const bool overlapped = use_overlapped_io();
-    file_ref_ = fs::disk().open(path.data(), overlapped ? kOverlappedRead : kPlainRead);
+    const fs::OpenSpec& in_background = is_blocking() ? kWaitedRead : kOverlappedRead;
+    file_ref_ = fs::disk().open(path.data(), overlapped ? in_background : kPlainRead);
     if (file_ref_ == fs::no_file()) {
         // NOT ORIGINAL - the busy counts raised above given back: the open is over (nothing completes it later).
         // Original behaviour: they stayed raised - the handle busy for good and async_busy() true from then on, so
@@ -603,9 +610,22 @@ int PcAsyncFileHandle::os_read_chunk(void* buffer, int size, int count)
     if (!fs::disk().read(file_ref_, buffer, length, &bytes, use_overlapped_io() ? &async_ctl_ : nullptr)) {
         set_outcome_val(static_cast<int>(fs::disk().last_error()));
         if (outcome_val() == kErrorIoPending && is_blocking()) {
+            const startup_timeline::FileTimer timed(startup_timeline::FileWork::kRead); // (not original)
             while (!os_read_finished()) {
             }
         }
+        return 0;
+    }
+    // NOT ORIGINAL (round FASTBOOT2) - through a cache the read ends where the file does: the rest of its last sector,
+    // which the caller's buffer has room for, is zeros.
+    if (bytes < length) {
+        std::memset(std::span(static_cast<char*>(buffer), length).subspan(bytes).data(), 0, length - bytes);
+    }
+    // NOT ORIGINAL (round FASTBOOT2) - one whose caller waits for its callback completes as a read that took its time
+    // does. Original behaviour: no callback (a read past the cache never finishes at once).
+    if (!is_blocking()) {
+        set_outcome_val(0);
+        io_done_handler(operation(), false, static_cast<int>(bytes), 0);
         return 0;
     }
     // Finished at once: counted done here, without a callback (as in the original).

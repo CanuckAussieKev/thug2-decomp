@@ -203,6 +203,7 @@ add_library(thug2_engine STATIC
     objects/pager_message.cpp
     file/async.cpp
     file/disk_worker.cpp
+    file/boot_files.cpp
     file/file_load.cpp
     file/packs.cpp
     file/archive.cpp
