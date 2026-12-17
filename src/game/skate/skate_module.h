@@ -98,6 +98,9 @@ public:
     // 0x00568C90: the logic task's code - run_frame_logic, the skaters' collisions on the server, king of the hill's
     // clock.
     static void front_end_tick(tasks::Task<Skate>* task);
+    // NOT ORIGINAL (round SEALEND) - the goals' update after the objects' (career_physics.h kGoalsAfterObjects): run by a
+    // task of its own between the objects' task and the spawned scripts'; does nothing without the difference.
+    static void late_goals_tick(tasks::Task<Skate>* task);
     // (0x00565750 / 0x00565FC0, the skater list's node's / head's scalar deleting destructors: never called through
     // their tables here - the node is the skater's own, the head the module's.)
 
@@ -294,6 +297,7 @@ public:
 
 private:
     std::unique_ptr<tasks::Task<Skate>> update_job_;         // +0x14 (front_end_tick)
+    std::unique_ptr<tasks::Task<Skate>> late_goals_job_;     // not original (late_goals_tick)
     std::array<std::unique_ptr<tasks::Task<Skate>>, 2> server_tasks_;                  // +0x18 (SkateNet::create_network_tasks)
     std::unique_ptr<objects::RiderStoryProgress> career_;    // +0x20
     memory::HeapUnique<objects::GrindRailHub> rail_manager_; // +0x24

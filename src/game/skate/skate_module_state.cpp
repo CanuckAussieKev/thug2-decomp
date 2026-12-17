@@ -177,7 +177,11 @@ Skate* Skate::spawn_occurrence(bool create)
 }
 
 // 0x00564C50
-void Skate::stop_callback() { update_job_->drop_out(); }
+void Skate::stop_callback()
+{
+    update_job_->drop_out();
+    late_goals_job_->drop_out(); // (not original: late_goals_tick)
+}
 
 // 0x00564C60
 void Skate::conceal_skater(objects::Rider* skater, bool hide)
@@ -245,6 +249,8 @@ void Skate::start_callback()
     objects::emitter_init();
     update_job_->skip_bits() = 2;
     main_loop->logic_tasks().queue_job(update_job_.get());
+    late_goals_job_->skip_bits() = update_job_->skip_bits(); // (not original: late_goals_tick)
+    main_loop->logic_tasks().queue_job(late_goals_job_.get());
     goals::game_mode()->get_reset();
     startup_timeline::mark("network drivers, the loading bar, the start-up loading screen");
     script::launch_script(kNetworkDriverStartup, nullptr, nullptr, false, nullptr);
