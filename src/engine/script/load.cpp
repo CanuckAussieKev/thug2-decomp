@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -449,29 +450,16 @@ void unload_qb(uint32_t file_checksum)
     if (file_checksum == 0U) {
         return;
     }
-    // The file's symbols: listed first (removing them changes the table), then removed.
-    int count = 0;
+    // The file's symbols: listed first (removing them changes the table), then removed. (The original walks the table
+    // once for their number, for a block from its heap, and once for the list - the walk is what unloading a file costs.)
+    std::vector<SymbolTableEntry*> symbols;
     for (SymbolTableEntry* symbol = get_next_symbol(nullptr); symbol; symbol = get_next_symbol(symbol)) {
         if (symbol->unknown8() == file_checksum) {
-            ++count;
+            symbols.push_back(symbol);
         }
     }
-    if (count != 0) {
-        memory::enter_heap_scope(memory::Hub::get_pull()->top_down_heap());
-        auto** block = static_cast<SymbolTableEntry**>(
-            memory::alloc_block(static_cast<unsigned int>(count) * memory::kPointerBytes));
-        memory::leave_heap_scope();
-        const std::span<SymbolTableEntry*> symbols(block, static_cast<size_t>(count));
-        size_t next = 0;
-        for (SymbolTableEntry* symbol = get_next_symbol(nullptr); symbol; symbol = get_next_symbol(symbol)) {
-            if (symbol->unknown8() == file_checksum) {
-                core::at(symbols, next++) = symbol;
-            }
-        }
-        for (SymbolTableEntry* symbol : symbols) {
-            clean_up_and_remove_symbol(symbol);
-        }
-        memory::free_malloc(static_cast<void*>(block));
+    for (SymbolTableEntry* symbol : symbols) {
+        clean_up_and_remove_symbol(symbol);
     }
     if (qb_unloaded_hook()) { // NOT ORIGINAL - the file's TypeScript functions let go of (ts_bridge.h)
         qb_unloaded_hook()(file_checksum);

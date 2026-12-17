@@ -9,7 +9,7 @@
 #include <string>
 #include <span>
 #include <string_view>
-#include <vector>
+#include <unordered_set>
 #include <array>
 
 #include "engine/ext/extension.h"
@@ -126,9 +126,8 @@ bool get_overlay_path(const char* name, std::span<char, file::kOverlayPathSize> 
     }
     std::memcpy(path.data(), full.c_str(), full.size() + 1);
     // Each file the overlay serves, logged the first time (and how the game asked for it).
-    static std::vector<std::string> logged;
-    if (std::ranges::find(logged, full) == logged.end()) {
-        logged.push_back(full);
+    static std::unordered_set<std::string> logged;
+    if (logged.insert(full).second) {
         get_log("data overlay: %s read from %s (asked for as %s)", relative.data(), full.c_str(), name);
     }
     return true;

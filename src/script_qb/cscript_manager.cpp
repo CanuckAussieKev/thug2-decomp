@@ -124,6 +124,7 @@ void tick_child_scripts()
 {
     updating_spawned_scripts() = true;
     one_per_frame_released() = false;
+    ts::collect_forgotten(); // NOT ORIGINAL (ts_bridge.h)
     ++ts::frame_clock(); // NOT ORIGINAL - the frames, for TypeScript levels recording types (ts_bridge.h)
     for (Script* script = script_list_head(); script;) {
         Script* next = script->following();

@@ -5,6 +5,12 @@
 // scaling and nonfinite arithmetic reject explicitly pending separate tests.
 if (globalThis.qbValues !== undefined) throw Error("QB value helpers already installed");
 globalThis.qbValues = (() => {
+    // In the game (ts_bridge.cpp): the parameter lists' work done natively - find, put - and containers it keeps: a
+    // structure or array that comes from the game is an object of its own with `held` set, whose members / elements are
+    // made when they are first read - 1: a copy of its own, never changing; 2: a global's, as the global is now.
+    // hold(v): a copy of v (a container with `held`) as a value of its own. Values never change in place, so a copied
+    // number, name or string is the same object there; a copied container is another object, as a copy is in QB.
+    const game = globalThis.__qbGame?.find ? globalThis.__qbGame : undefined;
     const { floatNumber, floatBits, dyadFloat, dyadInt, round: roundPrecision, store32 } = globalThis.qbNumeric;
     const numeric = (v) => v.type === 1 || v.type === 2;
     const isStructure = (v) => v.type === 10 || v.type === 20;
@@ -36,6 +42,17 @@ globalThis.qbValues = (() => {
     const dyad = (v) => (v.type === 1 ? dyadInt(v.bits) : dyadFloat(v.bits));
     function floatArithmetic(op, a, b, w) {
         w.step(8);
+        // (both float32s, the result a normal float32 or 0: the double's sum, product or quotient rounded once more is
+        // the exact result's rounding to 24 bits - a double has more than twice the bits and two)
+        const u = number(a),
+            s = number(b);
+        if (Math.fround(u) === u && Math.fround(s) === s) {
+            const exact = op === 11 ? u + s : op === 10 ? u - s : op === 13 ? u * s : u / s;
+            const near = Math.fround(exact);
+            const size = Math.abs(near);
+            if (exact === 0 || (size > 1.1754943508222875e-38 && size < 3.4028234663852886e38))
+                return floating(floatBits(near));
+        }
         const x = dyad(a),
             y = dyad(b);
         let rounded;
@@ -67,6 +84,11 @@ globalThis.qbValues = (() => {
         if (input.length > 250000) fail("limit", "String byte limit", w);
         w?.step(input.length);
         if (checkedBytes.has(input)) return input;
+        // (the game's and the scripts' literals: bytes by how they are made)
+        if (game && !input.includes(0)) {
+            checkedBytes.add(input);
+            return input;
+        }
         const out = [];
         for (const c of input) {
             if (!Number.isInteger(c) || c < 0 || c > 255) fail("type", "Invalid string byte", w);
@@ -144,9 +166,32 @@ globalThis.qbValues = (() => {
             }
         }
     }
+    // Work in the game: nothing is counted there (runtime.js consume), and no value refers to itself - they are only
+    // made by copying - so nesting is counted, not remembered.
+    class GameWork {
+        constructor(ctx) {
+            this.ctx = ctx;
+            this.nodes = 0;
+            this.deep = 0;
+            this.depth = 128;
+        }
+        get path() {
+            this.visited ??= new Set();
+            return this.visited;
+        }
+        step() {}
+        inside(object, fn) {
+            if (++this.deep > 128) fail("limit", "Value depth limit", this);
+            const result = fn();
+            --this.deep;
+            return result;
+        }
+    }
+    const work = (ctx) => (game ? new GameWork(ctx) : new Work(ctx));
     function check(v, w) {
         w.step();
         if (!v || typeof v !== "object") fail("type", "Expected a QB value", w);
+        if (game && (v.held || v.type === 13 || v.type === 1 || v.type === 2)) return v;
         if (!dataTypes.includes(v.type)) fail("unsupported", "Unsupported value type", w);
         if ([1, 2, 13].includes(v.type)) uint(v.bits, w);
         else if (v.type === 10) params(v.members, w);
@@ -181,6 +226,13 @@ globalThis.qbValues = (() => {
     }
     function clone(v, mode, w) {
         check(v, w);
+        if (game) {
+            if (v.held) return mode === "reference" ? { type: v.type === 10 ? 20 : 21, target: v } : game.hold(v);
+            if (v.type === 13 || v.type === 1 || v.type === 2) return v;
+            if ((v.type === 3 || v.type === 4) && checkedBytes.has(v.bytes)) return v;
+            if ((v.type === 20 || v.type === 21) && v.target.held === 2)
+                return { type: v.type, target: game.hold(v.target) };
+        }
         if (v.type === 20 || v.type === 21) return { type: v.type, target: v.target };
         if (mode === "reference" && (v.type === 10 || v.type === 12))
             return { type: v.type === 10 ? 20 : 21, target: v };
@@ -206,12 +258,12 @@ globalThis.qbValues = (() => {
         if (m !== "value" && m !== "reference") fail("type", "Invalid copy mode", w);
     }
     function copy(v, m, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         mode(m, w);
         return clone(v, m, w);
     }
     function expressionResult(v, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         // An expression with no value produces no component. Binary/truth
         // operations still diagnose missing operands themselves.
         if (v === undefined) {
@@ -224,6 +276,7 @@ globalThis.qbValues = (() => {
         // owners explicitly so the QB depth bound is checked independently
         // of the host JS/C stack; nested references stay terminal leaves.
         const root = v.type === 20 || v.type === 21 ? target(v, w) : v;
+        if (game && (root.held || (root.type !== 10 && root.type !== 12))) return clone(root, "value", w);
         const frames = [{ source: root }];
         let result;
         const finish = (value) => {
@@ -238,7 +291,7 @@ globalThis.qbValues = (() => {
                 source = frame.source;
             if (!frame.out) {
                 check(source, w);
-                if (source.type !== 10 && source.type !== 12) {
+                if (source.held || (source.type !== 10 && source.type !== 12)) {
                     finish(clone(source, "value", w));
                     continue;
                 }
@@ -290,10 +343,20 @@ globalThis.qbValues = (() => {
     function materialized(out, w) {
         return w.merges?.has(out) ? [...w.merges.get(out).values()] : out;
     }
+    // A value as a list keeps it: of its own.
+    function kept(f, w) {
+        const value = clone(f[1], "value", w);
+        return value === f[1] ? f : [f[0], value];
+    }
     function mergeInternal(a, b, w) {
         params(a, w);
         params(b, w);
         const out = [];
+        if (game) {
+            for (const f of a) game.put(out, kept(f, w));
+            for (const f of b) game.put(out, kept(f, w));
+            return out;
+        }
         for (const source of [a, b])
             for (const f of source) {
                 field(f, w);
@@ -302,12 +365,17 @@ globalThis.qbValues = (() => {
         return materialized(out, w);
     }
     function merge(a, b, ctx) {
-        return mergeInternal(a, b, new Work(ctx));
+        return mergeInternal(a, b, work(ctx));
     }
     function append(dst, src, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         params(dst, w);
         params(src, w);
+        if (game) {
+            const incoming = src.map((f) => kept(f, w));
+            for (const f of incoming) game.put(dst, f);
+            return dst;
+        }
         const out = dst.map((f) => {
             field(f, w);
             return [f[0], f[1]];
@@ -321,10 +389,14 @@ globalThis.qbValues = (() => {
         return dst;
     }
     function fields(p, entries, ctx) {
-        const w = new Work(ctx),
+        const w = work(ctx),
             out = [];
         const add = (source) => {
             params(source, w);
+            if (game) {
+                for (const f of source) game.put(out, kept(f, w));
+                return;
+            }
             for (const f of source) {
                 field(f, w);
                 put(out, f[0], clone(f[1], "value", w), w);
@@ -359,13 +431,17 @@ globalThis.qbValues = (() => {
             }
         };
         each(entries);
-        return materialized(out, w);
+        return game ? out : materialized(out, w);
     }
     function structure(fields, ctx) {
         return { type: 10, members: merge([], fields, ctx) };
     }
+    // A structure of a list made for it alone (fields' result), not kept anywhere else.
+    function structureOf(fields, ctx) {
+        return game ? { type: 10, members: fields } : structure(fields, ctx);
+    }
     function array(elementType, elements, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         uint(elementType, w);
         if (![0, 1, 2, 3, 4, 5, 6, 10, 12, 13].includes(elementType)) fail("type", "Invalid array element type", w);
         if (!Array.isArray(elements)) fail("type", "Expected array elements", w);
@@ -382,9 +458,9 @@ globalThis.qbValues = (() => {
     }
     function lookup(name, w) {
         uint(name, w);
-        const visited = new Set();
         let current = w.ctx.symbol(name);
         if (current === undefined) return undefined;
+        const visited = new Set();
         for (;;) {
             w.step();
             if (callable(current)) {
@@ -452,6 +528,11 @@ globalThis.qbValues = (() => {
     function findLast(p, n, w) {
         params(p, w);
         uint(n, w);
+        if (game) {
+            // (null: an unnamed name that stands for a structure is in the list - its members count, below)
+            const found = game.find(p, n);
+            if (found !== null) return found;
+        }
         return w.inside(p, () => {
             let found;
             for (const f of p) {
@@ -469,14 +550,14 @@ globalThis.qbValues = (() => {
         });
     }
     function param(p, n, m, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         if (m !== "value" && m !== "expression") fail("type", "Invalid parameter mode", w);
         const v = findLast(p, n, w);
         if (v === undefined) return undefined;
         return clone(m === "expression" ? resolved(v, w) : v, m === "expression" ? "reference" : "value", w);
     }
     function global(name, ctx) {
-        const w = new Work(ctx);
+        const w = work(ctx);
         const v = lookup(name, w);
         if (v === undefined) return scalar(13, name);
         if (callable(v)) {
@@ -599,7 +680,7 @@ globalThis.qbValues = (() => {
             return v === undefined ? undefined : clone(v, a.type === 20 ? "reference" : "value", w);
         }
         if (op === 11 && a.type === 13 && (b.type === 1 || b.type === 13)) return name((a.bits + b.bits) >>> 0);
-        if ([10, 11, 12, 13].includes(op) && numeric(a) && numeric(b)) {
+        if (op >= 10 && op <= 13 && numeric(a) && numeric(b)) {
             const x = number(a),
                 y = number(b);
             if (!Number.isFinite(x) || !Number.isFinite(y))
@@ -728,6 +809,7 @@ globalThis.qbValues = (() => {
         pair,
         vector,
         structure,
+        structureOf,
         array,
         copy,
         expressionResult,
@@ -737,25 +819,25 @@ globalThis.qbValues = (() => {
         param,
         global,
         lookupGlobal(n, ctx) {
-            return lookup(n, new Work(ctx));
+            return lookup(n, work(ctx));
         },
         resolve(v, ctx) {
-            return resolved(v, new Work(ctx));
+            return resolved(v, work(ctx));
         },
         lookupTyped(p, n, type, ctx) {
-            const w = new Work(ctx);
+            const w = work(ctx);
             if (!dataTypes.includes(type)) fail("unsupported", "Unsupported getter type", w);
             return search(p, n, type, w);
         },
         readChecksum(p, n, ctx) {
-            return checksumSearch(p, n, new Work(ctx));
+            return checksumSearch(p, n, work(ctx));
         },
         readString(p, n, ctx) {
-            const w = new Work(ctx);
+            const w = work(ctx);
             return search(p, n, 3, w) ?? search(p, n, 4, w);
         },
         contains(p, n, ctx) {
-            return containsInternal(p, n, new Work(ctx));
+            return containsInternal(p, n, work(ctx));
         },
         // An operator the evaluator can't apply (a type it doesn't take, an index out of range...) is a fault there
         // (ValueResolver::change_fault): its stacks cleared, the expression has no value - the script goes on. So an
@@ -764,18 +846,18 @@ globalThis.qbValues = (() => {
         // fetch_verdict), while every operand is still read, in order (the arguments are evaluated first).
         // (the operation itself, its fault thrown: the tests' view of why an operation has no value)
         operate(op, a, b, ctx) {
-            return operation(op, a, b, new Work(ctx));
+            return operation(op, a, b, work(ctx));
         },
         binary(op, a, b, ctx) {
             try {
-                return operation(op, a, b, new Work(ctx));
+                return operation(op, a, b, work(ctx));
             } catch (e) {
                 if (e?.code === "type" || e?.code === "arithmetic" || e?.code === "unsupported") return undefined;
                 throw e;
             }
         },
         statementTruth(v, ctx) {
-            const w = new Work(ctx);
+            const w = work(ctx);
             if (v === undefined) return false;
             check(v, w);
             if (v.type === 13) fail("unsupported", "Checksum expression dispatch is not implemented", w);

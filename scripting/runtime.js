@@ -37,8 +37,16 @@ globalThis.qb = (() => {
         if (cost > task.fuel) throw Error('QB value/statement fuel exhausted');
         task.fuel -= cost;
     };
+    // (in the game one context, the running statement's: a helper is done with it before the next asks for its own)
+    const gameContext = game && {site:null, owner:0, symbol:n => game.symbol(n), charge() {}};
     const context = site => {
         const task = active;
+        if (game) {
+            if (task) task.site = site;
+            gameContext.site = site;
+            gameContext.owner = task?.owner ?? task?.id ?? 0;
+            return gameContext;
+        }
         if (task) task.site = site;
         return {site, owner:task?.owner ?? task?.id ?? 0, symbol:n => game ? game.symbol(n) : symbols.get(n), charge:cost => {
             if (task || game) consume(task, cost);
@@ -242,6 +250,13 @@ globalThis.qb = (() => {
             return value;
         },
         merge, assign, fields, step, call, context, random,
+        // In the game: a command call as the request a level yields for it (what call does there, without a generator
+        // of its own for every call) - not while recording.
+        requests: !!game && !recording,
+        request(name, args, site, on) {
+            step(site);
+            return {call: name, args, on};
+        },
         get(p, name) { for (let i = p.length - 1; i >= 0; --i) if (p[i][0] === name) return p[i][1]; },
         truth(v) {
             if (v === undefined) throw Error('Absent QB expression parameter');
@@ -392,7 +407,7 @@ globalThis.qb = (() => {
                 t.dirty = false;
                 t.assigned = [];
                 if (r.done) { tasks.delete(id); return {done:true, returned:r.value ?? [], ...changed}; }
-                return {...r.value, ...changed};
+                return Object.assign(r.value, changed); // (the request is this call's own)
             } catch (e) {
                 tasks.delete(id);
                 throw e;
