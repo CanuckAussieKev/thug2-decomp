@@ -50,8 +50,8 @@ uint64_t loading_screens() { return screens_count().load(); }
 void note_last_stage()
 {
     if (!net::in_net_game()) {
-        // [features] board_wipe_twice=1: the loading picture always seen between two wipes, however quick the load
-        static build_info::LiveInt twice{"features", "board_wipe_twice", 0};
+        // [features] board_wipe_twice=1 (the default): the loading picture always seen between two wipes, however quick the load
+        static build_info::LiveInt twice{"features", "board_wipe_twice", 1};
         board_wipe::last_stage(twice.on());
     }
 }

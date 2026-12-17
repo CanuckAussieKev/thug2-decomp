@@ -1129,7 +1129,7 @@ std::vector<Decl> declarations()
             .tab(G::kInterface, t::kOptBoardWipe, t::kOptBoardWipeHelp)
             .pick({c("0", t::kOff), c("1", t::kBoardWipeAny), c("2", t::kBoardWipeOriginal), c("3", t::kBoardWipeKickflip), c("4", t::kBoardWipeRidesAway)})
             .live(O::kSelf),
-        feature("board_wipe_twice", K::kSwitch, "0").tab(G::kInterface, t::kOptBoardWipeTwice, t::kOptBoardWipeTwiceHelp).live(O::kSelf),
+        feature("board_wipe_twice", K::kSwitch, "1").tab(G::kInterface, t::kOptBoardWipeTwice, t::kOptBoardWipeTwiceHelp).live(O::kSelf),
         feature("loading_console", K::kSwitch, "1").tab(G::kInterface, t::kOptLoadingConsole, t::kOptLoadingConsoleHelp).live(O::kSelf),
         // (game/front_end/live_pause.h)
         feature("live_pause", K::kChoice, "1")

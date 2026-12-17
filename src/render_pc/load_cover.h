@@ -33,7 +33,7 @@
 // menu's picture covered as the loading picture comes up, opening onto it; and that covered as the load's last stage
 // begins (level_cover.h note_last_stage), opening onto the level once it is ready - the same board both times. A load
 // that gets to its last stage before the first wipe has begun to open has one: covered until the level is ready (two all
-// the same with [features] board_wipe_twice=1). The
+// the same with [features] board_wipe_twice=1, the default: the user asked for the picture between them). The
 // cover - the simulation held, no input - lasts until the last of the paint is gone: the level's first step is taken in
 // full view. No wipe where nothing is loaded under a picture of its own: the start-up, a frame kept, a soft switch
 // (no picture comes), the editor mode's dialog, black. In a network game only the first, and gone at once if it is
