@@ -13,8 +13,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 
+#include "audio_dsound/awake_output.h"
 #include "audio_dsound/dsound_handles.h"
 #include "base/core/no_destroy.h"
 #include "engine/audio/audio_device.h"
@@ -54,6 +56,7 @@ public:
         DirectSoundCreate8(nullptr, &device, nullptr);
         if (device) {
             device->SetCooperativeLevel(static_cast<HWND>(window), DSSCL_PRIORITY);
+            awake_ = std::make_unique<AwakeOutput>(); // (NOT ORIGINAL - round FASTBOOT: awake_output.h)
         }
         return handle(device);
     }
@@ -61,6 +64,7 @@ public:
     // 0x005F5A00
     void close(SoundOutput* output) override
     {
+        awake_.reset();
         if (output) {
             object(output)->Release();
         }
@@ -218,6 +222,9 @@ public:
 
     // The movies' and streams' tracks take the level as the game set it.
     int track_volume(int volume) override { return volume; }
+
+private:
+    std::unique_ptr<AwakeOutput> awake_; // (NOT ORIGINAL - round FASTBOOT: from open to close)
 };
 
 } // namespace
