@@ -22,6 +22,10 @@
 //     scene put back with its collision loads nothing (collision_kept).
 //   - preload: a scene (and its collision) loaded and parked at once - the game preloads the other front-end levels
 //     while a front-end level loads behind its loading screen.
+//   - stays_in_place (round RESUMELIVE): the level change in progress is between two levels of one place - the same scene,
+//     sky and node array under two level structures (the game decides - resident_front_end.h). Nothing of the place is
+//     taken down and nothing of it is made again: its scenes stay in the list, its objects live on with their scripts,
+//     their clips, sounds and particles, and the game goes on between the press and the new level's screen.
 //   - soft_switch: the level change in progress keeps its scenes (from keep_through_change(true) until the level's
 //     HideLoadingScreen - switch_ended): the level's loading picture isn't shown for it; the frame kept before the change
 //     stays up until that hide (round T3SEL), as the original's screen hid the level's start.
@@ -36,6 +40,12 @@ namespace render::resident_scenes {
 // The level change about to run Cleanup keeps its scenes (true) or unloads them all (false). Set by the game before its
 // Cleanup; a Cleanup without it (a script's, a network join's) unloads them all.
 void keep_through_change(bool keep);
+// The level change in progress stays in the place it is in (from the game's word before its Cleanup until it says the
+// new level's load script ran).
+void stay_in_place(bool stay);
+[[nodiscard]] bool stays_in_place();
+// Whether a scene named `name` is in the scene list.
+[[nodiscard]] bool in_list(const char* name);
 // Whether the level change in progress keeps its scenes (the soft switch): from keep_through_change(true) until
 // switch_ended.
 [[nodiscard]] bool soft_switch();

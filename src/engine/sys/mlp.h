@@ -97,6 +97,10 @@ void request_back_buffer_size(BackBufferSize size);
 // (render::Device::apply_display_settings), which makes the back buffer, its depth and the screen copies again at them
 // and the swap chain for the window - the level, its meshes and textures, stay as they are.
 void request_display_reset();
+// NOT ORIGINAL (round RESUMELIVE) - the next frame is due a frame after now, however late the loop is, and drawn: after
+// work that stops the loop as a pause does (a level change with no loading screen), the game goes on from where the
+// picture stopped instead of running the frames missed undrawn.
+void go_on_from_now();
 
 // The singleton (0x00696D68, references 0x00696D6C). 0x0044F260: the first call with `create` makes it (0xCC
 // bytes, zeroed, on the current heap), every call takes a reference and returns it (null if there is none).

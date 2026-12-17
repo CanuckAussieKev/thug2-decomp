@@ -95,7 +95,11 @@ public:
     bool script_exists(uint32_t) override { return false; }
     void tick_child_scripts() override {}
     void kill_all_child_scripts() override {}
+    void kill_child_scripts_but_those_of(bool (* /*stays*/)(objects::Entity* object)) override {}
     void kill_spawned_script(Script*) override {}
+    Script* begin_script(uint32_t /*name*/, Struct* /*params*/) override { return nullptr; }
+    bool step_script(Script* /*script*/) override { return false; }
+    void end_script(Script* /*script*/) override {}
     void pause_spawned_scripts(bool) override {}
     void resume_child_script(Script*) override {}
     uint32_t get_spawn_id(Script*) override { return {}; }

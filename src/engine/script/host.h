@@ -62,7 +62,13 @@ public:
     // 0x004753C0 / 0x004756C0: every spawned script deleted but the not session specific ones (after the walk, when
     // called during it) / one deleted at once.
     virtual void kill_all_child_scripts() = 0;
+    // NOT ORIGINAL (cscript.h): at once.
+    virtual void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object)) = 0;
     virtual void kill_spawned_script(Script* script) = 0;
+    // (round RESUMELIVE)
+    virtual Script* begin_script(uint32_t name, Struct* params) = 0;
+    virtual bool step_script(Script* script) = 0;
+    virtual void end_script(Script* script) = 0;
     // 0x00472D80 / 0x00472DC0: the spawned scripts' pause.
     virtual void pause_spawned_scripts(bool pause) = 0;
     virtual void resume_child_script(Script* script) = 0;

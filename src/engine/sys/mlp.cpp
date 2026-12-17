@@ -74,6 +74,8 @@ struct MlpState {
     int wanted_height_{};
     // NOT ORIGINAL - (round CS) the display's settings to read again at the next reset (request_display_reset)
     bool display_wanted_{};
+    // NOT ORIGINAL - (round RESUMELIVE) the next frame's time counted from now (go_on_from_now)
+    bool from_now_{};
 };
 
 MlpState& mlp_state()
@@ -382,6 +384,8 @@ void request_display_reset()
     render::engine_parts().set_device_lost(true);
 }
 
+void go_on_from_now() { mlp_state().from_now_ = true; }
+
 void request_back_buffer_size(BackBufferSize size)
 {
     constexpr int kSmallest = 16;
@@ -521,7 +525,8 @@ void Hub::get_main_loop()
             }
         }
         uint64_t elapsed = now - frame_start;
-        if (elapsed > frame_ticks * kFarBehindFrames) { // far behind (a pause): start counting again from one frame ago
+        // far behind (a pause): start counting again from one frame ago (not original: go_on_from_now asked for that too)
+        if (std::exchange(mlp_state().from_now_, false) || elapsed > frame_ticks * kFarBehindFrames) {
             frame_start = now - frame_ticks;
             elapsed = frame_ticks;
         }

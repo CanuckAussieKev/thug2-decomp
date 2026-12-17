@@ -35,6 +35,7 @@ struct State {
     std::vector<const void*> collision_back; // scenes put back with their collision (until they are parked again)
     bool keep = false;
     bool soft = false;
+    bool in_place = false; // (round RESUMELIVE: stays_in_place)
     std::chrono::steady_clock::time_point began{};
 };
 
@@ -94,6 +95,12 @@ void keep_through_change(bool keep)
 }
 
 bool soft_switch() { return state().soft; }
+
+void stay_in_place(bool stay) { state().in_place = stay; }
+
+bool stays_in_place() { return state().in_place; }
+
+bool in_list(const char* name) { return node_in_list(checksums::hash_from_text(name)) != nullptr; }
 
 double switch_ended()
 {

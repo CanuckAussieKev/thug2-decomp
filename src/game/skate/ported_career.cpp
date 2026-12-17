@@ -47,6 +47,7 @@
 #include "engine/ui/model_widget.h"
 #include "engine/ui/sprite_element.h"
 #include <gsl/pointers>
+#include "game/commands/game_cfuncs.h"
 #include "game/goals/goal_manager.h"
 #include "game/goals/objective.h"
 #include "game/online/net_game_state.h"
@@ -2462,14 +2463,22 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+bool adds_nodes(uint32_t load_script)
+{
+    static const uint32_t kCareerNodes = name_hash("career_nodes");
+    script::Struct* level = career_level(load_script);
+    return level != nullptr && level->has_entry_named(kCareerNodes);
+}
+
+bool has_save(uint32_t career)
+{
+    std::string text;
+    return career != 0U && fs::read_text(file_of(career), &text) && !text.empty();
+}
+
 bool cfunc_has_save(script::Struct* params, script::Context /*context*/)
 {
-    const uint32_t career = career_param(params);
-    if (career == 0U) {
-        return false;
-    }
-    std::string text;
-    return fs::read_text(file_of(career), &text) && !text.empty();
+    return has_save(career_param(params));
 }
 
 // (the first file version with `skaters` - round PERSKATER)
@@ -2994,6 +3003,7 @@ static void preload_models(const std::vector<script::Struct*>& nodes)
 
 bool cfunc_add_nodes(script::Struct* params, script::Context /*context*/)
 {
+    commands::note_nodes_added(); // (round RESUMELIVE)
     uint32_t global = 0;
     params->read_hash_value(kNodes, &global, 0);
     script::Array* source = global != 0U ? script::fetch_list(global) : nullptr;

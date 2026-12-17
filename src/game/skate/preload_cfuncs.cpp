@@ -34,6 +34,7 @@
 #include "engine/gfx/model_utils.h"
 #include "engine/gfx/cas_options.h"
 #include "engine/gfx/render_device.h"
+#include "engine/gfx/resident_scenes.h"
 #include "engine/objects/model_component.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -198,6 +199,10 @@ void preload_node_model(script::Struct* node)
 // 0x005AAFA0: PreloadModels - every level node's model preloaded (preload_node_model).
 bool cfunc_preload_models(script::Struct* /*params*/, script::Context /*context*/)
 {
+    // NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place: its models are loaded
+    if (render::resident_scenes::stays_in_place()) {
+        return true;
+    }
     memory::push_mem_profile("PreLoadModels");
     level_nodes::start_node_walk(0);
     for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
@@ -218,6 +223,10 @@ bool cfunc_preload_pedestrians(script::Struct* params, script::Context /*context
     }
     if (script::fetch_int_value(kNoPedestrians) != 0) {
         return false;
+    }
+    // NOT ORIGINAL - (round RESUMELIVE) as PreloadModels': the place's pedestrians are loaded
+    if (render::resident_scenes::stays_in_place()) {
+        return true;
     }
     memory::push_mem_profile("Random Ped Parts");
     if (!params->has_bare_flag(kNoRandom)) {

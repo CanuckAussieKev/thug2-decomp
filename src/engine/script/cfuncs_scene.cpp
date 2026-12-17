@@ -3,6 +3,8 @@
 
 #include "engine/script/cfuncs_scene.h"
 
+#include "engine/script/clips_ahead.h"
+
 #include <cstdint>
 
 #include "engine/assets/resource_entry.h"
@@ -163,7 +165,8 @@ bool cfunc_load_collision(Struct* params, Context /*context*/)
         const bool is_net = params->has_bare_flag(kIsNet);
         void* scene = look_up_scene(name);
         // NOT ORIGINAL - (round RESIDENTFE) a scene back from the resident set with its collision: nothing to load
-        if (!render::resident_scenes::collision_kept(scene)) {
+        // (round RESUMELIVE: nor for one that never left - a level change that stays in its place)
+        if (!render::resident_scenes::stays_in_place() && !render::resident_scenes::collision_kept(scene)) {
             load_scene_collision(scene, name, is_net);
         }
     }
@@ -234,7 +237,7 @@ bool cfunc_load_asset(Struct* params, Context /*context*/)
 }
 
 // 0x004455A0
-bool cfunc_load_anim(Struct* params, Context /*context*/)
+bool cfunc_load_anim(Struct* params, Context context)
 {
     assets::ResourceRegistry* assets = assets::asset_manager();
     const char* name = nullptr;
@@ -243,7 +246,12 @@ bool cfunc_load_anim(Struct* params, Context /*context*/)
     params->read_hash_value(kSpecKey, &desc, 1);
     const bool async = params->has_bare_flag(kAsync);
     const bool use_pip = params->has_bare_flag(kUsePip);
-    return assets->load_anim(name, desc, static_cast<uint32_t>(assets->unknown18()), async, use_pip);
+    // NOT ORIGINAL - (round RESUMELIVE) a load script noted for its clips (clips_ahead.h), and a clip brought ahead by it
+    if (script::clips_ahead::note_clip(context, name, desc, use_pip)) {
+        return true;
+    }
+    const auto reference = static_cast<uint32_t>(assets->unknown18());
+    return assets->load_anim(name, desc, reference, async, use_pip) || script::clips_ahead::brought(desc + reference);
 }
 
 // 0x00445640
@@ -259,12 +267,15 @@ bool cfunc_load_skeleton(Struct* params, Context /*context*/)
 }
 
 // 0x004456A0
-bool cfunc_set_reference_checksum(Struct* params, Context /*context*/)
+bool cfunc_set_reference_checksum(Struct* params, Context context)
 {
     assets::ResourceRegistry* assets = assets::asset_manager();
     uint32_t checksum = 0; // (uninitialised in the original when neither is given; the getter asserts)
     if (!params->read_hash_value(0U, &checksum, 0)) {
         params->fetch_int_value(0U, &checksum, 1);
+    }
+    if (script::clips_ahead::note_reference(context, checksum)) { // NOT ORIGINAL (round RESUMELIVE)
+        return true;
     }
     assets->set_unknown18(static_cast<int>(checksum));
     return true;

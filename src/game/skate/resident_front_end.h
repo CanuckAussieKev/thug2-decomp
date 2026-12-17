@@ -20,7 +20,16 @@ namespace ported_career::resident_front_end {
 [[nodiscard]] script::Struct* level_structure(uint32_t load);
 // Whether the level of load script `load` keeps its scenes.
 [[nodiscard]] bool keeps_scenes(uint32_t load);
-// Skate::change_level, before its Cleanup: the change from `from` to `to` keeps the scenes when both keep them.
+// (round RESUMELIVE) A change between two front-end levels as the player sees it, for whatever is drawn over it: both only
+// log their time. `screen_change_asked`: the press - a script asked for `level` (Skate's level request), nothing has
+// changed yet, the game's thread isn't held up before the next frame. `next_screen_up`: the new front end has the next
+// level's first screen (its main menu, a career's skater select...) up, drawn from this frame on.
+void screen_change_asked(uint32_t level);
+void next_screen_up();
+// Skate::change_level, before its Cleanup: the change from `from` to `to` keeps the scenes when both keep them. (round
+// RESUMELIVE) Between two levels of one place - their structures name the same scene, sky and node array, and the array
+// is as its file has it (no career's nodes in it) - it stays in the place (render::resident_scenes::stays_in_place):
+// nothing of it is taken down or made again, and the game goes on through the change.
 void level_changing(uint32_t from, uint32_t to);
 // Skate::change_level, after its Cleanup (a soft switch logs its time so far).
 void cleaned_up();
@@ -37,6 +46,11 @@ void level_launching(uint32_t level);
 // preloads the other front-end levels' scenes (their sky, scene and collision - with the .pre files their level
 // structures name), logging the time and the memory it took.
 void level_launched(uint32_t level);
+// (round RESUMELIVE) Once a frame, with the level loaded: while a front-end level is up and nothing is loaded, the clips
+// the next press needs are brought in, a few a frame (engine/script/clips_ahead.h): the ported careers' tricks' (each
+// entry's trick_anims, and its skater's skeleton's: its cas_set's skater_asset_info - those with saved progress first) and the clips THUG2 loads with every level but a front-end one
+// (load_unloadable_anims). Not in a network or split-screen game.
+void tick_frame(uint32_t level);
 
 // (round FEHOME3) The start-up's first view - Skate::start_callback, after the start-up's loading screen, before the
 // rest of the start-up's loads: a front-end level whose structure names its first view (first_view="<a camera clip>":

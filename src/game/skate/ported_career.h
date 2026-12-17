@@ -422,6 +422,11 @@ bool cfunc_unset_flag(script::Struct* params, script::Context context); // Porte
 bool cfunc_get_flag(script::Struct* params, script::Context context);   // PortedCareer_GetFlag
 bool cfunc_reset(script::Struct* params, script::Context context);      // PortedCareer_Reset
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
+// Whether the active career adds nodes of its own to the level of load script `load_script` (its level entry's
+// career_nodes).
+[[nodiscard]] bool adds_nodes(uint32_t load_script);
+// Whether career `career` has a file of saved progress.
+[[nodiscard]] bool has_save(uint32_t career);
 bool cfunc_has_save(script::Struct* params, script::Context context);   // PortedCareer_HasSave
 bool cfunc_reset_level_goals(script::Struct* params, script::Context context); // PortedCareer_ResetLevelGoals
 // (round T3CHEATS2) PortedCareer_UnSetGoal name=<goal> - THPS3's UnSetGoal (its ResetLevelGoals): the goal unbeaten at

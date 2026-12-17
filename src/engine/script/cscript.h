@@ -359,6 +359,8 @@ void tick_child_scripts();
 // 0x004753C0: delete the spawned scripts that aren't kScriptFlagNotSessionSpecific (deferred to the end of
 // tick_child_scripts if called during it).
 void kill_all_child_scripts();
+// NOT ORIGINAL (round RESUMELIVE) - the same, but for the scripts that run on an object `stays` keeps.
+void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object));
 // How a script is spawned: the script run when it ends and that one's parameters (merged into a copy), its node (the
 // script's list link), its spawn id, whether it is sent to the other players (with `permanent`), whether it survives
 // the session's end and pauses with its object. The defaults: none of these.
@@ -382,6 +384,11 @@ void kill_spawned_script(Script* script);
 THUG2_API void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool replicate_flag,
                    const char* name_string);
 THUG2_API void launch_script(const char* name, Struct* params, objects::Entity* object, bool replicate_flag);
+// NOT ORIGINAL (round RESUMELIVE) - `name` run by the caller, an Update at a time (clips_ahead.h): a script no walk
+// updates or kills. step_script: one Update, whether there is more to run. end_script: deletes it.
+Script* begin_script(uint32_t name, Struct* params);
+bool step_script(Script* script);
+void end_script(Script* script);
 // 0x004752F0: one Update of `name`, then its parameters are added to `results` (not checked for null).
 void run_script_once(uint32_t name, Struct* params, objects::Entity* object, Struct* results);
 // 0x00473420: the network message for SpawnScript (0x49).

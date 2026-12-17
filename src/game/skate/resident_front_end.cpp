@@ -3,10 +3,12 @@
 #include "game/skate/resident_front_end.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,10 +28,12 @@
 #include "engine/sys/editor_mode.h"
 #include "engine/sys/mlp.h"
 #include "formats/anim_format.h"
+#include "game/commands/game_cfuncs.h"
 #include "game/front_end/menu_camera.h"
 #include "game/front_end/start_level.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/memory_report.h"
+#include "engine/script/clips_ahead.h"
 #include "engine/script/context.h"
 #include "engine/script/node_manager.h"
 #include "engine/script/param_struct.h"
@@ -163,6 +167,27 @@ script::Struct* level_structure(uint32_t load)
     return nullptr;
 }
 
+namespace {
+
+// (round RESUMELIVE) Whether the level structures of `from` and `to` are of one place: each names the same scene, sky
+// and node array, with no node of the active career's in the array or to be added to it.
+bool same_place(uint32_t from, uint32_t to)
+{
+    script::Struct* old_level = level_structure(from);
+    script::Struct* new_level = level_structure(to);
+    if (old_level == nullptr || new_level == nullptr || from == to || !commands::node_array_as_loaded() || adds_nodes(to)) {
+        return false;
+    }
+    return std::ranges::all_of(std::array{"level", "sky", "qb"}, [&](const char* field) {
+        const char* was = nullptr;
+        const char* is = nullptr;
+        return old_level->fetch_text(field, &was, 0) && new_level->fetch_text(field, &is, 0) && was != nullptr &&
+               is != nullptr && checksums::hash_from_text(was) == checksums::hash_from_text(is);
+    });
+}
+
+} // namespace
+
 bool keeps_scenes(uint32_t load)
 {
     if (load == 0U || shared_game()) {
@@ -178,13 +203,50 @@ bool keeps_scenes(uint32_t load)
 
 bool shows_level_behind_screens(uint32_t load) { return load != 0U && load == backdrop_level(); }
 
+namespace {
+// The change under way between two front-end levels: when it was asked for, and whether the new level has been launched.
+struct AskedChange {
+    std::chrono::steady_clock::time_point at;
+    bool launched = false;
+};
+std::optional<AskedChange>& asked_change()
+{
+    static std::optional<AskedChange> change;
+    return change;
+}
+} // namespace
+
+void screen_change_asked(uint32_t level)
+{
+    asked_change().reset();
+    if (keeps_scenes(level) && keeps_scenes(modules::Skate::sole()->level())) {
+        asked_change() = AskedChange{.at = std::chrono::steady_clock::now()};
+        get_log("front end: %08X asked for", level);
+    }
+}
+
+void next_screen_up()
+{
+    if (asked_change() && asked_change()->launched) {
+        get_log("front end: the next screen up %.0f ms after its level was asked for",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - asked_change()->at).count());
+        asked_change().reset();
+    }
+}
+
 void level_changing(uint32_t from, uint32_t to)
 {
+    script::clips_ahead::drop_list(); // (listed again once a front-end level is up: tick_frame)
     startup_timeline::mark("a level change (Cleanup next)"); // (round FEHOME3)
     first_view().level = 0U; // (round FEHOME3: a change - the start-up's launch is over)
     const bool keep = keeps_scenes(from) && keeps_scenes(to);
     render::resident_scenes::keep_through_change(keep);
-    if (keep) {
+    const bool stay = keep && same_place(from, to);
+    render::resident_scenes::stay_in_place(stay);
+    if (stay) {
+        get_log("resident scenes: %08X -> %08X, two levels of one place - the place stays as it is, its objects live on",
+                from, to);
+    } else if (keep) {
         get_log("resident scenes: %08X -> %08X, both front-end levels - a soft switch (no scene load, no loading screen)",
                 from, to);
     }
@@ -236,9 +298,14 @@ void level_launching(uint32_t level)
 
 void level_launched(uint32_t level)
 {
+    render::resident_scenes::stay_in_place(false);
     startup_timeline::mark("the level's load script ran"); // (round FEHOME3)
     const bool soft = render::resident_scenes::soft_switch();
+    if (asked_change()) {
+        asked_change()->launched = true;
+    }
     if (soft) {
+        frame_loop::go_on_from_now(); // (round RESUMELIVE)
         get_log("resident scenes: %08X's load script ran %.0f ms after the level change", level,
                 render::resident_scenes::switch_ms());
     }
@@ -268,6 +335,77 @@ void level_launched(uint32_t level)
             "parked)",
             levels, level, ms, render::resident_scenes::parked_count());
     memory::log_memory_use("after the front-end levels' preload");
+}
+
+namespace {
+
+// Whether the next level's do_load_unloadable (skutils.qb) has the clips of load_unloadable_anims to load and nothing
+// else: they aren't loaded, nor is a network game's set, which it takes out first and puts the permanent clips back for.
+const uint32_t kHaveLoadedUnloadable = checksums::hash_from_text("have_loaded_unloadable");
+const uint32_t kHaveLoadedNet = checksums::hash_from_text("have_loaded_net");
+bool wants_unloadable_clips()
+{
+    return script::fetch_int_value(kHaveLoadedUnloadable) == 0 && script::fetch_int_value(kHaveLoadedNet) == 0;
+}
+
+// The clips the front end brings in ahead, put on the list: the careers' with saved progress, THUG2's own, the others'.
+void list_clips_ahead()
+{
+    const auto careers_clips = [](bool saved) {
+        script::Array* careers = script::fetch_list(kCareers);
+        for (uint32_t i = 0; careers != nullptr && i < careers->extent(); ++i) {
+            script::Struct* career = careers->struct_at(i);
+            uint32_t name = 0;
+            if (career == nullptr || !career->read_hash_value(checksums::hash_from_text("career"), &name, 0) ||
+                has_save(name) != saved) {
+                continue;
+            }
+            uint32_t clips = 0;
+            if (career->read_hash_value(checksums::hash_from_text("trick_anims"), &clips, 0)) {
+                script::clips_ahead::bring(clips, false, {});
+            }
+            uint32_t set_name = 0;
+            career->read_hash_value(checksums::hash_from_text("cas_set"), &set_name, 0);
+            script::Struct* set = set_name != 0U ? script::read_sub_struct(set_name) : nullptr;
+            script::Struct* assets = nullptr;
+            if (set != nullptr && set->read_sub_struct(checksums::hash_from_text("skater_asset_info"), &assets, 0) &&
+                assets != nullptr && assets->read_hash_value(checksums::hash_from_text("skater_assets"), &clips, 0)) {
+                script::clips_ahead::bring(clips, false, {});
+            }
+        }
+    };
+    careers_clips(true);
+    if (wants_unloadable_clips()) {
+        script::clips_ahead::bring(checksums::hash_from_text("load_unloadable_anims"), true, [] {
+            script::SymbolTableEntry* loaded = script::find_symbol(kHaveLoadedUnloadable);
+            if (loaded != nullptr && wants_unloadable_clips()) {
+                loaded->value() = script::Cell::of_integer(1);
+            }
+        });
+    }
+    careers_clips(false);
+}
+
+// The frames a front-end level is up before anything is brought in: its menu made and drawn first.
+constexpr int kFramesUpFirst = 60;
+
+} // namespace
+
+void tick_frame(uint32_t level)
+{
+    static int frames_up = 0;
+    if (!keeps_scenes(level) || render::loading_screen_shown() != 0U || render::resident_scenes::soft_switch() ||
+        sys::editor_mode::on()) {
+        frames_up = 0;
+        return;
+    }
+    ++frames_up;
+    if (frames_up == kFramesUpFirst) {
+        list_clips_ahead();
+    }
+    if (frames_up >= kFramesUpFirst) {
+        script::clips_ahead::tick();
+    }
 }
 
 namespace {

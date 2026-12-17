@@ -63,6 +63,7 @@
 #include "engine/gfx/viewport.h"
 #include "engine/gfx/engine_scene_list.h"
 #include "engine/gfx/face_texture.h"
+#include "engine/gfx/resident_scenes.h"
 #include "platform/process_flags.h"
 #include "platform/crt.h"
 #include "base/core/compiler.h"
@@ -457,9 +458,14 @@ bool cfunc_node_array_man_load(script::Struct* params, script::Context /*context
 {
     const char* file = nullptr;
     params->fetch_text(0U, &file, 1);
+    // NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place: its node array is the one loaded
+    if (render::resident_scenes::stays_in_place()) {
+        return true;
+    }
     text::copy_unbounded(script::script_state().node_list_name().data(), file);
     assets::asset_manager()->load_asset(file, assets::ResourceKind::kOwnedNodeArray, {.checksum = 0, .group = 0}, false, false, false, nullptr, nullptr);
     debug::printf("p_file = %s\n", file); // "p_file = %s\n"
+    note_node_array_loaded(); // NOT ORIGINAL (round RESUMELIVE)
     return true;
 }
 

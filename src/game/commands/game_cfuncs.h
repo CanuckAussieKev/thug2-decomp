@@ -221,6 +221,13 @@ THUG2_API bool create_from_node(script::Struct* node);
 bool create_from_node_name(uint32_t name);
 // 0x005A32C0: the object of the node `name` killed (switched off) by its class.
 bool kill_from_node_name(uint32_t name, script::Script* script);
+// NOT ORIGINAL (round RESUMELIVE) - the level's nodes as ParseNodeArray set them up: whether the node `name` was; the
+// level's array loaded (NodeArrayManLoad), nodes of a ported career's added to it or put in place of its own; whether the
+// array is as its file has it still.
+bool node_parsed(uint32_t name);
+void note_node_array_loaded();
+void note_nodes_added();
+bool node_array_as_loaded();
 bool cfunc_create(script::Struct* params, script::Context context);           // 0x005A4FF0
 bool cfunc_set_object_color(script::Struct* params, script::Context context); // 0x005A5010
 bool cfunc_kill(script::Struct* params, script::Context context);             // 0x005A5030

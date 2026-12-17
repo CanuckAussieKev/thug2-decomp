@@ -56,6 +56,7 @@
 #include "engine/gfx/engine_effects.h"
 #include "engine/gfx/anim_cache.h"
 #include "engine/gfx/light_manager.h"
+#include "engine/gfx/resident_scenes.h"
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/texture_dict.h"
 #include "engine/gfx/viewport.h"
@@ -166,8 +167,14 @@ struct FlagCommand {
 // skate module's objects, the asset tables, the level's .qb files, the geometry, without preserve_skaters the extra
 // skater heaps, the unused .pre files, the paths, the network heaps (rebuilt after, as the network says); the
 // physical memory logged. Always true.
+//
+// NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place (engine/gfx/resident_scenes.h) takes nothing
+// of the place down: not its objects with their scripts, effects, particles, clips, sounds and models, not its lights,
+// paths and node array. The session's own - the goals, the skaters' state, the scripts of the level left, its .qb files
+// - goes as always.
 bool cfunc_cleanup(script::Struct* params, script::Context context)
 {
+    const bool in_place = render::resident_scenes::stays_in_place();
     const audio::continue_music::Hold keep_music; // NOT ORIGINAL - continue_music: the sound sweep leaves the song
     stubs::do_nothing(); // 0x0048C1B0
     ported_career::level_cleanup(); // NOT ORIGINAL (round B17FIX): a career given up in this level ends with it
@@ -193,31 +200,41 @@ bool cfunc_cleanup(script::Struct* params, script::Context context)
     if (context) {
         context.spawn_flags() = static_cast<uint8_t>((context.spawn_flags() & ~script::kScriptFlagSpawned) | spawned);
     }
-    render::imposter_manager()->delete_all();
-    render::engine::kill_all_effects();
-    gfx::ClipStore* particles = gfx::ClipStore::get_pull(); // (0x006F92B0)
-    particles->drain(false);
-    render::engine::enable_fog(false);
-    script::delete_finished_scripts();
+    if (!in_place) {
+        render::imposter_manager()->delete_all();
+        render::engine::kill_all_effects();
+        gfx::ClipStore* particles = gfx::ClipStore::get_pull(); // (0x006F92B0)
+        particles->drain(false);
+        render::engine::enable_fog(false);
+    }
+    if (!in_place) { // (a finished script may be the own script of an object that lives on: it goes with its object)
+        script::delete_finished_scripts();
+    }
     compiled_out_debug_call();
-    render::uninit_light_manager();
-    sound::AudioMixer::sweep_up();
+    if (!in_place) {
+        render::uninit_light_manager();
+        sound::AudioMixer::sweep_up();
+    }
     assets->unload_all_assets_of_type(false, assets::ResourceKind::kCutscene);
-    debug::printf("unloading assman tables ...........\n"); // "unloading assman tables ...........\n"
-    assets->unload_all_assets(false);
-    debug::printf("done unloading assman ...........\n"); // "done unloading assman ...........\n"
-    if (const script::SymbolTableEntry* qb = script::find_symbol(kQbSymbol)) {
+    if (!in_place) {
+        debug::printf("unloading assman tables ...........\n"); // "unloading assman tables ...........\n"
+        assets->unload_all_assets(false);
+        debug::printf("done unloading assman ...........\n"); // "done unloading assman ...........\n"
+    }
+    if (const script::SymbolTableEntry* qb = script::find_symbol(kQbSymbol); qb != nullptr && !in_place) {
         unload_qb_file(qb->unknown8());
     }
     for (int i = 0; i < kLevelQbFiles; ++i) {
         unload_qb_file(core::at(script::script_state().level_qb_files(), i));
         core::at(script::script_state().level_qb_files(), i) = 0;
     }
-    debug::printf(
-        "Starting to unload Geometry from the engine .....\n"); // "Starting to unload Geometry from the engine .....\n"
-    cfunc_unload_all_level_geometry(nullptr, script::Context());
-    debug::printf(
-        "Done unloading Geometry from the engine .....\n"); // "Done unloading Geometry from the engine .....\n"
+    if (!in_place) {
+        debug::printf(
+            "Starting to unload Geometry from the engine .....\n"); // "Starting to unload Geometry from the engine .....\n"
+        cfunc_unload_all_level_geometry(nullptr, script::Context());
+        debug::printf(
+            "Done unloading Geometry from the engine .....\n"); // "Done unloading Geometry from the engine .....\n"
+    }
     if (!preserve_skaters) {
         debug::printf("Clean up without preserve skaters\n"); // "Clean up without preserve skaters\n"
         mem_manager()->delete_extra_skater_heaps();
@@ -231,13 +248,17 @@ bool cfunc_cleanup(script::Struct* params, script::Context context)
         pre = next;
     }
     render::purge_doomed_cameras();
-    render::clear_scene_light_queue();
-    render::drop_particle_textures(false);
-    objects::PathManager::sole()->dealloc();
+    if (!in_place) {
+        render::clear_scene_light_queue();
+        render::drop_particle_textures(false);
+        objects::PathManager::sole()->dealloc();
+    }
     if (skate_module()->in_net_game_level() == 0) {
         mem_manager()->release_net_scratch_zone();
     }
-    objects::destroy_coim_heap();
+    if (!in_place) {
+        objects::destroy_coim_heap();
+    }
     MEMORYSTATUS memory;
     GlobalMemoryStatus(&memory);
     constexpr size_t kTextSize = 0x400;

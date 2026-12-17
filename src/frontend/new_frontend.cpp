@@ -1744,6 +1744,7 @@ void update_mirror(float dt, bool allowed)
     const bool up = menu_mirror().mirror_.tick_frame(now, dt);
     if (up && !was_up) {
         get_log("new front end: restyling the original's %s", mirror::kind_name(menu_mirror().mirror_.get_shown().kind));
+        ported_career::resident_front_end::next_screen_up(); // (round RESUMELIVE)
         menu_mirror().mirror_scroll_ = 0.0F;
     }
     if (!up && was_up) {
