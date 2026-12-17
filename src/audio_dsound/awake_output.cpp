@@ -10,7 +10,6 @@
 #include <memory>
 #include <thread>
 
-#include "base/core/raw_view.h"
 #include "base/util/com_ptr.h"
 #include "platform/startup_timeline.h"
 
@@ -27,11 +26,14 @@ bool start_silence(util::ComPtr<IAudioClient>* client)
     util::ComPtr<IMMDevice> device;
     util::ComPtr<IAudioRenderClient> render;
     WAVEFORMATEX* format = nullptr;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
-                                raw::as<void*>(devices.put()))) ||
+    void* activated = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(devices.put()))) ||
         FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put())) ||
-        FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, raw::as<void*>(client->put()))) ||
-        FAILED((*client)->GetMixFormat(&format))) {
+        FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &activated))) {
+        return false;
+    }
+    *client = util::ComPtr<IAudioClient>(static_cast<IAudioClient*>(activated));
+    if (FAILED((*client)->GetMixFormat(&format))) {
         return false;
     }
     const HRESULT made = (*client)->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, kBufferTime, 0, format, nullptr);
@@ -39,7 +41,7 @@ bool start_silence(util::ComPtr<IAudioClient>* client)
     UINT32 frames = 0;
     BYTE* samples = nullptr;
     return SUCCEEDED(made) && SUCCEEDED((*client)->GetBufferSize(&frames)) &&
-           SUCCEEDED((*client)->GetService(__uuidof(IAudioRenderClient), raw::as<void*>(render.put()))) &&
+           SUCCEEDED((*client)->GetService(IID_PPV_ARGS(render.put()))) &&
            SUCCEEDED(render->GetBuffer(frames, &samples)) &&
            SUCCEEDED(render->ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT)) && SUCCEEDED((*client)->Start());
 }
