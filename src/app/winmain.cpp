@@ -3,6 +3,7 @@
 
 #include "app/winmain.h"
 #include "platform/gamespy.h"
+#include "frontend/new_frontend.h"
 
 #include <windows.h>
 
@@ -42,6 +43,7 @@
 #include "render_pc/device.h"
 #include "app/renderer_choice.h"
 #include "engine/pad_input/port_controls.h"
+#include "platform/boot_splash.h"
 #include "platform/platform_system.h"
 #include "platform/process_flags.h"
 #include "platform/crt.h"
@@ -485,6 +487,12 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
         return 0;
     }
     startup_timeline::mark("the window made"); // (not original: round FEHOME3)
+    // NOT ORIGINAL - (round FASTBOOT) the start-up's animation over it (platform/boot_splash.h), in the front end's fonts - not
+    // where Direct3D 9 takes the whole display for itself (full screen: no window can be over it)
+    if (app::chosen_renderer() == app::Renderer::kVulkan || sys::get_windowed()) {
+        const frontend::new_frontend::FaceFiles fonts = frontend::new_frontend::face_files();
+        boot_splash::start(sys::game_window(), {.display_font = fonts.display, .mono_font = fonts.mono});
+    }
     // NOT ORIGINAL - (round QUITNET) Vulkan's instance and device begun beside the boot scripts (render_pc/device.h)
     if (app::chosen_renderer() == app::Renderer::kVulkan) {
         render::start_device_early();

@@ -100,6 +100,13 @@ std::string find_font(const std::vector<std::string>& names)
 }
 
 } // namespace
+
+FaceFiles face_files()
+{
+    const paint::FontFiles files = internal::resolve_fonts();
+    return {.display = files.display, .mono = files.mono};
+}
+
 namespace internal {
 
 paint::FontFiles resolve_fonts()

@@ -7,7 +7,8 @@ param([Parameter(Mandatory = $true)][string]$Game, [int]$Runs = 3, [switch]$Cold
 #   -Cold: the game's own Vulkan caches (pipelines, keys, shaders) deleted before the first run - a renderer
 #          update's first launch. (The OS file cache and the driver's own shader cache are not touched.)
 #   -ShotDir: a picture of the window (PrintWindow, half size) every -ShotEvery seconds from launch, named by the
-#          time since launch (t01.0.png) - the window only, never the screen.
+#          time since launch (t01.00.png) - the window only, never the screen. While the start-up's animation is up
+#          (platform/boot_splash.h: a window of its own over the game's) it is the picture, named ...-anim.
 #   -LogDir: each run's thug2-decomp.log kept there as <label>-<run>.log.
 #   tools/game/boot_time.ps1 -Game C:\Games\THUG2-3 [-Runs 3] [-Cold] [-ShotDir out\shots\boot]
 . (Join-Path $PSScriptRoot 'game_exe.ps1')
@@ -26,12 +27,24 @@ public static class BootShot {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string name, string title);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    public static IntPtr Animation(uint process) {
+        IntPtr at = IntPtr.Zero;
+        while ((at = FindWindowExW(IntPtr.Zero, at, "thug2-decomp start-up", null)) != IntPtr.Zero) {
+            uint of; GetWindowThreadProcessId(at, out of);
+            if (of == process && IsWindowVisible(at)) return at;
+        }
+        return IntPtr.Zero;
+    }
 }
 "@
 }
 function Save-Shot($process, [string]$path) {
     $process.Refresh()
-    $h = $process.MainWindowHandle
+    $h = [BootShot]::Animation([uint32]$process.Id)
+    if ($h -ne [IntPtr]::Zero) { $path = $path -replace '\.png$', '-anim.png' } else { $h = $process.MainWindowHandle }
     if ($h -eq [IntPtr]::Zero) { return $false }
     $r = New-Object BootShot+RECT
     [BootShot]::GetClientRect($h, [ref]$r) | Out-Null
@@ -59,15 +72,17 @@ foreach ($run in 1..$Runs) {
     $ready = $null
     while (-not $p.HasExited -and $watch.Elapsed.TotalSeconds -lt $Seconds) {
         $t = $watch.Elapsed.TotalSeconds
-        if ($ShotDir -and $t -ge $nextShot) {
-            $name = Join-Path $ShotDir ("{0}-{1}-t{2:00.0}.png" -f $Label, $run, $t)
+        # (before the animation is up the game's window is a busy thread's: PrintWindow would wait for it)
+        $early = $t -lt 0.8 -and [BootShot]::Animation([uint32]$p.Id) -eq [IntPtr]::Zero
+        if ($ShotDir -and $t -ge $nextShot -and -not $early) {
+            $name = Join-Path $ShotDir ("{0}-{1}-t{2:00.00}.png" -f $Label, $run, $t)
             if (Save-Shot $p $name) { $nextShot += $ShotEvery } elseif ($t -ge $nextShot + $ShotEvery) { $nextShot += $ShotEvery }
         }
         if (-not $ready) {
             $s = Read-GameStatus $Game
             if ($s -and $s.ready) { $ready = $t }
         }
-        Start-Sleep -Milliseconds 40
+        Start-Sleep -Milliseconds $(if ($ShotDir -and $ShotEvery -lt 0.2) { 5 } else { 40 })
     }
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "run $run`: not done in $Seconds s - killed" }
     $p.WaitForExit()

@@ -75,6 +75,15 @@ look of its own.
 
 Before / after captures of the main screens were taken in a workspace at 1280 x 720 (kept with the round's record, not in the repo).
 
+## The start-up's animation (round FASTBOOT, 2026-12-17)
+
+From the window being made until the first level's picture (`src/platform/boot_splash.cpp`): the wordmark slammed on as a
+torn sticker, the yellow tape slapped over its corner, and a board rolling along under them, popping a kickflip every
+1.3 s - grip-tape ground, halftone, the display and mono faces, no words about loading and no progress. It is a
+click-through window of its own over the game's, drawn by GDI+ on its own thread: it needs no renderer, the boot scripts'
+loading doesn't hold it up and nothing waits for it. It fades out (0.22 s) over whatever comes first: the level, a
+loading picture of the game's own, or the intro movies. Not shown where Direct3D 9 takes the display (full screen).
+
 ## The ported careers' level list (round CAREERLAYOUT, 2026-12-11)
 
 The level list of THPS4's career and THPS3's (the CAREER menu's THPS4 / THPS3 items, the pause menu's change-level

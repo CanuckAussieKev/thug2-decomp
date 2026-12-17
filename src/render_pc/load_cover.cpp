@@ -15,6 +15,7 @@
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/screen_2d.h"
 #include "engine/sys/stopwatch.h"
+#include "platform/boot_splash.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
 #include "render_pc/loading_bar.h"
@@ -62,6 +63,9 @@ void screen_shown(bool kept, bool blank, bool dialog)
     own.covering = false; // (a new loading screen: the last level's first frames are over)
     own.shown = !kept && !dialog;
     own.blank = blank;
+    if (own.shown && !blank) {
+        boot_splash::finish(); // (round FASTBOOT: a loading picture of the game's own - the start-up's animation over)
+    }
     level_cover::set_covered(false);
 }
 
@@ -149,6 +153,7 @@ bool frame_covered()
                 static_cast<unsigned long long>(runs.net_game), static_cast<unsigned long long>(runs.owed),
                 ready ? "ready" : why);
         gfx::loading_console::level_shown();
+        boot_splash::finish(); // (round FASTBOOT: the start-up's animation fades into the first level shown)
         // (not original: round FEHOME3 - the start-up's timeline: the first level's first frame shown; a second level
         // shown ends the timeline if nothing else did)
         static int levels_shown = 0;
