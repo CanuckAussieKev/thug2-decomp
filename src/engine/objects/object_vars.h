@@ -2,7 +2,8 @@
 
 // NOT ORIGINAL (round NODROP) - object variables: the member functions THPS3's and THPS4's scripts keep numbers on an
 // object with (Obj_VarSet Var=<n> value=<v>, Obj_VarGet Var=<n> name=<param>, Obj_VarInc / Obj_VarDec / Obj_VarNeg
-// Var=<n>, Obj_VarAdd Var=<n> value=<v>, the conditions Obj_VarEQ / Obj_VarGT / Obj_VarLT Var=<n> value=<v>, and
+// Var=<n>, Obj_VarAdd / Obj_VarSub Var=<n> value=<v>, the conditions Obj_VarEQ / Obj_VarNE / Obj_VarGT / Obj_VarGE /
+// Obj_VarLT / Obj_VarLE / Obj_VarAND Var=<n> value=<v>, and
 // Obj_VarPrint). THUG2 dropped them; the ported levels' scripts use them (THPS4 San Francisco's Muska beats counter,
 // THPS3's and THPS4's goal objects' counts...), so every object has them again, as THPS4's moving objects had: a
 // small array of integers per object, all 0 when it is made (THPS4's CMovingObject member function 0x00424690, the

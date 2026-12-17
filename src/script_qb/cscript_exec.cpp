@@ -318,11 +318,20 @@ bool QbScript::execute_command(Tokens& pc)
     if (as_token(*pc) == QbToken::kColon) { // name:
         // (NOT ORIGINAL: the script check has no objects - object:Command is a stub there, script_check.h)
         objects::Entity* object = check::active() ? nullptr : find_object(name);
-        if (!object && !check::active()) {
-            return true; // (pc_ left at the ':')
-        }
         ++pc;
         pc = resolve_random_jumps(pc);
+        if (!object && !check::active()) {
+            // NOT ORIGINAL - the object isn't there: the statement is passed over and false, as a TypeScript level is
+            // told (cscript_ts.cpp). The original left pc_ at the ':', which Update then ran for ever; a ported
+            // level's `if <car>:Obj_FlagSet ...` is asked of objects that come and go.
+            if (as_token(*pc) == QbToken::kMemberFunctionName) {
+                pc += kTokenWithWordBytes;
+            } else {
+                static_cast<void>(read_name(pc));
+            }
+            parse_function_params(pc);
+            return false;
+        }
         if (as_token(*pc) == QbToken::kMemberFunctionName) {
             ++pc;
             const uint32_t member = fetch_word32(pc);
