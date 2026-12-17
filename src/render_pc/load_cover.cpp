@@ -153,7 +153,7 @@ bool frame_covered()
                 static_cast<unsigned long long>(runs.net_game), static_cast<unsigned long long>(runs.owed),
                 ready ? "ready" : why);
         gfx::loading_console::level_shown();
-        boot_splash::finish(); // (round FASTBOOT: the start-up's animation fades into the first level shown)
+        boot_splash::level_shown(); // (round FASTBOOT: the start-up's animation fades into the first level shown)
         // (not original: round FEHOME3 - the start-up's timeline: the first level's first frame shown; a second level
         // shown ends the timeline if nothing else did)
         static int levels_shown = 0;

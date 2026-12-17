@@ -58,6 +58,7 @@
 #include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
 #include "engine/pad_input/input_event.h"
+#include "platform/boot_splash.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
@@ -2482,6 +2483,15 @@ void before_screen_layout()
             startup_timeline::mark("the new front end's first screen up -", first_screen); // (round FEHOME3)
             screen_cover().awaiting_front_end_ = false;
         }
+    }
+    // (round LIVEMENU) The start-up's animation gives way to the first screen the player can use - ours, or a restyled
+    // one with something to choose (a message that only passes, "Checking ...", has no rows: the animation stays over it).
+    static bool s_menu_seen = false;
+    if (!s_menu_seen && front_end &&
+        (showing() || (menu_mirror().mirror_.get_up() && !menu_mirror().mirror_.get_shown().rows.empty()))) {
+        s_menu_seen = true;
+        startup_timeline::mark("the first menu up, the level live behind it");
+        boot_splash::finish();
     }
     // Decided here, before the screen elements are laid out for this frame's drawing: whatever the scripts made since
     // the last frame (the pause menu, a dialog, the main menu) is hidden before it is ever drawn.

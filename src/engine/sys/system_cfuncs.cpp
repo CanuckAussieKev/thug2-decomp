@@ -10,7 +10,9 @@
 #include "engine/sys/game_clock.h"
 #include "engine/sys/game_config.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/gfx/engine_parts.h"
 #include "engine/objects/control_pad.h"
+#include "platform/boot_splash.h"
 
 namespace commands {
 
@@ -66,8 +68,14 @@ bool cfunc_reset_timer(Struct* /*params*/, Context /*context*/)
 
 // 0x0044E400: TimeGreaterThan <seconds (0)>: whether more than that has passed since ResetTimer (the milliseconds
 // as unsigned; x87: seconds * 1000 against them, exactly).
+// Not original - (round LIVEMENU) the scripts time how long a message stays up with it (mem_card_message_pause: a second
+// for "Checking ..."); a message under the start-up's animation isn't seen, so its time is over at once -
+// once the level has hidden its loading screen: until then the skater it goes on to use may not be made yet.
 bool cfunc_time_greater_than(Struct* params, Context /*context*/)
 {
+    if (boot_splash::hides_messages() && !render::engine_parts().loading_screen_up()) {
+        return true;
+    }
     float seconds = 0.0F;
     params->fetch_float(0U, &seconds, 0);
     const uint32_t elapsed = frame_clock::get_time() - timer_start();
