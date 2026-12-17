@@ -27,6 +27,7 @@ constexpr float kHalf = 0.5F;
 constexpr float kTwo = 2.0F;
 constexpr float kThree = 3.0F;
 constexpr std::size_t kTexel = 4;
+constexpr uint32_t kByte = 0xFFU;
 constexpr float kEdgeFade = 0.04F; // (of a tile: its art fades to nothing at its border)
 constexpr float kByteScale = 255.0F;
 constexpr float kTexels = static_cast<float>(kDecalTile);
@@ -979,11 +980,60 @@ std::vector<uint8_t> make_decal_atlas()
     return atlas;
 }
 
+std::vector<uint8_t> decal_atlas_mip(std::span<const uint8_t> texels, uint32_t width, uint32_t height, uint32_t level)
+{
+    constexpr std::size_t kAlpha = 3;
+    const uint32_t step = 1U << level;
+    const uint32_t down_w = std::max(1U, width >> level);
+    const uint32_t down_h = std::max(1U, height >> level);
+    std::vector<uint8_t> out(static_cast<std::size_t>(down_w) * down_h * kTexel);
+    for (uint32_t row = 0; row < down_h; ++row) {
+        for (uint32_t column = 0; column < down_w; ++column) {
+            std::array<uint64_t, 3> weighted{}; // rgb x alpha
+            uint64_t alpha = 0;
+            uint64_t count = 0;
+            for (uint32_t dy = 0; dy < step; ++dy) {
+                for (uint32_t dx = 0; dx < step; ++dx) {
+                    const uint32_t sx = std::min((column * step) + dx, width - 1);
+                    const uint32_t sy = std::min((row * step) + dy, height - 1);
+                    const std::size_t at = ((static_cast<std::size_t>(sy) * width) + sx) * kTexel;
+                    const uint64_t a = core::at(texels, at + kAlpha);
+                    alpha += a;
+                    ++count;
+                    for (std::size_t channel = 0; channel < 3; ++channel) {
+                        core::at(weighted, channel) += core::at(texels, at + channel) * a;
+                    }
+                }
+            }
+            const std::size_t at = ((static_cast<std::size_t>(row) * down_w) + column) * kTexel;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                // (no alpha at all: the mark takes nothing - its colour is the untouched 1)
+                core::at(out, at + channel) =
+                    alpha == 0 ? static_cast<uint8_t>(kByte)
+                               : static_cast<uint8_t>((core::at(weighted, channel) + (alpha / 2)) / alpha);
+            }
+            core::at(out, at + kAlpha) = static_cast<uint8_t>((alpha + (count / 2)) / count);
+        }
+    }
+    return out;
+}
+
+std::vector<std::vector<uint8_t>> make_decal_atlas_levels()
+{
+    std::vector<std::vector<uint8_t>> levels;
+    levels.reserve(kAtlasLevels);
+    levels.push_back(make_decal_atlas());
+    for (uint32_t level = 1; level < kAtlasLevels; ++level) {
+        levels.push_back(decal_atlas_mip(levels.front(), kAtlasWidth, kAtlasHeight, level));
+    }
+    return levels;
+}
+
 namespace {
 
-std::future<std::vector<uint8_t>>& atlas_ahead()
+std::future<std::vector<std::vector<uint8_t>>>& atlas_ahead()
 {
-    static core::NoDestroy<std::future<std::vector<uint8_t>>> ahead;
+    static core::NoDestroy<std::future<std::vector<std::vector<uint8_t>>>> ahead;
     return ahead.get();
 }
 
@@ -992,16 +1042,16 @@ std::future<std::vector<uint8_t>>& atlas_ahead()
 void begin_decal_atlas()
 {
     if (!atlas_ahead().valid()) {
-        atlas_ahead() = std::async(std::launch::async, &make_decal_atlas);
+        atlas_ahead() = std::async(std::launch::async, &make_decal_atlas_levels);
     }
 }
 
-std::vector<uint8_t> take_decal_atlas()
+std::vector<std::vector<uint8_t>> take_decal_atlas()
 {
     if (atlas_ahead().valid()) {
         return atlas_ahead().get(); // (get() leaves the future empty: the next call paints anew)
     }
-    return make_decal_atlas();
+    return make_decal_atlas_levels();
 }
 
 DecalMaterial decal_material(DecalKind kind)

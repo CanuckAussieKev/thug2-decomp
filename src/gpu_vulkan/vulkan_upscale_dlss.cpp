@@ -21,8 +21,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -36,9 +38,11 @@
 #include "gpu_vulkan/vulkan_context.h"
 #include "gpu_vulkan/vulkan_motion.h"
 #include "platform/run_log.h"
+#include "platform/startup_timeline.h"
 
 #include "gpu_vulkan/vulkan_framegen.h"
 #include "gpu_vulkan/vulkan_streamline.h"
+#include "gpu_vulkan/vulkan_streamline_needs.h"
 
 // (Streamline's headers: C++, MIT - the rest through vulkan_streamline.h; its Windows signature check)
 #include <sl_security.h>
@@ -64,13 +68,6 @@ template <typename Function> Function* function_of(SDL_SharedObject* library, co
     return same_address<Function*>(SDL_LoadFunction(library, name));
 }
 
-// The features slInit was asked to load (initialise).
-std::vector<sl::Feature>& loaded_features()
-{
-    static std::vector<sl::Feature> features;
-    return features;
-}
-
 // Whether the upscaler may be DLSS (dlss, auto): DLSS's features loaded.
 bool upscaler_wants_streamline()
 {
@@ -92,22 +89,62 @@ void on_log(sl::LogType type, const char* message)
 
 std::wstring wide(const std::string& text) { return {text.begin(), text.end()}; }
 
-// sl.interposer.dll loaded (signed by NVIDIA) and initialised for Vulkan with DLSS and DLSS-RR; false with the reason.
-bool initialise(std::string* why)
+// What Streamline is started with: read from the settings on the thread that makes the context (the backend's lock
+// held), before Streamline's own threads.
+struct Asked {
+    std::vector<sl::Feature> features;
+    bool dlss = false;       // the upscaler may be DLSS
+    bool generation = false; // DLSS-G
+    bool latency = false;    // Reflex and PCL
+    Reflex reflex = Reflex::kOff;
+    std::string folder; // the exe's
+    std::string cache_folder;
+};
+
+// The features: DLSS's two when the upscaler may be DLSS; (added by frame generation) DLSS-G, Reflex and PCL when frame
+// generation may be DLSS-G or Reflex is asked for (nothing of them otherwise).
+Asked asked_now()
 {
-    SlState& sl_state = streamline();
-    if (sl_state.initialised) {
-        return true;
+    Asked asked;
+    asked.dlss = upscaler_wants_streamline();
+    asked.generation = frame_generation_wants_dlss();
+    asked.reflex = frame_generation_settings_locked().reflex;
+    asked.latency = asked.generation || asked.reflex != Reflex::kOff;
+    if (asked.dlss) {
+        asked.features.insert(asked.features.end(), {sl::kFeatureDLSS, sl::kFeatureDLSS_RR});
     }
-    const char* base = SDL_GetBasePath();
-    const std::string folder = base != nullptr ? base : "";
-    const std::string path = folder + "sl.interposer.dll";
+    if (asked.generation) {
+        asked.features.push_back(sl::kFeatureDLSS_G);
+    }
+    if (asked.latency) {
+        asked.features.insert(asked.features.end(), {sl::kFeatureReflex, sl::kFeaturePCL});
+    }
+    const char* const base = SDL_GetBasePath();
+    asked.folder = base != nullptr ? base : "";
+    asked.cache_folder = backend().cache_folder;
+    return asked;
+}
+
+// Streamline started (on its thread): its functions, and what its features ask of the instance and device; not
+// `state.initialised` with the reason in `state.problem`.
+struct Started {
+    SlState state;
+    StreamlineNeeds needs;
+};
+
+// sl.interposer.dll loaded (signed by NVIDIA) and initialised for Vulkan with the features asked; false with the reason.
+bool initialise(SlState* into, const Asked& asked, std::string* why)
+{
+    SlState& sl_state = *into;
+    const std::string path = asked.folder + "sl.interposer.dll";
     const std::wstring wide_path = wide(path);
+    startup_timeline::mark("the renderer: Streamline - the interposer's signature checked next");
     if (!sl::security::verifyEmbeddedSignature(wide_path.c_str())) {
         *why = "sl.interposer.dll isn't beside the exe, or isn't signed by NVIDIA";
         return false;
     }
     SlFunctions& calls = sl_state.functions;
+    startup_timeline::mark("the renderer: Streamline - its signature checked, the interposer loaded next");
     calls.library = SDL_LoadObject(path.c_str());
     if (calls.library == nullptr) {
         *why = "sl.interposer.dll can't be loaded";
@@ -132,23 +169,8 @@ bool initialise(std::string* why)
         *why = "sl.interposer.dll lacks Streamline's functions";
         return false;
     }
-    static const std::wstring kPluginFolder = wide(folder);
+    static const std::wstring kPluginFolder = wide(asked.folder);
     static std::array<const wchar_t*, 1> plugin_paths{kPluginFolder.c_str()}; // (Streamline takes them as non-const)
-    // the features: DLSS's two when the upscaler may be DLSS; (added by frame generation) DLSS-G, Reflex and PCL when
-    // frame generation may be DLSS-G or Reflex is asked for (nothing of them otherwise)
-    std::vector<sl::Feature>& features = loaded_features();
-    features.clear();
-    if (upscaler_wants_streamline()) {
-        features.insert(features.end(), {sl::kFeatureDLSS, sl::kFeatureDLSS_RR});
-    }
-    sl_state.generation_loaded = frame_generation_wants_dlss();
-    sl_state.latency_loaded = sl_state.generation_loaded || frame_generation_settings_locked().reflex != Reflex::kOff;
-    if (sl_state.generation_loaded) {
-        features.push_back(sl::kFeatureDLSS_G);
-    }
-    if (sl_state.latency_loaded) {
-        features.insert(features.end(), {sl::kFeatureReflex, sl::kFeaturePCL});
-    }
     sl::Preferences preferences{};
     preferences.showConsole = false;
     preferences.logLevel = sl::LogLevel::eDefault;
@@ -159,13 +181,15 @@ bool initialise(std::string* why)
     // (manual hooking: Vulkan is the game's own; no updates fetched over the network)
     preferences.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking |
                         sl::PreferenceFlags::eDisableDebugText | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
-    preferences.featuresToLoad = features.data();
-    preferences.numFeaturesToLoad = static_cast<uint32_t>(features.size());
+    preferences.featuresToLoad = asked.features.data();
+    preferences.numFeaturesToLoad = static_cast<uint32_t>(asked.features.size());
     preferences.engine = sl::EngineType::eCustom;
     preferences.engineVersion = kEngineVersion;
     preferences.projectId = kProjectId;
     preferences.renderAPI = sl::RenderAPI::eVulkan;
+    startup_timeline::mark("the renderer: Streamline - slInit next");
     const sl::Result result = calls.init(preferences, sl::kSDKVersion);
+    startup_timeline::mark("the renderer: Streamline - slInit returned");
     if (result != sl::Result::eOk) {
         *why = "slInit returned " + std::to_string(static_cast<int>(result));
         return false;
@@ -174,36 +198,182 @@ bool initialise(std::string* why)
     return true;
 }
 
+Started start_streamline(const Asked& asked)
+{
+    Started started;
+    started.state.generation_loaded = asked.generation;
+    started.state.latency_loaded = asked.latency;
+    std::string why;
+    if (!initialise(&started.state, asked, &why)) {
+        started.state.problem = why;
+        get_log("vulkan: upscaler: Streamline isn't there (%s) - no DLSS", why.c_str());
+        return started;
+    }
+    started.needs = gather_streamline_needs(started.state.functions, asked.features);
+    return started;
+}
+
+// (round FASTBOOT) Streamline told the device (slSetVulkanInfo: NGX's start), then what the device supports of the
+// features loaded and their functions, Reflex's mode - all into `sl_state` (a copy of the live state, on the device
+// set-up's own thread: StreamlineAdditions::device_made).
+void set_up_device(SlState* sl_state, const sl::VulkanInfo& info, VkPhysicalDevice physical, bool wants_dlss, Reflex reflex)
+{
+    if (sl_state->functions.vulkan_info(info) != sl::Result::eOk) {
+        sl_state->problem = "slSetVulkanInfo failed";
+        return;
+    }
+    sl_state->device_set = true;
+    sl::AdapterInfo adapter{};
+    adapter.vkPhysicalDevice = physical;
+    SlFunctions& calls = sl_state->functions;
+    sl_state->dlss = calls.supported != nullptr && calls.supported(sl::kFeatureDLSS, adapter) == sl::Result::eOk;
+    sl_state->ray_reconstruction =
+        calls.supported != nullptr && calls.supported(sl::kFeatureDLSS_RR, adapter) == sl::Result::eOk;
+    void* options = nullptr;
+    if (sl_state->dlss && calls.feature_function(sl::kFeatureDLSS, "slDLSSSetOptions", options) == sl::Result::eOk) {
+        calls.dlss_options = same_address<PFun_slDLSSSetOptions*>(options);
+    }
+    options = nullptr;
+    if (sl_state->ray_reconstruction &&
+        calls.feature_function(sl::kFeatureDLSS_RR, "slDLSSDSetOptions", options) == sl::Result::eOk) {
+        calls.dlssd_options = same_address<PFun_slDLSSDSetOptions*>(options);
+    }
+    sl::FeatureVersion version{};
+    if (calls.version != nullptr &&
+        calls.version(wants_dlss ? sl::kFeatureDLSS : sl::kFeatureDLSS_G, version) == sl::Result::eOk) {
+        sl_state->version = "Streamline " + version.versionSL.toStr() + ", NGX " + version.versionNGX.toStr();
+    }
+    if (wants_dlss) {
+        get_log("vulkan: upscaler: Streamline ready on the device (DLSS %s, Ray Reconstruction %s%s%s)",
+                sl_state->dlss ? "supported" : "not supported", sl_state->ray_reconstruction ? "supported" : "not supported",
+                sl_state->version.empty() ? "" : "; ", sl_state->version.c_str());
+    }
+    // (added by frame generation) DLSS-G, Reflex and PCL, where they were loaded (vulkan_framegen_dlss.cpp uses them)
+    streamline_latency_device_made(sl_state, adapter, reflex);
+}
+
 // The instance and device additions Streamline's features ask for.
+//
+// (round FASTBOOT) Streamline starts on threads of its own, off the path to the first frame. slInit (~1.3 s: its plugins
+// and NGX asked what they need) runs beside the instance's and device's creation when the last run's answer is known
+// (vulkan_streamline_needs.h; with none, or another device or driver, they wait for it). Then slSetVulkanInfo (NGX's
+// start, ~1.1 s), the features' support and functions and Reflex's mode, while the renderer draws its first frames
+// without Streamline (no DLSS, no Reflex, no DLSS-G - the upscaler and frame generation wait for it:
+// dlss_device_pending). The renderer switches over between two frames once it is done (take_device_set_up, through
+// Context::switch_to_additions - the swapchain made again through Streamline's routes). The threads fill a state of
+// their own; the live one is the drawing thread's and changes only as it takes theirs.
 class StreamlineAdditions final : public ContextAdditions {
 public:
     void instance_extensions(std::vector<const char*>* names) override
     {
+        const Asked asked = asked_now();
+        asked_ = asked;
+        file_ = streamline_needs_file(asked.cache_folder, asked.folder, asked.features);
+        needs_ = {};
+        known_for_ = {};
+        known_ = read_streamline_needs(file_, &needs_, &known_for_);
+        if (!known_) {
+            needs_ = {};
+        }
+        started_ = std::async(std::launch::async, [asked] { return start_streamline(asked); }).share();
         SlState& sl_state = streamline();
-        std::string why;
-        if (!initialise(&why)) {
-            sl_state.problem = why;
-            get_log("vulkan: upscaler: Streamline isn't there (%s) - no DLSS", why.c_str());
+        sl_state.generation_loaded = asked.generation;
+        sl_state.latency_loaded = asked.latency;
+        if (!known_) {
+            take_start();
+        }
+        instance_given_ = needs_.instance_extensions;
+        for (const std::string& name : instance_given_) {
+            names->push_back(name.c_str());
+        }
+    }
+
+    void device_extensions(VkPhysicalDevice physical, DeviceWants* wants) override
+    {
+        SlState& sl_state = streamline();
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical, &properties);
+        sl_state.nvidia = properties.vendorID == kVendorNvidia;
+        device_id_ = {.device = properties.deviceID, .driver = properties.driverVersion};
+        if (!sl_state.nvidia) {
             return;
         }
-        for (const sl::Feature feature : loaded_features()) {
-            sl::FeatureRequirements needs{};
-            if (sl_state.functions.requirements(feature, needs) != sl::Result::eOk) {
-                continue;
-            }
-            for (const char* name : std::span<const char*>(needs.vkInstanceExtensions, needs.vkNumInstanceExtensions)) {
-                names->push_back(name);
-            }
+        if (known_ && known_for_ != device_id_) {
+            take_start(); // (another device or driver since: what it asks now)
         }
+        if (!known_ && !sl_state.initialised) {
+            return;
+        }
+        for (const std::string& name : needs_.device_extensions) {
+            wants->extensions.push_back(name.c_str());
+        }
+        needs_.add_features(&wants->features12, &wants->features13);
+        wants->extra_queues = needs_.graphics_queues + needs_.compute_queues;
+        // (Streamline keeps data on Vulkan objects: Vulkan 1.3's private data)
+        wants->features13.privateData = VK_TRUE;
+    }
+
+    void device_made(const DeviceMade& made) override
+    {
+        SlState& sl_state = streamline();
+        if (!sl_state.nvidia || (!known_ && !sl_state.initialised)) {
+            return;
+        }
+        if (made.extra_queues < needs_.graphics_queues + needs_.compute_queues) {
+            sl_state.problem = "the device has too few queues for Streamline";
+            return;
+        }
+        sl::VulkanInfo info{};
+        info.device = made.device;
+        info.instance = made.instance;
+        info.physicalDevice = made.physical;
+        info.graphicsQueueFamily = made.family;
+        info.graphicsQueueIndex = 1; // (after the context's own queue)
+        info.computeQueueFamily = made.family;
+        info.computeQueueIndex = 1 + needs_.graphics_queues;
+        device_ = made.device;
+        set_up_ = std::async(std::launch::async, [this, info, physical = made.physical] {
+            SlState state = finish_set_up(info, physical);
+            startup_timeline::mark("the renderer: Streamline's device set-up done (on its thread)");
+            return state;
+        });
+        startup_timeline::mark("the renderer: Streamline's device set-up begun on a thread");
+    }
+
+    [[nodiscard]] bool device_set_up() const override
+    {
+        return set_up_.valid() && set_up_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+    [[nodiscard]] bool device_set_up_pending() const override { return set_up_.valid(); }
+
+    bool take_device_set_up() override
+    {
+        if (!set_up_.valid()) {
+            return false;
+        }
+        SlState& sl_state = streamline();
+        // (the frame's token and its constants are the drawing thread's own: kept)
+        const uint32_t frame_index = sl_state.frame_index;
+        sl::FrameToken* const token = sl_state.token;
+        const bool constants_given = sl_state.constants_given;
+        sl_state = set_up_.get(); // (and no longer pending)
+        sl_state.frame_index = frame_index;
+        sl_state.token = token;
+        sl_state.constants_given = constants_given;
+        if (!sl_state.device_set) {
+            return false;
+        }
+        route_through_streamline(device_);
+        return true;
     }
 
     // (frame generation) DLSS-G finds the window of the swapchain it takes from the surface Streamline saw made: with
     // DLSS-G loaded, the window's surface is made through Streamline's vkCreateWin32SurfaceKHR (one of its mandatory
-    // hooks) rather than SDL's.
+    // hooks) rather than SDL's - once Streamline has the device (round FASTBOOT: taken from its thread).
     bool create_surface(VkInstance instance, SDL_Window* window, VkSurfaceKHR* surface) override
     {
         const SlState& sl_state = streamline();
-        if (!sl_state.initialised || !sl_state.generation_loaded) {
+        if (!sl_state.initialised || !sl_state.generation_loaded || !sl_state.device_set) {
             return false;
         }
         auto* const proxy = function_of<std::remove_pointer_t<PFN_vkGetInstanceProcAddr>>(sl_state.functions.library,
@@ -225,119 +395,15 @@ public:
         return create(instance, &info, nullptr, surface) == VK_SUCCESS;
     }
 
-    void device_extensions(VkPhysicalDevice physical, DeviceWants* wants) override
-    {
-        SlState& sl_state = streamline();
-        VkPhysicalDeviceProperties properties{};
-        vkGetPhysicalDeviceProperties(physical, &properties);
-        sl_state.nvidia = properties.vendorID == kVendorNvidia;
-        if (!sl_state.initialised || !sl_state.nvidia) {
-            return;
-        }
-        graphics_queues_ = 0;
-        compute_queues_ = 0;
-        uint32_t added_graphics = 0;
-        uint32_t added_compute = 0;
-        for (const sl::Feature feature : loaded_features()) {
-            sl::FeatureRequirements needs{};
-            if (sl_state.functions.requirements(feature, needs) != sl::Result::eOk) {
-                continue;
-            }
-            // (buffer device addresses are Vulkan 1.2's - asked for as its feature below: the extensions that once
-            // gave them would clash with it)
-            for (const char* name : std::span<const char*>(needs.vkDeviceExtensions, needs.vkNumDeviceExtensions)) {
-                const std::string_view extension(name);
-                if (extension != "VK_EXT_buffer_device_address" && extension != "VK_KHR_buffer_device_address") {
-                    wants->extensions.push_back(name);
-                }
-                // (added by frame generation) Reflex's VK_NV_low_latency2 needs VK_KHR_present_id, which its list
-                // leaves out
-                if (extension == VK_NV_LOW_LATENCY_2_EXTENSION_NAME) {
-                    wants->extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
-                }
-            }
-            const VkPhysicalDeviceVulkan12Features features12 =
-                sl::getVkPhysicalDeviceVulkan12Features(needs.vkNumFeatures12, needs.vkFeatures12);
-            const VkPhysicalDeviceVulkan13Features features13 =
-                sl::getVkPhysicalDeviceVulkan13Features(needs.vkNumFeatures13, needs.vkFeatures13);
-            or_flags(features12, &wants->features12);
-            or_flags(features13, &wants->features13);
-            // (DLSS's two share their queues, as they always did here; frame generation's features each add theirs,
-            // as Streamline's own device creation counts them)
-            if (feature == sl::kFeatureDLSS || feature == sl::kFeatureDLSS_RR) {
-                graphics_queues_ = std::max(graphics_queues_, needs.vkNumGraphicsQueuesRequired);
-                compute_queues_ = std::max(compute_queues_, needs.vkNumComputeQueuesRequired);
-            } else {
-                added_graphics += needs.vkNumGraphicsQueuesRequired;
-                added_compute += needs.vkNumComputeQueuesRequired;
-            }
-        }
-        graphics_queues_ += added_graphics;
-        compute_queues_ += added_compute;
-        wants->extra_queues = graphics_queues_ + compute_queues_;
-        // (Streamline keeps data on Vulkan objects: Vulkan 1.3's private data)
-        wants->features13.privateData = VK_TRUE;
-    }
-
-    void device_made(const DeviceMade& made) override
-    {
-        SlState& sl_state = streamline();
-        if (!sl_state.initialised || !sl_state.nvidia) {
-            return;
-        }
-        if (made.extra_queues < graphics_queues_ + compute_queues_) {
-            sl_state.problem = "the device has too few queues for Streamline";
-            return;
-        }
-        sl::VulkanInfo info{};
-        info.device = made.device;
-        info.instance = made.instance;
-        info.physicalDevice = made.physical;
-        info.graphicsQueueFamily = made.family;
-        info.graphicsQueueIndex = 1; // (after the context's own queue)
-        info.computeQueueFamily = made.family;
-        info.computeQueueIndex = 1 + graphics_queues_;
-        if (sl_state.functions.vulkan_info(info) != sl::Result::eOk) {
-            sl_state.problem = "slSetVulkanInfo failed";
-            return;
-        }
-        sl_state.device_set = true;
-        route_through_streamline(made.device);
-        sl::AdapterInfo adapter{};
-        adapter.vkPhysicalDevice = made.physical;
-        const SlFunctions& calls = sl_state.functions;
-        sl_state.dlss = calls.supported != nullptr && calls.supported(sl::kFeatureDLSS, adapter) == sl::Result::eOk;
-        sl_state.ray_reconstruction =
-            calls.supported != nullptr && calls.supported(sl::kFeatureDLSS_RR, adapter) == sl::Result::eOk;
-        void* options = nullptr;
-        if (sl_state.dlss && sl_state.functions.feature_function(sl::kFeatureDLSS, "slDLSSSetOptions", options) ==
-                                 sl::Result::eOk) {
-            sl_state.functions.dlss_options = same_address<PFun_slDLSSSetOptions*>(options);
-        }
-        options = nullptr;
-        if (sl_state.ray_reconstruction &&
-            sl_state.functions.feature_function(sl::kFeatureDLSS_RR, "slDLSSDSetOptions", options) == sl::Result::eOk) {
-            sl_state.functions.dlssd_options = same_address<PFun_slDLSSDSetOptions*>(options);
-        }
-        sl::FeatureVersion version{};
-        if (sl_state.functions.version != nullptr &&
-            sl_state.functions.version(upscaler_wants_streamline() ? sl::kFeatureDLSS : sl::kFeatureDLSS_G, version) ==
-                sl::Result::eOk) {
-            sl_state.version = "Streamline " + version.versionSL.toStr() + ", NGX " + version.versionNGX.toStr();
-        }
-        if (upscaler_wants_streamline()) {
-            get_log("vulkan: upscaler: Streamline ready on the device (DLSS %s, Ray Reconstruction %s%s%s)",
-                    sl_state.dlss ? "supported" : "not supported",
-                    sl_state.ray_reconstruction ? "supported" : "not supported", sl_state.version.empty() ? "" : "; ",
-                    sl_state.version.c_str());
-        }
-        // (added by frame generation) DLSS-G, Reflex and PCL, where they were loaded (vulkan_framegen_dlss.cpp uses them)
-        streamline_latency_device_made(adapter);
-    }
-
     void before_destroy() override
     {
         SlState& sl_state = streamline();
+        if (set_up_.valid()) { // (round FASTBOOT: its device set-up ended first - never taken)
+            sl_state = set_up_.get();
+        } else if (started_.valid() && !sl_state.initialised) { // (no device came of it)
+            sl_state = started_.get().state;
+        }
+        started_ = {};
         restore_routes();
         if (sl_state.initialised) {
             sl_state.functions.shutdown();
@@ -408,20 +474,53 @@ private:
     Routes driver_;
     bool routed_ = false;
 
-    template <typename Features> static void or_flags(const Features& from, Features* into)
+    // Streamline's start waited for: its state and what it asks used from here on (nothing known from before).
+    void take_start()
     {
-        using Bytes = std::array<std::byte, sizeof(Features)>;
-        const auto source = std::bit_cast<Bytes>(from);
-        auto target = std::bit_cast<Bytes>(*into);
-        const std::size_t first = offsetof(Features, pNext) + sizeof(void*);
-        for (std::size_t at = first; at < target.size(); ++at) {
-            core::at(target, at) |= core::at(source, at);
-        }
-        *into = std::bit_cast<Features>(target);
+        const Started& started = started_.get();
+        SlState& sl_state = streamline();
+        const bool nvidia = sl_state.nvidia;
+        sl_state = started.state;
+        sl_state.nvidia = nvidia;
+        needs_ = started.needs;
+        known_ = false;
     }
 
-    uint32_t graphics_queues_ = 0;
-    uint32_t compute_queues_ = 0;
+    // (on its thread; needs_, instance_given_, file_, device_id_, asked_ and started_ stay as they are until it is done) Streamline's
+    // start waited for, what it asks compared with what the instance and device were made with, then its device set-up.
+    SlState finish_set_up(const sl::VulkanInfo& info, VkPhysicalDevice physical) const
+    {
+        const Started& started = started_.get();
+        SlState state = started.state;
+        state.nvidia = true;
+        if (!state.initialised) {
+            return state;
+        }
+        StreamlineNeeds given = needs_;
+        given.instance_extensions = instance_given_;
+        const bool same = given.cover(started.needs);
+        if (!known_ || !same) {
+            write_streamline_needs(file_, started.needs, device_id_);
+        }
+        if (!same) {
+            state.problem = "Streamline asks for more of the device than it was made with - DLSS from the next start";
+            get_log("vulkan: upscaler: %s", state.problem.c_str());
+            return state;
+        }
+        set_up_device(&state, info, physical, asked_.dlss, asked_.reflex);
+        return state;
+    }
+
+    Asked asked_;
+    std::shared_future<Started> started_;
+    std::future<SlState> set_up_;
+    StreamlineNeedsFile file_;
+    std::vector<std::string> instance_given_;
+    StreamlineNeeds needs_;            // what the instance and device are made with
+    StreamlineNeedsDevice known_for_;  // the device the kept needs were for
+    StreamlineNeedsDevice device_id_;  // this one
+    bool known_ = false;               // needs_ are the last run's (Streamline still starting)
+    VkDevice device_ = VK_NULL_HANDLE;
 };
 
 StreamlineAdditions& additions()
@@ -727,6 +826,8 @@ void end_streamline_frame()
 
 ContextAdditions* dlss_context_additions() { return &additions(); }
 
+bool dlss_device_pending() { return additions().device_set_up_pending(); }
+
 bool ray_reconstruction_ready() { return streamline().ray_reconstruction; }
 
 std::unique_ptr<UpscaleProvider> make_dlss_provider(Backend& /*state*/, Extent /*output*/, bool ray_reconstruction,
@@ -756,6 +857,8 @@ std::unique_ptr<UpscaleProvider> make_dlss_provider(Backend& /*state*/, Extent /
 #else
 
 ContextAdditions* dlss_context_additions() { return nullptr; }
+
+bool dlss_device_pending() { return false; }
 
 bool ray_reconstruction_ready() { return false; }
 

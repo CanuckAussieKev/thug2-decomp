@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,7 @@ constexpr int kSymbolNewBitsMask = 0xF8;
 struct ParamStructState {
     int struct_copy_peak_{kStructCopyPeakStart};
     bool use_permanent_strings_{};
+    std::unordered_map<uint32_t, char*> permanent_string_index_; // (round FASTBOOT: the table's strings by checksum)
     int struct_copy_count_{};
     SymbolTableEntry** name_table_{};
     SymbolTableEntry* iterator_entry_{};
@@ -523,10 +525,11 @@ char* create_permanent_string(const char* string)
     const int length = static_cast<int>(std::strlen(string));
     const uint32_t checksum = checksums::generate_crc_from_buffer(string, length);
     const std::span<PermanentString> table(script_state().permanent_string_table(), script_state().permanent_string_capacity());
-    for (uint32_t i = 0; i < script_state().permanent_string_count(); ++i) {
-        if (core::at(table, i).checksum == checksum) {
-            return core::at(table, i).string;
-        }
+    // NOT ORIGINAL - (round FASTBOOT) the table's strings found by an index. Original behaviour: the table looked through
+    // from its start for every string - the same answer (a checksum is in it once), but quadratic: 0.3 s of the start-up.
+    std::unordered_map<uint32_t, char*>& index = param_struct_state().permanent_string_index_;
+    if (const auto found = index.find(checksum); found != index.end()) {
+        return found->second;
     }
     // (the strings' block: the copy where the last one ended)
     const std::span<char> strings(script_state().permanent_strings_start(), script_state().permanent_strings_size());
@@ -537,6 +540,7 @@ char* create_permanent_string(const char* string)
     script_state().set_permanent_strings_next(strings.subspan(static_cast<size_t>(copy.data() - strings.data()) + copy.size()).data());
     core::at(table, script_state().permanent_string_count()) = {.checksum = checksum, .string = copy.data()};
     ++script_state().permanent_string_count();
+    index.emplace(checksum, copy.data());
     return copy.data();
 }
 
@@ -568,6 +572,7 @@ void begin_permanent_strings() { use_permanent_strings() = true; }
 void end_permanent_strings()
 {
     use_permanent_strings() = false;
+    param_struct_state().permanent_string_index_.clear();
     if (script_state().permanent_string_table()) {
         memory::free_malloc(script_state().permanent_string_table());
         script_state().permanent_string_table() = nullptr;

@@ -554,7 +554,7 @@ public:
     [[nodiscard]] rt::TexelAlpha texture_alpha(GpuTexture* texture) const override; // (round PT-B)
     void update_mesh(rt::MeshId mesh, const rt::Geometry& geometry) override;
     void begin_frame(const rt::FrameRecord& record) override;
-    void settle(const rt::FrameRecord& record) override;
+    void new_world() override;
     void prepare_frame() override;
     rt::ProbeResult probe(const rt::ProbeRequest& ray) override;
     std::string describe_light(const std::array<float, 3>& point) override;
@@ -2545,38 +2545,22 @@ void VulkanRayTracing::begin_frame(const rt::FrameRecord& record)
     begin_scene_frame(state, made, record);
 }
 
-// (added by the first frame) A new world's builds run and its structures compacted now: the frame's work finished
-// (the builds, the compacted sizes asked for), then the frame's scene built again - which collects the sizes, copies
-// each BLAS into its smaller structure and builds the TLAS over the new addresses - until no size is waited for (a
-// level with more static meshes than kCompactionQueries asks in turns). At most kSettleRounds rounds.
-void VulkanRayTracing::settle(const rt::FrameRecord& record)
+// (added by the first frame) A new world's structures: the frame's scene, recorded before this, builds every one of them
+// and the TLAS over them ahead of whatever traces them, on the device - so the first frame has them. (round FASTBOOT) Until
+// then the builds were waited for here, and again for each turn of compactions: 0.2 s of a level's first frame with the
+// game's thread idle. Now they run on the device while the game's thread goes on with the frame, and they are compacted as
+// any frame's new structures are (collect_compactions), in the frames after it.
+void VulkanRayTracing::new_world()
 {
-    constexpr int kSettleRounds = 8;
     Backend& state = backend();
     const std::scoped_lock lock(state.mutex);
-    Scene& made = scene();
+    const Scene& made = scene();
     if (!made.installed || !state.draws_made || !made.any_built) {
         return;
     }
     // (another world: what the temporal effects remember is of the last one - a camera held at the same place would
     // find it again; every history starts again, seeded in this frame - vulkan_rt_history.h)
     restart_temporal_state_locked(state);
-    const auto waiting = [&made] {
-        return made.compactions_wanted > 0 || std::ranges::any_of(made.meshes, [](const auto& entry) {
-                   return entry.second.query_serial != kNoQuery;
-               });
-    };
-    for (int round = 0; round < kSettleRounds && waiting(); ++round) {
-        if (!finish_work(state)) {
-            return;
-        }
-        begin_scene_frame(state, made, record);
-    }
-    if (!finish_work(state)) {
-        return;
-    }
-    count_bytes(made);
-    log_scene(made, true);
 }
 
 // (added by the first frame) The sky model's table and the sun's light made for the frame's sun before any view is

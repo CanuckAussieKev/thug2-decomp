@@ -122,4 +122,12 @@ bool automation_screen_up(const std::string& name);
 // For the status file: "<state> <screen>/<selected item> over the <anchor>" ("" when off).
 std::string automation_status();
 
+// (round FASTBOOT) The files of its display and mono faces (as its atlas takes them) - for the start-up's animation
+// (platform/boot_splash.h), up before it draws anything.
+struct FaceFiles {
+    std::string display;
+    std::string mono;
+};
+[[nodiscard]] FaceFiles face_files();
+
 } // namespace frontend::new_frontend

@@ -328,17 +328,17 @@ bool place_from_clip(const char* clip, gfx::ViewCam* camera)
 
 } // namespace
 
-void show_first_view()
+bool show_first_view()
 {
     uint32_t load = 0;
     script::Struct* level = first_view_level(&load);
     if (level == nullptr) {
-        return;
+        return false;
     }
     const char* asked = frontend::begin_level::get_requested();
     if ((asked != nullptr && asked[0] != '\0') || sys::editor_mode::on() || shared_game()) {
         get_log("first view: none - %s", sys::editor_mode::on() ? "the editor mode" : "a level asked for");
-        return;
+        return false;
     }
     const char* clip = nullptr;
     const char* scene = nullptr;
@@ -347,7 +347,7 @@ void show_first_view()
     level->fetch_text("level", &scene, 0);
     level->fetch_text("sky", &sky, 0);
     if (scene == nullptr) {
-        return;
+        return false;
     }
     startup_timeline::mark("the first view: its level's scenes load -", scene);
     const auto began = std::chrono::steady_clock::now();
@@ -357,7 +357,7 @@ void show_first_view()
     }
     if (!render::resident_scenes::reactivate(scene)) {
         get_log("first view: the scene %s not loaded - none", scene);
-        return;
+        return false;
     }
     FirstView& view = first_view();
     view.camera = std::make_unique<gfx::ViewCam>();
@@ -365,7 +365,7 @@ void show_first_view()
     const bool saved_camera = frontend::menu_camera::place_first_view(clip, view.camera.get());
     if (!saved_camera && !place_from_clip(clip, view.camera.get())) {
         view.camera.reset();
-        return; // (its scenes stay in the list: the level's change keeps them as the first view's)
+        return false; // (its scenes stay in the list: the level's change keeps them as the first view's)
     }
     view.level = load;
     render::choose_camera(0, view.camera.get());
@@ -395,6 +395,7 @@ void show_first_view()
             scene, saved_camera ? "the saved menu camera (in place of " : "", clip,
             saved_camera ? ")" : "'s first frame", loaded_ms, frames, ms);
     startup_timeline::mark("the first view shown and kept - the start-up goes on behind it");
+    return true;
 }
 
 } // namespace ported_career::resident_front_end

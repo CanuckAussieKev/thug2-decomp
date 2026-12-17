@@ -32,6 +32,7 @@
 #include "engine/sound/sfx.h"
 #include "engine/pad_input/device.h"
 #include "engine/sys/mlp.h"
+#include "platform/boot_splash.h"
 #include "platform/sdl_events.h"
 #include "engine/audio/audio_device.h"
 #include "platform/run_log.h"
@@ -389,6 +390,7 @@ std::string movie_path(const std::string& path, bool ported)
 
 void play_movie_file(const char* name)
 {
+    boot_splash::finish(); // (NOT ORIGINAL - round FASTBOOT: the start-up's animation gives way to the intro movies)
     if (!media::movie().use_sound_output(audio::get_sound_device())) {
         debug::printf("Bink can't use DSound\n"); // "Bink can't use DSound\n"
     }

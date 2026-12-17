@@ -1994,6 +1994,7 @@ Opened open_device(const Options& options, SDL_Window* window, const render::vul
         return Opened::kNoDevice;
     }
     context.mark_ready();
+    render::vulkan::finish_streamline_set_up(); // (round FASTBOOT: DLSS from the first frame)
     text::print("device: %s\n", context.adapter().description.data());
     return Opened::kYes;
 }

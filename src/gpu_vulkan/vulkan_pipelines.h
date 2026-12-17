@@ -228,6 +228,7 @@ private:
     // from bits the generator does not read -, a ray query only where there are ray queries)
     [[nodiscard]] bool makeable(const PipelineKey& key) const;
     void queue_locked(const PipelineKey& key);
+    void queue_scene(uint32_t scene); // (a level's recorded keys handed to the workers)
     void start_workers();
     void stop_workers();
     void work();
@@ -265,6 +266,8 @@ private:
     std::vector<std::jthread> workers_;
     bool stopping_ = false;
     std::unordered_map<SceneKey, uint32_t, SceneKeyHash> keys_; // (round HITCH) the recorded keys, each with its last run
+    uint32_t first_scene_ = 0;      // (round FASTBOOT) the first level this run drew ...
+    uint32_t last_first_scene_ = 0; // ... and the last run's: its pipelines are begun as soon as the device is there
     uint32_t scene_ = 0;
     std::unordered_map<VertexKey, VkShaderModule, VertexKeyHash> vertex_modules_;
     std::unordered_map<FragmentKey, VkShaderModule, FragmentKeyHash> fragment_modules_;

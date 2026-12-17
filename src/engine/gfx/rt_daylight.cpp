@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <mutex>
 #include <numbers>
 #include <string>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_sky.h"
 
@@ -780,6 +782,14 @@ AbsoluteLight absolute_light_at(double elevation)
             static_cast<float>((core::at(low.sky, ch) * (1.0 - fraction)) + (core::at(high.sky, ch) * fraction));
     }
     return out;
+}
+
+void begin_absolute_light()
+{
+    static core::NoDestroy<std::future<void>> ahead; // (never waited for at the exit)
+    if (!ahead.get().valid()) {
+        ahead.get() = std::async(std::launch::async, [] { static_cast<void>(absolute_light_at(0.0)); });
+    }
 }
 
 float direct_share_now(const DayLight& day, bool own_sun, double own_elevation)

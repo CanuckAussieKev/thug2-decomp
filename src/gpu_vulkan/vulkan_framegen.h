@@ -87,8 +87,11 @@ public:
 // The device's additions for FSR's frame generation (its present and image-acquire queues), where it may run.
 void frame_generation_device_wants(VkPhysicalDevice physical, ContextAdditions::DeviceWants* wants);
 void frame_generation_device_made(const ContextAdditions::DeviceMade& made);
-// Before the device's first swapchain (create_device): the provider chosen - FSR's takes the swapchain over.
+// Before the device's first swapchain (create_device): the provider chosen - FSR's takes the swapchain over. (round
+// FASTBOOT) While Streamline's device set-up is on its own thread (dlss_device_pending) a provider that may be DLSS-G
+// waits: chosen when Streamline is taken (frame_generation_streamline_taken, before the swapchain is made again).
 void prepare_frame_generation(Backend& state);
+void frame_generation_streamline_taken(Backend& state);
 // The frame's markers and Reflex's wait (GpuContext::latency_marker).
 void frame_generation_marker(Backend& state, GpuContext::LatencyMarker marker);
 // The upscaler's frame done (record_upscale; its images hold the depth and motion): whether this frame's history is to be

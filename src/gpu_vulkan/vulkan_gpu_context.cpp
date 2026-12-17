@@ -348,6 +348,21 @@ void configure(const Choices& choices)
     set_upscalers_ready(choices.upscalers, choices.dlss);
 }
 
+bool finish_streamline_set_up()
+{
+    Backend& state = backend();
+    const std::scoped_lock lock(state.mutex);
+    if (!state.device_made || !dlss_device_pending()) {
+        return false;
+    }
+    finish_work(state);
+    if (!state.context.switch_to_additions(true)) {
+        return false;
+    }
+    streamline_taken(state);
+    return true;
+}
+
 void set_context_options(const ContextOptions& options, SDL_Window* window)
 {
     Backend& state = backend();

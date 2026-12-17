@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/parallel_for.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/mesh_formats.h"
 #include "engine/gfx/mesh_records.h"
@@ -50,9 +51,47 @@ float chroma_of(const texel::Image& image)
     return rt::paint_texture_chroma(texels);
 }
 
-// A first texture's colour of its own (rt::paint_texture_chroma) - the one drawn, read once a texture; false: unreadable.
-bool texture_chroma(const MaterialRef* material, std::unordered_map<const void*, std::pair<bool, float>>* cache,
-                    float* out, uint32_t* checksum)
+// Every first texture's colour of its own (rt::paint_texture_chroma) - the one drawn, read once a texture (false: it
+// can't be read). (round FASTBOOT) The textures read in turn, their colours worked out over the worker threads: a level's
+// textures are a fifth of a second of it.
+using TextureChromas = std::unordered_map<const void*, std::pair<bool, float>>;
+
+TextureChromas texture_chromas(std::span<const ReadLevelMesh> meshes)
+{
+    constexpr std::size_t kAtOnce = 64; // (textures held decoded at a time)
+    TextureChromas chromas;
+    std::vector<std::pair<std::pair<bool, float>*, texel::Image>> decoded;
+    const auto work_out = [&decoded] {
+        core::parallel_for(decoded.size(), [&decoded](std::size_t at) {
+            auto& [chroma, image] = core::at(decoded, at);
+            *chroma = {true, chroma_of(image)};
+        });
+        decoded.clear();
+    };
+    for (const ReadLevelMesh& one : meshes) {
+        const TextureImage* texture = core::at(one.mesh->material()->textures(), 0);
+        if (texture == nullptr || texture->texture == nullptr) {
+            continue;
+        }
+        const auto [at, made] = chromas.try_emplace(texture->texture, false, 0.0F);
+        if (!made) {
+            continue;
+        }
+        texel::Image image;
+        rt_record::decode_first_level(texture->texture, &image);
+        if (!image.empty()) {
+            decoded.emplace_back(&at->second, std::move(image)); // (a map's entries stay where they are)
+        }
+        if (decoded.size() == kAtOnce) {
+            work_out();
+        }
+    }
+    work_out();
+    return chromas;
+}
+
+// A material's first texture's, from them; false: unreadable.
+bool texture_chroma(const MaterialRef* material, const TextureChromas& chromas, float* out, uint32_t* checksum)
 {
     const TextureImage* texture = core::at(material->textures(), 0);
     if (texture == nullptr || texture->texture == nullptr) {
@@ -61,16 +100,9 @@ bool texture_chroma(const MaterialRef* material, std::unordered_map<const void*,
         return true;
     }
     *checksum = texture->checksum;
-    const auto [at, made] = cache->try_emplace(texture->texture, false, 0.0F);
-    if (made) {
-        texel::Image image;
-        rt_record::decode_first_level(texture->texture, &image);
-        if (!image.empty()) {
-            at->second = {true, chroma_of(image)};
-        }
-    }
-    *out = at->second.second;
-    return at->second.first;
+    const auto& [known, chroma] = chromas.at(texture->texture);
+    *out = chroma;
+    return known;
 }
 
 } // namespace
@@ -98,7 +130,6 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
     read.reserve(meshes.size());
     std::vector<rt::PaintMesh> inputs;
     inputs.reserve(meshes.size());
-    std::unordered_map<const void*, std::pair<bool, float>> textures;
     std::size_t own_read = 0;
     for (const LevelMesh& level : meshes) {
         const MeshRef* mesh = level.mesh;
@@ -125,9 +156,10 @@ void decide(std::span<const LevelMesh> meshes, const rt::LightFile* file,
         own_read += own > 0 ? 1U : 0U;
         read.push_back(std::move(one));
     }
+    const TextureChromas textures = texture_chromas(read);
     for (ReadLevelMesh& one : read) {
         float chroma = 0.0F;
-        const bool known = texture_chroma(one.mesh->material(), &textures, &chroma, &one.texture);
+        const bool known = texture_chroma(one.mesh->material(), textures, &chroma, &one.texture);
         const uint32_t blend = core::at(one.mesh->material()->blend_modes(), 0) & static_cast<uint32_t>(kBlendModeMask);
         inputs.push_back({.positions = one.read.positions,
                           .colours = one.read.colours,

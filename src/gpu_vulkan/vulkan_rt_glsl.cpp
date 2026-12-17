@@ -155,16 +155,16 @@ std::atomic<SpirvStore*>& spirv_store()
 
 // The store's key: FNV-1a over a tag of this compiler and the stage, then the text (never the same as a fixed-function
 // module's - Pipelines::spirv_module hashes the text alone, for SPIR-V 1.0).
-uint64_t store_key(RtShaderStage stage, std::string_view source)
+uint64_t store_key(std::string_view compiler, uint8_t stage, std::string_view source)
 {
     constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
     constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
     uint64_t hash = kFnvOffset;
     const auto add = [&hash](uint8_t byte) { hash = (hash ^ byte) * kFnvPrime; };
-    for (const char ch : std::string_view("rt_glsl:")) {
+    for (const char ch : compiler) {
         add(static_cast<uint8_t>(ch));
     }
-    add(static_cast<uint8_t>(stage));
+    add(stage);
     for (const char ch : source) {
         add(static_cast<uint8_t>(ch));
     }
@@ -187,25 +187,45 @@ void clear_spirv_store(SpirvStore* store)
     spirv_store().compare_exchange_strong(expected, nullptr);
 }
 
-CompiledShader compile_rt_glsl(RtShaderStage stage, std::string_view source)
+namespace {
+
+// A module from the store, else made by `compile` and kept in it.
+template <typename Compile>
+CompiledShader kept_or_compiled(std::string_view compiler, uint8_t stage, std::string_view source, const Compile& compile)
 {
     SpirvStore* store = spirv_store().load();
     if (store == nullptr) {
-        return compile_rt_glsl_uncached(stage, source);
+        return compile();
     }
-    const uint64_t key = store_key(stage, source);
+    const uint64_t key = store_key(compiler, stage, source);
     if (const std::shared_ptr<const std::vector<uint32_t>> kept = store->kept_spirv(key); kept && !kept->empty()) {
         CompiledShader result;
         result.spirv = *kept;
-        spirv_micromaps_declared(&result.spirv, micromaps_declared()); // (as this device traverses them - round OM)
         result.ok = true;
         return result;
     }
-    CompiledShader result = compile_rt_glsl_uncached(stage, source);
+    CompiledShader result = compile();
     if (result.ok) {
         store->keep_spirv(key, result.spirv);
     }
     return result;
+}
+
+} // namespace
+
+CompiledShader compile_rt_glsl(RtShaderStage stage, std::string_view source)
+{
+    CompiledShader result = kept_or_compiled("rt_glsl:", static_cast<uint8_t>(stage), source,
+                                             [&] { return compile_rt_glsl_uncached(stage, source); });
+    if (result.ok) {
+        spirv_micromaps_declared(&result.spirv, micromaps_declared()); // (as this device traverses them - round OM)
+    }
+    return result;
+}
+
+CompiledShader compile_glsl_kept(ShaderStage stage, std::string_view source)
+{
+    return kept_or_compiled("glsl:", static_cast<uint8_t>(stage), source, [&] { return compile_glsl(stage, source); });
 }
 
 CompiledShader compile_rt_glsl_uncached(RtShaderStage stage, std::string_view source)

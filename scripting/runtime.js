@@ -156,10 +156,12 @@ globalThis.qb = (() => {
         counts.set(type, (counts.get(type) ?? 0) + 1);
     }
     const hex = n => (n >>> 0).toString(16).padStart(8, '0');
-    // A number for a definition that no symbol has (the game's TypeScript bodies and script values name it).
+    // A number for a definition that no symbol has (the game's TypeScript bodies and script values name it). Spread over
+    // the 32 bits, each once: numbers in a row share one bucket of QuickJS's Map (its hash drops a double's low bits), and
+    // every definition looked through all those before it.
     function freshId() {
         let n;
-        do n = (0xc0de0000 + inlineCount++) >>> 0;
+        do n = Math.imul(inlineCount++, 0x9e3779b1) >>> 0;
         while (scripts.has(n) || symbols.has(n) || (game && game.symbol(n) !== undefined));
         return n;
     }

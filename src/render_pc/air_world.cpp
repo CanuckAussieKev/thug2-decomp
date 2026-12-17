@@ -37,7 +37,7 @@ constexpr std::array<Known, 3> kKnown{
 
 struct Build {
     uint64_t sectors = 0;
-    std::future<std::shared_ptr<const air::Volume>> volume;
+    std::shared_future<std::shared_ptr<const air::Volume>> volume;
     std::chrono::steady_clock::time_point started;
     std::size_t faces = 0;
     air::Report report;
@@ -46,6 +46,7 @@ struct Build {
 struct State {
     uint64_t sectors = 0;
     bool keyed = false;
+    Coming last; // (round FASTBOOT) the last build begun
     std::unique_ptr<Build> building;
     std::vector<std::unique_ptr<Build>> outdated; // (builds overtaken by another level: kept until they finish)
 };
@@ -103,7 +104,9 @@ void start(State& own)
     build->volume = std::async(std::launch::async, [raw, faces = std::move(faces)]() {
         return std::shared_ptr<const air::Volume>(
             std::make_shared<air::Volume>(air::Volume::build(faces, &raw->report)));
-    });
+    }).share();
+    ++own.last.build;
+    own.last.volume = build->volume;
     own.building = std::move(build);
 }
 
@@ -114,11 +117,7 @@ bool ready(const Build& build)
 
 } // namespace
 
-bool settled()
-{
-    const State& own = state();
-    return own.keyed && own.building == nullptr;
-}
+Coming coming() { return state().last; }
 
 void step(uint64_t sectors)
 {

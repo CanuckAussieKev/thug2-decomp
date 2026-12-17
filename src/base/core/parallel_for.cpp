@@ -137,7 +137,16 @@ void parallel_for(std::size_t count, const std::function<void(std::size_t)>& wor
         work(0);
         return;
     }
+    // (one job at a time: a second caller meanwhile - another thread, or a piece of the job itself - does its own)
+    static std::atomic<bool> running{false};
+    if (running.exchange(true)) {
+        for (std::size_t i = 0; i < count; ++i) {
+            work(i);
+        }
+        return;
+    }
     pool().run(count, work);
+    running.store(false);
 }
 
 std::size_t parallel_threads() { return pool().threads(); }

@@ -71,6 +71,15 @@ public:
         uint32_t present_queues = 0;
     };
     virtual void device_made(const DeviceMade& made) { (void)made; }
+    // NOT ORIGINAL - (round FASTBOOT) a library whose own set-up on the device goes on after device_made, on a thread of
+    // its own (Streamline's slSetVulkanInfo: NGX's start, ~1.1 s), while the context draws without it. device_set_up:
+    // the set-up has ended and was not yet taken (asked at a frame's end; never waits). take_device_set_up: its results
+    // made the library's live state, on the drawing thread, between frames (the swapchain destroyed, nothing in
+    // flight) - true when its swapchain calls are routed through it from now on (the context makes the swapchain, and the
+    // surface where create_surface makes one, again). device_set_up_pending: begun and not yet taken.
+    [[nodiscard]] virtual bool device_set_up() const { return false; }
+    [[nodiscard]] virtual bool device_set_up_pending() const { return false; }
+    virtual bool take_device_set_up() { return false; }
     // Before the device is destroyed (idle).
     virtual void before_destroy() {}
 };
@@ -209,6 +218,13 @@ public:
     bool make_swapchain() { return create_swapchain(); }
     // The swapchain made again at the surface's current size (the device idle first).
     bool remake() { return remake_swapchain(); }
+    // NOT ORIGINAL - (round FASTBOOT) a library's device set-up begun at the device's creation (ContextAdditions::
+    // device_set_up) ended: additions_ready says so (never waits); switch_to_additions takes it - the swapchain destroyed
+    // (the work in flight done first by the caller), the library's routes and surface taken, the swapchain left stale
+    // (made again, through the library, before the next frame). `wait`: the set-up waited for when it is still running.
+    // True when it switched.
+    [[nodiscard]] bool additions_ready() const { return additions_ != nullptr && additions_->device_set_up(); }
+    bool switch_to_additions(bool wait);
     // Releases everything, the device idle first. Harmless when nothing was made.
     void destroy();
 

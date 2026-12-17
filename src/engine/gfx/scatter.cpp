@@ -832,7 +832,7 @@ bool is_hard(Surface surface)
 class Maker {
 public:
     Maker(const Input& input, Scatter* out)
-        : seed_(input.seed), out_(out), air_(input.air), world_(input.faces, input.rails)
+        : seed_(input.seed), out_(out), air_source_(input.air), world_(input.faces, input.rails)
     {
     }
 
@@ -905,6 +905,7 @@ public:
 
     void clutter()
     {
+        air_ = air_source_ ? air_source_() : nullptr;
         const float density = out_->clutter_density;
         for (std::size_t index = 0; index < world_.size(); ++index) {
             const FaceInfo& info = world_.info(index);
@@ -1182,7 +1183,8 @@ private:
 
     uint32_t seed_ = 0;
     Scatter* out_;
-    std::shared_ptr<const air::Volume> air_;
+    std::function<std::shared_ptr<const air::Volume>()> air_source_;
+    std::shared_ptr<const air::Volume> air_; // (from it, once the clutter is laid)
     World world_;
     std::vector<Placed> placed_;
     std::size_t decal_vertices_ = 0;

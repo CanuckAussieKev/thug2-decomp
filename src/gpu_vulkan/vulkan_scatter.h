@@ -85,14 +85,6 @@ struct ScatterDraw {
 // A decal vertex's weight (the vertex shader's twin, without the snow and the rain's reach): its opacity - the same at
 // every distance.
 [[nodiscard]] float decal_weight(const scatter::DecalVertex& vertex);
-// The decals' atlas's mip `level` (1 the first below it) from its first level (RGBA8 rows, `width` x `height`): each
-// texel the alpha-weighted mean of the 2^level square under it (rgb the mean of rgb x alpha over the mean alpha; alpha
-// its mean), made from the first level so the rounding is a level's own - the mark the pass multiplies in
-// (mix(1, rgb, alpha)) averaged as the light it takes away. A cell's texels never mix with another's (cells are
-// kDecalTile, a power of two).
-[[nodiscard]] std::vector<uint8_t> decal_atlas_mip(std::span<const uint8_t> texels, uint32_t width, uint32_t height,
-                                                   uint32_t level);
-
 // The passes over the bound colour and depth targets for a view (the listeners' work; also the check's). The caller
 // holds the lock. False (nothing recorded): off, nothing to draw, the targets can't be used, the pass can't be made
 // (logged once).

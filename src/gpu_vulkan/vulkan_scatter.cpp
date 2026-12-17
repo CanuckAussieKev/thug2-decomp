@@ -782,44 +782,6 @@ float decal_weight(const scatter::DecalVertex& vertex)
     return static_cast<float>((vertex.packed >> kOpacityShift) & kByte) / static_cast<float>(kByte);
 }
 
-std::vector<uint8_t> decal_atlas_mip(std::span<const uint8_t> texels, uint32_t width, uint32_t height, uint32_t level)
-{
-    constexpr std::size_t kAlpha = 3;
-    const uint32_t step = 1U << level;
-    const uint32_t down_w = std::max(1U, width >> level);
-    const uint32_t down_h = std::max(1U, height >> level);
-    std::vector<uint8_t> out(static_cast<std::size_t>(down_w) * down_h * kTexel);
-    for (uint32_t row = 0; row < down_h; ++row) {
-        for (uint32_t column = 0; column < down_w; ++column) {
-            std::array<uint64_t, 3> weighted{}; // rgb x alpha
-            uint64_t alpha = 0;
-            uint64_t count = 0;
-            for (uint32_t dy = 0; dy < step; ++dy) {
-                for (uint32_t dx = 0; dx < step; ++dx) {
-                    const uint32_t sx = std::min((column * step) + dx, width - 1);
-                    const uint32_t sy = std::min((row * step) + dy, height - 1);
-                    const std::size_t at = ((static_cast<std::size_t>(sy) * width) + sx) * kTexel;
-                    const uint64_t a = core::at(texels, at + kAlpha);
-                    alpha += a;
-                    ++count;
-                    for (std::size_t channel = 0; channel < 3; ++channel) {
-                        core::at(weighted, channel) += core::at(texels, at + channel) * a;
-                    }
-                }
-            }
-            const std::size_t at = ((static_cast<std::size_t>(row) * down_w) + column) * kTexel;
-            for (std::size_t channel = 0; channel < 3; ++channel) {
-                // (no alpha at all: the mark takes nothing - its colour is the untouched 1)
-                core::at(out, at + channel) =
-                    alpha == 0 ? static_cast<uint8_t>(kByte)
-                               : static_cast<uint8_t>((core::at(weighted, channel) + (alpha / 2)) / alpha);
-            }
-            core::at(out, at + kAlpha) = static_cast<uint8_t>((alpha + (count / 2)) / count);
-        }
-    }
-    return out;
-}
-
 namespace {
 
 using Vec3 = std::array<float, 3>;
@@ -1357,7 +1319,7 @@ bool ensure_atlas(Backend& state)
     if (own.atlas.image != VK_NULL_HANDLE) {
         return true;
     }
-    const auto levels = static_cast<uint32_t>(std::bit_width(scatter::kDecalTile));
+    const uint32_t levels = scatter::kAtlasLevels;
     const ImageRequest request{.format = VK_FORMAT_R8G8B8A8_UNORM,
                                .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
                                .extent = {.width = scatter::kAtlasWidth, .height = scatter::kAtlasHeight},
@@ -1370,11 +1332,11 @@ bool ensure_atlas(Backend& state)
     }
     std::vector<uint8_t> all;
     std::vector<VkBufferImageCopy> regions;
-    const std::vector<uint8_t> first = scatter::take_decal_atlas(); // (round QUITNET: painted ahead)
-    std::vector<uint8_t> level = first;
+    const std::vector<std::vector<uint8_t>> made = scatter::take_decal_atlas(); // (painted ahead, its mips too)
     uint32_t width = scatter::kAtlasWidth;
     uint32_t height = scatter::kAtlasHeight;
     for (uint32_t index = 0; index < levels; ++index) {
+        const std::vector<uint8_t>& level = core::at(made, index);
         regions.push_back({.bufferOffset = all.size(),
                            .bufferRowLength = 0,
                            .bufferImageHeight = 0,
@@ -1385,11 +1347,8 @@ bool ensure_atlas(Backend& state)
                            .imageOffset = {.x = 0, .y = 0, .z = 0},
                            .imageExtent = {.width = width, .height = height, .depth = 1}});
         all.insert(all.end(), level.begin(), level.end());
-        if (index + 1 < levels) {
-            level = decal_atlas_mip(first, scatter::kAtlasWidth, scatter::kAtlasHeight, index + 1);
-            width = std::max(1U, width / 2);
-            height = std::max(1U, height / 2);
-        }
+        width = std::max(1U, width / 2);
+        height = std::max(1U, height / 2);
     }
     const std::optional<RingSpan> staged = state.staging.copy(all, kTexel);
     if (!staged) {

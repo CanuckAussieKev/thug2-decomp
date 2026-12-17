@@ -268,10 +268,10 @@ public:
     }
 
     // (added by the first frame) passed on as they are
-    void settle(const rt::FrameRecord& record) override
+    void new_world() override
     {
         if (inner_ != nullptr) {
-            inner_->settle(record);
+            inner_->new_world();
         }
     }
     void prepare_frame() override

@@ -62,6 +62,13 @@ struct Choices {
 };
 void configure(const Choices& choices);
 
+// NOT ORIGINAL - (round FASTBOOT) Streamline's device set-up (NGX's start) goes on on a thread of its own after the
+// device is made; the game draws its first frames without it and switches over between two frames once it is done
+// (vulkan_context.h switch_to_additions). This waits for it and switches now - for a program that needs DLSS, DLSS-G or
+// Reflex from its first frame (the check programs). The swapchain is made again before the next frame. False when
+// nothing was pending.
+bool finish_streamline_set_up();
+
 // NOT ORIGINAL - (round LIVELOOK) [Graphics] ray_tracing put to use, before the device is made and while the game runs:
 // on, ray tracing is installed on a device made with it (its structures, its passes, render::rt::ray_tracing() set);
 // off, all of it is released - the structures and the passes' images freed, ray_tracing() null - and every part of the

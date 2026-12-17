@@ -423,11 +423,14 @@ UpscaleProvider* ensure_provider(Backend& state, Extent output)
     } else if (own.provider_tried) {
         return nullptr;
     }
-    own.provider_tried = true;
-    own.provider_output = output;
     const UpscaleSettings& settings = own.settings;
     const bool nvidia = state.adapter.vendor_id == kVendorNvidia;
     const bool try_dlss = settings.upscaler == Upscaler::kDlss || (settings.upscaler == Upscaler::kAuto && nvidia);
+    if (try_dlss && dlss_device_pending()) {
+        return nullptr; // (round FASTBOOT: Streamline's device set-up still on its thread - drawn without one until then)
+    }
+    own.provider_tried = true;
+    own.provider_output = output;
     // (round DENOISE: denoiser=ours - our own denoiser, DLSS Super Resolution alone)
     const bool reconstruct = settings.ray_reconstruction && settings.denoiser != Denoiser::kOurs;
     std::string why;
@@ -920,6 +923,13 @@ public:
     {
         return dlss_ && dlss_context_additions()->create_surface(instance, window, surface);
     }
+    // (round FASTBOOT) Streamline's device set-up on its own thread (vulkan_context.h)
+    [[nodiscard]] bool device_set_up() const override { return dlss_ && dlss_context_additions()->device_set_up(); }
+    [[nodiscard]] bool device_set_up_pending() const override
+    {
+        return dlss_ && dlss_context_additions()->device_set_up_pending();
+    }
+    bool take_device_set_up() override { return dlss_ && dlss_context_additions()->take_device_set_up(); }
     void before_destroy() override
     {
         if (dlss_) {
@@ -1055,6 +1065,15 @@ void set_upscalers_ready(bool ready, bool dlss)
 }
 
 bool dlss_ready_locked() { return upscale().dlss_ready; }
+
+void streamline_taken(Backend& state)
+{
+    UpscaleState& own = upscale();
+    if (!own.provider) {
+        own.provider_tried = false; // (chosen at the next view: DLSS now where it may run)
+    }
+    frame_generation_streamline_taken(state);
+}
 
 void release_unused_upscaler(Backend& state)
 {

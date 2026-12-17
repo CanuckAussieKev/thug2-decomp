@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1138,6 +1139,16 @@ uint64_t owner_key(uint32_t file_checksum, bool temporary)
     return temporary ? kTemporaryOwners + file_checksum : file_checksum;
 }
 
+// (round FASTBOOT) The owners (owner_key) a module was run for since they were last let go of: those the runtime may
+// hold anything of (what loadingAs gave them). An unload of a file none of whose loads ran a module has nothing to let
+// go of - no call into the runtime and no garbage collection (the game unloads every boot script before loading it: a
+// collection each, over a heap growing with them, was 0.7 s of the start-up).
+std::unordered_set<uint64_t>& owners_given()
+{
+    static std::unordered_set<uint64_t> owners;
+    return owners;
+}
+
 // The TypeScript scripts' declarations: each definition's (by the number its kTsBody names) - its file's .json
 // "triggers" entry, kept as text and read when asked (a level's hundreds of them read once, at its load, by the gap
 // list) - and whom it belongs to (let go of with its file: forget_file).
@@ -1304,6 +1315,7 @@ bool run_module(const char* filename, bool temporary, const std::string& source,
     bool cached = false;
     // (what it defines belongs to its file: let go of when the file is unloaded - on_qb_unloaded)
     std::array<JSValue, 1> owner{owner_value(e.context, checksums::hash_from_text(filename), temporary)};
+    owners_given().insert(owner_key(checksums::hash_from_text(filename), temporary));
     JS_FreeValue(e.context, call_qb("loadingAs", owner));
     bool loaded = evaluate_module(source, relative, cache, cached, error);
     std::array<JSValue, 1> nobody{JS_NULL};
@@ -1744,16 +1756,24 @@ void forget_file(uint32_t file_checksum, bool temporary_only)
     if (!is_on()) {
         return;
     }
+    bool forgot = false;
     for (const bool temporary : {true, false}) {
         if (temporary || !temporary_only) {
+            const uint64_t key = owner_key(file_checksum, temporary);
+            trigger_data().forget(key);
+            if (owners_given().erase(key) == 0) {
+                continue; // (round FASTBOOT: no module ran for it - the runtime holds nothing of it)
+            }
             std::array<JSValue, 1> owner{owner_value(engine().context, file_checksum, temporary)};
             JS_FreeValue(engine().context, call_qb("forget", owner));
-            trigger_data().forget(owner_key(file_checksum, temporary));
+            forgot = true;
         }
     }
     // (a module's functions and its scope refer to each other: only the cycle collector frees them - a level's module
     // holds megabytes, and the script check loads level after level)
-    JS_RunGC(engine().runtime);
+    if (forgot) {
+        JS_RunGC(engine().runtime);
+    }
 }
 
 void set_interrupt_budget(uint32_t budget) { interrupt_budget() = budget == 0 ? kInterruptBudget : budget; }

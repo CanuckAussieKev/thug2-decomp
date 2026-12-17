@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <mutex>
 #include <numbers>
 #include <thread>
@@ -390,23 +391,31 @@ double cloud_cover(const std::array<double, 4>& weather, double coverage)
 
 namespace {
 std::vector<double> column_depths_at(double amount);
-// (round L) each tenth's amount: the bisection on the model's own clouded share (cloud_clouded_share)
+// (round L) a tenth's amount: the bisection on the model's own clouded share (cloud_clouded_share)
+double amount_of_tenth(std::size_t tenth)
+{
+    const double wanted = static_cast<double>(tenth) / static_cast<double>(kCloudTenths - 1);
+    double low = 0.0;
+    double high = 1.0;
+    constexpr int kSteps = 40;
+    for (int step = 0; step < kSteps; ++step) {
+        const double middle = 0.5 * (low + high);
+        (cloud_clouded_share(middle) < wanted ? low : high) = middle;
+    }
+    return 0.5 * (low + high);
+}
+// (round FASTBOOT) Every tenth's, each on a thread of its own: one after another they were the first sky's wait.
 const std::array<double, kCloudTenths>& tenth_amounts()
 {
     static const std::array<double, kCloudTenths> made = [] {
         std::array<double, kCloudTenths> out{};
-        const double last = static_cast<double>(kCloudTenths - 1);
         out.back() = 1.0;
+        std::array<std::future<double>, kCloudTenths> working;
         for (std::size_t t = 1; t + 1 < kCloudTenths; ++t) {
-            const double wanted = static_cast<double>(t) / last;
-            double low = core::at(out, t - 1);
-            double high = 1.0;
-            constexpr int kSteps = 40;
-            for (int step = 0; step < kSteps; ++step) {
-                const double middle = 0.5 * (low + high);
-                (cloud_clouded_share(middle) < wanted ? low : high) = middle;
-            }
-            core::at(out, t) = 0.5 * (low + high);
+            core::at(working, t) = std::async(std::launch::async, &amount_of_tenth, t);
+        }
+        for (std::size_t t = 1; t + 1 < kCloudTenths; ++t) {
+            core::at(out, t) = core::at(working, t).get();
         }
         return out;
     }();
