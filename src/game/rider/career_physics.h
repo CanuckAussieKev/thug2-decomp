@@ -427,6 +427,10 @@ enum class EngineDifference : uint8_t {
     // 24-bit roundings left vel.z one float step off, which TurnToFaceVelocity and two landings carried into the facing
     // and the wall bounce at 2139 (an acos of a dot product near -1) turned into 3.5% more turn.
     kFrictionInDoubles,
+    // Sparks end when the skater isn't grinding, unless the script that turned them on said RailNotRequired: the engine's
+    // rule at the end of each skater update, as the grind scripts only turn them on (THPS3.exe 0x004A9060, THPS4.exe
+    // 0x004CA03C) - THUG2's engine has none, its own scripts turn them off (Rider::end_sparks_off_the_rail).
+    kSparksEndOffTheRail,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

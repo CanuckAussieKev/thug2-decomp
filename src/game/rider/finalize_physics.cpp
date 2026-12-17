@@ -13,6 +13,7 @@
 #include "game/skate/career_engine_particles.h"
 #include "engine/objects/entity.h"
 #include "game/rider/vehicle_sound.h"
+#include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/skater_state.h"
 #include "game/rider/skater_sound.h"
@@ -117,6 +118,7 @@ void RiderPhysicsCommit::tick_frame()
 
     // NOT ORIGINAL (round T3PARTICLES): the skater particles a career's game made in its engine, moved on a frame after
     // the physics as THPS3's skater update did (0x004A9060) - nothing without them (game/skate/career_engine_particles.h)
+    core::down_cast<Rider>(entity())->end_sparks_off_the_rail(state->cur_phase() == skater::core_fields::kRail);
     career_particles::skater_frame(entity());
 }
 

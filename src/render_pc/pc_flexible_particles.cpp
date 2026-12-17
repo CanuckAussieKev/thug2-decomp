@@ -203,6 +203,22 @@ uint32_t get_colour(const EmitterInstance& system, uint32_t from, uint32_t to, f
     return colour;
 }
 
+// NOT ORIGINAL - the colour of an untextured particle of a system its scripts place (a ported career's THPS4 systems):
+// its alpha twice as much. SetColor keeps half of a colour's alpha (1.0 is 128), for a shader that doubles it: THPS4.exe
+// doubled every material's (0x0044121B: the alpha operation MODULATE2X, texture or none); THUG2's untextured shader
+// (kPixelShader95c) takes the vertex's as it is, and its particles of that kind are half as solid.
+uint32_t untextured_colour(const EmitterInstance& system, uint32_t colour)
+{
+    if (!system.placed_by_scripts()) {
+        return colour;
+    }
+    constexpr uint32_t kAlphaShift = 24;
+    constexpr uint32_t kRgbMask = 0x00FFFFFF;
+    constexpr uint32_t kAlphaMost = 0xFF;
+    const uint32_t alpha = std::min((colour >> kAlphaShift) * 2, kAlphaMost);
+    return (colour & kRgbMask) | (alpha << kAlphaShift);
+}
+
 // A PC class's destructor: its material destroyed and freed (then the engine class's destructor runs).
 void free_material(SimpleMaterial* material)
 {
@@ -532,7 +548,7 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
                 const ColourSpan span = colour_span(*this, life);
                 core::Cursor<const uint32_t> from(span.from);
                 core::Cursor<const uint32_t> to(span.to);
-                uint32_t previous_colour = get_colour(*this, *from++, *to++, span.t);
+                uint32_t previous_colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
 
                 // The head end's edge points.
                 double n0w = static_cast<double>(core::at(normal, 0)) * w;
@@ -549,7 +565,7 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
                      static_cast<float>(core::at(p0, 2) - (width * static_cast<double>(static_cast<float>(n2w))))}};
 
                 for (int k = 1; k < segments(); ++k) {
-                    const uint32_t colour = get_colour(*this, *from++, *to++, span.t);
+                    const uint32_t colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
                     if (k > 1) {
                         place_of(this, (max_particles() * k) + index, p1);
                         get_across(p0, p1, row0_z, row1_z, row2_z, false, normal);
@@ -786,7 +802,7 @@ void PcGlowParticles::render()
             const ColourSpan span = colour_span(*this, life);
             std::array<uint32_t, 3> colours{};
             for (int k = 0; k < 3; ++k) {
-                core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
             }
             const double w = glow_width();
 
@@ -919,7 +935,7 @@ void PcLineParticles::render()
             const ColourSpan span = colour_span(*this, life);
             std::array<uint32_t, 2> colours{};
             for (int k = 0; k < 2; ++k) {
-                core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
             }
             vertex[0] = {.x = core::at(p0, 0), .y = core::at(p0, 1), .z = core::at(p0, 2), .colour = core::at(colours, 0)};
             vertex[1] = {.x = core::at(p1, 0), .y = core::at(p1, 1), .z = core::at(p1, 2), .colour = core::at(colours, 1)};
@@ -988,7 +1004,7 @@ void PcTriangleParticles::render()
                 vertex[k] = {.x = core::at(place, 0),
                              .y = core::at(place, 1),
                              .z = core::at(place, 2),
-                             .colour = get_colour(*this, span.from[k], span.to[k], span.t)};
+                             .colour = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t))};
             }
             vertex += kTriangleSteps;
             ++triangles;
@@ -1106,7 +1122,8 @@ void PcRibbonParticles::render()
             const ColourSpan span = colour_span(*this, life);
             std::array<uint32_t, 2> colours{};
             for (int k = 0; k < 2; ++k) {
-                core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                const uint32_t colour = get_colour(*this, span.from[k], span.to[k], span.t);
+                core::at(colours, k) = textured ? colour : untextured_colour(*this, colour);
             }
             static constexpr std::array<std::array<float, 2>, 4> kUv = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
             for (int k = 0; k < 4; ++k) {
@@ -1247,7 +1264,7 @@ void PcRibbonTrailParticles::render()
                                        static_cast<float>(static_cast<double>(core::at(p0, 1)) - f1),
                                        static_cast<float>(static_cast<double>(core::at(p0, 2)) - f2)}};
             for (int k = 1; k < steps(); ++k) {
-                const uint32_t colour = get_colour(*this, *from++, *to++, span.t);
+                const uint32_t colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
                 if (k > 1) {
                     place_of(this, (max_particles() * k) + index, p1);
                     const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
@@ -1709,7 +1726,7 @@ void PcSmoothRibbonParticles::render()
                 const ColourSpan span = colour_span(*this, life);
                 std::array<uint32_t, 4> colours{};
                 for (int k = 0; k < 4; ++k) {
-                    core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                    core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
                 }
                 // Two quads along the middle: to the plus side and to the minus side.
                 vertex[0] = {.x = core::at(head_copy, 0),
@@ -1832,7 +1849,7 @@ void PcSmoothStarParticles::render()
                 const ColourSpan span = colour_span(*this, life);
                 std::array<uint32_t, 3> colours{};
                 for (int k = 0; k < 3; ++k) {
-                    core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                    core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
                 }
                 const double w = star_extent();
                 // The outer point at angle 0 (the previous one for the first segment).
@@ -2028,7 +2045,7 @@ void PcStarParticles::render()
                 const ColourSpan span = colour_span(*this, life);
                 std::array<uint32_t, 3> colours{};
                 for (int k = 0; k < 3; ++k) {
-                    core::at(colours, k) = get_colour(*this, span.from[k], span.to[k], span.t);
+                    core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
                 }
                 const double w = star_extent();
                 // The outer point at angle 0 (the previous one for the first segment).
@@ -2190,6 +2207,11 @@ void PcGlowRibbonTrailParticles::render()
     const std::array<float, 3> about = placed_by_scripts()
                                            ? std::array<float, 3>{{at_point().x, at_point().y, at_point().z}}
                                            : std::array<float, 3>{};
+    // NOT ORIGINAL - and its colours: THUG2 never uses this type, and its draw of it never worked - the way through the
+    // life, 0 to 1, goes into a sum in 4096ths (0x004BFB75), so a particle keeps its first colour, and the blending is
+    // turned off for the draw (0x004C08B0). THPS4.exe's (0x00451420) takes 0 to 1 and blends: those systems are drawn so.
+    const bool as_thps4 = placed_by_scripts();
+    const double whole = as_thps4 ? kFixedPointScale : 1.0;
     const auto read_point = [&about](const core::Cursor<const float>& at, std::array<float, 3>& out) {
         for (int k = 0; k < 3; ++k) {
             core::at(out, k) = at[k] + core::at(about, k);
@@ -2253,7 +2275,7 @@ void PcGlowRibbonTrailParticles::render()
                     from = core::Cursor<const uint32_t>(mid_colour());
                 }
             }
-            uint32_t previous_colour = fine_colour(from[3], to[3], blend);
+            uint32_t previous_colour = untextured_colour(*this, fine_colour(from[3], to[3], blend * whole));
             from += 4;
             to += 4;
             const double w = span();
@@ -2276,7 +2298,7 @@ void PcGlowRibbonTrailParticles::render()
                 core::at(previous_b, 2) = static_cast<float>(static_cast<double>(core::at(p0, 2)) - o2);
             }
             for (int k = 1; k < history_length(); ++k) {
-                const uint32_t colour = fine_colour(*from++, *to++, blend);
+                const uint32_t colour = untextured_colour(*this, fine_colour(*from++, *to++, blend * whole));
                 if (k > 1) {
                     const core::Cursor<const float> next(position_array(), 3 * ((max_particles() * k) + index));
                     read_point(next, p1);
@@ -2344,7 +2366,7 @@ void PcGlowRibbonTrailParticles::render()
             }
             std::array<uint32_t, 3> glow{};
             for (int k = 0; k < 3; ++k) {
-                core::at(glow, k) = fine_colour(glow_from[k], glow_to[k], blend);
+                core::at(glow, k) = untextured_colour(*this, fine_colour(glow_from[k], glow_to[k], blend * whole));
             }
             std::array<float, 3> outer{};
             std::array<float, 3> inner{};
@@ -2409,7 +2431,9 @@ void PcGlowRibbonTrailParticles::render()
             remaining -= per_particle;
         }
     }
-    gpu().set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+    if (!as_thps4) {
+        gpu().set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+    }
     os_layer::unlock_dynamic_vertices(total_vertices, sizeof(TrailVertex));
     gpu().set_stream_source(0, buffer, 0, sizeof(TrailVertex));
     gpu().draw(GpuPrimitive::kTriangleList, first_vertex, total_triangles);
