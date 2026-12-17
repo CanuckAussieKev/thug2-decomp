@@ -30,6 +30,9 @@ void set_interrupt_budget(uint32_t budget);
 // `temporary_only`: only those its temporary loads defined - a temporary load undone (the script check), the file's
 // own load's kept: the symbols it put back still name them.
 void forget_file(uint32_t file_checksum, bool temporary_only = false);
+// What was let go of since the last call collected (the garbage collector run once, if anything was): called as a
+// frame's scripts begin.
+void collect_forgotten();
 // The script check: the next load of `filename` defined by the .ts at `ts_path` (a disk path) - in
 // place of the one the game would read: each version of a file checked (an archive's, the loose one).
 void read_version_next(const std::string& filename, const std::string& ts_path);

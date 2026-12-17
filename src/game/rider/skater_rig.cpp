@@ -13,6 +13,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/model_component.h"
 #include "engine/objects/skeleton_component.h"
+#include "engine/script/clips_ahead.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -44,13 +45,16 @@ bool load_wanted()
 {
     assets::ResourceRegistry* assets = assets::asset_manager();
     const uint32_t skeleton = wanted_skeleton();
-    if (assets == nullptr || assets->asset_exists(skeleton)) {
-        return assets != nullptr;
-    }
     uint32_t loader = 0;
     if (script::Struct* info = script::read_sub_struct(kSkaterAssetInfo)) {
         info->read_hash_value(kSkaterAssets, &loader, 0);
     }
+    // (round RESUMELIVE: its clips being brought in while the main menu is up - the skeleton in, some of them not)
+    const bool partly = script::clips_ahead::listed(loader);
+    if (assets == nullptr || (assets->asset_exists(skeleton) && !partly)) {
+        return assets != nullptr;
+    }
+    script::clips_ahead::take(loader);
     if (loader == 0U || !script::script_exists(loader)) {
         get_log("skater rig: ERROR - skeleton %s isn't loaded and skater_asset_info names no script that loads it (%s)",
                 name_of(skeleton), loader == 0U ? "none" : name_of(loader));

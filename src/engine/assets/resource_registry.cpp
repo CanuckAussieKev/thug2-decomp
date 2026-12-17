@@ -357,6 +357,21 @@ bool ResourceRegistry::load_anim(const char* name, uint32_t base, uint32_t offse
                                   nullptr) != nullptr;
 }
 
+bool ResourceRegistry::load_anim_read(const char* name, uint32_t checksum, std::string& bytes, bool ours)
+{
+    if (asset_exists(checksum)) {
+        return false;
+    }
+    set_anim_ours(checksum, ours);
+    if (read_resource_from_stream(checksums::Name{checksum}, ResourceKind::kAnimation, checksums::Name{0U}, bytes.data(),
+                                  static_cast<uint32_t>(bytes.size()), permanent_by_default_, true, nullptr,
+                                  nullptr) == nullptr) {
+        return false;
+    }
+    note_asset_file(checksum, name);
+    return true;
+}
+
 // 0x00407EC0
 bool ResourceRegistry::refresh_resource(uint32_t checksum, const char* name, int unused)
 {

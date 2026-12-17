@@ -100,6 +100,10 @@ bool cfunc_load_scene(script::Struct* params, script::Context /*context*/)
     params->fetch_text(kScene, &name, 1);
     // NOT ORIGINAL - (round RESIDENTFE) a scene kept from an earlier visit (resident_scenes.h): back in the list, nothing
     // loaded
+    // (round RESUMELIVE) a level change that stays in its place: the scene is there
+    if (name != nullptr && resident_scenes::stays_in_place() && resident_scenes::in_list(name)) {
+        return true;
+    }
     if (name == nullptr || !resident_scenes::reactivate(name)) {
         load_scene_with(name, is_dictionary, is_sky, is_net, with_super_sectors);
     }

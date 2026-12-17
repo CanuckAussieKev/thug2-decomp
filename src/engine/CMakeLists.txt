@@ -388,6 +388,7 @@ add_library(thug2_engine STATIC
     script/array_cfuncs.cpp
     script/cfuncs_lighting.cpp
     script/cfuncs_scene.cpp
+    script/clips_ahead.cpp
     gfx/lens_flare.cpp
     objects/walk_lerp.cpp
     script/cfuncs_render.cpp

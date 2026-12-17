@@ -501,6 +501,7 @@ Run run_once(uint32_t name, Struct* args, const Job& job)
     for (int frame = 0; frame < s.settings.frames; ++frame) {
         s.frame = static_cast<uint32_t>(frame);
         frame_clock::note_refresh();
+        ts::collect_forgotten();
         ++ts::frame_clock();
         one_per_frame_released() = false;
         script->skip_wait(); // (a wait's time skipped: later waits and code are reached within the frame budget)

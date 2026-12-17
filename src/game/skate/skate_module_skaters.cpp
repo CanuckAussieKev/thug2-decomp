@@ -69,6 +69,7 @@
 #include "engine/gfx/flexible_particle_manager.h"
 #include "engine/gfx/model_appearance.h"
 #include "engine/gfx/particle_sets.h"
+#include "engine/gfx/resident_scenes.h"
 #include "engine/gfx/viewport.h"
 #include "engine/objects/particle_component.h"
 #include "game/rider/core_physics.h"
@@ -528,6 +529,26 @@ namespace modules {
 
 // --- the level's session --------------------------------------------------------------------------------------------
 
+namespace {
+
+// (tidy_up of a level change that stays in its place) The objects the level's nodes made: their object's id is their
+// node's name.
+bool is_node_object(objects::Entity* object) { return object != nullptr && commands::node_parsed(object->ident()); }
+void hold_node_object(objects::Entity* object, void* /*data*/)
+{
+    if (is_node_object(object)) {
+        object->object_flags() |= 2U;
+    }
+}
+void let_go_of_node_object(objects::Entity* object, void* /*data*/)
+{
+    if (is_node_object(object)) {
+        object->object_flags() &= ~2U;
+    }
+}
+
+} // namespace
+
 // 0x005666A0
 void Skate::tidy_up()
 {
@@ -546,6 +567,12 @@ void Skate::tidy_up()
         skater->reset_components();
         skater->conceal_skater();
     }
+    // NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place (engine/gfx/resident_scenes.h): the
+    // objects of its nodes live on, with the scripts that run on them
+    const bool in_place = render::resident_scenes::stays_in_place();
+    if (in_place) {
+        entity_hub_handle()->for_each(&hold_node_object, nullptr);
+    }
     movies_->clear_movies();
     object_movies_->stop_all();
     object_movies_->clear_movies();
@@ -563,6 +590,11 @@ void Skate::tidy_up()
         skater->show_skater();
     }
     online::online_hub()->clear_crown();
+    if (in_place) {
+        script::kill_child_scripts_but_those_of(&is_node_object);
+        entity_hub_handle()->for_each(&let_go_of_node_object, nullptr);
+        return;
+    }
     script::kill_all_child_scripts();
     objects::trick_spot_hub()->remove_all_clusters();
     static_cast<render::FlexibleParticleManager*>(render::flexible_particle_manager())->destroy_non_persistent();
@@ -1065,6 +1097,9 @@ void Skate::front_end_tick(tasks::Task<Skate>* task)
     Skate* skate = task->content();
     online::Hub* net = online::online_hub();
     skate->run_frame_logic();
+    if (skate->level_launched_) { // NOT ORIGINAL (round RESUMELIVE)
+        ported_career::resident_front_end::tick_frame(skate->level_);
+    }
     if (net->get_on_server() && (skate->count_riders() != 0)) {
         skate->test_rider_contacts();
     }

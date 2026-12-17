@@ -35,9 +35,22 @@ globalThis.qbTs = (() => {
 
     // What a value in script code is. QB values (objects of values.js) are told from the object literals written
     // in a script by membership here; every helper result is registered.
-    const known = new WeakSet(); // a QB value
-    const pending = new WeakSet(); // an operator's result: still an expression (materialised where it's used)
-    const literalVector = new WeakSet(); // vec(...) written in the script (AddParameter's near-zero angles rule)
+    // (marked on the value itself, under keys no script can write: a set of them costs several times the mark, and
+    // every value's end a look in each set)
+    class Marks {
+        constructor(what) {
+            this.key = Symbol(what);
+        }
+        add(x) {
+            x[this.key] = true;
+        }
+        has(x) {
+            return typeof x === "object" && x !== null && x[this.key] === true;
+        }
+    }
+    const known = new Marks("a QB value");
+    const pending = new Marks("pending"); // an operator's result: still an expression (materialised where it's used)
+    const literalVector = new Marks("literal vector"); // vec(...) written in the script (AddParameter's near-zero angles rule)
     // p.x: a parameter read, done by what uses it - a value copy as an argument or a value, an expression read in an
     // operator, the name it holds for a command or an object - when the statement uses it (so no read is done twice).
     class ParamRead {
@@ -59,7 +72,10 @@ globalThis.qbTs = (() => {
     // The running script: its parameter list and checksum. A script's wrapper sets it around every resume of its
     // body, so interleaved tasks and nested calls each see their own.
     let frame = null;
-    const site = (offset = 0) => ({ source: frame?.source ?? "<qb>", script: frame?.script ?? 0, offset });
+    const site = (offset = 0) => {
+        if (offset === 0 && frame) return (frame.site ??= { source: frame.source, script: frame.script, offset: 0 });
+        return { source: frame?.source ?? "<qb>", script: frame?.script ?? 0, offset };
+    };
     const ctx = () => globalThis.qb.context(site());
 
     function scalarNumber(n) {
@@ -91,7 +107,7 @@ globalThis.qbTs = (() => {
             const type = types.includes(2) && types.every((t) => t === 1 || t === 2) ? 2 : (types[0] ?? 0);
             return v.array(type, items, ctx());
         }
-        if (typeof x === "object") return v.structure(fields([x]), ctx());
+        if (typeof x === "object") return v.structureOf(fields([x]), ctx());
         throw Error(`Not a QB value: ${typeof x}`);
     }
     // An operand inside an expression: parameters are read as expressions (names standing for globals resolved).
@@ -191,7 +207,10 @@ globalThis.qbTs = (() => {
                 if (assigned !== undefined) {
                     const n = checksum(key);
                     v.append(target, [[n, assigned]], ctx());
-                    globalThis.qb.touched?.(n, target.findLast((f) => f[0] === n)?.[1] ?? assigned);
+                    // (added last, as append adds; copied there: the list's own)
+                    const last = target.at(-1);
+                    const field = last?.[0] === n ? last : target.findLast((f) => f[0] === n);
+                    globalThis.qb.touched?.(n, field?.[1] ?? assigned);
                 }
                 return true;
             },
@@ -259,19 +278,35 @@ globalThis.qbTs = (() => {
         return fields([x]);
     }
 
-    const cmd = new Proxy(
-        {},
-        {
-            get(_, key) {
-                if (typeof key !== "string") return undefined;
-                const hash = checksum(key);
-                return function* (...args) {
-                    const p = frame.p;
-                    return yield* globalThis.qb.call(hash, fields(args), p, site());
-                };
-            },
-        },
-    );
+    // An object whose property `key` is make(key): made at its first read, its own from then on.
+    const remembering = (make) => {
+        const made = Object.create(
+            new Proxy(
+                {},
+                {
+                    get(_, key) {
+                        if (typeof key !== "string") return undefined;
+                        const x = make(key);
+                        Object.defineProperty(made, key, { value: x });
+                        return x;
+                    },
+                },
+            ),
+        );
+        return made;
+    };
+    const { requests, request } = globalThis.qb;
+    const cmd = remembering((key) => {
+        const hash = checksum(key);
+        if (requests)
+            return function* (...args) {
+                return yield request(hash, fields(args), site());
+            };
+        return function* (...args) {
+            const p = frame.p;
+            return yield* globalThis.qb.call(hash, fields(args), p, site());
+        };
+    });
     // A name as read_name reads it: N.x itself; p.x / all(p) the name the parameter holds (0: none).
     function nameOf(named) {
         // (expression):Command, written on(() => expression): its result must be a name
@@ -324,7 +359,7 @@ globalThis.qbTs = (() => {
                 },
             },
         );
-    const N = new Proxy({}, { get: (_, key) => (typeof key === "string" ? mark({ type: 13, bits: checksum(key) }) : undefined) });
+    const N = remembering((key) => mark({ type: 13, bits: checksum(key) }));
     // G.x: global x's value - or, when x is a C function, its result called with no arguments, there and then;
     // fn.x(...args) calls it with arguments. (A C function in an expression: its outputs are dropped, its result 0 / 1.)
     const G = new Proxy(
@@ -429,7 +464,7 @@ globalThis.qbTs = (() => {
         // A statement of the check's translation about to run (TypeScript coverage).
         reach: (place) => globalThis.__qbGame?.reach?.(frame?.script ?? 0, place),
         is,
-        s: (...items) => mark(v.structure(fields(items), ctx())),
+        s: (...items) => mark(v.structureOf(fields(items), ctx())),
         at: binary(0x05),
         eq: binary(0x07),
         dot: binary(0x08),

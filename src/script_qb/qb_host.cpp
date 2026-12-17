@@ -46,7 +46,14 @@ public:
     // --- the spawned scripts ---
     void tick_child_scripts() override { qb::tick_child_scripts(); }
     void kill_all_child_scripts() override { qb::kill_all_child_scripts(); }
+    void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object)) override
+    {
+        qb::kill_child_scripts_but_those_of(stays);
+    }
     void kill_spawned_script(Script* script) override { qb::kill_spawned_script(script); }
+    Script* begin_script(uint32_t name, Struct* params) override { return qb::begin_script(name, params); }
+    bool step_script(Script* script) override { return qb::step_script(script); }
+    void end_script(Script* script) override { qb::end_script(script); }
     void pause_spawned_scripts(bool pause) override { qb::pause_spawned_scripts(pause); }
     void resume_child_script(Script* script) override { qb::resume_child_script(script); }
     uint32_t get_spawn_id(Script* script) override { return qb::get_spawn_id(script); }

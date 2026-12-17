@@ -2,6 +2,8 @@
 
 #include "engine/objects/path_manager.h"
 
+#include "engine/gfx/resident_scenes.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -293,6 +295,10 @@ void PathManager::carve(PathPoolSizes pool_sizes)
 // 0x00469A80
 bool cfunc_allocate_path_man_memory(script::Struct* params, script::Context /*context*/)
 {
+    // NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place: its objects are on their paths
+    if (render::resident_scenes::stays_in_place()) {
+        return true;
+    }
     PathManager* manager = PathManager::sole();
     int groups = kGroupCount;
     params->fetch_int_value(kMaxLinks, &groups, 0);

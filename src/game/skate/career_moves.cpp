@@ -16,6 +16,7 @@
 #include "engine/assets/resource_registry.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/script/clips_ahead.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
 #include "engine/script/load.h"
@@ -220,6 +221,10 @@ void load_trick_anims(script::Struct* entry)
     uint32_t script_name = 0;
     if (entry == nullptr || !entry->read_hash_value(kTrickAnims, &script_name, 0) || script_name == 0U ||
         loaded.get().contains(script_name)) {
+        return;
+    }
+    if (script::clips_ahead::take(script_name)) { // (round RESUMELIVE: brought in while the main menu was up)
+        loaded.get().insert(script_name);
         return;
     }
     if (!script::script_exists(script_name)) {

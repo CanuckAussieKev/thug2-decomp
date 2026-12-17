@@ -95,6 +95,15 @@ isn't unpacked, or `ts_scripts=0` in one that is, stops the game with what to do
 `--restore`) - a log line, a message box (none with `[features] automation=1`) and exit code 1 - where it would
 otherwise load no scripts at all and crash.
 
+**What a value costs there.** Outside the game the values layer (`scripting/values.js`) counts its work and checks every
+value it is given; in the game (`__qbGame.find` there) it does not: values never change in place, so a number, name or
+string is passed on as it is, and only containers are copied. A structure or array the game hands to a script is an
+object with `held` set whose members are made when they are first read (`ts_bridge.cpp`, the `QbContainer` class: a
+copy of its own, or a global as it is now); a parameter list's `put` and `find` run natively; a command call is a request
+yielded to the game, without a generator of its own. An unloaded file's functions are only freed by the garbage
+collector, which looks at everything there is: it runs once, as the next frame's scripts begin
+(`ts::collect_forgotten`), not once per file. The script check (docs/script-check.md) compares what comes out.
+
 **Unpacked** (`node tools/qbjs/unpack_game.ts --game <folder>`): the game with no archive and no `.qb`. The tool moves every archive in `Data\pre` (`.prx`, the French and German `.prf` / `.prd` and their
 patches `.ppf` / `.ppd`) and every `.qb` (Data's, the data overlay's, the ported levels' overlays) to
 `<game>\thug2-decomp-backup` at the same paths, writes each `.qb` as a `.ts` (and its globals as a `.json` beside it)

@@ -204,10 +204,17 @@ void tick_child_scripts();
 // 0x004753C0: delete the spawned scripts that aren't kScriptFlagNotSessionSpecific (deferred to the end of
 // tick_child_scripts if called during it).
 void kill_all_child_scripts();
+// NOT ORIGINAL (round RESUMELIVE) - the same, but for the scripts that run on an object `stays` keeps. Never called from
+// a script the walk is running: at once.
+void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object));
 // 0x00475420: spawn `name` (a C function is just called, with a temporary script; returns null).
 Script* spawn_script(uint32_t name, Struct* params, const SpawnSetup& setup);
 // 0x004756C0: delete `script` if it's spawned.
 void kill_spawned_script(Script* script);
+// NOT ORIGINAL (round RESUMELIVE) - a script its caller runs, an Update at a time (script::begin_script).
+Script* begin_script(uint32_t name, Struct* params);
+bool step_script(Script* script);
+void end_script(Script* script);
 // 0x00475790: run `name` to the end now (a C function / member function is just called); `name_string` isn't used.
 // With `replicate_flag` in a network game, the other players are told (0x00473350).
 void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool replicate_flag,

@@ -10,11 +10,14 @@
 #include <cstdint>
 #include <span>
 #include <array>
+#include <unordered_map>
+#include <utility>
 
 #include "engine/memory/arena_alloc.h"
 #include "engine/gfx/engine_geom.h"
 #include "engine/assets/resource_registry.h"
 #include "base/core/checksums.h"
+#include "base/core/no_destroy.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -46,6 +49,7 @@
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/engine_scene_list.h"
 #include "engine/gfx/light_manager.h"
+#include "engine/gfx/resident_scenes.h"
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/sector.h"
 #include "game/skate/skate_module.h"
@@ -442,7 +446,7 @@ bool kill_from_node_name(uint32_t name, script::Script* script)
         struct {
             uint32_t id;
             objects::Entity* object;
-        } data = {.id = name, .object = script->entity().get_pull()};
+        } data = {.id = name, .object = script != nullptr ? script->entity().get_pull() : nullptr};
         static_cast<objects::ObjectHubBase*>(objects::object_hub_slot().get())
             ->for_each(&destroy_object_with_id, &data);
         return true;
@@ -571,6 +575,127 @@ void set_up_level_geometry(script::Struct* node, uint32_t index, uint32_t& objec
 
 } // namespace
 
+namespace {
+
+// NOT ORIGINAL (round RESUMELIVE) - the nodes of the level's array as the last ParseNodeArray set them up, by name.
+struct ParsedNodes {
+    std::unordered_map<uint32_t, bool> skipped; // whether the game mode left the node out (skips_node)
+    bool own = false; // the array as its file has it: no node added or changed since it was loaded
+};
+ParsedNodes& parsed_nodes()
+{
+    static core::NoDestroy<ParsedNodes> instance;
+    return instance.get();
+}
+
+// ParseNodeArray's work for one node (its first loop's body): its class's set-up, its object made when it is made at the
+// start. `object_name`: kept from one node to the next (cfunc_parse_node_array).
+void parse_node(script::Struct* node, uint32_t i, uint32_t& object_name)
+{
+    uint32_t node_class = 0;
+    node->read_hash_value(kClass, &node_class, 0);
+    if (node_class == kClassRailNode) {
+        node->erase_module(kAngles);
+        node->erase_module(kRailRemove1);
+    } else if (node_class == kClassLevelObject) {
+        uint32_t name = 0;
+        node->read_hash_value(kName, &name, 0);
+        if (render::WorldCell* sector = find_sector(name)) {
+            change_live(sector, false);
+            uint32_t terrain = kDefaultTerrain;
+            node->read_hash_value(kSurfaceKindKey, &terrain, 0);
+            sector->set_light_group(terrain);
+        }
+    } else if (node_class == kClassLevelGeometry) {
+        set_up_level_geometry(node, i, object_name);
+    }
+    const bool skipped = skips_node(node);
+    parsed_nodes().skipped[level_nodes::get_node_name(node)] = skipped;
+    if (skipped) {
+        return;
+    }
+    if (node_class == kClassLevelGeometry) {
+        if (!park_editor_off()) {
+            return;
+        }
+    } else {
+        if (node_class == kClassProximNode) {
+            memory::push_mem_profile("Proximity Nodes");        // "Proximity Nodes"
+            const bool active = node->has_bare_flag(kCreatedAtStart); // (asked before the name, as in the original)
+            objects::nearby_zone_add_node(level_nodes::get_node_name(node), active);
+            memory::pop_mem_profile();
+        }
+        if (node_class == kClassEmitterObject) {
+            memory::push_mem_profile("Emitter Objects");        // "Emitter Objects"
+            const bool active = node->has_bare_flag(kCreatedAtStart); // (asked before the name, as in the original)
+            objects::emitter_add_node(level_nodes::get_node_name(node), active);
+            memory::pop_mem_profile();
+        }
+    }
+    if (node->has_bare_flag(kCreatedAtStart)) {
+        create_from_node(level_nodes::fetch_vertex(level_nodes::get_node_name(node), true));
+    }
+}
+
+// Whether a node of class `node_class` has an object of the node's name (the rest switch something of the level on and
+// off).
+bool has_object(uint32_t node_class)
+{
+    switch (node_class) {
+    case kClassPedestrian:
+    case kClass061a741e:
+    case kClassLevelObject:
+    case kClassVehicle:
+    case kClassGameObject:
+    case kClassParticleObject:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// ParseNodeArray of a level change that stays in its place: the array's nodes are set up and their objects live. What is
+// otherwise than at the level's start - an object a script made or killed, a piece of the level or a rail one switched -
+// is put as it is there; a node the last game mode left out and this one has is set up as ParseNodeArray does.
+void restore_nodes(script::Array* nodes)
+{
+    uint32_t object_name = 0;
+    int made = 0;
+    int gone = 0;
+    for (uint32_t i = 0; i < nodes->extent(); ++i) {
+        script::Struct* node = nodes->struct_at(i);
+        const uint32_t name = level_nodes::get_node_name(node);
+        const bool skipped = skips_node(node);
+        if (std::exchange(parsed_nodes().skipped[name], skipped) && !skipped) {
+            parse_node(node, i, object_name);
+            continue;
+        }
+        uint32_t node_class = 0;
+        node->read_hash_value(kClass, &node_class, 0);
+        const bool wanted = node->has_bare_flag(kCreatedAtStart) && !skipped;
+        if (has_object(node_class) && wanted == (objects::ObjectHubBase::look_up_entity(name) != nullptr)) {
+            continue;
+        }
+        if (wanted) {
+            made += create_from_node(node) && has_object(node_class) ? 1 : 0;
+        } else {
+            gone += kill_from_node_name(name, nullptr) && has_object(node_class) ? 1 : 0;
+        }
+    }
+    get_log("level nodes: the place kept - %u nodes set up already; %d objects made again, %d gone", nodes->extent(), made,
+            gone);
+}
+
+} // namespace
+
+bool node_parsed(uint32_t name) { return parsed_nodes().skipped.contains(name); }
+
+void note_node_array_loaded() { parsed_nodes().own = true; }
+
+void note_nodes_added() { parsed_nodes().own = false; }
+
+bool node_array_as_loaded() { return parsed_nodes().own && level_nodes::get_node_owner_nodes() != nullptr; }
+
 // 0x005A34E0: ParseNodeArray [no_cleanup]: the level's node array (the node manager's 0x0045C220) set up: unless
 // no_cleanup, the proxims, emitters, rails, trick object clusters and two more cleared and the rails made from the
 // array. Then each node by class: rail nodes lose angles and 0x7321A8D6; level objects' sectors are switched off and
@@ -584,6 +709,13 @@ bool cfunc_parse_node_array(script::Struct* params, script::Context /*context*/)
 {
     memory::push_mem_profile("ParseNodeArray"); // "ParseNodeArray"
     script::Array* nodes = level_nodes::get_node_owner_nodes();
+    // NOT ORIGINAL - (round RESUMELIVE) a level change that stays in its place: its nodes are set up
+    if (render::resident_scenes::stays_in_place()) {
+        restore_nodes(nodes);
+        memory::pop_mem_profile();
+        return true;
+    }
+    parsed_nodes().skipped.clear();
     objects::GrindRailHub* rails = rail_manager();
     if (!params || !params->has_bare_flag("no_cleanup")) { // "no_cleanup"
         objects::nearby_zone_startup();
@@ -600,48 +732,7 @@ bool cfunc_parse_node_array(script::Struct* params, script::Context /*context*/)
     // holds the last one read when a node has none)
     uint32_t object_name = 0;
     for (uint32_t i = 0; i < nodes->extent(); ++i) {
-        auto* node = nodes->struct_at(i);
-        uint32_t node_class = 0;
-        node->read_hash_value(kClass, &node_class, 0);
-        if (node_class == kClassRailNode) {
-            node->erase_module(kAngles);
-            node->erase_module(kRailRemove1);
-        } else if (node_class == kClassLevelObject) {
-            uint32_t name = 0;
-            node->read_hash_value(kName, &name, 0);
-            if (render::WorldCell* sector = find_sector(name)) {
-                change_live(sector, false);
-                uint32_t terrain = kDefaultTerrain;
-                node->read_hash_value(kSurfaceKindKey, &terrain, 0);
-                sector->set_light_group(terrain);
-            }
-        } else if (node_class == kClassLevelGeometry) {
-            set_up_level_geometry(node, i, object_name);
-        }
-        if (skips_node(node)) {
-            continue;
-        }
-        if (node_class == kClassLevelGeometry) {
-            if (!park_editor_off()) {
-                continue;
-            }
-        } else {
-            if (node_class == kClassProximNode) {
-                memory::push_mem_profile("Proximity Nodes");        // "Proximity Nodes"
-                const bool active = node->has_bare_flag(kCreatedAtStart); // (asked before the name, as in the original)
-                objects::nearby_zone_add_node(level_nodes::get_node_name(node), active);
-                memory::pop_mem_profile();
-            }
-            if (node_class == kClassEmitterObject) {
-                memory::push_mem_profile("Emitter Objects");        // "Emitter Objects"
-                const bool active = node->has_bare_flag(kCreatedAtStart); // (asked before the name, as in the original)
-                objects::emitter_add_node(level_nodes::get_node_name(node), active);
-                memory::pop_mem_profile();
-            }
-        }
-        if (node->has_bare_flag(kCreatedAtStart)) {
-            create_from_node(level_nodes::fetch_vertex(level_nodes::get_node_name(node), true));
-        }
+        parse_node(nodes->struct_at(i), i, object_name);
     }
     memory::pop_mem_profile();
     rails->remove_overlaps_if_not_park();

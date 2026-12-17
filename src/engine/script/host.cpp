@@ -37,6 +37,7 @@ void install_host(Host& runtime) { installed() = &runtime; }
 
 void tick_child_scripts() { host().tick_child_scripts(); }
 void kill_all_child_scripts() { host().kill_all_child_scripts(); }
+void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object)) { host().kill_child_scripts_but_those_of(stays); }
 Script* spawn_script(uint32_t name, Struct* params, const SpawnSetup& setup)
 {
     return host().spawn_script(name, params, setup);
@@ -47,6 +48,9 @@ Script* spawn_script(const char* name, Struct* params, const SpawnSetup& setup)
     return host().spawn_script(checksums::hash_from_text(name), params, setup);
 }
 void kill_spawned_script(Script* script) { host().kill_spawned_script(script); }
+Script* begin_script(uint32_t name, Struct* params) { return host().begin_script(name, params); }
+bool step_script(Script* script) { return host().step_script(script); }
+void end_script(Script* script) { host().end_script(script); }
 void launch_script(uint32_t name, Struct* params, objects::Entity* object, bool replicate_flag, const char* name_string)
 {
     host().launch_script(name, params, object, replicate_flag, name_string);

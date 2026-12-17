@@ -5,6 +5,11 @@
 // {type: 5 | 6, coordinates}, {type: 10, members}, {type: 12, elementType, elements}; a parameter list is an array of
 // [name, value]. Structure / array references (20 / 21) arrive as their copies (10 / 12). The kinds a value can't be
 // in a script (script bodies, functions) are a fault, never dropped.
+//
+// A structure or array crosses whole but not at once: the runtime gets an object that stands for it (Held, below), whose
+// members or elements are made when a script first reads them, one level at a time, and which crosses back as the copy
+// the game kept. A script that reads one field of a big table (a global's, or one passed down through its calls) costs
+// that field, not the table.
 
 #include "script_qb/ts_bridge.h"
 #include "script_qb/script_check.h"
@@ -21,6 +26,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <optional>
 #include <ratio>
 #include <span>
 #include <string>
@@ -86,6 +92,15 @@ struct Engine {
     JSValue qb = JS_UNDEFINED; // globalThis.qb
     uint32_t budget = 0;
     uint32_t next_level = 0;
+    // The property names the conversions use, and the class of the containers the game holds (Held) with its prototypes
+    // (a copy's, a global's).
+    struct Keys {
+        JSAtom type{}, bits{}, bytes{}, coordinates{}, members{}, elements{}, element_type{}, target{}, length{};
+    };
+    Keys keys;
+    JSClassID held_class = 0;
+    JSValue held_copy = JS_UNDEFINED;
+    JSValue held_global = JS_UNDEFINED;
     // The .qb file whose module is loading (its symbols are tagged with it, as the loader tags a file's).
     std::string loading_file;
     bool loading_temporary = false;
@@ -166,15 +181,21 @@ bool& is_on()
 // --- values ---------------------------------------------------------------------------------------------------------
 
 JSValue get(JSContext* c, JSValueConst object, const char* key) { return JS_GetPropertyStr(c, object, key); }
+JSValue get(JSContext* c, JSValueConst object, JSAtom key) { return JS_GetProperty(c, object, key); }
+const Engine::Keys& keys() { return engine().keys; }
 
 uint32_t to_u32(JSContext* c, JSValueConst value)
 {
+    if (JS_VALUE_GET_TAG(value) == JS_TAG_INT) {
+        return static_cast<uint32_t>(JS_VALUE_GET_INT(value));
+    }
     uint32_t out = 0;
     JS_ToUint32(c, &out, value);
     return out;
 }
 
-uint32_t u32_at(JSContext* c, JSValueConst object, const char* key)
+template <typename Key>
+uint32_t u32_at(JSContext* c, JSValueConst object, Key key)
 {
     const JSValue value = get(c, object, key);
     const uint32_t out = to_u32(c, value);
@@ -182,11 +203,23 @@ uint32_t u32_at(JSContext* c, JSValueConst object, const char* key)
     return out;
 }
 
-uint32_t length_of(JSContext* c, JSValueConst array) { return u32_at(c, array, "length"); }
+uint32_t length_of(JSContext* c, JSValueConst array) { return u32_at(c, array, keys().length); }
+
+uint32_t u32_in(JSContext* c, JSValueConst array, uint32_t index)
+{
+    const JSValue value = JS_GetPropertyUint32(c, array, index);
+    const uint32_t out = to_u32(c, value);
+    JS_FreeValue(c, value);
+    return out;
+}
 
 void set(JSContext* c, JSValueConst object, const char* key, JSValue value)
 {
     JS_SetPropertyStr(c, object, key, value);
+}
+void set(JSContext* c, JSValueConst object, JSAtom key, JSValue value)
+{
+    JS_DefinePropertyValue(c, object, key, value, JS_PROP_C_W_E);
 }
 
 JSValue number_array(JSContext* c, std::span<const uint32_t> words)
@@ -201,21 +234,21 @@ JSValue number_array(JSContext* c, std::span<const uint32_t> words)
 JSValue scalar(JSContext* c, uint32_t type, uint32_t bits)
 {
     const JSValue object = JS_NewObject(c);
-    set(c, object, "type", JS_NewUint32(c, type));
-    set(c, object, "bits", JS_NewUint32(c, bits));
+    set(c, object, keys().type, JS_NewUint32(c, type));
+    set(c, object, keys().bits, JS_NewUint32(c, bits));
     return object;
 }
 
 JSValue text_value(JSContext* c, uint32_t type, const char* text)
 {
     const JSValue object = JS_NewObject(c);
-    set(c, object, "type", JS_NewUint32(c, type));
+    set(c, object, keys().type, JS_NewUint32(c, type));
     const JSValue bytes = JS_NewArray(c);
     uint32_t i = 0;
     for (const char* at = text ? text : ""; *at != '\0'; ++at) {
         JS_SetPropertyUint32(c, bytes, i++, JS_NewUint32(c, static_cast<uint8_t>(*at)));
     }
-    set(c, object, "bytes", bytes);
+    set(c, object, keys().bytes, bytes);
     return object;
 }
 
@@ -226,8 +259,8 @@ JSValue coordinates_value(JSContext* c, uint32_t type, std::span<const float> xy
         words.at(i) = std::bit_cast<uint32_t>(xyz[i]);
     }
     const JSValue object = JS_NewObject(c);
-    set(c, object, "type", JS_NewUint32(c, type));
-    set(c, object, "coordinates", number_array(c, std::span<const uint32_t>(words.data(), xyz.size())));
+    set(c, object, keys().type, JS_NewUint32(c, type));
+    set(c, object, keys().coordinates, number_array(c, std::span<const uint32_t>(words.data(), xyz.size())));
     return object;
 }
 
@@ -316,11 +349,535 @@ uint64_t fingerprint(Struct* structure)
     fingerprint_list(hash, structure, 0);
     return hash;
 }
-JSValue array_to_js(JSContext* c, Array* array, size_t depth);
 JSValue call_qb(const char* method, std::span<JSValue> args);
 declared_calls::Source& trigger_source(); // (the TypeScript scripts' trigger data: TriggerData below)
 
-// A value kind and its cell as a value object (JS_EXCEPTION for a kind no script value has).
+// --- containers the game holds ---------------------------------------------------------------------------------------
+
+// A structure's or array's values, copied out of the game's heaps: never changed, shared by every object that stands
+// for it, gone with the last of them.
+struct Frozen;
+struct FrozenCell {
+    QbValueKind kind = QbValueKind::kNone;
+    uint32_t name = 0;                   // (a structure's field; 0 in an array)
+    std::array<uint32_t, 3> words{};     // a scalar's bits, coordinates'
+    std::string text;                    // a string's characters, a script body's code
+    std::shared_ptr<const Frozen> inner; // a container's
+};
+struct Frozen {
+    QbValueKind kind = QbValueKind::kStruct;       // kStruct or kArray
+    QbValueKind element_kind = QbValueKind::kNone; // (an array's)
+    std::vector<FrozenCell> cells;
+};
+
+// What a held object stands for: a copy, or - until something keeps it - a global's container: its name and the way to
+// the container from there (each step a field's place or an element's), looked up whenever it is read, as the game's
+// own evaluator reads a global where it is.
+struct Held {
+    std::shared_ptr<const Frozen> copy;
+    uint32_t global = 0;
+    std::vector<uint32_t> way;
+    QbValueKind kind = QbValueKind::kNone;         // (a global's)
+    QbValueKind element_kind = QbValueKind::kNone; // (a global's array's)
+};
+
+bool is_structure(QbValueKind kind) { return kind == QbValueKind::kStruct || kind == QbValueKind::kStructRef; }
+bool is_container(QbValueKind kind)
+{
+    return is_structure(kind) || kind == QbValueKind::kArray || kind == QbValueKind::kArrayRef;
+}
+
+std::span<const uint8_t> script_code_of(const Component& component)
+{
+    const uint8_t* code = component.value.empty() ? nullptr : component.value.code();
+    return code ? std::span(code, component.unknown2) : std::span<const uint8_t>{};
+}
+
+QbValueKind element_kind_of(Array* array)
+{
+    return array && array->extent() != 0 ? array->kind_tag() : QbValueKind::kNone;
+}
+
+std::shared_ptr<const Frozen> freeze(QbValueKind kind, const Cell& cell, size_t depth);
+
+FrozenCell freeze_cell(QbValueKind kind, const Cell& cell, size_t depth)
+{
+    FrozenCell out;
+    out.kind = kind;
+    switch (kind) {
+    case QbValueKind::kInteger:
+    case QbValueKind::kFloat:
+    case QbValueKind::kName:
+        out.words[0] = cell.word();
+        break;
+    case QbValueKind::kString:
+    case QbValueKind::kInlineText:
+        out.text = cell.text() ? cell.text() : "";
+        break;
+    case QbValueKind::kPair:
+        if (const Pair* pair = cell.pair()) {
+            out.words = {std::bit_cast<uint32_t>(pair->x()), std::bit_cast<uint32_t>(pair->y()), 0};
+        }
+        break;
+    case QbValueKind::kVector:
+        if (const Vector* vector = cell.vector()) {
+            out.words = {std::bit_cast<uint32_t>(vector->x()), std::bit_cast<uint32_t>(vector->y()),
+                         std::bit_cast<uint32_t>(vector->z())};
+        }
+        break;
+    case QbValueKind::kStruct:
+    case QbValueKind::kStructRef:
+    case QbValueKind::kArray:
+    case QbValueKind::kArrayRef:
+        out.inner = freeze(kind, cell, depth + 1);
+        break;
+    default:
+        break; // (a kind no script value has: a fault where it is read - frozen_to_js, thaw)
+    }
+    return out;
+}
+
+// (null: nested deeper than the bridge takes - a fault where it is read)
+std::shared_ptr<const Frozen> freeze(QbValueKind kind, const Cell& cell, size_t depth)
+{
+    if (depth > kMaxDepth) {
+        return nullptr;
+    }
+    const auto out = std::make_shared<Frozen>();
+    if (is_structure(kind)) {
+        Struct* structure = cell.structure();
+        for (Component* component = structure ? structure->step_to_entry(nullptr) : nullptr; component;
+             component = structure->step_to_entry(component)) {
+            const QbValueKind field_kind = value_kind(*component);
+            FrozenCell field = freeze_cell(field_kind, component->value, depth);
+            field.name = component->name;
+            if (field_kind == QbValueKind::kScriptBody) {
+                const std::span<const uint8_t> code = script_code_of(*component);
+                field.text.assign(code.begin(), code.end());
+            }
+            out->cells.push_back(std::move(field));
+        }
+        return out;
+    }
+    out->kind = QbValueKind::kArray;
+    Array* array = cell.array();
+    out->element_kind = element_kind_of(array);
+    const uint32_t count = array ? array->extent() : 0;
+    out->cells.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        out->cells.push_back(freeze_cell(out->element_kind, array->cell_at(i), depth));
+    }
+    return out;
+}
+
+// A global's container where its way leads now (none: it is gone).
+struct Place {
+    QbValueKind kind = QbValueKind::kNone;
+    std::optional<Cell> cell;
+};
+Place look_up(const Held& held)
+{
+    const SymbolTableEntry* symbol = find_symbol(held.global);
+    if (!symbol || !is_container(symbol->type())) {
+        return {};
+    }
+    Place at{.kind = symbol->type(), .cell = symbol->value()};
+    for (const uint32_t step : held.way) {
+        if (is_structure(at.kind)) {
+            Struct* structure = at.cell->structure();
+            Component* component = structure ? structure->step_to_entry(nullptr) : nullptr;
+            for (uint32_t i = 0; component && i < step; ++i) {
+                component = structure->step_to_entry(component);
+            }
+            if (!component) {
+                return {};
+            }
+            at = {.kind = value_kind(*component), .cell = component->value};
+        } else {
+            Array* array = at.cell->array();
+            if (!array || step >= array->extent()) {
+                return {};
+            }
+            at = {.kind = array->kind_tag(), .cell = array->cell_at(step)};
+        }
+        if (!is_container(at.kind)) {
+            return {};
+        }
+    }
+    return at;
+}
+
+std::shared_ptr<const Frozen> held_copy_of(const Held& held)
+{
+    if (held.copy) {
+        return held.copy;
+    }
+    const Place at = look_up(held);
+    return at.cell ? freeze(at.kind, *at.cell, 0) : nullptr;
+}
+
+const Held* held_of(JSValueConst value)
+{
+    return static_cast<const Held*>(JS_GetOpaque(value, engine().held_class));
+}
+
+// The object that stands for a container: {type, elementType} its own, members / elements its class's (make_held_class).
+JSValue held_to_js(JSContext* c, Held held)
+{
+    const bool copy = held.global == 0;
+    if (copy && !held.copy) {
+        return JS_ThrowRangeError(c, "QB value too deep for the TypeScript bridge, or its global is gone");
+    }
+    const bool structure = is_structure(copy ? held.copy->kind : held.kind);
+    const QbValueKind element_kind = copy ? held.copy->element_kind : held.element_kind;
+    const JSValue object =
+        JS_NewObjectProtoClass(c, copy ? engine().held_copy : engine().held_global, engine().held_class);
+    if (JS_IsException(object)) {
+        return object;
+    }
+    set(c, object, keys().type,
+        JS_NewUint32(c, static_cast<uint32_t>(structure ? QbValueKind::kStruct : QbValueKind::kArray)));
+    if (!structure) {
+        set(c, object, keys().element_type, JS_NewUint32(c, static_cast<uint32_t>(element_kind)));
+    }
+    JS_SetOpaque(object, std::make_unique<Held>(std::move(held)).release());
+    return object;
+}
+
+JSValue held_copy_to_js(JSContext* c, std::shared_ptr<const Frozen> copy)
+{
+    Held held;
+    held.copy = std::move(copy);
+    return held_to_js(c, std::move(held));
+}
+
+// A global's container `cell`, `way` from global `name`.
+JSValue held_global_to_js(JSContext* c, uint32_t name, std::vector<uint32_t> way, QbValueKind kind, const Cell& cell)
+{
+    Held held;
+    held.global = name;
+    held.way = std::move(way);
+    held.kind = kind;
+    held.element_kind = is_structure(kind) ? QbValueKind::kNone : element_kind_of(cell.array());
+    return held_to_js(c, std::move(held));
+}
+
+JSValue script_body_to_js(JSContext* c, std::span<const uint8_t> code);
+
+JSValue frozen_to_js(JSContext* c, const FrozenCell& cell)
+{
+    switch (cell.kind) {
+    case QbValueKind::kInteger:
+    case QbValueKind::kFloat:
+    case QbValueKind::kName:
+        return scalar(c, static_cast<uint32_t>(cell.kind), cell.words[0]);
+    case QbValueKind::kString:
+    case QbValueKind::kInlineText:
+        return text_value(c, static_cast<uint32_t>(cell.kind), cell.text.c_str());
+    case QbValueKind::kPair:
+    case QbValueKind::kVector: {
+        const auto xyz = std::bit_cast<std::array<float, 3>>(cell.words);
+        return coordinates_value(c, static_cast<uint32_t>(cell.kind),
+                                 std::span(xyz).first(cell.kind == QbValueKind::kPair ? 2 : 3));
+    }
+    case QbValueKind::kStruct:
+    case QbValueKind::kStructRef:
+    case QbValueKind::kArray:
+    case QbValueKind::kArrayRef:
+        return held_copy_to_js(c, cell.inner);
+    case QbValueKind::kScriptBody:
+        return script_body_to_js(c, std::span(reinterpret_cast<const uint8_t*>(cell.text.data()), cell.text.size()));
+    default:
+        return JS_ThrowTypeError(c, "QB value kind %u can't cross to TypeScript", static_cast<unsigned>(cell.kind));
+    }
+}
+
+JSValue field_to_js(JSContext* c, uint32_t name, JSValue value)
+{
+    const JSValue field = JS_NewArray(c);
+    JS_SetPropertyUint32(c, field, 0, JS_NewUint32(c, name));
+    JS_SetPropertyUint32(c, field, 1, value);
+    return field;
+}
+
+JSValue cell_to_js(JSContext* c, QbValueKind kind, const Cell& cell, size_t depth);
+
+// A list being made: each value added, until one is a fault (then its exception is the list's).
+class ListMaker {
+public:
+    ListMaker(JSContext* context, bool fields) : context_(context), fields_(fields), list_(JS_NewArray(context)) {}
+
+    [[nodiscard]] uint32_t count() const { return count_; }
+    bool add(uint32_t name, JSValue value)
+    {
+        if (JS_IsException(value)) {
+            JS_FreeValue(context_, list_);
+            list_ = value;
+            return false;
+        }
+        JS_SetPropertyUint32(context_, list_, count_++, fields_ ? field_to_js(context_, name, value) : value);
+        return true;
+    }
+    [[nodiscard]] JSValue list() const { return list_; }
+
+private:
+    JSContext* context_;
+    bool fields_;
+    uint32_t count_ = 0;
+    JSValue list_;
+};
+
+// One level of a held container: its members' list or its elements, the containers among them held in their turn.
+JSValue open_held(JSContext* c, const Held& held, bool structure)
+{
+    ListMaker out(c, structure);
+    if (held.copy) {
+        for (const FrozenCell& cell : held.copy->cells) {
+            if (!out.add(cell.name, frozen_to_js(c, cell))) {
+                break;
+            }
+        }
+        return out.list();
+    }
+    const Place at = look_up(held);
+    if (!at.cell || is_structure(at.kind) != structure) {
+        out.add(0, JS_ThrowTypeError(c, "a global's structure or array is gone while a script reads it"));
+        return out.list();
+    }
+    // (a container inside: the global's too, one step further)
+    const auto inner = [&](QbValueKind kind, const Cell& cell) {
+        if (!is_container(kind)) {
+            return cell_to_js(c, kind, cell, 0);
+        }
+        std::vector<uint32_t> way = held.way;
+        way.push_back(out.count());
+        return held_global_to_js(c, held.global, std::move(way), kind, cell);
+    };
+    if (structure) {
+        Struct* from = at.cell->structure();
+        for (Component* component = from ? from->step_to_entry(nullptr) : nullptr; component;
+             component = from->step_to_entry(component)) {
+            const JSValue value = value_kind(*component) == QbValueKind::kScriptBody
+                                      ? script_body_to_js(c, script_code_of(*component))
+                                      : inner(value_kind(*component), component->value);
+            if (!out.add(component->name, value)) {
+                break;
+            }
+        }
+        return out.list();
+    }
+    Array* array = at.cell->array();
+    for (uint32_t i = 0; array && i < array->extent(); ++i) {
+        if (!out.add(0, inner(array->kind_tag(), array->cell_at(i)))) {
+            break;
+        }
+    }
+    return out.list();
+}
+
+// members / elements, first read: made, and the object's own from then on.
+JSValue read_held(JSContext* c, JSValueConst self, bool structure)
+{
+    const Held* held = held_of(self);
+    if (!held) {
+        return JS_UNDEFINED;
+    }
+    const JSValue list = open_held(c, *held, structure);
+    if (!JS_IsException(list)) {
+        JS_DefinePropertyValue(c, self, structure ? keys().members : keys().elements, JS_DupValue(c, list),
+                               JS_PROP_C_W_E);
+    }
+    return list;
+}
+JSValue read_members(JSContext* c, JSValueConst self) { return read_held(c, self, true); }
+JSValue read_elements(JSContext* c, JSValueConst self) { return read_held(c, self, false); }
+
+void let_go_of_held(JSRuntime* /*runtime*/, JSValueConst value)
+{
+    const std::unique_ptr<const Held> held(held_of(value));
+}
+
+// The class, its prototypes (held: 1 a copy, 2 a global's) and the conversions' property names.
+void make_held_class(Engine& e)
+{
+    JSContext* c = e.context;
+    e.keys = {.type = JS_NewAtom(c, "type"),
+              .bits = JS_NewAtom(c, "bits"),
+              .bytes = JS_NewAtom(c, "bytes"),
+              .coordinates = JS_NewAtom(c, "coordinates"),
+              .members = JS_NewAtom(c, "members"),
+              .elements = JS_NewAtom(c, "elements"),
+              .element_type = JS_NewAtom(c, "elementType"),
+              .target = JS_NewAtom(c, "target"),
+              .length = JS_NewAtom(c, "length")};
+    JS_NewClassID(e.runtime, &e.held_class);
+    JSClassDef definition{};
+    definition.class_name = "QbContainer";
+    definition.finalizer = let_go_of_held;
+    JS_NewClass(e.runtime, e.held_class, &definition);
+    const auto prototype = [&](uint32_t held) {
+        const JSValue made = JS_NewObject(c);
+        set(c, made, "held", JS_NewUint32(c, held));
+        const auto getter = [&](JSAtom key, JSValue (*read)(JSContext*, JSValueConst)) {
+            JSCFunctionType function{};
+            function.getter = read;
+            JS_DefinePropertyGetSet(c, made, key,
+                                    JS_NewCFunction2(c, function.generic, "read", 0, JS_CFUNC_getter, 0),
+                                    JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+        };
+        getter(e.keys.members, read_members);
+        getter(e.keys.elements, read_elements);
+        return made;
+    };
+    e.held_copy = prototype(1);
+    e.held_global = prototype(2);
+}
+
+// --- back into the game's heaps
+
+bool set_coordinates(Cell& cell, QbValueKind kind, const std::array<float, 3>& xyz, std::string& error)
+{
+    if (kind == QbValueKind::kPair) {
+        Pair* pair = new_pair();
+        pair = pair ? new (pair) script::Pair : nullptr;
+        if (!pair) {
+            error = "no memory for a pair";
+            return false;
+        }
+        pair->x() = xyz[0];
+        pair->y() = xyz[1];
+        cell.set_pair(pair);
+        return true;
+    }
+    Vector* vector = alloc_script_vector();
+    vector = vector ? new (vector) script::Vector : nullptr;
+    if (!vector) {
+        error = "no memory for a vector";
+        return false;
+    }
+    vector->x() = xyz[0];
+    vector->y() = xyz[1];
+    vector->z() = xyz[2];
+    cell.set_vector(vector);
+    return true;
+}
+
+bool set_script_body(Component& component, std::span<const uint8_t> from, std::string& error)
+{
+    if (from.empty() || from.size() > 0xFFFFU) {
+        error = "a script value's body is empty or too long";
+        return false;
+    }
+    memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
+    auto* block = static_cast<uint8_t*>(memory::alloc_block(static_cast<uint32_t>(from.size())));
+    memory::leave_heap_scope();
+    const std::span<uint8_t> code(block, from.size());
+    std::ranges::copy(from, code.begin());
+    note_code_block(code);
+    set_value_kind(component, QbValueKind::kScriptBody);
+    component.unknown2 = static_cast<uint16_t>(from.size());
+    component.value.set_code(block);
+    return true;
+}
+
+bool thaw(const std::shared_ptr<const Frozen>& frozen, QbValueKind& kind, Cell& cell, std::string& error);
+
+bool thaw_cell(const FrozenCell& from, QbValueKind& kind, Cell& cell, std::string& error)
+{
+    kind = from.kind;
+    switch (from.kind) {
+    case QbValueKind::kInteger:
+    case QbValueKind::kFloat:
+    case QbValueKind::kName:
+        cell.set_word(from.words[0]);
+        return true;
+    case QbValueKind::kString:
+    case QbValueKind::kInlineText:
+        cell.set_text(spawn_text(from.text.c_str()));
+        return true;
+    case QbValueKind::kPair:
+    case QbValueKind::kVector:
+        return set_coordinates(cell, from.kind, std::bit_cast<std::array<float, 3>>(from.words), error);
+    case QbValueKind::kStruct:
+    case QbValueKind::kStructRef:
+    case QbValueKind::kArray:
+    case QbValueKind::kArrayRef:
+        return thaw(from.inner, kind, cell, error);
+    default:
+        error = "value of type " + std::to_string(static_cast<uint32_t>(from.kind)) + " can't cross from TypeScript";
+        return false;
+    }
+}
+
+// A held container as a structure or array of the game's, the caller's (false: `error` says why).
+bool thaw(const std::shared_ptr<const Frozen>& frozen, QbValueKind& kind, Cell& cell, std::string& error)
+{
+    if (!frozen) {
+        error = "value too deep, or its global is gone";
+        return false;
+    }
+    kind = frozen->kind;
+    if (frozen->kind == QbValueKind::kArray) {
+        memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
+        Array* array = script::new_array();
+        if (!frozen->cells.empty()) {
+            array->configure_size_kind(static_cast<uint32_t>(frozen->cells.size()), frozen->element_kind);
+        }
+        memory::leave_heap_scope();
+        cell.set_array(array);
+        uint32_t i = 0;
+        for (const FrozenCell& from : frozen->cells) {
+            QbValueKind element_kind = QbValueKind::kNone;
+            Cell element;
+            if (!thaw_cell(from, element_kind, element, error)) {
+                return false;
+            }
+            array->set_cell(i++, element);
+        }
+        return true;
+    }
+    Struct* structure = script::new_struct();
+    cell.set_structure(structure);
+    for (const FrozenCell& from : frozen->cells) {
+        gsl::owner<Component*> component = new_component();
+        component->name = from.name;
+        bool ok = false;
+        if (from.kind == QbValueKind::kScriptBody) {
+            ok = set_script_body(
+                *component, std::span(reinterpret_cast<const uint8_t*>(from.text.data()), from.text.size()), error);
+        } else {
+            QbValueKind field_kind = QbValueKind::kNone;
+            ok = thaw_cell(from, field_kind, component->value, error);
+            set_value_kind(*component, field_kind);
+        }
+        if (!ok) {
+            release_component(component);
+            free_component(component);
+            return false;
+        }
+        structure->attach_module(component);
+    }
+    return true;
+}
+
+// Whether a name stands for a global structure (through names that stand for others, as values.js lookup follows them).
+bool names_structure(uint32_t name)
+{
+    for (size_t i = 0; i < kMaxDepth; ++i) {
+        const SymbolTableEntry* symbol = find_symbol(name);
+        if (!symbol) {
+            return false;
+        }
+        if (symbol->type() != QbValueKind::kName) {
+            return is_structure(symbol->type());
+        }
+        name = symbol->value().word();
+    }
+    return false;
+}
+
+// A value kind and its cell as a value object (JS_EXCEPTION for a kind no script value has); a container as a copy of
+// its own, held.
 JSValue cell_to_js(JSContext* c, QbValueKind kind, const Cell& cell, size_t depth)
 {
     if (depth > kMaxDepth) {
@@ -346,85 +903,42 @@ JSValue cell_to_js(JSContext* c, QbValueKind kind, const Cell& cell, size_t dept
         return coordinates_value(c, 6, xyz);
     }
     case QbValueKind::kStruct:
-    case QbValueKind::kStructRef: {
-        const JSValue object = JS_NewObject(c);
-        set(c, object, "type", JS_NewUint32(c, 10));
-        const JSValue members = list_to_js(c, cell.structure(), depth + 1);
-        if (JS_IsException(members)) {
-            JS_FreeValue(c, object);
-            return members;
-        }
-        set(c, object, "members", members);
-        return object;
-    }
+    case QbValueKind::kStructRef:
     case QbValueKind::kArray:
     case QbValueKind::kArrayRef:
-        return array_to_js(c, cell.array(), depth + 1);
+        return held_copy_to_js(c, freeze(kind, cell, depth));
     default:
         return JS_ThrowTypeError(c, "QB value kind %u can't cross to TypeScript", static_cast<unsigned>(kind));
     }
 }
 
-JSValue array_to_js(JSContext* c, Array* array, size_t depth)
-{
-    const JSValue object = JS_NewObject(c);
-    set(c, object, "type", JS_NewUint32(c, 12));
-    const QbValueKind kind = array ? array->kind_tag() : QbValueKind::kNone;
-    const uint32_t count = array ? array->extent() : 0;
-    set(c, object, "elementType", JS_NewUint32(c, count ? static_cast<uint32_t>(kind) : 0));
-    const JSValue elements = JS_NewArray(c);
-    set(c, object, "elements", elements);
-    for (uint32_t i = 0; i < count; ++i) {
-        const JSValue element = cell_to_js(c, kind, array->cell_at(i), depth);
-        if (JS_IsException(element)) {
-            JS_FreeValue(c, object);
-            return element;
-        }
-        JS_SetPropertyUint32(c, elements, i, element);
-    }
-    return object;
-}
-
 // A structure's script (`script name ... endscript` in it - append_script; a TypeScript one's body names its function,
 // runtime.js inline) as {type: 7, bytes}: its code, `unknown2` bytes.
-JSValue script_body_to_js(JSContext* c, const Component& component)
+JSValue script_body_to_js(JSContext* c, std::span<const uint8_t> code)
 {
     const JSValue object = JS_NewObject(c);
-    set(c, object, "type", JS_NewUint32(c, static_cast<uint32_t>(QbValueKind::kScriptBody)));
+    set(c, object, keys().type, JS_NewUint32(c, static_cast<uint32_t>(QbValueKind::kScriptBody)));
     const JSValue bytes = JS_NewArray(c);
-    const uint8_t* code = component.value.empty() ? nullptr : component.value.code();
-    for (uint32_t i = 0; code && i < component.unknown2; ++i) {
-        JS_SetPropertyUint32(c, bytes, i, JS_NewUint32(c, code[i]));
+    uint32_t i = 0;
+    for (const uint8_t byte : code) {
+        JS_SetPropertyUint32(c, bytes, i++, JS_NewUint32(c, byte));
     }
-    set(c, object, "bytes", bytes);
+    set(c, object, keys().bytes, bytes);
     return object;
 }
 
 // A script value's code made a structure's script component (as append_script makes one).
 bool js_to_script_body(JSContext* c, JSValueConst value, Component& component, std::string& error)
 {
-    const JSValue bytes = get(c, value, "bytes");
-    const uint32_t size = length_of(c, bytes);
-    if (size == 0 || size > 0xFFFFU) {
-        JS_FreeValue(c, bytes);
-        error = "a script value's body is empty or too long";
-        return false;
-    }
-    memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
-    auto* block = static_cast<uint8_t*>(memory::alloc_block(size));
-    memory::leave_heap_scope();
-    const std::span<uint8_t> code(block, size);
-    for (uint32_t i = 0; i < size; ++i) {
+    const JSValue bytes = get(c, value, keys().bytes);
+    std::vector<uint8_t> code(length_of(c, bytes));
+    for (uint32_t i = 0; i < code.size(); ++i) {
         const JSValue byte = JS_GetPropertyUint32(c, bytes, i);
         code[i] = static_cast<uint8_t>(to_u32(c, byte));
         JS_FreeValue(c, byte);
     }
     JS_FreeValue(c, bytes);
-    note_code_block(code);
-    set_value_kind(component, QbValueKind::kScriptBody);
-    component.unknown2 = static_cast<uint16_t>(size);
-    component.value.set_code(block);
-    return true;
+    return set_script_body(component, code, error);
 }
 
 JSValue list_to_js(JSContext* c, Struct* structure, size_t depth)
@@ -434,16 +948,13 @@ JSValue list_to_js(JSContext* c, Struct* structure, size_t depth)
     for (Component* component = structure ? structure->step_to_entry(nullptr) : nullptr; component;
          component = structure->step_to_entry(component)) {
         const JSValue value = value_kind(*component) == QbValueKind::kScriptBody
-                                  ? script_body_to_js(c, *component)
+                                  ? script_body_to_js(c, script_code_of(*component))
                                   : cell_to_js(c, value_kind(*component), component->value, depth);
         if (JS_IsException(value)) {
             JS_FreeValue(c, list);
             return value;
         }
-        const JSValue field = JS_NewArray(c);
-        JS_SetPropertyUint32(c, field, 0, JS_NewUint32(c, component->name));
-        JS_SetPropertyUint32(c, field, 1, value);
-        JS_SetPropertyUint32(c, list, i++, field);
+        JS_SetPropertyUint32(c, list, i++, field_to_js(c, component->name, value));
     }
     return list;
 }
@@ -452,7 +963,7 @@ bool list_to_struct(JSContext* c, JSValueConst list, Struct* dest, size_t depth,
 
 std::string bytes_of(JSContext* c, JSValueConst value)
 {
-    const JSValue bytes = get(c, value, "bytes");
+    const JSValue bytes = get(c, value, keys().bytes);
     std::string text;
     const uint32_t count = length_of(c, bytes);
     text.reserve(count);
@@ -468,7 +979,7 @@ std::string bytes_of(JSContext* c, JSValueConst value)
 std::array<float, 3> coordinates_of(JSContext* c, JSValueConst value)
 {
     std::array<float, 3> out{};
-    const JSValue words = get(c, value, "coordinates");
+    const JSValue words = get(c, value, keys().coordinates);
     for (uint32_t i = 0; i < std::min<uint32_t>(3, length_of(c, words)); ++i) {
         const JSValue word = JS_GetPropertyUint32(c, words, i);
         out.at(i) = std::bit_cast<float>(to_u32(c, word));
@@ -483,8 +994,8 @@ bool js_to_cell(JSContext* c, JSValueConst value, QbValueKind& kind, Cell& cell,
 
 bool js_to_array(JSContext* c, JSValueConst value, Array*& out, size_t depth, std::string& error)
 {
-    const auto element_type = static_cast<QbValueKind>(u32_at(c, value, "elementType"));
-    const JSValue elements = get(c, value, "elements");
+    const auto element_type = static_cast<QbValueKind>(u32_at(c, value, keys().element_type));
+    const JSValue elements = get(c, value, keys().elements);
     const uint32_t count = length_of(c, elements);
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
     out = script::new_array();
@@ -517,13 +1028,16 @@ bool js_to_cell(JSContext* c, JSValueConst value, QbValueKind& kind, Cell& cell,
         error = "value too deep";
         return false;
     }
-    const uint32_t type = u32_at(c, value, "type");
+    if (const Held* held = held_of(value)) {
+        return thaw(held_copy_of(*held), kind, cell, error);
+    }
+    const uint32_t type = u32_at(c, value, keys().type);
     switch (type) {
     case 1:
     case 2:
     case 13:
         kind = static_cast<QbValueKind>(type);
-        cell.set_word(u32_at(c, value, "bits"));
+        cell.set_word(u32_at(c, value, keys().bits));
         return true;
     case 3:
     case 4:
@@ -532,38 +1046,22 @@ bool js_to_cell(JSContext* c, JSValueConst value, QbValueKind& kind, Cell& cell,
         return true;
     case 5: {
         kind = QbValueKind::kPair;
-        const std::array<float, 3> xy = coordinates_of(c, value);
-        Pair* pair = new_pair();
-        pair = pair ? new (pair) script::Pair : nullptr;
-        if (!pair) {
-            error = "no memory for a pair";
-            return false;
-        }
-        pair->x() = xy[0];
-        pair->y() = xy[1];
-        cell.set_pair(pair);
-        return true;
+        return set_coordinates(cell, kind, coordinates_of(c, value), error);
     }
     case 6: {
         kind = QbValueKind::kVector;
-        const std::array<float, 3> xyz = coordinates_of(c, value);
-        Vector* vector = alloc_script_vector();
-        vector = vector ? new (vector) script::Vector : nullptr;
-        if (!vector) {
-            error = "no memory for a vector";
-            return false;
-        }
-        vector->x() = xyz[0];
-        vector->y() = xyz[1];
-        vector->z() = xyz[2];
-        cell.set_vector(vector);
-        return true;
+        return set_coordinates(cell, kind, coordinates_of(c, value), error);
     }
     case 10:
     case 20: {
         kind = QbValueKind::kStruct;
-        const JSValue source = type == 20 ? get(c, value, "target") : JS_DupValue(c, value);
-        const JSValue members = get(c, source, "members");
+        const JSValue source = type == 20 ? get(c, value, keys().target) : JS_DupValue(c, value);
+        if (const Held* held = held_of(source)) {
+            const bool made = thaw(held_copy_of(*held), kind, cell, error);
+            JS_FreeValue(c, source);
+            return made;
+        }
+        const JSValue members = get(c, source, keys().members);
         Struct* structure = script::new_struct();
         const bool ok = list_to_struct(c, members, structure, depth + 1, error);
         JS_FreeValue(c, members);
@@ -574,7 +1072,12 @@ bool js_to_cell(JSContext* c, JSValueConst value, QbValueKind& kind, Cell& cell,
     case 12:
     case 21: {
         kind = QbValueKind::kArray;
-        const JSValue source = type == 21 ? get(c, value, "target") : JS_DupValue(c, value);
+        const JSValue source = type == 21 ? get(c, value, keys().target) : JS_DupValue(c, value);
+        if (const Held* held = held_of(source)) {
+            const bool made = thaw(held_copy_of(*held), kind, cell, error);
+            JS_FreeValue(c, source);
+            return made;
+        }
         Array* array = nullptr;
         const bool ok = js_to_array(c, source, array, depth, error);
         JS_FreeValue(c, source);
@@ -598,7 +1101,7 @@ bool list_to_struct(JSContext* c, JSValueConst list, Struct* dest, size_t depth,
         gsl::owner<Component*> component = new_component();
         component->name = to_u32(c, name);
         bool ok = false;
-        if (u32_at(c, value, "type") == static_cast<uint32_t>(QbValueKind::kScriptBody)) {
+        if (u32_at(c, value, keys().type) == static_cast<uint32_t>(QbValueKind::kScriptBody)) {
             ok = js_to_script_body(c, value, *component, error);
         } else {
             QbValueKind kind = QbValueKind::kNone;
@@ -661,7 +1164,91 @@ JSValue native_symbol(JSContext* c, JSValueConst /*self*/, int /*argc*/, JSValue
         set(c, callable, "name", JS_NewUint32(c, name));
         return callable;
     }
+    if (is_container(kind)) {
+        return held_global_to_js(c, name, {}, kind, symbol->value());
+    }
     return cell_to_js(c, kind, symbol->value(), 0);
+}
+
+// find(list, n): the last value named n in a parameter list, undefined when there is none - or null when an unnamed
+// name in the list stands for a structure (a global's), whose members count as the list's: values.js looks then.
+JSValue native_find(JSContext* c, JSValueConst /*self*/, int /*argc*/, JSValueConst* argv)
+{
+    const uint32_t name = to_u32(c, argv[1]);
+    const uint32_t count = length_of(c, argv[0]);
+    JSValue found = JS_UNDEFINED;
+    for (uint32_t i = 0; i < count; ++i) {
+        const JSValue field = JS_GetPropertyUint32(c, argv[0], i);
+        const uint32_t field_name = u32_in(c, field, 0);
+        bool stands_for = false;
+        if (field_name == name) {
+            JS_FreeValue(c, found);
+            found = JS_GetPropertyUint32(c, field, 1);
+        } else if (field_name == 0) {
+            const JSValue value = JS_GetPropertyUint32(c, field, 1);
+            stands_for = u32_at(c, value, keys().type) == static_cast<uint32_t>(QbValueKind::kName) &&
+                         names_structure(u32_at(c, value, keys().bits));
+            JS_FreeValue(c, value);
+        }
+        JS_FreeValue(c, field);
+        if (stands_for) {
+            JS_FreeValue(c, found);
+            return JS_NULL;
+        }
+    }
+    return found;
+}
+
+// What a field is replaced by in a list: a value of its name and kind (an integer and a float are one kind; an unnamed
+// name only by the same name).
+struct FieldKey {
+    uint32_t name = 0, kind = 0, flag = 0;
+    bool operator==(const FieldKey&) const = default;
+};
+FieldKey field_key(JSContext* c, JSValueConst field)
+{
+    const JSValue value = JS_GetPropertyUint32(c, field, 1);
+    FieldKey key{.name = u32_in(c, field, 0), .kind = u32_at(c, value, keys().type)};
+    if (key.kind == static_cast<uint32_t>(QbValueKind::kFloat)) {
+        key.kind = static_cast<uint32_t>(QbValueKind::kInteger);
+    } else if (key.name == 0 && key.kind == static_cast<uint32_t>(QbValueKind::kName)) {
+        key.flag = u32_at(c, value, keys().bits);
+    }
+    JS_FreeValue(c, value);
+    return key;
+}
+
+// put(list, field): the field added last, what it replaces taken out, as a structure's append does it.
+JSValue native_put(JSContext* c, JSValueConst /*self*/, int /*argc*/, JSValueConst* argv)
+{
+    const FieldKey added = field_key(c, argv[1]);
+    const uint32_t count = length_of(c, argv[0]);
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const JSValue field = JS_GetPropertyUint32(c, argv[0], i);
+        const bool replaced = u32_in(c, field, 0) == added.name && field_key(c, field) == added;
+        if (replaced || kept == i) {
+            JS_FreeValue(c, field);
+        } else {
+            JS_SetPropertyUint32(c, argv[0], kept, field);
+        }
+        kept += replaced ? 0 : 1;
+    }
+    JS_SetPropertyUint32(c, argv[0], kept, JS_DupValue(c, argv[1]));
+    if (kept + 1 < count) {
+        JS_SetProperty(c, argv[0], keys().length, JS_NewUint32(c, kept + 1));
+    }
+    return JS_UNDEFINED;
+}
+
+// hold(container): a copy of a container the game holds, as a value of its own (a global's as it is now).
+JSValue native_hold(JSContext* c, JSValueConst /*self*/, int /*argc*/, JSValueConst* argv)
+{
+    const Held* held = held_of(argv[0]);
+    if (!held) {
+        return throw_error(c, "not a container the game holds");
+    }
+    return held_copy_to_js(c, held_copy_of(*held));
 }
 
 JSValue native_symbol_kind(JSContext* c, JSValueConst /*self*/, int /*argc*/, JSValueConst* argv)
@@ -940,9 +1527,13 @@ bool start_engine()
     }
     JSContext* c = e.context;
     declared_calls::set_source(&trigger_source()); // (the TypeScript scripts' trigger data: their files' - load_data)
+    make_held_class(e);
     const JSValue global = JS_GetGlobalObject(c);
     const JSValue game = JS_NewObject(c);
     add_native(c, game, "symbol", native_symbol, 1);
+    add_native(c, game, "find", native_find, 2);
+    add_native(c, game, "put", native_put, 2);
+    add_native(c, game, "hold", native_hold, 1);
     add_native(c, game, "symbolKind", native_symbol_kind, 1);
     add_native(c, game, "callFunction", native_call_function, 2);
     add_native(c, game, "defineScript", native_define_script, 2);
@@ -1751,6 +2342,17 @@ void install()
 
 bool enabled() { return is_on(); }
 
+namespace {
+
+// Whether a file was let go of since the last collection.
+bool& forgotten_not_collected()
+{
+    static bool waiting = false;
+    return waiting;
+}
+
+} // namespace
+
 void forget_file(uint32_t file_checksum, bool temporary_only)
 {
     if (!is_on()) {
@@ -1770,8 +2372,16 @@ void forget_file(uint32_t file_checksum, bool temporary_only)
         }
     }
     // (a module's functions and its scope refer to each other: only the cycle collector frees them - a level's module
-    // holds megabytes, and the script check loads level after level)
+    // holds megabytes, and the script check loads level after level. Once for all the files of a level change, as the
+    // next frame's scripts begin: a collection looks at everything there is, whatever it frees.)
     if (forgot) {
+        forgotten_not_collected() = true;
+    }
+}
+
+void collect_forgotten()
+{
+    if (std::exchange(forgotten_not_collected(), false) && is_on()) {
         JS_RunGC(engine().runtime);
     }
 }

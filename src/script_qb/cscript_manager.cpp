@@ -124,6 +124,7 @@ void tick_child_scripts()
 {
     updating_spawned_scripts() = true;
     one_per_frame_released() = false;
+    ts::collect_forgotten(); // NOT ORIGINAL (ts_bridge.h)
     ++ts::frame_clock(); // NOT ORIGINAL - the frames, for TypeScript levels recording types (ts_bridge.h)
     for (Script* script = script_list_head(); script;) {
         Script* next = script->following();
@@ -164,6 +165,19 @@ void kill_all_child_scripts()
         Script* next = script->following();
         if (((script->spawn_flags() & kScriptFlagSpawned) != 0) &&
             ((script->spawn_flags() & kScriptFlagNotSessionSpecific) == 0)) {
+            QbScript::destroy(as_qb(script));
+        }
+        script = next;
+    }
+}
+
+void kill_child_scripts_but_those_of(bool (*stays)(objects::Entity* object))
+{
+    for (Script* script = script_list_head(); script;) {
+        Script* next = script->following();
+        objects::Entity* object = script->entity().get_pull();
+        if ((script->spawn_flags() & kScriptFlagSpawned) != 0 &&
+            (script->spawn_flags() & kScriptFlagNotSessionSpecific) == 0 && !stays(object)) {
             QbScript::destroy(as_qb(script));
         }
         script = next;
@@ -223,6 +237,24 @@ Script* spawn_script(uint32_t name, Struct* params, const SpawnSetup& setup)
     }
     return script;
 }
+
+// NOT ORIGINAL (round RESUMELIVE): no spawned flag, so no walk of the spawned scripts updates or kills it.
+Script* begin_script(uint32_t name, Struct* params)
+{
+    if (!script_exists(name)) {
+        return nullptr;
+    }
+    memory::Hub* manager = memory::Hub::get_pull();
+    manager->enter_heap_scope(manager->script_heap());
+    Script* script = QbScript::create();
+    bind_script(script, name, nullptr, params, nullptr);
+    memory::Hub::get_pull()->leave_heap_scope();
+    return script;
+}
+
+bool step_script(Script* script) { return as_qb(script)->tick_frame() != ScriptOutcome::kFinished; }
+
+void end_script(Script* script) { QbScript::destroy(as_qb(script)); }
 
 // 0x004756C0
 void kill_spawned_script(Script* script)

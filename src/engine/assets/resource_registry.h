@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -66,6 +67,9 @@ public:
     // 0x00408870: an animation by name (its checksum `base` + `offset` if `base` isn't zero); false if one with
     // that checksum is there already or loading failed.
     bool load_anim(const char* name, uint32_t base, uint32_t offset, bool async, bool use_archive);
+    // NOT ORIGINAL (round RESUMELIVE) - the animation `checksum` from the bytes of its file `name`, read already
+    // (`ours`: from the data overlay - anim_is_ours). False if it is there or the bytes aren't one.
+    bool load_anim_read(const char* name, uint32_t checksum, std::string& bytes, bool ours);
     // 0x00407EC0: Reload with `name` (false if there's no such asset).
     bool refresh_resource(uint32_t checksum, const char* name, int unused);
 

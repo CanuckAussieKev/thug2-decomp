@@ -423,6 +423,7 @@ bool Skate::cfunc_change_level(script::Struct* params, script::Context /*context
                 why.c_str(), net->level());
         level = net->level();
     }
+    ported_career::resident_front_end::screen_change_asked(level); // (NOT ORIGINAL, round RESUMELIVE)
     net->change_arena(level);
     const bool show_warning = params->has_entry_named(kShowWarning);
     if (!audio::continue_music::is_switched_on()) { // NOT ORIGINAL - continue_music: the song goes on into the level
