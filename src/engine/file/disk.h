@@ -48,12 +48,13 @@ enum class Disposition : uint8_t {
     kCreateAlways, // emptied if it exists
     kOpenAlways,   // made if it doesn't exist
 };
-// How the file is read (Win32's flags): none, normal, sequential, or overlapped without the system's buffering (the
-// asynchronous reads: whole sectors).
+// How the file is read (Win32's flags): none, normal, sequential, overlapped, or overlapped without the system's
+// buffering (the asynchronous reads: whole sectors).
 enum class Hint : uint8_t {
     kNone,
     kNormal,
     kSequential,
+    kOverlapped,
     kOverlappedUnbuffered,
 };
 struct OpenSpec {

@@ -221,6 +221,13 @@ if(TARGET thug2_fs_win32)
     target_link_libraries(thug2_automation_file_check PRIVATE thug2_fs_win32)
 endif()
 
+# NOT ORIGINAL - thug2_boot_files_check.exe: the start-up's files read ahead (engine/file/boot_files.h) answer every
+# question as the disk itself does, also after a file was written, moved or removed (src/tests/boot_files_check.cpp).
+if(TARGET thug2_fs_win32)
+    add_executable(thug2_boot_files_check boot_files_check.cpp)
+    target_link_libraries(thug2_boot_files_check PRIVATE thug2_fs_win32)
+endif()
+
 # NOT ORIGINAL - thug2_lan_text_check.exe: the LAN test's text parts - the command line's words, which addresses are LAN
 # ones, the game modes' names (src/tests/lan_text_check.cpp).
 add_executable(thug2_lan_text_check lan_text_check.cpp "${PROJECT_SOURCE_DIR}/src/game/online/lan_text.cpp")

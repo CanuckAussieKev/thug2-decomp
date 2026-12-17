@@ -24,6 +24,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
+#include "base/core/parallel_for.h"
 #include "base/maths/vec2.h"
 #include "base/maths/maths.h"
 #include "frontend/new_frontend_draw_internal.h"
@@ -654,9 +655,12 @@ void wear_glyphs(ImFont* font, float em_px, float wear, std::span<uint8_t> rgba,
     }
     const auto atlas_w = static_cast<float>(width);
     const auto atlas_h = static_cast<float>(rgba.size() / static_cast<size_t>(width) / 4U);
-    for (const ImFontGlyph& glyph : font->Glyphs) {
+    // (each glyph has a room of its own in the atlas: spread over the threads - the menu's first frame waits for this)
+    const std::span<const ImFontGlyph> glyphs(font->Glyphs.Data, static_cast<std::size_t>(font->Glyphs.Size));
+    core::parallel_for(glyphs.size(), [&](std::size_t index) {
+        const ImFontGlyph& glyph = core::at(glyphs, index);
         if (glyph.Visible == 0U) {
-            continue;
+            return;
         }
         const int x0 = static_cast<int>(glyph.U0 * atlas_w);
         const int y0 = static_cast<int>(glyph.V0 * atlas_h);
@@ -683,7 +687,7 @@ void wear_glyphs(ImFont* font, float em_px, float wear, std::span<uint8_t> rgba,
                 alpha_byte = static_cast<uint8_t>(alpha * 255.0F);
             }
         }
-    }
+    });
 }
 
 } // namespace

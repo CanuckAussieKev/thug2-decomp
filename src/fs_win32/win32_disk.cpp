@@ -19,6 +19,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
 #include "engine/memory/mem.h"
+#include "platform/startup_timeline.h"
 #include <gsl/pointers>
 
 namespace fs::win32 {
@@ -97,6 +98,8 @@ DWORD flags_of(Hint hint)
         return FILE_ATTRIBUTE_NORMAL;
     case Hint::kSequential:
         return FILE_FLAG_SEQUENTIAL_SCAN;
+    case Hint::kOverlapped:
+        return FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN;
     case Hint::kOverlappedUnbuffered:
         return FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING;
     }
@@ -119,12 +122,14 @@ class Win32Disk final : public Disk {
 public:
     DiskFile* open(const char* path, OpenSpec spec) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         return handle(CreateFileA(path, access_of(spec.access), sharing_of(spec.sharing), nullptr,
                                   disposition_of(spec.disposition), flags_of(spec.hint), nullptr));
     }
     bool close(DiskFile* file) override { return CloseHandle(native(file)) != FALSE; }
     bool read(DiskFile* file, void* buffer, uint32_t length, uint32_t* bytes, void* overlapped) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kRead);
         DWORD count = 0;
         const BOOL done = ReadFile(native(file), buffer, length, bytes ? &count : nullptr, static_cast<OVERLAPPED*>(overlapped));
         if (bytes) {
@@ -175,6 +180,7 @@ public:
 
     DiskStream* open_stream(const char* path, const char* mode, StreamSharing sharing) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         switch (sharing) {
         case StreamSharing::kAll: {
             const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(_fsopen(path, mode, _SH_DENYNO));
@@ -196,6 +202,7 @@ public:
     }
     size_t stream_read(DiskStream* stream, void* buffer, size_t size, size_t count) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kRead);
         return std::fread(buffer, size, count, native(stream));
     }
     size_t stream_write(DiskStream* stream, const void* data, size_t size, size_t count) override
@@ -216,6 +223,7 @@ public:
 
     PathKind kind(const char* path) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         const DWORD attributes = GetFileAttributesA(path);
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             return PathKind::kNone;
@@ -224,6 +232,7 @@ public:
     }
     bool stat(const char* path, FileStat* stat) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         WIN32_FILE_ATTRIBUTE_DATA data = {};
         if (GetFileAttributesExA(path, GetFileExInfoStandard, &data) == FALSE) {
             return false;
@@ -256,6 +265,7 @@ public:
     }
     bool list(const char* pattern, FoundVisitor& visitor) override
     {
+        const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         WIN32_FIND_DATAA found;
         HANDLE search = FindFirstFileA(pattern, &found);
         if (search == INVALID_HANDLE_VALUE) {

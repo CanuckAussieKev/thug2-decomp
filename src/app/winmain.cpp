@@ -449,6 +449,8 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
         }
     }
 
+    startup_timeline::mark("the online services asked after"); // (not original: round FASTBOOT2)
+
     // Originally from PartyMod Fixes: its set-up (thug2-decomp.ini, logging, the patched scripts, the SDL event pump, the online service's
     // hosts, the button glyphs, the graphics settings) before the command line is read (PartyMod called it in
     // place of parse_network_params, then that).

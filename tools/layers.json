@@ -40,6 +40,7 @@
                     "src/engine/config/settings_state.h",
                     "src/engine/config/settings_text.h",
                     "src/engine/ext/extension.h",
+                    "src/engine/file/boot_files.h",
                     "src/engine/file/data_overlay.h",
                     "src/engine/file/disk.h",
                     "src/engine/file/disk_files.h",

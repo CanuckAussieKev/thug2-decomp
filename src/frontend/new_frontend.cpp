@@ -42,6 +42,7 @@
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
 #include "frontend/new_frontend_text.h"
+#include "engine/file/boot_files.h"
 #include "engine/file/data_overlay.h"
 #include "engine/ext/extension.h"
 #include "game/front_end/start_level.h"
@@ -2493,6 +2494,7 @@ void before_screen_layout()
         s_menu_seen = true;
         startup_timeline::mark("the first menu up, the level live behind it");
         boot_splash::finish();
+        fs::boot_files::end(true); // (round FASTBOOT2)
     }
     // Decided here, before the screen elements are laid out for this frame's drawing: whatever the scripts made since
     // the last frame (the pause menu, a dialog, the main menu) is hidden before it is ever drawn.

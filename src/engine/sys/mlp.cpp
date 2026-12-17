@@ -38,6 +38,7 @@
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/gpu_context.h"
 #include "platform/run_log.h"
+#include "platform/boot_splash.h"
 #include "platform/startup_timeline.h"
 #include "platform/frame_profile.h"
 #include "platform/latency_probe.h"
@@ -470,7 +471,11 @@ void Hub::get_main_loop()
         }
         // Not original - the extensions' pace for this loop (engine/ext/extension.h LoopPace; the demo viewer: paused,
         // slow motion, seeking). Original behaviour: every loop a logic frame at the frame's time, drawn unless late.
-        const ext::LoopPace pace = ext::loop_pace();
+        ext::LoopPace pace = ext::loop_pace();
+        // Not original - (round FASTBOOT2) while the start-up's animation is over the window nobody sees the game's
+        // frames: its scripts' waits of so many frames, until the first menu, run as fast as the frames do (12 frames
+        // of nothing but the wait). Original behaviour: 60 a second from the first.
+        pace.flat_out = pace.flat_out || boot_splash::hides_messages();
         // Not original - the level's first frames under the loading screen (engine/gfx/level_cover.h): the simulation
         // held until the level is shown - the loop held as the demo viewer's pause holds it (no clock, no input read for
         // the game, no task), its frame drawn as a render-only frame. Original behaviour: the level's first frames step
