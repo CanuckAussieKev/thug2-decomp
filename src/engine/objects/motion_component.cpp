@@ -10,6 +10,7 @@
 #include <gsl/pointers>
 #include <memory>
 
+#include "base/core/checksums.h"
 #include "base/core/layout_32bit.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -41,6 +42,7 @@ using namespace motion_detail;
 
 namespace {
 constexpr int kBobSpreadDivisor = 10;               // the bob period varies by a tenth
+const uint32_t kLandsWhereStarted = checksums::hash_from_text("lands_where_started"); // NOT ORIGINAL
 constexpr float kJumpSpeed = 150.0F;
 constexpr float kLeapPull = 360.0F; // (negated)
 constexpr float kJumpProbeAbove = 6.0F;
@@ -329,6 +331,7 @@ bool KinematicsModule::obj_jump(script::Struct* params, script::Script* /*script
     if (params->fetch_float(kLandHeight, &jump_.land_height, 0)) {
         jump_.has_land_height = true;
     }
+    jump_.lands_where_started = params->has_bare_flag(kLandsWhereStarted); // NOT ORIGINAL (a THPS4 script's jump)
     motion_flags_ |= kMotionJumping;
     return true;
 }
