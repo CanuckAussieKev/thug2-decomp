@@ -40,10 +40,9 @@ struct Picture {
 };
 // A load's first wipe: from `last`, which is over the game's window when this returns. It opens when asked (open).
 void cover(Picture last);
-// The load is nearly over (the first call of a load counts): covered from here on - gone: it covers what is up; opening:
-// it finishes, then covers again; not opening yet: it stays covered - or, `twice`, opens and covers again all the same.
-// Nothing when no wipe has begun for this load.
-void last_stage(bool twice);
+// A load's second wipe, its last stage begun (the first call of a load counts): what is up is covered - once the first wipe
+// has opened onto it, if that is still on. Nothing when no wipe has begun for this load.
+void last_stage();
 // The next picture is up under the wipe: it opens as soon as the paint covers everything.
 void open();
 // Out of the way at once (a fade).
@@ -53,5 +52,7 @@ void drop();
 [[nodiscard]] bool closed();
 // No wipe is up.
 [[nodiscard]] bool over();
+// How long ago the last one went (0: one is up, or none ever was).
+[[nodiscard]] double seconds_gone();
 
 } // namespace board_wipe

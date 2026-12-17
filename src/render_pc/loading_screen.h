@@ -11,7 +11,9 @@ class BitmapTexture;
 
 // 0x004B6CD0: the picture over the whole back buffer (its texture's rows upside down, as the original), linear
 // filtering (the minification filter put back after), no lighting or blending.
-void draw_loading_screen_picture();
+// Not original: a level select picture is pushed in on slowly, by the time it has been drawn for; `opacity` below 1: over
+// what the scene holds (the level it melts into - load_cover.h).
+void draw_loading_screen_picture(float opacity = 1.0F);
 // 0x004B6F10: the bar's timer stopped, the screen down, fog back as it was (0x00787338).
 void hide_loading_screen();
 // 0x004B6F70: the loading screen's second picture (0x007052B0, a sprite) deleted, fog back as it was.
@@ -24,7 +26,7 @@ void show_progress_bar(float seconds);
 void show_loading_screen(const char* name, bool keep, bool black);
 
 // Not original: the picture up is a level select picture ("loadscrn_sel_..." - [features]
-// level_select_loading_screens): drawn cover-fitted, with a plate behind the bar (loading_bar.cpp).
+// level_select_loading_screens): drawn cover-fitted, with no bar over it (loading_bar.cpp).
 bool select_picture_up();
 
 } // namespace render

@@ -262,7 +262,7 @@ void check_played()
     board_wipe::enable(window);
     board_wipe::next(kBoard);
 
-    board_wipe::last_stage(false);
+    board_wipe::last_stage();
     check(board_wipe::over(), "a last stage without a load began a wipe");
 
     board_wipe::cover(picture());
@@ -274,16 +274,8 @@ void check_played()
     board_wipe::next(kBoard);
     board_wipe::cover(picture());
     board_wipe::open();
-    board_wipe::last_stage(false);
-    check_time(seconds_until(&board_wipe::closed, 3.0), covers - kSlack, covers + kSlack, "a quick load: covered, and stays so");
-    board_wipe::open();
-    check_time(seconds_until(&board_wipe::over, 3.0), opens - kSlack, opens + kSlack, "... opened once");
-
-    board_wipe::next(kBoard);
-    board_wipe::cover(picture());
-    board_wipe::open();
-    board_wipe::last_stage(true);
-    board_wipe::last_stage(true);
+    board_wipe::last_stage();
+    board_wipe::last_stage();
     check_time(seconds_until(&board_wipe::closed, 5.0), (covers * 2.0) + opens - kSlack, (covers * 2.0) + opens + kSlack, "twice: covered again");
     board_wipe::open();
     check_time(seconds_until(&board_wipe::over, 3.0), opens - kSlack, opens + kSlack, "... opened");
@@ -292,7 +284,10 @@ void check_played()
     board_wipe::cover(picture());
     board_wipe::open();
     check_time(seconds_until(&board_wipe::over, 3.0), covers + opens - kSlack, covers + opens + kSlack, "a slow load: opened onto its picture");
-    board_wipe::last_stage(false);
+    static_cast<void>(seconds_until(&never, 0.2));
+    check(board_wipe::seconds_gone() > 0.15, "gone, but not for as long as it was");
+    board_wipe::last_stage();
+    check(board_wipe::seconds_gone() <= 0.0, "up again, but counted as gone");
     SetWindowPos(window, HWND_BOTTOM, 0, 0, 800, 600, kBehind);
     check_time(seconds_until(&board_wipe::closed, 3.0), covers - kSlack, covers + kSlack, "... covered again at its end, the window resized");
     ShowWindow(window, SW_SHOWMINNOACTIVE);
