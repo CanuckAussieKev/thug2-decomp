@@ -1191,6 +1191,7 @@ std::vector<Decl> declarations()
         feature("debug_sprites", K::kSwitch, "0").live(O::kSelf),
         // [debug]
         debug("collision_events", K::kSwitch, "0").live(O::kSelf),
+        debug("anim_watch", K::kSwitch, "0").live(O::kSelf), // (engine/objects/anim_watch.h)
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
         debug("music_log", K::kSwitch, "0").live(O::kSelf), // (engine/audio/music_log.h)
         debug("balance_log", K::kSwitch, "0").live(O::kSelf), // (round PHYSDIFF: game/rider/career_physics.h)

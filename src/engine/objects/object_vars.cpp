@@ -29,11 +29,17 @@ constexpr uint32_t kVarAdd = 0x60FE36B8;   // Obj_VarAdd Var= value=: + value
 constexpr uint32_t kVarEQ = 0x47094C14;    // Obj_VarEQ Var= value=: variable == value
 constexpr uint32_t kVarGT = 0x0555DA19;    // Obj_VarGT Var= value=: variable > value
 constexpr uint32_t kVarLT = 0xE6A103D2;    // Obj_VarLT Var= value=: variable < value
-constexpr uint32_t kVarPrint = 0x6F9A07F9; // Obj_VarPrint Var=: the variable in the log (THPS4: its debug output)
+constexpr uint32_t kVarGE = 0x6FE5FAEB;     // Obj_VarGE Var= value=: variable >= value
+constexpr uint32_t kVarLE = 0x8C112320;     // Obj_VarLE Var= value=: variable <= value
+constexpr uint32_t kVarNE = 0xBE2741A2;     // Obj_VarNE Var= value=: variable != value
+constexpr uint32_t kVarSub = 0xC5E6C783;    // Obj_VarSub Var= value=: - value
+constexpr uint32_t kVarAnd = 0x9A11DE32;    // Obj_VarAND Var= value=: a bit of value set in the variable
+constexpr uint32_t kVarPrint = 0x6F9A07F9;  // Obj_VarPrint Var=: the variable in the log (THPS4: its debug output)
+constexpr uint32_t kVarPrintf = 0x60DF14D2; // Obj_VarPrintf: the same
 
-constexpr std::array<const char*, 10> kNames = {"Obj_VarSet", "Obj_VarGet", "Obj_VarInc", "Obj_VarDec",
-                                                "Obj_VarNeg", "Obj_VarAdd", "Obj_VarEQ",  "Obj_VarGT",
-                                                "Obj_VarLT",  "Obj_VarPrint"};
+constexpr std::array<const char*, 16> kNames = {
+    "Obj_VarSet", "Obj_VarGet", "Obj_VarInc", "Obj_VarDec", "Obj_VarNeg", "Obj_VarAdd", "Obj_VarEQ",    "Obj_VarGT",
+    "Obj_VarLT",  "Obj_VarGE",  "Obj_VarLE",  "Obj_VarNE",  "Obj_VarSub", "Obj_VarAND", "Obj_VarPrint", "Obj_VarPrintf"};
 
 constexpr uint32_t kVar = 0x922F78F9;   // Var
 constexpr uint32_t kValue = 0xE288A7CB; // value
@@ -59,7 +65,13 @@ bool is_member(uint32_t name)
     case kVarEQ:
     case kVarGT:
     case kVarLT:
+    case kVarGE:
+    case kVarLE:
+    case kVarNE:
+    case kVarSub:
+    case kVarAnd:
     case kVarPrint:
+    case kVarPrintf:
         return true;
     default:
         return false;
@@ -115,7 +127,18 @@ int run_member(Entity* object, uint32_t name, script::Struct* params, script::Sc
         return var > value ? 1 : 0;
     case kVarLT:
         return var < value ? 1 : 0;
-    default: // kVarPrint
+    case kVarGE:
+        return var >= value ? 1 : 0;
+    case kVarLE:
+        return var <= value ? 1 : 0;
+    case kVarNE:
+        return var != value ? 1 : 0;
+    case kVarSub:
+        var -= value;
+        return 1;
+    case kVarAnd:
+        return (var & value) != 0 ? 1 : 0;
+    default: // kVarPrint, kVarPrintf
         get_log("object %s: variable %d = %d", script::name_text(object->ident()).c_str(), index, var);
         return 1;
     }

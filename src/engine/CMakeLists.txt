@@ -194,6 +194,7 @@ add_library(thug2_engine STATIC
     config/settings_levels.cpp
     pad_input/key_names.cpp
     objects/anim_blender.cpp
+    objects/anim_watch.cpp
     objects/ride_tracker.cpp
     objects/collision_component.cpp
     objects/matrix_component.cpp

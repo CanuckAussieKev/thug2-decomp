@@ -1,6 +1,7 @@
 // The animation blender component and the pieces of its channels' links kept with it.
 
 #include "engine/objects/anim_blender.h"
+#include "engine/objects/anim_watch.h"
 
 #include <bit>
 #include <cstdint>
@@ -198,6 +199,7 @@ void AnimBlenderComponent::tick_frame()
         }
         channel = as_channel(next);
     }
+    anim_watch::observe(*this); // NOT ORIGINAL - [debug] anim_watch
     if (!changed) {
         return;
     }
