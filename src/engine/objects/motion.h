@@ -440,6 +440,7 @@ private:
         float col_below{};       // +0x34 (+0x22C) col_dist_below
         uint32_t unknown38{};    // +0x38 (+0x230)
         bool has_land_height{};  // +0x3C (+0x234)
+        bool lands_where_started{}; // NOT ORIGINAL (in the padding): THPS4's landing - update_jump
         float land_height{};     // +0x40 (+0x238) land_height
         maths::Vec4 start{};     // +0x44 (+0x23C)
     };

@@ -107,7 +107,24 @@ void KinematicsModule::update_jump()
     }
     auto y = static_cast<float>(maths::X87(pos.y) + rise);
     jump_.speed = static_cast<float>(fall + jump_.speed);
-    if (rise < 0.0) {
+    if (jump_.lands_where_started) {
+        // NOT ORIGINAL (round VERTLAND) - a THPS4 script's jump, ended as THPS4's engine ends it (0x004A15C0 in its
+        // exe): at the height it began at while the object is straight above it, else on the ground under the object.
+        // THUG2's end (below) is the first thing a short line down meets: on a vertical wall that is the curve far
+        // under the lip - the skate shop's pros fell past the lip their way in starts at, and were then taken up again.
+        if (y < jump_.start.y && (x != jump_.start.x || z != jump_.start.z)) {
+            render::ProbeRay feeler; // (from the height before this step: no ground skipped by a fast fall)
+            auto above = static_cast<float>(maths::X87(w) + 1.0F);
+            feeler.line().start = {.x = x, .y = pos.y + jump_.col_above, .z = z, .w = above};
+            feeler.line().end = {.x = x, .y = y - jump_.col_below, .z = z, .w = above};
+            const bool ground = feeler.get_hit_shape(true, false) != 0;
+            jump_.start = {.x = x, .y = ground ? feeler.contact_pos().y : y, .z = z, .w = w};
+        }
+        if (y < jump_.start.y) {
+            motion_flags_ &= ~kMotionJumping;
+            y = jump_.start.y;
+        }
+    } else if (rise < 0.0) {
         // (coming down: landed at land_height, or on whatever is below)
         if (jump_.has_land_height) {
             if (y < jump_.land_height) {
