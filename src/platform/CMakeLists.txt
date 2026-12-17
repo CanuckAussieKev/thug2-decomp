@@ -25,6 +25,7 @@ add_library(thug2_platform STATIC
     startup_timeline.cpp
     app_window.cpp
     boot_splash.cpp
+    boot_tape.cpp
     child_process.cpp
     folder_dialog.cpp
 )

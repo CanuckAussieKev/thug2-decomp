@@ -37,6 +37,7 @@ add_executable(thug2 WIN32
     extensions.cpp
     settings_appliers.cpp
     no_editor.cpp
+    start_up.rc
 )
 set_target_properties(thug2 PROPERTIES OUTPUT_NAME thug2-decomp ENABLE_EXPORTS ON)
 # Every layer, highest first (the libraries bring the system and third-party libraries they need). The platform layer
