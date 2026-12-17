@@ -464,11 +464,35 @@ void place(gp::Graphics* g, gp::Bitmap* picture, const gp::PointF& at, float deg
     g->Restore(kept);
 }
 
-void draw_frame(Scene* scene, float time)
+// The window's rows a frame changes: the picture is drawn and handed to Windows in these alone. (The animation costs the
+// start-up ~20 ms, all in being set up - measured: a single still picture costs the same.)
+struct Rows {
+    int top = 0;
+    int bottom = 0;
+};
+
+// All of them while the stickers move; the board's and the street's otherwise.
+Rows moving_rows(const Canvas& canvas, float time, float before)
+{
+    constexpr float kStickersOn = 0.45F; // (both at rest)
+    constexpr float kJolted = 0.2F;
+    const bool still = before > kStickersOn && trick_at(before).landed > kJolted && trick_at(time).landed > kJolted;
+    if (!still) {
+        return {.top = 0, .bottom = canvas.height()};
+    }
+    constexpr float kTop = kGroundLine - 250.0F;
+    constexpr float kBottom = kGroundLine + 32.0F;
+    const float unit = static_cast<float>(canvas.height()) / kDesignHeight;
+    return {.top = static_cast<int>(kTop * unit), .bottom = std::min(static_cast<int>(kBottom * unit) + 1, canvas.height())};
+}
+
+void draw_frame(Scene* scene, float time, const Rows& rows)
 {
     const Canvas& canvas = *scene->canvas;
     const std::span<uint32_t> pixels = canvas.pixels();
-    std::ranges::copy(scene->ground, pixels.begin());
+    const auto first = static_cast<std::size_t>(rows.top) * static_cast<std::size_t>(canvas.width());
+    const auto count = static_cast<std::size_t>(rows.bottom - rows.top) * static_cast<std::size_t>(canvas.width());
+    std::ranges::copy(std::span(scene->ground).subspan(first, count), pixels.subspan(first, count).begin());
     const float unit = static_cast<float>(canvas.height()) / kDesignHeight;
     const float width = static_cast<float>(canvas.width()) / unit;
     gp::Bitmap target(canvas.width(), canvas.height(), canvas.width() * 4, PixelFormat32bppRGB,
@@ -477,6 +501,7 @@ void draw_frame(Scene* scene, float time)
     g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
     g.SetInterpolationMode(gp::InterpolationModeBilinear);
     g.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+    g.SetClip(gp::Rect(0, rows.top, canvas.width(), rows.bottom - rows.top));
     // the stickers: slammed on one after the other, jolted when the board lands
     const float jolt = trick_at(time).landed;
     const float shake = jolt < 0.16F ? std::sin(jolt * 90.0F) * 3.0F * (1.0F - (jolt / 0.16F)) : 0.0F;
@@ -535,18 +560,29 @@ HWND make_window(HWND game)
                            1, game, nullptr, window_class.hInstance, nullptr);
 }
 
-// The scene's picture put in the window at `area`, `alpha` of it over what is under.
-void show(HWND window, const Canvas& canvas, const RECT& area, BYTE alpha)
+// The scene's picture put in the window at `area`, `alpha` of it over what is under: `rows` of it are new.
+void show(HWND window, const Canvas& canvas, const RECT& area, BYTE alpha, const Rows& rows)
 {
-    POINT at{.x = area.left, .y = area.top};
-    POINT from{};
-    SIZE size{.cx = canvas.width(), .cy = canvas.height()};
-    BLENDFUNCTION blend{.BlendOp = AC_SRC_OVER, .BlendFlags = 0, .SourceConstantAlpha = alpha, .AlphaFormat = 0};
-    UpdateLayeredWindow(window, nullptr, &at, &size, canvas.context(), &from, 0, &blend, ULW_ALPHA);
+    const POINT at{.x = area.left, .y = area.top};
+    const POINT from{};
+    const SIZE size{.cx = canvas.width(), .cy = canvas.height()};
+    const BLENDFUNCTION blend{.BlendOp = AC_SRC_OVER, .BlendFlags = 0, .SourceConstantAlpha = alpha, .AlphaFormat = 0};
+    const RECT changed{.left = 0, .top = rows.top, .right = canvas.width(), .bottom = rows.bottom};
+    UPDATELAYEREDWINDOWINFO update{};
+    update.cbSize = sizeof(update);
+    update.pptDst = &at;
+    update.psize = &size;
+    update.hdcSrc = canvas.context();
+    update.pptSrc = &from;
+    update.pblend = &blend;
+    update.dwFlags = ULW_ALPHA;
+    update.prcDirty = &changed;
+    UpdateLayeredWindowIndirect(window, &update);
 }
 
 void run(HWND game, const Look& look)
 {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // (the start-up's own threads first)
     gp::GdiplusStartupInput input;
     ULONG_PTR token = 0;
     if (gp::GdiplusStartup(&token, &input, nullptr) != gp::Ok) {
@@ -565,6 +601,7 @@ void run(HWND game, const Look& look)
         Clock::time_point last = began;
         Clock::time_point fading;
         bool fade = false;
+        float drawn = 0.0F; // (the last frame's time)
         for (;;) {
             MSG message{};
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0) {
@@ -592,8 +629,11 @@ void run(HWND game, const Look& look)
                     longest = std::max(longest, seconds(last));
                 }
                 last = Clock::now();
-                draw_frame(&scene, static_cast<float>(seconds(first)));
-                show(window, *scene.canvas, area, static_cast<BYTE>(255.0 * (1.0 - faded)));
+                const auto time = static_cast<float>(seconds(first));
+                const Rows rows = new_size || frames == 0 ? Rows{.top = 0, .bottom = height} : moving_rows(*scene.canvas, time, drawn);
+                drawn = time;
+                draw_frame(&scene, time, rows);
+                show(window, *scene.canvas, area, static_cast<BYTE>(255.0 * (1.0 - faded)), rows);
                 if (frames++ == 0) {
                     // right over the game's window, under anything that is over that
                     HWND above = GetWindow(game, GW_HWNDPREV);
