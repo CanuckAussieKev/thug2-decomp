@@ -35,6 +35,7 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
+#include "platform/boot_splash.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
 
@@ -368,6 +369,7 @@ bool show_first_view()
         return false; // (its scenes stay in the list: the level's change keeps them as the first view's)
     }
     view.level = load;
+    boot_splash::keep_until_menu(); // (round LIVEMENU: this picture is still - the animation stays over it)
     render::choose_camera(0, view.camera.get());
     const double loaded_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
     startup_timeline::mark("the first view: its scenes loaded - its first frames drawn under the cover");

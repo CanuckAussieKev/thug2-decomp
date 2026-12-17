@@ -46,6 +46,13 @@ std::atomic<bool>& finishing()
     return asked;
 }
 
+// (round LIVEMENU) kept over the first view until the front end's first menu (keep_until_menu)
+std::atomic<bool>& kept_until_menu()
+{
+    static std::atomic<bool> kept{false};
+    return kept;
+}
+
 gp::Color colour(uint32_t rgb, int alpha = 255)
 {
     return {static_cast<BYTE>(alpha), static_cast<BYTE>(rgb >> 16U), static_cast<BYTE>(rgb >> 8U), static_cast<BYTE>(rgb)};
@@ -264,12 +271,12 @@ void draw_sticker(gp::Graphics* g, const Look& look, const Face& display)
 
 void draw_tape(gp::Graphics* g, const Look& look, const Face& mono)
 {
-    constexpr float kWordsSize = 25.0F;
+    constexpr float kWordsSize = 32.0F;
     constexpr uint32_t kSeed = 37;
     gp::GraphicsPath strip;
     add_torn(&strip, kTapeWidth - 30.0F, 46.0F, 12.0F, kSeed);
     gp::GraphicsPath words;
-    add_words(&words, mono, L"DECOMP EDITION", kWordsSize);
+    add_words(&words, mono, L"& EXTRAS", kWordsSize);
     const gp::SolidBrush shade(colour(0x000000, 120));
     const gp::SolidBrush tape(colour(look.accent));
     const gp::SolidBrush sheen(colour(0xFFFFFF, 60));
@@ -668,5 +675,16 @@ void start(HWND game, const Look& look)
 }
 
 void finish() { finishing().store(true); }
+
+void keep_until_menu() { kept_until_menu().store(true); }
+
+bool hides_messages() { return kept_until_menu().load() && !finishing().load(); }
+
+void level_shown()
+{
+    if (!kept_until_menu().load()) {
+        finish();
+    }
+}
 
 } // namespace boot_splash
