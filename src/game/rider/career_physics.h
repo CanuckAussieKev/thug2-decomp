@@ -431,6 +431,12 @@ enum class EngineDifference : uint8_t {
     // rule at the end of each skater update, as the grind scripts only turn them on (THPS3.exe 0x004A9060, THPS4.exe
     // 0x004CA03C) - THUG2's engine has none, its own scripts turn them off (Rider::end_sparks_off_the_rail).
     kSparksEndOffTheRail,
+    // (round SEALEND) The goals updated after the objects and the skater each frame, not before them: THPS4.exe has every
+    // object's update and the skate module's (0x004F7BB0 -> 0x004F9280, Game_Update) in one task list, all at priority 0,
+    // the newest first (0x00405DF0) - the level's objects, then the skater, then the goals. So what a script did to the
+    // skater in the frame of a goal's last step has happened before the win pauses the skater. THUG2 updates its goals
+    // at priority 0 and its objects at -900 (modules::Skate::late_goals_tick).
+    kGoalsAfterObjects,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

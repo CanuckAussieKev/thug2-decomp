@@ -2,6 +2,7 @@
 // their restart points, cleaned up and reset with the level, the game launched, their collisions, runs and records,
 // the per-player settings, the module's script, its destructor.
 
+#include "game/rider/career_physics.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/resident_front_end.h"
 
@@ -93,6 +94,9 @@
 namespace modules {
 
 namespace {
+
+// NOT ORIGINAL (round SEALEND) - the late goals' task: after the objects' (-900), before the modules' (-1000).
+constexpr int kLateGoalsPriority = -950;
 
 constexpr int kSkaterSlotCount = 8;
 constexpr std::size_t kPointBytes = 12;              // three floats
@@ -961,6 +965,12 @@ frontend::UiWidget* find_element(uint32_t id)
     return frontend::UiTree::fetch_part(&found, id, 0)->get_pull();
 }
 
+// NOT ORIGINAL (round SEALEND) - whether the career's game updated its goals after its objects (late_goals_tick).
+bool goals_after_objects()
+{
+    return skater::career_physics::differs(skater::career_physics::EngineDifference::kGoalsAfterObjects);
+}
+
 } // namespace
 
 // 0x00564D30 (an object walk's callback): the object's suspend component told to work out whether it's drawn.
@@ -997,7 +1007,9 @@ void Skate::run_frame_logic()
         }
     }
     prepare_entity_update_data();
-    script::launch_script(kGameUpdate, nullptr, nullptr, false, nullptr);
+    if (!goals_after_objects()) {
+        script::launch_script(kGameUpdate, nullptr, nullptr, false, nullptr);
+    }
     if (objects::simulation_halted()) {
         entity_hub_handle()->for_each(&update_suspend_visibility, nullptr);
     }
@@ -1129,6 +1141,14 @@ void Skate::front_end_tick(tasks::Task<Skate>* task)
                                "timer_runout_beep"); // "timer_runout_beep"
 }
 
+// NOT ORIGINAL (round SEALEND) - skate_module.h
+void Skate::late_goals_tick(tasks::Task<Skate>* /*task*/)
+{
+    if (goals_after_objects()) {
+        script::launch_script(kGameUpdate, nullptr, nullptr, false, nullptr);
+    }
+}
+
 // --- made and destroyed ---------------------------------------------------------------------------------------------
 
 // 0x00568DE0
@@ -1136,6 +1156,7 @@ Skate::Skate()
 {
     riders_.list_link().make_head();
     update_job_ = std::make_unique<tasks::Task<Skate>>(&front_end_tick, this, 0);
+    late_goals_job_ = std::make_unique<tasks::Task<Skate>>(&late_goals_tick, this, kLateGoalsPriority);
     SkateNet::create_network_tasks(this);
     objects::profile_roster()->reset_templates();
     game_flow_ = std::make_unique<goals::MatchFlow>();
@@ -1184,6 +1205,7 @@ Skate::~Skate()
     memory::destroy_then_clear(game_flow_);
     memory::destroy_then_clear(goal_manager_);
     memory::destroy_then_clear(update_job_);
+    memory::destroy_then_clear(late_goals_job_);
     memory::destroy_then_clear(splitscreen_preferences_);
     memory::destroy_then_clear(checksums_);
     script::host().destroy(own_script_);
