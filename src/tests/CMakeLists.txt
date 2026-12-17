@@ -86,6 +86,14 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_daylight_check PRIVATE thug2_base)
 endif()
 
+# NOT ORIGINAL - thug2_board_wipe_check.exe: the board wipes' pictures (platform/board_wipe_scene.h) at every stage and
+# shape of window; --pictures writes stills, --times a frame's cost, --played the wipes over a window of its own
+# (src/tests/board_wipe_check.cpp; no game, no device).
+if(TARGET thug2_platform)
+    add_executable(thug2_board_wipe_check board_wipe_check.cpp)
+    target_link_libraries(thug2_board_wipe_check PRIVATE thug2_platform)
+endif()
+
 # NOT ORIGINAL - thug2_light_file_check.exe: a level's light file (engine/gfx/light_file.h, round LD1) - written and
 # read back, the files it refuses, a light's luminance and radiance (a drafted v34 lamp's against the relit data's),
 # triangles by their centroids, the light cards' hide / show (src/tests/light_file_check.cpp; pure: no game, no device).

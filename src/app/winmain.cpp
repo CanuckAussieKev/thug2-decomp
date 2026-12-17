@@ -43,6 +43,7 @@
 #include "render_pc/device.h"
 #include "app/renderer_choice.h"
 #include "engine/pad_input/port_controls.h"
+#include "platform/board_wipe.h"
 #include "platform/boot_splash.h"
 #include "platform/platform_system.h"
 #include "platform/process_flags.h"
@@ -493,6 +494,7 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
     // where Direct3D 9 takes the whole display for itself (full screen: no window can be over it)
     if (app::chosen_renderer() == app::Renderer::kVulkan || sys::get_windowed()) {
         boot_splash::start(sys::game_window(), frontend::new_frontend::face_files().display);
+        board_wipe::enable(sys::game_window()); // (round BOARDWIPE: the same for the wipes round a level's load)
     }
     // NOT ORIGINAL - (round QUITNET) Vulkan's instance and device begun beside the boot scripts (render_pc/device.h)
     if (app::chosen_renderer() == app::Renderer::kVulkan) {

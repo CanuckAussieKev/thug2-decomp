@@ -29,12 +29,26 @@
 // A movie playing is its own picture: ready. With no loading screen before it (a frozen frame kept - a cutscene's -, the
 // editor mode's loading dialog) nothing is covered.
 //
+// (round BOARDWIPE) With [features] board_wipe on, the pictures change under a wipe (platform/board_wipe.h): the last
+// menu's picture covered as the loading picture comes up, opening onto it; and that covered as the load's last stage
+// begins (level_cover.h note_last_stage), opening onto the level once it is ready - the same board both times. A load
+// that gets to its last stage before the first wipe has begun to open has one: covered until the level is ready (two all
+// the same with [features] board_wipe_twice=1, the default: the user asked for the picture between them). The
+// cover - the simulation held, no input - lasts until the last of the paint is gone: the level's first step is taken in
+// full view. No wipe where nothing is loaded under a picture of its own: the start-up, a frame kept, a soft switch
+// (no picture comes), the editor mode's dialog, black. In a network game only the first, and gone at once if it is
+// still up when the level is ready: nothing is waited for.
+//
 // Never stuck: each term is ready when it doesn't apply (no ray tracing, relit off, no time of day, another backend); a
 // renderer that keeps making pipelines every frame is a defect, and the cover still lifts after kMostSeconds - logged
 // "not ready" so it is seen.
 namespace render::load_cover {
 
 inline constexpr double kMostSeconds = 10.0;
+inline constexpr double kMostWipeSeconds = 5.0; // (the wipe, once the level is ready: then it is dropped)
+
+// show_loading_screen, before its picture is drawn: the last frame still in the back buffer, the screen's mutex held.
+void picture_coming();
 
 // show_loading_screen: a loading screen up - `kept`: the last frame kept (no picture: nothing will be covered), `blank`:
 // black instead of the picture; `dialog`: the editor mode's loading dialog instead (nothing covered either).

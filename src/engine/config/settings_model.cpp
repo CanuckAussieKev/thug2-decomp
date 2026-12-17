@@ -1124,6 +1124,12 @@ std::vector<Decl> declarations()
 
         // ===== Interface, Gameplay, Online, Mods, Sound: the game's features ([features] and others)
         feature("mouse_menus", K::kSwitch, "1").tab(G::kInterface, t::kOptMouse, t::kOptMouseHelp).live(O::kSwitch),
+        // (render_pc/load_cover.h)
+        feature("board_wipe", K::kChoice, "1")
+            .tab(G::kInterface, t::kOptBoardWipe, t::kOptBoardWipeHelp)
+            .pick({c("0", t::kOff), c("1", t::kBoardWipeAny), c("2", t::kBoardWipeOriginal), c("3", t::kBoardWipeKickflip), c("4", t::kBoardWipeRidesAway)})
+            .live(O::kSelf),
+        feature("board_wipe_twice", K::kSwitch, "1").tab(G::kInterface, t::kOptBoardWipeTwice, t::kOptBoardWipeTwiceHelp).live(O::kSelf),
         feature("loading_console", K::kSwitch, "1").tab(G::kInterface, t::kOptLoadingConsole, t::kOptLoadingConsoleHelp).live(O::kSelf),
         // (game/front_end/live_pause.h)
         feature("live_pause", K::kChoice, "1")

@@ -309,6 +309,7 @@ void show_loading_screen(const char* name, bool keep, bool black)
             }
             select_picture().select_picture_ = is_select_name(name);
             apply_bar_style(select_picture().select_picture_);
+            load_cover::picture_coming(); // (not original: a board wipe over the last picture - load_cover.h)
             gpu().begin_scene();
             draw_loading_screen_picture();
             gpu().end_scene();

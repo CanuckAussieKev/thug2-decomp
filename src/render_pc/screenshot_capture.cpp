@@ -379,6 +379,15 @@ bool capture_back_buffer(sys::screenshot::TickCycle* out, std::string* error)
     return ok;
 }
 
+bool capture_last_frame(sys::screenshot::TickCycle* out, std::string* error)
+{
+    if (!render::device_made() || device_lost_flag() || render::gpu().test_cooperative_level() != render::gpu_value::kResultOk) {
+        *error = "no device, or it is lost";
+        return false;
+    }
+    return dup_from(out, error);
+}
+
 bool ring_submit(uint64_t id, int marker_seconds, bool marker_lit, sys::screenshot::TickCycle* ready, uint64_t* ready_id,
                  bool* have, std::string* error)
 {

@@ -15,6 +15,7 @@
 #include "engine/util/text_store.h"
 #include "engine/file/async.h"
 #include "engine/gfx/lens_flare.h"
+#include "engine/gfx/level_cover.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "engine/sound/surface_kind.h"
@@ -167,6 +168,7 @@ bool cfunc_load_collision(Struct* params, Context /*context*/)
         // NOT ORIGINAL - (round RESIDENTFE) a scene back from the resident set with its collision: nothing to load
         // (round RESUMELIVE: nor for one that never left - a level change that stays in its place)
         if (!render::resident_scenes::stays_in_place() && !render::resident_scenes::collision_kept(scene)) {
+            render::level_cover::note_last_stage(); // (round BOARDWIPE)
             load_scene_collision(scene, name, is_net);
         }
     }

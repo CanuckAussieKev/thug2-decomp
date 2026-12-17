@@ -40,6 +40,10 @@ void set_covered(bool covered);
 // `waitfor level` after a `level` (the same level asked for again was "there" before its load had even begun).
 void note_loading_screen();
 [[nodiscard]] uint64_t loading_screens();
+// (round BOARDWIPE) The load's last stage has begun - the level's collision is being read, the last of its files, or its
+// load script has ended: the board wipe onto the level starts to cover the loading picture (platform/board_wipe.h), so
+// that what is left of the load goes by under it. Not in a network game: nothing there waits for a wipe.
+void note_last_stage();
 // Whether the main loop holds this loop's simulation (asked once a loop, at its start): covered, not a network game,
 // and nothing owed by the simulation (above).
 [[nodiscard]] bool holds_simulation();
