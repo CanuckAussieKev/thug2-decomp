@@ -487,11 +487,10 @@ int WINAPI win_main(HINSTANCE instance, HINSTANCE /*previous*/, char* command_li
         return 0;
     }
     startup_timeline::mark("the window made"); // (not original: round FEHOME3)
-    // NOT ORIGINAL - (round FASTBOOT) the start-up's animation over it (platform/boot_splash.h), in the front end's fonts - not
+    // NOT ORIGINAL - (round FASTBOOT) the start-up's animation over it (platform/boot_splash.h), in the front end's display face - not
     // where Direct3D 9 takes the whole display for itself (full screen: no window can be over it)
     if (app::chosen_renderer() == app::Renderer::kVulkan || sys::get_windowed()) {
-        const frontend::new_frontend::FaceFiles fonts = frontend::new_frontend::face_files();
-        boot_splash::start(sys::game_window(), {.display_font = fonts.display, .mono_font = fonts.mono});
+        boot_splash::start(sys::game_window(), frontend::new_frontend::face_files().display);
     }
     // NOT ORIGINAL - (round QUITNET) Vulkan's instance and device begun beside the boot scripts (render_pc/device.h)
     if (app::chosen_renderer() == app::Renderer::kVulkan) {

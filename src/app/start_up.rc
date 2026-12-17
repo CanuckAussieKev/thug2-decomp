@@ -1,0 +1,6 @@
+// NOT ORIGINAL - thug2-decomp.exe's own resources: the marker face of the start-up animation's tape labels
+// (platform/boot_tape.cpp takes it by this name) - Permanent Marker, Apache License 2.0: fonts/LICENSE-PermanentMarker.txt.
+
+#include <windows.h>
+
+BOOT_MARKER_FONT RCDATA "fonts/PermanentMarker-Regular.ttf"
