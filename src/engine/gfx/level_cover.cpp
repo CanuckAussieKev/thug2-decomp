@@ -6,6 +6,8 @@
 
 #include "engine/gfx/day_clock.h"
 #include "engine/net/session_query.h"
+#include "platform/board_wipe.h"
+#include "platform/platform_config.h"
 
 namespace render::level_cover {
 
@@ -44,6 +46,15 @@ RunCounts runs_under_cover() { return {.net_game = run_counts()[0].load(), .owed
 void note_loading_screen() { screens_count().fetch_add(1); }
 
 uint64_t loading_screens() { return screens_count().load(); }
+
+void note_last_stage()
+{
+    if (!net::in_net_game()) {
+        // [features] board_wipe_twice=1: the loading picture always seen between two wipes, however quick the load
+        static build_info::LiveInt twice{"features", "board_wipe_twice", 0};
+        board_wipe::last_stage(twice.on());
+    }
+}
 
 bool covered() { return covered_flag().load(); }
 

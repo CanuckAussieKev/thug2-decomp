@@ -300,6 +300,7 @@ void level_launched(uint32_t level)
 {
     render::resident_scenes::stay_in_place(false);
     startup_timeline::mark("the level's load script ran"); // (round FEHOME3)
+    render::level_cover::note_last_stage();                // (round BOARDWIPE)
     const bool soft = render::resident_scenes::soft_switch();
     if (asked_change()) {
         asked_change()->launched = true;

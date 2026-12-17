@@ -22,6 +22,8 @@ void finish();
 void keep_until_menu();
 // The first level's picture is ready: finish(), unless the animation is kept until the menu.
 void level_shown();
+// (round BOARDWIPE) Whether it has been put up and not yet asked to go.
+[[nodiscard]] bool up();
 // Whether the animation is over the start-up's passing messages (kept until the menu, and still up).
 [[nodiscard]] bool hides_messages();
 

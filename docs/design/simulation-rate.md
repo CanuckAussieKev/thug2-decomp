@@ -68,7 +68,9 @@ exposure settled). Meanwhile the loop is held - no step, no vblank, no input - a
 simulation's next step after the hide runs on the loop after the level is shown: the same steps, in the same order,
 later in wall-clock time. The steps the simulation still owes the level at the hide - the time of day's own scripts for
 the state the clock set (`day_clock.h light_ready`), a few steps - run under the cover first, without input; a network
-game is never held (the others' simulations go on), only covered, without input. thug2_sim_check models the rule (the
+game is never held (the others' simulations go on), only covered, without input. With a board wipe over the change
+(round BOARDWIPE, `[features] board_wipe`, `platform/board_wipe.h`) the hold lasts until the last of its paint is gone:
+the next step is still the first one seen, in full. thug2_sim_check models the rule (the
 same states with and without the cover, none stepped under it, the owed ones only, a network game's all).
 
 ## Display at any rate
