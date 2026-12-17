@@ -51,6 +51,8 @@ enum class Reveal : uint8_t {
     kCovering, // the loading picture still drawn: the paint not everywhere yet
     kUnder,    // the level drawn, the paint over it: its first frames on their way to the screen
     kOpening,
+    kPicture, // (one wipe) the loading picture in full view for a moment, once the paint is gone
+    kMelting, // ... and fading, the level under it
 };
 constexpr int kFramesUnder = 3; // (presented one after the other: the first is on the screen by the last)
 
@@ -72,6 +74,8 @@ struct Cover {
     bool board_ready = false;      // ... the next one's board is painted ahead
     Reveal reveal = Reveal::kNotReady;
     int frames_under = 0;
+    Clock::time_point melting_since;
+    float opacity = 1.0F; // the loading picture's
     Clock::time_point ready_since;
     const char* why = "";          // (the level counted as ready: what it was, for the log)
     Clock::time_point last_frame;  // (round QUITNET) when the last covered frame was asked about (or the hide)
@@ -128,6 +132,23 @@ void paint_ahead(Cover* own)
     }
 }
 
+// One wipe: the loading picture kept until it has been seen, then melted into the level. True: still drawn this frame.
+bool melt_step(Cover* own)
+{
+    if (own->reveal == Reveal::kPicture) {
+        if (board_wipe::seconds_gone() >= kPictureSeconds) {
+            own->reveal = Reveal::kMelting;
+            own->melting_since = Clock::now();
+        }
+        return true;
+    }
+    const double gone = std::min(seconds_since(own->melting_since) / kMeltSeconds, 1.0);
+    constexpr double kThree = 3.0;
+    constexpr double kTwo = 2.0;
+    own->opacity = static_cast<float>(1.0 - (gone * gone * (kThree - (kTwo * gone)))); // (slow at both ends)
+    return gone < 1.0;
+}
+
 // The level is ready: whether the loading picture is still drawn this frame; `done`: nothing is over the level any more.
 bool reveal_step(Cover* own, bool* done)
 {
@@ -136,6 +157,10 @@ bool reveal_step(Cover* own, bool* done)
         get_log("board wipe: not over %.0f s after the level was ready - dropped", kMostWipeSeconds);
         board_wipe::drop();
         own->wiped = false;
+    }
+    if (own->wiped && (own->reveal == Reveal::kPicture || own->reveal == Reveal::kMelting)) {
+        *done = !melt_step(own);
+        return !*done;
     }
     if (!own->wiped || board_wipe::over()) {
         *done = true;
@@ -189,6 +214,7 @@ void screen_shown(bool kept, bool blank, bool dialog)
     own.shown = !kept && !dialog;
     own.blank = blank;
     own.reveal = Reveal::kNotReady;
+    own.opacity = 1.0F;
     own.asked = own.asked.value_or(Clock::now());
     if (own.wiped) {
         board_wipe::open(); // (round BOARDWIPE: the picture is up under it)
@@ -232,7 +258,7 @@ void level_shown(Cover* own)
     level_cover::set_covered(false); // (the simulation's next step on the next loop: the player's first control)
     const uint64_t steps = frame_clock::fetch_retrace_count() - own->steps_at_hide;
     const level_cover::RunCounts runs = level_cover::runs_under_cover();
-    get_log("loading screen: the level shown %.0f ms after the original's hide (%.0f of them the board wipe's), %u frames covered, %llu simulation "
+    get_log("loading screen: the level shown %.0f ms after the original's hide (%.0f of them the board wipe's and the picture's), %u frames covered, %llu simulation "
             "steps under them (run: %llu for a network game, %llu owed the level) - %s; %.0f ms after the load's first screen",
             seconds_since(own->since) * kMillisecondsPerSecond, seconds_since(own->ready_since) * kMillisecondsPerSecond, own->frames - 1,
             static_cast<unsigned long long>(steps), static_cast<unsigned long long>(runs.net_game), static_cast<unsigned long long>(runs.owed), own->why,
@@ -326,7 +352,7 @@ bool frame_covered()
             return true;
         }
         own.ready_since = Clock::now();
-        own.reveal = Reveal::kCovering;
+        own.reveal = level_cover::second_wipe() ? Reveal::kCovering : Reveal::kPicture;
         // (nothing waited for in a network game; a movie is a picture of its own, going on already)
         if (own.wiped && (net::in_net_game() || engine_parts().current_movie() != nullptr)) {
             board_wipe::drop();
@@ -348,16 +374,19 @@ void draw_cover()
     if (own.blank) {
         gpu().clear(0, nullptr, gpu_value::kClearTarget, 0, 1.0F, 0);
     } else {
-        draw_loading_screen_picture();
+        draw_loading_screen_picture(own.opacity);
     }
     // (the bar by the time since it was last drawn, as the loading screen's timer moves it on - 0x004B6FF0)
     const Clock::time_point now = Clock::now();
     const double moved = std::chrono::duration<double>(now - own.bar_time).count();
     own.bar_time = now;
-    if (own.bar) {
+    const bool melting = own.opacity < 1.0F; // (the picture alone)
+    if (own.bar && !melting) {
         draw_progress_bar(moved + screen_2d().elapsed_seconds());
     }
-    gfx::loading_console::draw_panel();
+    if (!melting) {
+        gfx::loading_console::draw_panel();
+    }
     ReleaseMutex(screen_2d().screen_mutex());
     // (the cover's own draws are not the frame's: the next frame is measured from here)
     own.pipelines_before = gpu().pipelines_made();

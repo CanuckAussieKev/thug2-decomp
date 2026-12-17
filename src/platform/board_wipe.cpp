@@ -57,6 +57,7 @@ struct Orders {
     bool again = false; // cover once more when it has opened
     bool drop = false;
     Stage stage = Stage::kNone;
+    std::optional<Clock::time_point> gone; // when the last one went
     Picture last; // what the first frames show under the paint
 };
 
@@ -264,6 +265,7 @@ private:
         {
             const std::scoped_lock lock(shared.mutex);
             shared.stage = Stage::kNone;
+            shared.gone = Clock::now();
             shared.open = false;
             shared.again = false;
             shared.drop = false;
@@ -360,25 +362,17 @@ void cover(Picture last)
     shared.answered.wait_for(lock, kMostWait, [&shared] { return shared.first_up; });
 }
 
-void last_stage(bool twice)
+void last_stage()
 {
     Orders& shared = orders();
     const std::scoped_lock lock(shared.mutex);
     if (!shared.begun || shared.drop || std::exchange(shared.nearly_over, true)) {
         return;
     }
-    switch (shared.stage) {
-    case Stage::kNone:
+    if (shared.stage == Stage::kNone) {
         start_locked(&shared);
-        break;
-    case Stage::kCovering:
-    case Stage::kClosed:
-        shared.open = shared.open && twice;
-        shared.again = twice;
-        break;
-    case Stage::kOpening:
+    } else {
         shared.again = true;
-        break;
     }
 }
 
@@ -408,6 +402,13 @@ bool over()
     Orders& shared = orders();
     const std::scoped_lock lock(shared.mutex);
     return shared.stage == Stage::kNone;
+}
+
+double seconds_gone()
+{
+    Orders& shared = orders();
+    const std::scoped_lock lock(shared.mutex);
+    return shared.stage == Stage::kNone && shared.gone ? seconds_since(*shared.gone) : 0.0;
 }
 
 } // namespace board_wipe

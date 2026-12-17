@@ -8,6 +8,9 @@
 #include <windows.h>
 #include <mmsystem.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <cstdint>
@@ -83,6 +86,8 @@ constexpr float kSelectAspect = 16.0F / 9.0F;
 // NOT ORIGINAL grouping - the level-select picture. Made on first use, never destroyed (select_picture()).
 struct SelectPicture {
     bool select_picture_ = false; // the picture up is one of those (drawn cover-fitted, with no bar over it)
+    double pushed_seconds_ = 0.0; // how long it has been pushed in on
+    std::chrono::steady_clock::time_point last_drawn_;
 };
 
 SelectPicture& select_picture()
@@ -104,18 +109,35 @@ const char* original_of(const char* name)
     return mark ? std::next(mark, 2) : name;
 }
 
+// The push-in: how much nearer the picture is in the end, and the seconds it takes to get some two thirds of the way (it
+// slows down but never stands still: a slow load has no end to it).
+constexpr double kPushShare = 0.10;
+constexpr double kPushSeconds = 6.0;
+constexpr double kMostPushStep = 0.05; // (not drawn for longer than this: it goes on from where it was seen)
+
+// The share of the picture seen, about its middle.
+float push_in()
+{
+    SelectPicture& own = select_picture();
+    const auto now = std::chrono::steady_clock::now();
+    own.pushed_seconds_ += std::min(std::chrono::duration<double>(now - own.last_drawn_).count(), kMostPushStep);
+    own.last_drawn_ = now;
+    return static_cast<float>(1.0 / (1.0 + (kPushShare * (1.0 - std::exp(-own.pushed_seconds_ / kPushSeconds)))));
+}
+
 struct PictureVertex {
     float x, y, z, rhw;
+    uint32_t colour; // (its alpha: the picture's opacity)
     float u, v;
 };
-constexpr std::size_t kPictureVertexBytes = 0x18;
+constexpr std::size_t kPictureVertexBytes = 0x1C;
 
-static_assert(sizeof(PictureVertex) == kPictureVertexBytes, "the original's vertex");
+static_assert(sizeof(PictureVertex) == kPictureVertexBytes, "the original's vertex, and a colour");
 
 } // namespace
 
 // 0x004B6CD0
-void draw_loading_screen_picture()
+void draw_loading_screen_picture(float opacity)
 {
     if (!screen_2d().loading_screen_picture()) {
         return;
@@ -124,7 +146,7 @@ void draw_loading_screen_picture()
     gpu().set_stage_state(0, GpuStageState::kColourOp, gpu_value::kOpSelectArg1);
     gpu().set_stage_state(0, GpuStageState::kAlphaOp, gpu_value::kOpSelectArg1);
     gpu().set_stage_state(0, GpuStageState::kColourArg1, gpu_value::kArgTexture);
-    gpu().set_stage_state(0, GpuStageState::kAlphaArg1, gpu_value::kArgTexture);
+    gpu().set_stage_state(0, GpuStageState::kAlphaArg1, gpu_value::kArgDiffuse); // (the original: its texture's, not used)
     uint32_t min_filter = 0;
     gpu().get_sampler_state(0, GpuSamplerState::kMinFilter, &min_filter);
     gpu().set_sampler_state(0, GpuSamplerState::kMagFilter, gpu_value::kFilterLinear);
@@ -132,8 +154,8 @@ void draw_loading_screen_picture()
     change_phase(RenderStateId::kAddressMode0, kClampBothWays); // (clamped both ways)
     change_phase(RenderStateId::kLighting, 0);
     set_pixel_shader(nullptr, nullptr);
-    set_vertex_format(kFvfXyzRhw | kFvfTex1);
-    choose_blend_mode(0);
+    set_vertex_format(kFvfXyzRhw | kFvfDiffuse | kFvfTex1);
+    choose_blend_mode(opacity < 1.0F ? kBlendModeAlpha : 0);
     set_texture(0, nullptr); // (the original passes a third 0, here and below)
     set_texture(0, image_of(screen_2d().loading_screen_picture().get())->texture); // (and its palette)
     auto width = static_cast<float>(renderer().back_buffer_width());
@@ -153,15 +175,26 @@ void draw_loading_screen_picture()
             v0 = (1.0F - (kSelectAspect / aspect)) * kHalf;
             v1 = 1.0F - v0;
         }
+        const float seen = push_in();
+        const auto nearer = [seen](float at) { return kHalf + ((at - kHalf) * seen); };
+        u0 = nearer(u0);
+        u1 = nearer(u1);
+        v0 = nearer(v0);
+        v1 = nearer(v1);
     }
+    constexpr float kMostByte = 255.0F;
+    constexpr int kAlphaShift = 24;
+    constexpr uint32_t kWhite = 0x00FFFFFFU;
+    const uint32_t colour = (static_cast<uint32_t>(std::clamp(opacity, 0.0F, 1.0F) * kMostByte) << kAlphaShift) | kWhite;
     const std::array<PictureVertex, 4> quad = {{
-        {.x = 0.0F, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .u = u0, .v = v1},
-        {.x = 0.0F, .y = height, .z = 0.0F, .rhw = 1.0F, .u = u0, .v = v0},
-        {.x = width, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .u = u1, .v = v1},
-        {.x = width, .y = height, .z = 0.0F, .rhw = 1.0F, .u = u1, .v = v0},
+        {.x = 0.0F, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u0, .v = v1},
+        {.x = 0.0F, .y = height, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u0, .v = v0},
+        {.x = width, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u1, .v = v1},
+        {.x = width, .y = height, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u1, .v = v0},
     }};
     gpu().draw_from_memory(GpuPrimitive::kTriangleStrip, 2, quad.data(), sizeof(PictureVertex));
     set_texture(0, nullptr);
+    gpu().set_stage_state(0, GpuStageState::kAlphaArg1, gpu_value::kArgTexture);
     gpu().set_sampler_state(0, GpuSamplerState::kMinFilter, min_filter);
     get_unlock();
 }
@@ -267,6 +300,8 @@ void show_loading_screen(const char* name, bool keep, bool black)
                 return;
             }
             select_picture().select_picture_ = is_select_name(name);
+            select_picture().pushed_seconds_ = 0.0;
+            select_picture().last_drawn_ = std::chrono::steady_clock::now();
             load_cover::picture_coming(); // (not original: a board wipe over the last picture - load_cover.h)
             gpu().begin_scene();
             draw_loading_screen_picture();

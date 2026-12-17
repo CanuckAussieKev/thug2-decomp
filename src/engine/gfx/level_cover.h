@@ -42,8 +42,12 @@ void note_loading_screen();
 [[nodiscard]] uint64_t loading_screens();
 // (round BOARDWIPE) The load's last stage has begun - the level's collision is being read, the last of its files, or its
 // load script has ended: the board wipe onto the level starts to cover the loading picture (platform/board_wipe.h), so
-// that what is left of the load goes by under it. Not in a network game: nothing there waits for a wipe.
+// that what is left of the load goes by under it. Only with second_wipe on, and not in a network game: nothing there waits
+// for a wipe.
 void note_last_stage();
+// [features] board_wipe_twice: a second wipe from the loading picture onto the level. Off (the default) the picture melts
+// into it (render_pc/load_cover.h).
+[[nodiscard]] bool second_wipe();
 // Whether the main loop holds this loop's simulation (asked once a loop, at its start): covered, not a network game,
 // and nothing owed by the simulation (above).
 [[nodiscard]] bool holds_simulation();
