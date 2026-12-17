@@ -24,7 +24,7 @@ void show_progress_bar(float seconds);
 void show_loading_screen(const char* name, bool keep, bool black);
 
 // Not original: the picture up is a level select picture ("loadscrn_sel_..." - [features]
-// level_select_loading_screens): drawn cover-fitted, with a plate behind the bar (loading_bar.cpp).
+// level_select_loading_screens): drawn cover-fitted, with no bar over it (loading_bar.cpp).
 bool select_picture_up();
 
 } // namespace render

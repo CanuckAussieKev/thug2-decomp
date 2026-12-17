@@ -41,17 +41,6 @@
 
 namespace render {
 
-constexpr int kProgressBarWidth = 300;
-// The loading bar's colours (red, green, blue, alpha).
-constexpr int kProgressFromRed = 0xB9;
-constexpr int kProgressFromGreen = 0xB5;
-constexpr int kProgressFromBlue = 0xAC;
-constexpr int kProgressToRed = 0xF2;
-constexpr int kProgressToGreen = 0xE2;
-constexpr int kProgressToBlue = 0x05;
-constexpr int kProgressEdgeRed = 0x3A;
-constexpr int kProgressEdgeBlue = 0x38;
-constexpr int kProgressAlpha = 0x80;
 constexpr float kHalf = 0.5F;
 constexpr float kTickSeconds = 0.03F;
 constexpr float kLoadSecondsScale = 0.6F;
@@ -91,13 +80,9 @@ void set_picture_name(const char* text) { loading_screen_state().picture_name_ =
 // [features] level_select_loading_screens=0 loads the original picture named after the "__" instead.
 constexpr auto kSelectPrefix = std::to_array("loadscrn_sel_");
 constexpr float kSelectAspect = 16.0F / 9.0F;
-// NOT ORIGINAL grouping - the level-select picture, whether the bar is restyled and the bar's saved size (the
-// original's globals). Made on first use, never destroyed (select_picture()).
+// NOT ORIGINAL grouping - the level-select picture. Made on first use, never destroyed (select_picture()).
 struct SelectPicture {
-    bool select_picture_ = false; // the picture up is one of those (drawn cover-fitted, with the bar's plate)
-    bool bar_styled_ = false; // the bar's own settings are saved and ours are in
-    int saved_bar_width_ = 0;
-    std::array<std::array<uint8_t, 4>, 3> saved_colors_ = {};
+    bool select_picture_ = false; // the picture up is one of those (drawn cover-fitted, with no bar over it)
 };
 
 SelectPicture& select_picture()
@@ -117,31 +102,6 @@ const char* original_of(const char* name)
 {
     const char* mark = std::strstr(name, "__");
     return mark ? std::next(mark, 2) : name;
-}
-
-// The bar's look over those pictures (the front end's: paper to safety yellow on ink; wider than the original's 140).
-void apply_bar_style(bool select)
-{
-    if (select == select_picture().bar_styled_) {
-        return;
-    }
-    if (select) {
-        select_picture().saved_bar_width_ = screen_2d().progress_width();
-        std::memcpy(core::at(select_picture().saved_colors_, 0).data(), screen_2d().progress_from_color().data(), 4);
-        std::memcpy(core::at(select_picture().saved_colors_, 1).data(), screen_2d().progress_to_color().data(), 4);
-        std::memcpy(core::at(select_picture().saved_colors_, 2).data(), screen_2d().progress_edge_color().data(), 4);
-        screen_2d().progress_width() = kProgressBarWidth;
-        screen_2d().progress_from_color() = {kProgressFromRed, kProgressFromGreen, kProgressFromBlue, kProgressAlpha};
-        screen_2d().progress_to_color() = {kProgressToRed, kProgressToGreen, kProgressToBlue, kProgressAlpha};
-        screen_2d().progress_edge_color() = {kProgressEdgeRed, kProgressEdgeRed, kProgressEdgeBlue, kProgressAlpha};
-    } else {
-        screen_2d().progress_width() = select_picture().saved_bar_width_;
-        std::memcpy(screen_2d().progress_from_color().data(), core::at(select_picture().saved_colors_, 0).data(), 4);
-        std::memcpy(screen_2d().progress_to_color().data(), core::at(select_picture().saved_colors_, 1).data(), 4);
-        std::memcpy(screen_2d().progress_edge_color().data(), core::at(select_picture().saved_colors_, 2).data(), 4);
-    }
-    select_picture().bar_styled_ = select;
-    update_loading_bar_colors();
 }
 
 struct PictureVertex {
@@ -279,7 +239,6 @@ void show_loading_screen(const char* name, bool keep, bool black)
     if (!keep) {
         if (black) {
             select_picture().select_picture_ = false;
-            apply_bar_style(false);
             gpu().clear(0, nullptr, gpu_value::kClearTarget, 0, 1.0F, 0);
         } else {
             if (screen_2d().loading_screen_picture()) {
@@ -308,7 +267,6 @@ void show_loading_screen(const char* name, bool keep, bool black)
                 return;
             }
             select_picture().select_picture_ = is_select_name(name);
-            apply_bar_style(select_picture().select_picture_);
             load_cover::picture_coming(); // (not original: a board wipe over the last picture - load_cover.h)
             gpu().begin_scene();
             draw_loading_screen_picture();

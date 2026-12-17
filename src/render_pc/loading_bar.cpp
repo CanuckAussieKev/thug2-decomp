@@ -34,8 +34,6 @@ constexpr int kByteMask = 0xFF;
 constexpr int kByte1Shift = 8;
 constexpr int kByte2Shift = 16;
 constexpr uint32_t kBorderAlphaBits = 0x80000000U;
-constexpr uint32_t kFrameShadowColour = 0xFF0A0A0A;
-constexpr uint32_t kFrameRuleColour = 0xFFF2E205;
 
 namespace {
 
@@ -165,11 +163,14 @@ void __stdcall draw_loading_screen_frame(unsigned int /*unused*/, unsigned int /
 // (0x004B6FF0's middle) The bar at `elapsed` seconds (kept as its time), over what the scene holds.
 void draw_progress_bar(double elapsed)
 {
+    screen_2d().set_elapsed_seconds(static_cast<float>(elapsed));
+    if (select_picture_up()) {
+        return; // NOT ORIGINAL - a level's own picture is shown as it is; the original's pictures keep their bar
+    }
     // (x87 at double precision: the intermediate results unrounded, as in the original - only the ones it stores
     // are floats)
     const double x_scale = static_cast<double>(renderer().back_buffer_width()) * kPer640;               // 1 / 640
     auto y_scale = static_cast<float>(static_cast<double>(renderer().back_buffer_height()) * kPer480);  // 1 / 480
-    screen_2d().set_elapsed_seconds(static_cast<float>(elapsed));
     double fraction = elapsed / screen_2d().total_seconds();
     fraction = std::min(fraction, 1.0);
     const int left = (renderer().back_buffer_width() - screen_2d().gradient_width()) / 2;
@@ -186,16 +187,6 @@ void draw_progress_bar(double elapsed)
     set_texture(0, nullptr);
     gpu().set_render_state(GpuRenderState::kZEnable, 0);
     set_vertex_format(kBarVertexFormat);
-    if (render::select_picture_up()) {
-        // Not original - the level select pictures' plate: ink behind the bar (opaque, so it reads on any picture) with a
-        // safety yellow rule on top, a little wider and taller than the bar's frame.
-        const auto pad_x = static_cast<float>(x_scale * 18.0);
-        const float pad_y = y_scale * 14.0F;
-        const float rule = y_scale * 2.0F;
-        draw_quad(frame_left_f - pad_x, top_f - pad_y, frame_right_f + pad_x, bottom_f + pad_y, kFrameShadowColour, kFrameShadowColour);
-        draw_quad(frame_left_f - pad_x, top_f - pad_y, frame_right_f + pad_x, top_f - pad_y + rule, kFrameRuleColour,
-                  kFrameRuleColour);
-    }
     draw_quad(frame_left_f, top_f, frame_right_f, bottom_f, border_argb(), border_argb());
     // the gradient, inset 5/480 of the screen's height top and bottom
     const double inset = y_scale * static_cast<double>(kFloatFive); // 5
