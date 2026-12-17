@@ -45,6 +45,7 @@
 #include "engine/audio/continue_music.h"
 #include "game/rider/rider.h"
 #include "game/rider/thaw_bmx.h"
+#include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/point_tally.h"
@@ -84,6 +85,7 @@ constexpr uint32_t kGOALS = 0x38DBE1D0U;              // GOALS
 constexpr uint32_t kLEVEL = 0x651533ECU;              // LEVEL
 constexpr uint32_t kLevelStructure = 0x16A0B364U;     // level_structure
 constexpr uint32_t kLevelStructureName = 0x63B1214EU; // level_structure_name
+const uint32_t kSourceLoadScript = checksums::hash_from_text("source_load_script");
 constexpr uint32_t kMODE = 0x6835B854U;               // MODE
 constexpr uint32_t kTimeLimit = 0xC51BF6E3U;          // time_limit
 
@@ -808,12 +810,37 @@ bool cfunc_try_cheat_string(script::Struct* params, script::Context /*context*/)
     return false;
 }
 
+// NOT ORIGINAL (round SHOPNAME): the level's name in the game it is a port of, 0 for none (LevelIs). Kept for the level
+// it was read for: finding its structure walks the script symbols, and scripts ask which level it is all the time.
+static uint32_t source_level_name(uint32_t level)
+{
+    static uint32_t read_for = 0;
+    static uint32_t source = 0;
+    if (read_for != level) {
+        script::Struct* structure = ported_career::resident_front_end::level_structure(level);
+        if (structure == nullptr) {
+            return 0;
+        }
+        source = 0;
+        structure->read_hash_value(kSourceLoadScript, &source, 0);
+        read_for = level;
+    }
+    return source;
+}
+
 // 0x005A1A90: LevelIs <level>: whether it's the skate module's level (+0x378).
+// NOT ORIGINAL (round SHOPNAME) - or the level its structure says it is a port of (source_load_script=: its source
+// game's name for it, when ours had to be another - THPS4's skate shop, Load_SkateShop there, is Load_practice, and the
+// main menu when that is at home in it): the source game's scripts ask by that name.
 bool cfunc_level_is(script::Struct* params, script::Context /*context*/)
 {
     uint32_t level = 0; // (unset in the original when missing - an asserted parameter)
     params->read_hash_value(0U, &level, 1);
-    return modules::Skate::sole()->level() == level;
+    const uint32_t now = modules::Skate::sole()->level();
+    if (now == level) {
+        return true;
+    }
+    return source_level_name(now) == level;
 }
 
 // 0x005A1F80: SetStatOverride [value (0)]: the skate module's forced stat value (+0x3D0).
