@@ -1910,6 +1910,23 @@ their depth and stay in front of any sky).
   painted night kept its clouds dim. Now night is the clock's: with `tod` running NO is lit at midnight (the moon's
   sky, the clouds' sun gone); with `tod=level` the sky is drawn for the game's sun as the level sets it.
 
+### Start-up (round FASTBOOT, 2026-12-17)
+
+From launch to the first level's picture nothing is waited for that the picture doesn't need (the log's `start-up:`
+lines, `platform/startup_timeline.h`; measured with `tools/game/boot_time.ps1`):
+
+- **The device early** (`render_pc/device.cpp start_device_early`): the instance, the device and the swapchain are made
+  on a thread while the boot scripts load, and with them begun: the decal atlas and its mips, the day's light table, the
+  clouds' amounts, and the first level's pipelines - the keys file ends with the scene the last run showed first
+  (`Pipelines::queue_scene`).
+- **Streamline beside it** (`gpu_vulkan/vulkan_streamline_needs`): `slInit` and its device set-up take ~2.5 s. What it
+  asks of the instance and the device (extensions, features, queues) is kept in `thug2-decomp-vulkan-streamline.txt`
+  beside the exe, so the device is made with it without waiting; its features are set up on a thread and the renderer
+  switches over to them between two frames (`Context::switch_to_additions`: the swapchain made again through its
+  proxies). Until then the frames are drawn without the upscaler. Without the file (the first run) it is waited for.
+- **The first view's frames**: only the files its level needs are loaded before it; THUGPRO's parts, the music and the
+  permanent assets come after it, behind the picture.
+
 ### The first frame after a load
 
 With the effects on, the first frame the player sees after a load is as complete as one a second later - nothing
@@ -1922,12 +1939,12 @@ model's table / sun colour was made by the sun's pass, after the bounce light ha
 - **A new world's work in its first frame** (`render_pc/rt_record`): the loaded scenes' key (each non-sky scene, its
   meshes and their count - not which are shown, so a sector turned on or off keeps the fit) differs from the one last
   settled - a level's first frame, the editor's load. Right after that frame's `begin_frame` and before any view is
-  drawn: `RayTracing::settle` (added to the contract; the Vulkan backend finishes the frame's work, then builds the
-  frame's scene again - which collects the compacted sizes, copies each static BLAS into its smaller structure and
-  rebuilds the TLAS over the new addresses - in rounds until no size is waited for), then the baked sun's fit when it is
-  wanted. The frame is presented over the loading screen's last picture, so this is loading time. Log: "rt: a new
+  drawn: `RayTracing::new_world` (added to the contract: every history forgotten), then the baked sun's fit when it is
+  wanted. The frame is presented over the loading screen's last picture, so this is loading time. (Until round FASTBOOT
+  the structures' compaction was waited for here, in rounds; it is memory only, so it goes through the frames' own
+  path now, a few frames later.) Log: "rt: a new
   world's first frame: ... ms in all before it is drawn" and "rt: the new world's first frame took ... ms".
-- **Every history starts again** with a new world (`settle` resets the AO's, GI's and fog's): a camera held at the
+- **Every history starts again** with a new world (`new_world` resets the AO's, GI's and fog's): a camera held at the
   same place across the load would otherwise find the last world's history.
 - **Meshes not skinned yet are traced by nothing**: a mesh skinned on the processor is recorded as a transparent
   instance (mask 0x80) until one of its vertex buffers has been written after it was first recorded - before that its
@@ -3092,8 +3109,9 @@ and what its surfaces are made of, never flagged.
   hand albedo and the mesh's baked shading are gone.
 - **Clutter where the air goes** (`scatter.h` Input::air): leaves and paper are kept as often as the level's air
   transport says the wind reaches the place (sampled a cell and a half up: the ground's own cells are walls), weeds as
-  often as the sky's fall does; cans and pebbles keep their own rules. The scatter is made once the volume is published
-  (`air_world::settled`) and again when it changes.
+  often as the sky's fall does; cans and pebbles keep their own rules. The scatter is made on a worker beside the
+  volume's own build (`air_world::coming`: it waits for the air only where it asks about it - round FASTBOOT), again
+  when either changes, and the loading cover stays until it is in (`scatter_world::settled`).
 - **Decals**: they still multiply the lit pixel (after the light). A material edit before lighting needs the decals in
   front of the world's shading - a deferred decal buffer the world shader reads (albedo x, roughness, normal), which needs
   the world's depth before its colour (a depth prepass or the path tracer's visibility buffer). The forward renderer
@@ -4287,8 +4305,8 @@ off by default - nothing is drawn differently then: no listener, no motion bit, 
   time; non-linear (display-referred) colour, the reactive mask, optional sharpening. Its passes need 16-bit floats and
   integers and compute-shader derivatives: the device gets them when an upscaler is set (`UpscaleAdditions`).
 - **DLSS**: NVIDIA Streamline 2.14.16 (MIT) with DLSS 310.9.16, manual hooking: `sl.interposer.dll` (signature checked)
-  initialised before the instance; its instance / device extensions, Vulkan 1.2 / 1.3 features and queues through
-  `ContextAdditions` (`vulkan_context.h`); `slSetVulkanInfo` when the device is made; its mandatory present / swapchain /
+  initialised on a thread ("Start-up" below: what it needs of the instance and the device is kept from the run before);
+  its instance / device extensions, Vulkan 1.2 / 1.3 features and queues through `ContextAdditions` (`vulkan_context.h`); `slSetVulkanInfo` when the device is made; its mandatory present / swapchain /
   wait-idle hooks by putting its proxies into volk's function pointers. Per frame: a frame token, the constants (the
   unjittered matrices, clip to the frame before's clip, the jitter, `mvecScale` 1, LDR colour), the tags (colour in and
   out, depth, motion, the reactive mask as "bias current colour"), one evaluation. DLAA is its `dlaa` mode.
