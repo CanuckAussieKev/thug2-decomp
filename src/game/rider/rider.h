@@ -103,6 +103,9 @@ public:
     // 0x0057FFE0 / 0x00580000: sparks on (SkaterParticles_SparksOn) / off (SkaterParticles_SparksOff, if on).
     void sparks_on();
     void sparks_off();
+    // NOT ORIGINAL - after the physics, each frame: the sparks off when they need the rail and the skater isn't on one, in a
+    // career whose game's engine did so (career_physics.h kSparksEndOffTheRail).
+    void end_sparks_off_the_rail(bool on_rail);
     // 0x00580150: the 70 entries of its +0x28C list from `params`.
     void load_list_44b_66a_9f(script::Struct* params);
     // 0x005801B0: the chapter arrays (CHAPTER_STATUS, CHAPTER_INTROS_VIEWED, CHAPTER_OUTTROS_VIEWED) added to `save`.
@@ -223,7 +226,8 @@ private:
     RiderTraits traits_;      // +0x108-+0x16B what it keeps of its profile
     uint32_t last_restart_{}; // +0x16C
     bool sparks_{};           // +0x170
-    std::array<uint8_t, 3> pad171{};
+    bool sparks_need_rail_{true}; // (not original: for end_sparks_off_the_rail)
+    std::array<uint8_t, 2> pad172{};
     int shadow_fade_{}; // +0x174
     std::array<uint8_t, 4> unknown178_{};
     CreatedTricks created_tricks_; // +0x17C-+0x1A7 the created tricks

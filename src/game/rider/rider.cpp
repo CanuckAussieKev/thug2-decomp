@@ -425,6 +425,14 @@ void Rider::sparks_off()
     sparks_ = false;
 }
 
+void Rider::end_sparks_off_the_rail(bool on_rail)
+{
+    if (sparks_ && sparks_need_rail_ && !on_rail &&
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSparksEndOffTheRail)) {
+        sparks_off();
+    }
+}
+
 // 0x00580030
 maths::Mat4* Rider::get_draw_matrix() { return &core_physics_->display_matrix(); }
 
@@ -1778,11 +1786,12 @@ bool Rider::invoke_method_by_name(uint32_t name, script::Struct* params, script:
     case kSparksOffName: // SparksOff
         script::launch_script(kSparksOff, params, this, false, nullptr);
         sparks_ = false;
+        sparks_need_rail_ = true;
         return true;
     case kSparksOnName: // SparksOn
         script::launch_script(kSparksOn, params, this, false, nullptr);
         sparks_ = true;
-        params->has_bare_flag("RailNotRequired"); // (read, unused)
+        sparks_need_rail_ = !params->has_bare_flag("RailNotRequired"); // (read in the original, its answer unused)
         return true;
     case kSetCustomRestart:                             // SetCustomRestart
         if (params->has_bare_flag(kSet)) { // Set: here and now - and skipped to

@@ -53,7 +53,6 @@ constexpr uint32_t kFixModulate = 0x90B93703;
 constexpr uint32_t kBrighten = 0x68E77F40;
 constexpr uint32_t kFixBrighten = 0xB8AA03C9;
 
-const uint32_t kRailNotRequired = name_hash("RailNotRequired");
 const uint32_t kBone = name_hash("bone");
 const uint32_t kBones = name_hash("bones");
 const uint32_t kTextures = name_hash("textures");
@@ -127,7 +126,6 @@ struct BoneSystem {
 
 struct SkaterParticles {
     bool sparks_on = false;
-    bool sparks_need_rail = false;
     uint32_t sparks_name = 0;
     std::array<Spark, kSparkMax> sparks{};
     std::map<uint32_t, BoneSystem> bones; // by the skeleton's bone
@@ -480,7 +478,7 @@ objects::GameEntity* skater_of(script::Context context)
 
 } // namespace
 
-bool cfunc_career_sparks_on(script::Struct* params, script::Context context)
+bool cfunc_career_sparks_on(script::Struct* /*params*/, script::Context context)
 {
     objects::GameEntity* skater = skater_of(context);
     if (skater == nullptr) {
@@ -491,7 +489,6 @@ bool cfunc_career_sparks_on(script::Struct* params, script::Context context)
         self.sparks_on = true;
         self.sparks_name = system_name(skater, "sparks", 0);
     }
-    self.sparks_need_rail = !params->has_bare_flag(kRailNotRequired);
     return true;
 }
 
@@ -504,7 +501,6 @@ bool cfunc_career_sparks_off(script::Struct* /*params*/, script::Context context
     auto found = skaters().find(skater->ident());
     if (found != skaters().end()) {
         sparks_off(found->second);
-        found->second.sparks_need_rail = true; // (0x004AF91C)
     }
     return true;
 }
@@ -592,10 +588,7 @@ void skater_frame(objects::GameEntity* skater)
     const auto dt = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     skater::SkaterPhysicsModule* physics = physics_of(skater);
 
-    // 0x004A9060: sparks that need the rail end off it
-    if (self.sparks_on && self.sparks_need_rail && physics != nullptr && physics->state()->cur_phase() != skater::core_fields::kRail) {
-        sparks_off(self);
-    }
+    // (0x004A9060's other half, sparks that need the rail ended off it: Rider::end_sparks_off_the_rail, before this)
     if (self.sparks_on) {
         step_sparks(self, dt);
         draw_sparks(self, skater, physics);
