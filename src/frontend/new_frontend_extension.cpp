@@ -18,6 +18,9 @@ public:
     // (also while an extension owns the game: it steps aside while the level editor is up)
     void menu_frame(modules::FrontEnd* front_end, bool /*game_owned*/) override { tick_frame(front_end); }
 
+    // (round PROPROMPT: a horizontal original menu drawn as our vertical list steps with Up / Down)
+    uint32_t menu_event(uint32_t event) override { return new_frontend::menu_event(event); }
+
     bool blocks_game_input() override { return new_frontend::blocks_game_input(); }
 
     void draw_over_frame() override { blit(); }

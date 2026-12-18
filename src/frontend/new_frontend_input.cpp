@@ -671,4 +671,30 @@ void handle_event(const input::Event& event)
 }
 
 } // namespace internal
+
+// (round PROPROMPT) A horizontal original menu - an HMenu: THPS4's pro challenge prompt, its YES / NO - the restyled
+// screen draws as a vertical list (build_list / get_generic: view.horizontal only told the mouse's steps which events to
+// send). Its own handlers take pad_left / pad_right, so Up / Down moved nothing and Left / Right moved a list drawn
+// top to bottom. The pad's and the keyboard's Up / Down are turned into Left / Right for it, the menu taking the pad
+// read each time (a screen with a vertical menu, the skater select - drawn sideways - and the keyboard are as they were).
+uint32_t menu_event(uint32_t event)
+{
+    const bool up = event == modules::FrontEnd::kPadUp;
+    if (!up && event != modules::FrontEnd::kPadDown) {
+        return event;
+    }
+    if (!menu_mirror().mirror_.get_up()) {
+        return event;
+    }
+    const mirror::View& view = menu_mirror().mirror_.get_shown();
+    if (view.kind != mirror::Kind::kLinkChain || !view.horizontal) {
+        return event;
+    }
+    const UiWidget* menu = internal::active_menu();
+    if (!menu || menu_reading::menu_runs_top_to_bottom(menu)) {
+        return event;
+    }
+    return up ? modules::FrontEnd::kPadLeft : modules::FrontEnd::kPadRight;
+}
+
 } // namespace frontend::new_frontend

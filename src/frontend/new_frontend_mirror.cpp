@@ -50,6 +50,17 @@ std::string get_upper(std::string text)
     return text;
 }
 
+// (round PROPROMPT) A screen's other words, each once: a text drawn twice for its glow or its drop shadow (THPS4's
+// pro challenge prompt: "CONGRATULATIONS!" at scale 1.70 and again at 1.73 in a faint layer under it) is one line - as
+// get_message does for a screen with no menu.
+void add_line(View& view, const std::string& clean)
+{
+    const std::string upper = get_upper(clean);
+    if (std::ranges::none_of(view.lines, [&](const std::string& seen) { return get_upper(seen) == upper; })) {
+        view.lines.push_back(clean);
+    }
+}
+
 // A trailing ':' and spaces off a label ("Songs:" -> "Songs").
 std::string caption(const std::string& text)
 {
@@ -575,7 +586,7 @@ void build_dialog(const MenuRead& read, View& view)
     for (const std::string& line : read.dialog_lines_) {
         const std::string clean = clean_text(line, true);
         if (!clean.empty()) {
-            view.lines.push_back(clean);
+            add_line(view, clean);
         }
     }
     add_item_rows(read, view, true);
@@ -792,7 +803,7 @@ View build_list(const MenuRead& read, const Policy& policy, View& view)
     for (const std::string& text : read.extra_texts_) {
         const std::string clean = clean_text(text, true);
         if (!clean.empty() && get_upper(clean) != get_upper(title)) {
-            view.lines.push_back(clean);
+            add_line(view, clean);
         }
     }
     if (view.lines.size() > kMaxViewLines) {
@@ -974,7 +985,7 @@ View get_generic(const MenuRead& read, const Policy& policy)
         for (const std::string& text : *texts) {
             const std::string clean = clean_text(text, true);
             if (!clean.empty() && get_upper(clean) != get_upper(view.title) && view.lines.size() < kMaxViewLines) {
-                view.lines.push_back(clean);
+                add_line(view, clean);
             }
         }
     }

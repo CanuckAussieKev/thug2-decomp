@@ -98,6 +98,11 @@ void device_lost();
 // Whether the game's own input is held back now: the new front end is up, or the keys that chose for it are
 // still down.
 bool blocks_game_input();
+// (round PROPROMPT) A pad / keyboard menu event on its way to the original menus: while a restyled screen draws a
+// horizontal menu (an HMenu, which takes pad_left / pad_right) as our vertical list, pad_up / pad_down are turned
+// into pad_left / pad_right for it - the list is stepped the way it is drawn; Left / Right stay as they were. Any other
+// event, and every other screen, as it was.
+uint32_t menu_event(uint32_t event);
 // Whether it is drawn now (for the screenshot sidecar and the log).
 bool showing();
 // Whether an original screen is restyled now (phase 3): the mouse is ours (mouse_menus leaves the hidden menus alone),

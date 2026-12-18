@@ -63,6 +63,14 @@ void menu_frame(modules::FrontEnd* front_end)
     }
 }
 
+uint32_t menu_event(uint32_t event)
+{
+    for (Extension* extension : registered()) {
+        event = extension->menu_event(event);
+    }
+    return event;
+}
+
 Extension* game_owner()
 {
     for (Extension* extension : registered()) {
