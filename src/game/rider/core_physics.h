@@ -949,6 +949,7 @@ public:
     void set_rail_node(objects::GrindPoint* value) { rail_.node = value; }
     void set_rail_manager(objects::GrindRailHub* value) { rail_.manager = value; }
     [[nodiscard]] uint8_t frame_began_in_lip() const { return frame_flags_.began_in_lip; }
+    [[nodiscard]] uint8_t landed_this_frame() const { return frame_flags_.landed; }
     void set_auto_kick(uint8_t value) { auto_kick_ = value; }
     [[nodiscard]] uint8_t auto_kick() const { return auto_kick_; }
     void set_tap_spin(uint8_t value) { tap_spin_ = value; }

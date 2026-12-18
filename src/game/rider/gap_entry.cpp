@@ -33,6 +33,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/trick_component.h"
 #include "game/rider/walk_physics.h"
 #include "game/rider/skater_state.h"
@@ -262,7 +263,12 @@ void RiderGapTracker::fetch_gap_condition_masks(uint32_t* cancel, uint32_t* requ
     switch (core_state->cur_phase()) {
     case 0: { // the ground: plain (+0x90 and the balance trick's two clear) or a manual
         const bool balancing = balance_trick_->trick() != 0 || balance_trick_->started();
-        if ((core_state->flag(PoseFlag::kCancelGround).on == 0U) && !balancing) {
+        // NOT ORIGINAL (round ROOFGAP): a career whose game kept the ground out of the landing frame's check
+        // (career_physics.h kLandingFrameKeepsGroundGaps) - not on the ground yet for its gaps
+        const bool landing_frame =
+            (core_physics_->landed_this_frame() != 0U) &&
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kLandingFrameKeepsGroundGaps);
+        if ((core_state->flag(PoseFlag::kCancelGround).on == 0U) && !balancing && !landing_frame) {
             set(kGapGround);
         }
         if (balancing) {

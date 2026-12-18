@@ -444,6 +444,17 @@ enum class EngineDifference : uint8_t {
     // (+0x34, the game's time limit). So goals::run_clock_paused leaves the goals' timers alone (goals::goal_timers_paused).
     // THPS3 has no goal manager: its run clock is the only clock, the one the goals' timers stand in for.
     kGoalTimersOffRunClock,
+    // (round ROOFGAP) A gap that ground cancels lives through the frame the skater lands from the air: THPS4.exe's gap
+    // check (0x004D6330, called at 0x004C9B2F in the skater update 0x004C8ED0, after the state's step) counts the
+    // ground as ground only when the update's landed mark (+0x36D7 - cleared at 0x004C919D as the update begins, set at
+    // 0x004C9AF4 when the air step 0x004C0B70 ends on the ground, and at 0x004B4FD9) is clear (read at 0x004D636D); the
+    // trigger faces the skater passed through are felt after it (0x004C9B9D-0x004C9BC3: a feeler from where it was to
+    // where it is, require 0x50). So a non-collidable trigger plane crossed in the landing frame still ends the gap.
+    // THUG2's (0x00511C80) has no such test, and its trigger component updates after the gap component: the gap is gone
+    // before its EndGap runs. Seen at Shipyard's "Bust tricks across the rooftop gap" (Goal_Jnk_Tetris_A / _B: StartGap
+    // flags = PURE_AIR, the far roof's EndGap on ProSet1_Lnch_01's invisible trigger plane 2 units above it) - only
+    // landings on the kicker counted. RiderGapTracker::fetch_gap_condition_masks.
+    kLandingFrameKeepsGroundGaps,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
