@@ -41,6 +41,13 @@ bool career_mode()
     constexpr uint32_t kIsClassic = 0x5A2C589A;
     return goals::game_mode()->is_true(kIsCareer) || goals::game_mode()->is_true(kIsClassic);
 }
+// (round CAREERSOURCE) The game mode's is_ported_career (as GameModeEquals asks)
+bool ported_career()
+{
+    constexpr uint32_t kIsPortedCareer = 0xBC4F87B3; // is_ported_career
+    goals::MatchRules* mode = goals::game_mode();
+    return mode != nullptr && mode->is_true(kIsPortedCareer);
+}
 // InNetGame
 bool network_game() { return online::online_hub()->in_net_game(); }
 bool game_halted() { return modules::front_end_instance()->is_halted(); }
@@ -84,7 +91,8 @@ void install_game_hooks()
                     .level_rails = &level_rails,
                     .paint_brushes = &skater::paint_brushes::gather,
                     .career_mode = &career_mode,
-                    .network_game = &network_game});
+                    .network_game = &network_game,
+                    .ported_career = &ported_career});
 }
 
 } // namespace render

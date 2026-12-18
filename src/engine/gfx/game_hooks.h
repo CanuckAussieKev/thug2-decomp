@@ -49,6 +49,10 @@ struct GameHooks {
     bool (*career_mode)();
     // Whether a network game is on (InNetGame); the level's `_network` collision file is for those.
     bool (*network_game)();
+    // (added by the ported careers' levels, round CAREERSOURCE) Whether the game mode is a ported career (its
+    // is_ported_career): a ported level's `_career` collision file - the source game's own, none of a compatibility
+    // profile's edits (port decision D-144) - is for those. False without a game mode installed.
+    bool (*ported_career)();
 };
 
 void set_game_hooks(const GameHooks& hooks);

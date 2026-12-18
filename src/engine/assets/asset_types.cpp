@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <array>
+#include <string_view>
 
 #include "engine/assets/resource_entry.h"
 #include "base/core/checked_index.h"
@@ -26,6 +27,8 @@
 #include "engine/gfx/rig.h"
 #include "engine/gfx/texture_dict.h"
 #include "engine/gfx/engine_glue.h"
+#include "engine/gfx/game_hooks.h"
+#include "engine/file/file_system.h"
 #include "engine/objects/cutscene.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cell.h"
@@ -1069,6 +1072,29 @@ gsl::owner<SkinCollisionLoadParams*> skin_collision_params(LoadParams load_param
     }
     return collision_params;
 }
+
+// NOT ORIGINAL (round CAREERSOURCE) - in a ported career a model's <name>_career.col.<platform> beside its collision
+// file, when the data overlay has one: the source game's own collision where the file every mode reads carries a
+// compatibility profile's (port decision D-144 - core level_port/career_source.ts; the level's own file:
+// WorldScene::load_collision_file). `file` becomes that name.
+void career_collision_file(std::span<char, kPathSize> file)
+{
+    const auto& hooks = render::game_hooks();
+    if (hooks.ported_career == nullptr || !hooks.ported_career()) {
+        return;
+    }
+    const std::string_view name(file.data());
+    const size_t at = name.rfind(".col.");
+    if (at == std::string_view::npos) {
+        return;
+    }
+    std::array<char, kPathSize> variant{};
+    text::format_to(variant, "%.*s_career%s", static_cast<int>(at), name.data(), name.substr(at).data());
+    std::array<char, fs::kLoosePathSize> path{};
+    if (fs::file_system().loose_override(variant.data(), path)) {
+        std::memcpy(file.data(), variant.data(), variant.size());
+    }
+}
 } // namespace
 
 // 0x0040A400
@@ -1101,6 +1127,7 @@ int SkinCollisionAsset::read_in(const char* name, bool async, bool /*use_archive
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     skin_collision_file_name(file.data(), name);
+    career_collision_file(file);
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
         return fail_read(args_, "model collision", file.data());
