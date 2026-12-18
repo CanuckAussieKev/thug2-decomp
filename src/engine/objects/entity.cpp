@@ -143,6 +143,7 @@ bool Entity::pass_event_to_script(Signal* event)
     }
     SharedRef<Entity> self;
     self.assign_value(this);
+    const OwnFrame own_frame(this); // (not original - not deleted under its script's handler: in_own_frame)
     script::host().receive_event(own_script_, event);
     return static_cast<bool>(self); // (cleared if the object was deleted meanwhile)
 }
