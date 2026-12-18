@@ -11,7 +11,9 @@
 
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/gfx/render_device.h"
 #include "engine/gfx/screen_2d.h"
+#include "platform/run_log.h"
 #include "base/maths/vec2.h"
 #include <gsl/pointers>
 
@@ -218,6 +220,17 @@ void GlyphString::set_char_rotation(int index, float rotation)
 // 0x0048D1D0
 gsl::owner<GlyphString*> new_text()
 {
+    // NOT ORIGINAL (round TEXTPOOL): the pool made at start-up (350, the original's - app/startup.cpp) grows when it runs
+    // out. The original returned null, and the element that asked wrote through it: a ported level's SKIP TO GAP list
+    // (THPS4's Shipyard - hundreds of gaps, each a shadowed text) took every text there was and the game crashed in
+    // LabelWidget::set_viewports. The pool's texts come from the C runtime's heap (allocate_text_pool), never a level's.
+    if (screen_2d().free_texts() == nullptr) {
+        constexpr uint32_t kTextPoolGrowth = 64;
+        static uint32_t grown = 0;
+        device().allocate_text_pool(kTextPoolGrowth);
+        grown += kTextPoolGrowth;
+        get_log("text pool: out of texts - %u more made (%u beyond the start-up's)", kTextPoolGrowth, grown);
+    }
     GlyphString* text = screen_2d().free_texts();
     if (text) {
         screen_2d().set_free_texts(text->next_free());
