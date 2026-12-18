@@ -455,6 +455,15 @@ enum class EngineDifference : uint8_t {
     // flags = PURE_AIR, the far roof's EndGap on ProSet1_Lnch_01's invisible trigger plane 2 units above it) - only
     // landings on the kicker counted. RiderGapTracker::fetch_gap_condition_masks.
     kLandingFrameKeepsGroundGaps,
+    // (round SPECIALGAP) A lip trick on a moving object keeps where the lip began riding with the object: THPS4.exe's
+    // lip step (0x004C56E0) adds the ride's move of the frame (the ride tracker's carried move, 0x00505A80 after its
+    // update 0x005057D0) to the skater's position and to the lip's start (+0x36E8, kept by the lip's start at
+    // 0x004C7635 from the position before the lip); leaving the lip state puts the skater back at that start
+    // (0x004BC960, 0x004BC98E-0x004BC9E7). THUG2 (0x0050BF50) sets the lip's start (+0x258) to the contact point - the
+    // skater's own place on the object's rail - every frame, so a lip-out on a moving object began on the rail, not
+    // where the skater came up (on Shipyard's crane container, over the coping's flat top instead of in front of the
+    // bowl's wall: the fall landed on the flat sideways, a bail). SkaterPhysicsModule::step_coping_move.
+    kLipStartRidesObject,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

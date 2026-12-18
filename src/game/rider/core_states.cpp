@@ -14,6 +14,7 @@
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/manual_balance.h"
@@ -57,8 +58,14 @@ void SkaterPhysicsModule::step_coping_move()
             objects::GameEntity* object = object_of(this);
             contact->get_contact_point(&where);
             object->at_point() = where;
-            ride_->get_contact_point(&where);
-            lip_pos_ = where;
+            if (skater::career_physics::differs(skater::career_physics::EngineDifference::kLipStartRidesObject)) {
+                // (round SPECIALGAP: a career whose game carried the lip's start with the object - its frame's move
+                // added, THPS4.exe 0x004C57A1-0x004C57D4)
+                lip_pos_ += get_tracker(this)->carried();
+            } else {
+                ride_->get_contact_point(&where);
+                lip_pos_ = where;
+            }
             if (get_tracker(this)->turned()) {
                 maths::Mat4& matrix = entity()->basis_frame();
                 maths::matrix_multiply(&matrix, &matrix, &get_tracker(this)->turn());
