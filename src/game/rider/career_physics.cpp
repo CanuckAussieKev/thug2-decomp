@@ -118,6 +118,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "goals_after_objects",
     "goal_timers_off_run_clock",
     "landing_frame_keeps_ground_gaps",
+    "lip_start_rides_object",
 }};
 
 struct Profile {
