@@ -19,6 +19,10 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   SK3_KillSkater / _Water / _Pungee) that look for their restart from the script's node: those with no node= /
   nodename= / prefix= (each looks from no node when the kill is cut short - SK3_Killskater_Finish2 makes the skater run
   Finish3 on its own script), and of them those in scripts that run on no node at all. Per file and in all.
+- `node tools/game/proxim_audit.ts [<game folder>] [--json]` (round PROXIMFIRE) - every level's ProximNodes and how
+  their scripts ask which way the camera crossed: the Inside command (the engine's flag - right, in a called script
+  too) and `GotParam Inside` (never true from a node: the engine passes no parameter - 0 when every level is right).
+  Per level and in all, on an unpacked game (its .json and .ts).
 - `node tools/game/career_object_models.ts [<game folder>] [--json]` (round GOALITEMS) - the ported careers' goal
   objects (GameObjects other than ghosts: counter items, letters, cash, race arrows) that draw nothing: model "none" or
   a ported model path no folder holds. Per level, by Type, and in all.
