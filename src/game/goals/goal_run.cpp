@@ -230,8 +230,8 @@ bool Objective::tick_frame()
     if (!is_operative() || is_frozen()) {
         return true;
     }
-    // (NOT ORIGINAL, round LEFTOUT34B: not while the run clock is paused - goal_manager.h run_clock_paused)
-    if (has_time_limit() && seconds_remaining_ >= 1 && !run_clock_paused()) {
+    // (NOT ORIGINAL, round LEFTOUT34B: not while the run clock is paused - goal_manager.h goal_timers_paused)
+    if (has_time_limit() && seconds_remaining_ >= 1 && !goal_timers_paused()) {
         const int before = seconds_remaining_;
         seconds_remaining_ +=
             truncate(frame_clock::get_slomo_frame_seconds() * kGoalRunMinusMilliseconds); // (-1000)

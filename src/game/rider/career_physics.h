@@ -437,6 +437,13 @@ enum class EngineDifference : uint8_t {
     // skater in the frame of a goal's last step has happened before the win pauses the skater. THUG2 updates its goals
     // at priority 0 and its objects at -900 (modules::Skate::late_goals_tick).
     kGoalsAfterObjects,
+    // (round COMPTIMER) A goal's time limit runs whatever the run clock does: THPS4.exe's goal update (0x004E69A0) takes
+    // the frame's time (0x00543D70) off the goal's own clock (+0x40) and adds it to its elapsed time (+0x64) unless the
+    // goal itself is paused - it never reads the skate module's run clock pause (+0x3C, set by PauseClock / PauseSkaters
+    // and cleared by UnPauseClock / UnPauseSkaters through 0x005033E0), which stops only the skate module's own clock
+    // (+0x34, the game's time limit). So goals::run_clock_paused leaves the goals' timers alone (goals::goal_timers_paused).
+    // THPS3 has no goal manager: its run clock is the only clock, the one the goals' timers stand in for.
+    kGoalTimersOffRunClock,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -39,6 +39,7 @@
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
 #include "game/skate/ported_career.h"
+#include "game/rider/career_physics.h"
 #include "base/core/checksums.h"
 #include "wire/message_ids.h"
 #include <gsl/pointers>
@@ -838,5 +839,10 @@ bool& run_clock_pause()
 } // namespace
 bool run_clock_paused() { return run_clock_pause(); }
 void set_run_clock_paused(bool paused) { run_clock_pause() = paused; }
+bool goal_timers_paused()
+{
+    return run_clock_paused() &&
+           !skater::career_physics::differs(skater::career_physics::EngineDifference::kGoalTimersOffRunClock);
+}
 
 } // namespace goals

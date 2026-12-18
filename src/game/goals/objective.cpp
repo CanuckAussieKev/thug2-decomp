@@ -330,7 +330,7 @@ void Objective::reset_current_time() { args_->put_int(checksums::Name{kCurrentTi
 // 0x00554480
 void Objective::update_current_time()
 {
-    if (is_frozen() || run_clock_paused()) { // (NOT ORIGINAL, round LEFTOUT34B: the run clock paused - goal_manager.h)
+    if (is_frozen() || goal_timers_paused()) { // (NOT ORIGINAL, round LEFTOUT34B: the run clock paused - goal_manager.h)
         return;
     }
     // (a current_time that isn't there leaves the goal's address in the original's local)
