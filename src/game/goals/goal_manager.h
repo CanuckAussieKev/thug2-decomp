@@ -278,16 +278,20 @@ public:
 // 0x005591B0: the skate module's goal manager.
 GoalManager* get_objective_board();
 
-// NOT ORIGINAL (round LEFTOUT34B) - the run clock paused: the goals' timers (Objective::tick_frame,
-// update_current_time) stand still while the rest of the game runs. The engine command PauseClock / UnPauseClock
+// NOT ORIGINAL (round LEFTOUT34B) - the run clock paused. The engine command PauseClock / UnPauseClock
 // (goal_manager_cfuncs.cpp) for the ported games' scripts: THPS4's PauseClock (0x0050D3B0) and UnPauseClock
-// (0x0050D3C0) set the skate module's byte +0x3C, which stops its game clock (+0x34, the time the goals' limits run on)
-// from advancing (0x00503D50); THPS3's (0x0041E9F0 / 0x0041EA60) set its byte +0x70 the same way (0x0044A150). Both
+// (0x0050D3C0) set the skate module's byte +0x3C, which stops its game clock (+0x34, the game's time limit) from
+// advancing (0x00503D50); THPS3's (0x0041E9F0 / 0x0041EA60) set its byte +0x70 the same way (0x0044A150). Both
 // games' PauseSkaters / UnPauseSkaters pause and resume it too (THPS4 0x0050D220 / 0x0050D2B0, THPS3 0x0041E5D0 /
 // 0x0041E6E0) - THUG2's take a `clock` flag for that (world_cfuncs.cpp). Cleared with the goals (wipe_objectives: a
 // level's goals removed).
 bool run_clock_paused();
 void set_run_clock_paused(bool paused);
+// NOT ORIGINAL (round COMPTIMER) - whether the goals' timers (Objective::tick_frame, update_current_time) stand still:
+// the run clock paused, unless the career's game ran its goals' timers apart from its run clock (career_physics.h
+// kGoalTimersOffRunClock: THPS4's goals - its run clock was only the game's time limit). THPS3's run clock was its only
+// clock, which the goals' timers stand in for; outside a career the run clock is the level's scripts' and stops them too.
+bool goal_timers_paused();
 
 // A won goal's record as VIEW GOALS shows it (goal_manager_update.cpp): none for a goal without a record_type.
 std::optional<std::string> objective_record_text(Objective* goal);
