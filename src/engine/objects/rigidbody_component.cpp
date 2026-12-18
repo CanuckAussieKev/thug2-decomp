@@ -93,6 +93,7 @@ constexpr uint32_t kSkaterCollisionApplicationRadius = 0x8AB2DB68; // skater_col
 constexpr uint32_t kSkaterCollisionAssent = 0xE9156E6D; // skater_collision_assent
 constexpr uint32_t kPusherQuietTime = 0x1F4D0CA5; // text unknown (the seconds the pushers are not felt after a push)
 constexpr uint32_t kCollideScript = 0x58CDC0F0; // CollideScript
+constexpr uint32_t kCollideScriptAtRestOnly = 0xBDFAA7F3; // CollideScriptAtRestOnly (NOT ORIGINAL, round BOUNCEALL)
 constexpr uint32_t kBounceScript = 0x2D075F90; // BounceScript
 constexpr uint32_t kSettleScript = 0x571917FA; // SettleScript
 constexpr uint32_t kStuckScript = 0xCCB84047; // stuckscript
@@ -595,6 +596,7 @@ void BodyDynamicsModule::configure_from_data(script::Struct* params)
     }
     params->fetch_float(kPusherQuietTime, &push_cooldown_time_, 0);
     params->read_hash_value(kCollideScript, &callbacks_.collide, 0); // CollideScript
+    collide_at_rest_only_ = params->has_bare_flag(kCollideScriptAtRestOnly);
     params->read_hash_value(kBounceScript, &callbacks_.bounce, 0);   // BounceScript
     params->read_hash_value(kSettleScript, &callbacks_.settle, 0);   // SettleScript
     params->read_hash_value(kStuckScript, &callbacks_.stuck, 0);

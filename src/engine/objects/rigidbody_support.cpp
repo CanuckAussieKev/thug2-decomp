@@ -32,6 +32,7 @@
 
 namespace objects {
 namespace {
+
 constexpr int kMatrixRowBytes = 16;                // four floats
 constexpr int kLastContact = 7;
 constexpr uint32_t kRigidBodyIgnoreSkater = 0xCC12CF87; // RigidBody_IgnoreSkater
@@ -436,9 +437,11 @@ void BodyDynamicsModule::feel_pushers()
         rot_vel_.z = get_narrow(get_wide(wz) + rot_vel_.z);
         rot_vel_.w = get_narrow((turn * 0.0F) + rot_vel_.w);
 
+        // (NOT ORIGINAL, round BOUNCEALL: at rest before this push - collide_at_rest_only_)
+        const bool was_at_rest = cur_phase_ == BodyDynamicsModule::State::kAsleep;
         wake();
         push_cooldown_ = push_cooldown_time_;
-        if (callbacks_.collide != 0U) {
+        if (callbacks_.collide != 0U && (was_at_rest || !collide_at_rest_only_)) {
             script::host().tick_frame(entity()->spawn_script(callbacks_.collide, callback_params_ptr_, 0, false));
         }
         hide_sector(checksums::fold_text_into_checksum(entity()->ident(), "_Shadow"));
