@@ -371,6 +371,11 @@ private:
     float push_cooldown_{};               // +0x194 the time left of push_cooldown_time_
     float radius_{};                      // +0x198 the bounding radius
     AudioEmitterModule* audio_module_{};  // +0x19C the object's sound component (for the bounce sound)
+    // NOT ORIGINAL (round BOUNCEALL): the node's bare flag CollideScriptAtRestOnly - a skater's push runs CollideScript only
+    // when it found the body asleep (at rest), not again while it is still moving from a push: a bouncy object of THPS4,
+    // whose game ran it so (THPS4.exe 0x004981A0). The THPS4 converter writes it on every bouncy object; absent (the
+    // original's: every push) on THUG2's own and the other ports' objects.
+    bool collide_at_rest_only_{false};
 };
 
 // 0x0042E380: `object` (a skater) added to the objects rigid bodies feel (8 places, 0x00695150: the last free one
@@ -393,11 +398,6 @@ bool cfunc_toggle_rigid_body_debug(script::Struct* params, script::Context conte
 script::Struct* find_sound_type(script::Struct* level_table, script::Struct* game_table, uint32_t type);
 // ... with the two globals.
 script::Struct* find_sound_type(uint32_t type);
-// NOT ORIGINAL (round BOUNCEONCE) - while set, a skater's push runs the body's CollideScript only when it found the body
-// asleep (at rest), not again while it is still moving from a push: the bouncy objects of a career whose game ran their
-// CollideScript so (career_physics kCollideScriptAtRestOnly - THPS4.exe 0x004981A0). Off (the original's: every push)
-// outside such a career.
-void set_collide_script_at_rest_only(bool at_rest_only);
 
 } // namespace objects
 

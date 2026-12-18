@@ -1,9 +1,9 @@
 // NOT ORIGINAL - (round BOUNCEONCE) a source game's bouncy objects (LevelObject nodes with the Bouncy flag) that run a
 // CollideScript when the skater hits them, by level and script. THPS4's engine ran that script only for a hit at rest
 // (not again while the object was still bouncing - THPS4.exe 0x004981A0); THUG2's rigid body, which the ports make of
-// them, at every push - again once its 1/12 s pusher pause is over, so a hit ran it twice (career_physics.h
-// kCollideScriptAtRestOnly). Also counted: the nodes with the flag 0x65BA5A75 (text unknown), with which THPS4 let a
-// bouncing object be hit again once it had bounced. Read only.
+// them, at every push - again once its 1/12 s pusher pause is over, so a hit ran it twice (the
+// node flag CollideScriptAtRestOnly the THPS4 converter writes). Also counted: the nodes with the flag 0x65BA5A75 (text
+// unknown), with which THPS4 let a bouncing object be hit again once it had bounced. Read only.
 //
 //   node tools/bouncy_collide_audit.ts <the source game's levels folder> [--list]
 //
