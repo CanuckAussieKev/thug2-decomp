@@ -32,6 +32,13 @@
 
 namespace objects {
 namespace {
+
+// NOT ORIGINAL (round BOUNCEONCE) - set_collide_script_at_rest_only's rule (false: the original's).
+bool& collide_script_at_rest_only()
+{
+    static bool at_rest_only = false;
+    return at_rest_only;
+}
 constexpr int kMatrixRowBytes = 16;                // four floats
 constexpr int kLastContact = 7;
 constexpr uint32_t kRigidBodyIgnoreSkater = 0xCC12CF87; // RigidBody_IgnoreSkater
@@ -325,6 +332,8 @@ int mute_until(int delay)
 
 } // namespace
 
+void set_collide_script_at_rest_only(bool at_rest_only) { collide_script_at_rest_only() = at_rest_only; }
+
 // 0x0042C140: the first pusher (from the last place back) inside the skater collision radius - plus its reach - and
 // within the band from (its height + the application radius + reach) below to (the application radius + reach)
 // above, moving at it (the horizontal approach plus a third of the vertical speed, boosted), pushes it: an impulse
@@ -436,9 +445,11 @@ void BodyDynamicsModule::feel_pushers()
         rot_vel_.z = get_narrow(get_wide(wz) + rot_vel_.z);
         rot_vel_.w = get_narrow((turn * 0.0F) + rot_vel_.w);
 
+        // (NOT ORIGINAL, round BOUNCEONCE: at rest before this push - set_collide_script_at_rest_only)
+        const bool was_at_rest = cur_phase_ == BodyDynamicsModule::State::kAsleep;
         wake();
         push_cooldown_ = push_cooldown_time_;
-        if (callbacks_.collide != 0U) {
+        if (callbacks_.collide != 0U && (was_at_rest || !collide_script_at_rest_only())) {
             script::host().tick_frame(entity()->spawn_script(callbacks_.collide, callback_params_ptr_, 0, false));
         }
         hide_sector(checksums::fold_text_into_checksum(entity()->ident(), "_Shadow"));

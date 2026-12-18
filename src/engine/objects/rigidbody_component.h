@@ -393,6 +393,11 @@ bool cfunc_toggle_rigid_body_debug(script::Struct* params, script::Context conte
 script::Struct* find_sound_type(script::Struct* level_table, script::Struct* game_table, uint32_t type);
 // ... with the two globals.
 script::Struct* find_sound_type(uint32_t type);
+// NOT ORIGINAL (round BOUNCEONCE) - while set, a skater's push runs the body's CollideScript only when it found the body
+// asleep (at rest), not again while it is still moving from a push: the bouncy objects of a career whose game ran their
+// CollideScript so (career_physics kCollideScriptAtRestOnly - THPS4.exe 0x004981A0). Off (the original's: every push)
+// outside such a career.
+void set_collide_script_at_rest_only(bool at_rest_only);
 
 } // namespace objects
 

@@ -464,6 +464,13 @@ enum class EngineDifference : uint8_t {
     // where the skater came up (on Shipyard's crane container, over the coping's flat top instead of in front of the
     // bowl's wall: the fall landed on the flat sideways, a bail). SkaterPhysicsModule::step_coping_move.
     kLipStartRidesObject,
+    // (round BOUNCEONCE) A bouncy object's CollideScript runs only when the skater hits it at rest, not again while it is
+    // still moving from a hit: THPS4.exe's bouncy object (its skater test 0x004981A0) runs CollideScript (0x00425930
+    // with 0x58CDC0F0) and sets itself bouncing (0x00498000: +0x712 = 2) only while it isn't bouncing - the state back
+    // to 1 when it settles (0x004976D0). The ports make bouncy objects THUG2 rigid bodies, whose skater push
+    // (0x0042C140) runs CollideScript at every push, again once its 1/12 s pusher pause is over: Shipyard's detonators
+    // (Jnk_Goal_Gaps5, PC_CAS_Explosion) counted twice a hit. objects::set_collide_script_at_rest_only.
+    kCollideScriptAtRestOnly,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
