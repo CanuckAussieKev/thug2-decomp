@@ -53,7 +53,7 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Bouncy objects (cones, trash cans, boxes) | THUG2 rigid bodies (THPS3's BouncyObjects as THUG2's Bouncy level objects): knocked about by the skater; their scripted bursts (BouncyObj_Go) as the rigid body's RigidBody_SetVelocities - THPS3's velocity, its spin and bounce sound THUG2's | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
 | Collision on moving objects and vehicles | Missing (skater passes through) | Where the original had collision | Original | Where the original had collision |
 | Ride cars locked to a head (Obj_LockToObject) | n/a | Missing: they stay put | Missing | Original: Santa Monica's ferris wheel turns, its cars hang upright (THAW's no_rotate, added to THUG2's lock) and carry their grind rails |
-| Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them) | Missing: their scripts run once at the start | Original (THUG2 node) | Missing |
+| Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them) | Original (THUG2 node: in and out by the camera, `if Inside` the engine's command) | Original (THUG2 node) | Missing |
 | Ladders and ledges (hang, climb) | n/a | n/a | Original | Missing (ClimbingNode) |
 | Skitching | n/a | n/a | Original (THUG2's cars) | Missing |
 | Particles (smoke, steam, sparks, fire) | Original: the level's particle systems (its .bsp) as THUG2 particle objects with their own textures; switched on and off by the level's scripts. THUG2's box-shaped spread stands in for the cone | Missing (emitters left out) | Original where THUG2 has the texture | Converted (those there at the start); THUG2 texture of the same name or a stand-in |
@@ -198,7 +198,6 @@ as bright.
 
 **Also missing**
 - Animals.
-- Proximity nodes: their scripts run once at the start, so anything they switch stays as it starts.
 - Particle emitters.
 - Goal objects (money, letters, icons, tapes, combo letters).
 
@@ -360,7 +359,7 @@ Formats marked "not identified" haven't been looked into yet.
    birds. The biggest job.
 5. **Gameplay gaps.**
    - Collision on THPS3's moving objects.
-   - THPS4's and THAW's proximity areas (THPS3's and THUG1's approach: THUG2's own ProximNodes).
+   - THAW's proximity areas (THPS3's, THPS4's and THUG1's approach: THUG2's own ProximNodes).
    - Linked ride cars (Obj_LockToObject: THPS4, THUG1) - kept since translator-fixes; not seen working yet.
    - THAW's ladders, skitching, rail speed-ups (RailAccelerate) and EmitterObjects.
    - Object variables (THPS3, THPS4) mapped to THUG2's tags.
