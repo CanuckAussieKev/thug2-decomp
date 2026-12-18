@@ -100,12 +100,13 @@ GameEntity* MovingSurfaceModule::find_contact_ahead(maths::Vec4* pos, const math
 maths::Vec4* MovingSurfaceModule::get_contact_point(maths::Vec4* out)
 {
     maths::Vec4 point = contact_point_;
-    if (last_object_) {
+    // (NOT ORIGINAL, round CAMLIP: the reference object - update_contact_point's -, not the original's +0x6C)
+    if (const GameEntity* object = reference_object()) {
         maths::Mat4 matrix{};
-        matrix = last_object_->basis_frame();
+        matrix = object->basis_frame();
         maths::Vec4 turned;
         matrix.rotate_vector(turned, point);
-        const maths::Vec4& at = last_object_->at_point();
+        const maths::Vec4& at = object->at_point();
         point = {.x = turned.x + at.x, .y = turned.y + at.y, .z = turned.z + at.z, .w = turned.w + at.w};
     }
     *out = point;
@@ -118,7 +119,7 @@ void MovingSurfaceModule::stop_riding()
     if (!ride_) {
         return;
     }
-    last_object_ = ride_->entity().get_pull();
+    last_object_.assign_value(ride_->entity().get_pull());
     memory::destroy_then_clear(ride_); // (destroyed - its smart pointer lets go - and given back)
     stop_time_ = frame_clock::game_clock_elapsed() + clock_offset();
 }
@@ -170,20 +171,24 @@ bool MovingSurfaceModule::start_riding(render::ProbeRay* feeler)
     return true;
 }
 
+// (NOT ORIGINAL, round CAMLIP: 0x00427DD0's choice of object, shared with get_contact_point)
+GameEntity* MovingSurfaceModule::reference_object()
+{
+    if (ride_ && ride_->entity().get_pull()) {
+        return ride_->entity().get_pull();
+    }
+    if (ride_) {
+        stop_riding();
+    }
+    return last_object_.get_pull();
+}
+
 // 0x00427DD0
 void MovingSurfaceModule::update_contact_point()
 {
-    const GameEntity* object = nullptr;
-    if (ride_ && ride_->entity().get_pull()) {
-        object = ride_->entity().get_pull();
-    } else {
-        if (ride_) {
-            stop_riding();
-        }
-        object = last_object_;
-        if (!object) {
-            return;
-        }
+    const GameEntity* object = reference_object();
+    if (!object) {
+        return;
     }
     const maths::Vec4 at = object->at_point();
     maths::Mat4 inverse{};
@@ -199,4 +204,3 @@ void MovingSurfaceModule::update_contact_point()
 }
 
 } // namespace objects
-

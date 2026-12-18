@@ -5,6 +5,7 @@
 
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/smtptr.h"
 #include <gsl/pointers>
 #include <array>
 #include "engine/memory/mem.h"
@@ -47,8 +48,14 @@ public:
     // frames of the object's velocity ahead of `pos`: `pos` = that point; else `pos` = the hit under it, a unit
     // up.
     static GameEntity* find_contact_ahead(maths::Vec4* pos, const maths::Vec4* next);
-    // 0x00427A00: the contact point in the world (relative to the last object ridden, by its orientation and
-    // position; none: as kept); returns `out` (callers read it).
+    // 0x00427A00: the contact point in the world (relative to the reference object, by its orientation and position;
+    // none: as kept); returns `out` (callers read it).
+    // NOT ORIGINAL (round CAMLIP): read against the object update_contact_point stored it against
+    // (reference_object). The original read it against the object ridden BEFORE the current ride (+0x6C), so a lip
+    // trick on a moving object's rail - the only reader, step_coping_move - put the skater where the stored offset
+    // lands on that other object: at the offset itself when there was none, wherever that object is (or in its freed
+    // memory, the pointer raw, once it was killed) when there was one - Shipyard's crane lip put the skater and the
+    // camera at 5e30, the screen black.
     maths::Vec4* get_contact_point(maths::Vec4* out);
     // 0x00427C70: no longer riding: the ride's object becomes the last ridden, the tracker freed, the time noted.
     void stop_riding();
@@ -62,21 +69,27 @@ public:
     // 0x0043EB80 (walk_hang.cpp): riding `object` from now: an old ride let go (its object kept as the last ridden,
     // the time noted), a new ride tracker made for it.
     void ride_on(GameEntity* object);
-    // 0x00427DD0: the contact point kept relative to the object ridden (or the last one ridden): its own position
-    // less the object's, through the object's inverted orientation.
+    // 0x00427DD0: the contact point kept relative to the reference object: its own position less the object's,
+    // through the object's inverted orientation.
     void update_contact_point();
+    // NOT ORIGINAL (round CAMLIP; 0x00427DD0's choice, shared with get_contact_point): the object the contact point
+    // is kept against - the one ridden (a ride whose object is gone is stopped), else the last one ridden (null:
+    // none).
+    GameEntity* reference_object();
 
     // The fields other code reads and sets.
     memory::HeapUnique<RideTracker>& ride() { return ride_; }
     [[nodiscard]] const memory::HeapUnique<RideTracker>& ride() const { return ride_; }
-    void set_last_object(GameEntity* value) { last_object_ = value; }
+    void set_last_object(GameEntity* value) { last_object_.assign_value(value); }
     void set_stop_time(int value) { stop_time_ = value; }
 
 private:
     memory::HeapUnique<RideTracker> ride_; // +0x18
     maths::Vec4 contact_point_{}; // +0x1C in the object's frame
     std::array<uint8_t, kUnknown2cBytes> unknown2c_{};   // +0x2C
-    GameEntity* last_object_{};   // +0x6C the object last ridden
+    // +0x6C the object last ridden. NOT ORIGINAL (round CAMLIP): a smart pointer (the original's was raw), so an
+    // object killed after it was ridden leaves null here, not its freed memory.
+    SharedRef<GameEntity> last_object_;
     int stop_time_{0};            // +0x70 the game clock when it stopped riding
 };
 
