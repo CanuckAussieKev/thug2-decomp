@@ -731,6 +731,7 @@ void FrontEnd::input_logic(FrontEndInputHandler* handler)
         script::Struct params;
         params.put_int(checksums::Name{kDeviceNum}, handler->dev()->port_no());
         params.put_int(checksums::Name{kController}, 0); // (the original loads the mapping, then passes 0)
+        event = ext::menu_event(event); // (not original: the new front end's horizontal menus drawn as lists)
         tracker->launch_event(event, kMenuEvent, kMenuEvent, &params, false, -1.0F);
         params.get_clear();
     }

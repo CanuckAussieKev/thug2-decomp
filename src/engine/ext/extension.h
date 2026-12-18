@@ -95,6 +95,10 @@ public:
     virtual void menu_frame(modules::FrontEnd* /*front_end*/, bool /*game_owned*/) {}
     // After every extension's menu_frame (what must see what the others did this frame: who has the mouse).
     virtual void after_menu_frame(modules::FrontEnd* /*front_end*/, bool /*game_owned*/) {}
+    // (round PROPROMPT) A menu event the pad or keyboard made (pad_up, pad_down, pad_left, pad_right, pad_choose...)
+    // just before it goes to the menus: the event to send instead (the same: as it was). The new front end draws a
+    // horizontal menu as a vertical list and turns Up / Down into Left / Right for it.
+    virtual uint32_t menu_event(uint32_t event) { return event; }
 
     // --- input ---
     // While true the extension owns the game: the game is paused under it, its tools that read keys stand aside, and
@@ -219,6 +223,8 @@ void prepare_input();
 // The front end's input logic, once a frame: owns_game asked once, then every menu_frame, then every
 // after_menu_frame.
 void menu_frame(modules::FrontEnd* front_end);
+// A menu event on its way to the menus, passed through every extension's menu_event in turn.
+uint32_t menu_event(uint32_t event);
 // The extension that owns the game (the first whose owns_game is true), or none.
 Extension* game_owner();
 // The game reads no key or controller: an extension has them all (blocks_game_input), or a level's first frames are
