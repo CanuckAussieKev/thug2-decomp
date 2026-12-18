@@ -308,6 +308,7 @@ void GameEntity::tick_frame()
         return;
     }
     const TickingScope ticking(this); // (not original - GameEntity::ticking)
+    const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)
     if ((composite_flags_ & kCompositeFlagSuspended) == 0U) {
         if (script_runs_late()) {
             // (not original: a component runs them - tick_script_late; if none did, after the components)

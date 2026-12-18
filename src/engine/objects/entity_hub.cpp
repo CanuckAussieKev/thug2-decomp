@@ -169,6 +169,13 @@ void MiscHub::flush_dead_objects()
     }
     for (bool again = true; again; again = (node != nullptr)) {
         memory::ListNode* next = get_next_node(node);
+        // NOT ORIGINAL (round GOALFAILCRASH): an object with one of its own frames on the stack (its tick or its
+        // script's event handler - Entity::in_own_frame) stays in the dead list for the next flush (the flush task's,
+        // every frame): deleting it here would free the object and its script under them.
+        if (static_cast<Entity*>(node->data())->in_own_frame()) {
+            node = next;
+            continue;
+        }
         node->prev()->set_next(node->next());
         node->next()->set_prev(node->prev());
         node->set_next(node);

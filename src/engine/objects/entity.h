@@ -205,6 +205,25 @@ public:
     ObjectRef& ref() { return ref_; }
     [[nodiscard]] const ObjectRef& ref() const { return ref_; }
 
+    // NOT ORIGINAL (round GOALFAILCRASH): how many of the object's own frames are on the stack - its tick_frame (which
+    // runs its own script) and pass_event_to_script (its script's event handler). While one is, the manager's flush
+    // leaves it in the dead list for the next flush (MiscHub::flush_dead_objects): an object killed by its own script -
+    // a goal lost from it whose deactivate script kills it, then Create's flush - would otherwise be deleted under its
+    // own running frame and script (the frame then called through the freed object's vtable).
+    [[nodiscard]] bool in_own_frame() const { return own_frames_ != 0U; }
+    class OwnFrame {
+    public:
+        explicit OwnFrame(Entity* object) : object_(object) { ++object_->own_frames_; }
+        ~OwnFrame() { --object_->own_frames_; }
+        OwnFrame(const OwnFrame&) = delete;
+        OwnFrame& operator=(const OwnFrame&) = delete;
+        OwnFrame(OwnFrame&&) = delete;
+        OwnFrame& operator=(OwnFrame&&) = delete;
+
+    private:
+        Entity* object_;
+    };
+
 private:
     // --- fields (after SharedBase's vptr and smart pointer list) ---
     uint32_t object_flags_ = 0;            // +0x08 OBJECT_FLAG_*
@@ -220,6 +239,7 @@ private:
     memory::ListNode list_link_{};
     uint32_t alias_count_ = 0; // +0x3C the tracker's aliases of it (tracker.cpp)
     ObjectRef ref_{this};      // +0x40
+    uint32_t own_frames_ = 0;  // (not original - in_own_frame)
 };
 
 // The object with the id `id` (the tracker 0x006F0FC0's 0x00462120), or null.
