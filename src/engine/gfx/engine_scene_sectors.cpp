@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <algorithm>
 #include <iterator>
 #include <new>
@@ -292,15 +293,20 @@ bool WorldScene::load_collision_file(const char* name, int flag)
     text::format_to(pip_name_, "levels\\%s\\%s%s.col.%s", name, name, "", platform_suffix());
     // NOT ORIGINAL - the data overlay's second collision files of the level, when it has them: the collision with the
     // edits only some game modes get (the register's scope, tools/pipeline/thug2_levels/thugpro_apply.ts). In a network
-    // game levels/<L>/<L>_network.col.xbx; outside story and classic mode <L>_outside_career.col.xbx. The file the scene
-    // then unloads with.
+    // game levels/<L>/<L>_network.col.xbx; outside story and classic mode <L>_outside_career.col.xbx. (round
+    // CAREERSOURCE) In a ported career a ported level's <L>_career.col.xbx: the source game's own collision where the
+    // level's file carries a compatibility profile's (port decision D-144 - core level_port/career_source.ts). The
+    // file the scene then unloads with.
     const auto& hooks = game_hooks();
-    const char* variants[2] = {nullptr, nullptr};
+    const char* variants[3] = {nullptr, nullptr, nullptr};
     if (hooks.network_game != nullptr && hooks.network_game()) {
         variants[0] = "_network";
     }
+    if (hooks.ported_career != nullptr && hooks.ported_career()) {
+        variants[1] = "_career";
+    }
     if (hooks.career_mode != nullptr && !hooks.career_mode()) {
-        variants[1] = "_outside_career";
+        variants[2] = "_outside_career";
     }
     for (const char* suffix : variants) {
         if (suffix == nullptr) {
@@ -325,16 +331,23 @@ bool WorldScene::load_collision_file(const char* name, int flag)
 
 // NOT ORIGINAL (round PHYS9) - THPS3's collision trees beside the level's collision (levels/<L>/<L>.rwtree.xbx - the
 // THPS3 converter's; engine/render/coll_rw_tree.h): with the collision file they were made for only - a mode's second
-// collision file (above) has other faces.
+// collision file (above) has other faces. (round CAREERSOURCE) A ported career's <L>_career.col.xbx has its own,
+// <L>_career.rwtree.xbx.
 void WorldScene::load_rw_trees(const char* name)
 {
     render::rw_trees::unload(this);
-    std::array<char, kSceneNameSize> base{};
-    text::format_to(base, "levels\\%s\\%s.col.%s", name, name, platform_suffix());
     std::array<char, kSceneNameSize> trees{};
-    text::format_to(trees, "levels\\%s\\%s.rwtree.%s", name, name, platform_suffix());
+    bool made_for = false;
+    for (const char* suffix : {"", "_career"}) {
+        std::array<char, kSceneNameSize> col{};
+        text::format_to(col, "levels\\%s\\%s%s.col.%s", name, name, suffix, platform_suffix());
+        if (std::strcmp(col.data(), pip_name_.data()) == 0) {
+            text::format_to(trees, "levels\\%s\\%s%s.rwtree.%s", name, name, suffix, platform_suffix());
+            made_for = true;
+        }
+    }
     std::array<char, fs::kLoosePathSize> path{};
-    if (std::strcmp(base.data(), pip_name_.data()) != 0 || !fs::file_system().loose_override(trees.data(), path)) {
+    if (!made_for || !fs::file_system().loose_override(trees.data(), path)) {
         return;
     }
     const auto* data = static_cast<const uint8_t*>(packs::read_in(trees.data(), false, nullptr, nullptr, nullptr));

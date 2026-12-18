@@ -66,6 +66,17 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Lighting | Original (THPS3's lights) | Original | Original; LevelLights missing | Stand-in (THUG2's default; THAW's time of day not converted) |
 | Sky | Original | Original | Original | Stand-in (one shared sky for every level) |
 
+**In a ported career the levels are the source game's own** (the user's decision, 2026-12-18): none of THUGPRO's edits
+(node flags, setup states, moves, renames, removed and added nodes, rail terrains, collision face edits, its own content)
+reaches a career level; free skate and network games keep them. A converter that writes a career converts its levels a
+second time from the source game alone (`--compat none`) and makes the difference the career's layer:
+`thug2-level-converter-core/level_port/career_source.ts` - career nodes in the changed nodes' places (THUGPRO's own
+nodes made bare GenericNodes), the source's scripts and globals in the career's .qb, and the source's collision as
+`levels/<L>/<L>_career.col.xbx` (+ THPS3's `<L>_career.rwtree.xbx`), which the engine loads in a ported career
+(`WorldScene::load_collision_file`). Not split per mode: what every mode shares - the models' collision files (THUGPRO's
+collision format) and the level's scene (its z-fighting fixes follow what is there at the start); the counts are in the
+converter's report. `--no-career-source` leaves the career with the profile's edits. THUG1 has no ported career yet.
+
 ## 3. Workarounds for THUG2 crashes (each one costs something)
 
 Each of these was found in a game run and is fixed in the data we write, not in the engine. The decomp may let some go
