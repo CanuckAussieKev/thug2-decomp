@@ -28,8 +28,9 @@ inline constexpr double kMostClosedSeconds = 15.0;
 void enable(HWND game);
 
 // The next load's board: `only`, or any but the last one shown. Painted ahead, on the wipe's thread - a load doesn't
-// wait for it. The last load's wipes are done with.
-void next(std::optional<Board> only);
+// wait for it. The last load's wipes are done with. `twice`: the load wipes off its picture too - without `only`, by
+// another board than the one it wipes on with (round MIXWIPE).
+void next(std::optional<Board> only, bool twice);
 [[nodiscard]] Board next_board();
 
 // What is on the screen: opaque 0xAARRGGBB pixels, top row first.

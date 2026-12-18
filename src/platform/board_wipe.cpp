@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <dwmapi.h>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -48,6 +49,7 @@ struct Orders {
     HWND game = nullptr;
     Board board = Board::kOriginal;
     std::optional<Board> last_shown;
+    std::optional<Board> then; // the second wipe's board when it is to be another (Mix it up)
     bool paint_ahead = false; // the board wanted ready
     bool begun = false;       // a wipe began for this load
     bool nearly_over = false; // ... and the load's last stage has
@@ -68,6 +70,12 @@ Orders& orders()
 }
 
 uint32_t any_number() { return std::random_device{}(); }
+
+// One of the boards other than `board`, at random.
+Board another_than(Board board)
+{
+    return static_cast<Board>((static_cast<std::size_t>(board) + 1 + (any_number() % (kBoardCount - 1))) % kBoardCount);
+}
 
 // The picture at the window's size (the same, as a rule: the renderer draws at it).
 std::vector<uint32_t> fitted(Picture picture, int width, int height)
@@ -101,6 +109,9 @@ public:
                 shared.start = false;
                 shared.paint_ahead = false;
                 board_ = shared.board;
+                if (play_now) {
+                    then_ = std::exchange(shared.then, std::nullopt);
+                }
                 game_ = shared.game;
                 last_ = std::exchange(shared.last, {});
             }
@@ -156,6 +167,7 @@ private:
             }
             shared.again = false;
             shared.stage = Stage::kCovering;
+            switch_board_ = then_.has_value();
             begin();
         }
         return true;
@@ -177,7 +189,11 @@ private:
             Sleep(10); // (minimised: the wipe goes on unseen)
             return;
         }
+        if (std::exchange(switch_board_, false)) {
+            take_then();
+        }
         const bool anew = fit(area, false);
+        paint_then_ahead();
         if (canvas_ == nullptr || canvas_->width() != scene_->width() || canvas_->height() != scene_->height()) {
             canvas_ = std::make_unique<layered_window::Canvas>(scene_->width(), scene_->height());
             behind_ = fitted(std::exchange(last_, {}), scene_->width(), scene_->height());
@@ -229,6 +245,7 @@ private:
         frames_ = 0;
         wipes_ = 0;
         drawing_ = 0.0;
+        first_ = board_;
         begin();
         const Clock::time_point began = Clock::now();
         Clock::time_point last = began;
@@ -258,6 +275,13 @@ private:
         behind_ = {};
         last_ = {};
         const double seconds = seconds_since(began);
+        const bool took_then = then_.has_value();
+        if (took_then) { // (no second wipe in this one: it comes as a wipe of its own, with this board, painted)
+            take_then();
+        }
+        if (first_ != board_) {
+            get_log("board wipe: %s first, then %s", core::at(kNames, first_), core::at(kNames, board_));
+        }
         get_log("board wipe: %s, %u times in %.2f s at %d x %d - %.0f frames a second, %.1f ms to draw one, the longest %.0f ms apart",
                 core::at(kNames, board_), wipes_, seconds, scene_ != nullptr ? scene_->width() : 0, scene_ != nullptr ? scene_->height() : 0,
                 frames_ / seconds, frames_ != 0 ? drawing_ * 1000.0 / frames_ : 0.0, longest * 1000.0);
@@ -271,12 +295,43 @@ private:
             shared.drop = false;
             shared.first_up = true;
             shared.last_shown = board_;
+            if (took_then) {
+                shared.board = board_;
+            }
         }
         shared.answered.notify_all();
     }
 
+    // (Mix it up) The second wipe's board painted on another thread while the first one plays: it takes no time to begin.
+    void paint_then_ahead()
+    {
+        if (then_ && *then_ != board_ && !then_scene_.valid() && scene_ != nullptr) {
+            then_scene_ = std::async(std::launch::async, [board = *then_, width = scene_->width(), height = scene_->height()] {
+                return std::make_unique<Scene>(board, width, height, true);
+            });
+        }
+    }
+    // The second wipe's board from now on (its scene too when it was painted for this size).
+    void take_then()
+    {
+        if (!then_) {
+            return;
+        }
+        board_ = *std::exchange(then_, std::nullopt);
+        if (then_scene_.valid()) {
+            std::unique_ptr<Scene> painted = then_scene_.get();
+            if (scene_ == nullptr || (painted->width() == scene_->width() && painted->height() == scene_->height())) {
+                scene_ = std::move(painted);
+            }
+        }
+    }
+
     HWND game_ = nullptr;
     Board board_ = Board::kOriginal;
+    Board first_ = Board::kOriginal;
+    std::optional<Board> then_;
+    std::future<std::unique_ptr<Scene>> then_scene_;
+    bool switch_board_ = false;
     Picture last_;
     std::unique_ptr<Scene> scene_;
     std::unique_ptr<layered_window::Canvas> canvas_;
@@ -321,7 +376,7 @@ void enable(HWND game)
     }).detach();
 }
 
-void next(std::optional<Board> only)
+void next(std::optional<Board> only, bool twice)
 {
     Orders& shared = orders();
     const std::scoped_lock lock(shared.mutex);
@@ -332,10 +387,13 @@ void next(std::optional<Board> only)
         shared.board = *only;
     } else if (shared.last_shown) {
         // (one of the others)
-        shared.board = static_cast<Board>((static_cast<std::size_t>(*shared.last_shown) + 1 + (any_number() % (kBoardCount - 1))) % kBoardCount);
+        shared.board = another_than(*shared.last_shown);
     } else {
         shared.board = static_cast<Board>(any_number() % kBoardCount);
     }
+    // NOT ORIGINAL (round MIXWIPE): with any of the boards, the wipe off the loading picture is another one than the wipe
+    // onto it
+    shared.then = only || !twice ? std::nullopt : std::optional(another_than(shared.board));
     shared.begun = false;
     shared.paint_ahead = true;
     shared.asked.notify_one();

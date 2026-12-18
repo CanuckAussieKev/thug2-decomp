@@ -260,7 +260,7 @@ void check_played()
     constexpr double kSlack = 0.25;
     check(board_wipe::over(), "a wipe up before any was asked for");
     board_wipe::enable(window);
-    board_wipe::next(kBoard);
+    board_wipe::next(kBoard, false);
 
     board_wipe::last_stage();
     check(board_wipe::over(), "a last stage without a load began a wipe");
@@ -271,7 +271,7 @@ void check_played()
     board_wipe::open();
     check_time(seconds_until(&board_wipe::over, 3.0), opens - kSlack, opens + kSlack, "opened");
 
-    board_wipe::next(kBoard);
+    board_wipe::next(kBoard, false);
     board_wipe::cover(picture());
     board_wipe::open();
     board_wipe::last_stage();
@@ -280,7 +280,17 @@ void check_played()
     board_wipe::open();
     check_time(seconds_until(&board_wipe::over, 3.0), opens - kSlack, opens + kSlack, "... opened");
 
-    board_wipe::next(kBoard);
+    // (round MIXWIPE: any of the boards, wiping off the picture too - the second wipe by another board, painted while the
+    // first plays)
+    board_wipe::next(std::nullopt, true);
+    board_wipe::cover(picture());
+    board_wipe::open();
+    board_wipe::last_stage();
+    check_time(seconds_until(&board_wipe::closed, 6.0), 0.5, 6.0, "mixed: covered again by the other board");
+    board_wipe::open();
+    check_time(seconds_until(&board_wipe::over, 3.0), 0.1, 3.0, "... opened");
+
+    board_wipe::next(kBoard, false);
     board_wipe::cover(picture());
     board_wipe::open();
     check_time(seconds_until(&board_wipe::over, 3.0), covers + opens - kSlack, covers + opens + kSlack, "a slow load: opened onto its picture");
@@ -296,13 +306,13 @@ void check_played()
     ShowWindow(window, SW_SHOWNOACTIVATE);
     SetWindowPos(window, HWND_BOTTOM, 0, 0, kSize.width, kSize.height, kBehind);
 
-    board_wipe::next(kBoard);
+    board_wipe::next(kBoard, false);
     board_wipe::cover(picture());
     static_cast<void>(seconds_until(&never, 0.4));
     board_wipe::drop();
     check_time(seconds_until(&board_wipe::over, 3.0), 0.05, 0.14 + kSlack, "dropped half way");
 
-    board_wipe::next(kBoard);
+    board_wipe::next(kBoard, false);
     board_wipe::cover(picture());
     check_time(seconds_until(&board_wipe::over, board_wipe::kMostClosedSeconds * 2.0), board_wipe::kMostClosedSeconds,
                board_wipe::kMostClosedSeconds + covers + opens + 1.0, "never opened: gone by itself");

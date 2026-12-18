@@ -128,7 +128,7 @@ void paint_ahead(Cover* own)
 {
     if (!own->board_ready && own->levels_shown > 0 && wipe_setting() != 0 && !boot_splash::up() && board_wipe::over()) {
         own->board_ready = true;
-        board_wipe::next(only_board());
+        board_wipe::next(only_board(), level_cover::second_wipe());
     }
 }
 
@@ -196,7 +196,7 @@ void picture_coming()
         return;
     }
     if (const std::optional<board_wipe::Board> only = only_board(); !own.board_ready || (only && *only != board_wipe::next_board())) {
-        board_wipe::next(only);
+        board_wipe::next(only, level_cover::second_wipe());
     }
     const double read = seconds_since(began);
     board_wipe::cover(std::move(last));
