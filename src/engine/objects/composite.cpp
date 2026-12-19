@@ -13,6 +13,8 @@
 #include "base/maths/trig.h"
 #include "base/maths/quat_rotation.h"
 #include "engine/render/probe_ray.h"
+#include "engine/objects/jump_log.h"
+#include "base/core/format.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/objects/entity.h"
@@ -173,6 +175,7 @@ public:
     maths::Vec4& kickoff() { return ray_.line().start; }
     maths::Vec4& get_end() { return ray_.line().end; }
     bool get_hit_shape(bool a, bool b) { return ray_.get_hit_shape(a, b) != 0; }
+    const render::CollisionHit& hit() const { return ray_.hit(); }
 
 private:
     render::ProbeRay ray_;
@@ -729,7 +732,24 @@ bool GameEntity::obj_get_collision(Struct* params, Script* /*script*/)
             end[i] = static_cast<float>((static_cast<double>(length) * at[i]) + end[i]);
         }
     }
-    return feeler.get_hit_shape(true, false);
+    const bool hit_any = feeler.get_hit_shape(true, false);
+    // NOT ORIGINAL - with the jump log on, each line that hits: which object asked, from where to where, and what it
+    // hit (scripts that steer by these lines - a ported career's chasing animals - stop on any hit).
+    if (hit_any && jump_log::on()) {
+        const render::CollisionHit& hit = feeler.hit();
+        std::array<char, 320> text_line{};
+        text::format_to(text_line,
+                        "Obj_GetCollision %s: line %.1f %.1f %.1f -> %.1f %.1f %.1f hit %s at %.1f %.1f %.1f normal %.2f "
+                        "%.2f %.2f",
+                        jump_log::name_of(ident()).c_str(), static_cast<double>(start.x), static_cast<double>(start.y),
+                        static_cast<double>(start.z), static_cast<double>(end.x), static_cast<double>(end.y),
+                        static_cast<double>(end.z), jump_log::name_of(hit.object_checksum_).c_str(),
+                        static_cast<double>(hit.point.x), static_cast<double>(hit.point.y),
+                        static_cast<double>(hit.point.z), static_cast<double>(hit.normal.x),
+                        static_cast<double>(hit.normal.y), static_cast<double>(hit.normal.z));
+        jump_log::line(text_line.data());
+    }
+    return hit_any;
 }
 
 // 0x0045E9B0 / 0x0045E9D0
