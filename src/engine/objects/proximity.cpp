@@ -58,6 +58,7 @@ constexpr uint32_t kProximType = 0x7321A8D6;     // (what the node reacts to)
 constexpr uint32_t kRadius = 0xC48391A5;         // radius
 constexpr uint32_t kScript = 0x2CA8A299;         // (the node's script)
 constexpr uint32_t kProximityTag = 0x5113F19C;   // ProximObject (a flag)
+constexpr uint32_t kAlwaysLive = 0x99CF829D;     // ProximAlwaysLive (a flag; NOT ORIGINAL - round SCHCRASH)
 constexpr uint32_t kOwnerSectorKey = 0x08470F2E; // (the object's sector, by the node's name)
 constexpr uint32_t kClass = 0x12B4E660;          // class
 constexpr uint32_t kRestart = 0x1806DDF8;        // Restart
@@ -178,6 +179,9 @@ ProximNode* proxim_get_node(uint32_t name)
 void ProximNode::change_live(bool active)
 {
     if (active_ == active) {
+        return;
+    }
+    if (always_live_) { // NOT ORIGINAL (round SCHCRASH) - THPS3's / THPS4's node: Kill / Create leave it (always_live)
         return;
     }
     if (active_) {
@@ -364,6 +368,12 @@ void nearby_zone_add_node(uint32_t name, bool active)
     }
     node->outside() = 0;
     node->set_active(true);
+    // NOT ORIGINAL (round SCHCRASH) - THPS3's / THPS4's node (always_live): every viewer counted inside, no script run
+    // now; the first update runs its way-out script for those outside it, as those games' did
+    if (params->has_bare_flag(kAlwaysLive)) {
+        node->set_always_live(true);
+        return;
+    }
     int id = 0;
     for (Entity* skater = entity_for_id(0); skater && id < kSkaterSlots; skater = entity_for_id(++id)) {
         if (core::down_cast<GameEntity>(skater)->is_local_skater() != 0U) {
