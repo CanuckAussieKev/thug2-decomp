@@ -173,6 +173,11 @@ public:
     // NOT ORIGINAL (round T4GOALS3): the screen element with this id (UiTree::fetch_part's and the screen element
     // commands' look-up), or null.
     Entity* look_up_element(uint32_t id);
+    // NOT ORIGINAL (round ARROWS): the world object (not a screen element) with this id or alias, or null - for what
+    // can only follow a world object (an Element3D's ParentParams name=). look_up_object falls back on a screen
+    // element: once a THPS4 goal ped was killed, its arrow (an Element3D under the ped's id) found itself there,
+    // followed itself and never died - THPS4's arrow went with its ped.
+    Entity* look_up_world_object(uint32_t id);
     // NOT ORIGINAL (round T4GOALS3): what says an object is a screen element - set by the screen elements' layer
     // (UiTree's constructor); none: look_up_object finds the first object under the id, as the original did.
     static void set_element_test(bool (*is_element)(const Entity* object));

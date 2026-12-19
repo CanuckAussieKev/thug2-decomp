@@ -50,6 +50,9 @@ public:
 
     // 0x004619F0: the object with the id `id` (the tracker's 0x00462120; `this` isn't used).
     static Entity* look_up_entity(uint32_t id);
+    // NOT ORIGINAL (round ARROWS): only a world object, never a screen element under the id (the tracker's
+    // look_up_world_object).
+    static Entity* look_up_world_entity(uint32_t id);
     // 0x00461CC0: `callback(object, data)` once for each object of the list, also when the callback adds or
     // removes objects (the walk starts again from the front, skipping the objects it has done - each walk in
     // progress has a bit of its own in walking_ and in every object's visited_mask_).

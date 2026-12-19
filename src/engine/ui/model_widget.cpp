@@ -801,7 +801,10 @@ void ModelWidget::tick_frame()
     bool on_layout = false;
     maths::Vec4 place = {};
     if (anchor_object_ != 0U) {
-        objects::Entity* parent = objects::ObjectHubBase::look_up_entity(anchor_object_);
+        // NOT ORIGINAL (round ARROWS): a world object only (the original's 0x004619F0 found anything under the id) -
+        // a THPS4 goal arrow shares its ped's id, so with the ped killed it found itself, followed its own memory
+        // as a world object and floated on with nobody under it (tracker.h look_up_world_object).
+        objects::Entity* parent = objects::ObjectHubBase::look_up_world_entity(anchor_object_);
         if (parent) {
             basis_frame_.reset_to_identity();
             core::at(basis_frame_.row, 3) =
@@ -835,7 +838,8 @@ void ModelWidget::tick_frame()
         if (point_at_ == kPointAtNode) {
             target = target_position_;
         } else if (point_at_ == kPointAtObject) {
-            if (objects::Entity* object = objects::find_object(target_object_)) {
+            // (NOT ORIGINAL, round ARROWS: a world object only, as ParentParams' above)
+            if (objects::Entity* object = objects::ObjectHubBase::look_up_world_entity(target_object_)) {
                 target = core::down_cast<objects::GameEntity>(object)->at_point();
             }
         }

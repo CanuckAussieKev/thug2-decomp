@@ -98,6 +98,8 @@ void ObjectHubBase::set_entity_rank(Entity* object, int priority)
 
 // 0x004619F0
 Entity* ObjectHubBase::look_up_entity(uint32_t id) { return get_tracker()->look_up_object(id); }
+// NOT ORIGINAL (round ARROWS)
+Entity* ObjectHubBase::look_up_world_entity(uint32_t id) { return get_tracker()->look_up_world_object(id); }
 
 // 0x00461CC0. The next object is looked at before the callback runs; a callback that changes the list (register
 // or unregister) makes the walk start again from the front, past the objects already done.
