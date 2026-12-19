@@ -89,7 +89,9 @@ export function racesIn(text: string, game: string, level: string): Race[] {
 // Every race of every converted career in a game folder.
 export function races(gameFolder: string): Race[] {
     const out: Race[] = [];
-    for (const staging of readdirSync(gameFolder).filter((f) => /^thug2-decomp-/i.test(f)).sort()) {
+    for (const staging of readdirSync(gameFolder)
+        .filter((f) => /^thug2-decomp-/i.test(f))
+        .sort()) {
         const levels = join(gameFolder, staging, "levels");
         // (a converter's staging folder: its careers beside its levels - not the overlay's copy of them)
         if (!existsSync(levels) || !existsSync(join(gameFolder, staging, "careers"))) continue;
