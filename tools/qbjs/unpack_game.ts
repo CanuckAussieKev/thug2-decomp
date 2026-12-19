@@ -72,8 +72,8 @@ function scriptFolders(root: string): string[] {
 }
 
 // (round BATCH7) The folders of a source game's own scripts a converter stages in its folder's careers for the content
-// pipeline (each careers/<id>.json's trick_set.scripts - menu_level/career_tricks.ts makes the career's trick set from
-// them): another game's .qb files the game never loads, so not THUG2 scripts to unpack. Lower case, each ending in the
+// pipeline (each careers/<id>.json's source_scripts.scripts or trick_set.scripts - menu_level/career_tricks.ts makes the
+// career's trick set from them, career_definitions.ts its source layer): another game's .qb files the game never loads, so not THUG2 scripts to unpack. Lower case, each ending in the
 // path separator.
 export function careerSourceScripts(folder: string): string[] {
     const careers = join(folder, "careers");
@@ -83,8 +83,12 @@ export function careerSourceScripts(folder: string): string[] {
         if (!/\.json$/i.test(name)) continue;
         let scripts: unknown;
         try {
-            scripts = (JSON.parse(readFileSync(join(careers, name), "utf8")) as { trick_set?: { scripts?: unknown } })
-                .trick_set?.scripts;
+            const entry = JSON.parse(readFileSync(join(careers, name), "utf8")) as {
+                trick_set?: { scripts?: unknown };
+                source_scripts?: { scripts?: unknown };
+            };
+            // (round SRCDEFS: or its source_scripts - a career without a trick set, THUG1's - career_definitions.ts)
+            scripts = entry.source_scripts?.scripts ?? entry.trick_set?.scripts;
         } catch {
             continue; // (not a career's json)
         }

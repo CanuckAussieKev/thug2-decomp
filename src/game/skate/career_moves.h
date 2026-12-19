@@ -71,6 +71,10 @@ class Struct;
 // defined as <id>_set_<name>; the entry's `skater_layer={<name>=<id>_set_<name> ...}` installs each over THUG2's by
 // name while the career runs (THUG2's set aside and put back, as the trick set's globals), so THPS3's Manual with its
 // FLAG_SKATER_MANUALCHEESE repeat rule, its Ollie, Land, bails and SK3_KillSkater_Water run - whoever calls the name.
+// (round SRCDEFS) And every other script and global its code reaches that its game defines and THUG2 defines otherwise:
+// the entry's `source_layer={<name>=<id>_src_<name> ...}` installed as the skater layer is, `source_globals={...}` as
+// the trick set's globals (make_menu_level's career_definitions.ts; the host list of the names THUG2's engine needs in
+// THUG2's form: career_resolution_hosts.json) - any career with its game's scripts staged, a trick set or not.
 namespace ported_career {
 
 enum class Move : uint8_t {

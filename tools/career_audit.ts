@@ -241,6 +241,8 @@ export interface Career {
     staging: string;
     json: {
         trick_set?: { scripts: string };
+        // (round SRCDEFS: a career without a trick set names its staged scripts so - THUG1's)
+        source_scripts?: { scripts: string };
         physics?: { qb: string };
         script_prefix?: string;
         skater_anims?: string[];
@@ -269,7 +271,7 @@ export function readCareersOf(game: string): Career[] {
 
 // The source game's globals (its staged data\scripts).
 function sourceNamespace(game: string, c: Career, names: Map<number, string>): Map<number, Global> {
-    const sub = c.json.trick_set?.scripts ?? `${c.id}_scripts`;
+    const sub = c.json.source_scripts?.scripts ?? c.json.trick_set?.scripts ?? `${c.id}_scripts`;
     const files = qbFiles(game, path.join(c.staging, "careers", sub));
     if (!files.size) exitWith(`no staged source scripts for ${c.id} (${c.staging}\\careers\\${sub})`);
     const out = new Map<number, Global>();

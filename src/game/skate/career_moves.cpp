@@ -41,6 +41,8 @@ const uint32_t kSkaterLayer = name_hash("skater_layer");
 const uint32_t kTrickAnims = name_hash("trick_anims");
 const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kFrontEndLayer = name_hash("front_end_layer");
+const uint32_t kSourceLayer = name_hash("source_layer");     // (round SRCDEFS)
+const uint32_t kSourceGlobals = name_hash("source_globals"); // (round SRCDEFS)
 const uint32_t kFrontEnd = name_hash("front_end");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
@@ -131,7 +133,7 @@ script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, 
     return mine;
 }
 
-void install_set(script::Struct* set, bool tricks)
+void install_set(script::Struct* set, bool tricks, const char* what = nullptr)
 {
     State& s = state();
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
@@ -152,8 +154,9 @@ void install_set(script::Struct* set, bool tricks)
     }
     memory::leave_heap_scope();
     get_log("career moves: the career's %s %s in use (%d globals, %d of them THUG2's set aside)",
-            tricks ? "trick set" : "Create-a-Skater set",
-            script::find_checksum_name_or_unknown(tricks ? s.trick_set : s.cas_set), installed, replaced);
+            what != nullptr ? what : (tricks ? "trick set" : "Create-a-Skater set"),
+            what != nullptr ? "" : script::find_checksum_name_or_unknown(tricks ? s.trick_set : s.cas_set), installed,
+            replaced);
 }
 
 // (round CAREERTRICKS) THUG2's trick structures the set has none of (the entry's trick_set_lacks: a list make_menu_level
@@ -515,6 +518,27 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     if (entry != nullptr && entry->read_hash_value(kFrontEndLayer, &s.front_end_layer, 0) && s.front_end_layer != 0U) {
         entry->read_hash_value(kFrontEnd, &s.front_end_level, 0);
         place_front_end_layer(modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U);
+    }
+    // (round SRCDEFS) its game's own definitions of every script and global its code reaches that THUG2 defines otherwise
+    // (make_menu_level's career_definitions.ts): the source layer installed as the skater layer is, the source globals as
+    // the Create-a-Skater set - every career with its game's scripts staged, a trick set or not (THUG1's has none)
+    uint32_t source_layer = 0;
+    if (entry != nullptr && entry->read_hash_value(kSourceLayer, &source_layer, 0) && source_layer != 0U) {
+        if (script::Struct* layer = script::read_sub_struct(source_layer)) {
+            install_skater_layer(layer, "source layer");
+        } else {
+            get_log("career moves: ERROR - the career's source layer %s isn't loaded - THUG2's scripts",
+                    script::find_checksum_name_or_unknown(source_layer));
+        }
+    }
+    uint32_t source_globals = 0;
+    if (entry != nullptr && entry->read_hash_value(kSourceGlobals, &source_globals, 0) && source_globals != 0U) {
+        if (script::Struct* set = script::read_sub_struct(source_globals)) {
+            install_set(set, false, "source globals");
+        } else {
+            get_log("career moves: ERROR - the career's source globals %s aren't loaded - THUG2's",
+                    script::find_checksum_name_or_unknown(source_globals));
+        }
     }
     // (round CAREERCAS) its game's Create-a-Skater: its parts, body shapes, pros' looks and roster in THUG2's place (the
     // roster's templates follow: career_profile::use_career_roster)

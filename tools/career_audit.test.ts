@@ -66,7 +66,8 @@ test("audit: every source global of each converted career has one class", { skip
         const a = audit(GAME, c, engine);
         assert.ok(a.rows.length > 0, c.id);
         assert.equal(new Set(a.rows.map((r) => r.name.toLowerCase())).size, a.rows.length, `${c.id}: one row a name`);
-        assert.ok(a.trickSetFields > 0, `${c.id}: the trick set is read`);
+        // (a career with a trick set - THUG1's has none: THUG2's tricks)
+        if (c.json.trick_set !== undefined) assert.ok(a.trickSetFields > 0, `${c.id}: the trick set is read`);
         // (round GRINDMAP) every key combo Edit Tricks offers is one a trick list of the career reads
         for (const b of a.bindings) {
             assert.ok(b.offered > 0, `${c.id}: ${b.list} is read`);
