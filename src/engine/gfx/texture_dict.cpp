@@ -13,6 +13,7 @@
 #include <span>
 
 #include "base/core/checksums.h"
+#include "base/core/dbg.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/engine_glue.h"
@@ -247,7 +248,7 @@ bool TextureSet::swap_texture(const char* name, BitmapTexture* source)
     return texture->copy_from(source);
 }
 
-// 0x0049FB20 (no texture loaded: the original reads through null)
+// 0x0049FB20 (no texture loaded: the original read through null - copy_from keeps the texture now)
 bool TextureSet::replace_texture_from_file(TextureFile texture_file)
 {
     const auto* const name = texture_file.name;
@@ -263,6 +264,9 @@ bool TextureSet::replace_texture_from_file(TextureFile texture_file)
     insert_texture(this, loaded, true);
     memory::pop_mem_profile();
     const bool replaced = texture->copy_from(loaded);
+    if (!replaced) { // NOT ORIGINAL - (round T1BEGIN) a file that didn't load leaves the texture as it was (copy_from)
+        debug::printf("Texture %s not found\n", file);
+    }
     const uint32_t key = loaded->checksum();
     debug_before_unload();
     if (destroy_texture(loaded)) {
