@@ -56,6 +56,7 @@
 #include "engine/sys/editor_mode.h"
 #include "game/skate/front_end_models.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/ported_career_story.h"
 #include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
 #include "engine/pad_input/input_event.h"
@@ -1318,6 +1319,41 @@ mirror::View shop_view(const mirror::MenuRead& read, const mirror::View& list, b
     return view;
 }
 
+// --- (round T1STORY) a story career's difficulty menu ---
+
+// The overlay's newfe_ported_career_difficulty_menu (newfe_ported_difficulty_vmenu: the career's difficulty rows, in
+// order - THUG1's skateshop.qb create_career_difficulty_menu): drawn as the goals screen, the highlighted row's
+// description on the right (THUG1's diff_desc_box under its menu).
+mirror::View difficulty_view(const mirror::MenuRead& read, const mirror::View& list)
+{
+    const std::vector<ported_career::story::DifficultyRow> rows = ported_career::story::difficulty_rows();
+    if (rows.size() != list.rows.size()) {
+        return list;
+    }
+    mirror::GoalsRead out;
+    out.level = text_tools::kDifficultyTitle;
+    out.in_level = read.in_level_;
+    out.career = true;
+    out.kicker = text_tools::kDifficultyKicker;
+    out.select_hint = true;
+    for (size_t i = 0; i < list.rows.size(); ++i) {
+        const mirror::Row& row = core::at(list.rows, i);
+        mirror::GoalRead goal{.text = row.label, .mark = mirror::GoalMark::kNone, .reward = 0, .index = row.index,
+                              .focusable = row.focusable};
+        if (!core::at(rows, i).description.empty()) {
+            goal.notes.push_back({.label = "", .text = core::at(rows, i).description, .wide = true});
+        }
+        if (std::cmp_equal(list.selected, i)) {
+            out.selected = static_cast<int>(out.goals.size());
+        }
+        out.goals.push_back(std::move(goal));
+    }
+    mirror::View view = mirror::get_goals(out);
+    view.key = list.key;
+    log_goals("story difficulty", view);
+    return view;
+}
+
 // --- a competition's screens (round C3COMP) ---
 
 // A competition's heat results (goal_comp_show_run_scores / goal_comp_add_leader_board: comp_root_anchor, after
@@ -1505,6 +1541,9 @@ mirror::View mirror_now()
     }
     if (menu_id == name_hash("newfe_ported_shop_list_vmenu") && view.kind == mirror::Kind::kLinkChain) {
         return shop_view(read, view, true);
+    }
+    if (menu_id == name_hash("newfe_ported_difficulty_vmenu") && view.kind == mirror::Kind::kLinkChain) {
+        return difficulty_view(read, view);
     }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know

@@ -39,6 +39,7 @@
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/ported_career_story.h"
 #include "game/rider/career_physics.h"
 #include "base/core/checksums.h"
 #include "wire/message_ids.h"
@@ -302,6 +303,12 @@ void GoalManager::release_every_objective()
 // 0x005583C0
 void GoalManager::prepare_every_objective()
 {
+    if (ported_career::story::active()) {
+        // NOT ORIGINAL (round T1STORY) - a career with a story offers its goals as THUG1 did: the current chapter and
+        // stage's (THUG1's own rule - no skill tier merge, no locks; ported_career_story.h)
+        ported_career::story::prepare_goals(this);
+        return;
+    }
     online::Hub* net = online::online_hub();
     for (int i = 0; i < goals_.num(); ++i) {
         Objective* goal = goals_.get_by_index(i);

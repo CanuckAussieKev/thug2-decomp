@@ -323,6 +323,7 @@ WorldScene* load_scene(const char* name, TextureSet* textures, bool with_super_s
 {
     std::array<char, kSceneFileNameSize> file{};
     build_scene_file_path(file.data(), sizeof(file), name);
+    engine::use_career_scene_file(file.data(), file.size(), name); // NOT ORIGINAL (round T1STORY)
     memory::push_mem_profile(file.data());
     VertexArena vertex_arena{};
     VertexArena* arena = renderer().stream_offset_supported() ? &vertex_arena : nullptr;
