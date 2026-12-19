@@ -113,6 +113,9 @@ void game_quitting();
 // state when it is the active career, else its file's; false without either. (The level select's source-game locks:
 // THPS3's levelmenu.qb add_level_menu_item - a level open once its unlock flag is set for any pro.)
 [[nodiscard]] bool saved_flag(uint32_t career, uint32_t flag, bool any_skater);
+// (round T1STORY) The active career's flag `flag` set, unsaved (the next write of its file keeps it) - the story's
+// levels opened as it reaches them (ported_career_story.h).
+void open_flag(uint32_t flag);
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
 // (round CAREERUI2) The career whose screens are up - one career, one look on every one of its screens (the front end's

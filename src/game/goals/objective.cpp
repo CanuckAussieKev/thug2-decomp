@@ -11,6 +11,7 @@
 #include "base/core/cursor.h"
 #include "game/goals/goal_calls.h"
 #include "game/goals/goal_names.h"
+#include "game/skate/ported_career_story.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
@@ -231,6 +232,9 @@ bool Objective::bit_is_on(GoalBit goal_bit)
 // 0x00554220
 bool Objective::is_latched()
 {
+    if (ported_career::story::locks_ignored()) {
+        return false; // NOT ORIGINAL (round T1STORY): a story career's goals are never locked - THUG1's rule
+    }
     void* manager = objective_board();
     return core::any(flag_bits_ & Objective::Flags::kLocked) || is_group_locked(manager, bundle_, level_);
 }
@@ -433,7 +437,9 @@ void Objective::capture_save_block(script::Struct* data)
 {
     data->put_int(checksums::Name{kLevelNum}, level_);
     void* manager = objective_board();
-    const bool locked = core::any(flag_bits_ & Objective::Flags::kLocked) || is_group_locked(manager, bundle_, level_);
+    // NOT ORIGINAL (round T1STORY): a story career saves no lock - THUG1 wrote isLocked 0
+    const bool locked = !ported_career::story::locks_ignored() &&
+                        (core::any(flag_bits_ & Objective::Flags::kLocked) || is_group_locked(manager, bundle_, level_));
     data->put_int(checksums::Name{kIsLocked}, static_cast<int>(locked));
     data->put_int(checksums::Name{kHasSeen}, core::any(flag_bits_ & Objective::Flags::kSeen) ? 1 : 0);
     data->put_int(checksums::Name{kAlreadyWon}, static_cast<int>(has_won()));

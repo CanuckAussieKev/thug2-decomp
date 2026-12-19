@@ -21,6 +21,7 @@
 #include "game/rider/end_run.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/ported_career_story.h"
 #include "game/goals/goal_ped.h"
 #include "game/skate/point_tally.h"
 #include "game/online/player_info.h"
@@ -591,7 +592,9 @@ bool Objective::set_flag(checksums::Name flag_name, int value, checksums::Name s
         return false;
     }
     void* manager = objective_board();
-    if (core::any(flag_bits_ & Objective::Flags::kLocked) || is_group_locked(manager, bundle_, level_)) {
+    // NOT ORIGINAL (round T1STORY): a story career's goals are never locked - THUG1's rule
+    if (!ported_career::story::locks_ignored() &&
+        (core::any(flag_bits_ & Objective::Flags::kLocked) || is_group_locked(manager, bundle_, level_))) {
         return false;
     }
     script::Struct* flags = goal_flags_;

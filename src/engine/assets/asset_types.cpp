@@ -675,6 +675,7 @@ int SceneAsset::read_in(const char* name, bool async, bool /*use_archive*/, void
     copy_string(args_->name.data(), name);
     std::array<char, kPathSize> file{};
     build_scene_file_path(file.data(), name, core::at(args_->flags, 3));
+    render::engine::use_career_scene_file(file.data(), file.size(), name); // NOT ORIGINAL (round T1STORY)
     uint32_t size = 0;
     if (!read_file(this, file.data(), async, &size)) {
         return fail_read(args_, "scene", file.data());

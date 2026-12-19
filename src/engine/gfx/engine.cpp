@@ -18,6 +18,8 @@
 #include "engine/gfx/engine_imposters.h"
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/engine_scene_list.h"
+#include "engine/file/file_system.h"
+#include "engine/gfx/game_hooks.h"
 #include "engine/gfx/flexible_particle_manager.h"
 #include "engine/gfx/particle_sets.h"
 #include "engine/gfx/render_device.h"
@@ -258,6 +260,20 @@ gsl::owner<SubMesh*> load_model_from_memory(uint32_t checksum, const uint8_t* da
 void build_scene_file_path(char* out, const char* name, uint32_t /*unused*/)
 {
     crt::get_sprintf(out, kSceneFileFormat, name, name, "", platform_suffix());
+}
+
+void use_career_scene_file(char* file, size_t size, const char* name)
+{
+    const auto& hooks = game_hooks();
+    if (hooks.ported_career == nullptr || !hooks.ported_career()) {
+        return;
+    }
+    std::array<char, kEngineFileNameSize> variant{};
+    text::format_to(variant, kSceneFileFormat, name, name, "_career", platform_suffix());
+    std::array<char, fs::kLoosePathSize> path{};
+    if (std::strlen(variant.data()) < size && fs::file_system().loose_override(variant.data(), path)) {
+        std::memcpy(file, variant.data(), std::strlen(variant.data()) + 1);
+    }
 }
 
 // 0x0048C3D0

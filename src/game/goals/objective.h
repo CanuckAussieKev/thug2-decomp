@@ -89,6 +89,13 @@ public:
     [[nodiscard]] Flags flag_bits() const { return flag_bits_; }
     State& cur_phase() { return cur_phase_; }
     [[nodiscard]] State cur_phase() const { return cur_phase_; }
+    [[nodiscard]] int story_chapter() const { return story_chapter_; }
+    [[nodiscard]] int story_stage() const { return story_stage_; }
+    void set_story_place(int chapter, int stage)
+    {
+        story_chapter_ = chapter;
+        story_stage_ = stage;
+    }
 
 private:
     // The constructor's step: the goal's parameters (a copy of `params`), its pro and its flags, in the original's
@@ -121,8 +128,11 @@ private:
     int num_flags_{0};     // +0x58
     int num_flags_set_{0}; // +0x5C (also the number collected without number_collected)
     int elapsed_{0};       // +0x60: ms since activated
-    int unknown64_{-1};    // +0x64 (-1)
-    int unknown68_{-1};    // +0x68 (-1)
+    // +0x64 / +0x68 (-1; nothing in THUG2 reads them): the story chapter and stage the goal belongs to - set and read
+    // only by a ported career with a story (THUG1's, game/skate/ported_career_story.h: its goals' own chapter and stage
+    // fields at the same offsets, -1 until its SetGoalChaptersAndStages finds the goal in CHAPTER_GOALS)
+    int story_chapter_{-1};
+    int story_stage_{-1};
     Flags flag_bits_; // +0x6C
     State cur_phase_; // +0x6D
     std::array<uint8_t, 2> pad6e_{};

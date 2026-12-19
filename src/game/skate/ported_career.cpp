@@ -71,6 +71,7 @@
 #include "game/skate/skate_module.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/career_rules.h"
+#include "game/skate/ported_career_story.h"
 #include "platform/run_log.h"
 
 namespace ported_career {
@@ -132,7 +133,14 @@ const uint32_t kWinRecord = name_hash("win_record");
 // goal_points total_goal_points goals_beaten pro flags rewarded cash stats stats_to_set thug2_stats}} - the other
 // skaters' own parts -, points_to_all - stat points given to every skater - and skater_marks. An older file's progress
 // is the skater chosen in it - its profile's `current`, the skater it was last played with)
-constexpr int kFileVersion = 7;
+// (version 8, round T1STORY: + story - a career with a story: its chapter, stage and chapter status
+// (ported_career_story.h) -, sponsor and team - the goal manager's, THUG1's +0x44 / +0x48: the career's own, THUG2's put
+// aside. Its difficulty levels are the goal manager's parameters, in `goals` as every version kept them. An older file
+// has no story: a new one)
+constexpr int kFileVersion = 8;
+const uint32_t kStoryKey = name_hash("story");
+const uint32_t kSponsorKey = name_hash("sponsor");
+const uint32_t kTeamKey = name_hash("team");
 constexpr int kFirstReadVersion = 1;
 // THUG2's skater stats (stat_names - classic mode reads them from the career's info, Rider::set_stats_from_profile
 // 0x00580BE0), by stat index (physics.qb STATS_AIR = 0 ... STATS_MANUAL = 9), and the stat points to spend on them.
@@ -174,6 +182,12 @@ struct Progress {
     script::StructPtr old_bindings = script::make_struct();
     script::StructPtr rules = script::make_struct(); // (round CAREERRULES: the rules on - none: all off)
     bool stats_to_set = false;
+    // (round T1STORY) the goal manager's own state besides its goals: its parameters (the difficulty level by game mode -
+    // GoalManager_SetDifficultyLevel), the sponsor and the team (GoalManager_SetSponsor / SetTeamMember) - THUG1's career
+    // keeps them as its own (THUG1's goal manager +0x44 / +0x48), THUG2's story its own
+    script::StructPtr manager_args = script::make_struct();
+    uint32_t sponsor = 0;
+    script::StructPtr team = script::make_struct();
 };
 
 // (round PERSKATER) One skater's own part of a career whose entry keeps progress per skater (its `per_skater`): put aside
@@ -248,6 +262,11 @@ void take(Progress* out)
     out->total_points = manager->total_goal_points();
     out->beaten = manager->goals_beaten();
     out->pro = manager->all_unlocked();
+    out->manager_args->get_clear();
+    out->manager_args->append_structure_if_any(manager->args());
+    out->sponsor = manager->backer();
+    out->team->get_clear();
+    out->team->append_structure_if_any(manager->team());
 }
 void put(const Progress& from)
 {
@@ -259,6 +278,13 @@ void put(const Progress& from)
     manager->goals_beaten() = from.beaten;
     manager->set_all_unlocked(from.pro);
     manager->restore_goal_data(); // (the level's goals, if any, given their states)
+    // (round T1STORY: after restore_goal_data, which puts back the parameters a level unload kept in the goals - the
+    // ones held now are newer)
+    manager->args()->get_clear();
+    manager->args()->append_structure_if_any(from.manager_args.get());
+    manager->set_backer(from.sponsor);
+    manager->team()->get_clear();
+    manager->team()->append_structure_if_any(from.team.get());
 }
 
 // The skater stats a career owns: the career's info's (RiderStoryProgress - THUG2's classic stats, saved in THUG2's
@@ -811,6 +837,10 @@ bool write_file()
     file->put_sub_struct(kMarksKey, s.marks.get());
     note_level_gaps();
     file->put_sub_struct(kExtrasKey, s.extras.get());
+    // (round T1STORY) the sponsor, the team and the story
+    file->put_name_key(checksums::Name{kSponsorKey}, now.sponsor);
+    file->put_sub_struct(kTeamKey, now.team.get());
+    story::write(file.get());
     const uint32_t profile_print = career_profile::current_fingerprint();
     std::vector<uint8_t> bytes(kFileBytes);
     const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
@@ -884,6 +914,8 @@ struct SavedSkaters {
     int points_to_all_given = 0;
     script::StructPtr marks = script::make_struct();
     script::StructPtr extras = script::make_struct(); // (round CAREERUI)
+    script::StructPtr story = script::make_struct();  // (round T1STORY: the file's story, when has_story)
+    bool has_story = false;
     int version = 0; // (the file's - 0: no file read, a new career)
 };
 
@@ -918,6 +950,28 @@ Progress read_file(uint32_t career, script::Struct* flags, SavedSkaters* saved)
     script::Struct* goals = nullptr;
     if (file->read_sub_struct(kGoals, &goals, 0)) {
         progress.goals->append_structure_if_any(goals);
+    }
+    // (round T1STORY: the goal manager's parameters as the goals kept them - GoalManagerParams' difficulty_levels, which
+    // GoalManager::level_unload writes - and the sponsor and team)
+    {
+        static const uint32_t kGoalManagerParams = name_hash("GoalManagerParams");
+        static const uint32_t kDifficultyLevels = name_hash("difficulty_levels");
+        script::Struct* own = nullptr;
+        script::Struct* levels = nullptr;
+        if (progress.goals->read_sub_struct(kGoalManagerParams, &own, 0) && own != nullptr &&
+            own->read_sub_struct(kDifficultyLevels, &levels, 0) && levels != nullptr) {
+            progress.manager_args->append_structure_if_any(levels);
+        }
+        file->read_hash_value(kSponsorKey, &progress.sponsor, 0);
+        script::Struct* team = nullptr;
+        if (file->read_sub_struct(kTeamKey, &team, 0) && team != nullptr) {
+            progress.team->append_structure_if_any(team);
+        }
+        script::Struct* story = nullptr;
+        if (file->read_sub_struct(kStoryKey, &story, 0) && story != nullptr) {
+            saved->story->append_structure_if_any(story);
+            saved->has_story = true;
+        }
     }
     file->fetch_int_value(kPoints, &progress.points, 0);
     file->fetch_int_value(kTotalPoints, &progress.total_points, 0);
@@ -1436,6 +1490,7 @@ void end_active()
     s.skater_only = false;
     s.replayed = false;
     get_log("ported career %08x: ended - THUG2's progress back", s.career);
+    story::end(); // (round T1STORY)
     const uint32_t ended = s.career;
     s.career = 0;
     s.flags->get_clear();
@@ -2229,6 +2284,7 @@ void game_mode_changed(bool ported)
 
 void level_cleanup()
 {
+    story::level_leaving(); // (round T1STORY: the chapter status the level's scripts changed, before its .qb goes)
     if (state().career != 0U && !state().skater_only && !mode_is_ported()) {
         end_active();
     }
@@ -2259,6 +2315,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     s.extras->get_clear();
     s.extras->append_structure_if_any(saved.extras.get());
     s.skater = 0;
+    story::begin(career_entry(career), saved.has_story ? saved.story.get() : nullptr); // (round T1STORY)
     put(progress);
     s.rewards = progress.rewards;
     s.cash = progress.cash;
@@ -2392,6 +2449,13 @@ bool cfunc_active(script::Struct* params, script::Context /*context*/)
     return active != 0U && (career == 0U || career == active);
 }
 
+void open_flag(uint32_t flag)
+{
+    if (state().career != 0U && flag != 0U) {
+        state().flags->put_int(checksums::Name{flag}, 1);
+    }
+}
+
 bool cfunc_set_flag(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t flag = flag_param(params);
@@ -2452,6 +2516,7 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
         s.points_to_all_given = 0;
         s.marks->get_clear();
         s.extras->get_clear();
+        story::begin(career_entry(career), nullptr); // (round T1STORY: a new story)
         s.skater = 0;
         const uint32_t chosen = career_profile::current_skater();
         if (keeps_per_skater() && chosen != 0U) {
@@ -4036,6 +4101,7 @@ void register_script_functions()
     });
     script::install_script_functions(kFunctions);
     career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
+    story::register_script_functions();            // (round T1STORY: THUG1's chapter / stage commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)

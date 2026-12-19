@@ -95,6 +95,12 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_CanReplayGoal",
     "PortedCareer_CanImportSave", // (round SAVEIMPORT: whether the source game's save is there)
     "PortedCareer_CasFiles", // (round T3LOAD: a read of the saved skater files)
+    // (round T1STORY: reads of the story's state - its chapter and stage, a chapter's status, the active goal, its level)
+    "PortedCareer_ChapterStatus",
+    "PortedCareer_GetActiveGoalId",
+    "PortedCareer_GetChapterAndStage",
+    "PortedCareer_HasStory",
+    "PortedCareer_StoryLevel",
     "PortedCareer_CasFileExists",
     "PortedCareer_DeckUnlocked", // (round T3LOAD3: reads of the skater's DeckFlags / THPS3's unlock globals)
     "PortedCareer_AllSkatersUnlocked",

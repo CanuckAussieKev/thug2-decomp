@@ -62,6 +62,11 @@ gsl::owner<SubMesh*> load_model_from_memory(uint32_t checksum, const uint8_t* da
                                TextureSet* textures, int unused5, uint32_t unused6, uint32_t unused7);
 // 0x0048C390: a level's scene file name, "levels\<name>\<name>.scn.<platform>". The third argument isn't used.
 void build_scene_file_path(char* out, const char* name, uint32_t unused);
+// NOT ORIGINAL (round T1STORY) - in a ported career `file` (a scene file name build_scene_file_path made, of `size`
+// bytes) becomes levels\<name>\<name>_career.scn.<platform> when the data overlay has that file: the source game's own
+// scene where the file every mode reads differs from it (core level_port/career_source.ts writes it, as the career's
+// <name>_career.col.<platform> - WorldScene::load_collision_file).
+void use_career_scene_file(char* file, size_t size, const char* name);
 // 0x0048C3D0: a model's mesh loaded from "<name>.skin.<platform>" (a name with ".skin") or "<name>.mdl.<platform>"
 // (lower case). The last three arguments are passed on (the mesh load reads only the name and textures).
 gsl::owner<SubMesh*> load_model_file(const char* file_name, TextureSet* textures, int tex_dict_offset, bool shadow_volume);
