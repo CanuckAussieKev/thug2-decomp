@@ -30,6 +30,8 @@
 //   ids           (the arrows / proximity class) a screen element created with an id that is also a node's name in the
 //                 level (a look-up by id can find the wrong kind), and a Kill / Create / Shatter by prefix in a node's
 //                 own TriggerScript whose prefix takes in that node.
+// (round SRCDEFS2) A name a career's layer installs (`<id>_skater_layer` / `_source_layer` / `_front_end_layer`) is
+// defined while it runs; a level global a career's set installs over (`<id>_source_globals`...) isn't read from the level.
 // Nothing is keyed on a level, goal or script name: every rule reads the data.
 
 import * as fs from "node:fs";
@@ -41,6 +43,7 @@ import { CFUNC_NAMES, ENGINE_CFUNC_NAMES } from "thug2-level-converter-core/leve
 import { NAMED_MEMBERS, TABLE_MEMBERS } from "thug2-level-converter-core/level_port/thug2_members.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { engineNames } from "./career_audit.ts";
+import { engineStarted } from "./engine_started_scripts.ts";
 import { readSource, readThug2, stagedScripts } from "./pipeline/menu_level/career_resolution.ts";
 import {
     checksum,
@@ -556,7 +559,15 @@ function prxQbs(file: string): Buffer[] {
     return [...prx.entries(file, (n) => n.toLowerCase().endsWith(".qb"))].map(([, data]) => Buffer.from(data));
 }
 
-function addMentions(d: Buffer, scripts: Set<number>, globals: Set<number>, mentioned: Set<number>): void {
+// (`replaced`: the globals a career's set installs in the file's names' place while it runs - their values here aren't
+// what the career reads, so their names aren't counted)
+function addMentions(
+    d: Buffer,
+    scripts: Set<number>,
+    globals: Set<number>,
+    mentioned: Set<number>,
+    replaced: ReadonlySet<number> = new Set(),
+): void {
     let syms: Symbols;
     try {
         syms = scriptsIn(d);
@@ -569,6 +580,7 @@ function addMentions(d: Buffer, scripts: Set<number>, globals: Set<number>, ment
     }
     for (const [k, at] of globalOffsets(d)) {
         globals.add(k);
+        if (replaced.has(k)) continue;
         let j = at;
         while (d[j] === 0x01 || d[j] === 0x02) j = skipToken(d, j);
         try {
@@ -735,6 +747,7 @@ export function readCareer(game: string, id: string, shared: Shared, engine: Set
     const globals = new Set(shared.globals);
     const mentioned = new Set(shared.mentioned);
     const levelText = levelNames(shared.levelsQb);
+    const setGlobals = installedGlobals(shared.levelsQb, id);
     const levels: Level[] = [];
     const calls: Call[] = [];
     const elementIds: ElementId[] = [];
@@ -751,8 +764,8 @@ export function readCareer(game: string, id: string, shared: Shared, engine: Set
         const levelMentioned = new Set<number>();
         for (const d of files) {
             fileNames(d, names);
-            addMentions(d, scripts, globals, mentioned);
-            addMentions(d, new Set(), new Set(), levelMentioned);
+            addMentions(d, scripts, globals, mentioned, setGlobals);
+            addMentions(d, new Set(), new Set(), levelMentioned, setGlobals);
             for (const [k, v] of scriptsIn(d)) {
                 own.add(k);
                 if (!symbols.has(k)) symbols.set(k, v);
@@ -1075,7 +1088,12 @@ export function checkSourceScripts(c: Career, commands: ReadonlySet<number> = ne
     for (const l of c.levels) {
         const missing: number[] = [];
         for (const n of l.mentioned)
-            if (!c.scripts.has(n) && !commands.has(n) && (l.sourceScripts?.has(n) || c.sourceScripts.has(n)))
+            if (
+                !c.scripts.has(n) &&
+                !c.installed.has(n) &&
+                !commands.has(n) &&
+                (l.sourceScripts?.has(n) || c.sourceScripts.has(n))
+            )
                 missing.push(n);
         for (const n of missing.sort((a, b) => nameOf(c, a).localeCompare(nameOf(c, b))))
             out.push({
@@ -1170,15 +1188,12 @@ export function commandNames(src = path.join(ROOT, "src")): Set<number> {
     return out;
 }
 
-// The engine's hook names (ported_career::hook_script's callers, read from src).
+// The engine's hook names (ported_career::hook_script's callers - tools/engine_started_scripts.ts reads them from src).
 export function hookNames(src = path.join(ROOT, "src")): string[] {
-    const out = new Set<string>();
-    for (const f of listFiles(src, /\.(cpp|h)$/)) {
-        const text = fs.readFileSync(f, "utf-8");
-        for (const m of text.matchAll(/hook_script\(\s*"([A-Za-z0-9_]+)"/g)) out.add(m[1]!);
-        for (const m of text.matchAll(/panel_script\(\s*"([A-Za-z0-9_]+)"/g)) out.add(m[1]!);
-    }
-    return [...out].sort();
+    return engineStarted(src)
+        .filter((s) => s.hook)
+        .map((s) => s.name)
+        .sort();
 }
 
 // The script names a career's layers (levels.qb `<id>_source_layer` / `_skater_layer` / `_front_end_layer`: name =
@@ -1189,6 +1204,16 @@ export function installedNames(levelsQb: Buffer, id: string): Set<number> {
     const layers = new Set(["source_layer", "skater_layer", "front_end_layer"].map((x) => qb.checksum(`${id}_${x}`)));
     for (const [k, v] of q.globals)
         if (layers.has(k.value) && v instanceof Struct) for (const [key] of v.entries) if (key) out.add(key.value);
+    return out;
+}
+
+// The globals a career's sets (levels.qb `<id>_source_globals` / `_trick_set` / `_cas_set`) put in place while it runs.
+export function installedGlobals(levelsQb: Buffer, id: string): Set<number> {
+    const out = new Set<number>();
+    const q = new qb.QbFile(levelsQb, "levels.qb", true);
+    const sets = new Set(["source_globals", "trick_set", "cas_set"].map((x) => qb.checksum(`${id}_${x}`)));
+    for (const [k, v] of q.globals)
+        if (sets.has(k.value) && v instanceof Struct) for (const [key] of v.entries) if (key) out.add(key.value);
     return out;
 }
 
@@ -1224,7 +1249,7 @@ export function checkCalls(c: Career, engine: ReadonlySet<number>, commands: Rea
     const seen = new Set<string>();
     for (const call of c.calls) {
         const n = call.name;
-        if (c.scripts.has(n) || commands.has(n) || engine.has(n)) continue;
+        if (c.scripts.has(n) || c.installed.has(n) || commands.has(n) || engine.has(n)) continue;
         const key = `${call.level}:${n}`;
         if (seen.has(key)) continue;
         seen.add(key);
