@@ -4,15 +4,20 @@
 //   - THPS4's camera: the asset its LoadCameras loads under that name, and the file in the level folder;
 //   - its pose: the first key's position and where it looks (THPS4's camera .ska are in world space, the space
 //     THUG2's level is in: THPS4's Position= nodes are written with z negated - core nodes.ts - its cameras as they are);
-//   - the converted level: <stem>.ska.xbx in the overlay's level folder and the career's LoadCameras naming it;
+//   - the converted level: <stem>.ska.xbx in the overlay's level folder and the level's LoadCameras naming it (in the
+//     level's .ts since round LEFTOUT34B - the career's before: either is looked in);
 //   - the scene at the win: the objects the goal's goal_deactivate_script creates (`create name= / prefix=`). Both
 //     games run a won goal's deactivate hook in the same frame as its success hook (a competition's deactivate first:
-//     THPS4 0x004E4090, THUG2 ContestObjective::get_win), so whatever it creates stands in the success shot in THPS4 too.
+//     THPS4 0x004E4090, THUG2 ContestObjective::get_win), so whatever it creates stands in the success shot in THPS4 too;
+//   - (round WINCAM) the scripts its script keys start (a custom key of kind 4 names a script the engine starts on the
+//     camera at the key's frame - THPS4 0x0045D9A0, THUG2's ScriptKey): London's success cameras make their shot's
+//     scene that way (G_COLLECT_CameraSuccessFrame0 -> Lon_CopperHat_Success), and whether the converted level (its
+//     <l>.ts or <l>_career.ts, an unpacked overlay's) defines each.
 //
 //   node tools/game/goal_cameras.ts [--thps4 <data folder>] [--overlay <thug2-decomp-data>] [--json]
 //
 // Defaults: C:\Games\THPS4\Game\data and C:\Games\THUG2-3\thug2-decomp-data. Exit 1 when a camera THPS4 has is missing
-// from the converted level.
+// from the converted level, or a script its script keys start that THPS4 defines is.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -27,8 +32,10 @@ export interface GoalCamera {
     asset: string;
     file: string | null; // THPS4's camera file (null: its LoadCameras doesn't load it, or the file is missing)
     position: [number, number, number] | null;
-    converted: boolean; // <stem>.ska.xbx in the overlay and the career's LoadCameras names it
+    converted: boolean; // <stem>.ska.xbx in the overlay and the level's (or career's) LoadCameras names it
     createdAtWin: string[]; // what the goal's deactivate hook creates (name= / prefix=)
+    // (round WINCAM) the scripts its script keys start: whether THPS4 defines it, and the converted level does
+    scriptKeys: { name: string; inThps4: boolean; converted: boolean }[];
 }
 
 const KEYS = ["start_cam_anim", "success_cam_anim"] as const;
@@ -43,6 +50,23 @@ export function cameraPosition(data: Buffer): [number, number, number] | null {
     const at = 28 + bones * (wide ? 4 : 2) + rotationKeys * 16;
     if (at + 16 > data.length) return null;
     return [data.readFloatLE(at + 4), data.readFloatLE(at + 8), data.readFloatLE(at + 12)];
+}
+
+// The scripts of a THPS4 camera's script keys: the custom keys after the keys (the header's count at +24) - each an
+// i32 frame, a u32 kind, the key's size in bytes (its 12-byte header included), then its data; kind 4 a script's name.
+export function scriptKeys(data: Buffer): number[] {
+    if (data.length < 28 || !(data.readUInt32LE(4) & 0x10000000)) return [];
+    const bones = data.readUInt32LE(12);
+    const wide = (data.readUInt32LE(4) & 0x400000) !== 0;
+    let at = 28 + bones * (wide ? 4 : 2) + (data.readUInt32LE(16) + data.readUInt32LE(20)) * 16;
+    const out: number[] = [];
+    for (let i = data.readUInt32LE(24); i > 0 && at + 12 <= data.length; i--) {
+        const size = data.readUInt32LE(at + 8);
+        if (size < 12) break;
+        if (data.readUInt32LE(at + 4) === 4 && at + 16 <= data.length) out.push(data.readUInt32LE(at + 12));
+        at += size;
+    }
+    return out;
 }
 
 // A file in a folder, its name's case ignored; with `cut`, also a long name cut short as THPS4's install cuts them (to
@@ -157,6 +181,31 @@ export function audit(thps4Data: string, overlay: string): GoalCamera[] {
         const cameras = loadCameras(new QbFile(fs.readFileSync(levelQb), path.basename(levelQb)));
         const careerTs = path.join(overlay, "levels", level, `${level}_career.ts`);
         const careerText = fs.existsSync(careerTs) ? fs.readFileSync(careerTs, "utf8") : "";
+        // (the converted level's scripts: its .ts and the career's - an unpacked overlay's)
+        const levelTs = path.join(overlay, "levels", level, `${level}.ts`);
+        const scriptsText = careerText + (fs.existsSync(levelTs) ? fs.readFileSync(levelTs, "utf8") : "");
+        // (every script THPS4 defines for the level: its level files and the shared script folder's)
+        const thps4Files = [
+            ...fs
+                .readdirSync(folder)
+                .filter((f) => /\.qb$/i.test(f))
+                .map((f) => path.join(folder, f)),
+            ...fs
+                .readdirSync(path.join(thps4Data, "scripts"))
+                .filter((f) => /\.qb$/i.test(f))
+                .map((f) => path.join(thps4Data, "scripts", f)),
+        ];
+        let thps4Scripts: Map<number, string> | null = null;
+        const thps4Script = (name: number): string | null => {
+            if (thps4Scripts === null) {
+                thps4Scripts = new Map();
+                for (const f of thps4Files) {
+                    const q = new QbFile(fs.readFileSync(f), path.basename(f));
+                    for (const k of q.scripts.keys()) thps4Scripts.set(k, q.names.get(k) ?? "");
+                }
+            }
+            return thps4Scripts.get(name) ?? null;
+        };
         for (const file of goalFiles) {
             for (const [script] of file.scripts) {
                 const toks = body(file, script);
@@ -178,7 +227,17 @@ export function audit(thps4Data: string, overlay: string): GoalCamera[] {
                         const converted =
                             stem !== null &&
                             findFile(path.join(overlay, "levels", level), `${stem}.ska.xbx`) !== null &&
-                            new RegExp(`\\\\${stem}\\.ska"[^\\n]*\\b${assetName}\\b`, "i").test(careerText);
+                            new RegExp(`\\\\${stem}\\.ska"[^\\n]*\\b${assetName}\\b`, "i").test(scriptsText);
+                        const keys = camFile === null ? [] : scriptKeys(fs.readFileSync(camFile));
+                        const keyRows = keys.map((k) => {
+                            const name = thps4Script(k);
+                            const text = name || `#${k.toString(16).padStart(8, "0")}`;
+                            return {
+                                name: text,
+                                inThps4: name !== null,
+                                converted: name !== null && name !== "" && scriptsText.includes(`script("${name}"`),
+                            };
+                        });
                         out.push({
                             level,
                             script: file.names.get(script) ?? script.toString(16),
@@ -188,6 +247,7 @@ export function audit(thps4Data: string, overlay: string): GoalCamera[] {
                             position: camFile === null ? null : cameraPosition(fs.readFileSync(camFile)),
                             converted,
                             createdAtWin: key === "success_cam_anim" ? createdAtWin : [],
+                            scriptKeys: keyRows,
                         });
                     }
                 }
@@ -208,25 +268,31 @@ function main(argv: string[]): number {
     );
     // (only the cameras THPS4 has: a goal naming a camera its LoadCameras doesn't load showed none in THPS4 either)
     const missing = rows.filter((r) => r.file !== null && !r.converted);
+    const keysMissing = rows.filter((r) => r.scriptKeys.some((k) => k.inThps4 && !k.converted));
     if (values.json) {
         console.log(JSON.stringify(rows, null, 1));
     } else {
         for (const r of rows) {
             const pos = r.position?.map((v) => v.toFixed(0)).join(",") ?? "-";
             const scene = r.createdAtWin.length ? ` created at the win: ${r.createdAtWin.join(" ")}` : "";
+            const keyed = r.scriptKeys.length
+                ? ` script keys: ${r.scriptKeys.map((k) => `${k.name} ${k.converted ? "converted" : k.inThps4 ? "MISSING" : "(not THPS4's)"}`).join(", ")}`
+                : "";
             console.log(
                 `${r.level} ${r.script} ${r.key}=${r.asset} ${r.file ?? "(not in THPS4's LoadCameras / files)"} at ${pos} ` +
-                    `${r.file === null ? "" : r.converted ? "converted" : "MISSING"}${scene}`,
+                    `${r.file === null ? "" : r.converted ? "converted" : "MISSING"}${scene}${keyed}`,
             );
         }
         const withScene = rows.filter((r) => r.createdAtWin.length);
         console.log(
             `${rows.length} goal cameras (${rows.filter((r) => r.file !== null).length} THPS4 has), ` +
                 `${missing.length} missing from the converted levels; ${withScene.length} success shots with objects ` +
-                `the win's deactivate hook creates (THPS4's own order)`,
+                `the win's deactivate hook creates (THPS4's own order); ` +
+                `${rows.filter((r) => r.scriptKeys.length).length} with script keys, ${keysMissing.length} with a ` +
+                `script THPS4 defines missing from the converted level`,
         );
     }
-    return missing.length ? 1 : 0;
+    return missing.length || keysMissing.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {
