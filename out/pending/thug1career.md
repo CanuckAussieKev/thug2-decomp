@@ -183,23 +183,65 @@ THUG1's calls (a table, as thps4_points.ts TIER_COMMANDS):
 This round's converter already applies the rows whose commands exist (flags, cash, is_career); the rest are listed in
 `left_out` with their call counts until T1STORY adds the commands, then the converter's table grows by data.
 
-## 3. Rounds after this one
+## 3. THUG1 vs THUG2 framework differences (the user's addition, 2026-12-19)
+Method: THUG1's code read in THUG.exe (Ghidra project C:\Games\THUG1-ghidra\THUG1, read only, decompiled with a
+script run offline - `uv --offline`, pyghidra; the exe has RTTI, so its classes' vtables are known: the goal base's at
+0x00638D3C, 27 slots, and 12 goal classes), THUG2's in our source (src/game/goals, its `// 0x...` addresses are the
+reference build's), THUG1's / THUG2's scripts in NeverScript (THUG1: the survey's dump; THUG2: the main install's
+loose .ns, read only). A same name proved nothing: each row is behaviour read on both sides. The career runs
+THUG1's scripts (renamed thug1_) on THUG2's C++, so a difference matters where THUG2's C++ does something THUG1's
+didn't (or not what it did) - and where THUG2's C++ launches a script by name (it launches THUG2's, not THUG1's).
+
+| # | Area | THUG1 (THUG.exe) | THUG2 (our source) | Player sees it? | The career must |
+| --- | --- | --- | --- | --- | --- |
+| F1 | Which goals are offered | Only the goals of the **current chapter and stage**: its "initialize all goals" 0x004EB530 (GoalManager_InitializeAllGoals 0x004ECBB0, and after every stage advance) initialises a root goal that isn't won and whose chapter / stage (+0x64 / +0x68, set by SetGoalChaptersAndStages 0x004EC490 from CHAPTER_GOALS) equal the manager's (+0x3C / +0x40) - or that has always_initialize_goal / edited_goal. No lock test. | prepare_every_objective 0x005583C0 (goal_manager.cpp:303): every root goal not won and **not locked** (is_latched); no chapter / stage at all | Yes: which goals have their pros / arrows / triggers out | Gate by chapter / stage (T1STORY's story state, scoped to the career); THUG2's modes keep the lock rule |
+| F2 | Goal locks | Vestigial: the lock byte (+0x71) is set by unlocked_by_another / pro_goal (constructor 0x004E9900 end) and the save, cleared by UnlockGoal 0x004EAC30 (init + `unlock` script) - and **read nowhere else** (every `[reg+0x71]` in 0x4E0000-0x510000 listed: 0x4E7C05, 0x4E9B3B, 0x4E9B52, 0x4EAC33, 0x4EAC39). GoalManager_GoalIsLocked 0x004EDBE0 -> 0x004EBEF0 answers false for every loaded goal (0x00526720: `xor al,al; ret`); activation 0x004EB0F0 and SetGoalFlag 0x004ECD90 don't test it; the save writes isLocked=0 (0x004E7D10); TurnPro 0x004EBCF0 sets the pro byte, its unlock loop is dead (the same false function) | The lock gates everything: engage_objective 0x00557FC0 (goal_manager.cpp:169) refuses a locked goal, prepare skips it, set_flag 0x00556330 refuses it, GoalIsLocked 0x0055A400 reports it, the save keeps it (objective.cpp:436), TurnPro 0x0055A2A0 unlocks pro goals | Yes: THUG1's goals with unlocked_by_another / pro_goal (AddGoal_Null's null goals, goal_utilities.qb :2406; pro goals) would stay hidden and unstartable; the goal list (gamemenu.qb :6043) would show them locked | Ignore goal locks in the career (THUG1's rule: never locked once loaded), THUG2's modes unchanged - T1STORY |
+| F3 | Chapter / stage commands | Real: Get / SetCurrentChapterAndStage 0x004EEE20 / 0x004EEE80 (clamped to CHAPTER_GOALS' size), SetGoalChaptersAndStages 0x004EC490, AdvanceStage 0x004EEDD0 -> 0x004EC590 (counts the stage's won goals - live goals' has_won, other levels' saved hasBeaten - against CHAPTER_NUM_GOALS_TO_COMPLETE, `force` skips it; stage + 1, or chapter + 1 / stage 0 past the last; then every goal uninitialised 0x004EB440 and F1's initialise 0x004EB530), RunLastStageScript 0x004EC7D0 (CHAPTER_COMPLETION_SCRIPTS [c][s-1], the previous chapter's last at s 0), RestartStage 0x004EFBE0 (the active goal: deactivated, kill scripts, GoalManager_ResetGoalTrigger, re-initialised), GetActiveGoalId 0x004F1200. CanRestartStage 0x004EED90 is a stub in THUG1 too | Stubs: 0x0055B260-0x0055B2C0 / 0x0055B580 (goal_manager_cfuncs3.cpp:415-445, 526), Get/SetCurrentChapterAndStage command_true, GetActiveGoalId command_false | Yes: the story can't move | T1STORY's PortedCareer_* commands (2.3) do exactly THUG1's; CanRestartStage stays false as in THUG1 |
+| F4 | Score at a goal's start | Activation 0x004EA600 resets **every player's score** unless the goal is a `minigame` (no flag needed) | activate 0x00557360 (goal_life.cpp:268) resets it only with `reset_score` - which THUG1's scripts never pass | Yes: a THUG1 score / combo goal would start with the free-skate score already counted | Reset the score at every non-minigame goal's start in the career (engine, scoped) - T1GOALS |
+| F5 | Goal types (AddGoal 0x004EF3A0 by flags) | competition, net, race, **minigame** (0x464 bytes, its own class), **betting_guy**, tetris, Horse, findGaps, Film, **create_a_trick** (CCatGoal), else the base | competition, net, race, tetris, Horse, findGaps, Film, TrickObjects, SkateTheLine, TimedScoreRun, TrickBeat (goal_manager_goals.cpp make_goal); minigame only as round T4MINI's THPS4 class | Yes: THUG1's minigames, bet guy and create-a-trick goals have no THUG2 class | T1CASH: THUG1's minigame / betting-guy classes (their own vtable slots 1, 2, 5-9, 11, 15, 22 differ from the base), not THPS4's; T1GOALS: create_a_trick |
+| F6 | Registration in free skate | AddGoal 0x004EF3A0: in single-player free skate a goal is refused unless it is a `minigame` (minigames run in free skate); create-goals mode needs edited_goal | enrol_objective 0x0055BA10 refuses every goal in single-player free skate | Free skate only (not the career) | Nothing for the career; recorded for the free-skate port (a question: THUG1's minigames in free skate) |
+| F7 | A won goal's reward | Win 0x004EA990 -> rewards 0x004E9580: one goal point to both counts (0x004EB010, unless edited_goal; runs GoalManager_ShowGoalPoints), reward_trickslot, goal_rewards, reward_stat, reward_cash -> rewards' `cash`; no reward points, no chapter check | get_win 0x005576D0 (goal_life.cpp:350): in THUG2's career RewardPoints -> deposit_money + CheckChapterAdvancementStatus, classic's counter; the framework's ported path (ported_career::goal_won) replaces both | Yes: points / cash | per_goal 1 (careers/thug1.json already); THUG2's story path never runs (the career's mode isn't is_career) - as built |
+| F8 | Hard-coded goal | mark_won 0x004E8CA0: when HI_Goal_Counter3 is won (not in a net game) it runs `HI_Goal_Counter3_Deactivate` | none | Yes (Hawaii) | Run it in the career (engine, by THUG1's own rule: that goal id) - T1GOALS |
+| F9 | Lose | lose 0x004E82F0: timesLost + 1, `fail` script, deactivate (1, 1) | lose 0x00554C70 (goal_run.cpp:159): no count | Only through the save / GetNumberOfTimesGoalStarted (THUG1-only CFunction, 0x004EE770) | Keep the counts - T1SAVE |
+| F10 | A goal's save block | 0x004E7D10 / 0x004E7BB0: levelNum, isLocked (always 0), hasSeen, hasBeaten, win_record, timesLost, timesWon, timesStarted, team_pro | 0x00554770 / 0x00554610 (objective.cpp:432 / 385): levelNum, isLocked (real), hasSeen, hasBeaten, win_record, goal_flags (save_goal_flags), career / classic tag | Through the save | The career file keeps THUG1's fields - T1SAVE |
+| F11 | Goal manager state | +0x24 / +0x28 goal points, +0x2C / +0x30 cash (left / total), +0x34 goals won, +0x38 pro, +0x39 can start, +0x3C / +0x40 chapter / stage, +0x44 sponsor, +0x48 team, +0x4C level structure name; ResetCareer 0x004EEB20 clears all (no parameter) | no cash (the framework's PortedCareer_* cash), no chapter / stage; ResetCareer 0x0055B0B0 takes a flag (reset_goal_data) | Yes: cash, story | The career file holds THUG1's state (T1STORY / T1CASH); ResetCareer in THUG1's form for the career |
+| F12 | Cash commands | AddCash 0x004ED500 -> 0x004EBAB0: both counts + amount, GoalManager_ShowGoalPoints only when no goal is active; SpendCash 0x004ED540 succeeds when amount <= cash (0 too); GetCash `total` | none (PortedCareer_AddCash shows cash always; PortedCareer_SpendCash refuses amount <= 0 - ported_career.cpp:2865) | Small: when the cash display appears; a $0 purchase | T1CASH: THUG1's rules on the framework's commands (no display during a goal, $0 spend true) |
+| F13 | Scripts THUG2's C++ launches by name | THUG1's: GoalManager_ShowGoalPoints (THUG1's also shows the cash sprite and amount), GoalManager_ResetGoalTrigger (SkaterInRadius, RunScriptOnObject goal_set_trigger_exceptions), ready_skater_for_early_end_current_goal | THUG2's of those names (goal_manager_cfuncs2.cpp:185, goal_manager_update.cpp:138, goal_manager_goals.cpp:181; goal_utilities.qb): no cash on the points display, ObjectInRadius + goal_trigger_wait_and_set_exceptions, returns early in classic. Only 11 names go through ported_career::hook_script (the script_prefix) today | Yes: the cash display; trigger exceptions | Route those launches through hook_script (thug1_ ones exist in the career) - T1GOALS (engine, the mechanism the framework has) |
+| F14 | Deactivate | 0x004EA840: goal flags always reset | disengage 0x00557560 (goal_life.cpp:312): kept with save_goal_flags | No for THUG1's data (it never passes save_goal_flags) | Nothing |
+| F15 | Activate / Win / Init / timers / records / expiry | 0x004EA600 / 0x004EA990 / 0x004EA530 (difficulty_level_params merged at init) / 0x004E8460 (timer, beeps, require_combo) / 0x004E8600 / 0x004E8350 | 0x00557360 / 0x005576D0 / 0x00557270 / tick_frame / expire / has_run_out (same steps; THUG2 adds dont_deactivate_upon_expiration and the active-goals list) | No (apart from F4 / F7) | Nothing |
+| F16 | Difficulty, sponsor, team, IsPro | Get/SetDifficultyLevel 0x004EED20 / 0x004EECD0 (per game mode, 0 / 1 / 2, default 1; -1 reads as 1 - TOO EASY is script-side only), sponsor +0x44, team structure, IsPro = the pro byte | the same (goal_manager_cfuncs3.cpp:381-410, 464-506; IsPro all_unlocked_) | No | Use them as they are, the career's own values in its file (2.1) |
+
+Not compared line by line (each a later round's own check, named in its row of section 4): the goal classes'
+overrides (competition, race, Horse, tetris, findGaps, Film, net - 0x004E2A70-0x00502600, the slots listed by
+vt.json: compared by size only, most are small), the goal peds and arrows (THUG1 has no virtual goal-ped class in its
+RTTI; its ped logic is scripts + CGoalPed-free C++ - T1PEDS reads it), the pause / goal menus and the HUD / panel
+messages (scripts: the career brings THUG1's own - gamemenu.qb's goal list, panel_message_* - renamed; THUG1-only
+goal_utilities scripts: goal_check_chapter_flags*, goal_got_cash, goal_restart_stage, goal_turn_pro,
+panel_message_new_goal ...; THUG2-only: goal_points_animation, goal_passive_start, the panel queue).
+
+## 4. Rounds after this one
 Each narrow; a fresh agent per round, briefed from this record. (P) = can run in parallel with the others marked (P)
 once its inputs exist.
-1. **T1STORY** (Opus, default effort - engine): the story state and commands of 2.3 (THUG1's 0x004EC490 / 0x004EC590 /
-   0x004EC7D0 / 0x004F00B0 and the goal lock rule read from THUG.exe), the career file's story fields, the difficulty
+1. **T1STORY** (Opus, default effort - engine): the story state and commands of 2.3 exactly as section 3's F3
+   (0x004EC490 / 0x004EC590 / 0x004EC7D0 / 0x004EFBE0 / 0x004F1200), F1 (goals offered by chapter / stage - 0x004EB530 -
+   in the career only), F2 (no goal locks in the career), F11 / F16 (THUG1's manager state and ResetCareer in the career
+   file), the career file's story fields, the difficulty
    (menu + its own level + TOO EASY's flag), make_menu_level's story menus in the new front end (RESUME CAREER /
    NEW CAREER -> difficulty -> CAS; the chapter menu with every piece of chapter_menu.qb's information in our style;
    the chapter title card), the converter's command table extended. Needs: this round. One load check.
 2. **T1GOALS** (Opus): the goal audit (as THPS4's goal_audit.ts / goal_expected.json): every one of the 207 AddGoal_*
    registered, its nodes, peds, objects, models and camera animations there (survey P1: the missing goal models -
    FL 64, RU 35, NJ 22, SD 24, HI 16 - and the 25 G_*.ska goal cameras), the colliding scripts' callers checked, the
-   left-out statements of the career translation driven to 0 or listed. Needs: this round. (P)
+   left-out statements of the career translation driven to 0 or listed; section 3's F4 (score reset at every non-minigame
+   goal's start), F8 (HI_Goal_Counter3_Deactivate), F13 (the C++'s script launches through hook_script), F5's
+   create_a_trick, and the goal classes' overrides section 3 compared by size only. Needs: this round (F1 / F2 from
+   T1STORY to see the goals offered). (P)
 3. **T1CUT** (Opus - format work): the `.cut` converter (skins, models, animations, skeletons, the parameter structure;
    THUG2's cutscene_package.cpp is the reader), PlayCutscene kept in the career, the cutscene replay menu. Needs: this
    round. (P)
 4. **T1CASH** (Sonnet medium after Opus reads THUG.exe's cash source - or one Opus round): cash (where THUG1 earns it),
-   the boardshop deck purchase, the bet guy and the 9 minigames on the framework's THPS4 commands, the sponsor / team
+   the boardshop deck purchase, the bet guy and the 9 minigames as THUG1's own classes (section 3 F5: CMinigame /
+   CBettingGuy, not THPS4's minigame class), F12's cash rules, the sponsor / team
    pick (chapters 9 / 24) with its (empty) movies. Needs: T1STORY's commands.
 5. **T1AUDIO** (Sonnet medium): THUG1's voice / story streams (pcm.wad by reference) and its 166 music tracks as the
    career's soundtrack (`music`), the skater voice rule. (P)
@@ -207,11 +249,12 @@ once its inputs exist.
    acid drop / ... where THUG1 lacked them), special trick slots, physics.qb + engine differences, stats, its CAS (parts,
    models, animations, screens), skater scripts, HUD, TOO EASY's physics. Needs a game run before install
    (career-physics-no-blind-changes). (P)
-7. **T1PEDS** (Sonnet medium): the goal peds / pros as THUG1's own people (thug1_peds.ts already converts profiles),
+7. **T1PEDS** (Sonnet medium after an Opus read of THUG1's goal-ped code - section 3 didn't compare it): the goal peds / pros as THUG1's own people (thug1_peds.ts already converts profiles),
    drivable cars following the career's goals, LEVEL_PEDS_HIDE. (P, after T1GOALS)
-8. **T1SAVE** (Sonnet medium): IMPORT THUG1 SAVE (save_import as THPS3 / THPS4: THUG1's save format read), cas_files.
+8. **T1SAVE** (Sonnet medium): the goals' save fields as THUG1's (section 3 F9 / F10: timesLost / timesWon /
+   timesStarted, team_pro, isLocked 0), IMPORT THUG1 SAVE (save_import as THPS3 / THPS4: THUG1's save format read), cas_files.
    Needs T1STORY.
 9. Play-through fixes, chapter by chapter, from the user's reports.
 
-## 4. This round (B): what was built
+## 5. This round (B): what was built
 (filled below as the work lands)
