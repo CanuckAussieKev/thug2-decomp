@@ -330,6 +330,12 @@ bool PcTexture::copy_from(const BitmapTexture* source_texture)
 {
     const auto* source = core::down_cast<const PcTexture>(source_texture);
     const TextureRef* from = source->get_texture();
+    // NOT ORIGINAL - (round T1BEGIN) a source without an image - a file that didn't load - copies nothing and keeps this
+    // texture as it is. The original (THUG1's 0x004A9540 too) read through the missing image: their data never named a
+    // file the game lacked.
+    if (!from || !from->texture) {
+        return false;
+    }
     GpuTexture** into = &get_texture()->texture;
     if (*into) {
         gpu().release_texture(*into);
