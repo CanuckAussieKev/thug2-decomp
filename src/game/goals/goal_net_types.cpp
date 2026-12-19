@@ -28,6 +28,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "game/online/net_game_state.h"
+#include "platform/run_log.h"
 
 namespace goals {
 
@@ -287,6 +288,9 @@ bool RaceObjective::advance_race_gate(uint32_t id)
         debug::printf("expired!\n"); // "expired!\n"
         return false;
     }
+    if (ported_career::active_career() != 0U) {
+        return advance_career_race_gate(id);
+    }
     script::Array* waypoints = nullptr;
     args()->fetch_list(kRaceWaypoints, &waypoints, 1);
     for (uint32_t i = 0; i < waypoints->extent(); ++i) {
@@ -335,6 +339,47 @@ bool RaceObjective::advance_race_gate(uint32_t id)
                         goal_name); // "%s_next_waypoint_script_id"
         script::spawn_script(ported_career::hook_script("goal_race_next_waypoint", kRaceNextWaypoint), params.get(), {.id = checksums::hash_from_text(script_name.data())});
         params.reset();
+        return true;
+    }
+    return true;
+}
+
+// NOT ORIGINAL (round RACETIME): the source games' race step (THPS4.exe 0x004F4020, THUG1.exe 0x004F4410 - the same
+// function in both, THUG1's with the quick_start and no-time-limit tests). The first waypoint not passed is started
+// with goal_id (first_waypoint while no flag is set) and its own parameters; the clock is that waypoint's time - set
+// to it while no flag is set (the goal's `time` dropped), added to it after (+20 ms each, Objective::advance_clock -
+// THPS4's 0x004E6210, THUG1's 0x004E7470) - unless the goal has no time limit. No laps, no checkpoint message, no
+// added_time / last_waypoint / start_lap: all waypoints passed, it is done.
+bool RaceObjective::advance_career_race_gate(uint32_t id)
+{
+    script::Array* waypoints = nullptr;
+    args()->fetch_list(kRaceWaypoints, &waypoints, 1);
+    for (uint32_t i = 0; i < waypoints->extent(); ++i) {
+        auto* waypoint = waypoints->struct_at(i);
+        uint32_t flag = 0;
+        waypoint->read_hash_value(kFlag, &flag, 1);
+        if (bit_matches(checksums::Name{flag}, 1, checksums::Name{0})) {
+            continue;
+        }
+        script::StructPtr params = script::make_struct();
+        const bool first = num_flags_set() == 0;
+        if (first) {
+            set_seconds_remaining(0);
+            params->put_int(checksums::Name{kFirstWaypoint}, 1);
+        }
+        params->put_name_key(checksums::Name{kGoalIdChecksum}, id);
+        if (args()->has_bare_flag(kQuickStart)) {
+            params->put_name_key(checksums::Name{0U}, kQuickStart);
+        }
+        params->append_structure_if_any(waypoint);
+        script::spawn_script(ported_career::hook_script("goal_race_next_waypoint", kRaceNextWaypoint), params.get());
+        int time = 0;
+        waypoint->fetch_int_value(kTime, &time, 0);
+        if (!core::any(cur_phase() & Objective::State::kNoTimeLimit)) {
+            advance_clock(time);
+        }
+        get_log("goals: race %08x - waypoint %u of %u, %d s %s: %d ms on the clock", id, i + 1, waypoints->extent(), time,
+                first ? "to start" : "added", seconds_remaining());
         return true;
     }
     return true;
