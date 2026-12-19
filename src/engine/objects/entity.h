@@ -210,18 +210,33 @@ public:
     // leaves it in the dead list for the next flush (MiscHub::flush_dead_objects): an object killed by its own script -
     // a goal lost from it whose deactivate script kills it, then Create's flush - would otherwise be deleted under its
     // own running frame and script (the frame then called through the freed object's vtable).
+    // (Round MENUCRASH) The frame holds the object by a smart pointer, as the original's own frames do (Entity::
+    // pass_event_to_script's `self`): objects that aren't deleted through the dead list - a screen element whose own
+    // event handler destroys its tree (DestroyScreenElement: UiTree::destroy_tree deletes it at once, as the original
+    // did) - may still die under the frame, and the frame's end then finds the pointer cleared and touches nothing.
+    // (It decremented the freed object's count: a screen element made later in that memory had a link of -1, and
+    // destroying it crashed - choosing a level in a ported career's list.)
     [[nodiscard]] bool in_own_frame() const { return own_frames_ != 0U; }
     class OwnFrame {
     public:
-        explicit OwnFrame(Entity* object) : object_(object) { ++object_->own_frames_; }
-        ~OwnFrame() { --object_->own_frames_; }
+        explicit OwnFrame(Entity* object)
+        {
+            object_.assign_value(object);
+            ++object->own_frames_;
+        }
+        ~OwnFrame()
+        {
+            if (Entity* object = object_.get_pull()) {
+                --object->own_frames_;
+            }
+        }
         OwnFrame(const OwnFrame&) = delete;
         OwnFrame& operator=(const OwnFrame&) = delete;
         OwnFrame(OwnFrame&&) = delete;
         OwnFrame& operator=(OwnFrame&&) = delete;
 
     private:
-        Entity* object_;
+        SharedRef<Entity> object_; // (cleared if the object is deleted meanwhile)
     };
 
 private:
