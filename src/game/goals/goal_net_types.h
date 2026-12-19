@@ -100,6 +100,9 @@ public:
     // quick_start, first_waypoint or the checkpoint message and its added time) - after the last, the next lap
     // (the flags reset) or the end. False if the goal should expire.
     bool advance_race_gate(uint32_t id);
+    // NOT ORIGINAL (round RACETIME): advance_race_gate in a ported career - the source games' own race step, whose
+    // clock is the waypoints' times (THPS4.exe 0x004F4020, THUG1.exe 0x004F4410; THPS3 has no race goal).
+    bool advance_career_race_gate(uint32_t id);
 };
 static_assert(core::layout_32bit(sizeof(RaceObjective) == kRaceObjectiveBytes), "the size the goal manager allocated");
 
