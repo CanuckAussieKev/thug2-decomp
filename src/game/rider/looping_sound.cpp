@@ -8,6 +8,7 @@
 #include <gsl/pointers>
 #include <array>
 
+#include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/sound/sfx.h"
@@ -23,6 +24,7 @@
 #include "game/rider/physics_control.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
+#include "platform/run_log.h"
 
 namespace objects {
 namespace {
@@ -150,19 +152,27 @@ void RiderRollingAudio::hold_off(bool suspend)
 }
 
 // 0x005139E0
-int RiderRollingAudio::invoke_method_by_name(uint32_t name, script::Struct* /*params*/, script::Script* /*script*/)
+int RiderRollingAudio::invoke_method_by_name(uint32_t name, script::Struct* /*params*/, script::Script* script)
 {
+    // NOT ORIGINAL (round LUGE): the change logged with the script that made it - the rolling / grind sound left off
+    // after a goal was the one a ride's script turned off and nothing turned on again.
+    const auto log_change = [script](const char* now) {
+        get_log("rolling sound: %s (by %s)", now,
+                script != nullptr ? script::find_checksum_name_or_unknown(script->script_title()) : "the engine");
+    };
     switch (name) {
     case kTurnOn:
         if (on_ != 1) {
             hold_off(false);
             on_ = 1;
+            log_change("on");
         }
         return 1;
     case kTurnOff:
         if (on_ != 0U) {
             hold_off(true);
             on_ = 0;
+            log_change("off");
         }
         return 1;
     case kPlayAnim: {
@@ -173,6 +183,9 @@ int RiderRollingAudio::invoke_method_by_name(uint32_t name, script::Struct* /*pa
         if (tags && (state->in_vehicle() == 0U) &&
             state->physics_mode() == objects::RiderPoseState::PhysicsMode::kSkating &&
             tags->read_sub_struct(kAnimTags, &anim_tags, 0) && anim_tags->has_bare_flag(kWalkToSkateTransition)) {
+            if (on_ != 1) {
+                log_change("on");
+            }
             hold_off(false);
             on_ = 1;
         }
