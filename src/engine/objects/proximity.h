@@ -56,6 +56,16 @@ struct ProximNode {
     [[nodiscard]] const maths::Mat4& to_sector() const { return to_sector_; }
     [[nodiscard]] bool active() const { return active_; }
     void set_active(bool value) { active_ = value; }
+    // NOT ORIGINAL (round SCHCRASH) - a node with THPS3's / THPS4's lifecycle (its level node's ProximAlwaysLive flag,
+    // which those games' converters write): made with every viewer counted inside it and no script run, and never
+    // switched by Kill / Create. In THPS3.exe (0x004952D0 add, 0x00495440 switch, 0x004954E0 update) and THPS4.exe
+    // (0x004AF550, 0x004AF630, 0x004AF660) a node starts with its outside mask 0, Kill / Create only set a byte the
+    // update never reads, and the update runs the script on the way out for a viewer outside it - so on the first
+    // frame for those outside, nothing for those inside. Their levels' scripts rely on it: College's sound killers
+    // run `Kill prefix=TRG_Clock_Sounds` from TRG_Clock_SoundsKiller's own script, which THUG2's lifecycle (the
+    // node switched off at once, its exit script run synchronously - change_live) turned into an endless recursion.
+    [[nodiscard]] bool always_live() const { return always_live_; }
+    void set_always_live(bool value) { always_live_ = value; }
     uint32_t& entity_key() { return entity_key_; }
     [[nodiscard]] uint32_t entity_key() const { return entity_key_; }
     uint32_t& entities() { return entities_; }
@@ -85,7 +95,8 @@ private:
     maths::Vec4 at_point_{};  // +0x04
     maths::Mat4 to_sector_{}; // +0x14: the sector's world matrix, inverted
     bool active_{};           // +0x54
-    std::array<uint8_t, 3> unknown55_{};
+    bool always_live_{};      // +0x55 (NOT ORIGINAL: the original's padding - always_live)
+    std::array<uint8_t, 2> unknown56_{};
     uint32_t entity_key_{}; // +0x58: ProximObject nodes: their objects' ids are this + the skater's id
     uint32_t entities_{};   // +0x5C: the skaters (by id) a ProximObject node has an object for
     uint32_t is_within_{};  // +0x60: the skaters whose enter script ran
