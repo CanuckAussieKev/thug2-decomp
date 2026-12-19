@@ -257,4 +257,68 @@ once its inputs exist.
 9. Play-through fixes, chapter by chapter, from the user's reports.
 
 ## 5. This round (B): what was built
-(filled below as the work lands)
+NOT run in the game yet.
+
+**Converter** (thug2-thug1-level-converter, clone C:\Dev\scratch-t1\t1, branch `thug1career`: accc6dc, 54f0b50; core
+and compat unchanged):
+- `thug1_levels/thug1_career.ts` (new) + `thug1_career.test.ts` (7 tests). `thug1_levels.ts convert` writes, with a
+  career (default; `--no-career` leaves it out):
+  - `careers/thug1.json`: format 1, id `thug1`, title "THUG1 STORY", flow `story`, script_prefix `thug1_`, points
+    goal_points 1/goal, `story` (27 chapters from chapter_info.qb: title, description, level, level_title, num, open
+    from CHAPTER_STATUS, stages with needed / tod / completion_script / goals {text, goal, final, extra}; level_chapter;
+    total_goals; tables by career name), 12 levels, left_out (24 entries, each with its round).
+  - Levels: the 8 the story names (CHAPTER_LEVELS) in its order - nj (chapter 0, open), ny 3, fl 6, sd 10, hi 13,
+    vc 16, sj 17, ru 19 - unlock `{kind: "story", chapter, open}`; then the level select's other levels (gamemenu.qb
+    level_select_menu_level_info, not DEVKIT_ONLY) - hh (Hotter Than Hell, LEVEL_UNLOCKED_SE: set at the story's end,
+    HI_Endgame_show_messages_spawned), sc2, vn, hn (goal_oldskool.qb's flags) - unlock `{kind: "story", flag, open:
+    false}`. Titles as THUG1's level select named them (Tampa, not Levels.qb's "Florida"). 203 goals (nj 41, ny 27,
+    fl 25, sd 34, hi 21, vc 24, sj 9, ru 22; hh / sc2 / vn / hn: their <LV>_Goals add none outside net games - as THUG1).
+  - Per career level `levels\<l>\<l>_career.qb`: THUG1's goal-system files' scripts and globals (CAREER_FILE:
+    goal_*, chapter_info, chapter_menu, game_progress_menu, select_sponsor, mapguy, cutscene*, minigame_*) under
+    `thug1_` (1832 names), `<LV>_Goals` as `<l>_career_goals` and every script it reaches, translated by the converter's
+    Thug1Translator (career audit part); `<l>_career_nodes` (THUG1 nodes the free-skate level hasn't: 0 - every goal
+    node is already in the free-skate level; NJ's one candidate is a moving object without a sector, left out and
+    reported). Global flags and cash -> PortedCareer_GetFlag / SetFlag / UnSetFlag / AddCash / GetCash / SpendCash;
+    `GameModeEquals is_career` -> is_ported_career. THUG1's 15 story commands (GoalManager_AdvanceStage,
+    GetCurrentChapterAndStage...) kept by name and counted in left_out for T1STORY (they run THUG2's hollow ones).
+  - D-144: with a profile, the career levels are converted again with `--compat none` (only those 12, and under the
+    profile's level names - `--career-level-names`: hh for SE, the folder and Load_ script being the level's identity)
+    and the difference made the career layer: 1515 nodes given their source form, 1 added, 69 left bare, 759 scripts;
+    `_career.col.xbx` for hh, hn, ny, ru, sc2, sd, vc.
+  - Not done here (deferred, in left_out / rounds): the goal models and goal camera animations (survey P1) -> T1GOALS;
+    gameflow.qb was not taken into CAREER_FILE (section 2.2 listed it; THUG2's own gameflow runs the career - T1STORY
+    decides); THUG1's level flags (SetFlag / UnsetFlag / GetFlag, 16 statements) -> T1STORY; cutscenes -> T1CUT;
+    the left-out statements of the translation (die, script_change_tod, vehicle members...) -> T1GOALS.
+- **Open: NJ and VC's scene files differ between the profile's conversion and the source's** (nj.scn.xbx 1080 bytes,
+  vc.scn.xbx 23 KB): D-144 splits nodes, scripts and collision but not a scene - the career shows the profile's NJ / VC
+  geometry. (Question to the user, in the report.)
+
+**Core** (thug2-level-converter-core, clone C:\Dev\scratch-t1\core, branch `thug1career`: 3b18462, + test): the
+IsAlive / ObjectExists guard round a member call put its line end and endif at the statement's first index, so an
+argument random's closing jumps (to the statement's line end) landed past the endif - the branches never joined.
+Found by the TS translation (tools/qbjs/unpack_game.ts refused nj_career.qb: NJ_Goal_Collect5_GotDeck's
+`<part>:Obj_Hover Amp=random(...) Freq=random(...)`, QB offset 0x1a1d5 "random value jump does not target join
+boundary"). Now the statement's own jumps land on the guarded line end; a jump from outside still lands past the endif.
+THUG1's free-skate output is unchanged by it (`--no-career` before / after: identical); the other converters were not
+reconverted (only THUG1's form, a bare object context, guards a node object - but the run-time-object guard,
+ObjectExists, is everyone's: the lead's reconversion at the pin move shows any change). The core clone has no
+node_modules: checked with the t1 clone's tsc / biome (typecheck, lint, 311 tests green); the fix was tried through a
+copy built into t1's installed core (C:\Dev\scratch-t1\t1\node_modules\thug2-level-converter-core - patched in place,
+not a link: reinstall it at the pin move). No version bumps or pins moved.
+
+**Pipeline** (tools/pipeline, branch `worktree-agent-a544d3ef78221f8c9`: ecc710cc, d6524b0a): ported_careers.ts accepts
+flow `story` (needs `story`) and the story unlock (chapter or flag, open); unlockText: open -> `unlock=start`, else
+`unlock=story` (closed until its `ported_career_open_<level>` flag - the story engine, T1STORY, sets it). Test added.
+
+**Checks**: converter typecheck / lint / test green (56 tests); pipeline ported_careers tests 53/53; worktree
+typecheck + lint green; worktree `npm test` 1013 of 1014 - the one failure is deps.test.ts "one copy of each
+repository", caused by the npm link to the clone (its own node_modules), not by the change. Full convert into
+C:\Games\THUG2-1 (16 levels, rc 0) and `--no-career` into a scratch folder: every one of the 1992 files both write is
+byte-identical (free skate and net games unchanged); the career adds only careers/thug1.json and the 12 `_career.qb`
++ 7 `_career.col.xbx`. make_menu_level --game C:\Games\THUG2-1: "Ported careers: thps4 (9 levels), thug1 (12 levels),
+thps3 (9 levels)". The workspace was unpacked (ts_scripts): restored, converted, make_menu_level, unpacked again -
+the unpack translates every .qb to TS: all 12 `_career.qb` translate (0 errors, after the core fix).
+No game run (the TS translation is the load check of the files' form; that the career starts and its goals register
+is for T1STORY's load check). One slip: a `npx biome` in the core clone (no node_modules) fetched an unrelated npm
+package named "biome" from the registry - a network access the round forbids; nothing was sent but the download
+request, nothing installed into a repo.
