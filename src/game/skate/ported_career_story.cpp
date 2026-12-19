@@ -3,6 +3,7 @@
 
 #include "game/skate/ported_career_story.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -573,6 +574,84 @@ std::vector<DifficultyRow> difficulty_rows()
             one.description = description;
         }
         out.push_back(std::move(one));
+    }
+    return out;
+}
+
+std::optional<ChapterRead> read_menu_chapter()
+{
+    script::Struct* story = story_entry();
+    script::Struct* menu = nullptr;
+    uint32_t global = 0;
+    script::Array* chapters = chapter_list();
+    if (story == nullptr || chapters == nullptr || !story->read_sub_struct(name_hash("menu"), &menu, 0) ||
+        menu == nullptr || !menu->read_hash_value(kChapterKey, &global, 0)) {
+        return std::nullopt;
+    }
+    ChapterRead out;
+    out.index = script::fetch_int_value(global) - 1;
+    script::Struct* chapter = sub_struct(chapters, out.index);
+    if (chapter == nullptr) {
+        return std::nullopt;
+    }
+    const auto text_of = [](script::Struct* from, const char* name) {
+        const char* text = nullptr;
+        return from->fetch_text(name_hash(name), &text, 0) && text != nullptr ? std::string(text) : std::string();
+    };
+    out.title = text_of(chapter, "title");
+    out.description = text_of(chapter, "description");
+    out.level_title = text_of(chapter, "level_title");
+    chapter->fetch_int_value(name_hash("num"), &out.num, 0);
+    take_status();
+    const State& s = state();
+    if (static_cast<size_t>(out.index) < s.status.size()) {
+        out.status = s.status[static_cast<size_t>(out.index)];
+    }
+    out.current = out.index == s.chapter;
+    out.current_stage = s.stage;
+    goals::GoalManager* manager = goals::get_objective_board();
+    script::Array* stages = nullptr;
+    chapter->fetch_list(name_hash("stages"), &stages, 0);
+    bool has_ids = true; // (THUG1 counts nothing to go on in a stage with a goal of no id - a sponsor's pick)
+    for (int st = 0; st < extent_of(stages); ++st) {
+        script::Struct* stage = sub_struct(stages, st);
+        if (stage == nullptr) {
+            continue;
+        }
+        ChapterStage one;
+        stage->fetch_int_value(name_hash("needed"), &one.needed, 0);
+        script::Array* list = nullptr;
+        stage->fetch_list(name_hash("goals"), &list, 0);
+        for (int g = 0; g < extent_of(list); ++g) {
+            script::Struct* goal = sub_struct(list, g);
+            if (goal == nullptr) {
+                continue;
+            }
+            ChapterGoal row;
+            row.text = text_of(goal, "text");
+            has_ids = has_ids && goal->has_entry_named(name_hash("goal"));
+            row.final = goal->has_bare_flag(name_hash("final"));
+            uint32_t id = 0;
+            if (goal->read_hash_value(name_hash("goal"), &id, 0)) {
+                if (goals::Objective* live = manager->goals().get_pull(id)) {
+                    row.won = live->has_won();
+                } else {
+                    script::Struct* saved = nullptr;
+                    int beaten = 0;
+                    if (manager->goal_data()->read_sub_struct(id, &saved, 0) && saved != nullptr) {
+                        saved->fetch_int_value(kHasBeaten, &beaten, 0);
+                    }
+                    row.won = beaten != 0;
+                }
+            }
+            one.goals.push_back(std::move(row));
+        }
+        out.stages.push_back(std::move(one));
+    }
+    if (out.current && has_ids && static_cast<size_t>(s.stage) < out.stages.size()) {
+        const ChapterStage& now = out.stages[static_cast<size_t>(s.stage)];
+        const auto won = std::ranges::count_if(now.goals, [](const ChapterGoal& g) { return g.won; });
+        out.to_continue = std::max(0, now.needed - static_cast<int>(won));
     }
     return out;
 }

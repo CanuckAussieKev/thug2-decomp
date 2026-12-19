@@ -1354,6 +1354,60 @@ mirror::View difficulty_view(const mirror::MenuRead& read, const mirror::View& l
     return view;
 }
 
+// A story career's chapter menu (THUG1's chapter_menu.qb build_chapter_goal_list_menu: chap_vmenu, a row for each goal
+// of the chapter shown, stage by stage - its own scripts keep the pad: Left / Right another chapter, a goal chosen
+// started). Drawn as the goals screen with all THUG1's menu showed: "Chapter N: <level>", the chapter's title and
+// description, each goal won or not and its stage, the goals still needed to go on (THUG1's
+// calculate_chapter_goals_to_continue), the chapter's status.
+mirror::View story_chapter_view(const mirror::MenuRead& read, const mirror::View& list)
+{
+    const std::optional<ported_career::story::ChapterRead> chapter = ported_career::story::read_menu_chapter();
+    if (!chapter) {
+        return list;
+    }
+    std::vector<std::pair<int, const ported_career::story::ChapterGoal*>> goals; // (stage, goal)
+    for (size_t st = 0; st < chapter->stages.size(); ++st) {
+        for (const auto& goal : core::at(chapter->stages, st).goals) {
+            goals.emplace_back(static_cast<int>(st), &goal);
+        }
+    }
+    if (goals.size() != list.rows.size()) {
+        return list;
+    }
+    mirror::GoalsRead out;
+    out.level = "Chapter " + std::to_string(chapter->index + 1) + ": " + chapter->level_title;
+    out.in_level = read.in_level_;
+    out.career = true;
+    out.kicker = chapter->title;
+    out.select_hint = true;
+    if (!chapter->description.empty()) {
+        out.notes.push_back({.label = "", .text = chapter->description, .wide = true});
+    }
+    const char* status = chapter->status >= 2   ? text_tools::kChapterStatusDone
+                         : chapter->status == 1 ? text_tools::kChapterStatusOpen
+                                                : text_tools::kChapterStatusLocked;
+    out.figures.emplace_back(text_tools::kChapterKicker, status);
+    if (chapter->current) {
+        out.figures.emplace_back(text_tools::kChapterStage, std::to_string(chapter->current_stage + 1));
+        out.figures.emplace_back(text_tools::kChapterToContinue, std::to_string(chapter->to_continue));
+    }
+    for (size_t i = 0; i < list.rows.size(); ++i) {
+        const mirror::Row& row = core::at(list.rows, i);
+        const auto& [stage, goal] = core::at(goals, i);
+        mirror::GoalRead line{.text = row.label, .mark = goal->won ? mirror::GoalMark::kWon : mirror::GoalMark::kOpen,
+                              .reward = 0, .index = row.index, .focusable = row.focusable};
+        line.notes.push_back({.label = text_tools::kChapterStage, .text = std::to_string(stage + 1)});
+        if (std::cmp_equal(list.selected, i)) {
+            out.selected = static_cast<int>(out.goals.size());
+        }
+        out.goals.push_back(std::move(line));
+    }
+    mirror::View view = mirror::get_goals(out);
+    view.key = list.key;
+    log_goals("story chapter", view);
+    return view;
+}
+
 // --- a competition's screens (round C3COMP) ---
 
 // A competition's heat results (goal_comp_show_run_scores / goal_comp_add_leader_board: comp_root_anchor, after
@@ -1544,6 +1598,9 @@ mirror::View mirror_now()
     }
     if (menu_id == name_hash("newfe_ported_difficulty_vmenu") && view.kind == mirror::Kind::kLinkChain) {
         return difficulty_view(read, view);
+    }
+    if (menu_id == name_hash("chap_vmenu") && ported_career::story::active()) {
+        return story_chapter_view(read, view);
     }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know

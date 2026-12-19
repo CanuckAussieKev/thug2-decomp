@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,31 @@ struct DifficultyRow {
     std::string description;
 };
 [[nodiscard]] std::vector<DifficultyRow> difficulty_rows();
+
+// (the new front end's chapter menu - THUG1's chapter_menu.qb chap_vmenu) the chapter the story's chapter menu shows (its
+// entry's story.menu.chapter global, 1 the first - THUG1's current_chapter), with what THUG1's menu showed of it:
+// number, level, title, description, status, each stage's goals in order (won or not) and the goals still needed to go
+// on (calculate_chapter_goals_to_continue: the current stage's needed less those won, in the current chapter only).
+struct ChapterGoal {
+    std::string text;
+    bool won = false;
+    bool final = false; // (the stage's last goal - THUG1's final_goal_focus)
+};
+struct ChapterStage {
+    int needed = 0;
+    std::vector<ChapterGoal> goals;
+};
+struct ChapterRead {
+    int index = 0; // (0 the first)
+    int num = 0;   // (its level's number - THUG1's CHAPTER_LEVELS num)
+    std::string title, description, level_title;
+    int status = 0; // (0 locked, 1 open, 2 done)
+    bool current = false;
+    int current_stage = 0;
+    int to_continue = 0;
+    std::vector<ChapterStage> stages;
+};
+[[nodiscard]] std::optional<ChapterRead> read_menu_chapter();
 
 void register_script_functions();
 
