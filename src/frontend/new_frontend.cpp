@@ -2515,9 +2515,13 @@ void update_skater(float dt, bool allowed)
     const mirror::Tracker& tracker = menu_mirror().mirror_;
     // (round CASSETTE2) a front-end level's own lists - THUG2's main menu's, a career's front end's (THPS3's shop, THPS4's,
     // ported_career::is_front_end_level), where the level's own skater stands - have none; a pause menu there (THPS4's
-    // practice, skated in its shop) is over play and has him, as every career's pause menu
+    // practice, skated in its shop) is over play and has him, as every career's pause menu. (round T1BEDROOM) So does a
+    // level the running career's game made a front end (ported_career::is_career_front_end - THUG1's CAS room, whose
+    // create options stand the room's own skater posed beside them, set_cas_cam): a second, menu skater was drawn into
+    // the room there.
     const uint32_t load = current_load_state();
-    const bool front_end_level = load == kLoadMainMenu || ported_career::is_front_end_level(load);
+    const bool front_end_level = load == kLoadMainMenu || ported_career::is_front_end_level(load) ||
+                                 ported_career::is_career_front_end(load);
     if (allowed && !showing() && tracker.get_up() && !loading_screen_up() && load != 0U &&
         (!front_end_level || get_paused()) && career_shows_skater()) {
         const mirror::View& v = tracker.get_shown();

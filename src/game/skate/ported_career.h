@@ -156,6 +156,11 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 // skate shop, where its menus run): a front end, not a level played (the new front end's Continue keeps the last level
 // played - new_frontend_data.cpp note_level_loaded).
 [[nodiscard]] bool is_front_end_level(uint32_t load);
+// (round T1BEDROOM) Whether `load` is a level of the active career that its game made a front end - its level entry's
+// frontend_level=1, from the source's level structure (THUG1's CAS room: its create options and Create-a-Skater run
+// there, the room's own skater posed for them by the career's scripts). Only while that career runs: the same level in
+// free skate is a level played. False without a career.
+[[nodiscard]] bool is_career_front_end(uint32_t load);
 // (round GOALFLOW) While another goal of a ported career runs (is operative), goal `goal` isn't offered: its giver
 // keeps standing in the world, but GoalManager_CanStartGoal name=<goal> - the career's offer check (THPS4's
 // goal_got_trigger) - is false and the 3D models floating over its giver (its arrow) are hidden. Both come back when
