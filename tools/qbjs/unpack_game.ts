@@ -12,7 +12,8 @@
 // `// qb-file {...}` - is its manifest: the file's source name, the hash of the .qb it was made from, how many globals
 // and scripts' trigger data its .json holds and the file's checksum names. A script's trigger data - what it does when
 // a node's TriggerScript runs it: its gaps, kills, teleports... - is declared in the .json too (trigger_data.ts): the
-// engine reads that, never script code.
+// engine reads that, never script code. A cutscene's own script file (an asset of its .cut, loaded from memory as
+// "<checksum of its name>.qb") becomes "<that checksum>.ts" at its folder's root (Data, an overlay) - cutsceneScript.
 //
 //   node tools/qbjs/unpack_game.ts --game <folder>            unpack (the game folder as installed)
 //   node tools/qbjs/unpack_game.ts --game <folder> --refresh  put back, then unpack again (after make_menu_level.ts or
@@ -29,6 +30,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { make as makeSurfaceMaps } from "../pbr_maps/pbr_maps.ts";
 import { emitData } from "./emit_data.ts";
 import { emitTS } from "./emit_ts.ts";
@@ -95,6 +97,25 @@ export function careerSourceScripts(folder: string): string[] {
         if (typeof scripts === "string" && scripts) out.push(`${join(careers, scripts).toLowerCase()}${sep}`);
     }
     return out;
+}
+
+// A .cut's script file (type 0x2BBEA5C3 in its asset table: a version, a count, then {offset, size, name, type} each),
+// null when it has none.
+export function cutsceneScript(bundle: Buffer): Buffer | null {
+    if (bundle.length < 8) return null;
+    const count = bundle.readUInt32LE(4);
+    for (let i = 0; i < count && 8 + i * 16 + 16 <= bundle.length; i++) {
+        const at = 8 + i * 16;
+        if (bundle.readUInt32LE(at + 12) !== CUTSCENE_QB) continue;
+        const offset = bundle.readUInt32LE(at);
+        return bundle.subarray(offset, offset + bundle.readUInt32LE(at + 4));
+    }
+    return null;
+}
+const CUTSCENE_QB = 0x2bbea5c3;
+// The cutscene's name's checksum (the game's, case-blind): the name of its script file.
+export function cutsceneLabel(name: string): number {
+    return qb.checksum(name);
 }
 
 // A .qb's TypeScript with its manifest line; null when it doesn't translate. `source`: its name in the runtime
@@ -391,6 +412,33 @@ export function unpack(
             return empty;
         };
         for (const folder of record.folders) if (existsSync(join(root, folder))) prune(join(root, folder));
+        save();
+    }
+    // A cutscene's own script file (its CutKey event scripts, the people it makes): an asset of its .cut, loaded from
+    // memory as "<checksum of the cutscene's name>.qb" (the decomp's cutscene_package.cpp load_from_bundle) - in
+    // TypeScript mode as that name's .ts, read as the game reads a file (ts_bridge.cpp load_standalone). Each made at
+    // its folder's root (Data, an overlay) from every .cut there, the archives' placed above.
+    for (const folder of scriptFolders(root)) {
+        for (const path of walk(join(root, folder, "cutscenes"))) {
+            if (!/\.cut\.xbx$/i.test(path)) continue;
+            const qbData = cutsceneScript(readFileSync(path));
+            if (qbData === null) continue;
+            const label = cutsceneLabel(basename(path).replace(/\.cut\.xbx$/i, ""));
+            const name = `${label.toString(16).padStart(8, "0")}.qb`;
+            const target = join(root, folder, name.replace(/\.qb$/, ".ts"));
+            if (existsSync(target)) {
+                console.log(`cutscene script ${rel(path)}: ${rel(target)} made already (two cutscenes of that name)`);
+                continue;
+            }
+            const made = scriptTS(`${folder}\\${name}`, name, qbData, triggers, check);
+            if (made === null) {
+                failed.push(`${rel(path)} (its script file)`);
+                continue;
+            }
+            make(target, made.ts);
+            if (made.json !== null) make(target.replace(/\.ts$/, ".json"), made.json);
+            declare(target.replace(/\.ts$/, ".json"), made, false);
+        }
         save();
     }
     if (pbr.generator !== "none") {
