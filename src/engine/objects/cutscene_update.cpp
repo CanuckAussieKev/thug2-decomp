@@ -44,6 +44,13 @@ constexpr std::size_t kMatrixBytes = 64;
 constexpr std::size_t kRecordWords = 5;            // the words of a record in the table
 constexpr int kFlagBitHidden = 30;
 constexpr int kFlagBitLast = 31;
+// NOT ORIGINAL (round T1CUT) - a record's keep-the-skeleton mark: THUG1's cutscenes (the THUG1 converter's
+// thug1_cutscenes.ts) set it where THUG1's engine kept an object's skeleton and animation (THUG.exe 0x00508340: a
+// stand-in for the skater, or an object whose model has a skin in the bundle). THUG2's version-1 path keeps them only
+// with the keep-skeleton flag (0x0CBEC8AC, name unknown), which only its version-2 parameters carry - its own
+// version-1 tables never set this bit.
+constexpr int kFlagBitKeepSkeleton = 29;
+constexpr uint32_t kKeepSkeleton = 0x0CBEC8AC; // (name unknown) the keep-skeleton flag (cutscene_load.cpp object_params)
 constexpr std::size_t kQuadBytes = 16;             // four floats
 constexpr std::size_t kRotationBytes = 48;         // the three rotation rows
 constexpr uint32_t kBoxColour = 0xFF0000C8; // ARGB: the debug box
@@ -121,6 +128,9 @@ bool objects_from_table(script::Struct* params, const uint32_t* table)
         }
         if ((flags >> kFlagBitLast & 1) != 0U) {
             object->put_name_key(checksums::Name{kUnnamed}, kSkaterFlag2);
+        }
+        if ((flags >> kFlagBitKeepSkeleton & 1) != 0U) { // NOT ORIGINAL (round T1CUT: kFlagBitKeepSkeleton)
+            object->put_name_key(checksums::Name{kUnnamed}, kKeepSkeleton);
         }
         objects->set_cell(static_cast<uint32_t>(i), script::Cell::of(object));
     }

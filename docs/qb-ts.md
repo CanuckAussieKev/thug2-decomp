@@ -107,6 +107,8 @@ collector, which looks at everything there is: it runs once, as the next frame's
 **Unpacked** (`node tools/qbjs/unpack_game.ts --game <folder>`): the game with no archive and no `.qb`. The tool moves every archive in `Data\pre` (`.prx`, the French and German `.prf` / `.prd` and their
 patches `.ppf` / `.ppd`) and every `.qb` (Data's, the data overlay's, the ported levels' overlays) to
 `<game>\thug2-decomp-backup` at the same paths, writes each `.qb` as a `.ts` (and its globals as a `.json` beside it)
+- a cutscene's own script file too, an asset inside its `.cut` that the game loads from memory as
+`<checksum of the cutscene's name>.qb`: written as `<that checksum>.ts` at its folder's root (`Data`, an overlay) -
 and puts every file of the archives loose
 where its name says in Data (`Data\levels\bo\BO.scn.xbx`, `Data\levels\bo\BO_scripts.ts`, `Data\sounds\pcm\...`). The
 PC game already ships loose copies of nearly all of them (6,453 of 6,806 names; 351 sounds and two `.bin` files were
