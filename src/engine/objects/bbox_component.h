@@ -82,6 +82,10 @@ public:
     // 0x0041B0A0: the query of the three members: without a rect, radius (feet; none: false); type - a checksum or an
     // array of them (any one there: true; neither: false).
     bool query_objects(script::Struct* params, script::Script* script, Rect2* rect, const maths::Vec4* point);
+    // NOT ORIGINAL (round LIONS2): THPS3 / THPS4's name= / prefix= of query_objects - whether the object `name`
+    // (alive, not this one) is inside `rect`, or (without one) nearer than the square root of `reach_squared` to
+    // `point` (none: this object's position).
+    bool named_object_near(uint32_t name, float reach_squared, Rect2* rect, const maths::Vec4* point);
 
 private:
     maths::Vec4 box_max_{}; // +0x18
