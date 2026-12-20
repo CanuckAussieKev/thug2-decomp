@@ -14,6 +14,7 @@
 #include "base/maths/shape_tests.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/script/nodes.h"
+#include "engine/script/node_prefixes.h"
 #include "engine/script/param_struct.h"
 #include "engine/objects/game_hooks.h"
 #include "base/maths/fwd.h"
@@ -40,6 +41,8 @@ constexpr uint32_t kWidth = 0x73E5BAD0;                   // width
 constexpr uint32_t kRadius = 0xC48391A5;                  // radius
 constexpr uint32_t kTypeParam = 0x7321A8D6;               // type
 constexpr uint32_t kNode = 0x7A8017BA;                    // node
+constexpr uint32_t kNameParam = 0xA1DC81F9;               // name (NOT ORIGINAL - named_object_near)
+constexpr uint32_t kPrefixParam = 0x6C4E7971;             // prefix (NOT ORIGINAL)
 // type's values and the object types they stand for
 constexpr uint32_t kSkater = 0x5B8AB877;  // skater
 constexpr uint32_t kPed = 0x061A741E;     // ped
@@ -290,8 +293,40 @@ bool CbBoxComponent::query_objects(script::Struct* params, script::Script* scrip
                 return true;
             }
         }
+        return false;
+    }
+    // NOT ORIGINAL (round LIONS2): THPS3's and THPS4's member (THPS3.exe 0x0048D3B0, THPS4.exe 0x004A4370) take, after
+    // type=, the object of name= or every object of prefix= (the nodes of that prefix), the object itself left out -
+    // THUG2 dropped both, and no THUG2 script passes them. The ported THPS3 / THPS4 levels do: Zoo's cage
+    // (Obj_ObjectInRadius name=TRG_CHASE_Lion01: the lion brought back never counted), Carnival's pig and crosshairs,
+    // Kona's BMX checker, Burnside / Rio / LA's cars (Obj_ObjectInRect name= / prefix=).
+    uint32_t name = 0;
+    if (params->hash_from_name_or_text(kNameParam, &name, 0)) {
+        return named_object_near(name, reach_squared, rect, point);
+    }
+    uint32_t prefix = 0;
+    if (params->hash_from_name_or_text(kPrefixParam, &prefix, 0)) {
+        for (const uint32_t node : level_nodes::collect_nodes_by_prefix(prefix)) {
+            if (named_object_near(node, reach_squared, rect, point)) {
+                return true;
+            }
+        }
     }
     return false;
+}
+
+// NOT ORIGINAL (round LIONS2): whether the object `name` (alive, a composite object, not this one) is inside `rect`,
+// or nearer than the square root of `reach_squared` to `point` (none: this object's position) - THPS4.exe 0x004A3980.
+bool CbBoxComponent::named_object_near(uint32_t name, float reach_squared, Rect2* rect, const maths::Vec4* point)
+{
+    auto* object = core::down_cast<GameEntity>(find_object(name));
+    if (!object || object == entity()) {
+        return false;
+    }
+    if (rect) {
+        return is_in_rect(object, rect);
+    }
+    return is_near(object, entity(), reach_squared, point);
 }
 
 // 0x0041B1A0

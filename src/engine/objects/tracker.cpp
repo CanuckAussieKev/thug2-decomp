@@ -722,12 +722,25 @@ bool cfunc_wait_for_event(script::Struct* params, script::Context context)
     return true;
 }
 
+// NOT ORIGINAL (round LIONS2): set_object_exists_reads_id_zero's rule.
+namespace {
+bool& object_exists_reads_id_zero()
+{
+    static bool on = false;
+    return on;
+}
+} // namespace
+void set_object_exists_reads_id_zero(bool on) { object_exists_reads_id_zero() = on; }
+
 // 0x00462340: ObjectExists id=<object>
 bool cfunc_object_exists(script::Struct* params, script::Context /*context*/)
 {
     uint32_t id = 0;
     if (!get_object_id(params, kId, &id)) {
-        return false;
+        if (!object_exists_reads_id_zero()) {
+            return false;
+        }
+        id = 0; // NOT ORIGINAL (round LIONS2): THPS4's (THPS4.exe 0x00428170) looks up the 0 0x00475010 gave back
     }
     return get_tracker()->look_up_object(id) != nullptr;
 }

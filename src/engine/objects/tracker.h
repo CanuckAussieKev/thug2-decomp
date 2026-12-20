@@ -254,5 +254,8 @@ bool cfunc_set_object_props(script::Struct* params, script::Context context);   
 bool cfunc_print_event_log(script::Struct* params, script::Context context);           // 0x00462480
 bool cfunc_assign_alias(script::Struct* params, script::Context context);              // 0x00462C40
 bool cfunc_launch_event(script::Struct* params, script::Context context);              // 0x004634D0
+// NOT ORIGINAL (round LIONS2) - ObjectExists with no id= (`ObjectExists <ped_id>`: the id unnamed) looks up id 0, the
+// local skater, as THPS4's did (game/rider/career_physics.h kObjectExistsReadsIdZero), while `on`; off: THUG2's false.
+void set_object_exists_reads_id_zero(bool on);
 
 } // namespace objects
