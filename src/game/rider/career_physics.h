@@ -464,6 +464,12 @@ enum class EngineDifference : uint8_t {
     // where the skater came up (on Shipyard's crane container, over the coping's flat top instead of in front of the
     // bowl's wall: the fall landed on the flat sideways, a bail). SkaterPhysicsModule::step_coping_move.
     kLipStartRidesObject,
+    // (round LIONS2) ObjectExists with no id= looks up id 0 - the local skater, so it's true while one exists: THPS4.exe's
+    // ObjectExists (0x00428170) looks up whatever its id resolver (0x00475010: id= as a structure, a name or a number)
+    // gave back, 0 when there was none. THUG2's (0x00462340) is false then. Its skutils.qb ped_speech_accept begins `if
+    // NOT ObjectExists <ped_id> return` (the id unnamed): with THUG2's rule no ped's speech ever started - Zoo's
+    // Elephant Trainer said "to talk" and pressing it closed the prompt. objects::set_object_exists_reads_id_zero.
+    kObjectExistsReadsIdZero,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
