@@ -34,6 +34,10 @@ void draw_world();
 // time it is seen.
 void step_frame();
 
+// NOT ORIGINAL - every world scene's meshes' triangle lists made now where they aren't yet (what step_frame does the
+// first time a scene is seen; render::Device::build_scenes_collision).
+void build_all_scenes_collision();
+
 // The frame's camera, matrices, viewport and counters (draw_frame.cpp's record; the original's globals).
 
 } // namespace render

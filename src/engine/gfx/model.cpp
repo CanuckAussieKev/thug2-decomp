@@ -106,6 +106,17 @@ void RenderModel::upload_skinning_palette(maths::Mat4* matrices)
     }
 }
 
+// NOT ORIGINAL - (round T1CUT2)
+void RenderModel::trade_skinning_palette(RenderModel& other)
+{
+    maths::Mat4* const mine = skin_palette_;
+    const int my_count = bone_total_;
+    bone_total_ = other.bone_total_;
+    upload_skinning_palette(other.skin_palette_);
+    other.bone_total_ = my_count;
+    other.upload_skinning_palette(mine);
+}
+
 // 0x00492E60
 void RenderModel::allow_resizing(uint8_t on) { flag_bits_ = set_flag(flag_bits_, kModelScaled, on & 1); }
 

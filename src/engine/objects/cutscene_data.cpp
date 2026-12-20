@@ -26,6 +26,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/gfx/engine.h"
+#include "engine/gfx/render_device.h"
 #include "engine/sys/startup_init.h"
 #include "engine/objects/skeleton_component.h"
 #include "base/core/ints.h"
@@ -83,13 +84,8 @@ constexpr uint32_t kRed = 0x7323E97C;
 constexpr uint32_t kGreen = 0x0424D9EA;
 constexpr uint32_t kBlue = 0x9D2D8850;
 
-// The model of an object's model component (+0x208), and the model calls (not rewritten yet).
+// The model of an object's model component (+0x208).
 void* model_of(ObjectModule* component) { return core::down_cast<objects::MeshInstanceModule>(component)->mesh_instance().get(); }
-maths::Mat4* model_get(void* model) { return static_cast<render::RenderModel*>(model)->fetch_skinning_palette(); }
-void model_set(void* model, maths::Mat4* palette)
-{
-    static_cast<render::RenderModel*>(model)->upload_skinning_palette(palette);
-}
 
 // The asset manager (0x006918DC).
 assets::ResourceRegistry* asset_manager() { return assets::asset_manager(); }
@@ -220,6 +216,12 @@ void remove_cutscene_lights()
 // 0x004640D0
 void set_up_cutscene_heaps()
 {
+    // Not original - the level's collision triangle lists made first (render::Device::build_scenes_collision): the
+    // heaps below take nearly all the memory left, and the lists are made on the first step a level is seen, so a
+    // cutscene started before it (during the level's load, under the loading screen) left them no room - the
+    // allocation failed and the step crashed. Original behaviour: the lists made in the first draw of the level,
+    // whenever that came.
+    render::device().build_scenes_collision();
     memory::Hub* manager = memory::Hub::get_pull();
     manager->enter_heap_scope(manager->top_down_heap());
     render::flexible_particle_manager()->create_temp_heap(kTempHeapBytes);
@@ -242,9 +244,8 @@ void CinematicTable::destroy_objects()
             static_cast<render::RenderModel*>(model)->change_bound_sphere(&lent_sphere_);
             static_cast<render::RenderModel*>(model)->conceal(lent_3c_);
             static_cast<render::RenderModel*>(model)->allow_resizing(lent_3d_);
-            maths::Mat4* mine = model_get(model);
-            model_set(model, model_get(model_of(stand_in)));
-            model_set(model_of(stand_in), mine);
+            // (the original: the palettes' pointers traded back - render::RenderModel::trade_skinning_palette)
+            static_cast<render::RenderModel*>(model)->trade_skinning_palette(*static_cast<render::RenderModel*>(model_of(stand_in)));
             original->at_point() = lent_pos_;
         }
         gsl::owner<decltype(entry.object)> object = memory::owned_element(entry.object); // (the cutscene's entry's)

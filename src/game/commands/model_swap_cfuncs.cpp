@@ -65,10 +65,7 @@ void copy_skeleton(gfx::Rig* to, gfx::Rig* from)
     to->copy_bone_scales(from, true);
 }
 
-// A model's +0xC (0x00492E50 / 0x00493460: the setter tells the model's parts) and its lights (+0x2C), whose
-// position follows a pointer (0x0048E4D0).
-maths::Mat4* model_get(render::RenderModel* model) { return model->fetch_skinning_palette(); }
-void model_set(render::RenderModel* model, maths::Mat4* palette) { model->upload_skinning_palette(palette); }
+// A model's lights (+0x2C), whose position follows a pointer (0x0048E4D0).
 void follow_position(render::RenderModel* model, maths::Vec4* position)
 {
     model->lights_ptr()->bind_position_source(position);
@@ -150,9 +147,8 @@ bool cfunc_swap_object_models(script::Struct* params, script::Context /*context*
     // the renderable models swapped
     render::RenderModel* nx_a = model_a->mesh_instance().get();
     render::RenderModel* nx_b = model_b->mesh_instance().get();
-    maths::Mat4* value_a = model_get(nx_a);
-    model_set(nx_a, model_get(nx_b));
-    model_set(nx_b, value_a);
+    // (the original: the palettes' pointers traded - render::RenderModel::trade_skinning_palette)
+    nx_a->trade_skinning_palette(*nx_b);
     set_model_virtual(model_a, nx_b);
     set_model_virtual(model_b, nx_a);
 

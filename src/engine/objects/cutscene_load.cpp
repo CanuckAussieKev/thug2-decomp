@@ -316,10 +316,8 @@ void CinematicTable::lend_level_model(ObjectModule* stand_in)
     model_set_offset(model2, &offset2);
     static_cast<render::RenderModel*>(model2)->conceal(0);
     static_cast<render::RenderModel*>(model2)->allow_resizing(0);
-    maths::Mat4* mine = static_cast<render::RenderModel*>(model2)->fetch_skinning_palette();
-    maths::Mat4* theirs = static_cast<render::RenderModel*>(model_of(stand_in))->fetch_skinning_palette();
-    static_cast<render::RenderModel*>(model2)->upload_skinning_palette(theirs);
-    static_cast<render::RenderModel*>(model_of(stand_in))->upload_skinning_palette(mine);
+    // (the original: the two palettes' pointers traded - render::RenderModel::trade_skinning_palette)
+    static_cast<render::RenderModel*>(model2)->trade_skinning_palette(*static_cast<render::RenderModel*>(model_of(stand_in)));
     core::down_cast<MeshInstanceModule>(level_model)->get_update_brightness();
 }
 

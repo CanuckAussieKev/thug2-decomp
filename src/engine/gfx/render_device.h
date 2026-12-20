@@ -128,6 +128,9 @@ public:
     // (render::engine::render_frame calls it where draw_world would run): the view the game's code culls by worked out
     // from the game's cameras (occlusion.h SimulationView), a scene's mesh data made the first time it is seen.
     virtual void step_frame() = 0;
+    // NOT ORIGINAL - every world scene's meshes' triangle lists made now where step_frame hasn't made them yet: before
+    // a cutscene's heaps take what memory is left (cutscene_data.cpp set_up_cutscene_heaps).
+    virtual void build_scenes_collision() = 0;
     // The frame ended and shown, the draw counts reset, a pending screenshot taken, the next frame's clear
     // (finish_rendering).
     virtual void finish_rendering() = 0;
