@@ -245,6 +245,12 @@ public:
     static void sweep_up();
     // 0x0047B210: the default dropoff distance.
     static void set_default_dropoff(float dropoff);
+    // NOT ORIGINAL (round SOUNDDROP, career engine difference object_sound_range_from_wave): while on, the volume an
+    // object's sound STARTS with (play_object_sound: the gate that refuses an unheard sound, the loudness it begins at)
+    // is worked out from the WAVE's own dropoff (its sound-table entry, 0: the default) - the call's `dropoff=` only
+    // goes into the playing sound's record, which the frame updates of a looping / positional sound read. THPS3's
+    // (0x004C5A90) and THPS4's (0x00437B00 -> 0x004376F0 with the entry's +0x10) did; THUG2's and THUG1's start from the call's.
+    static void set_object_sound_range_from_wave(bool on);
     // 0x0047B240: every voice stopped, the positional list emptied.
     static void stop_all_sounds();
     // 0x0047B2A0: every playing voice set silent (0x0047D390).

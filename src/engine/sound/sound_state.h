@@ -31,11 +31,14 @@ public:
     [[nodiscard]] int permanent_count() const { return permanent_count_; }
     int& level_count() { return level_count_; }
     [[nodiscard]] int level_count() const { return level_count_; }
+    // NOT ORIGINAL (round SOUNDDROP): see AudioMixer::set_object_sound_range_from_wave.
+    bool& object_sound_range_from_wave() { return object_sound_range_from_wave_; }
     int& positional_count() { return positional_count_; }
     [[nodiscard]] int positional_count() const { return positional_count_; }
 
 private:
     float default_dropoff_{kDefaultDropoff};
+    bool object_sound_range_from_wave_{false};
     std::array<SoundWaveSlot, kWaveSlotCount> permanent_waves_{};
     std::array<SoundWaveSlot, kWaveSlotCount> level_waves_{};
     std::array<PlayingSound, kPlayingSoundCount> playing_sounds_{};

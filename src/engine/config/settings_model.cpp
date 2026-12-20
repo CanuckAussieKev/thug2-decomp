@@ -1194,6 +1194,7 @@ std::vector<Decl> declarations()
         debug("anim_watch", K::kSwitch, "0").live(O::kSelf), // (engine/objects/anim_watch.h)
         debug("jump_log", K::kSwitch, "0").live(O::kSelf),
         debug("music_log", K::kSwitch, "0").live(O::kSelf), // (engine/audio/music_log.h)
+        debug("sound_volumes", K::kSwitch, "0").live(O::kSelf), // (round SOUNDDROP: engine/sound/sfx_voices.cpp)
         debug("balance_log", K::kSwitch, "0").live(O::kSelf), // (round PHYSDIFF: game/rider/career_physics.h)
         debug("look_compare", K::kSwitch, "0").restart(t::kRestartStartUp), // (round LIVELOOK: app/look_compare.h)
         debug("cash_hotkey", K::kSwitch, "0").restart(t::kRestartStartUp), // (round C4CASHLVL: read once, at the first menu frame)
