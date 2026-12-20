@@ -47,7 +47,8 @@ public:
     // display (0x00563370 / 0x00563390) shown.
     void tick_frame();
     // 0x005799D0: the score's displays hidden, the buttons forgotten.
-    void halt();
+    // NOT ORIGINAL: `why` is only for [debug] balance_log's end line.
+    void halt(const char* why = "halt");
     // 0x00579920: the longest time so far kept (best_time_), the time cleared. 0x005798F0: the longest time cleared.
     void keep_best_time();
     void clear_best_time();
@@ -97,6 +98,7 @@ private:
     bool hide_display_{};    // +0x55
     bool check_flipped_{};   // +0x56 DoFlipCheck: the meter turned round when the skater is flipped
     bool backwards_{};       // +0x57 PlayRangeAnimBackwards: the meter drawn the other way round
+    uint32_t log_frame_{};   // NOT ORIGINAL: [debug] balance_log's frame count since the start (read by nothing else)
 };
 
 } // namespace objects

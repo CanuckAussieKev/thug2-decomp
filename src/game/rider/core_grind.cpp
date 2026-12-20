@@ -316,7 +316,7 @@ void SkaterPhysicsModule::start_lip_trick(const maths::Vec4* point)
     set_flag(this, PoseFlag::kOnVert, 0);
     set_flag(this, PoseFlag::kLeftVert, 0);
     transfer_blocked_ = 0;
-    static_cast<objects::RiderTeeterMoves*>(balance_)->halt();
+    static_cast<objects::RiderTeeterMoves*>(balance_)->halt("lip trick start");
     lip_pos_ = object_of(this)->at_point(); // (where it started)
     set_physics_state(kLip);
     object_of(this)->at_point() = *point;

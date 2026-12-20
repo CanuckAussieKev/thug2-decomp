@@ -164,8 +164,12 @@ Balance::Balance()
 }
 
 // 0x005799D0
-void Balance::halt()
+void Balance::halt(const char* why)
 {
+    if (skater::career_physics::balance_log_on() && left_button_ != 0U && right_press_ != 0U) { // (not original)
+        get_log("balance: %s end halt why=%s frame=%u lean=%.6g time=%.6g rail_time=%.6g", balance_trick_->kind_name(this), why,
+                log_frame_, static_cast<double>(lean_), static_cast<double>(clock_), static_cast<double>(on_rail_seconds_));
+    }
     if (score_display(points_held_)) {
         show_lean(score_display(points_held_), 0, 0.0F);
         show_lean2(score_display(points_held_), 0, 0.0F);
@@ -264,6 +268,14 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
                 get_trick_type(balance_trick_), static_cast<uint32_t>(rail_), same_logged, static_cast<double>(on_rail_seconds_),
                 static_cast<double>(lean_), static_cast<double>(lean_speed_), static_cast<double>(cheese_));
     }
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+        get_log("balance: %s start trick=%08x left=%08x right=%08x check_flipped=%d backwards=%d repeat_applied: lean=%.6g "
+                "speed=%.6g rail_time=%.6g best=%.6g",
+                balance_trick_->kind_name(this), trick, left_button, right_button, check_flipped ? 1 : 0, backwards ? 1 : 0,
+                static_cast<double>(lean_), static_cast<double>(lean_speed_), static_cast<double>(on_rail_seconds_),
+                static_cast<double>(best_time_));
+    }
+    log_frame_ = 0;
     cheese_ = static_cast<float>(get_physics(balance_trick_, kCheese));
     show_meter_ = false;
     start_time_ = get_clock();
@@ -353,12 +365,25 @@ void Balance::tick_frame()
             lean_speed_ = (maths::get_sign(lean_speed_) * shake * kShakeScale) + lean_speed_;
         }
     }
+    if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log - only reads)
+        ++log_frame_;
+        get_log("balance: %s frame=%u lean=%.6g speed=%.6g push=%s cheese=%.6g time=%.6g rail_time=%.6g best=%.6g bail_at=%.6g",
+                balance_trick_->kind_name(this), log_frame_, static_cast<double>(lean_), static_cast<double>(lean_speed_),
+                (left && pushed_) ? "left" : ((right && pushed_) ? "right" : "none"), static_cast<double>(cheese_),
+                static_cast<double>(clock_), static_cast<double>(on_rail_seconds_), static_cast<double>(best_time_),
+                static_cast<double>(static_cast<float>(get_physics(balance_trick_, kLeanBailAngle))));
+    }
     if (!skater_->own_script()) {
         skater_->set_own_script(script::host().create());
     }
     // Past the bail angle: the skater falls.
     const float lean = maths::x87fn::fabs(lean_);
     if (get_physics(balance_trick_, kLeanBailAngle) < lean) {
+        if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
+            get_log("balance: %s end bail why=|lean| %.6g > Lean_Bail_Angle %.6g (%s) frame=%u time=%.6g", balance_trick_->kind_name(this),
+                    static_cast<double>(lean), static_cast<double>(static_cast<float>(get_physics(balance_trick_, kLeanBailAngle))),
+                    lean_ > 0.0F ? "OffMeterTop" : "OffMeterBottom", log_frame_, static_cast<double>(clock_));
+        }
         skater_->post_own_event(lean_ > 0.0F ? kOffMeterTop : kOffMeterBottom, nullptr);
         lean_ = 0.0F;
         get_trick_type(balance_trick_) = 0;

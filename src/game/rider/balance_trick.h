@@ -64,7 +64,10 @@ public:
     // 0x004F8DE0: every balance reset (manual, grind, skitch, lip); no trick, not started.
     void get_reset();
     // 0x004F8EE0: every balance stopped (manual, grind, lip, skitch); no trick, not started.
-    void halt();
+    // `why` (NOT ORIGINAL) is only for [debug] balance_log's end line.
+    void halt(const char* why = "halt");
+    // NOT ORIGINAL ([debug] balance_log): which of the four balances `balance` is, by its address.
+    [[nodiscard]] const char* kind_name(const Balance* balance) const;
     // 0x004F8E20: the current balance's two buttons into `buttons` (`*count` 2), or `*count` 0 without one.
     void get_buttons(int* count, std::span<uint32_t> buttons) const;
     // 0x004F8F20: the current balance's lean (0 without one; the original also leaves the balance in EAX).
