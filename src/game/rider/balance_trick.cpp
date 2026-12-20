@@ -142,14 +142,31 @@ void RiderTeeterMoves::get_reset()
 }
 
 // 0x004F8EE0
-void RiderTeeterMoves::halt()
+void RiderTeeterMoves::halt(const char* why)
 {
-    manual_.halt();
-    grind_.halt();
-    lip_.halt();
-    skitch_.halt();
+    manual_.halt(why);
+    grind_.halt(why);
+    lip_.halt(why);
+    skitch_.halt(why);
     trick_ = 0;
     started_ = false;
+}
+
+const char* RiderTeeterMoves::kind_name(const Balance* balance) const
+{
+    if (balance == &manual_) {
+        return "manual";
+    }
+    if (balance == &grind_) {
+        return "grind";
+    }
+    if (balance == &lip_) {
+        return "lip";
+    }
+    if (balance == &skitch_) {
+        return "skitch";
+    }
+    return "unknown";
 }
 
 template <typename Self>
@@ -288,7 +305,7 @@ void RiderTeeterMoves::end_balance_at_exception(script::Script* script, uint32_t
         get_log("balance-log: exception %08x ends the balance trick %08x (started=%d)", exception, balance->trick_,
                 balance->started_ ? 1 : 0);
     }
-    balance->halt();
+    balance->halt("exception");
 }
 
 // 0x004F9420
@@ -384,7 +401,7 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
         return 1;
     }
     case kStopBalanceTrick:
-        halt();
+        halt("StopBalanceTrick");
         return 1;
     case kSetExceptionThatPreservesBalanceTrick:
         // NOT ORIGINAL (round CAREERSKATER2): THPS3.exe 0x004B1752 (the unnamed name into +0x654), THPS4.exe 0x004D455B
