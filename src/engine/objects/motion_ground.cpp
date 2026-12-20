@@ -17,7 +17,9 @@
 #include "engine/script/cscript.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/script_errors.h"
 #include "base/core/checked_index.h"
+#include "base/core/format.h"
 #include "base/maths/maths.h"
 
 namespace objects {
@@ -328,6 +330,17 @@ void KinematicsModule::glide_to_node(script::Struct* params, script::Script* scr
     uint32_t name = 0;
     params->read_hash_value(kName, &name, 0);
     if (name == 0U) {
+        return;
+    }
+    if (!level_nodes::node_exists(name)) {
+        // NOT ORIGINAL (round T1BEDROOM) - the original moves the object to (0, 0, 0) and reads the missing node's
+        // structure through the null on arrival (arrive_at_node: a crash): a logged script error and no move instead
+        // (script_errors.h). THUG2's SkateshopAI places the skater at its main menu's trg_playerrestart - in THUG1's CAS
+        // room, which hasn't one, the game crashed.
+        const uint32_t object = entity() != nullptr ? entity()->ident() : 0U;
+        script::report_script_error(script != nullptr ? script->script_title() : 0U, name,
+                                    text::format("Obj_MoveToNode on %s: no node %s in the level",
+                                                 script::name_text(object).c_str(), script::name_text(name).c_str()));
         return;
     }
     maths::Vec4 pos;

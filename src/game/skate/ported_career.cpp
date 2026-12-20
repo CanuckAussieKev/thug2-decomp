@@ -1561,6 +1561,41 @@ bool is_front_end_level(uint32_t load)
     return false;
 }
 
+bool is_career_front_end(uint32_t load)
+{
+    static const uint32_t kLevels = name_hash("levels");
+    static const uint32_t kStory = name_hash("story");
+    static const uint32_t kNewStory = name_hash("new_story");
+    static const uint32_t kLoadScript = name_hash("load_script");
+    static const uint32_t kFrontEndLevel = name_hash("frontend_level");
+    script::Struct* entry = active_entry();
+    if (entry == nullptr || load == 0U) {
+        return false;
+    }
+    // (the career's levels, and its new story's start levels - THUG1's CAS room is one: story.new_story.levels)
+    const auto listed = [&](script::Struct* holder) {
+        script::Array* levels = nullptr;
+        if (holder == nullptr || !holder->fetch_list(kLevels, &levels, 0) || levels == nullptr) {
+            return false;
+        }
+        for (uint32_t i = 0; i < levels->extent(); ++i) {
+            script::Struct* level = levels->struct_at(i);
+            uint32_t level_load = 0;
+            int front_end = 0;
+            if (level != nullptr && level->read_hash_value(kLoadScript, &level_load, 0) && level_load == load) {
+                return level->fetch_int_value(kFrontEndLevel, &front_end, 0) && front_end != 0;
+            }
+        }
+        return false;
+    };
+    script::Struct* story = nullptr;
+    script::Struct* new_story = nullptr;
+    if (entry->read_sub_struct(kStory, &story, 0) && story != nullptr) {
+        story->read_sub_struct(kNewStory, &new_story, 0);
+    }
+    return listed(entry) || listed(new_story);
+}
+
 Thug2ProfileInPlace::Thug2ProfileInPlace()
 {
     State& s = state();
