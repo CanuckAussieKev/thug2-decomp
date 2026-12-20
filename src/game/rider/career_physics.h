@@ -470,6 +470,13 @@ enum class EngineDifference : uint8_t {
     // NOT ObjectExists <ped_id> return` (the id unnamed): with THUG2's rule no ped's speech ever started - Zoo's
     // Elephant Trainer said "to talk" and pressing it closed the prompt. objects::set_object_exists_reads_id_zero.
     kObjectExistsReadsIdZero,
+    // (round SOUNDDROP) An object's sound starts from its WAVE's range, not the call's `dropoff=`: THPS3's (0x004C5A90 ->
+    // 0x004C5580 with the sound-table entry's dropoff) and THPS4's (0x00437B00 -> 0x004376F0 with the entry's +0x10;
+    // Obj_Playsound 0x00424130 only hands its dropoff on to the playing sound's record, which a looping / positional sound's
+    // frame update reads) did. THUG2's (and THUG1's, 0x0042F070) works the start out from the call's dropoff when it gives
+    // one. A one-shot with dropoff=5 (Stompy's steps) is heard from the wave's range (the default 85 ft) there, from 5 ft
+    // here. AudioMixer::set_object_sound_range_from_wave.
+    kObjectSoundRangeFromWave,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -21,6 +21,7 @@
 #include "engine/objects/signal.h"
 #include "engine/objects/tracker.h"
 #include "engine/render/collision_state.h"
+#include "engine/sound/sfx.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/token_reader.h"
@@ -121,6 +122,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "landing_frame_keeps_ground_gaps",
     "lip_start_rides_object",
     "object_exists_reads_id_zero",
+    "object_sound_range_from_wave",
 }};
 
 struct Profile {
@@ -244,6 +246,7 @@ void use(script::Struct* profile, uint32_t career)
     surface_kind::set_choice_streams(nullptr);                     // (round PHYS20: the profile's below)
     objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
+    sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
     if (!p.in_use) {
@@ -297,6 +300,8 @@ void use(script::Struct* profile, uint32_t career)
     }
     // (round LIONS2: ObjectExists without an id looking up id 0, as its game's did)
     objects::set_object_exists_reads_id_zero(differs(EngineDifference::kObjectExistsReadsIdZero));
+    // (round SOUNDDROP: an object's sound started from its wave's range, as its game's did)
+    sound::AudioMixer::set_object_sound_range_from_wave(differs(EngineDifference::kObjectSoundRangeFromWave));
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)
     objects::set_cam_anim_skip_gate(differs(EngineDifference::kCamAnimSkipBySkaterInput) ? &skater_input_on : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)

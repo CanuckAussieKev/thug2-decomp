@@ -336,6 +336,9 @@ void AudioMixer::set_default_dropoff(float dropoff)
     }
 }
 
+// NOT ORIGINAL (round SOUNDDROP)
+void AudioMixer::set_object_sound_range_from_wave(bool on) { sound_state().object_sound_range_from_wave() = on; }
+
 // 0x0047B240
 void AudioMixer::stop_all_sounds()
 {

@@ -45,6 +45,9 @@
 #include "engine/gfx/renderer.h"
 #include "base/core/checksums.h"
 #include "base/core/span_copy.h"
+#include "engine/sys/mlp.h"
+#include "platform/platform_config.h"
+#include "platform/run_log.h"
 
 namespace sound {
 
@@ -90,6 +93,12 @@ std::array<SoundWaveSlot, kWaveSlotCount>& permanent_waves() { return sound_stat
 int& permanent_count() { return sound_state().permanent_count(); }
 float& default_dropoff() { return sound_state().default_dropoff(); }
 bool quiet_misses() { return game_config::from_cd(); }
+// NOT ORIGINAL: [debug] sound_volumes (default 0) - "sound-volumes:" lines for the volumes an object's sound starts with.
+bool sound_volumes_on()
+{
+    static build_info::LiveInt switch_on{"debug", "sound_volumes", 0};
+    return switch_on.on();
+}
 memory::HeapUnique<AudioMixer>& sole() { return sound_state().audio_mixer(); }
 
 // NOT ORIGINAL grouping - the voices and their counts. Made on first use, never destroyed (voice_state()).
@@ -463,10 +472,24 @@ uint32_t AudioMixer::play_object_sound(uint32_t checksum, const SoundParams* par
     if (camera) {
         std::array<uint8_t, kExtentDataBytes> extent_data = {};
         void* extent = object_sound_extent(object, camera, extent_data.data()) ? extent_data.data() : nullptr;
-        const float dropoff = params->dropoff != 0.0F ? params->dropoff : entry->dropoff;
+        // (NOT ORIGINAL, round SOUNDDROP: a THPS3 / THPS4 career starts the sound from the WAVE's range - see
+        // set_object_sound_range_from_wave; the call's dropoff still goes into the playing sound's record below)
+        const float dropoff = (params->dropoff != 0.0F && !sound_state().object_sound_range_from_wave()) ? params->dropoff : entry->dropoff;
         const int falloff = params->falloff;
         maths::Vec4 heard{};
-        fetch_loudness(&volume, object_sound_position(object, &heard, camera), {.dropoff = dropoff, .falloff = falloff}, camera, extent);
+        const maths::Vec4* heard_at = object_sound_position(object, &heard, camera);
+        fetch_loudness(&volume, heard_at, {.dropoff = dropoff, .falloff = falloff}, camera, extent);
+        if (sound_volumes_on()) {
+            // (NOT ORIGINAL: [debug] sound_volumes) what the start computed, at the distance it computed it
+            const maths::Vec4* listener = viewer_location(camera);
+            const double dx = static_cast<double>(listener->x) - heard_at->x;
+            const double dy = static_cast<double>(listener->y) - heard_at->y;
+            const double dz = static_cast<double>(listener->z) - heard_at->z;
+            get_log("sound-volumes: f=%u object sound %08x call dropoff %.1f wave dropoff %.1f range used %.1f distance %.1f extent %d at (%.0f, %.0f, %.0f) -> L %.2f R %.2f%s",
+                    frame_loop::frames_run(), checksum, params->dropoff, entry->dropoff, (dropoff == 0.0F ? default_dropoff() : dropoff),
+                    std::sqrt((dx * dx) + (dy * dy) + (dz * dz)), extent != nullptr ? 1 : 0, heard_at->x, heard_at->y, heard_at->z, core::at(volume.lanes(), 0), core::at(volume.lanes(), 1),
+                    volume.is_audio_off() ? " (refused: out of range)" : "");
+        }
     } else {
         volume.change_muted();
     }
@@ -482,6 +505,9 @@ uint32_t AudioMixer::play_object_sound(uint32_t checksum, const SoundParams* par
     }
     volume.percent_tweak(params->volume);
     const uint32_t id = emit_sound(checksum, &volume, {.pitch = params->pitch, .unique_id_ = 0}, params, 0);
+    if (sound_volumes_on()) {
+        get_log("sound-volumes: f=%u object sound %08x %s", frame_loop::frames_run(), checksum, id != 0U ? "started (a voice)" : "NOT started (no voice)");
+    }
     get_report_missing();
     if (!not_positional) {
         add_positional_sound(id, checksums::Name{checksum}, object);
