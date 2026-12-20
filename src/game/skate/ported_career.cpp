@@ -1060,20 +1060,31 @@ Progress read_file(uint32_t career, script::Struct* flags, SavedSkaters* saved)
     return progress;
 }
 
-// (round GOALTRICKS 2) The career's own screen pictures: PortedCareer_LoadTexture "<name>" / PortedCareer_UnloadTexture
-// "<name>" - the source game's AddTextureToVram / RemoveTextureFromVram (THPS4: a screen's script names each picture it
-// draws before it draws it; stubs on its PC, where the data\images\PanelSprites pictures are found by name - the
-// converter's thps4_pictures.ts). Load: a texture of the name already loaded is used as it is; otherwise the career's
-// picture of the name - images\<the entry's `pictures`>\<name>, make_menu_level's copy of the source game's - is loaded
-// (until it is unloaded or the career ends). Unload: only a texture this command loaded. A picture the career hasn't is
-// logged.
-struct LoadedPicture {
+// (round GOALTRICKS 2, round CAREERSPRITES) The career's own screen pictures. A career's screens name their pictures
+// (`texture=dialog_frame`); the game finds a picture by its name. While a career with pictures of its own runs, a picture
+// the career has of that name - images\<the entry's `pictures`>\<name>, make_menu_level's copy of the source game's, every
+// picture of its images folder (ported_career_hud.ts writeCareerPictures) - is the one a screen element draws, THUG2's
+// own of that name (the dictionary's) only where the career has none: THPS4's speech box drew `dialog_frame` THUG2's
+// silver, not its steel blue. One lookup for every screen element the career's scripts, THUG2's scripts the career
+// still runs and the engine make (the picture elements' find_texture asks supply_career_picture first).
+// The pictures are the career's own copies, loaded by file and kept outside the texture dictionary - the dictionary's
+// texture of the same name stays as it is, for the game outside the career. Kept for as long as the same pictures
+// folder is the career's (a screen's elements may still hold one when a career ends; the next career's folder, or
+// none, replaces them when that screen is gone). PortedCareer_LoadTexture / PortedCareer_UnloadTexture are the source
+// game's AddTextureToVram / RemoveTextureFromVram, stubs on its PC (the converter's thps4_pictures.ts): Load makes the
+// career's picture ready, Unload does nothing.
+struct CareerPicture {
     uint32_t key = 0;
     render::BitmapTexture* texture = nullptr;
 };
-std::vector<LoadedPicture>& loaded_pictures()
+struct CareerPictures {
+    std::string folder;                        // the pictures folder the textures and names are of
+    std::map<uint32_t, std::string> names;     // the checksum of each picture's name -> its file name
+    std::vector<CareerPicture> loaded;         // the career's pictures loaded so far
+};
+CareerPictures& career_pictures()
 {
-    static core::NoDestroy<std::vector<LoadedPicture>> pictures;
+    static core::NoDestroy<CareerPictures> pictures;
     return pictures.get();
 }
 
@@ -1098,22 +1109,74 @@ const char* pictures_folder()
     return folder;
 }
 
-// The career's picture `name` loaded (images\<folder>\<name>) and kept with the pictures this file loaded; null when
-// there is no such file.
-render::BitmapTexture* load_career_picture(const char* folder, const char* name)
+// The pictures of `folder` made known: every overlay file images\<folder>\<name>.img.xbx by its name's checksum (read
+// once; another folder drops what the last one loaded).
+CareerPictures& pictures_of(const char* folder)
 {
+    CareerPictures& at = career_pictures();
+    if (at.folder == folder) {
+        return at;
+    }
     render::TextureSet* dictionary = render::engine_parts().game_texture_dict();
-    const std::string file = text::format("%s/%s", folder, name);
-    render::BitmapTexture* texture = dictionary->ingest_skin(file.c_str(), 1U, 1U, false);
+    for (const CareerPicture& picture : at.loaded) {
+        dictionary->destroy_texture(picture.texture); // (not unload_texture: the dictionary's entry of the name is THUG2's)
+    }
+    at.loaded.clear();
+    at.folder = folder;
+    at.names.clear();
+    struct Names final : fs::FoundVisitor {
+        std::map<uint32_t, std::string>* names = nullptr;
+        bool found(const fs::Found& file) override
+        {
+            constexpr std::string_view kSuffix = ".img.xbx";
+            std::string base = file.name;
+            std::string lower = base;
+            std::ranges::transform(lower, lower.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (!file.folder && lower.size() > kSuffix.size() && lower.ends_with(kSuffix)) {
+                base.resize(base.size() - kSuffix.size());
+                names->emplace(name_hash(base.c_str()), base);
+            }
+            return true;
+        }
+    } visitor;
+    visitor.names = &at.names;
+    const std::string pattern =
+        text::format("%s\\images\\%s\\*.img.xbx", frontend::data_overlay::get_folder().c_str(), folder);
+    fs::disk().list(pattern.c_str(), visitor);
+    get_log("ported career %08x: its screens' pictures by name - %zu in images\\%s", state().career, at.names.size(), folder);
+    return at;
+}
+
+// The career's picture of the name with this checksum, loaded now (once): null when the career has none of that name.
+void* supply_career_picture(uint32_t key)
+{
+    const char* folder = pictures_folder();
+    if (folder == nullptr) {
+        return nullptr;
+    }
+    CareerPictures& at = pictures_of(folder);
+    const auto loaded = std::ranges::find(at.loaded, key, &CareerPicture::key);
+    if (loaded != at.loaded.end()) {
+        return loaded->texture;
+    }
+    const auto found = at.names.find(key);
+    if (found == at.names.end()) {
+        return nullptr;
+    }
+    render::TextureSet* dictionary = render::engine_parts().game_texture_dict();
+    const std::string file = text::format("%s/%s", folder, found->second.c_str());
+    render::BitmapTexture* texture = dictionary->load_texture_file(file.c_str(), 1U, 1U);
     if (texture != nullptr && render::texels_across(texture) == 0U) { // (no such file: the texture made empty)
-        dictionary->unload_texture(texture);
+        dictionary->destroy_texture(texture);
         texture = nullptr;
     }
     if (texture == nullptr) {
         get_log("ported career %08x: ERROR - no picture images\\%s - not loaded", state().career, file.c_str());
         return nullptr;
     }
-    loaded_pictures().push_back({.key = name_hash(name), .texture = texture});
+    texture->pin_resident(false);
+    at.loaded.push_back({.key = key, .texture = texture});
     return texture;
 }
 
@@ -1123,97 +1186,20 @@ bool cfunc_load_picture(script::Struct* params, script::Context /*context*/)
     if (name == nullptr) {
         return false;
     }
-    if (render::engine_parts().game_texture_dict()->fetch_skin(name_hash(name)) != nullptr) {
+    if (supply_career_picture(name_hash(name)) != nullptr) {
         return true;
     }
-    const char* folder = pictures_folder();
-    if (folder == nullptr) {
+    if (render::engine_parts().game_texture_dict()->fetch_skin(name_hash(name)) != nullptr) {
+        return true; // (a picture THUG2 has and the career's game hasn't: THUG2's, as the lookup finds it)
+    }
+    if (pictures_folder() == nullptr) {
         get_log("ported career %08x: ERROR - the career has no pictures of its own: %s not loaded", state().career, name);
-        return false;
     }
-    return load_career_picture(folder, name) != nullptr;
+    return false;
 }
 
-// (round CAREERSHOP3) A picture a screen element names that isn't loaded, while a career with pictures of its own runs:
-// the career's picture of that name, loaded now - as its game's PC found every screen picture by name (THPS4: a sprite's
-// `texture=grungeframe_top` drew data\images\PanelSprites\SkateSprites\grungeframe_topimg.dat; AddTextureToVram a stub).
-// The career's Create-a-Skater and shop pages named THPS4's frames and icons (grungeframe_top / _mid / _bot, PA_Mode,
-// goal_right) that no AddTextureToVram of theirs loaded - drawn as nothing, logged. Its folder's names are read once
-// (the overlay's images\<folder>\<name>.img.xbx, make_menu_level's copies of every picture of the game - writeCareerPictures)
-// to know the name of a checksum. Loaded until the career ends, as PortedCareer_LoadTexture's.
-void* supply_career_picture(uint32_t key)
-{
-    const char* folder = pictures_folder();
-    if (folder == nullptr) {
-        return nullptr;
-    }
-    struct Index {
-        std::string folder;
-        std::map<uint32_t, std::string> names;
-    };
-    static core::NoDestroy<Index> index;
-    Index& at = index.get();
-    if (at.folder != folder) {
-        at.folder = folder;
-        at.names.clear();
-        struct Names final : fs::FoundVisitor {
-            std::map<uint32_t, std::string>* names = nullptr;
-            bool found(const fs::Found& file) override
-            {
-                constexpr std::string_view kSuffix = ".img.xbx";
-                std::string base = file.name;
-                std::string lower = base;
-                std::ranges::transform(lower, lower.begin(),
-                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (!file.folder && lower.size() > kSuffix.size() && lower.ends_with(kSuffix)) {
-                    base.resize(base.size() - kSuffix.size());
-                    names->emplace(name_hash(base.c_str()), base);
-                }
-                return true;
-            }
-        } visitor;
-        visitor.names = &at.names;
-        const std::string pattern =
-            text::format("%s\\images\\%s\\*.img.xbx", frontend::data_overlay::get_folder().c_str(), folder);
-        fs::disk().list(pattern.c_str(), visitor);
-        get_log("ported career %08x: its screens' pictures by name - %zu in images\\%s", state().career, at.names.size(), folder);
-    }
-    const auto found = at.names.find(key);
-    return found == at.names.end() ? nullptr : load_career_picture(folder, found->second.c_str());
-}
-
-void unload_picture(render::TextureSet* dictionary, const LoadedPicture& picture)
-{
-    if (dictionary->fetch_skin(picture.key) == picture.texture) {
-        dictionary->unload_texture(picture.texture);
-    }
-}
-
-bool cfunc_unload_picture(script::Struct* params, script::Context /*context*/)
-{
-    const char* name = picture_param(params);
-    if (name == nullptr) {
-        return false;
-    }
-    const uint32_t key = name_hash(name);
-    std::vector<LoadedPicture>& pictures = loaded_pictures();
-    for (auto it = pictures.begin(); it != pictures.end(); ++it) {
-        if (it->key == key) {
-            unload_picture(render::engine_parts().game_texture_dict(), *it);
-            pictures.erase(it);
-            break;
-        }
-    }
-    return true;
-}
-
-void unload_pictures()
-{
-    for (const LoadedPicture& picture : loaded_pictures()) {
-        unload_picture(render::engine_parts().game_texture_dict(), picture);
-    }
-    loaded_pictures().clear();
-}
+// RemoveTextureFromVram: a stub on the source game's PC.
+bool cfunc_unload_picture(script::Struct* /*params*/, script::Context /*context*/) { return true; }
 
 // (round CAREERPROFILE) The career's own skater profile made the live one (career_profile.h; THUG2's put aside first -
 // begin): every skater made new as the game makes them, the career's defaults over them (its entry's skater_profile: the skater chosen,
@@ -1539,7 +1525,6 @@ void end_active()
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
     render::use_meta_button_map(nullptr); // (round T4GOALS3: THUG2's button tags back)
-    unload_pictures(); // (round GOALTRICKS 2)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
     career_profile::refresh_skater(); // (the skater in THUG2's looks, stats and bindings again)
     modules::career_hud::refresh(); // (round CAREERHUD: THUG2's HUD data back)
@@ -4105,7 +4090,7 @@ void register_script_functions()
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
     frontend::set_anchored_model_gate(&anchored_model_shown); // (round GOALFLOW)
-    frontend::set_missing_texture_supplier(&supply_career_picture); // (round CAREERSHOP3)
+    frontend::set_picture_supplier(&supply_career_picture); // (round CAREERSHOP3, round CAREERSPRITES)
 }
 
 } // namespace ported_career

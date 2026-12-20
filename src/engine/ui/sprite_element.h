@@ -17,11 +17,12 @@ class TexturedQuad;
 
 namespace frontend {
 
-// NOT ORIGINAL (round CAREERSHOP3) - a texture the picture elements name that isn't loaded, supplied by the game: its
-// texture (loaded now) or null. The ported careers' (ported_career.cpp): their game's screen pictures found by name, as
-// THPS4's PC found every data\images\PanelSprites picture its screens named. Null: none (the original's).
-using MissingTextureSupplier = void* (*)(uint32_t texture);
-void set_missing_texture_supplier(MissingTextureSupplier supplier);
+// NOT ORIGINAL (round CAREERSHOP3, round CAREERSPRITES) - a picture the picture elements name that the game supplies of
+// its own: its texture (loaded now) or null. Asked first, before the texture dictionary: the ported careers' (ported_career.cpp)
+// - their game's own picture of the name while the career runs, THUG2's of the same name left to the dictionary.
+// Null: none (the original's).
+using PictureSupplier = void* (*)(uint32_t texture);
+void set_picture_supplier(PictureSupplier supplier);
 
 // TextureElement (vtable 0x0064A1F8, 0x180 bytes).
 class TextureElement final : public UiWidget {
