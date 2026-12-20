@@ -5,6 +5,7 @@
 #include "base/core/down_cast.h"
 #include "render_pc/pc_mesh.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -681,7 +682,9 @@ bool PcGeom::upload_skinning_palette(const maths::Mat4* transform, std::span<con
 {
     if (instance_) {
         instance_->set_transform(*transform);
-        std::memcpy(instance_->bones(), bones.data(), bones.size_bytes());
+        // NOT ORIGINAL - (round T1CUT2) no more than the instance's own bones (the original copied the rig's count)
+        const std::size_t count = std::min(bones.size(), static_cast<std::size_t>(std::max(instance_->bone_count_, 0)));
+        std::memcpy(instance_->bones(), bones.data(), count * sizeof(maths::Mat4));
     }
     return true;
 }
@@ -690,7 +693,9 @@ bool PcGeom::upload_skinning_palette(const maths::Mat4* transform, std::span<con
 void PcGeom::copy_bones(const maths::Mat4* bones, int count)
 {
     if (instance_) {
-        std::memcpy(instance_->bones(), bones, count * sizeof(maths::Mat4));
+        // NOT ORIGINAL - (round T1CUT2) no more than the instance's own bones (the original copied `count`)
+        const int copied = std::max(std::min(count, instance_->bone_count_), 0);
+        std::memcpy(instance_->bones(), bones, static_cast<std::size_t>(copied) * sizeof(maths::Mat4));
     }
 }
 

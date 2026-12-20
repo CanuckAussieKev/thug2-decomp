@@ -1346,6 +1346,8 @@ void draw_views(int views)
 
 } // namespace
 
+void build_all_scenes_collision() { build_scenes_collision(); }
+
 // 0x004B2D80
 void draw_world()
 {

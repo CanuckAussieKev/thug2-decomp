@@ -63,6 +63,7 @@ public:
     void begin_frame_draw() override { render::begin_frame_draw(); }
     void draw_world() override { render::draw_world(); }
     void step_frame() override { render::step_frame(); }
+    void build_scenes_collision() override { render::build_all_scenes_collision(); }
     void finish_rendering() override { render::finish_rendering(); }
 
     // --- a lost device (the main loop's 0x0044EE90) ---

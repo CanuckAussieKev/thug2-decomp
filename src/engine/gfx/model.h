@@ -131,6 +131,12 @@ public:
     // 0x00492E50 / 0x00493460: the bone matrices; set (each geom pointed at them, with the bone count).
     maths::Mat4* fetch_skinning_palette();
     void upload_skinning_palette(maths::Mat4* matrices);
+    // NOT ORIGINAL - (round T1CUT2) two models trade palettes (a cutscene stand-in and the level object it stands in
+    // for, a model swap): each palette keeps its own bone count. The original traded the pointers only (0x00493460
+    // twice), so a model kept its old count over a palette of another size: one rig with more bones than the other
+    // (THUG1's 55-bone stand-in over THUG2's 50-bone skater) wrote and drew its extra bones past the smaller rig's
+    // matrices, which corrupted the skater's memory. Every trade goes through here.
+    void trade_skinning_palette(RenderModel& other);
     // 0x00492E60: drawn scaled or not.
     void allow_resizing(uint8_t on);
     // 0x00492E80: the bounding sphere set (the platform's, virtual [13]); the cached one forgotten.
