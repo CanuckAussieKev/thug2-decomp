@@ -215,6 +215,7 @@ enum class Op : uint8_t {
     kScore,          // NOT ORIGINAL (round C3COMP): score <points>
     kGoal,           // NOT ORIGINAL (round T4GOALS3): goal <name>
     kBail,           // NOT ORIGINAL (round T4GOALS4): bail [script]
+    kStick,          // NOT ORIGINAL (round T1GAP5): stick <x> <y> [frames]
     kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
 };
 enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };

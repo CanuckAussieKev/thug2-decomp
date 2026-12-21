@@ -412,6 +412,43 @@ void use_career_streams(uint32_t career)
     audio::prefer_stream_packs(packs);
 }
 
+// (round T1GAP5) The career's own fonts under the names its HUD's scripts give: its entry's `fonts`, each {name=<the
+// name drawn> font="<the overlay's font file>" [char_spacing=n] [space_spacing=n]} - the font loaded (LoadFont's
+// load_font; a loaded one only updated) and drawn for the name while the career runs (render::set_font_alias). THUG1's
+// HUD clock (its create_panel_stuff's the_time, font=newtimerfont) in THUG1's newtimerfont, not THUG2's. Cleared in
+// end_active.
+void use_career_fonts(uint32_t career)
+{
+    static const uint32_t kFontsKey = name_hash("fonts");
+    static const uint32_t kNameKey = name_hash("name");
+    static const uint32_t kFontKey = name_hash("font");
+    static const uint32_t kCharSpacing = name_hash("char_spacing");
+    static const uint32_t kSpaceSpacing = name_hash("space_spacing");
+    render::clear_font_aliases();
+    script::Struct* entry = career_entry(career);
+    script::Array* list = nullptr;
+    int count = 0;
+    if (entry != nullptr && entry->fetch_list(kFontsKey, &list, 0) && list != nullptr) {
+        for (uint32_t i = 0; i < list->extent(); ++i) {
+            script::Struct* font = list->struct_at(i);
+            uint32_t name = 0;
+            const char* file = nullptr;
+            if (font == nullptr || !font->read_hash_value(kNameKey, &name, 0) || !font->fetch_text(kFontKey, &file, 0) ||
+                file == nullptr || *file == '\0') {
+                continue;
+            }
+            float glyph_gap = 0.0F;
+            float blank_gap = 0.0F;
+            font->fetch_float(kCharSpacing, &glyph_gap, 0);
+            font->fetch_float(kSpaceSpacing, &blank_gap, 0);
+            render::load_font(file, static_cast<int>(glyph_gap), static_cast<int>(blank_gap), nullptr, false);
+            render::set_font_alias(name, name_hash(file));
+            ++count;
+        }
+    }
+    get_log("ported career %08x: %d font(s) of its own", career, count);
+}
+
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
 // THUG2's (the converter's careers json, make_menu_level) - played in place of THUG2's while it runs
 // (engine/audio/music_player.h use_soundtrack); a career without one plays THUG2's.
@@ -1608,6 +1645,7 @@ void end_active()
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
     audio::prefer_stream_packs({}); // (round T1VOICE: THUG2's streams first again)
+    render::clear_font_aliases(); // (round T1GAP5: THUG2's fonts again)
     media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
     render::use_meta_button_map(nullptr); // (round T4GOALS3: THUG2's button tags back)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
@@ -1712,6 +1750,15 @@ void game_quitting()
 }
 
 script::Struct* active_entry() { return state().career != 0U ? career_entry(state().career) : nullptr; }
+
+bool goal_clock_shows_time_limit()
+{
+    static const uint32_t kGoalClock = name_hash("goal_clock");
+    static const uint32_t kTimeLimit = name_hash("time_limit");
+    script::Struct* entry = active_entry();
+    uint32_t rule = 0;
+    return entry != nullptr && entry->read_hash_value(kGoalClock, &rule, 0) && rule == kTimeLimit;
+}
 
 script::Struct* shown_entry()
 {
@@ -2468,6 +2515,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
     use_career_streams(career); // (round T1VOICE)
+    use_career_fonts(career); // (round T1GAP5)
     use_career_movies(career);
     use_career_meta_buttons(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)

@@ -118,6 +118,9 @@ void game_quitting();
 void open_flag(uint32_t flag);
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
+// (round T1GAP5) Whether the active career's game showed the HUD clock of every goal with a time limit (its entry's
+// goal_clock=time_limit - THUG1's engine; THUG2's shows only goals with show_goal_timer). False without a career.
+[[nodiscard]] bool goal_clock_shows_time_limit();
 // (round CAREERUI2) The career whose screens are up - one career, one look on every one of its screens (the front end's
 // skin, its fonts and sounds - the entry's `skin`, `skin_fonts`, `menu_sounds`): the active career's entry, else the
 // career whose own menu the front end shows before it is begun (its NEW / IMPORT / RESUME CAREER menu and its dialogs:

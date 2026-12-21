@@ -77,6 +77,9 @@ std::string describe(const OrderCode& command)
         return "press " + command.target + " " + std::to_string(command.frames);
     case Op::kHold:
         return "hold " + command.target + " " + std::to_string(command.frames);
+    case Op::kStick:
+        return "stick " + std::to_string(::core::at(command.numbers, 0)) + " " + std::to_string(::core::at(command.numbers, 1)) + " " +
+               std::to_string(command.frames);
     case Op::kStall:
         return "wait " + std::to_string(command.frames);
     case Op::kWaitFor: {

@@ -665,6 +665,20 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         get_finish(runner, "ok");
         return true;
     }
+    case Op::kStick: {
+        const std::string refusal = net_refusal();
+        if (!refusal.empty()) {
+            get_fail(runner, refusal, true);
+            return true;
+        }
+        constexpr float kStickReach = 127.0F;
+        constexpr float kStickMiddle = 128.0F;
+        runner.stick_x_ = static_cast<uint8_t>(std::lround(kStickMiddle + (::core::at(command.numbers, 0) * kStickReach)));
+        runner.stick_y_ = static_cast<uint8_t>(std::lround(kStickMiddle - (::core::at(command.numbers, 1) * kStickReach)));
+        runner.stick_frames_ = command.frames;
+        get_finish(runner, "ok");
+        return true;
+    }
     case Op::kChoose:
     case Op::kFocus:
         step_choose(runner, front_end);

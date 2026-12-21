@@ -383,7 +383,17 @@ bool Objective::has_time_limit()
 }
 
 // 0x005545F0
-bool Objective::shows_clock() { return args_->has_entry_named(kComponentA302d7cD); }
+bool Objective::shows_clock()
+{
+    if (args_->has_entry_named(kComponentA302d7cD)) {
+        return true;
+    }
+    // Not original (round T1GAP5) - a ported career whose game showed the clock of every goal with a time limit (its
+    // entry's goal_clock=time_limit: THUG1, whose goals carry no show_goal_timer - their HUD's the_time showed the
+    // time left of any timed goal): the clock shown when the goal has one, whatever difficulty_level_params gave it.
+    // Original behaviour: only a goal with show_goal_timer shows its clock.
+    return ported_career::goal_clock_shows_time_limit() && has_time_limit();
+}
 
 // 0x00554610
 void Objective::restore_save_block(script::Struct* data)

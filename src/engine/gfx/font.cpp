@@ -66,7 +66,7 @@ void fill_meta_button_map()
 }
 
 // The loaded font named by this checksum, or null.
-Typeface* find_font(uint32_t checksum) { return get_font(checksum); }
+Typeface* find_font(uint32_t checksum) { return loaded_font(checksum); } // (round T1GAP5: the name's own, not an alias)
 // Load a font file (fonts\<name>.fnt...).
 gsl::owner<Typeface*> load_font_file(const char* name) { return device().create_pc_font(name); }
 

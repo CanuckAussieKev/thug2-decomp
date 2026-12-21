@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <cstring>
 #include <array>
+#include <map>
 
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
 #include "base/core/str.h"
@@ -50,12 +52,43 @@ void unload_font(const char* name)
     core::at(slots, index).font = nullptr;
 }
 
-// 0x0048D760
-Typeface* get_font(uint32_t name)
+namespace {
+// (round T1GAP5) the font aliases: name -> the font drawn for it
+std::map<uint32_t, uint32_t>& font_aliases()
+{
+    static core::NoDestroy<std::map<uint32_t, uint32_t>> aliases;
+    return aliases.get();
+}
+} // namespace
+
+Typeface* loaded_font(uint32_t name)
 {
     auto* slot = static_cast<FontSlot*>(screen_2d().font_table().fetch_entry(name));
     return slot ? slot->font : nullptr;
 }
+
+// 0x0048D760
+Typeface* get_font(uint32_t name)
+{
+    // Not original (round T1GAP5): an aliased name's font first.
+    if (const auto alias = font_aliases().find(name); alias != font_aliases().end()) {
+        if (Typeface* font = loaded_font(alias->second)) {
+            return font;
+        }
+    }
+    return loaded_font(name);
+}
+
+void set_font_alias(uint32_t name, uint32_t font)
+{
+    if (font == 0U) {
+        font_aliases().erase(name);
+    } else {
+        font_aliases()[name] = font;
+    }
+}
+
+void clear_font_aliases() { font_aliases().clear(); }
 
 // 0x0048D7B0
 bool cfunc_unload_font(script::Struct* params, script::Context /*context*/)
