@@ -154,6 +154,27 @@ void use_meta_button_map(const char* name)
     }
 }
 
+// 0x0048D950's colour table, taken out (round T1FONTS: a career's fonts name theirs the same way): up to 16 colours, each an
+// array of up to 4 bytes (r g b a: lowest byte first). The original leaves the entries the script doesn't give as stack
+// garbage; here they're 0 (`colors` is kFontColourCount entries, cleared by the caller).
+void read_color_table(script::Struct* params, uint32_t* colors)
+{
+    script::Array* table = nullptr;
+    if (params->fetch_list("color_tab", &table, 0)) {
+        for (uint32_t i = 0; static_cast<int>(i) < static_cast<int>(table->extent()); ++i) {
+            if (i >= kFontColourCount) {
+                break;
+            }
+            auto* color = table->array_at(i);
+            uint32_t packed = 0;
+            for (int j = 0; j < ints::as_signed(color->extent()); ++j) {
+                packed |= (color->fetch_part(j) & kByteMask) << ((kBitsPerByte * j) & kShiftCountMask); // (a 5th byte wraps round, as SHL does)
+            }
+            colors[i] = packed;
+        }
+    }
+}
+
 // 0x0048D950
 bool cfunc_load_font(script::Struct* params, script::Context /*context*/)
 {
@@ -170,23 +191,8 @@ bool cfunc_load_font(script::Struct* params, script::Context /*context*/)
     float blank_gap = 0.0F;
     params->fetch_float("space_spacing", &blank_gap, 0);
 
-    // Up to 16 colours, each an array of up to 4 bytes (r g b a: lowest byte first). The original leaves the
-    // entries the script doesn't give as stack garbage; here they're 0.
     std::array<uint32_t, kFontColourCount> colors = {};
-    script::Array* table = nullptr;
-    if (params->fetch_list("color_tab", &table, 0)) {
-        for (uint32_t i = 0; static_cast<int>(i) < static_cast<int>(table->extent()); ++i) {
-            if (i >= kFontColourCount) {
-                break;
-            }
-            auto* color = table->array_at(i);
-            uint32_t packed = 0;
-            for (int j = 0; j < ints::as_signed(color->extent()); ++j) {
-                packed |= (color->fetch_part(j) & kByteMask) << ((kBitsPerByte * j) & kShiftCountMask); // (a 5th byte wraps round, as SHL does)
-            }
-            core::at(colors, i) = packed;
-        }
-    }
+    read_color_table(params, colors.data());
 
     load_font(name, static_cast<int>(glyph_gap), static_cast<int>(blank_gap), colors.data(), button_font);
     debug_font_loaded();

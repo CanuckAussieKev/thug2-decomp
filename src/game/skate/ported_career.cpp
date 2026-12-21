@@ -424,6 +424,8 @@ void use_career_fonts(uint32_t career)
     static const uint32_t kFontKey = name_hash("font");
     static const uint32_t kCharSpacing = name_hash("char_spacing");
     static const uint32_t kSpaceSpacing = name_hash("space_spacing");
+    static const uint32_t kColorTabKey = name_hash("color_tab");
+    constexpr size_t kCareerFontColours = 16; // (LoadFont's colour table size, engine/gfx/font.cpp)
     render::clear_font_aliases();
     script::Struct* entry = career_entry(career);
     script::Array* list = nullptr;
@@ -441,7 +443,13 @@ void use_career_fonts(uint32_t career)
             float blank_gap = 0.0F;
             font->fetch_float(kCharSpacing, &glyph_gap, 0);
             font->fetch_float(kSpaceSpacing, &blank_gap, 0);
-            render::load_font(file, static_cast<int>(glyph_gap), static_cast<int>(blank_gap), nullptr, false);
+            // its colour table (the game's own LoadFont colour table: the theme's font colours, the trick font's)
+            std::array<uint32_t, kCareerFontColours> colors = {};
+            script::Array* table = nullptr;
+            const bool coloured = font->fetch_list(kColorTabKey, &table, 0) && table != nullptr;
+            render::read_color_table(font, colors.data());
+            render::load_font(file, static_cast<int>(glyph_gap), static_cast<int>(blank_gap),
+                              coloured ? colors.data() : nullptr, false);
             render::set_font_alias(name, name_hash(file));
             ++count;
         }
