@@ -65,6 +65,8 @@ public:
     // skater) - with its animation (and with `load_fam` its .fam) unless `no_anim`. Not while suspended or for a
     // stream that doesn't exist.
     void play_stream(uint32_t stream, bool no_anim, uint32_t object_id, bool load_fam);
+    // NOT ORIGINAL (round T1NJGOALS) - [debug] jump_log: what became of a voice line.
+    void voice_note(uint32_t stream, const char* what) const;
     // 0x0055F960 / 0x0055FA60: the goal's start (cam_anim_index, speaker_name, last_anim, speaker_obj_id) / win
     // (_success) stream - not while suspended (nor with no_stream).
     void play_opening_voice_line(script::Struct* params);

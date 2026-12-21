@@ -18,6 +18,7 @@
 #include "engine/objects/anim_blender.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/jump_log.h"
 #include "engine/audio/music_api.h"
 #include "engine/audio/stream_commands.h"
 #include "engine/script/cscript.h"
@@ -434,10 +435,22 @@ void ObjectiveNpc::load_anim_bank(uint32_t stream, uint32_t anim_set)
     assets->set_unknown18(previous);
 }
 
+// NOT ORIGINAL (round T1NJGOALS) - [debug] jump_log: what became of a goal's voice line (a muted test game can't be
+// listened to): "jump-log: f=<frame> goal voice <goal>: <stream> <what>".
+void ObjectiveNpc::voice_note(uint32_t stream, const char* what) const
+{
+    if (!objects::jump_log::on()) {
+        return;
+    }
+    objects::jump_log::line(text::format("goal voice %s: %s %s", objects::jump_log::name_of(objective_key_).c_str(),
+                                         stream != 0U ? objects::jump_log::name_of(stream).c_str() : "-", what));
+}
+
 // 0x0055F7A0
 void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id, bool load_fam)
 {
     if (suspended_ || !audio::stream_exists(stream)) {
+        voice_note(stream, suspended_ ? "not played: the goal's ped is suspended" : "not played: no such stream");
         return;
     }
     script::Struct* params = get_goal_params(objective_key_);
@@ -447,8 +460,10 @@ void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id
     }
     objects::GameEntity* object = object_named(id);
     if (!object) {
+        voice_note(stream, "not played: no speaker object");
         return;
     }
+    voice_note(stream, "played");
     const script::StructPtr play_params = script::make_struct();
     play_params->put_name_key(checksums::Name{kStreamChecksum}, stream);
     if (!no_anim) {
@@ -475,6 +490,7 @@ void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id
 void ObjectiveNpc::play_opening_voice_line(script::Struct* params)
 {
     if (suspended_ || get_goal_params(objective_key_)->has_bare_flag(kNoStream)) {
+        voice_note(0, suspended_ ? "opening line not played: the goal's ped is suspended" : "opening line not played: no_stream");
         return;
     }
     int index = -1;
@@ -486,6 +502,7 @@ void ObjectiveNpc::play_opening_voice_line(script::Struct* params)
     uint32_t stream = last_anim ? 1U : 0U;
     const bool lip = get_voice_clip_key(&stream, index, false, speaker, last_anim);
     if (stream == 0U) {
+        voice_note(0, "no stream of the goal's names (opening line)");
         return;
     }
     cut_voice_line();
