@@ -154,6 +154,12 @@ void set_user_soundtrack_volume(float volume);
 void use_soundtrack(uint32_t name, script::Array* tracks);
 // The soundtrack on (use_soundtrack's name), 0 while it's the game's.
 uint32_t soundtrack_in_use();
+// (round CAREERPLAYLIST) The soundtrack's own masks of tracks switched off (the player's playlist choices - what
+// ChangeTrackState, the playlist menu and its genre toggles set), read / written while a soundtrack is on; false (nothing
+// read or written) while the game's is. The career's file keeps them (game/skate/ported_career.cpp): each source game
+// saved its playlist's off flags in its own save (THPS3 one 32-bit mask, THPS4 64 tracks, THUG1 THUG2's 128).
+bool get_soundtrack_tracks_off(uint64_t* low, uint64_t* high);
+bool set_soundtrack_tracks_off(uint64_t low, uint64_t high);
 
 // The playlists and the music track (the script commands of the same names call these). Each does nothing
 // (returns 0 / false) while the music is off: no sound, the null sound platform (0x007CEFA8 == 2), or the music

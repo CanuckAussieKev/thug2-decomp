@@ -114,6 +114,12 @@ const uint32_t kExtrasKey = name_hash("extras");
 const uint32_t kLevelGapsKey = name_hash("level_gaps");
 const uint32_t kLevelRecordsKey = name_hash("level_records");
 const uint32_t kCashEarnedKey = name_hash("cash_earned");
+// (round CAREERPLAYLIST) the player's playlist choices in the career's soundtrack, `playlist` in extras: the four words
+// of the soundtrack's masks of tracks switched off (a source game saved its playlist's off flags in its own save - THPS3 one
+// mask, THPS4 two words, THUG1 four as THUG2); a file without it plays every song on
+const uint32_t kPlaylistKey = name_hash("playlist");
+const std::array<uint32_t, 4> kPlaylistWords = {name_hash("off_1"), name_hash("off_2"), name_hash("off_3"),
+                                                name_hash("off_4")};
 // (a goal's saved state - Objective::capture_save_block: beaten; a competition's - ContestObjective's: its medals and
 // the best place as its record)
 const uint32_t kHasBeaten = name_hash("hasBeaten");
@@ -397,6 +403,23 @@ void use_career_soundtrack(uint32_t career)
         return;
     }
     audio::use_soundtrack(career, music);
+    // (round CAREERPLAYLIST) the player's choices of the last session: the tracks it switched off
+    if (audio::soundtrack_in_use() == career) {
+        script::Struct* words = nullptr;
+        if (state().extras->read_sub_struct(kPlaylistKey, &words, 0) && words != nullptr) {
+            std::array<uint32_t, 4> got{};
+            for (size_t i = 0; i < got.size(); ++i) {
+                int value = 0;
+                words->fetch_int_value(kPlaylistWords[i], &value, 0);
+                got[i] = static_cast<uint32_t>(value);
+            }
+            const uint64_t low = (static_cast<uint64_t>(got[0]) << 32) | got[1];
+            const uint64_t high = (static_cast<uint64_t>(got[2]) << 32) | got[3];
+            audio::set_soundtrack_tracks_off(low, high);
+            get_log("ported career %08x: its playlist as the player left it (tracks off %016llx %016llx)", career,
+                    static_cast<unsigned long long>(low), static_cast<unsigned long long>(high));
+        }
+    }
     // (round T1MUSIC) a song's `locked_by`: the career flag its source game's song loader waited for - off until the
     // flag is set (THUG1's LoadPermSongs: its KISS songs until KISS_SONGS_UNLOCKED; its level scripts that set the flag
     // switch them on, ChangeTrackState by their places). A song already on stays as the player left it.
@@ -797,6 +820,23 @@ void note_level_gaps()
     noted->put_sub_struct(kFound, found.get());
 }
 
+// (round CAREERPLAYLIST) The soundtrack's tracks switched off noted in the career's extras for its file - only while the
+// career's soundtrack is the one playing (no soundtrack, or the music off: what the file holds stays).
+void note_playlist()
+{
+    uint64_t low = 0;
+    uint64_t high = 0;
+    if (audio::soundtrack_in_use() != state().career || !audio::get_soundtrack_tracks_off(&low, &high)) {
+        return;
+    }
+    const script::StructPtr words = script::make_struct();
+    words->put_int(checksums::Name{kPlaylistWords[0]}, static_cast<int>(static_cast<uint32_t>(low >> 32)));
+    words->put_int(checksums::Name{kPlaylistWords[1]}, static_cast<int>(static_cast<uint32_t>(low)));
+    words->put_int(checksums::Name{kPlaylistWords[2]}, static_cast<int>(static_cast<uint32_t>(high >> 32)));
+    words->put_int(checksums::Name{kPlaylistWords[3]}, static_cast<int>(static_cast<uint32_t>(high)));
+    state().extras->put_sub_struct(kPlaylistKey, words.get());
+}
+
 // The active career's progress written to its file.
 bool write_file()
 {
@@ -857,6 +897,7 @@ bool write_file()
     file->put_int(checksums::Name{kPointsToAllKey}, s.points_to_all_given);
     file->put_sub_struct(kMarksKey, s.marks.get());
     note_level_gaps();
+    note_playlist();
     file->put_sub_struct(kExtrasKey, s.extras.get());
     // (round T1STORY) the sponsor, the team and the story
     file->put_name_key(checksums::Name{kSponsorKey}, now.sponsor);
