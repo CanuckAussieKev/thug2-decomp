@@ -44,7 +44,13 @@ import { NAMED_MEMBERS, TABLE_MEMBERS } from "thug2-level-converter-core/level_p
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { engineNames } from "./career_audit.ts";
 import { engineStarted } from "./engine_started_scripts.ts";
-import { readSource, readThug2, stagedScripts } from "./pipeline/menu_level/career_resolution.ts";
+import {
+    careerGame,
+    readSource,
+    readThug2,
+    sourceWeights,
+    stagedScripts,
+} from "./pipeline/menu_level/career_resolution.ts";
 import {
     checksum,
     isName,
@@ -1341,7 +1347,7 @@ export function scan(game: string, careers: readonly string[] = [], checks: read
         if (checks.includes("chapters")) out.push(...checkChapters(c));
         if (checks.includes("hooks")) {
             const folder = stagedScripts(game, id);
-            const source = folder === null ? null : readSource(folder);
+            const source = folder === null ? null : readSource(folder, sourceWeights(careerGame(game, id)));
             const alike = (n: number): boolean =>
                 source?.scripts.has(n) === true && source.scripts.get(n) === thug2.scripts.get(n);
             out.push(...checkHooks(c, hooks, alike));
