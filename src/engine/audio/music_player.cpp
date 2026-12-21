@@ -914,6 +914,28 @@ void use_soundtrack(uint32_t name, script::Array* tracks)
 
 uint32_t soundtrack_in_use() { return soundtrack_swap().name; }
 
+// NOT ORIGINAL (round CAREERPLAYLIST)
+bool get_soundtrack_tracks_off(uint64_t* low, uint64_t* high)
+{
+    if (soundtrack_swap().name == 0U) {
+        return false;
+    }
+    *low = core::at(core::at(get_playlists(), 0).off, 0);
+    *high = core::at(core::at(get_playlists(), 0).off, 1);
+    return true;
+}
+
+// NOT ORIGINAL (round CAREERPLAYLIST)
+bool set_soundtrack_tracks_off(uint64_t low, uint64_t high)
+{
+    if (soundtrack_swap().name == 0U) {
+        return false;
+    }
+    core::at(core::at(get_playlists(), 0).off, 0) = low;
+    core::at(core::at(get_playlists(), 0).off, 1) = high;
+    return true;
+}
+
 // 0x004504E0
 void set_user_soundtrack_volume(float volume)
 {
