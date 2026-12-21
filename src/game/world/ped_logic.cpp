@@ -471,7 +471,50 @@ bool PedestrianBrainModule::ped_set_logic_state(script::Struct* params, script::
     if (params) {
         params->read_sub_struct(kStateParams, &state_params, 0);
     }
-    return change_phase(state, table, state_params);
+    if (change_phase(state, table, state_params)) {
+        return true;
+    }
+    // NOT ORIGINAL (round T1NJWALK) - a ped THUG2's ped AI didn't set up (no ped_init tag: THUG2's Ped_SetDefaults sets
+    // it, THUG1's doesn't) asking for a state by name alone, as THUG1's ped scripts do (a ported career runs them:
+    // sk4_PedScripts' `Ped_SetLogicState generic`, sk4_PedTalking's `none`...). THUG2's original finds no table entry
+    // and changes nothing, so the ped never moves: its walk cycles in place, facing its node's heading.
+    int ped_init = 0;
+    entity()->read_int_tag(kPedInit, &ped_init);
+    if (ped_init == 0 && table == 0U) {
+        set_source_logic_state(state);
+        return true;
+    }
+    return false;
+}
+
+// NOT ORIGINAL (round T1NJWALK) - THUG1's logic states (THUG1's exe: Ped_SetLogicState, 0x00444893 in its member
+// function 0x00444650, only stores the name; its update 0x00442240 runs by it): the state is the name, no script is
+// started or replaced, and the move update each frame is the one the name selects - generic: the walk along the path
+// (0x00445280, as THUG2's generic_move_update, both gated by the path's moving flag, which Ped_InitPath sets);
+// generic_skater: the skating ped's (0x004452E0, as skater_move_update); lip_trick: the lip trick's (0x00441E50, as
+// lip_trick_update); any other name (generic_standing, none, avoid, fall, shot, pass_ped...): no update - the scripts
+// move the ped.
+void PedestrianBrainModule::set_source_logic_state(uint32_t state)
+{
+    constexpr uint32_t kSourceGeneric = 0x69B05E2C;       // generic
+    constexpr uint32_t kSourceGenericSkater = 0xA85AF587; // generic_skater
+    constexpr uint32_t kSourceLipTrick = 0x6367167B;      // lip_trick
+    constexpr uint32_t kLipTrickUpdate = 0xC51B9B62;      // lip_trick_update
+    cur_phase_ = state;
+    switch (state) {
+    case kSourceGeneric:
+        update_type_ = kGenericMoveUpdate;
+        break;
+    case kSourceGenericSkater:
+        update_type_ = kSkaterMoveUpdate;
+        break;
+    case kSourceLipTrick:
+        update_type_ = kLipTrickUpdate;
+        break;
+    default:
+        update_type_ = checksums::hash_from_text("NULL"); // (no update, as before any state was set)
+        break;
+    }
 }
 
 // 0x004EDD80

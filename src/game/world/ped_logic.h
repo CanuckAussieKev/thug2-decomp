@@ -119,6 +119,7 @@ public:
     // script switched to script_ped_state with `params`, the aux script killed, ped_initialize_movement run. False if
     // the object hasn't its ped_init tag or the state isn't found.
     bool change_phase(uint32_t state, uint32_t table, script::Struct* params);
+    void set_source_logic_state(uint32_t state); // NOT ORIGINAL - THUG1's Ped_SetLogicState (round T1NJWALK)
     // 0x004ED460: ped_initialize_movement run on the object; moving if the update type is the generic or the skater
     // move update.
     void initialize_movement();
