@@ -92,7 +92,10 @@ bool is_switched_on()
 
 bool cfunc_cd(script::Struct* /*params*/, script::Context context)
 {
-    return !is_switched_on() || is_startup_script(context); // (the original: true - 0x005B9760)
+    // (round T1PAUSE: debug mode is one of our tools - in a career mode the scripts see the disc build, as every career's
+    // own retail game: no developers' items in its menus, whichever game's scripts build them - tool_gate.h)
+    return !is_switched_on() || is_startup_script(context) ||
+           !tool_gate::tools_allowed(); // (the original: true - 0x005B9760)
 }
 
 bool cfunc_not_cd(script::Struct* /*params*/, script::Context context)
