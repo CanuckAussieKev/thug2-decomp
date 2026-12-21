@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <gsl/pointers>
 #include <array>
+#include <string>
 
 #include "engine/assets/resource_entry.h"
 #include "engine/assets/resource_registry.h"
@@ -14,6 +15,7 @@
 #include "engine/objects/anim_blender.h"
 #include "engine/audio/music_api.h"
 #include "engine/audio/stream_commands.h"
+#include "engine/audio/stream.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -23,11 +25,9 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "base/core/down_cast.h"
-#include "base/core/format.h"
 
 namespace objects {
 namespace {
-constexpr std::size_t kFileNameBytes = 32;
 constexpr uint32_t kObjPlayFam = 0xE5894C80; // Obj_PlayFam
 constexpr uint32_t kFAM = 0x0301D67C; // FAM
 constexpr uint32_t kObjStopLastFam = 0x48AC2139; // Obj_StopLastFam (letter case unknown)
@@ -109,15 +109,15 @@ void FamComponent::unload_fam()
 void FamComponent::load_anim_bank(uint32_t name, uint32_t anim_set)
 {
     unload_fam();
-    std::array<char, kFileNameBytes> file_name{};
-    text::format_to(file_name, "fam\\%08x.fam",
-                    name); // (the original: the game's sprintf, 0x006234FE)
-    debug::printf("loading %s\n", file_name.data());
+    // "fam\%08x.fam" (the original: the game's sprintf, 0x006234FE) - NOT ORIGINAL (round T1VOICE): the fam that goes
+    // with the stream as it plays now - a ported game's stream's from its own pack (audio::stream_fam_file)
+    const std::string file_name = audio::stream_fam_file(name);
+    debug::printf("loading %s\n", file_name.c_str());
     assets::ResourceRegistry* assets = asset_manager();
     const int saved = assets->unknown18();
-    if (assets->load_anim(file_name.data(), name, anim_set, false, false)) {
+    if (assets->load_anim(file_name.c_str(), name, anim_set, false, false)) {
         debug::printf("loaded\n");
-        fam_ = checksums::hash_from_text(file_name.data());
+        fam_ = checksums::hash_from_text(file_name.c_str());
     }
     assets->set_unknown18(saved);
 }

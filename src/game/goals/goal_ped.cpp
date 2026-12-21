@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <array>
+#include <string>
 
 #include "engine/assets/resource_entry.h"
 #include "engine/assets/resource_registry.h"
@@ -21,6 +22,7 @@
 #include "engine/objects/jump_log.h"
 #include "engine/audio/music_api.h"
 #include "engine/audio/stream_commands.h"
+#include "engine/audio/stream.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/profile_manager.h"
@@ -39,7 +41,6 @@ namespace {
 constexpr size_t kLineNameSize = 0x100;       // the pro voice line names built while choosing
 constexpr size_t kVoiceNameSize = 0x80;
 constexpr size_t kLongVoiceNameSize = 0x200;
-constexpr size_t kAnimBankPathSize = 0x20;
 constexpr int kLineCandidateCount = 8;        // the line name variants tried: base, difficulty, suffix, camera...
 constexpr int kProVoiceLineCount = 10;        // the count play_pro_voice_line is given
 constexpr int kFarLineCount = 5;              // the numbered "far" lines a pro has
@@ -425,12 +426,16 @@ void ObjectiveNpc::conceal(bool hide) const
 void ObjectiveNpc::load_anim_bank(uint32_t stream, uint32_t anim_set)
 {
     unload_anim_bank();
-    std::array<char, kAnimBankPathSize> path{};
-    text::format_to(path, "fam\\%08x.fam", stream); // "fam\%08x.fam"
+    // "fam\%08x.fam" - NOT ORIGINAL (round T1VOICE): the fam that goes with the stream as it plays now - a ported
+    // game's stream's from its own pack (audio::stream_fam_file)
+    const std::string path = audio::stream_fam_file(stream);
     assets::ResourceRegistry* assets = assets::asset_manager();
     const int previous = assets->unknown18();
-    if (assets->load_anim(path.data(), stream, anim_set, false, false)) {
-        fam_ = checksums::hash_from_text(path.data());
+    if (assets->load_anim(path.c_str(), stream, anim_set, false, false)) {
+        fam_ = checksums::hash_from_text(path.c_str());
+        voice_note(stream, text::format("lip sync %s loaded", path.c_str()).c_str());
+    } else {
+        voice_note(stream, text::format("lip sync %s not loaded (none, or loaded already)", path.c_str()).c_str());
     }
     assets->set_unknown18(previous);
 }
@@ -463,7 +468,7 @@ void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id
         voice_note(stream, "not played: no speaker object");
         return;
     }
-    voice_note(stream, "played");
+    voice_note(stream, text::format("played (from %s streams)", audio::stream_source(stream)).c_str());
     const script::StructPtr play_params = script::make_struct();
     play_params->put_name_key(checksums::Name{kStreamChecksum}, stream);
     if (!no_anim) {
@@ -479,6 +484,7 @@ void ObjectiveNpc::play_stream(uint32_t stream, bool no_anim, uint32_t object_id
         if (assets::asset_manager()->get_asset_data(anim_set + stream, 0)) {
             play_params->put_name_key(checksums::Name{0U}, kPlayAnim);
             anim_object_ = id;
+            voice_note(stream, "lip sync plays (play_anim)");
         }
     }
     script::Script* script =

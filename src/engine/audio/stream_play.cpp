@@ -22,6 +22,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/file/data_overlay.h"
 #include "engine/file/file_load.h"
+#include "engine/objects/jump_log.h"
 
 namespace audio {
 
@@ -304,6 +305,13 @@ bool load_stream(uint32_t checksum, int slot_index, const StreamGain* volume, in
     const uint32_t size = core::at(wad_entry_run(), entry).size;
     // NOT ORIGINAL - a ported game's stream from its pack's wad (stream_pack_wad), the rest from the game's pcm.wad
     const char* pack_wad = stream_pack_wad(core::at(wad_entry_run(), entry).pack);
+    // NOT ORIGINAL (round T1VOICE) - [debug] jump_log: a name more than one index has (the game's and packs' - stream.h
+    // prefer_stream_packs), and which one plays
+    if (objects::jump_log::on() && stream_entries(checksum) > 1) {
+        objects::jump_log::line(text::format("stream %s: %u recordings of the name, %s plays",
+                                             objects::jump_log::name_of(checksum).c_str(), stream_entries(checksum),
+                                             stream_source(checksum)));
+    }
     if (stream_status(slot_index) != 1) {
         return false;
     }
