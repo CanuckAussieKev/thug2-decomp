@@ -47,7 +47,9 @@ class Struct;
 namespace sys::debug_mode {
 
 bool is_switched_on();
-// CD: false in debug mode (but for the start-up scripts), else true (the original's stub).
+// CD: false in debug mode (but for the start-up scripts and in a career mode - a career has no tools, sys/tool_gate.h:
+// its scripts, THUG2's or a ported career's own pause menu gated on `if ! CD`, see the disc build), else true (the
+// original's stub).
 bool cfunc_cd(script::Struct* params, script::Context context);
 // NotCD: CD's opposite (the original: false).
 bool cfunc_not_cd(script::Struct* params, script::Context context);

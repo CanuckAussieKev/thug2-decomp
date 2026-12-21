@@ -14,6 +14,8 @@ class Struct;
 //     addLevelEditor: one `if Tools_Allowed` block holding DEMOS / STOP RECORDING, PHOTO MODE, RIDE BMX and DEBUG
 //     OPTIONS - the last even with [features] debug_mode=1), mid-run and at a run's end (classic's end of run is the
 //     same menu);
+//   - debug mode's answer to the scripts (sys/debug_mode.h): CD true / NotCD false in a career mode, so a career's own
+//     scripts (THUG1's pause menu gates GOTO RESTART / DEBUG MENU / TEST MENU on `if ! CD`) build their disc build's menus;
 //   - the tools' keys: F6 demos (devtools/demo.h), F2 photo mode (devtools/photo_mode.h), F8 the restart tester
 //     (devtools/restart_tester.h), the debug viewer's F9 free camera / F10 / F11 / F12 / Home and the controller's Select
 //     combos (sys/debug_mode.h, sys/model_viewer.h), the console's ` key (devtools/console.h) - each asks key_allowed;
