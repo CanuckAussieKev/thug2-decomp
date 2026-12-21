@@ -397,6 +397,27 @@ void use_career_soundtrack(uint32_t career)
         return;
     }
     audio::use_soundtrack(career, music);
+    // (round T1MUSIC) a song's `locked_by`: the career flag its source game's song loader waited for - off until the
+    // flag is set (THUG1's LoadPermSongs: its KISS songs until KISS_SONGS_UNLOCKED; its level scripts that set the flag
+    // switch them on, ChangeTrackState by their places). A song already on stays as the player left it.
+    static const uint32_t kLockedBy = name_hash("locked_by");
+    if (audio::soundtrack_in_use() != career) {
+        return;
+    }
+    for (uint32_t i = 0; i < music->extent(); ++i) {
+        script::Struct* song = music->struct_at(i);
+        uint32_t flag = 0;
+        if (song == nullptr || !song->read_hash_value(kLockedBy, &flag, 0) || flag == 0U) {
+            continue;
+        }
+        int value = 0;
+        if (state().flags->fetch_int_value(flag, &value, 0) && value != 0) {
+            continue;
+        }
+        audio::change_track_state(static_cast<int>(i), true, 0);
+        get_log("ported career %08x: music track %u off until the career's flag %s", career, i,
+                script::find_checksum_name_or_unknown(flag));
+    }
 }
 
 // A new career's stats (its entry's `stats`: the source game's starting stats and stat points) into `out`; false
