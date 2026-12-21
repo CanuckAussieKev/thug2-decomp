@@ -70,7 +70,7 @@ constexpr uint32_t kAsset = 0x354BA8E9; // (an asset by checksum; its name isn't
 constexpr uint32_t kSkeletonName = 0x09794932;
 constexpr uint32_t kAllowReplaceTex = 0x6C37FDC7;
 constexpr uint32_t kNoModel = 0x806FFF30; // (a model name meaning none)
-constexpr uint32_t kDefaultBuildScript = 0x91C1EC93;
+constexpr uint32_t kDefaultBuildScript = 0x91C1EC93; // create_model_from_appearance
 constexpr uint32_t kBoneVolumesOn = 0x74FF5CB4; // (a script global integer: bone volumes made for models)
 constexpr uint32_t kBoneVolumeHeap = 0xA432DC41;
 

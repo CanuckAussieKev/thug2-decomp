@@ -37,6 +37,18 @@ export const RUNNERS = [
     "hook_script",
     "panel_script",
 ];
+// (round T1CASBODY) The functions that hand a script on as another argument (its index): a model's build script - the
+// script ModelAssembler::get_build runs on itself to make a model from an appearance (create_model_from_appearance, the
+// default; preload_ / color_ / scale_ / hide_model_from_appearance, set_uv_from_appearance,
+// replace_cutscene_skater_from_appearance) - given to get_build, MeshInstanceModule::set_up_mesh_from_profile /
+// rebuild_from_profile and the appearance commands' refresh_skater. Left out, a career's closure never reached the
+// skater's build script: the source game's (THUG1's casutils) wasn't brought, and THUG2's ran on its parts.
+export const ARGUMENT_RUNNERS: Readonly<Record<string, number>> = {
+    get_build: 3,
+    set_up_mesh_from_profile: 3,
+    rebuild_from_profile: 1,
+    refresh_skater: 1,
+};
 
 export interface Started {
     name: string; // the name (a checksum no comment names: #xxxxxxxx)
@@ -81,10 +93,13 @@ export function constantsOf(text: string): Map<string, Value> {
     return out;
 }
 
-// A call's first argument (the text up to its first top-level comma or the call's close).
-function firstArgument(text: string, open: number): string {
+// A call's argument `index` (0: the first - the text up to its first top-level comma or the call's close; "" when the
+// call has fewer).
+export function nthArgument(text: string, open: number, index = 0): string {
     let depth = 0;
     let quoted = false;
+    let start = open;
+    let n = 0;
     for (let i = open; i < text.length; i++) {
         const c = text[i]!;
         if (quoted) {
@@ -95,9 +110,13 @@ function firstArgument(text: string, open: number): string {
         if (c === '"') quoted = true;
         else if (c === "(" || c === "{" || c === "[") depth++;
         else if (c === ")" || c === "}" || c === "]") {
-            if (depth === 0) return text.slice(open, i);
+            if (depth === 0) return n === index ? text.slice(start, i) : "";
             depth--;
-        } else if (c === "," && depth === 0) return text.slice(open, i);
+        } else if (c === "," && depth === 0) {
+            if (n === index) return text.slice(start, i);
+            n++;
+            start = i + 1;
+        }
     }
     return "";
 }
@@ -108,7 +127,11 @@ export function resolve(
     local: ReadonlyMap<string, Value>,
     shared: ReadonlyMap<string, Value | null>,
 ): Value[] {
-    const t = arg.trim().replace(/^\((.*)\)$/s, "$1");
+    const t = arg
+        .trim()
+        .replace(/^\((.*)\)$/s, "$1")
+        // (a constant wrapped as a name: checksums::Name{kX})
+        .replace(/^(?:[a-z_]+::)*Name\s*\{\s*(k[A-Za-z0-9_]+)\s*\}$/, "$1");
     const hook = /^(?:[a-z_]+::)*hook_script\(\s*"([A-Za-z0-9_]+)"/.exec(t);
     if (hook) return [{ name: hook[1]!, hash: checksum(hook[1]!) }];
     const q = splitTernary(t);
@@ -169,7 +192,10 @@ export function engineStarted(src = path.join(ROOT, "src")): Started[] {
             else if (had !== null && had.name === null && v.name !== null) shared.set(k, v);
         }
     const byHash = new Map<number, { name: string | null; sites: Set<string>; lines: Set<string>; hook: boolean }>();
-    const call = new RegExp(`(?<![A-Za-z0-9_])(${RUNNERS.join("|")})\\s*\\(`, "g");
+    const call = new RegExp(
+        `(?<![A-Za-z0-9_])(${[...RUNNERS, ...Object.keys(ARGUMENT_RUNNERS)].join("|")})\\s*\\(`,
+        "g",
+    );
     for (const [f, text] of texts) {
         const local = constantsOf(text);
         const rel = path.relative(src, f).split(path.sep).join("/");
@@ -178,7 +204,7 @@ export function engineStarted(src = path.join(ROOT, "src")): Started[] {
             // (a declaration or definition of the runner itself: its first argument is a parameter)
             const before = text.slice(text.lastIndexOf("\n", at) + 1, at);
             if (/^\s*(?:\/\/|\*)/.test(before)) continue;
-            const arg = firstArgument(text, at + m[0].length);
+            const arg = nthArgument(text, at + m[0].length, ARGUMENT_RUNNERS[m[1]!] ?? 0);
             const hook =
                 m[1] === "hook_script" || m[1] === "panel_script" || /^\s*(?:[a-z_]+::)*hook_script\(/.test(arg);
             for (const v of resolve(arg, local, shared)) {
