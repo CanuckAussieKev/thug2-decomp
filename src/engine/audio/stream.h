@@ -332,6 +332,13 @@ bool stream_preload_done(int slot);
 // 0x004532C0: pause (or resume) the music (`which` 1; the state is kept for music started later) or the three
 // streams.
 void pause_streams(bool pause, int which);
+// NOT ORIGINAL - (round CUTCOVER) the music and the three streams held with the simulation while a level's first frames
+// are covered (engine/gfx/level_cover.h holds_simulation): what plays is the simulation's - a cutscene's music is kept
+// in step with its clock (sync_music_to_time) - so it waits too, and starts where the original's hide left it when the
+// level (or the cutscene) is shown. Only what plays unpaused at the hold is frozen, and only that is let go (a script's
+// pause stays the script's; a slot whose stream changed meanwhile is left alone). Not a pause the scripts can see
+// (the slots' paused flags are not touched).
+void hold_streams(bool hold);
 
 // 0x00453940: free the music and streams that finished, failed or were asked to stop. 0.
 int update_streams();

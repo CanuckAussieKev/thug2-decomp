@@ -210,6 +210,20 @@ void screen_shown(bool kept, bool blank, bool dialog)
 {
     Cover& own = cover();
     level_cover::note_loading_screen(); // (round HAZE: a load begun - automation's `waitfor level`)
+    // (round CUTCOVER) A frame kept while the load's picture is what the screen shows - up, or over the level's first
+    // frames until they are ready - keeps that picture: the frame kept IS the loading picture. A cutscene started by the
+    // level's load (its read keeps the frame before the level's HideLoadingScreen) is so: the load's cover goes on, the
+    // hide covers the cutscene's first frames like the level's, the simulation - the cutscene's clock - held until one is
+    // ready, and the board wipe onto the level stays the load's. Before, the frame kept ended the load's picture: the hide
+    // covered nothing, nothing opened the wipe (over the window until its own time-out), the cutscene ran on under it.
+    if (kept && !dialog && (own.shown || own.covering)) {
+        own.shown = true;
+        own.covering = false;
+        own.reveal = Reveal::kNotReady;
+        own.opacity = 1.0F;
+        level_cover::set_covered(false); // (until the hide: the load's own frames run as they did)
+        return;
+    }
     own.covering = false; // (a new loading screen: the last level's first frames are over)
     own.shown = !kept && !dialog;
     own.blank = blank;
