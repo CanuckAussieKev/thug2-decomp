@@ -78,6 +78,9 @@ void load_font(const char* name, int glyph_gap, int blank_gap, uint32_t* colors,
 
 // LoadFont <name> [buttons_font] [char_spacing = n] [space_spacing = n] [color_tab = [[r g b a] ...]]
 bool cfunc_load_font(script::Struct* params, script::Context context);
+// NOT ORIGINAL (round T1FONTS): cfunc_load_font's `color_tab` read out of a structure (16 entries of `colors`; those the
+// structure doesn't give are left as they are).
+void read_color_table(script::Struct* params, uint32_t* colors);
 
 // The name of the button-glyph font and of the meta button map script array, as PartyMod's GlyphStyle
 // setting picks them (1 PS2, 2 GameCube, otherwise the original Xbox ones).
