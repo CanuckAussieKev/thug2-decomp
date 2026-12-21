@@ -10,6 +10,7 @@
 #include <memory>
 #include <new>
 #include <span>
+#include <string>
 #include <array>
 
 #include "base/core/checksums.h"
@@ -24,6 +25,7 @@
 #include "engine/ui/screen_element_manager.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
+#include "engine/objects/jump_log.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
 #include "engine/script/param_struct.h"
@@ -661,7 +663,17 @@ bool EventWaitBoard::launch_event(uint32_t type, uint32_t target, uint32_t sourc
     if (!broadcast) {
         send_to_target(event);
     } else if (auto* list = static_cast<ScriptList*>(listeners_->fetch_entry(type, true))) {
+        // NOT ORIGINAL (round T1NJGOALS) - [debug] jump_log: a broadcast and the scripts listening for it.
+        if (jump_log::on()) {
+            std::string to;
+            for (const ScriptNode* node = list->following(); !node->is_head(); node = node->following()) {
+                to += " " + jump_log::name_of(node->payload()->script_title());
+            }
+            jump_log::line("event " + jump_log::name_of(type) + " broadcast from " + jump_log::name_of(source) + " to" + to);
+        }
         broadcast_event(list, event, radius);
+    } else if (jump_log::on()) {
+        jump_log::line("event " + jump_log::name_of(type) + " broadcast from " + jump_log::name_of(source) + " - no script listens");
     }
 
     // The first WaitForEvent waiter for this type whose object is the target (or that has no object, or the
