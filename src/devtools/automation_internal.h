@@ -100,6 +100,11 @@ struct Runner {
         int frames = 0;
     };
     std::vector<Hold> holds_;
+    // (round T1GAP5) `stick`: the left stick held at (x, y) - port 0's control bytes 6 / 7, 0..255, 128 the middle -
+    // for `stick_frames_` more frames while later commands run (a walking skater moves only by the stick)
+    uint8_t stick_x_ = 128;
+    uint8_t stick_y_ = 128;
+    int stick_frames_ = 0;
     // the status
     std::string last, result = "ok";
     int errors = 0, refusals = 0;

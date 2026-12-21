@@ -29,6 +29,7 @@
 #include "engine/ext/extension.h"
 #include "engine/ui/screen_element_manager.h"
 #include "engine/ui/menu_reading.h"
+#include "engine/pad_input/device.h"
 #include "game/front_end/menu_pad_event.h"
 #include "game/front_end/start_level.h"
 #include "engine/gfx/loading_bar_cfuncs.h"
@@ -1022,12 +1023,15 @@ void tick_frame(modules::FrontEnd* front_end)
         --hold.frames;
     }
     std::erase_if(runner.holds_, [](const Runner::Hold& hold) { return hold.frames <= 0; });
+    if (runner.stick_frames_ > 0) {
+        --runner.stick_frames_;
+    }
     poll_file(runner);
     // (round B17FIX) The game's input moves a menu once a frame: a command that gave the game input - a choose, a
     // focus, a press or hold - ends the frame's commands; the next starts once the game has run a frame with it. Two
     // chooses of END RUN in one frame, which no pad can do, queued two end-of-run sequences: the second's cameras ran on
     // after the quit's level change had reset the screen elements (GoalManager_GetGoalParams on no goal - a crash).
-    const auto gives_input = [](Op op) { return op == Op::kChoose || op == Op::kFocus || op == Op::kPress || op == Op::kHold; };
+    const auto gives_input = [](Op op) { return op == Op::kChoose || op == Op::kFocus || op == Op::kPress || op == Op::kHold || op == Op::kStick; };
     bool input_given = runner.active && gives_input(runner.command.op);
     if (runner.active) {
         continue_command(runner, front_end);
@@ -1111,6 +1115,10 @@ void add_pad_buttons(int port, std::span<uint8_t> data)
     add(get_state().held);
     for (const Runner::Hold& hold : get_state().holds_) {
         add(hold.button);
+    }
+    if (get_state().stick_frames_ > 0) { // (round T1GAP5: `stick`)
+        ::core::at(data, sio::kControlLeftStickX) = get_state().stick_x_;
+        ::core::at(data, sio::kControlLeftStickY) = get_state().stick_y_;
     }
 }
 

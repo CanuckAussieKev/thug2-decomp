@@ -89,8 +89,15 @@ const char* meta_button_map_name();
 // already; otherwise the first font loaded reads it.
 void use_meta_button_map(const char* name);
 
-// 0x0048D760: the loaded font named by this checksum, or null.
+// 0x0048D760: the loaded font named by this checksum, or null. (round T1GAP5: through the font aliases - below)
 Typeface* get_font(uint32_t name);
+// NOT ORIGINAL (round T1GAP5) - the font aliases: while one is set, the font named `name` (a checksum) is drawn with the
+// loaded font `font` - a ported career's HUD in its own game's fonts under the names its scripts give (the career's
+// entry's `fonts`, game/skate/ported_career.cpp). An alias whose font isn't loaded is passed over (the name's own font).
+void set_font_alias(uint32_t name, uint32_t font);
+void clear_font_aliases();
+// NOT ORIGINAL (round T1GAP5) - the loaded font of the name itself, no alias (load_font's "already loaded").
+Typeface* loaded_font(uint32_t name);
 // 0x0048D6C0: the font `name` unloaded (0x004B4090) and taken out of the table (its slot's name kept).
 void unload_font(const char* name);
 // UnloadFont <name> (0x0048D7B0).

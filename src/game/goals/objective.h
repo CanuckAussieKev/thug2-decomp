@@ -251,7 +251,8 @@ public:
     // minigames answer it their own way - goal_minigame.h.)
     virtual bool has_time_limit();
     // 0x005545F0 (vtable +0x28): whether the HUD shows its clock (the time display's first such active goal): the
-    // 0xA302D7CD component.
+    // 0xA302D7CD component (show_goal_timer) - or (round T1GAP5) in a ported career whose game showed every timed goal's
+    // clock, a time limit (ported_career::goal_clock_shows_time_limit).
     virtual bool shows_clock();
     // NOT ORIGINAL (round T4MINI): whether, while active, it counts as a running goal to GoalManager_HasActiveGoals
     // (count_live_goals) and the ported career's goal offers - THPS4's minigames don't (goal_minigame.h).

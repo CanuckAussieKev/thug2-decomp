@@ -10,6 +10,7 @@
 #include "engine/render/coll_rect.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/jump_log.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/objects/game_hooks.h"
@@ -202,6 +203,10 @@ bool ActivationZoneModule::get_trigger_node(const std::array<int, 3>& events, ui
         return false;
     }
     if (game_hooks().node_left_out(node) != 0) {
+        if (jump_log::on()) {
+            jump_log::line("trigger " + jump_log::name_of(name) + " on " + jump_log::name_of(entity()->ident()) +
+                           ": its node is left out - nothing run");
+        }
         return false;
     }
     uint32_t& recorded = events_;
@@ -212,6 +217,10 @@ bool ActivationZoneModule::get_trigger_node(const std::array<int, 3>& events, ui
         }
     }
     Entity* object = entity();
+    if (jump_log::on()) { // (round T1GAP5: which trigger faces an object crossed - a goal waiting on a trigger)
+        jump_log::line("trigger " + jump_log::name_of(name) + " on " + jump_log::name_of(object->ident()) + ": runs " +
+                       jump_log::name_of(script));
+    }
     const bool permanent = node->has_bare_flag(kPermanent);
     const bool replicate_flag = node->has_bare_flag(kOnlineFlag);
     object->start_script_task(script, static_cast<int>(name), replicate_flag, permanent, params);

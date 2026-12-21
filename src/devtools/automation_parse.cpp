@@ -335,6 +335,29 @@ bool parse_hold(const CommandWords& words, OrderCode& command, std::string* erro
     return true;
 }
 
+// stick <x> <y> [frames] (round T1GAP5): the left stick pushed to (x, y), each -1..1 (x right, y forward)
+bool parse_stick(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    const size_t count = tokens.size();
+    command.op = Op::kStick;
+    command.frames = kDefaultPressFrames;
+    std::vector<std::string> axes;
+    if (count >= 3) {
+        axes = {::core::at(tokens, 0), ::core::at(tokens, 1), ::core::at(tokens, 2)};
+    }
+    if (count < 3 || count > 4 || !read_numbers(axes, 1, &command.numbers) ||
+        (count == 4 && !read_count(::core::at(tokens, 3), 1, kMaxHoldFrames, &command.frames))) {
+        return fail_with(error, "stick <x> <y> [frames]");
+    }
+    for (const float axis : command.numbers) {
+        if (axis < -1.0F || axis > 1.0F) {
+            return fail_with(error, "stick: x and y are -1..1");
+        }
+    }
+    return true;
+}
+
 bool parse_press(const CommandWords& words, OrderCode& command, std::string* error)
 {
     const std::vector<std::string>& tokens = *words.tokens;
@@ -710,6 +733,7 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "choose", .parse = parse_choose},
     {.keyword = "focus", .parse = parse_choose},
     {.keyword = "hold", .parse = parse_hold},
+    {.keyword = "stick", .parse = parse_stick},
     {.keyword = "press", .parse = parse_press},
     {.keyword = "score", .parse = parse_score},
     {.keyword = "goal", .parse = parse_goal},
