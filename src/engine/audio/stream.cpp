@@ -12,9 +12,11 @@
 #include <vector>
 #include <array>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 #include "engine/file/disk.h"
+#include "base/core/format.h"
 #include "engine/file/data_overlay.h"
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
@@ -277,9 +279,9 @@ OVERLAPPED* new_overlapped()
 namespace {
 
 // An index (pcm.dat's form) read from `index` - closed after - into `out`, its entries in a wad of `wad_bytes`
-// marked as wad `pack`'s; with `known`, a checksum already in `out` is left out (the game's / an earlier pack's wins).
-void read_stream_index(fs::DiskFile* index, uint64_t wad_bytes, uint32_t pack, std::vector<WadEntry>& out,
-                       bool known = false)
+// marked as wad `pack`'s. (Every entry is kept - a checksum the game's or an earlier pack's index has too as well:
+// find_wad_entry picks among them, round T1VOICE.)
+void read_stream_index(fs::DiskFile* index, uint64_t wad_bytes, uint32_t pack, std::vector<WadEntry>& out)
 {
     const uint32_t size = fs::disk().size(index);
     std::vector<uint8_t> contents(size == kSizeUnknown ? 0 : size);
@@ -298,16 +300,11 @@ void read_stream_index(fs::DiskFile* index, uint64_t wad_bytes, uint32_t pack, s
         reader = util::ByteReader(contents.data(), contents.size());
         reader.skip(4);
     }
-    const size_t before = out.size();
     for (uint32_t i = 0; i < count; ++i) {
         stream_index_format::Entry entry;
         stream_index_format::read_entry(reader, &entry);
         if (!stream_index_format::within(entry, wad_bytes)) {
             debug::printf("pcm.dat: stream %08x outside pcm.wad, dropped\n", entry.checksum);
-            continue;
-        }
-        if (known && std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(before),
-                                 [&](const WadEntry& e) { return e.checksum == entry.checksum; })) {
             continue;
         }
         out.push_back(WadEntry{.checksum = entry.checksum, .offset = entry.offset, .size = entry.size, .pack = pack});
@@ -319,6 +316,18 @@ std::vector<std::string>& pack_wads()
 {
     static core::NoDestroy<std::vector<std::string>> wads;
     return wads.get();
+}
+// NOT ORIGINAL (round T1VOICE) - the packs' folder names (as pack_wads; index 0 empty), and the packs looked up first
+// (prefer_stream_packs; empty: none).
+std::vector<std::string>& pack_folders()
+{
+    static core::NoDestroy<std::vector<std::string>> folders;
+    return folders.get();
+}
+std::vector<uint32_t>& preferred_packs()
+{
+    static core::NoDestroy<std::vector<uint32_t>> packs;
+    return packs.get();
 }
 
 // NOT ORIGINAL - every stream pack of the data overlay (<overlay>\streams\<folder>\pcm.dat + pcm.wad, folders in
@@ -339,6 +348,8 @@ public:
 void add_stream_packs(std::vector<WadEntry>& out)
 {
     pack_wads().assign(1, std::string());
+    pack_folders().assign(1, std::string());
+    preferred_packs().clear();
     if (!frontend::data_overlay::is_present()) {
         return;
     }
@@ -364,9 +375,21 @@ void add_stream_packs(std::vector<WadEntry>& out)
         }
         const auto pack = static_cast<uint32_t>(pack_wads().size());
         pack_wads().push_back(wad);
+        pack_folders().push_back(folder);
         const size_t before = out.size();
-        read_stream_index(index, wad_stat.size, pack, out, true);
-        get_log("stream pack %s: %u streams", wad.c_str(), static_cast<uint32_t>(out.size() - before));
+        read_stream_index(index, wad_stat.size, pack, out);
+        // (how many of its names the game's own index or an earlier pack has too: those play the earlier one unless
+        // this pack is preferred - prefer_stream_packs)
+        std::unordered_set<uint32_t> earlier;
+        for (size_t i = 0; i < before; ++i) {
+            earlier.insert(core::at(out, i).checksum);
+        }
+        const auto shadowed = static_cast<uint32_t>(std::count_if(
+            out.begin() + static_cast<std::ptrdiff_t>(before), out.end(),
+            [&](const WadEntry& e) { return earlier.contains(e.checksum); }));
+        get_log("stream pack %s: %u streams (%u of their names also earlier: the game's / an earlier pack's play "
+                "unless this pack is preferred)",
+                wad.c_str(), static_cast<uint32_t>(out.size() - before), shadowed);
     }
 }
 
@@ -410,11 +433,15 @@ void init_platform()
     wad_entries() = static_cast<WadEntry*>(memory::alloc(bytes));
     std::copy(found.begin(), found.end(), wad_entries());
     wad_entry_count() = static_cast<uint32_t>(found.size());
-    // Sorted by checksum for find_wad_entry (an exchange sort).
+    // Sorted by checksum for find_wad_entry (an exchange sort). NOT ORIGINAL (round T1VOICE): a checksum's entries
+    // (the game's and packs' of one name) by pack after it - the game's own first, then the packs in folder order.
     const std::span<WadEntry> entries = wad_entry_run();
+    const auto after = [](const WadEntry& a, const WadEntry& b) {
+        return a.checksum != b.checksum ? a.checksum > b.checksum : a.pack > b.pack;
+    };
     for (uint32_t i = 0; i < wad_entry_count(); ++i) {
         for (uint32_t j = i + 1; j < wad_entry_count(); ++j) {
-            if (core::at(entries, i).checksum > core::at(entries, j).checksum) {
+            if (after(core::at(entries, i), core::at(entries, j))) {
                 std::swap(core::at(entries, i), core::at(entries, j));
             }
         }
@@ -439,12 +466,103 @@ int find_wad_entry(uint32_t checksum)
         if (found < checksum) {
             low = middle + 1;
         } else if (found == checksum) {
-            return middle;
+            // NOT ORIGINAL (round T1VOICE) - the name's entries side by side (the game's and packs' - stream_pack_wad):
+            // a preferred pack's (prefer_stream_packs, in its order), else the first - the game's own, or the
+            // earliest pack's.
+            const std::span<WadEntry> run = wad_entry_run();
+            int first = middle;
+            while (first > 0 && core::at(run, first - 1).checksum == checksum) {
+                --first;
+            }
+            int end = middle + 1;
+            while (std::cmp_less(end, run.size()) && core::at(run, end).checksum == checksum) {
+                ++end;
+            }
+            for (const uint32_t pack : preferred_packs()) {
+                for (int i = first; i < end; ++i) {
+                    if (core::at(run, i).pack == pack) {
+                        return i;
+                    }
+                }
+            }
+            return first;
         } else {
             high = middle - 1;
         }
     }
     return -1;
+}
+
+// NOT ORIGINAL (round T1VOICE) - see stream.h.
+void prefer_stream_packs(std::span<const std::string> folders)
+{
+    std::vector<uint32_t> packs;
+    std::string named;
+    for (const std::string& folder : folders) {
+        for (uint32_t pack = 1; pack < pack_folders().size(); ++pack) {
+            if (_stricmp(core::at(pack_folders(), pack).c_str(), folder.c_str()) == 0) {
+                packs.push_back(pack);
+                named += (named.empty() ? "" : ", ") + folder;
+            }
+        }
+    }
+    if (packs == preferred_packs()) {
+        return;
+    }
+    preferred_packs() = std::move(packs);
+    if (preferred_packs().empty()) {
+        get_log("streams: the game's own first, then the stream packs in folder order");
+        return;
+    }
+    // (how many names now play from a preferred pack that the game's own or an earlier pack has too)
+    uint32_t taken = 0;
+    const std::span<WadEntry> run = wad_entry_run();
+    for (size_t i = 0; i < run.size(); ++i) {
+        const WadEntry& e = core::at(run, i);
+        if (i > 0 && core::at(run, i - 1).checksum == e.checksum) {
+            continue;
+        }
+        const int at = find_wad_entry(e.checksum);
+        taken += static_cast<uint32_t>(at >= 0 && std::cmp_not_equal(at, i));
+    }
+    get_log("streams: the stream pack(s) %s first (%u of their names the game's own or another pack has too play "
+            "from them)",
+            named.c_str(), taken);
+}
+
+// NOT ORIGINAL (round T1VOICE) - see stream.h.
+const char* stream_source(uint32_t checksum)
+{
+    const int entry = find_wad_entry(checksum);
+    if (entry < 0) {
+        return nullptr;
+    }
+    const uint32_t pack = core::at(wad_entry_run(), entry).pack;
+    return pack == 0U || pack >= pack_folders().size() ? "the game's" : core::at(pack_folders(), pack).c_str();
+}
+
+// NOT ORIGINAL (round T1VOICE) - see stream.h.
+uint32_t stream_entries(uint32_t checksum)
+{
+    const std::span<WadEntry> run = wad_entry_run();
+    const auto first = std::lower_bound(run.begin(), run.end(), checksum,
+                                        [](const WadEntry& e, uint32_t c) { return e.checksum < c; });
+    uint32_t count = 0;
+    for (auto it = first; it != run.end() && it->checksum == checksum; ++it) {
+        ++count;
+    }
+    return count;
+}
+
+// NOT ORIGINAL (round T1VOICE) - see stream.h.
+std::string stream_fam_file(uint32_t checksum)
+{
+    const int entry = find_wad_entry(checksum);
+    const uint32_t pack = entry < 0 ? 0U : core::at(wad_entry_run(), entry).pack;
+    if (pack == 0U || pack >= pack_folders().size()) {
+        return text::format("fam\\%08x.fam", checksum); // "fam\%08x.fam" (the original's)
+    }
+    return text::format("streams\\%s\\fam\\%08x.fam", core::at(pack_folders(), pack).c_str(), checksum);
 }
 
 // 0x004533E0

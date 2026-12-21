@@ -22,6 +22,7 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "engine/audio/music_player.h"
+#include "engine/audio/stream.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/file/data_overlay.h"
@@ -388,6 +389,27 @@ void use_career_meta_buttons(uint32_t career)
     }
     render::use_meta_button_map(map);
     get_log("ported career %08x: its button tags read through %s", career, map != nullptr ? map : render::meta_button_map_name());
+}
+
+// (round T1VOICE) The career's own streams first: its entry's `stream_packs` (the folders of thug2-decomp-data\streams
+// its game's converter wrote - make_menu_level's ported_careers.ts) looked up before THUG2's own streams and the other
+// ported games' packs while it runs (engine/audio/stream.h prefer_stream_packs) - a name its game shares with THUG2 or
+// with another ported game plays its own game's recording, and its lip sync with it. A career without one: as before.
+void use_career_streams(uint32_t career)
+{
+    static const uint32_t kStreamPacks = name_hash("stream_packs");
+    std::vector<std::string> packs;
+    script::Struct* entry = career_entry(career);
+    script::Array* list = nullptr;
+    if (entry != nullptr && entry->fetch_list(kStreamPacks, &list, 0) && list != nullptr) {
+        for (uint32_t i = 0; i < list->extent(); ++i) {
+            if (const char* folder = list->fetch_text(i); folder != nullptr && *folder != '\0') {
+                packs.emplace_back(folder);
+            }
+        }
+    }
+    get_log("ported career %08x: %zu stream pack(s) of its own", career, packs.size());
+    audio::prefer_stream_packs(packs);
 }
 
 // (round C4MUSIC) The career's soundtrack - its entry's `music`, the source game's songs as playlist_tracks holds
@@ -1585,6 +1607,7 @@ void end_active()
     get_log("ported career: THUG2's skater profile back (%d skaters, %s chosen, profile %08x)", skaters,
             script::find_checksum_name_or_unknown(career_profile::current_skater()), career_profile::current_fingerprint());
     audio::use_soundtrack(0, nullptr); // (THUG2's music back)
+    audio::prefer_stream_packs({}); // (round T1VOICE: THUG2's streams first again)
     media::set_movie_source({}); // (round BATCH8: THUG2's movies back)
     render::use_meta_button_map(nullptr); // (round T4GOALS3: THUG2's button tags back)
     drop_career_moves(); // (round CAREERMOVES: THUG2's moves and tricks back - after its key bindings, which name them)
@@ -2444,6 +2467,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     begin_skater(saved);
     get_log("ported career %08x: begun - THUG2's progress put aside", career);
     use_career_soundtrack(career);
+    use_career_streams(career); // (round T1VOICE)
     use_career_movies(career);
     use_career_meta_buttons(career);
     career_profile::refresh_skater(); // (round CAREERPROFILE: the skater in the career's looks, stats and bindings)

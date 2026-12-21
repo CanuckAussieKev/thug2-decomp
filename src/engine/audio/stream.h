@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 #include <span>
+#include <string>
 #include <windows.h> // OVERLAPPED: the asynchronous reads
 
 #include "base/core/checked_index.h"
@@ -315,9 +316,26 @@ struct WadEntry {
 // NOT ORIGINAL - the streams ported levels bring (round THPS4INTRO: THPS4 College's career intro): a stream pack is a
 // pcm.wad + pcm.dat pair of the game's form in a folder of the data overlay's streams folder
 // (thug2-decomp-data\streams\<game>\ - written by a level converter, installed by make_menu_level). init_platform adds
-// every pack's streams to the one index after the game's own; a checksum the game's pcm.dat (or an earlier pack) has
-// keeps that one. The path of pack `pack`'s wad (1 on), or null for the game's own / one there isn't.
+// every pack's streams to the one index after the game's own; the index keeps every entry of a checksum (sorted by
+// checksum, then pack), and the lookup takes the game's own (or the earliest pack's) - unless a preferred pack has
+// the name (prefer_stream_packs). The path of pack `pack`'s wad (1 on), or null for the game's own / one there isn't.
 const char* stream_pack_wad(uint32_t pack);
+// NOT ORIGINAL (round T1VOICE) - the stream packs (by folder name: thug2-decomp-data\streams\<folder>) looked up
+// before the game's own and the other packs: a ported career's own game's streams (game/skate/ported_career.cpp
+// use_career_streams - its entry's `stream_packs`), so a name its game shares with THUG2 (or with another ported game,
+// whose pack is earlier) plays its own game's sound in it. Empty: the game's own first, then the packs in folder
+// order - as without careers. Logs what it does.
+void prefer_stream_packs(std::span<const std::string> folders);
+// NOT ORIGINAL (round T1VOICE) - where stream `checksum` plays from now (find_wad_entry): its pack's folder name, or
+// "the game's" for the game's pcm.wad, or null when there is no such stream.
+[[nodiscard]] const char* stream_source(uint32_t checksum);
+// NOT ORIGINAL (round T1VOICE) - how many indexes (the game's, the packs') have stream `checksum`.
+[[nodiscard]] uint32_t stream_entries(uint32_t checksum);
+// NOT ORIGINAL (round T1VOICE) - the facial animation (lip sync) file that goes with stream `checksum` as it plays now:
+// the game's own stream's "fam\<checksum>.fam" (0x0041D3E0 / 0x0055F710's name), a pack's stream's the pack's own
+// "streams\<folder>\fam\<checksum>.fam" (a converter puts its game's fams beside its streams; none there: no lip sync -
+// never the game's fam of the same name, which animates another recording).
+[[nodiscard]] std::string stream_fam_file(uint32_t checksum);
 // 0x004533A0: the index of pcm.wad's entry `checksum` (binary search), -1 if none.
 int find_wad_entry(uint32_t checksum);
 // 0x004533E0: `checksum` if it's a stream in pcm.wad (never for music: 0), else 0.
