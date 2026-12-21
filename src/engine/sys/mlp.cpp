@@ -35,6 +35,7 @@
 #include "engine/gfx/render_device.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/level_cover.h"
+#include "engine/audio/stream.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/gpu_context.h"
 #include "platform/run_log.h"
@@ -481,6 +482,12 @@ void Hub::get_main_loop()
         // the game, no task), its frame drawn as a render-only frame. Original behaviour: the level's first frames step
         // and are shown as they come.
         const bool covered = render::level_cover::holds_simulation();
+        // (round CUTCOVER) the streams the simulation started - a cutscene's music, kept in step with its clock - wait
+        // with it (audio/stream.h hold_streams)
+        if (static bool streams_held = false; covered != streams_held) {
+            streams_held = covered;
+            audio::hold_streams(covered);
+        }
         const bool hold = pace.hold || covered;
         render::engine_parts().set_suppress_draw(false);
         if (!hold) {

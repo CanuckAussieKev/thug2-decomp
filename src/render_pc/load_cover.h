@@ -26,8 +26,11 @@
 // (round LS2) Meanwhile the simulation is held (engine/gfx/level_cover.h - set here: from the hide until the first ready
 // frame): the player gets control on the first frame shown, and the simulation's next step after the hide runs on the
 // loop after it - the original's state at its hide moment is where it waits.
-// A movie playing is its own picture: ready. With no loading screen before it (a frozen frame kept - a cutscene's -, the
-// editor mode's loading dialog) nothing is covered.
+// A movie playing is its own picture: ready. With no loading screen before it (a frozen frame kept - a cutscene's
+// started in a level -, the editor mode's loading dialog) nothing is covered. (round CUTCOVER) A frame kept while a
+// load's picture is up (or still covering) is that picture: a cutscene the level's load starts - THUG1's story intro,
+// a THUG2 story level's - is covered like the level, its clock and music (audio/stream.h hold_streams) held with the
+// simulation, so it starts at its time 0 when shown.
 //
 // (round BOARDWIPE) With [features] board_wipe on, the pictures change under a wipe (platform/board_wipe.h): the last
 // menu's picture covered as the loading picture comes up, opening onto it. Once the level is ready and the picture has been
@@ -51,7 +54,8 @@ inline constexpr double kMeltSeconds = 0.45;
 // show_loading_screen, before its picture is drawn: the last frame still in the back buffer, the screen's mutex held.
 void picture_coming();
 
-// show_loading_screen: a loading screen up - `kept`: the last frame kept (no picture: nothing will be covered), `blank`:
+// show_loading_screen: a loading screen up - `kept`: the last frame kept (no picture: nothing will be covered - unless
+// the frame kept is a load's picture still up or still covering: then that load's cover goes on, round CUTCOVER), `blank`:
 // black instead of the picture; `dialog`: the editor mode's loading dialog instead (nothing covered either).
 void screen_shown(bool kept, bool blank, bool dialog);
 // hide_loading_screen: the original's moment - the cover starts if a loading screen was shown since the last one.

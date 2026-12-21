@@ -12,6 +12,7 @@
 #include <vector>
 #include <array>
 #include <string>
+#include <utility>
 
 #include "engine/file/disk.h"
 #include "engine/file/data_overlay.h"
@@ -504,6 +505,41 @@ void pause_streams(bool pause, int which)
             slot.bink()->get_freeze(pause ? 1 : 0);
         }
         slot.set_paused(pause);
+    }
+}
+
+// NOT ORIGINAL - (round CUTCOVER) see stream.h.
+void hold_streams(bool hold)
+{
+    struct Held {
+        const void* stream = nullptr; // (the slot's stream when it was held: one started since isn't ours to let go)
+    };
+    static core::NoDestroy<std::array<Held, kStreamSlots + 1>> held_state;
+    std::array<Held, kStreamSlots + 1>& held = held_state.get();
+    int count = 0;
+    for (int i = 0; i <= kStreamSlots; ++i) {
+        StreamSlot& slot = i < kStreamSlots ? core::at(stream_slots(), i) : music_slot();
+        Held& mine = core::at(held, static_cast<std::size_t>(i));
+        const void* stream = slot.wad() != nullptr ? static_cast<const void*>(slot.wad()) : static_cast<const void*>(slot.bink());
+        if (hold) {
+            mine.stream = nullptr;
+            if (stream == nullptr || slot.paused()) {
+                continue; // (nothing playing, or a script's pause: left as it is)
+            }
+            mine.stream = stream;
+        } else if (mine.stream == nullptr || std::exchange(mine.stream, nullptr) != stream) {
+            continue;
+        }
+        if (slot.wad() != nullptr) {
+            slot.wad()->get_freeze(hold ? 1 : 0);
+        } else {
+            slot.bink()->get_freeze(hold ? 1 : 0);
+        }
+        ++count;
+    }
+    if (count != 0) {
+        get_log("audio: %d stream%s %s with the simulation under the level's cover", count, count == 1 ? "" : "s",
+                hold ? "held" : "let go");
     }
 }
 
