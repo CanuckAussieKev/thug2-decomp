@@ -2624,6 +2624,10 @@ bool cfunc_set_flag(script::Struct* params, script::Context /*context*/)
     if (state().career == 0U || flag == 0U) {
         return false;
     }
+    int was = 0;
+    if (!state().flags->fetch_int_value(flag, &was, 0) || was == 0) {
+        get_log("ported career %08x: flag %08x set", state().career, flag); // (a pick-up, a goal's step - once each)
+    }
     state().flags->put_int(checksums::Name{flag}, 1);
     write_file();
     return true;
@@ -2675,6 +2679,10 @@ bool cfunc_set_level_flag(script::Struct* params, script::Context /*context*/)
     uint32_t name = 0;
     if (!level_flag_param(params, &name)) {
         return false;
+    }
+    int was = 0;
+    if (!state().flags->fetch_int_value(name, &was, 0) || was == 0) {
+        get_log("ported career %08x: level flag %08x set", state().career, name);
     }
     state().flags->put_int(checksums::Name{name}, 1);
     return true;
@@ -2812,7 +2820,11 @@ bool cfunc_just_got_goal(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t goal = named_goal(params);
     const std::vector<uint32_t>& got = goal_layer().won_since_load;
-    return state().career != 0U && goal_beaten(goal) && std::find(got.begin(), got.end(), goal) != got.end();
+    const bool just = state().career != 0U && goal_beaten(goal) && std::find(got.begin(), got.end(), goal) != got.end();
+    if (just) {
+        get_log("ported career %08x: goal %08x got since the level loaded (the run's end)", state().career, goal);
+    }
+    return just;
 }
 
 bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
@@ -2855,6 +2867,7 @@ bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
 
 bool cfunc_clear_score_goals(script::Struct* /*params*/, script::Context /*context*/)
 {
+    get_log("ported career %08x: score goals cleared (the level's start-of-run script)", state().career);
     for (ScoreGoal& goal : goal_layer().score_goals) {
         goal.score = 0;
     }
