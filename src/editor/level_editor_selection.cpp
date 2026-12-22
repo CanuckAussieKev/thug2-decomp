@@ -197,7 +197,7 @@ void select_objects(const std::vector<objects::GameEntity*>& objects)
 }
 void unpick()
 {
-    fly_camera().free_camera_ = false; // (the next selection is framed again - level_editor_transform.h)
+    fly_camera().free_camera_ = true; // (nothing to follow: the next selection leaves the camera where it is)
     picked_set().objects_.clear();
     scenery::clear_selection();
     picked_set().node_selected_ = false;

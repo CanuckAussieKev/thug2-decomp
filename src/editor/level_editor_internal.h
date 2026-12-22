@@ -98,7 +98,7 @@ struct FlyCamera {
     float speed_ = kDefaultFlySpeed; // units a second (Shift: 4x)
     float orbit_distance_ = kDefaultOrbitDistance;
     bool key_moving_{};
-    bool free_camera_{};
+    bool free_camera_ = true; // (not following a selection: only F / Frame Selection / Go to make it follow)
 
     // The camera's frame at our yaw and pitch.
     [[nodiscard]] TickCycle frame() const { return frame_from_yaw_pitch(yaw_, pitch_); }
@@ -132,9 +132,20 @@ struct UnsavedChanges {
     uint32_t last_autosave_{};
     bool offer_show_{}; // (shown on the first frame the HUD is up)
     bool offer_pending_{}; // (Ctrl+R / Ctrl+Shift+R)
+    // (where the history stood when the layout was last saved - UndoStep::history_id of the newest undo step, 0 for
+    // none; not valid when a change outside the history - an autosave restored - came after: undoing back to it is the
+    // saved layout again)
+    uint64_t saved_top_{};
+    bool saved_valid_ = true;
 };
 
 UnsavedChanges& unsaved_changes();
+// The layout as saved now (Ctrl+S, the level as loaded or reset): no unsaved changes, the history's saved point here.
+void mark_saved();
+// The history moved (undo / redo): back at the saved point, nothing unsaved.
+void note_history_moved();
+// An autosave restored (or another change outside the history): the saved point can't be reached by undo / redo.
+void lose_saved_point();
 
 // The editor's run: on or off, the frame clock, the pause key (held when the editor starts: it counts once let go),
 // leaving asked for, Escape's cancel, the cursor as the game had it, the frames the old HUD has been taken down, and what
@@ -444,6 +455,7 @@ struct UndoStep {
     // kGroup (UX7 - level_editor_modules.h's Edit::fold): several steps made as one action, put back last first.
     std::vector<UndoStep> group;
     uint64_t serial = 0; // (a number for the step: the adjust-last panel knows its step is still the newest)
+    uint64_t history_id = 0; // (the step's own number, kept through undo / redo - the saved point, UnsavedChanges)
     // kEntities: path speeds and emitters' sounds to put back (level_editor_entities.h).
     entities::State entities;
     // kModule: a module's own step (level_editor_modules.h - face flags, clusters, cameras).
@@ -493,6 +505,7 @@ struct UndoSteps {
     std::vector<UndoStep> undo_;
     std::vector<UndoStep> redo_;
     uint64_t undo_serial_{};
+    uint64_t history_serial_{};
     UndoStep pending_{};
     bool has_pending_{};
     int load_ = -1; // (the level load the steps were made in: a play test and back keeps them - layout::level_loads)
@@ -652,7 +665,13 @@ void erase_one();
 
 void get_reset();
 
+// The camera turned to the selection and following it from then on (F, Frame Selection, Go to - asked for).
 void focus_on_selection();
+// The camera following the selection from where it is now, without turning (F's fly to it).
+void follow_selection_from_here();
+// After the selection moved or changed: a camera following this same selection keeps following it (at its new
+// distance); otherwise the camera stays where it is - a click, a drag, the Outliner never re-aim it.
+void hold_frame_on_selection();
 
 nodes::Occluder gizmo_occluder(const TickCycle& frame, V3 dir, const scenery::Hit& hit, bool everything);
 

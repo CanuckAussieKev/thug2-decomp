@@ -166,6 +166,7 @@ void push_undo(UndoStep step, const char* label)
     step.label = label && (*label != '\0') ? label : kind_label(step.kind);
     step.detail = describe_selection();
     step.serial = ++undo_steps().undo_serial_;
+    step.history_id = ++undo_steps().history_serial_;
     undo_steps().undo_.push_back(std::move(step));
     if (undo_steps().undo_.size() > kMaxUndo) {
         undo_steps().undo_.erase(undo_steps().undo_.begin());
@@ -546,6 +547,7 @@ void step_history(std::vector<UndoStep>* from, std::vector<UndoStep>* to, const 
     to->back().serial = ++undo_steps().undo_serial_;
     get_restore(step);
     mark_unsaved();
+    note_history_moved(); // (back at the saved point: nothing unsaved)
     note_action("%s", what);
     hud::get_message(what);
     if (debug_enabled()) {
@@ -661,6 +663,7 @@ bool take_back()
     carry::disarm();
     get_restore(step);
     mark_unsaved();
+    note_history_moved();
     return true;
 }
 

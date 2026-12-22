@@ -14,6 +14,7 @@
 
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_chains.h"
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
@@ -135,6 +136,36 @@ int merge(const layout::FileLoad& fragment, layout::FileLoad* into, const PasteH
         used_names.push_back(placed.spec.name);
         into->triggers.push_back(placed);
         ++added;
+    }
+    // Rail / path points: names free here (ed_rail07 -> the next ed_railNN free), their links and trick-object cluster
+    // renamed with them - a rail pasted twice is two rails.
+    for (const chains::Point& point : into->chains.points) {
+        used_names.push_back(point.name);
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> renamed; // (old name's checksum, new)
+    const size_t first = into->chains.points.size();
+    for (const chains::Point& source : fragment.chains.points) {
+        chains::Point point = source;
+        if (!name_free(point.name)) {
+            const size_t digits = point.name.find_last_not_of("0123456789") + 1;
+            point.name = node_create::fresh_name(point.name.substr(0, digits),
+                                                 [&](const std::string& name) { return !name_free(name); });
+        }
+        used_names.push_back(point.name);
+        renamed.emplace_back(node_create::name_hash(source.name), node_create::name_hash(point.name));
+        into->chains.points.push_back(point);
+        ++added;
+    }
+    const auto new_name = [&renamed](uint32_t name) {
+        const auto found = std::ranges::find_if(renamed, [name](const auto& pair) { return pair.first == name; });
+        return found == renamed.end() ? name : found->second;
+    };
+    for (size_t i = first; i < into->chains.points.size(); ++i) {
+        chains::Point& point = core::at(into->chains.points, i);
+        for (uint32_t& link : point.links) {
+            link = new_name(link);
+        }
+        point.cluster = point.cluster != 0U ? new_name(point.cluster) : 0U;
     }
     return added;
 }
@@ -273,7 +304,20 @@ bool dup_from(std::string* message)
         record.scale = scale_tool::get_object_scale(object);
         fragment.copies.push_back(record);
     }
-    if (selection_ids.node != 0U) {
+    if (selection_ids.node != 0U && chains::is_chain_node(selection_ids.node)) {
+        // (a rail's or path's point: its whole chain, as new points - pasted, they get names free in that level)
+        chains::State state = chains::at_hand();
+        const size_t first = state.points.size();
+        uint32_t copy = 0;
+        std::string why;
+        if (chains::copy_chain_into(selection_ids.node, {.x = 0.0F, .y = 0.0F, .z = 0.0F}, &state, &copy, &why)) {
+            for (size_t i = first; i < state.points.size(); ++i) {
+                fragment.chains.points.push_back(core::at(state.points, i));
+            }
+        } else {
+            skipped.push_back(nodes::caption(selection_ids.node) + " (" + why + ")");
+        }
+    } else if (selection_ids.node != 0U) {
         const int index = nodes::get_find(selection_ids.node);
         bool done = false;
         if (index >= 0 && node_create::is_added(selection_ids.node)) {
@@ -304,7 +348,7 @@ bool dup_from(std::string* message)
         }
     }
     const int count = static_cast<int>(fragment.clones.size() + fragment.copies.size() + fragment.added.size() +
-                                       fragment.triggers.size());
+                                       fragment.triggers.size() + fragment.chains.points.size());
     if (count == 0) {
         *message = skipped.empty() ? "Nothing selected to copy" : "Can't copy " + skipped.front();
         return false;

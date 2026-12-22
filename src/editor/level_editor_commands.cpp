@@ -203,6 +203,19 @@ void get_duplicate(const TickCycle& frame, const xform::RepeatStep* repeat)
     const std::vector<objects::GameEntity*> objects = selected_objects();
     const V3 source_pos = selection_pos();
     const float source_heading = selection_heading();
+    if (picked_node_index() >= 0 && chains::is_chain_node(picked_set().node_name_)) {
+        // (a rail's or path's point: its whole chain copied beside it, the level's own too - one undo step)
+        const chains::State before = chains::at_hand();
+        const V3 offset = repeat ? xform::repeat_target(source_pos, *repeat) - source_pos : right * kRepeatOffset;
+        std::string message;
+        uint32_t select = 0;
+        if (!chains::duplicate_chain(picked_set().node_name_, offset, &message, &select)) {
+            hud::get_message(message, hud::kMessageSeconds);
+            return;
+        }
+        after_chain_change(before, select, message);
+        return;
+    }
     if (picked_node_index() >= 0) {
         duplicate_node(frame, repeat);
         return;
@@ -506,6 +519,40 @@ void get_reset()
     note_action("reset (Home): %s", describe_selection().c_str());
 }
 
+namespace {
+
+uint32_t g_framed_key = 0; // (the selection the camera follows - selection_key)
+
+// Which things are selected (not where they are): a selection that moved keeps its key.
+uint32_t selection_key()
+{
+    const edit::Selected selected = edit::get_selection();
+    uint32_t key = 2166136261U ^ static_cast<uint32_t>(selected.kind);
+    for (const uint32_t id : selected.ids) {
+        key = (key ^ id) * 16777619U;
+    }
+    return key;
+}
+
+} // namespace
+
+void follow_selection_from_here()
+{
+    if (have_selection()) {
+        fly_camera().free_camera_ = false;
+        g_framed_key = selection_key();
+    }
+}
+
+void hold_frame_on_selection()
+{
+    if (!have_selection() || fly_camera().free_camera_ || selection_key() != g_framed_key) {
+        fly_camera().free_camera_ = true;
+        return;
+    }
+    focus_on_selection();
+}
+
 // The selection as the frame of reference: the camera turned to look at it from where it is, at that distance
 // (kept while the selection moves - as the skater camera keeps the skater's size).
 void focus_on_selection()
@@ -513,7 +560,7 @@ void focus_on_selection()
     if (!have_selection()) {
         return;
     }
-    fly_camera().free_camera_ = false; // (the camera follows the selection again)
+    follow_selection_from_here(); // (the camera follows the selection again)
     const V3 target = target_of();
     const V3 back = fly_camera().pos_ - target;
     const float distance = std::sqrt(get_dot(back, back));
@@ -810,7 +857,7 @@ void save_layout()
 {
     std::string message;
     if (layout::store_away(&message)) {
-        unsaved_changes().unsaved_ = false;
+        mark_saved();
         unsaved_changes().offer_pending_ = false; // (the autosave is gone with the save)
     }
     hud::get_message(message, hud::kShortMessageSeconds);
@@ -830,6 +877,7 @@ void answer_autosave(bool discard)
             undo_steps().undo_.clear();
             undo_steps().redo_.clear();
             mark_unsaved();
+            lose_saved_point(); // (the restored edits aren't the saved layout, and no undo leads back to it)
         }
         note_action("restored the autosave (Ctrl+R)");
     }
@@ -855,7 +903,7 @@ void reset_level_now()
     undo_steps().undo_.clear();
     undo_steps().redo_.clear();
     push_undo(step, "Reset level");
-    unsaved_changes().unsaved_ = false; // (nothing to save: the level as shipped, no layout)
+    mark_saved(); // (nothing to save: the level as shipped, no layout - undoing the reset is unsaved again)
     unsaved_changes().offer_pending_ = false;
     note_action("reset the level");
     hud::get_message(message, hud::kLongMessageSeconds);

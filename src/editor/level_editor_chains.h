@@ -271,6 +271,13 @@ bool is_added_point(uint32_t name);
 bool move_added_point(uint32_t name, V3 pos);
 // The points of `name`'s chain (paths: by links either way among waypoints; rails: the rail manager's).
 std::vector<uint32_t> chain_of(uint32_t name);
+// `name`'s whole rail or path as new points `offset` away, appended to `state` with names free in it (a level's own
+// points as well: the copies take their fields from them - `like` -, their links among themselves as the source's; a
+// trick-object rail gets a cluster of its own). `copy`: the copy of `name`. False (`message` why): not a rail or path
+// point - ladders aren't copied.
+bool copy_chain_into(uint32_t name, V3 offset, State* state, uint32_t* copy, std::string* message);
+// That put in place beside it: one more rail / path. `select`: the copy of `name`.
+bool duplicate_chain(uint32_t name, V3 offset, std::string* message, uint32_t* select);
 
 // The editing operations (the Inspector, keys): each builds the new state and puts it in place. `message` says what
 // happened (or why not); `select`: the node to select after (0: as it was).

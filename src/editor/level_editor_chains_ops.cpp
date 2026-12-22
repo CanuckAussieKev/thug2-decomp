@@ -355,6 +355,75 @@ std::vector<uint32_t> chain_of(uint32_t name)
     return {name};
 }
 
+bool copy_chain_into(uint32_t name, V3 offset, State* state, uint32_t* copy, std::string* message)
+{
+    *copy = 0;
+    const nodes::Family family = family_of_name(name);
+    if (!in_level() || (family != nodes::Family::kRail && family != nodes::Family::kRouteWay)) {
+        *message = family == nodes::Family::kLadder ? "Ladders can't be copied" : "Not a rail or path point";
+        return false;
+    }
+    const Graph graph = graph_of(family);
+    const size_t first = state->points.size();
+    std::vector<std::pair<uint32_t, uint32_t>> copies; // (source, its copy)
+    for (const uint32_t source : chain_of(name)) {
+        const int index = nodes::get_find(source);
+        if (index < 0 || !core::at(nodes::get_all(), index).has_pos_) {
+            continue;
+        }
+        Point point = append_rail_vertex(family, source, core::at(nodes::get_all(), index).pos + offset, *state);
+        copies.emplace_back(source, name_hash(point.name));
+        state->points.push_back(point);
+    }
+    if (copies.empty()) {
+        *message = "Nothing to copy";
+        return false;
+    }
+    const auto copy_of = [&copies](uint32_t source) {
+        const auto found = std::ranges::find_if(copies, [source](const auto& pair) { return pair.first == source; });
+        return found == copies.end() ? 0U : found->second;
+    };
+    // (the copies' links as their sources' - within the chain; a trick object's cluster their own, as a drawn rail's)
+    const uint32_t cluster = name_hash(core::at(state->points, first).name);
+    for (size_t i = first; i < state->points.size(); ++i) {
+        Point& point = core::at(state->points, i);
+        const uint32_t source = core::at(copies, i - first).first;
+        point.links.clear();
+        if (const auto links = graph.find(source); links != graph.end()) {
+            for (const uint32_t target : links->second) {
+                if (const uint32_t linked = copy_of(target)) {
+                    point.links.push_back(linked);
+                }
+            }
+        }
+        if (point.cluster != 0U) {
+            point.cluster = cluster;
+        }
+    }
+    *copy = copy_of(name);
+    *message = std::string(family == nodes::Family::kRail ? "Rail" : "Path") + " (" + std::to_string(copies.size()) +
+               " points)";
+    return true;
+}
+
+bool duplicate_chain(uint32_t name, V3 offset, std::string* message, uint32_t* select)
+{
+    *select = 0;
+    State state = at_hand();
+    uint32_t copy = 0;
+    if (!copy_chain_into(name, offset, &state, &copy, message)) {
+        return false;
+    }
+    if (!change_phase(state)) {
+        *message = "Not in a level";
+        return false;
+    }
+    *select = copy;
+    *message += " duplicated";
+    get_log("level editor: duplicated the chain of %08X - %s", name, message->c_str());
+    return true;
+}
+
 namespace {
 
 // What a chain operation works on: the operation, the point (its node, family, whether a ledge's) and its

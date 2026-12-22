@@ -268,6 +268,7 @@ struct LevelEditorNotesState {
     std::vector<Note> notes_;
     std::string selected_; // (the note whose window is open; "" none)
     std::array<char, kMaxText + 1> edit_text_{}; // (the window's text while typed)
+    std::array<char, kMaxText + 1> typed_text_{}; // (the text as last typed: Escape keeps it - ImGui would put back the old)
     std::string edit_for_; // (the note the text buffer holds)
     std::vector<Note> before_; // (the notes as they were when a field was taken: its undo step)
     std::vector<std::function<void()>> queue_;
@@ -448,7 +449,9 @@ void add_overlay(V3 camera_pos, const TickCycle& frame, const Lens& lens, std::s
 void outliner_section(ImFont* mono, const char* search)
 {
     ImGui::Spacing();
-    const bool open = ImGui::TreeNodeEx("Notes###notesSection", ImGuiTreeNodeFlags_SpanAvailWidth);
+    // (overlap allowed: the header spans the row, and took the click meant for "+ Note here" beside it)
+    const bool open =
+        ImGui::TreeNodeEx("Notes###notesSection", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap);
     ImGui::SameLine();
     if (mono) {
         ImGui::PushFont(mono);
@@ -601,7 +604,17 @@ void pane(PaneArea area, float scale)
     }
     ImGui::InputTextMultiline("##text", level_editor_notes_state().edit_text_.data(),
                               sizeof(level_editor_notes_state().edit_text_), ImVec2(-1.0F, kTextFieldHeight * scale));
-    if (ImGui::IsItemEdited()) {
+    if (ImGui::IsItemActivated()) {
+        level_editor_notes_state().typed_text_ = level_editor_notes_state().edit_text_;
+    }
+    // (Escape leaves the field with what was typed: ImGui's Escape puts the old text back, and the typing was lost)
+    const bool escaped = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    if (escaped) {
+        level_editor_notes_state().edit_text_ = level_editor_notes_state().typed_text_;
+    } else if (ImGui::IsItemEdited()) {
+        level_editor_notes_state().typed_text_ = level_editor_notes_state().edit_text_;
+    }
+    if (ImGui::IsItemEdited() || escaped) {
         const std::string text = level_editor_notes_state().edit_text_.data();
         level_editor_notes_state().queue_.emplace_back([name, text] {
             if (Note* found_note = get_find(name)) {

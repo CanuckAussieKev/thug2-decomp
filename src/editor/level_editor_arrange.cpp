@@ -1129,15 +1129,15 @@ bool edge_picking() { return stored_edge_picking(); }
 void set_edge_picking(bool on)
 {
     if (on && edit::get_selection().kind != edit::Kind::kScenery) {
-        hud::get_message("Rail Along Edge: select a scenery piece", hud::kShortMessageSeconds);
+        hud::get_message("Rail on Selected Piece: select a scenery piece", hud::kShortMessageSeconds);
         on = false;
     }
     stored_edge_picking() = on;
     level_editor_arrange_state().edge_hover_ = -1;
     if (on) {
         const size_t runs = edge_runs().size();
-        hud::get_message((runs != 0U) ? "Rail Along Edge: click a top edge (Shift: more)"
-                                      : "Rail Along Edge: no top edges found",
+        hud::get_message((runs != 0U) ? "Rail on Selected Piece: click a top edge (Shift: more)"
+                                      : "Rail on Selected Piece: no top edges found",
                          hud::kMessageSeconds);
         if (runs == 0U) {
             stored_edge_picking() = false;
@@ -1161,7 +1161,7 @@ bool edge_click(maths::Vec2 at)
         runs, [&](V3 point, float* px, float* py) { return pixel_of(view, point, px, py); }, {.x = x, .y = y},
         12.0F * static_cast<float>(core::at(view.viewport, 3)) / 720.0F);
     if (pick < 0) {
-        hud::get_message("Rail Along Edge: click a highlighted edge");
+        hud::get_message("Rail on Selected Piece: click a highlighted edge");
         return true;
     }
     const Run& run = core::at(runs, pick);
@@ -1331,7 +1331,7 @@ void register_actions()
     arrange_actions().act_adjust_ =
         add_action("adjust_last", "Adjust Last Operation", "Panels", "Edit the parameters of the last operation",
                    {Chord{.scancode = SDL_SCANCODE_F4, .mods = 0}}, [] { flip_over(&adjust::get_shown()); });
-    arrange_actions().act_edge_rail_ = add_action("edge_rail", "Rail Along Edge", "Edit", "Click a scenery edge to add a rail along it",
+    arrange_actions().act_edge_rail_ = add_action("edge_rail", "Rail on Selected Piece", "Edit", "Click a scenery edge to add a rail along it",
                                  {Chord{.scancode = SDL_SCANCODE_T, .mods = actions::kAlt}}, [] { set_edge_picking(!stored_edge_picking()); });
     arrange_actions().act_linked_ =
         add_action("linked_duplicate", "Duplicate Linked", "Edit", "Duplicate; copies follow the source's changes",

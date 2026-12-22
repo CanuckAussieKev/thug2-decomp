@@ -87,9 +87,7 @@ void set_selection(const SelectionIds& ids)
             select_node(index);
         }
     }
-    if (have_selection()) {
-        focus_on_selection();
-    }
+    hold_frame_on_selection();
     note_action("selected: %s", describe_selection().c_str());
 }
 

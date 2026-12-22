@@ -1,4 +1,4 @@
-// NOT ORIGINAL - the level editor's rail tools: the pure parts, Rail from Edges, snapping and joining rail ends (ours).
+// NOT ORIGINAL - the level editor's rail tools: the pure parts, Rail on Level Edges, snapping and joining rail ends (ours).
 // See level_editor_rail_tools.h; Auto Rails is level_editor_auto_rails.cpp.
 
 #include "editor/level_editor_rail_tools.h"
@@ -532,14 +532,14 @@ void set_edges_on(bool on)
     if (!on) {
         tool.picked.clear();
         if (was_on) {
-            show_message("Rail from Edges off"); // (the "click an edge" hint would stay up otherwise)
+            show_message("Rail on Level Edges off"); // (the "click an edge" hint would stay up otherwise)
         }
         return;
     }
     if (chains::get_drawing() != chains::Blit::kNone) {
         chains::stop_drawing();
     }
-    show_message("Rail from Edges: click an edge (Shift: add more), Enter: make the rail", kHintSeconds);
+    show_message("Rail on Level Edges: click an edge (Shift: add more), Enter: make the rail", kHintSeconds);
 }
 
 } // namespace
@@ -579,7 +579,7 @@ void create_from_edges()
 {
     EdgesTool& tool = tools().edges;
     if (tool.picked.empty()) {
-        show_message("Rail from Edges: pick an edge first");
+        show_message("Rail on Level Edges: pick an edge first");
         return;
     }
     const std::vector<Run> runs = join_edges(tool.picked, kWeld);
@@ -588,11 +588,11 @@ void create_from_edges()
     chains::RailsMade made;
     std::string message;
     if (!chains::add_rails(rails, tool.join ? kNewRailJoinReach : 0.0F, &made, &message)) {
-        show_message("Rail from Edges: " + message);
+        show_message("Rail on Level Edges: " + message);
         return;
     }
     std::array<char, kTextSize> text{};
-    text::format_to(text, "Rail from Edges: %d rail%s, %d points%s", made.rails, made.rails == 1 ? "" : "s",
+    text::format_to(text, "Rail on Level Edges: %d rail%s, %d points%s", made.rails, made.rails == 1 ? "" : "s",
                     made.points, made.joined > 0 ? ", joined to nearby rails" : "");
     edit::chain_changed(&before, made.first, text.data());
     get_log("level editor: rail from edges - %d edges, %d rails, %d points, %d ends joined (%s)",
@@ -606,7 +606,7 @@ bool edges_click(V3 origin, V3 unit_dir)
     EdgesTool& tool = tools().edges;
     Edge edge;
     if (!edge_under(origin, unit_dir, &edge)) {
-        show_message("Rail from Edges: no collision under the cursor");
+        show_message("Rail on Level Edges: no collision under the cursor");
         return true;
     }
     const auto found =
@@ -619,7 +619,7 @@ bool edges_click(V3 origin, V3 unit_dir)
         tool.picked = {edge};
     }
     std::array<char, kTextSize> text{};
-    text::format_to(text, "Rail from Edges: %d edge%s picked (Enter: make)", static_cast<int>(tool.picked.size()),
+    text::format_to(text, "Rail on Level Edges: %d edge%s picked (Enter: make)", static_cast<int>(tool.picked.size()),
                     tool.picked.size() == 1 ? "" : "s");
     show_message(text.data());
     return true;
@@ -681,7 +681,7 @@ void edges_panel(float view_x, float view_y, float view_width, float scale)
         return;
     }
     bool open = true;
-    const char* title = "Rail from Edges###railFromEdges";
+    const char* title = "Rail on Level Edges###railFromEdges";
     ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating(title, false)) {
         ImGui::SetNextWindowPos(
@@ -737,7 +737,7 @@ void prepare_all()
         return;
     }
     tools().act_edges_ =
-        add_action("rail_edges", "Rail from Edges", "Click edges of the level to make a rail along them",
+        add_action("rail_edges", "Rail on Level Edges", "Click edges of the level to make a rail along them",
                    {actions::Chord{.scancode = SDL_SCANCODE_E, .mods = actions::kAlt}},
                    [] { set_edges_on(!tools().edges.on); });
     actions::set_checked(tools().act_edges_, [] { return tools().edges.on ? 1 : 0; });
@@ -791,7 +791,7 @@ bool get_cancel()
 {
     if (tools().edges.on) {
         set_edges_on(false);
-        show_message("Rail from Edges off");
+        show_message("Rail on Level Edges off");
         return true;
     }
     if (auto_rails::get_open()) {
