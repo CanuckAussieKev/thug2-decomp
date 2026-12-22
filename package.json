@@ -14,6 +14,7 @@
     "lint": "biome check tools",
     "format": "biome check --write tools",
     "test": "node --test \"tools/**/*.test.ts\" && node tools/dependency_tests.ts",
+    "reach-gates": "node tools/reach_gates.ts",
     "zfight-raster": "node tools/pipeline/run.ts level_port/zfight_raster.ts"
   },
   "dependencies": {
