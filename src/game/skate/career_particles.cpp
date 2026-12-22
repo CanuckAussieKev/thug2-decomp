@@ -12,6 +12,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/objects/flexible_particle.h"
+#include "engine/script/cscript.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include <gsl/pointers>
@@ -29,6 +30,11 @@ const uint32_t kParams = name_hash("params");
 const uint32_t kEmitScript = name_hash("emitscript");
 const uint32_t kUpdateScript = name_hash("updatescript");
 const uint32_t kIfEmpty = name_hash("IfEmpty");
+// (round REACH-T4NODES) a ParticleEmitter node's: its script, its parameters, and the name its script's system is made
+// under (THPS4.exe 0x0049B5D0)
+const uint32_t kTriggerScript = name_hash("TriggerScript");
+const uint32_t kNodeParams = name_hash("Params");
+const uint32_t kParticleUnnamed = name_hash("Particle_UnNamed"); // 0x502335A1
 
 // THPS4's CreateParticleSystem parameters and their defaults (0x005105A0) - the flexible particle component takes the
 // same names (FlexibleParticleComponent::configure_from_data: its system's arguments in the same order).
@@ -213,6 +219,26 @@ bool cfunc_particles_off(script::Struct* params, script::Context /*context*/)
         system->emit_off(0, nullptr, nullptr);
     }
     return system != nullptr;
+}
+
+bool create_from_emitter_node(script::Struct* node)
+{
+    uint32_t script = 0;
+    if (!node->read_hash_value(kTriggerScript, &script, 0)) {
+        return true;
+    }
+    uint32_t name = 0;
+    node->read_hash_value(kName, &name, 0);
+    script::Struct* script_params = nullptr;
+    node->read_sub_struct(kNodeParams, &script_params, 0);
+    script::launch_script(script, script_params, nullptr, false, nullptr); // (THPS4's RunScript 0x00413090: to the end, now)
+    // (the system the script made, under THPS4's unnamed name - 0x0049B5D0 takes the table's entry of 0x502335A1 off and
+    // adds it again under the node's name)
+    objects::FlexibleParticleComponent* made = system_named(kParticleUnnamed);
+    if (made != nullptr && name != 0U) {
+        made->entity()->change_serial(name);
+    }
+    return true;
 }
 
 void register_script_functions()

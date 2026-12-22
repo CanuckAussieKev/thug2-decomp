@@ -52,6 +52,7 @@
 #include "engine/gfx/resident_scenes.h"
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/sector.h"
+#include "game/skate/career_particles.h"
 #include "game/skate/skate_module.h"
 #include "engine/gfx/viewport.h"
 #include "engine/script/script_startup.h"
@@ -142,6 +143,9 @@ constexpr uint32_t kClassGameObject = 0xEF59C100;     // "GameObject"
 constexpr uint32_t kClassTrigger = 0xE594F0A2;        // "Trigger"
 constexpr uint32_t kClassSkater = 0x5B8AB877;         // "skater"
 constexpr uint32_t kClassA0e52802 = 0xA0E52802;       // (name unknown) killed through 0x0048FCA0
+// NOT ORIGINAL (round REACH-T4NODES) - THPS4's particle emitter node, which the THPS4 level ports keep as THPS4 has it:
+// its object is the particle system its TriggerScript makes, named as the node (career_particles::create_from_emitter_node)
+constexpr uint32_t kClassThps4ParticleEmitter = 0x19B1E241; // "ParticleEmitter"
 
 objects::GrindRailHub* rail_manager() { return modules::Skate::sole()->rail_manager().get(); }
 memory::Hub* mem_manager() { return memory::Hub::get_pull(); }
@@ -339,6 +343,11 @@ bool create_from_node(script::Struct* node)
     case kClassEmitterObject:
         objects::emitter_set_active(checksums::Name{name}, 1);
         return true;
+    case kClassThps4ParticleEmitter: // NOT ORIGINAL (round REACH-T4NODES)
+        memory::push_mem_profile("Particle Systems"); // (THPS4's profile for it, 0x0050A990)
+        career_particles::create_from_emitter_node(node);
+        memory::pop_mem_profile();
+        return true;
     case kClassLevelObject:
         memory::push_mem_profile("LevelObjects"); // "LevelObjects"
         if (gfx::tod_manager()->params_set()) {
@@ -442,7 +451,8 @@ bool kill_from_node_name(uint32_t name, script::Script* script)
     case kClassLevelObject:
     case kClassVehicle:
     case kClassGameObject:
-    case kClassParticleObject: {
+    case kClassParticleObject:
+    case kClassThps4ParticleEmitter: { // NOT ORIGINAL (round REACH-T4NODES): its system, of the node's name
         struct {
             uint32_t id;
             objects::Entity* object;
@@ -648,6 +658,7 @@ bool has_object(uint32_t node_class)
     case kClassVehicle:
     case kClassGameObject:
     case kClassParticleObject:
+    case kClassThps4ParticleEmitter: // NOT ORIGINAL (round REACH-T4NODES)
         return true;
     default:
         return false;
@@ -845,7 +856,8 @@ void conceal_object_with_id(objects::Entity* object, void* data)
 bool is_object_class(uint32_t node_class)
 {
     return node_class == kClassParticleObject || node_class == kClass061a741e || node_class == kClassSkater ||
-           node_class == kClassPedestrian || node_class == kClassVehicle || node_class == kClassGameObject;
+           node_class == kClassPedestrian || node_class == kClassVehicle || node_class == kClassGameObject ||
+           node_class == kClassThps4ParticleEmitter; // NOT ORIGINAL (round REACH-T4NODES)
 }
 
 } // namespace
