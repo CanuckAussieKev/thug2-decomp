@@ -6,10 +6,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { helperPath } from "thug2-level-converter-core/level_port/qbts/helper_sources.ts";
 
+const text = (file: URL): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+
 test("core's copies of the value rules are scripting/'s", () => {
     for (const name of ["numeric", "values"] as const)
-        assert.ok(
-            readFileSync(helperPath(name)).equals(readFileSync(new URL(`../../scripting/${name}.js`, import.meta.url))),
+        // (the same text: a checkout's line ends follow core.autocrlf)
+        assert.equal(
+            text(helperPath(name)),
+            text(new URL(`../../scripting/${name}.js`, import.meta.url)),
             `scripting/${name}.js differs from thug2-level-converter-core's level_port/qbts/runtime/${name}.js`,
         );
 });
