@@ -56,6 +56,7 @@ constexpr uint32_t kFixBrighten = 0xB8AA03C9;
 const uint32_t kBone = name_hash("bone");
 const uint32_t kBones = name_hash("bones");
 const uint32_t kTextures = name_hash("textures");
+const uint32_t kGame = name_hash("game");
 const uint32_t kName = name_hash("name");
 const uint32_t kStartCol = name_hash("start_col");
 const uint32_t kEndCol = name_hash("end_col");
@@ -436,18 +437,26 @@ uint32_t bone_of(script::Struct* params)
 }
 
 // The particle texture `name` (its checksum), loaded from images\<textures>\<name> when the dictionary hasn't it.
+// (round REACH-T4NODES2, D-151) With `game`, the source game's own texture: `<game>_<name>`, the name the content
+// pipeline writes it under (the converters' rule, core level_port/particle_textures.ts) - the dictionary keys a
+// texture by its file's name, so a THUG2 texture of the source's name never stands in for it.
 uint32_t texture_of(script::Struct* params)
 {
     const char* name = nullptr;
     if (!params->fetch_text(kName, &name, 0) || name == nullptr) {
         return 0;
     }
-    const uint32_t texture = name_hash(name);
+    std::string own(name);
+    const char* game = nullptr;
+    if (params->fetch_text(kGame, &game, 0) && game != nullptr && *game != '\0') {
+        own = std::string(game) + "_" + own;
+    }
+    const uint32_t texture = name_hash(own.c_str());
     render::TextureSet* dictionary = render::engine_parts().particle_texture_dict();
     const char* folder = nullptr;
     if (dictionary != nullptr && dictionary->fetch_skin(texture) == nullptr &&
         params->fetch_text(kTextures, &folder, 0) && folder != nullptr) {
-        const std::string file = std::string(folder) + "/" + name;
+        const std::string file = std::string(folder) + "/" + own;
         dictionary->ingest_skin(file.c_str(), 1, 1, true);
     }
     return texture;

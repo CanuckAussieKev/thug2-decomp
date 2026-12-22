@@ -53,7 +53,8 @@ bool cfunc_career_sparks_on(script::Struct* params, script::Context context);
 bool cfunc_career_sparks_off(script::Struct* params, script::Context context);
 // CareerBloodParticlesOn ... / CareerBloodParticlesOff bone=: a bone's system (see above). `bones` (a structure:
 // <source bone name>=<the skeleton's bone>) names the skater's bones by its game's names; `textures` the folder under
-// images\ its textures are loaded from when the particle dictionary hasn't them. False without a bone.
+// images\ its textures are loaded from when the particle dictionary hasn't them; `game` (round REACH-T4NODES2) names
+// each as that game's own, `<game>_<name>`. False without a bone.
 bool cfunc_career_blood_particles_on(script::Struct* params, script::Context context);
 bool cfunc_career_blood_particles_off(script::Struct* params, script::Context context);
 
