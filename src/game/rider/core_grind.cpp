@@ -224,7 +224,7 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
     maths::Vec4 along = object_of(this)->vel();
     along.y = 0.0F;
     along.make_unit();
-    const maths::X87 angle = maths::X87(script::fetch_float(kKickUpwardAngle)) * kDegrees;
+    const maths::X87 angle = maths::X87(skater::career_physics::fetch_float(kKickUpwardAngle)) * kDegrees;
     const maths::X87 cosine = maths::x87fn::cos(angle);
     maths::Vec4 kick;
     kick.w = 1.0F;
@@ -261,7 +261,7 @@ void SkaterPhysicsModule::kick_off_point_rail(const maths::Vec4* point, bool fro
         }
     }
     object_of(this)->vel().y = kept_y;
-    const float boost = script::fetch_float(kPointRailSpeedBoost);
+    const float boost = skater::career_physics::fetch_float(kPointRailSpeedBoost);
     maths::Vec4& u = object_of(this)->vel();
     const float y = along.y * boost;
     const float z = along.z * boost;
@@ -551,7 +551,8 @@ void SkaterPhysicsModule::start_grind(const maths::Vec4* point, objects::GrindPo
             const int elapsed = static_cast<int>(get_since(static_cast<uint32_t>(natas_.time)));
             // (not original: round CAREERMOVES - no Natas spin in a ported career whose game had none, career_moves.h)
             if (ported_career::move_allowed(ported_career::Move::kNatasSpin) &&
-                !(maths::X87(script::fetch_float(kNatasDelay)) * kMillisecondsPerSecond > static_cast<float>(elapsed))) {
+                !(maths::X87(skater::career_physics::fetch_float(kNatasDelay)) * kMillisecondsPerSecond >
+                  static_cast<float>(elapsed))) {
                 spin_on_point_rail(point);
                 return;
             }
@@ -615,7 +616,7 @@ void SkaterPhysicsModule::try_grind(bool always)
         }
         return;
     }
-    if (get_since(wallplant_.time) < static_cast<uint32_t>(script::fetch_int_value(kDisallowGrind))) {
+    if (get_since(wallplant_.time) < static_cast<uint32_t>(skater::career_physics::fetch_int(kDisallowGrind))) {
         collision_events::note_grind(this, "after-wallplant");
         return;
     }

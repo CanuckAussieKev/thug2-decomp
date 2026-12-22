@@ -946,9 +946,9 @@ void SkaterPhysicsModule::land_from_air()
                     v = saved;
                     entity()->vel().flatten_onto_plane(normal);
                 }
-                const float least = script::fetch_float(0x59484878);
+                const float least = skater::career_physics::fetch_float(0x59484878);
                 if (maths::X87(least) * least > entity()->vel().magnitude_squared()) {
-                    entity()->vel().set_length(script::fetch_float(kPhysicsAcidDropMinLandSpeed));
+                    entity()->vel().set_length(skater::career_physics::fetch_float(kPhysicsAcidDropMinLandSpeed));
                 }
             }
             entity()->vel().clamp_tiny_to_nothing(kTinyVelocityClamp);

@@ -18,6 +18,7 @@
 #include "game/rider/vehicle_sound.h"
 #include "game/rider/skater_camera_component.h"
 #include "game/rider/walk_physics.h"
+#include "game/rider/career_physics.h"
 #include "base/core/down_cast.h"
 
 namespace objects {
@@ -113,7 +114,7 @@ void RiderRunClock::tick_frame()
         const int walk_state = walk_->get_state();
         double elapsed = 0.0;
         if (walk_state >= 2 && walk_state <= 4) {
-            const float adjustment = script::fetch_float(kHangSpeedAdjustment);
+            const float adjustment = skater::career_physics::fetch_float(kHangSpeedAdjustment);
             elapsed = frame_clock::get_slomo_frame_seconds() * adjustment;
         } else {
             elapsed = frame_clock::get_slomo_frame_seconds();

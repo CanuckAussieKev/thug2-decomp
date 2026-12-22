@@ -332,7 +332,7 @@ bool SkaterPhysicsModule::wall_push_off()
         return false;
     }
     auto since_last = static_cast<float>(get_seconds(get_since(wallplant_.last_push_off)));
-    if (script::fetch_float(kPushOffWait) > since_last) {
+    if (skater::career_physics::fetch_float(kPushOffWait) > since_last) {
         return false;
     }
     const maths::X87 angle = maths::x87fn::sin((skater::career_physics::fetch_float(kPushOffAngle) - 1.0) * kDegrees);
@@ -344,7 +344,7 @@ bool SkaterPhysicsModule::wall_push_off()
         return false;
     }
     auto since_start = static_cast<float>(get_seconds(get_since(wallplant_.time)));
-    if (script::fetch_float(kPushOffWait) > since_start) {
+    if (skater::career_physics::fetch_float(kPushOffWait) > since_start) {
         return false;
     }
     static_cast<objects::Entity*>(object_of(this))->post_own_event(kPushOffEvent, nullptr);
@@ -359,11 +359,11 @@ bool SkaterPhysicsModule::wall_push_off()
     auto speed = static_cast<float>(speed_unrounded);
     maths::Vec4& v = entity()->vel();
     if (speed_unrounded > kPushOffStill) {
-        auto slower = static_cast<float>(speed - maths::X87(script::fetch_float(kPushOffSlowing)));
-        const float least = script::fetch_float(kPushOffSpeed);
+        auto slower = static_cast<float>(speed - maths::X87(skater::career_physics::fetch_float(kPushOffSlowing)));
+        const float least = skater::career_physics::fetch_float(kPushOffSpeed);
         v *= static_cast<float>(objects::larger_of(least, slower) / maths::X87(speed));
     } else {
-        v = -script::fetch_float(kPushOffSpeed) * core::at(entity()->basis_frame().row, 2);
+        v = -skater::career_physics::fetch_float(kPushOffSpeed) * core::at(entity()->basis_frame().row, 2);
     }
     entity()->vel().align_to_plane(ground_.floor_normal);
     objects::GameEntity* object = object_of(this);

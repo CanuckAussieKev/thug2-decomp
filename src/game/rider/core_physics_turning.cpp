@@ -261,7 +261,7 @@ void SkaterPhysicsModule::natas_spin()
         online::net_game_state().set_cheat_flag(true);
     }
     balance_->lip().tick_frame();
-    const float factor = script::fetch_float(kNatasSpinFactor);
+    const float factor = skater::career_physics::fetch_float(kNatasSpinFactor);
     const maths::X87 balance = maths::x87fn::fabs(maths::X87(balance_->get_lean()));
     // The spin slows the further off balance.
     maths::X87 rate = factor - (balance / (kNatasSpinScale / maths::X87(factor))) + kNatasSpinBase;

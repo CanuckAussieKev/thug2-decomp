@@ -128,14 +128,14 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         since_plant += kUnsignedOffset; // (unsigned)
     }
     auto since_plant_float = static_cast<float>(since_plant);
-    if (script::fetch_float(kDisallowRewallplant) > since_plant_float) {
+    if (skater::career_physics::fetch_float(kDisallowRewallplant) > since_plant_float) {
         return false;
     }
     auto since_ride = static_cast<float>(frame_clock::game_clock_time_since(wall_.ride_start));
-    if (maths::X87(script::fetch_float(kWallplantDelay)) * kToMilliseconds > since_ride) {
+    if (maths::X87(skater::career_physics::fetch_float(kWallplantDelay)) * kToMilliseconds > since_ride) {
         return false;
     }
-    if (script::fetch_float(kMinWallplantHeight) > state_->height_above_ground()) {
+    if (skater::career_physics::fetch_float(kMinWallplantHeight) > state_->height_above_ground()) {
         return false;
     }
     // Not a steep enough wall: only for a late plant (unless just checking, or it's vert).
@@ -161,7 +161,7 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         }
         // Not yet: a few frames to press it late in (kept: the velocity and position; the skater backed off the
         // wall 24 the way it came).
-        late_wallplant_.frames = script::fetch_int_value(kLateWallplantFrames);
+        late_wallplant_.frames = skater::career_physics::fetch_int(kLateWallplantFrames);
         late_wallplant_.velocity = entity()->vel();
         late_wallplant_.pos = entity()->at_point();
         objects::GameEntity* skater = object_of(this);
@@ -276,7 +276,8 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
     wall.y = 0.0F;
     wall.make_unit();
     if (!walking) {
-        const maths::X87 limit = maths::x87fn::sin(maths::X87(script::fetch_float(kMinApproachAngle)) * kRadiansPerDegree);
+        const maths::X87 limit =
+            maths::x87fn::sin(maths::X87(skater::career_physics::fetch_float(kMinApproachAngle)) * kRadiansPerDegree);
         const maths::X87 approach = (maths::X87(heading.x) * wall.x) + (maths::X87(heading.z) * wall.z) +
                                 (maths::X87(wall.y) * heading.y);
         if (-limit < approach) {
@@ -310,16 +311,16 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
         auto flat = static_cast<float>(maths::x87fn::sqrt((maths::X87(v.x) * v.x) + (maths::X87(v.z) * v.z)));
         if (flat > kMinFlatSpeed) {
             v.y = 0.0F;
-            auto reduced = static_cast<float>(flat - maths::X87(script::fetch_float(kSpeedLoss)));
-            const float least = script::fetch_float(kMinExitSpeed);
+            auto reduced = static_cast<float>(flat - maths::X87(skater::career_physics::fetch_float(kSpeedLoss)));
+            const float least = skater::career_physics::fetch_float(kMinExitSpeed);
             set_length(entity()->vel(), objects::larger_of(least, reduced));
         } else {
-            entity()->vel() = -script::fetch_float(kMinExitSpeed) * heading;
+            entity()->vel() = -skater::career_physics::fetch_float(kMinExitSpeed) * heading;
         }
     } else {
-        entity()->vel() = wall * script::fetch_float(kWalkingWallplantSpeed);
+        entity()->vel() = wall * skater::career_physics::fetch_float(kWalkingWallplantSpeed);
     }
-    entity()->vel().y = script::fetch_float(kVerticalExitSpeed);
+    entity()->vel().y = skater::career_physics::fetch_float(kVerticalExitSpeed);
 
     // Riding what was hit (if it's an object still there).
     auto* feeler = &feelers_.feeler;
@@ -335,7 +336,7 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
         const maths::Vec4& point = feelers_.feeler.contact_pos();
         const maths::Vec4& normal = feelers_.feeler.surface_dir();
         feeler->line().start = point;
-        feeler->line().end = point + script::fetch_float(kDistanceFromWall) * normal;
+        feeler->line().end = point + skater::career_physics::fetch_float(kDistanceFromWall) * normal;
         if (feeler->get_hit_shape(true, false) != 0) {
             entity()->at_point() = point + kFromWall * normal;
         } else {

@@ -47,6 +47,7 @@
 #include "engine/objects/ride_tracker.h"
 #include "game/online/net_game_state.h"
 #include "game/skate/career_moves.h"
+#include "game/rider/career_physics.h"
 
 namespace skater {
 
@@ -371,7 +372,7 @@ void SkaterPhysicsModule::Friction::update_free_revert()
     }
     auto start = static_cast<uint32_t>(special_start);
     const uint32_t wait =
-        ftol(maths::X87(script::fetch_float(kTimeBeforeFreeRevert)) * kMillisecondsPerSecond);
+        ftol(maths::X87(skater::career_physics::fetch_float(kTimeBeforeFreeRevert)) * kMillisecondsPerSecond);
     if (get_since(start) <= wait) {
         return;
     }
@@ -399,7 +400,7 @@ void SkaterPhysicsModule::update_focus_button()
     if (button->held_down() == 0U) {
         return;
     }
-    const int wait = script::fetch_int_value(kFocusButtonTime);
+    const int wait = skater::career_physics::fetch_int(kFocusButtonTime);
     if (time_since_press(button) > wait) {
         focus_held_ = 1;
         script::launch_script(kToggleBulletTime, nullptr, nullptr, false, nullptr);

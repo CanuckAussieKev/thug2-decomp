@@ -49,6 +49,7 @@
 #include "engine/gfx/engine_parts.h"
 #include "engine/net/session_query.h"
 #include "game/online/net_game_state.h"
+#include "game/rider/career_physics.h"
 #include "base/maths/vec4.h"
 #include "wire/message_ids.h"
 
@@ -552,7 +553,7 @@ bool TaggingControlComponent::try_tagging()
     const int smaller_size = combo_score > 1000 ? 75 : 50;
     const int size = combo_score > 5000 ? 100 : smaller_size;
     tagging_->place_tag(false, start, end, size, true);
-    cooldown_ = script::fetch_float(kPhysicsGraffitiWaitFrames);
+    cooldown_ = skater::career_physics::fetch_float(kPhysicsGraffitiWaitFrames);
     if (combo_score > 0) {
         const script::StructPtr params = script::make_struct();
         params->push_float(checksums::Name{kTagSize}, static_cast<float>(size));
