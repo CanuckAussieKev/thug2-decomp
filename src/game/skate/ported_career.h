@@ -431,6 +431,10 @@ bool cfunc_active(script::Struct* params, script::Context context);     // Porte
 bool cfunc_set_flag(script::Struct* params, script::Context context);   // PortedCareer_SetFlag
 bool cfunc_unset_flag(script::Struct* params, script::Context context); // PortedCareer_UnSetFlag
 bool cfunc_get_flag(script::Struct* params, script::Context context);   // PortedCareer_GetFlag
+// (round T1BRING) THUG1's level flags - a bit of the level being played, held as the career's
+bool cfunc_set_level_flag(script::Struct* params, script::Context context);   // PortedCareer_SetLevelFlag
+bool cfunc_unset_level_flag(script::Struct* params, script::Context context); // PortedCareer_UnSetLevelFlag
+bool cfunc_get_level_flag(script::Struct* params, script::Context context);   // PortedCareer_GetLevelFlag
 bool cfunc_reset(script::Struct* params, script::Context context);      // PortedCareer_Reset
 bool cfunc_add_nodes(script::Struct* params, script::Context context);  // PortedCareer_AddNodes
 // Whether the active career adds nodes of its own to the level of load script `load_script` (its level entry's
