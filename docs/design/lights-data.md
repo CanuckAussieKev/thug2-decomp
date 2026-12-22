@@ -267,7 +267,7 @@ out of screenshots, so the user can fix a light while framing a shot. One implem
   back goes in `show` as before.
 - **Blocked lights** (round REMASTER): console `lights blocked` lists the lights whose light never leaves their own
   fixture. Each light's triangles send a fan of rays off the face they emit from (`light_file.h way_out_rays`: the
-  normal and six at 60 degrees round it); a ray leaves when nothing opaque stops it within the light's own size. A
+  normal and six at 60 degrees round it); a ray leaves when nothing opaque stops it within 3 m (farther than a shade, can or housing reaches). A
   light with under 5 % leaving is tagged on the wrong side (a closed bulb sending inward - Training's hanging cans had
   their cord tagged, `faces: back`) or behind its own lens (Slam City Jam's pendants tagged as the shade's inside, the
   lens disc closing it). Such a light is never reached by next event estimation: ReSTIR DI's `lamps` view is black round

@@ -353,9 +353,6 @@ void way_out()
     std::vector<rt::WayOutRay> none;
     rt::way_out_rays({{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}}}, rt::LightFaces::kBoth, &none);
     expect(none.empty(), "a triangle without area sends nothing");
-    const std::array<rt::LightTriangle, 2> pair{up, rt::LightTriangle{{{0.0F, 4.0F, 0.0F}, {0.0F, 4.0F, 3.0F}, {3.0F, 4.0F, 0.0F}}}};
-    expect(std::abs(rt::light_extent(pair) - std::sqrt(34.0F)) < 1e-4F, "a light's size: its box's diagonal");
-    expect(rt::light_extent({}) == 0.0F, "no triangles: no size");
 }
 
 void fixture_parts()

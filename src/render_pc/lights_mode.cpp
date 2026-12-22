@@ -1048,10 +1048,9 @@ rt::ProbeRequest leak_ray(const Vec3& origin, const Vec3& direction)
 
 // BLOCKED (round REMASTER): the lights whose light never leaves their own fixture - each light's triangles (up to
 // kBlockedTriangles of them, spread over the list) send light_file.h's way-out rays; a ray leaves when nothing opaque
-// stops it within the light's own size (at least kBlockedLeast). A light with fewer than kBlockedShare of its rays
-// leaving is tagged on the wrong side or behind its own lens: listed with its count.
+// stops it within kWayOutReach. A light with fewer than kBlockedShare of its rays leaving is tagged on the wrong side,
+// sits behind its own lens, or lights the room only by what its housing bounces: listed with its count.
 constexpr std::size_t kBlockedTriangles = 48;
-constexpr float kBlockedLeast = 12.0F;
 constexpr double kBlockedShare = 0.05;
 std::string op_blocked()
 {
@@ -1069,14 +1068,13 @@ std::string op_blocked()
     std::vector<rt::WayOutRay> fan;
     for (std::size_t li = 0; li < per_light.size() && li < file.lights.size(); ++li) {
         const std::vector<rt_light_world::Triangle>& triangles = core::at(per_light, li);
-        const float reach = std::max(rt::light_extent(triangles), kBlockedLeast);
         const std::size_t step = std::max<std::size_t>(1, triangles.size() / kBlockedTriangles);
         const std::size_t first = rays.size();
         for (std::size_t ti = 0; ti < triangles.size(); ti += step) {
             fan.clear();
             rt::way_out_rays(core::at(triangles, ti), core::at(file.lights, li).faces, &fan);
             for (const rt::WayOutRay& ray : fan) {
-                rays.push_back({.origin = ray.origin, .direction = ray.direction, .max_distance = reach, .cull_mask = kLeakBlockers,
+                rays.push_back({.origin = ray.origin, .direction = ray.direction, .max_distance = rt::kWayOutReach, .cull_mask = kLeakBlockers,
                                 .cutouts = true});
             }
         }
@@ -1105,7 +1103,7 @@ std::string op_blocked()
                                    leaving, count);
         }
     }
-    st.message = blocked == 0 ? "EVERY LIGHT GETS OUT" : text::format("%zu LIGHTS SHINE INTO THEMSELVES", blocked);
+    st.message = blocked == 0 ? "EVERY LIGHT GETS OUT" : text::format("%zu LIGHTS SHINE INTO THEIR OWN FIXTURE", blocked);
     return st.message + (listed.empty() ? "" : ": " + listed);
 }
 

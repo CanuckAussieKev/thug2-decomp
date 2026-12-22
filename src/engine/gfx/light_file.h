@@ -220,8 +220,9 @@ inline constexpr float kLightShapeTolerance = 1.0F;
 // kWayOutDegrees - `front` (b - a) x (c - a) x rt_scene.h kFrontFaceSign, `back` the other way, `both` each. A lamp
 // tagged on the wrong side - a closed bulb sending inward, a shade's inside behind its lens - sends every one of them
 // into its own fixture: next event estimation never reaches it, and what light there is arrives by the rare path that
-// hits it (speckle). The editor traces them (lights mode `blocked`) and counts those that get farther than the light's
-// own size (light_extent).
+// hits it (speckle). The editor traces them (lights mode `blocked`) and counts those nothing opaque stops within
+// kWayOutReach - farther than any shade, can or housing reaches. (A light's own size was tried as the reach: a tube's
+// length shut it in against a wall two metres away, its width let a lamp inside a can out.)
 struct WayOutRay {
     std::array<float, 3> origin{};
     std::array<float, 3> direction{};
@@ -230,8 +231,8 @@ inline constexpr float kWayOutLift = 0.02F;
 inline constexpr float kWayOutDegrees = 60.0F;
 inline constexpr std::size_t kWayOutRound = 6;
 void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<WayOutRay>* out);
-// The size of a light: its triangles' bounding box's diagonal (world units).
-[[nodiscard]] float light_extent(std::span<const LightTriangle> triangles);
+// How far a ray must get for its light to count as out of the fixture: 3 m (world units - inches).
+inline constexpr float kWayOutReach = 118.0F;
 
 // (round LD4c - the editor's part of a fixture) A fixture's triangles are joined where they share an edge: two corners at
 // the same place (within kFixtureWeld - a mesh's corners are split by their texture coordinates and normals).

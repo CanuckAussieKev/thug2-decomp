@@ -1165,25 +1165,6 @@ void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<W
     }
 }
 
-float light_extent(std::span<const LightTriangle> triangles)
-{
-    if (triangles.empty()) {
-        return 0.0F;
-    }
-    std::array<float, 3> low = triangles.front()[0];
-    std::array<float, 3> high = low;
-    for (const LightTriangle& triangle : triangles) {
-        for (const std::array<float, 3>& corner : triangle) {
-            for (std::size_t axis = 0; axis < 3; ++axis) {
-                core::at(low, axis) = std::min(core::at(low, axis), core::at(corner, axis));
-                core::at(high, axis) = std::max(core::at(high, axis), core::at(corner, axis));
-            }
-        }
-    }
-    return std::sqrt(((high[0] - low[0]) * (high[0] - low[0])) + ((high[1] - low[1]) * (high[1] - low[1])) +
-                     ((high[2] - low[2]) * (high[2] - low[2])));
-}
-
 void smooth_region(std::span<const LightTriangle> triangles, std::size_t seed, float crease_degrees,
                    std::vector<std::size_t>* out)
 {
