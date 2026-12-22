@@ -46,6 +46,15 @@ bool cfunc_should_emit_particles(script::Struct* params, script::Context context
 bool cfunc_particles_on(script::Struct* params, script::Context context);
 bool cfunc_particles_off(script::Struct* params, script::Context context);
 
+// NOT ORIGINAL (round REACH-T4NODES) - THPS4's ParticleEmitter node made (THPS4.exe's create 0x0050A990 -> 0x0049B5D0),
+// for the THPS4 level ports' emitters (London's fountains, Hollywood's hydrant spews): the node's TriggerScript run to
+// the end at once, with no object and the node's Params - its CreateParticleSystem name=Particle_UnNamed makes the system
+// - then that system named as the node, so Kill / Visible / Invisible / IsAlive of the node's name reach it (THPS4's
+// 0x0050ACD0 / 0x0050CAB0 / 0x0050CC50 treat the class as an object of the node's name). THPS4 also handed the system the
+// node's TriggerScript as its object script (0x004A0080 -> 0x004255F0); its systems' update (0x00469A60) runs only their
+// update and emit scripts, so that script never ran there and isn't given here. Nothing without a TriggerScript. True.
+bool create_from_emitter_node(script::Struct* node);
+
 // The commands above installed (from ported_career::register_script_functions).
 void register_script_functions();
 
