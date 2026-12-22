@@ -18,7 +18,7 @@ jobs:
           - {os: windows-latest, toolchain: msvc}
     name: ${{ matrix.os }}-${{ matrix.toolchain }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 40 # npm ci builds every level converter: up to 14 minutes of it on Windows
     steps:
       - uses: actions/checkout@v4
         with:
