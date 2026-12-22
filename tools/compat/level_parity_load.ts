@@ -9,10 +9,10 @@ import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, Name, QbFile, type QbValue, Struct, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
 import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
+import { moduleGlobals } from "thug2-level-converter-core/level_port/qbts/emit_data.ts";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { readCol } from "thug2-level-converter-core/level_port/thug2_col.ts";
-import { moduleGlobals } from "../qbjs/emit_data.ts";
-import { emitTS } from "../qbjs/emit_ts.ts";
-import { readIR } from "../qbjs/reader.ts";
 import {
     type ColSummary,
     ck,

@@ -1,9 +1,9 @@
 // NOT ORIGINAL - tools/qbjs/types.ts: the .qb files' argument types and the game's recording merged into typings.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "../qb_checksum.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { command, field, floating, integer, name, script } from "./fixtures.ts";
-import { readIR } from "./reader.ts";
 import { staticTypes, typesReport } from "./types.ts";
 
 const hex = (n: number) => n.toString(16).padStart(8, "0");

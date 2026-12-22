@@ -10,11 +10,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import type { Expr, Field, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { CFUNC_NAMES } from "thug2-level-converter-core/level_port/thug2_cfuncs.ts";
-import { checksum } from "../qb_checksum.ts";
 import { gameRoot } from "./game_scripts.ts";
-import type { Expr, Field, ModuleIR, Statement } from "./ir.ts";
-import { readIR } from "./reader.ts";
 
 // site -> type -> count (the recorded file's shape; static sites count their occurrences in the .qb files)
 type Counts = Map<string, Map<string, number>>;

@@ -12,8 +12,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import type { ModuleIR } from "../qbjs/ir.ts";
-import { readIR } from "../qbjs/reader.ts";
+import type { ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 
 const walk = (d: string): string[] =>
     fs

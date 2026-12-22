@@ -1,10 +1,18 @@
 # QB as readable TypeScript
 
-`node tools/qbjs/emit_ts.ts INPUT.qb OUTPUT.ts` translates a QB module into TypeScript meant to be read and edited
+`node node_modules/thug2-level-converter-core/level_port/qbts/emit_ts.ts INPUT.qb OUTPUT.ts` translates a QB module into TypeScript meant to be read and edited
 as the scripts' source, and its globals into `OUTPUT.json` beside it ("Data" below; `--inline`: the globals in the
 `.ts` too, as `global(...)`). It reads the same IR as the JavaScript emitter ([qb-js-plan.md](qb-js-plan.md)); names come
 from the module's own checksum-name records (a spelling is used only when it checksums back to the name, else the
 name is written `_0x<checksum>`).
+
+**And back to QB**: `node node_modules/thug2-level-converter-core/level_port/qbts/compile_qb.ts INPUT.ts OUTPUT.qb
+[--lang Data/lang/en.json]` compiles the `.ts` and its `.json` into the `.qb` they came from, byte for byte (`qb_to_ts.ts`
+there translates with the layout record that makes that so: a `// qb-layout {...}` line above the `// qb-file {...}`
+manifest - ts_bridge.cpp reads it as a comment). A hand edit within the generated form - a changed literal, a new
+statement, script or global - compiles to the `.qb` it means; anything else is refused with the line. The accepted
+form, the layout record and the proof over every game file: thug2-level-converter-core's README "QB and TypeScript".
+`tools/qbjs/unpack_game.ts` warns of a file whose `.ts` doesn't compile back.
 
 `node tools/qbjs/compile_ts.ts INPUT.ts OUTPUT.js` makes the JavaScript the embedded runtime loads: types stripped,
 the `"qb"` import read from `scripting/qb_ts.js` (`globalThis.qbTs`), which maps every form below onto the exact value
@@ -122,7 +130,7 @@ archive in its folder (the script check runs each version of a file). `--restore
 converter rewrote an overlay (until then the game reads such a file's new `.qb`, not its old `.ts`: the `.ts` names the
 hash of the `.qb` it was made from). 
 
-- **Languages** (`tools/qbjs/localize.ts`): one set of scripts for every language, its text as tokens -
+- **Languages** (`thug2-level-converter-core's level_port/qbts/localize.ts`): one set of scripts for every language, its text as tokens -
   `tr("bo_scripts.smash_5_tea_barrels")` - with each language's text in its table, English's too: `Data\lang\en.json`,
   `fr.json`, `de.json`. Every string a player may read is a token, the same in every language today or not ("Boston"):
   each literal with letters in it but file names and paths, names (one word with an underscore: `loadscrn_boston`) and
@@ -187,7 +195,7 @@ these by walking each script's code (`for_each_script_call` 0x0045C950, 0x004E4F
 **declaration** now (`engine/script/declared_calls.h`), never its code:
 
 - a TypeScript script's is **declared data** - its file's `.json`, `"triggers"` ("Data" below), made by `unpack_game.ts`
-  from the `.qb` the TypeScript is made from (`tools/qbjs/trigger_data.ts`), human-readable and editable:
+  from the `.qb` the TypeScript is made from (`thug2-level-converter-core's level_port/qbts/trigger_data.ts`), human-readable and editable:
 
   ```json
   "triggers": {
@@ -255,7 +263,7 @@ before (13.9 s the first start), 8.4 / 8.6 s after (10.8 s the first); the 234 m
 ## Data
 
 A script file's globals are data, not code: in the game unpacked each `<name>.ts` has its scripts and a `<name>.json`
-beside it its globals (`tools/qbjs/emit_data.ts` writes it, `unpack_game.ts` and `emit_ts.ts` put it beside the
+beside it its globals (`thug2-level-converter-core's level_port/qbts/emit_data.ts` writes it, `unpack_game.ts` and `emit_ts.ts` put it beside the
 `.ts`; a file with no globals has none). Tools read a file's data without running anything (the level converters'
 z-fighting gates read a level's node array from it), the game reads it straight into its cells, and BO.ts is its
 scripts (75 KB; the node array in BO.json).
@@ -266,7 +274,7 @@ the earlier and moves to the end), an unnamed structure's members spread in, an 
 coordinates left out, integers among floats made floats. So the file holds the values themselves, and reading it is
 building nothing. A name defined twice in a file: its last definition (none of the game's files has one).
 
-**The format** (`tools/qbjs/qb_data.ts`: the reference - its comment is the spec -, with the reader `readQbData` and
+**The format** (`thug2-level-converter-core's level_port/qb_data.ts`: the reference - its comment is the spec -, with the reader `readQbData` and
 the writer; dependency-free, for other repositories to import or copy - thug2-level-converter-core has a copy):
 
 ```json

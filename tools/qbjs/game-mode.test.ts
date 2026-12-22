@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { checksum } from "../qb_checksum.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
 import { compileTS } from "./compile_ts.ts";
 import { helperSource } from "./helper-sources.ts";
 

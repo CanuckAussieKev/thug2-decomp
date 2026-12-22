@@ -1,10 +1,10 @@
 // NOT ORIGINAL - synthetic QB crossing the native rich bridge; no game data.
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { command, conditional, field, floating, integer, name, param, script, word } from "./fixtures.ts";
 import { helperSource } from "./helper-sources.ts";
-import { readIR } from "./reader.ts";
 
 const returned = (fields: number[]) => [0x29, ...fields, 1];
 export function richRuntimeBundle() {

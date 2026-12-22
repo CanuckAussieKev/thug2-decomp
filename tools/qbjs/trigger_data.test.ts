@@ -5,11 +5,15 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { emitData } from "./emit_data.ts";
-import { command, field, integer, name, param, script, word } from "./fixtures.ts";
-import { addTriggers, member, nameChecksum, type QbDataValue, readQbData } from "./qb_data.ts";
-import { randomChoice } from "./random-fixtures.ts";
-import { readIR } from "./reader.ts";
+import {
+    addTriggers,
+    member,
+    nameChecksum,
+    type QbDataValue,
+    readQbData,
+} from "thug2-level-converter-core/level_port/qb_data.ts";
+import { emitData } from "thug2-level-converter-core/level_port/qbts/emit_data.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import {
     ADDED_C_FUNCTIONS,
     ADDED_MEMBERS,
@@ -20,7 +24,9 @@ import {
     TriggerData,
     triggerScripts,
     triggersValue,
-} from "./trigger_data.ts";
+} from "thug2-level-converter-core/level_port/qbts/trigger_data.ts";
+import { command, field, integer, name, param, script, word } from "./fixtures.ts";
+import { randomChoice } from "./random-fixtures.ts";
 
 const text = (s: string) => [0x1b, ...word(s.length + 1), ...Array.from(s, (c) => c.charCodeAt(0)), 0];
 const source = (bytes: number[], file = "test.qb"): Source => {

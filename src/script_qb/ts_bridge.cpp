@@ -2088,7 +2088,7 @@ std::string& check_data_next()
 // load_qb's hook ([features] ts_scripts=1): the file defined by its TypeScript - its globals, its scripts and its
 // checksum names - in place of reading the .qb. Never the .qb: a file with no .ts, or one that fails, is logged as an
 // error and not loaded (true either way - the loader reads nothing); false only for the script check's own data.
-// The scripts' text (tools/qbjs/localize.ts): Data\lang\<the language's code>.json as globalThis.qbText and
+// The scripts' text (thug2-level-converter-core's level_port/qbts/localize.ts): Data\lang\<the language's code>.json as globalThis.qbText and
 // Data\lang\en.json as qbTextEnglish - a token missing from the language is read in English (qb_ts.js tr). Read once,
 // before the first module.
 void load_text_tables()

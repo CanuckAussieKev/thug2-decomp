@@ -1,10 +1,10 @@
 // NOT ORIGINAL - synthetic completion/grouping scenarios; no game data.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { command, field, integer, name, param, script } from "./fixtures.ts";
 import { randomChoice } from "./random-fixtures.ts";
-import { readIR } from "./reader.ts";
 import { checksum } from "./translate.ts";
 
 const expr = (...xs: number[][]) => [14, ...xs.flat(), 15];
