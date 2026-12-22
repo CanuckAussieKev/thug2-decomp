@@ -1470,8 +1470,8 @@ Block block_for(Backend& state, const ViewPlan& plan, const rt::ViewDrawn& view,
     uint32_t lamps = 0;
     if (env_pass) { // (the drops alone read the lamps: the wet mask has none)
         rt::ViewLightRequest request;
-        request.sky_now = rt::lamp_sky_now(day, level.get());
-        request.open_lamps = rt::open_sky_lamps(day, level.get());
+        request.sky_now = rt::lamp_sky_now(day);
+        request.open_lamps = rt::open_sky_lamps(day);
         request.camera = view.camera.position;
         request.view_projection = vp;
         request.max = kRainMostLamps;

@@ -33,12 +33,18 @@
 // The level's own day comes from its relit data's baked sun (the start of its file, read when the level arrives - the
 // simulation never waits on the drawing for it), else the game's sun. That file's verdict is the level's fact the time
 // of day needs (config::set_level_light).
-// It leaves everything as it is - nothing called, nothing published but `on` false - while tod=level with no cycle
-// (the default: today's look exactly), in the front end (load_mainmenu), with no level loaded, and while the original runs its
-// own day (CtodManager::runs_its_day: a career game's cycling time of day, or a cutscene's temporary state): the original
-// wins then, and the scene's sun follows it as before (rt_sun_source). A script that sets the level's state
-// (tod_manager.h tod_state_sets: the park editor's lighting, THUGPRO's peer) pauses it until tod changes. Turned off
-// again (the Options screen), it puts the level's own state back (set_tod_instant, where it moved it) and its sun.
+// It leaves the original's side as it is - nothing called of it - while tod=level with no cycle (the default), in the
+// front end (load_mainmenu), with no level loaded, and while the original runs its own day (CtodManager::runs_its_day: a
+// career game's cycling time of day, or a cutscene's temporary state): the original wins then. A script that sets the
+// level's state (tod_manager.h tod_state_sets: the park editor's lighting, THUGPRO's peer) pauses it until tod changes.
+// Turned off again (the Options screen), it puts the level's own state back (set_tod_instant, where it moved it) and its
+// sun.
+// (Round ONESUN - rt_daylight.h light_source) The lighting state is published all the same wherever the light model
+// lights the level (ray tracing on): there the level's own time is the model's day stopped at the level's own hours for
+// its time-of-day state now - the sun its light file gives, else the sun the game shows, else the default day's - so
+// every consumer (the world, the shadows, the objects, the air, the sky, the meter, the frame's pre-exposure) reads one
+// state in every time-of-day mode. Without the light model, tod=level publishes nothing but `on` false: the original's
+// lighting exactly.
 namespace render::day_clock {
 
 // The clock's step (engine::render_frame, once each step the loading screen isn't up, before the views' sun steps).

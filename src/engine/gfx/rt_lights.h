@@ -267,11 +267,6 @@ struct LevelEmitters {
     std::size_t self_lit_triangles = 0;
     std::size_t textured_triangles = 0; // (round A3)
     float median_luma = 0.0F; // (the self-lit candidates' reference)
-    // (lighting round A3 - lamps by their own daylight, not a "dark level") the level's own time's light without the
-    // clock: its open sky's light (luma, the global unit - what lamp_on compares each lamp's switch with) and the open
-    // sky's lamps (rt_daylight.h DayLight::lamps at its own time: the rule for a lamp whose switch isn't known)
-    float own_sky = 0.0F;
-    float own_lamps = 0.0F;
     std::size_t glow_meshes = 0; // (round A3, reported) the additive world meshes - the original's light cards
     std::size_t other_state_cards = 0; // (round P10, reported) of them, cards hidden in the bake's lighting state
     // (lighting round A2 - a path tracer's emitters) the emissive triangles the lights were made from, and each one's
@@ -324,11 +319,11 @@ inline constexpr float kLampAlwaysOn = 1.0e30F;
 // emitting surfaces: a lamp that is one of the game's lights (`game_light` != 0) as bright as the game has that light
 // (game_light_now, the frame record's); any other by its photocell (lamp_on).
 [[nodiscard]] float lamp_switch(uint32_t game_light, float switch_sky, float sky_now, float open_lamps);
-// The open sky's light now (luma, the global unit - a pre-exposed state's pre-exposure divided out): the clock's
-// (DayLight::sky_light) while it lights the level, else the
-// level's own time's (LevelEmitters::own_sky). And the open sky's lamps: the clock's, else the level's own time's.
-[[nodiscard]] float lamp_sky_now(const DayLight& day, const LevelEmitters* level);
-[[nodiscard]] float open_sky_lamps(const DayLight& day, const LevelEmitters* level);
+// The open sky's light now (luma, the global unit - a pre-exposed state's pre-exposure divided out) and the open sky's
+// lamps: the lighting state's (DayLight::sky_light, ::lamps - the clock's or the level's own time's, rt_daylight.h
+// light_source; round ONESUN: the level's own time's were a second copy kept with the emitters). No state: 0, 0.
+[[nodiscard]] float lamp_sky_now(const DayLight& day);
+[[nodiscard]] float open_sky_lamps(const DayLight& day);
 // (round PX) The emission the world's light store holds: a number that changes each time the relit world has written a
 // new emission into every mesh's store (a lamp's own surface switched, a mesh's store written for the first time) or
 // taken its stores away - what the passes that find the emitting triangles in the store (ReSTIR DI's scan) are made

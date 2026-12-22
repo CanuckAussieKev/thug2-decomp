@@ -297,3 +297,34 @@ test("trigger data added to a written data file is the file written with it; str
     const own = new Map([[`3:${[...Buffer.from("Ledge hop")].join(",")}`, "lvl.ledge_hop"]]);
     assert.equal(textOf(tokens.tokenized(triggers, own)).token, "lvl.ledge_hop");
 });
+
+test("a name right after a `.` is a member's key, never a call: the walk goes on past it (nodes.cpp kDot)", () => {
+    // `x = ((list[0]).<key>)` - THUG2's catmenu has `((...).compositeobject)`, the career pause menu `.pause`: a member
+    // function's name as a key; a script's name as a key isn't followed either.
+    const keyed = (key: string) => [
+        ...name("x"),
+        0x07,
+        0x0e,
+        0x0e,
+        ...name("list"),
+        0x05,
+        ...integer(0),
+        0x06,
+        0x0f,
+        0x08,
+        ...name(key),
+        0x0f,
+        0x01,
+    ];
+    const module = source([
+        ...script("Trg", [
+            ...keyed("pause"),
+            ...keyed("Keyed_Script"),
+            ...command("EndGap", [...field("GapID", name("A"))]),
+        ]),
+        ...script("Keyed_Script", [...command("EndGap", [...field("GapID", name("B"))])]),
+    ]);
+    const data = new TriggerData([], new Set([n("Trg")]));
+    assert.deepEqual(calls(data, module, "Trg", "EndGap"), [struct(["GapID", nm("A")])]);
+    assert.deepEqual(data.failed, []);
+});

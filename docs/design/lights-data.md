@@ -123,7 +123,10 @@ test levels) is replaced by light files of a few KB to ~100 KB each.
   `data/lights`. The editor saves there; `node tools/game/lights_sync.ts --game <folder>` copies the user's edits back
   into the repo (a diff the user can read and commit).
 - A level with no file has no lamps (sun, moon and sky only) and the log says so - every shipped level gets a drafted
-  file, so this only happens for a new port before its draft is made.
+  file, so this only happens for a new port before its draft is made. Its sun is the one the game shows (the level's
+  own sun sprite), else the default day's, 45 degrees up - for the world, the shadows and the objects alike, in every
+  time-of-day mode ("One lighting state", 3.4). No lamp is invented: a file-less interior is dark but for what comes
+  in from outside.
 
 ### 3.2 Keys that survive our own reconversions
 
@@ -191,11 +194,52 @@ An **emissive surface** - the fixture's own triangles - with:
 **Sun, moon and sky stay physical** from the time of day (rt_daylight: the sun's and moon's irradiance, the sky
 model, clouds) and are not in the file - except the level's **own sun direction** (`sun.toward`), which the clock needs
 to place the level's own day and which today comes from fitting the bake's shading (`rt_sun.h`). It becomes a drafted,
-editable number like the rest.
+editable number like the rest. A file without it doesn't take the sun away (3.4): only `"outside": "none"` does.
 
 `cards` lists the original's light cards (additive glows and pools drawn as cards) that are hidden while the level is
 lit by its lights - today a rule decides (`light_card_hidden`); the draft writes the rule's answer, the user can keep a
 glow card the rule hid.
+
+### 3.4 One lighting state (round ONESUN)
+
+The file says three things about the outside, and each has one meaning for every consumer:
+
+| The level's data | The sun | Who gets it |
+| --- | --- | --- |
+| no light file | the sun the game shows (its sun sprite, above the horizon), else the default day's (45 degrees up) | everyone |
+| a file with `sun.toward` | the file's | everyone |
+| a file without `sun` | as with no file - the file gives no direction, it doesn't say "no sun" | everyone |
+| a file with `"outside": "none"` | none - no sun, moon or sky | no one |
+
+"Everyone" is one published state a frame (`engine/gfx/rt_daylight.h` `DayLight`, `light_source`): the time of day's
+clock makes it where it drives (`tod` other than `level`, or the clock running), and wherever the light model lights
+the level and the clock doesn't - `tod=level`, the front end's level, a career level running its own day - it is the
+same model stopped at the level's own time (`day_clock.cpp publish_own`: `fit_native_day` for the level's
+time-of-day state now, the light `day_light_at` gives then, the weather's clouds over it). Nothing else works a sun
+out: the scene's sun the shadows, ReSTIR, the reflections and the air trace toward is that state's light
+(`rt_sun.h resolve_scene_sun`), the lit world's sun and sky are that state's (`rt_light_world.cpp
+publish_world_light` - which only copies it), the objects' key light, the clutter's and the grass's read the lit
+world's, the sky, the clouds, the lamps' photocells, the meter and the frame's pre-exposure read the state itself.
+A direct light nothing traced is no light, for an object as for a world surface (`ff_shaders.cpp`).
+
+One fact of the state is not light: `own_time` - the state is the level's own time's, so the game's own
+time-of-day state still stands. The level's fog is the level's there (kept as a medium, lit by the state's sun and
+the lamps); where the clock drives, the fog the game's time-of-day scripts would have set gives way to the weather's
+air (`vulkan_rt_fog.cpp` `clock_air`).
+
+Before, `tod=level` published no state, and three places answered "is there a sun" apart: the scene's sun came from
+the file alone (no file, or a file without `sun`: none - so no shadow pass, no direct sun on the world, the original's
+projected skater shadow back), the lit world's sun was worked out in `publish_world_light` from the level's own day
+with a default sun (so the objects' key light, the clutter and the grass had a sun the world didn't - and an object
+whose key nothing traced took it whole: a white skater in a dark hall), and the lamps' photocells read a third copy
+kept with the emitters. The frame's pre-exposure exists only with a state, so at `tod=level` it was 1 and every
+display-referred colour (a glow card, a crowd sprite) took the whole camera factor - x 604 in a dark shop: white
+blobs. All of it went with the one state; `tod=level` without ray tracing publishes nothing, as before (the original's
+lighting exactly).
+
+What `tod=level` shows that it didn't: traced sun shadows and direct sun in levels without a file's sun (a shadow
+pass now runs there), the level's own evening or night state as the model's evening or night (a low sun, the moon,
+the lamps' photocells), the weather's clouds over the level's own light.
 
 ---
 
@@ -294,8 +338,9 @@ light nothing in this level, and a ray that escapes it sees black. The practice 
 directional light and no sky light (UE5: the Directional Light and Sky Light removed from the level; HDRP: the sky's
 exposure and the sun off in the volume). One path, no per-level branch: the level's file says it, the clock's published
 light has the sun, the moon and the sky's light stripped (`rt_daylight.h set_outside_none` - everything reads
-`day_light()`), the lit world's sun and sky are zero (`rt_light_world.cpp publish_world_light`), the scene sun resolves to
-none (`rt_scene.cpp`), and the sky passes' exposure is 0 (the atmosphere's table, the drawn sky, the clouds, the sun's
+`day_light()`), so the lit world's sun and sky, copied from it, are zero (`rt_light_world.cpp publish_world_light`), the
+scene sun resolves to none (`rt_sun.h resolve_scene_sun`: `outside_none` is one of its inputs), and the sky passes'
+exposure is 0 (the atmosphere's table, the drawn sky, the clouds, the sun's
 disc). Lamps are lit as before. The Lights panel's OUTSIDE LIGHT toggle writes it (console `lights outside on|off`).
 
 **Leak check.** The panel's LEAK CHECK (console `lights leaks`): from the camera a fan of 16 384 rays over the sphere and
@@ -488,7 +533,7 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
   switch has it on, and nothing else is in the store. The level is lit whenever ray tracing records it - no relit data,
   no verdict, no "level keeps the original's lighting": the lit world's sun and sky (`rt_cel.h CelWorld`) are the
   clock's, else the level's own day's (`rt_light_world::level_own_day` - `rt_daylight.h fit_native_day` from the light
-  file's sun, physical); the lamps pass's, fog's and rain's lamp records are the file's lights; a level without a file
+  file's sun, physical; since round ONESUN the published lighting state's in every mode - 3.4); the lamps pass's, fog's and rain's lamp records are the file's lights; a level without a file
   has no lamps (logged). Hidden from rays and draws: the file's `cards` (the rule - `light_card_material`,
   `light_volume_mesh` - only drafts them now) and the bake's shadow drawn as geometry. The level's compass moved from
   `rt_relit_levels.json` to the light file (`"north"`; School's 105.6).

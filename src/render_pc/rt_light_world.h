@@ -99,8 +99,10 @@ void forget_world();
 // The level's lights as emitter records for the lamps pass, the fog and the rain (each a disc of its matched triangles'
 // area at their centre sending its flux - its own surface emits: `surfaced` 1 a lamp). Empty without a file.
 void file_emitters(std::vector<rt::Emitter>* out, std::vector<uint8_t>* surfaced);
-// The level's own time's light without the clock: its own day from its own sun (the light file's) and its time-of-day
-// state now (rt_daylight.h fit_native_day - the day the clock makes), physical, in the global unit.
+// The light at a level's own time from a sun given (the draft tool's: the bake's fitted sun - relit_bake; the lamps'
+// photocells' own sky) and the level's time-of-day state now (rt_daylight.h fit_native_day - the day the clock makes),
+// physical, in the global unit. Not what the game is lit by: that is the published lighting state (rt_daylight.h
+// day_light - round ONESUN).
 [[nodiscard]] rt::DayLight level_own_day(const rt::BakedSun& sun);
 // Whether the level has a light file.
 [[nodiscard]] bool light_file_found();

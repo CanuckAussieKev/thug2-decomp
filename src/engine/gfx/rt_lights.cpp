@@ -503,20 +503,20 @@ float light_luma(const std::array<float, 3>& rgb)
 }
 } // namespace
 
-float lamp_sky_now(const DayLight& day, const LevelEmitters* level)
+float lamp_sky_now(const DayLight& day)
 {
-    if (day.on) {
-        // (the published state carries its light pre-exposed - rt_daylight.h pre_expose; the switches are in the global
-        // unit: the pre-exposure divided out, else a night's sky read 65536 x brighter and held the photocells off)
-        const float pre = day.pre_exposure > 0.0F ? day.pre_exposure : 1.0F;
-        return light_luma(day.sky_light) / pre;
+    if (!day.on) {
+        return 0.0F;
     }
-    return level != nullptr ? level->own_sky : 0.0F;
+    // (the published state carries its light pre-exposed - rt_daylight.h pre_expose; the switches are in the global
+    // unit: the pre-exposure divided out, else a night's sky read 65536 x brighter and held the photocells off)
+    const float pre = day.pre_exposure > 0.0F ? day.pre_exposure : 1.0F;
+    return light_luma(day.sky_light) / pre;
 }
 
-float open_sky_lamps(const DayLight& day, const LevelEmitters* level)
+float open_sky_lamps(const DayLight& day)
 {
-    const float lamps = day.on ? day.lamps : (level != nullptr ? level->own_lamps : 0.0F);
+    const float lamps = day.on ? day.lamps : 0.0F;
     return std::isfinite(lamps) ? std::clamp(lamps, 0.0F, 1.0F) : 0.0F;
 }
 

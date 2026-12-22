@@ -81,6 +81,7 @@ endif()
 # (src/tests/daylight_check.cpp; pure: no game, no device).
 if(TARGET thug2_base)
     add_executable(thug2_daylight_check daylight_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_daylight.cpp"
+                                        "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_sun.cpp"
                                         "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_sky.cpp"
                                         "${PROJECT_SOURCE_DIR}/src/engine/gfx/rt_clouds.cpp")
     target_link_libraries(thug2_daylight_check PRIVATE thug2_base)
@@ -680,6 +681,15 @@ endif()
 if(TARGET thug2_game)
     add_executable(thug2_rigidbody_sounds_check rigidbody_sounds_check.cpp)
     target_link_libraries(thug2_rigidbody_sounds_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+endif()
+
+# NOT ORIGINAL - thug2_script_walk_check.exe (round WALKMEMBER): the script-call walk (level_nodes::for_each_script_call)
+# over synthetic QB - a name after a `.` is a member's key, never a call (src/tests/script_walk_check.cpp).
+if(TARGET thug2_game)
+    add_executable(thug2_script_walk_check script_walk_check.cpp)
+    target_link_libraries(thug2_script_walk_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
                           thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()

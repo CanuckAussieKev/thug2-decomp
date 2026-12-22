@@ -614,9 +614,8 @@ uint64_t switch_lights(LevelLights& lights)
         return hash == 0 ? 1 : hash;
     }
     const rt::DayLight day = rt::day_light();
-    const std::shared_ptr<const rt::LevelEmitters> level = rt::level_emitters();
-    const float sky_now = rt::lamp_sky_now(day, level.get());
-    const float open = rt::open_sky_lamps(day, level.get());
+    const float sky_now = rt::lamp_sky_now(day);
+    const float open = rt::open_sky_lamps(day);
     for (FileLight& light : lights.lights) {
         light.on = std::round(rt::lamp_switch(light.game_light, light.switch_sky, sky_now, open) * kLampSteps) / kLampSteps;
         hash = fnv_value(hash, light.on);
@@ -965,8 +964,12 @@ void log_photometry(const LevelLights& lights)
 }
 
 // The lit world's light published (rt_cel.h CelWorld - what the draws' sun and the light list read): the lighting state's
-// sun and sky in the global unit (physical - the frame's pre-exposure divided out): the clock's, else the level's own
-// time's (rt_daylight.h fit_native_day from the level's own sun).
+// sun and sky in the global unit (physical - the frame's pre-exposure divided out). (Round ONESUN) The one lighting state
+// (rt_daylight.h light_source: the clock's, or the level's own time's - day_clock publishes either), never a light worked
+// out here: before, with the clock off, the world's sun was made here from the level's own day (a default sun where the
+// light file gave none) while the scene's sun - the shadows', the world surfaces' - came from the file alone, so objects
+// and clutter were lit by a sun the world didn't have. A sealed interior's state has no sun or sky already
+// (rt_daylight.h set_outside_none).
 // (round LD4b) Whether the level's light file seals its interior (`"outside": "none"`): the sun, the moon and the sky
 // light nothing. Told to the clock's published light (rt_daylight.h set_outside_none) as it changes.
 bool lights_say_outside_none(const State& st)
@@ -977,17 +980,15 @@ bool lights_say_outside_none(const State& st)
 void publish_world_light()
 {
     State& st = state();
-    rt::DayLight day = rt::day_light();
-    float exposure = day.pre_exposure > 0.0F ? day.pre_exposure : 1.0F;
+    const rt::DayLight day = rt::day_light();
     if (!day.on) {
-        day = level_own_day(rt::baked_sun());
-        exposure = 1.0F;
+        return; // (no lighting state this frame - between levels: what was published stands)
     }
-    const bool sealed = lights_say_outside_none(st);
+    const float exposure = day.pre_exposure > 0.0F ? day.pre_exposure : 1.0F;
     const rt::CelWorld world{.relit = true,
-                             .sun = sealed ? rt::DayRgb{} : rt::scaled(day.sun_light, 1.0F / exposure),
+                             .sun = rt::scaled(day.sun_light, 1.0F / exposure),
                              .toward = {std::get<0>(day.light), std::get<1>(day.light), std::get<2>(day.light)},
-                             .sky = sealed ? rt::DayRgb{} : rt::scaled(day.sky_light, 1.0F / exposure)};
+                             .sky = rt::scaled(day.sky_light, 1.0F / exposure)};
     if (!st.published.relit || st.published.sun != world.sun || st.published.toward != world.toward ||
         st.published.sky != world.sky) {
         st.published = world;
@@ -1194,6 +1195,9 @@ void update(std::span<const WorldMesh> world, bool stable)
         return;
     }
     if (st.status != Status::kLit) {
+        if (!rt::day_light().on) {
+            return; // (round ONESUN: lit by the lighting state alone - none published yet, day_clock's next step)
+        }
         st.status = Status::kLit;
         ++st.hidden_generation;
         get_log("lights: level %08x lit by its light file and the sun, moon and sky (%zu world meshes with a store)",

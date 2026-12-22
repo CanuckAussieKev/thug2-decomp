@@ -257,12 +257,12 @@ SceneLighting scene_lighting(bool every_lamp_analytic, bool keep_dark)
         out.table_factor = out.table_share / input.exposure;
     }
     const std::shared_ptr<const rt::LevelEmitters> level = rt::level_emitters();
-    const float open = rt::open_sky_lamps(day, level.get());
+    const float open = rt::open_sky_lamps(day);
     if (level) {
         const std::vector<rt::Emitter> analytic =
             every_lamp_analytic ? level->emitters : rt::path::analytic_lamps(level->emitters, level->surfaced);
         out.owned = static_cast<uint32_t>(level->emitters.size() - analytic.size());
-        const float sky_now = rt::lamp_sky_now(day, level.get());
+        const float sky_now = rt::lamp_sky_now(day);
         for (std::size_t i = 0; i < level->emitters.size() && i < level->surfaced.size(); ++i) {
             if (core::at(level->surfaced, i) != 0) {
                 rt::Emitter lamp = core::at(level->emitters, i);

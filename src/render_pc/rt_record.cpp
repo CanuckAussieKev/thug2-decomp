@@ -2446,13 +2446,6 @@ void emitter_work()
     // shines the data's lamps, or without data the glows alone
     const bool bake = relit_bake::requested();
     found.median_luma = bake ? median_luma() : 0.0F;
-    {
-        // the level's own time's light (its open sky and its lamps without the clock - rt_lights.h lamp_on)
-        const rt::DayLight own = rt_light_world::level_own_day(rt::baked_sun());
-        found.own_sky = (0.2126F * std::get<0>(own.sky_light)) + (0.7152F * std::get<1>(own.sky_light)) +
-                        (0.0722F * std::get<2>(own.sky_light));
-        found.own_lamps = own.lamps;
-    }
     if (!bake) {
         // (round LD2 - docs/design/lights-data.md) the level's lamps are its light file's, each its own surface (sampled
         // as emitting triangles - ReSTIR DI's): nothing is looked for in the world's meshes - the glows and the lamp
@@ -2467,9 +2460,8 @@ void emitter_work()
             always += lamp.game_light == 0U && lamp.switch_sky >= rt::kLampAlwaysOn ? 1 : 0;
         }
         get_log("rt: lights: the light file's %zu lamps - %zu the game's own lights, %zu always on, %zu by the open sky "
-                "(the level's own open sky %.4f, its lamps %.2f) - %.0f ms",
+                "- %.0f ms",
                 found.emitters.size(), by_game, always, found.emitters.size() - by_game - always,
-                static_cast<double>(found.own_sky), static_cast<double>(found.own_lamps),
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         rt::set_level_emitters(std::move(found));
         return;
@@ -2669,12 +2661,10 @@ void emitter_work()
     });
     get_log("rt: lights: %zu emitters (%td glows from %zu additive triangles in %zu meshes - %zu of them cards of another "
             "lighting state; %td candidates from %zu "
-            "self-lit and %zu textured triangles%s; the level's own open sky %.4f, its lamps %.2f) and %td point lights "
-            "on now - %.0f ms",
+            "self-lit and %zu textured triangles%s) and %td point lights on now - %.0f ms",
             found.emitters.size(), glows, found.glow_triangles, found.glow_meshes, found.other_state_cards,
             static_cast<std::ptrdiff_t>(found.emitters.size()) - glows, found.self_lit_triangles,
-            found.textured_triangles, bake ? " - the bake's" : " - looked for in the bake only",
-            static_cast<double>(found.own_sky), static_cast<double>(found.own_lamps), points,
+            found.textured_triangles, bake ? " - the bake's" : " - looked for in the bake only", points,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     rt::set_level_emitters(std::move(found));
 }
