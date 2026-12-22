@@ -12,7 +12,9 @@
 // on alone, and the two meet again at the next gap they share). In an epoch the host publishes frame k's pad (the
 // port 0 control bytes as its devices left them) tagged (epoch, k) before running frame k, THUG1 takes exactly that pad
 // for its frame k, and the host doesn't run frame k until THUG1 has taken frame k - 1: the games are at most a frame
-// apart and every sim frame gets the same pad on both. Outside sim frames (menus, pauses) THUG1 gets the host's latest
+// apart and every sim frame gets the same pad on both. Neither gives up waiting while the other is alive and in the
+// epoch's level (round T1TWIN2: a 3 s timeout had let THUG1 run hundreds of frames alone); when the host closes
+// (Side::ended) THUG1 closes too. Outside sim frames (menus, pauses) THUG1 gets the host's latest
 // pad as it is (real time), unless its own window has the focus.
 
 #include <array>
@@ -22,9 +24,21 @@
 namespace devtools::twin {
 
 constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2; // (2: Side::skater, the shots - round T1TWIN2)
 constexpr uint32_t kRingFrames = 1U << 15; // ~9 minutes of frames at 60 a second
-constexpr uint32_t kPadBytes = 24;         // the port's control bytes 0..20 (sio's PS2 format), then unused
+constexpr uint32_t kPadBytes = 24;         // the port's control bytes 0..20 (sio's PS2 format), then kShotByte
+// Pad::data[kShotByte]: not 0 - both games take a picture of this frame (the reason, kShot*). The host sets it before
+// it publishes the frame; THUG1 reads it with the pad. The picture: what the frame drew (ours: the frame's own
+// present; THUG1: its window at the pass's end, after its present) - <shots folder>\e<epoch>_f<frame>_<reason>_<game>.png.
+constexpr size_t kShotByte = 21;
+constexpr uint8_t kShotNone = 0;
+constexpr uint8_t kShotTimer = 1;   // every [twin] shot_seconds of sim frames
+constexpr uint8_t kShotApart = 2;   // the skaters further apart than shot_distance (then each doubling of it)
+constexpr uint8_t kShotFirst = 3;   // the epoch's first frame
+inline const char* shot_reason(uint8_t reason)
+{
+    return reason == kShotTimer ? "timer" : reason == kShotApart ? "apart" : reason == kShotFirst ? "start" : "shot";
+}
 constexpr int kGapPasses = 2;              // passes without a skater update that end an epoch
 constexpr int kHost = 0;                   // side[0]: our game
 constexpr int kOriginal = 1;               // side[1]: the original THUG1
@@ -50,7 +64,11 @@ struct Side {
     uint32_t level;       // its level's checksum (the load script's)
     uint32_t waits;       // frames it waited for the other (counted)
     uint32_t unsynced;    // frames it ran without the other's pad / pace (counted)
-    std::array<uint32_t, 5> reserved;
+    // (version 2) its skater at the start of its last sim frame (the frame `skater_frame`): the position's x / y / z as
+    // float bits - the host compares them with its own for the live shots (kShotApart)
+    uint32_t skater_frame;
+    std::array<uint32_t, 3> skater;
+    uint32_t ended;       // 1: it is closing (the other then stops its sim frames too: THUG1 closes with the host)
 };
 
 struct Shared {

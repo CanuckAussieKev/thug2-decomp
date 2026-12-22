@@ -4,7 +4,19 @@
 //
 //   node tools/game/twin.ts [--game <folder>] [--thug1 <copy>] [--level nj] [--thug1-level load_nj] [--career]
 //        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file>] [--replay <file>]
-//        [--size 1280x720] [--thug1-sound] [--recorder <folder>]
+//        [--monitor N] [--size WxH] [--no-layout] [--shots <folder>] [--shot-seconds 5] [--shot-distance 100]
+//        [--no-shots] [--thug1-sound] [--recorder <folder>]
+//
+// The windows (round T1TWIN2): side by side on one monitor (--monitor: 1, 2... in Windows' order; default the primary),
+// THUG1 on the left, ours on the right, each client area 16:9 - both games draw a level at their window's aspect
+// (PartyMod's THUG1 too; its front end alone is held at 4:3 with bars) - as large as both fit in the monitor's work
+// area with their title bars and frames (measured: the monitor's DPI and Windows' metrics), none over the other.
+// --size WxH sets the client areas' size instead. Ours gets -window-rect (this run only; its ini isn't written),
+// THUG1 partymod.ini's resolution and the recorder's window_rect.
+// The paired shots (--shots, default <game>\twin-shots\<date-time>): both games take a picture of the same sim frame -
+// every --shot-seconds of sim frames (0: none), at each epoch's first frame, and when the skaters are more than
+// --shot-distance apart (then at twice the distance each time): e<epoch>_f<frame>_<reason>_ours.png / _thug1.png;
+// twin_compare.ts --shots puts each pair side by side (_pair.png) and names the pair nearest each difference.
 //
 // THUG1 runs from a copy (--thug1, default C:\Games\THUG1-twin - made from C:\Games\THUG1\Game the first time, or
 // --thug1-source): its partymod.ini is set windowed at --size and the recorder (tools/physrec/build_recorder.cmd's
@@ -25,7 +37,8 @@ import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.
 
 const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
   [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE] [--replay FILE]
-  [--size WxH] [--thug1-sound] [--recorder FOLDER]
+  [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
+  [--thug1-sound] [--recorder FOLDER]
 
 Start the original THUG1 and our game side by side, one pad for both, each writing a trace.`;
 
@@ -40,6 +53,9 @@ export function twinIni(o: {
     calls: string;
     mute: boolean;
     windowDisplay: number;
+    windowRect?: ClientRect | null;
+    windowBehind?: boolean;
+    shots?: string;
 }): string {
     return [
         "; written by tools/game/twin.ts - the twin session's THUG1 side (tools/physrec/README.md)",
@@ -58,8 +74,101 @@ export function twinIni(o: {
         `seed=${o.seed}`,
         `rng=${o.rng}`,
         ...(o.calls ? [`calls=${o.calls}`] : []),
+        ...(o.windowRect ? [`window_rect=${rectText(o.windowRect)}`] : []),
+        ...(o.windowBehind ? ["window_behind=1"] : []),
+        ...(o.shots ? [`shots=${o.shots}`] : []),
+        "end_with_host=1",
         "",
     ].join("\r\n");
+}
+
+// --- the side-by-side layout ---
+export interface ClientRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+export interface MonitorInfo {
+    primary: boolean;
+    workX: number;
+    workY: number;
+    workW: number;
+    workH: number;
+    dpi: number;
+    caption: number; // SM_CYCAPTION at the monitor's DPI
+    frameX: number; // SM_CXSIZEFRAME
+    frameY: number; // SM_CYSIZEFRAME
+    pad: number; // SM_CXPADDEDBORDER
+}
+export const rectText = (r: ClientRect) => `${r.x},${r.y},${r.width},${r.height}`;
+
+// The two client areas, THUG1's (left) and ours (right): `aspect` (width / height), as large as fit side by side in
+// the work area with each window's frame and title bar, centred in its half - or `size` (both that size), centred the
+// same way when it fits.
+export function sideBySide(
+    monitor: MonitorInfo,
+    aspect: number,
+    size?: { width: number; height: number },
+): { thug1: ClientRect; ours: ClientRect } {
+    const border = monitor.frameX + monitor.pad;
+    const top = monitor.caption + monitor.frameY + monitor.pad;
+    const half = Math.floor(monitor.workW / 2);
+    let width: number;
+    let height: number;
+    if (size) {
+        ({ width, height } = size);
+    } else {
+        width = half - 2 * border;
+        height = Math.floor(width / aspect);
+        const most = monitor.workH - top - border;
+        if (height > most) {
+            height = most;
+            width = Math.floor(height * aspect);
+        }
+    }
+    width -= width % 2;
+    height -= height % 2;
+    const y = monitor.workY + top + Math.max(0, Math.floor((monitor.workH - top - border - height) / 2));
+    const left = (slot: number): number =>
+        monitor.workX + slot * half + border + Math.max(0, Math.floor((half - 2 * border - width) / 2));
+    return { thug1: { x: left(0), y, width, height }, ours: { x: left(1), y, width, height } };
+}
+
+// The monitors as Windows has them (per-monitor DPI aware: desktop pixels), with the frame metrics at each one's DPI.
+export function readMonitors(): MonitorInfo[] {
+    const script = `Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class TwinMonitors {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct INFO { public int cb; public RECT mon; public RECT work; public uint flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dev; }
+  public delegate bool Proc(IntPtr h, IntPtr dc, ref RECT r, IntPtr d);
+  [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, Proc p, IntPtr d);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr h, ref INFO i);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr h, int t, out uint x, out uint y);
+  [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int i, uint dpi);
+  public static string List() {
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    var o = new List<string>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr dc, ref RECT r, IntPtr d) => {
+      var i = new INFO(); i.cb = Marshal.SizeOf(i); GetMonitorInfo(h, ref i);
+      uint dx, dy; GetDpiForMonitor(h, 0, out dx, out dy);
+      o.Add(String.Format("{{\\"primary\\":{0},\\"workX\\":{1},\\"workY\\":{2},\\"workW\\":{3},\\"workH\\":{4},\\"dpi\\":{5},\\"caption\\":{6},\\"frameX\\":{7},\\"frameY\\":{8},\\"pad\\":{9}}}",
+        (i.flags & 1) != 0 ? "true" : "false", i.work.l, i.work.t, i.work.r - i.work.l, i.work.b - i.work.t, dx,
+        GetSystemMetricsForDpi(4, dx), GetSystemMetricsForDpi(32, dx), GetSystemMetricsForDpi(33, dx), GetSystemMetricsForDpi(92, dx)));
+      return true; }, IntPtr.Zero);
+    return "[" + String.Join(",", o) + "]";
+  }
+}
+'@
+[TwinMonitors]::List()`;
+    // (-EncodedCommand: the script's quotes reach PowerShell as written)
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+        encoding: "utf8",
+    });
+    return JSON.parse(out.trim()) as MonitorInfo[];
 }
 
 // partymod.ini set windowed at the size (its other settings kept).
@@ -99,13 +208,19 @@ function main(): number {
             calls: { type: "string" },
             record: { type: "string" },
             replay: { type: "string" },
-            size: { type: "string", default: "1280x720" },
+            size: { type: "string" },
+            monitor: { type: "string" },
+            "no-layout": { type: "boolean" },
+            shots: { type: "string" },
+            "shot-seconds": { type: "string", default: "5" },
+            "shot-distance": { type: "string", default: "100" },
+            "no-shots": { type: "boolean" },
             "thug1-sound": { type: "boolean" },
             recorder: { type: "string" },
         },
     });
-    const size = /^(\d+)x(\d+)$/.exec(values.size);
-    if (!size) exitWith(`--size ${values.size}: WxH`);
+    const size = values.size === undefined ? null : /^(\d+)x(\d+)$/.exec(values.size);
+    if (values.size !== undefined && !size) exitWith(`--size ${values.size}: WxH`);
     if (!["keyed", "frame", "epoch", "off"].includes(values.rng))
         exitWith(`--rng ${values.rng}: keyed, frame, epoch or off`);
     const recorder = values.recorder ?? path.join(import.meta.dirname, "..", "..", "out", "physrec", "recorder");
@@ -129,7 +244,22 @@ function main(): number {
         fs.cpSync(source, thug1, { recursive: true });
     }
     const partymod = path.join(thug1, "partymod.ini");
-    const [, width, height] = size.map(Number) as [number, number, number];
+    // (the layout: both 16:9 side by side - or the old 1280x720 each, wherever they open, with --no-layout)
+    const asked = size ? { width: Number(size[1]), height: Number(size[2]) } : undefined;
+    let layout: { thug1: ClientRect; ours: ClientRect } | null = null;
+    if (!values["no-layout"]) {
+        const monitors = readMonitors();
+        const index = values.monitor === undefined ? monitors.findIndex((m) => m.primary) : Number(values.monitor) - 1;
+        const monitor = monitors[index];
+        if (!monitor) exitWith(`--monitor ${values.monitor}: 1 to ${monitors.length}`);
+        layout = sideBySide(monitor, 16 / 9, asked);
+        print(
+            `layout: monitor ${index + 1} (work area ${monitor.workW}x${monitor.workH} at ${monitor.workX},${monitor.workY}, ` +
+                `${monitor.dpi} dpi): THUG1 ${rectText(layout.thug1)}, ours ${rectText(layout.ours)}`,
+        );
+    }
+    const width = layout?.thug1.width ?? asked?.width ?? 1280;
+    const height = layout?.thug1.height ?? asked?.height ?? 720;
     fs.writeFileSync(
         partymod,
         windowedPartymod(fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "", width, height),
@@ -137,6 +267,11 @@ function main(): number {
     const outDir = path.join(thug1, "twin");
     fs.mkdirSync(outDir, { recursive: true });
     const workspace = isWorkspace(game);
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    const shots = values["no-shots"] ? "" : path.resolve(values.shots ?? path.join(game, "twin-shots", stamp));
+    if (shots) fs.mkdirSync(shots, { recursive: true });
     const ini = path.join(thug1, "physrec-twin.ini");
     fs.writeFileSync(
         ini,
@@ -149,7 +284,10 @@ function main(): number {
             rng: values.rng,
             calls: values.calls ?? "",
             mute: !values["thug1-sound"] || workspace,
-            windowDisplay: workspace ? 2 : 0,
+            windowDisplay: workspace && !layout ? 2 : 0,
+            windowRect: layout?.thug1 ?? null,
+            windowBehind: workspace,
+            shots,
         }),
     );
     if (workspace && ensureWorkspaceMuted(game))
@@ -159,6 +297,12 @@ function main(): number {
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
     ourArgs.push("-level", values.level);
+    if (layout) ourArgs.push("-window-rect", rectText(layout.ours));
+    if (shots) {
+        ourArgs.push("-twin-shots", shots);
+        if (values["shot-seconds"] !== "5") ourArgs.push("-twin-shot-seconds", values["shot-seconds"]);
+        if (values["shot-distance"] !== "100") ourArgs.push("-twin-shot-distance", values["shot-distance"]);
+    }
     if (values.record) ourArgs.push("-twin-record", path.resolve(values.record));
     if (values.replay) ourArgs.push("-twin-replay", path.resolve(values.replay));
     // (ours first: it makes the shared memory with the session's seed; a pad read in the background too)
@@ -170,10 +314,11 @@ function main(): number {
     print(
         `started THUG1: ${path.join(thug1, "THUGPM.exe")} with the recorder (${ini}; pid ${original} - the injector)`,
     );
-    print("the traces, once you have played:");
+    print("the traces, once you have played (closing ours closes THUG1 too):");
     print(
-        `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, "thug2-decomp-thug1")}"`,
+        `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, "thug2-decomp-thug1")}"${shots ? ` --shots "${shots}"` : ""}`,
     );
+    if (shots) print(`paired shots: ${shots}`);
     print(`logs: ${path.join(game, "thug2-decomp.log")} and ${path.join(outDir, "physrec_hook.log")}`);
     return 0;
 }

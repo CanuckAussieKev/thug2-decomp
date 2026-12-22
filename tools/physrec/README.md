@@ -198,25 +198,44 @@ runs the original THUG1 and our game at the same time, in real time, from one pa
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]
      [--level nj] [--thug1-level load_nj] [--career] [--seed N] [--rng keyed|frame|epoch|off] [--record <pads>]
-     [--replay <pads>] [--calls a,b,...] [--size 1280x720] [--thug1-sound]
+     [--replay <pads>] [--calls a,b,...] [--monitor N] [--size WxH] [--no-layout] [--shots <folder>]
+     [--shot-seconds 5] [--shot-distance 100] [--no-shots] [--thug1-sound]
 ```
 
 The THUG1 copy (default `C:\Games\THUG1-twin`, made once from `--thug1-source`; the install itself is never written)
 gets a windowed partymod.ini and `physrec-twin.ini`; the injector starts it with the recorder, our game starts with
 `-twin`. Play in our window: THUG1 gets our pad (its own devices only while its window has the focus, in menus).
+Closing our game closes THUG1 too (its trace ends with ours; the recorder's `[twin] end_with_host=0` keeps it running).
+
+- **Side by side.** Both windows on one monitor (`--monitor N`, Windows' order; default the primary), THUG1 left, ours
+  right, each client area 16:9 - both games draw a level at their window's aspect (PartyMod's THUG1 too; only its front
+  end is held at 4:3 with bars) - as large as fit together inside the work area with their frames and title bars
+  (Windows' metrics at the monitor's DPI). `--size WxH` sets the client size instead; `--no-layout` leaves both where
+  they open. Ours gets `-window-rect x,y,w,h` (this run only; the ini isn't written), THUG1 partymod.ini's resolution
+  and the recorder's `window_rect` (it moves its window so the client area lands there).
+- **Paired shots** (`--shots`, default `<game>\twin-shots\<date-time>`; `--no-shots`): both games take a picture of
+  the same sim frame - the host marks the frame in the pad it publishes (twin_channel.h `kShotByte`), THUG1 reads the
+  mark with the pad. Every `--shot-seconds` of sim frames, at each epoch's first frame, and when the skaters are more
+  than `--shot-distance` apart (THUG1 publishes its skater's position each frame; then again at twice the distance):
+  `e<epoch>_f<frame>_<timer|start|apart>_ours.png` / `_thug1.png`. Ours is the frame's own present; THUG1's its window
+  at the end of the same pass (PrintWindow). `twin_compare.ts --shots <folder>` makes `_pair.png` (side by side) and
+  names the nearest pair after each difference it lists.
 
 - **One pad, frame by frame.** Shared memory `Local\thug-twin-<session>` (src/devtools/twin_channel.h - the contract
   both sides build from). A *sim frame* is a pass in which the local skater updated in a level that isn't a front-end
   one; consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
   frame k's pad before its own frame k and waits for it while our game is in that level (lockstep - a pause or a hitch
-  in either holds the other). Our game holds its loop while THUG1 is behind. A load, a level change or a gap starts a
+  in either holds the other, for as long as it lasts: neither runs a frame without the other while both are in the
+  epoch's level). Our game holds its loop while THUG1 is behind. A load, a level change or a gap starts a
   new epoch: both meet at a barrier and start frame 0 together (the resync).
 - **Random numbers** (`--rng`, default `keyed`): every draw in a sim frame comes from its consumer's own stream - the
   running script and the object it runs on (a ped, a car), or with no script the object updating - seeded the same in
   both games at the epoch's start. An extra or missing draw anywhere (a particle, a sound, engine code the other game
   doesn't have) then moves only that consumer's numbers; the peds' n-th choice is the same in both games, whichever
   frame it comes on. `frame` seeds one shared stream each frame, `epoch` once an epoch, `off` leaves the games' own.
-- **Traces**, one line format from both (`twin-ours.trace` beside our exe, `twin-thug1.trace` in the copy's `twin`
+- **Traces**, one line format from both (F lines also carry `v=` the skater's velocity and `sticks=` the pad's stick
+  bytes; ours adds a `K` line a frame - the skater's speed stat, kick speed, push, auto kick, no kick, crouched,
+  physics state and whether it may push - and `P` for each shot), (`twin-ours.trace` beside our exe, `twin-thug1.trace` in the copy's `twin`
   folder): `E` an epoch (its shared number, synced or alone, the level), `F` a frame (the skater's position, the
   buttons, the draws), `S` a script started (name, object, parameters), `C` a script command of the traced list (the
   goal manager's, text and HUD ones - kDefaultCalls; `--calls` another), `D` a random draw (consumer, limit, value),
@@ -226,12 +245,13 @@ gets a windowed partymod.ini and `physrec-twin.ini`; the injector starts it with
 
 ```
 node tools/physrec/twin_compare.ts <twin-thug1.trace> <twin-ours.trace> [--names <file or folder>,...] [--window 2]
-     [--params] [--ignore regex] [--max N] [--json out.json]
+     [--params] [--ignore regex] [--max N] [--json out.json] [--shots <folder>]
 ```
 
 Matches the epochs by their shared number, then per epoch: the frames each ran, the script starts and commands only
 one game made (within `--window` frames; `--params` compares their parameters too), on which frames the pads
-differed, how far apart the skaters got (context - drift is expected), and per random consumer its first draw that
+differed (buttons and sticks), how far apart the skaters got (context - drift is expected), the first frame the
+skaters' velocities part (with the next frames' speeds and ours' K line there), and per random consumer its first draw that
 differs or how many each drew. `--names` names checksums from the words of the files given (the ported career's
 scripts: `<game>\thug2-decomp-thug1`). Exit code 0 when nothing differs, 1 when something does, 2 when the traces
 can't be compared.

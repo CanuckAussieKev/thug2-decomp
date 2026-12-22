@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include "base/core/format.h"
 #include "base/core/parse_number.h"
 #include "base/maths/random.h"
+#include "devtools/screenshot.h"
 #include "devtools/twin_channel.h"
 #include "engine/ext/extension.h"
 #include "engine/file/disk.h"
@@ -36,6 +38,9 @@
 #include "engine/script/token_reader.h"
 #include "engine/script/trace_hooks.h"
 #include "game/front_end/start_level.h"
+#include "game/rider/core_physics.h"
+#include "game/rider/rider.h"
+#include "game/rider/skater_state.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
@@ -60,7 +65,12 @@ struct Options {
     std::string replay;
     int barrier_load_ms = 120000;
     int barrier_ms = 5000;
-    int take_ms = 3000;
+    int take_ms = 3000; // (the lockstep's wait: logged every take_ms - never given up while THUG1 runs the epoch)
+    // the paired shots (twin_channel.h kShotByte): the folder ("" none), every shot_seconds of sim frames, and when the
+    // skaters are further apart than shot_distance (then twice the distance of the last such shot)
+    std::string shots;
+    int shot_seconds = 5;
+    float shot_distance = 100.0F;
 };
 
 struct State {
@@ -87,6 +97,13 @@ struct State {
     DWORD wait_started = 0;
     bool waiting = false;
     std::array<uint32_t, 2> draws{};
+    // the skater's position at each of the epoch's frames (the pad read's), for the live distance check
+    std::vector<std::array<float, 3>> positions;
+    float apart_next = 0.0F;
+    bool timer_due = false;
+    bool apart_due = false;
+    float apart_distance = 0.0F;
+    int shots_taken = 0;
     // the replay's pads by (epoch, frame)
     std::unordered_map<uint64_t, std::array<uint8_t, kPadBytes>> replay;
     // the C lines' commands (their checksums) and the names written
@@ -150,7 +167,7 @@ bool other_alive()
 {
     State& s = state();
     const uint32_t pid = load_word(other().pid);
-    if (pid == 0) {
+    if (pid == 0 || load_word(other().ended) != 0) {
         return false;
     }
     if (pid != s.other_pid) {
@@ -450,6 +467,111 @@ void read_replay(const std::string& path)
     get_log("twin: replaying %zu recorded frames from %s", s.replay.size(), path.c_str());
 }
 
+// The game quits (TwinExtension::game_quitting): the trace and the pads written out, THUG1 told (it closes too - twin_thug1.cpp).
+void shut_down()
+{
+    State& s = state();
+    if (s.shared != nullptr) {
+        store_word(me().ended, 1);
+        store_word(me().in_sim, 0);
+    }
+    if (s.trace) {
+        trace_line(text::format("# ended: epoch %d, %u frames published, %d shots", s.epoch_index, s.sim_frames,
+                                s.shots_taken));
+        fs::disk().stream_flush(s.trace.get());
+    }
+    if (s.record) {
+        fs::disk().stream_flush(s.record.get());
+    }
+}
+
+// The paired shot for frame k (twin_channel.h kShotByte): its reason, or kShotNone - asked of our screenshot writer
+// first (one picture at a time: a shot it can't take now stays due for the next frame).
+uint8_t shot_for(uint32_t k, const std::array<float, 3>& at)
+{
+    State& s = state();
+    if (s.options.shots.empty()) {
+        return kShotNone;
+    }
+    if (k == 0) {
+        s.positions.clear(); // (an epoch's own frames: THUG1's skater_frame is compared with this epoch's)
+    }
+    if (k >= s.positions.size()) {
+        s.positions.resize(k + 1);
+    }
+    core::at(s.positions, k) = at;
+    if (k == 0) {
+        s.apart_next = s.options.shot_distance;
+        s.timer_due = false;
+        s.apart_due = false;
+    }
+    const auto every = static_cast<uint32_t>(s.options.shot_seconds) * 60U;
+    if (every != 0U && k != 0U && k % every == 0U) {
+        s.timer_due = true;
+    }
+    // (THUG1's skater as it published it - at its frame f's pad read, ours at the same frame's in positions)
+    const uint32_t f = load_word(other().skater_frame);
+    if (s.options.shot_distance > 0.0F && load_word(other().epoch) == s.epoch && f < s.positions.size() && f <= k) {
+        std::array<float, 3> them{};
+        for (size_t c = 0; c < 3; ++c) {
+            const uint32_t bits = load_word(core::at(other().skater, c));
+            std::memcpy(&core::at(them, c), &bits, sizeof(float));
+        }
+        const std::array<float, 3>& mine = core::at(s.positions, f);
+        const float dx = mine[0] - them[0];
+        const float dy = mine[1] - them[1];
+        const float dz = mine[2] - them[2];
+        const float apart = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+        if (apart > s.apart_next) {
+            s.apart_due = true;
+            s.apart_distance = apart;
+            s.apart_next = apart * 2.0F;
+        }
+    }
+    const uint8_t reason = k == 0U ? kShotFirst : s.apart_due ? kShotApart : s.timer_due ? kShotTimer : kShotNone;
+    if (reason == kShotNone) {
+        return kShotNone;
+    }
+    const std::string path =
+        s.options.shots + text::format("e%d_f%05u_%s_ours.png", s.epoch_index, k, shot_reason(reason));
+    const std::string note = reason == kShotApart ? text::format("twin shot %d.%u (%.0f apart)", s.epoch_index, k,
+                                                                 static_cast<double>(s.apart_distance))
+                                                  : text::format("twin shot %d.%u", s.epoch_index, k);
+    if (!sys::screenshot::request_event_shot(note, path)) {
+        return kShotNone;
+    }
+    if (reason == kShotApart) {
+        s.apart_due = false;
+    } else if (reason == kShotTimer) {
+        s.timer_due = false;
+    }
+    ++s.shots_taken;
+    trace_line(stamp('P') + text::format(" %s e%d_f%05u_%s", shot_reason(reason), s.epoch_index, k, shot_reason(reason)));
+    return reason;
+}
+
+// (round T1TWIN2) The skater's physics this frame - what decides its pushing and its speed: the K line.
+std::string physics_line()
+{
+    modules::Skate* skate = modules::Skate::sole();
+    objects::Rider* rider = skate != nullptr ? skate->get_skater_at(0) : nullptr;
+    skater::SkaterPhysicsModule* core = rider != nullptr ? rider->core_physics() : nullptr;
+    if (core == nullptr || core->state() == nullptr) {
+        return {};
+    }
+    constexpr int kStatsSpeed = 3;
+    constexpr uint32_t kKickoffSpeed = 0x4610C2E3; // Skater_Max_Standing_Kick_Speed_Stat
+    constexpr uint32_t kPush = 0x5F9B864D;         // Physics_Standing_Acceleration_Stat
+    const bool crouched = core->state()->is_on(objects::PoseFlag::kCrouched) != 0U;
+    return text::format(" speed_stat=%.2g kick_speed=%.1f push=%.1f auto_kick=%u no_kick=%u crouched=%d state=%d "
+                        "can_push=%d rolling=%.3g",
+                        static_cast<double>(rider->fetch_tally(kStatsSpeed)),
+                        static_cast<double>(rider->get_scaled_physics(kKickoffSpeed)),
+                        static_cast<double>(rider->get_scaled_physics(kPush)), core->auto_kick(), core->no_kick(),
+                        static_cast<int>(crouched), core->state()->cur_phase(), static_cast<int>(core->can_push_off()),
+                        static_cast<double>(core->rolling_friction()));
+}
+
 void start()
 {
     State& s = state();
@@ -475,6 +597,16 @@ void start()
     o.rng_log = !command_line_switch("twin-no-rng-log") && from_ini("twin_rng_log") != "0";
     o.record = option("twin-record", "twin_record");
     o.replay = option("twin-replay", "twin_replay");
+    o.shots = option("twin-shots", "twin_shots");
+    if (!o.shots.empty() && o.shots.back() != '\\' && o.shots.back() != '/') {
+        o.shots += '\\';
+    }
+    if (const std::string every = option("twin-shot-seconds", "twin_shot_seconds"); !every.empty()) {
+        o.shot_seconds = std::max(0, std::atoi(every.c_str()));
+    }
+    if (const std::string apart = option("twin-shot-distance", "twin_shot_distance"); !apart.empty()) {
+        o.shot_distance = static_cast<float>(std::atof(apart.c_str()));
+    }
     if (!open_shared()) {
         o.on = false;
         return;
@@ -507,8 +639,9 @@ void start()
     script::trace_hooks::hooks().twin = &trace_command;
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);
-    get_log("twin: the host's part is on (trace %s, %zu script commands traced%s%s)", o.trace.c_str(),
-            s.traced_commands.size(), o.record.empty() ? "" : ", recording the pads", o.replay.empty() ? "" : ", replaying");
+    get_log("twin: the host's part is on (trace %s, %zu script commands traced%s%s%s%s)", o.trace.c_str(),
+            s.traced_commands.size(), o.record.empty() ? "" : ", recording the pads", o.replay.empty() ? "" : ", replaying",
+            o.shots.empty() ? "" : ", paired shots in ", o.shots.c_str());
 }
 
 bool on()
@@ -619,14 +752,12 @@ bool lockstep_ready()
             s.wait_started = GetTickCount();
             store_word(me().waits, me().waits + 1);
         }
-        if (static_cast<int>(GetTickCount() - s.wait_started) > (other_in_sim ? s.options.take_ms : s.options.barrier_ms)) {
-            store_word(me().unsynced, me().unsynced + 1);
-            if (me().unsynced < 20 || me().unsynced % 600 == 0) {
-                get_log("twin: frame %d.%u run without THUG1 (it has taken %u) - %u so far", s.epoch_index, s.sim_frames,
-                        load_word(other().sim_frames), me().unsynced);
-            }
-            s.waiting = false;
-            return true;
+        // (no giving up while THUG1 runs this epoch: a frame run without it is a frame the traces can't compare - round
+        // T1TWIN2, where THUG1's 3 s timeouts let the games part. Logged now and then; the pass is held, drawn again.)
+        if (static_cast<int>(GetTickCount() - s.wait_started) > s.options.take_ms) {
+            get_log("twin: frame %d.%u waits for THUG1 (it has taken %u, in_sim %u) for %u ms", s.epoch_index, s.sim_frames,
+                    load_word(other().sim_frames), load_word(other().in_sim), GetTickCount() - s.wait_started);
+            s.wait_started = GetTickCount();
         }
         if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
             return false;
@@ -720,8 +851,18 @@ void polled(input::PortPoll& poll)
                 poll.connected = true;
             }
         }
+        std::array<float, 3> at{};
+        std::array<float, 3> velocity{};
+        if (objects::Entity* object = objects::find_object(0)) {
+            auto* skater_object = core::down_cast<objects::GameEntity>(object);
+            const maths::Vec4& point = skater_object->at_point();
+            const maths::Vec4& vel = skater_object->vel();
+            at = {point.x, point.y, point.z};
+            velocity = {vel.x, vel.y, vel.z};
+        }
         Pad& slot = core::at(s.shared->ring, k % kRingFrames);
         slot.data = pad;
+        core::at(slot.data, kShotByte) = shot_for(k, at);
         store_word(slot.epoch, s.epoch);
         store_word(slot.frame, k);
         store_word(me().sim_frames, k + 1);
@@ -740,20 +881,17 @@ void polled(input::PortPoll& poll)
             }
         }
         if (s.trace) {
-            float x = 0.0F;
-            float y = 0.0F;
-            float z = 0.0F;
-            if (objects::Entity* object = objects::find_object(0)) {
-                const maths::Vec4& at = core::down_cast<objects::GameEntity>(object)->at_point();
-                x = at.x;
-                y = at.y;
-                z = at.z;
-            }
             const uint32_t wire = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8U))) | ((pad[20] & 3U) << 16U);
-            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u", static_cast<double>(x),
-                                                 static_cast<double>(y), static_cast<double>(z), wire, s.draws[0],
-                                                 s.draws[1]));
+            // (v= the velocity, units a second; the sticks' bytes 4..7 as hex - round T1TWIN2)
+            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u v=%.6g,%.6g,%.6g sticks=%02x%02x%02x%02x",
+                                                 static_cast<double>(at[0]), static_cast<double>(at[1]),
+                                                 static_cast<double>(at[2]), wire, s.draws[0], s.draws[1],
+                                                 static_cast<double>(velocity[0]), static_cast<double>(velocity[1]),
+                                                 static_cast<double>(velocity[2]), pad[4], pad[5], pad[6], pad[7]));
             s.draws = {};
+            if (const std::string physics = physics_line(); !physics.empty()) {
+                trace_line(stamp('K') + physics);
+            }
         }
     }
     Pad& latest = s.shared->latest;
@@ -773,6 +911,12 @@ public:
         }
     }
     bool draws_unfocused() override { return on(); }
+    void game_quitting() override
+    {
+        if (on()) {
+            shut_down();
+        }
+    }
 };
 
 class TwinSource final : public input::Source {

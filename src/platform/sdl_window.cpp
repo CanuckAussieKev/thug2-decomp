@@ -6,6 +6,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <string_view>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -89,8 +92,55 @@ void enforce_max_resolution()
 constexpr int kAppWindowPercent = 80;
 constexpr int kPercent = 100;
 
+// NOT ORIGINAL (round T1TWIN2) - the command line's `-window-rect <x>,<y>,<w>,<h>`: a window whose client area is
+// w x h at (x, y) in desktop pixels - the twin session's side-by-side layout (tools/game/twin.ts). It overrides
+// [Graphics]' ResolutionX / Y, Windowed and Borderless for this run only (the ini isn't written).
+struct WindowRect {
+    bool set = false;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+const WindowRect& command_line_rect()
+{
+    static const WindowRect rect = [] {
+        WindowRect out;
+        const std::string& line = sys::startup_command_line();
+        constexpr std::string_view kOption = "-window-rect ";
+        const size_t at = line.find(kOption);
+        if (at == std::string::npos) {
+            return out;
+        }
+        std::array<int, 4> values{};
+        const char* text = line.c_str() + at + kOption.size();
+        for (int& value : values) {
+            char* end = nullptr;
+            value = static_cast<int>(std::strtol(text, &end, 10));
+            if (end == text) {
+                return out;
+            }
+            text = *end == ',' ? end + 1 : end;
+        }
+        out = {.set = values[2] >= kMinClientWidth / 2 && values[3] >= kMinClientHeight / 2,
+               .x = values[0],
+               .y = values[1],
+               .width = values[2],
+               .height = values[3]};
+        return out;
+    }();
+    return rect;
+}
+
 void load_window_settings()
 {
+    if (const WindowRect& rect = command_line_rect(); rect.set) {
+        sdl_window_state().windowed_ = true;
+        sdl_window_state().borderless_ = false;
+        sdl_window_state().client_width_ = rect.width;
+        sdl_window_state().client_height_ = rect.height;
+        return;
+    }
     // Not original - an application's window (app_window.h): windowed, its kept size - [Graphics]' size and full
     // screen aren't read.
     if (app_window::requested()) {
@@ -236,11 +286,14 @@ HWND create_sdl_window(WindowApi api)
     sdl_window_state().client_height_ = std::max(sdl_window_state().client_height_, kMinClientHeight);
 
     const int position = window_position();
+    const WindowRect& rect = command_line_rect();
     const SDL_PropertiesID properties = SDL_CreateProperties();
     SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING,
                           app ? app_window::settings().title.c_str() : "THUG2");
-    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_X_NUMBER, placement.have_place ? placement.x : position);
-    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_Y_NUMBER, placement.have_place ? placement.y : position);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_X_NUMBER,
+                          rect.set ? rect.x : placement.have_place ? placement.x : position);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_Y_NUMBER,
+                          rect.set ? rect.y : placement.have_place ? placement.y : position);
     SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, sdl_window_state().client_width_);
     SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, sdl_window_state().client_height_);
     SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<int64_t>(flags));
@@ -304,8 +357,12 @@ ClientSize apply_window_settings()
         SDL_SetWindowFullscreen(window, false);
         SDL_SetWindowBordered(window, !sdl_window_state().borderless_);
         SDL_SetWindowSize(window, sdl_window_state().client_width_, sdl_window_state().client_height_);
-        const int position = window_position();
-        SDL_SetWindowPosition(window, position, position);
+        if (const WindowRect& rect = command_line_rect(); rect.set) {
+            SDL_SetWindowPosition(window, rect.x, rect.y);
+        } else {
+            const int position = window_position();
+            SDL_SetWindowPosition(window, position, position);
+        }
     } else {
         choose_fullscreen_mode(window);
     }

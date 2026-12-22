@@ -109,6 +109,7 @@ struct ScreenshotState {
     int key_{};
     std::atomic<bool> requested_{false};
     std::string event_note_; // (request_event_shot's: the next picture is an event's)
+    std::string event_path_; // (... and where it goes: "" the folder's next free name)
 };
 
 ScreenshotState& screenshot_state()
@@ -142,6 +143,7 @@ struct Job {
     double milliseconds = 0.0;
     int mouse_x_ = -1, mouse_y_ = -1; // (in the image's pixels; -1: not over the window)
     std::string note;                 // (an event's picture: request_event_shot)
+    std::string fixed_path;           // (... written there, without a sidecar: request_event_shot's path)
     // What the worker needs to make the folder, pick the name and write the sidecar - all the disk's work (stats, the
     // folder, the ini's folder setting) is the worker's: the drawing thread never waits on it. The sections were read
     // from the game on the main thread; the worker adds the file's name and folder and the exe's and DLL's file times.
@@ -451,6 +453,15 @@ std::string get_folder(const char* setting_key = "screenshot_dir", const char* d
 // or no free name.
 bool name_the_files(Job& job)
 {
+    if (!job.fixed_path.empty()) {
+        const size_t slash = job.fixed_path.find_last_of("\\/");
+        job.folder = slash == std::string::npos ? std::string() : job.fixed_path.substr(0, slash + 1);
+        job.png = job.fixed_path.substr(slash == std::string::npos ? 0 : slash + 1);
+        if (!job.folder.empty()) {
+            fs::disk().make_folders(job.folder.c_str());
+        }
+        return true;
+    }
     job.folder = get_folder();
     if (job.folder.empty()) {
         job.error = "no folder (see the log)";
@@ -498,7 +509,7 @@ void emit_out(const std::shared_ptr<Job>& job)
     std::vector<uint8_t> rgb;
     std::vector<uint8_t> png;
     const bool read = to_rgb(job->frame, &rgb);
-    if (read) {
+    if (read && job->fixed_path.empty()) { // (a twin shot: no cursor mark)
         mark_cursor(&rgb, job->frame.width, job->frame.height, job->mouse_x_, job->mouse_y_,
                     std::max(kMinCrossSize, job->frame.height / kCrossDivisor));
     }
@@ -522,7 +533,7 @@ void emit_out(const std::shared_ptr<Job>& job)
         const std::string txt_path = job->folder + job->txt;
         if (!write_new(png_path, png.data(), png.size())) {
             job->error = "couldn't write " + png_path + " (error " + std::to_string(GetLastError()) + ")";
-        } else if (!write_new(txt_path, job->sidecar.data(), job->sidecar.size())) {
+        } else if (job->fixed_path.empty() && !write_new(txt_path, job->sidecar.data(), job->sidecar.size())) {
             job->error = "couldn't write " + txt_path + " (error " + std::to_string(GetLastError()) + ")";
         } else {
             job->ok = true;
@@ -624,6 +635,7 @@ void get_take()
     BuildPaths paths;
     std::vector<Section> sections = gather_sections(frame, {.png = "", .folder = "", .taken = taken.data()}, &paths);
     sections.front().fields.push_back({.key = "mouse", .value = mouse});
+    job->fixed_path = screenshot_state().event_path_;
     if (!screenshot_state().event_note_.empty()) {
         job->note = screenshot_state().event_note_;
         sections.front().fields.push_back({.key = "for", .value = screenshot_state().event_note_});
@@ -889,6 +901,7 @@ void before_present(bool rendering)
         ext::want_picture(false);
         get_take();
         screenshot_state().event_note_.clear();
+        screenshot_state().event_path_.clear();
     }
     tick_message();
 }
@@ -948,12 +961,13 @@ void show_notice(const std::string& text)
     screenshot_job().message_y_ = 100.0F;
 }
 
-bool request_event_shot(const std::string& note)
+bool request_event_shot(const std::string& note, const std::string& path)
 {
     if (screenshot_job().job_ || screenshot_state().requested_) {
         return false; // (one at a time)
     }
     screenshot_state().event_note_ = note;
+    screenshot_state().event_path_ = path;
     screenshot_state().requested_ = true;
     ext::want_picture(true); // (the Lights mode's panel and marks left out of it)
     return true;

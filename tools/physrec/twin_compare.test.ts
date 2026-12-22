@@ -1,8 +1,20 @@
 // The twin session's comparer (twin_compare.ts) on two small traces in the format both games write.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
-import { compareTraces, parseTrace, reportText } from "./twin_compare.ts";
+import { encodePng } from "../pbr_maps/png.ts";
+import {
+    compareTraces,
+    composePair,
+    decodeShotName,
+    findShots,
+    pairShots,
+    parseTrace,
+    reportText,
+} from "./twin_compare.ts";
 
 const THUG1 = [
     "# twin-trace 1 game=THUG1 session=t seed=1 rng=frame calls=Goal*",
@@ -85,4 +97,64 @@ test("draws are compared by consumer, in order: the first that differs, or the c
 test("an epoch only one game ran is listed, not compared", () => {
     const result = compareTraces(parseTrace(`${THUG1}\nE 1 5 alone level=0x2 pass=99`), parseTrace(OURS));
     assert.deepEqual(result.alone, [{ side: "thug1", seq: 5, level: "0x2" }]);
+});
+
+test("velocities (v=) and sticks read; the first frame they part is reported with ours' physics line", () => {
+    const t1 = parseTrace(
+        [
+            "E 0 1 synced level=0x1 pass=1",
+            "F 0 0 0 0 0 0000 0 0 v=0,0,0 sticks=80808080",
+            "F 0 1 0 0 0 0000 0 0 v=11.7,0,0 sticks=80808000",
+            "F 0 2 0.2 0 0 0000 0 0 unsynced v=23.4,0,0 sticks=80808000",
+        ].join("\n"),
+    );
+    const ours = parseTrace(
+        [
+            "E 0 1 synced level=0x1 pass=1",
+            "F 0 0 0 0 0 0000 0 0 v=0,0,0 sticks=80808080",
+            "F 0 1 0 0 0 0000 0 0 v=1,0,0 sticks=80808000",
+            "K 0 1 speed_stat=5 kick_speed=445 push=664 auto_kick=1 no_kick=0 crouched=0 state=0 can_push=0",
+            "F 0 2 0.02 0 0 0000 0 0 v=2,0,0 sticks=80808001",
+        ].join("\n"),
+    );
+    assert.equal(t1.frames.get("0:2")?.unsynced, true);
+    assert.deepEqual(t1.frames.get("0:1")?.velocity, [11.7, 0, 0]);
+    const result = compareTraces(t1, ours);
+    assert.equal(result.epochs[0]?.thug1Unsynced, 1);
+    assert.equal(result.epochs[0]?.buttonsDiffer, 1); // (frame 2's sticks)
+    assert.equal(result.partings.length, 1);
+    assert.equal(result.partings[0]?.frame, 1);
+    assert.match(result.partings[0]?.physics ?? "", /can_push=0/);
+    assert.match(reportText(result), /velocities part in epoch 1 at frame 1/);
+});
+
+test("paired shots: found by name, made side by side, the nearest named in the report", () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "twin-shots-"));
+    try {
+        const red = new Uint8Array(4 * 2 * 2).fill(255);
+        const blue = new Uint8Array(4 * 3 * 1).fill(128);
+        fs.writeFileSync(path.join(folder, "e1_f00300_timer_thug1.png"), encodePng(2, 2, red));
+        fs.writeFileSync(path.join(folder, "e1_f00300_timer_ours.png"), encodePng(3, 1, blue));
+        fs.writeFileSync(path.join(folder, "e1_f00600_apart_ours.png"), encodePng(3, 1, blue));
+        assert.deepEqual(decodeShotName("e1_f00300_timer_ours.png"), {
+            epoch: 1,
+            frame: 300,
+            stem: "e1_f00300_timer",
+            side: "ours",
+        });
+        assert.equal(findShots(folder).length, 2);
+        const ours = parseTrace("E 1 7 synced level=0x1 pass=1\nF 1 0 0 0 0 0000 0 0");
+        const pairs = pairShots(folder, ours);
+        assert.equal(pairs[0]?.seq, 7);
+        assert.ok(pairs[0]?.pair && fs.existsSync(pairs[0].pair));
+        assert.equal(pairs[1]?.pair, undefined); // (one side only)
+        const composed = composePair(fs.readFileSync(pairs[0]!.thug1!), fs.readFileSync(pairs[0]!.ours!));
+        assert.equal(composed.readUInt32BE(16), 2 + 8 + 3); // (the IHDR width: both and the gap)
+        const t1 = parseTrace("E 1 7 synced level=0x1 pass=1\nF 1 0 0 0 0 0000 0 0\nS 1 0 0xaaaa0001 0x00000000 {}");
+        const result = compareTraces(t1, parseTrace("E 1 7 synced level=0x1 pass=1\nF 1 0 0 0 0 0000 0 0"));
+        result.shots = pairs;
+        assert.match(reportText(result), /\[shots: e1_f00300_timer_pair\.png \(frame 300\)\]/);
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
 });
