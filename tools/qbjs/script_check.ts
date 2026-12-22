@@ -15,11 +15,12 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, writeFil
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { checksum } from "../qb_checksum.ts";
-import { fileHash, gameRoot, type QbVersion, qbVersions, unpatchedOrigin } from "./game_scripts.ts";
-import type { Definition, Expr, Field, ModuleIR, Statement } from "./ir.ts";
-import { readIR } from "./reader.ts";
-import { triggerScripts } from "./trigger_data.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import { fileHash } from "thug2-level-converter-core/level_port/qbts/file_hash.ts";
+import type { Definition, Expr, Field, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
+import { triggerScripts } from "thug2-level-converter-core/level_port/qbts/trigger_data.ts";
+import { gameRoot, type QbVersion, qbVersions, unpatchedOrigin } from "./game_scripts.ts";
 
 const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
 

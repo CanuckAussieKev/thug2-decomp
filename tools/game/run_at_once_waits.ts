@@ -23,9 +23,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import type { Expr, Field, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { isMain, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import type { Expr, Field, ModuleIR, Statement } from "../qbjs/ir.ts";
-import { readIR } from "../qbjs/reader.ts";
 
 // The goal's own scripts goal_life.cpp runs at once (its launch_script calls: kInit, kUninit, kActivate,
 // kDeactivate, kDestroy, kExpireScript, kSuccess, kFail).

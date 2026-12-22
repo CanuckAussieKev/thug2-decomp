@@ -1,4 +1,4 @@
-// NOT ORIGINAL - a script file's data read into the game's cells (ts_data.h; the format: tools/qbjs/qb_data.ts).
+// NOT ORIGINAL - a script file's data read into the game's cells (ts_data.h; the format: thug2-level-converter-core's level_port/qb_data.ts).
 //
 // Each value is made as ts_bridge.cpp js_to_cell makes the runtime's value object of it - the same allocations, in
 // the same heap - so a file's globals are what its TypeScript defined before its data moved out of it.

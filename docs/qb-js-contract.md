@@ -503,7 +503,7 @@ overruns, unbounded alias loops and uninitialized results are not reproduced.
 | Surface | Files | Verification |
 | --- | --- | --- |
 | Value operations | `scripting/values.js`, `scripting/tests/values.test.js` | QuickJS self-tests and original-function scalar vectors |
-| Reader/IR/emitter | `tools/qbjs/reader.ts`, `ir.ts`, `emitter.ts` | Scoped type/style checks, truncations, targets, deterministic output |
+| Reader/IR/emitter | thug2-level-converter-core's `level_port/qbts/reader.ts`, `ir.ts`; `tools/qbjs/emitter.ts` | Scoped type/style checks, truncations, targets, deterministic output |
 | Random operations | `scripting/random.js`, `scripting/tests/random.test.js`, `private original-x86 differential checks (outside tracked tools)` | QuickJS self-tests and optional original-x86 differential checks |
 | Native embedding | `scripting/src/runtime.cpp`, `scripting/include/thug2/js_runtime.hpp` | Lifetime/error/limit tests and platform CI |
 | Scheduler/integration | `scripting/runtime.js`, `scripting/tests/format2_tests.cpp`, CMake | Real QuickJS, native transport, waits and optional original-data helper |

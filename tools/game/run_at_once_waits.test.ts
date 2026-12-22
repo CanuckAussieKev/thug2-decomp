@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import type { Expr, ModuleIR, Statement } from "../qbjs/ir.ts";
+import type { Expr, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
 import { addModule, careerRoots, chainTo, newModel } from "./run_at_once_waits.ts";
 
 const c = qb.checksum;

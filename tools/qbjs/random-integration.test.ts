@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { command, field, integer, name, param, script, word } from "./fixtures.ts";
 import { randomAssertions, randomChoice, randomFixture, randomRange, randomSource } from "./random-fixtures.ts";
-import { readIR } from "./reader.ts";
 import { nativeRuntimeBundle } from "./runtime-fixtures.ts";
 import { checksum } from "./translate.ts";
 

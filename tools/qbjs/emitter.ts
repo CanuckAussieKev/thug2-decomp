@@ -3,8 +3,8 @@
 
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import type { Call, Expr, Field, ModuleIR, Statement } from "./ir.ts";
-import { readIR, readIRFile } from "./reader.ts";
+import type { Call, Expr, Field, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR, readIRFile } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 
 export function requiresRandom(module: ModuleIR): boolean {
     const visit = (x: unknown): boolean => {

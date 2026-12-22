@@ -31,15 +31,18 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { addTriggers, type QbDataValue } from "thug2-level-converter-core/level_port/qb_data.ts";
+import type { ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { Localizer, notLocalised } from "thug2-level-converter-core/level_port/qbts/localize.ts";
+import { translateQb } from "thug2-level-converter-core/level_port/qbts/qb_to_ts.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
+import {
+    TextTokens,
+    type TriggerData,
+    triggersValue,
+} from "thug2-level-converter-core/level_port/qbts/trigger_data.ts";
 import { make as makeSurfaceMaps } from "../pbr_maps/pbr_maps.ts";
-import { emitData } from "./emit_data.ts";
-import { emitTS } from "./emit_ts.ts";
-import { fileHash, gameRoot, scriptBytes } from "./game_scripts.ts";
-import type { ModuleIR } from "./ir.ts";
-import { Localizer, notLocalised } from "./localize.ts";
-import { addTriggers, type QbDataValue } from "./qb_data.ts";
-import { readIR } from "./reader.ts";
-import { gameTriggerData, TextTokens, type TriggerData, triggersValue } from "./trigger_data.ts";
+import { gameRoot, gameTriggerData, scriptBytes } from "./game_scripts.ts";
 
 const BACKUP = "thug2-decomp-backup";
 type Record = { moved: string[]; made: string[]; folders: string[] };
@@ -118,13 +121,15 @@ export function cutsceneLabel(name: string): number {
     return qb.checksum(name);
 }
 
-// A .qb's TypeScript with its manifest line; null when it doesn't translate. `source`: its name in the runtime
+// A .qb's TypeScript with its trailing records (core's qbts/qb_to_ts.ts: its layout - compile_qb.ts gives the .qb's
+// bytes back from it - and its manifest); null when it doesn't translate. `source`: its name in the runtime
 // ("Data\\levels\\bo\\bo_scripts.qb", lower case - as game_scripts.ts qbVersions names them), `name` its game path.
 // localize: the IR's text given tokens before it's written (localize.ts).
 // The globals are the module's data (`json`, null when it has none: emit_data.ts, docs/qb-ts.md "Data") - the file's
 // <name>.json beside its <name>.ts -, and its scripts' trigger data (`triggers`: trigger_data.ts, docs/qb-ts.md
 // "Trigger data" - added to the .json once every file's text has its tokens: addTriggers); the manifest's `globals`
-// and `triggers` count them (the game wants the .json when they aren't 0).
+// and `triggers` count them (the game wants the .json when they aren't 0). `identical`: whether its .ts and .json
+// compile back to the bytes the game runs (a fault of the compiler when not - reported, the translation still used).
 export function scriptTS(
     source: string,
     name: string,
@@ -132,20 +137,18 @@ export function scriptTS(
     triggers: TriggerData,
     check = false,
     localize?: (ir: ModuleIR) => void,
-): { ts: string; json: string | null; triggers: [number, QbDataValue][]; ir: ModuleIR } | null {
+): { ts: string; json: string | null; triggers: [number, QbDataValue][]; ir: ModuleIR; identical: boolean } | null {
     const bytes = scriptBytes(name, read);
     try {
-        const ir = readIR(bytes, source);
-        localize?.(ir);
-        const from = fileHash(bytes);
+        const declared = triggersValue(triggers.declarations({ bytes, ir: readIR(bytes, source) }));
         const data = basename(name).replace(/\.qb$/i, ".json");
-        const declared = triggersValue(triggers.declarations({ bytes, ir }));
-        const json = emitData(ir, from, [], () => undefined, declared.length > 0);
-        const ts = emitTS(ir, {}, { check, data });
-        const names = Object.entries(ir.names ?? {}).flatMap(([n, text]) => [Number(n), text]);
-        const globals = ir.definitions.filter((d) => d.kind === "global").length;
-        const manifest = JSON.stringify({ source, from, globals, triggers: declared.length, names });
-        return { ts: `${ts.endsWith("\n") ? ts : `${ts}\n`}// qb-file ${manifest}\n`, json, triggers: declared, ir };
+        const made = translateQb(bytes, source, {
+            ...(localize ? { localize } : {}),
+            check,
+            data,
+            triggers: declared,
+        });
+        return { ts: made.ts, json: made.json, triggers: declared, ir: made.ir, identical: made.identical || check };
     } catch {
         return null;
     }
@@ -202,7 +205,7 @@ export function unpack(
     game: string,
     check = false,
     pbr: PbrMaps = { generator: "none" },
-): { record: Record; failed: string[] } {
+): { record: Record; failed: string[]; different: string[] } {
     const root = gameRoot(game);
     if (readRecord(root)) throw Error(`${root}: already unpacked (--refresh to do it again, --restore to put it back)`);
     // (unpacked with its record gone - the backup folder moved away: the boot scripts' archive missing, its .ts there -
@@ -226,11 +229,13 @@ export function unpack(
         names: { [n: number]: string };
     }[] = [];
     const declare = (json: string, made: NonNullable<ReturnType<typeof scriptTS>>, boot: boolean) => {
+        if (!made.identical) different.push(relative(root, json).replace(/\.json$/i, ".ts"));
         const own = tokens.of(made.ir, boot);
         if (made.triggers.length) declared.push({ json, triggers: made.triggers, own, names: made.ir.names ?? {} });
     };
     const record: Record = { moved: [], made: [], folders: [] };
     const failed: string[] = [];
+    const different: string[] = []; // (translated, but not compiled back to their bytes: a compiler fault)
     const rel = (path: string) => relative(root, path);
     const backup = (path: string) => join(root, BACKUP, rel(path));
     const move = (path: string) => {
@@ -456,7 +461,7 @@ export function unpack(
     );
     for (const script of triggers.failed) console.log(`trigger data not made (not declared): ${script}`);
     for (const script of triggers.randomDependent) console.log(`WARNING - trigger data depends on a Random: ${script}`);
-    return { record, failed };
+    return { record, failed, different };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -476,10 +481,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const generator = pbrAt >= 0 ? args[pbrAt + 1] : "none";
     if (generator !== "none" && generator !== "classical") throw Error(`--pbr-maps ${generator}: classical or none`);
     if (!args.includes("--restore")) {
-        const { record, failed } = unpack(game, args.includes("--check"), {
+        const { record, failed, different } = unpack(game, args.includes("--check"), {
             generator,
         });
         for (const name of failed) console.log(`ERROR - doesn't translate (the game won't load it): ${name}`);
+        for (const name of different) console.log(`WARNING - its .ts doesn't compile back to its .qb's bytes: ${name}`);
         console.log(
             `unpacked: ${record.moved.length} files moved to ${BACKUP}, ${record.made.length} files made (the .ts and the ` +
                 `archives' files, loose)`,

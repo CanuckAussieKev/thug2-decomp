@@ -13,7 +13,7 @@
 // code themselves.
 //
 // A script's declaration comes from where the script does:
-//   - a TypeScript script's is declared data: its file's .json, "triggers" (tools/qbjs/trigger_data.ts makes it from the
+//   - a TypeScript script's is declared data: its file's .json, "triggers" (thug2-level-converter-core's level_port/qbts/trigger_data.ts makes it from the
 //     .qb the TypeScript is made from - docs/qb-ts.md "Trigger data"); the bridge registers it (set_source);
 //   - a QB script's is read from its code by the same rules - the original's: level_nodes::for_each_script_call
 //     (0x0045C950) per function, and the editor camera's walk (0x004E4F50). Reading a call's arguments evaluates them,
@@ -23,7 +23,7 @@
 // declared without their arguments (no reader wants them).
 namespace declared_calls {
 
-// The functions a declaration lists the calls of (tools/qbjs/trigger_data.ts DECLARED_FUNCTIONS - the same list):
+// The functions a declaration lists the calls of (thug2-level-converter-core's level_port/qbts/trigger_data.ts DECLARED_FUNCTIONS - the same list):
 // EndGap, StartGap, SK3_KillSkater, SK3_KillSkater_Water, SK3_KillSkater_Pungee, SK3_Killskater_Finish, KillSkater,
 // TeleportSkaterToNode, trigger_jump_boost, Shatter, ShatterAndDie, RailAccelerate, ed_RailSpeed,
 // LevelEditor_PlayCamera.

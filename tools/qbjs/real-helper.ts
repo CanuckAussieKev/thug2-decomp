@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readIR, readQBFile } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR, requiresRandom } from "./emitter.ts";
-import { readIR, readQBFile } from "./reader.ts";
 import { checksum } from "./translate.ts";
 
 export const helperModule = "scripts/game/misc/level_flags.qb";

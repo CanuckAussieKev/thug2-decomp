@@ -1,19 +1,18 @@
 // NOT ORIGINAL - a game folder's .qb scripts as the tools see them: every version of each file the game may load (Data's,
-// an archive's, an overlay's - each named by its bytes' FNV-1a, as src/script_qb/ts_bridge.cpp hashes what it loaded),
-// PartyMod's patched keyboard.qb, and where the game's Data is. Used by unpack_game.ts (the game's .ts), script_check.ts
-// and the type tools.
+// an archive's, an overlay's - each named by its bytes' FNV-1a, as src/script_qb/ts_bridge.cpp hashes what it loaded:
+// thug2-level-converter-core's qbts/file_hash.ts), PartyMod's patched keyboard.qb, where the game's Data is, and the
+// trigger data of the game's files (core's qbts/trigger_data.ts over them). Used by unpack_game.ts (the game's .ts),
+// script_check.ts and the type tools.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import {
+    type QbVersion,
+    type TriggerData,
+    triggerDataOf,
+} from "thug2-level-converter-core/level_port/qbts/trigger_data.ts";
 import { applyBps, bpsMadeFor } from "thug2-level-converter-core/lib/bps.ts";
-
-// FNV-1a 32 over the bytes (ts_bridge.cpp file_hash).
-export function fileHash(bytes: Uint8Array): string {
-    let hash = 0x811c9dc5;
-    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
-    return hash.toString(16).padStart(8, "0");
-}
 
 const walk = (path: string): string[] =>
     !existsSync(path)
@@ -31,11 +30,11 @@ export function gameRoot(folder: string): string {
     throw Error(`${folder}: no Data\\scripts - not a game folder`);
 }
 
-// One version of a .qb file the game may load: its game path (lower case, "levels\\x\\x.qb"), where it comes from
-// (a data overlay's folder, a Data\\pre archive's file name, or "Data") and its bytes. The game looks in the data
-// overlay first, then in the archives it has loaded, then in Data's loose files - which version runs depends on the
-// archives loaded at the time, so every version gets its module (each named by its bytes).
-export type QbVersion = { name: string; origin: string; bytes: Buffer; path?: string };
+// One version of a .qb file the game may load (QbVersion: its game path, where it comes from - a data overlay's folder,
+// a Data\\pre archive's file name, or "Data" - and its bytes). The game looks in the data overlay first, then in the
+// archives it has loaded, then in Data's loose files - which version runs depends on the archives loaded at the time,
+// so every version gets its module (each named by its bytes).
+export type { QbVersion };
 
 export function overlayFolders(root: string): string[] {
     return readdirSync(root).filter(
@@ -105,3 +104,9 @@ export function scriptBytes(name: string, bytes: Buffer): Buffer {
 // A version's origin without its patch mark (the folder or archive it was read from).
 export const unpatchedOrigin = (origin: string): string =>
     origin.endsWith(PATCHED) ? origin.slice(0, -PATCHED.length) : origin;
+
+// The trigger data of a game folder's files (qbVersions - Data's, the archives', the overlays'): core's triggerDataOf -
+// the boot files' versions the game reads, and the scripts every level's nodes name by TriggerScript=.
+export function gameTriggerData(folder: string): TriggerData {
+    return triggerDataOf(qbVersions(gameRoot(folder)));
+}

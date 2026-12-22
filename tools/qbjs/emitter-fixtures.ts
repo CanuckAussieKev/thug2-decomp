@@ -5,9 +5,9 @@ import { helperSource } from "./helper-sources.ts";
 
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { command, conditional, field, fixture, floating, integer, name, param, script } from "./fixtures.ts";
-import { readIR } from "./reader.ts";
 import { checksum, translate } from "./translate.ts";
 
 const expr = (...parts: number[][]) => [14, ...parts.flat(), 15];
