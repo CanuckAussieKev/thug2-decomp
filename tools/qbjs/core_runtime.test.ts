@@ -9,8 +9,8 @@ import { helperPath } from "thug2-level-converter-core/level_port/qbts/helper_so
 const text = (file: URL): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 test("core's copies of the value rules are scripting/'s", () => {
+    // (the same text: a checkout's line ends follow core.autocrlf)
     for (const name of ["numeric", "values"] as const)
-        // (the same text: a checkout's line ends follow core.autocrlf)
         assert.equal(
             text(helperPath(name)),
             text(new URL(`../../scripting/${name}.js`, import.meta.url)),
