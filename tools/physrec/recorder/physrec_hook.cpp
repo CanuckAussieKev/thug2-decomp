@@ -61,6 +61,10 @@ struct Options {
     // skate module's game type set to it before the game's own start, as its career menu sets it); a replay's default
     // is the run's own (its header's game_type)
     std::string game_type;
+    // (round T1SKATER) THUG1: the skater level= starts with - a master_skater_list name, made the current skater by
+    // THUG1's own load_pro_skater (its skater select's: SelectCurrentSkater, then RefreshSkaterModel) before change_level;
+    // "" the save's
+    std::string skater;
     int settle_frames = 120;
     int tail_frames = 60;
     int start_delay = 240;   // front-end frames before the level is started
@@ -141,6 +145,7 @@ void read_options()
     o.settle_script = ini_text(path, "settle_script", "");
     o.name = ini_text(path, "name", "");
     o.game_type = ini_text(path, "game_type", "");
+    o.skater = ini_text(path, "skater", "");
     o.settle_frames = ini_int(path, "settle_frames", o.settle_frames);
     o.tail_frames = ini_int(path, "tail_frames", o.tail_frames);
     o.start_delay = ini_int(path, "start_delay", o.start_delay);
@@ -2158,8 +2163,15 @@ void start_level_now()
         auto* params = reinterpret_cast<uint32_t*>(reinterpret_cast<void*(__cdecl*)(int)>(kT1Alloc)(4));
         *params = 0; // (the structure's constructor 0x00430620: no first component)
         using AddFn = void(__fastcall*)(void* self, void* edx, const char* name, uint32_t value);
-        reinterpret_cast<AddFn>(kT1AddChecksum)(params, nullptr, "level", checksum(g_options.level.c_str()));
         using RunFn = void(__cdecl*)(const char*, void*, void*, int);
+        if (!g_options.skater.empty()) {
+            // (round T1SKATER: the twin's skater - the same one our side chooses from THUG1's roster)
+            reinterpret_cast<AddFn>(kT1AddChecksum)(params, nullptr, "name", checksum(g_options.skater.c_str()));
+            reinterpret_cast<RunFn>(kT1RunScript)("load_pro_skater", params, nullptr, 0);
+            reinterpret_cast<ThisFn>(kT1ClearStruct)(params, nullptr);
+            logf("THUG1: load_pro_skater name=%s run", g_options.skater.c_str());
+        }
+        reinterpret_cast<AddFn>(kT1AddChecksum)(params, nullptr, "level", checksum(g_options.level.c_str()));
         reinterpret_cast<RunFn>(kT1RunScript)("change_level", params, nullptr, 0);
         reinterpret_cast<ThisFn>(kT1ClearStruct)(params, nullptr);
         reinterpret_cast<void(__cdecl*)(void*)>(kT1Free)(params);

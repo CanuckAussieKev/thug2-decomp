@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MonitorInfo, sideBySide, twinIni } from "./twin.ts";
+import { type MonitorInfo, ourLevelArgs, sideBySide, twinIni } from "./twin.ts";
 
 const FULL_HD: MonitorInfo = {
     primary: true,
@@ -65,4 +65,43 @@ test("the recorder's ini carries the window, the shots and the close-with-the-ho
     assert.match(text, /window_rect=8,262,944,530/);
     assert.match(text, /shots=C:\\g\\twin-shots\\x/);
     assert.match(text, /end_with_host=1/);
+});
+
+test("one skater on both sides: THUG1's recorder selects it, ours starts the level with the career's skater layer", () => {
+    const text = twinIni({
+        level: "load_nj",
+        gameType: "freeskate",
+        outDir: "C:\\t\\twin",
+        session: "default",
+        seed: 1,
+        rng: "keyed",
+        calls: "",
+        mute: true,
+        windowDisplay: 0,
+        skater: "hawk",
+    });
+    assert.match(text, /^skater=hawk$/m);
+    assert.deepEqual(ourLevelArgs("nj", { career: "thug1", skater: "hawk" }), [
+        "-twin-level",
+        "nj",
+        "-twin-career",
+        "thug1",
+        "-twin-skater",
+        "hawk",
+    ]);
+    assert.deepEqual(ourLevelArgs("nj", null), ["-level", "nj"]);
+    assert.doesNotMatch(
+        twinIni({
+            level: "l",
+            gameType: "freeskate",
+            outDir: "o",
+            session: "s",
+            seed: 1,
+            rng: "keyed",
+            calls: "",
+            mute: true,
+            windowDisplay: 0,
+        }),
+        /skater=/,
+    );
 });
