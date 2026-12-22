@@ -642,9 +642,7 @@ void apply_request(const ui::Request& request, const RequestFrame& request_frame
         break;
     case ui::Request::Kind::kSelectNode:
         select_node(request.value);
-        if (picked_node_index() >= 0) {
-            focus_on_selection(); // (the camera turns to it, at the distance it is - and orbits it)
-        }
+        hold_frame_on_selection(); // (the camera stays where it is - F frames it)
         break;
     case ui::Request::Kind::kNodeSet:
         node_set_request(request);

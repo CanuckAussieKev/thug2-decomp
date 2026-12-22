@@ -483,7 +483,11 @@ void set_layout(Layout layout)
     }
     state.layout = layout;
     state.maximised = false;
-    if (state.ready) {
+    if (state.ready && layout == Layout::kSingle) {
+        // (back to one view: the perspective one, the editor's own - the active top / side view filled the Scene
+        // otherwise; Maximise is for one of the others alone)
+        activate(kPerspectiveSlot);
+    } else if (state.ready) {
         keep_active_shown();
     }
     sync_renderer_mode();

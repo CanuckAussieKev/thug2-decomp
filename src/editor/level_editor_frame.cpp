@@ -270,7 +270,7 @@ void handle_escape()
             transform_session().modal_ = false;
             transform_session().typed_ = {};
             transform_session().vertex_have_ = false;
-            focus_on_selection();
+            hold_frame_on_selection();
             hud::get_message("Cancelled");
             size_t copy_depth = 0;
             (void)rotate_tool::take_copy_drag(&copy_depth); // (an Alt+drag's copy stays: its own undo step)
@@ -499,7 +499,7 @@ void finish_frame(const EditorFrame& editor_frame)
     const float back_x = editor_frame.back_x_;
     const float back_y = editor_frame.back_y_;
     organize::box_track(input.left, back_x, back_y);
-    // Let go: the selection becomes the frame of reference (the camera turns to it, at the distance it is).
+    // Let go: a camera following this selection keeps following it; otherwise it stays put (F frames the selection).
     if ((input.left_releases_ != 0) && !input.left) {
         const bool dragged = drag_session().dragging_ && drag_session().drag_moved_;
         if (dragged) {
@@ -507,7 +507,7 @@ void finish_frame(const EditorFrame& editor_frame)
         }
         end_drag();
         scenery::end_press(dragged); // (a selected group clicked again and let go: its piece - level_editor_scenery.h)
-        focus_on_selection();
+        hold_frame_on_selection();
         click_cycle().cycle_.changes = unsaved_changes().changes_;
     }
     update_highlights();

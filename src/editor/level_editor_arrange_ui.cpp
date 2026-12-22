@@ -146,7 +146,7 @@ void pane(float ui_scale)
     const std::string linked = links::describe();
     gui::text_disabled("%s", linked.empty() ? "(not linked)" : linked.c_str());
 
-    ImGui::SeparatorText("Rail Along Edge");
+    ImGui::SeparatorText("Rail on Selected Piece");
     bool picking = edge_picking();
     if (ImGui::Checkbox("Pick Edge", &picking)) {
         get_later([picking] { set_edge_picking(picking); });
@@ -186,15 +186,18 @@ namespace frontend::level_editor::adjust {
 void get_panel(float x, float y, float ui_scale)
 {
     const ActStep& last = final_one();
-    if (!get_shown() || last.kind == Kind::kNone) {
-        return;
-    }
     static ActStep edit;
     static bool editing;
+    const bool adjustable = get_adjustable();
+    // (only while the last operation can still be adjusted - after another change, an undo or a new selection it is
+    // gone, as Blender's: it stayed up greyed out, naming an operation long past)
+    if (!get_shown() || last.kind == Kind::kNone || (!adjustable && !editing)) {
+        editing = false;
+        return;
+    }
     if (!editing) {
         edit = last;
     }
-    const bool adjustable = get_adjustable();
     ImGui::SetNextWindowPos(ImVec2(x + (kTipOffset * ui_scale), y - (kTipOffset * ui_scale)), ImGuiCond_Always,
                             ImVec2(0.0F, 1.0F));
     ImGui::SetNextWindowSize(ImVec2(kTipWidth * ui_scale, 0.0F));

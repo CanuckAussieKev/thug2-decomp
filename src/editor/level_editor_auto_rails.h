@@ -24,7 +24,7 @@ struct Painter;
 //   - the ground falls away beside it (the ray down beside it, on the side away from the upper face, meets nothing
 //     within kMinDrop - not a seam between two floor pieces);
 //   - no rail runs along it already (one within kRailedReach, parallel).
-// The edges that pass are joined as Rail from Edges joins picked ones (join_edges), runs shorter than the least length
+// The edges that pass are joined as Rail on Level Edges joins picked ones (join_edges), runs shorter than the least length
 // left out. Scanned: the collision objects of the level's sectors that are on (a moved piece's shared collision -
 // level_editor_shared_coll.h - isn't), faces that are collidable and not triggers; around the camera (a radius), of
 // the selected scenery, or the whole level (at most kMaxFaces faces).

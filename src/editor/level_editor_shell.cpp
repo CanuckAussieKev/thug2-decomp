@@ -1025,7 +1025,7 @@ std::string save_command()
     std::string message;
     const bool saved = layout::store_away(&message);
     if (saved) {
-        internal::unsaved_changes().unsaved_ = false;
+        internal::mark_saved();
         internal::unsaved_changes().offer_pending_ = false;
     }
     return saved ? "ok " + message : "error: " + message;

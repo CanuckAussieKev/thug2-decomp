@@ -135,6 +135,28 @@ void mark_unsaved()
     ++unsaved_changes().changes_;
 }
 
+namespace {
+
+uint64_t history_top() { return undo_steps().undo_.empty() ? 0U : undo_steps().undo_.back().history_id; }
+
+} // namespace
+
+void mark_saved()
+{
+    unsaved_changes().unsaved_ = false;
+    unsaved_changes().saved_top_ = history_top();
+    unsaved_changes().saved_valid_ = true;
+}
+
+void note_history_moved()
+{
+    if (unsaved_changes().saved_valid_ && history_top() == unsaved_changes().saved_top_) {
+        unsaved_changes().unsaved_ = false;
+    }
+}
+
+void lose_saved_point() { unsaved_changes().saved_valid_ = false; }
+
 } // namespace internal
 namespace {
 
@@ -377,7 +399,7 @@ void gate_on_selection()
     for (const char* id : kOnSelection) {
         actions::require(id, [] { return have_selection(); }, "select something first");
     }
-    // (Rail Along Edge: the top edges of a scenery piece - level_editor_arrange.h)
+    // (Rail on Selected Piece: the top edges of a scenery piece - level_editor_arrange.h)
     actions::require("edge_rail", [] { return scenery::has_selection(); }, "select a scenery piece first");
     // (a rail's / path's point: Insert, End, J, U - level_editor_chains.h)
     for (const char* id : {"chain_insert", "chain_extend", "chain_link", "chain_unlink"}) {
@@ -489,7 +511,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     input::show_cursor(input::kCursorShow);
     // (unsaved changes of an earlier level - its autosave was written when the editor was left - aren't this level's)
     if (unsaved_changes().unsaved_load_ != layout::level_loads()) {
-        unsaved_changes().unsaved_ = false;
+        mark_saved(); // (the level as loaded: its saved layout, no history yet)
     }
     unsaved_changes().snapshot_changes_ = unsaved_changes().changes_ - 1; // (a snapshot on the first frame, if unsaved)
     unsaved_changes().last_autosave_ = platform::ticks_ms();

@@ -145,7 +145,7 @@ void update_drag(EditorFrame& editor_frame)
     // Enter (typed values) or - Alt+G's modal transform - a click: applied.
     if (drag_session().dragging_ && (transform_session().typed_apply_ || (transform_session().modal_ && (input.left_presses_ != 0)))) {
         end_drag();
-        focus_on_selection();
+        hold_frame_on_selection();
         input.left_presses_ = 0;
         input.left_releases_ = 0;
     }

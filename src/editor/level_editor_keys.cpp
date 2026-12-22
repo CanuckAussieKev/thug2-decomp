@@ -274,7 +274,7 @@ void transform_keys(input::KeyState keys, bool ctrl, bool shift, bool alt, const
     }
     // (F - UX1's frame, level_editor_camera.h - flies the camera to the selection: it follows it again after)
     if (frame_key && have_selection()) {
-        fly_camera().free_camera_ = false;
+        follow_selection_from_here();
     }
     // Alt+G: the tool's transform without holding the mouse (Blender's G / R / S); Alt+R: a rotate, whatever the tool
     // (level_editor_rotate.h).
@@ -325,7 +325,7 @@ void edit_keys(const EditorFrame& editor_frame)
         }
     }
     if (ctrl && !no_change && have_selection()) {
-        focus_on_selection();
+        hold_frame_on_selection();
     }
     // L: with a rail point selected, it moves with its whole rail or by itself (level_editor_node_edit.h); otherwise
     // the selection locked (clicks pass it - level_editor_picking.h) or, all locked, unlocked.
