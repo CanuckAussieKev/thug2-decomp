@@ -37,6 +37,10 @@ void set_draw_listener(DrawListener listener);
 // streams are drawn only by THPS3's own code).
 using StreamRouter = RandomStreams* (*)();
 void set_stream_router(StreamRouter router);
+// NOT ORIGINAL (round T1TWIN) - asked before the router: a twin session's streams keyed by who draws (the running
+// script and its object, or the object ticking - devtools/twin.h), so that a draw one game makes and the other doesn't
+// moves no one else's numbers. Unlike the router's, its draws are told to the draw listener. Null: not asked.
+void set_keyed_router(StreamRouter router);
 
 // NOT ORIGINAL - both streams as seed_random(seed) would leave them, without touching the game's: streams of one's own
 // (the music's - audio/music_player.cpp).
@@ -59,6 +63,7 @@ private:
     RandomStreams game_;
     DrawListener listener_;
     StreamRouter router_;
+    StreamRouter keyed_;
 };
 
 } // namespace maths

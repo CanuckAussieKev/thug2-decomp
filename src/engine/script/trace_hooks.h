@@ -22,6 +22,8 @@ using Command = void (*)(const Script* script, CommandKind kind, uint32_t name, 
 struct Hooks {
     Command command = nullptr;
     Command observer = nullptr; // NOT ORIGINAL - a second listener beside the trace's ([debug] jump_log: rider/jump_log.cpp)
+    Command twin = nullptr;     // NOT ORIGINAL - a third: the twin session's trace (devtools/twin.h)
+    [[nodiscard]] bool any() const { return command != nullptr || observer != nullptr || twin != nullptr; }
 };
 
 inline Hooks& hooks()
@@ -37,6 +39,9 @@ inline void note_command(const Script* script, CommandKind kind, uint32_t name, 
         hook(script, kind, name, object, args);
     }
     if (const Command hook = hooks().observer) {
+        hook(script, kind, name, object, args);
+    }
+    if (const Command hook = hooks().twin) {
         hook(script, kind, name, object, args);
     }
 }

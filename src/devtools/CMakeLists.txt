@@ -16,6 +16,7 @@ add_library(thug2_devtools STATIC
     fps_counter.cpp
     demo.cpp
     physrec.cpp
+    twin.cpp
     demo_overlay.cpp
     demo_camera_path.cpp
     free_camera.cpp

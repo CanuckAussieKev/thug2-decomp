@@ -1,0 +1,780 @@
+// NOT ORIGINAL - the twin session's host (devtools/twin.h; round T1TWIN).
+
+#include "devtools/twin.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "base/core/checksums.h"
+#include "base/core/down_cast.h"
+#include "base/core/format.h"
+#include "base/core/parse_number.h"
+#include "base/maths/random.h"
+#include "devtools/twin_channel.h"
+#include "engine/ext/extension.h"
+#include "engine/file/disk.h"
+#include "engine/file/disk_files.h"
+#include "engine/objects/entity.h"
+#include "engine/pad_input/device.h"
+#include "engine/pad_input/input_source.h"
+#include "engine/script/cell.h"
+#include "engine/script/cscript.h"
+#include "engine/script/names.h"
+#include "engine/script/param_struct.h"
+#include "engine/script/qb.h"
+#include "engine/script/script_tables.h"
+#include "engine/script/token_reader.h"
+#include "engine/script/trace_hooks.h"
+#include "game/front_end/start_level.h"
+#include "game/skate/skate_module.h"
+#include "platform/process_flags.h"
+#include "platform/run_log.h"
+
+namespace devtools::twin {
+namespace {
+
+constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate module's level in the front end)
+constexpr int kSpinMilliseconds = 12;          // how long a pass waits for THUG1 before it is held (drawn again)
+constexpr size_t kValueSize = 2048;
+constexpr int kTraceDepth = 3;
+
+struct Options {
+    bool on = false;
+    std::string session = "default";
+    uint32_t seed = 12345;
+    uint32_t rng_mode = kRngKeyed;
+    std::string trace;
+    std::string calls;
+    bool rng_log = false;
+    std::string record;
+    std::string replay;
+    int barrier_load_ms = 120000;
+    int barrier_ms = 5000;
+    int take_ms = 3000;
+};
+
+struct State {
+    Options options;
+    bool started = false;
+    Shared* shared = nullptr;
+    HANDLE other_process = nullptr;
+    uint32_t other_pid = 0;
+    fs::OwnedStream trace;
+    fs::OwnedStream record;
+    int lines = 0;
+    // the frames
+    uint32_t skater_frames_seen = 0; // GameEntity::local_skater_frames at the last pass that ran
+    bool decided = false;            // the coming pass's decision made (it holds until the pass runs)
+    bool in_sim = false;
+    bool need_barrier = false;
+    int gap = 1 << 20;
+    uint32_t level = 0;
+    uint32_t epoch_level = 0;
+    uint32_t epoch = 0;
+    int epoch_index = -1;
+    int frame = -1;          // the sim frame running now (-1: none)
+    uint32_t sim_frames = 0; // frames published in the epoch
+    DWORD wait_started = 0;
+    bool waiting = false;
+    std::array<uint32_t, 2> draws{};
+    // the replay's pads by (epoch, frame)
+    std::unordered_map<uint64_t, std::array<uint8_t, kPadBytes>> replay;
+    // the C lines' commands (their checksums) and the names written
+    std::unordered_map<uint32_t, std::string> traced_commands;
+    std::unordered_set<uint32_t> named;
+    // (kRngKeyed) each consumer's streams, seeded at its first draw of a sim frame; the last keyed draw's consumer
+    struct Keyed {
+        maths::RandomStreams streams{};
+        int frame = -1;
+        uint32_t epoch = 0;
+    };
+    std::unordered_map<uint64_t, Keyed> keyed;
+    uint32_t key_script = 0;
+    uint32_t key_object = kNoObject;
+    bool key_set = false;
+};
+
+State& state()
+{
+    static State twin;
+    return twin;
+}
+
+std::string from_ini(const char* key)
+{
+    std::array<char, kValueSize> value = {};
+    GetPrivateProfileStringA("debug", key, "", value.data(), static_cast<DWORD>(value.size()),
+                             game_folder_path("thug2-decomp.ini").c_str());
+    return value.data();
+}
+std::string option(const char* command_line_option, const char* ini_key)
+{
+    std::string value = frontend::begin_level::option_value(sys::startup_command_line(), command_line_option);
+    return value.empty() ? from_ini(ini_key) : value;
+}
+bool command_line_switch(const char* name)
+{
+    const std::string& line = sys::startup_command_line();
+    const std::string form = std::string("-") + name;
+    for (size_t at = line.find(form); at != std::string::npos; at = line.find(form, at + 1)) {
+        const size_t end = at + form.size();
+        if ((at == 0 || core::at(line, at - 1) == ' ' || core::at(line, at - 1) == '-') &&
+            (end == line.size() || core::at(line, end) == ' ')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t load_word(const uint32_t& word) { return *static_cast<const volatile uint32_t*>(&word); }
+void store_word(uint32_t& word, uint32_t value)
+{
+    MemoryBarrier();
+    *static_cast<volatile uint32_t*>(&word) = value;
+    MemoryBarrier();
+}
+Side& me() { return core::at(state().shared->side, kHost); }
+Side& other() { return core::at(state().shared->side, kOriginal); }
+
+bool other_alive()
+{
+    State& s = state();
+    const uint32_t pid = load_word(other().pid);
+    if (pid == 0) {
+        return false;
+    }
+    if (pid != s.other_pid) {
+        if (s.other_process != nullptr) {
+            CloseHandle(s.other_process);
+        }
+        s.other_process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        s.other_pid = pid;
+    }
+    if (s.other_process != nullptr && WaitForSingleObject(s.other_process, 0) == WAIT_OBJECT_0) {
+        return false;
+    }
+    return GetTickCount() - load_word(other().heartbeat) < 15000U;
+}
+void beat() { store_word(me().heartbeat, GetTickCount()); }
+
+// --- the trace ---
+void trace_line(const std::string& line)
+{
+    State& s = state();
+    if (!s.trace) {
+        return;
+    }
+    fs::disk().stream_write(s.trace.get(), line.data(), 1, line.size());
+    fs::disk().stream_write(s.trace.get(), "\n", 1, 1);
+    if (++s.lines % 256 == 0) {
+        fs::disk().stream_flush(s.trace.get());
+    }
+}
+std::string stamp(char kind) { return text::format("%c %d %d", kind, state().epoch_index, state().frame); }
+// `N <checksum> <name>` the first time a checksum with a known name is written.
+void name_line(uint32_t checksum)
+{
+    State& s = state();
+    if (checksum == 0 || !s.named.insert(checksum).second) {
+        return;
+    }
+    const char* name = script::look_up_hash_name(checksum);
+    if (name == nullptr && script::script_checksum_names_open()) {
+        name = script::find_script_checksum_name(checksum);
+    }
+    if (name != nullptr) {
+        trace_line(text::format("N 0x%08x %s", checksum, name));
+    }
+}
+void append_struct(std::string& out, script::Struct* structure, int depth);
+void append_value(std::string& out, script::QbValueKind kind, const script::Cell& cell, int depth)
+{
+    using script::QbValueKind;
+    switch (kind) {
+    case QbValueKind::kInteger:
+        out += text::format("%d", cell.integer());
+        break;
+    case QbValueKind::kFloat:
+        out += text::format("%.6g", static_cast<double>(cell.real()));
+        break;
+    case QbValueKind::kName:
+        name_line(cell.low_word());
+        out += text::format("#0x%08x", cell.low_word());
+        break;
+    case QbValueKind::kString:
+    case QbValueKind::kInlineText: {
+        out += '"';
+        const char* text = cell.text() != nullptr ? cell.text() : "";
+        for (size_t i = 0; i < 160 && text[i] != '\0'; ++i) { // (THUG1's side: the same 160 characters)
+            const char c = text[i];
+            if (c == '"' || c == '\\') {
+                out += '\\';
+            }
+            out += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
+        }
+        out += '"';
+        break;
+    }
+    case QbValueKind::kPair:
+        if (const script::Pair* pair = cell.pair()) {
+            out += text::format("(%.6g,%.6g)", static_cast<double>(pair->x()), static_cast<double>(pair->y()));
+        }
+        break;
+    case QbValueKind::kVector:
+        if (const script::Vector* vector = cell.vector()) {
+            out += text::format("(%.6g,%.6g,%.6g)", static_cast<double>(vector->x()), static_cast<double>(vector->y()),
+                                static_cast<double>(vector->z()));
+        }
+        break;
+    case QbValueKind::kStruct:
+    case QbValueKind::kStructRef:
+        if (depth < kTraceDepth) {
+            append_struct(out, cell.structure(), depth + 1);
+        } else {
+            out += "{..}";
+        }
+        break;
+    case QbValueKind::kArray:
+    case QbValueKind::kArrayRef:
+        out += "[..]";
+        break;
+    default:
+        out += text::format("?%d", static_cast<int>(kind));
+        break;
+    }
+}
+void append_struct(std::string& out, script::Struct* structure, int depth)
+{
+    out += '{';
+    bool first = true;
+    int count = 0;
+    for (script::Component* component = structure != nullptr ? structure->step_to_entry(nullptr) : nullptr;
+         component != nullptr && count < 64; component = structure->step_to_entry(component), ++count) {
+        if (!first) {
+            out += ' ';
+        }
+        first = false;
+        if (component->name != 0U) {
+            name_line(component->name);
+            out += text::format("0x%08x=", component->name);
+        }
+        append_value(out, script::value_kind(*component), component->value, depth);
+    }
+    out += '}';
+}
+
+bool matches(const std::string& list, const char* name)
+{
+    size_t start = 0;
+    while (start <= list.size()) {
+        size_t end = list.find(',', start);
+        if (end == std::string::npos) {
+            end = list.size();
+        }
+        std::string item = list.substr(start, end - start);
+        const size_t first = item.find_first_not_of(' ');
+        item = first == std::string::npos ? std::string() : item.substr(first, item.find_last_not_of(' ') + 1 - first);
+        if (!item.empty()) {
+            const bool prefix = item.back() == '*';
+            if (prefix) {
+                item.pop_back();
+            }
+            if (prefix ? _strnicmp(name, item.c_str(), item.size()) == 0 : _stricmp(name, item.c_str()) == 0) {
+                return true;
+            }
+        }
+        start = end + 1;
+    }
+    return false;
+}
+
+void trace_command(const script::Script* script, script::trace_hooks::CommandKind kind, uint32_t name, uint32_t object,
+                   script::Struct* args)
+{
+    (void)script;
+    State& s = state();
+    if (!s.trace) {
+        return;
+    }
+    if (kind == script::trace_hooks::CommandKind::kStart) {
+        name_line(name);
+        std::string line = stamp('S') + text::format(" 0x%08x 0x%08x ", name, object);
+        append_struct(line, args, 0);
+        trace_line(line);
+        return;
+    }
+    const auto found = s.traced_commands.find(name);
+    if (found == s.traced_commands.end()) {
+        return;
+    }
+    std::string line = stamp('C') + " " + found->second + " ";
+    append_struct(line, args, 0);
+    trace_line(line);
+}
+
+// The draw's consumer: `D <epoch> <frame> <script> <object> <stream> <limit> <result>` (- - for a draw from the game's
+// own streams: outside sim frames, or rng mode other than keyed).
+void note_draw(int stream, int limit, int result)
+{
+    State& s = state();
+    ++core::at(s.draws, static_cast<size_t>(stream & 1));
+    if (s.options.rng_log && s.frame >= 0) {
+        if (s.key_set) {
+            name_line(s.key_script);
+            trace_line(stamp('D') + text::format(" 0x%08x 0x%08x %d %d %d", s.key_script, s.key_object, stream, limit,
+                                                 result));
+        } else {
+            trace_line(stamp('D') + text::format(" - - %d %d %d", stream, limit, result));
+        }
+    }
+    s.key_set = false;
+}
+// The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames.
+maths::RandomStreams* keyed_streams()
+{
+    State& s = state();
+    s.key_set = false;
+    if (s.frame < 0 || s.shared == nullptr || s.shared->rng_mode != kRngKeyed) {
+        return nullptr;
+    }
+    uint32_t script_name = 0;
+    uint32_t object = kNoObject;
+    if (const script::Script* running = script::get_running_script()) {
+        script_name = running->script_title();
+        const objects::Entity* entity = running->entity().get_pull();
+        object = entity != nullptr ? entity->ident() : kNoObject;
+    } else if (const objects::GameEntity* ticking = objects::GameEntity::ticking()) {
+        object = ticking->ident();
+    }
+    State::Keyed& keyed = s.keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
+    if (keyed.frame != s.frame || keyed.epoch != s.epoch) {
+        const uint32_t value = key_seed(s.shared->seed, s.epoch, static_cast<uint32_t>(s.frame), script_name, object);
+        keyed.streams = {kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value};
+        keyed.frame = s.frame;
+        keyed.epoch = s.epoch;
+    }
+    s.key_script = script_name;
+    s.key_object = object;
+    s.key_set = true;
+    return &keyed.streams;
+}
+void seed_streams(uint32_t value)
+{
+    maths::set_random_streams({kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value});
+}
+
+// --- the shared memory ---
+bool open_shared()
+{
+    State& s = state();
+    const std::string name = std::string(kNamePrefix) + s.options.session;
+    HANDLE mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                        static_cast<DWORD>(sizeof(Shared)), name.c_str());
+    if (mapping == nullptr) {
+        get_log("twin: the shared memory %s couldn't be made (error %lu)", name.c_str(), GetLastError());
+        return false;
+    }
+    const bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
+    s.shared = static_cast<Shared*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared)));
+    if (s.shared == nullptr) {
+        get_log("twin: the shared memory %s couldn't be mapped (error %lu)", name.c_str(), GetLastError());
+        return false;
+    }
+    if (!existed) {
+        s.shared->version = kVersion;
+        s.shared->seed = s.options.seed;
+        s.shared->rng_mode = s.options.rng_mode;
+        store_word(s.shared->magic, kMagic);
+    } else {
+        for (int i = 0; i < 200 && load_word(s.shared->magic) != kMagic; ++i) {
+            Sleep(5);
+        }
+        if (load_word(s.shared->magic) != kMagic || s.shared->version != kVersion) {
+            get_log("twin: the shared memory %s is another version (%u) - off", name.c_str(), s.shared->version);
+            s.shared = nullptr;
+            return false;
+        }
+    }
+    std::memset(&me(), 0, sizeof(Side));
+    store_word(me().pid, GetCurrentProcessId());
+    get_log("twin: session %s (%s), seed %u, rng mode %u", s.options.session.c_str(), existed ? "joined" : "made",
+            s.shared->seed, s.shared->rng_mode);
+    return true;
+}
+
+void read_replay(const std::string& path)
+{
+    State& s = state();
+    std::string text;
+    if (!fs::read_text(path, &text)) {
+        get_log("twin: ERROR - the replay %s can't be read", path.c_str());
+        return;
+    }
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string line = text.substr(start, end - start);
+        start = end + 1;
+        // P <epoch> <frame> <hex>
+        if (line.size() < 2 || line[0] != 'P' || line[1] != ' ') {
+            continue;
+        }
+        char* after = nullptr;
+        const auto epoch = static_cast<uint32_t>(std::strtoul(line.c_str() + 2, &after, 10));
+        const auto frame = static_cast<uint32_t>(std::strtoul(after, &after, 10));
+        while (*after == ' ') {
+            ++after;
+        }
+        std::array<uint8_t, kPadBytes> pad{};
+        for (size_t i = 0; i < kPadBytes && after[2 * i] != '\0' && after[2 * i + 1] != '\0' &&
+                           after[2 * i] != '\r';
+             ++i) {
+            const std::array<char, 3> pair = {after[2 * i], after[2 * i + 1], '\0'};
+            pad[i] = static_cast<uint8_t>(std::strtoul(pair.data(), nullptr, 16));
+        }
+        s.replay[(static_cast<uint64_t>(epoch) << 32U) | frame] = pad;
+    }
+    get_log("twin: replaying %zu recorded frames from %s", s.replay.size(), path.c_str());
+}
+
+void start()
+{
+    State& s = state();
+    s.started = true;
+    Options& o = s.options;
+    o.on = command_line_switch("twin") || from_ini("twin") == "1";
+    if (!o.on) {
+        return;
+    }
+    const auto text_or = [](const std::string& value, const char* fallback) { return value.empty() ? fallback : value; };
+    o.session = text_or(option("twin-session", "twin_session"), "default");
+    o.seed = static_cast<uint32_t>(std::strtoul(text_or(option("twin-seed", "twin_seed"), "12345").c_str(), nullptr, 10));
+    const std::string rng = text_or(option("twin-rng", "twin_rng"), "keyed");
+    o.rng_mode = rng == "off" ? kRngOff : rng == "epoch" ? kRngEpoch : rng == "frame" ? kRngFrame : kRngKeyed;
+    o.trace = text_or(option("twin-trace", "twin_trace"), "");
+    if (o.trace.empty()) {
+        o.trace = game_folder_path("twin-ours.trace");
+    }
+    o.calls = option("twin-calls", "twin_calls");
+    o.rng_log = !command_line_switch("twin-no-rng-log") && from_ini("twin_rng_log") != "0";
+    o.record = option("twin-record", "twin_record");
+    o.replay = option("twin-replay", "twin_replay");
+    if (!open_shared()) {
+        o.on = false;
+        return;
+    }
+    s.trace = fs::open_stream(o.trace.c_str(), "wb");
+    if (s.trace) {
+        fs::print_to(s.trace.get(), "# twin-trace 1 game=ours session=%s seed=%u rng=%s calls=%s\n", o.session.c_str(),
+                     s.shared->seed, rng.c_str(), o.calls.c_str());
+        fs::disk().stream_flush(s.trace.get());
+    } else {
+        get_log("twin: ERROR - can't write %s", o.trace.c_str());
+    }
+    if (!o.record.empty()) {
+        s.record = fs::open_stream(o.record.c_str(), "wb");
+        if (s.record) {
+            fs::print_to(s.record.get(), "# twin-pads 1 session=%s seed=%u rng=%s\n", o.session.c_str(),
+                         s.shared->seed, rng.c_str());
+        }
+    }
+    if (!o.replay.empty()) {
+        read_replay(o.replay);
+    }
+    if (!o.calls.empty()) {
+        for (const script::NativeCommand& command : script::cfunction_table()) {
+            if (command.name != nullptr && matches(o.calls, command.name)) {
+                s.traced_commands.emplace(checksums::hash_from_text(command.name), command.name);
+            }
+        }
+    }
+    script::trace_hooks::hooks().twin = &trace_command;
+    maths::set_draw_listener(&note_draw);
+    maths::set_keyed_router(&keyed_streams);
+    get_log("twin: the host's part is on (trace %s, %zu script commands traced%s%s)", o.trace.c_str(),
+            s.traced_commands.size(), o.record.empty() ? "" : ", recording the pads", o.replay.empty() ? "" : ", replaying");
+}
+
+bool on()
+{
+    State& s = state();
+    if (!s.started) {
+        start();
+    }
+    return s.options.on && s.shared != nullptr;
+}
+
+// --- the passes ---
+// The coming pass's decision (made once, at the first loop_pace after the last pass that ran): a sim frame if the
+// last pass ran the local skater's tick in a level.
+void decide()
+{
+    State& s = state();
+    const uint32_t frames = objects::GameEntity::local_skater_frames();
+    const bool updated = frames != s.skater_frames_seen;
+    s.skater_frames_seen = frames;
+    s.level = modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U;
+    store_word(me().level, s.level);
+    s.in_sim = updated && s.level != 0U && s.level != kLoadMainMenu;
+    if (!s.in_sim) {
+        ++s.gap;
+        s.need_barrier = false;
+        return;
+    }
+    s.need_barrier = s.gap >= kGapPasses || s.epoch_index < 0 || s.level != s.epoch_level;
+    s.gap = 0;
+}
+
+// The barrier (twin_channel.h): true once this side is through it.
+bool barrier_step(bool* synced)
+{
+    State& s = state();
+    Shared& shared = *s.shared;
+    if (!s.waiting) {
+        s.waiting = true;
+        s.wait_started = GetTickCount();
+        store_word(me().in_sim, 0);
+        store_word(me().want_seq, load_word(shared.epoch_seq));
+        store_word(me().want, 1);
+    }
+    const uint32_t seq = load_word(me().want_seq);
+    const int limit = s.level != s.epoch_level ? s.options.barrier_load_ms : s.options.barrier_ms;
+    const DWORD spin_start = GetTickCount();
+    for (;;) {
+        const uint32_t now = load_word(shared.epoch_seq);
+        bool through = false;
+        *synced = true;
+        if (now != seq) {
+            s.epoch = now;
+            through = true;
+        } else if (load_word(other().want) != 0 && load_word(other().want_seq) == seq) {
+            InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&shared.epoch_seq), static_cast<LONG>(seq + 1),
+                                       static_cast<LONG>(seq));
+            s.epoch = load_word(shared.epoch_seq);
+            through = true;
+        } else if (!other_alive() || static_cast<int>(GetTickCount() - s.wait_started) > limit) {
+            InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&shared.epoch_seq), static_cast<LONG>(seq + 1),
+                                       static_cast<LONG>(seq));
+            s.epoch = load_word(shared.epoch_seq);
+            *synced = false;
+            through = true;
+        }
+        if (through) {
+            s.waiting = false;
+            store_word(me().epoch, s.epoch);
+            store_word(me().sim_frames, 0);
+            store_word(me().in_sim, 1);
+            store_word(me().want, 0);
+            return true;
+        }
+        if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
+            return false;
+        }
+        Sleep(1);
+    }
+}
+
+// Whether frame k may run: THUG1 (in this epoch, in sim, alive) has taken frame k - 1 - waited for a moment here, then
+// the pass held (drawn again) and asked again.
+bool lockstep_ready()
+{
+    State& s = state();
+    if (s.sim_frames == 0) {
+        return true;
+    }
+    const DWORD spin_start = GetTickCount();
+    for (;;) {
+        const bool behind = load_word(other().epoch) == s.epoch && load_word(other().in_sim) != 0 &&
+                            load_word(other().sim_frames) < s.sim_frames;
+        if (!behind || !other_alive()) {
+            s.waiting = false;
+            return true;
+        }
+        if (!s.waiting) {
+            s.waiting = true;
+            s.wait_started = GetTickCount();
+            store_word(me().waits, me().waits + 1);
+        }
+        if (static_cast<int>(GetTickCount() - s.wait_started) > s.options.take_ms) {
+            store_word(me().unsynced, me().unsynced + 1);
+            if (me().unsynced < 20 || me().unsynced % 600 == 0) {
+                get_log("twin: frame %d.%u run without THUG1 (it has taken %u) - %u so far", s.epoch_index, s.sim_frames,
+                        load_word(other().sim_frames), me().unsynced);
+            }
+            s.waiting = false;
+            return true;
+        }
+        if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
+            return false;
+        }
+        Sleep(0);
+    }
+}
+
+bool pace(ext::LoopPace* pace)
+{
+    if (!on()) {
+        return false;
+    }
+    State& s = state();
+    beat();
+    store_word(me().passes, me().passes + 1);
+    if (!s.decided) {
+        decide();
+        s.decided = true;
+    }
+    bool hold = false;
+    if (s.in_sim) {
+        if (s.need_barrier) {
+            bool synced = false;
+            if (barrier_step(&synced)) {
+                s.need_barrier = false;
+                ++s.epoch_index;
+                s.epoch_level = s.level;
+                s.sim_frames = 0;
+                s.keyed.clear();
+                trace_line(text::format("E %d %u %s level=0x%08x pass=%u", s.epoch_index, s.epoch,
+                                        synced ? "synced" : "alone", s.level, me().passes));
+                if (s.trace) {
+                    fs::disk().stream_flush(s.trace.get());
+                }
+                get_log("twin: epoch %d (%u) %s, level %08x", s.epoch_index, s.epoch,
+                        synced ? "synced with THUG1" : "ALONE", s.level);
+                if (s.shared->rng_mode == kRngEpoch) {
+                    seed_streams(frame_seed(s.shared->seed, s.epoch, 0));
+                }
+            } else {
+                hold = true;
+            }
+        }
+        if (!hold && !lockstep_ready()) {
+            hold = true;
+        }
+    } else {
+        store_word(me().in_sim, 0);
+    }
+    if (hold) {
+        pace->hold = true;
+        return true;
+    }
+    s.decided = false; // (this pass runs: the next one decides again)
+    return false;
+}
+
+// Port 0's poll (the last source): the pad published - a sim frame's for THUG1's same frame, every pass's as the latest.
+void polled(input::PortPoll& poll)
+{
+    if (poll.port != 0 || !on()) {
+        return;
+    }
+    State& s = state();
+    // (the bytes as the poll leaves them: the buttons' bits inverted, clear while down)
+    std::array<uint8_t, kPadBytes> pad{};
+    const size_t bytes = std::min(poll.data.size(), static_cast<size_t>(0x15));
+    std::memcpy(pad.data(), poll.data.data(), bytes);
+    pad[sio::kControlButtonsHigh] = static_cast<uint8_t>(~pad[sio::kControlButtonsHigh]);
+    pad[sio::kControlButtonsLow] = static_cast<uint8_t>(~pad[sio::kControlButtonsLow]);
+    // (the frame's number moves on here, at the pad read - as THUG1's: twin_thug1.cpp; what draws before it in the pass
+    // counts as the frame before, in both)
+    s.frame = -1;
+    if (s.in_sim) {
+        const uint32_t k = s.sim_frames;
+        s.frame = static_cast<int>(k);
+        if (!s.replay.empty()) {
+            const auto found = s.replay.find((static_cast<uint64_t>(s.epoch_index) << 32U) | k);
+            if (found != s.replay.end()) {
+                pad = found->second;
+                std::memcpy(poll.data.data(), pad.data(), bytes);
+                poll.data[sio::kControlButtonsHigh] = static_cast<uint8_t>(~pad[sio::kControlButtonsHigh]);
+                poll.data[sio::kControlButtonsLow] = static_cast<uint8_t>(~pad[sio::kControlButtonsLow]);
+                poll.connected = true;
+            }
+        }
+        Pad& slot = core::at(s.shared->ring, k % kRingFrames);
+        slot.data = pad;
+        store_word(slot.epoch, s.epoch);
+        store_word(slot.frame, k);
+        store_word(me().sim_frames, k + 1);
+        s.sim_frames = k + 1;
+        if (s.shared->rng_mode == kRngFrame) {
+            seed_streams(frame_seed(s.shared->seed, s.epoch, k));
+        }
+        if (s.record) {
+            std::string hex;
+            for (size_t i = 0; i < 0x15; ++i) {
+                hex += text::format("%02x", pad[i]);
+            }
+            fs::print_to(s.record.get(), "P %d %u %s\n", s.epoch_index, k, hex.c_str());
+            if (k % 60 == 0) {
+                fs::disk().stream_flush(s.record.get());
+            }
+        }
+        if (s.trace) {
+            float x = 0.0F;
+            float y = 0.0F;
+            float z = 0.0F;
+            if (objects::Entity* object = objects::find_object(0)) {
+                const maths::Vec4& at = core::down_cast<objects::GameEntity>(object)->at_point();
+                x = at.x;
+                y = at.y;
+                z = at.z;
+            }
+            const uint32_t wire = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8U))) | ((pad[20] & 3U) << 16U);
+            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u", static_cast<double>(x),
+                                                 static_cast<double>(y), static_cast<double>(z), wire, s.draws[0],
+                                                 s.draws[1]));
+            s.draws = {};
+        }
+    }
+    Pad& latest = s.shared->latest;
+    latest.data = pad;
+    store_word(latest.epoch, s.epoch);
+    store_word(latest.frame, s.sim_frames);
+    store_word(s.shared->latest_seq, s.shared->latest_seq + 1);
+}
+
+class TwinExtension final : public ext::Extension {
+public:
+    bool loop_pace(ext::LoopPace* pace_out) override { return pace(pace_out); }
+    void held_frame() override
+    {
+        if (on()) {
+            beat();
+        }
+    }
+    bool draws_unfocused() override { return on(); }
+};
+
+class TwinSource final : public input::Source {
+public:
+    void poll_port(input::PortPoll& poll) override { polled(poll); }
+};
+
+} // namespace
+
+ext::Extension& extension()
+{
+    static TwinExtension twin;
+    return twin;
+}
+
+input::Source& input_source()
+{
+    static TwinSource source;
+    return source;
+}
+
+} // namespace devtools::twin

@@ -1,0 +1,15 @@
+# THUG1's per-frame values the physrec recorder logs, from its PartyMod build (the format: thps3.fields). Bases the
+# hook gives: skater (the local skater's composite object, id 0 - the object update 0x0041BBA0 is passed it; the row is
+# taken after its update), control (the port 0 device's control data, +0x1C of the device 0x00581A20 steps), global (0).
+#
+# One game frame a main-loop pass (the loop 0x004218F0 paces itself at 60 a second, one vblank a pass: 0x00582A00).
+# (round T1TWIN) Only the object's own values yet - its components' (the physics record) are still to be found.
+
+base skate = 0x0076A788 *
+
+pos        skater 0x0040 vec3  the object's position (the "Obj details" member prints +0x40 .. +0x48)
+obj.id     skater 0x0014 u32   the object's id
+obj.flags  skater 0x00F4 u32   the object's flags (bit 0: paused)
+obj.a0     skater 0x00A0 vec3  a vector the object's members read with its position (not named yet)
+level      skate  0x0398 cs    the level's load script (Skate::ChangeLevel 0x004F90B0)
+game_type  skate  0x0074 cs    the game type (SetGameType 0x004F83D0)

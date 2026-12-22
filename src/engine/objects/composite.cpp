@@ -283,6 +283,11 @@ private:
 
 GameEntity* GameEntity::ticking() { return g_ticking; }
 
+namespace {
+uint32_t g_local_skater_frames = 0; // (not original - GameEntity::local_skater_frames)
+} // namespace
+uint32_t GameEntity::local_skater_frames() { return g_local_skater_frames; }
+
 void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
 void GameEntity::set_exception_step(ExceptionStep step) { g_exception_step = step; }
 
@@ -309,6 +314,9 @@ void GameEntity::tick_frame()
 {
     if ((composite_flags_ & kCompositeFlagPaused) != 0U) {
         return;
+    }
+    if (ident() == 0) {
+        ++g_local_skater_frames; // (not original - GameEntity::local_skater_frames)
     }
     const TickingScope ticking(this); // (not original - GameEntity::ticking)
     const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)

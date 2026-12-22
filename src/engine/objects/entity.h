@@ -429,6 +429,9 @@ public:
     // NOT ORIGINAL (round PHYS19) - the object whose tick_frame is running now (the innermost; null between objects):
     // who drew, for a draw no script made (maths::set_stream_router's rule, career_physics.cpp).
     [[nodiscard]] static GameEntity* ticking();
+    // NOT ORIGINAL (round T1TWIN) - how many times the object id 0 (the local skater) has run tick_frame unpaused: the
+    // twin session's sim frames (devtools/twin.h) are the passes after one that ran it.
+    [[nodiscard]] static uint32_t local_skater_frames();
     // 0x0045D990: hidden or not; when that changes, each component's conceal(hide).
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).

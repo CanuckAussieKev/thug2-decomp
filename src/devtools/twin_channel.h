@@ -1,0 +1,106 @@
+#pragma once
+
+// NOT ORIGINAL - the twin session's shared memory (round T1TWIN): our game (the host: devtools/twin.h) and the original
+// THUG1 (tools/physrec/recorder's DLL inside it) play the same pad, frame for frame, and write traces in one format
+// (tools/physrec/README.md "Twin sessions"). This header is the whole contract between the two processes - plain words,
+// no pointers: the same layout in our 64-bit game and in the 32-bit DLL.
+//
+// The frames: a side's "sim frame" is a main-loop pass whose previous pass updated its local skater (the object id 0,
+// not paused) in a level that isn't the front end's. Sim frames come in epochs: an epoch starts after a level load, a
+// pause or anything else that stops the skater's updates for kGapPasses passes, and both sides start it together - a
+// barrier (each sets `want`, the second to arrive moves `epoch_seq` on; a side that waits longer than its timeout goes
+// on alone, and the two meet again at the next gap they share). In an epoch the host publishes frame k's pad (the
+// port 0 control bytes as its devices left them) tagged (epoch, k) before running frame k, THUG1 takes exactly that pad
+// for its frame k, and the host doesn't run frame k until THUG1 has taken frame k - 1: the games are at most a frame
+// apart and every sim frame gets the same pad on both. Outside sim frames (menus, pauses) THUG1 gets the host's latest
+// pad as it is (real time), unless its own window has the focus.
+
+#include <array>
+#include <cstdint>
+#include <initializer_list>
+
+namespace devtools::twin {
+
+constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
+constexpr uint32_t kVersion = 1;
+constexpr uint32_t kRingFrames = 1U << 15; // ~9 minutes of frames at 60 a second
+constexpr uint32_t kPadBytes = 24;         // the port's control bytes 0..20 (sio's PS2 format), then unused
+constexpr int kGapPasses = 2;              // passes without a skater update that end an epoch
+constexpr int kHost = 0;                   // side[0]: our game
+constexpr int kOriginal = 1;               // side[1]: the original THUG1
+
+// One frame's pad: the control bytes as the game reads them (bytes 2 / 3 the buttons in the PS2 wire order, a bit clear
+// while down; 4 / 5 the right stick, 6 / 7 the left; 8..19 the pressures; 20 the extra buttons byte), tagged with the
+// epoch and the frame it is for (written after the bytes: a reader takes the bytes once the tag matches).
+struct Pad {
+    std::array<uint8_t, kPadBytes> data;
+    uint32_t epoch;
+    uint32_t frame;
+};
+
+struct Side {
+    uint32_t pid;         // its process (0: none yet)
+    uint32_t heartbeat;   // GetTickCount when it last ran a pass or waited
+    uint32_t passes;      // main-loop passes so far
+    uint32_t epoch;       // the epoch it is in (0: none yet)
+    uint32_t sim_frames;  // the epoch's frames it has run (the host: published; THUG1: taken)
+    uint32_t in_sim;      // 1 while its passes are sim frames
+    uint32_t want;        // 1 while it waits at the barrier
+    uint32_t want_seq;    // the epoch_seq it saw when it began waiting
+    uint32_t level;       // its level's checksum (the load script's)
+    uint32_t waits;       // frames it waited for the other (counted)
+    uint32_t unsynced;    // frames it ran without the other's pad / pace (counted)
+    std::array<uint32_t, 5> reserved;
+};
+
+struct Shared {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t seed;     // the session's random seed
+    uint32_t rng_mode; // kRngOff / kRngEpoch / kRngFrame / kRngKeyed (below)
+    uint32_t epoch_seq;
+    uint32_t latest_seq;
+    std::array<Side, 2> side;
+    Pad latest; // the host's pad of its last pass (menus, pauses: real time)
+    std::array<Pad, kRingFrames> ring;
+};
+
+// The mapping's name: Local\thug-twin-<session> (both sides take the session name from their settings; "default").
+constexpr const char* kNamePrefix = "Local\\thug-twin-";
+
+// The random seeding (rng_mode): 0 off; 1 both streams seeded at each epoch's start; 2 seeded at each sim frame's pad
+// read; 3 (the default) keyed - every draw in a sim frame comes from a stream of its consumer's own: the script running
+// (its name - a called script's while it runs) and the object it runs on (its id; kNoObject for none), or, drawn outside
+// any script, the object updating (script 0) - each seeded at its first draw of the frame from (seed, epoch, frame,
+// script, object). A draw one game makes and the other doesn't then moves only its own consumer's numbers: the peds'
+// choices stay the same whatever the particles, sounds or engine code around them draw. Outside sim frames (menus,
+// pauses, loads) the games' own streams, as they are.
+constexpr uint32_t kRngOff = 0;
+constexpr uint32_t kRngEpoch = 1;
+constexpr uint32_t kRngFrame = 2;
+constexpr uint32_t kRngKeyed = 3;
+constexpr uint32_t kNoObject = 0xFFFFFFFFU;
+
+inline uint32_t mix_words(uint32_t seed, std::initializer_list<uint32_t> words)
+{
+    uint32_t h = seed ^ 0x9E3779B9U;
+    for (const uint32_t word : words) {
+        h ^= word + 0x7F4A7C15U + (h << 6U) + (h >> 2U);
+        h *= 0x85EBCA6BU;
+        h ^= h >> 13U;
+    }
+    return h;
+}
+// The value word of both streams (the add / mul words are the games' seed values) - `epoch` the shared epoch number
+// (Shared::epoch_seq: the same in both games for an epoch they started together).
+inline uint32_t frame_seed(uint32_t seed, uint32_t epoch, uint32_t frame) { return mix_words(seed, {epoch, frame}); }
+inline uint32_t key_seed(uint32_t seed, uint32_t epoch, uint32_t frame, uint32_t script, uint32_t object)
+{
+    return mix_words(seed, {epoch, frame, script, object});
+}
+
+// The games' seed words (both: THUG1's 0x00403400, ours maths::seed_random).
+constexpr uint32_t kSeedMul = 0x12B9B0A1;
+constexpr uint32_t kSeedAdd = 0x0AA2FB3F;
+
+} // namespace devtools::twin
