@@ -1,0 +1,125 @@
+// NOT ORIGINAL - (round REACHGATES) the reachability gates of the ported careers' converters (THPS3, THPS4, THUG1), run
+// over a convert with the inputs their allow-lists' counts were taken with: THUG2's packed qb_scripts.prx, the source
+// game, and the engine-started scripts list (tools/pipeline/menu_level/engine_started_scripts.json). Each converter's
+// own gate test is skipped unless its four env vars are set, and a gate run without the engine list counted other
+// numbers (2026-12-23: THPS4 33 / THUG1 77 false failures) - so the release chains call this, which has no skip: a
+// game whose convert is missing, an input not found, or a gate that fails makes it exit 1.
+//
+//     node tools/reach_gates.ts --game <workspace> [--thug2 <packed THUG2 folder>] [--out <convert --out folder>]
+//         [--thps3 <THPS3>] [--thps4 <THPS4>] [--thug1 <THUG1>] [thps3 thps4 thug1]
+//
+// The converts: <workspace>\thug2-decomp-<game> (a convert with --thug2 <workspace>), or <out>\<game> with --out (a
+// convert with --out <out>\<game>). THUG2's definitions: --thug2, else the workspace when it has
+// Data\pre\qb_scripts.prx (an unpacked install has none: give a packed one, e.g. C:\Games\THUG2-ORIG\Game). The source
+// games: the converters' own defaults unless given. `npm run reach-gates -- --game ...` runs it too.
+
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
+import { LIST as ENGINE_LIST } from "./engine_started_scripts.ts";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const RUN = path.join(ROOT, "tools", "pipeline", "run.ts");
+export const GAMES = ["thps3", "thps4", "thug1"] as const;
+export type Game = (typeof GAMES)[number];
+
+export interface GateOptions {
+    game: string | undefined; // the workspace (its thug2-decomp-<game> converts, maybe its qb_scripts.prx)
+    out: string | undefined; // a convert --out folder holding <game> folders
+    thug2: string | undefined;
+    sources: Partial<Record<Game, string | undefined>>;
+    engine: string;
+    games: readonly Game[];
+}
+
+export interface GateRun {
+    game: Game;
+    args: string[]; // run.ts's arguments
+}
+
+const hasPrx = (dir: string): boolean => fs.existsSync(path.join(dir, "Data", "pre", "qb_scripts.prx"));
+
+// The gate commands, or the problems that stop them (every problem is a failure, never a skip).
+export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] } {
+    const problems: string[] = [];
+    if (!o.game && !o.out) problems.push("--game <workspace> or --out <convert folder> is required");
+    if (!fs.existsSync(o.engine)) problems.push(`${o.engine}: the engine-started scripts list is not found`);
+    const thug2 = o.thug2 ?? (o.game && hasPrx(o.game) ? o.game : undefined);
+    if (thug2 === undefined)
+        problems.push("--thug2 <packed THUG2 folder> is required (the workspace has no Data\\pre\\qb_scripts.prx)");
+    else if (!hasPrx(thug2)) problems.push(`--thug2 ${thug2}: no Data\\pre\\qb_scripts.prx`);
+    const runs: GateRun[] = [];
+    for (const g of o.games) {
+        const staging = o.out ? path.join(o.out, g) : o.game ? path.join(o.game, `thug2-decomp-${g}`) : undefined;
+        if (staging === undefined) continue;
+        if (!fs.existsSync(path.join(staging, "levels.json"))) {
+            problems.push(`${g}: no convert at ${staging} (levels.json not found)`);
+            continue;
+        }
+        const source = o.sources[g];
+        runs.push({
+            game: g,
+            args: [
+                `${g}_levels/${g}_reach.ts`,
+                "--staging",
+                staging,
+                "--thug2",
+                thug2 ?? "",
+                "--engine",
+                o.engine,
+                ...(source ? ["--source", source] : []),
+                "--gate",
+            ],
+        });
+    }
+    return { runs, problems };
+}
+
+function main(): number {
+    const { values, positionals } = parseCli(
+        "usage: node tools/reach_gates.ts --game <workspace> [--thug2 <packed THUG2>] [--out <folder>] [--thps3 <dir>] [--thps4 <dir>] [--thug1 <dir>] [games...]",
+        {
+            allowPositionals: true,
+            options: {
+                game: { type: "string" },
+                out: { type: "string" },
+                thug2: { type: "string" },
+                thps3: { type: "string" },
+                thps4: { type: "string" },
+                thug1: { type: "string" },
+            },
+        },
+    );
+    const games = positionals.length ? positionals.map((p) => p.toLowerCase()) : [...GAMES];
+    for (const g of games) if (!(GAMES as readonly string[]).includes(g)) exitWith(`unknown game: ${g}`);
+    const plan = gatePlan({
+        game: values.game,
+        out: values.out,
+        thug2: values.thug2,
+        sources: { thps3: values.thps3, thps4: values.thps4, thug1: values.thug1 },
+        engine: ENGINE_LIST,
+        games: games as Game[],
+    });
+    const failed: string[] = [...plan.problems];
+    for (const p of plan.problems) print(`REACH GATES: ${p}`);
+    for (const r of plan.runs) {
+        // (THUG1's audit is heavy: REACH2's all-levels run ran out of the default heap)
+        const res = spawnSync(process.execPath, ["--max-old-space-size=8192", RUN, ...r.args], {
+            cwd: ROOT,
+            encoding: "utf-8",
+            maxBuffer: 256 * 1024 * 1024,
+        });
+        const out = `${res.stdout ?? ""}${res.stderr ?? ""}`;
+        const lines = out.split(/\r?\n/).filter((l) => l.startsWith("GATE:") || /^gate: |findings, /.test(l));
+        for (const l of lines) print(`${r.game}: ${l}`);
+        if (res.status !== 0 || !/^gate: passed$/m.test(out)) {
+            if (!lines.length) print(out.trimEnd());
+            failed.push(`${r.game}: exit ${res.status}`);
+        }
+    }
+    print(failed.length ? `reach gates: FAILED (${failed.join("; ")})` : `reach gates: passed (${games.join(", ")})`);
+    return failed.length ? 1 : 0;
+}
+
+if (isMain(import.meta.url)) await runMain(() => main());
