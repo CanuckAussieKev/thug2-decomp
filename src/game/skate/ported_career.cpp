@@ -2758,6 +2758,14 @@ bool cfunc_has_save(script::Struct* params, script::Context /*context*/)
     return has_save(career_param(params));
 }
 
+// NOT ORIGINAL (round T1BRING2) - THUG1's AllowPause (0x00521040) and SwitchToReplayIdleMode (0x00529020) in its career scripts
+// (DisablePause, goal_success): both are stubs there - AllowPause logs "ScriptAllowPause is STUBBED" and answers true,
+// SwitchToReplayIdleMode answers true - so the ported scripts' calls do what THUG1's did: nothing.
+bool cfunc_do_nothing_true(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return true;
+}
+
 // (the first file version with `skaters` - round PERSKATER)
 constexpr int kSkatersVersion = 7;
 
@@ -4239,6 +4247,8 @@ bool cfunc_run_started(script::Struct* /*params*/, script::Context /*context*/)
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
+        {.name = "AllowPause", .function = &cfunc_do_nothing_true}, // (round T1BRING2: THUG1's stubs)
+        {.name = "SwitchToReplayIdleMode", .function = &cfunc_do_nothing_true},
         {.name = "PortedCareer_Begin", .function = &cfunc_begin},
         {.name = "PortedCareer_End", .function = &cfunc_end},
         {.name = "PortedCareer_Save", .function = &cfunc_save},

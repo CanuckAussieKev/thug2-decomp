@@ -41,6 +41,7 @@ const uint32_t kSegments = name_hash("segments");
 const uint32_t kSplit = name_hash("split");
 const uint32_t kHistory = name_hash("history");
 const uint32_t kPerm = name_hash("perm");
+const uint32_t kMaxStreams = name_hash("MaxStreams"); // (THUG1's: its CreateParticleSystem reads it, 2 without - 0x00521290)
 constexpr int kDefaultMax = 0x100;
 constexpr uint32_t kDefaultBlendMode = 0x515E298E;
 constexpr uint32_t kDefaultType = 0xAAB555BB; // flat
@@ -112,6 +113,8 @@ bool cfunc_create_particle_system(script::Struct* params, script::Context /*cont
     params->fetch_int_value(kHistory, &history, 0);
     int perm = 0;
     params->fetch_int_value(kPerm, &perm, 0);
+    int max_streams = 2;
+    params->fetch_int_value(kMaxStreams, &max_streams, 0);
 
     // (the object's own data: its name; the component's: the system's arguments, without the scripts - given once the
     // component is made, as THPS4 gave them after making the system)
@@ -126,6 +129,7 @@ bool cfunc_create_particle_system(script::Struct* params, script::Context /*cont
     data->push_float(checksums::Name{kSplit}, split);
     data->put_int(checksums::Name{kHistory}, history);
     data->put_int(checksums::Name{kPerm}, perm);
+    data->put_int(checksums::Name{kMaxStreams}, max_streams);
     script::StructPtr component = script::make_struct();
     component->put_name_key(checksums::Name{kComponent}, kFlexibleParticle);
 
