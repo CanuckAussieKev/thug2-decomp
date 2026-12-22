@@ -26,6 +26,7 @@
 #include "engine/ext/extension.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
@@ -37,10 +38,13 @@
 #include "engine/script/script_tables.h"
 #include "engine/script/token_reader.h"
 #include "engine/script/trace_hooks.h"
+#include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_profile.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
@@ -52,6 +56,7 @@ constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate modul
 constexpr int kSpinMilliseconds = 12;          // how long a pass waits for THUG1 before it is held (drawn again)
 constexpr size_t kValueSize = 2048;
 constexpr int kTraceDepth = 3;
+constexpr int kMenuSettleFrames = 60; // (the main menu up this long before the twin's level starts - physrec's settle)
 
 struct Options {
     bool on = false;
@@ -71,6 +76,13 @@ struct Options {
     std::string shots;
     int shot_seconds = 5;
     float shot_distance = 100.0F;
+    // (round T1SKATER) one skater in both games: the level (-twin-level) started by the twin itself, in free skate with
+    // a ported career's skater layer (-twin-career: its game's skater scripts, tricks, roster, Create-a-Skater set -
+    // ported_career::begin_skater_layer, as the physics replayer's free skate runs) and that roster's skater
+    // (-twin-skater: a master_skater_list name - THUG1's side selects the same one)
+    std::string level;
+    std::string career;
+    std::string skater;
 };
 
 struct State {
@@ -119,6 +131,9 @@ struct State {
     uint32_t key_script = 0;
     uint32_t key_object = kNoObject;
     bool key_set = false;
+    // (round T1SKATER) the main menu's frames before the twin's level start (kMenuSettleFrames), and whether it ran
+    int menu_frames = 0;
+    bool level_started = false;
 };
 
 State& state()
@@ -607,6 +622,9 @@ void start()
     if (const std::string apart = option("twin-shot-distance", "twin_shot_distance"); !apart.empty()) {
         o.shot_distance = static_cast<float>(std::atof(apart.c_str()));
     }
+    o.level = option("twin-level", "twin_level");
+    o.career = option("twin-career", "twin_career");
+    o.skater = option("twin-skater", "twin_skater");
     if (!open_shared()) {
         o.on = false;
         return;
@@ -901,8 +919,56 @@ void polled(input::PortPoll& poll)
     store_word(s.shared->latest_seq, s.shared->latest_seq + 1);
 }
 
+// (round T1SKATER) The twin's own level start (-twin-level): once the main menu has run kMenuSettleFrames, the career's
+// skater layer begun (-twin-career; the physics replayer's free skate start - devtools/physrec.cpp), its roster's skater
+// chosen (-twin-skater, as a recorded skater is put: career_profile::overlay_bindings), then the level in free skate as
+// -level starts it. Each step logged; a step that fails leaves the next undone (the menu stays).
+void menu_tick(modules::FrontEnd* front_end)
+{
+    State& s = state();
+    if (!on() || s.level_started || s.options.level.empty()) {
+        return;
+    }
+    const bool menu = render::current_level() == 0 && !(front_end != nullptr && front_end->is_paused()) &&
+                      script::resolve_symbol(checksums::hash_from_text("main_menu_skate_now")) != nullptr;
+    s.menu_frames = menu ? s.menu_frames + 1 : 0;
+    if (s.menu_frames < kMenuSettleFrames) {
+        return;
+    }
+    s.level_started = true;
+    const Options& o = s.options;
+    if (!o.career.empty()) {
+        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()))) {
+            get_log("twin: ERROR - career %s's skater layer didn't begin - the level isn't started", o.career.c_str());
+            return;
+        }
+        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster)", o.career.c_str());
+    }
+    if (!o.skater.empty()) {
+        const uint32_t skater = checksums::hash_from_text(o.skater.c_str());
+        const script::StructPtr record = script::make_struct();
+        const script::StructPtr skaters = script::make_struct();
+        const script::StructPtr given = script::make_struct();
+        skaters->put_sub_struct(skater, given.get());
+        record->put_name_key(checksums::Name{checksums::hash_from_text("skater")}, skater);
+        record->put_sub_struct(checksums::hash_from_text("skaters"), skaters.get());
+        career_profile::overlay_bindings(record.get());
+        if (career_profile::current_skater() != skater) {
+            get_log("twin: ERROR - the skater %s isn't one of the roster's - the level isn't started", o.skater.c_str());
+            return;
+        }
+        career_profile::refresh_skater();
+        get_log("twin: the skater %s chosen (THUG1's side chooses the same)", o.skater.c_str());
+    }
+    std::string why;
+    if (!frontend::begin_level::read_in(o.level.c_str(), &why)) {
+        get_log("twin: ERROR - the level %s didn't start (%s)", o.level.c_str(), why.c_str());
+    }
+}
+
 class TwinExtension final : public ext::Extension {
 public:
+    void menu_frame(modules::FrontEnd* front_end, bool /*game_owned*/) override { menu_tick(front_end); }
     bool loop_pace(ext::LoopPace* pace_out) override { return pace(pace_out); }
     void held_frame() override
     {

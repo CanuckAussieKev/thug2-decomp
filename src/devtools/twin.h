@@ -31,6 +31,13 @@ class Source;
 //                    [debug] twin_record=<file>      (-twin-record: each sim frame's pad written: `P <epoch> <frame> <hex>` lines)
 //                    [debug] twin_replay=<file>      (-twin-replay: a recorded session's pads put in instead of the
 //                                                     devices' - both games then play the recording)
+//                    [debug] twin_level=<name>       (-twin-level, round T1SKATER: the twin starts the level itself, in
+//                                                     free skate, once the main menu has settled - instead of -level)
+//                    [debug] twin_career=<id>        (-twin-career: with twin_level, that ported career's skater layer
+//                                                     in free skate - its game's skater scripts, tricks and roster, as
+//                                                     the physics replayer's free skate runs: thug1 for THUG1's levels)
+//                    [debug] twin_skater=<name>      (-twin-skater: with twin_level, the roster's skater chosen - a
+//                                                     master_skater_list name; THUG1's recorder chooses the same)
 //
 // The trace's lines (both games): `E <epoch> <seq> synced|alone level=<crc>` an epoch's start; `F <epoch> <frame> x y z
 // <buttons> <draws0> <draws1>` each sim frame (the skater's position at the pad read, the pad's buttons, the frame
