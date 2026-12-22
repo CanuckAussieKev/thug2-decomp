@@ -210,6 +210,7 @@ add_library(thug2_engine STATIC
     file/packs.cpp
     file/archive.cpp
     file/archive_folder.cpp
+    file/language_copy.cpp
     file/disk.cpp
     file/file_system.cpp
     lists/key_map.cpp
