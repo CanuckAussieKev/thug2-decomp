@@ -369,6 +369,24 @@ void for_each_script_call(CallSearch search, ScriptCallCallback callback, Struct
             }
             break;
         }
+        case script::QbToken::kDot:
+            // NOT ORIGINAL - the name after a `.` is a member's key (`(a[i]).pause`), never a call: stepped over with
+            // the dot. The original took it for one when it was a script's, a C or member function's name - a
+            // function's skipped to its statement's end from inside the expression's parentheses, the closing `)`
+            // left the count below 0 and the walk read on past the script's code. THUG2's own scripts have six such
+            // keys (catmenu, createatrick, pro_anims: member functions' names, all inside parentheses) in scripts no
+            // trigger reaches; the overlay's career pause menu has one a level's triggers do.
+            token = script::step_over_token(token);
+            switch (script::as_token(*token)) {
+            case script::QbToken::kName:
+            case script::QbToken::kMemberFunctionName:
+            case script::QbToken::kMemberFunction:
+                token = script::step_over_token(token);
+                break;
+            default:
+                break;
+            }
+            break;
         case script::QbToken::kLoopRepeat:
             token = script::skip_to_end_of_statement(script::step_over_token(token));
             break;

@@ -213,7 +213,11 @@ these by walking each script's code (`for_each_script_call` 0x0045C950, 0x004E4F
   node names has none - it shows no kind). A declared string takes the translation token of its text - the file's own,
   else the boot files' (a gap's name is often a helper's literal: `sk4_scripts.ledge_hop`) -, so a gap reads in the
   game's language; the trigger data is added to the `.json` files once every file's text has its tokens;
-- a QB script's is read from its code by the original's rules - the same walks.
+- a QB script's is read from its code by the original's rules - the same walks - but for one: a name right after a
+  `.` is a member's key (`x = ((list[i]).pause)`), never a call. The original took a script's or a function's name there
+  for a call, skipped to the statement's end from inside the parentheses and read on past the script's code; THUG2's
+  own scripts have six such keys (catmenu, createatrick, pro_anims - none reached from a trigger), the career pause menu
+  one that THUG1's New Jersey triggers reach. Every other declaration is the original walk's.
 
 The rules the tool follows are the engine's (the code as the loader prepares it, the walks' token by token reading, the
 arguments evaluated with the game's value rules - `scripting/values.js`), against the file's own scripts and the boot
