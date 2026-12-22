@@ -2,6 +2,7 @@
 // game type, the level asked for / opened / changed, the preferences, the script commands that drive them.
 
 #include "game/skate/skate_module.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/resident_front_end.h"
 #include "engine/net/net_lists.h"
 #include <windows.h>
@@ -349,6 +350,7 @@ void Skate::enter_stage(uint32_t level)
         ported_career::resident_front_end::level_launching(level); // (NOT ORIGINAL, round RESIDENTFE)
         script::launch_script(level, nullptr, nullptr, false, nullptr);
         ported_career::resident_front_end::level_launched(level); // (NOT ORIGINAL, round RESIDENTFE)
+        ported_career::level_launched(); // (NOT ORIGINAL, round REACH-T3GOALS: THPS3's CareerStartLevel notes)
     }
     level_launched_ = true;
     level_ = level;

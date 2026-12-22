@@ -4,6 +4,7 @@
 
 #include "game/rider/career_physics.h"
 #include "game/skate/skate_module.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/resident_front_end.h"
 
 #include <memory>
@@ -1112,6 +1113,7 @@ void Skate::front_end_tick(tasks::Task<Skate>* task)
     if (skate->level_launched_) { // NOT ORIGINAL (round RESUMELIVE)
         ported_career::resident_front_end::tick_frame(skate->level_);
     }
+    ported_career::tick_score_goals(); // NOT ORIGINAL (round REACH-T3GOALS: THPS3's score goals)
     if (net->get_on_server() && (skate->count_riders() != 0)) {
         skate->test_rider_contacts();
     }
