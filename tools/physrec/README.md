@@ -206,6 +206,10 @@ The THUG1 copy (default `C:\Games\THUG1-twin`, made once from `--thug1-source`; 
 gets a windowed partymod.ini and `physrec-twin.ini`; the injector starts it with the recorder, our game starts with
 `-twin`. Play in our window: THUG1 gets our pad (its own devices only while its window has the focus, in menus).
 Closing our game closes THUG1 too (its trace ends with ours; the recorder's `[twin] end_with_host=0` keeps it running).
+Closing THUG1 ends the session in ours (round T1TWIN4): THUG1's trace ends `# ended: THUG1 closed`, ours `# ended: THUG1 has
+gone ... at its frame N` (ours may have run that one frame more - the lockstep lets it run frame k once THUG1 has taken
+k - 1), and ours plays on without the twin (`TWIN OVER` on screen). Before, ours ran on alone and its trace counted frames
+THUG1 never ran. A THUG1 that stops answering mid-epoch holds ours (`TWIN: THUG1 doesn't answer`) instead of running alone.
 
 - **Side by side.** Both windows on one monitor (`--monitor N`, Windows' order; default the primary), THUG1 left, ours
   right, each client area 16:9 - both games draw a level at their window's aspect (PartyMod's THUG1 too; only its front
@@ -247,8 +251,11 @@ Closing our game closes THUG1 too (its trace ends with ours; the recorder's `[tw
   buttons, the draws), `S` a script started (name, object, parameters), `C` a script command of the traced list (the
   goal manager's, text and HUD ones - kDefaultCalls; `--calls` another), `D` a random draw (consumer, limit, value),
   `N` a name (ours: the names its debug table knows).
-- `--record` writes the pads of every sim frame (`P <epoch> <frame> <21 bytes hex>`); `--replay` feeds them back into
-  both games, frame by frame, instead of the controller.
+- `--record` writes the pads of every sim frame (`P <epoch> <frame> <21 bytes hex>`) - by default (round T1TWIN4) every
+  session keeps them in `<game>\twin-pads\<stamp>.pads` (`--no-record`: none; not while replaying); `--replay` feeds them
+  back into both games, frame by frame, instead of the controller. A session without them: `node tools/physrec/twin_pads.ts
+  <twin-ours.trace> <out.pads>` rebuilds them from the trace's F lines (buttons, sticks; a button down at full pressure -
+  byte-identical to a recorded session's pads).
 
 ```
 node tools/physrec/twin_compare.ts <twin-thug1.trace> <twin-ours.trace> [--names <file or folder>,...] [--window 2]

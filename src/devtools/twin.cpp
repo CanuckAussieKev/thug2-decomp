@@ -515,6 +515,36 @@ void shut_down()
     }
 }
 
+// (round T1TWIN4) THUG1 has gone in the middle of the session (its window closed, its process ended or silent): the
+// session is over here too - the trace ends where THUG1's did, with no frame THUG1 never ran (the user's session of
+// 2026-12-22: THUG1 closed at its frame 37480 and this game ran 143 more frames alone before it was closed, so the
+// traces' frame counts differed). This game plays on as an ordinary game: the gate open, the random numbers its own.
+void end_without_thug1(const char* why)
+{
+    State& s = state();
+    get_log("twin: THUG1 has gone (%s) at its frame %u of epoch %u - the session ends here (this game published %u of epoch "
+            "%d); the game plays on without the twin",
+            why, load_word(other().sim_frames), load_word(other().epoch), s.sim_frames, s.epoch_index);
+    store_word(me().in_sim, 0);
+    store_word(me().ended, 1);
+    if (s.trace) {
+        trace_line(text::format("# ended: THUG1 has gone (%s) at its frame %u; epoch %d, %u frames published, %d shots, "
+                                "%u passes with THUG1's input",
+                                why, load_word(other().sim_frames), s.epoch_index, s.sim_frames, s.shots_taken,
+                                s.merged_frames));
+        fs::disk().stream_flush(s.trace.get());
+        s.trace.reset();
+    }
+    if (s.record) {
+        fs::disk().stream_flush(s.record.get());
+        s.record.reset();
+    }
+    s.frame = -1; // (no keyed random numbers from here: note_draw / keyed_streams route only inside a twin frame)
+    s.pass_open = false;
+    s.options.on = false; // (the gate opens: skater_gate lets every tick run)
+    fps_counter::set_notice("TWIN OVER: THUG1 closed - the traces end here");
+}
+
 // The paired shot for frame k (twin_channel.h kShotByte): its reason, or kShotNone - asked of our screenshot writer
 // first (one picture at a time: a shot it can't take now stays due for the next frame).
 uint8_t shot_for(uint32_t k, const std::array<float, 3>& at)
@@ -801,9 +831,15 @@ bool lockstep_ready()
         if (behind && load_word(other().want) != 0) {
             return true; // (THUG1 begins a new epoch: pace's next pass starts it here too)
         }
-        if (!behind || !other_alive()) {
+        if (!behind) {
             s.waiting = false;
             return true;
+        }
+        // (round T1TWIN4: THUG1 behind and gone or silent - no frame without it; held until it beats again or pace() ends
+        // the session - before, this ran the frame alone)
+        if (!other_alive()) {
+            state().held_text = "TWIN: THUG1 doesn't answer";
+            return false;
         }
         if (!s.waiting) {
             s.waiting = true;
@@ -831,6 +867,12 @@ bool pace(ext::LoopPace* pace)
         return false;
     }
     State& s = state();
+    // (round T1TWIN4) THUG1 joined, played an epoch with this game and has gone: the session ends here too (a THUG1
+    // that never joined leaves the barrier's own "alone" path as it was)
+    if (s.epoch_index >= 0 && load_word(other().pid) != 0U && !other_alive(kLoadSilenceMs)) {
+        end_without_thug1(load_word(other().ended) != 0U ? "it closed" : "its process ended or went silent");
+        return false;
+    }
     beat();
     store_word(me().passes, me().passes + 1);
     if (!s.decided) {

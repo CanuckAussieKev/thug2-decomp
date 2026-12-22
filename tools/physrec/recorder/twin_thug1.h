@@ -37,5 +37,8 @@ void pass_end();
 // While the game is held waiting: its window's messages (the game's pump).
 using PumpFn = void(__cdecl*)();
 void set_pump(PumpFn pump);
+// (round T1TWIN4) THUG1's process ends on its own (its window closed, the game quit): the trace ended with a "# ended"
+// line and this side marked ended, so the host ends its session at the same frame instead of playing on alone.
+void process_ends();
 
 } // namespace twin_thug1

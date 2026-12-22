@@ -1,8 +1,17 @@
 // The twin session's launcher (twin.ts): the side-by-side layout and the recorder's ini.
 
 import assert from "node:assert/strict";
+import * as path from "node:path";
 import { test } from "node:test";
-import { channelMismatch, channelVersionOf, type MonitorInfo, ourLevelArgs, sideBySide, twinIni } from "./twin.ts";
+import {
+    channelMismatch,
+    channelVersionOf,
+    type MonitorInfo,
+    ourLevelArgs,
+    padsPath,
+    sideBySide,
+    twinIni,
+} from "./twin.ts";
 
 const FULL_HD: MonitorInfo = {
     primary: true,
@@ -118,4 +127,14 @@ test("a game and a recorder of different channel versions are refused with the f
     assert.match(old ?? "", /build_recorder\.cmd/);
     const behind = channelMismatch({ name: "our game", version: 2 }, { name: "the recorder DLL", version: 3 });
     assert.match(behind ?? "", /newer game build/);
+});
+
+test("every session keeps its pads unless replaying or --no-record; --record names the file", () => {
+    assert.equal(
+        padsPath({}, "C:\\Games\\THUG2-3", "20261222-194454"),
+        path.join("C:\\Games\\THUG2-3", "twin-pads", "20261222-194454.pads"),
+    );
+    assert.equal(padsPath({ noRecord: true }, "C:\\G", "s"), "");
+    assert.equal(padsPath({ replay: "x.pads" }, "C:\\G", "s"), "");
+    assert.equal(padsPath({ record: "C:\\p.pads", replay: "x.pads" }, "C:\\G", "s"), path.resolve("C:\\p.pads"));
 });
