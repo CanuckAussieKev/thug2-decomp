@@ -230,13 +230,14 @@ void ground_form(float view_x, float view_y, float view_width, float scale)
     bool open = true;
     const std::string title =
         (goal_form().editing_ ? "Ground piece " + goal_form().draft_.name : std::string("Raise / lower ground")) + "###groundForm";
+    ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating(title.c_str(), false)) {
         ImGui::SetNextWindowPos(
             ImVec2(view_x + view_width - (kPanelRightInset * scale), view_y + (kPanelTopOffset * scale)),
             ImGuiCond_Appearing, ImVec2(1.0F, 0.0F));
-        ImGui::SetNextWindowSize(ImVec2(kPanelWidth * scale, 0.0F), ImGuiCond_Appearing);
+        fit = ui::app::fit_floating(kPanelWidth * scale);
     }
-    if (!ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse)) {
+    if (!ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | fit)) {
         ImGui::End();
         if (!open) {
             goal_form().queue_.emplace_back([] { change_stage(Stage::kDisengaged); });

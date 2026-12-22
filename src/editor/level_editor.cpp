@@ -363,6 +363,30 @@ bool cfunc_available(script::Struct* /*params*/, script::Context /*context*/)
     return is_switched_on() && render::current_level() != 0 && !layout::get_refused();
 }
 
+// The actions that work on the selection, refused while nothing is selected (their menu items greyed, their keys
+// telling why) - kept by the registry for actions enrolled later too (the modules' on their first frame).
+void gate_on_selection()
+{
+    static constexpr auto kOnSelection = std::to_array<const char*>(
+        {"duplicate", "delete", "home", "copy", "copy_props", "select_similar", "select_family", "make_group",
+         "drop", "frame_selection", "repeat_duplicate", "modal_transform", "modal_rotate", "linked_duplicate",
+         "create_prefab", "select_touching", "select_cluster", "replace_selection", "unlink", "ungroup",
+         "turn_left", "turn_right", "scale_up", "scale_down",
+         "align_x_min", "align_x_centre", "align_x_max", "align_y_min", "align_y_centre", "align_y_max", "align_z_min",
+         "align_z_centre", "align_z_max", "distribute_x", "distribute_y", "distribute_z"});
+    for (const char* id : kOnSelection) {
+        actions::require(id, [] { return have_selection(); }, "select something first");
+    }
+    // (Rail Along Edge: the top edges of a scenery piece - level_editor_arrange.h)
+    actions::require("edge_rail", [] { return scenery::has_selection(); }, "select a scenery piece first");
+    // (a rail's / path's point: Insert, End, J, U - level_editor_chains.h)
+    for (const char* id : {"chain_insert", "chain_extend", "chain_link", "chain_unlink"}) {
+        actions::require(
+            id, [] { return picked_set().node_selected_ && chains::is_chain_node(picked_set().node_name_); },
+            "select a rail or path point first");
+    }
+}
+
 bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
 {
     if (!is_switched_on()) {
@@ -397,8 +421,13 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     scenery::get_reset();
     drag_session().dragging_ = false;
     drag_session().axis_ = drag_session().hover_axis_ = -1;
-    undo_steps().undo_.clear();
-    undo_steps().redo_.clear();
+    // (the steps are kept through a play test - Play / Play from Here and back: the same level load, the edits still in
+    // place; they hold ids and values, never the play's objects. Another level, or the level loaded again: dropped)
+    if (undo_steps().load_ != layout::level_loads()) {
+        undo_steps().undo_.clear();
+        undo_steps().redo_.clear();
+        undo_steps().load_ = layout::level_loads();
+    }
     undo_steps().has_pending_ = false;
     unsaved_changes().moves_ = 0;
     tool_options().help_ = false;
@@ -423,6 +452,23 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     split_view::kickoff(scenery::world_scene_key(scenery::main_scene())); // (the split view - level_editor_split.h)
     play_test::on_editor_start(); // (the trail's run ends; the level's trails file read - level_editor_playtest.h)
     actions::seed_keys(input::keys()); // (the key that opened the editor doesn't act at once)
+    gate_on_selection();
+    // (two actions on one chord both fire on its press - L locked the selection and opened the Lights mode: said once
+    // a run, with the keys as bound now)
+    static bool conflicts_logged = false;
+    if (!conflicts_logged) {
+        conflicts_logged = true;
+        const int count = static_cast<int>(actions::get_all().size());
+        for (int index = 0; index < count; ++index) {
+            for (const int other : actions::conflicts(index)) {
+                if (other > index) {
+                    get_log("level editor: WARNING - %s and %s share a key (%s): both run on its press",
+                            actions::get_pull(index)->id.c_str(), actions::get_pull(other)->id.c_str(),
+                            actions::get_keys_text(index).c_str());
+                }
+            }
+        }
+    }
     render::occlusion_off() = occlusion_switch().occlusion_off_;
     editor_session().hud_taken_down_ = 0;
     tool_options().families_ = static_cast<uint32_t>(config_int("editor", "families", static_cast<int>(nodes::kAllFamilies))) &

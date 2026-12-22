@@ -95,7 +95,8 @@ struct ActStep {
     std::string keys_text_; // Info: what to show for its keys ("Right mouse", "Shift while dragging")
     bool rebindable = true;
     std::function<void()> run;     // the search runs it (none: Trigger)
-    std::function<bool()> enabled; // can it run now (none: yes)
+    std::function<bool()> enabled; // can it run now (none: yes) - its menu item greyed, its key refused when not
+    std::string needs;             // what it needs when it can't ("Select something first": the status bar's message)
     std::function<int()> checked;  // Toggle: 1 on, 0 off (none: -1)
 };
 
@@ -225,6 +226,12 @@ void begin_frame(input::KeyState keys);
 // The editor starting: the keys down now count as already down (the key that opened it doesn't act at once).
 void seed_keys(input::KeyState keys);
 bool squeezed(int index);
+// An action whose key was pressed this frame while it couldn't run (its `enabled` false: not fired), once; -1 none.
+int take_refused();
+// What the action `id` needs to run, with its own `enabled` (both must hold) and `needs` (what a refused key says): set
+// now if it is enrolled, and again whenever it is enrolled later (the modules enrol theirs on their first frame, or anew at each start - enrol replaces an action
+// wholesale).
+void require(const std::string& id, std::function<bool()> enabled, const std::string& needs);
 bool get_held(input::KeyState keys, int index);
 // As if its key had been pressed: Pressed is true next frame (the command search, menus).
 void fire_off(int index);

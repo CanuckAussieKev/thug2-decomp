@@ -117,6 +117,8 @@ State save_state()
 {
     State state;
     state.selection = picked_scenery().selection_;
+    state.pivot = picked_scenery().pivot_;
+    state.have_pivot = !state.selection.empty();
     for (const uint32_t checksum : picked_scenery().selection_) {
         render::WorldCell* sector = find_sector(checksum, nullptr);
         if (!sector) {
@@ -175,6 +177,19 @@ void apply_states(const std::vector<SectorState>& sectors, const std::vector<Rai
     }
 }
 
+void select_as(const State& state)
+{
+    scenery_rails().rails_.clear();
+    for (const RailState& saved : state.rails) {
+        scenery_rails().rails_.push_back(saved.name);
+    }
+    // (the same pieces: their pivot as it is now - state.pivot is the one they had then)
+    if (picked_scenery().selection_ != state.selection) {
+        picked_scenery().selection_ = state.selection;
+        compute_pivot();
+    }
+}
+
 void restore_state(const State& state)
 {
     apply_states(state.sectors, state.rails);
@@ -184,6 +199,9 @@ void restore_state(const State& state)
     }
     picked_scenery().selection_ = state.selection;
     compute_pivot();
+    if (state.have_pivot) {
+        picked_scenery().pivot_ = state.pivot;
+    }
 }
 
 std::vector<SectorState> changed_sectors()
@@ -574,7 +592,10 @@ int get_moved_count()
 {
     int count = 0;
     for (const auto& entry : tracks_state()) {
-        count += entry.second.moved ? 1 : 0;
+        // (this level's pieces only, as changed_sectors: the tracks of a level loaded before stay until looked up -
+        // the status bar counted Boston's moves in the next level)
+        const bool here = find_sector(entry.first, nullptr) == entry.second.sector;
+        count += (entry.second.moved && here) ? 1 : 0;
     }
     return count;
 }

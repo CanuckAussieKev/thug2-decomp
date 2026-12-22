@@ -495,6 +495,7 @@ struct UndoSteps {
     uint64_t undo_serial_{};
     UndoStep pending_{};
     bool has_pending_{};
+    int load_ = -1; // (the level load the steps were made in: a play test and back keeps them - layout::level_loads)
 };
 
 UndoSteps& undo_steps();

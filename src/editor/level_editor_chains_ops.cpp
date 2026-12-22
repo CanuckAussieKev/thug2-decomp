@@ -853,11 +853,15 @@ bool draw_at(V3 at, uint32_t end, std::string* message, uint32_t* select)
     const Point chain_point = append_rail_vertex(family, chain_tool().draw_last_, at, state);
     const uint32_t made = name_hash(chain_point.name);
     state.points.push_back(chain_point);
-    graph[made] = {};
+    // (the new point joins the graph through extend - which refuses a point already in it: put in first, every second
+    // click started a chain of its own - or alone, starting a chain)
     if ((chain_tool().draw_last_ != 0U) &&
         !extend(&graph, chain_tool().draw_last_, made)) {
         *message = "Not an end point: starting a new chain";
         chain_tool().draw_last_ = 0;
+    }
+    if (!graph.contains(made)) {
+        graph[made] = {};
     }
     put_graph(&state, graph);
     if (!change_phase(state)) {
@@ -901,10 +905,12 @@ bool add_rail(const std::vector<V3>& points, uint32_t cluster, std::string* mess
             chain_point.cluster = (cluster != 0U) ? cluster : made;
         }
         state.points.push_back(chain_point);
-        graph[made] = {};
-        if (last != 0U) {
-            extend(&graph, last, made);
-        } else {
+        // (joined through extend, which refuses a point already in the graph - put in first, the points were left
+        // unlinked)
+        if (last == 0U || !extend(&graph, last, made)) {
+            graph[made] = {};
+        }
+        if (last == 0U) {
             first = made;
         }
         last = made;
@@ -1090,9 +1096,9 @@ bool add_rails(const std::vector<NewRail>& rails, float join_reach, RailsMade* m
                 first = name;
             }
             state.points.push_back(chain_point);
-            graph[name] = {};
-            if (last != 0U) {
-                extend(&graph, last, name);
+            // (joined through extend, which refuses a point already in the graph - as draw_at)
+            if (last == 0U || !extend(&graph, last, name)) {
+                graph[name] = {};
             }
             if (made->rails == 0) {
                 first_rail.push_back(name);

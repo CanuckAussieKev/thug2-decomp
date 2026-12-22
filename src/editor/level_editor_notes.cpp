@@ -271,6 +271,7 @@ struct LevelEditorNotesState {
     std::string edit_for_; // (the note the text buffer holds)
     std::vector<Note> before_; // (the notes as they were when a field was taken: its undo step)
     std::vector<std::function<void()>> queue_;
+    bool type_now_ = false; // (a note just added: its window takes the keys - typed straight in)
 };
 
 LevelEditorNotesState& level_editor_notes_state()
@@ -333,6 +334,7 @@ void add_here()
     level_editor_notes_state().notes_.push_back(note);
     level_editor_notes_state().selected_ = note.name;
     level_editor_notes_state().edit_for_.clear();
+    level_editor_notes_state().type_now_ = true;
     hud::get_message("Added note " + note.name);
 }
 
@@ -593,6 +595,10 @@ void pane(PaneArea area, float scale)
     // The text and the place: changed live, one undo step from the field taken to the field let go (pushed then - the
     // change complete: the autosave's snapshot follows it).
     auto held = [] { note_field_held(); };
+    if (level_editor_notes_state().type_now_) {
+        level_editor_notes_state().type_now_ = false;
+        ImGui::SetKeyboardFocusHere();
+    }
     ImGui::InputTextMultiline("##text", level_editor_notes_state().edit_text_.data(),
                               sizeof(level_editor_notes_state().edit_text_), ImVec2(-1.0F, kTextFieldHeight * scale));
     if (ImGui::IsItemEdited()) {

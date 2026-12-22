@@ -83,6 +83,9 @@ bool family_of_word(const std::string& word, nodes::Family* family);
 // Whether a row passes: its family, its text (the name and the label: the words, any case), its flags.
 bool row_passes(const Filter& filter, nodes::Family family, const std::string& name, const std::string& label,
                 bool in_group, bool locked, bool hidden);
+// Whether a group (the user's or an automatic one) passes: its name holds the text's words, `group:` names it; a
+// search for a kind of row (families, labeled, locked, hidden) leaves the groups out.
+bool group_passes(const Filter& filter, const std::string& group_name);
 
 // Box select: the box (back buffer pixels) dragged from (x0, y0) to (x1, y1); inside when dragged to the right, crossing
 // when to the left. A thing's screen box (its projected corners' bounds) taken: wholly inside, or (crossing) touching.

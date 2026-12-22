@@ -733,6 +733,12 @@ void tick_cycle(const ShapeMesh& model, const Overlay& overlay)
     update_scale();
     ui_backend::new_frame();
     ImGui::NewFrame();
+    // (Escape closes an open menu or popup - ImGui does only with keyboard navigation, which is off: on, a focused
+    // panel would take the editor's keys; a modal question keeps its own Escape)
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        ImGui::ClosePopupsExceptModals();
+    }
     const ImGuiIO& io = ImGui::GetIO();
     // (the bars' heights; the panels are docked - level_editor_ui_app.h)
     input_routing().layout_ = ui_layout::compute({.width = io.DisplaySize.x, .height = io.DisplaySize.y}, imgui_setup().scale_, true, true);
@@ -804,7 +810,10 @@ void tick_cycle(const ShapeMesh& model, const Overlay& overlay)
     ui_backend::render();
     // (over the Scene panel the editor has the mouse, as it had the viewport - ImGui wants it over any window)
     input_routing().want_mouse_ = io.WantCaptureMouse && !app::scene_hovered();
-    input_routing().want_keys_ = io.WantCaptureKeyboard;
+    // (a menu or popup open: its keys - ImGui doesn't claim them for one, and the Escape that closed the menu also
+    // cleared the selection)
+    input_routing().want_keys_ =
+        io.WantCaptureKeyboard || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     app::save_layout(false);
 }
 

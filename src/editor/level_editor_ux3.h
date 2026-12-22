@@ -93,7 +93,7 @@ void keys_section();
 // end less their width - KeysWidth); the row's right-click menu; a search asked for (Select similar on a node).
 bool row_passes(const nodes::Elem& node, const std::string& name, const char* search);
 std::string row_label(uint32_t name);
-void bunches();
+void bunches(const char* search); // (the Outliner's search: the groups it matches)
 float toggles_width();
 void row_toggles(const nodes::Elem& node, float x);
 void row_menu(const nodes::Elem& node);

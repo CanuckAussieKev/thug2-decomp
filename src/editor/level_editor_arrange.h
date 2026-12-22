@@ -32,7 +32,7 @@ struct Overlay;
 //     what a click places - the piece's / object's box (turned to the surface's slope for objects with "Align to
 //     slope"), a node's marker - follows the cursor on the surface; with "Click places" a click in the view places the
 //     Add palette's piece there (Shift: more).
-//   - Auto-rail along this edge (Alt+R, a scenery piece selected): the piece's top outline - the edges of its upward
+//   - Auto-rail along this edge (Alt+T, a scenery piece selected): the piece's top outline - the edges of its upward
 //     faces where the surface falls away (convex lips), from its meshes' triangles - drawn; a click on one lays a grind
 //     rail exactly along it (level_editor_chains.h's points: one undo step).
 // The window: F2 (the command search: "Arrange"); the keys are in the action registry (level_editor_actions.h).
@@ -144,7 +144,7 @@ bool get_replace();
 // Edge snapping while moving (level_editor.cpp's drag): the selection's scenery wanted at `wanted` (from `pos`, where
 // it is), `axes` as edge_snap's - the place it snaps to.
 V3 edge_snapped(V3 pos, V3 wanted, int axes);
-// Auto-rail (Alt+R): picking an edge of the selected scenery's top outline; a click lays the rail. Click: whether the click
+// Auto-rail (Alt+T): picking an edge of the selected scenery's top outline; a click lays the rail. Click: whether the click
 // was taken.
 bool edge_picking();
 void set_edge_picking(bool on);

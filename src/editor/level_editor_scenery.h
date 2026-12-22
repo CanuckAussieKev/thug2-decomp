@@ -237,9 +237,17 @@ struct State {
     std::vector<uint32_t> selection;
     std::vector<SectorState> sectors;
     std::vector<RailState> rails;
+    // (the pivot the selection turns and scales about, as it was: a turn keeps it where it is while the bounds' centre
+    // moves - worked out again, a redo's turn put the selection's centre, the camera and the next turn elsewhere)
+    V3 pivot{};
+    bool have_pivot = false;
 };
 State save_state();
 void restore_state(const State& state); // (selects state.selection again; collision updated)
+// The pieces and rail points `state` names selected again as they are now (nothing moved; the same pieces keep their
+// pivot) - not found again from where the pieces are, as set_selection does: a rail point a scale took off its piece's
+// box stays in.
+void select_as(const State& state);
 // Those states put in place without touching the selection (layouts); collision updated.
 void apply_states(const std::vector<SectorState>& sectors, const std::vector<RailState>& rails);
 // What the editor has changed in this level: sectors moved or hidden (copies left out), rails moved or turned off.

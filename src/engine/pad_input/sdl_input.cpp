@@ -33,6 +33,7 @@
 #include "platform/sdl_keys.h"
 #include "platform/sdl_window.h"
 #include "engine/pad_input/port_controls.h"
+#include "engine/ui/ui_probe.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 
@@ -1417,11 +1418,15 @@ public:
     bool rumble(int port, uint16_t high, uint16_t low) override;
     // (all of SDL's: the level editor's shortcuts work in its panels' own windows too - only the game's bindings stand
     // aside there, poll_keyboard)
-    input::KeyState keys() override { return platform::keyboard_keys(); }
+    // (the automation channel's keys added - engine/ui/ui_probe.h)
+    input::KeyState keys() override { return frontend::ui_probe::keys(platform::keyboard_keys()); }
     bool mouse(input::MouseState* out) override
     {
         float x = 0.0F;
         float y = 0.0F;
+        if (frontend::ui_probe::mouse(out)) { // (the automation channel's mouse - engine/ui/ui_probe.h)
+            return true;
+        }
         out->buttons = SDL_GetMouseState(&x, &y);
         // (not original: over a window of the UI's own - a level editor panel's - the position in the game window's
         // pixels and no button held: that window's clicks are the UI's)

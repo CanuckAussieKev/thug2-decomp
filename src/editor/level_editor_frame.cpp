@@ -139,11 +139,22 @@ void read_keys_and_pad(EditorFrame& editor_frame)
     input::KeyState& keys = editor_frame.keys;
     Mouse& input = editor_frame.input;
     keys = input::keys();
-    // (the UI is typing: the editor's keys rest - level_editor_ui.h)
-    static const std::array<uint8_t, SDL_SCANCODE_COUNT> kNoKeys = {};
-    if (!ui::keys_to_editor()) {
-        keys = kNoKeys;
+    // (the UI is typing: the editor's keys rest - level_editor_ui.h. A key that went down meanwhile stays the UI's
+    // until it is let go: the Enter that closes a name field lets the field go on its own press, and was then a press
+    // of the editor's too - it placed the browser's piece)
+    static std::array<uint8_t, SDL_SCANCODE_COUNT> ui_held = {};
+    static std::array<uint8_t, SDL_SCANCODE_COUNT> editor_keys = {};
+    const bool typing = !ui::keys_to_editor();
+    for (std::size_t code = 0; code < editor_keys.size(); ++code) {
+        const uint8_t down = code < keys.size() ? core::at(keys, code) : 0;
+        if (typing && down != 0) {
+            core::at(ui_held, code) = 1;
+        } else if (down == 0) {
+            core::at(ui_held, code) = 0;
+        }
+        core::at(editor_keys, code) = (typing || core::at(ui_held, code) != 0) ? 0 : down;
     }
+    keys = editor_keys;
     // (UX8: a game controller in controller mode - level_editor_ux8.h: A as the left button at the crosshair, the
     // D-pad as the nudge keys, L3 as Shift, B as Escape; the sticks below)
     editor_frame.pad = ux8::read_pad();
@@ -200,6 +211,13 @@ bool global_keys_and_walk(EditorFrame& editor_frame)
     // The keys from the keymap (level_editor_actions.h: rebindable, [editor_keys] in the ini; the command search runs
     // them the same way).
     actions::begin_frame(keys);
+    // (a key pressed for an action that can't run now - nothing selected: why, in the status bar)
+    if (const int refused = actions::take_refused(); refused >= 0) {
+        const actions::ActStep* step = actions::get_pull(refused);
+        if (step != nullptr && !step->needs.empty()) {
+            hud::get_message(step->name + ": " + step->needs, hud::kShortMessageSeconds);
+        }
+    }
     // Play from here (F5, Ctrl+P - level_editor_play.h); the preferences (Ctrl+, - level_editor_prefs.h).
     if (actions::squeezed(actions::kPlay) && !drag_session().dragging_) {
         perform::get_request();
@@ -302,7 +320,8 @@ void tick_panels(EditorFrame& editor_frame)
         ux8.left_releases_ = &input.left_releases_;
         ux8.right = input.right;
         ux8.dragging = drag_session().dragging_;
-        ux8.browser = stored_browser().open;
+        // (the browser taking the keys - not merely open: docked, it's always open, and no pie ever came up)
+        ux8.browser = browser_has_keys();
         ux8.keys = keys;
         ux8.pad = pad;
         ux8.have_selection_ = have_selection() || picked_set().node_selected_;

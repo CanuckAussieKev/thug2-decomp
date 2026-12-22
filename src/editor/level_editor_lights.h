@@ -2,7 +2,7 @@
 
 #include <array>
 
-// NOT ORIGINAL - (round LD3) the level editor's Lights mode: View > Lights or L opens the Lights mode
+// NOT ORIGINAL - (round LD3) the level editor's Lights mode: View > Lights or Shift+L opens the Lights mode
 // (engine/gfx/lights_mode.h - the one implementation, render_pc/lights_mode.h, photo mode's too) in the editor: every
 // light of the level's light file outlined over the Scene panel, what the pointer is on shown in the LIGHTS panel, a click
 // in the Scene panel selecting a surface (not the editor's selection - clicks are the mode's while it is on), the panel's

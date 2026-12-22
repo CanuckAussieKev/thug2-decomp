@@ -18,6 +18,7 @@
 #include "engine/ext/extension.h"
 #include "engine/gfx/gpu_context.h"
 #include "engine/pad_input/input_event.h"
+#include "engine/sys/editor_mode.h"
 #include "engine/sys/frame_blend.h"
 #include "engine/ui/ui_backend.h"
 #include "engine/ui/ui_fonts.h"
@@ -37,6 +38,7 @@ constexpr float kBaseHeight = 720.0F;
 constexpr double kWindowSeconds = 1.0; // the readout's figures: the last second's frames
 constexpr double kLowShare = 0.01;     // the 1% low
 constexpr float kMargin = 8.0F;
+constexpr float kEditorStatusBar = 16.0F; // (the level editor's status bar at 720 lines, about)
 constexpr float kBackgroundAlpha = 0.55F;
 constexpr double kStallMs = 1000.0; // a gap longer than this (a load, a hold): not a frame
 
@@ -171,7 +173,15 @@ void draw()
     frontend::ui_backend::new_frame();
     ImGui::NewFrame();
     const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - kMargin, kMargin), ImGuiCond_Always, ImVec2(1.0F, 0.0F));
+    // (the level editor up - its mode, or it owns the game: the top-right corner is its tool strip's Problems button and
+    // the Inspector's title, so the bottom-right corner over its status bar instead - the Content Browser's empty end)
+    if (ext::game_owner() != nullptr || sys::editor_mode::on()) {
+        const float status_bar = kEditorStatusBar * std::max(1.0F, io.DisplaySize.y / kBaseHeight);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - kMargin, io.DisplaySize.y - status_bar - kMargin),
+                                ImGuiCond_Always, ImVec2(1.0F, 1.0F));
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - kMargin, kMargin), ImGuiCond_Always, ImVec2(1.0F, 0.0F));
+    }
     ImGui::SetNextWindowBgAlpha(kBackgroundAlpha);
     ImGui::Begin("##fps", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
